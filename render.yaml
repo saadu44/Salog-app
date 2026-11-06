@@ -1,0 +1,42 @@
+# Render Blueprint for the Salog backend (functions/).
+#
+# This file is NOT applied automatically to a service someone creates by hand in the
+# Render dashboard - Render only reads it when you deploy via "New +" -> "Blueprint" and
+# point it at this repo. Its purpose is to make a correct service reproducible without
+# having to remember the exact settings (root directory, build/start commands, every env
+# var this server reads) from scratch, and to document that full list in one place.
+#
+# To use it: Render dashboard -> New + -> Blueprint -> pick this repo. Render reads this
+# file and creates the service with everything below already filled in except the
+# `sync: false` variables, which it will prompt you to type in yourself (their real
+# values are secrets and must never be committed to this repo).
+services:
+  - type: web
+    name: salog-functions
+    runtime: node
+    plan: free              # matches what this project has used so far. Free spins down when
+                            # idle, which delays the next request by 30-50s+ (see the checkout
+                            # cold-start fixes elsewhere in this repo's history) - change this
+                            # to "starter" (paid, always-on) only if you decide that's worth it.
+    rootDir: functions
+    buildCommand: npm install
+    startCommand: node index.js
+    envVars:
+      - key: PAYSTACK_SECRET_KEY
+        sync: false         # sk_live_... or sk_test_... from the Paystack dashboard
+      - key: FIREBASE_SERVICE_ACCOUNT
+        sync: false         # the full JSON key for a Firebase service account, as one line
+      - key: ADMIN_EMAILS
+        sync: false         # comma-separated emails allowed into the admin panel
+      - key: SUPPORT_EMAIL
+        sync: false         # address shown to users for support contact
+      - key: R2_ACCOUNT_ID
+        sync: false         # Cloudflare R2 (video storage) - account ID
+      - key: R2_ACCESS_KEY_ID
+        sync: false         # Cloudflare R2 - access key id
+      - key: R2_SECRET_ACCESS_KEY
+        sync: false         # Cloudflare R2 - secret access key
+      - key: R2_BUCKET
+        sync: false         # Cloudflare R2 - bucket name
+      - key: R2_PUBLIC_URL
+        sync: false         # Cloudflare R2 - public base URL videos are served from
