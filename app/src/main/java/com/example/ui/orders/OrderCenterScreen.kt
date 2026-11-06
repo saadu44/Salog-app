@@ -1,0 +1,929 @@
+package com.example.ui.orders
+
+import android.content.Context
+import android.widget.Toast
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import coil.compose.AsyncImage
+import com.example.data.identity.ActiveIdentityStore
+import com.example.data.model.EscrowStatus
+import com.example.data.model.Order
+import com.example.data.model.OrderStatus
+import com.example.data.repository.SalogRepository
+import com.example.services.OrderRealtimeManager
+import com.example.ui.components.EscrowStatusBadge
+import com.example.ui.components.OrderStatusBadge
+import com.example.ui.theme.*
+import kotlinx.coroutines.launch
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun OrderCenterScreen(
+    repository: SalogRepository,
+    initialOrderToOpen: Order? = null,
+    initialOrderId: String? = null,
+    onBack: () -> Unit,
+    onNavigateToChat: ((conversationId: String) -> Unit)? = null
+) {
+    BackHandler { onBack() }
+
+    val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
+
+    val buyerOrders by repository.buyerOrders.collectAsState(initial = emptyList())
+    // sellerOrders is keyed to whoever is signed in - fine for the real owner (who sees their own
+    // personal + every Page mixed together, as always), but an admin "acting as" a Page they
+    // don't own has no personal orders of their own to speak of, so while a Page is active, this
+    // must read that Page's own orders instead (see repository.pageOrders / syncOrdersFromFirestore's
+    // pageId parameter), the same data whether the owner or an admin happens to be looking at it.
+    val activePageId = ActiveIdentityStore.activePageId()
+    val sellerOrders by remember(activePageId) {
+        if (activePageId.isNullOrBlank()) repository.sellerOrders else repository.pageOrders(activePageId)
+    }.collectAsState(initial = emptyList())
+
+    var isSyncingFirestore by remember { mutableStateOf(false) }
+    var syncFailed by remember { mutableStateOf(false) }   // true when the last refresh could not reach the server (weak or no network)
+    val pullRefreshState = rememberPullToRefreshState()
+
+    // Shared by the top-bar refresh icon AND the pull-down gesture below, so both trigger the exact
+    // same sync + feedback instead of two slightly different copies of this logic drifting apart.
+    fun refreshOrders() {
+        if (isSyncingFirestore) return
+        coroutineScope.launch {
+            isSyncingFirestore = true
+            syncFailed = try { repository.syncOrdersFromFirestore().isFailure } catch (_: Throwable) { true }
+            isSyncingFirestore = false
+            Toast.makeText(context, if (syncFailed) "Could not reach the server. Check your internet." else "Orders updated", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    var mainTab by remember { mutableStateOf("Seller") }
+    var subStatusFilter by remember { mutableStateOf("All") }
+    var searchQuery by remember { mutableStateOf("") }
+
+    val statusFilters = listOf("All", "Pending", "Accepted", "Shipped", "Completed", "Disputed", "Cancelled")
+
+    var selectedOrderForDetail by remember { mutableStateOf<Order?>(initialOrderToOpen) }
+    var orderForHistoryTimeline by remember { mutableStateOf<Order?>(null) }
+    var orderToShipQuick by remember { mutableStateOf<Order?>(null) }
+    var orderForReview by remember { mutableStateOf<Order?>(null) }
+
+    val currentList = if (mainTab == "Buyer") buyerOrders else sellerOrders
+    val latestAlert by OrderRealtimeManager.latestAlert.collectAsState()
+
+    // 1. Tabbatar da an sauke duk odoji daga Firestore da zaran an buɗe wannan allon
+    LaunchedEffect(Unit) {
+        isSyncingFirestore = true
+        syncFailed = try { repository.syncOrdersFromFirestore(pageId = activePageId).isFailure } catch (_: Throwable) { true }
+        if (syncFailed) {      // one more try shortly after (networks often wake up a moment later)
+            kotlinx.coroutines.delay(4_000L)
+            syncFailed = try { repository.syncOrdersFromFirestore(pageId = activePageId).isFailure } catch (_: Throwable) { true }
+        }
+        isSyncingFirestore = false
+    }
+
+    // 2. Sake duba Firestore a ɓoye idan an sauya tsakanin Buyer da Seller
+    LaunchedEffect(mainTab) {
+        coroutineScope.launch {
+            try {
+                repository.syncOrdersFromFirestore(pageId = activePageId)
+            } catch (_: Throwable) {}
+        }
+    }
+
+    // Auto open if initialOrderId passed
+    LaunchedEffect(initialOrderId, currentList) {
+        if (initialOrderId != null && selectedOrderForDetail == null) {
+            val matched = currentList.find { it.id == initialOrderId || it.orderNumber == initialOrderId }
+            if (matched != null) {
+                selectedOrderForDetail = matched
+            }
+        }
+    }
+
+    // Filter & Search
+    val filteredOrders = remember(currentList, subStatusFilter, searchQuery) {
+        currentList.filter { order ->
+            val matchesFilter = when (subStatusFilter) {
+                "Pending" -> order.status == OrderStatus.PAID_PENDING_ACCEPTANCE || order.status == "PENDING" || order.status == "PAID"
+                "Accepted" -> order.status == OrderStatus.ACCEPTED
+                "Shipped" -> order.status == OrderStatus.SHIPPED
+                "Completed" -> order.status == OrderStatus.COMPLETED
+                "Disputed" -> order.status == OrderStatus.DISPUTED || order.escrowStatus == EscrowStatus.DISPUTED
+                "Cancelled" -> order.status == OrderStatus.CANCELLED
+                else -> true
+            }
+            val matchesSearch = if (searchQuery.isBlank()) true else {
+                order.orderNumber.contains(searchQuery, ignoreCase = true) ||
+                order.productTitle.contains(searchQuery, ignoreCase = true) ||
+                order.sellerName.contains(searchQuery, ignoreCase = true) ||
+                order.buyerName.contains(searchQuery, ignoreCase = true) ||
+                order.paystackReference.contains(searchQuery, ignoreCase = true)
+            }
+            matchesFilter && matchesSearch
+        }
+    }
+
+    // Metrics (Updated to NGN)
+    val activeInEscrowNgn = remember(currentList) {
+        currentList.filter { isHeld(it.escrowStatus) }.sumOf { it.totalNgn }
+    }
+    val completedNgn = remember(currentList) {
+        currentList.filter { it.escrowStatus == EscrowStatus.RELEASED }.sumOf { it.totalNgn }
+    }
+    val disputedCount = remember(currentList) {
+        currentList.count { it.status == OrderStatus.DISPUTED || it.escrowStatus == EscrowStatus.DISPUTED }
+    }
+
+    Box(modifier = Modifier.fillMaxSize().background(SalogBackground)) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            // 1. Top Bar with Firestore Live Sync Status
+            Surface(
+                color = SalogSurface,
+                modifier = Modifier.fillMaxWidth().statusBarsPadding()
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        modifier = Modifier.weight(1f, fill = false),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        IconButton(onClick = onBack) {
+                            Icon(imageVector = Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = SalogTextPrimary)
+                        }
+                        Column {
+                            Text(text = "Orders", color = SalogTextPrimary, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                            Text(text = "Protected by Salog Buyer Protection", color = SalogTextSecondary, fontSize = 11.sp)
+                        }
+                    }
+
+                    // Refresh (spins while the orders are being updated). Also reachable by pulling
+                    // the list down - this icon stays too, for anyone who doesn't know that gesture.
+                    IconButton(onClick = { refreshOrders() }) {
+                        if (isSyncingFirestore) {
+                            CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = com.example.ui.theme.ColorTheme.brand)
+                        } else {
+                            Icon(imageVector = Icons.Default.Refresh, contentDescription = "Refresh orders", tint = SalogTextSecondary)
+                        }
+                    }
+                }
+            }
+
+            if (syncFailed && !isSyncingFirestore) {
+                Text(
+                    text = "Could not load the latest orders. Check your internet, then tap the refresh icon. Orders shown may be out of date.",
+                    color = Color(0xFF92400E),
+                    fontSize = 12.sp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(Color(0xFFFEF3C7))
+                        .padding(horizontal = 14.dp, vertical = 8.dp)
+                )
+            }
+
+            // Real-Time In-App Alert Banner
+            AnimatedVisibility(
+                visible = latestAlert != null,
+                enter = fadeIn() + expandVertically(),
+                exit = fadeOut() + shrinkVertically()
+            ) {
+                latestAlert?.let { alert ->
+                    val alertBorderColor = when (alert.status) {
+                        OrderStatus.SHIPPED -> Color(0xFF3B82F6)
+                        OrderStatus.COMPLETED -> Color(0xFF10B981)
+                        OrderStatus.DISPUTED -> Color(0xFFEF4444)
+                        OrderStatus.CANCELLED -> Color(0xFFEF4444)
+                        else -> SalogPurplePrimary
+                    }
+
+                    Surface(
+                        color = alertBorderColor.copy(alpha = 0.16f),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, alertBorderColor.copy(alpha = 0.6f)),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 4.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(imageVector = Icons.Default.NotificationsActive, contentDescription = null, tint = alertBorderColor, modifier = Modifier.size(20.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(text = alert.title, color = SalogTextPrimary, fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+                                Text(text = alert.message, color = SalogTextSecondary, fontSize = 11.sp, maxLines = 1)
+                            }
+                            Button(
+                                onClick = {
+                                    val matched = currentList.find { it.id == alert.orderId || it.orderNumber == alert.orderNumber }
+                                    if (matched != null) selectedOrderForDetail = matched
+                                    OrderRealtimeManager.dismissAlert()
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = alertBorderColor),
+                                shape = RoundedCornerShape(6.dp),
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                modifier = Modifier.height(28.dp)
+                            ) {
+                                Text("View", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                            }
+                            IconButton(onClick = { OrderRealtimeManager.dismissAlert() }, modifier = Modifier.size(22.dp)) {
+                                Icon(imageVector = Icons.Default.Close, contentDescription = "Dismiss", tint = SalogTextSecondary, modifier = Modifier.size(15.dp))
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 2. Buyer vs Seller Dual Mode Switcher
+            TabRow(
+                selectedTabIndex = if (mainTab == "Buyer") 0 else 1,
+                containerColor = SalogBackground,
+                contentColor = SalogPurplePrimary,
+                indicator = { tabPositions ->
+                    TabRowDefaults.SecondaryIndicator(
+                        modifier = Modifier.tabIndicatorOffset(tabPositions[if (mainTab == "Buyer") 0 else 1]),
+                        color = SalogPurplePrimary
+                    )
+                }
+            ) {
+                Tab(
+                    selected = mainTab == "Buyer",
+                    onClick = { mainTab = "Buyer" },
+                    text = {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Icon(imageVector = Icons.Default.ShoppingBag, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Text(
+                                text = "My Purchases (${buyerOrders.size})",
+                                color = if (mainTab == "Buyer") SalogPurplePrimary else SalogTextSecondary,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.5.sp
+                            )
+                        }
+                    }
+                )
+                Tab(
+                    selected = mainTab == "Seller",
+                    onClick = { mainTab = "Seller" },
+                    text = {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Icon(imageVector = Icons.Default.Storefront, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Text(
+                                text = "Store Orders (${sellerOrders.size})",
+                                color = if (mainTab == "Seller") SalogPurplePrimary else SalogTextSecondary,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.5.sp
+                            )
+                        }
+                    }
+                )
+            }
+
+            PullToRefreshBox(
+                isRefreshing = isSyncingFirestore,
+                onRefresh = { refreshOrders() },
+                state = pullRefreshState,
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                indicator = {
+                    PullToRefreshDefaults.Indicator(
+                        state = pullRefreshState,
+                        isRefreshing = isSyncingFirestore,
+                        modifier = Modifier.align(Alignment.TopCenter),
+                        containerColor = SalogSurface,
+                        color = SalogPurplePrimary
+                    )
+                }
+            ) {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(bottom = 32.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                // 3. Summary (NGN)
+                item {
+                    Card(
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(containerColor = SalogSurface),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, SalogSurfaceBorder),
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp)
+                    ) {
+                        Column(modifier = Modifier.padding(16.dp)) {
+                            Text(
+                                text = if (mainTab == "Buyer") "Your payments" else "Your sales",
+                                color = SalogTextSecondary,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 12.sp
+                            )
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+                                SummaryStat(
+                                    label = if (mainTab == "Buyer") "Held safely" else "Pending release",
+                                    value = formatNaira(activeInEscrowNgn),
+                                    valueColor = SalogTextPrimary,
+                                    modifier = Modifier.weight(1.25f)
+                                )
+                                SummaryStat(
+                                    label = if (mainTab == "Buyer") "Paid to sellers" else "Paid to you",
+                                    value = formatNaira(completedNgn),
+                                    valueColor = SalogGreen,
+                                    modifier = Modifier.weight(1.25f)
+                                )
+                                SummaryStat(
+                                    label = "Disputes",
+                                    value = "$disputedCount",
+                                    valueColor = if (disputedCount > 0) Color(0xFFDC2626) else SalogTextPrimary,
+                                    modifier = Modifier.weight(0.8f)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // 4. Search Bar
+                item {
+                    OutlinedTextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp)
+                            .testTag("order_search_input"),
+                        placeholder = { Text("Search by Order #, Product, Seller...", fontSize = 12.5.sp) },
+                        leadingIcon = {
+                            Icon(imageVector = Icons.Default.Search, contentDescription = null, tint = SalogPurpleLight, modifier = Modifier.size(18.dp))
+                        },
+                        trailingIcon = {
+                            if (searchQuery.isNotEmpty()) {
+                                IconButton(onClick = { searchQuery = "" }, modifier = Modifier.size(24.dp)) {
+                                    Icon(imageVector = Icons.Default.Clear, contentDescription = "Clear", tint = SalogTextSecondary, modifier = Modifier.size(16.dp))
+                                }
+                            }
+                        },
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = com.example.ui.theme.ColorTheme.brand,
+                            unfocusedBorderColor = SalogSurfaceBorder,
+                            focusedContainerColor = SalogSurface,
+                            unfocusedContainerColor = SalogSurface
+                        )
+                    )
+                }
+
+                // 5. Status Filter Pills
+                item {
+                    LazyRow(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        items(statusFilters) { filter ->
+                            val isSelected = subStatusFilter == filter
+                            val count = when (filter) {
+                                "All" -> currentList.size
+                                "Pending" -> currentList.count { it.status == OrderStatus.PAID_PENDING_ACCEPTANCE || it.status == "PENDING" || it.status == "PAID" }
+                                "Accepted" -> currentList.count { it.status == OrderStatus.ACCEPTED }
+                                "Shipped" -> currentList.count { it.status == OrderStatus.SHIPPED }
+                                "Completed" -> currentList.count { it.status == OrderStatus.COMPLETED }
+                                "Disputed" -> currentList.count { it.status == OrderStatus.DISPUTED || it.escrowStatus == EscrowStatus.DISPUTED }
+                                "Cancelled" -> currentList.count { it.status == OrderStatus.CANCELLED }
+                                else -> 0
+                            }
+
+                            FilterChip(
+                                selected = isSelected,
+                                onClick = { subStatusFilter = filter },
+                                label = {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Text(text = filter, fontSize = 12.sp, fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal)
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = if (isSelected) Color.White.copy(alpha = 0.25f) else SalogSurfaceBorder
+                                        ) {
+                                            Text(
+                                                text = "$count",
+                                                fontSize = 9.5.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                            )
+                                        }
+                                    }
+                                },
+                                shape = RoundedCornerShape(10.dp),
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = com.example.ui.theme.ColorTheme.primary,
+                                    selectedLabelColor = com.example.ui.theme.ColorTheme.onPrimary,
+                                    containerColor = SalogSurface,
+                                    labelColor = SalogTextSecondary
+                                ),
+                                border = FilterChipDefaults.filterChipBorder(
+                                    borderColor = if (isSelected) SalogPurplePrimary else SalogSurfaceBorder,
+                                    enabled = true,
+                                    selected = isSelected
+                                )
+                            )
+                        }
+                    }
+                }
+
+                // 6. Order List
+                if (filteredOrders.isEmpty()) {
+                    item {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 48.dp, horizontal = 24.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(60.dp)
+                                        .clip(CircleShape)
+                                        .background(SalogSurfaceVariant),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.ReceiptLong,
+                                        contentDescription = null,
+                                        tint = SalogTextMuted,
+                                        modifier = Modifier.size(32.dp)
+                                    )
+                                }
+                                Spacer(modifier = Modifier.height(14.dp))
+                                Text(
+                                    text = if (searchQuery.isNotEmpty()) "No matching orders found" else "No $subStatusFilter orders",
+                                    color = SalogTextPrimary,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 15.sp
+                                )
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = if (searchQuery.isNotEmpty()) "Try changing your search terms" else "Your buyer protected orders will appear here",
+                                    color = SalogTextSecondary,
+                                    fontSize = 12.sp
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    items(filteredOrders.distinctBy { it.id }, key = { it.id }) { order ->
+                        EnhancedOrderManagementCard(
+                            order = order,
+                            isSellerView = mainTab == "Seller",
+                            onOpenDetail = { selectedOrderForDetail = order },
+                            onConfirmDelivery = {
+                                coroutineScope.launch {
+                                    val actionOk = repository.buyerConfirmDelivery(order) { }
+                                    Toast.makeText(context, if (actionOk) "Payment released to seller" else "Could not confirm delivery. Check your connection and try again.", Toast.LENGTH_SHORT).show()
+                                }
+                            },
+                            onAcceptOrder = {
+                                if (order.isMultiItem) {
+                                    orderForReview = order
+                                } else {
+                                    coroutineScope.launch {
+                                        val actionOk = repository.sellerAcceptOrder(order)
+                                        Toast.makeText(context, if (actionOk) "Order accepted. You can ship it now." else "Could not accept the order. ${repository.lastActionError}", Toast.LENGTH_SHORT).show()
+                                    }
+                                }
+                            },
+                            onShipOrder = { orderToShipQuick = order },
+                            onOpenHistory = { orderForHistoryTimeline = order }
+                        )
+                    }
+                }
+            }
+            }
+        }
+    }
+
+    // Modal: Review items before accepting a multi-item (cart) order, directly from the list
+    orderForReview?.let { targetOrder ->
+        ReviewOrderBeforeAcceptDialog(
+            order = targetOrder,
+            repository = repository,
+            onDismiss = { orderForReview = null },
+            onDone = { ok ->
+                orderForReview = null
+                Toast.makeText(context, if (ok) "Order updated" else "Could not update the order. ${repository.lastActionError}", Toast.LENGTH_SHORT).show()
+            }
+        )
+    }
+
+    // Modal: Quick Ship Dialog directly from list
+    orderToShipQuick?.let { targetOrder ->
+        var quickCarrier by remember { mutableStateOf("Speedaf / GIG Logistics") }
+        var quickTracking by remember { mutableStateOf("SAL-NGN-${(100000..999999).random()}") }
+
+        Dialog(onDismissRequest = { orderToShipQuick = null }) {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = Color.White),
+                border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFE2E8F0))
+            ) {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState()).padding(18.dp)) {
+                    Text(text = "Dispatch & Ship Order", color = Color(0xFF0F172A), fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                    Text(text = "#${targetOrder.orderNumber} - ${targetOrder.productTitle}", color = Color(0xFF64748B), fontSize = 12.sp)
+                    Spacer(modifier = Modifier.height(12.dp))
+                    OutlinedTextField(
+                        value = quickCarrier,
+                        onValueChange = { quickCarrier = it },
+                        label = { Text("Logistics Carrier") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = quickTracking,
+                        onValueChange = { quickTracking = it },
+                        label = { Text("Tracking Number") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        OutlinedButton(onClick = { orderToShipQuick = null }, modifier = Modifier.weight(1f)) {
+                            Text("Cancel", color = Color(0xFF475569))
+                        }
+                        Button(
+                            onClick = {
+                                if (quickCarrier.isNotBlank() && quickTracking.isNotBlank()) {
+                                    orderToShipQuick = null
+                                    coroutineScope.launch {
+                                        val actionOk = repository.sellerShipOrder(targetOrder, quickTracking.trim(), quickCarrier.trim())
+                                        Toast.makeText(context, if (actionOk) "Order marked as Shipped! Buyer notified." else "Could not mark as shipped. Check the order status and your connection.", Toast.LENGTH_SHORT).show()
+                                    }
+                                }
+                            },
+                            modifier = Modifier.weight(1f),
+                            colors = ButtonDefaults.buttonColors(containerColor = com.example.ui.theme.ColorTheme.primary, contentColor = com.example.ui.theme.ColorTheme.onPrimary)
+                        ) {
+                            Text("Confirm Ship", color = com.example.ui.theme.ColorTheme.onPrimary, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Modal: Full Order Transaction & Escrow Detail
+    selectedOrderForDetail?.let { targetOrder ->
+        OrderTransactionDetailModal(
+            order = targetOrder,
+            isSellerView = mainTab == "Seller",
+            repository = repository,
+            onDismiss = { selectedOrderForDetail = null },
+            onNavigateToChat = onNavigateToChat
+        )
+    }
+
+    // Modal: Firestore Order History & Audit Timeline
+    orderForHistoryTimeline?.let { targetOrder ->
+        OrderHistoryTimelineDialog(
+            order = targetOrder,
+            repository = repository,
+            onDismiss = { orderForHistoryTimeline = null }
+        )
+    }
+
+}
+
+@Composable
+fun EnhancedOrderManagementCard(
+    order: Order,
+    isSellerView: Boolean,
+    onOpenDetail: () -> Unit,
+    onConfirmDelivery: () -> Unit,
+    onAcceptOrder: () -> Unit,
+    onShipOrder: () -> Unit,
+    onOpenHistory: () -> Unit
+) {
+    val displayAmount = order.totalNgn
+    val isPending = order.status == OrderStatus.PAID_PENDING_ACCEPTANCE || order.status == "PENDING" || order.status == "PAID"
+    val canConfirm = !isSellerView && order.status == OrderStatus.SHIPPED
+    val canAccept = isSellerView && isPending
+    val canShip = isSellerView && order.status == OrderStatus.ACCEPTED
+    val hasPrimary = canConfirm || canAccept || canShip
+    val finished = order.status == OrderStatus.COMPLETED || order.status == OrderStatus.CANCELLED
+
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp)
+            .clickable { onOpenDetail() }
+            .testTag("order_card_${order.id}"),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = SalogSurface),
+        border = androidx.compose.foundation.BorderStroke(1.dp, SalogSurfaceBorder)
+    ) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            // Order number (short) + one clear status
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = "Order #" + order.orderNumber.takeLast(8),
+                    color = SalogTextMuted,
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    fontFamily = FontFamily.Monospace,
+                    maxLines = 1
+                )
+                StatusPill(order.status)
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            // Product, who, and the amount
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(60.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(SalogSurfaceVariant)
+                        .border(1.dp, SalogSurfaceBorder, RoundedCornerShape(12.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(imageVector = Icons.Default.Image, contentDescription = null, tint = SalogTextMuted, modifier = Modifier.size(22.dp))
+                    if (order.productImage.isNotBlank()) {
+                        AsyncImage(
+                            model = com.example.util.Base64ImageHelper.resolveImageModel(
+                                com.example.util.Base64ImageHelper.parseMediaUrls(order.productImage).firstOrNull() ?: order.productImage, 200
+                            ),
+                            contentDescription = order.productTitle,
+                            modifier = Modifier.fillMaxSize(),
+                            contentScale = ContentScale.Crop
+                        )
+                    }
+                }
+
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = order.productTitle,
+                        color = SalogTextPrimary,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 15.sp,
+                        maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = (if (isSellerView) "Buyer: " else "Seller: ") + (if (isSellerView) order.buyerName else order.sellerName),
+                        color = SalogTextSecondary,
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                    )
+                    // Seller looking at their own orders: which of their identities made this
+                    // sale isn't visible anywhere else on this card (the line above shows the
+                    // BUYER in seller view, never order.sellerName), so without this tag a sale
+                    // made "as a Page" is indistinguishable from one made personally.
+                    if (isSellerView && order.isPageShop) {
+                        Spacer(modifier = Modifier.height(2.dp))
+                        com.example.ui.components.PageAttributionTag(pageName = order.pageName.orEmpty())
+                    }
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(text = "Qty ${order.quantity} · ${timeAgoShort(order.createdAt)}", color = SalogTextMuted, fontSize = 11.5.sp)
+                }
+
+                Text(
+                    text = formatNaira(displayAmount),
+                    color = SalogTextPrimary,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 16.sp,
+                    maxLines = 1
+                )
+            }
+
+            // Progress (hidden once the order is finished: the status says it all)
+            if (!finished) {
+                Spacer(modifier = Modifier.height(14.dp))
+                CardMiniStepper(status = order.status, escrowStatus = order.escrowStatus)
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+            HorizontalDivider(color = SalogSurfaceBorder.copy(alpha = 0.6f))
+            Spacer(modifier = Modifier.height(10.dp))
+
+            // Plain-language payment state
+            val (payText, payColor) = paymentLine(order.escrowStatus, isSellerView)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Icon(imageVector = Icons.Default.Shield, contentDescription = null, tint = payColor, modifier = Modifier.size(15.dp))
+                Text(text = payText, color = payColor, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            // Actions: one clear main button, the rest quiet
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                // A quiet, icon-only button: the full audit trail is a rarely-needed diagnostic, not
+                // something that deserves equal weight with "Details" and the main action next to it.
+                OutlinedButton(
+                    onClick = onOpenHistory,
+                    shape = RoundedCornerShape(10.dp),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = SalogTextSecondary),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, SalogSurfaceBorder),
+                    contentPadding = PaddingValues(0.dp),
+                    modifier = Modifier.size(38.dp)
+                ) {
+                    Icon(imageVector = Icons.Default.History, contentDescription = "Order history", modifier = Modifier.size(16.dp))
+                }
+                OutlinedButton(
+                    onClick = onOpenDetail,
+                    shape = RoundedCornerShape(10.dp),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = SalogTextPrimary),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, SalogSurfaceBorder),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                    modifier = Modifier.height(38.dp).weight(1f)
+                ) {
+                    Text(text = "Details", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                }
+                if (hasPrimary) {
+                    val label = when {
+                        canConfirm -> "Confirm delivery"
+                        canAccept -> "Accept"
+                        else -> "Ship"
+                    }
+                    Button(
+                        onClick = when {
+                            canConfirm -> onConfirmDelivery
+                            canAccept -> onAcceptOrder
+                            else -> onShipOrder
+                        },
+                        shape = RoundedCornerShape(10.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (canConfirm) SalogGreen else com.example.ui.theme.ColorTheme.primary,
+                            contentColor = if (canConfirm) Color.White else com.example.ui.theme.ColorTheme.onPrimary
+                        ),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        modifier = Modifier.height(38.dp).weight(1.5f)
+                    ) {
+                        Text(text = label, fontSize = 12.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ------------------------------------------------------------------ small pieces
+
+private fun isHeld(escrowStatus: String) = escrowStatus == "LOCKED" || escrowStatus == EscrowStatus.HELD
+
+private fun formatNaira(v: Double): String =
+    if (v % 1.0 == 0.0) String.format("₦%,.0f", v) else String.format("₦%,.2f", v)
+
+private fun timeAgoShort(ms: Long): String {
+    val d = System.currentTimeMillis() - ms
+    val m = d / 60_000
+    return when {
+        m < 1 -> "just now"
+        m < 60 -> "${m}m ago"
+        m < 60 * 24 -> "${m / 60}h ago"
+        m < 60 * 24 * 7 -> "${m / (60 * 24)}d ago"
+        else -> java.text.SimpleDateFormat("d MMM yyyy", java.util.Locale.getDefault()).format(java.util.Date(ms))
+    }
+}
+
+/** Plain words for where the money is (never technical terms). */
+private fun paymentLine(escrowStatus: String, isSellerView: Boolean): Pair<String, Color> = when {
+    isHeld(escrowStatus) -> (if (isSellerView) "Buyer's payment is held safely" else "Your payment is held safely until delivery") to Color(0xFF475569)
+    escrowStatus == EscrowStatus.RELEASED -> (if (isSellerView) "Paid to your wallet" else "Seller has been paid") to Color(0xFF15803D)
+    escrowStatus == "REFUND_PENDING" -> "Refund in progress" to Color(0xFFB45309)
+    escrowStatus == EscrowStatus.REFUNDED -> (if (isSellerView) "Refunded to the buyer" else "Refunded to you") to Color(0xFF475569)
+    escrowStatus == EscrowStatus.DISPUTED -> "On hold while Salog reviews" to Color(0xFFB91C1C)
+    else -> "Payment status updating" to Color(0xFF475569)
+}
+
+@Composable
+private fun StatusPill(status: String) {
+    val (label, fg) = when (status) {
+        OrderStatus.PAID_PENDING_ACCEPTANCE, "PENDING", "PAID" -> "Awaiting seller" to Color(0xFFB45309)
+        OrderStatus.ACCEPTED -> "Accepted" to Color(0xFF1D4ED8)
+        OrderStatus.SHIPPED -> "Shipped" to Color(0xFF1D4ED8)
+        OrderStatus.DELIVERED -> "Delivered" to Color(0xFF15803D)
+        OrderStatus.COMPLETED -> "Completed" to Color(0xFF15803D)
+        OrderStatus.DISPUTED -> "In dispute" to Color(0xFFB91C1C)
+        OrderStatus.CANCELLED -> "Cancelled" to Color(0xFF64748B)
+        else -> status.lowercase().replaceFirstChar { it.uppercase() } to Color(0xFF64748B)
+    }
+    Surface(shape = RoundedCornerShape(50), color = fg.copy(alpha = 0.12f)) {
+        Text(
+            text = label,
+            color = fg,
+            fontSize = 11.5.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            softWrap = false,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+        )
+    }
+}
+
+@Composable
+private fun SummaryStat(label: String, value: String, valueColor: Color, modifier: Modifier = Modifier) {
+    Column(modifier = modifier) {
+        Text(text = value, color = valueColor, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+        Spacer(modifier = Modifier.height(2.dp))
+        Text(text = label, color = SalogTextSecondary, fontSize = 11.5.sp, maxLines = 1)
+    }
+}
+
+/** Four clear steps with room to breathe: Paid, Accepted, Shipped, Delivered. */
+@Composable
+fun CardMiniStepper(status: String, escrowStatus: String) {
+    val stepIndex = when (status) {
+        OrderStatus.PAID_PENDING_ACCEPTANCE, "PENDING", "PAID" -> 0
+        OrderStatus.ACCEPTED -> 1
+        OrderStatus.SHIPPED -> 2
+        OrderStatus.DELIVERED, OrderStatus.COMPLETED -> 3
+        OrderStatus.DISPUTED -> 2
+        else -> 0
+    }
+    val labels = listOf("Paid", "Accepted", "Shipped", "Delivered")
+    val disputed = status == OrderStatus.DISPUTED
+    val line = SalogSurfaceBorder
+
+    Row(modifier = Modifier.fillMaxWidth()) {
+        labels.forEachIndexed { idx, label ->
+            val done = idx <= stepIndex
+            val dot = if (disputed && idx == stepIndex) Color(0xFFEF4444) else SalogGreen
+            Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                    Box(modifier = Modifier.weight(1f).height(2.dp).background(if (idx == 0) Color.Transparent else if (idx <= stepIndex) SalogGreen else line))
+                    Box(
+                        modifier = Modifier
+                            .size(18.dp)
+                            .clip(CircleShape)
+                            .background(if (done) dot else Color.Transparent)
+                            .border(if (done) 0.dp else 2.dp, line, CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (done) Icon(imageVector = Icons.Default.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(12.dp))
+                    }
+                    Box(modifier = Modifier.weight(1f).height(2.dp).background(if (idx == labels.lastIndex) Color.Transparent else if (idx < stepIndex) SalogGreen else line))
+                }
+                Spacer(modifier = Modifier.height(5.dp))
+                Text(
+                    text = label,
+                    color = if (done) SalogTextPrimary else SalogTextMuted,
+                    fontSize = 11.sp,
+                    fontWeight = if (idx == stepIndex) FontWeight.Bold else FontWeight.Normal,
+                    maxLines = 1
+                )
+            }
+        }
+    }
+}

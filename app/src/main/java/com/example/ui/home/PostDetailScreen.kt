@@ -1,0 +1,530 @@
+package com.example.ui.home
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
+import com.example.data.model.Comment
+import com.example.data.model.Post
+import com.example.data.repository.SalogRepository
+import com.example.ui.components.AdaptiveMediaCollage
+import com.example.ui.components.FullscreenImageViewer
+import com.example.ui.theme.*
+import com.example.util.Base64ImageHelper
+import com.example.util.OwnershipUtils
+import kotlinx.coroutines.launch
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun PostDetailScreen(
+    postId: String,
+    repository: SalogRepository,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    BackHandler { onBack() }
+
+    val coroutineScope = rememberCoroutineScope()
+    val clipboardManager = LocalClipboardManager.current
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    val currentUser by repository.currentUser.collectAsState(initial = null)
+    val currentUserId = OwnershipUtils.resolveCurrentUid(currentUser)
+    // A page's own posts carry that Page's id as authorId, never the real poster's - without this,
+    // isPostOwner() below can never recognize the page's own owner/admin/editor here, so Edit/
+    // Delete silently vanished for a page's own post whenever it was opened from this full screen
+    // (the page's own dedicated screen already worked around this itself).
+    val managedPageIds by produceState(emptySet<String>(), currentUserId) {
+        value = if (currentUserId.isBlank()) emptySet()
+            else try { com.example.data.pages.PageService.managedPageIds(currentUserId).toSet() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Throwable) { emptySet() }
+    }
+    val identityVersion = com.example.data.identity.ActiveIdentityStore.version.intValue
+    // So the composer can show "Commenting as [Page]" the same way CommentsSheet already does -
+    // addComment() resolves this independently either way, so this only affects the on-screen
+    // reminder, never who the comment actually posts as.
+    val activePage by produceState<com.example.data.model.SalogPage?>(null, identityVersion) {
+        value = try { repository.resolveActivePage() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Throwable) { null }
+    }
+
+    val post by repository.getPostById(postId).collectAsState(initial = null)
+    val comments by repository.getCommentsForPost(postId).collectAsState(initial = emptyList())
+    val likedCommentIds by repository.likedCommentIds.collectAsState()
+    val commentsUi = rememberCommentsUiState(postId)
+    val commentThreads = remember(comments) { buildCommentThreads(comments) }
+    val visibleCommentCount = remember(comments) { comments.distinctBy { it.id }.count { c -> c.parentId.isBlank() || comments.any { it.id == c.parentId } } }
+    var isSendingComment by remember { mutableStateOf(false) }
+    val screenContext = androidx.compose.ui.platform.LocalContext.current
+
+    // Live real-time listener for comments on this post
+    DisposableEffect(postId) {
+        val listener = repository.startListeningToComments(postId, coroutineScope)
+        onDispose {
+            listener?.remove()
+        }
+    }
+
+    var commentText by remember { mutableStateOf("") }
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    var showMenu by remember { mutableStateOf(false) }
+    var showEditDialog by remember { mutableStateOf(false) }
+    var showDeleteConfirmDialog by remember { mutableStateOf(false) }
+    var fullscreenMediaUrl by remember { mutableStateOf<String?>(null) }
+    var galleryStartIndex by remember { mutableStateOf<Int?>(null) }
+
+    if (post == null) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(SalogBackground),
+            contentAlignment = Alignment.Center
+        ) {
+            CircularProgressIndicator(color = SalogPurplePrimary)
+        }
+        return
+    }
+
+    val currentPost = post!!
+    val isAuthor = remember(currentPost.authorId, currentUser, managedPageIds) {
+        OwnershipUtils.isPostOwner(currentPost, currentUser, managedPageIds)
+    }
+
+    val mediaUrls = remember(currentPost.mediaUrlsJson) {
+        Base64ImageHelper.parseMediaUrls(currentPost.mediaUrlsJson)
+    }
+
+    Scaffold(
+        modifier = modifier.fillMaxSize(),
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+        topBar = {
+            TopAppBar(
+                title = { Text("Post", fontWeight = FontWeight.Bold) },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(imageVector = Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                    }
+                },
+                actions = {
+                    Box {
+                        IconButton(
+                            onClick = { showMenu = true },
+                            modifier = Modifier.testTag("btn_post_options_menu")
+                        ) {
+                            Icon(imageVector = Icons.Default.MoreVert, contentDescription = "Post options")
+                        }
+
+                        DropdownMenu(
+                            expanded = showMenu,
+                            onDismissRequest = { showMenu = false }
+                        ) {
+                            if (isAuthor) {
+                                // Author-Only Ownership Actions
+                                DropdownMenuItem(
+                                    text = { Text("Edit Post") },
+                                    leadingIcon = {
+                                        Icon(Icons.Outlined.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    },
+                                    onClick = {
+                                        showMenu = false
+                                        showEditDialog = true
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Delete Post", color = MaterialTheme.colorScheme.error) },
+                                    leadingIcon = {
+                                        Icon(Icons.Outlined.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
+                                    },
+                                    onClick = {
+                                        showMenu = false
+                                        showDeleteConfirmDialog = true
+                                    }
+                                )
+                            } else {
+                                // Non-Author Safe Actions Only
+                                DropdownMenuItem(
+                                    text = { Text("Report Post") },
+                                    leadingIcon = {
+                                        Icon(Icons.Outlined.Flag, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    },
+                                    onClick = {
+                                        showMenu = false
+                                        coroutineScope.launch {
+                                            val ok = try { repository.reportPost(currentPost) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { false }
+                                            if (ok) {
+                                                // Same as reporting from the feed's own card menu: stop showing it, here too.
+                                                repository.hidePost(currentPost.id)
+                                                repository.recordEngagementSignal(postId = currentPost.id, category = currentPost.category, signalType = "REPORT", score = -20.0)
+                                                snackbarHostState.showSnackbar("Thank you. The post was sent to Salog for review.")
+                                            } else {
+                                                snackbarHostState.showSnackbar("Could not send the report. Please try again.")
+                                            }
+                                        }
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Copy text") },
+                                    leadingIcon = {
+                                        Icon(Icons.Outlined.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    },
+                                    onClick = {
+                                        showMenu = false
+                                        clipboardManager.setText(AnnotatedString(currentPost.content.take(1000).ifBlank { "Post on Salog" }))
+                                        coroutineScope.launch {
+                                            snackbarHostState.showSnackbar("Text copied.")
+                                        }
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Not interested") },
+                                    leadingIcon = {
+                                        Icon(Icons.Outlined.VisibilityOff, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    },
+                                    onClick = {
+                                        showMenu = false
+                                        // Same as "Hide Post" from the feed's own card menu: stop showing it, not just
+                                        // nudge its future ranking down (which alone did not guarantee it would not
+                                        // still be right there when this screen is left).
+                                        repository.hidePost(currentPost.id)
+                                        repository.recordEngagementSignal(postId = currentPost.id, category = currentPost.category, signalType = "NOT_INTERESTED", score = -10.0)
+                                        onBack()
+                                    }
+                                )
+                            }
+                        }
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface)
+            )
+        },
+        bottomBar = {
+            // Comment input bar
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .imePadding(),
+                color = MaterialTheme.colorScheme.surface,
+                shadowElevation = 0.dp
+            ) {
+                CommentComposer(
+                    ui = commentsUi,
+                    text = commentText,
+                    onTextChange = { commentText = it },
+                    sending = isSendingComment,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    activePage = activePage,
+                    onSend = {
+                        val text = commentText.trim()
+                        if (text.isNotBlank() && !isSendingComment) {
+                            isSendingComment = true
+                            coroutineScope.launch {
+                                try {
+                                    if (sendCommentFrom(repository, currentPost.id, text, commentsUi, screenContext)) {
+                                        commentText = ""
+                                        kotlinx.coroutines.delay(250)
+                                        try { listState.animateScrollToItem(1) } catch (_: Throwable) {}
+                                    }
+                                } finally { isSendingComment = false }
+                            }
+                        }
+                    }
+                )
+            }
+        }
+    ) { paddingValues ->
+        LazyColumn(
+            state = listState,
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(paddingValues),
+            contentPadding = PaddingValues(bottom = 16.dp)
+        ) {
+            item {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp)
+                ) {
+                    // Author Header
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        val avatarUrl = com.example.ui.components.rememberAuthorAvatar(currentPost.authorId, currentPost.authorAvatar, currentPost.isPagePost)
+                        // Same live lookup as the avatar just above - the name/contentDescription
+                        // were still reading the stale, post-time snapshot.
+                        val authorNameLive = com.example.ui.components.rememberAuthorName(currentPost.authorId, currentPost.authorName, currentPost.isPagePost)
+                        AsyncImage(
+                            model = remember(avatarUrl) {
+                                if (avatarUrl.isBlank()) com.example.R.drawable.default_avatar else Base64ImageHelper.resolveImageModel(avatarUrl, 200)
+                            },
+                            contentDescription = authorNameLive,
+                            modifier = Modifier
+                                .size(46.dp)
+                                .clip(CircleShape),
+                            contentScale = ContentScale.Crop
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(
+                                    text = authorNameLive,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 15.sp,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                if (com.example.ui.components.rememberAuthorVerified(currentPost.authorId, currentPost.isPagePost)) Icon(
+                                    imageVector = Icons.Default.CheckCircle,
+                                    contentDescription = "Verified",
+                                    tint = SalogGreen,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                            }
+                            Text(
+                                text = "@${currentPost.authorUsername}",
+                                fontSize = 12.5.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    // Content
+                    Text(
+                        text = currentPost.content,
+                        fontSize = 16.sp,
+                        lineHeight = 24.sp,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    // Media (Video Player vs Photo Collage)
+                    if (mediaUrls.isNotEmpty()) {
+                        val isVideo = currentPost.mediaType.equals("VIDEO", ignoreCase = true) ||
+                                mediaUrls.any { url ->
+                                    url.endsWith(".mp4", ignoreCase = true) ||
+                                            url.endsWith(".webm", ignoreCase = true) ||
+                                            url.contains("video", ignoreCase = true) ||
+                                            url.contains("stream", ignoreCase = true)
+                                }
+
+                        if (isVideo) {
+                            HomeVideoPlayerContainer(
+                                post = currentPost,
+                                videoUrl = mediaUrls.first(),
+                                onFullscreenClick = { fullscreenMediaUrl = mediaUrls.first() },
+                                onVideoClick = { fullscreenMediaUrl = mediaUrls.first() }
+                            )
+                        } else {
+                            AdaptiveMediaCollage(
+                                photos = mediaUrls,
+                                onPhotoClick = { tappedIndex -> galleryStartIndex = tappedIndex }
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(14.dp))
+                    }
+
+                    // Engagement Row
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                            IconButton(onClick = {
+                                coroutineScope.launch { repository.toggleLikePost(currentPost) }
+                            }) {
+                                Icon(
+                                    imageVector = if (currentPost.isLiked) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                                    contentDescription = "Like",
+                                    tint = if (currentPost.isLiked) SalogRed else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Text(
+                                text = "${currentPost.likesCount} likes",
+                                fontSize = 13.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+
+                    }
+
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))
+
+                    Text(
+                        text = "Comments ($visibleCommentCount)",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 15.sp,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+            }
+
+            if (comments.isEmpty()) {
+                item {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(120.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "No comments yet. Start the conversation!",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 13.sp
+                        )
+                    }
+                }
+            } else {
+                commentThreadItems(
+                    threads = commentThreads,
+                    ui = commentsUi,
+                    likedIds = likedCommentIds,
+                    myId = currentUserId,
+                    isPostOwner = isAuthor,
+                    onLike = { c -> coroutineScope.launch { repository.toggleCommentLike(c) } },
+                    horizontalPad = 16.dp,
+                    verticalPad = 6.dp
+                )
+            }
+        }
+    }
+
+    DeleteCommentDialog(commentsUi, replyCount = commentsUi.pendingDelete?.let { d -> comments.count { it.parentId == d.id } } ?: 0) { c ->
+        coroutineScope.launch { repository.deleteComment(c) }
+    }
+
+    // Photos: one swipeable gallery that starts at the tapped photo
+    galleryStartIndex?.let { startIndex ->
+        com.example.ui.components.FullscreenGalleryDialog(
+            photos = mediaUrls,
+            initialIndex = startIndex,
+            onDismiss = { galleryStartIndex = null }
+        )
+    }
+
+    // Fullscreen media (Video vs Photo)
+    fullscreenMediaUrl?.let { url ->
+        val isVideoUrl = currentPost.mediaType.equals("VIDEO", ignoreCase = true) ||
+                url.endsWith(".mp4", ignoreCase = true) ||
+                url.contains("video", ignoreCase = true)
+        if (isVideoUrl) {
+            FullscreenVideoPlayerDialog(
+                post = currentPost,
+                videoUrl = url,
+                onDismiss = { fullscreenMediaUrl = null }
+            )
+        } else {
+            FullscreenImageViewer(imageUrl = url, onDismiss = { fullscreenMediaUrl = null })
+        }
+    }
+
+    // Author-Only Edit Dialog
+    if (showEditDialog && isAuthor) {
+        var editContent by remember(currentPost.id) { mutableStateOf(currentPost.content) }
+        AlertDialog(
+            onDismissRequest = { showEditDialog = false },
+            title = { Text("Edit Post") },
+            text = {
+                OutlinedTextField(
+                    value = editContent,
+                    onValueChange = { editContent = it },
+                    label = { Text("Content") },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 100.dp)
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        if (!OwnershipUtils.isPostOwner(currentPost, currentUser, managedPageIds)) {
+                            showEditDialog = false
+                            coroutineScope.launch {
+                                snackbarHostState.showSnackbar("Security Alert: Unauthorized to edit this post.")
+                            }
+                            return@Button
+                        }
+                        coroutineScope.launch {
+                            val success = repository.updatePost(currentPost.copy(content = editContent.trim()))
+                            showEditDialog = false
+                            if (success) {
+                                snackbarHostState.showSnackbar("Post updated successfully!")
+                            } else {
+                                snackbarHostState.showSnackbar("Unauthorized to update post.")
+                            }
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = com.example.ui.theme.ColorTheme.primary, contentColor = com.example.ui.theme.ColorTheme.onPrimary)
+                ) {
+                    Text("Save Changes")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showEditDialog = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
+    // Author-Only Delete Dialog
+    if (showDeleteConfirmDialog && isAuthor) {
+        AlertDialog(
+            onDismissRequest = { showDeleteConfirmDialog = false },
+            title = { Text("Delete Post?") },
+            text = { Text("Are you sure you want to permanently delete this post? This action cannot be undone.") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showDeleteConfirmDialog = false
+                        if (!OwnershipUtils.isPostOwner(currentPost, currentUser, managedPageIds)) {
+                            coroutineScope.launch {
+                                snackbarHostState.showSnackbar("Security Alert: Unauthorized to delete this post.")
+                            }
+                            return@Button
+                        }
+                        coroutineScope.launch {
+                            val success = repository.deletePost(currentPost.id)
+                            if (success) {
+                                onBack()
+                            } else {
+                                snackbarHostState.showSnackbar("Unauthorized to delete post.")
+                            }
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                ) {
+                    Text("Delete", color = Color.White)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteConfirmDialog = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+}

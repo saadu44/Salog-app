@@ -1,0 +1,1080 @@
+package com.example.ui.marketplace
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items as gridItems
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import com.example.data.model.Order
+import com.example.data.model.Product
+import com.example.data.model.hasVariants
+import com.example.data.repository.SalogRepository
+import com.example.util.CurrencyUtils
+import kotlinx.coroutines.launch
+
+// ── Design System Color Constants for Modern Light Marketplace ──────────────
+private val LightMarketplaceBg = Color(0xFFF9FAFB)        // Gray 50 screen canvas
+private val CardBg = Color.White                          // Crisp solid white
+private val CardBorderColor = Color(0xFFE5E7EB)            // Gray 200 border
+private val Slate900 = Color(0xFF1C1E21)                   // Primary text
+private val Slate600 = Color(0xFF4B5563)                   // Secondary text & metadata
+private val Slate400 = Color(0xFF9CA3AF)                   // Subtle icons & hints
+private val Slate100 = Color(0xFFF1F5F9)                   // Container wash
+private val SalogPurple = Color(0xFF6D28D9)
+private val SalogPurpleSoft = Color(0xFFF3F4F6)
+private val EmeraldGreen = Color(0xFF059669)               // Vibrant Emerald Green
+private val EmeraldGreenBg = Color(0xFFECFDF5)             // Soft Emerald Background
+private val EmeraldGreenBorder = Color(0xFFA7F3D0)         // Subtle Emerald Border
+
+@Composable
+fun MarketplaceScreen(
+    repository: SalogRepository,
+    onProductClick: (String) -> Unit,
+    onOpenSellerDashboard: () -> Unit,
+    onOpenWallet: () -> Unit = {},
+    onOpenOrderCenter: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val coroutineScope = rememberCoroutineScope()
+    // A first page of products (see SalogRepository.productsFeed); MarketplaceGridTab below asks
+    // for more as the person scrolls near the bottom of the grid.
+    val allProducts by repository.productsFeed.collectAsState(initial = emptyList())
+    val canLoadMoreProducts by repository.canLoadMoreProducts.collectAsState()
+    // Unlimited, just to name every category that exists as a filter pill — even one not yet
+    // loaded into the paginated grid above.
+    val everyProduct by repository.allProducts.collectAsState(initial = emptyList())
+
+    var activeTab by remember { mutableIntStateOf(0) }
+    var searchQuery by remember { mutableStateOf("") }
+    var selectedCategory by remember { mutableStateOf("All") }
+    var selectedShopFilter by remember { mutableStateOf("All Shops") }
+
+    var checkoutProduct by remember { mutableStateOf<Product?>(null) }
+    var confirmedOrder by remember { mutableStateOf<Order?>(null) }
+
+    // Categories come from the products that really exist (most products first), so every pill shows something
+    val categories = remember(everyProduct) {
+        listOf("All") + everyProduct.map { it.category.trim() }.filter { it.isNotBlank() }
+            .groupingBy { it.lowercase() }.eachCount().entries.sortedByDescending { it.value }
+            .mapNotNull { e -> everyProduct.firstOrNull { it.category.trim().lowercase() == e.key }?.category?.trim() }
+    }
+    var myUid by remember { mutableStateOf("") }
+    LaunchedEffect(Unit) { myUid = try { repository.getCurrentUserId() } catch (_: Throwable) { "" } }
+    val shopFilters = listOf("All Shops", "Personal Shops", "Page Brands")
+
+    // Pages this person owns or is on the team of (owner/admin/editor) - a Page's product now
+    // always carries the OWNER's uid as sellerId (see ProductUploadDialog/AddEditProductDialog),
+    // so a bare "sellerId == myUid" check no longer recognizes a team member's own page listing
+    // as "mine". Without this, an admin or editor could tap "Buy Now" on their own page's product
+    // right here (the server still refuses the purchase - see /api/orders/initialize - but the
+    // button should already be disabled instead of letting them fill in an address first).
+    LaunchedEffect(Unit) { repository.ensurePagesSync() }
+    val allPagesForMine by repository.allPages.collectAsState(initial = emptyList())
+    val myTeamPageIdsForMine by produceState(emptyList<String>(), myUid) {
+        value = if (myUid.isBlank()) emptyList() else com.example.data.pages.PageService.teamPageIds(myUid)
+    }
+    val myPageIds = remember(allPagesForMine, myUid, myTeamPageIdsForMine) {
+        if (myUid.isBlank()) emptySet()
+        else allPagesForMine.filter { it.ownerId == myUid || it.id in myTeamPageIdsForMine }.map { it.id }.toSet()
+    }
+
+    val blockedPeople by com.example.data.groups.BlockList.ids.collectAsState()
+    LaunchedEffect(myUid) { if (myUid.isNotBlank()) com.example.data.groups.BlockList.load(myUid) }
+    val serverScores by repository.serverProductScores.collectAsState()
+    // Same local, on-device interest signal (by category) that already drives Home's "For You"
+    // feed — now also nudged by SalogRepository.trackProductView whenever someone opens a product.
+    val userInterests by repository.userInterestsFlow.collectAsState()
+    LaunchedEffect(Unit) { repository.refreshServerProductFeed() }
+
+    val filteredProducts = remember(allProducts, everyProduct, searchQuery, selectedCategory, selectedShopFilter, serverScores, userInterests, blockedPeople) {
+        // Searching or filtering to one category is explicit intent to find something specific, so
+        // it looks across everything synced to the phone, not just the paginated browse window —
+        // otherwise picking a category pill for something not yet paginated in would show nothing.
+        val source = if (searchQuery.isNotBlank() || selectedCategory != "All") everyProduct else allProducts
+        val matching = source.filter { product ->
+            if (product.sellerId in blockedPeople) return@filter false   // people I blocked do not show up
+            val matchesSearch = searchQuery.isBlank() ||
+                    product.title.contains(searchQuery, ignoreCase = true) ||
+                    (product.description?.contains(searchQuery, ignoreCase = true) ?: false) ||
+                    (product.sellerName?.contains(searchQuery, ignoreCase = true) ?: false)
+
+            val matchesCategory = selectedCategory == "All" ||
+                    product.category.equals(selectedCategory, ignoreCase = true)
+
+            val matchesShopFilter = when (selectedShopFilter) {
+                "Personal Shops" -> !product.isPageShop
+                "Page Brands" -> product.isPageShop
+                else -> true
+            }
+
+            matchesSearch && matchesCategory && matchesShopFilter
+        }
+
+        if (searchQuery.isNotBlank()) {
+            matching   // searching for something specific: stay relevance/recency-ordered, not reshuffled
+        } else {
+            // Products the server has already picked for this person keep leading, in its order
+            // (the proven "picked for this person first" behaviour, unchanged). Everything else —
+            // which otherwise sits in plain newest-first order, where one seller's bulk upload can
+            // put many of the same category back-to-back — is spread so the same category never
+            // shows twice in a row, leaning toward categories this person actually looks at.
+            val (scored, unscored) = matching.partition { serverScores.containsKey(it.id) }
+            val rankedScored = scored.sortedByDescending { serverScores[it.id] ?: 0.0 }
+            rankedScored + interleaveByCategory(unscored, userInterests)
+        }
+    }
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(LightMarketplaceBg)
+    ) {
+        run {
+            MarketplaceGridTab(
+                repository = repository,
+                filteredProducts = filteredProducts,
+                searchQuery = searchQuery,
+                onSearchChange = { searchQuery = it },
+                selectedCategory = selectedCategory,
+                onCategoryChange = { selectedCategory = it },
+                selectedShopFilter = selectedShopFilter,
+                onShopFilterChange = { selectedShopFilter = it },
+                categories = categories,
+                shopFilters = shopFilters,
+                onOpenOrderCenter = onOpenOrderCenter,
+                onOpenSellerDashboard = onOpenSellerDashboard,
+                onOpenWallet = onOpenWallet,
+                onProductClick = onProductClick,
+                // A product with Size/Color/etc options has no picker here - send that one to its
+                // own page (which has the picker) instead of opening a bare 1-tap checkout for it.
+                onBuyNow = { if (it.hasVariants) onProductClick(it.id) else checkoutProduct = it },
+                myUid = myUid,
+                myPageIds = myPageIds,
+                activeTab = activeTab,
+                onTabChange = { activeTab = it },
+                canLoadMore = canLoadMoreProducts,
+                onLoadMore = { coroutineScope.launch { repository.loadMoreProducts() } }
+            )
+        }
+
+        // Checkout Sheet
+        checkoutProduct?.let { prod ->
+            CheckoutSheet(
+                product = prod,
+                quantity = 1,
+                repository = repository,
+                onDismiss = { checkoutProduct = null },
+                onSuccess = { order ->
+                    checkoutProduct = null
+                    confirmedOrder = order
+                }
+            )
+        }
+
+        // Escrow Success Dialog
+        confirmedOrder?.let { order ->
+            EscrowSuccessDialog(
+                order = order,
+                onDismiss = { confirmedOrder = null },
+                onTrackOrder = {
+                    confirmedOrder = null
+                    onOpenOrderCenter()
+                }
+            )
+        }
+    }
+}
+
+// ============================================================================
+// MARKETPLACE GRID TAB
+// ============================================================================
+
+@Composable
+private fun MarketplaceGridTab(
+    repository: SalogRepository,
+    filteredProducts: List<Product>,
+    searchQuery: String,
+    onSearchChange: (String) -> Unit,
+    selectedCategory: String,
+    onCategoryChange: (String) -> Unit,
+    selectedShopFilter: String,
+    onShopFilterChange: (String) -> Unit,
+    categories: List<String>,
+    shopFilters: List<String>,
+    onOpenOrderCenter: () -> Unit,
+    onOpenSellerDashboard: () -> Unit,
+    onOpenWallet: () -> Unit,
+    onProductClick: (String) -> Unit,
+    onBuyNow: (Product) -> Unit,
+    myUid: String = "",
+    myPageIds: Set<String> = emptySet(),
+    activeTab: Int,
+    onTabChange: (Int) -> Unit,
+    canLoadMore: Boolean = false,
+    onLoadMore: () -> Unit = {}
+) {
+    var showSupport by remember { mutableStateOf(false) }
+    if (showSupport) com.example.ui.support.SupportCenterDialog(repository = repository, onDismiss = { showSupport = false })
+
+    val gridState = rememberLazyGridState()
+    // Asks for the next page of products once the person has scrolled within a few rows of the
+    // bottom of what's loaded — the same "near the end" trigger Home's feed uses.
+    val shouldLoadMore by remember {
+        derivedStateOf {
+            val lastVisibleIndex = gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+            val totalCount = gridState.layoutInfo.totalItemsCount
+            canLoadMore && totalCount > 4 && lastVisibleIndex >= totalCount - 7
+        }
+    }
+    LaunchedEffect(shouldLoadMore, filteredProducts.size) {
+        if (shouldLoadMore) onLoadMore()
+    }
+
+    LazyVerticalGrid(
+        state = gridState,
+        columns = GridCells.Fixed(2),
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 2.dp, end = 2.dp, top = 10.dp, bottom = 100.dp),
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        item(span = { GridItemSpan(2) }) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                // ── Search Bar ────────────────────────────────────────
+                MarketplaceSearchBar(
+                    searchQuery = searchQuery,
+                    onSearchChange = onSearchChange,
+                    onSupportClick = { showSupport = true }
+                )
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                // ── Quick Action Cards ────────────────────────────────
+                QuickActionCards(
+                    onOpenOrderCenter = onOpenOrderCenter,
+                    onOpenWallet = onOpenWallet,
+                    onOpenSellerDashboard = onOpenSellerDashboard
+                )
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                // ── Trust line (one short line, not a big banner) ─────
+                EscrowBanner()
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                // ── Category Pills ────────────────────────────────────
+                CategoryPills(
+                    categories = categories,
+                    selectedCategory = selectedCategory,
+                    onCategoryChange = onCategoryChange
+                )
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                // ── Section header: count + "Show: All shops" menu ────
+                MarketplaceHeader(
+                    productCount = filteredProducts.size,
+                    shopFilters = shopFilters,
+                    selectedShopFilter = selectedShopFilter,
+                    onShopFilterChange = onShopFilterChange
+                )
+
+                Spacer(modifier = Modifier.height(4.dp))
+            }
+        }
+
+        // ── Product Grid ──────────────────────────────────────────
+        if (filteredProducts.isEmpty()) {
+            item(span = { GridItemSpan(2) }) {
+                EmptyMarketplaceState(searchQuery = searchQuery)
+            }
+        } else {
+            gridItems(filteredProducts.distinctBy { it.id }, key = { it.id }) { product ->
+                ModernProductCard(
+                    product = product,
+                    onClick = { onProductClick(product.id) },
+                    onBuyNow = { onBuyNow(product) },
+                    isMine = myUid.isNotBlank() && (product.sellerId == myUid ||
+                            (product.isPageShop && product.pageId != null && myPageIds.contains(product.pageId)))
+                )
+            }
+            if (canLoadMore) {
+                item(span = { GridItemSpan(2) }) {
+                    Box(modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp, color = SalogPurple)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Spreads a product list so the same category never shows twice in a row, leaning toward
+ * categories this phone has noticed the person actually look at (userInterests — the same
+ * on-device signal behind Home's "For You" feed, now also nudged by viewing a product; see
+ * SalogRepository.trackProductView). Used for whichever part of the Marketplace grid the server
+ * hasn't already picked a spot for — plain newest-first order there meant one seller's bulk
+ * upload could put many items of the same category back-to-back, which read as repetitive.
+ * Recency is still roughly respected: this only reaches a few items ahead to pick the better one,
+ * it does not re-sort the whole list by interest.
+ */
+private fun interleaveByCategory(products: List<Product>, userInterests: Map<String, Double>): List<Product> {
+    if (products.size <= 2) return products
+    val remaining = ArrayDeque(products)
+    val result = ArrayList<Product>(products.size)
+    var lastCategory: String? = null
+    while (remaining.isNotEmpty()) {
+        val window = remaining.take(6)
+        val pick = window.filter { it.category.trim().lowercase() != lastCategory }
+            .maxByOrNull { userInterests[it.category.trim().lowercase()] ?: 1.0 }
+            ?: window.first()
+        remaining.remove(pick)
+        result.add(pick)
+        lastCategory = pick.category.trim().lowercase()
+    }
+    return result
+}
+
+// ============================================================================
+// REUSABLE UI COMPONENTS (MODERN LIGHT THEME)
+// ============================================================================
+
+
+
+@Composable
+private fun MarketplaceSearchBar(
+    searchQuery: String,
+    onSearchChange: (String) -> Unit,
+    onSupportClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        // Search Field
+        Surface(
+            modifier = Modifier
+                .weight(1f)
+                .height(48.dp)
+                .shadow(1.dp, RoundedCornerShape(14.dp), spotColor = Color.Black.copy(alpha = 0.05f)),
+            shape = RoundedCornerShape(14.dp),
+            color = CardBg,
+            border = BorderStroke(1.dp, CardBorderColor)
+        ) {
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = onSearchChange,
+                placeholder = {
+                    Text(
+                        "Search products or shops",
+                        color = Slate400,
+                        fontSize = 13.sp
+                    )
+                },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Default.Search,
+                        contentDescription = "Search",
+                        tint = SalogPurple,
+                        modifier = Modifier.size(20.dp)
+                    )
+                },
+                trailingIcon = {
+                    AnimatedVisibility(
+                        visible = searchQuery.isNotEmpty(),
+                        enter = fadeIn() + scaleIn(),
+                        exit = fadeOut() + scaleOut()
+                    ) {
+                        IconButton(onClick = { onSearchChange("") }) {
+                            Icon(
+                                imageVector = Icons.Default.Clear,
+                                contentDescription = "Clear",
+                                tint = Slate600,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                },
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedTextColor = Slate900,
+                    unfocusedTextColor = Slate900,
+                    focusedBorderColor = Color.Transparent,
+                    unfocusedBorderColor = Color.Transparent,
+                    focusedContainerColor = Color.Transparent,
+                    unfocusedContainerColor = Color.Transparent
+                ),
+                singleLine = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("marketplace_search_input")
+            )
+        }
+
+        // Help and support (always visible)
+        Surface(
+            modifier = Modifier
+                .size(48.dp)
+                .shadow(1.dp, RoundedCornerShape(14.dp), spotColor = Color.Black.copy(alpha = 0.05f))
+                .clickable(onClick = onSupportClick)
+                .testTag("btn_open_support"),
+            shape = RoundedCornerShape(14.dp),
+            color = CardBg,
+            border = BorderStroke(1.dp, CardBorderColor)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = Icons.Outlined.SupportAgent,
+                    contentDescription = "Help and support",
+                    tint = Slate600,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun QuickActionCards(
+    onOpenOrderCenter: () -> Unit,
+    onOpenWallet: () -> Unit,
+    onOpenSellerDashboard: () -> Unit
+) {
+    // One row, three clear doors: what I bought, my money, what I sell.
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        QuickActionCard(
+            icon = Icons.Default.ReceiptLong,
+            iconTint = EmeraldGreen,
+            iconBg = EmeraldGreenBg,
+            title = "My orders",
+            subtitle = "What I bought",
+            onClick = onOpenOrderCenter,
+            testTag = "btn_order_center",
+            modifier = Modifier.weight(1f)
+        )
+        QuickActionCard(
+            icon = Icons.Default.AccountBalanceWallet,
+            iconTint = Color(0xFFB45309),
+            iconBg = Color(0xFFFEF3C7),
+            title = "Wallet",
+            subtitle = "Money & payout",
+            onClick = onOpenWallet,
+            testTag = "btn_wallet",
+            modifier = Modifier.weight(1f)
+        )
+        QuickActionCard(
+            icon = Icons.Default.Storefront,
+            iconTint = SalogPurple,
+            iconBg = SalogPurpleSoft,
+            title = "Sell",
+            subtitle = "My shop",
+            onClick = onOpenSellerDashboard,
+            testTag = "btn_seller_dashboard",
+            modifier = Modifier.weight(1f)
+        )
+    }
+}
+
+@Composable
+private fun QuickActionCard(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    iconTint: Color,
+    iconBg: Color,
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit,
+    testTag: String,
+    modifier: Modifier = Modifier
+) {
+    Card(
+        modifier = modifier
+            .clickable(onClick = onClick)
+            .shadow(1.dp, RoundedCornerShape(16.dp), spotColor = Color.Black.copy(alpha = 0.04f))
+            .testTag(testTag),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = CardBg),
+        border = BorderStroke(1.dp, CardBorderColor)
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 7.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+            Box(
+                modifier = Modifier.size(26.dp).clip(CircleShape).background(iconBg),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(imageVector = icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(15.dp))
+            }
+            Text(text = title, color = Slate900, fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1)
+        }
+    }
+}
+
+// ============================================================================
+// ESCROW BANNER (SECURED BY PAYSTACK & SALOG NGN ESCROW)
+// ============================================================================
+
+@Composable
+private fun EscrowBanner() {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Icon(imageVector = Icons.Default.Lock, contentDescription = null, tint = EmeraldGreen, modifier = Modifier.size(14.dp))
+        Text(
+            text = "Your money is protected by Salog Buyer Protection until you confirm delivery.",
+            color = Slate600,
+            fontSize = 11.5.sp,
+            lineHeight = 15.sp
+        )
+    }
+}
+
+// ============================================================================
+// CATEGORY PILLS (CLEAN LIGHT THEME)
+// ============================================================================
+
+@Composable
+private fun CategoryPills(
+    categories: List<String>,
+    selectedCategory: String,
+    onCategoryChange: (String) -> Unit
+) {
+    LazyRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        contentPadding = PaddingValues(horizontal = 2.dp)
+    ) {
+        items(categories.distinct(), key = { it }) { cat ->
+            val isSelected = selectedCategory == cat
+            val bgColor by animateColorAsState(
+                targetValue = if (isSelected) com.example.ui.theme.ColorTheme.primary else CardBg,
+                animationSpec = tween(200),
+                label = "cat_bg"
+            )
+            val contentColor by animateColorAsState(
+                targetValue = if (isSelected) com.example.ui.theme.ColorTheme.onPrimary else Slate600,
+                animationSpec = tween(200),
+                label = "cat_content"
+            )
+
+            Surface(
+                shape = RoundedCornerShape(22.dp),
+                color = bgColor,
+                border = BorderStroke(
+                    1.dp,
+                    if (isSelected) SalogPurple else CardBorderColor
+                ),
+                shadowElevation = 0.dp,
+                modifier = Modifier
+                    .clickable { onCategoryChange(cat) }
+                    .testTag("filter_cat_$cat")
+            ) {
+                Text(
+                    text = cat,
+                    color = contentColor,
+                    fontSize = 11.sp,
+                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                )
+            }
+        }
+    }
+}
+
+
+// ============================================================================
+// MARKETPLACE HEADER (WITH SYNC PILL & COUNT BADGE)
+// ============================================================================
+
+@Composable
+private fun MarketplaceHeader(
+    productCount: Int,
+    shopFilters: List<String>,
+    selectedShopFilter: String,
+    onShopFilterChange: (String) -> Unit
+) {
+    var menuOpen by remember { mutableStateOf(false) }
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Column {
+            Text(text = "Marketplace", color = Slate900, fontWeight = FontWeight.ExtraBold, fontSize = 18.sp)
+            Text(text = if (productCount == 1) "1 item" else "$productCount items", color = Slate600, fontSize = 11.5.sp)
+        }
+        if (shopFilters.size > 1) Box {
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = SalogPurpleSoft,
+                border = BorderStroke(1.dp, SalogPurple.copy(alpha = 0.2f)),
+                modifier = Modifier.clickable { menuOpen = true }.testTag("filter_shop_menu")
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    modifier = Modifier.padding(start = 12.dp, end = 6.dp, top = 6.dp, bottom = 6.dp)
+                ) {
+                    Text(text = selectedShopFilter, color = SalogPurple, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Icon(Icons.Default.ArrowDropDown, null, tint = SalogPurple, modifier = Modifier.size(18.dp))
+                }
+            }
+            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                shopFilters.forEach { f ->
+                    DropdownMenuItem(
+                        text = { Text(f, fontWeight = if (f == selectedShopFilter) FontWeight.Bold else FontWeight.Normal) },
+                        onClick = { menuOpen = false; onShopFilterChange(f) }
+                    )
+                }
+            }
+        }
+    }
+}
+
+// ============================================================================
+// EMPTY STATE
+// ============================================================================
+
+@Composable
+private fun EmptyMarketplaceState(searchQuery: String) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 60.dp, horizontal = 24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Surface(
+            shape = CircleShape,
+            color = SalogPurpleSoft,
+            modifier = Modifier.size(72.dp)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = Icons.Outlined.SearchOff,
+                    contentDescription = null,
+                    tint = SalogPurple,
+                    modifier = Modifier.size(34.dp)
+                )
+            }
+        }
+        Text(
+            text = if (searchQuery.isBlank()) "No Products Yet" else "No Results Found",
+            fontSize = 17.sp,
+            fontWeight = FontWeight.Bold,
+            color = Slate900
+        )
+        Text(
+            text = if (searchQuery.isBlank())
+                "Products will appear here once sellers list them."
+            else
+                "Try adjusting your search query or filters.",
+            fontSize = 13.sp,
+            color = Slate600
+        )
+    }
+}
+
+// ============================================================================
+// REFINED PRODUCT CARD UI (MODERN LIGHT THEME & NAIRA PRICING)
+// ============================================================================
+
+@Composable
+fun ModernProductCard(
+    product: Product,
+    onClick: () -> Unit,
+    onBuyNow: () -> Unit,
+    isMine: Boolean = false
+) {
+    val context = LocalContext.current
+
+    val firstImageUrl = remember(product.imageUrlsJson) {
+        com.example.util.Base64ImageHelper.parseMediaUrls(product.imageUrlsJson).firstOrNull() ?: ""
+    }
+
+    val imageModel = remember(firstImageUrl) {
+        if (firstImageUrl.isBlank()) {
+            ""
+        } else {
+            com.example.util.Base64ImageHelper.resolveImageModel(firstImageUrl, 500)
+        }
+    }
+
+    // Prominent price in Nigerian Naira
+    val formattedNgnPrice = remember(product.priceNgn) {
+        CurrencyUtils.formatNgn(product.priceNgn)
+    }
+
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .shadow(2.dp, RoundedCornerShape(16.dp), spotColor = Color.Black.copy(alpha = 0.05f))
+            .testTag("product_card_${product.id}"),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = CardBg),
+        border = BorderStroke(1.dp, CardBorderColor)
+    ) {
+        Column {
+            // Image Section
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(0.95f)
+                    .background(Slate100)
+            ) {
+                if (imageModel == "") {
+                    // No picture yet: a calm placeholder instead of an empty grey box
+                    Icon(Icons.Outlined.Image, contentDescription = null, tint = Slate400, modifier = Modifier.align(Alignment.Center).size(36.dp))
+                } else AsyncImage(
+                    model = ImageRequest.Builder(context)
+                        .data(imageModel)
+                        .crossfade(true)
+                        .build(),
+                    contentDescription = product.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+                if (product.stock <= 0) Box(
+                    modifier = Modifier.fillMaxSize().background(Color.White.copy(alpha = 0.6f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Surface(color = Slate900, shape = RoundedCornerShape(8.dp)) {
+                        Text("Sold out", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp))
+                    }
+                }
+                if (product.videoUrl.isNotBlank()) Surface(
+                    color = Color.Black.copy(alpha = 0.6f),
+                    shape = RoundedCornerShape(topEnd = 10.dp, bottomStart = 0.dp),
+                    modifier = Modifier.align(Alignment.BottomStart)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp), modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
+                        Icon(Icons.Default.PlayArrow, null, tint = Color.White, modifier = Modifier.size(13.dp))
+                        Text("Video", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+
+                // Brand / Verified Store Badge
+                if (product.isPageShop) {
+                    Surface(
+                        color = SalogPurple,
+                        shape = RoundedCornerShape(topStart = 16.dp, bottomEnd = 12.dp),
+                        modifier = Modifier.align(Alignment.TopStart)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Storefront,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(11.dp)
+                            )
+                            Text(
+                                text = "PAGE SHOP",
+                                color = Color.White,
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+
+                // Naira Price Badge (Prominent overlay)
+                Surface(
+                    color = Color.White.copy(alpha = 0.90f),
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(0.8.dp, Color(0xFFDDE6EE)),
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp)
+                ) {
+                    Text(
+                        text = formattedNgnPrice,
+                        color = Slate900,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 12.sp,
+                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp)
+                    )
+                }
+            }
+
+            // Info Section
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = product.title,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Slate900,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    lineHeight = 16.sp
+                )
+
+                // Store & Stock Indicators
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    // A listing only stores the seller's name as it was the day it was posted
+                    // (see AuthorAvatarCache's doc comment) - look up their current name instead,
+                    // same live-refresh already used on the product detail screen and on posts.
+                    val liveSellerName = if (product.isPageShop) com.example.ui.components.rememberAuthorName(product.pageId.orEmpty(), product.pageName ?: product.sellerName.orEmpty(), true)
+                        else com.example.ui.components.rememberAuthorName(product.sellerId, product.sellerName.orEmpty())
+                    if (liveSellerName.isNotBlank()) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                            modifier = Modifier.weight(1f, fill = false)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Storefront,
+                                contentDescription = null,
+                                tint = Slate600,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text(
+                                text = liveSellerName,
+                                fontSize = 12.5.sp,
+                                color = Slate600,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+
+                    // Stock indicator
+                    if (product.stock in 1..5) {
+                        Text(
+                            text = "${product.stock} left",
+                            fontSize = 10.sp,
+                            color = Color(0xFFDC2626),
+                            fontWeight = FontWeight.Bold
+                        )
+                    } else if (product.stock > 5) {
+                        Text(
+                            text = "In Stock",
+                            fontSize = 10.sp,
+                            color = EmeraldGreen,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(1.dp))
+
+                // High-Visibility "Buy Now" Button
+                Button(
+                    onClick = onBuyNow,
+                    enabled = product.stock > 0 && !isMine,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(32.dp)
+                        .testTag("btn_buy_now_${product.id}"),
+                    shape = RoundedCornerShape(10.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = com.example.ui.theme.ColorTheme.primary,
+                        contentColor = com.example.ui.theme.ColorTheme.onPrimary
+                    ),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Bolt,
+                        contentDescription = null,
+                        tint = com.example.ui.theme.ColorTheme.onPrimary,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = if (isMine) "Your product" else if (product.stock > 0) "Buy Now" else "Sold out",
+                        color = if (product.stock > 0 && !isMine) com.example.ui.theme.ColorTheme.onPrimary else Slate600,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
+    }
+}
+
+// ============================================================================
+// ESCROW SUCCESS CONFIRMATION DIALOG (MODERN LIGHT & NGN ESCROW VAULT)
+// ============================================================================
+
+@Composable
+private fun EscrowSuccessDialog(
+    order: Order,
+    onDismiss: () -> Unit,
+    onTrackOrder: () -> Unit
+) {
+    val formattedNgnTotal = remember(order.totalNgn) {
+        CurrencyUtils.formatNgn(order.totalNgn)
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = CardBg,
+        titleContentColor = Slate900,
+        shape = RoundedCornerShape(20.dp),
+        icon = {
+            Box(
+                modifier = Modifier
+                    .size(56.dp)
+                    .clip(CircleShape)
+                    .background(EmeraldGreenBg),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Default.VerifiedUser,
+                    contentDescription = null,
+                    tint = EmeraldGreen,
+                    modifier = Modifier.size(32.dp)
+                )
+            }
+        },
+        title = {
+            Text(
+                text = "Payment Secured in Salog Buyer Protection",
+                fontWeight = FontWeight.Bold,
+                fontSize = 17.sp,
+                color = Slate900
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = "Your payment of $formattedNgnTotal is securely held in the Salog Buyer Protection. Funds are released only when you confirm safe delivery.",
+                    fontSize = 13.sp,
+                    color = Slate600,
+                    lineHeight = 18.sp
+                )
+
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = Slate100,
+                    border = BorderStroke(1.dp, CardBorderColor),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "Order ID:",
+                                fontSize = 11.5.sp,
+                                color = Slate600
+                            )
+                            Text(
+                                text = "#${order.id.takeLast(8).uppercase()}",
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = SalogPurple
+                            )
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "Payment Status:",
+                                fontSize = 11.5.sp,
+                                color = Slate600
+                            )
+                            Text(
+                                text = com.example.data.model.paymentStatusLabel(order.escrowStatus),
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = EmeraldGreen
+                            )
+                        }
+
+                        HorizontalDivider(
+                            modifier = Modifier.padding(vertical = 4.dp),
+                            color = CardBorderColor
+                        )
+
+                        Text(
+                            text = "Merchant will be notified to dispatch your package. Funds remain locked until you confirm receipt.",
+                            fontSize = 11.sp,
+                            color = Slate600,
+                            lineHeight = 15.sp
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = onTrackOrder,
+                colors = ButtonDefaults.buttonColors(containerColor = com.example.ui.theme.ColorTheme.primary, contentColor = com.example.ui.theme.ColorTheme.onPrimary),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.testTag("btn_view_order_in_center")
+            ) {
+                Text("Track in Order Center", fontWeight = FontWeight.Bold, color = com.example.ui.theme.ColorTheme.onPrimary)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Continue Shopping", color = Slate600, fontWeight = FontWeight.Medium)
+            }
+        }
+    )
+}

@@ -1,0 +1,6 @@
+{
+  "name": "Salog",
+  "description": "Production-ready Nigerian Naira multi-vendor marketplace with secure checkout, buyer protection, and vendor payouts.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

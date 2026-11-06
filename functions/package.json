@@ -1,0 +1,17 @@
+{
+  "name": "salog-escrow-server",
+  "description": "Salog Paystack escrow, payout and dispute server (deploy on Render)",
+  "scripts": {
+    "start": "node index.js"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "main": "index.js",
+  "dependencies": {
+    "express": "^4.19.2",
+    "express-rate-limit": "^7.4.0",
+    "firebase-admin": "^14.5.0"
+  },
+  "private": true
+}

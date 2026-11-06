@@ -1,0 +1,799 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===== CONFIG =====
+    function recipientOfferStatuses() { return ['ACCEPTED', 'REJECTED', 'DECLINED', 'COUNTERED']; }
+    function senderOfferStatuses()    { return ['CANCELLED', 'WITHDRAWN']; }
+
+    // ===== HELPERS =====
+    function isSignedIn() {
+      // Only accounts whose e-mail is verified may write (stops fake / bot accounts).
+      return request.auth != null && request.auth.uid != ""
+        && request.auth.token.email_verified == true;
+    }
+    function isUser(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+    // Admin = Firebase custom claim { admin: true } (set only from the server, see functions/index.js).
+    // Deliberately NOT based on an email address or on a field in users/{uid}.
+    function isAdmin() {
+      return isSignedIn() && request.auth.token.get('admin', false) == true;
+    }
+    // A lighter tier than a full ban (setBan() in functions/index.js, which disables sign-in
+    // entirely): the person keeps the whole app - messaging, buying, browsing - they just cannot
+    // start new personal selling while this is on. Set and cleared only by the server (see
+    // POST /api/admin/users/:uid/selling in functions/index.js); never a Page's own selling, which
+    // goes through isPageSellingAllowed/ownerBanned instead.
+    function isSellingDisabled(uid) {
+      return exists(/databases/$(database)/documents/users/$(uid))
+        && get(/databases/$(database)/documents/users/$(uid)).data.get('sellingDisabled', false) == true;
+    }
+    function isConversationMember(convId) {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/conversations/$(convId)) &&
+        request.auth.uid in get(/databases/$(database)/documents/conversations/$(convId)).data.participantIds;
+    }
+    // The other person of a two-person chat, and "did that person block me?" (blocked people cannot start or send into a chat).
+    function otherParty(convId) {
+      return get(/databases/$(database)/documents/conversations/$(convId)).data.participantIds[0] == request.auth.uid
+        ? get(/databases/$(database)/documents/conversations/$(convId)).data.participantIds[1]
+        : get(/databases/$(database)/documents/conversations/$(convId)).data.participantIds[0];
+    }
+    function blockedBy(otherUid) {
+      return exists(/databases/$(database)/documents/users/$(otherUid)/private/blocks)
+        && request.auth.uid in get(/databases/$(database)/documents/users/$(otherUid)/private/blocks).data.get('ids', []);
+    }
+    function isOrderParty(orderId) {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/orders/$(orderId)) &&
+        (get(/databases/$(database)/documents/orders/$(orderId)).data.buyerId == request.auth.uid ||
+         get(/databases/$(database)/documents/orders/$(orderId)).data.sellerId == request.auth.uid);
+    }
+    function isGroupMember(groupId) {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/groups/$(groupId)) &&
+        request.auth.uid in get(/databases/$(database)/documents/groups/$(groupId)).data.memberIds;
+    }
+    function isPostOwnerData(data) {
+      return data.authorId == request.auth.uid
+        || (data.get('isPagePost', false) == true
+            && data.get('pageId', null) != null
+            && exists(/databases/$(database)/documents/pages/$(data.pageId))
+            && (get(/databases/$(database)/documents/pages/$(data.pageId)).data.ownerId == request.auth.uid
+                || request.auth.uid in get(/databases/$(database)/documents/pages/$(data.pageId)).data.get('editorIds', [])
+                || request.auth.uid in get(/databases/$(database)/documents/pages/$(data.pageId)).data.get('adminIds', [])));
+    }
+    // Same "owner, editor or admin" check as isPostOwnerData, for a single pageId rather than a post's
+    // data map. Used so a chat message can only be attributed to (senderPageId) a Page the sender
+    // actually runs - without this, anyone could claim to be messaging as any page on Salog.
+    function isPageTeamMember(pageId) {
+      return pageId != null && exists(/databases/$(database)/documents/pages/$(pageId))
+        && (get(/databases/$(database)/documents/pages/$(pageId)).data.ownerId == request.auth.uid
+            || request.auth.uid in get(/databases/$(database)/documents/pages/$(pageId)).data.get('editorIds', [])
+            || request.auth.uid in get(/databases/$(database)/documents/pages/$(pageId)).data.get('adminIds', []));
+    }
+    // Narrower than isPageTeamMember on purpose: wherever selling or a Page's own orders are
+    // involved, only the owner or an admin may act (never a plain editor) - the app's own
+    // Order Center/Seller Dashboard gate (MainApp.kt's canManagePageBusiness) draws the same
+    // line, and a product's sellerId must always resolve to the Page's real owner (see
+    // /products below) since Pages never get a separate wallet - money only ever flows to the
+    // owner's own vendor_wallets/{sellerId}.
+    // Both functions guard on `!= null` first: a document field that is explicitly Firestore
+    // null (as opposed to simply absent) is a real possibility from client writes, and passing
+    // null into exists()/get()'s path interpolation below would otherwise be a rules evaluation
+    // error rather than a clean "no" - see noPageId() below for why a field can end up null.
+    function isPageOwnerOrAdmin(pageId) {
+      return pageId != null && pageId != '' && exists(/databases/$(database)/documents/pages/$(pageId))
+        && (get(/databases/$(database)/documents/pages/$(pageId)).data.ownerId == request.auth.uid
+            || request.auth.uid in get(/databases/$(database)/documents/pages/$(pageId)).data.get('adminIds', []));
+    }
+    // Same as isPageOwnerOrAdmin, but also false once the page's owner has been banned (setBan() in
+    // functions/index.js sets ownerBanned on every page that person owns, and clears it on unban) -
+    // stops a banned owner's own, still-unbanned team from creating or changing this page's product
+    // listings. Reads the SAME page document isPageOwnerOrAdmin already fetches, so this costs no
+    // extra get(). Deliberately only used below for product create/update, never for delete (the
+    // team may still take a listing down) and never for orders (an order already paid for must
+    // still be shippable, so a buyer who paid before the ban is never left stranded in escrow).
+    function isPageSellingAllowed(pageId) {
+      return isPageOwnerOrAdmin(pageId)
+        && get(/databases/$(database)/documents/pages/$(pageId)).data.get('ownerBanned', false) != true;
+    }
+    // get(key, default) on a data map only falls back to `default` when the key is ABSENT - if
+    // the key is present with value null (which the Firestore client SDK writes verbatim for a
+    // Kotlin/JS null in a map, it does not omit the key), get('pageId', '') returns null, not ''.
+    // Used wherever "this write has no Page attached" must be tested reliably for either
+    // representation (a personal, non-Page product listing).
+    function noPageId(data) {
+      return data.get('pageId', '') == '' || data.get('pageId', null) == null;
+    }
+    // A Page's own DM inbox (pageConversations/{pgConvId}, see below): one thread per visitor,
+    // readable/writable by that visitor OR by anybody who runs the Page - never just one fixed uid,
+    // because several different team members can all be "the Page" in a shared inbox.
+    function pageConvPageId(pgConvId) {
+      return get(/databases/$(database)/documents/pageConversations/$(pgConvId)).data.pageId;
+    }
+    function pageConvVisitorId(pgConvId) {
+      return get(/databases/$(database)/documents/pageConversations/$(pgConvId)).data.visitorId;
+    }
+    function isPageConvMember(pgConvId) {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/pageConversations/$(pgConvId)) &&
+        (request.auth.uid == pageConvVisitorId(pgConvId) || isPageTeamMember(pageConvPageId(pgConvId)));
+    }
+    // Same check as isPageConvMember, but for use directly inside the pageConversations match block
+    // itself (read/update on the conversation doc, not its messages subcollection) - there, `resource`
+    // is already the exact document being evaluated, so this reads resource.data.pageId/visitorId
+    // straight off it instead of re-fetching the very same document via get(/pageConversations/$(pgConvId)).
+    // That self-fetch is what isPageConvMember(pgConvId) above does, which is fine for a plain get()
+    // request, but a LIST query (PageInboxScreen's "all my pageConversations where pageId == X") asks
+    // Firestore to prove the rule holds for every possible matching document, and a function that
+    // re-reads the same candidate document via get() instead of using the resource data Firestore
+    // already has in hand for that evaluation is the one documented way that check can come back
+    // denied for someone who actually does pass it - using resource.data directly here avoids that.
+    function isPageConvMemberDirect() {
+      return isSignedIn() &&
+        (request.auth.uid == resource.data.visitorId || isPageTeamMember(resource.data.pageId));
+    }
+    // Videos live on our Cloudflare R2 bucket, in the uploader's own folder. A post may not point a VIDEO at anything else
+    // (a file path inside the poster's phone, or someone else's video).
+    function videoUrlOk(url) {
+      return url is string
+        && url.matches('https://pub-81475201ec2d4af0a23ab93e7baa6dd4\\.r2\\.dev/videos/' + request.auth.uid + '/[0-9]{6}/[a-f0-9]{32}\\.(mp4|mov|webm|3gp)(\\?r=[0-9]{1,2}\\.[0-9]{1,4})?');
+    }
+    function newVideoPostOk() {
+      return request.resource.data.get('mediaType', 'TEXT') != 'VIDEO'
+        || videoUrlOk(request.resource.data.get('mediaUrlsJson', ''));
+    }
+    function updatedVideoPostOk() {
+      return request.resource.data.get('mediaType', 'TEXT') != 'VIDEO'
+        || (request.resource.data.get('mediaType', 'TEXT') == resource.data.get('mediaType', 'TEXT')
+            && request.resource.data.get('mediaUrlsJson', '') == resource.data.get('mediaUrlsJson', ''))
+        || videoUrlOk(request.resource.data.get('mediaUrlsJson', ''));
+    }
+    function changedKeys() {
+      return request.resource.data.diff(resource.data).affectedKeys();
+    }
+    function touchesPostCounters() {
+      return changedKeys().hasAny(['likesCount', 'commentsCount']);
+    }
+    function likeBumpOk(postId) {
+      return changedKeys().hasOnly(['likesCount']) && (
+        (request.resource.data.likesCount == resource.data.get('likesCount', 0) + 1
+          && !exists(/databases/$(database)/documents/posts/$(postId)/likes/$(request.auth.uid))
+          && existsAfter(/databases/$(database)/documents/posts/$(postId)/likes/$(request.auth.uid)))
+        ||
+        (request.resource.data.likesCount == resource.data.get('likesCount', 0) - 1
+          && request.resource.data.likesCount >= 0
+          && exists(/databases/$(database)/documents/posts/$(postId)/likes/$(request.auth.uid))
+          && !existsAfter(/databases/$(database)/documents/posts/$(postId)/likes/$(request.auth.uid)))
+      );
+    }
+    function followBumpOk(targetId) {
+      return changedKeys().hasOnly(['followersCount']) && (
+        (request.resource.data.followersCount == resource.data.get('followersCount', 0) + 1
+          && !exists(/databases/$(database)/documents/users/$(targetId)/followers/$(request.auth.uid))
+          && existsAfter(/databases/$(database)/documents/users/$(targetId)/followers/$(request.auth.uid)))
+        ||
+        (request.resource.data.followersCount == resource.data.get('followersCount', 0) - 1
+          && request.resource.data.followersCount >= 0
+          && exists(/databases/$(database)/documents/users/$(targetId)/followers/$(request.auth.uid))
+          && !existsAfter(/databases/$(database)/documents/users/$(targetId)/followers/$(request.auth.uid)))
+      );
+    }
+    // ===== USERS =====
+    match /users/{userId} {
+      allow read: if true;
+      allow create: if isUser(userId)
+        && request.resource.data.get('isVerified', false) == false
+        && request.resource.data.get('followersCount', 0) == 0
+        && request.resource.data.get('banned', false) == false
+        && request.resource.data.get('role', 'user') != 'admin'
+        && request.resource.data.get('isAdmin', false) != true;
+      allow update: if
+        (isUser(userId) && !changedKeys().hasAny(['isVerified', 'followersCount', 'role', 'isAdmin', 'banned', 'bannedAt', 'bannedReason', 'bannedBy']))
+        ||
+        (isSignedIn() && userId != request.auth.uid && followBumpOk(userId));
+      allow delete: if false;
+
+      match /private/{docId} {
+        allow read, write: if isUser(userId);
+      }
+      // Interest profile used for feed ranking (owner only)
+      match /interest_profile/{docId} {
+        allow read, write: if isUser(userId);
+      }
+      match /followers/{followerUid} {
+        allow read: if isSignedIn();
+        allow create, delete: if isUser(followerUid) && userId != followerUid;
+        allow update: if false;
+      }
+      match /notifications/{notificationId} {
+        allow read, update, delete: if isUser(userId);
+        // Notifications are created only by the server (Admin SDK). The app never writes other
+        // people's notifications; allowing it let anyone spam users with fake "order" alerts.
+        allow create: if false;
+      }
+    }
+
+    // ===== POSTS =====
+    match /posts/{postId} {
+      allow read: if true;
+      allow create: if isSignedIn()
+        && isPostOwnerData(request.resource.data)
+        && newVideoPostOk()
+        && request.resource.data.get('likesCount', 0) == 0
+        && request.resource.data.get('commentsCount', 0) == 0
+        && request.resource.data.get('content', '') is string
+        && request.resource.data.get('content', '').size() <= 10000;
+      allow update: if isSignedIn() && (
+        (isPostOwnerData(resource.data)
+          && !touchesPostCounters()
+          && updatedVideoPostOk()
+          && request.resource.data.authorId == resource.data.authorId
+          && request.resource.data.get('pageId', null) == resource.data.get('pageId', null)
+          && request.resource.data.get('isPagePost', false) == resource.data.get('isPagePost', false))
+        || likeBumpOk(postId)
+      );
+      allow delete: if isSignedIn() && isPostOwnerData(resource.data);
+
+      match /likes/{likeUid} {
+        allow read: if isSignedIn();
+        // The like is always keyed by the real signed-in person (likeUid), never a pageId - one
+        // like per person per post, same as always. "Liked as a Page" is just an attribution overlay
+        // on that same doc (isPage/pageId/name/avatar), and only trusted when isPageTeamMember holds -
+        // same guard as isPostOwnerData/isPageTeamMember elsewhere, so nobody can credit a like to a
+        // page they do not run.
+        allow create: if isUser(likeUid)
+          && (request.resource.data.get('isPage', false) == false
+              || (request.resource.data.get('pageId', '') != ''
+                  && isPageTeamMember(request.resource.data.pageId)))
+          && request.resource.data.get('name', '').size() <= 80
+          && request.resource.data.get('avatar', '').size() <= 2000;
+        allow delete: if isUser(likeUid);
+        allow update: if false;
+      }
+      match /comments/{commentId} {
+        allow read: if true;
+        // Comments are written ONLY by the server (/api/comments: rate limit, banned check, link limit, real counters).
+        allow create: if false;
+        allow update: if false;
+        allow delete: if isSignedIn() && (
+          resource.data.authorId == request.auth.uid ||
+          get(/databases/$(database)/documents/posts/$(postId)).data.authorId == request.auth.uid
+        );
+
+        match /likes/{likeUid} {
+          allow read: if isSignedIn();
+          allow write: if false;   // written only by the server (/api/comments/like)
+        }
+      }
+    }
+
+    // ===== PRODUCTS =====
+    match /products/{productId} {
+      allow read: if true;
+      // rating / reviewsCount are written by the server only (real buyers' reviews), never by the seller
+      //
+      // sellerId decides whose vendor_wallets/{sellerId} gets paid when this sells (see the
+      // escrow-release code in functions/index.js) - Pages never get a separate wallet, so a
+      // Page's own listing must ALWAYS carry its owner's uid there, never whoever is actually
+      // signing this write. Without the explicit pageId-vs-personal split below, an admin (or,
+      // before isPageOwnerOrAdmin existed here, even a plain editor) listing "as" a Page they
+      // don't own would leave sellerId on their OWN uid - a real sale's payout would go to that
+      // team member instead of the Page's owner. Only owner/admin may create a Page's listing at
+      // all (same tier as Sell/Orders in the app, see canManagePageBusiness in MainApp.kt) - a
+      // plain editor cannot, for exactly that reason.
+      allow create: if isSignedIn()
+        && request.resource.data.get('rating', 0) == 0
+        && request.resource.data.get('reviewsCount', 0) == 0
+        && request.resource.data.get('soldCount', 0) == 0      // the number sold is counted by the server only
+        && (
+          (noPageId(request.resource.data)
+            && request.resource.data.sellerId == request.auth.uid
+            && !isSellingDisabled(request.auth.uid))
+          ||
+          (!noPageId(request.resource.data)
+            && isPageSellingAllowed(request.resource.data.pageId)
+            && request.resource.data.sellerId == get(/databases/$(database)/documents/pages/$(request.resource.data.pageId)).data.ownerId)
+        );
+      allow update: if isSignedIn()
+        && request.resource.data.sellerId == resource.data.sellerId   // sellerId itself can never change after creation
+        && !changedKeys().hasAny(['rating', 'reviewsCount', 'soldCount'])
+        // A suspended seller cannot restock/reprice their OWN personal listing either (a Page's
+        // listing is a separate, unaffected case - that one lives in isPageSellingAllowed above).
+        && (!noPageId(resource.data) || !isSellingDisabled(request.auth.uid))
+        // Who may touch this listing at all: its own sellerId (covers the owner editing their
+        // own Page's listing, since sellerId IS the owner's uid there - see create above) OR an
+        // admin of the Page it already belongs to (so an admin can manage listings they did not
+        // personally create). isPageSellingAllowed (not isPageOwnerOrAdmin) so a banned owner's
+        // page can no longer be restocked or repriced by the rest of its team either.
+        && (resource.data.sellerId == request.auth.uid || isPageSellingAllowed(resource.data.get('pageId', '')))
+        // Whether it may become/stay a Page's listing: unchanged from before - still just needs
+        // isPageTeamMember of the TARGET pageId (this is about which page a listing points at,
+        // not about who is allowed to perform the edit - that is the line above).
+        && (noPageId(request.resource.data)
+            || isPageTeamMember(request.resource.data.pageId));
+      allow delete: if isSignedIn()
+        && (resource.data.sellerId == request.auth.uid || isPageOwnerOrAdmin(resource.data.get('pageId', '')));
+
+      // Reviews: anyone can read; written only by the server after a confirmed purchase
+      match /reviews/{orderId} {
+        allow read: if true;
+        allow write: if false;
+      }
+    }
+
+    // ===== CONVERSATIONS =====
+    match /conversations/{conversationId} {
+      allow read: if isSignedIn() && request.auth.uid in resource.data.participantIds;
+      allow create: if isSignedIn()
+        && request.resource.data.participantIds is list
+        && request.resource.data.participantIds.size() == 2
+        && request.auth.uid in request.resource.data.participantIds
+        && request.resource.data.participantIds[0] != request.resource.data.participantIds[1]
+        && !blockedBy(request.resource.data.participantIds[0] == request.auth.uid ? request.resource.data.participantIds[1] : request.resource.data.participantIds[0])
+        // The id MUST be built from the two participants (conv_<uidA>_<uidB>), so nobody can
+        // pre-create ("squat") the conversation between two OTHER people.
+        && (conversationId == 'conv_' + request.resource.data.participantIds[0] + '_' + request.resource.data.participantIds[1]
+            || conversationId == 'conv_' + request.resource.data.participantIds[1] + '_' + request.resource.data.participantIds[0]
+            // A DEAL chat belongs to ONE real product: deal_<uidA>_<uidB>_<productId>, and the product's seller must be one of the two people.
+            || (request.resource.data.get('relatedProductId', null) is string
+                && request.resource.data.relatedProductId.size() > 0
+                && exists(/databases/$(database)/documents/products/$(request.resource.data.relatedProductId))
+                && get(/databases/$(database)/documents/products/$(request.resource.data.relatedProductId)).data.sellerId in request.resource.data.participantIds
+                // the seller written in the chat must be the REAL seller of the product (nobody can pose as the seller)
+                && request.resource.data.get('sellerId', null) == get(/databases/$(database)/documents/products/$(request.resource.data.relatedProductId)).data.sellerId
+                // Same idea for "sold as a Page": only trusted when it matches the product's own pageId
+                // (never the client's say-so) - mirrors isPageTeamMember's role everywhere else.
+                && request.resource.data.get('sellerPageId', null) == get(/databases/$(database)/documents/products/$(request.resource.data.relatedProductId)).data.get('pageId', null)
+                && (conversationId == 'deal_' + request.resource.data.participantIds[0] + '_' + request.resource.data.participantIds[1] + '_' + request.resource.data.relatedProductId
+                    || conversationId == 'deal_' + request.resource.data.participantIds[1] + '_' + request.resource.data.participantIds[0] + '_' + request.resource.data.relatedProductId)));
+      allow update: if isSignedIn()
+        && request.auth.uid in resource.data.participantIds
+        && request.resource.data.participantIds == resource.data.participantIds
+        // the product of a deal chat can never be swapped for another one (an agreed price stays with its product)
+        && (!conversationId.matches('deal_.*')
+            || (request.resource.data.get('relatedProductId', null) == resource.data.get('relatedProductId', null)
+                && request.resource.data.get('sellerId', null) == resource.data.get('sellerId', null)
+                && request.resource.data.get('sellerPageId', null) == resource.data.get('sellerPageId', null)
+                && request.resource.data.get('buyerId', null) == resource.data.get('buyerId', null)));
+      allow delete: if false;
+
+      match /messages/{messageId} {
+        allow read: if isConversationMember(conversationId);
+        allow create: if isConversationMember(conversationId)
+          && !blockedBy(otherParty(conversationId))
+          && request.resource.data.senderId == request.auth.uid
+          && request.resource.data.get('messageText', '') is string
+          && request.resource.data.get('messageText', '').size() <= 5000
+          && request.resource.data.get('isRead', false) == false
+          && (request.resource.data.get('offerStatus', null) == null
+              || request.resource.data.get('offerStatus', null) == 'PENDING')
+          // Sent "as a Page": only accepted when the real sender (above) actually runs that page.
+          // senderId never changes - this just says whether the page-attribution fields may be set.
+          && (request.resource.data.get('senderPageId', '') == ''
+              || isPageTeamMember(request.resource.data.senderPageId))
+          && request.resource.data.get('senderPageName', '').size() <= 80
+          && request.resource.data.get('senderPageAvatar', '').size() <= 600;
+        allow update: if isConversationMember(conversationId)
+          && request.resource.data.senderId == resource.data.senderId
+          && (
+            // the other person reads it / answers an offer / an order gets linked
+            (changedKeys().hasOnly(['isRead', 'offerStatus', 'relatedOrderId'])
+              && (!changedKeys().hasAny(['isRead']) || resource.data.senderId != request.auth.uid)
+              && (!changedKeys().hasAny(['offerStatus']) || (
+                    resource.data.get('offerStatus', null) == 'PENDING'
+                    && (
+                      (resource.data.senderId != request.auth.uid
+                        && request.resource.data.offerStatus in recipientOfferStatuses())
+                      ||
+                      (resource.data.senderId == request.auth.uid
+                        && request.resource.data.offerStatus in senderOfferStatuses())
+                    )))
+              && (!changedKeys().hasAny(['relatedOrderId']) || (
+                    resource.data.get('relatedOrderId', null) == null
+                    && request.resource.data.relatedOrderId is string
+                    && isOrderParty(request.resource.data.relatedOrderId))))
+            ||
+            // the sender takes back their own message (words and photo are emptied)
+            (resource.data.senderId == request.auth.uid
+              && resource.data.get('messageType', 'TEXT') in ['TEXT', 'IMAGE', 'VOICE', 'VIDEO']
+              && changedKeys().hasOnly(['deleted', 'messageText', 'mediaUrl'])
+              && request.resource.data.deleted == true
+              && request.resource.data.messageText == ''
+              && request.resource.data.mediaUrl == '')
+          );
+        allow delete: if false;
+      }
+    }
+
+    // ===== PAGE CONVERSATIONS =====
+    // A Page's own DM inbox. A visitor opens one thread with the Page itself (not with any one
+    // person); any owner/editor/admin of that Page can read it and reply "as" the Page from then
+    // on - see isPageConvMember/isPageTeamMember. Deliberately separate from /conversations above,
+    // whose rules assume exactly two fixed uids: a Page can be run by several different people, so
+    // it cannot be "one of the two participants" the same way a normal chat partner is.
+    match /pageConversations/{pgConvId} {
+      allow read: if isPageConvMemberDirect();
+      // Only a visitor can OPEN a thread with a Page - a team member may only reply into one that
+      // already exists, so a Page's team can never cold-message someone who never reached out.
+      allow create: if isSignedIn()
+        && request.resource.data.visitorId == request.auth.uid
+        && request.resource.data.get('pageId', '') is string
+        && request.resource.data.pageId.size() > 0
+        && exists(/databases/$(database)/documents/pages/$(request.resource.data.pageId))
+        && pgConvId == 'pgconv_' + request.resource.data.pageId + '_' + request.auth.uid
+        && request.resource.data.get('unreadForPage', 0) == 0
+        && request.resource.data.get('unreadForVisitor', 0) == 0
+        && request.resource.data.get('pageName', '').size() <= 120
+        && request.resource.data.get('pageAvatar', '').size() <= 600
+        && request.resource.data.get('visitorName', '').size() <= 120
+        && request.resource.data.get('visitorAvatar', '').size() <= 600;
+      allow update: if isPageConvMemberDirect()
+        && request.resource.data.pageId == resource.data.pageId
+        && request.resource.data.visitorId == resource.data.visitorId
+        && changedKeys().hasOnly(['lastMessage', 'lastMessageTimestamp', 'lastSenderIsPage',
+                                   'unreadForPage', 'unreadForVisitor',
+                                   'pageName', 'pageAvatar', 'visitorName', 'visitorAvatar']);
+      allow delete: if false;
+
+      match /messages/{messageId} {
+        allow read: if isPageConvMember(pgConvId);
+        allow create: if isPageConvMember(pgConvId)
+          && request.resource.data.senderId == request.auth.uid
+          && request.resource.data.get('messageText', '') is string
+          && request.resource.data.get('messageText', '').size() <= 5000
+          && request.resource.data.get('isRead', false) == false
+          // No deal/offer/Pi mechanics in a Page inbox - just text, image, video and voice.
+          && request.resource.data.get('messageType', 'TEXT') in ['TEXT', 'IMAGE', 'VIDEO', 'VOICE']
+          // "Sent as the Page" may only be claimed by someone who actually runs it.
+          && (request.resource.data.get('senderIsPage', false) == false
+              || isPageTeamMember(pageConvPageId(pgConvId)));
+        allow update: if isPageConvMember(pgConvId)
+          && request.resource.data.senderId == resource.data.senderId
+          && (
+            // the other SIDE of the thread reads it - "other side" is a role (visitor vs the
+            // Page's team), not one fixed uid, since any team member may be the one reading
+            (changedKeys().hasOnly(['isRead'])
+              && resource.data.get('senderIsPage', false) != isPageTeamMember(pageConvPageId(pgConvId)))
+            ||
+            // the sender takes back their own message
+            (resource.data.senderId == request.auth.uid
+              && resource.data.get('messageType', 'TEXT') in ['TEXT', 'IMAGE', 'VOICE', 'VIDEO']
+              && changedKeys().hasOnly(['deleted', 'messageText', 'mediaUrl'])
+              && request.resource.data.deleted == true
+              && request.resource.data.messageText == ''
+              && request.resource.data.mediaUrl == '')
+          );
+        allow delete: if false;
+      }
+    }
+
+    // ===== VENDOR WALLETS (server / Admin SDK only) =====
+    match /vendor_wallets/{vendorId} {
+      allow read: if isUser(vendorId);
+      allow write: if false;
+    }
+
+    // ===== ORDERS & ESCROW =====
+    // Orders are created ONLY by the server (Paystack webhook, Admin SDK).
+    // Cancel / confirm-delivery / dispute also go through server endpoints,
+    // because they move money. Client may only do seller accept + ship.
+    match /orders/{orderId} {
+      // A Page's own order (resource.data.sellerId is always its owner's uid - see /products
+      // above) also opens to an admin of that Page, not just the owner: an admin can now run
+      // Sell/Orders for the Page in the app (MainApp.kt's canManagePageBusiness), and without
+      // this clause their own buyer/sellerId queries would never even find these orders to sync
+      // locally (see SalogRepository.syncOrdersFromFirestore's pageId parameter) - an admin is
+      // neither the buyer nor (their own uid is not) the seller on an order that belongs to
+      // someone else's Page.
+      allow read: if isSignedIn() && (
+        resource.data.buyerId == request.auth.uid ||
+        resource.data.sellerId == request.auth.uid ||
+        isPageOwnerOrAdmin(resource.data.get('pageId', ''))
+      );
+
+      allow create: if false;
+
+      allow update: if isSignedIn()
+        // Accepting/shipping is the actual point of "Orders" access - an admin who can only READ
+        // a Page's orders (the clause above) but not act on them would see Accept/Ship buttons
+        // in the app that silently fail here, so the same owner-or-admin line applies to both.
+        && (resource.data.sellerId == request.auth.uid || isPageOwnerOrAdmin(resource.data.get('pageId', '')))
+        && resource.data.get('escrowStatus', '') == 'LOCKED'
+        && changedKeys().hasOnly(['status', 'updatedAt', 'acceptedAt', 'shippedAt',
+                                  'trackingNumber', 'carrier'])
+        && (
+          (resource.data.status in ['PAID_PENDING_ACCEPTANCE', 'PAID']
+            && request.resource.data.status == 'ACCEPTED')
+          ||
+          (resource.data.status == 'ACCEPTED'
+            && request.resource.data.status == 'SHIPPED'
+            && request.resource.data.trackingNumber is string
+            && request.resource.data.trackingNumber.size() > 0
+            && request.resource.data.trackingNumber.size() <= 64
+            && request.resource.data.carrier is string
+            && request.resource.data.carrier.size() <= 64)
+        );
+
+      allow delete: if false;
+
+      match /timeline/{eventId} {
+        allow read: if isOrderParty(orderId);
+        allow create, update, delete: if false; // server writes timeline
+      }
+    }
+
+    // ===== PAYOUT REQUESTS (server only) =====
+    match /payout_requests/{requestId} {
+      allow read: if isAdmin() || (isSignedIn() && (
+        resource.data.get('sellerId', null) == request.auth.uid ||
+        resource.data.get('vendorId', null) == request.auth.uid
+      ));
+      allow create, update, delete: if false;
+    }
+
+    // ===== DISPUTES (server only; created by /api/orders/:id/dispute) =====
+    match /disputes/{disputeId} {
+      allow read: if isAdmin() || (isSignedIn() && (
+        resource.data.buyerId == request.auth.uid ||
+        resource.data.sellerId == request.auth.uid
+      ));
+      allow create, update, delete: if false;
+
+      // Dispute chat (written by the server only); the buyer, the seller and admins can read it.
+      match /messages/{messageId} {
+        allow read: if isAdmin() || (isSignedIn() && (
+          get(/databases/$(database)/documents/disputes/$(disputeId)).data.buyerId == request.auth.uid ||
+          get(/databases/$(database)/documents/disputes/$(disputeId)).data.sellerId == request.auth.uid
+        ));
+        allow write: if false;
+      }
+    }
+
+    // ===== REPORTS =====
+    match /reports/{reportId} {
+      allow create: if isSignedIn()
+        && request.resource.data.reporterId == request.auth.uid
+        && request.resource.data.postId is string
+        && reportId == request.resource.data.postId + '_' + request.auth.uid;
+      allow read, update, delete: if false;
+    }
+
+    // ===== GROUPS =====
+    // A group document holds: name, description, category, avatarUrl, coverUrl, isPrivate, creatorId, adminIds[], memberIds[], membersCount.
+    // Content (chat, posts, comments) is readable by everyone in a public group and only by members in a private one.
+    function groupData(groupId) {
+      return get(/databases/$(database)/documents/groups/$(groupId)).data;
+    }
+    function groupExists(groupId) {
+      return exists(/databases/$(database)/documents/groups/$(groupId));
+    }
+    // A group that does not exist (deleted) is simply refused: no rules "error"
+    function groupReadable(groupId) {
+      return groupExists(groupId)
+        && (groupData(groupId).get('isPrivate', false) != true || isGroupMember(groupId));
+    }
+    // An admin only counts while still a member (someone who was removed or who left loses the powers at once).
+    function isGroupAdmin(groupId) {
+      return isSignedIn() && groupExists(groupId)
+        && (groupData(groupId).creatorId == request.auth.uid
+            || (request.auth.uid in groupData(groupId).get('adminIds', [])
+                && request.auth.uid in groupData(groupId).memberIds));
+    }
+    // Photos and videos in groups must be files the person uploaded to OUR storage (their own folder), or empty.
+    function groupMediaOk(url) {
+      return url is string
+        && (url == ''
+            || url.matches('https://pub-81475201ec2d4af0a23ab93e7baa6dd4\\.r2\\.dev/(images|videos)/' + request.auth.uid + '/[0-9]{6}/[a-f0-9]{32}\\.(jpg|jpeg|png|webp|mp4|mov|webm|3gp)(\\?r=[0-9]{1,2}\\.[0-9]{1,4})?'));
+    }
+    // Profile pictures copied into messages: empty or a web address of reasonable length (never a long payload).
+    function smallUrlOk(url) {
+      return url is string && url.size() <= 600 && (url == '' || url.matches('https://.*'));
+    }
+    function notFuture(ms) {
+      return ms is int && ms > 0 && ms <= request.time.toMillis() + 3600000;
+    }
+    function groupFieldsOk() {
+      return request.resource.data.name is string
+        && request.resource.data.name.size() >= 3 && request.resource.data.name.size() <= 60
+        && request.resource.data.get('description', '') is string && request.resource.data.get('description', '').size() <= 500
+        && request.resource.data.get('category', 'General') is string && request.resource.data.get('category', 'General').size() <= 30
+        && request.resource.data.get('isPrivate', false) is bool
+        && request.resource.data.get('bannedIds', []) is list
+        && request.resource.data.get('avatarUrl', '') is string
+        && request.resource.data.get('avatarUrl', '').size() <= 600;
+    }
+    match /groups/{groupId} {
+      allow read: if true;
+      allow create: if isSignedIn()
+        && request.resource.data.creatorId == request.auth.uid
+        && request.resource.data.memberIds == [request.auth.uid]
+        && request.resource.data.get('adminIds', []).hasOnly([request.auth.uid])
+        && request.resource.data.membersCount == 1
+        && request.resource.data.keys().hasOnly(['name', 'description', 'category', 'avatarUrl', 'coverUrl', 'isPrivate', 'creatorId', 'adminIds', 'memberIds', 'membersCount', 'createdAt'])
+        && groupFieldsOk()
+        && groupMediaOk(request.resource.data.get('avatarUrl', ''))
+        && notFuture(request.resource.data.get('createdAt', 0));
+      allow update: if isSignedIn() && groupFieldsOk()
+        && (request.resource.data.get('avatarUrl', '') == resource.data.get('avatarUrl', '')
+            || groupMediaOk(request.resource.data.get('avatarUrl', '')))
+        && (
+        // the creator can change everything except who the creator is
+        (resource.data.creatorId == request.auth.uid
+          && request.resource.data.creatorId == resource.data.creatorId)
+        ||
+        // admins (who are still members) can edit the group and add / remove members, but never
+        // change the creator or the admin list, and never remove a fellow admin (only the creator,
+        // the branch above, may do that) - without that last line, this branch's own rules let
+        // adminIds stay untouched while a regular admin still removed/banned another admin straight
+        // out of memberIds, something the app's own UI already hides from anyone but the creator.
+        (request.auth.uid in resource.data.get('adminIds', [])
+          && request.auth.uid in resource.data.memberIds
+          && request.resource.data.creatorId == resource.data.creatorId
+          && request.resource.data.get('adminIds', []) == resource.data.get('adminIds', [])
+          && request.resource.data.membersCount == request.resource.data.memberIds.size()
+          && request.resource.data.creatorId in request.resource.data.memberIds
+          && resource.data.memberIds.toSet().difference(request.resource.data.memberIds.toSet())
+               .intersection(resource.data.get('adminIds', []).toSet()).size() == 0)
+        ||
+        // anyone can join a public group or leave a group (only themselves)
+        (changedKeys().hasOnly(['memberIds', 'membersCount'])
+          && request.resource.data.membersCount == request.resource.data.memberIds.size()
+          && (
+            (resource.data.get('isPrivate', false) != true
+              && !(request.auth.uid in resource.data.get('bannedIds', []))
+              && request.resource.data.memberIds.toSet().difference(resource.data.memberIds.toSet()) == [request.auth.uid].toSet()
+              && resource.data.memberIds.toSet().difference(request.resource.data.memberIds.toSet()).size() == 0)
+            ||
+            (resource.data.memberIds.toSet().difference(request.resource.data.memberIds.toSet()) == [request.auth.uid].toSet()
+              && request.resource.data.memberIds.toSet().difference(resource.data.memberIds.toSet()).size() == 0
+              && resource.data.creatorId != request.auth.uid)
+          ))
+      );
+      allow delete: if isSignedIn() && resource.data.creatorId == request.auth.uid;
+
+      // ---- group chat ----
+      match /messages/{msgId} {
+        allow read: if groupReadable(groupId);
+        allow create: if isGroupMember(groupId)
+          && request.resource.data.senderId == request.auth.uid
+          && request.resource.data.keys().hasOnly(['senderId', 'senderName', 'senderAvatar', 'text', 'mediaUrl', 'createdAt', 'senderPageId', 'senderPageName', 'senderPageAvatar'])
+          && request.resource.data.get('text', '') is string
+          && request.resource.data.get('text', '').size() <= 2000
+          && request.resource.data.get('senderName', '').size() <= 80
+          && smallUrlOk(request.resource.data.get('senderAvatar', ''))
+          && groupMediaOk(request.resource.data.get('mediaUrl', ''))
+          && (request.resource.data.get('text', '').size() > 0 || request.resource.data.get('mediaUrl', '') != '')
+          && notFuture(request.resource.data.get('createdAt', 0))
+          // Sent "as a Page": only accepted when the real sender (above) actually runs that
+          // page - same rule already used for a Page-attributed 1:1 chat message.
+          && (request.resource.data.get('senderPageId', '') == ''
+              || isPageTeamMember(request.resource.data.senderPageId));
+        allow update: if false;
+        allow delete: if isSignedIn() && (resource.data.senderId == request.auth.uid || isGroupAdmin(groupId));
+      }
+
+      // ---- group wall (posts) ----
+      match /posts/{postId} {
+        allow read: if groupReadable(groupId);
+        allow create: if isGroupMember(groupId)
+          && request.resource.data.senderId == request.auth.uid
+          && request.resource.data.keys().hasOnly(['senderId', 'senderName', 'senderAvatar', 'text', 'mediaUrl', 'mediaType', 'createdAt', 'likedBy', 'likesCount', 'commentsCount', 'senderPageId', 'senderPageName', 'senderPageAvatar'])
+          && request.resource.data.get('text', '') is string
+          && request.resource.data.get('text', '').size() <= 5000
+          && request.resource.data.get('senderName', '').size() <= 80
+          && smallUrlOk(request.resource.data.get('senderAvatar', ''))
+          && groupMediaOk(request.resource.data.get('mediaUrl', ''))
+          && request.resource.data.get('mediaType', '') in ['', 'IMAGE', 'VIDEO']
+          && (request.resource.data.get('text', '').size() > 0 || request.resource.data.get('mediaUrl', '') != '')
+          && notFuture(request.resource.data.get('createdAt', 0))
+          && request.resource.data.likedBy == []
+          && request.resource.data.get('likesCount', 0) == 0
+          && request.resource.data.get('commentsCount', 0) == 0
+          && (request.resource.data.get('senderPageId', '') == ''
+              || isPageTeamMember(request.resource.data.senderPageId));
+        allow update: if isSignedIn() && (
+          // the author edits their own post text
+          (resource.data.senderId == request.auth.uid
+            && changedKeys().hasOnly(['text'])
+            && request.resource.data.text is string
+            && request.resource.data.text.size() <= 5000)
+          ||
+          // any member likes / unlikes (only their own like)
+          (isGroupMember(groupId)
+            && changedKeys().hasOnly(['likedBy', 'likesCount'])
+            && request.resource.data.likesCount == request.resource.data.likedBy.size()
+            && (request.resource.data.likedBy.toSet().difference(resource.data.likedBy.toSet()).size() == 0
+                || request.resource.data.likedBy.toSet().difference(resource.data.likedBy.toSet()) == [request.auth.uid].toSet())
+            && (resource.data.likedBy.toSet().difference(request.resource.data.likedBy.toSet()).size() == 0
+                || resource.data.likedBy.toSet().difference(request.resource.data.likedBy.toSet()) == [request.auth.uid].toSet()))
+          ||
+          // any member raises / lowers the comment counter by one
+          (isGroupMember(groupId)
+            && changedKeys().hasOnly(['commentsCount'])
+            && (request.resource.data.commentsCount == resource.data.commentsCount + 1
+                || request.resource.data.commentsCount == resource.data.commentsCount - 1))
+        );
+        allow delete: if isSignedIn() && (resource.data.senderId == request.auth.uid || isGroupAdmin(groupId));
+
+        match /comments/{commentId} {
+          allow read: if groupReadable(groupId);
+          allow create: if isGroupMember(groupId)
+            && request.resource.data.senderId == request.auth.uid
+            && request.resource.data.keys().hasOnly(['senderId', 'senderName', 'senderAvatar', 'text', 'createdAt', 'senderPageId', 'senderPageName', 'senderPageAvatar'])
+            && request.resource.data.get('text', '') is string
+            && request.resource.data.get('text', '').size() > 0
+            && request.resource.data.get('text', '').size() <= 1000
+            && request.resource.data.get('senderName', '').size() <= 80
+            && smallUrlOk(request.resource.data.get('senderAvatar', ''))
+            && notFuture(request.resource.data.get('createdAt', 0))
+            && (request.resource.data.get('senderPageId', '') == ''
+                || isPageTeamMember(request.resource.data.senderPageId));
+          allow update: if false;
+          allow delete: if isSignedIn() && (resource.data.senderId == request.auth.uid || isGroupAdmin(groupId));
+        }
+      }
+
+      // ---- requests to join a private group (document id = the person's uid) ----
+      match /requests/{requesterId} {
+        allow read: if isSignedIn() && (requesterId == request.auth.uid || isGroupAdmin(groupId));
+        allow create: if isSignedIn()
+          && requesterId == request.auth.uid
+          && request.resource.data.userId == request.auth.uid
+          && request.resource.data.keys().hasOnly(['userId', 'name', 'avatarUrl', 'createdAt'])
+          && request.resource.data.get('name', '').size() <= 80
+          && smallUrlOk(request.resource.data.get('avatarUrl', ''))
+          && notFuture(request.resource.data.get('createdAt', 0))
+          && groupData(groupId).get('isPrivate', false) == true
+          && !(request.auth.uid in groupData(groupId).get('bannedIds', []))
+          && !isGroupMember(groupId);
+        allow update: if false;
+        allow delete: if isSignedIn() && (requesterId == request.auth.uid || isGroupAdmin(groupId));
+      }
+    }
+
+    // ===== PAGES =====
+    // A page holds: name, handle, category, bio, avatarUrl, coverUrl, ownerId, ownerName, isVerified, createdAt.
+    // The blue tick (isVerified) is given by an admin only. The handle is unique (claimed in page_handles) and cannot change.
+    match /pages/{pageId} {
+      allow read: if true;
+      // A page is created ONLY by the server (it limits pages per person, blocks reserved names, claims the handle).
+      allow create: if false;
+      // Changes and deletion go through the server (it records who changed what, and protects the blue tick).
+      allow update, delete: if false;
+
+      // Followers: a person adds or removes only their own follow.
+      match /followers/{followerId} {
+        allow read: if true;
+        allow create: if isSignedIn() && followerId == request.auth.uid
+          && exists(/databases/$(database)/documents/pages/$(pageId))
+          && request.resource.data.keys().hasOnly(['createdAt']);
+        allow delete: if isSignedIn() && followerId == request.auth.uid;
+      }
+
+      // nothing else may be stored under a page
+      match /{subcollection}/{docId} {
+        allow read: if subcollection == 'followers';
+        allow write: if false;
+      }
+    }
+
+    match /page_handles/{handle} {
+      allow read: if true;
+      allow write: if false;              // the server claims and frees handles together with the page
+    }
+
+    // ===== APP SETTINGS =====
+    match /app_settings/{docId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    // Deny everything else
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

@@ -1,0 +1,25 @@
+name: Scrub public user data
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "true = only list what would change. Set false to really clean."
+        required: true
+        default: "true"
+
+jobs:
+  scrub:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Install firebase-admin
+        run: npm install --no-save firebase-admin@12
+      - name: Scrub
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          DRY_RUN: ${{ github.event.inputs.dry_run }}
+        run: node tools/scrub-user-pii.js

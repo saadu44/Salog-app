@@ -1,0 +1,104 @@
+package com.example.services
+
+import android.util.Log
+import com.example.data.model.EscrowStatus
+import com.example.data.model.OrderStatus
+import com.google.firebase.messaging.FirebaseMessagingService
+import com.google.firebase.messaging.RemoteMessage
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+
+/**
+ * SalogFirebaseMessagingService receives real-time Firebase Cloud Messaging push notifications
+ * for order status changes and Pi Escrow updates in Salog Marketplace.
+ */
+class SalogFirebaseMessagingService : FirebaseMessagingService() {
+
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    companion object {
+        private const val TAG = "SalogFCMService"
+    }
+
+    override fun onNewToken(token: String) {
+        super.onNewToken(token)
+        Log.i(TAG, "FCM onNewToken received")
+        OrderRealtimeManager.updateToken(applicationContext, token)
+    }
+
+    override fun onMessageReceived(remoteMessage: RemoteMessage) {
+        super.onMessageReceived(remoteMessage)
+        Log.i(TAG, "FCM message received from: ${remoteMessage.from}")
+
+        val data = remoteMessage.data
+        val notification = remoteMessage.notification
+
+        // A chat message: show it (unless that very chat is open on screen) and stop here
+        if (data["type"] == "chat") {
+            val convId = data["conversation_id"].orEmpty()
+            // not shown when I muted this chat, or when it is with someone I blocked (their id is part of the chat's id)
+            val blocked = com.example.data.groups.BlockList.ids.value.any { it.isNotBlank() && convId.contains(it) }
+            if (convId.isNotBlank() && com.example.ui.chat.ChatReadStore.openConvId != convId &&
+                !com.example.ui.chat.ChatPrefsStore.isMuted(convId) && !blocked) {
+                ChatNotifier.show(applicationContext, convId, data["title"].orEmpty(), data["body"].orEmpty())
+            }
+            return
+        }
+
+        // Someone replied to me / commented on my post: keep it in the app's notification list and show it
+        if (data["type"] == "social") {
+            val title = data["title"].orEmpty()
+            val body = data["body"].orEmpty()
+            val postId = data["post_id"].orEmpty()
+            val kind = if (data["kind"] == "REPLY") com.example.data.model.NotificationType.COMMENT else com.example.data.model.NotificationType.COMMENT
+            serviceScope.launch {
+                try {
+                    com.example.data.local.AppDatabase.getDatabase(applicationContext).notificationDao().insertNotification(
+                        com.example.data.model.NotificationItem(
+                            id = "social_${System.currentTimeMillis()}_${postId.hashCode().coerceAtLeast(0)}",
+                            title = title.ifBlank { "New activity" }, message = body, type = kind,
+                            relatedId = postId.ifBlank { null }, timestamp = System.currentTimeMillis(), isRead = false
+                        )
+                    )
+                } catch (_: Throwable) {}
+            }
+            SocialNotifier.show(applicationContext, "social_$postId", title, body)
+            return
+        }
+
+        // Extract order details from FCM data payload or fallback to notification payload
+        val orderId = data["order_id"] ?: data["orderId"] ?: ""
+        val orderNumber = data["order_number"] ?: data["orderNumber"] ?: orderId
+        val productTitle = data["product_title"] ?: data["productTitle"] ?: "Order Item"
+        val status = data["status"] ?: data["order_status"] ?: data["new_status"] ?: OrderStatus.ACCEPTED
+        val escrowStatus = data["escrow_status"] ?: data["escrowStatus"] ?: EscrowStatus.LOCKED
+        val trackingNumber = data["tracking_number"] ?: data["trackingNumber"] ?: ""
+        val carrier = data["carrier"] ?: "Salog Logistics"
+
+        val title = notification?.title ?: data["title"] ?: ""
+        val body = notification?.body ?: data["body"] ?: data["message"] ?: ""
+
+        val event = OrderNotificationEvent(
+            orderId = orderId,
+            orderNumber = orderNumber,
+            productTitle = productTitle,
+            status = status,
+            escrowStatus = escrowStatus,
+            trackingNumber = trackingNumber,
+            carrier = carrier,
+            title = title,
+            message = body,
+            timestamp = System.currentTimeMillis()
+        )
+
+        serviceScope.launch {
+            OrderRealtimeManager.processOrderStatusChange(
+                context = applicationContext,
+                event = event,
+                showSystemNotification = true
+            )
+        }
+    }
+}

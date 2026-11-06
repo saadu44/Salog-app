@@ -1,0 +1,997 @@
+package com.example.ui.marketplace
+
+import android.Manifest
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.Intent
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.provider.Settings
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
+import coil.compose.AsyncImage
+import com.example.data.identity.ActiveIdentityStore
+import com.example.data.model.Product
+import com.example.data.model.User
+import com.example.data.pages.PageService
+import com.example.ui.theme.*
+import com.example.util.OwnershipUtils
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+
+// Photos are stored inside the Firestore product document (limit: 1 MiB per document),
+// so the number and the total size of the photos must stay small.
+// Sample stock-photo shortcuts are hidden for a clean production form.
+private const val SHOW_SAMPLE_PRESETS = false
+private const val MAX_PRODUCT_PHOTOS = 5
+private const val MAX_TOTAL_PHOTO_CHARS = 900_000
+
+private fun Context.findActivity(): Activity? {
+    var ctx: Context = this
+    while (ctx is ContextWrapper) {
+        if (ctx is Activity) return ctx
+        ctx = ctx.baseContext
+    }
+    return null
+}
+
+private val PRODUCT_CATEGORIES = listOf(
+    "Electronics",
+    "Tech Gadgets",
+    "Fashion & Apparel",
+    "Digital Goods",
+    "Home & Living",
+    "Handmade & Crafts",
+    "Audio & Sound",
+    "Gaming"
+)
+
+private val PRESET_PRODUCT_IMAGES = listOf(
+    "https://images.unsplash.com/photo-1505740420928-5e560c06d30e?w=600&q=80" to "Headphones",
+    "https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=600&q=80" to "Smartwatch",
+    "https://images.unsplash.com/photo-1546868871-7041f2a55e12?w=600&q=80" to "Earbuds",
+    "https://images.unsplash.com/photo-1583394838336-acd977736f90?w=600&q=80" to "Camera Gear",
+    "https://images.unsplash.com/photo-1572635196237-14b3f281503f?w=600&q=80" to "Sunglasses"
+)
+
+/**
+ * ProductUploadDialog allows sellers to list products directly to their Personal Shop,
+ * including camera photo capture, price in Naira with Escrow protection, category, description,
+ * and direct synchronization to Cloud Firestore.
+ */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+fun ProductUploadDialog(
+    currentUser: User?,
+    onDismissRequest: () -> Unit,
+    onProductUploaded: (Product) -> Unit,
+    modifier: Modifier = Modifier,
+    // Set by the caller when saving fails (and back to null before a new attempt):
+    // re-enables the Publish button and shows the message.
+    submitError: String? = null,
+    repository: com.example.data.repository.SalogRepository
+) {
+    val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
+    val allPagesForShop by repository.allPages.collectAsState(initial = emptyList())
+    val resolvedUid = OwnershipUtils.resolveCurrentUid(currentUser)
+    // Pages you merely help run (ADMIN/EDITOR) can be sold as too, same set the Personal/Page
+    // switcher on Profile already treats as "yours" - not owner-only, so a team member listing
+    // a product for the page they manage isn't silently limited to "Myself".
+    // adminPageIds, not teamPageIds: a plain editor must never show up here. A listing's sellerId
+    // below always becomes the Page's OWNER (never whoever is actually signing it in), so only
+    // owner/admin may create one in the first place - same tier as Sell/Orders in the app
+    // (MainApp.kt's canManagePageBusiness) and enforced again server-side by firestore.rules'
+    // isPageOwnerOrAdmin, which would otherwise reject the write outright.
+    val myAdminPageIds by produceState(emptyList<String>(), resolvedUid) {
+        value = if (resolvedUid.isBlank()) emptyList() else PageService.adminPageIds(resolvedUid)
+    }
+    val myShopPages = remember(allPagesForShop, resolvedUid, myAdminPageIds) {
+        allPagesForShop.filter { it.ownerId.isNotBlank() && (it.ownerId == resolvedUid || it.id in myAdminPageIds) }
+    }
+    // No manual "Sell as" choice anymore: a new listing is automatically attributed to whichever
+    // identity this phone is currently "acting as" (Personal, or a Page via the Profile switcher) -
+    // the same automatic attribution already used everywhere else (posts, likes, comments, chat -
+    // see ActiveIdentityStore). If that identity turns out not to be a page you still manage
+    // (sellingAsPage below resolves to null), this quietly lists as yourself instead of blocking you.
+    val sellAsPageId = ActiveIdentityStore.activePageId().orEmpty()
+    val sellingAsPage = remember(myShopPages, sellAsPageId) { myShopPages.firstOrNull { it.id == sellAsPageId } }
+
+    // Form Fields State
+    var title by rememberSaveable { mutableStateOf("") }
+    var priceNgnText by rememberSaveable { mutableStateOf("") }
+    var description by rememberSaveable { mutableStateOf("") }
+    var selectedCategory by rememberSaveable { mutableStateOf("") }
+    var categoryError by remember { mutableStateOf<String?>(null) }
+    var stockText by rememberSaveable { mutableStateOf("") }
+    val zoneRows = remember { zoneRowsFor(null) }
+    // Size/Color (each with an optional real photo per colour) + any extra option, all in one
+    // state holder - see VariantsEditorState. New listing, so nothing to pre-fill (null).
+    val variantsState = remember { VariantsEditorState(null) }
+    var variantError by remember { mutableStateOf<String?>(null) }
+    var deliveryDaysText by rememberSaveable { mutableStateOf("") }
+
+    // Images State (captured from camera, picked from gallery, or debug presets)
+    val capturedImageUris = remember { mutableStateListOf<String>() }
+    // Photos uploaded in THIS session: if they never reach a saved listing they are removed from storage.
+    val sessionUploads = remember { mutableSetOf<String>() }
+    var listingSaved by remember { mutableStateOf(false) }
+    DisposableEffect(Unit) {
+        onDispose { if (!listingSaved) sessionUploads.forEach { com.example.data.media.ImageUploader.deleteQuietly(repository, it) } }
+    }
+    // Optional product video: uploaded when chosen; it also plays in the Videos tab with a Buy card.
+    var videoUrl by rememberSaveable { mutableStateOf("") }
+    var videoBusy by remember { mutableStateOf(false) }
+    var videoStatus by remember { mutableStateOf("") }
+    var videoError by remember { mutableStateOf<String?>(null) }
+    DisposableEffect(Unit) {
+        onDispose {
+            if (!listingSaved && videoUrl.isNotBlank()) {
+                val u = videoUrl
+                kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch { try { com.example.data.media.VideoUploader.deleteRemote(repository, u) } catch (_: Throwable) {} }
+            }
+        }
+    }
+    val videoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            videoBusy = true; videoStatus = "Preparing video..."; videoError = null
+            coroutineScope.launch {
+                try {
+                    val url = com.example.data.media.VideoUploader.upload(context, repository, uri) { videoStatus = it }
+                    if (videoUrl.isNotBlank()) { val old = videoUrl; try { com.example.data.media.VideoUploader.deleteRemote(repository, old) } catch (_: Throwable) {} }
+                    videoUrl = url
+                } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
+                    videoError = e.message?.takeIf { it.isNotBlank() } ?: "The video could not be added. Check your internet and try again."
+                }
+                videoBusy = false; videoStatus = ""
+            }
+        }
+    }
+    var currentCameraCaptureUri by rememberSaveable { mutableStateOf<Uri?>(null) }
+    var currentCameraFilePath by rememberSaveable { mutableStateOf<String?>(null) }
+    var showCameraRationale by remember { mutableStateOf(false) }
+    var cameraPermissionPermanentlyDenied by remember { mutableStateOf(false) }
+    var isProcessingImage by remember { mutableStateOf(false) }
+
+    // Sample presets are only offered in debug builds (they are stock photos, not the seller's product)
+    val isDebuggable = remember { (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0 }
+
+    // UI & Validation State
+    var isSubmitting by remember { mutableStateOf(false) }
+    var titleError by remember { mutableStateOf<String?>(null) }
+    var priceError by remember { mutableStateOf<String?>(null) }
+    var imageError by remember { mutableStateOf<String?>(null) }
+    var stockError by remember { mutableStateOf<String?>(null) }
+    var deliveryError by remember { mutableStateOf<String?>(null) }
+
+    // The caller reported a failure: let the seller fix things and retry
+    LaunchedEffect(submitError) {
+        if (submitError != null) isSubmitting = false
+    }
+
+    // Adds a compressed photo (base64 data string) while respecting the count / size limits
+    fun addPhoto(data: String) {
+        if (capturedImageUris.contains(data)) return
+        if (capturedImageUris.size >= MAX_PRODUCT_PHOTOS) {
+            imageError = "You can add up to $MAX_PRODUCT_PHOTOS photos."
+            return
+        }
+        if (capturedImageUris.sumOf { it.length } + data.length > MAX_TOTAL_PHOTO_CHARS) {
+            imageError = "Photos are too large in total. Remove one photo and try again."
+            return
+        }
+        capturedImageUris.add(0, data)
+        imageError = null
+    }
+
+    // Compress off the main thread. A photo that cannot be compressed is rejected:
+    // a local content:// URI would be useless to buyers.
+    fun processPickedImage(uri: Uri, cleanupFile: File? = null) {
+        isProcessingImage = true
+        coroutineScope.launch {
+            // Photos go to our own storage (Cloudflare R2); the listing keeps only the short link.
+            var failMsg: String? = null
+            val data = try {
+                com.example.data.media.ImageUploader.upload(context, repository, uri)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                failMsg = com.example.util.friendlyError(e, "Could not upload the photo. Please try again.")
+                null
+            }
+            cleanupFile?.delete()
+            isProcessingImage = false
+            if (data.isNullOrBlank()) {
+                Toast.makeText(context, failMsg?.takeIf { it.isNotBlank() } ?: "Could not upload this photo. Check your internet and try again.", Toast.LENGTH_LONG).show()
+            } else {
+                addPhoto(data)
+                if (capturedImageUris.contains(data)) sessionUploads.add(data)
+                else com.example.data.media.ImageUploader.deleteQuietly(repository, data)   // rejected (limit): do not leave it in storage
+            }
+        }
+    }
+
+    // 1. Camera TakePicture Launcher
+    val takePictureLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.TakePicture()
+    ) { success: Boolean ->
+        val uri = currentCameraCaptureUri
+        val file = currentCameraFilePath?.let { File(it) }
+        if (success && uri != null) {
+            processPickedImage(uri, file)
+        } else {
+            file?.delete()
+        }
+        currentCameraCaptureUri = null
+        currentCameraFilePath = null
+    }
+
+    // 1b. Gallery Visual Media Picker Launcher - multi-select, so the seller can tap up to
+    // MAX_PRODUCT_PHOTOS photos in one visit to the gallery instead of reopening it for each one.
+    // addPhoto() still enforces the limit itself if more than the remaining slots get picked.
+    val galleryPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickMultipleVisualMedia(maxItems = MAX_PRODUCT_PHOTOS)
+    ) { uris: List<Uri> ->
+        uris.forEach { processPickedImage(it) }
+    }
+
+    // Function to launch camera capture with FileProvider
+    fun launchCamera() {
+        try {
+            val photoFile = File(context.cacheDir, "product_photo_${System.currentTimeMillis()}.jpg")
+            val uri = FileProvider.getUriForFile(
+                context,
+                "${context.packageName}.fileprovider",
+                photoFile
+            )
+            currentCameraCaptureUri = uri
+            currentCameraFilePath = photoFile.absolutePath
+            takePictureLauncher.launch(uri)
+        } catch (e: Exception) {
+            Toast.makeText(context, com.example.util.friendlyError(e, "Could not open the camera."), Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    // 2. Camera Permission Launcher
+    val cameraPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { isGranted: Boolean ->
+        if (isGranted) {
+            cameraPermissionPermanentlyDenied = false
+            launchCamera()
+        } else {
+            val activity = context.findActivity()
+            // After a denial, "no rationale" means the user chose "Don't ask again"
+            cameraPermissionPermanentlyDenied = activity != null &&
+                !ActivityCompat.shouldShowRequestPermissionRationale(activity, Manifest.permission.CAMERA)
+            showCameraRationale = true
+        }
+    }
+
+    fun requestCameraAndCapture() {
+        when {
+            ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED -> {
+                launchCamera()
+            }
+            else -> {
+                cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+            }
+        }
+    }
+
+    val brand = com.example.ui.theme.ColorTheme.brand
+    val fieldColors = OutlinedTextFieldDefaults.colors(
+        focusedBorderColor = brand,
+        unfocusedBorderColor = com.example.ui.theme.ColorTheme.border,
+        focusedContainerColor = Color.White,
+        unfocusedContainerColor = Color.White,
+        errorContainerColor = Color.White,
+        focusedLabelColor = brand,
+        cursorColor = brand
+    )
+    var showAddMenu by remember { mutableStateOf(false) }
+
+    // Lets the Publish button (and the progress strip below) take the seller straight to whichever
+    // section still needs attention, instead of leaving them to scroll and hunt for it themselves.
+    // Each tracked section records its own on-screen position the first time it's drawn; jumping
+    // just animates the shared scroll state to that remembered position.
+    val formScrollState = rememberScrollState()
+    val sectionOffsets = remember { mutableStateMapOf<String, Float>() }
+    var formIssues by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
+    fun jumpToSection(key: String) {
+        val y = sectionOffsets[key] ?: return
+        coroutineScope.launch { formScrollState.animateScrollTo(y.toInt().coerceAtLeast(0)) }
+    }
+    fun trackSection(key: String): Modifier = Modifier.onGloballyPositioned { sectionOffsets[key] = it.positionInParent().y }
+
+    // Live, best-effort "is this section filled in" check for the progress strip - the real
+    // validation (with its exact error messages) still only runs when Publish is tapped, below.
+    val photosDone = capturedImageUris.isNotEmpty()
+    val detailsDone = title.isNotBlank() && selectedCategory.isNotBlank()
+    val priceDone = (priceNgnText.trim().toDoubleOrNull() ?: 0.0) > 0.0
+    val stockDone = if (variantsState.hasAnyChoice()) validateVariants(variantsState).first != null
+        else stockText.trim().toIntOrNull()?.let { it >= 0 } == true
+    val deliveryDone = validateZoneRows(zoneRows).first != null
+
+    Dialog(
+        onDismissRequest = onDismissRequest,
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            dismissOnClickOutside = false,
+            decorFitsSystemWindows = true   // the system keeps the form clear of the status bar and the phone's navigation buttons
+        )
+    ) {
+        val (navMeasure, navExtra) = com.example.ui.components.rememberNavBarSafeBottom()
+        Surface(
+            modifier = modifier.fillMaxSize().then(navMeasure).testTag("dialog_product_upload"),
+            shape = androidx.compose.ui.graphics.RectangleShape,
+            color = Color.White,
+            tonalElevation = 0.dp
+        ) {
+            Column(modifier = Modifier.fillMaxSize().imePadding().padding(bottom = navExtra)) {
+                // Header
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(start = 6.dp, end = 16.dp, top = 6.dp, bottom = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconButton(onClick = onDismissRequest) {
+                        Icon(Icons.Default.Close, contentDescription = "Close", tint = com.example.ui.theme.ColorTheme.textPrimary)
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("New product", color = com.example.ui.theme.ColorTheme.textPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                        Text("Covered by Salog Buyer Protection", color = com.example.ui.theme.ColorTheme.textSecondary, fontSize = 12.sp)
+                    }
+                }
+                HorizontalDivider(color = com.example.ui.theme.ColorTheme.border)
+
+                // At a glance: what's done and what's left, each tappable to jump straight there -
+                // so the seller never has to scroll around hunting for the one thing still missing.
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceEvenly
+                ) {
+                    ProgressStep("Photos", photosDone, brand) { jumpToSection("photos") }
+                    ProgressStep("Details", detailsDone, brand) { jumpToSection("details") }
+                    ProgressStep("Price", priceDone, brand) { jumpToSection("price") }
+                    ProgressStep("Stock", stockDone, brand) { jumpToSection("stock") }
+                    ProgressStep("Delivery", deliveryDone, brand) { jumpToSection("delivery") }
+                }
+                HorizontalDivider(color = com.example.ui.theme.ColorTheme.border)
+
+                // Form
+                Column(
+                    modifier = Modifier.weight(1f).verticalScroll(formScrollState).padding(horizontal = 18.dp, vertical = 18.dp),
+                    verticalArrangement = Arrangement.spacedBy(24.dp)
+                ) {
+                    // ---- Photos ----
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = trackSection("photos")) {
+                        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                            FormHeading("Photos", required = true)
+                            Text("${capturedImageUris.size}/$MAX_PRODUCT_PHOTOS", fontSize = 12.sp, color = com.example.ui.theme.ColorTheme.textSecondary)
+                        }
+                        if (capturedImageUris.isEmpty()) {
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = Color(0xFFF9FAFB),
+                                border = BorderStroke(1.dp, com.example.ui.theme.ColorTheme.border),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 22.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Box(modifier = Modifier.size(52.dp).clip(CircleShape).background(brand.copy(alpha = 0.10f)), contentAlignment = Alignment.Center) {
+                                        Icon(Icons.Default.AddAPhoto, contentDescription = null, tint = brand, modifier = Modifier.size(26.dp))
+                                    }
+                                    Text("Add clear photos of your item", fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = com.example.ui.theme.ColorTheme.textPrimary)
+                                    Text(
+                                        "Good photos sell faster. The first photo is the cover.",
+                                        fontSize = 12.sp, color = com.example.ui.theme.ColorTheme.textSecondary,
+                                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                                    )
+                                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        Button(
+                                            onClick = { requestCameraAndCapture() },
+                                            enabled = !isProcessingImage,
+                                            shape = RoundedCornerShape(12.dp),
+                                            colors = ButtonDefaults.buttonColors(containerColor = brand, contentColor = Color.White),
+                                            modifier = Modifier.testTag("btn_camera_capture")
+                                        ) {
+                                            Icon(Icons.Default.PhotoCamera, null, modifier = Modifier.size(18.dp))
+                                            Spacer(Modifier.width(6.dp))
+                                            Text("Camera", fontWeight = FontWeight.SemiBold)
+                                        }
+                                        OutlinedButton(
+                                            onClick = {
+                                                galleryPickerLauncher.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                                            },
+                                            enabled = !isProcessingImage,
+                                            shape = RoundedCornerShape(12.dp),
+                                            border = BorderStroke(1.dp, brand),
+                                            colors = ButtonDefaults.outlinedButtonColors(contentColor = brand),
+                                            modifier = Modifier.testTag("btn_gallery_pick")
+                                        ) {
+                                            Icon(Icons.Default.PhotoLibrary, null, modifier = Modifier.size(18.dp))
+                                            Spacer(Modifier.width(6.dp))
+                                            Text("Gallery", fontWeight = FontWeight.SemiBold)
+                                        }
+                                    }
+                                }
+                            }
+                        } else {
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                items(capturedImageUris.toList()) { imageUri ->
+                                    Box(
+                                        modifier = Modifier.size(100.dp).clip(RoundedCornerShape(14.dp))
+                                            .border(1.dp, com.example.ui.theme.ColorTheme.border, RoundedCornerShape(14.dp))
+                                    ) {
+                                        AsyncImage(
+                                            model = com.example.util.Base64ImageHelper.resolveImageModel(imageUri, 400),
+                                            contentDescription = "Product photo",
+                                            modifier = Modifier.fillMaxSize(),
+                                            contentScale = ContentScale.Crop
+                                        )
+                                        Box(
+                                            modifier = Modifier.align(Alignment.TopEnd).padding(5.dp).size(24.dp).clip(CircleShape)
+                                                .background(Color.Black.copy(alpha = 0.65f)).clickable {
+                                                    capturedImageUris.remove(imageUri)
+                                                    if (sessionUploads.remove(imageUri)) com.example.data.media.ImageUploader.deleteQuietly(repository, imageUri)
+                                                },
+                                            contentAlignment = Alignment.Center
+                                        ) { Icon(Icons.Default.Close, "Remove photo", tint = Color.White, modifier = Modifier.size(14.dp)) }
+                                        if (capturedImageUris.indexOf(imageUri) == 0) {
+                                            Surface(
+                                                shape = RoundedCornerShape(topEnd = 8.dp),
+                                                color = brand,
+                                                modifier = Modifier.align(Alignment.BottomStart)
+                                            ) {
+                                                Text("Cover", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp))
+                                            }
+                                        }
+                                    }
+                                }
+                                if (capturedImageUris.size < MAX_PRODUCT_PHOTOS) item {
+                                    Box {
+                                        Box(
+                                            modifier = Modifier.size(100.dp).clip(RoundedCornerShape(14.dp))
+                                                .border(1.dp, com.example.ui.theme.ColorTheme.border, RoundedCornerShape(14.dp))
+                                                .clickable(enabled = !isProcessingImage) { showAddMenu = true },
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                                Icon(Icons.Default.AddAPhoto, null, tint = brand, modifier = Modifier.size(26.dp))
+                                                Spacer(Modifier.height(4.dp))
+                                                Text("Add", color = brand, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                            }
+                                        }
+                                        DropdownMenu(expanded = showAddMenu, onDismissRequest = { showAddMenu = false }) {
+                                            DropdownMenuItem(
+                                                text = { Text("Take a photo") },
+                                                leadingIcon = { Icon(Icons.Default.PhotoCamera, null) },
+                                                onClick = { showAddMenu = false; requestCameraAndCapture() }
+                                            )
+                                            DropdownMenuItem(
+                                                text = { Text("Choose from gallery") },
+                                                leadingIcon = { Icon(Icons.Default.PhotoLibrary, null) },
+                                                onClick = {
+                                                    showAddMenu = false
+                                                    galleryPickerLauncher.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                                                }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Sample presets are for debug builds only (stock photos)
+                        if (SHOW_SAMPLE_PRESETS) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text("Sample presets:", fontSize = 11.sp, color = com.example.ui.theme.ColorTheme.textSecondary)
+                                PRESET_PRODUCT_IMAGES.take(3).forEach { (presetUrl, name) ->
+                                    TextButton(
+                                        onClick = { if (!capturedImageUris.contains(presetUrl)) { capturedImageUris.add(presetUrl); imageError = null } },
+                                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
+                                    ) { Text("+$name", fontSize = 11.sp, color = brand) }
+                                }
+                            }
+                        }
+                        if (isProcessingImage) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = brand)
+                                Text("Uploading photo…", fontSize = 12.sp, color = com.example.ui.theme.ColorTheme.textSecondary)
+                            }
+                        }
+                        imageError?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 12.sp) }
+                    }
+
+                    // ---- Product video (optional) ----
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FormHeading("Product video (optional)")
+                        Text(
+                            "A short video sells faster. Buyers also see it while scrolling Videos, with a Buy button for this product.",
+                            fontSize = 12.sp, lineHeight = 17.sp, color = com.example.ui.theme.ColorTheme.textSecondary
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = Color(0xFFF9FAFB),
+                            border = BorderStroke(1.dp, com.example.ui.theme.ColorTheme.border),
+                            modifier = Modifier.fillMaxWidth().clickable(enabled = !videoBusy) {
+                                videoPickerLauncher.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
+                            }.testTag("btn_add_product_video")
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                if (videoBusy) CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp, color = brand)
+                                else Icon(Icons.Default.Videocam, null, tint = brand, modifier = Modifier.size(24.dp))
+                                Text(
+                                    when {
+                                        videoBusy -> videoStatus.ifBlank { "Uploading video…" }
+                                        videoUrl.isNotBlank() -> "Video added. Tap to change it"
+                                        else -> "Add a video"
+                                    },
+                                    color = brand, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f)
+                                )
+                                if (videoUrl.isNotBlank() && !videoBusy) Text(
+                                    "Remove", color = MaterialTheme.colorScheme.error, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.clickable {
+                                        val u = videoUrl
+                                        videoUrl = ""
+                                        coroutineScope.launch { try { com.example.data.media.VideoUploader.deleteRemote(repository, u) } catch (_: Throwable) {} }
+                                    }
+                                )
+                            }
+                        }
+                        videoError?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 12.sp) }
+                    }
+
+                    // ---- Details ----
+                    Column(verticalArrangement = Arrangement.spacedBy(14.dp), modifier = trackSection("details")) {
+                        FormHeading("Details")
+                        OutlinedTextField(
+                            value = title,
+                            onValueChange = {
+                                if (it.length <= 100) title = it
+                                if (it.isNotBlank()) titleError = null
+                            },
+                            label = { Text("Product name") },
+                            placeholder = { Text("e.g. Wireless earbuds") },
+                            modifier = Modifier.fillMaxWidth().testTag("input_product_title"),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = fieldColors,
+                            isError = titleError != null,
+                            supportingText = { titleError?.let { Text(it) } },
+                            singleLine = true
+                        )
+                        Text("Category", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = com.example.ui.theme.ColorTheme.textSecondary)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            PRODUCT_CATEGORIES.forEach { cat ->
+                                FormChip(text = cat, selected = selectedCategory == cat) { selectedCategory = cat; categoryError = null }
+                            }
+                        }
+                        categoryError?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 12.sp) }
+                        OutlinedTextField(
+                            value = description,
+                            onValueChange = { if (it.length <= 2000) description = it },
+                            label = { Text("Description (optional)") },
+                            placeholder = { Text("Condition, size, colour, warranty…") },
+                            modifier = Modifier.fillMaxWidth().testTag("input_product_desc"),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = fieldColors,
+                            supportingText = { Text("${description.length}/2000", color = com.example.ui.theme.ColorTheme.textSecondary) },
+                            minLines = 3,
+                            maxLines = 6
+                        )
+                    }
+
+                    // ---- Price ----
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = trackSection("price")) {
+                        FormHeading("Price", required = true)
+                        OutlinedTextField(
+                            value = priceNgnText,
+                            onValueChange = { raw ->
+                                val cleaned = raw.replace(",", "")
+                                if (cleaned.length <= 12 && cleaned.count { c -> c == '.' } <= 1 && cleaned.all { c -> c.isDigit() || c == '.' }) {
+                                    priceNgnText = cleaned
+                                    val parsed = cleaned.toDoubleOrNull()
+                                    if (parsed != null && parsed > 0) priceError = null
+                                }
+                            },
+                            label = { Text("Price in Naira") },
+                            prefix = { Text("₦ ", fontWeight = FontWeight.Bold) },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            modifier = Modifier.fillMaxWidth().testTag("input_product_price"),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = fieldColors,
+                            isError = priceError != null,
+                            supportingText = {
+                                val shown = priceNgnText.toDoubleOrNull()
+                                when {
+                                    priceError != null -> Text(priceError ?: "")
+                                    shown != null && shown > 0 -> Text("Buyers will see ₦" + "%,.2f".format(shown))
+                                }
+                            },
+                            singleLine = true
+                        )
+                    }
+
+                    // ---- Stock ----
+                    Column(verticalArrangement = Arrangement.spacedBy(14.dp), modifier = trackSection("stock")) {
+                        FormHeading("Stock", required = true)
+                        Text(
+                            "How many do you have to sell? If it comes in different sizes or colours, set the count for each one further down instead - this box turns off as soon as you add one.",
+                            fontSize = 12.sp, lineHeight = 17.sp, color = com.example.ui.theme.ColorTheme.textSecondary
+                        )
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            OutlinedTextField(
+                                value = stockText,
+                                onValueChange = {
+                                    if (it.length <= 9 && it.all { c -> c.isDigit() }) { stockText = it; stockError = null }
+                                },
+                                label = { Text("In stock") },
+                                enabled = !variantsState.hasAnyChoice(),
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(12.dp),
+                                colors = fieldColors,
+                                isError = stockError != null,
+                                supportingText = { Text(stockError ?: if (!variantsState.hasAnyChoice()) "units available" else "Already set below, for each size or colour") },
+                                singleLine = true
+                            )
+                        }
+                        VariantsEditor(state = variantsState, availablePhotos = capturedImageUris, error = variantError, colors = fieldColors)
+                    }
+
+                    // ---- Delivery ----
+                    Column(verticalArrangement = Arrangement.spacedBy(14.dp), modifier = trackSection("delivery")) {
+                        FormHeading("Delivery", required = true)
+                        DeliveryZonesEditor(rows = zoneRows, error = deliveryError, colors = fieldColors)
+                        OutlinedTextField(
+                            value = deliveryDaysText,
+                            onValueChange = { if (it.length <= 40) deliveryDaysText = it },
+                            label = { Text("Delivery time (optional)") },
+                            placeholder = { Text("e.g. 2-4 business days") },
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = fieldColors,
+                            singleLine = true
+                        )
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(listOf("1-2 business days", "2-4 business days", "3-7 business days")) { opt ->
+                                FormChip(text = opt, selected = deliveryDaysText == opt) { deliveryDaysText = opt }
+                            }
+                        }
+                    }
+
+                    // ---- Who this is listed as: automatic, read-only (see sellAsPageId above) ----
+                    if (myShopPages.isNotEmpty()) {
+                        Surface(shape = RoundedCornerShape(12.dp), color = Color(0xFFF9FAFB), border = BorderStroke(1.dp, com.example.ui.theme.ColorTheme.border), modifier = Modifier.fillMaxWidth()) {
+                            Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Icon(if (sellingAsPage != null) Icons.Default.Storefront else Icons.Default.Person, null, tint = brand, modifier = Modifier.size(20.dp))
+                                Column {
+                                    Text("Selling as ${sellingAsPage?.name ?: "yourself"}", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = com.example.ui.theme.ColorTheme.textPrimary)
+                                    Text(
+                                        if (sellingAsPage != null) "Buyers will see this product in the page's shop. Orders and money go to the page's owner, not to you."
+                                        else "To list this as one of your pages instead, switch identity from your Profile first.",
+                                        fontSize = 11.5.sp, color = com.example.ui.theme.ColorTheme.textSecondary
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // ---- Buyer protection note ----
+                    Surface(shape = RoundedCornerShape(12.dp), color = com.example.ui.theme.ColorTheme.primaryTint, modifier = Modifier.fillMaxWidth()) {
+                        Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Icon(Icons.Default.Shield, null, tint = brand, modifier = Modifier.size(22.dp))
+                            Column {
+                                Text("Protected by Salog Buyer Protection", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = com.example.ui.theme.ColorTheme.textPrimary)
+                                Text(
+                                    "Buyers pay Salog first. You get paid once the buyer confirms they received the item.",
+                                    fontSize = 12.sp, lineHeight = 17.sp, color = com.example.ui.theme.ColorTheme.textSecondary
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Bottom bar
+                Surface(color = Color.White, shadowElevation = 8.dp, tonalElevation = 0.dp, modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp)) {
+                        if (formIssues.isNotEmpty()) {
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = Color(0xFFFEF2F2),
+                                border = BorderStroke(1.dp, Color(0xFFFCA5A5)),
+                                modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp)
+                            ) {
+                                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Icon(Icons.Default.ErrorOutline, null, tint = Color(0xFFDC2626), modifier = Modifier.size(18.dp))
+                                        Text("Please fix before publishing:", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = Color(0xFFB91C1C))
+                                    }
+                                    formIssues.distinctBy { it.second }.forEach { (key, msg) ->
+                                        Text(
+                                            "•  $msg",
+                                            fontSize = 12.5.sp,
+                                            color = Color(0xFFB91C1C),
+                                            textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline,
+                                            modifier = Modifier.fillMaxWidth().clickable { jumpToSection(key) }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        submitError?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 12.sp, modifier = Modifier.padding(bottom = 8.dp)) }
+                        Button(
+                            onClick = {
+                                if (isSubmitting || isProcessingImage) return@Button
+                                if (videoBusy) {
+                                    videoError = "Please wait, the video is still uploading."
+                                    return@Button
+                                }
+
+                                val price = priceNgnText.trim().toDoubleOrNull()
+                                var stock = stockText.trim().toIntOrNull()
+                                val (zones, zonesError) = validateZoneRows(zoneRows)
+                                val (variants, variantsErr) = validateVariants(variantsState)
+                                val authUid = OwnershipUtils.resolveCurrentUid(currentUser)
+                                var hasError = false
+
+                                if (title.isBlank()) {
+                                    titleError = "Please enter product name"
+                                    hasError = true
+                                }
+                                if (price == null || !price.isFinite() || price <= 0.0) {
+                                    priceError = "Please enter a valid price in Naira"
+                                    hasError = true
+                                }
+                                if (selectedCategory.isBlank()) {
+                                    categoryError = "Please choose a category"
+                                    hasError = true
+                                }
+                                variantError = variantsErr
+                                if (variantsErr != null) hasError = true
+                                if (variants != null) stock = variants.totalStock // tracked per option instead; the plain field above is now disabled
+                                if (stock == null || stock < 0) {
+                                    stockError = "Enter a valid stock quantity (0 or more)"
+                                    hasError = true
+                                }
+                                deliveryError = zonesError
+                                if (zones == null) hasError = true
+                                if (capturedImageUris.isEmpty()) {
+                                    imageError = "Please take a photo with the camera or choose one from your gallery"
+                                    hasError = true
+                                }
+                                if (authUid.isBlank()) {
+                                    Toast.makeText(context, "Please sign in to list a product.", Toast.LENGTH_SHORT).show()
+                                    hasError = true
+                                }
+
+                                if (hasError || price == null || stock == null || zones == null) {
+                                    val issues = buildList {
+                                        imageError?.let { add("photos" to it) }
+                                        titleError?.let { add("details" to it) }
+                                        categoryError?.let { add("details" to it) }
+                                        priceError?.let { add("price" to it) }
+                                        stockError?.let { add("stock" to it) }
+                                        variantError?.let { add("stock" to it) }
+                                        deliveryError?.let { add("delivery" to it) }
+                                    }
+                                    formIssues = issues
+                                    issues.firstOrNull()?.let { (key, _) -> jumpToSection(key) }
+                                    return@Button
+                                }
+
+                                formIssues = emptyList()
+                                isSubmitting = true
+                                listingSaved = true
+                                val seller = currentUser ?: User()
+                                val shopPage = sellingAsPage
+
+                                val newProduct = Product(
+                                    id = "prod_${System.currentTimeMillis()}",
+                                    title = title.trim(),
+                                    description = description.trim(),
+                                    priceNgn = price,
+                                    stock = stock,
+                                    variantsJson = variants?.toJson() ?: "",
+                                    imageUrlsJson = com.example.util.Base64ImageHelper.formatMediaUrls(capturedImageUris),
+                                    // The Page's own owner, never whoever is actually signing in and
+                                    // creating this listing (an admin, say) - see the Sell-as-a-Page
+                                    // note on firestore.rules' /products create rule for why.
+                                    sellerId = shopPage?.ownerId?.takeIf { it.isNotBlank() } ?: authUid,
+                                    sellerName = shopPage?.name ?: seller.displayName.ifBlank { "Merchant" },
+                                    sellerAvatar = shopPage?.avatarUrl ?: seller.avatarUrl,
+                                    isPageShop = shopPage != null,
+                                    pageId = shopPage?.id,
+                                    pageName = shopPage?.name,
+                                    category = selectedCategory,
+                                    deliveryFeeNgn = com.example.util.DeliveryZones.minFee(zones),
+                                    deliveryZonesJson = com.example.util.DeliveryZones.toJson(zones),
+                                    deliveryDays = deliveryDaysText.trim().ifBlank { "2-4 business days" },
+                                    rating = 0.0f, // a brand-new listing has no rating yet
+                                    reviewsCount = 0,
+                                    soldCount = 0,
+                                    createdAt = System.currentTimeMillis(),
+                                    videoUrl = videoUrl
+                                )
+
+                                onProductUploaded(newProduct)
+                            },
+                            enabled = !isSubmitting && !isProcessingImage && !videoBusy,
+                            modifier = Modifier.fillMaxWidth().height(52.dp).testTag("btn_publish_product"),
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = brand, contentColor = Color.White)
+                        ) {
+                            if (isSubmitting) {
+                                CircularProgressIndicator(color = Color.White, modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                                Spacer(Modifier.width(8.dp))
+                                Text("Publishing…", fontWeight = FontWeight.Bold)
+                            } else {
+                                Text("Publish listing", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Camera Permission Rationale Dialog
+    if (showCameraRationale) {
+        AlertDialog(
+            onDismissRequest = { showCameraRationale = false },
+            icon = {
+                Icon(
+                    imageVector = Icons.Default.PhotoCamera,
+                    contentDescription = null,
+                    tint = SalogPurplePrimary,
+                    modifier = Modifier.size(36.dp)
+                )
+            },
+            title = {
+                Text("Camera Permission Needed", fontWeight = FontWeight.Bold)
+            },
+            text = {
+                Text("Salog requires camera access to let you capture real product photos for your Personal Shop listings.")
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showCameraRationale = false
+                        if (cameraPermissionPermanentlyDenied) {
+                            try {
+                                context.startActivity(
+                                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                                        data = Uri.fromParts("package", context.packageName, null)
+                                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    }
+                                )
+                            } catch (e: Exception) {
+                                Toast.makeText(context, "Open Settings > Apps > Salog > Permissions to allow the camera.", Toast.LENGTH_LONG).show()
+                            }
+                        } else {
+                            cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = com.example.ui.theme.ColorTheme.primary, contentColor = com.example.ui.theme.ColorTheme.onPrimary)
+                ) {
+                    Text(if (cameraPermissionPermanentlyDenied) "Open Settings" else "Grant Permission", color = com.example.ui.theme.ColorTheme.onPrimary)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showCameraRationale = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun FormHeading(text: String, required: Boolean = false) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(text, fontWeight = FontWeight.Bold, fontSize = 16.sp, color = com.example.ui.theme.ColorTheme.textPrimary)
+        if (required) {
+            Surface(shape = RoundedCornerShape(6.dp), color = Color(0xFFFEF2F2)) {
+                Text(
+                    "Required",
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color(0xFFDC2626),
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                )
+            }
+        }
+    }
+}
+
+/** One dot + label in the top progress strip (Photos/Details/Price/Stock/Delivery): filled with a
+ *  check once that section looks filled in, outlined otherwise. Tapping it scrolls straight there -
+ *  the fast way to see what's left and jump to it, without having to scroll around looking for it. */
+@Composable
+private fun ProgressStep(label: String, done: Boolean, brand: Color, onClick: () -> Unit) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier.clickable(onClick = onClick).padding(horizontal = 4.dp, vertical = 2.dp)
+    ) {
+        Box(
+            modifier = Modifier.size(22.dp).clip(CircleShape)
+                .background(if (done) brand else Color(0xFFF3F4F6))
+                .border(1.dp, if (done) brand else Color(0xFFD1D5DB), CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            if (done) Icon(Icons.Default.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
+        }
+        Spacer(Modifier.height(3.dp))
+        Text(
+            label,
+            fontSize = 10.sp,
+            fontWeight = if (done) FontWeight.SemiBold else FontWeight.Normal,
+            color = if (done) brand else Color(0xFF6B7280)
+        )
+    }
+}
+
+// internal (not private): SellerDashboardScreen's own AddEditProductDialog reuses this for its
+// own "Sell as" picker, so the two product-creation entry points look identical.
+@Composable
+internal fun FormChip(text: String, selected: Boolean, onClick: () -> Unit) {
+    val brand = com.example.ui.theme.ColorTheme.brand
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(20.dp),
+        color = if (selected) brand else Color.White,
+        border = BorderStroke(1.dp, if (selected) brand else com.example.ui.theme.ColorTheme.border)
+    ) {
+        Text(
+            text,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+            fontSize = 13.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            color = if (selected) Color.White else com.example.ui.theme.ColorTheme.textPrimary
+        )
+    }
+}

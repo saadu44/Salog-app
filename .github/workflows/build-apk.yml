@@ -1,0 +1,269 @@
+name: Build Salog Android APK
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v3
+        with:
+          gradle-version: 8.9
+          cache-read-only: false
+
+      - name: Generate Gradle Wrapper if missing
+        run: |
+          if [ ! -f "gradlew" ]; then
+            gradle wrapper --gradle-version 8.9
+          fi
+          chmod +x gradlew
+
+      - name: Force Gradle Wrapper Version
+        run: |
+          sed -i 's|distributionUrl=.*|distributionUrl=https\\://services.gradle.org/distributions/gradle-8.9-bin.zip|' gradle/wrapper/gradle-wrapper.properties
+          cat gradle/wrapper/gradle-wrapper.properties
+
+      - name: Create local.properties
+        run: echo "sdk.dir=$ANDROID_SDK_ROOT" > local.properties
+
+      - name: Accept Android SDK Licenses
+        run: |
+          yes | $ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager --licenses || true
+
+      - name: Generate Debug Keystore
+        run: |
+          keytool -genkey -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+          mkdir -p ~/.android
+          cp debug.keystore ~/.android/debug.keystore
+
+      - name: Clean Build Cache
+        run: ./gradlew clean --no-daemon
+
+      - name: Run Unit Tests (with thread-dump diagnostics while it's stuck)
+        shell: bash
+        timeout-minutes: 15
+        run: |
+          set -o pipefail
+          # Earlier runs proved the offline-jar fix is wired correctly (confirmed via
+          # annotations showing the right -Drobolectric.* flags on the worker JVM) yet the
+          # test worker still goes completely silent forever right after "started executing
+          # tests." Guessing again isn't working, so instead of waiting out another 35-minute
+          # timeout, run gradlew in the background and jstack the actual stuck JVM a few times
+          # while it's frozen -- that shows the exact line of code it's blocked on, not just
+          # "it's blocked".
+          #
+          # NOTE on the previous attempt at this: GitHub Actions bash steps run under
+          # `set -e -o pipefail` by default. The very first dump landed while Gradle was
+          # still merging resources (no test worker yet), so `grep -i GradleWorkerMain`
+          # matched nothing, grep exited 1, pipefail propagated that into the WORKER_PIDS=$(...)
+          # assignment, and -e silently killed this whole script right there -- before ever
+          # reaching the real hang. Every "this might legitimately find nothing" command below
+          # now has `|| true` so a clean no-match can't abort the loop.
+          # `./gradlew test` (no variant) builds BOTH testDebugUnitTest and
+          # testReleaseUnitTest -- i.e. the whole suite runs twice, in two separate worker
+          # JVMs started one after another. This app's release build type doesn't even
+          # minify (isMinifyEnabled = false), so there's nothing variant-specific for unit
+          # tests to catch -- running it twice is pure redundancy, and it's the likely reason
+          # the previous run (after the Firestore fix) still used its whole 5.5-minute
+          # diagnostic budget: debug's worker may have finished cleanly, then release's fresh
+          # worker was just starting up (its jstack showed 1s-old JVM bootstrap frames, not a
+          # hang) when time ran out. Scope to the debug variant only.
+          ./gradlew testDebugUnitTest --no-daemon --stacktrace --console=plain --info > test.log 2>&1 &
+          GRADLE_PID=$!
+          FINISHED=0
+          for WAIT in 60 90 90 90; do
+            sleep "$WAIT"
+            if ! kill -0 "$GRADLE_PID" 2>/dev/null; then
+              FINISHED=1
+              break
+            fi
+            {
+              echo "=== THREAD DUMP at $(date) (elapsed ~$SECONDS s) ==="
+              WORKER_PIDS=$("$JAVA_HOME/bin/jps" -l 2>/dev/null | grep -i GradleWorkerMain | awk '{print $1}' || true)
+              if [ -z "$WORKER_PIDS" ]; then
+                echo "(no GradleWorkerMain JVM yet -- full jps -l follows)"
+                "$JAVA_HOME/bin/jps" -l 2>&1 || true
+              fi
+              for pid in $WORKER_PIDS; do
+                echo "--- jstack $pid ---"
+                "$JAVA_HOME/bin/jstack" "$pid" 2>&1 || echo "jstack failed for $pid"
+              done
+            } >> test.log 2>&1 || true
+          done
+          if [ "$FINISHED" = "1" ]; then
+            wait "$GRADLE_PID"
+            EXIT_CODE=$?
+            echo "gradlew finished on its own (exit $EXIT_CODE) -- no hang this time" >> test.log
+            exit "$EXIT_CODE"
+          else
+            echo "=== Collected thread dumps for ~5.5 minutes, still hung -- killing now instead of waiting out a full timeout ===" >> test.log
+            kill -9 "$GRADLE_PID" 2>/dev/null || true
+            pkill -9 -f GradleWorkerMain 2>/dev/null || true
+            exit 1
+          fi
+
+      - name: Show failing tests as annotations
+        if: failure()
+        shell: bash
+        run: |
+          grep -E "^e: |error:| FAILED$|What went wrong" -A2 test.log | head -60 | while IFS= read -r line; do
+            echo "::error title=tests::${line//%/%25}"
+          done || true
+
+      - name: Show test-run timeline as ONE annotation -- which test classes ran, pass/fail/build markers, across the WHOLE log (not just the tail)
+        if: always()
+        shell: bash
+        run: |
+          if [ -f test.log ]; then
+            SUMMARY=$(grep -nE "BUILD SUCCESSFUL|BUILD FAILED|^Tests:| FAILED$| PASSED$|Gradle Test Executor|GradleWorkerMain|Starting process|Successfully started|started executing tests|finished executing tests|Base64ImageHelperTest|ExampleUnitTest|ContentCategoryDetectorTest|ReviewServiceTest|ExampleRobolectricTest|> Task :app:test" test.log | tail -n 100 | sed 's/%/%25/g; s/\r/%0D/g' | awk '{printf "%s%%0A", $0}' || true)
+            if [ -z "$SUMMARY" ]; then
+              SUMMARY="(no matching timeline markers found in test.log)%0A"
+            fi
+            LEN=${#SUMMARY}
+            if [ "$LEN" -gt 5500 ]; then
+              SUMMARY="...(truncated)%0A${SUMMARY: -5500}"
+            fi
+            echo "::warning title=test-timeline::${SUMMARY}"
+          fi
+
+      - name: Show thread-dump stacks as ONE annotation -- the point of this run, see exactly what line the frozen test JVM is stuck on
+        if: always()
+        shell: bash
+        run: |
+          if [ -f test.log ] && grep -q "THREAD DUMP" test.log; then
+            EXTRACT=$(grep -A 35 '"Test worker"' test.log | sed 's/%/%25/g; s/\r/%0D/g' | awk '{printf "%s%%0A", $0}' || true)
+            if [ -z "$EXTRACT" ]; then
+              EXTRACT=$(grep -A 50 "=== THREAD DUMP" test.log | sed 's/%/%25/g; s/\r/%0D/g' | awk '{printf "%s%%0A", $0}' || true)
+            fi
+            LEN=${#EXTRACT}
+            if [ "$LEN" -gt 5500 ]; then
+              EXTRACT="...(truncated)%0A${EXTRACT: -5500}"
+            fi
+            echo "::warning title=thread-dumps::${EXTRACT}"
+          else
+            echo "::warning title=thread-dumps::no THREAD DUMP section found in test.log -- either it finished before the first dump, or test.log is missing"
+          fi
+
+      - name: Dump end of test log as ONE annotation (always -- GitHub caps workflow-command annotations at 10 per step, so one-per-line lost exactly the last, most important lines; this packs the tail into a single message with embedded newlines instead)
+        if: always()
+        shell: bash
+        run: |
+          if [ -f test.log ]; then
+            echo "test.log has $(wc -l < test.log) lines"
+            JOINED=$(tail -n 150 test.log | sed 's/%/%25/g; s/\r/%0D/g' | awk '{printf "%s%%0A", $0}')
+            LEN=${#JOINED}
+            if [ "$LEN" -gt 4000 ]; then
+              JOINED="...(truncated, showing last 4000 chars)%0A${JOINED: -4000}"
+            fi
+            echo "::warning title=testlog-tail::${JOINED}"
+          else
+            echo "::warning title=testlog-tail::test.log does not exist -- gradlew likely never started printing"
+          fi
+
+      - name: Upload Test Report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: unit-test-report
+          path: app/build/reports/tests/
+          if-no-files-found: ignore
+
+      # A real Release APK needs its own permanent signing key (see app/build.gradle.kts's
+      # "release" signingConfig). Without one, this job used to fall back to a Debug build every
+      # single run - each with a BRAND NEW throwaway debug.keystore (see the "Generate Debug
+      # Keystore" step above) - so every build was signed by a different key. Android refuses to
+      # install an "update" unless it's signed by the SAME key as what's already on the phone, so
+      # that mismatch silently forced a full uninstall on every single update, wiping all of the
+      # app's local data each time. Once ANDROID_KEYSTORE_BASE64 is set as a repo secret (see the
+      # setup instructions sent alongside the keystore file), this decodes it to a real file and
+      # every future build reuses that one persistent key, so normal updates install in place.
+      - name: Decode release keystore (if configured)
+        shell: bash
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+            echo "KEYSTORE_PATH=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+          else
+            echo "ANDROID_KEYSTORE_BASE64 repo secret is not set yet -- will build Debug instead."
+          fi
+
+      - name: Build APK (Release when the signing secret is set, Debug otherwise)
+        shell: bash
+        env:
+          STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -o pipefail
+          if [ -n "$KEYSTORE_PATH" ]; then
+            echo "Signing secret is configured -- building the real Release APK, plus an .aab (App Bundle) for Play Store."
+            ./gradlew assembleRelease bundleRelease --no-daemon --stacktrace 2>&1 | tee build.log
+            echo "APK_VARIANT=release" >> "$GITHUB_ENV"
+          else
+            echo "::warning title=signing::ANDROID_KEYSTORE_BASE64 repo secret is not set yet -- building a Debug APK instead. See the setup instructions to switch to a real, stably-signed Release build."
+            ./gradlew assembleDebug --no-daemon --stacktrace 2>&1 | tee build.log
+            echo "APK_VARIANT=debug" >> "$GITHUB_ENV"
+          fi
+
+      - name: Show compile errors as annotations
+        if: failure()
+        shell: bash
+        run: |
+          grep -E "^e: |error:|What went wrong" -A2 build.log | head -40 | while IFS= read -r line; do
+            echo "::error title=build::${line//%/%25}"
+          done
+
+      - name: Show the real "Caused by" root cause as ONE annotation (the summary above truncates it to 2 lines, which hides the actual reason - e.g. a signing-config problem - behind generic task-failure wording)
+        if: failure()
+        shell: bash
+        run: |
+          if [ -f build.log ]; then
+            START=$(grep -n "FAILURE: Build failed\|^\* What went wrong" build.log | head -1 | cut -d: -f1)
+            if [ -z "$START" ]; then START=1; fi
+            # --stacktrace makes Gradle append hundreds of "at org.gradle...." frames after the
+            # actual human-readable reason, which used to push the real message out of a fixed
+            # tail/char window. Drop pure Java-stack-frame lines (leading "at " / "... N more") so
+            # what's left is just Gradle's own "* What went wrong" / "Caused by:" explanation.
+            BODY=$(tail -n +"$START" build.log | grep -vE "^\s*(at |\.\.\. [0-9]+ more)" | head -n 60 | sed 's/%/%25/g; s/\r/%0D/g' | awk '{printf "%s%%0A", $0}')
+            LEN=${#BODY}
+            if [ "$LEN" -gt 5500 ]; then
+              BODY="${BODY:0:5500}%0A...(truncated)"
+            fi
+            echo "::error title=build-root-cause::${BODY}"
+          fi
+
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: salog-app-${{ env.APK_VARIANT }}
+          path: app/build/outputs/apk/${{ env.APK_VARIANT }}/*.apk
+          if-no-files-found: error
+
+      # Only produced alongside a real signed Release build (see above) - Play Store needs this
+      # .aab format specifically, not the .apk. There's no meaningful Debug equivalent, so this
+      # step is skipped entirely on the Debug fallback.
+      - name: Upload AAB Artifact (for Play Store)
+        if: ${{ env.APK_VARIANT == 'release' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: salog-app-release-aab
+          path: app/build/outputs/bundle/release/*.aab
+          if-no-files-found: error

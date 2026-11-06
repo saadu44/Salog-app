@@ -1,0 +1,1533 @@
+package com.example.ui.marketplace
+
+import android.widget.Toast
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ReceiptLong
+import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import coil.compose.AsyncImage
+import com.example.data.identity.ActiveIdentityStore
+import com.example.data.model.*
+import com.example.data.pages.PageService
+import com.example.data.repository.SalogRepository
+import com.example.ui.components.OrderStatusBadge
+import com.example.ui.components.PageAttributionTag
+import com.example.ui.theme.*
+import com.example.util.CurrencyUtils
+import com.example.util.OwnershipUtils
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.io.BufferedReader
+import java.net.HttpURLConnection
+import java.net.URL
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+data class NigerianBankInfo(
+    val name: String,
+    val code: String
+)
+
+val NIGERIAN_BANK_LIST = listOf(
+    NigerianBankInfo("OPay (PayCom)", "999992"),
+    NigerianBankInfo("PalmPay", "999991"),
+    NigerianBankInfo("Kuda Microfinance Bank", "50211"),
+    NigerianBankInfo("Moniepoint MFB", "50515"),
+    NigerianBankInfo("Access Bank", "044"),
+    NigerianBankInfo("Guaranty Trust Bank (GTBank)", "058"),
+    NigerianBankInfo("Zenith Bank", "057"),
+    NigerianBankInfo("First Bank of Nigeria", "011"),
+    NigerianBankInfo("United Bank for Africa (UBA)", "033"),
+    NigerianBankInfo("Fidelity Bank", "070"),
+    NigerianBankInfo("Stanbic IBTC Bank", "221"),
+    NigerianBankInfo("Union Bank of Nigeria", "032"),
+    NigerianBankInfo("Sterling Bank", "232"),
+    NigerianBankInfo("Wema Bank / ALAT", "035"),
+    NigerianBankInfo("Jaiz Bank", "301"),
+    NigerianBankInfo("TAJ Bank", "302"),
+    NigerianBankInfo("Polaris Bank", "076"),
+    NigerianBankInfo("FCMB", "214")
+)
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SellerDashboardScreen(
+    repository: SalogRepository,
+    backendBaseUrl: String = com.example.data.network.BackendConfig.BASE_URL,
+    onBack: () -> Unit,
+    onOpenOrderDetails: (Order) -> Unit,
+    /** true = the Wallet page (balance, bank account, withdrawals); false = the shop (items, orders, videos). */
+    walletMode: Boolean = false
+) {
+    BackHandler { onBack() }
+
+    val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
+    val currentUser by repository.currentUser.collectAsState(initial = null)
+    val authUid = remember(currentUser) {
+        OwnershipUtils.resolveCurrentUid(currentUser)
+    }
+
+    // While "acting as" a Page, the Products and Orders tabs below must show that Page's own shop
+    // (getProductsByPageShop/pageOrders), not the real person's personal shop - this matters for
+    // an admin especially, since they likely have no personal shop of their own to fall back to.
+    // Wallet itself (vendorWallet/payoutRequests/authUid just below) is deliberately left alone:
+    // this screen's walletMode=true path is only ever reached by the real owner (see MainApp.kt's
+    // actingAsOwnPage), and the one real wallet is never split per Page, so it must always show
+    // the owner's full picture regardless of which identity they happen to be acting as right now.
+    val activePageId = ActiveIdentityStore.activePageId()
+    val sellerProducts by remember(activePageId, authUid) {
+        if (activePageId.isNullOrBlank()) repository.getProductsByPersonalShop(authUid) else repository.getProductsByPageShop(activePageId)
+    }.collectAsState(initial = emptyList())
+    val sellerOrders by repository.sellerOrders.collectAsState(initial = emptyList())
+    // Only for the Orders TAB's own list/count (below) - kept separate from sellerOrders above so
+    // the Wallet numbers (pendingBalance/activeOrdersCount, right after this) stay the owner's full,
+    // un-scoped total no matter which identity is active, matching availableBalance (the server's
+    // single real wallet, likewise never scoped to one Page).
+    val shopOrders by remember(activePageId) {
+        if (activePageId.isNullOrBlank()) repository.sellerOrders else repository.pageOrders(activePageId)
+    }.collectAsState(initial = emptyList())
+    LaunchedEffect(activePageId) {
+        try { repository.syncOrdersFromFirestore(pageId = activePageId) } catch (_: Throwable) {}
+    }
+    val vendorWallet by repository.getVendorWallet(authUid).collectAsState(initial = null)
+    val payoutRequests by repository.getPayoutRequestsForSeller(authUid).collectAsState(initial = emptyList())
+
+    var selectedTab by rememberSaveable { mutableStateOf(if (walletMode) "Wallet & Payout" else "Products") }
+    var showAddProductDialog by remember { mutableStateOf(false) }
+    var productSubmitError by remember { mutableStateOf<String?>(null) }
+    var productToEdit by remember { mutableStateOf<Product?>(null) }
+    var showInstantPayoutDialog by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { com.example.data.payment.FeeConfig.refresh() }
+    var showEditBankDialog by remember { mutableStateOf(false) }
+    var productToDelete by remember { mutableStateOf<Product?>(null) }
+    var isSavingProduct by remember { mutableStateOf(false) }
+    var actionMessage by remember { mutableStateOf<String?>(null) }
+
+    // The server never stores a "pending" total, so it is worked out from the orders that are still waiting for delivery.
+    val pendingBalance = sellerOrders.filter { it.status in listOf(OrderStatus.PAID, OrderStatus.PAID_PENDING_ACCEPTANCE, OrderStatus.ACCEPTED, OrderStatus.SHIPPED, OrderStatus.DELIVERED) }.sumOf { it.totalNgn - it.escrowFeeNgn }
+    // Never guess the withdrawable balance from orders (it ignores past withdrawals and fees): only the server wallet counts.
+    val availableBalance = vendorWallet?.availableBalance ?: 0.0
+    val activeOrdersCount = remember(sellerOrders) {
+        sellerOrders.count { it.status in listOf(OrderStatus.PAID, OrderStatus.PAID_PENDING_ACCEPTANCE, OrderStatus.ACCEPTED, OrderStatus.SHIPPED, OrderStatus.DELIVERED) }
+    }
+
+    Box(modifier = Modifier.fillMaxSize().background(SalogBackground)) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            // Top Bar
+            Surface(
+                color = SalogSurface,
+                modifier = Modifier.fillMaxWidth().statusBarsPadding().border(1.dp, SalogSurfaceBorder)
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    IconButton(onClick = onBack) {
+                        Icon(imageVector = Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = SalogTextPrimary)
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(text = if (walletMode) "Wallet" else "Vendor Hub", color = SalogTextPrimary, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                        Text(text = if (walletMode) "Your balance, bank account and withdrawals" else "Manage your items, orders and videos", color = SalogTextSecondary, fontSize = 11.5.sp)
+                    }
+                    if (!walletMode) Button(
+                        onClick = {
+                            productToEdit = null
+                            showAddProductDialog = true
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = com.example.ui.theme.ColorTheme.primary, contentColor = com.example.ui.theme.ColorTheme.onPrimary),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.testTag("btn_add_product")
+                    ) {
+                        Icon(imageVector = Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Add Product", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(14.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                // Overview Cards (money: only on the Wallet page)
+                if (walletMode) item {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Card(
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(14.dp),
+                            colors = CardDefaults.cardColors(containerColor = SalogSurface),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, SalogSurfaceBorder)
+                        ) {
+                            Column(modifier = Modifier.padding(12.dp)) {
+                                Text(text = "Available Balance", color = SalogTextSecondary, fontSize = 11.5.sp)
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = CurrencyUtils.formatNgn(availableBalance),
+                                    color = SalogGreen,
+                                    fontSize = 17.sp,
+                                    fontWeight = FontWeight.ExtraBold
+                                )
+                                Text(text = "Cleared for withdrawal", color = SalogTextMuted, fontSize = 10.sp)
+                            }
+                        }
+
+                        Card(
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(14.dp),
+                            colors = CardDefaults.cardColors(containerColor = SalogSurface),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, SalogSurfaceBorder)
+                        ) {
+                            Column(modifier = Modifier.padding(12.dp)) {
+                                Text(text = "Pending Release", color = SalogTextSecondary, fontSize = 11.5.sp)
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = CurrencyUtils.formatNgn(pendingBalance),
+                                    color = SalogTextPrimary,
+                                    fontSize = 17.sp,
+                                    fontWeight = FontWeight.ExtraBold
+                                )
+                                Text(text = "$activeOrdersCount active orders", color = SalogTextMuted, fontSize = 10.sp)
+                            }
+                        }
+                    }
+                }
+
+                // Sub Navigation Tabs (shop only; the wallet has its own page)
+                if (!walletMode) item {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        listOf("Products", "Orders", "Video results").forEach { tab ->
+                            val isSelected = selectedTab == tab
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (isSelected) SalogPurplePrimary else SalogSurface,
+                                border = androidx.compose.foundation.BorderStroke(1.dp, if (isSelected) SalogPurplePrimary else SalogSurfaceBorder),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clickable { selectedTab = tab }
+                            ) {
+                                Text(
+                                    text = when (tab) {
+                                        "Products" -> "Items (${sellerProducts.size})"
+                                        "Orders" -> "Orders (${shopOrders.size})"
+                                        "Video results" -> "Videos"
+                                        else -> "Wallet"
+                                    },
+                                    color = if (isSelected) Color.White else SalogTextSecondary,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(vertical = 10.dp),
+                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                                )
+                            }
+                        }
+                    }
+                }
+
+                actionMessage?.let { msg ->
+                    item {
+                        Card(
+                            shape = RoundedCornerShape(8.dp),
+                            colors = CardDefaults.cardColors(containerColor = SalogSurfaceVariant)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(text = msg, color = SalogTextSecondary, fontSize = 12.sp)
+                                IconButton(onClick = { actionMessage = null }, modifier = Modifier.size(20.dp)) {
+                                    Icon(imageVector = Icons.Default.Close, contentDescription = null, tint = SalogTextSecondary)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Each tab's content lives in its own function below, so it can be found
+                // and changed without scrolling through this whole screen.
+                if (selectedTab == "Products") {
+                    sellerProductsTab(
+                        sellerProducts = sellerProducts,
+                        onEdit = { product ->
+                            productToEdit = product
+                            showAddProductDialog = true
+                        },
+                        onDelete = { product -> productToDelete = product }
+                    )
+                }
+
+                if (selectedTab == "Orders") {
+                    sellerOrdersTab(sellerOrders = shopOrders, onOpenOrderDetails = onOpenOrderDetails)
+                }
+
+                if (selectedTab == "Video results") {
+                    sellerVideoResultsTab(repository = repository)
+                }
+
+                if (selectedTab == "Wallet & Payout") {
+                    sellerWalletTab(
+                        vendorWallet = vendorWallet,
+                        currentUser = currentUser,
+                        availableBalance = availableBalance,
+                        payoutRequests = payoutRequests,
+                        onEditBank = { showEditBankDialog = true },
+                        onInstantPayout = { showInstantPayoutDialog = true }
+                    )
+                }
+            }
+        }
+    }
+
+    // New product: full-screen form with photo picker (gallery / camera).
+    if (showAddProductDialog && productToEdit == null) {
+        ProductUploadDialog(
+            currentUser = currentUser,
+            repository = repository,
+            onDismissRequest = {
+                productSubmitError = null
+                showAddProductDialog = false
+            },
+            submitError = productSubmitError,
+            onProductUploaded = { prod ->
+                if (!isSavingProduct) {
+                    isSavingProduct = true
+                    productSubmitError = null
+                    coroutineScope.launch {
+                        try {
+                            val ok = repository.addProduct(prod)
+                            if (ok) {
+                                actionMessage = "Product '${prod.title}' listed on Kasuwa!"
+                                showAddProductDialog = false
+                            } else {
+                                productSubmitError = "Could not publish the product. " + repository.lastActionError.ifBlank { "Please check your connection and try again." }
+                            }
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            productSubmitError = "Could not save the product. " + com.example.util.friendlyError(e, "Please try again.")
+                        } finally {
+                            isSavingProduct = false
+                        }
+                    }
+                }
+            }
+        )
+    }
+
+    // Edit existing product (keeps the original editor)
+    if (showAddProductDialog && productToEdit != null) {
+        AddEditProductDialog(
+            product = productToEdit,
+            repository = repository,
+            currentSellerId = authUid,
+            currentSellerName = currentUser?.displayName?.ifBlank { "Merchant" } ?: "Merchant",
+            currentSellerAvatar = currentUser?.avatarUrl.orEmpty(),
+            onDismiss = { showAddProductDialog = false },
+            onSave = { prod ->
+                if (!isSavingProduct) {
+                    isSavingProduct = true
+                    coroutineScope.launch {
+                        try {
+                            val ok = repository.updateProduct(prod)
+                            actionMessage = if (ok) "Product updated." else "Could not update the product. " + repository.lastActionError.ifBlank { "Please check your connection and try again." }
+                            if (ok) showAddProductDialog = false
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            actionMessage = "Could not save the product. " + com.example.util.friendlyError(e, "Please try again.")
+                        } finally {
+                            isSavingProduct = false
+                        }
+                    }
+                }
+            }
+        )
+    }
+
+    // Modal: Confirm product deletion
+    productToDelete?.let { target ->
+        AlertDialog(
+            onDismissRequest = { productToDelete = null },
+            title = { Text("Delete product?") },
+            text = { Text("This will remove ${target.title} from your store. This cannot be undone.") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        productToDelete = null
+                        coroutineScope.launch {
+                            try {
+                                val ok = repository.deleteProduct(target.id)
+                                actionMessage = if (ok) "Product removed from store." else "Could not delete the product. It may have an active order, or the connection failed — please try again."
+                            } catch (e: kotlinx.coroutines.CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                actionMessage = "Could not delete the product. " + com.example.util.friendlyError(e, "Please try again.")
+                            }
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = SalogRed)
+                ) {
+                    Text("Delete", color = Color.White)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { productToDelete = null }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
+    // Modal: Automated Instant Payout Dialog
+    if (showInstantPayoutDialog) {
+        InstantPayoutDialog(
+            vendorWallet = vendorWallet,
+            currentUser = currentUser,
+            availableBalance = availableBalance,
+            authUid = authUid,
+            repository = repository,
+            coroutineScope = coroutineScope,
+            context = context,
+            onDismiss = { showInstantPayoutDialog = false }
+        )
+    }
+
+    // Modal: Edit Bank Account Dialog with Real-Time Paystack Resolution
+    if (showEditBankDialog) {
+        EditBankAccountDialog(
+            vendorWallet = vendorWallet,
+            currentUser = currentUser,
+            repository = repository,
+            coroutineScope = coroutineScope,
+            context = context,
+            onDismiss = { showEditBankDialog = false }
+        )
+    }
+}
+
+private fun LazyListScope.sellerProductsTab(
+    sellerProducts: List<Product>,
+    onEdit: (Product) -> Unit,
+    onDelete: (Product) -> Unit
+) {
+    if (sellerProducts.isEmpty()) {
+        item {
+            Box(modifier = Modifier.fillMaxWidth().padding(vertical = 40.dp), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(text = "No products in your catalog yet.", color = SalogTextSecondary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(text = "Tap '+ Add Product' to list your first item.", color = SalogTextMuted, fontSize = 12.sp)
+                }
+            }
+        }
+    } else {
+        items(sellerProducts.distinctBy { it.id }, key = { it.id }) { product ->
+            SellerProductRow(
+                product = product,
+                isOwner = true,
+                onEdit = { onEdit(product) },
+                onDelete = { onDelete(product) }
+            )
+        }
+    }
+}
+
+private fun LazyListScope.sellerOrdersTab(
+    sellerOrders: List<Order>,
+    onOpenOrderDetails: (Order) -> Unit
+) {
+    if (sellerOrders.isEmpty()) {
+        item {
+            Box(modifier = Modifier.fillMaxWidth().padding(vertical = 40.dp), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(text = "No orders received yet.", color = SalogTextSecondary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(text = "Orders from buyers will arrive here with Salog Buyer Protection.", color = SalogTextMuted, fontSize = 12.sp)
+                }
+            }
+        }
+    } else {
+        items(sellerOrders.distinctBy { it.id }, key = { it.id }) { order ->
+            Card(
+                shape = RoundedCornerShape(12.dp),
+                colors = CardDefaults.cardColors(containerColor = SalogSurface),
+                border = androidx.compose.foundation.BorderStroke(1.dp, SalogSurfaceBorder),
+                modifier = Modifier.fillMaxWidth().clickable { onOpenOrderDetails(order) }
+            ) {
+                Column(modifier = Modifier.fillMaxWidth().padding(12.dp)) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text(text = "#${order.orderNumber}", color = SalogTextPrimary, fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+                        OrderStatusBadge(status = order.status)
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(text = order.productTitle, color = SalogTextSecondary, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(text = CurrencyUtils.formatNgn(order.totalNgn), color = SalogGreen, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(text = "Buyer: ${order.buyerName} • ${order.paymentMethod}", color = SalogTextMuted, fontSize = 11.sp)
+                }
+            }
+        }
+    }
+}
+
+private fun LazyListScope.sellerVideoResultsTab(repository: SalogRepository) {
+    item {
+        var results by remember { mutableStateOf<List<SalogRepository.AdResult>>(emptyList()) }
+        var loadFailed by remember { mutableStateOf(false) }
+        var isLoading by remember { mutableStateOf(true) }
+        var reload by remember { mutableStateOf(0) }
+
+        LaunchedEffect(reload) {
+            isLoading = true
+            loadFailed = false
+            repository.sellerAdResults()
+                .onSuccess { results = it }
+                .onFailure { loadFailed = true }
+            isLoading = false
+        }
+
+        Column(modifier = Modifier.fillMaxWidth()) {
+            when {
+                loadFailed -> {
+                    Card(
+                        shape = RoundedCornerShape(12.dp),
+                        colors = CardDefaults.cardColors(containerColor = SalogSurface),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, SalogSurfaceBorder),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(text = "Could not load video results. Check your connection.", color = SalogTextSecondary, fontSize = 12.5.sp)
+                            Spacer(modifier = Modifier.height(8.dp))
+                            TextButton(onClick = { reload++ }) { Text("Retry") }
+                        }
+                    }
+                }
+                isLoading -> {
+                    Box(modifier = Modifier.fillMaxWidth().padding(vertical = 30.dp), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(color = SalogPurplePrimary)
+                    }
+                }
+                results.isEmpty() -> {
+                    Box(modifier = Modifier.fillMaxWidth().padding(vertical = 40.dp), contentAlignment = Alignment.Center) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(text = "No video results yet.", color = SalogTextSecondary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(text = "Post a product video to see viewer stats here.", color = SalogTextMuted, fontSize = 12.sp)
+                        }
+                    }
+                }
+                else -> {
+                    val totalViews = results.sumOf { it.views }
+                    val totalFinishes = results.sumOf { it.finishes }
+                    val totalBuyTaps = results.sumOf { it.buyTaps }
+
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Card(modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp), colors = CardDefaults.cardColors(containerColor = SalogSurface), border = androidx.compose.foundation.BorderStroke(1.dp, SalogSurfaceBorder)) {
+                            Column(modifier = Modifier.padding(10.dp)) {
+                                Text(text = "Viewers", color = SalogTextSecondary, fontSize = 10.5.sp)
+                                Text(text = "$totalViews", color = SalogTextPrimary, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold)
+                            }
+                        }
+                        Card(modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp), colors = CardDefaults.cardColors(containerColor = SalogSurface), border = androidx.compose.foundation.BorderStroke(1.dp, SalogSurfaceBorder)) {
+                            Column(modifier = Modifier.padding(10.dp)) {
+                                Text(text = "Finished", color = SalogTextSecondary, fontSize = 10.5.sp)
+                                Text(text = "$totalFinishes", color = SalogTextPrimary, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold)
+                            }
+                        }
+                        Card(modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp), colors = CardDefaults.cardColors(containerColor = SalogSurface), border = androidx.compose.foundation.BorderStroke(1.dp, SalogSurfaceBorder)) {
+                            Column(modifier = Modifier.padding(10.dp)) {
+                                Text(text = "Buy taps", color = SalogTextSecondary, fontSize = 10.5.sp)
+                                Text(text = "$totalBuyTaps", color = SalogGreen, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold)
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    results.forEach { result ->
+                        Card(
+                            shape = RoundedCornerShape(12.dp),
+                            colors = CardDefaults.cardColors(containerColor = SalogSurface),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, SalogSurfaceBorder),
+                            modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)
+                        ) {
+                            Column(modifier = Modifier.padding(12.dp)) {
+                                Text(text = result.title, color = SalogTextPrimary, fontWeight = FontWeight.Bold, fontSize = 12.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = "${result.views} views • ${result.finishes} finished • ${result.buyTaps} buy taps • ${result.sold} sold",
+                                    color = SalogTextMuted, fontSize = 11.sp
+                                )
+                            }
+                        }
+                    }
+
+                    Text(
+                        text = "Numbers update as viewers watch and interact with your product videos.",
+                        color = SalogTextMuted, fontSize = 10.5.sp
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun LazyListScope.sellerWalletTab(
+    vendorWallet: VendorWallet?,
+    currentUser: User?,
+    availableBalance: Double,
+    payoutRequests: List<PayoutRequest>,
+    onEditBank: () -> Unit,
+    onInstantPayout: () -> Unit
+) {
+    item {
+        Card(
+            shape = RoundedCornerShape(14.dp),
+            colors = CardDefaults.cardColors(containerColor = SalogSurface),
+            border = androidx.compose.foundation.BorderStroke(1.dp, SalogSurfaceBorder),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(modifier = Modifier.padding(14.dp)) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text(text = "Instant Bank Payouts", color = SalogTextPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                    TextButton(onClick = onEditBank) { Text("Edit Bank") }
+                }
+                Spacer(modifier = Modifier.height(6.dp))
+
+                val bank = vendorWallet?.bankName?.ifBlank { currentUser?.bankName } ?: ""
+                val accNo = vendorWallet?.accountNumber?.ifBlank { currentUser?.accountNumber } ?: ""
+                val accName = vendorWallet?.accountName?.ifBlank { currentUser?.accountName } ?: ""
+
+                if (bank.isBlank() || accNo.isBlank()) {
+                    Text(text = "Link your bank account to withdraw your earnings.", color = SalogTextMuted, fontSize = 12.sp)
+                    Spacer(modifier = Modifier.height(8.dp))
+                    TextButton(onClick = onEditBank) { Text("Link your bank") }
+                } else {
+                    Text(text = bank, color = SalogTextSecondary, fontSize = 12.5.sp)
+                    Text(text = "$accNo • $accName", color = SalogTextMuted, fontSize = 11.5.sp)
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+                Button(
+                    onClick = onInstantPayout,
+                    enabled = availableBalance > 0 && bank.isNotBlank() && accNo.isNotBlank(),
+                    colors = ButtonDefaults.buttonColors(containerColor = SalogGreen, contentColor = Color.White),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Withdraw Now", color = Color.White, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+    }
+
+    item {
+        Text(
+            text = "Withdrawal Requests History",
+            color = SalogTextPrimary,
+            fontWeight = FontWeight.Bold,
+            fontSize = 13.sp,
+            modifier = Modifier.padding(top = 4.dp)
+        )
+    }
+
+    if (payoutRequests.isEmpty()) {
+        item {
+            Box(modifier = Modifier.fillMaxWidth().padding(vertical = 30.dp), contentAlignment = Alignment.Center) {
+                Text(text = "No withdrawal requests yet.", color = SalogTextMuted, fontSize = 12.sp)
+            }
+        }
+    } else {
+        items(payoutRequests.distinctBy { it.id }, key = { it.id }) { request ->
+            Card(
+                shape = RoundedCornerShape(12.dp),
+                colors = CardDefaults.cardColors(containerColor = SalogSurface),
+                border = androidx.compose.foundation.BorderStroke(1.dp, SalogSurfaceBorder),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(modifier = Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Column {
+                        Text(text = CurrencyUtils.formatNgn(request.amountNgn), color = SalogTextPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                        Text(text = "${request.bankName} • ${request.accountNumber}", color = SalogTextMuted, fontSize = 11.sp)
+                        Text(
+                            text = SimpleDateFormat("dd MMM yyyy, HH:mm", Locale.getDefault()).format(Date(request.requestedAt)),
+                            color = SalogTextMuted, fontSize = 10.5.sp
+                        )
+                    }
+                    val statusColor = when (request.status) {
+                        "PAID" -> SalogGreen
+                        "REJECTED" -> SalogRed
+                        "APPROVED" -> SalogPurplePrimary
+                        else -> SalogTextSecondary
+                    }
+                    Surface(shape = RoundedCornerShape(8.dp), color = statusColor.copy(alpha = 0.15f)) {
+                        Text(
+                            text = request.status,
+                            color = statusColor,
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun InstantPayoutDialog(
+    vendorWallet: VendorWallet?,
+    currentUser: User?,
+    availableBalance: Double,
+    authUid: String,
+    repository: SalogRepository,
+    coroutineScope: CoroutineScope,
+    context: android.content.Context,
+    onDismiss: () -> Unit
+) {
+        val bank = vendorWallet?.bankName?.ifBlank { currentUser?.bankName } ?: ""
+        val accNo = vendorWallet?.accountNumber?.ifBlank { currentUser?.accountNumber } ?: ""
+        val accName = vendorWallet?.accountName?.ifBlank { currentUser?.accountName } ?: ""
+        var amountText by remember { mutableStateOf(availableBalance.toInt().toString()) }
+        var isSubmittingPayout by remember { mutableStateOf(false) }
+        var payoutErrorMessage by remember { mutableStateOf<String?>(null) }
+
+        AlertDialog(
+            onDismissRequest = { if (!isSubmittingPayout) onDismiss() },
+            title = {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Icon(Icons.Default.FlashOn, contentDescription = null, tint = SalogGreen)
+                    Text("Instant Bank Withdrawal")
+                }
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "Funds will be sent directly to your destination account via automated bank transfer.",
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = SalogSurfaceVariant,
+                        border = androidx.compose.foundation.BorderStroke(1.dp, SalogSurfaceBorder),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(10.dp)) {
+                            Text(text = "Destination Account:", fontSize = 11.sp, color = SalogTextSecondary)
+                            Text(text = "$bank • $accNo", fontWeight = FontWeight.Bold, color = SalogTextPrimary, fontSize = 13.sp)
+                            Text(text = accName, fontSize = 12.sp, color = SalogGreen)
+                        }
+                    }
+
+                    OutlinedTextField(
+                        value = amountText,
+                        onValueChange = { if (it.length <= 12 && it.all { c -> c.isDigit() }) amountText = it },
+                        label = { Text("Amount in Naira (₦)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.fillMaxWidth(),
+                        trailingIcon = {
+                            TextButton(onClick = { amountText = availableBalance.toInt().toString() }) {
+                                Text("Max", color = SalogGreen, fontWeight = FontWeight.Bold)
+                            }
+                        },
+                        singleLine = true
+                    )
+
+                    Text(
+                        text = "Available Balance: ${CurrencyUtils.formatNgn(availableBalance)}",
+                        color = SalogGreen,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    val shownAmount = amountText.toDoubleOrNull() ?: 0.0
+                    val shownFee = if (shownAmount > 0.0) com.example.data.payment.FeeConfig.payoutFee(shownAmount) else 0.0
+                    if (shownFee > 0.0) {
+                        Text(
+                            text = "Transfer fee: ${CurrencyUtils.formatNgn(shownFee)}  |  Your bank receives: ${CurrencyUtils.formatNgn((shownAmount - shownFee).coerceAtLeast(0.0))}",
+                            color = SalogTextSecondary,
+                            fontSize = 12.sp
+                        )
+                    }
+
+                    payoutErrorMessage?.let { err ->
+                        Text(text = err, color = SalogRed, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val amount = amountText.toDoubleOrNull() ?: 0.0
+                        if (amount < com.example.data.payment.FeeConfig.minPayoutNgn) {
+                            payoutErrorMessage = "Minimum withdrawal is ${CurrencyUtils.formatNgn(com.example.data.payment.FeeConfig.minPayoutNgn)}"
+                            return@Button
+                        }
+                        if (amount > availableBalance) {
+                            payoutErrorMessage = "Amount exceeds available balance"
+                            return@Button
+                        }
+
+                        if (isSubmittingPayout) return@Button
+                        isSubmittingPayout = true
+                        payoutErrorMessage = null
+
+                        coroutineScope.launch {
+                            // Never guess the bank: a wrong bank code can send money to a stranger.
+                            val matchedBank = NIGERIAN_BANK_LIST.find { it.name.equals(bank, ignoreCase = true) }
+                            if (matchedBank == null || accNo.trim().length != 10) {
+                                payoutErrorMessage = "Please link your bank account again (Market > Wallet > Link Bank Account)."
+                                isSubmittingPayout = false
+                                return@launch
+                            }
+
+                            val result = repository.requestVendorPayout(
+                                sellerId = authUid,
+                                sellerName = currentUser?.displayName.orEmpty(),
+                                amountNgn = amount,
+                                bankName = matchedBank.name,
+                                accountNumber = accNo.trim(),
+                                accountName = accName.trim(),
+                                bankCode = matchedBank.code
+                            )
+
+                            isSubmittingPayout = false
+                            if (result.isSuccess) {
+                                onDismiss()
+                                Toast.makeText(context, "Withdrawal started. We are sending the money to your bank.", Toast.LENGTH_LONG).show()
+                            } else {
+                                payoutErrorMessage = result.exceptionOrNull()?.message ?: "Transfer failed. Please try again."
+                            }
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = SalogGreen),
+                    enabled = !isSubmittingPayout
+                ) {
+                    if (isSubmittingPayout) {
+                        CircularProgressIndicator(color = Color.White, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Sending Transfer...")
+                    } else {
+                        Text("Withdraw Now (Instant)", color = Color.White, fontWeight = FontWeight.Bold)
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = onDismiss, enabled = !isSubmittingPayout) {
+                    Text("Cancel")
+                }
+            }
+        )
+}
+
+@Composable
+private fun EditBankAccountDialog(
+    vendorWallet: VendorWallet?,
+    currentUser: User?,
+    repository: SalogRepository,
+    coroutineScope: CoroutineScope,
+    context: android.content.Context,
+    onDismiss: () -> Unit
+) {
+        var selectedBankObj by remember {
+            val existing = vendorWallet?.bankName?.ifBlank { currentUser?.bankName }
+            mutableStateOf(NIGERIAN_BANK_LIST.find { it.name.equals(existing, ignoreCase = true) } ?: NIGERIAN_BANK_LIST[0])
+        }
+        var accNo by remember { mutableStateOf(vendorWallet?.accountNumber?.ifBlank { currentUser?.accountNumber } ?: "") }
+        var accName by remember { mutableStateOf(vendorWallet?.accountName?.ifBlank { currentUser?.accountName } ?: "") }
+        var bankMenuExpanded by remember { mutableStateOf(false) }
+        var isResolvingAccount by remember { mutableStateOf(false) }
+        var isSavingBank by remember { mutableStateOf(false) }
+        var resolveError by remember { mutableStateOf<String?>(null) }
+
+        // Auto resolve account number when 10 digits are entered
+        LaunchedEffect(accNo, selectedBankObj) {
+            if (accNo.length == 10) {
+                isResolvingAccount = true
+                resolveError = null
+                accName = ""
+                val resolved = repository.resolveBankAccount(accNo.trim(), selectedBankObj.code)
+                resolved
+                    .onSuccess { name -> accName = name }
+                    .onFailure { resolveError = it.message ?: "Could not verify this account" }
+                isResolvingAccount = false
+            } else {
+                accName = ""
+            }
+        }
+
+        AlertDialog(
+            onDismissRequest = { if (!isSavingBank) onDismiss() },
+            title = { Text("Link Destination Bank Account") },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text("Select your bank and enter your 10-digit account number. Account name is verified live with your bank.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+                    Box {
+                        OutlinedTextField(
+                            value = selectedBankObj.name,
+                            onValueChange = {},
+                            readOnly = true,
+                            label = { Text("Destination Bank") },
+                            trailingIcon = { Icon(Icons.Default.ArrowDropDown, contentDescription = null) },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true
+                        )
+                        Box(
+                            modifier = Modifier
+                                .matchParentSize()
+                                .clickable { bankMenuExpanded = true }
+                        )
+                        DropdownMenu(
+                            expanded = bankMenuExpanded,
+                            onDismissRequest = { bankMenuExpanded = false }
+                        ) {
+                            NIGERIAN_BANK_LIST.forEach { option ->
+                                DropdownMenuItem(
+                                    text = { Text(option.name) },
+                                    onClick = {
+                                        selectedBankObj = option
+                                        bankMenuExpanded = false
+                                    }
+                                )
+                            }
+                        }
+                    }
+
+                    OutlinedTextField(
+                        value = accNo,
+                        onValueChange = { if (it.length <= 10 && it.all { c -> c.isDigit() }) accNo = it },
+                        label = { Text("10-Digit NUBAN Account Number") },
+                        placeholder = { Text("0123456789") },
+                        trailingIcon = {
+                            if (isResolvingAccount) {
+                                CircularProgressIndicator(modifier = Modifier.size(18.dp), color = SalogGreen)
+                            }
+                        },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true
+                    )
+
+                    OutlinedTextField(
+                        value = accName,
+                        onValueChange = {},
+                        readOnly = true,
+                        label = { Text("Verified Account Holder Name (from your bank)") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true
+                    )
+
+                    if (accName.isNotBlank() && !isResolvingAccount && resolveError == null) {
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = SalogGreen.copy(alpha = 0.15f),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, SalogGreen)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(Icons.Default.CheckCircle, contentDescription = null, tint = SalogGreen, modifier = Modifier.size(16.dp))
+                                Text("Verified Name: $accName", color = SalogTextPrimary, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+
+                    resolveError?.let { err ->
+                        Text(text = err, color = SalogRed, fontSize = 11.5.sp)
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        if (isSavingBank) return@Button
+                        if (accNo.length != 10) {
+                            Toast.makeText(context, "Please enter a valid 10-digit account number", Toast.LENGTH_SHORT).show()
+                            return@Button
+                        }
+                        if (accName.isBlank()) {
+                            Toast.makeText(context, "Please enter the account holder name", Toast.LENGTH_SHORT).show()
+                            return@Button
+                        }
+                        val current = currentUser ?: return@Button
+
+                        isSavingBank = true
+                        coroutineScope.launch {
+                            try {
+                                val updatedUser = current.copy(
+                                    bankName = selectedBankObj.name.trim(),
+                                    accountNumber = accNo.trim(),
+                                    accountName = accName.trim(),
+                                    isSeller = true
+                                )
+                                repository.updateCurrentUser(updatedUser)
+                                Toast.makeText(context, "Bank details saved and linked!", Toast.LENGTH_SHORT).show()
+                                onDismiss()
+                            } catch (e: Exception) {
+                                Toast.makeText(context, com.example.util.friendlyError(e, "Could not save the bank details. Please try again."), Toast.LENGTH_SHORT).show()
+                            } finally {
+                                isSavingBank = false
+                            }
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = com.example.ui.theme.ColorTheme.primary, contentColor = com.example.ui.theme.ColorTheme.onPrimary),
+                    enabled = !isSavingBank && accNo.length == 10 && accName.isNotBlank()
+                ) {
+                    Text("Save & Link Bank", color = com.example.ui.theme.ColorTheme.onPrimary)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = onDismiss, enabled = !isSavingBank) {
+                    Text("Cancel")
+                }
+            }
+        )
+}
+
+@Composable
+fun SellerProductRow(
+    product: Product,
+    isOwner: Boolean,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit
+) {
+    Card(
+        shape = RoundedCornerShape(12.dp),
+        colors = CardDefaults.cardColors(containerColor = SalogSurface),
+        border = androidx.compose.foundation.BorderStroke(1.dp, SalogSurfaceBorder),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            val firstImg = sellerFirstImageUrl(product.imageUrlsJson)
+            AsyncImage(
+                model = firstImg,
+                contentDescription = product.title,
+                modifier = Modifier.size(60.dp).clip(RoundedCornerShape(8.dp)),
+                contentScale = ContentScale.Crop
+            )
+
+            Column(modifier = Modifier.weight(1f)) {
+                Text(text = product.title, color = SalogTextPrimary, fontWeight = FontWeight.Bold, fontSize = 13.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (product.isPageShop) {
+                    Spacer(modifier = Modifier.height(2.dp))
+                    PageAttributionTag(pageName = product.pageName.orEmpty(), pageAvatar = product.sellerAvatar)
+                }
+                Spacer(modifier = Modifier.height(2.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(text = CurrencyUtils.formatNgn(product.priceNgn), color = SalogTextSecondary, fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+                    Text(text = "Stock: ${product.stock}", color = if (product.stock > 0) SalogGreen else SalogRed, fontSize = 12.sp)
+                    // This row keeps showing a paused listing (unlike the buyer-facing lists, which
+                    // exclude it - see ProductDao.getAllProducts) so the seller can find and
+                    // reactivate it; this is the only hint here that it is currently hidden from buyers.
+                    if (!product.isActive) {
+                        Text(text = "• Paused", color = SalogTextMuted, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    }
+                }
+                Text(text = "${product.soldCount} sold • ${product.category}", color = SalogTextMuted, fontSize = 11.sp)
+            }
+
+            if (isOwner) {
+                Row {
+                    IconButton(onClick = onEdit) {
+                        Icon(imageVector = Icons.Default.Edit, contentDescription = "Edit", tint = SalogTextSecondary, modifier = Modifier.size(18.dp))
+                    }
+                    IconButton(onClick = onDelete) {
+                        Icon(imageVector = Icons.Default.DeleteOutline, contentDescription = "Delete", tint = SalogRed, modifier = Modifier.size(18.dp))
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun sellerFirstImageUrl(raw: String): String {
+    val trimmed = raw.trim()
+    if (trimmed.startsWith("[")) {
+        try {
+            val array = org.json.JSONArray(trimmed)
+            if (array.length() > 0) return array.optString(0).trim()
+        } catch (_: Exception) {}
+    }
+    return trimmed.split(",").firstOrNull()?.trim().orEmpty()
+}
+
+private fun formatMoneyInput(value: Double): String =
+    if (value % 1.0 == 0.0) value.toLong().toString() else value.toString()
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun AddEditProductDialog(
+    product: Product?,
+    repository: com.example.data.repository.SalogRepository,
+    currentSellerId: String = "",
+    currentSellerName: String = "Merchant",
+    currentSellerAvatar: String = "",
+    onDismiss: () -> Unit,
+    onSave: (Product) -> Unit
+) {
+    // No manual "Sell as" choice (see ProductUploadDialog, Marketplace's own uploader, which
+    // this mirrors). A NEW listing is automatically attributed to whichever identity this phone
+    // is currently "acting as" (ActiveIdentityStore). An EXISTING listing's identity is permanently
+    // fixed to whatever it was created as: repository.updateProduct already pins sellerId to the
+    // original owner no matter what is sent, so letting a picker here change pageId/pageName used
+    // to produce a listing whose displayed "Page" and real sellerId silently disagreed - it is now
+    // simply not offered, closing that gap instead of just hiding it.
+    val allPagesForShop by repository.allPages.collectAsState(initial = emptyList())
+    // adminPageIds, not teamPageIds: a plain editor must never show up here. A listing's sellerId
+    // below always becomes the Page's OWNER (never whoever is actually signing it in), so only
+    // owner/admin may create one in the first place - same tier as Sell/Orders in the app
+    // (MainApp.kt's canManagePageBusiness) and enforced again server-side by firestore.rules'
+    // isPageOwnerOrAdmin, which would otherwise reject the write outright.
+    val myAdminPageIds by produceState(emptyList<String>(), currentSellerId) {
+        value = if (currentSellerId.isBlank()) emptyList() else PageService.adminPageIds(currentSellerId)
+    }
+    val myShopPages = remember(allPagesForShop, currentSellerId, myAdminPageIds) {
+        allPagesForShop.filter { it.ownerId.isNotBlank() && (it.ownerId == currentSellerId || it.id in myAdminPageIds) }
+    }
+    val sellAsPageId = product?.let { if (it.isPageShop) it.pageId.orEmpty() else "" }
+        ?: ActiveIdentityStore.activePageId().orEmpty()
+    val sellingAsPage = remember(myShopPages, sellAsPageId) { myShopPages.firstOrNull { it.id == sellAsPageId } }
+    var title by remember { mutableStateOf(product?.title ?: "") }
+    var description by remember { mutableStateOf(product?.description ?: "") }
+    var priceNgnText by remember { mutableStateOf(product?.priceNgn?.let { formatMoneyInput(it) } ?: "") }
+    var stockText by remember { mutableStateOf(product?.stock?.toString() ?: "") }
+    var errorText by remember { mutableStateOf<String?>(null) }
+    // Photos are kept as a list and shown as thumbnails. (They used to be dumped into one text box: a listing with
+    // big photos is hundreds of thousands of characters and froze the whole app.)
+    val photos = remember { mutableStateListOf<String>().apply { addAll(com.example.util.Base64ImageHelper.parseMediaUrls(product?.imageUrlsJson ?: "")) } }
+    var photoBusy by remember { mutableStateOf(false) }
+    // Photos uploaded in THIS session: if they never reach a saved listing they are removed from storage.
+    val sessionUploads = remember { mutableSetOf<String>() }
+    var listingSaved by remember { mutableStateOf(false) }
+    DisposableEffect(Unit) {
+        onDispose { if (!listingSaved) sessionUploads.forEach { com.example.data.media.ImageUploader.deleteQuietly(repository, it) } }
+    }
+    val dialogContext = LocalContext.current
+    val dialogScope = rememberCoroutineScope()
+    // Optional product video: uploaded when chosen; shown in the Videos tab with a Buy card once the listing is saved.
+    var videoUrl by remember { mutableStateOf(product?.videoUrl ?: "") }
+    var videoBusy by remember { mutableStateOf(false) }
+    var videoStatus by remember { mutableStateOf("") }
+    var newVideoUrl by remember { mutableStateOf<String?>(null) }   // uploaded now; removed again if the listing is not saved
+    DisposableEffect(Unit) {
+        onDispose { if (!listingSaved) newVideoUrl?.let { u -> dialogScope.launch { try { com.example.data.media.VideoUploader.deleteRemote(repository, u) } catch (_: Throwable) {} } } }
+    }
+    val videoPicker = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia()
+    ) { uri: android.net.Uri? ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        videoBusy = true; videoStatus = "Preparing video..."; errorText = null
+        dialogScope.launch {
+            try {
+                val url = com.example.data.media.VideoUploader.upload(dialogContext, repository, uri) { videoStatus = it }
+                newVideoUrl?.let { old -> try { com.example.data.media.VideoUploader.deleteRemote(repository, old) } catch (_: Throwable) {} }
+                newVideoUrl = url; videoUrl = url
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
+                errorText = e.message ?: "The video could not be added. Please try again."
+            }
+            videoBusy = false; videoStatus = ""
+        }
+    }
+    val photoPicker = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia()
+    ) { uri: android.net.Uri? ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        if (photos.size >= 5) { errorText = "You can add up to 5 photos."; return@rememberLauncherForActivityResult }
+        photoBusy = true
+        dialogScope.launch {
+            var failMsg: String? = null
+            val data = try {
+                com.example.data.media.ImageUploader.upload(dialogContext, repository, uri)
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { failMsg = com.example.util.friendlyError(e, "Could not upload the photo. Please try again."); null }
+            photoBusy = false
+            when {
+                data.isNullOrBlank() -> errorText = failMsg?.takeIf { it.isNotBlank() } ?: "Could not upload this photo. Check your internet and try again."
+                else -> { photos.add(data); sessionUploads.add(data); errorText = null }
+            }
+        }
+    }
+    var category by remember { mutableStateOf(product?.category ?: "") }
+    val zoneRows = remember { zoneRowsFor(product) }
+    var zoneError by remember { mutableStateOf<String?>(null) }
+    // Size/Color (each with an optional real photo per colour) + any extra option, all in one
+    // state holder - see VariantsEditorState. Pre-filled from the saved listing when editing.
+    val variantsState = remember { VariantsEditorState(product) }
+    var variantError by remember { mutableStateOf<String?>(null) }
+    var deliveryDays by remember { mutableStateOf(product?.deliveryDays ?: "") }
+
+    val fieldColors = OutlinedTextFieldDefaults.colors(
+        focusedTextColor = SalogTextPrimary,
+        unfocusedTextColor = SalogTextPrimary,
+        focusedBorderColor = com.example.ui.theme.ColorTheme.brand
+    )
+
+    Dialog(onDismissRequest = onDismiss) {
+        Card(
+            modifier = Modifier.fillMaxWidth().fillMaxHeight(0.85f),
+            shape = RoundedCornerShape(20.dp),
+            colors = CardDefaults.cardColors(containerColor = SalogSurface),
+            border = androidx.compose.foundation.BorderStroke(1.dp, SalogPurplePrimary)
+        ) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = if (product == null) "Add New Product" else "Edit Product",
+                        color = SalogTextPrimary,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 17.sp
+                    )
+                    IconButton(onClick = onDismiss) {
+                        Icon(imageVector = Icons.Default.Close, contentDescription = "Close", tint = SalogTextSecondary)
+                    }
+                }
+
+                HorizontalDivider(color = SalogSurfaceBorder, modifier = Modifier.padding(vertical = 8.dp))
+
+                LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    item {
+                        OutlinedTextField(
+                            value = title,
+                            onValueChange = { title = it },
+                            label = { Text("Product Title *") },
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = fieldColors
+                        )
+                    }
+                    item {
+                        OutlinedTextField(
+                            value = description,
+                            onValueChange = { description = it },
+                            label = { Text("Description") },
+                            modifier = Modifier.fillMaxWidth().height(90.dp),
+                            colors = fieldColors
+                        )
+                    }
+                    item {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedTextField(
+                                value = priceNgnText,
+                                onValueChange = {
+                                    if (it.length <= 12 && it.count { c -> c == '.' } <= 1 && it.all { c -> c.isDigit() || c == '.' }) {
+                                        priceNgnText = it
+                                    }
+                                },
+                                label = { Text("Price in Naira (₦) *") },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                modifier = Modifier.weight(1f),
+                                singleLine = true,
+                                colors = fieldColors
+                            )
+                            OutlinedTextField(
+                                value = stockText,
+                                onValueChange = { if (it.length <= 9 && it.all { c -> c.isDigit() }) stockText = it },
+                                label = { Text("Stock Qty *") },
+                                enabled = !variantsState.hasAnyChoice(),
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                modifier = Modifier.weight(1f),
+                                singleLine = true,
+                                colors = fieldColors,
+                                supportingText = if (!variantsState.hasAnyChoice()) null else { { Text("set below, per option, instead") } }
+                            )
+                        }
+                    }
+                    item { VariantsEditor(state = variantsState, availablePhotos = photos, error = variantError, colors = fieldColors) }
+                    item {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedTextField(
+                                value = category,
+                                onValueChange = { category = it },
+                                label = { Text("Category *") },
+                                placeholder = { Text("e.g. Electronics") },
+                                modifier = Modifier.weight(1f),
+                                singleLine = true,
+                                colors = fieldColors
+                            )
+                        }
+                    }
+                    if (myShopPages.isNotEmpty()) {
+                        item {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+                                    .border(1.dp, SalogSurfaceBorder, RoundedCornerShape(10.dp)).padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Icon(if (sellingAsPage != null) Icons.Default.Storefront else Icons.Default.Person, null, tint = com.example.ui.theme.ColorTheme.brand)
+                                Column {
+                                    Text("Selling as ${sellingAsPage?.name ?: "yourself"}", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = SalogTextPrimary)
+                                    Text(
+                                        if (sellingAsPage != null) "Buyers will see this product in the page's shop. Orders and money go to the page's owner, not to you."
+                                        else if (product == null) "To list this as one of your pages instead, switch identity from your Profile first."
+                                        else "This listing's identity is fixed from when it was created.",
+                                        fontSize = 11.sp, color = SalogTextSecondary
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    item { DeliveryZonesEditor(rows = zoneRows, error = zoneError, colors = fieldColors) }
+                    item {
+                        OutlinedTextField(
+                            value = deliveryDays,
+                            onValueChange = { deliveryDays = it },
+                            label = { Text("Delivery time (optional)") },
+                            placeholder = { Text("e.g. 2-4 business days") },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true,
+                            colors = fieldColors
+                        )
+                    }
+                    item {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("Product video (optional)", color = SalogTextSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            Text("Buyers will also see it while scrolling Videos, with a Buy button for this product.", color = SalogTextSecondary, fontSize = 11.sp)
+                            Row(
+                                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+                                    .border(1.dp, SalogSurfaceBorder, RoundedCornerShape(10.dp))
+                                    .clickable(enabled = !videoBusy) {
+                                        videoPicker.launch(androidx.activity.result.PickVisualMediaRequest(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.VideoOnly))
+                                    }.padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                if (videoBusy) CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                                else Icon(Icons.Default.Videocam, null, tint = com.example.ui.theme.ColorTheme.brand, modifier = Modifier.size(22.dp))
+                                Text(
+                                    when {
+                                        videoBusy -> videoStatus.ifBlank { "Uploading video..." }
+                                        videoUrl.isNotBlank() -> "Video added. Tap to change"
+                                        else -> "Add a video"
+                                    },
+                                    color = com.example.ui.theme.ColorTheme.brand, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                if (videoUrl.isNotBlank() && !videoBusy) Text(
+                                    "Remove", color = SalogRed, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.clickable {
+                                        newVideoUrl?.let { u -> dialogScope.launch { try { com.example.data.media.VideoUploader.deleteRemote(repository, u) } catch (_: Throwable) {} }; newVideoUrl = null }
+                                        videoUrl = ""
+                                    }
+                                )
+                            }
+                        }
+                    }
+                    item {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("Photos * (${photos.size}/5)", color = SalogTextSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                items(photos.size) { i ->
+                                    Box(modifier = Modifier.size(78.dp)) {
+                                        AsyncImage(
+                                            model = com.example.util.Base64ImageHelper.resolveImageModel(photos[i], 300),
+                                            contentDescription = "Photo ${i + 1}",
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(10.dp))
+                                        )
+                                        Box(
+                                            modifier = Modifier.align(Alignment.TopEnd).padding(3.dp).size(22.dp).clip(androidx.compose.foundation.shape.CircleShape)
+                                                .background(Color.Black.copy(alpha = 0.65f)).clickable {
+                                                    val gone = photos.removeAt(i)
+                                                    if (sessionUploads.remove(gone)) com.example.data.media.ImageUploader.deleteQuietly(repository, gone)
+                                                },
+                                            contentAlignment = Alignment.Center
+                                        ) { Icon(Icons.Default.Close, "Remove photo", tint = Color.White, modifier = Modifier.size(14.dp)) }
+                                    }
+                                }
+                                if (photos.size < 5) item {
+                                    Box(
+                                        modifier = Modifier.size(78.dp).clip(RoundedCornerShape(10.dp))
+                                            .border(1.dp, SalogSurfaceBorder, RoundedCornerShape(10.dp))
+                                            .clickable(enabled = !photoBusy) {
+                                                photoPicker.launch(androidx.activity.result.PickVisualMediaRequest(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly))
+                                            },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        if (photoBusy) CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
+                                        else Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                            Icon(Icons.Default.AddPhotoAlternate, null, tint = com.example.ui.theme.ColorTheme.brand, modifier = Modifier.size(24.dp))
+                                            Text("Add", color = com.example.ui.theme.ColorTheme.brand, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                errorText?.let { message ->
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(text = message, color = SalogRed, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                Button(
+                    onClick = {
+                        val price = priceNgnText.trim().toDoubleOrNull()
+                        var stock = stockText.trim().toIntOrNull()
+                        val (zones, zonesErr) = validateZoneRows(zoneRows)
+                        val (variants, variantsErr) = validateVariants(variantsState)
+
+                        if (title.isBlank()) {
+                            errorText = "Please enter the product title."
+                            return@Button
+                        }
+                        if (price == null || price <= 0.0) {
+                            errorText = "Enter a valid price greater than ₦0."
+                            return@Button
+                        }
+                        variantError = variantsErr
+                        if (variantsErr != null) {
+                            errorText = variantsErr
+                            return@Button
+                        }
+                        if (variants != null) stock = variants.totalStock // tracked per option instead; the plain field above is now disabled
+                        if (stock == null || stock < 0) {
+                            errorText = "Enter a valid stock quantity (0 or more)."
+                            return@Button
+                        }
+                        zoneError = zonesErr
+                        if (zones == null) {
+                            errorText = zonesErr
+                            return@Button
+                        }
+                        if (category.isBlank()) {
+                            errorText = "Please enter a category."
+                            return@Button
+                        }
+                        if (videoBusy) {
+                            errorText = "Please wait, the video is still uploading."
+                            return@Button
+                        }
+                        if (photoBusy) {
+                            errorText = "Please wait, the photo is still being prepared."
+                            return@Button
+                        }
+                        if (photos.isEmpty()) {
+                            errorText = "Add at least one photo."
+                            return@Button
+                        }
+                        if (product == null && currentSellerId.isBlank()) {
+                            errorText = "Your account is still loading. Please try again in a moment."
+                            return@Button
+                        }
+                        errorText = null
+                        listingSaved = true
+
+                        val imageUrlsJson = com.example.util.Base64ImageHelper.formatMediaUrls(photos.toList())
+                        val shopPage = sellingAsPage
+                        val prod = product?.copy(
+                            title = title.trim(),
+                            description = description.trim(),
+                            priceNgn = price,
+                            stock = stock,
+                            variantsJson = variants?.toJson() ?: "",
+                            imageUrlsJson = imageUrlsJson,
+                            category = category.trim(),
+                            deliveryFeeNgn = com.example.util.DeliveryZones.minFee(zones),
+                            deliveryZonesJson = com.example.util.DeliveryZones.toJson(zones),
+                            deliveryDays = deliveryDays.trim().ifBlank { "2-4 business days" },
+                            videoUrl = videoUrl,
+                            // Identity is locked at creation (sellAsPageId can no longer change on
+                            // edit - see above), so isPageShop/pageId are left exactly as they were;
+                            // only the page's current display name/avatar are refreshed when still
+                            // reachable, falling back to what was already stored otherwise instead of
+                            // silently "un-paging" the listing if this editor can no longer see it.
+                            isPageShop = product.isPageShop,
+                            pageId = product.pageId,
+                            pageName = shopPage?.name ?: product.pageName,
+                            sellerName = shopPage?.name ?: product.sellerName,
+                            sellerAvatar = shopPage?.avatarUrl ?: product.sellerAvatar
+                        ) ?: Product(
+                            id = "prod_${System.currentTimeMillis()}",
+                            title = title.trim(),
+                            description = description.trim(),
+                            priceNgn = price,
+                            stock = stock,
+                            variantsJson = variants?.toJson() ?: "",
+                            imageUrlsJson = imageUrlsJson,
+                            // The Page's own owner, never whoever is actually signing in and
+                            // creating this listing (an admin, say) - see the Sell-as-a-Page
+                            // note on firestore.rules' /products create rule for why.
+                            sellerId = shopPage?.ownerId?.takeIf { it.isNotBlank() } ?: currentSellerId,
+                            sellerName = shopPage?.name ?: currentSellerName,
+                            sellerAvatar = shopPage?.avatarUrl ?: currentSellerAvatar,
+                            isPageShop = shopPage != null,
+                            pageId = shopPage?.id,
+                            pageName = shopPage?.name,
+                            category = category.trim(),
+                            deliveryFeeNgn = com.example.util.DeliveryZones.minFee(zones),
+                            deliveryZonesJson = com.example.util.DeliveryZones.toJson(zones),
+                            deliveryDays = deliveryDays.trim().ifBlank { "2-4 business days" },
+                            videoUrl = videoUrl
+                        )
+                        onSave(prod)
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColors(containerColor = com.example.ui.theme.ColorTheme.primary, contentColor = com.example.ui.theme.ColorTheme.onPrimary)
+                ) {
+                    Text("Save Product", color = com.example.ui.theme.ColorTheme.onPrimary, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+    }
+}

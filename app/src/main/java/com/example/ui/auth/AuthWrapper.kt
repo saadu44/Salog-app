@@ -1,0 +1,97 @@
+package com.example.ui.auth
+
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.data.repository.SalogRepository
+import com.example.ui.MainApp
+import com.example.ui.SalogScreen
+import com.example.ui.theme.ColorTheme
+
+enum class AuthScreen {
+    LOGIN,
+    SIGN_UP
+}
+
+/**
+ * Authentication Gate Composable.
+ * Checks Firebase Authentication state:
+ * - If user is authenticated, directs immediately to the Main Salog experience.
+ * - If unauthenticated, provides smooth transitions between LoginScreen and SignUpScreen.
+ */
+@Composable
+fun AuthWrapper(
+    repository: SalogRepository,
+    isDarkMode: Boolean,
+    initialScreen: SalogScreen? = null,
+    initialOrderId: String? = null,
+    initialChatConversationId: String? = null,
+    initialProductId: String? = null,
+    initialPageId: String? = null,
+    onToggleTheme: () -> Unit = {},
+    authViewModel: AuthViewModel = viewModel()
+) {
+    val uiState by authViewModel.uiState.collectAsState()
+    var currentAuthScreen by remember { mutableStateOf(AuthScreen.LOGIN) }
+
+    LaunchedEffect(uiState) {
+        // After sign-up we show the "verify your email" banner on the login screen.
+        if (uiState is AuthUiState.PasswordResetSent) currentAuthScreen = AuthScreen.LOGIN
+    }
+
+    when (val state = uiState) {
+        is AuthUiState.Authenticated -> {
+            MainApp(
+                repository = repository,
+                isDarkMode = isDarkMode,
+                initialScreen = initialScreen,
+                initialOrderId = initialOrderId,
+                initialChatConversationId = initialChatConversationId,
+                initialProductId = initialProductId,
+                initialPageId = initialPageId,
+                onToggleTheme = onToggleTheme,
+                currentUser = state.user,
+                userProfile = state.profile,
+                onSignOut = {
+                    authViewModel.signOut()
+                }
+            )
+        }
+        else -> {
+            AnimatedContent(
+                targetState = currentAuthScreen,
+                transitionSpec = { fadeIn() togetherWith fadeOut() },
+                label = "auth_screen_flow"
+            ) { screen ->
+                when (screen) {
+                    AuthScreen.LOGIN -> {
+                        LoginScreen(
+                            authViewModel = authViewModel,
+                            onNavigateToSignUp = {
+                                authViewModel.clearError()
+                                currentAuthScreen = AuthScreen.SIGN_UP
+                            }
+                        )
+                    }
+                    AuthScreen.SIGN_UP -> {
+                        SignUpScreen(
+                            authViewModel = authViewModel,
+                            onNavigateToLogin = {
+                                authViewModel.clearError()
+                                currentAuthScreen = AuthScreen.LOGIN
+                            }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}

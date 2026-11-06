@@ -1,0 +1,4148 @@
+// Salog escrow server (Node 18+, Express, firebase-admin). Deploy on Render: `npm start` in /functions.
+//
+// Env (Render dashboard):  PAYSTACK_SECRET_KEY  (sk_live_... , NEVER put it in the app or in git)
+//                          FIREBASE_SERVICE_ACCOUNT  (full service-account JSON as one env var)
+//                          or GOOGLE_APPLICATION_CREDENTIALS (path to the JSON file)
+//
+// The Android app expects these shapes (see Order.kt / CommerceModels.kt):
+//   * all timestamps are milliseconds (Number), NOT Firestore Timestamps
+//   * orders carry productTitle, productImage, buyerName, sellerName, deliveryAddress, ...
+
+const express = require('express');
+const crypto = require('crypto');
+// firebase-admin v13+ removed the old namespaced API (admin.credential, admin.auth(), admin.firestore()),
+// so we use the modular entry points (these also work on v11-v12).
+const { initializeApp, cert } = require('firebase-admin/app');
+const { getAuth } = require('firebase-admin/auth');
+const { getFirestore, FieldValue, FieldPath } = require('firebase-admin/firestore');
+const { getMessaging } = require('firebase-admin/messaging');
+const rateLimit = require('express-rate-limit');
+const { r2Config, presign } = require('./r2');
+const legal = require('./legal');
+
+if (!process.env.PAYSTACK_SECRET_KEY) {
+  console.error('FATAL: PAYSTACK_SECRET_KEY is not set');
+  process.exit(1);
+}
+
+// Load the service account from: env JSON, env path, GOOGLE_APPLICATION_CREDENTIALS, or any
+// /etc/secrets/*.json secret file on Render. Logs only the project id (never the key).
+function loadServiceAccount() {
+  const fs = require('fs');
+  const tryParse = (txt) => { try { return JSON.parse(txt); } catch { return null; } };
+  const fromEnv = (process.env.FIREBASE_SERVICE_ACCOUNT || '').trim();
+  if (fromEnv) {
+    if (fromEnv.startsWith('{')) { const j = tryParse(fromEnv); if (j) return j; }
+    else if (fs.existsSync(fromEnv)) { const j = tryParse(fs.readFileSync(fromEnv, 'utf8')); if (j) return j; }
+  }
+  const gac = process.env.GOOGLE_APPLICATION_CREDENTIALS;
+  if (gac && fs.existsSync(gac)) { const j = tryParse(fs.readFileSync(gac, 'utf8')); if (j) return j; }
+  for (const dir of ['/etc/secrets', process.cwd(), __dirname]) {
+    try {
+      for (const f of fs.readdirSync(dir)) {
+        if (!f.toLowerCase().endsWith('.json') || !/fireb|service|account/i.test(f)) continue;
+        const j = tryParse(fs.readFileSync(`${dir}/${f}`, 'utf8'));
+        if (j && j.private_key && j.client_email) return j;
+      }
+    } catch { /* dir missing */ }
+  }
+  return null;
+}
+const SA = loadServiceAccount();
+if (!SA) console.error('WARNING: no Firebase service account found; token verification will fail');
+initializeApp(SA ? { credential: cert(SA) } : undefined);
+console.log('Firebase admin project:', SA ? SA.project_id : '(none)');
+const db = getFirestore();
+// The env var is only the day-one fallback now. Once the admin page saves keys to app_settings/paystack,
+// those win (see getPaystackKeys below) - switching test/live mode never needs a new deploy again.
+console.log(`Paystack: environment key is ${String(process.env.PAYSTACK_SECRET_KEY || '').startsWith('sk_test_') ? 'TEST' : 'LIVE'} by default; the admin panel's saved keys override this if present.`);
+
+// ---------------------------------------------------------------
+// LIVE SETTINGS: the admin page edits app_settings/fees, so fees and limits change WITHOUT a new
+// deploy or a new app version. Every value is clamped to a safe range, whatever is stored.
+// ---------------------------------------------------------------
+const DEFAULT_SETTINGS = {
+  escrowPercent: 1.5,          // % of the product subtotal charged to the buyer as escrow fee
+  escrowFlatNgn: 0,            // extra fixed amount added to every order's escrow fee (₦)
+  minOrderNgn: 0,              // smallest order (product total) we accept; 0 = no minimum
+  maxOrderNgn: 50_000_000,     // biggest order (product total) we accept
+  minPayoutNgn: 100,           // smallest withdrawal
+  maxPayoutNgn: 5_000_000,     // biggest single withdrawal
+  maxPayoutsPerDay: 5,         // withdrawals per seller per day
+  newPayoutAccountHoldHours: 24, // a bank account used for the first time can receive money only after this many hours (stops a stolen login from emptying the wallet at once; 0 = off)
+  maxPayoutNgnPerDay: 2_000_000,
+  acceptWindowHours: 48,       // seller must accept within this time or the buyer is refunded
+  reviewWindowDays: 7,         // after shipping, buyer silence for this long -> admin review
+  shipWindowDays: 5,           // seller accepted but did not ship within this time -> order cancelled, buyer refunded
+  videoMaxMb: 40,              // biggest video file a user may upload (MB)
+  videoMaxSeconds: 60,         // longest video clip (seconds); the app trims/rejects longer clips
+  videoDailyLimit: 10,         // videos one user may upload per day
+  videoQualityKbps: 1800,      // picture data per second of video when a phone shrinks a new video (lower = smaller file, plays on weaker networks)
+  disputePollSec: 10,          // how often an open dispute chat asks for new messages (seconds; lower = faster but uses more data)
+  supportPollSec: 30,          // how often the Help and support screen asks for new replies (seconds)
+  videoMaxHeight: 540,         // the short side of a new video is shrunk to at most this many pixels (540 = good on phones, 720 = sharper)
+  feedCacheSeconds: 300,       // how long the shared list of recent posts is reused (more seconds = fewer database reads, slower new posts)
+  feedWindowPosts: 400,        // how many of the newest posts the server considers for feeds (more = more reads)
+  videoRecencyWeight: 35,      // how much a brand-new video is favoured (0 = age does not matter)
+  videoRandomness: 15,         // how much chance shuffles the video order (higher = more mixed)
+  videoPoolSeconds: 600,       // how long the list of older videos is reused
+  payoutFeeSmallNgn: 0,        // fee kept from a withdrawal of ₦5,000 or less (what the bank charges us for the transfer; 0 = we pay it)
+  payoutFeeMediumNgn: 0,       // fee kept from a withdrawal above ₦5,000 up to ₦50,000
+  payoutFeeLargeNgn: 0,        // fee kept from a withdrawal above ₦50,000
+  dealOfferDays: 7,            // an agreed (accepted) price in chat can be paid for only this many days
+  verifyPriceUserNgn: 1500,    // monthly price of the blue tick for a person (₦; 0 = free)
+  verifyPricePageNgn: 3000,    // monthly price of the blue tick for a business page (₦; 0 = free)
+  verifyDays: 30,              // how many days one payment keeps the tick
+  checkoutHoldHours: 6,        // after the buyer opens payment, the price is held this long; money arriving later is given back
+};
+const SETTING_LIMITS = {
+  escrowPercent: [0, 10], escrowFlatNgn: [0, 5000], minOrderNgn: [0, 1_000_000], maxOrderNgn: [1000, 50_000_000], minPayoutNgn: [100, 100000], maxPayoutNgn: [1000, 10_000_000],
+  maxPayoutsPerDay: [1, 50], newPayoutAccountHoldHours: [0, 168], maxPayoutNgnPerDay: [1000, 20_000_000], acceptWindowHours: [1, 168], reviewWindowDays: [1, 30], shipWindowDays: [1, 30],
+  videoMaxMb: [5, 200], videoMaxSeconds: [10, 600], videoDailyLimit: [1, 100], videoQualityKbps: [500, 6000], videoMaxHeight: [360, 1080], disputePollSec: [3, 60], supportPollSec: [10, 120],
+  feedCacheSeconds: [30, 3600], feedWindowPosts: [10, 10000], videoPoolSeconds: [30, 7200], videoRecencyWeight: [0, 100], videoRandomness: [0, 100],
+  dealOfferDays: [1, 30], checkoutHoldHours: [1, 24], payoutFeeSmallNgn: [0, 500], payoutFeeMediumNgn: [0, 500], payoutFeeLargeNgn: [0, 500],
+  verifyPriceUserNgn: [0, 100000], verifyPricePageNgn: [0, 200000], verifyDays: [7, 365],
+};
+function cleanSettings(raw) {
+  const out = {};
+  for (const k of Object.keys(DEFAULT_SETTINGS)) {
+    const v = raw ? Number(raw[k]) : NaN, [lo, hi] = SETTING_LIMITS[k];
+    out[k] = Number.isFinite(v) && v >= lo && v <= hi ? v : DEFAULT_SETTINGS[k];
+  }
+  if (out.minOrderNgn > out.maxOrderNgn) { out.minOrderNgn = DEFAULT_SETTINGS.minOrderNgn; out.maxOrderNgn = DEFAULT_SETTINGS.maxOrderNgn; }
+  if (out.minPayoutNgn > out.maxPayoutNgn) { out.minPayoutNgn = DEFAULT_SETTINGS.minPayoutNgn; out.maxPayoutNgn = DEFAULT_SETTINGS.maxPayoutNgn; }
+  return out;
+}
+let settingsCache = { at: 0, v: { ...DEFAULT_SETTINGS } };
+async function getSettings(force = false) {
+  if (!force && Date.now() - settingsCache.at < 30_000) return settingsCache.v;
+  try {
+    const snap = await db.doc('app_settings/fees').get();
+    settingsCache = { at: Date.now(), v: cleanSettings(snap.exists ? snap.data() : null) };
+  } catch (e) { console.warn('settings read failed, using last known values:', e.message); settingsCache.at = Date.now() - 20_000; }
+  return settingsCache.v;
+}
+
+// ---------------------------------------------------------------
+// PAYSTACK KEYS: the SECRET key lives ONLY in the Render environment variable PAYSTACK_SECRET_KEY -
+// it is never read from, written to, or shown by the admin panel, and never touches Firestore. The
+// admin page (Settings -> Paystack keys) can only change the PUBLIC key, saved to app_settings/paystack;
+// a saved public key wins over the built-in default, so switching which Paystack account the app's
+// payment popup opens against is a one-field save in the admin panel, no code change or redeploy -
+// but going from Test to Live still additionally requires pasting a new sk_live_ secret key into Render
+// by hand, which the admin panel deliberately cannot do.
+// ---------------------------------------------------------------
+const DEFAULT_PAYSTACK_PUBLIC_KEY = 'pk_test_fa93482e4a851d177c8d1fd8f47b549c2aa65d5d';
+let paystackCache = { at: 0, v: null };
+async function getPaystackKeys(force = false) {
+  if (!force && paystackCache.v && Date.now() - paystackCache.at < 30_000) return paystackCache.v;
+  const secretKey = process.env.PAYSTACK_SECRET_KEY || '';
+  let publicKey = DEFAULT_PAYSTACK_PUBLIC_KEY;
+  try {
+    const snap = await db.doc('app_settings/paystack').get();
+    const d = snap.exists ? snap.data() : null;
+    if (d && /^pk_(test|live)_\w+$/.test(d.publicKey || '')) publicKey = d.publicKey;
+  } catch (e) { console.warn('paystack key settings read failed, using last known public key:', e.message); paystackCache.at = paystackCache.v ? Date.now() - 20_000 : 0; if (paystackCache.v) return paystackCache.v; }
+  paystackCache = { at: Date.now(), v: { secretKey, publicKey } };
+  return paystackCache.v;
+}
+
+const nowMs = () => Date.now();
+const clip = (v, n) => String(v == null ? '' : v).trim().slice(0, n);
+
+async function paystack(method, path, body) {
+  try {
+    const { secretKey } = await getPaystackKeys();
+    const res = await fetch('https://api.paystack.co' + path, {
+      method,
+      headers: { Authorization: `Bearer ${secretKey}`, 'Content-Type': 'application/json' },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!(res.ok && json.status === true)) console.error('paystack', method, path, res.status, json && json.message);
+    return { ok: res.ok && json.status === true, httpStatus: res.status, json };
+  } catch (e) {
+    console.error('paystack network error', path, e.message);
+    return { ok: false, httpStatus: 0, json: {}, networkError: true };
+  }
+}
+
+// Order timeline entry (read by FirestoreSyncHelper.fetchOrderTimelineDirectlyFromFirestore).
+function timelineEntry(tx, orderId, o) {
+  const id = crypto.randomUUID();
+  tx.set(db.doc(`orders/${orderId}/timeline/${id}`), {
+    id, orderId,
+    status: o.status, escrowStatus: o.escrowStatus,
+    title: o.title, description: o.description || '',
+    timestamp: nowMs(),
+    actorName: o.actorName || 'Salog Buyer Protection',
+    actorRole: o.actorRole || 'ESCROW_VAULT',
+    txHash: o.txHash || null, trackingNumber: null, carrier: null, note: null,
+    isVerifiedCloud: true,
+  });
+}
+
+// ---------------------------------------------------------------
+// PUSH NOTIFICATIONS (Firebase Cloud Messaging). Best effort: a failed push must NEVER break an order or a payout.
+// Data-only messages, so the app always builds the notification itself (foreground and background alike).
+// ---------------------------------------------------------------
+const tokenDocId = (token) => crypto.createHash('sha256').update(String(token)).digest('hex').slice(0, 40);
+async function notifyUser(uid, { title, body, orderId = '', status = '', orderNumber = '', productTitle = '', escrowStatus = '', extra = {} }) {
+  try {
+    if (!uid) return;
+    const snap = await db.collection('device_tokens').where('uid', '==', uid).limit(5).get();
+    for (const d of snap.docs) {
+      const token = d.data().token;
+      try {
+        await getMessaging().send({
+          token,
+          data: { title: clip(title, 120), body: clip(body, 300), order_id: String(orderId), order_number: String(orderNumber || orderId),
+            product_title: clip(productTitle, 120), status: String(status), escrow_status: String(escrowStatus), ...extra },
+          android: { priority: 'high' },
+        });
+      } catch (e) {
+        const code = (e && e.code) || '';
+        if (code.includes('registration-token-not-registered') || code.includes('invalid-argument') || code.includes('invalid-registration-token')) {
+          await d.ref.delete().catch(() => {});                       // dead device: forget it
+        } else console.warn('push failed:', code || e.message);
+      }
+    }
+  } catch (e) { console.warn('notifyUser', e.message); }
+}
+// A plain message for the notification list (not an order event): the app shows it and keeps it in Notifications.
+const notifySocial = (uid, title, body, postId = '') => notifyUser(uid, { title, body, extra: { type: 'social', kind: 'INFO', post_id: String(postId || '') } });
+const naira0 = (n) => '₦' + Number(n || 0).toLocaleString('en-NG', { maximumFractionDigits: 2 });
+
+const app = express();
+app.set('trust proxy', 1);                   // Render sits behind a proxy
+// Shrinks JSON replies over 1 KB (brotli, else gzip) when the app asks for it, so users spend less mobile data.
+// Uses Node's built-in zlib (no extra package). Clients that do not send Accept-Encoding get the plain reply.
+{
+  const zlib = require('zlib');
+  app.use((req, res, next) => {
+    const ae = String(req.headers['accept-encoding'] || '');
+    const enc = /\bbr\b/.test(ae) ? 'br' : /\bgzip\b/.test(ae) ? 'gzip' : null;
+    if (!enc) return next();
+    const origJson = res.json.bind(res);
+    res.json = (obj) => {
+      try {
+        const body = Buffer.from(JSON.stringify(obj));
+        if (body.length < 1024 || res.headersSent || res.getHeader('Content-Encoding')) return origJson(obj);
+        const out = enc === 'br' ? zlib.brotliCompressSync(body, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 4 } }) : zlib.gzipSync(body, { level: 6 });
+        res.setHeader('Content-Encoding', enc);
+        res.setHeader('Vary', 'Accept-Encoding');
+        res.setHeader('Content-Type', 'application/json; charset=utf-8');
+        return res.status(res.statusCode || 200).end(out);
+      } catch (e) { return origJson(obj); }
+    };
+    next();
+  });
+}
+app.disable('x-powered-by');
+// Basic safety headers on every reply (the /admin page sets its own stricter set).
+app.use((req, res, next) => {
+  res.set({ 'X-Content-Type-Options': 'nosniff', 'Strict-Transport-Security': 'max-age=31536000; includeSubDomains',
+    'Referrer-Policy': 'no-referrer', 'X-Frame-Options': 'DENY', 'Cross-Origin-Resource-Policy': 'same-site' });
+  next();
+});
+
+// Express 4 does not catch errors thrown inside async handlers: one Firestore hiccup used to crash
+// the whole server (and could strand a payout half-way). Wrap every async handler automatically.
+for (const m of ['get', 'post']) {
+  const orig = app[m].bind(app);
+  app[m] = (route, ...handlers) => handlers.length === 0 ? orig(route) : orig(route, ...handlers.map((h) =>
+    (typeof h === 'function' && h.constructor.name === 'AsyncFunction')
+      ? (req, res, next) => h(req, res, next).catch(next) : h));
+}
+process.on('unhandledRejection', (e) => console.error('unhandledRejection', e && e.message));
+
+app.get('/health', (req, res) => res.json({ ok: true }));
+
+// ---------------------------------------------------------------
+// 1. PAYSTACK WEBHOOK (RAW body, registered BEFORE express.json, NOT rate limited)
+// ---------------------------------------------------------------
+app.post('/api/paystack/webhook', express.raw({ type: '*/*', limit: '1mb' }), async (req, res) => {
+  const sig = req.get('x-paystack-signature') || '';
+  const { secretKey } = await getPaystackKeys();
+  const expected = crypto.createHmac('sha512', secretKey).update(req.body).digest('hex');
+  const a = Buffer.from(sig, 'utf8'), b = Buffer.from(expected, 'utf8');
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return res.sendStatus(401);
+
+  let event;
+  try { event = JSON.parse(req.body.toString('utf8')); } catch { return res.sendStatus(400); }
+  try {
+    if (event.event === 'charge.success') await onChargeSuccess(event.data);
+    else if (event.event === 'transfer.success') await onTransferDone(event.data, true);
+    else if (['transfer.failed', 'transfer.reversed'].includes(event.event)) await onTransferDone(event.data, false, event.event);
+    else if (event.event === 'refund.processed') await onRefund(event.data, true);
+    else if (event.event === 'refund.failed') await onRefund(event.data, false);
+    res.sendStatus(200);
+  } catch (e) {
+    console.error('webhook error', event.event, e);
+    res.sendStatus(500);                     // Paystack retries on non-200; handlers are idempotent
+  }
+});
+
+// Human-readable reason a checkout was refunded instead of becoming an order, and the item/order name to
+// show for it - shared by the immediate refund attempt (onChargeSuccess) and the reconciler's delayed
+// retry (reconcileCheckouts), so the buyer sees identical wording regardless of which one actually
+// completes the refund with Paystack.
+const REFUND_REASON_TEXT = {
+  product_unavailable: 'the item is no longer available',
+  offer_already_used: 'that agreed price was already used for another order',
+  amount_mismatch: 'the amount received did not match',
+  checkout_too_old: 'the checkout session took too long and expired',
+  out_of_stock: 'the item sold out just before your payment was confirmed',
+};
+const refundReasonText = (reason) => REFUND_REASON_TEXT[reason] || 'it could not be completed';
+const checkoutTitleFor = (c) => c.isCart
+  ? (Array.isArray(c.items) && c.items.length === 1 ? (c.items[0].productTitle || 'your order') : (Array.isArray(c.items) ? c.items.length + ' items' : 'your order'))
+  : (c.productTitle || 'your order');
+
+async function onChargeSuccess(data) {
+  if (String(data.reference || '').startsWith('VER-')) return onVerificationPaid(data);   // a blue-tick payment, not an order
+  const holdMs = (await getSettings()).checkoutHoldHours * 3600 * 1000;
+  const ref = data.reference;
+  const checkoutRef = db.doc(`pending_checkouts/${ref}`);
+  let refundNeeded = false, paidInfo = null, refundInfo = null, refundReason = '';
+
+  await db.runTransaction(async (tx) => {
+    // Firestore can run this function more than once if it retries on contention (two buyers hitting the
+    // same product's stock at once, exactly what the stock check below guards against) before one attempt
+    // finally commits - every closure variable it sets must be reset here, or a flag set by an earlier,
+    // abandoned attempt could leak into the attempt that actually commits.
+    paidInfo = null; refundNeeded = false; refundInfo = null; refundReason = '';
+    const cSnap = await tx.get(checkoutRef);
+    if (!cSnap.exists) return;                       // not our checkout
+    const c = cSnap.data();
+    if (c.status !== 'INITIATED') return;            // idempotent: already processed
+    // Captured unconditionally (cheap, no write) so a notification can be sent below for ANY branch
+    // that refunds instead of creating an order - the buyer must never be left with no explanation.
+    refundInfo = { buyerId: c.buyerId, totalKobo: c.totalKobo, title: checkoutTitleFor(c) };
+
+    // Amount + currency MUST match what the SERVER computed at initialize
+    // (this cannot normally happen: the amount is locked at initialize). If it does, give the money back.
+    if (data.currency !== 'NGN' || data.amount !== c.totalKobo) {
+      tx.update(checkoutRef, { status: 'REFUND_NEEDED', refundTriedAt: nowMs(), reason: 'amount_mismatch', paidKobo: data.amount || 0 });
+      refundNeeded = true; refundReason = 'amount_mismatch';
+      return;
+    }
+    // A checkout is a price promise for a short time only: money arriving much later (an old payment link) is given back,
+    // so an old list price or an old agreed price can never be used for a new purchase.
+    const paidAtMs = (data.paid_at && Date.parse(data.paid_at)) || nowMs();
+    if (paidAtMs - (c.createdAt || 0) > holdMs) {
+      tx.update(checkoutRef, { status: 'REFUND_NEEDED', refundTriedAt: nowMs(), reason: 'checkout_too_old' });
+      refundNeeded = true; refundReason = 'checkout_too_old';
+      return;
+    }
+    if (c.isCart) {
+      // --- A page-shop cart: several products from the SAME seller, paid for in one Paystack charge, become
+      // ONE order (so the seller sees and accepts the whole purchase at once, exactly like a real shop till). ---
+      const items = Array.isArray(c.items) ? c.items : [];
+      // Two DIFFERENT variants of the SAME product are legitimately two separate lines (see
+      // cart-initialize's dedup key), so this reads/updates each product doc ONCE no matter how
+      // many of its variant-lines are in the cart - a plain per-line tx.update would have the last
+      // line's write silently overwrite the earlier one's, losing that stock decrement.
+      const productIds = [...new Set(items.map((l) => l.productId))];
+      const pRefs = {}; productIds.forEach((id) => { pRefs[id] = db.doc(`products/${id}`); });
+      const pSnaps = {};
+      await Promise.all(productIds.map(async (id) => { pSnaps[id] = await tx.get(pRefs[id]); }));
+      const offerRefs = items.map((l) => (l.offerPath ? db.doc(l.offerPath) : null));
+      const offerSnaps = await Promise.all(offerRefs.map((r) => (r ? tx.get(r) : null)));
+      for (let i = 0; i < items.length; i++) {
+        const l = items[i], pSnap = pSnaps[l.productId];
+        if (!pSnap.exists || pSnap.data().isActive === false) {
+          tx.update(checkoutRef, { status: 'REFUND_NEEDED', refundTriedAt: nowMs(), reason: 'product_unavailable' });
+          refundNeeded = true; refundReason = 'product_unavailable'; return;
+        }
+        if (offerSnaps[i] && offerSnaps[i].exists && offerSnaps[i].data().offerUsed === true) {
+          tx.update(checkoutRef, { status: 'REFUND_NEEDED', refundTriedAt: nowMs(), reason: 'offer_already_used' });
+          refundNeeded = true; refundReason = 'offer_already_used'; return;
+        }
+        const avail = stockFor(pSnap.data(), l.variant || '');
+        if (avail !== null && avail < l.quantity) {
+          tx.update(checkoutRef, { status: 'REFUND_NEEDED', refundTriedAt: nowMs(), reason: 'out_of_stock' });
+          refundNeeded = true; refundReason = 'out_of_stock'; return;
+        }
+      }
+      const t = nowMs();
+      const channel = String(data.channel || 'card').toLowerCase();
+      const itemsOut = [];
+      // Working copies, mutated line-by-line so a product with several variant-lines accumulates
+      // ALL of its decrements before the single tx.update at the end.
+      const working = {}; productIds.forEach((id) => { working[id] = { ...pSnaps[id].data() }; });
+      const soldDelta = {};
+      items.forEach((l, i) => {
+        const upd = stockDeltaUpdate(working[l.productId], l.variant || '', -l.quantity);
+        Object.assign(working[l.productId], upd);
+        soldDelta[l.productId] = (soldDelta[l.productId] || 0) + l.quantity;
+        if (offerRefs[i]) tx.update(offerRefs[i], { offerUsed: true, usedByOrder: ref });
+        itemsOut.push({
+          productId: l.productId, productTitle: l.productTitle, productImage: l.productImage, quantity: l.quantity, variant: l.variant || '',
+          unitPriceNgn: l.unitPriceKobo / 100, subtotalNgn: l.subtotalKobo / 100,
+          deliveryFeeNgn: l.deliveryKobo / 100, escrowFeeNgn: l.escrowKobo / 100, totalNgn: l.totalKobo / 100,
+          offerPath: l.offerPath || null,
+        });
+      });
+      productIds.forEach((id) => {
+        const orig = pSnaps[id].data(), upd = {};
+        if (working[id].stock !== orig.stock) upd.stock = working[id].stock;
+        if (working[id].variantsJson !== orig.variantsJson) upd.variantsJson = working[id].variantsJson;
+        tx.update(pRefs[id], { ...upd, soldCount: FieldValue.increment(soldDelta[id]) });
+      });
+      const first = items[0];
+      const multiTitle = items.length === 1 ? first.productTitle
+        : `${items.length} items from ${first.isPageShop ? (first.pageName || first.sellerName) : first.sellerName}`;
+      tx.set(db.doc(`orders/${ref}`), {
+        id: ref, orderNumber: ref,
+        buyerId: c.buyerId, buyerName: c.buyerName, buyerEmail: c.buyerEmail, buyerPhone: c.buyerPhone,
+        sellerId: first.sellerId, sellerName: first.sellerName,
+        isPageShop: first.isPageShop, pageId: first.pageId, pageName: first.pageName,
+        productId: first.productId, productTitle: multiTitle, productImage: first.productImage,
+        quantity: items.reduce((s, l) => s + l.quantity, 0),
+        unitPriceNgn: first.unitPriceKobo / 100,
+        subtotalNgn: c.subtotalKobo / 100,
+        deliveryFeeNgn: c.deliveryKobo / 100,
+        escrowFeeNgn: c.escrowKobo / 100,
+        totalNgn: c.totalKobo / 100,
+        itemsJson: JSON.stringify(itemsOut),
+        deliveryAddress: c.deliveryAddress, deliveryState: c.deliveryState || '',
+        paystackReference: ref,
+        paymentMethod: channel === 'card' ? 'CARD' : 'BANK_TRANSFER',
+        status: 'PAID_PENDING_ACCEPTANCE', escrowStatus: 'LOCKED',
+        trackingNumber: '', carrier: '', createdAt: t, updatedAt: t,
+      });
+      timelineEntry(tx, ref, {
+        status: 'PAID_PENDING_ACCEPTANCE', escrowStatus: 'LOCKED',
+        title: 'Payment received',
+        description: `Funds for ${items.length} item${items.length === 1 ? '' : 's'} are protected by Salog Buyer Protection until delivery is confirmed.`,
+        actorName: 'Paystack', actorRole: 'PAYMENT_GATEWAY', txHash: ref,
+      });
+      tx.update(checkoutRef, { status: 'PROCESSED', processedAt: t });
+      paidInfo = { isCart: true, sellerId: first.sellerId, buyerId: c.buyerId, title: multiTitle, total: c.totalKobo / 100, items: itemsOut };
+      return;
+    }
+
+    const pRef = db.doc(`products/${c.productId}`);
+    const pSnap = await tx.get(pRef);
+    // Product deleted or switched off between "initialize" and "paid": nothing to sell, so refund at once.
+    if (!pSnap.exists || pSnap.data().isActive === false) {
+      tx.update(checkoutRef, { status: 'REFUND_NEEDED', refundTriedAt: nowMs(), reason: 'product_unavailable' });
+      refundNeeded = true; refundReason = 'product_unavailable';
+      return;
+    }
+    let offerRef = null;
+    if (c.offerPath) {
+      offerRef = db.doc(c.offerPath);
+      const oSnap = await tx.get(offerRef);
+      if (oSnap.exists && oSnap.data().offerUsed === true) {   // the same offer was already used for another order
+        tx.update(checkoutRef, { status: 'REFUND_NEEDED', refundTriedAt: nowMs(), reason: 'offer_already_used' });
+        refundNeeded = true; refundReason = 'offer_already_used';
+        return;
+      }
+    }
+    const avail = stockFor(pSnap.data(), c.variant || '');
+    if (avail !== null && avail < c.quantity) {
+      tx.update(checkoutRef, { status: 'REFUND_NEEDED', refundTriedAt: nowMs(), reason: 'out_of_stock' });
+      refundNeeded = true; refundReason = 'out_of_stock';
+      return;
+    }
+    const stockUpd = stockDeltaUpdate(pSnap.data(), c.variant || '', -c.quantity);
+    if (Object.keys(stockUpd).length) tx.update(pRef, { ...stockUpd, soldCount: FieldValue.increment(c.quantity) });
+
+    const t = nowMs();
+    const channel = String(data.channel || 'card').toLowerCase();
+    tx.set(db.doc(`orders/${ref}`), {
+      id: ref, orderNumber: ref,
+      buyerId: c.buyerId, buyerName: c.buyerName, buyerEmail: c.buyerEmail, buyerPhone: c.buyerPhone,
+      sellerId: c.sellerId, sellerName: c.sellerName,
+      isPageShop: c.isPageShop, pageId: c.pageId, pageName: c.pageName,
+      productId: c.productId, productTitle: c.productTitle, productImage: c.productImage,
+      quantity: c.quantity, variant: c.variant || '',
+      unitPriceNgn: c.unitPriceKobo / 100,
+      subtotalNgn: c.subtotalKobo / 100,
+      deliveryFeeNgn: c.deliveryKobo / 100,
+      escrowFeeNgn: c.escrowKobo / 100,
+      totalNgn: c.totalKobo / 100,
+      deliveryAddress: c.deliveryAddress,
+      deliveryState: c.deliveryState || '',
+      paystackReference: ref,
+      paymentMethod: channel === 'card' ? 'CARD' : 'BANK_TRANSFER',
+      status: 'PAID_PENDING_ACCEPTANCE',
+      escrowStatus: 'LOCKED',
+      trackingNumber: '', carrier: '',
+      createdAt: t, updatedAt: t,
+    });
+    timelineEntry(tx, ref, {
+      status: 'PAID_PENDING_ACCEPTANCE', escrowStatus: 'LOCKED',
+      title: 'Payment received', description: 'Funds are protected by Salog Buyer Protection until delivery is confirmed.',
+      actorName: 'Paystack', actorRole: 'PAYMENT_GATEWAY', txHash: ref,
+    });
+    if (offerRef) tx.update(offerRef, { offerUsed: true, usedByOrder: ref });
+    tx.update(checkoutRef, { status: 'PROCESSED', processedAt: t });
+    paidInfo = { sellerId: c.sellerId, buyerId: c.buyerId, title: c.productTitle, total: c.totalKobo / 100, productId: c.productId, offerPath: c.offerPath || null };
+  });
+
+  const closeDealChat = async (buyerId, sellerId, productId, offerPath) => {
+    try {
+      const pair = [buyerId, sellerId].sort();
+      const dealId = `deal_${pair[0]}_${pair[1]}_${productId}`;
+      const convIds = new Set([dealId]);
+      if (offerPath) convIds.add(String(offerPath).split('/')[1]);
+      for (const cid of convIds) {
+        if (!cid) continue;
+        const accepted = await db.collection(`conversations/${cid}/messages`).where('offerStatus', '==', 'ACCEPTED').limit(100).get();
+        const batch = db.batch(); let n = 0;
+        accepted.forEach((d) => { if (d.data().offerUsed !== true) { batch.update(d.ref, { offerUsed: true, usedByOrder: offerPath ? 'purchase' : 'purchase_list_price' }); n++; } });
+        if (n) await batch.commit();
+      }
+      // Only the per-product chat is closed (the shared chat between two people must stay a normal chat)
+      await db.doc(`conversations/${dealId}`).update({ negotiationStatus: 'CLOSED', negotiatedPricePi: null, closedReason: 'purchased', closedAt: nowMs() });
+    } catch (_) { /* no deal chat for this purchase */ }
+  };
+  const purchaseSignal = async (buyerId, sellerId, productId) => {
+    try { const p = (await db.doc(`products/${productId}`).get()).data() || {};
+      await applySignals(buyerId, [{ type: 'PURCHASE', targetType: 'PRODUCT', category: p.category || '', authorId: sellerId, tags: [], valueMs: 0 }]); } catch (_) {}
+  };
+
+  if (paidInfo && paidInfo.isCart) {
+    for (const it of paidInfo.items) {
+      closeDealChat(paidInfo.buyerId, paidInfo.sellerId, it.productId, it.offerPath);
+      purchaseSignal(paidInfo.buyerId, paidInfo.sellerId, it.productId);
+    }
+    const n = paidInfo.items.length;
+    const sellerBody = n === 1
+      ? `${paidInfo.title} was paid (${naira0(paidInfo.total)}). Accept it within the time limit or the buyer is refunded.`
+      : `${n} items were paid (${naira0(paidInfo.total)}). Review them and accept within the time limit, or the buyer is refunded.`;
+    notifyUser(paidInfo.sellerId, { title: 'New paid order', body: sellerBody, orderId: ref, status: 'PAID_PENDING_ACCEPTANCE', escrowStatus: 'LOCKED', productTitle: paidInfo.title });
+    notifyUser(paidInfo.buyerId, { title: 'Payment received', body: `Your payment for ${n} item${n === 1 ? '' : 's'} is protected by Salog Buyer Protection until you confirm delivery.`, orderId: ref, status: 'PAID_PENDING_ACCEPTANCE', escrowStatus: 'LOCKED', productTitle: paidInfo.title });
+  } else if (paidInfo) {
+    closeDealChat(paidInfo.buyerId, paidInfo.sellerId, paidInfo.productId, paidInfo.offerPath);
+    purchaseSignal(paidInfo.buyerId, paidInfo.sellerId, paidInfo.productId);
+    notifyUser(paidInfo.sellerId, { title: 'New paid order', body: `${paidInfo.title} was paid (${naira0(paidInfo.total)}). Accept it within the time limit or the buyer is refunded.`, orderId: ref, status: 'PAID_PENDING_ACCEPTANCE', escrowStatus: 'LOCKED', productTitle: paidInfo.title });
+    notifyUser(paidInfo.buyerId, { title: 'Payment received', body: `Your payment for ${paidInfo.title} is protected by Salog Buyer Protection until you confirm delivery.`, orderId: ref, status: 'PAID_PENDING_ACCEPTANCE', escrowStatus: 'LOCKED', productTitle: paidInfo.title });
+  }
+
+  if (refundNeeded) {
+    const r = await paystack('POST', '/refund', { transaction: ref });
+    await checkoutRef.update({ status: r.ok ? 'REFUNDED' : 'REFUND_FAILED', refundTriedAt: nowMs() });
+    // The buyer paid but no order will ever appear for this reference (see the branches above) - without
+    // this, the app just polls forever and shows a dead-end "still confirming, tap Retry" message with no
+    // explanation. checkout-status (GET /api/orders/checkout-status) lets the client ask why directly;
+    // this push is the proactive half of that, for whenever the app isn't sitting on the checkout screen.
+    // Only sent once the refund ACTUALLY went through (r.ok): if Paystack's call fails here, the doc stays
+    // REFUND_FAILED and reconcileCheckouts() below retries it in the background, sending this exact same
+    // notification itself once THAT succeeds - so the buyer is never told "refunded" before it is true,
+    // and never told twice either way.
+    if (r.ok && refundInfo) {
+      notifyUser(refundInfo.buyerId, { title: 'Order could not be placed - refunded', body: `Your payment for ${refundInfo.title} (${naira0(refundInfo.totalKobo / 100)}) is being refunded because ${refundReasonText(refundReason)}. Do not pay again for this order; the money returns to your card/account within a few days.` });
+    }
+  }
+}
+
+async function onTransferDone(data, success, eventName = '') {
+  const payoutRef = db.doc(`payout_requests/${data.reference}`);
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(payoutRef);
+    if (!snap.exists) return;
+    const p = snap.data();
+    // Bank sent the money back AFTER we showed "PAID": Paystack returns it to our balance, so the seller gets it back once.
+    if (!success && p.status === 'PAID' && eventName === 'transfer.reversed') {
+      tx.update(payoutRef, { status: 'REVERSED', processedAt: nowMs(), adminNote: 'Transfer reversed by the bank; balance restored' });
+      tx.set(db.doc(`vendor_wallets/${p.vendorId}`),
+        { availableBalance: FieldValue.increment(p.amountNgn), updatedAt: nowMs() }, { merge: true });
+      return;
+    }
+    if (p.status !== 'PROCESSING') return;           // idempotent: reverse only once
+    if (success) {
+      tx.update(payoutRef, { status: 'PAID', processedAt: nowMs(), adminNote: 'Paid automatically via Paystack' });
+    } else {
+      tx.update(payoutRef, { status: 'FAILED', processedAt: nowMs(), adminNote: 'Transfer failed; balance restored' });
+      tx.set(db.doc(`vendor_wallets/${p.vendorId}`),
+        { availableBalance: FieldValue.increment(p.amountNgn), updatedAt: nowMs() }, { merge: true });
+    }
+  });
+}
+
+async function refundOneOrder(oRef, success) {
+  const snap = await oRef.get();
+  if (!snap.exists) return;
+  const cur = snap.data().escrowStatus;
+  if (success && cur === 'REFUNDED') return;
+  // A failed refund must reopen the order even if we had already shown REFUNDED, otherwise the buyer is never paid.
+  if (!success && !['REFUNDED', 'REFUND_PENDING'].includes(cur)) return;
+  await oRef.update({ escrowStatus: success ? 'REFUNDED' : 'REFUND_PENDING', updatedAt: nowMs() });
+}
+async function onRefund(data, success) {
+  const ref = data.transaction_reference || (data.transaction && data.transaction.reference);
+  if (!ref) return;
+  // A PARTIAL refund (the seller removed one item from a multi-item order before accepting it) is handled
+  // synchronously by POST /api/orders/:id/accept, which already updated the order's items/total/status.
+  // This webhook must not then flip the whole order's escrowStatus — only a FULL refund should do that.
+  const refundedKobo = Number(data.amount) || 0;
+  const fullKobo = data.transaction && Number(data.transaction.amount);
+  if (fullKobo && refundedKobo > 0 && refundedKobo < fullKobo) return;
+  const snap = await db.doc(`orders/${ref}`).get();
+  if (snap.exists) await refundOneOrder(snap.ref, success);
+}
+
+// ---------------------------------------------------------------
+// Everything below: JSON body, rate limit, Firebase ID token
+// ---------------------------------------------------------------
+app.use(express.json({ limit: '50kb' }));
+// Many phone users share ONE public address (mobile networks), so a per-address limit alone would block honest people.
+// The wide limit below is per address (stops floods); every named limiter after it counts per signed-in person (per token), else per address.
+const userKey = (req) => { const a = req.get('authorization'); return a ? 'u:' + crypto.createHash('sha1').update(a).digest('hex').slice(0, 24) : 'ip:' + req.ip; };
+app.use('/api', rateLimit({ windowMs: 60_000, limit: 300, standardHeaders: true, legacyHeaders: false }));
+const strictLimit = rateLimit({ windowMs: 60_000, limit: 10, standardHeaders: true, legacyHeaders: false, keyGenerator: userKey });
+
+async function auth(req, res, next) {
+  try {
+    const token = (req.get('Authorization') || '').replace(/^Bearer\s+/i, '');
+    const decoded = await getAuth().verifyIdToken(token, true);
+    if (decoded.email_verified !== true) {
+      return res.status(403).json({ error: 'email_not_verified', message: 'Please verify your email address first.' });
+    }
+    req.uid = decoded.uid;
+    req.claims = decoded;
+    req.email = decoded.email || `${decoded.uid}@users.salog.ng`;   // Paystack needs an email
+    // Admin = custom claim AND (if ADMIN_EMAILS is set on Render) a verified email on the allowlist.
+    const allow = (process.env.ADMIN_EMAILS || '').split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
+    req.isAdmin = decoded.admin === true &&
+      (allow.length === 0 || (decoded.email_verified === true && allow.includes(String(decoded.email || '').toLowerCase())));
+    // Reason is only revealed to someone who really holds the admin claim.
+    if (decoded.admin === true && !req.isAdmin) {
+      req.adminReason = decoded.email_verified !== true ? 'email_not_verified'
+        : 'email_not_in_allowlist(' + allow.length + ' listed)';
+      console.warn('admin denied:', req.adminReason, decoded.uid);
+    }
+    next();
+  } catch (e) {
+    console.error('auth failed:', e.code || '', e.message);
+    res.status(401).json({ error: 'unauthorized', message: 'unauthorized' });
+  }
+}
+const fail = (res, code, msg) => res.status(code).json({ error: msg, message: msg });
+
+// ---- Push: the phone registers / forgets its FCM token ----
+const pushLimit = rateLimit({ windowMs: 60_000, limit: 20, standardHeaders: true, legacyHeaders: false, keyGenerator: userKey });
+app.post('/api/push/register', pushLimit, auth, async (req, res) => {
+  const token = String(req.body.token || '').trim();
+  if (token.length < 80 || token.length > 4096 || /\s/.test(token) || token.startsWith('fcm_salog_')) return fail(res, 400, 'bad token');
+  await db.doc(`device_tokens/${tokenDocId(token)}`).set({ uid: req.uid, token, updatedAt: nowMs() });   // a phone belongs to the last account that signed in
+  res.json({ ok: true });
+});
+// ---- Push for chat: after a message is sent, the phone asks the server to alert the other person ----
+// The server reads the message itself (the text is never taken from the request), so nobody can push made-up words.
+const chatPushLimit = rateLimit({ windowMs: 60_000, limit: 90, standardHeaders: true, legacyHeaders: false, keyGenerator: userKey });
+app.post('/api/chat/notify', chatPushLimit, auth, async (req, res) => {
+  const convId = clip(req.body.conversationId, 200);
+  if (!convId || convId.includes('/')) return fail(res, 400, 'bad conversation');
+  const cs = await db.doc(`conversations/${convId}`).get();
+  if (!cs.exists) return fail(res, 404, 'not found');
+  const parts = Array.isArray(cs.data().participantIds) ? cs.data().participantIds : [];
+  if (!parts.includes(req.uid)) return fail(res, 403, 'forbidden');
+  const toUid = parts.find((u) => u !== req.uid);
+  if (!toUid) return res.json({ ok: true });
+  const last = await db.collection(`conversations/${convId}/messages`).orderBy('timestamp', 'desc').limit(1).get();
+  const m = last.empty ? null : last.docs[0].data();
+  if (!m || m.senderId !== req.uid || m.deleted === true || m.pushed === true || nowMs() - Number(m.timestamp || 0) > 120000) return res.json({ ok: true });
+  await last.docs[0].ref.update({ pushed: true }).catch(() => {});      // one alert per message, however often this is called
+  const me = await db.doc(`users/${req.uid}`).get();
+  const name = clip((me.exists && (me.data().displayName || me.data().username)) || 'Salog member', 60);
+  let body;
+  if (m.messageType === 'PRICE_OFFER') body = '💰 Price offer ' + naira0(m.offerPricePi);
+  else if (m.messageType === 'IMAGE' || (m.mediaUrl && !m.messageText)) body = '📷 Photo';
+  else body = clip(m.messageText, 140) || 'New message';
+  await notifyUser(toUid, { title: name, body, extra: { type: 'chat', conversation_id: convId, sender_id: req.uid } });
+  res.json({ ok: true });
+});
+// ---- Push for GROUP chat: after a group message is sent, alert the other members ----
+// Like direct chat, the words come from the stored message (never from the request) and only a member can trigger it.
+const groupPushLimit = rateLimit({ windowMs: 60_000, limit: 60, standardHeaders: true, legacyHeaders: false, keyGenerator: userKey });
+app.post('/api/group/notify', groupPushLimit, auth, async (req, res) => {
+  const gid = clip(req.body.groupId, 200);
+  if (!gid || gid.includes('/')) return fail(res, 400, 'bad group');
+  const gs = await db.doc(`groups/${gid}`).get();
+  if (!gs.exists) return fail(res, 404, 'not found');
+  const g = gs.data();
+  const members = Array.isArray(g.memberIds) ? g.memberIds : [];
+  if (!members.includes(req.uid)) return fail(res, 403, 'forbidden');
+  const last = await db.collection(`groups/${gid}/messages`).orderBy('createdAt', 'desc').limit(1).get();
+  const m = last.empty ? null : last.docs[0].data();
+  if (!m || m.senderId !== req.uid || m.pushed === true || nowMs() - Number(m.createdAt || 0) > 120000) return res.json({ ok: true });
+  await last.docs[0].ref.update({ pushed: true }).catch(() => {});      // one alert per message
+  const sender = clip(m.senderName, 40) || 'Someone';
+  const what = m.text ? clip(m.text, 120) : (m.mediaUrl ? '📷 Photo' : 'New message');
+  // Cap the fan-out so one message can never cost more than a bounded number of reads.
+  const targets = members.filter((u) => u !== req.uid).slice(0, 150);
+  for (let i = 0; i < targets.length; i += 10) {
+    await Promise.all(targets.slice(i, i + 10).map((uid) => notifyUser(uid, {
+      title: clip(g.name, 60) || 'Group', body: `${sender}: ${what}`,
+      extra: { type: 'chat', conversation_id: `grp_${gid}`, sender_id: req.uid },
+    })));
+  }
+  res.json({ ok: true, sent: targets.length });
+});
+// ---- Push for a Page's own DM thread: after a message is sent, alert whichever side didn't send it ----
+// Mirrors /api/chat/notify and /api/group/notify above - same "server reads the message itself,
+// one alert per message" shape. The one real difference: "the other side" here is either a single
+// fixed visitorId, or the page's whole team (owner+admins+editors), depending on who just sent.
+const pageChatPushLimit = rateLimit({ windowMs: 60_000, limit: 90, standardHeaders: true, legacyHeaders: false, keyGenerator: userKey });
+app.post('/api/pageconversation/notify', pageChatPushLimit, auth, async (req, res) => {
+  const pgConvId = clip(req.body.pgConvId, 200);
+  if (!pgConvId || pgConvId.includes('/')) return fail(res, 400, 'bad conversation');
+  const cs = await db.doc(`pageConversations/${pgConvId}`).get();
+  if (!cs.exists) return fail(res, 404, 'not found');
+  const c = cs.data();
+  const pgSnap = await db.doc(`pages/${c.pageId}`).get();
+  if (!pgSnap.exists) return res.json({ ok: true });
+  const pg = pgSnap.data();
+  const teamIds = [pg.ownerId, ...(Array.isArray(pg.adminIds) ? pg.adminIds : []), ...(Array.isArray(pg.editorIds) ? pg.editorIds : [])].filter(Boolean);
+  if (!teamIds.includes(req.uid) && c.visitorId !== req.uid) return fail(res, 403, 'forbidden');
+  const last = await db.collection(`pageConversations/${pgConvId}/messages`).orderBy('timestamp', 'desc').limit(1).get();
+  const m = last.empty ? null : last.docs[0].data();
+  if (!m || m.senderId !== req.uid || m.deleted === true || m.pushed === true || nowMs() - Number(m.timestamp || 0) > 120000) return res.json({ ok: true });
+  await last.docs[0].ref.update({ pushed: true }).catch(() => {});   // one alert per message, however often this is called
+  const body = m.messageType === 'VOICE' ? '🎤 Voice message' : m.messageType === 'VIDEO' ? '🎬 Video' : (m.mediaUrl && !m.messageText) ? '📷 Photo' : (clip(m.messageText, 140) || 'New message');
+  if (m.senderIsPage) {
+    // the page's team just wrote - alert the visitor, titled with the PAGE's name (that is the point of acting as it)
+    if (c.visitorId) await notifyUser(c.visitorId, { title: clip(c.pageName, 60) || 'Page', body, extra: { type: 'chat', conversation_id: pgConvId, sender_id: req.uid } });
+  } else {
+    // the visitor just wrote - alert the team. Title is the visitor's CURRENT name (never the
+    // conversation's cached visitorName, which can go stale if they change it later).
+    const visitorDoc = await db.doc(`users/${req.uid}`).get();
+    const title = clip((visitorDoc.exists && (visitorDoc.data().displayName || visitorDoc.data().username)) || c.visitorName, 60) || 'Someone';
+    const targets = teamIds.filter((u) => u !== req.uid).slice(0, 150);
+    for (let i = 0; i < targets.length; i += 10) {
+      await Promise.all(targets.slice(i, i + 10).map((uid) => notifyUser(uid, { title, body, extra: { type: 'chat', conversation_id: pgConvId, sender_id: req.uid } })));
+    }
+  }
+  res.json({ ok: true });
+});
+app.post('/api/push/unregister', pushLimit, auth, async (req, res) => {
+  const token = String(req.body.token || '').trim();
+  if (token) {
+    const ref = db.doc(`device_tokens/${tokenDocId(token)}`);
+    const d = await ref.get();
+    if (d.exists && d.data().uid === req.uid) await ref.delete();
+  }
+  res.json({ ok: true });
+});
+
+// The seller accepted / shipped (written by the phone straight to Firestore): tell the buyer. Sent once per status.
+app.post('/api/orders/:id/notify-status', pushLimit, auth, async (req, res) => {
+  const oRef = db.doc(`orders/${req.params.id}`);
+  const snap = await oRef.get();
+  const o = snap.exists ? snap.data() : null;
+  if (!o || o.sellerId !== req.uid) return fail(res, 403, 'forbidden');
+  const flag = o.status === 'SHIPPED' ? 'pushShipped' : o.status === 'ACCEPTED' ? 'pushAccepted' : null;
+  if (!flag) return res.json({ ok: true, sent: false });
+  if (o[flag] === true) return res.json({ ok: true, sent: false });
+  await oRef.update({ [flag]: true });
+  const shipped = o.status === 'SHIPPED';
+  await notifyUser(o.buyerId, {
+    title: shipped ? 'Your order has shipped' : 'Seller accepted your order',
+    body: shipped ? `${o.productTitle} is on its way${o.carrier ? ' via ' + o.carrier : ''}${o.trackingNumber ? ' (' + o.trackingNumber + ')' : ''}. Confirm delivery when it arrives.`
+                  : `${o.productTitle} was accepted and will be shipped soon.`,
+    orderId: req.params.id, orderNumber: o.orderNumber, status: o.status, escrowStatus: o.escrowStatus, productTitle: o.productTitle });
+  res.json({ ok: true, sent: true });
+});
+
+
+// ---------------------------------------------------------------
+// Negotiated prices
+// ---------------------------------------------------------------
+async function findAcceptedOffer(buyerId, productId, p) {
+  const OFFER_MAX_AGE_MS = (await getSettings()).dealOfferDays * 24 * 3600 * 1000;   // the admin sets the number of days
+  // Only the deal chat of THIS product counts: its id contains the product, and the rules stop anyone changing it.
+  const pair = [buyerId, p.sellerId].sort();
+  const dealDoc = await db.doc(`conversations/deal_${pair[0]}_${pair[1]}_${productId}`).get();
+  const candidates = dealDoc.exists ? [dealDoc] : [];
+  // ONLY the newest agreement can ever be used. If it is already used (or no longer valid) there is NO price at all:
+  // older agreements are never looked at, so an old price can never come back.
+  let newest = null;
+  for (const c of candidates) {
+    const d = c.data() || {};
+    if (!Array.isArray(d.participantIds) || !d.participantIds.includes(p.sellerId) || !d.participantIds.includes(buyerId)) continue;
+    if (d.relatedProductId !== productId) continue;
+    const ms = await db.collection(`conversations/${c.id}/messages`).where('offerStatus', '==', 'ACCEPTED').limit(100).get();
+    for (const m of ms.docs) {
+      const x = m.data() || {};
+      if (x.messageType !== 'PRICE_OFFER') continue;
+      if (![buyerId, p.sellerId].includes(x.senderId)) continue;
+      if (typeof x.timestamp !== 'number') continue;
+      if (!newest || x.timestamp > newest.x.timestamp) newest = { x, path: `conversations/${c.id}/messages/${m.id}` };
+    }
+  }
+  if (!newest) return null;
+  const x = newest.x;
+  if (x.offerUsed === true) return null;
+  const price = x.offerPricePi, orig = x.originalPricePi, ts = x.timestamp;
+  if (typeof price !== 'number' || !(price > 0) || price > p.priceNgn) return null;
+  if (typeof orig !== 'number' || Math.abs(orig - p.priceNgn) > 0.01) return null;   // offer was for THIS price
+  if (nowMs() - ts > OFFER_MAX_AGE_MS || ts > nowMs() + 86_400_000) return null;
+  return { price, ts, path: newest.path };
+}
+
+// ---------------------------------------------------------------
+// 2. INITIALIZE CHECKOUT: the SERVER computes the price, never the client
+// ---------------------------------------------------------------
+// ---- Delivery prices per state (the seller chooses them; the app can never set the price) ----
+const NG_STATES = ['Abia','Adamawa','Akwa Ibom','Anambra','Bauchi','Bayelsa','Benue','Borno','Cross River','Delta','Ebonyi','Edo','Ekiti','Enugu','Gombe','Imo','Jigawa','Kaduna','Kano','Katsina','Kebbi','Kogi','Kwara','Lagos','Nasarawa','Niger','Ogun','Ondo','Osun','Oyo','Plateau','Rivers','Sokoto','Taraba','Yobe','Zamfara','Abuja (FCT)'];
+// product.deliveryZonesJson = {"Kano":1500,"*":4000}. "*" = all other states. Empty/invalid = old single fee for everywhere.
+function parseDeliveryZones(raw) {
+  if (typeof raw !== 'string' || !raw.trim() || raw.length > 4000) return null;
+  try {
+    const o = JSON.parse(raw);
+    if (!o || typeof o !== 'object' || Array.isArray(o)) return null;
+    const out = {};
+    for (const [k, v] of Object.entries(o)) {
+      if ((k === '*' || NG_STATES.includes(k)) && typeof v === 'number' && isFinite(v) && v >= 0) out[k] = v;
+    }
+    return Object.keys(out).length ? out : null;
+  } catch (e) { return null; }
+}
+
+// ---------------------------------------------------------------
+// VARIANTS (Size, Color, etc). product.variantsJson = {"attrs":[{"name":"Size","values":["S","M"]},
+// {"name":"Color","values":["Ja","Blue"]}],"stock":{"Size: S, Color: Ja":5,...}}. The stock map's
+// keys ARE the human-readable line shown to buyer and seller ("Size: S, Color: Ja"), built by
+// joining each attribute's chosen value in the order "attrs" lists them - so it never depends on
+// JSON object key order. A product with no variants (blank/invalid variantsJson, or an empty
+// "attrs" list) is untouched by any of this: every function below falls back to the plain
+// top-level `stock` number exactly as before.
+function parseVariants(raw) {
+  if (typeof raw !== 'string' || !raw.trim() || raw.length > 20000) return null;
+  try {
+    const v = JSON.parse(raw);
+    if (!v || typeof v !== 'object' || !Array.isArray(v.attrs) || !v.attrs.length) return null;
+    if (!v.stock || typeof v.stock !== 'object' || Array.isArray(v.stock)) return null;
+    return v;
+  } catch (e) { return null; }
+}
+// How many are available for ONE chosen variant line (by its exact "Size: S, Color: Ja" key), or
+// for a plain non-variant product. null = stock isn't tracked at all for this product (unlimited).
+function stockFor(productData, variantKey) {
+  const v = parseVariants(productData.variantsJson);
+  if (v) {
+    if (!variantKey || !Object.prototype.hasOwnProperty.call(v.stock, variantKey)) return 0;   // unrecognized/missing variant = nothing to sell
+    const n = Number(v.stock[variantKey]);
+    return isFinite(n) ? n : 0;
+  }
+  return typeof productData.stock === 'number' ? productData.stock : null;
+}
+// The Firestore field update to apply for a +delta (restore) or -delta (sell) change to ONE
+// variant's count, keeping the top-level `stock` as the live sum so every existing stock>0 filter
+// and listing elsewhere in this file keeps working unmodified. Returns {} when stock isn't tracked.
+function stockDeltaUpdate(productData, variantKey, delta) {
+  const v = parseVariants(productData.variantsJson);
+  if (v) {
+    if (variantKey && Object.prototype.hasOwnProperty.call(v.stock, variantKey)) {
+      const cur = Number(v.stock[variantKey]); v.stock[variantKey] = Math.max(0, (isFinite(cur) ? cur : 0) + delta);
+    }
+    // else: the order's variant key no longer matches this product's current variant list (the
+    // seller edited it since) - still fix up the total below so it stays accurate, just can't
+    // know which specific line to credit/debit.
+    const total = Object.values(v.stock).reduce((s, n) => s + (isFinite(Number(n)) ? Number(n) : 0), 0);
+    return { stock: Math.max(0, total), variantsJson: JSON.stringify(v) };
+  }
+  if (typeof productData.stock === 'number') return { stock: Math.max(0, productData.stock + delta) };
+  return {};
+}
+// Same colour-attribute detection as the Kotlin app's VariantsEditor.kt (isColorAttr/COLOR_ATTR_ROOTS) -
+// kept in sync by hand since this server has no way to share code with the Android client.
+const COLOR_ATTR_ROOTS = ['color', 'colour', 'laun', 'kala', 'kalol'];
+function isColorAttr(name) {
+  return COLOR_ATTR_ROOTS.some((root) => String(name || '').toLowerCase().includes(root));
+}
+// The photo the seller tagged for the EXACT colour this buyer picked (variantsJson's `images` map,
+// value -> one of the listing's own photo URLs - see VariantPicker/ColorSwatchChip, which already
+// shows the buyer this same photo while they choose). '' when the product has no colour attribute,
+// the chosen colour has no tagged photo, or variantKey doesn't parse - callers fall back to the
+// product's default photo either way, so this never blocks an order over a cosmetic lookup.
+// variantKey is built by keyFor() as "Attr1: value1, Attr2: value2, ..." in `attrs` order; this finds
+// the colour attribute's own value by looking for the NEXT attribute's "Name: " marker as the
+// stop point, rather than a blind split on ", " (which a value containing ", " would desync).
+function imageForVariant(productData, variantKey) {
+  const v = parseVariants(productData.variantsJson);
+  if (!v || !variantKey || !v.images || typeof v.images !== 'object') return '';
+  const attrs = Array.isArray(v.attrs) ? v.attrs : [];
+  const colorAttr = attrs.find((a) => a && isColorAttr(a.name));
+  if (!colorAttr) return '';
+  const marker = `${colorAttr.name}: `;
+  const start = variantKey.indexOf(marker);
+  if (start < 0) return '';
+  let value = variantKey.slice(start + marker.length);
+  const otherNames = attrs.filter((a) => a !== colorAttr).map((a) => String(a.name || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).filter(Boolean);
+  if (otherNames.length) {
+    const stop = new RegExp(`, (?:${otherNames.join('|')}): `).exec(value);
+    if (stop) value = value.slice(0, stop.index);
+  }
+  const url = v.images[value];
+  return (typeof url === 'string' && /^https?:\/\//i.test(url)) ? url : '';
+}
+// Give back the stock an order (or one seller-removed line of a cart order) held. Walks itemsJson
+// when present (each line restored by ITS OWN productId/quantity/variant - a multi-item cart order
+// used to only restore its single top-level productId here, silently never crediting the other
+// items back), falling back to the order's own top-level fields for a legacy single-item order.
+async function restoreOrderStock(tx, o) {
+  let lines = null;
+  try { const parsed = JSON.parse(o.itemsJson || '[]'); if (Array.isArray(parsed) && parsed.length) lines = parsed; } catch (_) {}
+  if (!lines) lines = [{ productId: o.productId, quantity: o.quantity, variant: o.variant || '' }];
+  // Two lines can share the same productId (different variants of one product), so this reads/
+  // updates each product doc ONCE and accumulates every line's delta first - calling tx.update
+  // twice on the same ref would let the second call's plain stock/variantsJson value silently
+  // overwrite the first's restore (soldCount would still add up fine, since FieldValue.increment
+  // composes across repeated calls, but stock itself would not).
+  const productIds = [...new Set(lines.map((l) => l.productId))];
+  const pRefs = {}; productIds.forEach((id) => { pRefs[id] = db.doc(`products/${id}`); });
+  const pSnaps = {};
+  await Promise.all(productIds.map(async (id) => { pSnaps[id] = await tx.get(pRefs[id]); }));
+  const working = {}; productIds.forEach((id) => { if (pSnaps[id].exists) working[id] = { ...pSnaps[id].data() }; });
+  const qtyDelta = {};
+  lines.forEach((l) => {
+    if (!working[l.productId]) return;
+    const upd = stockDeltaUpdate(working[l.productId], l.variant || '', l.quantity);
+    Object.assign(working[l.productId], upd);
+    qtyDelta[l.productId] = (qtyDelta[l.productId] || 0) + l.quantity;
+  });
+  productIds.forEach((id) => {
+    if (!pSnaps[id].exists || !qtyDelta[id]) return;
+    const orig = pSnaps[id].data(), upd = {};
+    if (working[id].stock !== orig.stock) upd.stock = working[id].stock;
+    if (working[id].variantsJson !== orig.variantsJson) upd.variantsJson = working[id].variantsJson;
+    tx.update(pRefs[id], { ...upd, soldCount: FieldValue.increment(-qtyDelta[id]) });
+  });
+}
+
+app.post('/api/orders/initialize', strictLimit, blockDuringMaintenance, auth, async (req, res) => {
+  const { productId } = req.body;
+  const qty = Number(req.body.quantity);
+  if (typeof productId !== 'string' || !productId || !Number.isInteger(qty) || qty < 1 || qty > 100)
+    return fail(res, 400, 'bad input');
+  const variant = clip(req.body.variant, 300);
+
+  const deliveryAddress = clip(req.body.deliveryAddress, 500);
+  if (deliveryAddress.length < 10) return fail(res, 400, 'delivery address required');
+  const buyerPhone = clip(req.body.buyerPhone, 30);
+  const deliveryState = clip(req.body.deliveryState, 40);
+
+  const pSnap = await db.doc(`products/${productId}`).get();
+  if (!pSnap.exists) return fail(res, 404, 'product not found');
+  const p = pSnap.data();
+  if (p.isActive === false) return fail(res, 400, 'product unavailable');
+  if (p.sellerId === req.uid) return fail(res, 400, 'cannot buy own product');
+  // sellerId is always the page's OWNER (see the Kotlin "Sell as" dialogs), so the check above
+  // alone misses an admin/editor buying from their own page's shop - block that too, mainly so a
+  // team member can't farm a verifiedPurchase review (/api/reviews requires o.buyerId === the
+  // reviewer) for their own page's product.
+  if (p.isPageShop && p.pageId) {
+    const pgSnap = await db.doc(`pages/${p.pageId}`).get();
+    if (pgSnap.exists && pageRole(pgSnap.data(), req.uid)) return fail(res, 400, "You help run this page, so you can't buy its own product.");
+  }
+  const sellerSnap = await db.doc(`users/${p.sellerId}`).get();
+  if (sellerSnap.exists && sellerSnap.data().sellingDisabled === true) return fail(res, 400, 'This seller is not accepting new orders right now.');
+  // A product with variants (Size/Color/...) must have ONE of them chosen before it can be bought
+  // at all - "out of stock" otherwise would be misleading (the PRODUCT may have stock; this
+  // specific, unselected line doesn't mean anything).
+  if (parseVariants(p.variantsJson) && !variant) return fail(res, 400, 'Please choose an option (e.g. size/color) first.');
+  const avail = stockFor(p, variant);
+  if (avail !== null && avail < qty) return fail(res, 400, 'out of stock');
+  if (typeof p.priceNgn !== 'number' || !(p.priceNgn > 0) || p.priceNgn > 50_000_000) return fail(res, 400, 'product has no valid price');
+
+  const uSnap = await db.doc(`users/${req.uid}`).get();
+  const buyerName = clip((uSnap.exists && (uSnap.data().displayName || uSnap.data().username)) || 'Buyer', 100);
+
+  // A price the SELLER agreed to in chat (message accepted by the other party; Firestore rules make that
+  // impossible to fake) replaces the list price. Never trust a price sent by the app.
+  let unitPriceKobo = Math.round(p.priceNgn * 100);
+  let offerPath = null;
+  // A negotiated price was agreed for ONE item: it never applies to a bigger quantity.
+  const offer = qty === 1 ? await findAcceptedOffer(req.uid, productId, p) : null;
+  if (offer) { unitPriceKobo = Math.round(offer.price * 100); offerPath = offer.path; }
+  const subtotalKobo = unitPriceKobo * qty;
+  let deliveryFeeNgn = Number(p.deliveryFeeNgn) || 0;
+  const zones = parseDeliveryZones(p.deliveryZonesJson);
+  if (zones) {
+    if (!NG_STATES.includes(deliveryState)) return fail(res, 400, 'Please choose a delivery address in a Nigerian state.');
+    const zoneFee = zones[deliveryState] !== undefined ? zones[deliveryState] : zones['*'];
+    if (zoneFee === undefined) return fail(res, 400, 'The seller does not deliver to ' + deliveryState + '.');
+    deliveryFeeNgn = zoneFee;
+  }
+  const deliveryKobo = Math.min(Math.max(0, Math.round(deliveryFeeNgn * 100)), 500_000_00);
+  const cfg = await getSettings();
+  if (subtotalKobo < Math.round(cfg.minOrderNgn * 100)) return fail(res, 400, 'Order too small: the minimum order is ₦' + cfg.minOrderNgn.toLocaleString('en-NG'));
+  if (subtotalKobo > Math.round(cfg.maxOrderNgn * 100)) return fail(res, 400, 'Order too big: the maximum order is ₦' + cfg.maxOrderNgn.toLocaleString('en-NG'));
+  const escrowKobo = Math.round(subtotalKobo * cfg.escrowPercent / 100) + Math.round(cfg.escrowFlatNgn * 100);
+  const totalKobo = subtotalKobo + deliveryKobo + escrowKobo;
+  const reference = `ORD-${Date.now()}-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
+
+  // Only a short http(s) thumbnail is copied into the order (never base64 blobs: 1 MiB doc limit).
+  // Prefer the exact photo the seller tagged for this colour (so the seller doesn't glance at the
+  // order later and ship the wrong one) and fall back to the product's default photo otherwise.
+  const firstImage = clip(String(p.imageUrlsJson || '').split(',')[0], 2000);
+  const defaultImage = /^https?:\/\//i.test(firstImage) ? firstImage : '';
+  const productImage = clip(imageForVariant(p, variant) || defaultImage, 2000);
+
+  const init = await paystack('POST', '/transaction/initialize', {
+    email: req.email, amount: totalKobo, currency: 'NGN', reference,
+    metadata: { buyerId: req.uid, productId },
+  });
+  if (!init.ok) return fail(res, 502, 'Payment provider: ' + clip((init.json && init.json.message) || (init.networkError ? 'network error' : 'rejected'), 120));
+
+  await db.doc(`pending_checkouts/${reference}`).set({
+    buyerId: req.uid, buyerName, buyerEmail: req.email, buyerPhone,
+    sellerId: p.sellerId, sellerName: clip(p.isPageShop ? (p.pageName || p.sellerName) : p.sellerName, 100),
+    isPageShop: p.isPageShop === true, pageId: p.pageId || null, pageName: p.pageName || null,
+    productId, productTitle: clip(p.title, 200), productImage, variant,
+    quantity: qty, deliveryAddress, deliveryState, offerPath,
+    unitPriceKobo, subtotalKobo, deliveryKobo, escrowKobo, totalKobo,
+    status: 'INITIATED', createdAt: nowMs(),
+  });
+  // Client opens Paystack Inline with access_code ONLY (the amount is locked server-side)
+  res.json({ reference, accessCode: init.json.data.access_code, totalKobo, offerApplied: !!offerPath, unitPriceNgn: unitPriceKobo / 100 });
+});
+
+// A page-shop cart: several products from ONE seller, paid for in ONE payment, become ONE order (see
+// onChargeSuccess) — so the seller sees and accepts the whole purchase at once, exactly like a real shop till.
+const MAX_CART_ITEMS = 20;
+app.post('/api/orders/cart-initialize', strictLimit, blockDuringMaintenance, auth, async (req, res) => {
+  const raw = Array.isArray(req.body.items) ? req.body.items.slice(0, MAX_CART_ITEMS) : [];
+  if (!raw.length) return fail(res, 400, 'Your cart is empty.');
+  const deliveryAddress = clip(req.body.deliveryAddress, 500);
+  if (deliveryAddress.length < 10) return fail(res, 400, 'delivery address required');
+  const buyerPhone = clip(req.body.buyerPhone, 30);
+  const deliveryState = clip(req.body.deliveryState, 40);
+
+  const uSnap = await db.doc(`users/${req.uid}`).get();
+  const buyerName = clip((uSnap.exists && (uSnap.data().displayName || uSnap.data().username)) || 'Buyer', 100);
+
+  const seen = new Set(), lines = [];
+  for (const it of raw) {
+    const productId = it && it.productId;
+    const qty = Number(it && it.quantity);
+    const variant = clip(it && it.variant, 300);
+    if (typeof productId !== 'string' || !productId || !Number.isInteger(qty) || qty < 1 || qty > 100) return fail(res, 400, 'bad item in cart');
+    // Keyed by product+variant, not just product: "Blue, M" and "Red, L" of the SAME product are
+    // two legitimate separate lines, only the exact same product+variant twice is a real duplicate.
+    const dedupKey = productId + '|' + variant;
+    if (seen.has(dedupKey)) return fail(res, 400, 'The same item is in your cart twice.');
+    seen.add(dedupKey);
+    const pSnap = await db.doc(`products/${productId}`).get();
+    if (!pSnap.exists) return fail(res, 404, 'An item in your cart is no longer available.');
+    const p = pSnap.data();
+    const name = clip(p.title, 60) || 'An item';
+    if (p.isActive === false) return fail(res, 400, `${name} is no longer available.`);
+    if (p.sellerId === req.uid) return fail(res, 400, 'You cannot buy your own product.');
+    if (p.isPageShop && p.pageId) {
+      const pgSnap = await db.doc(`pages/${p.pageId}`).get();
+      if (pgSnap.exists && pageRole(pgSnap.data(), req.uid)) return fail(res, 400, `You help run the page selling ${name}, so you can't buy it.`);
+    }
+    if (parseVariants(p.variantsJson) && !variant) return fail(res, 400, `Please choose an option (e.g. size/color) for ${name}.`);
+    const avail = stockFor(p, variant);
+    if (avail !== null && avail < qty) return fail(res, 400, `${name} does not have ${qty} in stock.`);
+    if (typeof p.priceNgn !== 'number' || !(p.priceNgn > 0) || p.priceNgn > 50_000_000) return fail(res, 400, `${name} has no valid price.`);
+    let unitPriceKobo = Math.round(p.priceNgn * 100), offerPath = null;
+    const offer = qty === 1 ? await findAcceptedOffer(req.uid, productId, p) : null;
+    if (offer) { unitPriceKobo = Math.round(offer.price * 100); offerPath = offer.path; }
+    const subtotalKobo = unitPriceKobo * qty;
+    let deliveryFeeNgn = Number(p.deliveryFeeNgn) || 0;
+    const zones = parseDeliveryZones(p.deliveryZonesJson);
+    if (zones) {
+      if (!NG_STATES.includes(deliveryState)) return fail(res, 400, 'Please choose a delivery address in a Nigerian state.');
+      const zoneFee = zones[deliveryState] !== undefined ? zones[deliveryState] : zones['*'];
+      if (zoneFee === undefined) return fail(res, 400, `${name} does not deliver to ${deliveryState}.`);
+      deliveryFeeNgn = zoneFee;
+    }
+    const deliveryKobo = Math.min(Math.max(0, Math.round(deliveryFeeNgn * 100)), 500_000_00);
+    // Same colour-specific photo preference as single-item checkout above - see imageForVariant.
+    const firstImage = clip(String(p.imageUrlsJson || '').split(',')[0], 2000);
+    const defaultImage = /^https?:\/\//i.test(firstImage) ? firstImage : '';
+    const productImage = clip(imageForVariant(p, variant) || defaultImage, 2000);
+    lines.push({
+      productId, productTitle: clip(p.title, 200), productImage, quantity: qty, variant,
+      sellerId: p.sellerId, sellerName: clip(p.isPageShop ? (p.pageName || p.sellerName) : p.sellerName, 100),
+      isPageShop: p.isPageShop === true, pageId: p.pageId || null, pageName: p.pageName || null,
+      unitPriceKobo, subtotalKobo, deliveryKobo, offerPath,
+    });
+  }
+  if (new Set(lines.map((l) => l.sellerId)).size > 1)
+    return fail(res, 400, 'All items in one order must be from the same seller.');
+  const sellerSnap = await db.doc(`users/${lines[0].sellerId}`).get();
+  if (sellerSnap.exists && sellerSnap.data().sellingDisabled === true) return fail(res, 400, 'This seller is not accepting new orders right now.');
+  const subtotalKobo = lines.reduce((s, l) => s + l.subtotalKobo, 0);
+  const deliveryKobo = lines.reduce((s, l) => s + l.deliveryKobo, 0);
+  const cfg = await getSettings();
+  if (subtotalKobo < Math.round(cfg.minOrderNgn * 100)) return fail(res, 400, 'Order too small: the minimum order is ₦' + cfg.minOrderNgn.toLocaleString('en-NG'));
+  if (subtotalKobo > Math.round(cfg.maxOrderNgn * 100)) return fail(res, 400, 'Order too big: the maximum order is ₦' + cfg.maxOrderNgn.toLocaleString('en-NG'));
+  const escrowKobo = Math.round(subtotalKobo * cfg.escrowPercent / 100) + Math.round(cfg.escrowFlatNgn * 100);
+  const totalKobo = subtotalKobo + deliveryKobo + escrowKobo;
+  const reference = `ORD-${Date.now()}-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
+
+  // Split the one escrow fee across the lines (proportional to each item's share of the subtotal) so every
+  // order keeps its own escrowFeeNgn, and the existing per-order payout math needs no change.
+  let escrowLeft = escrowKobo;
+  lines.forEach((l, i) => {
+    l.escrowKobo = i === lines.length - 1 ? escrowLeft : (subtotalKobo > 0 ? Math.round(escrowKobo * l.subtotalKobo / subtotalKobo) : 0);
+    escrowLeft -= l.escrowKobo;
+    l.totalKobo = l.subtotalKobo + l.deliveryKobo + l.escrowKobo;
+  });
+
+  const init = await paystack('POST', '/transaction/initialize', {
+    email: req.email, amount: totalKobo, currency: 'NGN', reference,
+    metadata: { buyerId: req.uid, cart: true, items: lines.length },
+  });
+  if (!init.ok) return fail(res, 502, 'Payment provider: ' + clip((init.json && init.json.message) || (init.networkError ? 'network error' : 'rejected'), 120));
+
+  await db.doc(`pending_checkouts/${reference}`).set({
+    buyerId: req.uid, buyerName, buyerEmail: req.email, buyerPhone,
+    deliveryAddress, deliveryState, isCart: true, items: lines,
+    subtotalKobo, deliveryKobo, escrowKobo, totalKobo,
+    status: 'INITIATED', createdAt: nowMs(),
+  });
+  res.json({ reference, accessCode: init.json.data.access_code, totalKobo });
+});
+
+// The client polls Firestore directly for the order doc after paying; if that times out, it calls this
+// ONCE to find out WHY instead of retrying forever against a reference that will never get an order -
+// onChargeSuccess() below has several branches (stock ran out between payment and webhook, product
+// unavailable, a negotiated price already used, the checkout session expired) that refund the buyer and
+// deliberately never create an order doc at all, which otherwise looks identical to "just still confirming".
+app.get('/api/orders/checkout-status', strictLimit, auth, async (req, res) => {
+  const reference = String(req.query.reference || '').trim();
+  if (!/^[A-Za-z0-9_-]{1,80}$/.test(reference)) return fail(res, 400, 'bad reference');
+  let snap = await db.doc(`pending_checkouts/${reference}`).get();
+  if (!snap.exists) return fail(res, 404, 'not found');
+  let c = snap.data();
+  if (c.buyerId !== req.uid) return fail(res, 403, 'forbidden');
+  // By the time the client calls this, it has already waited ~65s for the webhook and heard nothing -
+  // normally that means the webhook is simply late (e.g. the server had to wake up from an idle sleep to
+  // even receive it), and the background sweep catches it within 10 minutes regardless. But that sweep
+  // runs on a setInterval timer, which only ticks while the server process is alive - on an idle-sleeping
+  // server it does NOT fire on a wall-clock schedule, only whenever something next wakes the process. So
+  // rather than ask the buyer to sit through however long that takes, ask Paystack directly, right now,
+  // and finish the job ourselves if it already succeeded - the exact same idempotent path the webhook and
+  // the sweep both use, just triggered on demand instead of waited for.
+  if (c.status === 'INITIATED') {
+    try {
+      const v = await paystack('GET', `/transaction/verify/${encodeURIComponent(reference)}`);
+      if (v.ok && v.json.data && v.json.data.status === 'success') {
+        await onChargeSuccess(v.json.data);
+        snap = await db.doc(`pending_checkouts/${reference}`).get();
+        c = snap.data() || c;
+      }
+    } catch (e) { console.warn('checkout-status on-demand verify', reference, e.message); }
+  }
+  res.json({ status: c.status || '', reason: c.reason || '' });
+});
+
+// ---------------------------------------------------------------
+// 3. CONFIRM DELIVERY: release escrow to seller wallet (atomic, idempotent)
+// ---------------------------------------------------------------
+async function releaseOrder(orderId, { buyerId = null } = {}) {
+  const oRef = db.doc(`orders/${orderId}`);
+  let rel = null;
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(oRef);
+    if (!snap.exists) throw new Error('not found');
+    const o = snap.data();
+    if (buyerId && o.buyerId !== buyerId) throw new Error('forbidden');
+    if (o.status !== 'SHIPPED' || o.escrowStatus !== 'LOCKED') throw new Error('invalid state');
+
+    const payout = Math.round((o.totalNgn - o.escrowFeeNgn) * 100) / 100;
+    const t = nowMs();
+    rel = { sellerId: o.sellerId, payout, title: o.productTitle };
+    tx.update(oRef, { status: 'COMPLETED', escrowStatus: 'RELEASED', completedAt: t, releasedAt: t, updatedAt: t });
+    tx.set(db.doc(`vendor_wallets/${o.sellerId}`),
+      { sellerId: o.sellerId, availableBalance: FieldValue.increment(payout),
+        totalEarned: FieldValue.increment(payout), updatedAt: t }, { merge: true });
+    tx.set(db.doc(`vendor_wallets/${o.sellerId}/ledger/${orderId}`),
+      { type: 'ESCROW_RELEASE', amountNgn: payout, orderId, createdAt: t });
+    timelineEntry(tx, orderId, {
+      status: 'COMPLETED', escrowStatus: 'RELEASED', title: 'Delivery confirmed',
+      description: 'Buyer confirmed delivery. Payment released to the seller.', actorName: 'Buyer', actorRole: 'BUYER',
+    });
+  });
+  if (rel) notifyUser(rel.sellerId, { title: 'Payment released', body: `${naira0(rel.payout)} for ${rel.title} is now in your Salog wallet.`, orderId, status: 'COMPLETED', escrowStatus: 'RELEASED', productTitle: rel.title });
+}
+
+app.post('/api/orders/:id/confirm-delivery', auth, async (req, res) => {
+  try {
+    await releaseOrder(req.params.id, { buyerId: req.uid });
+    res.json({ ok: true });
+  } catch (e) { fail(res, 400, e.message); }
+});
+
+// ---------------------------------------------------------------
+// 4. DISPUTE (buyer; only while SHIPPED)
+// ---------------------------------------------------------------
+// Photos a person attaches as proof must be files THEY uploaded to our own storage (images/<their uid>/...).
+function cleanEvidenceUrls(list, uid) {
+  const cfg = r2Config();
+  if (!cfg || !Array.isArray(list)) return [];
+  const prefix = cfg.publicUrl + '/images/' + uid + '/';
+  return list.filter((u) => typeof u === 'string' && u.length < 600 && u.startsWith(prefix) && !/\s/.test(u)).slice(0, 4);
+}
+
+app.post('/api/orders/:id/dispute', strictLimit, auth, async (req, res) => {
+  const reason = clip(req.body.reason, 1000);
+  if (reason.length < 5) return fail(res, 400, 'please describe the problem');
+  const oRef = db.doc(`orders/${req.params.id}`);
+  try {
+    await db.runTransaction(async (tx) => {
+      const o = (await tx.get(oRef)).data();
+      if (!o || o.buyerId !== req.uid) throw new Error('forbidden');
+      if (o.status !== 'SHIPPED' || o.escrowStatus !== 'LOCKED') throw new Error('invalid state');
+      const t = nowMs();
+      tx.update(oRef, { status: 'DISPUTED', escrowStatus: 'DISPUTED',
+        disputeReason: reason, disputeTimestamp: t, disputedAt: t, updatedAt: t });
+      tx.set(db.doc(`disputes/${req.params.id}`), {
+        id: req.params.id, orderId: req.params.id, orderNumber: o.orderNumber || req.params.id,
+        productTitle: o.productTitle || '', productImage: o.productImage || '', buyerId: o.buyerId, buyerName: o.buyerName || '',
+        sellerId: o.sellerId, sellerName: o.sellerName || '', amountNgn: o.totalNgn,
+        trackingNumber: o.trackingNumber || '', carrier: o.carrier || '',
+        variant: o.variant || '', deliveryAddress: o.deliveryAddress || '', deliveryState: o.deliveryState || '',
+        paymentMethod: o.paymentMethod || '', itemsJson: o.itemsJson || '',
+        reason, evidenceText: clip(req.body.evidenceText, 2000), evidenceUrls: cleanEvidenceUrls(req.body.evidenceUrls, req.uid), status: 'OPEN', createdAt: t });
+      timelineEntry(tx, req.params.id, {
+        status: 'DISPUTED', escrowStatus: 'DISPUTED', title: 'Dispute opened',
+        description: 'Funds are frozen until Salog support resolves the dispute.', actorName: 'Buyer', actorRole: 'BUYER',
+      });
+    });
+    const od = (await oRef.get()).data() || {};
+    notifyUser(od.sellerId, { title: 'Order disputed', body: `The buyer reported a problem with ${od.productTitle || 'an order'}. Funds are frozen until Salog support decides.`, orderId: req.params.id, status: 'DISPUTED', escrowStatus: 'DISPUTED', productTitle: od.productTitle });
+    res.json({ ok: true });
+  } catch (e) { fail(res, 400, e.message); }
+});
+
+// Dispute chat: buyer, seller and Salog support write in one thread (disputes/{id}/messages) until support decides.
+async function addDisputeMessage(orderId, { uid, role, name, text, urls }) {
+  const dRef = db.doc(`disputes/${orderId}`);
+  const d = (await dRef.get()).data();
+  if (!d || d.status !== 'OPEN') throw new Error('invalid state');
+  if (role === 'BUYER' && d.buyerId !== uid) throw new Error('forbidden');
+  if (role === 'SELLER' && d.sellerId !== uid) throw new Error('forbidden');
+  const id = crypto.randomUUID();
+  const t = nowMs();
+  await dRef.collection('messages').doc(id).set({ id, senderId: uid, senderRole: role, senderName: clip(name, 80), text, urls, at: t });
+  await dRef.set({ lastMessageAt: t, lastMessageRole: role, lastMessageText: clip(text, 140) }, { merge: true });
+  const others = role === 'ADMIN' ? [d.buyerId, d.sellerId] : [role === 'BUYER' ? d.sellerId : d.buyerId];
+  const who = role === 'ADMIN' ? 'Salog support' : (role === 'BUYER' ? 'The buyer' : 'The seller');
+  for (const u of others) notifyUser(u, { title: 'New message about your dispute', body: `${who}: ${clip(text, 120)}`, orderId, status: 'DISPUTED', escrowStatus: 'DISPUTED', productTitle: d.productTitle });
+  return id;
+}
+
+// ---------------------------------------------------------------
+// INTEREST PROFILE: what each person likes, learned from what they do. Feed ranking reads it.
+// users/{uid}/interest_profile/profile = { scores (categories), tags, authors, productCats }; older habits fade (half-life 14 days).
+// ---------------------------------------------------------------
+const SIGNAL_WEIGHTS = { LIKE: 5, DWELL: 2, SKIP: -2, MEDIA_EXPAND: 3, COMMENT: 6, SHARE: 8, FOLLOW: 10, PRODUCT_VIEW: 2, PV_BUY: 8, PURCHASE: 14, NOT_INTERESTED: -15, REPORT: -30, INTEREST_PICK: 15, SEARCH: 1 };
+function signalWeight(e) {
+  if (e.type === 'VIDEO_WATCH') {
+    const s = (Number(e.valueMs) || 0) / 1000, d = (Number(e.durationMs) || 0) / 1000;
+    if (s < 1.5) return -3;                                       // a quick swipe away is a "no"
+    if (d >= 3) { const r = s / d; return r >= 1.8 ? 8 : r >= 0.9 ? 6 : r >= 0.5 ? 3 : r >= 0.2 ? 1 : -1; }   // watched to the end (or again) is a strong "yes"
+    return s < 5 ? 0.5 : s < 15 ? 2 : 4;                          // length unknown: judge by seconds
+  }
+  return SIGNAL_WEIGHTS[e.type];
+}
+const interestKey = (k) => String(k || '').toLowerCase().replace(/^#/, '').replace(/[.\/\\*\[\]~`]/g, '').trim().slice(0, 40);
+async function applySignals(uid, events) {
+  if (!uid || !events.length) return;
+  const ref = db.doc(`users/${uid}/interest_profile/profile`);
+  await db.runTransaction(async (tx) => {
+    const cur = (await tx.get(ref)).data() || {};
+    const t = nowMs();
+    const f = Math.pow(0.5, Math.max(0, (t - (cur.decayedAt || t)) / 86400000) / 14);
+    const decay = (m) => { const o = {}; for (const k in (m || {})) { const v = Number(m[k]) * f; if (v >= 0.3) o[k] = Math.round(v * 100) / 100; } return o; };
+    const scores = decay(cur.scores), tags = decay(cur.tags), authors = decay(cur.authors), productCats = decay(cur.productCats);
+    const bump = (m, k, w) => { if (!k) return; const v = Math.max(0, Math.min(200, (m[k] || 0) + w)); if (v < 0.3) delete m[k]; else m[k] = Math.round(v * 100) / 100; };
+    for (const e of events) {
+      const w = signalWeight(e); if (!w) continue;
+      const author = e.authorId && e.authorId !== uid ? interestKey(e.authorId) : '';
+      if (e.targetType === 'PRODUCT') { bump(productCats, interestKey(e.category), w); bump(authors, author, w * 0.6); }
+      else { bump(scores, interestKey(e.category), w); for (const tg of (e.tags || []).slice(0, 8)) bump(tags, interestKey(tg), w * 0.5); bump(authors, author, w * 0.6); }
+    }
+    const top = (m, n) => Object.fromEntries(Object.entries(m).sort((a, b) => b[1] - a[1]).slice(0, n));
+    // picked = this person already chose their interests (remembered on the server, so reinstalling the app does not ask again)
+    tx.set(ref, { scores: top(scores, 40), tags: top(tags, 80), authors: top(authors, 80), productCats: top(productCats, 40), decayedAt: t, updatedAt: t, picked: cur.picked === true || events.some((e) => e.type === 'INTEREST_PICK') });
+  });
+}
+const signalLimit = rateLimit({ windowMs: 60_000, limit: 20, standardHeaders: true, legacyHeaders: false, keyGenerator: userKey });
+app.post('/api/signals', signalLimit, auth, async (req, res) => {
+  const list = Array.isArray(req.body.events) ? req.body.events.slice(0, 50) : [];
+  const events = list.map((e) => ({
+    type: String((e && e.type) || '').slice(0, 20), targetType: e && e.targetType === 'PRODUCT' ? 'PRODUCT' : 'POST',
+    category: clip(e && e.category, 40), tags: Array.isArray(e && e.tags) ? e.tags.slice(0, 8).map((x) => clip(x, 40)) : [],
+    authorId: clip(e && e.authorId, 80), productId: clip(e && e.productId, 80), valueMs: Math.min(Number(e && e.valueMs) || 0, 600000), durationMs: Math.min(Number(e && e.durationMs) || 0, 3600000),
+  })).filter((e) => e.type === 'VIDEO_WATCH' || SIGNAL_WEIGHTS[e.type] != null);
+  if (events.length) {
+    await applySignals(req.uid, events);
+    const m = { signalBatches: 1 };
+    for (const e of events) { const k = `sig_${e.type}`; m[k] = (m[k] || 0) + 1; if (e.type === 'VIDEO_WATCH' && signalWeight(e) >= 6) m.sig_VIDEO_FINISHED = (m.sig_VIDEO_FINISHED || 0) + 1; }
+    countMetric(m);
+    // Results for sellers' product videos: viewers, people who watched to the end, taps on Buy. The seller's own views are not counted.
+    const stat = {};
+    for (const e of events) {
+      if (!e.productId || !okId(e.productId) || e.authorId === req.uid) continue;
+      const o = (stat[e.productId] = stat[e.productId] || {});
+      if (e.type === 'VIDEO_WATCH') { if (e.valueMs >= 1500) o.views = (o.views || 0) + 1; if (signalWeight(e) >= 6) o.finishes = (o.finishes || 0) + 1; }
+      else if (e.type === 'PV_BUY') o.buyTaps = (o.buyTaps || 0) + 1;
+    }
+    for (const id of Object.keys(stat)) {
+      const inc = {}; for (const k in stat[id]) inc[k] = FieldValue.increment(stat[id][k]);
+      if (Object.keys(inc).length) db.doc(`product_stats/${id}`).set({ ...inc, updatedAt: nowMs() }, { merge: true }).catch(() => {});
+    }
+  }
+  res.json({ ok: true });
+});
+
+// ---------------------------------------------------------------
+// USERNAMES: one @name belongs to one person. usernames/{name} = { uid }.
+// ---------------------------------------------------------------
+const RESERVED_NAMES = new Set(['admin', 'administrator', 'salog', 'support', 'help', 'official', 'moderator', 'mod', 'root', 'system', 'staff', 'team', 'security', 'billing', 'payments', 'null', 'undefined']);
+const cleanUsername = (u) => String(u || '').trim().replace(/^@/, '').toLowerCase();
+const usernameOk = (u) => /^[a-z0-9_.]{3,20}$/.test(u) && !RESERVED_NAMES.has(u) && !/^[._]|[._]$/.test(u);
+const usernameCheckLimit = rateLimit({ windowMs: 60_000, limit: 20, standardHeaders: true, legacyHeaders: false, keyGenerator: userKey });
+app.get('/api/username/available', usernameCheckLimit, async (req, res) => {
+  const u = cleanUsername(req.query.u);
+  if (!usernameOk(u)) return res.json({ valid: false, available: false });
+  try { res.json({ valid: true, available: !(await db.doc(`usernames/${u}`).get()).exists }); }
+  catch (e) { console.error('username check', e.message); fail(res, 500, 'failed'); }
+});
+// auto=true (new account): if the name was taken in the meantime, add digits instead of failing.
+// auto=false (changing or confirming an existing name): fail with "taken", never change it silently.
+app.post('/api/username/claim', strictLimit, auth, async (req, res) => {
+  const want = cleanUsername(req.body.username), auto = req.body.auto === true;
+  if (!usernameOk(want)) return fail(res, 400, 'Username must be 3 to 20 letters, numbers, _ or . (no spaces)');
+  try {
+    let final = '';
+    for (let i = 0; i < 6 && !final; i++) {
+      const name = i === 0 ? want : (want.slice(0, 16) + String(Math.floor(100 + Math.random() * 9000)));
+      if (i > 0 && !auto) break;
+      await db.runTransaction(async (tx) => {
+        const cRef = db.doc(`usernames/${name}`), uRef = db.doc(`users/${req.uid}`);
+        const [c, u] = await Promise.all([tx.get(cRef), tx.get(uRef)]);
+        if (c.exists && c.data().uid !== req.uid) return;                 // taken: try the next candidate (auto) or give up
+        const old = String((u.data() || {}).username || '').toLowerCase();
+        const oRef = old && old !== name && usernameOk(old) ? db.doc(`usernames/${old}`) : null;
+        const o = oRef ? await tx.get(oRef) : null;                       // all reads happen before any write
+        tx.set(cRef, { uid: req.uid, at: nowMs() });
+        if (o && o.exists && o.data().uid === req.uid) tx.delete(oRef);
+        tx.set(uRef, { username: name }, { merge: true });
+        final = name;
+      });
+    }
+    if (!final) return fail(res, 409, 'That username is already taken. Please choose another.');
+    res.json({ ok: true, username: final });
+  } catch (e) { console.error('username claim', e.message); fail(res, 500, 'Could not save the username. Please try again.'); }
+});
+
+// ---------------------------------------------------------------
+// PERSONAL FEED: the server looks at recent posts/products and returns the ids that fit THIS person best.
+// The phone only holds a few posts; the server sees many more, so people get matches they would otherwise never load.
+// ---------------------------------------------------------------
+const FEED_KEYWORDS = {
+  marketplace: 'sayarwa kaya farashi kudi naira price cost buy sell shago discount order deal',
+  technology: 'phone waya iphone android laptop software code app tech gadget device computer',
+  fashion: 'fashion style ankara shadda lace atamfa dinki tela outfit sneakers shoes takalmi hula gown kaya riga abaya jalabiya',
+  food: 'food abinci girki recipe restaurant jollof tuwo miya suya kitchen cook snacks drinks kunun fura shinkafa',
+  business: 'business kasuwanci entrepreneur startup investment profit riba sales customers marketing brand capital jari',
+  sports: 'football match wasa goal league arsenal chelsea barca madrid premier fifa basketball gym training kwallo player',
+  entertainment: 'movie film kannywood nollywood comedy barkwanci show celebrity series drama viral meme nishadi',
+  music: 'music waka song album artist dj beat lyrics afrobeat hiphop mawaki',
+  education: 'school makaranta karatu student university jami exam jamb waec scholarship lesson ilimi learn course malami',
+  faith: 'allah islam quran jummah sallah ramadan church jesus bible prayer addua sunnah hadith masallaci annabi',
+  beauty: 'beauty makeup kwalliya skincare hair gashi turare perfume lalle nails',
+  cars: 'car mota motoci toyota honda driver engine mechanic keke babur bike',
+  property: 'house gida gidaje plot land filaye rent estate apartment property',
+  farming: 'farm noma manoma crops masara dabbobi livestock fertilizer harvest taki',
+  health: 'health lafiya doctor likita hospital asibiti fitness medicine magani diet',
+  news: 'news labarai breaking government gwamnati election zabe president police',
+};
+const FEED_WORDS = Object.entries(FEED_KEYWORDS).map(([cat, w]) => [cat, new Set(w.split(' '))]);
+function feedCategory(p) {
+  const c = interestKey(p.category);
+  if (c && c !== 'general_community') return c;
+  const toks = new Set(String(p.content || '').toLowerCase().split(/[^\p{L}0-9#_]+/u).map((x) => x.replace(/^#/, '')).filter(Boolean));
+  let best = '', n = 0;
+  for (const [cat, set] of FEED_WORDS) { let k = 0; for (const t of toks) if (set.has(t)) k++; if (k > n) { n = k; best = cat; } }
+  return best || 'general_community';
+}
+// Quality check: hide posts many people reported, and push down shouting, link-stuffed or empty posts.
+function feedQuality(p, reports) {
+  if (reports >= 3) return { drop: true, penalty: 0 };
+  const text = String(p.content || '').trim();
+  let penalty = reports * 25;
+  const links = (text.match(/https?:\/\/|www\./gi) || []).length;
+  if (links >= 3) return { drop: true, penalty: 0 };
+  if (links === 2) penalty += 20;
+  const letters = text.replace(/[^\p{L}]/gu, '');
+  if (letters.length > 20 && letters.replace(/[^\p{Lu}]/gu, '').length / letters.length > 0.7) penalty += 15;
+  if (/(.)\1{7,}/u.test(text)) penalty += 15;
+  if (!text && !(p.mediaType === 'IMAGE' || p.mediaType === 'VIDEO' || p.mediaType === 'COLLAGE')) penalty += 30;
+  return { drop: false, penalty };
+}
+const feedMeta = { reported: {}, banned: new Set() };
+const videoPoolCache = { at: 0, list: [] };
+// Videos: the newest ones from the shared list PLUS older videos found directly (so the Videos tab does not run dry
+// when the videos are older than the latest 400 posts). Older ones are kept for 10 minutes to save reads.
+async function videoPool() {
+  const recent = (await feedCandidates('recent')).filter((p) => p.isVideo);
+  const t = nowMs();
+  const poolMs = (await getSettings()).videoPoolSeconds * 1000;
+  if (t - videoPoolCache.at > poolMs || !videoPoolCache.list.length) {
+    try {
+      // Deliberately not a where('mediaType','==','VIDEO') query: paired with an orderBy on a different
+      // field, that needs its own composite index, and this project has no way to deploy a Firestore index
+      // automatically (unlike firestore.rules, which does deploy on every push) - it would need someone to
+      // create it by hand in the Firebase console. Scanning the normal newest-first order instead reuses the
+      // same always-available index 'recent' already relies on below, and reliably returns the NEXT most
+      // recent videos. The old query had no orderBy at all, so Firestore could hand back any 300 video
+      // documents in no particular order - a genuinely recent video could be left out of that 300 while far
+      // older ones filled it instead, which is exactly backwards from the comment's intent above.
+      const snap = await db.collection('posts').orderBy('timestamp', 'desc')
+        .select('content', 'authorId', 'timestamp', 'likesCount', 'commentsCount', 'category', 'tags', 'mediaType', 'pageId', 'isPagePost')
+        .limit(1500).get();
+      const list = [];
+      for (const d of snap.docs) {
+        const p = d.data();
+        if (p.mediaType !== 'VIDEO') continue;
+        if (feedMeta.banned.has(p.authorId)) continue;
+        const q = feedQuality(p, feedMeta.reported[d.id] || 0);
+        if (q.drop) continue;
+        list.push({ id: d.id, authorId: p.authorId || '', ts: p.timestamp || 0, likes: p.likesCount || 0, comments: p.commentsCount || 0, cat: feedCategory(p), tags: (Array.isArray(p.tags) ? p.tags : []).slice(0, 8).map(interestKey), penalty: q.penalty, hashtags: [], isVideo: true, isPage: p.isPagePost === true, pageId: p.pageId || '' });
+        if (list.length >= 300) break;
+      }
+      videoPoolCache.at = t; videoPoolCache.list = list;
+    } catch (e) { console.error('video pool', e.message); videoPoolCache.at = t - poolMs + 60_000; }   // try again in a minute
+  }
+  const have = new Set(recent.map((p) => p.id));
+  return recent.concat(videoPoolCache.list.filter((p) => !have.has(p.id)));
+}
+const feedCache = { recent: { at: 0, list: [] }, products: { at: 0, list: [] } };
+// One shared list of the latest 400 posts (kept for 5 minutes to save database reads); the For You, Videos and tab feeds are all cut from it.
+async function recentPosts() { return feedCandidates('recent'); }
+async function feedCandidates(kind) {
+  if (kind === 'posts') return (await feedCandidates('recent')).slice(0, 300);
+  if (kind === 'videos') return videoPool();
+  const c = feedCache[kind]; const t = nowMs();
+  const cfg = await getSettings();
+  if (t - c.at < cfg.feedCacheSeconds * 1000 && c.list.length) return c.list;
+  let list;
+  if (kind === 'recent') {
+    // never select the media columns: old posts can hold large inline photos
+    const snap = await db.collection('posts').orderBy('timestamp', 'desc').select('content', 'authorId', 'timestamp', 'likesCount', 'commentsCount', 'category', 'tags', 'mediaType', 'pageId', 'isPagePost').limit(cfg.feedWindowPosts).get();
+    const [rep, ban] = await Promise.all([
+      db.collection('reports').orderBy('createdAt', 'desc').select('postId').limit(500).get().catch(() => ({ docs: [] })),
+      db.collection('users').where('banned', '==', true).select().limit(300).get().catch(() => ({ docs: [] })),
+    ]);
+    const reported = feedMeta.reported = {}; for (const r of rep.docs) { const k = r.data().postId; if (k) reported[k] = (reported[k] || 0) + 1; }
+    const banned = feedMeta.banned = new Set(ban.docs.map((d) => d.id));
+    const seenText = new Set();
+    list = [];
+    for (const d of snap.docs) {   // newest first, so only the newest copy of repeated text survives
+      const p = d.data();
+      if (banned.has(p.authorId)) continue;
+      const q = feedQuality(p, reported[d.id] || 0);
+      if (q.drop) continue;
+      const key = `${p.authorId}|${String(p.content || '').trim().toLowerCase().slice(0, 120)}`;
+      if (String(p.content || '').trim().length > 10) { if (seenText.has(key)) continue; seenText.add(key); }
+      list.push({ id: d.id, authorId: p.authorId || '', ts: p.timestamp || 0, likes: p.likesCount || 0, comments: p.commentsCount || 0, cat: feedCategory(p), tags: (Array.isArray(p.tags) ? p.tags : []).slice(0, 8).map(interestKey), penalty: q.penalty, hashtags: [...new Set((String(p.content || '').match(/#[\p{L}0-9_]{2,30}/gu) || []).slice(0, 5).map(interestKey))], isVideo: p.mediaType === 'VIDEO', isPage: p.isPagePost === true, pageId: p.pageId || '' });
+    }
+  } else {
+    const snap = await db.collection('products').select('category', 'priceNgn', 'stock', 'sellerId', 'rating', 'soldCount', 'createdAt', 'isActive').limit(300).get();
+    list = snap.docs.map((d) => { const p = d.data(); return { id: d.id, cat: interestKey(p.category), price: Number(p.priceNgn) || 0, stock: p.stock == null ? 1 : Number(p.stock), sellerId: p.sellerId || '', rating: Number(p.rating) || 0, sold: Number(p.soldCount) || 0, ts: p.createdAt || 0, isActive: p.isActive !== false }; });
+  }
+  c.at = t; c.list = list; return list;
+}
+// Simple daily counters (metrics/YYYY-MM-DD) so the owner can see whether the feed is working.
+const dayKey = (t = nowMs()) => new Date(t).toISOString().slice(0, 10);
+function countMetric(obj) {
+  const inc = {}; for (const k in obj) inc[k] = FieldValue.increment(obj[k]);
+  db.doc(`metrics/${dayKey()}`).set(inc, { merge: true }).catch(() => {});   // never slows or breaks a request
+}
+const feedLimit = rateLimit({ windowMs: 60_000, limit: 30, standardHeaders: true, legacyHeaders: false, keyGenerator: userKey });
+const parseExclude = (q) => new Set(String(q || '').split(',').map((x) => x.trim()).filter((x) => okId(x)).slice(0, 400));
+// Who I follow (people and pages), kept in memory for 5 minutes so the feed does not read the follow list on every request.
+const followCache = new Map();
+async function followedSet(uid) {
+  const t = nowMs(), c = followCache.get(uid);
+  if (c && t - c.at < 300000) return c.set;
+  let set = new Set();
+  try { set = new Set((await db.collection(`users/${uid}/following`).select().limit(500).get()).docs.map((d) => d.id)); } catch (e) { /* the feed still works without it */ }
+  if (followCache.size > 5000) followCache.clear();
+  followCache.set(uid, { at: t, set });
+  return set;
+}
+const loadProfile = async (uid) => (await db.doc(`users/${uid}/interest_profile/profile`).get()).data() || {};
+// Take the best-scoring items but never more than `per` from the same author, so one person cannot fill the page.
+function pickDiverse(scored, n, per, keyOf) {
+  scored.sort((a, b) => b.score - a.score);
+  const out = [], count = {};
+  for (const s of scored) { const k = keyOf(s); if ((count[k] = (count[k] || 0) + 1) > per) continue; out.push(s); if (out.length >= n) break; }
+  return out;
+}
+// The price the seller agreed to in chat for THIS buyer and product (so checkout can show the real amount).
+app.get('/api/deals/agreed-price', feedLimit, auth, async (req, res) => {
+  try {
+    const productId = clip(req.query.productId, 200);
+    if (!productId || productId.includes('/')) return fail(res, 400, 'bad product');
+    const pSnap = await db.doc(`products/${productId}`).get();
+    if (!pSnap.exists) return res.json({ agreed: false });
+    const p = pSnap.data();
+    if (typeof p.priceNgn !== 'number' || p.sellerId === req.uid) return res.json({ agreed: false });
+    const offer = await findAcceptedOffer(req.uid, productId, p);
+    res.json(offer ? { agreed: true, unitPriceNgn: offer.price } : { agreed: false });
+  } catch (e) { fail(res, 500, 'could not check the agreed price'); }
+});
+// Either person can take back an agreed price. The price stops applying at once (the server never looks at it again).
+app.post('/api/deals/withdraw', strictLimit, auth, async (req, res) => {
+  try {
+    const cid = clip(req.body && req.body.conversationId, 300);
+    if (!cid.startsWith('deal_') || cid.includes('/')) return fail(res, 400, 'bad chat');
+    const cRef = db.doc(`conversations/${cid}`);
+    const cSnap = await cRef.get();
+    if (!cSnap.exists) return fail(res, 404, 'chat not found');
+    const c = cSnap.data() || {};
+    if (!Array.isArray(c.participantIds) || !c.participantIds.includes(req.uid)) return fail(res, 403, 'not your chat');
+    const acc = await db.collection(`conversations/${cid}/messages`).where('offerStatus', '==', 'ACCEPTED').limit(100).get();
+    const batch = db.batch(); let n = 0;
+    acc.forEach((d) => { if (d.data().offerUsed !== true) { batch.update(d.ref, { offerStatus: 'WITHDRAWN', withdrawnBy: req.uid, withdrawnAt: nowMs() }); n++; } });
+    batch.update(cRef, { negotiationStatus: 'NONE', negotiatedPricePi: null });
+    await batch.commit();
+    if (n) {
+      const other = c.participantIds.find((x) => x !== req.uid);
+      notifyUser(other, { title: 'Agreed price cancelled', body: 'The agreed price for ' + clip(c.productTitle || 'the item', 80) + ' was cancelled. Make a new offer if you still want a deal.', extra: { type: 'chat', conversation_id: cid, sender_id: req.uid } });
+    }
+    res.json({ ok: true, withdrawn: n });
+  } catch (e) { console.error('deal withdraw', e.message); fail(res, 500, 'could not cancel the price'); }
+});
+// The seller's own product videos with their results (viewers, finished, likes, comments, Buy taps, units sold).
+app.get('/api/seller/ad-results', feedLimit, auth, async (req, res) => {
+  try {
+    const ps = await db.collection('products').where('sellerId', '==', req.uid).limit(60).get();
+    const withVideo = ps.docs.filter((d) => String(d.data().videoUrl || '').trim());
+    const refs = withVideo.flatMap((d) => [db.doc(`product_stats/${d.id}`), db.doc(`posts/pv_${d.id}`)]);
+    const docs = refs.length ? await db.getAll(...refs) : [];
+    const items = withVideo.map((d, i) => {
+      const st = docs[i * 2].data() || {}, po = docs[i * 2 + 1].data() || {}, p = d.data();
+      return { productId: d.id, title: String(p.title || '').slice(0, 80), views: st.views || 0, finishes: st.finishes || 0, buyTaps: st.buyTaps || 0,
+        likes: po.likesCount || 0, comments: po.commentsCount || 0, sold: p.soldCount || 0, createdAt: Number(p.createdAt) || 0 };
+    }).sort((a, b) => b.views - a.views);
+    res.json({ items });
+  } catch (e) { console.error('ad results', e.message); fail(res, 500, 'Could not load your video results'); }
+});
+
+// Which of these posts no longer exist? (a phone asks this to remove copies of posts that were deleted while it was closed)
+app.post('/api/posts/missing', feedLimit, auth, async (req, res) => {
+  try {
+    const ids = (Array.isArray(req.body && req.body.ids) ? req.body.ids : []).filter(okId).slice(0, 300);
+    if (!ids.length) return res.json({ missing: [] });
+    const docs = await db.getAll(...ids.map((id) => db.doc(`posts/${id}`)), { fieldMask: ['timestamp'] });
+    res.json({ missing: docs.filter((d) => !d.exists).map((d) => d.id) });
+  } catch (e) { console.error('posts missing', e.message); fail(res, 500, 'failed'); }
+});
+
+// Saved posts (the bookmark on a post): kept per person on the server, newest save first.
+app.get('/api/saved/posts', feedLimit, auth, async (req, res) => {
+  try {
+    const snap = await db.collection(`users/${req.uid}/saved_posts`).orderBy('savedAt', 'desc').limit(200).get();
+    res.json({ items: snap.docs.map((d) => ({ id: d.id, score: 0 })) });
+  } catch (e) { console.error('saved list', e.message); fail(res, 500, 'Could not load saved posts'); }
+});
+app.post('/api/saved/posts', feedLimit, auth, async (req, res) => {
+  try {
+    const postId = req.body && req.body.postId;
+    if (!okId(postId)) return fail(res, 400, 'Invalid post');
+    const ref = db.doc(`users/${req.uid}/saved_posts/${postId}`);
+    if (req.body.saved === false) await ref.delete();
+    else {
+      const p = await db.doc(`posts/${postId}`).get();
+      if (!p.exists) return fail(res, 404, 'Post not found');
+      await ref.set({ savedAt: nowMs() });
+    }
+    res.json({ ok: true });
+  } catch (e) { console.error('saved toggle', e.message); fail(res, 500, 'Could not update saved posts'); }
+});
+
+app.get('/api/feed/for-you', feedLimit, auth, async (req, res) => {
+  try {
+    const [cands, prof, followed] = await Promise.all([feedCandidates('posts'), loadProfile(req.uid), followedSet(req.uid)]);
+    const skip = parseExclude(req.query.exclude); const t = nowMs();
+    const cats = prof.scores || {}, tags = prof.tags || {}, authors = prof.authors || {};
+    const scored = cands.filter((p) => !skip.has(p.id) && p.authorId !== req.uid).map((p) => {
+      const ageH = Math.max(0, (t - p.ts) / 3600000);
+      const rel = Math.min(cats[p.cat] || 0, 80) + Math.min(p.tags.reduce((s, k) => s + (tags[k] || 0), 0), 40) * 0.8 + Math.min(authors[interestKey(p.authorId)] || 0, 100) * 0.4;
+      const vel = Math.min(((p.likes * 1.5 + p.comments * 2) / Math.pow(ageH + 2, 1.5)) * 20, 40);
+      const rec = 40 * Math.exp(-ageH / 48);
+      const fol = followed.has(p.authorId) || (p.pageId && followed.has(p.pageId)) ? 22 : 0;   // people and pages I follow come first
+      return { id: p.id, authorId: p.authorId, score: Math.round((rel + vel + rec + fol - p.penalty + Math.random() * 8) * 10) / 10 };
+    });
+    countMetric({ feedLoads: 1 });
+    res.json({ items: pickDiverse(scored, 30, 2, (s) => s.authorId).map((s) => ({ id: s.id, score: s.score })) });
+  } catch (e) { console.error('feed', e.message); fail(res, 500, 'failed'); }
+});
+// Home tabs other than For You, cut from the latest 400 posts so the phone does not need to have loaded them first.
+//  following = newest posts from the people/pages I follow (?authors=), popular = most liked and commented lately, pages = newest page posts.
+app.get('/api/feed/tab', feedLimit, auth, async (req, res) => {
+  try {
+    const tab = String(req.query.tab || ''); const t = nowMs();
+    const all = await recentPosts();
+    let list;
+    if (tab === 'following') {
+      const who = new Set(String(req.query.authors || '').split(',').map((x) => x.trim()).filter((x) => okId(x)).slice(0, 150));
+      list = all.filter((p) => who.has(p.authorId) || (p.pageId && who.has(p.pageId))).sort((a, b) => b.ts - a.ts).slice(0, 40);
+    } else if (tab === 'popular') {
+      const pop = (p) => (p.likes * 1.5 + p.comments * 2) / Math.pow(Math.max(0, (t - p.ts) / 3600000) + 12, 1.2);
+      list = all.filter((p) => t - p.ts < 14 * 86400000 && p.likes + p.comments > 0).sort((a, b) => pop(b) - pop(a)).slice(0, 30);
+    } else if (tab === 'pages') {
+      list = all.filter((p) => p.isPage).sort((a, b) => b.ts - a.ts).slice(0, 40);
+    } else if (tab === 'topic') {
+      const k = interestKey(req.query.t), kind = req.query.kind === 'tag' ? 'tag' : 'topic';
+      if (!k) return fail(res, 400, 'bad topic');
+      const sc = (p) => (1 + p.likes * 1.5 + p.comments * 2) / Math.pow(Math.max(0, (t - p.ts) / 3600000) + 6, 1.2);
+      list = all.filter((p) => (kind === 'tag' ? p.hashtags.includes(k) : p.cat === k)).sort((a, b) => sc(b) - sc(a)).slice(0, 40);
+    } else return fail(res, 400, 'bad tab');
+    countMetric({ tabFeedLoads: 1 });
+    res.json({ items: list.map((p) => ({ id: p.id, score: p.ts })) });
+  } catch (e) { console.error('feed tab', e.message); fail(res, 500, 'failed'); }
+});
+// Trending now: hashtags and topics that several different people posted about in the last 3 days, weighted by likes and comments.
+app.get('/api/trending', feedLimit, auth, async (req, res) => {
+  try {
+    const all = await recentPosts(); const t = nowMs(); const agg = {};
+    for (const p of all) {
+      const ageD = (t - p.ts) / 86400000; if (ageD > 3) continue;
+      const w = (1 + p.likes * 1.5 + p.comments * 2) / (ageD + 1);
+      const keys = p.hashtags.map((h) => ['tag', h]);
+      if (p.cat && !['general_community', 'marketplace'].includes(p.cat)) keys.push(['topic', p.cat]);
+      for (const [kind, key] of keys) {
+        const a = agg[`${kind}:${key}`] || (agg[`${kind}:${key}`] = { kind, key, score: 0, posts: 0, authors: new Set() });
+        a.score += w; a.posts++; a.authors.add(p.authorId);
+      }
+    }
+    // two or more different people, so one person repeating a tag cannot make it "trend"
+    const items = Object.values(agg).filter((a) => a.posts >= 2 && a.authors.size >= 2)
+      .sort((a, b) => b.score * (b.kind === 'tag' ? 1.3 : 1) - a.score * (a.kind === 'tag' ? 1.3 : 1)).slice(0, 10)
+      .map((a) => ({ kind: a.kind, key: a.key, posts: a.posts }));
+    res.json({ items });
+  } catch (e) { console.error('trending', e.message); fail(res, 500, 'failed'); }
+});
+// ---------------------------------------------------------------
+// COMMENTS and REPLIES: written by the server, so they are checked, counted once, and the people being answered are told.
+// posts/{postId}/comments/{id}: { authorId, authorName, authorAvatar, content, timestamp, parentId (the top comment of the thread, '' for a top
+// comment), replyToId / replyToName (the person answered), likesCount, repliesCount }. Likes live in comments/{id}/likes/{uid}.
+// ---------------------------------------------------------------
+const commentLimit = rateLimit({ windowMs: 60_000, limit: 20, standardHeaders: true, legacyHeaders: false, keyGenerator: userKey });
+const commentLikeLimit = rateLimit({ windowMs: 60_000, limit: 60, standardHeaders: true, legacyHeaders: false, keyGenerator: userKey });
+app.post('/api/comments', commentLimit, auth, async (req, res) => {
+  try {
+    const b = req.body || {};
+    const postId = String(b.postId || ''), text = clip(b.text, 1000), parentId = b.parentId ? String(b.parentId) : '';
+    let id = String(b.id || ''); if (!/^comment_[A-Za-z0-9_\-]{6,80}$/.test(id)) id = `comment_${nowMs()}_${crypto.randomUUID().slice(0, 8)}`;
+    if (!okId(postId) || !text) return fail(res, 400, 'write something first');
+    if (parentId && !okId(parentId)) return fail(res, 400, 'that reply is not valid');
+    if ((text.match(/https?:\/\//gi) || []).length > 2) return fail(res, 400, 'too many links in one comment');
+    const meSnap = await db.doc(`users/${req.uid}`).get(); const me = meSnap.data() || {};
+    if (me.banned === true) return fail(res, 403, 'this account cannot comment');
+    const name = clip(me.fullName || me.displayName || me.username || 'Salog Member', 60);
+    const av = String(me.profilePicUrl || me.avatarUrl || ''), avatar = av.length > 2000 || av.startsWith('data:') ? '' : av;
+
+    // Commenting "as" a Page: only trusted once we confirm the real signed-in person (req.uid) is on
+    // that page's team - never the client's say-so. Mirrors isPageTeamMember in firestore.rules and
+    // the pageRole() helper used for page management below.
+    let pageAttr = { authorPageId: '', authorPageName: '', authorPageAvatar: '' };
+    const pageId = b.pageId ? String(b.pageId) : '';
+    if (pageId) {
+      if (!okId(pageId)) return fail(res, 400, 'bad page');
+      const pgSnap = await db.doc(`pages/${pageId}`).get();
+      if (!pgSnap.exists || !pageRole(pgSnap.data(), req.uid)) return fail(res, 403, 'you do not run that page');
+      const pg = pgSnap.data();
+      pageAttr = { authorPageId: pageId, authorPageName: clip(pg.name || '', 80), authorPageAvatar: String(pg.avatarUrl || '') };
+    }
+    const displayName = pageAttr.authorPageName || name;
+
+    const postRef = db.doc(`posts/${postId}`), cRef = postRef.collection('comments').doc(id);
+    const out = await db.runTransaction(async (tx) => {
+      const pRef = parentId ? postRef.collection('comments').doc(parentId) : null;
+      const [post, existing, parent] = await Promise.all([tx.get(postRef), tx.get(cRef), pRef ? tx.get(pRef) : null]);   // all reads first
+      if (!post.exists) return { err: 'this post is no longer there' };
+      if (existing.exists) return { comment: existing.data(), dup: true };      // the same comment sent twice
+      let rootId = '', replyToId = '', replyToName = '', rootRef = null;
+      if (parent) {
+        if (!parent.exists) return { err: 'the comment you answered is no longer there' };
+        const pd = parent.data();
+        rootId = pd.parentId || parentId; replyToId = pd.authorId || ''; replyToName = pd.authorPageName || pd.authorName || '';
+        rootRef = pd.parentId ? postRef.collection('comments').doc(rootId) : pRef;
+        if (pd.parentId && !(await tx.get(rootRef)).exists) { rootRef = null; }
+      }
+      const comment = { id, postId, authorId: req.uid, authorName: name, authorAvatar: avatar, ...pageAttr, content: text, timestamp: nowMs(), parentId: rootId, replyToId, replyToName, likesCount: 0, repliesCount: 0 };
+      tx.set(cRef, comment);
+      tx.update(postRef, { commentsCount: FieldValue.increment(1) });
+      if (rootRef) tx.update(rootRef, { repliesCount: FieldValue.increment(1) });
+      return { comment, postAuthor: String(post.data().authorId || ''), replyToId };
+    });
+    if (out.err) return fail(res, 404, out.err);
+    if (!out.dup) {
+      countMetric({ commentsCreated: 1, repliesCreated: out.comment.parentId ? 1 : 0 });
+      const body = clip(text, 120);
+      if (out.replyToId && out.replyToId !== req.uid) notifyUser(out.replyToId, { title: `${displayName} replied to you`, body, extra: { type: 'social', kind: 'REPLY', post_id: postId } });
+      if (out.postAuthor && out.postAuthor !== req.uid && out.postAuthor !== out.replyToId) notifyUser(out.postAuthor, { title: `${displayName} commented on your post`, body, extra: { type: 'social', kind: 'COMMENT', post_id: postId } });
+    }
+    res.json({ ok: true, comment: out.comment });
+  } catch (e) { console.error('comment', e.message); fail(res, 500, 'could not send the comment'); }
+});
+// Like or unlike one comment (one like per person; the count is kept by the server).
+app.post('/api/comments/like', commentLikeLimit, auth, async (req, res) => {
+  try {
+    const b = req.body || {};
+    const postId = String(b.postId || ''), commentId = String(b.commentId || ''), like = b.like !== false;
+    if (!okId(postId) || !okId(commentId)) return fail(res, 400, 'bad comment');
+    const cRef = db.doc(`posts/${postId}/comments/${commentId}`), lRef = cRef.collection('likes').doc(req.uid);
+
+    // Same "as a Page" overlay as the comment's own author fields (see /api/comments above): the
+    // like doc stays keyed by req.uid, only the displayed name/avatar on it changes, and only once
+    // pageRole() confirms the real signed-in person actually runs that page.
+    let name = '', avatar = '', isPage = false, pageId = '';
+    if (like) {
+      const pid = b.pageId ? String(b.pageId) : '';
+      if (pid) {
+        if (!okId(pid)) return fail(res, 400, 'bad page');
+        const pgSnap = await db.doc(`pages/${pid}`).get();
+        if (!pgSnap.exists || !pageRole(pgSnap.data(), req.uid)) return fail(res, 403, 'you do not run that page');
+        const pg = pgSnap.data();
+        isPage = true; pageId = pid; name = clip(pg.name || '', 80); avatar = String(pg.avatarUrl || '');
+      } else {
+        const meSnap = await db.doc(`users/${req.uid}`).get(); const me = meSnap.data() || {};
+        name = clip(me.fullName || me.displayName || me.username || 'Salog Member', 60);
+        const av = String(me.profilePicUrl || me.avatarUrl || ''); avatar = av.length > 2000 || av.startsWith('data:') ? '' : av;
+      }
+    }
+
+    const count = await db.runTransaction(async (tx) => {
+      const [c, l] = await Promise.all([tx.get(cRef), tx.get(lRef)]);
+      if (!c.exists) return null;
+      const cur = Math.max(0, Number(c.data().likesCount) || 0);
+      if (l.exists === like) return cur;
+      const next = Math.max(0, cur + (like ? 1 : -1));
+      if (like) tx.set(lRef, { at: nowMs(), isPage, pageId, name, avatar }); else tx.delete(lRef);
+      tx.update(cRef, { likesCount: next });
+      return next;
+    });
+    if (count === null) return fail(res, 404, 'comment not found');
+    res.json({ ok: true, likesCount: count });
+  } catch (e) { console.error('comment like', e.message); fail(res, 500, 'failed'); }
+});
+
+// ---------------------------------------------------------------
+// FOLLOWS: the server keeps who follows whom (users/{me}/following/{target} and users/{target}/followers/{me}), so follows survive a
+// reinstall or a new phone and followers counts are real. Works for people and for pages.
+// ---------------------------------------------------------------
+const followSyncLimit = rateLimit({ windowMs: 60_000, limit: 30, standardHeaders: true, legacyHeaders: false, keyGenerator: userKey });
+async function applyFollow(uid, target, follow) {
+  if (!okId(target) || target === uid) return false;
+  let coll = 'users';
+  if (!(await db.doc(`users/${target}`).get()).exists) {
+    if (!(await db.doc(`pages/${target}`).get()).exists) return false;
+    coll = 'pages';
+  }
+  const fRef = db.doc(`users/${uid}/following/${target}`), tRef = db.doc(`${coll}/${target}`), meRef = db.doc(`users/${uid}`);
+  const fwRef = coll === 'users' ? db.doc(`users/${target}/followers/${uid}`) : null;
+  await db.runTransaction(async (tx) => {
+    const [cur, t, me] = await Promise.all([tx.get(fRef), tx.get(tRef), tx.get(meRef)]);   // all reads before any write
+    if (cur.exists === follow) return;
+    const d = follow ? 1 : -1;
+    if (follow) { tx.set(fRef, { at: nowMs(), kind: coll === 'users' ? 'user' : 'page' }); if (fwRef) tx.set(fwRef, { at: nowMs() }); }
+    else { tx.delete(fRef); if (fwRef) tx.delete(fwRef); }
+    tx.set(tRef, { followersCount: Math.max(0, (Number(t.data() && t.data().followersCount) || 0) + d) }, { merge: true });
+    if (me.exists) tx.set(meRef, { followingCount: Math.max(0, (Number(me.data().followingCount) || 0) + d) }, { merge: true });
+  });
+  return true;
+}
+// Body: { add: [ids], remove: [ids] } (up to 200 each). Returns everything this person follows (so a new phone gets it back).
+app.post('/api/follows/sync', followSyncLimit, auth, async (req, res) => {
+  try {
+    const clean = (a) => [...new Set((Array.isArray(a) ? a : []).map(String).filter(okId))].slice(0, 200);
+    const add = clean(req.body && req.body.add), remove = clean(req.body && req.body.remove);
+    for (let i = 0; i < remove.length; i += 10) await Promise.all(remove.slice(i, i + 10).map((id) => applyFollow(req.uid, id, false).catch(() => false)));
+    for (let i = 0; i < add.length; i += 10) await Promise.all(add.slice(i, i + 10).map((id) => applyFollow(req.uid, id, true).catch(() => false)));
+    const snap = await db.collection(`users/${req.uid}/following`).select().limit(3000).get();
+    res.json({ ids: snap.docs.map((d) => d.id) });
+  } catch (e) { console.error('follows sync', e.message); fail(res, 500, 'failed'); }
+});
+// Suggested people: active writers ranked for this person (shared interests, people whose posts they already engage with,
+// popularity this fortnight, freshness). People already followed (?exclude=) and the person themselves are left out.
+app.get('/api/feed/people', feedLimit, auth, async (req, res) => {
+  try {
+    const [cands, prof] = await Promise.all([feedCandidates('recent'), loadProfile(req.uid)]);
+    const skip = parseExclude(req.query.exclude); const t = nowMs();
+    const cats = prof.scores || {}, tags = prof.tags || {}, authors = prof.authors || {};
+    const agg = {};
+    for (const p of cands) {
+      if (!p.authorId || p.authorId === req.uid || skip.has(p.authorId) || p.isPage) continue;
+      const ageD = (t - p.ts) / 86400000; if (ageD > 14) continue;
+      const a = agg[p.authorId] || (agg[p.authorId] = { id: p.authorId, posts: 0, rel: 0, eng: 0, lastAge: 99, pen: 0, topCat: '', topRel: 0 });
+      const catRel = Math.min(cats[p.cat] || 0, 80);
+      a.posts++; a.rel += catRel + Math.min(p.tags.reduce((x, k) => x + (tags[k] || 0), 0), 40) * 0.8;
+      a.eng += p.likes * 1.5 + p.comments * 2; a.pen += p.penalty; a.lastAge = Math.min(a.lastAge, ageD);
+      if (catRel > a.topRel) { a.topRel = catRel; a.topCat = p.cat; }
+    }
+    const ranked = Object.values(agg).filter((a) => a.pen / a.posts < 25).map((a) => {
+      const relAvg = Math.min(a.rel / a.posts, 100);
+      const score = relAvg * 0.6 + Math.min(Math.log2(1 + a.eng) * 6, 30) + Math.min(a.posts, 5) * 3 + 20 * Math.exp(-a.lastAge / 5)
+        + Math.min(authors[interestKey(a.id)] || 0, 100) * 0.5 - a.pen / a.posts + Math.random() * 5;
+      return { ...a, score };
+    }).sort((x, y) => y.score - x.score).slice(0, 30);
+    const snaps = ranked.length ? await db.getAll(...ranked.map((a) => db.doc(`users/${a.id}`)), { fieldMask: ['fullName', 'displayName', 'username', 'profilePicUrl', 'avatarUrl', 'bio', 'isVerified', 'banned', 'followersCount'] }) : [];
+    const byId = {}; for (const d of snaps) if (d.exists) byId[d.id] = d.data();
+    const items = [];
+    for (const a of ranked) {
+      const u = byId[a.id]; if (!u || u.banned === true) continue;
+      const avatar = String(u.profilePicUrl || u.avatarUrl || '');
+      const why = a.topRel >= 10 ? `Posts about ${String(a.topCat).replace(/_/g, ' ')}` : (a.eng >= 10 ? 'Popular this week' : 'Active this week');
+      items.push({ id: a.id, name: clip(u.fullName || u.displayName || 'Salog Member', 60), username: clip(u.username || '', 30), avatar: avatar.length > 2000 || avatar.startsWith('data:') ? '' : avatar,
+        bio: clip(u.bio, 160), verified: u.isVerified === true, followers: Math.max(0, Number(u.followersCount) || 0), why, score: Math.round(a.score * 10) / 10 });
+      if (items.length >= 20) break;
+    }
+    countMetric({ peopleFeedLoads: 1 });
+    res.json({ items });
+  } catch (e) { console.error('feed people', e.message); fail(res, 500, 'failed'); }
+});
+// Videos tab: ranked for this person from the latest 400 posts, so the phone does not need to have loaded them first.
+// ?exclude = videos already watched; ?authors = only these people (the "Following" tab).
+app.get('/api/feed/videos', feedLimit, auth, async (req, res) => {
+  try {
+    const [cands, prof] = await Promise.all([feedCandidates('videos'), loadProfile(req.uid)]);
+    const skip = parseExclude(req.query.exclude); const t = nowMs();
+    const only = new Set(String(req.query.authors || '').split(',').map((x) => x.trim()).filter((x) => okId(x)).slice(0, 100));
+    const following = req.query.authors !== undefined;   // the Following tab: only these people (an empty list means no videos, never everyone's)
+    const cats = prof.scores || {}, tags = prof.tags || {}, authors = prof.authors || {};
+    const vcfg = await getSettings();
+    const score = (p) => {
+      const ageH = Math.max(0, (t - p.ts) / 3600000);
+      const rel = Math.min(cats[p.cat] || 0, 80) + Math.min(p.tags.reduce((s, k) => s + (tags[k] || 0), 0), 40) * 0.8 + Math.min(authors[interestKey(p.authorId)] || 0, 100) * 0.4;
+      const vel = Math.min(((p.likes * 1.5 + p.comments * 2) / Math.pow(ageH + 2, 1.5)) * 20, 40);
+      const rec = vcfg.videoRecencyWeight * Math.exp(-ageH / 72);
+      // my own videos are not hidden (a small app would have nothing left to show), they just rank lower
+      return following ? p.ts : Math.round((rel + vel + rec - p.penalty - (p.authorId === req.uid ? 25 : 0) + Math.random() * vcfg.videoRandomness) * 10) / 10;
+    };
+    const base = cands.filter((p) => !following || only.has(p.authorId) || (p.pageId && only.has(p.pageId)));
+    const fresh = base.filter((p) => !skip.has(p.id)).map((p) => ({ id: p.id, authorId: p.authorId, score: score(p) }));
+    let items = pickDiverse(fresh, 20, following ? 20 : 2, (s) => s.authorId);
+    if (!following && items.length < 12) {   // few writers: fill up by score instead of leaving the phone to show them in time order
+      const used = new Set(items.map((i) => i.id));
+      items = items.concat(fresh.filter((f) => !used.has(f.id)).sort((a, b) => b.score - a.score).slice(0, 12 - items.length));
+    }
+    let recycled = false;
+    if (items.length < 8 && skip.size) {     // watched everything new: show favourites again instead of an empty screen
+      const used = new Set(items.map((i) => i.id));
+      const again = base.filter((p) => skip.has(p.id) && !used.has(p.id)).map((p) => ({ id: p.id, authorId: p.authorId, score: score(p) }));
+      items = items.concat(pickDiverse(again, 12, following ? 12 : 2, (s) => s.authorId));
+      recycled = true;
+    }
+    countMetric({ videoFeedLoads: 1 });
+    res.json({ items: items.map((s) => ({ id: s.id, score: s.score })), recycled });
+  } catch (e) { console.error('feed videos', e.message); fail(res, 500, 'failed'); }
+});
+app.get('/api/feed/products', feedLimit, auth, async (req, res) => {
+  try {
+    const [cands, prof] = await Promise.all([feedCandidates('products'), loadProfile(req.uid)]);
+    const skip = parseExclude(req.query.exclude); const t = nowMs();
+    const cats = prof.productCats || {}, authors = prof.authors || {};
+    const scored = cands.filter((p) => p.stock > 0 && p.isActive && !skip.has(p.id) && p.sellerId !== req.uid).map((p) => {
+      const ageD = Math.max(0, (t - p.ts) / 86400000);
+      const rel = Math.min(cats[p.cat] || 0, 80) + Math.min(authors[interestKey(p.sellerId)] || 0, 100) * 0.3;
+      const quality = Math.min(p.rating, 5) * 4 + Math.min(Math.log2(1 + p.sold) * 4, 20);
+      return { id: p.id, sellerId: p.sellerId, score: Math.round((rel + quality + 20 * Math.exp(-ageD / 14) + Math.random() * 6) * 10) / 10 };
+    });
+    countMetric({ productFeedLoads: 1 });
+    res.json({ items: pickDiverse(scored, 40, 3, (s) => s.sellerId).map((s) => ({ id: s.id, score: s.score })) });
+  } catch (e) { console.error('feed products', e.message); fail(res, 500, 'failed'); }
+});
+// "Similar items": same category and a near price, best rated and best selling first.
+app.get('/api/products/:id/similar', feedLimit, auth, async (req, res) => {
+  if (!okId(req.params.id)) return fail(res, 400, 'bad id');
+  try {
+    const cands = await feedCandidates('products');
+    const me = cands.find((p) => p.id === req.params.id);
+    if (!me) return res.json({ items: [] });
+    const items = cands.filter((p) => p.id !== me.id && p.stock > 0 && p.isActive && p.cat === me.cat)
+      .map((p) => {
+        const ratio = me.price > 0 && p.price > 0 ? Math.max(p.price, me.price) / Math.min(p.price, me.price) : 3;
+        const sameSeller = p.sellerId === me.sellerId ? 6 : 0;
+        return { id: p.id, score: Math.round((30 - Math.min(ratio, 6) * 5 + Math.min(p.rating, 5) * 3 + Math.min(Math.log2(1 + p.sold) * 3, 12) + sameSeller) * 10) / 10 };
+      }).sort((a, b) => b.score - a.score).slice(0, 12);
+    res.json({ items });
+  } catch (e) { console.error('similar', e.message); fail(res, 500, 'failed'); }
+});
+
+// ---------------------------------------------------------------
+// CUSTOMER SUPPORT: a person writes to Salog; Salog support answers from the admin page. All access goes through the server.
+// support_tickets/{id} + support_tickets/{id}/messages/{id}
+// ---------------------------------------------------------------
+const SUPPORT_TOPICS = ['Order problem', 'Payment or refund', 'My account', 'Report a bug', 'Other'];
+const supportReadLimit = rateLimit({ windowMs: 60_000, limit: 40, standardHeaders: true, legacyHeaders: false, keyGenerator: userKey });
+const ticketView = (t) => ({
+  id: t.id, topic: t.topic || '', status: t.status, orderId: t.orderId || '', createdAt: t.createdAt || 0,
+  lastMessageAt: t.lastMessageAt || 0, lastMessageRole: t.lastMessageRole || '', lastMessageText: t.lastMessageText || '',
+  userId: t.userId || '', userName: t.userName || '',
+});
+const ticketMessages = async (id, limit = 300) => (await db.collection(`support_tickets/${id}/messages`).orderBy('at').limit(limit).get())
+  .docs.map((x) => { const m = x.data(); return { id: m.id, role: m.senderRole, text: m.text || '', urls: m.urls || [], at: m.at || 0 }; });
+async function addTicketMessage(ticketId, { uid, role, text, urls }) {
+  const id = crypto.randomUUID(); const t = nowMs();
+  await db.doc(`support_tickets/${ticketId}/messages/${id}`).set({ id, senderId: uid, senderRole: role, text, urls, at: t });
+  await db.doc(`support_tickets/${ticketId}`).set({ lastMessageAt: t, lastMessageRole: role, lastMessageText: clip(text, 140), updatedAt: t, status: 'OPEN' }, { merge: true });
+}
+
+app.post('/api/support/tickets', strictLimit, auth, async (req, res) => {
+  const text = clip(req.body.text, 2000);
+  if (text.length < 5) return fail(res, 400, 'please describe the problem');
+  const topic = SUPPORT_TOPICS.includes(req.body.topic) ? req.body.topic : 'Other';
+  try {
+    const open = await db.collection('support_tickets').where('userId', '==', req.uid).where('status', '==', 'OPEN').limit(6).get();
+    if (open.size >= 5) throw new Error('You already have 5 open requests. Wait for a reply before sending more.');
+    let orderId = clip(req.body.orderId, 80);
+    if (orderId) {                                                    // only link an order the person is part of
+      const o = (await db.doc(`orders/${orderId}`).get()).data();
+      if (!o || (o.buyerId !== req.uid && o.sellerId !== req.uid)) orderId = '';
+    }
+    const u = (await db.doc(`users/${req.uid}`).get()).data() || {};
+    const id = crypto.randomUUID(); const t = nowMs();
+    await db.doc(`support_tickets/${id}`).set({ id, userId: req.uid, userName: clip(u.name || u.username || '', 80), topic, orderId, status: 'OPEN', createdAt: t, updatedAt: t, lastMessageAt: t, lastMessageRole: 'USER', lastMessageText: clip(text, 140) });
+    const mid = crypto.randomUUID();
+    await db.doc(`support_tickets/${id}/messages/${mid}`).set({ id: mid, senderId: req.uid, senderRole: 'USER', text, urls: cleanEvidenceUrls(req.body.evidenceUrls, req.uid), at: t });
+    res.json({ ok: true, id });
+  } catch (e) { fail(res, 400, e.message); }
+});
+
+app.get('/api/support/tickets', supportReadLimit, auth, async (req, res) => {
+  const snap = await db.collection('support_tickets').where('userId', '==', req.uid).limit(50).get();
+  res.json({ tickets: snap.docs.map((x) => ticketView(x.data())).sort((a, b) => b.lastMessageAt - a.lastMessageAt) });
+});
+
+app.get('/api/support/tickets/:id', supportReadLimit, auth, async (req, res) => {
+  const t = (await db.doc(`support_tickets/${req.params.id}`).get()).data();
+  if (!t || t.userId !== req.uid) return fail(res, 404, 'not found');
+  res.json({ ticket: ticketView(t), messages: await ticketMessages(req.params.id) });
+});
+
+app.post('/api/support/tickets/:id/message', strictLimit, auth, async (req, res) => {
+  const text = clip(req.body.text, 2000);
+  if (text.length < 2) return fail(res, 400, 'write a message first');
+  try {
+    const t = (await db.doc(`support_tickets/${req.params.id}`).get()).data();
+    if (!t || t.userId !== req.uid) throw new Error('forbidden');
+    await addTicketMessage(req.params.id, { uid: req.uid, role: 'USER', text, urls: cleanEvidenceUrls(req.body.evidenceUrls, req.uid) });
+    res.json({ ok: true });
+  } catch (e) { fail(res, 400, e.message); }
+});
+
+// The buyer / seller read the dispute thread through the server (no dependence on database read rules).
+const disputeReadLimit = rateLimit({ windowMs: 60_000, limit: 40, standardHeaders: true, legacyHeaders: false, keyGenerator: userKey });
+app.get('/api/orders/:id/dispute', disputeReadLimit, auth, async (req, res) => {
+  const dRef = db.doc(`disputes/${req.params.id}`);
+  const d = (await dRef.get()).data();
+  if (!d || (d.buyerId !== req.uid && d.sellerId !== req.uid)) return fail(res, 404, 'not found');
+  const ms = await dRef.collection('messages').orderBy('at').limit(200).get();
+  res.json({
+    status: d.status, reason: d.reason || '', evidenceUrls: d.evidenceUrls || [], resolutionNote: d.resolutionNote || '',
+    messages: ms.docs.map((x) => { const m = x.data(); return { id: m.id, role: m.senderRole, text: m.text || '', urls: m.urls || [], at: m.at || 0 }; }),
+  });
+});
+
+app.post('/api/orders/:id/dispute/message', strictLimit, auth, async (req, res) => {
+  const text = clip(req.body.text, 2000);
+  if (text.length < 2) return fail(res, 400, 'write a message first');
+  try {
+    const o = (await db.doc(`orders/${req.params.id}`).get()).data();
+    if (!o) throw new Error('forbidden');
+    const role = o.buyerId === req.uid ? 'BUYER' : o.sellerId === req.uid ? 'SELLER' : null;
+    if (!role) throw new Error('forbidden');
+    await addDisputeMessage(req.params.id, { uid: req.uid, role, name: role === 'BUYER' ? o.buyerName : o.sellerName, text, urls: cleanEvidenceUrls(req.body.evidenceUrls, req.uid) });
+    res.json({ ok: true });
+  } catch (e) { fail(res, 400, e.message); }
+});
+
+// ---------------------------------------------------------------
+// 5. CANCEL / DECLINE before acceptance (buyer or seller) + Paystack refund
+// ---------------------------------------------------------------
+async function refundOrder(orderId, paystackReference) {
+  const r = await paystack('POST', '/refund', { transaction: paystackReference });
+  // "refund.processed" webhook flips REFUND_PENDING -> REFUNDED if it is asynchronous
+  await db.doc(`orders/${orderId}`).update({ escrowStatus: r.ok ? 'REFUNDED' : 'REFUND_PENDING', updatedAt: nowMs() });
+  return r.ok;
+}
+
+// uid = the buyer/seller asking; uid === null means the system (auto-cancel after the seller stays silent).
+async function cancelOrder(orderId, uid, { unshipped = false } = {}) {
+  const oRef = db.doc(`orders/${orderId}`);
+  let order;
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(oRef);
+    const o = snap.data();
+    if (!o) throw new Error('forbidden');
+    if (uid !== null && o.buyerId !== uid && o.sellerId !== uid) {
+      // Not the buyer and not the literal seller - still fine if uid is an ADMIN of the order's
+      // Page (same check as /accept above: an admin can now run Sell/Orders for a Page too, see
+      // canManagePageBusiness in MainApp.kt). o.sellerId is always the Page's own OWNER (see the
+      // /products create rule in firestore.rules), so the owner already passed above.
+      let authorized = false;
+      if (o.isPageShop && o.pageId) {
+        const pgSnap = await tx.get(db.doc(`pages/${o.pageId}`));
+        if (pgSnap.exists && pageRole(pgSnap.data(), uid) === 'ADMIN') authorized = true;
+      }
+      if (!authorized) throw new Error('forbidden');
+    }
+    const okStatus = o.status === 'PAID_PENDING_ACCEPTANCE' || (unshipped && o.status === 'ACCEPTED');
+    if (!okStatus || o.escrowStatus !== 'LOCKED') throw new Error('invalid state');
+    await restoreOrderStock(tx, o);
+    const t = nowMs();
+    tx.update(oRef, { status: 'CANCELLED', escrowStatus: 'REFUND_PENDING', cancelledAt: t, updatedAt: t });
+    const byBuyer = uid !== null && o.buyerId === uid;
+    timelineEntry(tx, orderId, {
+      status: 'CANCELLED', escrowStatus: 'REFUND_PENDING',
+      title: uid === null ? (unshipped ? 'Order cancelled: the seller did not ship in time' : 'Order cancelled: the seller did not respond in 48 hours')
+        : byBuyer ? 'Order cancelled by buyer' : 'Order declined by seller',
+      description: 'A full refund has been requested.',
+      actorName: uid === null ? 'Salog Buyer Protection' : byBuyer ? 'Buyer' : 'Seller',
+      actorRole: uid === null ? 'ESCROW_VAULT' : byBuyer ? 'BUYER' : 'SELLER',
+    });
+    order = o;
+  });
+  const cancelBody = (who) => who === order.buyerId
+    ? `Your order for ${order.productTitle} was cancelled. A full refund has been requested.`
+    : `The order for ${order.productTitle} was cancelled.`;
+  for (const who of new Set([order.buyerId, order.sellerId])) {
+    if (uid !== null && who === uid) continue;                       // the person who pressed the button already knows
+    notifyUser(who, { title: 'Order cancelled', body: cancelBody(who), orderId, status: 'CANCELLED', escrowStatus: 'REFUND_PENDING', productTitle: order.productTitle });
+  }
+  return refundOrder(orderId, order.paystackReference);
+}
+
+app.post('/api/orders/:id/cancel', auth, async (req, res) => {
+  try {
+    const refunded = await cancelOrder(req.params.id, req.uid);
+    res.json({ ok: true, refunded });
+  } catch (e) { fail(res, 400, e.message); }
+});
+
+// Seller accepts a (possibly multi-item) order. For a cart order (itemsJson not empty) the seller may first
+// remove items they can no longer fulfil (removeProductIds): that item's share is refunded to the buyer at
+// once, its stock is restored, and the order continues with whatever remains — never partially accepted
+// without the buyer being made whole for what was removed. A legacy single-item order has nothing to review,
+// so it is accepted exactly as before. If every item is removed, the whole order is cancelled and refunded.
+app.post('/api/orders/:id/accept', strictLimit, auth, async (req, res) => {
+  const removeIds = Array.isArray(req.body.removeProductIds)
+    ? req.body.removeProductIds.filter((x) => typeof x === 'string').slice(0, MAX_CART_ITEMS) : [];
+  const oRef = db.doc(`orders/${req.params.id}`);
+  let result, payRef;
+  try {
+    await db.runTransaction(async (tx) => {
+      const snap = await tx.get(oRef);
+      if (!snap.exists) throw new Error('order not found');
+      const o = snap.data();
+      if (o.sellerId !== req.uid) {
+        // Not the literal seller - still fine if req.uid is an ADMIN of the Page this order
+        // belongs to (an admin can now run Sell/Orders for a Page too, see
+        // canManagePageBusiness in MainApp.kt). o.sellerId is always the Page's own OWNER (see
+        // the /products create rule in firestore.rules), so the owner already passed above and
+        // never reaches this branch - only a team member needs it.
+        let authorized = false;
+        if (o.isPageShop && o.pageId) {
+          const pgSnap = await tx.get(db.doc(`pages/${o.pageId}`));
+          if (pgSnap.exists && pageRole(pgSnap.data(), req.uid) === 'ADMIN') authorized = true;
+        }
+        if (!authorized) throw new Error('forbidden');
+      }
+      payRef = o.paystackReference || req.params.id;
+      // A retry (lost connection, double tap) must not look like a failure: if this order is already
+      // accepted, confirm success instead of rejecting a second, harmless call.
+      if (o.status === 'ACCEPTED') {
+        result = { ok: true, cancelled: false, removedCount: 0, refundKobo: 0, title: o.productTitle, alreadyAccepted: true };
+        return;
+      }
+      if (o.status !== 'PAID_PENDING_ACCEPTANCE' || o.escrowStatus !== 'LOCKED') throw new Error('this order can no longer be accepted');
+      let items = null;
+      try { const parsed = JSON.parse(o.itemsJson || '[]'); if (Array.isArray(parsed) && parsed.length) items = parsed; } catch (_) { /* legacy order */ }
+
+      const t = nowMs();
+      if (!items || !removeIds.length) {
+        tx.update(oRef, { status: 'ACCEPTED', acceptedAt: t, updatedAt: t });
+        timelineEntry(tx, req.params.id, { status: 'ACCEPTED', escrowStatus: 'LOCKED', title: 'Seller accepted the order', actorName: 'Seller', actorRole: 'SELLER' });
+        result = { ok: true, cancelled: false, removedCount: 0, refundKobo: 0, title: o.productTitle };
+        return;
+      }
+
+      // A removeId may be a plain productId (removes every line of that product, old behaviour -
+      // what today's client sends) or "productId|variant" (removes just that one variant's line,
+      // for when the client is updated to target a specific Size/Color line precisely).
+      const isRemoved = (it) => removeIds.includes(it.productId) || removeIds.includes(`${it.productId}|${it.variant || ''}`);
+      const removed = items.filter(isRemoved);
+      const keep = items.filter((it) => !isRemoved(it));
+      if (!removed.length) {
+        tx.update(oRef, { status: 'ACCEPTED', acceptedAt: t, updatedAt: t });
+        timelineEntry(tx, req.params.id, { status: 'ACCEPTED', escrowStatus: 'LOCKED', title: 'Seller accepted the order', actorName: 'Seller', actorRole: 'SELLER' });
+        result = { ok: true, cancelled: false, removedCount: 0, refundKobo: 0, title: o.productTitle };
+        return;
+      }
+
+      // Give back the removed items' stock (each by its own productId/quantity/variant).
+      await restoreOrderStock(tx, { itemsJson: JSON.stringify(removed) });
+      const refundKobo = Math.round(removed.reduce((s, it) => s + it.subtotalNgn + it.deliveryFeeNgn + it.escrowFeeNgn, 0) * 100);
+
+      if (!keep.length) {
+        // Nothing left to sell: the whole order is cancelled, not "accepted with zero items".
+        tx.update(oRef, { status: 'CANCELLED', escrowStatus: 'REFUND_PENDING', cancelledAt: t, updatedAt: t, itemsJson: '[]' });
+        timelineEntry(tx, req.params.id, {
+          status: 'CANCELLED', escrowStatus: 'REFUND_PENDING', title: 'Seller could not fulfil this order',
+          description: 'None of the items were available. A full refund has been requested.',
+          actorName: 'Seller', actorRole: 'SELLER',
+        });
+        result = { ok: true, cancelled: true, removedCount: removed.length, refundKobo, title: o.productTitle };
+        return;
+      }
+
+      const first = keep[0];
+      const newSubtotal = keep.reduce((s, it) => s + it.subtotalNgn, 0);
+      const newDelivery = keep.reduce((s, it) => s + it.deliveryFeeNgn, 0);
+      const newEscrow = keep.reduce((s, it) => s + it.escrowFeeNgn, 0);
+      const newTitle = keep.length === 1 ? first.productTitle
+        : `${keep.length} items from ${o.isPageShop ? (o.pageName || o.sellerName) : o.sellerName}`;
+      tx.update(oRef, {
+        status: 'ACCEPTED', acceptedAt: t, updatedAt: t,
+        itemsJson: JSON.stringify(keep),
+        productId: first.productId, productTitle: newTitle, productImage: first.productImage,
+        quantity: keep.reduce((s, it) => s + it.quantity, 0),
+        subtotalNgn: newSubtotal, deliveryFeeNgn: newDelivery, escrowFeeNgn: newEscrow,
+        totalNgn: newSubtotal + newDelivery + newEscrow,
+      });
+      timelineEntry(tx, req.params.id, {
+        status: 'ACCEPTED', escrowStatus: 'LOCKED', title: 'Seller accepted the order',
+        description: `${removed.length} item${removed.length === 1 ? '' : 's'} removed (not available) and refunded: ${removed.map((r) => r.productTitle).join(', ')}.`,
+        actorName: 'Seller', actorRole: 'SELLER',
+      });
+      result = { ok: true, cancelled: false, removedCount: removed.length, refundKobo, title: newTitle };
+    });
+  } catch (e) { return fail(res, 400, e.message); }
+
+  if (result.refundKobo > 0) {
+    const r = await paystack('POST', '/refund', { transaction: payRef, amount: result.refundKobo });
+    result.refunded = r.ok;
+    if (!r.ok) console.error('order accept: refund for removed item(s) failed', req.params.id, result.refundKobo);
+  }
+
+  if (result.alreadyAccepted) return res.json(result);   // a harmless retry: no new notification to send
+
+  const oSnap = await oRef.get();
+  const o = oSnap.data() || {};
+  if (result.cancelled) {
+    notifyUser(o.buyerId, { title: 'Order cancelled', body: `${result.title || 'Your order'} could not be fulfilled. A full refund has been requested.`, orderId: req.params.id, status: 'CANCELLED', escrowStatus: 'REFUND_PENDING', productTitle: result.title });
+  } else {
+    notifyUser(o.buyerId, {
+      title: 'Order accepted',
+      body: result.removedCount
+        ? `${result.title} was accepted. ${result.removedCount} item${result.removedCount === 1 ? '' : 's'} were not available and have been refunded.`
+        : `${result.title} was accepted and will be shipped soon.`,
+      orderId: req.params.id, status: 'ACCEPTED', escrowStatus: 'LOCKED', productTitle: result.title,
+    });
+  }
+  res.json(result);
+});
+
+// ---------------------------------------------------------------
+// 5b. AUTOMATIC ESCROW CLOCK
+//   - seller does not accept within 48h   -> order cancelled + full refund
+//   - buyer silent for 7 days after SHIPPED -> frozen for ADMIN review (no automatic payout)
+//   The 7-day clock is stamped by the SERVER the first time it sees the order SHIPPED
+//   (clients cannot write autoReleaseAt, so a seller cannot shorten it).
+// ---------------------------------------------------------------
+
+// 7 days after shipping with no word from the buyer: NO money moves automatically.
+// The order is frozen as a dispute so an admin decides (release to seller / refund buyer) in the admin page.
+async function holdForAdminReview(orderId) {
+  const oRef = db.doc(`orders/${orderId}`);
+  let held = null;
+  await db.runTransaction(async (tx) => {
+    const o = (await tx.get(oRef)).data();
+    if (!o || o.status !== 'SHIPPED' || o.escrowStatus !== 'LOCKED') return;
+    const t = nowMs();
+    const reason = 'Automatic review: the buyer did not confirm delivery or report a problem within 7 days of shipping.';
+    tx.update(oRef, { status: 'DISPUTED', escrowStatus: 'DISPUTED', disputeReason: reason,
+      disputeTimestamp: t, disputedAt: t, autoReview: true, updatedAt: t });
+    tx.set(db.doc(`disputes/${orderId}`), {
+      id: orderId, orderId, orderNumber: o.orderNumber || orderId, productTitle: o.productTitle || '', productImage: o.productImage || '',
+      buyerId: o.buyerId, buyerName: o.buyerName || '', sellerId: o.sellerId, sellerName: o.sellerName || '',
+      trackingNumber: o.trackingNumber || '', carrier: o.carrier || '',
+      variant: o.variant || '', deliveryAddress: o.deliveryAddress || '', deliveryState: o.deliveryState || '',
+      paymentMethod: o.paymentMethod || '', itemsJson: o.itemsJson || '',
+      amountNgn: o.totalNgn, reason, evidenceText: '', status: 'OPEN', autoReview: true, createdAt: t });
+    timelineEntry(tx, orderId, {
+      status: 'DISPUTED', escrowStatus: 'DISPUTED', title: 'Held for Salog review',
+      description: 'No delivery confirmation after 7 days. Funds stay locked until Salog support decides who receives them.',
+      actorName: 'Salog Buyer Protection', actorRole: 'ESCROW_VAULT',
+    });
+    held = o;
+  });
+  if (held) for (const who of new Set([held.buyerId, held.sellerId]))
+    notifyUser(who, { title: 'Order under review', body: `${held.productTitle || 'An order'} is being reviewed by Salog support. Funds stay locked until they decide.`, orderId, status: 'DISPUTED', escrowStatus: 'DISPUTED', productTitle: held.productTitle });
+}
+
+// ---- Safety nets: money must never be stuck because a webhook was lost or the server restarted ----
+const MIN = 60 * 1000;
+
+// (a) Buyer paid but the webhook never arrived (or we crashed half-way): ask Paystack and finish the job.
+// (b) A refund that failed or was interrupted: try again.
+async function reconcileCheckouts() {
+  const snap = await db.collection('pending_checkouts')
+    .where('status', 'in', ['INITIATED', 'REFUND_NEEDED', 'REFUND_FAILED']).limit(30).get();
+  for (const d of snap.docs) {
+    const c = d.data(), age = nowMs() - (c.createdAt || 0);
+    try {
+      if (c.status === 'INITIATED') {
+        if (age < 10 * MIN) continue;
+        const v = await paystack('GET', `/transaction/verify/${encodeURIComponent(d.id)}`);
+        if (v.ok && v.json.data && v.json.data.status === 'success') await onChargeSuccess(v.json.data);
+        else if (age > 48 * 3600 * 1000 && !v.networkError) await d.ref.update({ status: 'EXPIRED' });   // never paid
+      } else {
+        if ((c.refundAttempts || 0) >= 10) {
+          await d.ref.update({ status: 'REFUND_GAVE_UP' });
+          console.error('checkout refund gave up, needs a human:', d.id);
+          // 10 automatic tries failed - this now needs a person, but the buyer should not be left wondering
+          // in total silence while that happens.
+          if (c.buyerId) notifyUser(c.buyerId, { title: 'Your refund needs a closer look', body: `We are still working on refunding your payment for ${checkoutTitleFor(c)}. Our team has been alerted - contact Salog support if you do not hear back soon.` });
+          continue;
+        }
+        if (nowMs() - (c.refundTriedAt || 0) < 10 * MIN) continue;
+        const r = await paystack('POST', '/refund', { transaction: d.id });
+        await d.ref.update({ status: r.ok ? 'REFUNDED' : 'REFUND_FAILED', refundTriedAt: nowMs(), refundAttempts: FieldValue.increment(1) });
+        // onChargeSuccess() only notifies the buyer when ITS OWN refund attempt succeeds immediately; if that
+        // one failed (or the server crashed before it ever ran), this is the first time the refund actually
+        // goes through, so this is the first and only chance to tell the buyer - same wording either way.
+        if (r.ok && c.buyerId) {
+          notifyUser(c.buyerId, { title: 'Order could not be placed - refunded', body: `Your payment for ${checkoutTitleFor(c)} (${naira0((c.totalKobo || 0) / 100)}) is being refunded because ${refundReasonText(c.reason)}. Do not pay again for this order; the money returns to your card/account within a few days.` });
+        }
+      }
+    } catch (e) { console.warn('reconcile checkout', d.id, e.message); }
+  }
+}
+
+// A payout is debited BEFORE the transfer is sent. If we crashed or the webhook was lost it would stay
+// PROCESSING forever. Ask Paystack what really happened and settle it exactly once.
+async function reconcilePayouts() {
+  const snap = await db.collection('payout_requests').where('status', '==', 'PROCESSING').limit(25).get();
+  for (const d of snap.docs) {
+    const p = d.data(), age = nowMs() - (p.requestedAt || 0);
+    if (age < 10 * MIN) continue;
+    try {
+      const v = await paystack('GET', `/transfer/verify/${encodeURIComponent(d.id)}`);
+      if (v.ok && v.json.data) {
+        const st = v.json.data.status;
+        if (st === 'success') await onTransferDone({ reference: d.id }, true);
+        else if (st === 'failed' || st === 'reversed') await onTransferDone({ reference: d.id }, false, 'transfer.' + st);
+      } else if (v.httpStatus === 404 && age > 30 * MIN) {
+        await onTransferDone({ reference: d.id }, false);         // Paystack never received it: give the balance back
+      }
+    } catch (e) { console.warn('reconcile payout', d.id, e.message); }
+  }
+}
+
+// Orders whose refund failed: retry automatically (max 10 tries, then it waits for an admin).
+async function retryPendingRefunds() {
+  const snap = await db.collection('orders').where('escrowStatus', '==', 'REFUND_PENDING').limit(20).get();
+  for (const d of snap.docs) {
+    const o = d.data();
+    if (!o.paystackReference || (o.refundAttempts || 0) >= 10) continue;
+    if (nowMs() - (o.updatedAt || 0) < 10 * MIN) continue;
+    try {
+      await d.ref.update({ refundAttempts: FieldValue.increment(1) });
+      await refundOrder(d.id, o.paystackReference);
+    } catch (e) { console.warn('auto refund', d.id, e.message); }
+  }
+}
+
+// Read a whole (equality-filtered) query in pages of 100, up to 1000 docs, so no order is starved by a fixed limit.
+async function allDocs(q, max = 1000) {
+  const out = [];
+  let last = null;
+  while (out.length < max) {
+    const snap = await (last ? q.orderBy('__name__').startAfter(last).limit(100) : q.orderBy('__name__').limit(100)).get();
+    out.push(...snap.docs);
+    if (snap.size < 100) break;
+    last = snap.docs[snap.docs.length - 1];
+  }
+  return out;
+}
+
+let sweeping = false, lastSweep = 0;
+async function sweepEscrow() {
+  if (sweeping) return;
+  sweeping = true;
+  try {
+    const t = nowMs();
+    const cfg = await getSettings();
+    const ACCEPT_WINDOW_MS = cfg.acceptWindowHours * 3600 * 1000, RELEASE_WINDOW_MS = cfg.reviewWindowDays * 24 * 3600 * 1000;
+    const pend = { docs: await allDocs(db.collection('orders').where('status', '==', 'PAID_PENDING_ACCEPTANCE')) };
+    for (const d of pend.docs) {
+      const o = d.data();
+      if (o.escrowStatus === 'LOCKED' && t - (o.createdAt || t) > ACCEPT_WINDOW_MS) {
+        try { await cancelOrder(d.id, null); } catch (e) { console.warn('auto-cancel', d.id, e.message); }
+      }
+    }
+    // Accepted but never shipped: the server stamps the deadline the first time it sees the order (the seller cannot move it).
+    const SHIP_WINDOW_MS = cfg.shipWindowDays * 24 * 3600 * 1000;
+    const accepted = { docs: await allDocs(db.collection('orders').where('status', '==', 'ACCEPTED')) };
+    for (const d of accepted.docs) {
+      const o = d.data();
+      if (o.escrowStatus !== 'LOCKED') continue;
+      if (typeof o.shipByAt !== 'number') { await d.ref.update({ shipByAt: t + SHIP_WINDOW_MS }); continue; }
+      if (t >= o.shipByAt) {
+        try { await cancelOrder(d.id, null, { unshipped: true }); } catch (e) { console.warn('auto-cancel unshipped', d.id, e.message); }
+      }
+    }
+    const shipped = { docs: await allDocs(db.collection('orders').where('status', '==', 'SHIPPED')) };
+    for (const d of shipped.docs) {
+      const o = d.data();
+      if (o.escrowStatus !== 'LOCKED') continue;
+      if (typeof o.autoReleaseAt !== 'number') { await d.ref.update({ autoReleaseAt: t + RELEASE_WINDOW_MS }); continue; }
+      if (t >= o.autoReleaseAt) {
+        try { await holdForAdminReview(d.id); } catch (e) { console.warn('review-hold', d.id, e.message); }
+      }
+    }
+    for (const job of [reconcileCheckouts, reconcilePayouts, retryPendingRefunds, reconcileVerifications]) {
+      try { await job(); } catch (e) { console.warn('safety job', job.name, e.message); }
+    }
+  } finally { sweeping = false; lastSweep = nowMs(); }
+}
+setInterval(() => sweepEscrow().catch((e) => console.error('sweep', e.message)), 10 * 60 * 1000).unref();
+// Free Render instances sleep, so also run the sweep (at most every 5 min) when any API call wakes the server.
+app.use('/api', (req, res, next) => {
+  if (nowMs() - lastSweep > 5 * 60 * 1000) sweepEscrow().catch((e) => console.error('sweep', e.message));
+  next();
+});
+// ---------------------------------------------------------------
+// SHARE LINKS: a product or page shared outside the app (WhatsApp, SMS) opens a real web page
+// (so WhatsApp shows a photo and title) which then tries to open the Salog app straight to that item.
+// ---------------------------------------------------------------
+const APP_PACKAGE = 'com.aistudio.salog.pkjrqw';
+const linksDocPath = 'app_settings/links';
+let linksCache = { at: 0, v: { playStoreUrl: '' } };
+async function getLinks(force = false) {
+  if (!force && Date.now() - linksCache.at < 60_000) return linksCache.v;
+  try {
+    const snap = await db.doc(linksDocPath).get();
+    const d = snap.exists ? snap.data() : {};
+    linksCache = { at: Date.now(), v: { playStoreUrl: typeof d.playStoreUrl === 'string' ? d.playStoreUrl : '' } };
+  } catch (e) { linksCache.at = Date.now() - 50_000; }
+  return linksCache.v;
+}
+const escHtml = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const fmtNgn = (n) => '\u20a6' + Math.round(Number(n) || 0).toLocaleString('en-NG');
+
+function shareLandingPage({ title, description, image, intentPath, storeUrl, pageUrl }) {
+  const t = escHtml(title), d = escHtml(description), img = escHtml(image);
+  const intentUrl = `intent://${intentPath}#Intent;scheme=salog;package=${APP_PACKAGE};S.browser_fallback_url=${encodeURIComponent(pageUrl)};end`;
+  const storeBtn = storeUrl
+    ? `<a class="btn btn2" href="${escHtml(storeUrl)}">Sauke Salog</a>`
+    : `<p class="hint">Idan baka da Salog a wayarka tukuna, tambayi wanda ya turo maka wannan link ya baka app ɗin.</p>`;
+  return `<!doctype html><html lang="ha"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${t} · Salog</title>
+<meta property="og:type" content="website">
+<meta property="og:title" content="${t}">
+${d ? `<meta property="og:description" content="${d}">` : ''}
+${img ? `<meta property="og:image" content="${img}">` : ''}
+<meta name="twitter:card" content="summary_large_image">
+<style>
+body{margin:0;background:#F6F5FB;font-family:-apple-system,Roboto,Segoe UI,sans-serif;color:#17132B}
+.wrap{max-width:420px;margin:0 auto;min-height:100vh;background:#fff}
+.img{width:100%;aspect-ratio:1/1;object-fit:cover;background:#EDEAF8}
+.body{padding:18px}
+h1{font-size:18px;margin:0 0 6px}
+p{font-size:14px;color:#6B6480;margin:0 0 16px;line-height:1.5}
+.btn{display:block;text-align:center;padding:14px;border-radius:12px;font-weight:700;text-decoration:none;margin-bottom:10px}
+.btn1{background:#6C4EF2;color:#fff}
+.btn2{background:#EDEAF8;color:#6C4EF2}
+.hint{font-size:12px;color:#9892AC}
+.brand{display:flex;align-items:center;gap:8px;padding:14px 18px;border-bottom:1px solid #EFEDF7;font-weight:800;color:#6C4EF2}
+</style></head><body>
+<div class="wrap">
+<div class="brand">Salog</div>
+${img ? `<img class="img" src="${img}" alt="">` : ''}
+<div class="body">
+<h1>${t}</h1>
+${d ? `<p>${d}</p>` : ''}
+<a class="btn btn1" href="${intentUrl}">Buɗe a cikin Salog</a>
+${storeBtn}
+</div>
+</div>
+<script>
+  try {
+    if (/Android/i.test(navigator.userAgent)) { setTimeout(function(){ window.location.href = ${JSON.stringify(intentUrl)}; }, 600); }
+  } catch (e) {}
+</script>
+</body></html>`;
+}
+
+const shareLimit = rateLimit({ windowMs: 60_000, limit: 60, standardHeaders: true, legacyHeaders: false, keyGenerator: userKey });
+
+// A product shared outside the app: real preview + opens straight to it inside Salog.
+app.get('/p/:id', shareLimit, async (req, res) => {
+  try {
+    if (!okId(req.params.id)) return res.status(404).send('Not found');
+    const snap = await db.doc(`products/${req.params.id}`).get();
+    if (!snap.exists) return res.status(404).send('This item is no longer available on Salog.');
+    const p = snap.data();
+    const links = await getLinks();
+    const pageUrl = `${req.protocol}://${req.get('host')}/p/${req.params.id}`;
+    res.set('Cache-Control', 'public, max-age=120');
+    res.send(shareLandingPage({
+      title: clip(p.title, 80) || 'A product on Salog',
+      description: `${fmtNgn(p.priceNgn)} · ${clip(p.category, 40) || 'Salog'}`,
+      image: clip(String(p.imageUrlsJson || '').split(',')[0], 2000),
+      intentPath: `product/${req.params.id}`,
+      storeUrl: links.playStoreUrl, pageUrl,
+    }));
+  } catch (e) { console.error('share product', e.message); res.status(500).send('Could not open this page.'); }
+});
+
+// A page shared outside the app: real preview + opens straight to it inside Salog.
+app.get('/pg/:id', shareLimit, async (req, res) => {
+  try {
+    if (!okId(req.params.id)) return res.status(404).send('Not found');
+    const snap = await db.doc(`pages/${req.params.id}`).get();
+    if (!snap.exists || snap.data().isHidden === true) return res.status(404).send('This page is no longer available on Salog.');
+    const pg = snap.data();
+    const links = await getLinks();
+    const pageUrl = `${req.protocol}://${req.get('host')}/pg/${req.params.id}`;
+    res.set('Cache-Control', 'public, max-age=120');
+    res.send(shareLandingPage({
+      title: clip(pg.name, 80) || 'A page on Salog',
+      description: clip(pg.bio, 160) || clip(pg.category, 40) || 'A business page on Salog',
+      image: clip(pg.coverUrl || pg.avatarUrl, 2000),
+      intentPath: `page/${req.params.id}`,
+      storeUrl: links.playStoreUrl, pageUrl,
+    }));
+  } catch (e) { console.error('share page', e.message); res.status(500).send('Could not open this page.'); }
+});
+
+// Public (no login): the app reads the current fee so it can show the buyer the exact total.
+app.get('/api/config', async (req, res) => {
+  try {
+    const c = await getSettings();
+    const { publicKey } = await getPaystackKeys();
+    res.set('Cache-Control', 'public, max-age=30');
+    res.json({ escrowPercent: c.escrowPercent, escrowFlatNgn: c.escrowFlatNgn, minPayoutNgn: c.minPayoutNgn, payoutFeeSmallNgn: c.payoutFeeSmallNgn, payoutFeeMediumNgn: c.payoutFeeMediumNgn, payoutFeeLargeNgn: c.payoutFeeLargeNgn, verifyPriceUserNgn: c.verifyPriceUserNgn, verifyPricePageNgn: c.verifyPricePageNgn, verifyDays: c.verifyDays, minOrderNgn: c.minOrderNgn, maxOrderNgn: c.maxOrderNgn,
+      videoEnabled: !!r2Config(), videoMaxMb: c.videoMaxMb, videoMaxSeconds: c.videoMaxSeconds, videoQualityKbps: c.videoQualityKbps, videoMaxHeight: c.videoMaxHeight, disputePollSec: c.disputePollSec, supportPollSec: c.supportPollSec,
+      paystackPublicKey: publicKey, paystackMode: publicKey.startsWith('pk_test_') ? 'test' : 'live' });
+  } catch (e) { console.error('config failed', e.message); fail(res, 500, 'server_error'); }
+});
+
+
+// ---------------------------------------------------------------
+// VIDEO UPLOAD (Cloudflare R2). The phone never sees our R2 keys: it asks us for a one-object, 10-minute upload URL.
+// ---------------------------------------------------------------
+const VIDEO_TYPES = { 'video/mp4': 'mp4', 'video/quicktime': 'mov', 'video/webm': 'webm', 'video/3gpp': '3gp' };
+const videoLimit = rateLimit({ windowMs: 60_000, limit: 8, standardHeaders: true, legacyHeaders: false, keyGenerator: userKey });
+app.post('/api/video/upload-url', videoLimit, auth, async (req, res) => {
+  try {
+    const cfg = r2Config();
+    if (!cfg) return fail(res, 503, 'Video upload is not available right now');
+    const set = await getSettings();
+    const type = String(req.body.contentType || '').toLowerCase().split(';')[0].trim();
+    const ext = VIDEO_TYPES[type];
+    if (!ext) return fail(res, 400, 'This video format is not supported (use MP4)');
+    const size = Math.floor(Number(req.body.sizeBytes));
+    if (!Number.isFinite(size) || size <= 0) return fail(res, 400, 'bad video size');
+    if (size > set.videoMaxMb * 1024 * 1024) return fail(res, 400, `Video is too big (maximum ${set.videoMaxMb} MB)`);
+    const day = new Date().toISOString().slice(0, 10);
+    const qRef = db.doc(`video_uploads/${req.uid}_${day}`);
+    const allowed = await db.runTransaction(async (tx) => {
+      const s = await tx.get(qRef);
+      const n = s.exists ? Number(s.data().count) || 0 : 0;
+      if (n >= set.videoDailyLimit) return false;
+      tx.set(qRef, { uid: req.uid, day, count: n + 1, updatedAt: nowMs() }, { merge: true });
+      return true;
+    });
+    if (!allowed) return fail(res, 429, `You reached today's limit of ${set.videoDailyLimit} videos. Try again tomorrow.`);
+    const key = `videos/${req.uid}/${day.slice(0, 7).replace('-', '')}/${crypto.randomBytes(16).toString('hex')}.${ext}`;
+    const uploadUrl = presign(cfg, { method: 'PUT', key, expires: 600, headers: { 'content-type': type, 'content-length': String(size) } });
+    res.json({ uploadUrl, publicUrl: `${cfg.publicUrl}/${key}`, contentType: type, sizeBytes: size });
+  } catch (e) { console.error('video upload-url', e.message); fail(res, 500, 'Could not start the upload'); }
+});
+
+// PHOTO UPLOAD: photos go to R2 too (not inside the post), so they stay sharp and posts stay small.
+const imageLimit = rateLimit({ windowMs: 60_000, limit: 40, standardHeaders: true, legacyHeaders: false, keyGenerator: userKey });
+app.post('/api/image/upload-url', imageLimit, auth, async (req, res) => {
+  try {
+    const cfg = r2Config();
+    if (!cfg) return fail(res, 503, 'Photo upload is not available right now');
+    const type = String(req.body.contentType || '').toLowerCase().split(';')[0].trim();
+    if (type !== 'image/jpeg') return fail(res, 400, 'Only JPEG photos are accepted');
+    const size = Math.floor(Number(req.body.sizeBytes));
+    if (!Number.isFinite(size) || size <= 0) return fail(res, 400, 'bad photo size');
+    if (size > 6 * 1024 * 1024) return fail(res, 400, 'Photo is too big (maximum 6 MB)');
+    const day = new Date().toISOString().slice(0, 10);
+    const qRef = db.doc(`image_uploads/${req.uid}_${day}`);
+    const allowed = await db.runTransaction(async (tx) => {
+      const s = await tx.get(qRef);
+      const n = s.exists ? Number(s.data().count) || 0 : 0;
+      if (n >= 400) return false;
+      tx.set(qRef, { uid: req.uid, day, count: n + 1, updatedAt: nowMs() }, { merge: true });
+      return true;
+    });
+    if (!allowed) return fail(res, 429, "You reached today's photo limit. Try again tomorrow.");
+    const key = `images/${req.uid}/${day.slice(0, 7).replace('-', '')}/${crypto.randomBytes(16).toString('hex')}.jpg`;
+    const uploadUrl = presign(cfg, { method: 'PUT', key, expires: 600, headers: { 'content-type': type, 'content-length': String(size) } });
+    res.json({ uploadUrl, publicUrl: `${cfg.publicUrl}/${key}`, contentType: type, sizeBytes: size });
+  } catch (e) { console.error('image upload-url', e.message); fail(res, 500, 'Could not start the upload'); }
+});
+
+// VOICE MESSAGES: short AAC recordings (.m4a) for chat. Small, so a tight size limit and a daily cap per person.
+const audioLimit = rateLimit({ windowMs: 60_000, limit: 20, standardHeaders: true, legacyHeaders: false, keyGenerator: userKey });
+app.post('/api/audio/upload-url', audioLimit, auth, async (req, res) => {
+  try {
+    const cfg = r2Config();
+    if (!cfg) return fail(res, 503, 'Voice upload is not available right now');
+    const type = String(req.body.contentType || '').toLowerCase().split(';')[0].trim();
+    if (type !== 'audio/mp4') return fail(res, 400, 'Unsupported voice format');
+    const size = Math.floor(Number(req.body.sizeBytes));
+    if (!Number.isFinite(size) || size <= 0) return fail(res, 400, 'bad voice size');
+    if (size > 4 * 1024 * 1024) return fail(res, 400, 'Voice message is too long');
+    const day = new Date().toISOString().slice(0, 10);
+    const qRef = db.doc(`audio_uploads/${req.uid}_${day}`);
+    const allowed = await db.runTransaction(async (tx) => {
+      const s = await tx.get(qRef);
+      const n = s.exists ? Number(s.data().count) || 0 : 0;
+      if (n >= 300) return false;
+      tx.set(qRef, { uid: req.uid, day, count: n + 1, updatedAt: nowMs() }, { merge: true });
+      return true;
+    });
+    if (!allowed) return fail(res, 429, "You reached today's voice message limit. Try again tomorrow.");
+    const key = `audio/${req.uid}/${day.slice(0, 7).replace('-', '')}/${crypto.randomBytes(16).toString('hex')}.m4a`;
+    const uploadUrl = presign(cfg, { method: 'PUT', key, expires: 600, headers: { 'content-type': type, 'content-length': String(size) } });
+    res.json({ uploadUrl, publicUrl: `${cfg.publicUrl}/${key}`, contentType: type, sizeBytes: size });
+  } catch (e) { console.error('audio upload-url', e.message); fail(res, 500, 'Could not start the upload'); }
+});
+
+// Remove a video you uploaded (called when a post is deleted or an upload is abandoned).
+app.post('/api/video/delete', videoLimit, auth, async (req, res) => {
+  try {
+    const cfg = r2Config();
+    if (!cfg) return fail(res, 503, 'Video storage is not available');
+    const url = String(req.body.url || '').split('?')[0];
+    const prefix = `${cfg.publicUrl}/videos/${req.uid}/`;
+    const iprefix = `${cfg.publicUrl}/images/${req.uid}/`;
+    if (!url.startsWith(prefix) && !url.startsWith(iprefix)) return fail(res, 403, 'You can only delete your own files');
+    const key = url.slice(cfg.publicUrl.length + 1);
+    if (!/^(videos\/[A-Za-z0-9]{1,128}\/\d{6}\/[a-f0-9]{32}\.(mp4|mov|webm|3gp)|images\/[A-Za-z0-9]{1,128}\/\d{6}\/[a-f0-9]{32}\.jpg)$/.test(key)) return fail(res, 400, 'bad file address');
+    const r = await fetch(presign(cfg, { method: 'DELETE', key, expires: 60 }), { method: 'DELETE' });
+    if (!r.ok && r.status !== 404) { console.error('r2 delete', r.status); return fail(res, 502, 'Could not delete the video'); }
+    res.json({ ok: true });
+  } catch (e) { console.error('video delete', e.message); fail(res, 500, 'Could not delete the video'); }
+});
+
+// ---------------------------------------------------------------
+// 6. BANK RESOLVE (accepts both account_number/bank_code and accountNumber/bankCode)
+// ---------------------------------------------------------------
+app.get('/api/banks/resolve', strictLimit, auth, async (req, res) => {
+  const accountNumber = req.query.account_number || req.query.accountNumber;
+  const bankCode = req.query.bank_code || req.query.bankCode;
+  if (!/^\d{10}$/.test(accountNumber || '') || !/^\d{3,6}$/.test(bankCode || ''))
+    return fail(res, 400, 'bad input');
+  const r = await paystack('GET', `/bank/resolve?account_number=${accountNumber}&bank_code=${bankCode}`);
+  if (!r.ok) return fail(res, 400, 'Could not verify this account' + (r.json && r.json.message ? ': ' + r.json.message : ''));
+  res.json({ success: true, accountName: r.json.data.account_name });
+});
+
+// ---------------------------------------------------------------
+// 7. INSTANT PAYOUT: debit first (transaction), then transfer
+// ---------------------------------------------------------------
+const payoutFeeFor = (cfg, amount) => amount <= 5000 ? cfg.payoutFeeSmallNgn : amount <= 50000 ? cfg.payoutFeeMediumNgn : cfg.payoutFeeLargeNgn;
+app.post('/api/payouts/instant-transfer', strictLimit, blockDuringMaintenance, auth, async (req, res) => {
+  const amount = Math.round(Number(req.body.amountNgn) * 100) / 100;
+  const accountNumber = String(req.body.accountNumber || '').trim();
+  const bankCode = String(req.body.bankCode || '').trim();
+  const bankName = clip(req.body.bankName, 80);
+  const cfg = await getSettings();
+  if (!Number.isFinite(amount) || amount < cfg.minPayoutNgn || amount > cfg.maxPayoutNgn)
+    return fail(res, 400, 'amount must be between ₦' + cfg.minPayoutNgn + ' and ₦' + cfg.maxPayoutNgn);
+  if (!/^\d{10}$/.test(accountNumber) || !/^\d{3,6}$/.test(bankCode)) return fail(res, 400, 'bad bank details');
+  // The transfer fee (set by the admin) is kept from the withdrawal: the seller's wallet is debited the full amount, the bank receives the rest.
+  const feeNgn = Math.round(payoutFeeFor(cfg, amount) * 100) / 100;
+  const netNgn = Math.round((amount - feeNgn) * 100) / 100;
+  if (!(netNgn > 0)) return fail(res, 400, 'amount is too small after the transfer fee');
+
+  // Resolve the account name on the SERVER (never trust a name from the client)
+  const rs = await paystack('GET', `/bank/resolve?account_number=${accountNumber}&bank_code=${bankCode}`);
+  if (!rs.ok) return fail(res, 400, 'Could not verify this bank account' + (rs.json && rs.json.message ? ': ' + rs.json.message : ''));
+  const accountName = rs.json.data.account_name;
+
+  // A bank account never used before must wait a while before it can receive money. Accounts this seller already
+  // withdrew to (before this rule existed) are known and not held.
+  if (cfg.newPayoutAccountHoldHours > 0) {
+    const dRef = db.doc(`payout_destinations/${req.uid}_${bankCode}_${accountNumber}`);
+    const dSnap = await dRef.get();
+    const t0 = nowMs();
+    let firstSeen = dSnap.exists ? Number(dSnap.data().firstSeenAt) || t0 : null;
+    if (firstSeen === null) {
+      const old = await db.collection('payout_requests').where('vendorId', '==', req.uid).where('accountNumber', '==', accountNumber).limit(1).get();
+      firstSeen = old.empty ? t0 : 0;
+      await dRef.set({ uid: req.uid, bankCode, accountNumber, accountName, firstSeenAt: firstSeen });
+      if (old.empty) notifyUser(req.uid, { title: 'New withdrawal account added', body: 'If this was not you, change your password now and contact Salog support.', extra: { type: 'security' } });
+    }
+    const waitMs = firstSeen + cfg.newPayoutAccountHoldHours * 3600_000 - t0;
+    if (waitMs > 0) return fail(res, 403, `For your safety, a new bank account can receive money ${cfg.newPayoutAccountHoldHours} hours after you add it. Please try again in about ${Math.ceil(waitMs / 3600_000)} hour(s).`);
+  }
+
+  const uSnap = await db.doc(`users/${req.uid}`).get();
+  const sellerName = clip((uSnap.exists && (uSnap.data().displayName || uSnap.data().username)) || 'Seller', 100);
+
+  const payoutId = 'po_' + crypto.randomBytes(12).toString('hex');     // lowercase, valid Paystack reference
+  const payoutRef = db.doc(`payout_requests/${payoutId}`);
+  try {
+    await db.runTransaction(async (tx) => {
+      const wRef = db.doc(`vendor_wallets/${req.uid}`);
+      const w = (await tx.get(wRef)).data();
+      if (!w || Math.round((w.availableBalance || 0) * 100) < Math.round(amount * 100)) throw new Error('insufficient balance');
+      // Daily limits are checked INSIDE the transaction, so parallel requests cannot bypass them.
+      const day = new Date().toISOString().slice(0, 10);
+      if (w.lastPayoutAt && nowMs() - w.lastPayoutAt < 15_000) throw new Error('Please wait a few seconds before another withdrawal.');   // a double tap cannot send twice
+      const sameDay = w.payoutDay === day;
+      const cnt = sameDay ? (w.payoutCount || 0) : 0;
+      const tot = sameDay ? (w.payoutTotal || 0) : 0;
+      if (cnt >= cfg.maxPayoutsPerDay) throw new Error('Daily withdrawal limit reached');
+      if (tot + amount > cfg.maxPayoutNgnPerDay) throw new Error('Daily withdrawal amount limit reached');
+      tx.update(wRef, { availableBalance: FieldValue.increment(-amount), payoutDay: day,
+        payoutCount: cnt + 1, payoutTotal: Math.round((tot + amount) * 100) / 100, lastPayoutAt: nowMs(), updatedAt: nowMs() });
+      tx.set(payoutRef, { id: payoutId, vendorId: req.uid, sellerId: req.uid, sellerName, amountNgn: amount, feeNgn, netNgn,
+        status: 'PROCESSING', bankName, bankCode, accountNumber, accountName, requestedAt: nowMs() });
+    });
+  } catch (e) { return fail(res, 400, e.message); }
+
+  const rec = await paystack('POST', '/transferrecipient', {
+    type: 'nuban', name: accountName, account_number: accountNumber, bank_code: bankCode, currency: 'NGN' });
+  const t = rec.ok ? await paystack('POST', '/transfer', {
+    source: 'balance', amount: Math.round(netNgn * 100), recipient: rec.json.data.recipient_code,
+    reference: payoutId, reason: 'Salog payout' }) : null;
+
+  // Clear API rejection (4xx): reverse right away. Unknown outcome (timeout/5xx): stay PROCESSING;
+  // the transfer.* webhook settles it exactly once.
+  // If the bank recipient could not even be created (any reason), no transfer was sent: give the money back at once.
+  const rejected = !rec.ok ||
+                   (t && !t.ok && !t.networkError && t.httpStatus >= 400 && t.httpStatus < 500);
+  if (rejected) {
+    await onTransferDone({ reference: payoutId }, false);
+    return fail(res, 400, 'Transfer rejected, balance restored');
+  }
+  if (t && t.ok && t.json && t.json.data && t.json.data.status === 'otp') {
+    await payoutRef.update({ adminNote: 'Paystack is waiting for an OTP. Turn OFF "Confirm transfers before sending" in the Paystack dashboard (Settings > Preferences).' });
+    console.error('payout', payoutId, 'needs OTP: disable transfer OTP in Paystack settings');
+  }
+  res.json({ ok: true, payoutId, status: 'PROCESSING', feeNgn, netNgn });
+});
+
+// ---------------------------------------------------------------
+// 8. ADMIN (requires Firebase custom claim admin:true)
+//    Grant ONCE from a trusted machine:
+//      node -e "require('firebase-admin').initializeApp(); require('firebase-admin').auth().setCustomUserClaims('ADMIN_UID',{admin:true})"
+//    The admin must sign out and in again to receive the new claim.
+// ---------------------------------------------------------------
+// Admin web page (served by this server so no cross-origin access is needed)
+const path = require('path');
+app.get('/admin', (req, res) => {
+  const r2 = r2Config();
+  let imgSrc = "'self' data:";
+  try { if (r2 && r2.publicUrl) imgSrc += ' ' + new URL(r2.publicUrl).origin; } catch (_) {}   // evidence photos live on the public storage address
+  res.set({
+    'Content-Security-Policy': "default-src 'self'; script-src 'self' 'unsafe-inline' https://www.gstatic.com; connect-src 'self' https://*.googleapis.com https://*.firebaseio.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com wss://*.firebaseio.com; style-src 'self' 'unsafe-inline'; img-src " + imgSrc + "; frame-ancestors 'none'",
+    'X-Frame-Options': 'DENY', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'Cache-Control': 'no-store',
+  });
+  res.sendFile(path.join(__dirname, 'admin.html'));
+});
+
+// Stricter rate limit + audit log for every admin call. `message` is an object (not the library's default
+// plain-text body) on purpose: admin.html's call() does `j.error||'HTTP '+r.status` on every response, so a
+// limit hit without this used to surface to the admin as a bare, unexplained "HTTP 429" instead of a real
+// sentence.
+const ADMIN_RATE_MSG = { error: 'Too many admin actions at once - please wait a moment and try again.' };
+const adminLimit = rateLimit({ windowMs: 60_000, limit: 20, standardHeaders: true, legacyHeaders: false, keyGenerator: userKey, message: ADMIN_RATE_MSG });
+// The old-posts clean-up calls itself in a tight loop, one page of 25 at a time, by design (see bulk-delete below) -
+// sharing the normal 20/min admin budget meant cleaning a few hundred posts in one sitting ran straight into the
+// limit it was never meant to be measured against, and failed with a confusing, unlabelled "HTTP 429".
+const bulkAdminLimit = rateLimit({ windowMs: 60_000, limit: 120, standardHeaders: true, legacyHeaders: false, keyGenerator: userKey, message: ADMIN_RATE_MSG });
+async function adminAudit(req, res, next) {
+  try {
+    await db.collection('admin_logs').add({ uid: req.uid, method: req.method, path: req.originalUrl.split('?')[0],
+      orderId: req.params.id || null, target: req.params.id || req.params.uid || null, note: clip(req.body && req.body.note, 300), at: nowMs(), ip: req.ip || null });
+  } catch (e) { console.error('admin_log failed', e.message); }
+  next();
+}
+
+async function adminAuth(req, res, next) {
+  await auth(req, res, () => {
+    if (!req.isAdmin) return fail(res, 403, req.adminReason ? 'forbidden: ' + req.adminReason : 'forbidden');
+    next();
+  });
+}
+
+app.post('/api/admin/disputes/:id/message', adminLimit, adminAuth, adminAudit, async (req, res) => {
+  const text = clip(req.body.text, 2000);
+  if (text.length < 2) return fail(res, 400, 'write a message first');
+  try {
+    await addDisputeMessage(req.params.id, { uid: req.uid, role: 'ADMIN', name: 'Salog Support', text, urls: [] });
+    res.json({ ok: true });
+  } catch (e) { fail(res, 400, e.message); }
+});
+
+app.post('/api/admin/orders/:id/resolve-dispute', adminLimit, adminAuth, adminAudit, async (req, res) => {
+  const release = req.body.releaseToSeller === true;
+  const note = clip(req.body.note, 1000);
+  const oRef = db.doc(`orders/${req.params.id}`);
+  const dRef = db.doc(`disputes/${req.params.id}`);
+  let order;
+  try {
+    await db.runTransaction(async (tx) => {
+      const oSnap = await tx.get(oRef);                       // all reads first
+      const o = oSnap.data();
+      if (!o || o.status !== 'DISPUTED' || o.escrowStatus !== 'DISPUTED') throw new Error('invalid state');
+      const t = nowMs();
+
+      if (release) {
+        const payout = Math.round((o.totalNgn - o.escrowFeeNgn) * 100) / 100;
+        tx.update(oRef, { status: 'COMPLETED', escrowStatus: 'RELEASED', completedAt: t, releasedAt: t, updatedAt: t });
+        tx.set(db.doc(`vendor_wallets/${o.sellerId}`),
+          { sellerId: o.sellerId, availableBalance: FieldValue.increment(payout),
+            totalEarned: FieldValue.increment(payout), updatedAt: t }, { merge: true });
+        tx.set(db.doc(`vendor_wallets/${o.sellerId}/ledger/${req.params.id}`),
+          { type: 'DISPUTE_RELEASE', amountNgn: payout, orderId: req.params.id, createdAt: t });
+      } else {
+        await restoreOrderStock(tx, o);
+        tx.update(oRef, { status: 'CANCELLED', escrowStatus: 'REFUND_PENDING', cancelledAt: t, updatedAt: t });
+      }
+      tx.set(dRef, { status: release ? 'RESOLVED_RELEASED' : 'RESOLVED_REFUNDED',
+        resolutionNote: note, resolvedBy: req.uid, resolvedAt: t }, { merge: true });
+      timelineEntry(tx, req.params.id, {
+        status: release ? 'COMPLETED' : 'CANCELLED', escrowStatus: release ? 'RELEASED' : 'REFUND_PENDING',
+        title: release ? 'Dispute resolved: released to seller' : 'Dispute resolved: refunded to buyer',
+        description: note, actorName: 'Salog Support', actorRole: 'ADMIN',
+      });
+      order = o;
+    });
+  } catch (e) { return fail(res, 400, e.message); }
+
+  if (!release) await refundOrder(req.params.id, order.paystackReference);
+  for (const who of new Set([order.buyerId, order.sellerId]))
+    notifyUser(who, { title: release ? 'Dispute resolved: paid to seller' : 'Dispute resolved: refunded to buyer', body: `${order.productTitle || 'The order'}: ${release ? 'the money was released to the seller.' : 'the buyer is being refunded.'}`, orderId: req.params.id, status: release ? 'COMPLETED' : 'CANCELLED', escrowStatus: release ? 'RELEASED' : 'REFUND_PENDING', productTitle: order.productTitle });
+  res.json({ ok: true });
+});
+
+// Retry refunds that failed earlier (call from the admin app, or from a Render cron job with an admin token)
+app.post('/api/admin/jobs/sweep-escrow', adminLimit, adminAuth, adminAudit, async (req, res) => {
+  await sweepEscrow();
+  res.json({ ok: true });
+});
+
+app.post('/api/admin/jobs/retry-refunds', adminLimit, adminAuth, adminAudit, async (req, res) => {
+  const snap = await db.collection('orders').where('escrowStatus', '==', 'REFUND_PENDING').limit(25).get();
+  let ok = 0;
+  // Each order stands on its own (same pattern as the automatic retryPendingRefunds() above): one order's
+  // refund throwing used to blow up the whole request with no response at all, leaving the admin staring at
+  // a spinner forever and every order later in the batch untried.
+  for (const d of snap.docs) {
+    const o = d.data();
+    try { if (o.paystackReference && await refundOrder(d.id, o.paystackReference)) ok++; }
+    catch (e) { console.warn('admin retry refund', d.id, e.message); }
+  }
+  res.json({ ok: true, tried: snap.size, refunded: ok });
+});
+
+// ---------------------------------------------------------------
+// 9. ADMIN TOOLS: overview, reports, posts, users (ban), orders, logs
+//    Every route needs the admin claim. Writes are written to admin_logs.
+// ---------------------------------------------------------------
+const adminReadLimit = rateLimit({ windowMs: 60_000, limit: 60, standardHeaders: true, legacyHeaders: false, keyGenerator: userKey, message: ADMIN_RATE_MSG });
+const okId = (s) => typeof s === 'string' && /^[A-Za-z0-9_\-:.]{1,200}$/.test(s);
+const countOf = async (q) => (await q.count().get()).data().count;
+// First real URL inside a JSON/plain string of media links - good enough for a single moderation preview.
+const firstMediaUrl = (s) => (String(s || '').match(/https?:\/\/[^\s",\[\]]+/) || [])[0] || '';
+// Best single photo to represent a product in the admin page: its general photos first, then any ONE
+// colour/variant's own photo. A seller who only ever added per-colour pictures (no general cover shot -
+// see imageForVariant/v.images above) would otherwise have no thumbnail anywhere in admin at all.
+function productThumb(p) {
+  const general = firstMediaUrl(p && p.imageUrlsJson);
+  if (general) return general;
+  try {
+    const v = parseVariants(p && p.variantsJson);
+    if (v && v.images && typeof v.images === 'object') {
+      for (const k of Object.keys(v.images)) { const u = v.images[k]; if (typeof u === 'string' && /^https?:\/\//i.test(u)) return u; }
+    }
+  } catch (_) {}
+  return '';
+}
+
+// Fees & limits (editable from the admin page; no deploy, no app update)
+app.get('/api/admin/settings', adminReadLimit, adminAuth, async (req, res) => {
+  const snap = await db.doc('app_settings/fees').get();
+  const d = snap.exists ? snap.data() : {};
+  res.json({ settings: await getSettings(true), defaults: DEFAULT_SETTINGS, limits: SETTING_LIMITS,
+    updatedAt: d.updatedAt || null, updatedBy: d.updatedBy || null });
+});
+
+app.post('/api/admin/settings', adminLimit, adminAuth, adminAudit, async (req, res) => {
+  const body = req.body || {}, change = {}, cur = await getSettings(true);
+  for (const k of Object.keys(DEFAULT_SETTINGS)) {
+    if (body[k] === undefined) continue;
+    const v = Number(body[k]), [lo, hi] = SETTING_LIMITS[k];
+    if (body[k] === '' || body[k] === null || !Number.isFinite(v) || v < lo || v > hi)
+      return fail(res, 400, k + ' must be a number between ' + lo + ' and ' + hi);
+    change[k] = Math.round(v * 100) / 100;
+  }
+  if (!Object.keys(change).length) return fail(res, 400, 'nothing to change');
+  const next = { ...cur, ...change };
+  if (next.minPayoutNgn > next.maxPayoutNgn) return fail(res, 400, 'minimum withdrawal cannot be bigger than the maximum');
+  if (next.minOrderNgn > next.maxOrderNgn) return fail(res, 400, 'minimum order cannot be bigger than the maximum order');
+  await db.doc('app_settings/fees').set({ ...change, updatedAt: nowMs(), updatedBy: req.uid }, { merge: true });
+  await db.collection('admin_logs').add({ uid: req.uid, method: 'SETTINGS', path: '/api/admin/settings', orderId: null, target: null,
+    note: clip(JSON.stringify({ from: Object.fromEntries(Object.keys(change).map((k) => [k, cur[k]])), to: change }), 300), at: nowMs(), ip: req.ip || null });
+  settingsCache.at = 0;
+  res.json({ ok: true, settings: await getSettings(true) });
+});
+
+// Paystack PUBLIC key only (safe to show, used by the app to open the payment popup). The secret key is
+// deliberately NOT handled here at all - it lives only in the Render environment variable
+// PAYSTACK_SECRET_KEY and is never read from, returned by, or written through this admin route.
+app.get('/api/admin/paystack-settings', adminReadLimit, adminAuth, async (req, res) => {
+  const snap = await db.doc('app_settings/paystack').get();
+  const d = snap.exists ? snap.data() : {};
+  const savedPublic = d.publicKey || '';
+  const effectivePublic = savedPublic || DEFAULT_PAYSTACK_PUBLIC_KEY;
+  res.json({
+    publicKey: savedPublic,
+    effectivePublicKey: effectivePublic,
+    mode: effectivePublic.startsWith('pk_test_') ? 'test' : 'live',
+    updatedAt: d.updatedAt || null, updatedBy: d.updatedBy || null,
+  });
+});
+app.post('/api/admin/paystack-settings', adminLimit, adminAuth, adminAudit, async (req, res) => {
+  const body = req.body || {};
+  const publicKey = String(body.publicKey || '').trim();
+  const change = {};
+  if (publicKey) {
+    if (!/^pk_(test|live)_\w{10,}$/.test(publicKey)) return fail(res, 400, 'public key must look like pk_test_... or pk_live_...');
+    change.publicKey = publicKey;
+  }
+  if (!Object.keys(change).length) return fail(res, 400, 'nothing to change');
+  await db.doc('app_settings/paystack').set({ ...change, updatedAt: nowMs(), updatedBy: req.uid }, { merge: true });
+  await db.collection('admin_logs').add({ uid: req.uid, method: 'PAYSTACK_KEYS', path: '/api/admin/paystack-settings', orderId: null, target: null,
+    note: clip('changed: ' + Object.keys(change).join(', '), 300), at: nowMs(), ip: req.ip || null });
+  paystackCache.at = 0;
+  res.json({ ok: true });
+});
+
+// The app-download link (Play Store). Shown on shared product/page web pages to anyone who does not have Salog yet.
+app.get('/api/admin/links', adminReadLimit, adminAuth, async (req, res) => {
+  res.json({ links: await getLinks(true) });
+});
+app.post('/api/admin/links', adminLimit, adminAuth, adminAudit, async (req, res) => {
+  const raw = clip(req.body.playStoreUrl, 300);
+  if (raw && !/^https:\/\/play\.google\.com\//i.test(raw)) return fail(res, 400, 'Rubuta ingantaccen link na Play Store (ya fara da https://play.google.com/)');
+  await db.doc(linksDocPath).set({ playStoreUrl: raw, updatedAt: nowMs(), updatedBy: req.uid }, { merge: true });
+  linksCache.at = 0;
+  res.json({ ok: true, links: await getLinks(true) });
+});
+
+// App controls (app_settings/home_config): which tabs show, maintenance, banner, forced update, list sizes. Every phone follows live.
+const CONTROL_BOOLS = ['nuna_kasuwa', 'nuna_videos', 'nuna_chat', 'nuna_profile', 'nuna_create_post', 'maintenance_mode'];
+const CONTROL_NUMS = { min_version_code: [0, 1_000_000], product_limit: [20, 500], group_feed_per_group: [1, 12], feed_page_size: [10, 50], groups_list_limit: [50, 400] };
+const LEGACY_BOOL = { nuna_kasuwa: 'show_marketplace', nuna_videos: 'show_videos', nuna_chat: 'show_chat', nuna_profile: 'show_profile', nuna_create_post: 'show_create_post' };
+const readControls = (d) => {
+  const out = {};
+  for (const k of CONTROL_BOOLS) out[k] = typeof d[k] === 'boolean' ? d[k] : (LEGACY_BOOL[k] && typeof d[LEGACY_BOOL[k]] === 'boolean' ? d[LEGACY_BOOL[k]] : k !== 'maintenance_mode');
+  const CONTROL_DEFAULTS = { min_version_code: 0, product_limit: 300, group_feed_per_group: 6, feed_page_size: 15, groups_list_limit: 150 };
+  for (const k in CONTROL_NUMS) { const v = Number(d[k]); out[k] = Number.isFinite(v) ? Math.min(Math.max(Math.round(v), CONTROL_NUMS[k][0]), CONTROL_NUMS[k][1]) : CONTROL_DEFAULTS[k]; }
+  out.banner_text = typeof d.banner_text === 'string' ? d.banner_text : '';
+  out.update_url = typeof d.update_url === 'string' ? d.update_url : '';
+  out.update_message = typeof d.update_message === 'string' ? d.update_message : '';
+  return out;
+};
+app.get('/api/admin/app-controls', adminReadLimit, adminAuth, async (req, res) => {
+  try {
+    const d = (await db.doc('app_settings/home_config').get()).data() || {};
+    res.json({ controls: readControls(d), limits: CONTROL_NUMS, updatedAt: d.updatedAt || null });
+  } catch (e) { console.error('app-controls', e.message); fail(res, 500, 'failed'); }
+});
+app.post('/api/admin/app-controls', adminLimit, adminAuth, adminAudit, async (req, res) => {
+  try {
+    const body = req.body || {}, change = {};
+    for (const k of CONTROL_BOOLS) if (body[k] !== undefined) { if (typeof body[k] !== 'boolean') return fail(res, 400, k + ' must be on or off'); change[k] = body[k]; }
+    for (const k in CONTROL_NUMS) if (body[k] !== undefined) {
+      const v = Number(body[k]), [lo, hi] = CONTROL_NUMS[k];
+      if (body[k] === '' || body[k] === null || !Number.isFinite(v) || v < lo || v > hi) return fail(res, 400, k + ' must be a number between ' + lo + ' and ' + hi);
+      change[k] = Math.round(v);
+    }
+    if (body.banner_text !== undefined) change.banner_text = clip(body.banner_text, 200);
+    if (body.update_message !== undefined) change.update_message = clip(body.update_message, 300);
+    if (body.update_url !== undefined) {
+      const u = clip(body.update_url, 300);
+      if (u && !u.startsWith('https://')) return fail(res, 400, 'update link must start with https://');
+      change.update_url = u;
+    }
+    if (!Object.keys(change).length) return fail(res, 400, 'nothing to change');
+    const ref = db.doc('app_settings/home_config');
+    const cur = readControls((await ref.get()).data() || {});
+    await ref.set({ ...change, updatedAt: nowMs(), updatedBy: req.uid }, { merge: true });
+    await db.collection('admin_logs').add({ uid: req.uid, method: 'APP_CONTROLS', path: '/api/admin/app-controls', orderId: null, target: null,
+      note: clip(JSON.stringify({ from: Object.fromEntries(Object.keys(change).map((k) => [k, cur[k]])), to: change }), 300), at: nowMs(), ip: req.ip || null });
+    if (change.maintenance_mode !== undefined) maintCache.at = 0;   // next checkout/payout call re-reads instead of trusting the 15s-old cache
+    res.json({ ok: true, controls: readControls({ ...(await ref.get()).data() }) });
+  } catch (e) { console.error('app-controls save', e.message); fail(res, 500, 'failed'); }
+});
+
+// maintenance_mode used to only show a banner in the app - the server itself never actually
+// stopped anything, so turning it on did not stop new money from moving. This makes it a real
+// switch for the three places new money starts moving (two checkout paths, one payout path);
+// everything else (browsing, admin, messaging, reading) stays up on purpose - the point is an
+// emergency brake on NEW transactions, not taking the whole app down.
+let maintCache = { at: 0, v: false };
+async function isMaintenanceMode() {
+  if (Date.now() - maintCache.at < 15_000) return maintCache.v;
+  try {
+    const d = (await db.doc('app_settings/home_config').get()).data() || {};
+    maintCache = { at: Date.now(), v: d.maintenance_mode === true };
+  } catch (e) { console.warn('maintenance check failed, using last known value:', e.message); maintCache.at = Date.now() - 10_000; }
+  return maintCache.v;
+}
+async function blockDuringMaintenance(req, res, next) {
+  if (await isMaintenanceMode()) return fail(res, 503, 'Salog is briefly paused for maintenance. Please try again in a few minutes.');
+  next();
+}
+
+// Admin: one click proves R2 works end to end (upload a tiny file, read it from the public address, delete it).
+app.get('/api/admin/r2-check', adminLimit, adminAuth, async (req, res) => {
+  const steps = [];
+  const step = (name, ok, info) => { steps.push({ name, ok, info: info || '' }); return ok; };
+  try {
+    const cfg = r2Config();
+    if (!step('R2 settings found on the server', !!cfg, cfg ? '' : 'One of R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET, R2_PUBLIC_URL is missing or wrong')) return res.json({ ok: false, steps });
+    const key = `selftest/ping-${nowMs()}.txt`, body = 'salog-r2-ok';
+    const put = await fetch(presign(cfg, { method: 'PUT', key, expires: 60, headers: { 'content-type': 'text/plain', 'content-length': String(body.length) } }),
+      { method: 'PUT', headers: { 'content-type': 'text/plain' }, body });
+    if (!step('Upload to R2', put.ok, put.ok ? '' : 'HTTP ' + put.status + ' ' + (await put.text()).slice(0, 200))) return res.json({ ok: false, steps });
+    const get = await fetch(`${cfg.publicUrl}/${key}`);
+    const txt = get.ok ? await get.text() : '';
+    step('Read from the public address', get.ok && txt === body, get.ok ? '' : 'HTTP ' + get.status + ' (is the Public Development URL enabled?)');
+    const del = await fetch(presign(cfg, { method: 'DELETE', key, expires: 60 }), { method: 'DELETE' });
+    step('Delete from R2', del.ok || del.status === 404, del.ok ? '' : 'HTTP ' + del.status);
+    res.json({ ok: steps.every((s) => s.ok), steps });
+  } catch (e) { step('Unexpected error', false, String(e.message).slice(0, 200)); res.json({ ok: false, steps }); }
+});
+
+// Dispute list and one dispute with its full conversation (read through the server: no database rules needed).
+const disputeView = (d) => ({
+  id: d.orderId || d.id, orderId: d.orderId || d.id, orderNumber: d.orderNumber || '', productTitle: d.productTitle || '', productImage: d.productImage || '', amountNgn: d.amountNgn || 0,
+  buyerId: d.buyerId, buyerName: d.buyerName || '', sellerId: d.sellerId, sellerName: d.sellerName || '',
+  reason: d.reason || '', evidenceText: d.evidenceText || '', evidenceUrls: d.evidenceUrls || [],
+  trackingNumber: d.trackingNumber || '', carrier: d.carrier || '', status: d.status, createdAt: d.createdAt || 0,
+  resolutionNote: d.resolutionNote || '', resolvedAt: d.resolvedAt || 0,
+  lastMessageAt: d.lastMessageAt || 0, lastMessageRole: d.lastMessageRole || '', lastMessageText: d.lastMessageText || '',
+  // What exactly was bought, and where it was meant to go - needed to judge a dispute (not just chat about it).
+  variant: d.variant || '', deliveryAddress: d.deliveryAddress || '', deliveryState: d.deliveryState || '',
+  paymentMethod: d.paymentMethod || '', itemsJson: d.itemsJson || '',
+});
+app.get('/api/admin/disputes', adminReadLimit, adminAuth, async (req, res) => {
+  const open = req.query.f !== 'DONE';
+  const q = open ? db.collection('disputes').where('status', '==', 'OPEN')
+                 : db.collection('disputes').where('status', 'in', ['RESOLVED_RELEASED', 'RESOLVED_REFUNDED']);
+  const snap = await q.limit(100).get();
+  res.json({ disputes: snap.docs.map((x) => disputeView(x.data())) });
+});
+app.get('/api/admin/disputes/:id', adminReadLimit, adminAuth, async (req, res) => {
+  const dRef = db.doc(`disputes/${req.params.id}`);
+  const d = (await dRef.get()).data();
+  if (!d) return fail(res, 404, 'not found');
+  // Disputes opened before these fields were copied onto this doc don't have them - the order itself
+  // (same id) always does, so fall back there instead of leaving the admin blind on an older dispute.
+  if (!d.productImage || !d.variant || !d.deliveryAddress || !d.itemsJson || !d.paymentMethod) {
+    try {
+      const o = (await db.doc(`orders/${req.params.id}`).get()).data();
+      if (o) {
+        if (!d.productImage && o.productImage) d.productImage = o.productImage;
+        if (!d.variant && o.variant) d.variant = o.variant;
+        if (!d.deliveryAddress && o.deliveryAddress) { d.deliveryAddress = o.deliveryAddress; d.deliveryState = o.deliveryState || d.deliveryState; }
+        if (!d.itemsJson && o.itemsJson) d.itemsJson = o.itemsJson;
+        if (!d.paymentMethod && o.paymentMethod) d.paymentMethod = o.paymentMethod;
+      }
+    } catch (_) {}
+  }
+  const ms = await dRef.collection('messages').orderBy('at').limit(300).get();
+  res.json({ dispute: disputeView(d), messages: ms.docs.map((x) => { const m = x.data(); return { id: m.id, role: m.senderRole, name: m.senderName || '', text: m.text || '', urls: m.urls || [], at: m.at || 0 }; }) });
+});
+
+app.get('/api/admin/support', adminReadLimit, adminAuth, async (req, res) => {
+  const q = db.collection('support_tickets').where('status', '==', req.query.f === 'CLOSED' ? 'CLOSED' : 'OPEN');
+  const snap = await q.limit(100).get();
+  res.json({ tickets: snap.docs.map((x) => ticketView(x.data())) });
+});
+app.get('/api/admin/support/:id', adminReadLimit, adminAuth, async (req, res) => {
+  const t = (await db.doc(`support_tickets/${req.params.id}`).get()).data();
+  if (!t) return fail(res, 404, 'not found');
+  res.json({ ticket: ticketView(t), messages: await ticketMessages(req.params.id) });
+});
+app.post('/api/admin/support/:id/message', adminLimit, adminAuth, adminAudit, async (req, res) => {
+  const text = clip(req.body.text, 2000);
+  if (text.length < 2) return fail(res, 400, 'write a message first');
+  const t = (await db.doc(`support_tickets/${req.params.id}`).get()).data();
+  if (!t) return fail(res, 404, 'not found');
+  await addTicketMessage(req.params.id, { uid: req.uid, role: 'ADMIN', text, urls: [] });
+  notifyUser(t.userId, { title: 'Salog Support replied', body: clip(text, 120), extra: { support_ticket: req.params.id } });
+  res.json({ ok: true });
+});
+app.post('/api/admin/support/:id/close', adminLimit, adminAuth, adminAudit, async (req, res) => {
+  const ref = db.doc(`support_tickets/${req.params.id}`);
+  const t = (await ref.get()).data();
+  if (!t) return fail(res, 404, 'not found');
+  await ref.set({ status: 'CLOSED', closedAt: nowMs(), closedBy: req.uid }, { merge: true });
+  notifyUser(t.userId, { title: 'Your request was closed', body: 'Salog Support marked your request as solved. Write again any time if you still need help.', extra: { support_ticket: req.params.id } });
+  res.json({ ok: true });
+});
+
+app.get('/api/admin/feed-stats', adminReadLimit, adminAuth, async (req, res) => {
+  try {
+    const days = Array.from({ length: 7 }, (_, i) => dayKey(nowMs() - i * 86400000));
+    const docs = await Promise.all(days.map((d) => db.doc(`metrics/${d}`).get()));
+    res.json({ days: docs.map((x, i) => ({ day: days[i], ...(x.data() || {}) })) });
+  } catch (e) { console.error('feed-stats', e.message); fail(res, 500, 'failed'); }
+});
+
+app.get('/api/admin/overview', adminReadLimit, adminAuth, async (req, res) => {
+  try {
+    const [users, posts, products, orders, openDisputes, reports, refundPending, escrowLocked, supportWaiting, processingPayouts] = await Promise.all([
+      countOf(db.collection('users')), countOf(db.collection('posts')), countOf(db.collection('products')),
+      countOf(db.collection('orders')), countOf(db.collection('disputes').where('status', '==', 'OPEN')),
+      countOf(db.collection('reports')), countOf(db.collection('orders').where('escrowStatus', '==', 'REFUND_PENDING')),
+      countOf(db.collection('orders').where('escrowStatus', '==', 'LOCKED')),
+      countOf(db.collection('support_tickets').where('status', '==', 'OPEN').where('lastMessageRole', '==', 'USER')),
+      db.collection('payout_requests').where('status', '==', 'PROCESSING').limit(100).get(),
+    ]);
+    // A payout sits PROCESSING for the first several minutes of every normal withdrawal, so that alone is not
+    // "stuck" - reconcilePayouts() already settles anything Paystack confirms within 30 minutes. One still
+    // PROCESSING past that point (most often Paystack's "Confirm transfers before sending" dashboard setting
+    // silently asking for an OTP no one will ever enter) has nothing left that will ever resolve it by itself.
+    const stuckPayouts = processingPayouts.docs.filter((d) => nowMs() - (d.data().requestedAt || 0) > 30 * MIN).length;
+    res.json({ users, posts, products, orders, openDisputes, reports, refundPending, escrowLocked, supportWaiting, stuckPayouts });
+  } catch (e) { console.error('overview', e.message); fail(res, 500, 'overview failed'); }
+});
+
+// Withdrawal requests (payout_requests): read-only, so an admin can actually see one that got stuck instead of
+// it being invisible outside server logs. "ALL" is the most recent 60 of any status; any other value in f=
+// filters to just that status, newest first.
+app.get('/api/admin/payouts', adminReadLimit, adminAuth, async (req, res) => {
+  try {
+    const f = String(req.query.f || 'PROCESSING').toUpperCase();
+    // Not a where('status',..).orderBy('requestedAt',..) query: that combination needs its own composite
+    // index, which this project has no automatic way to deploy (see the videoPool() fix earlier for the same
+    // reasoning) - sorting first on the always-available single-field index and filtering status in memory
+    // avoids ever needing one.
+    const snap = await db.collection('payout_requests').orderBy('requestedAt', 'desc').limit(200).get();
+    const rows = snap.docs.map((d) => d.data()).filter((p) => f === 'ALL' || (p.status || '') === f).slice(0, 60);
+    res.json({ payouts: rows.map((p) => ({
+      id: p.id || '', sellerId: p.vendorId || p.sellerId || '', sellerName: p.sellerName || '',
+      amountNgn: p.amountNgn || 0, netNgn: p.netNgn || 0, feeNgn: p.feeNgn || 0, status: p.status || '',
+      bankName: p.bankName || '', accountMasked: p.accountNumber ? '••••' + String(p.accountNumber).slice(-4) : '',
+      requestedAt: p.requestedAt || 0, adminNote: p.adminNote || '',
+    })) });
+  } catch (e) { console.error('admin payouts', e.message); fail(res, 500, 'failed'); }
+});
+
+app.get('/api/admin/reports', adminReadLimit, adminAuth, async (req, res) => {
+  try {
+    const snap = await db.collection('reports').orderBy('createdAt', 'desc').limit(40).get();
+    const reports = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    // So a reported video/photo (especially one with no caption) doesn't look like an empty report:
+    // a tiny field-selected lookup per report - cheap, and skips the heavy base64 photo some old
+    // posts still carry in `content`. A post already deleted just shows no preview - nothing to fix.
+    await Promise.all(reports.map(async (r) => {
+      try {
+        if (r.groupId && r.kind === 'GROUP_POST' && okId(r.targetId)) {
+          const s = await db.collection(`groups/${r.groupId}/posts`).where(FieldPath.documentId(), '==', r.targetId).select('mediaType', 'mediaUrl').limit(1).get();
+          if (!s.empty) { r.mediaType = s.docs[0].data().mediaType || ''; r.mediaUrl = s.docs[0].data().mediaUrl || ''; }
+        } else if (!r.groupId && !r.pageId && !r.productId && okId(r.postId)) {
+          const s = await db.collection('posts').where(FieldPath.documentId(), '==', r.postId).select('mediaType', 'mediaUrlsJson').limit(1).get();
+          if (!s.empty) { r.mediaType = s.docs[0].data().mediaType || ''; r.mediaUrl = firstMediaUrl(s.docs[0].data().mediaUrlsJson); }
+        } else if (r.productId && okId(r.productId)) {
+          const s = await db.collection('products').where(FieldPath.documentId(), '==', r.productId).select('imageUrlsJson', 'variantsJson').limit(1).get();
+          if (!s.empty) { r.mediaUrl = productThumb(s.docs[0].data()); r.mediaType = r.mediaUrl ? 'IMAGE' : ''; }
+        }
+      } catch (_) {}
+    }));
+    res.json({ reports });
+  } catch (e) { console.error('reports', e.message); fail(res, 500, 'reports failed'); }
+});
+
+app.post('/api/admin/reports/:id/dismiss', adminLimit, adminAuth, adminAudit, async (req, res) => {
+  if (!okId(req.params.id)) return fail(res, 400, 'bad id');
+  await db.doc(`reports/${req.params.id}`).delete();
+  res.json({ ok: true });
+});
+
+// Best effort: remove the video AND photo files of a deleted post from R2 (only our own bucket's /videos/ and /images/ keys).
+async function deleteVideoOfPost(post) {
+  try {
+    const cfg = r2Config();
+    if (!cfg || !post) return;
+    // Only files in the AUTHOR's own folder: a post can name anybody's file, so a name inside a post is never enough.
+    const owner = String(post.authorId || post.senderId || '');
+    if (!owner) return;
+    const urls = String(post.mediaUrlsJson || '').match(/https?:\/\/[^\s",\[\]]+/g) || [];
+    const keyRe = /^(videos\/[A-Za-z0-9]{1,128}\/\d{6}\/[a-f0-9]{32}\.(mp4|mov|webm|3gp)|images\/[A-Za-z0-9]{1,128}\/\d{6}\/[a-f0-9]{32}\.jpg)$/;
+    for (const raw of urls.slice(0, 20)) {
+      const url = raw.split('?')[0];
+      if (!url.startsWith(cfg.publicUrl + '/')) continue;
+      const key = url.slice(cfg.publicUrl.length + 1);
+      if (!keyRe.test(key) || key.split('/')[1] !== owner) continue;
+      await fetch(presign(cfg, { method: 'DELETE', key, expires: 60 }), { method: 'DELETE' }).catch(() => {});
+    }
+  } catch (e) { console.warn('r2 cleanup failed:', e.message); }
+}
+
+app.post('/api/admin/posts/:id/delete', adminLimit, adminAuth, adminAudit, async (req, res) => {
+  if (!okId(req.params.id)) return fail(res, 400, 'bad id');
+  const ref = db.doc(`posts/${req.params.id}`);
+  const snap = await ref.get();
+  if (!snap.exists) return fail(res, 404, 'post not found');
+  try {
+    await deleteVideoOfPost(snap.data());                            // free the R2 file too (best effort)
+    await db.recursiveDelete(ref);                                   // post + its comments/likes
+    const rep = await db.collection('reports').where('postId', '==', req.params.id).limit(200).get();
+    const batch = db.batch(); rep.docs.forEach((d) => batch.delete(d.ref)); await batch.commit();
+    res.json({ ok: true });
+  } catch (e) { console.error('delete post', e.message); fail(res, 500, 'delete failed'); }
+});
+
+// Clean-up of feed posts: deletes posts older than "before" (a time; the admin page sends "now minus N days") together with their comments and their
+// video/photo files. Posts that belong to product videos ("pv_...") are kept. Works in small steps so it never times out;
+// the admin page calls it again with the returned cursor until done = true.
+app.post('/api/admin/posts/bulk-delete', bulkAdminLimit, adminAuth, adminAudit, async (req, res) => {
+  try {
+    const b = req.body || {};
+    if (b.confirm !== 'DELETE POSTS') return fail(res, 400, 'confirmation missing');
+    const before = Math.min(Number(b.before) || nowMs(), nowMs());
+    let q = db.collection('posts').where('timestamp', '<', before).orderBy('timestamp', 'desc');
+    if (Number(b.after) > 0) q = q.startAfter(Number(b.after));
+    const snap = await q.limit(25).get();
+    let deleted = 0, skipped = 0, failedCount = 0;
+    // Each post stands on its own: one post that fails to delete (a huge comments subcollection, a transient
+    // error) used to throw and abort the whole page, with the cursor below never computed - since a retry
+    // restarts the query from the same place, that one post permanently jammed the clean-up tool for every
+    // post older than it. Now a failure is counted and skipped, and the page still finishes and moves on.
+    for (const d of snap.docs) {
+      if (d.id.startsWith('pv_')) { skipped++; continue; }
+      try {
+        await deleteVideoOfPost(d.data());
+        await db.recursiveDelete(d.ref);
+        deleted++;
+      } catch (e) { console.warn('bulk delete post', d.id, e.message); failedCount++; }
+    }
+    const last = snap.docs.length ? snap.docs[snap.docs.length - 1].data().timestamp : 0;
+    res.json({ ok: true, deleted, skipped, failed: failedCount, done: snap.docs.length < 25, cursor: last || 0 });
+  } catch (e) { console.error('bulk delete posts', e.message); fail(res, 500, 'bulk delete failed: ' + e.message); }
+});
+app.get('/api/admin/posts/count', adminReadLimit, adminAuth, async (req, res) => {
+  try {
+    const before = Math.min(Number(req.query.before) || nowMs(), nowMs());
+    const c = await db.collection('posts').where('timestamp', '<', before).count().get();
+    res.json({ count: c.data().count });
+  } catch (e) { console.error('posts count', e.message); fail(res, 500, 'failed'); }
+});
+
+// Reported GROUP content (post, message, comment, or a whole group): the admin reads the report, then removes it here.
+app.post('/api/admin/group-content/delete', adminLimit, adminAuth, adminAudit, async (req, res) => {
+  try {
+    const b = req.body || {};
+    const kind = clip(b.kind, 30);
+    if (!okId(b.groupId) || !okId(b.targetId)) return fail(res, 400, 'bad id');
+    const g = db.doc(`groups/${b.groupId}`);
+    if (kind === 'GROUP_POST') {
+      const ref = g.collection('posts').doc(b.targetId);
+      const snap = await ref.get();
+      if (snap.exists) { await deleteVideoOfPost({ mediaUrlsJson: String(snap.data().mediaUrl || ''), authorId: snap.data().senderId }); await db.recursiveDelete(ref); }
+    } else if (kind === 'GROUP_MESSAGE') {
+      await g.collection('messages').doc(b.targetId).delete();
+    } else if (kind === 'GROUP_COMMENT') {
+      if (!okId(b.parentId)) return fail(res, 400, 'bad id');
+      const post = g.collection('posts').doc(b.parentId);
+      const c = post.collection('comments').doc(b.targetId);
+      if ((await c.get()).exists) { await c.delete(); await post.update({ commentsCount: FieldValue.increment(-1) }).catch(() => {}); }
+    } else if (kind === 'GROUP_MEMBER') {
+      const gs = await g.get();
+      if (!gs.exists) return fail(res, 404, 'group not found');
+      if (gs.data().creatorId === b.targetId) return fail(res, 400, 'cannot remove the group creator');
+      const ids = (gs.data().memberIds || []).filter((x) => x !== b.targetId);
+      const banned = Array.from(new Set([...(gs.data().bannedIds || []), b.targetId]));
+      await g.update({ memberIds: ids, membersCount: ids.length, bannedIds: banned });
+    } else if (kind === 'GROUP') {
+      await db.recursiveDelete(g);
+    } else {
+      return fail(res, 400, 'bad kind');
+    }
+    const key = clip(b.reportKey, 300);
+    if (key) {
+      const rep = await db.collection('reports').where('postId', '==', key).limit(200).get();
+      const batch = db.batch(); rep.docs.forEach((d) => batch.delete(d.ref)); await batch.commit();
+    }
+    res.json({ ok: true });
+  } catch (e) { console.error('delete group content', e.message); fail(res, 500, 'delete failed'); }
+});
+
+app.get('/api/admin/groups', adminReadLimit, adminAuth, async (req, res) => {
+  try {
+    const snap = await db.collection('groups').orderBy('membersCount', 'desc')
+      .select('name', 'category', 'isPrivate', 'membersCount', 'creatorId', 'createdAt').limit(100).get();
+    res.json({ groups: snap.docs.map((d) => { const g = d.data(); return { id: d.id, name: g.name || '',
+      category: g.category || '', isPrivate: g.isPrivate === true, membersCount: g.membersCount || 0,
+      creatorId: g.creatorId || '', createdAt: g.createdAt || 0 }; }) });
+  } catch (e) { console.error('groups list', e.message); fail(res, 500, 'failed'); }
+});
+
+// Reported 1-to-1 (DM_MESSAGE) or Page-inbox (PAGE_CHAT_MESSAGE) chat message: the admin reads the
+// report (contentPreview), then removes the message here - same shape as group-content/delete above.
+app.post('/api/admin/chat/delete', adminLimit, adminAuth, adminAudit, async (req, res) => {
+  try {
+    const b = req.body || {};
+    const kind = clip(b.kind, 30);
+    if (!okId(b.chatId) || !okId(b.targetId)) return fail(res, 400, 'bad id');
+    if (kind === 'DM_MESSAGE') {
+      await db.doc(`conversations/${b.chatId}/messages/${b.targetId}`).delete();
+    } else if (kind === 'PAGE_CHAT_MESSAGE') {
+      await db.doc(`pageConversations/${b.chatId}/messages/${b.targetId}`).delete();
+    } else {
+      return fail(res, 400, 'bad kind');
+    }
+    const key = clip(b.reportKey, 300);
+    if (key) {
+      const rep = await db.collection('reports').where('postId', '==', key).limit(200).get();
+      const batch = db.batch(); rep.docs.forEach((d) => batch.delete(d.ref)); await batch.commit();
+    }
+    res.json({ ok: true });
+  } catch (e) { console.error('delete chat message', e.message); fail(res, 500, 'delete failed'); }
+});
+
+async function findAuthUser(q) {
+  q = clip(q, 200).replace(/^@/, '');
+  if (!q) return null;
+  if (q.includes('@')) { try { return await getAuth().getUserByEmail(q.toLowerCase()); } catch (_) {} }
+  if (okId(q)) { try { return await getAuth().getUser(q); } catch (_) {} }
+  const s = await db.collection('users').where('username', '==', q).limit(1).get();
+  if (!s.empty) { try { return await getAuth().getUser(s.docs[0].id); } catch (_) {} }
+  return null;
+}
+
+app.get('/api/admin/users/search', adminReadLimit, adminAuth, async (req, res) => {
+  try {
+    const u = await findAuthUser(req.query.q);
+    if (!u) return res.json({ user: null });
+    const prof = (await db.doc(`users/${u.uid}`).get()).data() || {};
+    const [posts, bought, sold] = await Promise.all([
+      countOf(db.collection('posts').where('authorId', '==', u.uid)),
+      countOf(db.collection('orders').where('buyerId', '==', u.uid)),
+      countOf(db.collection('orders').where('sellerId', '==', u.uid)),
+    ]);
+    res.json({ user: {
+      uid: u.uid, email: u.email || '', disabled: u.disabled === true, isAdmin: !!(u.customClaims && u.customClaims.admin),
+      createdAt: u.metadata.creationTime, lastSignIn: u.metadata.lastSignInTime,
+      name: prof.displayName || prof.name || u.displayName || '', username: prof.username || '', isVerified: prof.isVerified === true,
+      banned: prof.banned === true, bannedReason: prof.bannedReason || '',
+      sellingDisabled: prof.sellingDisabled === true, sellingDisabledReason: prof.sellingDisabledReason || '', posts, bought, sold } });
+  } catch (e) { console.error('user search', e.message); fail(res, 500, 'search failed'); }
+});
+
+// Give a tick free (verified:true) or take it away (verified:false). Normal ticks are paid by the person after approval.
+app.post('/api/admin/users/:uid/verify', adminLimit, adminAuth, adminAudit, async (req, res) => {
+  const uid = req.params.uid;
+  if (!okId(uid)) return fail(res, 400, 'bad id');
+  try {
+    const u = await db.doc(`users/${uid}`).get();
+    if (!u.exists) return fail(res, 404, 'user not found');
+    if (req.body && req.body.verified === true) await grantFree('USER', uid, uid, u.data().displayName || u.data().username, req.uid);
+    else await revokeTick('USER', uid, req.uid);
+    res.json({ ok: true });
+  } catch (e) { console.error('verify user', e.message); fail(res, 500, 'failed'); }
+});
+
+// A lighter tier than ban(): the person keeps the whole app (messaging, buying, browsing, their
+// existing orders) but cannot list a new personal product or receive a new order while this is on
+// - see isSellingDisabled in firestore.rules and the sellerId checks in /api/orders/initialize and
+// /api/orders/cart-initialize. Only their own personal selling - a Page they run is unaffected
+// (that goes through ownerBanned/isPageSellingAllowed instead).
+app.post('/api/admin/users/:uid/selling', adminLimit, adminAuth, adminAudit, async (req, res) => {
+  const uid = req.params.uid;
+  if (!okId(uid)) return fail(res, 400, 'bad id');
+  const disabled = req.body && req.body.disabled === true;
+  const note = clip(req.body && req.body.note, 300);
+  if (disabled && note.length < 5) return fail(res, 400, 'reason required');
+  try {
+    const u = await db.doc(`users/${uid}`).get();
+    if (!u.exists) return fail(res, 404, 'user not found');
+    await db.doc(`users/${uid}`).set(disabled
+      ? { sellingDisabled: true, sellingDisabledAt: nowMs(), sellingDisabledReason: note, sellingDisabledBy: req.uid }
+      : { sellingDisabled: false, sellingDisabledReason: '', sellingEnabledAt: nowMs() }, { merge: true });
+    res.json({ ok: true });
+  } catch (e) { console.error('selling toggle', e.message); fail(res, 500, 'failed'); }
+});
+
+// Marks (or clears) ownerBanned on every page this person owns, so firestore.rules can refuse new/
+// changed listings from that page's own (still-unbanned) team the instant the owner is banned -
+// without this, banning the owner never actually stopped their Page from still doing business.
+// The flag lives on the page doc itself (not a cross-collection lookup from the rule) so the rule
+// reads it for free off the same page document it already fetches for ownerId/adminIds.
+async function syncPageOwnerBan(ownerId, banned) {
+  try {
+    const snap = await db.collection('pages').where('ownerId', '==', ownerId).select('ownerId').limit(50).get();
+    if (snap.empty) return;
+    const batch = db.batch();
+    snap.docs.forEach((d) => batch.update(d.ref, { ownerBanned: banned }));
+    await batch.commit();
+  } catch (e) { console.warn('syncPageOwnerBan', ownerId, e.message); }
+}
+
+async function setBan(req, res, ban) {
+  const uid = req.params.uid;
+  if (!okId(uid)) return fail(res, 400, 'bad id');
+  if (uid === req.uid) return fail(res, 400, 'you cannot ban yourself');
+  const note = clip(req.body.note, 300);
+  if (ban && note.length < 5) return fail(res, 400, 'reason required');
+  try {
+    const u = await getAuth().getUser(uid);
+    if (u.customClaims && u.customClaims.admin) return fail(res, 400, 'cannot ban an admin');
+    await getAuth().updateUser(uid, { disabled: ban });
+    if (ban) await getAuth().revokeRefreshTokens(uid);
+    await db.doc(`users/${uid}`).set(ban
+      ? { banned: true, bannedAt: nowMs(), bannedReason: note, bannedBy: req.uid }
+      : { banned: false, bannedReason: '', unbannedAt: nowMs() }, { merge: true });
+    await syncPageOwnerBan(uid, ban);
+    res.json({ ok: true });
+  } catch (e) { console.error('ban', e.message); fail(res, 400, 'user not found or update failed'); }
+}
+app.post('/api/admin/users/:uid/ban', adminLimit, adminAuth, adminAudit, (req, res) => setBan(req, res, true));
+app.post('/api/admin/users/:uid/unban', adminLimit, adminAuth, adminAudit, (req, res) => setBan(req, res, false));
+
+app.get('/api/admin/orders', adminReadLimit, adminAuth, async (req, res) => {
+  const f = clip(req.query.f, 20);
+  try {
+    let q = db.collection('orders');
+    q = ['LOCKED', 'REFUND_PENDING', 'DISPUTED', 'RELEASED', 'REFUNDED'].includes(f)
+      ? q.where('escrowStatus', '==', f).limit(100) : q.orderBy('createdAt', 'desc').limit(60);
+    const snap = await q.get();
+    const rows = snap.docs.map((d) => { const o = d.data(); return { id: d.id, productTitle: o.productTitle || '', productImage: o.productImage || '',
+      buyerName: o.buyerName || '', sellerName: o.sellerName || '', totalNgn: o.totalNgn || 0,
+      status: o.status || '', escrowStatus: o.escrowStatus || '', createdAt: o.createdAt || 0 }; })
+      .sort((a, b) => b.createdAt - a.createdAt);
+    res.json({ orders: rows });
+  } catch (e) { console.error('orders list', e.message); fail(res, 500, 'failed'); }
+});
+
+app.get('/api/admin/posts', adminReadLimit, adminAuth, async (req, res) => {
+  try {
+    // select() so the heavy base64 photos are NOT downloaded
+    const snap = await db.collection('posts').orderBy('timestamp', 'desc').select('content', 'authorId', 'authorName', 'timestamp', 'mediaType', 'mediaUrlsJson').limit(60).get();
+    res.json({ posts: snap.docs.map((d) => { const p = d.data(); return { id: d.id, content: clip(p.content, 140),
+      authorId: p.authorId || '', authorName: p.authorName || '', timestamp: p.timestamp || 0,
+      mediaType: p.mediaType || '', mediaUrl: firstMediaUrl(p.mediaUrlsJson) }; }) });
+  } catch (e) { console.error('posts list', e.message); fail(res, 500, 'failed'); }
+});
+
+
+// ---------------------------------------------------------------
+// BLUE TICK (paid, monthly). Order: the person applies -> an admin checks them by hand -> they pay -> the tick lasts
+// `verifyDays` days and is removed automatically when it ends. Paying never skips the check.
+// verifications/{u_<uid> | p_<pageId>}: { kind, subjectId, ownerId, status, details, approvedAt, expiresAt, ... }
+// status: PENDING, APPROVED (may pay), ACTIVE, EXPIRED (may pay again), REJECTED, REVOKED
+// ---------------------------------------------------------------
+const DAY_MS = 24 * 3600 * 1000;
+const verKey = (kind, id) => (kind === 'PAGE' ? 'p_' : 'u_') + id;
+const verSubjectRef = (kind, id) => db.doc(kind === 'PAGE' ? `pages/${id}` : `users/${id}`);
+
+// Who is this tick for? Returns { kind, id, ownerId, name } or throws a plain message.
+async function verSubject(uid, kindRaw, idRaw) {
+  const kind = kindRaw === 'PAGE' ? 'PAGE' : 'USER';
+  if (kind === 'USER') {
+    const u = await db.doc(`users/${uid}`).get();
+    return { kind, id: uid, ownerId: uid, name: clip(u.exists ? (u.data().displayName || u.data().username) : '', 100) };
+  }
+  if (!okId(idRaw)) throw new Error('bad page');
+  const p = await db.doc(`pages/${idRaw}`).get();
+  if (!p.exists) throw new Error('page not found');
+  if (p.data().ownerId !== uid) throw new Error('only the owner of the page can do this');
+  return { kind, id: idRaw, ownerId: uid, name: clip(p.data().name, 100) };
+}
+
+async function setTick(kind, id, on) {
+  try { await verSubjectRef(kind, id).update({ isVerified: on }); } catch (e) { console.warn('setTick', kind, id, e.message); }
+}
+
+function verPrice(cfg, kind) { return kind === 'PAGE' ? cfg.verifyPricePageNgn : cfg.verifyPriceUserNgn; }
+
+function verView(v, cfg, kind) {
+  const status = !v ? 'NONE' : (v.status === 'ACTIVE' && v.expiresAt > 0 && v.expiresAt <= nowMs()) ? 'EXPIRED' : v.status;
+  return { status, expiresAt: v ? (v.expiresAt || 0) : 0, priceNgn: verPrice(cfg, kind), days: cfg.verifyDays, reason: v && v.status === 'REJECTED' ? clip(v.rejectReason, 200) : '' };
+}
+
+app.get('/api/verification/status', supportReadLimit, auth, async (req, res) => {
+  try {
+    const sub = await verSubject(req.uid, req.query.kind, req.query.id);
+    const v = (await db.doc(`verifications/${verKey(sub.kind, sub.id)}`).get()).data();
+    res.json(verView(v, await getSettings(), sub.kind));
+  } catch (e) { fail(res, 400, e.message); }
+});
+
+app.post('/api/verification/apply', strictLimit, auth, async (req, res) => {
+  try {
+    const sub = await verSubject(req.uid, req.body.kind, req.body.id);
+    const details = clip(req.body.details, 700);
+    if (details.length < 20) return fail(res, 400, 'Please tell us a little more about yourself or your business (at least 20 letters).');
+    const ref = db.doc(`verifications/${verKey(sub.kind, sub.id)}`);
+    await db.runTransaction(async (tx) => {
+      const cur = (await tx.get(ref)).data();
+      if (cur && ['PENDING', 'APPROVED'].includes(cur.status)) throw new Error('You already have a request. Please wait for Salog.');
+      if (cur && cur.status === 'ACTIVE' && !(cur.expiresAt > 0 && cur.expiresAt <= nowMs())) throw new Error('You are already verified.');
+      tx.set(ref, { kind: sub.kind, subjectId: sub.id, ownerId: sub.ownerId, subjectName: sub.name, status: 'PENDING', details, appliedAt: nowMs(), rejectReason: '' }, { merge: true });
+    });
+    res.json({ ok: true });
+  } catch (e) { fail(res, 400, e.message); }
+});
+
+app.post('/api/verification/pay', strictLimit, auth, async (req, res) => {
+  try {
+    const sub = await verSubject(req.uid, req.body.kind, req.body.id);
+    const cfg = await getSettings();
+    const key = verKey(sub.kind, sub.id);
+    const v = (await db.doc(`verifications/${key}`).get()).data();
+    const view = verView(v, cfg, sub.kind);
+    const renewSoon = view.status === 'ACTIVE' && view.expiresAt > 0 && view.expiresAt - nowMs() < 7 * DAY_MS;
+    if (!(view.status === 'APPROVED' || view.status === 'EXPIRED' || renewSoon)) return fail(res, 400, view.status === 'ACTIVE' ? 'Your tick is still active. You can renew in the last 7 days.' : 'Salog has not approved your request yet.');
+    const priceNgn = verPrice(cfg, sub.kind);
+    if (!(priceNgn > 0)) { await activateVerification(sub.kind, sub.id, sub.ownerId, cfg, 'FREE'); return res.json({ activated: true }); }
+    const amountKobo = Math.round(priceNgn * 100);
+    const reference = `VER-${Date.now()}-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
+    const init = await paystack('POST', '/transaction/initialize', {
+      email: req.email, amount: amountKobo, currency: 'NGN', reference,
+      metadata: { kind: sub.kind, subjectId: sub.id, uid: req.uid, purpose: 'verification' },
+    });
+    if (!init.ok) return fail(res, 502, 'Payment could not start. Please try again.');
+    await db.doc(`verification_payments/${reference}`).set({ kind: sub.kind, subjectId: sub.id, ownerId: sub.ownerId, amountKobo, status: 'INITIATED', createdAt: nowMs() });
+    res.json({ reference, authorizationUrl: init.json.data.authorization_url, priceNgn });
+  } catch (e) { fail(res, 400, e.message); }
+});
+
+// Gives (or extends) the tick. Safe to call twice for the same payment: the payment document is the guard.
+async function activateVerification(kind, id, ownerId, cfg, how, payRef) {
+  const ref = db.doc(`verifications/${verKey(kind, id)}`);
+  let notifyTo = null, until = 0;
+  await db.runTransaction(async (tx) => {
+    const cur = (await tx.get(ref)).data() || {};
+    const base = cur.status === 'ACTIVE' && cur.expiresAt > nowMs() ? cur.expiresAt : nowMs();
+    until = cur.expiresAt === 0 && cur.status === 'ACTIVE' ? 0 : base + cfg.verifyDays * DAY_MS;
+    tx.set(ref, { kind, subjectId: id, ownerId, status: 'ACTIVE', expiresAt: until, lastPaymentAt: nowMs(), lastPaymentRef: payRef || how, reminded: false }, { merge: true });
+    notifyTo = ownerId;
+  });
+  await setTick(kind, id, true);
+  notifySocial(notifyTo, 'You are verified', until ? `Your blue tick is active until ${new Date(until).toLocaleDateString('en-GB')}.` : 'Your blue tick is active.');
+}
+
+async function onVerificationPaid(data) {
+  const ref = data.reference;
+  const pRef = db.doc(`verification_payments/${ref}`);
+  const snap = await pRef.get();
+  if (!snap.exists) return;
+  const p = snap.data();
+  if (p.status !== 'INITIATED') return;                       // already handled
+  if (data.currency !== 'NGN' || data.amount !== p.amountKobo) {
+    await pRef.update({ status: 'REFUND_NEEDED', paidKobo: data.amount || 0 });
+    await paystack('POST', '/refund', { transaction: ref }).catch(() => {});
+    return;
+  }
+  const cfg = await getSettings();
+  await pRef.update({ status: 'PAID', paidAt: nowMs() });
+  await activateVerification(p.kind, p.subjectId, p.ownerId, cfg, 'PAID', ref);
+}
+
+// Safety net: a payment whose webhook was lost; ticks that ran out; a reminder 3 days before the end.
+async function reconcileVerifications() {
+  const cfg = await getSettings();
+  const pend = await db.collection('verification_payments').where('status', '==', 'INITIATED').limit(20).get();
+  for (const d of pend.docs) {
+    const age = nowMs() - (d.data().createdAt || 0);
+    if (age < 5 * 60 * 1000) continue;
+    try {
+      const v = await paystack('GET', `/transaction/verify/${encodeURIComponent(d.id)}`);
+      if (v.ok && v.json.data && v.json.data.status === 'success') await onVerificationPaid(v.json.data);
+      else if (age > 48 * 3600 * 1000 && !v.networkError) await d.ref.update({ status: 'EXPIRED' });
+    } catch (e) { console.warn('verify payment', d.id, e.message); }
+  }
+  const act = await db.collection('verifications').where('status', '==', 'ACTIVE').limit(300).get();
+  for (const d of act.docs) {
+    const v = d.data();
+    if (!(v.expiresAt > 0)) continue;                         // 0 = given free by an admin, never ends
+    if (v.expiresAt <= nowMs()) {
+      await d.ref.update({ status: 'EXPIRED' });
+      await setTick(v.kind, v.subjectId, false);
+      notifySocial(v.ownerId, 'Your blue tick ended', 'Open your profile to renew it and get it back.');
+    } else if (v.expiresAt - nowMs() < 3 * DAY_MS && v.reminded !== true) {
+      await d.ref.update({ reminded: true });
+      notifySocial(v.ownerId, 'Your blue tick ends soon', `It ends on ${new Date(v.expiresAt).toLocaleDateString('en-GB')}. Renew to keep it.`);
+    }
+  }
+}
+
+// ----- admin -----
+app.get('/api/admin/verifications', adminReadLimit, adminAuth, async (req, res) => {
+  try {
+    const want = ['PENDING', 'APPROVED', 'ACTIVE', 'EXPIRED'].includes(req.query.status) ? req.query.status : 'PENDING';
+    const snap = await db.collection('verifications').where('status', '==', want).limit(100).get();
+    res.json({ items: snap.docs.map((d) => { const v = d.data(); return { key: d.id, kind: v.kind, subjectId: v.subjectId, ownerId: v.ownerId, name: clip(v.subjectName, 100),
+      details: clip(v.details, 700), appliedAt: v.appliedAt || 0, expiresAt: v.expiresAt || 0, status: v.status }; }) });
+  } catch (e) { console.error('verifications list', e.message); fail(res, 500, 'failed'); }
+});
+
+async function verAdminAction(req, res, fn) {
+  const key = req.params.key;
+  if (!okId(key) || !/^[up]_/.test(key)) return fail(res, 400, 'bad id');
+  try {
+    const ref = db.doc(`verifications/${key}`);
+    const v = (await ref.get()).data();
+    if (!v) return fail(res, 404, 'not found');
+    await fn(ref, v);
+    res.json({ ok: true });
+  } catch (e) { console.error('verification action', e.message); fail(res, 500, 'failed'); }
+}
+app.post('/api/admin/verifications/:key/approve', adminLimit, adminAuth, adminAudit, (req, res) => verAdminAction(req, res, async (ref, v) => {
+  // a page that already paid and only changed its name gets its tick (and its paid time) back, no second payment
+  if (v.restoreOnApprove === true && (v.paidUntil === 0 || v.paidUntil > nowMs())) {
+    await ref.update({ status: 'ACTIVE', expiresAt: v.paidUntil, approvedAt: nowMs(), approvedBy: req.uid, restoreOnApprove: false });
+    await setTick(v.kind, v.subjectId, true);
+    notifySocial(v.ownerId, 'Your blue tick is back', 'Salog checked the new name of your page.');
+    return;
+  }
+  await ref.update({ status: 'APPROVED', approvedAt: nowMs(), approvedBy: req.uid });
+  const price = verPrice(await getSettings(), v.kind);
+  notifySocial(v.ownerId, 'Your request was approved', price > 0 ? `Open your profile and pay ${naira0(price)} to get your blue tick.` : 'Open your profile to get your blue tick.');
+}));
+app.post('/api/admin/verifications/:key/reject', adminLimit, adminAuth, adminAudit, (req, res) => verAdminAction(req, res, async (ref, v) => {
+  await ref.update({ status: 'REJECTED', rejectReason: clip(req.body.reason, 200) || 'We could not confirm your details.', rejectedAt: nowMs() });
+  notifySocial(v.ownerId, 'Blue tick request', 'We could not approve your request this time. Open your profile to see why.');
+}));
+// A tick given free by Salog (partners, staff). It never ends until an admin removes it.
+async function grantFree(kind, id, ownerId, name, adminUid) {
+  await db.doc(`verifications/${verKey(kind, id)}`).set({ kind, subjectId: id, ownerId, subjectName: name || '', status: 'ACTIVE', expiresAt: 0, approvedAt: nowMs(), approvedBy: adminUid, lastPaymentRef: 'FREE_BY_ADMIN' }, { merge: true });
+  await setTick(kind, id, true);
+}
+async function revokeTick(kind, id, adminUid) {
+  await db.doc(`verifications/${verKey(kind, id)}`).set({ kind, subjectId: id, status: 'REVOKED', revokedAt: nowMs(), revokedBy: adminUid }, { merge: true });
+  await setTick(kind, id, false);
+}
+app.post('/api/admin/verifications/:key/revoke', adminLimit, adminAuth, adminAudit, (req, res) => verAdminAction(req, res, async (ref, v) => { await revokeTick(v.kind, v.subjectId, req.uid); }));
+
+
+// ---------------------------------------------------------------
+// PAGES: team (editors) and a push to followers when the page posts.
+// ---------------------------------------------------------------
+const pageLimit = rateLimit({ windowMs: 60_000, limit: 20, standardHeaders: true, legacyHeaders: false, keyGenerator: userKey });
+
+
+// Creating a page goes through the server so it can enforce what the database rules cannot:
+// a limit per person, reserved names (nobody poses as Salog), and a handle that is really unique.
+const RESERVED_HANDLES = new Set(['salog', 'admin', 'administrator', 'support', 'help', 'official', 'moderator', 'staff', 'team', 'security', 'billing', 'payments', 'paystack', 'root', 'system']);
+app.post('/api/pages/create', strictLimit, auth, async (req, res) => {
+  try {
+    const b = req.body || {};
+    const name = clip(b.name, 60), handle = clip(b.handle, 40).toLowerCase().replace(/^@/, '');
+    if (name.length < 2) return fail(res, 400, 'Write the page name (at least 2 letters).');
+    if (!/^[a-z0-9_.]{3,30}$/.test(handle)) return fail(res, 400, 'The handle must be 3 to 30 letters, numbers, dots or underscores, with no spaces.');
+    const isAdminUser = !!(req.claims && req.claims.admin);
+    if (!isAdminUser && (RESERVED_HANDLES.has(handle) || /salog/.test(handle) || /salog/i.test(name))) return fail(res, 400, 'This name is reserved. Please choose another one.');
+    const img = (v) => { const u = clip(v, 600); return /^https:\/\//i.test(u) ? u : ''; };
+    const u = await db.doc(`users/${req.uid}`).get();
+    const ownerName = clip(u.exists ? (u.data().displayName || u.data().username) : '', 80);
+    const pageRef = db.collection('pages').doc();
+    const hRef = db.doc(`page_handles/${handle}`);
+    const myPagesQuery = db.collection('pages').where('ownerId', '==', req.uid).limit(10);
+    try {
+      // Re-check the cap AND write inside one transaction - same guard as the team-add/promote
+      // endpoint just below. Checking "mine.size >= 3" before the transaction (as this used to)
+      // left a gap: several fast create calls could all read "2 pages so far" before any of them
+      // committed, and all go through, landing someone past the stated "up to 3 pages" limit.
+      await db.runTransaction(async (tx) => {
+        if ((await tx.get(hRef)).exists) throw new Error('taken');
+        const mine = await tx.get(myPagesQuery);
+        if (mine.size >= 3) throw new Error('cap');
+        tx.set(hRef, { pageId: pageRef.id, ownerId: req.uid });
+        tx.set(pageRef, {
+          name, handle, category: clip(b.category, 40) || 'Other', bio: clip(b.bio, 500), avatarUrl: img(b.avatarUrl), coverUrl: img(b.coverUrl),
+          ownerId: req.uid, ownerName, isVerified: false, createdAt: nowMs(),
+          whatsapp: String(b.whatsapp || '').replace(/\D/g, '').slice(0, 15), city: clip(b.city, 60), hours: clip(b.hours, 80),
+        });
+      });
+    } catch (e) {
+      if (e && e.message === 'taken') return fail(res, 400, 'This handle is already used. Choose another one.');
+      if (e && e.message === 'cap') return fail(res, 400, 'You can have up to 3 pages.');
+      throw e;
+    }
+    res.json({ id: pageRef.id });
+  } catch (e) {
+    console.error('page create', e.message); fail(res, 500, 'The page could not be created. Try again.');
+  }
+});
+
+const pageRole = (pg, uid) => pg.ownerId === uid ? 'OWNER' : (Array.isArray(pg.adminIds) && pg.adminIds.includes(uid)) ? 'ADMIN' : (Array.isArray(pg.editorIds) && pg.editorIds.includes(uid)) ? 'EDITOR' : '';
+// A record of who changed what on a page (written by the server only). The owner and admins can read it.
+const pageAudit = (pageId, actorId, action, detail) => db.collection('page_audit').add({ pageId, actorId, action, detail: clip(detail, 300), at: nowMs() }).catch(() => {});
+const nameOkForPage = (name, isAdminUser) => isAdminUser || !/salog/i.test(name);
+const httpsImg = (v) => { const u = clip(v, 600); return /^https:\/\//i.test(u) ? u : ''; };
+
+async function loadPage(req, res) {
+  if (!okId(req.params.id)) { fail(res, 400, 'bad id'); return null; }
+  const ref = db.doc(`pages/${req.params.id}`);
+  const snap = await ref.get();
+  if (!snap.exists) { fail(res, 404, 'page not found'); return null; }
+  const pg = snap.data();
+  return { ref, pg, role: pageRole(pg, req.uid) };
+}
+
+// Your role on this page, and (for the owner and admins) the team.
+app.get('/api/pages/:id/team', pageLimit, auth, async (req, res) => {
+  try {
+    const p = await loadPage(req, res); if (!p) return;
+    if (!p.role) return res.json({ role: '', members: [] });
+    let members = [];
+    if (p.role === 'OWNER' || p.role === 'ADMIN') {
+      const list = [...(p.pg.adminIds || []).slice(0, 10).map((uid) => ({ uid, role: 'ADMIN' })), ...(p.pg.editorIds || []).slice(0, 10).map((uid) => ({ uid, role: 'EDITOR' }))];
+      const snaps = list.length ? await db.getAll(...list.map((m) => db.doc(`users/${m.uid}`)), { fieldMask: ['displayName', 'fullName', 'username'] }) : [];
+      members = list.map((m, i) => { const d = snaps[i].data() || {}; return { uid: m.uid, role: m.role, name: clip(d.displayName || d.fullName, 60), username: clip(d.username, 40) }; });
+    }
+    res.json({ role: p.role, members });
+  } catch (e) { console.error('page team', e.message); fail(res, 500, 'failed'); }
+});
+
+// Owner: add / remove / change role of anyone. Admin: add and remove Editors only. Only the server writes the team.
+app.post('/api/pages/:id/team', pageLimit, auth, async (req, res) => {
+  try {
+    const p = await loadPage(req, res); if (!p) return;
+    if (p.role !== 'OWNER' && p.role !== 'ADMIN') return fail(res, 403, 'Only the owner or an admin can change the team.');
+    const action = req.body.action;
+    const pg = p.pg, admins = Array.isArray(pg.adminIds) ? pg.adminIds : [], editors = Array.isArray(pg.editorIds) ? pg.editorIds : [];
+    if (action === 'remove' || action === 'setrole') {
+      const uid = clip(req.body.uid, 128);
+      if (!okId(uid)) return fail(res, 400, 'bad person');
+      const current = admins.includes(uid) ? 'ADMIN' : editors.includes(uid) ? 'EDITOR' : '';
+      if (!current) return fail(res, 404, 'This person is not in the team.');
+      if (p.role === 'ADMIN' && current !== 'EDITOR') return fail(res, 403, 'Only the owner can change an admin.');
+      if (action === 'remove') {
+        await p.ref.update({ adminIds: FieldValue.arrayRemove(uid), editorIds: FieldValue.arrayRemove(uid) });
+        await pageAudit(req.params.id, req.uid, 'TEAM_REMOVE', uid);
+        notifySocial(uid, 'Removed from a page team', `${clip(pg.name, 60)} removed you from its team.`);
+      } else {
+        if (p.role !== 'OWNER') return fail(res, 403, 'Only the owner can change roles.');
+        const role = req.body.role === 'ADMIN' ? 'ADMIN' : 'EDITOR';
+        if (role === current) return res.json({ ok: true });
+        // Re-check the cap AND write inside one transaction - two fast taps on "promote" (or one
+        // tap each from two devices) must never both read "room for one more" and both go
+        // through, landing the page one admin/editor over its stated limit.
+        try {
+          await db.runTransaction(async (tx) => {
+            const d = (await tx.get(p.ref)).data() || {};
+            const admins2 = Array.isArray(d.adminIds) ? d.adminIds : [], editors2 = Array.isArray(d.editorIds) ? d.editorIds : [];
+            if (role === 'ADMIN' && admins2.length >= 3) throw new Error('A page can have up to 3 admins.');
+            if (role === 'EDITOR' && editors2.length >= 5) throw new Error('A page can have up to 5 editors.');
+            tx.update(p.ref, role === 'ADMIN' ? { editorIds: FieldValue.arrayRemove(uid), adminIds: FieldValue.arrayUnion(uid) } : { adminIds: FieldValue.arrayRemove(uid), editorIds: FieldValue.arrayUnion(uid) });
+          });
+        } catch (e) { return fail(res, 400, e.message); }
+        await pageAudit(req.params.id, req.uid, 'TEAM_ROLE', `${uid} -> ${role}`);
+        notifySocial(uid, 'Your page role changed', `${clip(pg.name, 60)} made you ${role === 'ADMIN' ? 'an admin' : 'an editor'}.`);
+      }
+      return res.json({ ok: true });
+    }
+    // add
+    const role = req.body.role === 'ADMIN' ? 'ADMIN' : 'EDITOR';
+    if (role === 'ADMIN' && p.role !== 'OWNER') return fail(res, 403, 'Only the owner can add an admin.');
+    const name = clip(req.body.username, 40).toLowerCase().replace(/^@/, '');
+    if (!/^[a-z0-9_.]{3,30}$/.test(name)) return fail(res, 400, 'Write the @username of the person.');
+    const u = await db.doc(`usernames/${name}`).get();
+    if (!u.exists) return fail(res, 404, 'No one has the username @' + name);
+    const uid = u.data().uid;
+    if (uid === pg.ownerId) return fail(res, 400, 'This is the owner of the page.');
+    // Same re-check-and-write-in-one-transaction guard as promoting above, so two fast taps on
+    // "add" (even adding two different people at once) can't both slip in under the cap.
+    try {
+      await db.runTransaction(async (tx) => {
+        const d = (await tx.get(p.ref)).data() || {};
+        const admins2 = Array.isArray(d.adminIds) ? d.adminIds : [], editors2 = Array.isArray(d.editorIds) ? d.editorIds : [];
+        if (admins2.includes(uid) || editors2.includes(uid)) throw new Error('@' + name + ' is already in the team.');
+        if (role === 'ADMIN' && admins2.length >= 3) throw new Error('A page can have up to 3 admins.');
+        if (role === 'EDITOR' && editors2.length >= 5) throw new Error('A page can have up to 5 editors.');
+        tx.update(p.ref, role === 'ADMIN' ? { adminIds: FieldValue.arrayUnion(uid) } : { editorIds: FieldValue.arrayUnion(uid) });
+      });
+    } catch (e) { return fail(res, 400, e.message); }
+    await pageAudit(req.params.id, req.uid, 'TEAM_ADD', `@${name} as ${role}`);
+    notifySocial(uid, 'You joined a page team', `${clip(pg.name, 60)} added you as ${role === 'ADMIN' ? 'an admin' : 'an editor'}.`);
+    res.json({ ok: true });
+  } catch (e) { console.error('page team change', e.message); fail(res, 500, 'failed'); }
+});
+
+// Owner or admin: change the page. Every change is recorded. A verified page that changes its name loses the tick until Salog checks it again.
+app.post('/api/pages/:id/update', pageLimit, auth, async (req, res) => {
+  try {
+    const p = await loadPage(req, res); if (!p) return;
+    if (p.role !== 'OWNER' && p.role !== 'ADMIN') return fail(res, 403, 'Only the owner or an admin can change the page.');
+    const b = req.body || {}, pg = p.pg, upd = {}, changed = [];
+    const isAdminUser = !!(req.claims && req.claims.admin);
+    if (b.name !== undefined) {
+      const name = clip(b.name, 60);
+      if (name.length < 2) return fail(res, 400, 'Write the page name (at least 2 letters).');
+      if (!nameOkForPage(name, isAdminUser)) return fail(res, 400, 'This name is reserved. Please choose another one.');
+      if (name !== pg.name) { upd.name = name; changed.push(`name "${clip(pg.name, 40)}" -> "${clip(name, 40)}"`); }
+    }
+    if (b.category !== undefined) { const v = clip(b.category, 40) || 'Other'; if (v !== pg.category) { upd.category = v; changed.push('category'); } }
+    if (b.bio !== undefined) { const v = clip(b.bio, 500); if (v !== (pg.bio || '')) { upd.bio = v; changed.push('bio'); } }
+    if (b.avatarUrl !== undefined) { const v = httpsImg(b.avatarUrl); if (v !== (pg.avatarUrl || '')) { upd.avatarUrl = v; changed.push('photo'); } }
+    if (b.coverUrl !== undefined) { const v = httpsImg(b.coverUrl); if (v !== (pg.coverUrl || '')) { upd.coverUrl = v; changed.push('cover'); } }
+    if (b.whatsapp !== undefined) { const v = String(b.whatsapp || '').replace(/\D/g, '').slice(0, 15); if (v !== (pg.whatsapp || '')) { upd.whatsapp = v; changed.push('contact'); } }
+    if (b.city !== undefined) { const v = clip(b.city, 60); if (v !== (pg.city || '')) { upd.city = v; changed.push('city'); } }
+    if (b.hours !== undefined) { const v = clip(b.hours, 80); if (v !== (pg.hours || '')) { upd.hours = v; changed.push('hours'); } }
+    if (b.isHidden !== undefined) { const v = b.isHidden === true; if (v !== (pg.isHidden === true)) { upd.isHidden = v; changed.push(v ? 'paused' : 'resumed'); } }
+    if (b.pinnedPostId !== undefined) {
+      const id = clip(b.pinnedPostId, 200);
+      if (id) {
+        const post = okId(id) ? await db.doc(`posts/${id}`).get() : null;
+        if (!post || !post.exists || post.data().pageId !== req.params.id) return fail(res, 400, 'post not found');
+      }
+      if (id !== (pg.pinnedPostId || '')) { upd.pinnedPostId = id; changed.push(id ? 'pinned a post' : 'unpinned a post'); }
+    }
+    if (!changed.length) return res.json({ ok: true });
+    let lostTick = false;
+    if (upd.name && pg.isVerified === true) {
+      upd.isVerified = false; lostTick = true;
+      const vRef = db.doc(`verifications/${verKey('PAGE', req.params.id)}`);
+      const v = (await vRef.get()).data();
+      await vRef.set({ kind: 'PAGE', subjectId: req.params.id, ownerId: pg.ownerId, subjectName: upd.name, status: 'PENDING', appliedAt: nowMs(), rejectReason: '',
+        details: `The page name changed to "${upd.name}". Please check it again. The tick comes back when you approve.`,
+        restoreOnApprove: true, paidUntil: v && v.status === 'ACTIVE' ? (v.expiresAt || 0) : 0 }, { merge: true });
+    }
+    await p.ref.update(upd);
+    await pageAudit(req.params.id, req.uid, 'UPDATE', changed.join(', ') + (lostTick ? ' (tick removed until Salog checks the new name)' : ''));
+    res.json({ ok: true, lostTick });
+  } catch (e) { console.error('page update', e.message); fail(res, 500, 'The change could not be saved. Try again.'); }
+});
+
+// Owner: delete the page for good. The handle is freed; products go back to being the seller's own.
+app.post('/api/pages/:id/delete', pageLimit, auth, async (req, res) => {
+  try {
+    const p = await loadPage(req, res); if (!p) return;
+    if (p.role !== 'OWNER') return fail(res, 403, 'Only the owner can delete the page.');
+    if (clip(req.body.confirmHandle, 40).toLowerCase() !== String(p.pg.handle || '').toLowerCase()) return fail(res, 400, 'Write the page handle to confirm.');
+    const handle = String(p.pg.handle || '').toLowerCase();
+    if (/^[a-z0-9_.]{3,30}$/.test(handle)) await db.doc(`page_handles/${handle}`).delete().catch(() => {});
+    const prods = await db.collection('products').where('pageId', '==', req.params.id).limit(400).get();
+    for (let i = 0; i < prods.docs.length; i += 400) {
+      const batch = db.batch();
+      prods.docs.slice(i, i + 400).forEach((d) => batch.update(d.ref, { isPageShop: false, pageId: null, pageName: null }));
+      await batch.commit();
+    }
+    // Posts and conversations only point AT this page (a pageId field), they don't sit under it
+    // in Firestore, so recursiveDelete(p.ref) below would never reach them - without this, a
+    // deleted page's posts kept showing in the feed forever, and a visitor could keep messaging a
+    // thread nobody on the page's side could ever read or reply to again. recursiveDelete on each
+    // post also correctly takes its own comments subcollection with it.
+    const orphanPosts = await db.collection('posts').where('pageId', '==', req.params.id).limit(400).get();
+    for (const d of orphanPosts.docs) await db.recursiveDelete(d.ref);
+    const orphanConvs = await db.collection('pageConversations').where('pageId', '==', req.params.id).limit(400).get();
+    for (const d of orphanConvs.docs) await db.recursiveDelete(d.ref);
+    await db.doc(`verifications/${verKey('PAGE', req.params.id)}`).delete().catch(() => {});
+    await db.recursiveDelete(p.ref);
+    await pageAudit(req.params.id, req.uid, 'DELETE', clip(p.pg.name, 60));
+    res.json({ ok: true });
+  } catch (e) { console.error('page delete', e.message); fail(res, 500, 'The page could not be deleted. Try again.'); }
+});
+
+// Owner: give the page to another person (by @username). The team is cleared; the tick stays with the page.
+app.post('/api/pages/:id/transfer', strictLimit, auth, async (req, res) => {
+  try {
+    const p = await loadPage(req, res); if (!p) return;
+    if (p.role !== 'OWNER') return fail(res, 403, 'Only the owner can give the page to someone else.');
+    if (clip(req.body.confirmHandle, 40).toLowerCase() !== String(p.pg.handle || '').toLowerCase()) return fail(res, 400, 'Write the page handle to confirm.');
+    const name = clip(req.body.username, 40).toLowerCase().replace(/^@/, '');
+    if (!/^[a-z0-9_.]{3,30}$/.test(name)) return fail(res, 400, 'Write the @username of the new owner.');
+    const u = await db.doc(`usernames/${name}`).get();
+    if (!u.exists) return fail(res, 404, 'No one has the username @' + name);
+    const newOwner = u.data().uid;
+    if (newOwner === req.uid) return fail(res, 400, 'You already own this page.');
+    const theirs = await db.collection('pages').where('ownerId', '==', newOwner).limit(10).get();
+    if (theirs.size >= 3) return fail(res, 400, 'This person already has 3 pages.');
+    const nu = await db.doc(`users/${newOwner}`).get();
+    const handle = String(p.pg.handle || '').toLowerCase();
+    // The team is wiped by this transfer (see the update below) - collect who they were BEFORE
+    // that happens, so each former admin/editor can be told why they just lost access, instead of
+    // just finding the page gone next time they open it.
+    const formerTeam = [...(Array.isArray(p.pg.adminIds) ? p.pg.adminIds : []), ...(Array.isArray(p.pg.editorIds) ? p.pg.editorIds : [])];
+    const batch = db.batch();
+    batch.update(p.ref, { ownerId: newOwner, ownerName: clip(nu.exists ? (nu.data().displayName || nu.data().username) : '', 80), adminIds: [], editorIds: [] });
+    if (/^[a-z0-9_.]{3,30}$/.test(handle)) batch.set(db.doc(`page_handles/${handle}`), { pageId: req.params.id, ownerId: newOwner });
+    await batch.commit();
+    const vRef = db.doc(`verifications/${verKey('PAGE', req.params.id)}`);
+    if ((await vRef.get()).exists) await vRef.update({ ownerId: newOwner });
+    await pageAudit(req.params.id, req.uid, 'TRANSFER', `to @${name}`);
+    notifySocial(newOwner, 'A page was given to you', `${clip(p.pg.name, 60)} is now yours. Open Pages, then My pages.`);
+    formerTeam.forEach((uid) => notifySocial(uid, 'This page changed owners', `${clip(p.pg.name, 60)} now has a new owner, and its old team (including you) was cleared.`));
+    res.json({ ok: true });
+  } catch (e) { console.error('page transfer', e.message); fail(res, 500, 'failed'); }
+});
+
+app.get('/api/pages/:id/activity', pageLimit, auth, async (req, res) => {
+  try {
+    const p = await loadPage(req, res); if (!p) return;
+    if (p.role !== 'OWNER' && p.role !== 'ADMIN') return fail(res, 403, 'not allowed');
+    const snap = await db.collection('page_audit').where('pageId', '==', req.params.id).limit(100).get();
+    const rows = snap.docs.map((d) => d.data()).sort((a, b) => b.at - a.at).slice(0, 30);
+    const ids = [...new Set(rows.map((r) => r.actorId))].slice(0, 20);
+    const snaps = ids.length ? await db.getAll(...ids.map((i) => db.doc(`users/${i}`)), { fieldMask: ['displayName', 'fullName', 'username'] }) : [];
+    const names = {}; snaps.forEach((d) => { const x = d.data() || {}; names[d.id] = clip(x.displayName || x.fullName || x.username, 60); });
+    res.json({ items: rows.map((r) => ({ who: names[r.actorId] || 'Someone', action: r.action, detail: r.detail, at: r.at })) });
+  } catch (e) { console.error('page activity', e.message); fail(res, 500, 'failed'); }
+});
+
+// After a page post is saved: tell the followers (at most once every 30 minutes per page, so it never becomes spam).
+app.post('/api/pages/:id/notify-post', pageLimit, auth, async (req, res) => {
+  if (!okId(req.params.id)) return fail(res, 400, 'bad id');
+  try {
+    const ref = db.doc(`pages/${req.params.id}`);
+    const p = await ref.get();
+    if (!p.exists) return fail(res, 404, 'page not found');
+    const pg = p.data();
+    if (!pageRole(pg, req.uid)) return fail(res, 403, 'not allowed');
+    if (pg.isHidden === true) return res.json({ ok: true, skipped: 'hidden' });
+    const postId = clip(req.body.postId, 200);
+    const post = okId(postId) ? await db.doc(`posts/${postId}`).get() : null;
+    if (!post || !post.exists || post.data().pageId !== req.params.id) return fail(res, 400, 'post not found');
+    if (nowMs() - (Number(pg.lastNotifyAt) || 0) < 30 * 60 * 1000) return res.json({ ok: true, skipped: 'recent' });
+    await ref.update({ lastNotifyAt: nowMs() });
+    res.json({ ok: true });
+    const body = clip(post.data().content, 100) || 'Shared something new';
+    const followers = await ref.collection('followers').limit(1000).get();
+    const ids = followers.docs.map((d) => d.id).filter((i) => i !== req.uid);
+    for (let i = 0; i < ids.length; i += 20) {
+      await Promise.all(ids.slice(i, i + 20).map((uid) => notifySocial(uid, clip(pg.name, 60), body, postId)));
+    }
+  } catch (e) { console.error('page notify', e.message); if (!res.headersSent) fail(res, 500, 'failed'); }
+});
+
+app.get('/api/admin/pages', adminReadLimit, adminAuth, async (req, res) => {
+  try {
+    const snap = await db.collection('pages').orderBy('createdAt', 'desc').limit(100).get();
+    res.json({ pages: snap.docs.map((d) => { const p = d.data(); return { id: d.id, name: clip(p.name, 80), handle: clip(p.handle, 40),
+      category: clip(p.category, 40), ownerId: p.ownerId || '', ownerName: clip(p.ownerName, 60), isVerified: p.isVerified === true,
+      ownerBanned: p.ownerBanned === true, createdAt: p.createdAt || 0, avatarUrl: clip(p.avatarUrl || '', 2000) }; }) });
+  } catch (e) { console.error('pages list', e.message); fail(res, 500, 'failed'); }
+});
+
+// Give a page a tick free (verified:true) or remove it (verified:false).
+app.post('/api/admin/pages/:id/verify', adminLimit, adminAuth, adminAudit, async (req, res) => {
+  if (!okId(req.params.id)) return fail(res, 400, 'bad id');
+  try {
+    const p = await db.doc(`pages/${req.params.id}`).get();
+    if (!p.exists) return fail(res, 404, 'page not found');
+    if (req.body && req.body.verified === true) await grantFree('PAGE', req.params.id, p.data().ownerId, p.data().name, req.uid);
+    else await revokeTick('PAGE', req.params.id, req.uid);
+    res.json({ ok: true });
+  } catch (e) { console.error('verify page', e.message); fail(res, 500, 'failed'); }
+});
+
+// Lets a platform admin see a page's admins/editors even when they are not on that team themselves -
+// before this, a problem admin/editor on someone else's page was invisible to the Salog team outside
+// of banning the whole owner's account.
+app.get('/api/admin/pages/:id/team', adminReadLimit, adminAuth, async (req, res) => {
+  if (!okId(req.params.id)) return fail(res, 400, 'bad id');
+  try {
+    const snap = await db.doc(`pages/${req.params.id}`).get();
+    if (!snap.exists) return fail(res, 404, 'page not found');
+    const pg = snap.data();
+    const list = [...(pg.adminIds || []).slice(0, 10).map((uid) => ({ uid, role: 'ADMIN' })), ...(pg.editorIds || []).slice(0, 10).map((uid) => ({ uid, role: 'EDITOR' }))];
+    const snaps = list.length ? await db.getAll(...list.map((m) => db.doc(`users/${m.uid}`)), { fieldMask: ['displayName', 'fullName', 'username'] }) : [];
+    const members = list.map((m, i) => { const d = snaps[i].data() || {}; return { uid: m.uid, role: m.role, name: clip(d.displayName || d.fullName, 60), username: clip(d.username, 40) }; });
+    res.json({ ownerId: pg.ownerId || '', ownerName: clip(pg.ownerName, 60), name: clip(pg.name, 80), members });
+  } catch (e) { console.error('admin page team', e.message); fail(res, 500, 'failed'); }
+});
+
+// Removes one admin/editor from a page's team (never the owner - banning or messaging the owner is
+// the right tool for that). Reuses the same fields the owner-facing team route writes, so the app's
+// own team screen reflects the change at once.
+app.post('/api/admin/pages/:id/team/remove', adminLimit, adminAuth, adminAudit, async (req, res) => {
+  if (!okId(req.params.id)) return fail(res, 400, 'bad id');
+  const uid = clip(req.body.uid, 128);
+  if (!okId(uid)) return fail(res, 400, 'bad person');
+  try {
+    const ref = db.doc(`pages/${req.params.id}`);
+    const snap = await ref.get();
+    if (!snap.exists) return fail(res, 404, 'page not found');
+    const pg = snap.data();
+    if (pg.ownerId === uid) return fail(res, 400, 'cannot remove the owner this way - ban the account instead');
+    await ref.update({ adminIds: FieldValue.arrayRemove(uid), editorIds: FieldValue.arrayRemove(uid) });
+    await pageAudit(req.params.id, req.uid, 'ADMIN_TEAM_REMOVE', uid);
+    notifySocial(uid, 'Removed from a page team', `${clip(pg.name, 60)} removed you from its team.`);
+    res.json({ ok: true });
+  } catch (e) { console.error('admin page team remove', e.message); fail(res, 500, 'failed'); }
+});
+
+app.post('/api/admin/pages/:id/delete', adminLimit, adminAuth, adminAudit, async (req, res) => {
+  if (!okId(req.params.id)) return fail(res, 400, 'bad id');
+  try {
+    const ref = db.doc(`pages/${req.params.id}`);
+    const snap = await ref.get();
+    if (!snap.exists) return res.json({ ok: true });
+    const handle = String(snap.data().handle || '').toLowerCase();
+    if (handle && /^[a-z0-9_.]{3,30}$/.test(handle)) await db.doc(`page_handles/${handle}`).delete().catch(() => {});
+    // Same cleanup as the owner-facing delete just above (products detached, posts/conversations
+    // removed with them, the verification record cleared) - this admin path used to skip all of
+    // it, leaving products still marked as this now-gone page's shop on top of the orphaned posts
+    // and dead chat threads the owner-facing path also had.
+    const prods = await db.collection('products').where('pageId', '==', req.params.id).limit(400).get();
+    for (let i = 0; i < prods.docs.length; i += 400) {
+      const batch = db.batch();
+      prods.docs.slice(i, i + 400).forEach((d) => batch.update(d.ref, { isPageShop: false, pageId: null, pageName: null }));
+      await batch.commit();
+    }
+    const orphanPosts = await db.collection('posts').where('pageId', '==', req.params.id).limit(400).get();
+    for (const d of orphanPosts.docs) await db.recursiveDelete(d.ref);
+    const orphanConvs = await db.collection('pageConversations').where('pageId', '==', req.params.id).limit(400).get();
+    for (const d of orphanConvs.docs) await db.recursiveDelete(d.ref);
+    await db.doc(`verifications/${verKey('PAGE', req.params.id)}`).delete().catch(() => {});
+    await db.recursiveDelete(ref);
+    res.json({ ok: true });
+  } catch (e) { console.error('delete page', e.message); fail(res, 500, 'delete failed'); }
+});
+
+app.get('/api/admin/products', adminReadLimit, adminAuth, async (req, res) => {
+  try {
+    const snap = await db.collection('products').select('title', 'sellerId', 'sellerName', 'priceNgn', 'stock', 'imageUrlsJson', 'variantsJson').limit(100).get();
+    res.json({ products: snap.docs.map((d) => { const p = d.data(); return { id: d.id, title: clip(p.title, 100),
+      sellerId: p.sellerId || '', sellerName: p.sellerName || '', priceNgn: p.priceNgn || 0, stock: p.stock, image: productThumb(p) }; }) });
+  } catch (e) { console.error('products list', e.message); fail(res, 500, 'failed'); }
+});
+
+app.post('/api/admin/products/:id/delete', adminLimit, adminAuth, adminAudit, async (req, res) => {
+  if (!okId(req.params.id)) return fail(res, 400, 'bad id');
+  try {
+    // never delete a product that still has money in play
+    const os = await db.collection('orders').where('productId', '==', req.params.id).limit(200).get();
+    const live = os.docs.some((d) => ['LOCKED', 'REFUND_PENDING', 'DISPUTED'].includes(d.data().escrowStatus));
+    if (live) return fail(res, 400, 'product has orders in progress');
+    // recursiveDelete, not a plain .delete(): a product carries a products/{id}/reviews subcollection that a
+    // plain document delete leaves behind forever, orphaned in Firestore (unreachable through the app, but
+    // never actually removed).
+    await db.recursiveDelete(db.doc(`products/${req.params.id}`));
+    res.json({ ok: true });
+  } catch (e) { console.error('delete product', e.message); fail(res, 500, 'delete failed'); }
+});
+
+// Remove TEST orders only: no real payment attached (no Paystack reference, zero total).
+app.post('/api/admin/orders/:id/delete', adminLimit, adminAuth, adminAudit, async (req, res) => {
+  if (!okId(req.params.id)) return fail(res, 400, 'bad id');
+  try {
+    const ref = db.doc(`orders/${req.params.id}`);
+    const snap = await ref.get();
+    if (!snap.exists) return fail(res, 404, 'order not found');
+    const o = snap.data();
+    if (o.paystackReference || Number(o.totalNgn) > 0) return fail(res, 400, 'order has a real payment; it cannot be deleted');
+    await db.recursiveDelete(ref);
+    await db.doc(`disputes/${req.params.id}`).delete().catch(() => {});
+    res.json({ ok: true });
+  } catch (e) { console.error('delete order', e.message); fail(res, 500, 'delete failed'); }
+});
+
+// Find an order from the short code people see in the app (the last 8 characters, e.g. 04011A0E) or any part of its ID.
+app.get('/api/admin/orders-find', adminReadLimit, adminAuth, async (req, res) => {
+  const q = clip(req.query.q, 60).trim().replace(/^#/, '').toUpperCase();
+  if (q.length < 4) return fail(res, 400, 'type at least 4 characters');
+  try {
+    const snap = await db.collection('orders').orderBy('createdAt', 'desc')
+      .select('productTitle', 'productImage', 'buyerName', 'sellerName', 'totalNgn', 'status', 'escrowStatus', 'createdAt').limit(1000).get();
+    const rows = snap.docs.filter((d) => d.id.toUpperCase().includes(q)).slice(0, 20).map((d) => { const o = d.data(); return { id: d.id,
+      productTitle: o.productTitle || '', productImage: o.productImage || '', buyerName: o.buyerName || '', sellerName: o.sellerName || '', totalNgn: o.totalNgn || 0,
+      status: o.status || '', escrowStatus: o.escrowStatus || '', createdAt: o.createdAt || 0 }; });
+    res.json({ orders: rows });
+  } catch (e) { console.error('orders find', e.message); fail(res, 500, 'failed'); }
+});
+
+app.get('/api/admin/orders/:id', adminReadLimit, adminAuth, async (req, res) => {
+  if (!okId(req.params.id)) return fail(res, 400, 'bad id');
+  try {
+    const snap = await db.doc(`orders/${req.params.id}`).get();
+    if (!snap.exists) return fail(res, 404, 'order not found');
+    const tl = await db.collection(`orders/${req.params.id}/timeline`).orderBy('timestamp', 'asc').limit(40).get().catch(() => ({ docs: [] }));
+    res.json({ id: snap.id, order: snap.data(), timeline: tl.docs.map((d) => d.data()) });
+  } catch (e) { console.error('order view', e.message); fail(res, 500, 'failed'); }
+});
+
+app.get('/api/admin/logs', adminReadLimit, adminAuth, async (req, res) => {
+  try {
+    const snap = await db.collection('admin_logs').orderBy('at', 'desc').limit(40).get();
+    res.json({ logs: snap.docs.map((d) => d.data()) });
+  } catch (e) { fail(res, 500, 'failed'); }
+});
+
+app.use((err, req, res, next) => {
+  console.error('unhandled route error:', req.method, req.path, err && err.message);
+  if (res.headersSent) return next(err);
+  res.status(500).json({ error: 'server error', message: 'server error' });
+});
+
+// ---------------------------------------------------------------
+// PRODUCT REVIEWS: only a buyer whose order is COMPLETED (delivery confirmed, money released) can review it.
+// One review per order (doc id = orderId). Written ONLY here, so ratings can never be faked from the app.
+// products/{pid}/reviews/{orderId}; product.rating / reviewsCount are kept in step inside one transaction.
+// ---------------------------------------------------------------
+const reviewLimit = rateLimit({ windowMs: 60_000, limit: 12, standardHeaders: true, legacyHeaders: false, keyGenerator: userKey });
+app.post('/api/reviews', reviewLimit, auth, async (req, res) => {
+  try {
+    const orderId = String(req.body.orderId || '');
+    const rating = Math.floor(Number(req.body.rating));
+    const text = clip(String(req.body.text || '').trim(), 1000);
+    if (!orderId || orderId.includes('/')) return fail(res, 400, 'bad order');
+    if (!(rating >= 1 && rating <= 5)) return fail(res, 400, 'Choose 1 to 5 stars');
+    const cfg = r2Config();
+    const prefix = cfg ? `${cfg.publicUrl}/images/${req.uid}/` : null;
+    const raw = Array.isArray(req.body.imageUrls) ? req.body.imageUrls : [];
+    if (raw.length > 3) return fail(res, 400, 'You can add up to 3 photos');
+    const imageUrls = [];
+    for (const u of raw) {
+      if (typeof u !== 'string' || !prefix || !u.startsWith(prefix) || u.length > 400) return fail(res, 400, 'bad photo');
+      imageUrls.push(u);
+    }
+    const uSnap = await db.doc(`users/${req.uid}`).get();
+    const ud = uSnap.exists ? uSnap.data() : {};
+    const buyerName = clip(ud.displayName || ud.username || 'Buyer', 100);
+    const buyerAvatar = typeof ud.avatarUrl === 'string' ? ud.avatarUrl.slice(0, 400) : '';
+    const oRef = db.doc(`orders/${orderId}`);
+    const rRefOf = (pid) => db.doc(`products/${pid}/reviews/${orderId}`);
+    let sellerId = null, title = '';
+    await db.runTransaction(async (tx) => {
+      const oSnap = await tx.get(oRef);
+      if (!oSnap.exists) throw new Error('order not found');
+      const o = oSnap.data();
+      if (o.buyerId !== req.uid) throw new Error('Only the buyer of this order can review it');
+      if (o.status !== 'COMPLETED' || o.escrowStatus !== 'RELEASED') throw new Error('You can review after you receive the item and confirm delivery');
+      const pRef = db.doc(`products/${o.productId}`);
+      const rRef = rRefOf(o.productId);
+      const [pSnap, rSnap] = await Promise.all([tx.get(pRef), tx.get(rRef)]);
+      if (rSnap.exists) throw new Error('You already reviewed this order');
+      const t = nowMs();
+      tx.set(rRef, { productId: o.productId, orderId, buyerId: req.uid, buyerName, buyerAvatar, sellerId: o.sellerId,
+        rating, text, imageUrls, verifiedPurchase: true, sellerReply: '', createdAt: t });
+      if (pSnap.exists) {
+        const p = pSnap.data();
+        const n = Number(p.reviewsCount) || 0, avg = Number(p.rating) || 0;
+        const nn = n + 1;
+        tx.update(pRef, { reviewsCount: nn, rating: Math.round(((avg * n + rating) / nn) * 100) / 100 });
+      }
+      sellerId = o.sellerId; title = o.productTitle || '';
+    });
+    if (sellerId) notifyUser(sellerId, { title: `New ${rating}★ review`, body: `${buyerName} reviewed ${title || 'your product'}.`, productTitle: title });
+    res.json({ ok: true });
+  } catch (e) {
+    const m = String(e.message || '');
+    const known = /order|buyer|review|already/i.test(m);
+    if (!known) console.error('review', m);
+    fail(res, known ? 400 : 500, known ? m : 'Could not save your review');
+  }
+});
+
+// Seller answers a review (one public reply per review, can be edited)
+app.post('/api/reviews/reply', reviewLimit, auth, async (req, res) => {
+  try {
+    const productId = String(req.body.productId || ''), orderId = String(req.body.orderId || '');
+    const text = clip(String(req.body.text || '').trim(), 500);
+    if (!productId || !orderId || productId.includes('/') || orderId.includes('/')) return fail(res, 400, 'bad request');
+    const rRef = db.doc(`products/${productId}/reviews/${orderId}`);
+    const snap = await rRef.get();
+    if (!snap.exists) return fail(res, 404, 'review not found');
+    // The product's own team (OWNER/ADMIN/EDITOR), not just the strict seller, can reply - same
+    // people who can already list/edit this product when it's sold through their Page. Mirrors
+    // the pageRole() + pageId check already used for commenting "as" a Page, above.
+    let allowed = snap.data().sellerId === req.uid;
+    if (!allowed) {
+      const prodSnap = await db.doc(`products/${productId}`).get();
+      const pageId = prodSnap.exists ? String(prodSnap.data().pageId || '') : '';
+      if (pageId) {
+        const pgSnap = await db.doc(`pages/${pageId}`).get();
+        allowed = pgSnap.exists && !!pageRole(pgSnap.data(), req.uid);
+      }
+    }
+    if (!allowed) return fail(res, 403, 'Only the seller can reply');
+    await rRef.update({ sellerReply: text, sellerReplyAt: nowMs() });
+    res.json({ ok: true });
+  } catch (e) { console.error('review reply', e.message); fail(res, 500, 'Could not save the reply'); }
+});
+
+
+// ---------------------------------------------------------------
+// PUBLIC LEGAL PAGES (needed by Google Play) + ACCOUNT DELETION
+// ---------------------------------------------------------------
+app.get('/privacy', (req, res) => res.type('html').send(legal.privacy));
+app.get('/delete-account', (req, res) => res.type('html').send(legal.del));
+
+const deleteAccountLimit = rateLimit({ windowMs: 60 * 60_000, limit: 5, standardHeaders: true, legacyHeaders: false, keyGenerator: userKey });
+async function deleteWhere(query) {
+  let n = 0;
+  for (;;) {
+    const snap = await query.limit(400).get();
+    if (snap.empty) break;
+    const b = db.batch();
+    snap.docs.forEach((d) => b.delete(d.ref));
+    await b.commit();
+    n += snap.size;
+    if (snap.size < 400) break;
+  }
+  return n;
+}
+app.post('/api/account/delete', deleteAccountLimit, auth, async (req, res) => {
+  try {
+    const uid = req.uid;
+    // 1. Money safety: nothing may be in flight, and the wallet must be empty.
+    const [asBuyer, asSeller] = await Promise.all([
+      db.collection('orders').where('buyerId', '==', uid).get(),
+      db.collection('orders').where('sellerId', '==', uid).get(),
+    ]);
+    const open = [...asBuyer.docs, ...asSeller.docs].some((d) => !['COMPLETED', 'CANCELLED'].includes(String(d.data().status)));
+    if (open) return fail(res, 409, 'You still have an open order. Finish or cancel it first, then delete your account.');
+    const wallet = (await db.doc(`vendor_wallets/${uid}`).get()).data();
+    if (wallet && Math.round((Number(wallet.availableBalance) || 0) * 100) > 0)
+      return fail(res, 409, 'You still have money in your Salog wallet. Withdraw it first, then delete your account.');
+    const pend = await db.collection('payout_requests').where('vendorId', '==', uid).where('status', '==', 'PROCESSING').limit(1).get();
+    if (!pend.empty) return fail(res, 409, 'A withdrawal is still being processed. Try again once it finishes.');
+
+    // 2. Remove the person's own content (order/payment records are kept for the law and dispute handling).
+    const mine = await db.collection('posts').where('authorId', '==', uid).select('mediaUrlsJson', 'authorId').limit(2000).get();
+    for (const d of mine.docs) { await deleteVideoOfPost(d.data()); await db.recursiveDelete(d.ref); }   // the post, its comments and its files
+    await deleteWhere(db.collection('products').where('sellerId', '==', uid));
+    await deleteWhere(db.collection('device_tokens').where('uid', '==', uid));
+    await deleteWhere(db.collection('payout_destinations').where('uid', '==', uid));
+    const uDoc = (await db.doc(`users/${uid}`).get()).data() || {};
+    const uname = String(uDoc.username || '').toLowerCase();
+    if (uname && usernameOk(uname)) {                                  // free the @name for other people
+      const nref = db.doc(`usernames/${uname}`);
+      if (((await nref.get()).data() || {}).uid === uid) await nref.delete().catch(() => {});
+    }
+    await db.recursiveDelete(db.doc(`users/${uid}`));                  // the profile AND its private data, followers, notifications, interests
+
+    // 3. Finally remove the sign-in account itself.
+    try { await getAuth().deleteUser(uid); } catch (e) { if (e.code !== 'auth/user-not-found') throw e; }
+    res.json({ ok: true });
+  } catch (e) { console.error('account delete', e.message); fail(res, 500, 'Could not delete the account right now. Please try again.'); }
+});
+
+// Host is explicit (not left to Node's default) so the socket binds to every IPv4
+// address, not just an IPv6-only wildcard some container networks pick when no host
+// is given - Render's deploy scanner checks IPv4, so an IPv6-only bind can leave the
+// process reportedly "up" in its own logs while the platform still sees no open port.
+app.listen(process.env.PORT || 3000, '0.0.0.0', () => console.log('Salog escrow server up'));

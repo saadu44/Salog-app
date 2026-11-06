@@ -1,0 +1,24 @@
+name: Set admin claim
+
+on:
+  workflow_dispatch:
+    inputs:
+      admin_email:
+        description: "Email of the Firebase user who becomes admin"
+        required: true
+
+jobs:
+  set-admin:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Install firebase-admin
+        run: npm install --no-save firebase-admin@12
+      - name: Set claim
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          ADMIN_EMAIL: ${{ github.event.inputs.admin_email }}
+        run: node tools/set-admin.js

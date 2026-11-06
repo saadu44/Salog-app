@@ -1,0 +1,1006 @@
+package com.example.ui.orders
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.widget.Toast
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import coil.compose.AsyncImage
+import com.example.data.model.EscrowStatus
+import com.example.data.model.Order
+import com.example.data.model.OrderStatus
+import com.example.data.repository.SalogRepository
+import com.example.ui.components.EscrowStatusBadge
+import com.example.ui.theme.*
+import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.*
+
+@Composable
+fun OrderTransactionDetailModal(
+    order: Order,
+    isSellerView: Boolean,
+    repository: SalogRepository,
+    onDismiss: () -> Unit,
+    onNavigateToChat: ((String) -> Unit)? = null
+) {
+    val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
+
+    var isProcessingAction by remember { mutableStateOf(false) }
+    var actionProgressText by remember { mutableStateOf("") }
+    var showShipDialog by remember { mutableStateOf(false) }
+    var showReviewDialog by remember { mutableStateOf(false) }
+    var showConfirmDeliveryDialog by remember { mutableStateOf(false) }
+    var showRaiseDisputeDialog by remember { mutableStateOf(false) }
+    var showDisputeChatDialog by remember { mutableStateOf(false) }
+    var showOrderSupport by remember { mutableStateOf(false) }
+    var showOrderHistoryDialog by remember { mutableStateOf(false) }
+
+    var carrierInput by remember { mutableStateOf("Speedaf / GIG Logistics") }
+    var trackingInput by remember { mutableStateOf("SAL-NGN-${(100000..999999).random()}") }
+
+    val orderFlow = remember(order.id) { repository.getOrderById(order.id) }
+    val liveOrderState by orderFlow.collectAsState(initial = order)
+    val currentOrder = liveOrderState ?: order
+    val homeConfig by repository.homeConfig.collectAsState()
+
+    // Financial calculations - Guaranteed NGN
+    val displayTotal = currentOrder.totalNgn
+    // A multi-item (cart) order's top-level unitPriceNgn is only ever the FIRST line's own unit
+    // price (and can even go stale after the seller removes that exact item - see
+    // functions/index.js's order-accept-with-review handler), while quantity is the SUM of every
+    // line's quantity. Multiplying those two together - fine for a real single-item order - produces
+    // a meaningless number once there is more than one line, so a cart order's subtotal is instead
+    // the sum of each line's own, already-correct subtotalNgn (parsed straight from itemsJson).
+    val unitPrice = currentOrder.unitPriceNgn.takeIf { it > 0 }
+        ?: ((displayTotal * 0.95) / currentOrder.quantity.coerceAtLeast(1))
+    val subtotal = if (currentOrder.isMultiItem) currentOrder.items.sumOf { it.subtotalNgn } else unitPrice * currentOrder.quantity
+    val deliveryFee = currentOrder.deliveryFeeNgn.takeIf { it > 0 } ?: 0.0
+    val escrowFee = currentOrder.escrowFeeNgn.takeIf { it > 0 } ?: (displayTotal * 0.015)
+
+    fun runAction(progress: String = "", block: suspend () -> Unit) {
+        coroutineScope.launch {
+            isProcessingAction = true
+            actionProgressText = progress
+            try {
+                block()
+            } catch (e: Exception) {
+                Toast.makeText(context, com.example.util.friendlyError(e), Toast.LENGTH_LONG).show()
+            } finally {
+                isProcessingAction = false
+            }
+        }
+    }
+
+    // Modal color styling
+    val modalCardBg = Color(0xFFF8FAFC)
+    val modalInnerCardBg = Color.White
+    val textPrimaryDark = Color(0xFF0F172A)
+    val textSecondaryDark = Color(0xFF475569)
+    val borderColor = Color(0xFFE2E8F0)
+
+    Dialog(
+        onDismissRequest = { if (!isProcessingAction) onDismiss() },
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Card(
+            modifier = Modifier
+                .fillMaxWidth(0.95f)
+                .fillMaxHeight(0.94f)
+                .testTag("order_transaction_detail_modal"),
+            shape = RoundedCornerShape(24.dp),
+            colors = CardDefaults.cardColors(containerColor = modalCardBg),
+            border = androidx.compose.foundation.BorderStroke(1.5.dp, borderColor)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(16.dp)
+            ) {
+                // Header Row
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .background(SalogPurplePrimary.copy(alpha = 0.12f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Shield,
+                                contentDescription = null,
+                                tint = SalogPurplePrimary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                        Column {
+                            Text(
+                                text = "Order & Payment Details",
+                                color = textPrimaryDark,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 16.sp
+                            )
+                            Text(
+                                text = "Order #${currentOrder.orderNumber}",
+                                color = SalogPurplePrimary,
+                                fontSize = 12.sp,
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+
+                    IconButton(onClick = { if (!isProcessingAction) onDismiss() }) {
+                        Icon(imageVector = Icons.Default.Close, contentDescription = "Close", tint = textSecondaryDark)
+                    }
+                }
+
+                HorizontalDivider(color = borderColor, modifier = Modifier.padding(vertical = 10.dp))
+
+                LazyColumn(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    // 1. Salog NGN Escrow Vault Card
+                    item {
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = modalInnerCardBg,
+                            border = androidx.compose.foundation.BorderStroke(1.dp, borderColor)
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(14.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Text(text = "₦", color = SalogGreen, fontSize = 18.sp, fontWeight = FontWeight.Black)
+                                        Text(
+                                            text = "Salog Buyer Protection",
+                                            color = textPrimaryDark,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 13.5.sp
+                                        )
+                                    }
+                                    EscrowStatusBadge(escrowStatus = currentOrder.escrowStatus)
+                                }
+
+                                Spacer(modifier = Modifier.height(10.dp))
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(text = "Protection:", color = textSecondaryDark, fontSize = 11.sp)
+                                        Text(
+                                            text = "Salog Buyer Protection",
+                                            color = SalogPurplePrimary,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                    }
+                                    Surface(
+                                        shape = RoundedCornerShape(6.dp),
+                                        color = SalogGreen.copy(alpha = 0.1f)
+                                    ) {
+                                        Text(
+                                            text = "Secured",
+                                            color = SalogGreen,
+                                            fontSize = 10.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                }
+
+                                val txReference = currentOrder.paystackReference
+                                if (txReference.isNotBlank()) {
+                                    Spacer(modifier = Modifier.height(8.dp))
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(text = "Payment Reference:", color = textSecondaryDark, fontSize = 11.sp)
+                                            Text(
+                                                text = txReference,
+                                                color = textPrimaryDark,
+                                                fontSize = 11.5.sp,
+                                                fontFamily = FontFamily.Monospace
+                                            )
+                                        }
+                                        IconButton(
+                                            onClick = {
+                                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                                clipboard.setPrimaryClip(ClipData.newPlainText("TxRef", txReference))
+                                                Toast.makeText(context, "Payment reference copied", Toast.LENGTH_SHORT).show()
+                                            },
+                                            modifier = Modifier.size(28.dp)
+                                        ) {
+                                            Icon(imageVector = Icons.Default.ContentCopy, contentDescription = "Copy", tint = SalogPurplePrimary, modifier = Modifier.size(15.dp))
+                                        }
+                                    }
+                                }
+
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(text = "Buyer & Seller Protection", color = SalogGreen, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                                }
+                            }
+                        }
+                    }
+
+                    // 2. Transaction Lifecycle Stepper
+                    item {
+                        Card(
+                            colors = CardDefaults.cardColors(containerColor = modalInnerCardBg),
+                            shape = RoundedCornerShape(14.dp),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, borderColor)
+                        ) {
+                            Column(modifier = Modifier.padding(14.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        text = "Transaction Status Lifecycle",
+                                        color = textPrimaryDark,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 13.5.sp
+                                    )
+                                    Surface(
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = SalogPurpleTint,
+                                        border = androidx.compose.foundation.BorderStroke(0.8.dp, SalogPurplePrimary.copy(alpha = 0.5f)),
+                                        modifier = Modifier.clickable { showOrderHistoryDialog = true }
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            Icon(imageVector = Icons.Default.History, contentDescription = null, tint = SalogPurplePrimary, modifier = Modifier.size(13.dp))
+                                            Text(text = "History →", color = SalogPurplePrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                        }
+                                    }
+                                }
+                                Spacer(modifier = Modifier.height(10.dp))
+
+                                TransactionStepperTimeline(order = currentOrder, displayAmount = displayTotal)
+                            }
+                        }
+                    }
+
+                    // 3. Dispute Notice Card (if in dispute)
+                    if (currentOrder.status == OrderStatus.DISPUTED || currentOrder.escrowStatus == EscrowStatus.DISPUTED) {
+                        item {
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = Color(0xFFFEF2F2),
+                                border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFEF4444).copy(alpha = 0.5f))
+                            ) {
+                                Column(modifier = Modifier.padding(12.dp)) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Icon(imageVector = Icons.Default.Warning, contentDescription = null, tint = Color(0xFFEF4444), modifier = Modifier.size(18.dp))
+                                        Text(text = "Dispute Active", color = Color(0xFFB91C1C), fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                    }
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Text(
+                                        text = "Reason: ${currentOrder.disputeReason ?: "Under resolution"}",
+                                        color = textPrimaryDark,
+                                        fontSize = 12.sp
+                                    )
+                                    Spacer(modifier = Modifier.height(8.dp))
+                                    run {
+                                        Button(
+                                            onClick = { showDisputeChatDialog = true },
+                                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDC2626)),
+                                            shape = RoundedCornerShape(8.dp),
+                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                            modifier = Modifier.height(32.dp)
+                                        ) {
+                                            Text("Open chat", fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // 4. Product Details + Payment Breakdown (merged into one card with an internal
+                    // divider - these describe the same purchase, so reading them as two separate
+                    // boxes back to back added a visual break where there was no real change of topic)
+                    item {
+                        Card(
+                            colors = CardDefaults.cardColors(containerColor = modalInnerCardBg),
+                            shape = RoundedCornerShape(12.dp),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, borderColor)
+                        ) {
+                            Column(modifier = Modifier.fillMaxWidth().padding(12.dp)) {
+                                if (currentOrder.isMultiItem) {
+                                    // The top-level productImage/productTitle/variant fields only ever mirror the
+                                    // FIRST line (see the subtotal comment above), so showing them here used to give
+                                    // one photo and a bare "N items · Qty X total" with no way for either side to
+                                    // tell WHICH products, or which size/color of each, were actually bought - not
+                                    // during checkout (the cart review screen) and never again afterwards. Listing
+                                    // every real line - each with its own photo, title and variant - fixes that.
+                                    Text(
+                                        text = if (isSellerView) "Buyer: ${currentOrder.buyerName}" else "Seller: ${currentOrder.sellerName}",
+                                        color = textSecondaryDark,
+                                        fontSize = 12.sp
+                                    )
+                                    Spacer(modifier = Modifier.height(10.dp))
+                                    Text(text = "Items (${currentOrder.items.size})", color = textPrimaryDark, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                    Spacer(modifier = Modifier.height(8.dp))
+                                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        currentOrder.items.forEach { line ->
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                AsyncImage(
+                                                    model = line.productImage,
+                                                    contentDescription = line.productTitle,
+                                                    modifier = Modifier.size(44.dp).clip(RoundedCornerShape(8.dp)),
+                                                    contentScale = ContentScale.Crop
+                                                )
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(text = line.productTitle, color = textPrimaryDark, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 1)
+                                                    if (line.variant.isNotBlank()) {
+                                                        Text(text = line.variant, color = SalogPurplePrimary, fontSize = 11.5.sp, maxLines = 1)
+                                                    }
+                                                }
+                                                Text(
+                                                    text = "×${line.quantity}  ₦${String.format("%,.2f", line.unitPriceNgn)}",
+                                                    color = textSecondaryDark,
+                                                    fontSize = 12.sp,
+                                                    fontWeight = FontWeight.Medium
+                                                )
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        AsyncImage(
+                                            model = currentOrder.productImage,
+                                            contentDescription = currentOrder.productTitle,
+                                            modifier = Modifier.size(62.dp).clip(RoundedCornerShape(8.dp)),
+                                            contentScale = ContentScale.Crop
+                                        )
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(text = currentOrder.productTitle, color = textPrimaryDark, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                                            if (currentOrder.variant.isNotBlank()) {
+                                                Text(text = currentOrder.variant, color = SalogPurplePrimary, fontSize = 12.sp, maxLines = 1)
+                                            }
+                                            Spacer(modifier = Modifier.height(2.dp))
+                                            Text(
+                                                text = if (isSellerView) "Buyer: ${currentOrder.buyerName}" else "Seller: ${currentOrder.sellerName}",
+                                                color = textSecondaryDark,
+                                                fontSize = 12.sp
+                                            )
+                                            Spacer(modifier = Modifier.height(2.dp))
+                                            Text(
+                                                text = "Qty: ${currentOrder.quantity} × ₦${String.format("%,.2f", unitPrice)}",
+                                                color = SalogPurplePrimary,
+                                                fontWeight = FontWeight.SemiBold,
+                                                fontSize = 12.sp
+                                            )
+                                        }
+                                    }
+                                }
+                                HorizontalDivider(color = borderColor, modifier = Modifier.padding(vertical = 10.dp))
+                                Text(text = "Payment Breakdown", color = textPrimaryDark, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                        Text(text = "Items Subtotal:", color = textSecondaryDark, fontSize = 12.sp)
+                                        Text(text = "₦${String.format("%,.2f", subtotal)}", color = textPrimaryDark, fontWeight = FontWeight.Medium, fontSize = 12.sp)
+                                    }
+                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                        Text(text = "Delivery Fee:", color = textSecondaryDark, fontSize = 12.sp)
+                                        Text(text = "₦${String.format("%,.2f", deliveryFee)}", color = textPrimaryDark, fontWeight = FontWeight.Medium, fontSize = 12.sp)
+                                    }
+                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                        Text(text = "Buyer Protection Fee:", color = textSecondaryDark, fontSize = 12.sp)
+                                        Text(text = "₦${String.format("%,.2f", escrowFee)}", color = textPrimaryDark, fontWeight = FontWeight.Medium, fontSize = 12.sp)
+                                    }
+                                    HorizontalDivider(color = borderColor, modifier = Modifier.padding(vertical = 4.dp))
+                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                        Text(text = "Total Protected Amount:", color = textPrimaryDark, fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
+                                        Text(text = "₦${String.format("%,.2f", displayTotal)}", color = SalogGreen, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // 5. Logistics & Shipment + Delivery Destination (merged into one card: the
+                    // dispatch status and the address it's headed to are one step in the buyer's
+                    // mind, and the destination is still useful context even before shipment starts,
+                    // so it's always shown while the logistics block above it only appears once there
+                    // is a dispatch to report).
+                    item {
+                        Card(
+                            colors = CardDefaults.cardColors(containerColor = modalInnerCardBg),
+                            shape = RoundedCornerShape(12.dp),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, borderColor)
+                        ) {
+                            Column(modifier = Modifier.fillMaxWidth().padding(12.dp)) {
+                                if (currentOrder.trackingNumber.isNotEmpty() || currentOrder.status == OrderStatus.SHIPPED || currentOrder.status == OrderStatus.COMPLETED) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Text(text = "Logistics Dispatch", color = SalogPurplePrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                        Surface(shape = RoundedCornerShape(6.dp), color = SalogGreenBg) {
+                                            Text(
+                                                text = if (currentOrder.status == OrderStatus.COMPLETED) "Delivered" else "In Transit",
+                                                color = SalogGreen,
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                            )
+                                        }
+                                    }
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Text(text = "Carrier: ${currentOrder.carrier.ifBlank { "GIG Logistics" }}", color = textPrimaryDark, fontSize = 12.sp)
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Text(
+                                            text = "Tracking: ${currentOrder.trackingNumber.ifBlank { "Assigned upon pickup" }}",
+                                            color = SalogGreen,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        if (currentOrder.trackingNumber.isNotBlank()) {
+                                            IconButton(
+                                                onClick = {
+                                                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                                    clipboard.setPrimaryClip(ClipData.newPlainText("Tracking Number", currentOrder.trackingNumber))
+                                                    Toast.makeText(context, "Tracking number copied", Toast.LENGTH_SHORT).show()
+                                                },
+                                                modifier = Modifier.size(24.dp)
+                                            ) {
+                                                Icon(imageVector = Icons.Default.ContentCopy, contentDescription = "Copy", tint = SalogPurplePrimary, modifier = Modifier.size(14.dp))
+                                            }
+                                        }
+                                    }
+                                    HorizontalDivider(color = borderColor, modifier = Modifier.padding(vertical = 10.dp))
+                                }
+                                Text(text = "Delivery Destination", color = SalogPurplePrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                Spacer(modifier = Modifier.height(3.dp))
+                                Text(text = currentOrder.deliveryAddress.ifBlank { "Address on file" }, color = textPrimaryDark, fontSize = 12.5.sp, lineHeight = 16.sp)
+                            }
+                        }
+                    }
+
+                    // The standalone "Order history" button that used to sit here is gone - it opened
+                    // the exact same OrderHistoryTimelineDialog as the "History →" chip already in the
+                    // Transaction Lifecycle card above (section 2), so it was a second control for one action.
+
+                    if (isProcessingAction) {
+                        item {
+                            Column(
+                                modifier = Modifier.fillMaxWidth().padding(8.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                CircularProgressIndicator(color = SalogPurplePrimary, modifier = Modifier.size(28.dp))
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text(text = actionProgressText, color = SalogPurplePrimary, fontSize = 12.sp)
+                            }
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                // Bottom Action Buttons
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (isSellerView) {
+                        when (currentOrder.status) {
+                            OrderStatus.PAID_PENDING_ACCEPTANCE -> {
+                                Button(
+                                    onClick = {
+                                        if (currentOrder.isMultiItem) {
+                                            showReviewDialog = true
+                                        } else {
+                                            runAction("Accepting order...") {
+                                                val actionOk = repository.sellerAcceptOrder(currentOrder)
+                                                Toast.makeText(context, if (actionOk) "Order accepted" else "Could not accept the order. ${repository.lastActionError}", Toast.LENGTH_SHORT).show()
+                                            }
+                                        }
+                                    },
+                                    enabled = !isProcessingAction,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    colors = ButtonDefaults.buttonColors(containerColor = com.example.ui.theme.ColorTheme.primary, contentColor = com.example.ui.theme.ColorTheme.onPrimary),
+                                    shape = RoundedCornerShape(12.dp)
+                                ) {
+                                    Text(if (currentOrder.isMultiItem) "Review & Accept Order" else "Accept Order", color = com.example.ui.theme.ColorTheme.onPrimary, fontWeight = FontWeight.Bold)
+                                }
+
+                                OutlinedButton(
+                                    onClick = {
+                                        runAction("Cancelling order...") {
+                                            val actionOk = repository.cancelOrder(currentOrder, isInitiatedBySeller = true) { step -> actionProgressText = step }
+                                            Toast.makeText(context, if (actionOk) "Order Cancelled & Payment Refunded" else "Could not cancel the order. It may already be accepted.", Toast.LENGTH_SHORT).show()
+                                        }
+                                    },
+                                    enabled = !isProcessingAction,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = SalogRed)
+                                ) {
+                                    Text("Decline & Refund to Buyer", color = SalogRed)
+                                }
+                            }
+
+                            OrderStatus.ACCEPTED -> {
+                                Button(
+                                    onClick = { showShipDialog = true },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    colors = ButtonDefaults.buttonColors(containerColor = com.example.ui.theme.ColorTheme.primary, contentColor = com.example.ui.theme.ColorTheme.onPrimary),
+                                    shape = RoundedCornerShape(12.dp)
+                                ) {
+                                    Icon(imageVector = Icons.Default.LocalShipping, contentDescription = null)
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Mark as Shipped / Dispatch", color = com.example.ui.theme.ColorTheme.onPrimary, fontWeight = FontWeight.Bold)
+                                }
+                            }
+
+                            OrderStatus.DISPUTED -> {
+                                Button(
+                                    onClick = { showDisputeChatDialog = true },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDC2626)),
+                                    shape = RoundedCornerShape(12.dp)
+                                ) {
+                                    Text("Chat with Salog support", color = Color.White, fontWeight = FontWeight.Bold)
+                                }
+                            }
+
+                            else -> Unit
+                        }
+                    } else {
+                        when (currentOrder.status) {
+                            OrderStatus.SHIPPED -> {
+                                Button(
+                                    onClick = { showConfirmDeliveryDialog = true },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    colors = ButtonDefaults.buttonColors(containerColor = SalogGreen),
+                                    shape = RoundedCornerShape(12.dp)
+                                ) {
+                                    Icon(imageVector = Icons.Default.CheckCircle, contentDescription = null, tint = Color.White)
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Confirm Delivery / Order Received", color = Color.White, fontWeight = FontWeight.Bold)
+                                }
+
+                                OutlinedButton(
+                                    onClick = { showRaiseDisputeDialog = true },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFEF4444)),
+                                    border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFEF4444).copy(alpha = 0.6f))
+                                ) {
+                                    Text("Raise Issue / Dispute", color = Color(0xFFEF4444))
+                                }
+                            }
+
+                            OrderStatus.COMPLETED -> com.example.ui.marketplace.RateOrderButton(currentOrder, repository)
+
+                            OrderStatus.PAID_PENDING_ACCEPTANCE -> {
+                                OutlinedButton(
+                                    onClick = {
+                                        runAction("Cancelling order...") {
+                                            val actionOk = repository.cancelOrder(currentOrder, isInitiatedBySeller = false) { step -> actionProgressText = step }
+                                            Toast.makeText(context, if (actionOk) "Order Cancelled & Payment Refunded" else "Could not cancel the order. It may already be accepted.", Toast.LENGTH_SHORT).show()
+                                        }
+                                    },
+                                    enabled = !isProcessingAction,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = SalogRed)
+                                ) {
+                                    Text("Cancel Order (Full Refund)", color = SalogRed)
+                                }
+                            }
+
+                            OrderStatus.ACCEPTED -> {
+                                Text(
+                                    "The seller is preparing your order. If it is not shipped in time, you are refunded automatically.",
+                                    color = SalogTextSecondary, fontSize = 12.sp, lineHeight = 16.sp
+                                )
+                            }
+
+                            OrderStatus.DISPUTED -> {
+                                Button(
+                                    onClick = { showDisputeChatDialog = true },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDC2626)),
+                                    shape = RoundedCornerShape(12.dp)
+                                ) {
+                                    Text("Chat with Salog support", color = Color.White, fontWeight = FontWeight.Bold)
+                                }
+                            }
+
+                            else -> Unit
+                        }
+                    }
+
+                    // Direct Real-time Chat
+                    if (homeConfig.nunaChat) {
+                        OutlinedButton(
+                            onClick = {
+                                coroutineScope.launch {
+                                    try {
+                                        val conv = repository.startOrderInquiry(currentOrder)
+                                        onNavigateToChat?.invoke(conv.id)
+                                        onDismiss()
+                                    } catch (e: Exception) {
+                                        Toast.makeText(context, com.example.util.friendlyError(e, "Could not open the chat."), Toast.LENGTH_LONG).show()
+                                    }
+                                }
+                            },
+                            enabled = !isProcessingAction,
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp),
+                            border = androidx.compose.foundation.BorderStroke(1.2.dp, SalogPurplePrimary),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = SalogPurplePrimary)
+                        ) {
+                            Icon(imageVector = Icons.Default.ChatBubbleOutline, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = if (isSellerView) "Message Buyer (Order Inquiry)" else "Message Seller (Order Inquiry)",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.sp
+                            )
+                        }
+                    }
+
+                    // Help from Salog about this order
+                    TextButton(
+                        onClick = { showOrderSupport = true },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(imageVector = Icons.Default.SupportAgent, contentDescription = null, modifier = Modifier.size(16.dp), tint = SalogTextSecondary)
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Need help? Contact Salog support", color = SalogTextSecondary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+        }
+    }
+
+    if (showOrderSupport) {
+        com.example.ui.support.SupportCenterDialog(
+            repository = repository,
+            onDismiss = { showOrderSupport = false },
+            orderId = currentOrder.id,
+            orderLabel = "#${currentOrder.orderNumber} (${currentOrder.productTitle})"
+        )
+    }
+
+    // Modal 0: Review items before accepting a multi-item (cart) order
+    if (showReviewDialog) {
+        ReviewOrderBeforeAcceptDialog(
+            order = currentOrder,
+            repository = repository,
+            onDismiss = { showReviewDialog = false },
+            onDone = { ok ->
+                showReviewDialog = false
+                Toast.makeText(context, if (ok) "Order updated" else "Could not update the order. ${repository.lastActionError}", Toast.LENGTH_SHORT).show()
+            }
+        )
+    }
+
+    // Modal 1: Ship Product Dialog
+    if (showShipDialog) {
+        Dialog(onDismissRequest = { showShipDialog = false }) {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = modalInnerCardBg),
+                border = androidx.compose.foundation.BorderStroke(1.dp, borderColor)
+            ) {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) {
+                    Text(text = "Dispatch & Ship Product", color = textPrimaryDark, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                    Spacer(modifier = Modifier.height(10.dp))
+                    OutlinedTextField(
+                        value = carrierInput,
+                        onValueChange = { carrierInput = it },
+                        label = { Text("Logistics Carrier") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = trackingInput,
+                        onValueChange = { trackingInput = it },
+                        label = { Text("Tracking Number") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(modifier = Modifier.height(14.dp))
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        OutlinedButton(onClick = { showShipDialog = false }, modifier = Modifier.weight(1f)) {
+                            Text("Cancel", color = textSecondaryDark)
+                        }
+                        Button(
+                            onClick = {
+                                if (carrierInput.isBlank() || trackingInput.isBlank()) {
+                                    Toast.makeText(context, "Enter carrier and tracking number", Toast.LENGTH_SHORT).show()
+                                } else {
+                                    showShipDialog = false
+                                    runAction("Recording shipment...") {
+                                        val actionOk = repository.sellerShipOrder(currentOrder, trackingInput.trim(), carrierInput.trim())
+                                        Toast.makeText(context, if (actionOk) "Shipment recorded" else "Could not record the shipment. Check the order status and your connection.", Toast.LENGTH_SHORT).show()
+                                    }
+                                }
+                            },
+                            modifier = Modifier.weight(1f),
+                            colors = ButtonDefaults.buttonColors(containerColor = com.example.ui.theme.ColorTheme.primary, contentColor = com.example.ui.theme.ColorTheme.onPrimary)
+                        ) {
+                            Text("Confirm Shipment", color = com.example.ui.theme.ColorTheme.onPrimary, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Modal 2: Confirm Delivery Dialog
+    if (showConfirmDeliveryDialog) {
+        Dialog(onDismissRequest = { showConfirmDeliveryDialog = false }) {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = modalInnerCardBg),
+                border = androidx.compose.foundation.BorderStroke(1.dp, SalogGreen)
+            ) {
+                Column(modifier = Modifier.padding(18.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(imageVector = Icons.Default.CheckCircle, contentDescription = null, tint = SalogGreen, modifier = Modifier.size(24.dp))
+                        Text(text = "Release Payment to Seller?", color = textPrimaryDark, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text(
+                        text = "By confirming delivery, you certify that '${currentOrder.productTitle}' was received in good condition. Salog Buyer Protection will immediately release ₦${String.format("%,.2f", displayTotal)} to seller '${currentOrder.sellerName}' and credit their wallet balance.",
+                        color = textSecondaryDark,
+                        fontSize = 12.5.sp,
+                        lineHeight = 17.sp
+                    )
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        OutlinedButton(onClick = { showConfirmDeliveryDialog = false }, modifier = Modifier.weight(1f)) {
+                            Text("Cancel", color = textSecondaryDark)
+                        }
+                        Button(
+                            onClick = {
+                                showConfirmDeliveryDialog = false
+                                runAction("Releasing payment...") {
+                                    val actionOk = repository.buyerConfirmDelivery(currentOrder) { step -> actionProgressText = step }
+                                    Toast.makeText(context, if (actionOk) "Payment released to seller" else "Could not confirm delivery. Check your connection and try again.", Toast.LENGTH_LONG).show()
+                                }
+                            },
+                            modifier = Modifier.weight(1f),
+                            colors = ButtonDefaults.buttonColors(containerColor = SalogGreen)
+                        ) {
+                            Text("Confirm & Release", color = Color.White, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Modal 3: Raise Dispute Dialog
+    if (showRaiseDisputeDialog) {
+        RaiseDisputeDialog(
+            order = currentOrder,
+            repository = repository,
+            onDismiss = { showRaiseDisputeDialog = false },
+            onSubmitDispute = { reason, photos ->
+                showRaiseDisputeDialog = false
+                runAction("Registering dispute...") {
+                    val actionOk = repository.raiseEscrowDispute(currentOrder, reason, photos) { step -> actionProgressText = step }
+                    Toast.makeText(context, if (actionOk) "Dispute registered. Payment is on hold." else "Could not register the dispute. The order must be in Shipped status.", Toast.LENGTH_LONG).show()
+                }
+            }
+        )
+    }
+
+    // Modal 4: dispute chat (buyer, seller, Salog support)
+    if (showDisputeChatDialog) {
+        DisputeChatDialog(
+            order = currentOrder,
+            repository = repository,
+            isSellerView = isSellerView,
+            onDismiss = { showDisputeChatDialog = false }
+        )
+    }
+
+    // Modal 6: Order History Timeline Dialog
+    if (showOrderHistoryDialog) {
+        OrderHistoryTimelineDialog(
+            order = currentOrder,
+            repository = repository,
+            onDismiss = { showOrderHistoryDialog = false }
+        )
+    }
+}
+
+@Composable
+fun TransactionStepperTimeline(order: Order, displayAmount: Double) {
+    val textPrimaryDark = Color(0xFF0F172A)
+    val textSecondaryDark = Color(0xFF475569)
+
+    val steps: List<Triple<String, String, Long?>> = listOf(
+        Triple(
+            "Payment Secured & Protected",
+            "₦${String.format("%,.2f", displayAmount)} held securely in Buyer Protection",
+            order.createdAt
+        ),
+        Triple(
+            "Seller Order Accepted",
+            "Seller preparing package for dispatch",
+            // order.acceptedAt is the real moment this happened; updatedAt is only a fallback for an
+            // order placed before that field existed - using updatedAt here unconditionally used to
+            // make this step (and the next two) all show the SAME timestamp once the order moved on,
+            // since every later change bumps that one shared field.
+            if (order.status != OrderStatus.PAID_PENDING_ACCEPTANCE) (order.acceptedAt ?: order.updatedAt) else null
+        ),
+        Triple(
+            "Dispatched & In Transit",
+            if (order.trackingNumber.isNotEmpty()) "${order.carrier.ifBlank { "Carrier" }} (${order.trackingNumber})" else "Awaiting carrier dispatch",
+            if (order.status == OrderStatus.SHIPPED || order.status == OrderStatus.COMPLETED) (order.shippedAt ?: order.updatedAt) else null
+        ),
+        Triple(
+            "Delivery Confirmed & Payment Released",
+            "Funds released to seller available balance",
+            if (order.status == OrderStatus.COMPLETED) order.updatedAt else null
+        )
+    )
+
+    val currentStepIndex = when (order.status) {
+        OrderStatus.PAID_PENDING_ACCEPTANCE -> 0
+        OrderStatus.ACCEPTED -> 1
+        OrderStatus.SHIPPED -> 2
+        OrderStatus.COMPLETED -> 3
+        OrderStatus.DISPUTED -> 2
+        OrderStatus.CANCELLED -> 0
+        else -> 0
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        steps.forEachIndexed { index, step ->
+            val title = step.first
+            val subtitle = step.second
+            val timestamp = step.third
+
+            val isCompleted = index <= currentStepIndex && order.status != OrderStatus.CANCELLED
+            val isCurrent = index == currentStepIndex
+            val nodeColor = when {
+                order.status == OrderStatus.DISPUTED && index == currentStepIndex -> Color(0xFFEF4444)
+                order.status == OrderStatus.CANCELLED -> Color(0xFF9CA3AF)
+                isCompleted -> SalogGreen
+                else -> Color(0xFF94A3B8)
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(
+                        modifier = Modifier
+                            .size(24.dp)
+                            .clip(CircleShape)
+                            .background(nodeColor.copy(alpha = 0.15f))
+                            .border(1.5.dp, nodeColor, CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (isCompleted && index < currentStepIndex) {
+                            Icon(imageVector = Icons.Default.Check, contentDescription = null, tint = nodeColor, modifier = Modifier.size(13.dp))
+                        } else {
+                            Text(text = "${index + 1}", color = nodeColor, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+
+                    if (index < steps.size - 1) {
+                        Box(
+                            modifier = Modifier
+                                .width(2.dp)
+                                .height(22.dp)
+                                .background(if (index < currentStepIndex && order.status != OrderStatus.CANCELLED) SalogGreen else Color(0xFFCBD5E1))
+                        )
+                    }
+                }
+
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = title,
+                        color = if (isCompleted) textPrimaryDark else textSecondaryDark,
+                        fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.SemiBold,
+                        fontSize = 12.5.sp
+                    )
+                    Text(
+                        text = subtitle,
+                        color = textSecondaryDark,
+                        fontSize = 11.sp
+                    )
+                    if (timestamp != null && isCompleted) {
+                        Text(
+                            text = SimpleDateFormat("MMM dd, yyyy • HH:mm", Locale.getDefault()).format(Date(timestamp)),
+                            color = SalogPurplePrimary,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                }
+            }
+        }
+    }
+}

@@ -1,2 +1,1 @@
-# Saadu000
-Salog
+# Salog App

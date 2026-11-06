@@ -1,0 +1,1058 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<meta name="color-scheme" content="light dark">
+<title>Salog Admin</title>
+<style>
+:root{
+  --bg:#F5F4F9;--surface:#fff;--sunk:#EFEDF5;--line:#E4E1EE;--ink:#17151F;--mut:#6A6780;
+  --brand:#6D28D9;--brand-ink:#fff;--brand-soft:#EFE8FC;
+  --ok:#15803D;--ok-soft:#E4F4EA;--bad:#B91C1C;--bad-soft:#FBE9E9;--warn:#B45309;--warn-soft:#FCF1DD;
+  --shadow:0 1px 2px rgba(23,21,31,.06);
+  --nav-h:64px;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#0E0D13;--surface:#17151F;--sunk:#1F1C29;--line:#2B2838;--ink:#ECEAF4;--mut:#9A97AD;
+  --brand:#A78BFA;--brand-ink:#14101F;--brand-soft:#2A2145;
+  --ok:#4ADE80;--ok-soft:#12261A;--bad:#F87171;--bad-soft:#2D1618;--warn:#FBBF24;--warn-soft:#2B2110;--shadow:none}}
+*{box-sizing:border-box;margin:0}
+html{-webkit-text-size-adjust:100%}
+body{background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-variant-numeric:tabular-nums}
+.hide{display:none!important}
+:focus-visible{outline:2px solid var(--brand);outline-offset:2px;border-radius:6px}
+
+/* ---- login ---- */
+#login{min-height:100vh;display:grid;place-items:center;padding:24px 16px}
+.login-card{width:100%;max-width:380px;background:var(--surface);border:1px solid var(--line);border-radius:18px;padding:28px 22px;box-shadow:var(--shadow)}
+.brandmark{display:flex;align-items:center;gap:10px;font-weight:800;font-size:20px;letter-spacing:-.01em}
+.brandmark i{width:30px;height:30px;border-radius:9px;background:var(--brand);display:inline-block}
+.login-card p{color:var(--mut);margin:6px 0 18px;font-size:14px}
+
+/* ---- shell ---- */
+.shell{display:block}
+.side{display:none}
+.bottom{position:fixed;left:0;right:0;bottom:0;height:calc(var(--nav-h) + env(safe-area-inset-bottom));padding-bottom:env(safe-area-inset-bottom);background:var(--surface);border-top:1px solid var(--line);display:flex;z-index:20}
+.bottom button{flex:1;background:none;border:0;color:var(--mut);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:11.5px;font-weight:600;position:relative;border-radius:0}
+.bottom button.on{color:var(--brand)}
+.bottom svg,.side svg{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+.badge{background:var(--bad);color:#fff;font-size:11px;font-weight:700;min-width:18px;height:18px;border-radius:9px;display:inline-grid;place-items:center;padding:0 5px;line-height:1}
+.bottom .badge{position:absolute;top:6px;left:calc(50% + 6px)}
+.main{padding:0 0 calc(var(--nav-h) + 28px + env(safe-area-inset-bottom))}
+.top{position:sticky;top:0;z-index:10;background:color-mix(in srgb,var(--bg) 90%,transparent);backdrop-filter:blur(8px);padding:14px 16px 10px;display:flex;align-items:center;justify-content:space-between;gap:12px}
+.top h1{font-size:22px;letter-spacing:-.02em}
+.top .who{font-size:12px;color:var(--mut);max-width:48vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.content{max-width:760px;margin:0 auto;padding:4px 16px 0}
+@media (min-width:900px){
+  .bottom{display:none}
+  .shell{display:grid;grid-template-columns:240px 1fr;min-height:100vh}
+  .side{display:flex;flex-direction:column;gap:2px;padding:22px 14px;border-right:1px solid var(--line);background:var(--surface);position:sticky;top:0;height:100vh}
+  .side .brandmark{padding:0 10px 18px}
+  .side button{display:flex;align-items:center;gap:12px;background:none;border:0;text-align:left;padding:10px;border-radius:10px;color:var(--mut);font-weight:600;font-size:14.5px}
+  .side button:hover{background:var(--sunk)}
+  .side button.on{background:var(--brand-soft);color:var(--brand)}
+  .side .badge{margin-left:auto}
+  .side .grow{flex:1}
+  .main{padding-bottom:40px}
+  .top{padding:22px 28px 12px}
+  .content{padding:4px 28px 0;max-width:860px;margin:0}
+}
+
+/* ---- primitives ---- */
+.card{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:12px;box-shadow:var(--shadow)}
+.card.tap{cursor:pointer}.card.tap:hover{border-color:var(--brand)}
+h2{font-size:13px;margin:0 0 8px;color:var(--mut);font-weight:700}
+.sec{font-size:13px;color:var(--mut);font-weight:700;margin:18px 2px 8px}
+.k{color:var(--mut);font-size:13px}
+.big{font-size:20px;font-weight:800;letter-spacing:-.01em}
+label.f{display:block;font-size:13px;font-weight:600;margin:12px 0 2px}
+label.f small{display:block;font-weight:400;color:var(--mut);font-size:12px;margin-top:1px}
+input,textarea,select{width:100%;border:1px solid var(--line);background:var(--surface);border-radius:10px;padding:11px 12px;font:inherit;color:var(--ink);margin:6px 0}
+textarea{resize:vertical;min-height:64px}
+button{border:0;border-radius:10px;padding:10px 14px;font:inherit;font-weight:650;cursor:pointer;background:var(--sunk);color:var(--ink);transition:background .12s}
+button:hover{background:var(--line)}
+button.pri{background:var(--brand);color:var(--brand-ink)}button.pri:hover{filter:brightness(1.08)}
+button.good{background:var(--ok-soft);color:var(--ok)}
+button.bad{background:var(--bad-soft);color:var(--bad)}
+button.ghost{background:none;border:1px solid var(--line)}
+button:disabled{opacity:.5;cursor:default}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.row>*{flex:0 0 auto}.row.fill>*{flex:1 1 140px}
+.pill{display:inline-block;border-radius:999px;padding:2px 9px;font-size:12px;font-weight:650;background:var(--sunk);color:var(--mut);white-space:nowrap}
+.pill.ok{background:var(--ok-soft);color:var(--ok)}.pill.bad{background:var(--bad-soft);color:var(--bad)}
+.pill.warn{background:var(--warn-soft);color:var(--warn)}.pill.brand{background:var(--brand-soft);color:var(--brand)}
+.chips{display:flex;gap:6px;overflow-x:auto;padding:2px 0 10px;scrollbar-width:none}
+.chips::-webkit-scrollbar{display:none}
+.chips button{flex:0 0 auto;border-radius:999px;padding:7px 14px;font-size:13.5px;background:var(--surface);border:1px solid var(--line)}
+.chips button.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.empty{text-align:center;padding:36px 16px;color:var(--mut)}
+.empty b{display:block;color:var(--ink);font-size:16px;margin-bottom:4px}
+.split{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.attn{display:flex;flex-direction:column;gap:4px;text-align:left;border:1px solid var(--line);background:var(--surface);border-radius:14px;padding:14px}
+.attn b{font-size:28px;letter-spacing:-.02em;line-height:1.1}
+.attn.hot{border-color:var(--bad);background:var(--bad-soft)}.attn.hot b{color:var(--bad)}
+.stat{border:1px solid var(--line);background:var(--surface);border-radius:12px;padding:12px}
+.stat b{display:block;font-size:20px}
+.quote{border-left:3px solid var(--brand);padding:2px 0 2px 12px;margin:6px 0;white-space:pre-wrap;word-wrap:break-word}
+pre{white-space:pre-wrap;word-wrap:break-word;font:inherit}
+.photos a{display:inline-block;margin:4px 6px 0 0;padding:4px 10px;border-radius:8px;background:var(--brand-soft);color:var(--brand);font-size:13px;font-weight:600;text-decoration:none}
+.parties{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:12px 0}
+.parties div{background:var(--sunk);border-radius:10px;padding:8px 10px;font-size:13px;overflow-wrap:anywhere}
+.parties span{display:block;color:var(--mut);font-size:12px}
+.chat{display:flex;flex-direction:column;gap:8px;margin:8px 0;max-height:340px;overflow-y:auto;padding:2px}
+.bub{max-width:86%;padding:8px 12px;border-radius:14px;background:var(--sunk);align-self:flex-start;overflow-wrap:anywhere}
+.bub small{display:block;font-size:11.5px;color:var(--mut);font-weight:650;margin-bottom:1px}
+.bub.admin{background:var(--brand);color:var(--brand-ink);align-self:flex-end}
+.bub.admin small{color:inherit;opacity:.8}
+.bub.admin .photos a{background:rgba(255,255,255,.2);color:inherit}
+.decide{border-top:1px solid var(--line);margin-top:14px;padding-top:12px}
+.outcome{padding:10px 12px;border-radius:10px;font-weight:600}
+.outcome.ok{background:var(--ok-soft);color:var(--ok)}.outcome.bad{background:var(--bad-soft);color:var(--bad)}.outcome.warn{background:var(--warn-soft);color:var(--warn)}
+.tl{border-left:2px solid var(--line);margin:6px 0 0 6px;padding-left:14px}
+.tl div{position:relative;padding:0 0 10px;font-size:13.5px}
+.tl div::before{content:"";position:absolute;left:-20px;top:6px;width:10px;height:10px;border-radius:50%;background:var(--brand)}
+.list-row{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;text-align:left;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:8px;font-weight:600}
+.back{background:none;padding:6px 0;color:var(--brand);font-weight:650;margin-bottom:8px}
+.back:hover{background:none;text-decoration:underline}
+.field-grid{display:grid;grid-template-columns:1fr;gap:0 14px}
+@media (min-width:700px){.field-grid{grid-template-columns:1fr 1fr}}
+.verdict{padding:10px 12px;border-radius:10px;font-weight:650;margin-top:8px}
+.verdict.ok{background:var(--ok-soft);color:var(--ok)}.verdict.bad{background:var(--bad-soft);color:var(--bad)}
+
+
+.chat.full{max-height:none;overflow:visible;gap:10px;margin:4px 0 12px}
+.bub.seller{background:var(--brand-soft)}
+.bub.admin .thumbs a{border-color:rgba(255,255,255,.4)}
+.thumbs{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+.thumbs img{display:block;width:92px;height:92px;object-fit:cover;border-radius:10px;border:1px solid var(--line);background:var(--sunk)}
+.thumbs a{text-decoration:none;color:inherit}
+.thumbs a.plink{padding:4px 10px;border-radius:8px;background:var(--brand-soft);color:var(--brand);font-weight:600;font-size:13px}
+.composer{position:sticky;bottom:calc(var(--nav-h) + env(safe-area-inset-bottom));background:var(--bg);padding:8px 0 4px;border-top:1px solid var(--line)}
+@media (min-width:900px){.composer{bottom:0}}
+.compose-row{display:flex;gap:8px;align-items:flex-end}
+.compose-row textarea{margin:0;flex:1}
+.compose-row textarea{min-height:44px}
+.clamp{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+details>summary{cursor:pointer;list-style:none}details>summary::-webkit-details-marker{display:none}
+
+/* ---- dialog + toast ---- */
+.scrim{position:fixed;inset:0;background:rgba(10,8,16,.55);display:grid;place-items:end center;z-index:50;padding:0}
+@media (min-width:600px){.scrim{place-items:center;padding:20px}}
+.sheet{background:var(--surface);width:100%;max-width:440px;border-radius:20px 20px 0 0;padding:20px 18px calc(18px + env(safe-area-inset-bottom));border:1px solid var(--line)}
+@media (min-width:600px){.sheet{border-radius:18px}}
+.sheet h3{font-size:18px;margin-bottom:6px}
+.sheet p{color:var(--mut);font-size:14px}
+.toasts{position:fixed;left:0;right:0;bottom:calc(var(--nav-h) + 14px + env(safe-area-inset-bottom));display:flex;flex-direction:column;align-items:center;gap:8px;z-index:60;pointer-events:none;padding:0 16px}
+@media (min-width:900px){.toasts{bottom:24px}}
+.toast{background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:12px;font-weight:600;font-size:14px;max-width:420px;box-shadow:0 6px 20px rgba(0,0,0,.25)}
+.toast.err{background:var(--bad);color:#fff}.toast.ok{background:var(--ok);color:#fff}
+@media (prefers-reduced-motion:no-preference){.toast,.sheet{animation:pop .16s ease-out}@keyframes pop{from{opacity:0;transform:translateY(8px)}}}
+</style></head>
+<body>
+
+<div id="login">
+  <div class="login-card">
+    <div class="brandmark"><i></i>Salog Admin</div>
+    <p>Sign in with your admin account.</p>
+    <label class="f" for="em">Email</label>
+    <input id="em" type="email" autocomplete="username">
+    <label class="f" for="pw">Password</label>
+    <input id="pw" type="password" autocomplete="current-password">
+    <div class="row"><button id="go" class="pri" style="width:100%;padding:12px">Sign in</button></div>
+    <div id="lmsg" class="k" style="margin-top:10px"></div>
+  </div>
+</div>
+
+<div id="app" class="shell hide">
+  <nav class="side" id="side" aria-label="Main"></nav>
+  <div class="main">
+    <header class="top"><h1 id="title">Home</h1><span class="who" id="who"></span></header>
+    <div class="content"><div id="list"></div></div>
+  </div>
+  <nav class="bottom" id="bottom" aria-label="Main"></nav>
+</div>
+<div class="toasts" id="toasts" aria-live="polite"></div>
+
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script>
+// Firebase WEB config values are public identifiers (not secrets). Access is enforced by Firestore rules + server.
+// (Only firebase-auth is loaded: every admin action and every byte of data goes through the /api/admin/...
+// server routes below, never a direct Firestore read from this page, so the Firestore SDK is not needed here.)
+firebase.initializeApp({apiKey:"AIzaSyC7c9LTcTnRVWJV0nLyye7rLg-zT8tN0qw",authDomain:"salog-app.firebaseapp.com",projectId:"salog-app"});
+const auth=firebase.auth();
+const $=id=>document.getElementById(id);
+const API=location.origin;               // served by the escrow server itself (same origin)
+const IDLE_MS=10*60*1000;                // auto sign-out after 10 minutes without activity
+let idle=null;
+
+function el(tag,props,...kids){const e=document.createElement(tag);
+  for(const k in (props||{})){ const v=props[k]; if(k==='class')e.className=v; else if(k.startsWith('aria-')||k.startsWith('data-'))e.setAttribute(k,v); else e[k]=v; }
+  kids.flat().forEach(c=>{ if(c==null||c===false)return; e.append(c instanceof Node?c:document.createTextNode(String(c))); });return e;}      // textContent only: no HTML injection
+const naira=n=>'₦'+Number(n||0).toLocaleString('en-NG',{maximumFractionDigits:2});
+const when=t=>t?new Date(t).toLocaleString([], {day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'}):'';
+const ago=t=>{ if(!t)return ''; const s=Math.max(0,(Date.now()-t)/1000);
+  if(s<60)return 'just now'; if(s<3600)return Math.floor(s/60)+' min ago'; if(s<86400)return Math.floor(s/3600)+' h ago';
+  if(s<86400*30)return Math.floor(s/86400)+' d ago'; return when(t); };
+const short=id=>String(id||'').slice(0,18);
+
+function toast(msg,kind){const t=el('div',{class:'toast '+(kind||'')},msg);$('toasts').append(t);setTimeout(()=>t.remove(),kind==='err'?5000:2600);}
+function say(id,txt,cls){$(id).textContent=txt;$(id).style.color=cls==='err'?'var(--bad)':'';}
+
+// Confirmation / input dialog (replaces the browser's prompt boxes). Resolves to {value} or null.
+function ask({title,text,word,field,ok,danger}){
+  return new Promise(resolve=>{
+    const ta=field?el('textarea',{placeholder:field.placeholder||'',rows:3}):null;
+    const inp=word?el('input',{placeholder:'Type '+word,autocapitalize:'characters',autocomplete:'off'}):null;
+    const err=el('div',{class:'k',style:'color:var(--bad);min-height:18px'});
+    const done=(v)=>{scrim.remove();resolve(v);};
+    const okBtn=el('button',{class:danger?'bad':'pri',onclick:()=>{
+      if(ta&&ta.value.trim().length<(field.min||1)){err.textContent='Write at least '+(field.min||1)+' characters.';return;}
+      if(inp&&inp.value.trim()!==word){err.textContent='Type '+word+' exactly to continue.';return;}
+      done({value:ta?ta.value.trim():''});}},ok||'Confirm');
+    const scrim=el('div',{class:'scrim',onclick:e=>{if(e.target===scrim)done(null);}},
+      el('div',{class:'sheet',role:'dialog','aria-modal':'true'},
+        el('h3',null,title),text?el('p',null,text):'',
+        ta?el('div',{style:'margin-top:8px'},ta):'',inp?el('div',{style:'margin-top:4px'},inp):'',err,
+        el('div',{class:'row fill'},el('button',{class:'ghost',onclick:()=>done(null)},'Cancel'),okBtn)));
+    document.body.append(scrim);(ta||inp||okBtn).focus();
+  });
+}
+
+function resetIdle(){clearTimeout(idle);idle=setTimeout(()=>auth.signOut(),IDLE_MS);}
+['click','keydown','touchstart'].forEach(e=>addEventListener(e,()=>{if(auth.currentUser)resetIdle();}));
+
+$('go').onclick=async()=>{
+  $('go').disabled=true;say('lmsg','Signing in…');
+  try{ await auth.signInWithEmailAndPassword($('em').value.trim(),$('pw').value); $('pw').value=''; say('lmsg',''); }
+  catch(e){ say('lmsg','Sign-in failed. Check your email and password.','err'); }
+  $('go').disabled=false;
+};
+$('pw').onkeydown=e=>{if(e.key==='Enter')$('go').click();};
+
+auth.onAuthStateChanged(async u=>{
+  if(!u){ $('app').classList.add('hide'); $('login').classList.remove('hide'); $('who').textContent=''; return; }
+  const tok=await u.getIdTokenResult(true);                  // force-refresh to read the newest claims
+  if(tok.claims.admin!==true){
+    await auth.signOut(); say('lmsg','This account is not an admin.','err'); return;
+  }
+  $('login').classList.add('hide'); $('app').classList.remove('hide'); $('who').textContent=u.email; resetIdle(); drawNav(); route(); refreshBadges();
+});
+
+// ---------- navigation ----------
+const ICON={
+  home:'<path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/>',
+  disputes:'<path d="M12 3l9 16H3z"/><path d="M12 10v4M12 17h.01"/>',
+  orders:'<path d="M6 7h12l1 13H5z"/><path d="M9 7a3 3 0 016 0"/>',
+  users:'<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.6-3.6 3.2-5.5 6.5-5.5s5.9 1.9 6.5 5.5"/><path d="M16 4.6a3.5 3.5 0 010 6.8M18.5 14.7c1.7.7 2.8 2.4 3 5.3"/>',
+  more:'<circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/>',
+  reports:'<path d="M5 21V4M5 4h11l-2 4 2 4H5"/>',
+  content:'<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 9h8M8 13h8M8 17h5"/>',
+  controls:'<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M7 10h4M7 14h10"/><circle cx="15" cy="10" r="1.4"/>',
+  settings:'<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>',
+  logs:'<path d="M6 3h9l4 4v14H6z"/><path d="M9 12h7M9 16h7"/>',
+  support:'<path d="M4 5h16v11H9l-5 4z"/><path d="M8 9h8M8 12h5"/>',
+  payouts:'<rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18"/><circle cx="16" cy="14.5" r="1.3"/>',
+  groups:'<circle cx="8" cy="9" r="3.2"/><circle cx="17" cy="10.5" r="2.6"/><path d="M2.3 19c.5-3.3 2.7-5 5.7-5s5.2 1.7 5.7 5"/><path d="M13.4 14.4c2.3.3 3.9 1.8 4.3 4.6"/>'};
+const svg=k=>{const s=document.createElementNS('http://www.w3.org/2000/svg','svg');s.setAttribute('viewBox','0 0 24 24');s.innerHTML=ICON[k]||'';return s;};
+const TITLES={home:'Home',disputes:'Disputes',support:'Support',orders:'Orders',users:'Users',more:'More',reports:'Reports',content:'Content',payouts:'Payouts',groups:'Groups',controls:'App controls',settings:'Fees and limits',logs:'Activity log'};
+const PRIMARY=['home','disputes','support','orders'];
+const SECONDARY=['users','reports','content','payouts','groups','controls','settings','logs'];
+let cur='home', sub='OPEN', ssub='OPEN', badges={disputes:0,reports:0,support:0};
+function navBtn(k,label){
+  const n=badges[k]; const active=k===cur||(k==='more'&&SECONDARY.includes(cur));
+  return el('button',{class:active?'on':'',onclick:()=>go(k),'aria-label':label},svg(k),el('span',null,label),n?el('span',{class:'badge'},n):'');
+}
+function drawNav(){
+  $('bottom').replaceChildren(...PRIMARY.map(k=>navBtn(k,TITLES[k])),navBtn('more','More'));
+  $('side').replaceChildren(el('div',{class:'brandmark'},el('i'),'Salog Admin'),
+    ...[...PRIMARY,...SECONDARY].map(k=>navBtn(k,TITLES[k])),el('div',{class:'grow'}),
+    el('button',{onclick:()=>auth.signOut()},'Sign out'));
+  $('title').textContent=TITLES[cur];
+}
+function go(k){cur=k;drawNav();route();scrollTo(0,0);}
+async function refreshBadges(){
+  try{const o=await get('/api/admin/overview'); badges={disputes:o.openDisputes||0,reports:o.reports||0,support:o.supportWaiting||0}; drawNav();}catch(_){}
+}
+function route(){ stopPoll(); ({home:viewHome,disputes:load,support:viewSupport,reports:viewReports,users:()=>viewUsers(),orders:viewOrders,content:viewContent,payouts:viewPayouts,groups:viewGroups,controls:viewControls,settings:viewSettings,logs:viewLogs,more:viewMore})[cur](); }
+const box=()=>$('list');
+const loading=()=>box().replaceChildren(el('div',{class:'empty'},'Loading…'));
+const fail=(e)=>box().replaceChildren(el('div',{class:'card'},el('b',null,'Could not load'),el('div',{class:'k'},e.message),el('div',{class:'row'},el('button',{onclick:route},'Try again'))));
+const empty=(t,s)=>el('div',{class:'empty'},el('b',null,t),s||'');
+
+async function call(path,body,method){
+  const t=await auth.currentUser.getIdToken();
+  const m=method||'POST';
+  const r=await fetch(API+path,{method:m,headers:Object.assign({'Authorization':'Bearer '+t},m==='GET'?{}:{'Content-Type':'application/json'}),body:m==='GET'?undefined:JSON.stringify(body||{})});
+  const j=await r.json().catch(()=>({}));
+  if(!r.ok) throw new Error(j.error||('HTTP '+r.status));
+  return j;
+}
+const get=(p)=>call(p,null,'GET');
+// run an action with a toast for the result
+async function act(fn,okMsg,after){ try{ await fn(); toast(okMsg,'ok'); if(after)after(); }catch(e){ toast('Failed: '+e.message,'err'); } }
+
+const tone=s=>({COMPLETED:'ok',RELEASED:'ok',REFUNDED:'ok',DISPUTED:'bad',REFUND_PENDING:'warn',CANCELLED:'bad',SHIPPED:'brand',LOCKED:'brand',ACCEPTED:'brand'})[s]||'';
+const pill=(t,c)=>el('span',{class:'pill '+(c===undefined?tone(t):c)},String(t||'').replace(/_/g,' ').toLowerCase().replace(/^./,x=>x.toUpperCase()));
+
+// ---------- More ----------
+function viewMore(){
+  const desc={users:'Find a person, see their activity, ban if needed',reports:'Posts and group content people reported',content:'Delete posts and products, approve tick requests, delete pages',payouts:'Withdrawal requests, especially any stuck waiting on Paystack',groups:'Browse every group, see who made it, remove one if needed',controls:'Tabs, banner, updates, list sizes, videos, database reads',settings:'Fees, order and withdrawal limits',logs:'What admins did, newest first'};
+  box().replaceChildren(
+    ...SECONDARY.map(k=>el('button',{class:'list-row',onclick:()=>go(k)},el('span',null,TITLES[k],el('div',{class:'k',style:'font-weight:400'},desc[k])),k==='reports'&&badges.reports?el('span',{class:'badge'},badges.reports):'')),
+    el('div',{class:'row'},el('button',{class:'ghost',onclick:()=>auth.signOut()},'Sign out')));
+}
+
+// ---------- Home ----------
+function feedCard(fs){
+  if(!fs||!fs.days) return el('div',{class:'card'},el('div',{class:'k'},'Not available right now.'));
+  const sum=k=>fs.days.reduce((a,d)=>a+(Number(d[k])||0),0);
+  const loads=sum('feedLoads');
+  const likes=sum('sig_LIKE'),comments=sum('sig_COMMENT'),shares=sum('sig_SHARE'),vids=sum('sig_VIDEO_FINISHED'),no=sum('sig_NOT_INTERESTED'),rep=sum('sig_REPORT');
+  if(!loads) return el('div',{class:'card'},el('div',{class:'k'},'No feed activity recorded yet. Numbers appear after people open Home on the new version.'));
+  const per=n=>(n*100/loads).toFixed(1);
+  const st=(k,v)=>el('div',{class:'stat'},el('b',null,v),el('span',{class:'k'},k));
+  return el('div',null,
+    el('div',{class:'grid2'},st('Feed loads',loads),st('Likes per 100 loads',per(likes)),st('Comments per 100 loads',per(comments)),st('Shares per 100 loads',per(shares))),
+    el('div',{class:'grid2',style:'margin-top:10px'},st('Videos watched to the end',vids),st('"Not interested" taps',no),st('Reports from feed',rep),st('Product list loads',sum('productFeedLoads'))),
+    el('div',{class:'grid2',style:'margin-top:10px'},st('Video list loads',sum('videoFeedLoads')),st('Suggested people loads',sum('peopleFeedLoads')),st('Home tabs loads',sum('tabFeedLoads')),st('Comments written',sum('commentsCreated'))),
+    el('div',{class:'k',style:'margin-top:8px'},'Good sign: likes, comments and finished videos per 100 loads go UP over the weeks while "not interested" stays low.'));
+}
+async function viewHome(){
+  loading();
+  try{
+    const o=await get('/api/admin/overview');
+    const fs=await get('/api/admin/feed-stats').catch(()=>null);
+    badges={disputes:o.openDisputes||0,reports:o.reports||0,support:o.supportWaiting||0}; drawNav();
+    const att=(label,n,to,calm)=>el('button',{class:'attn'+(n>0&&!calm?' hot':''),onclick:()=>go(to)},el('b',null,n),el('span',{class:'k'},label));
+    const st=(k,v)=>el('div',{class:'stat'},el('b',null,v),el('span',{class:'k'},k));
+    box().replaceChildren(
+      el('div',{class:'sec'},'Needs you'),
+      el('div',{class:'grid2'},att('Open disputes',o.openDisputes,'disputes'),att('Support messages waiting',o.supportWaiting||0,'support')),
+      el('div',{class:'grid2',style:'margin-top:10px'},att('Reports to review',o.reports,'reports'),att('Refunds pending',o.refundPending,'orders')),
+      el('div',{class:'grid2',style:'margin-top:10px'},att('Payments on hold',o.escrowLocked,'orders',true),att('Withdrawals stuck',o.stuckPayouts||0,'payouts')),
+      el('div',{class:'sec'},'Platform'),
+      el('div',{class:'grid2'},st('Users',o.users),st('Orders',o.orders),st('Posts',o.posts),st('Products',o.products)),
+      el('div',{class:'sec'},'Feed health (last 7 days)'),
+      feedCard(fs),
+      el('div',{class:'sec'},'Maintenance'),
+      el('div',{class:'card'},el('div',{class:'k'},'Tries again to refund buyers whose refund did not go through.'),
+        el('div',{class:'row'},el('button',{onclick:async()=>{
+          try{ const j=await call('/api/admin/jobs/retry-refunds'); toast('Tried '+j.tried+', refunded '+j.refunded,'ok'); viewHome(); }
+          catch(e){ toast('Failed: '+e.message,'err'); }
+        }},'Retry pending refunds'))));
+  }catch(e){fail(e);}
+}
+
+// ---------- Reports ----------
+async function viewReports(){
+  loading();
+  try{
+    const j=await get('/api/admin/reports');
+    if(!j.reports.length){ box().replaceChildren(empty('No reports','Nothing needs review right now.')); return; }
+    box().replaceChildren(...j.reports.map(r=>{
+      const run=(fn,okMsg)=>act(fn,okMsg,()=>{viewReports();refreshBadges();});
+      const dismiss=el('button',{onclick:()=>run(()=>call('/api/admin/reports/'+encodeURIComponent(r.id)+'/dismiss'),'Dismissed')},'Dismiss');
+      const mediaPill=r.mediaType&&r.mediaType!=='TEXT'?pill(r.mediaType.charAt(0)+r.mediaType.slice(1).toLowerCase(),r.mediaType==='VIDEO'?'brand':''):'';
+      const mediaPreview=r.mediaType==='VIDEO'?el('video',{src:r.mediaUrl,controls:true,preload:'none',style:'max-width:100%;max-height:180px;border-radius:10px;margin:6px 0',onerror:function(){this.style.display='none';}}):
+        (r.mediaType==='IMAGE'||r.mediaType==='COLLAGE')?el('img',{src:r.mediaUrl,alt:'Reported media',style:'max-width:100%;max-height:180px;border-radius:10px;margin:6px 0;object-fit:cover',onerror:function(){this.style.display='none';}}):'';
+      if(r.groupId){
+        const kindName={GROUP_POST:'Group post',GROUP_MESSAGE:'Group message',GROUP_COMMENT:'Group comment',GROUP_MEMBER:'Group member',GROUP:'Whole group'}[r.kind]||'Group content';
+        const canDelete=['GROUP_POST','GROUP_MESSAGE','GROUP_COMMENT','GROUP_MEMBER','GROUP'].includes(r.kind);
+        const isMember=r.kind==='GROUP_MEMBER';
+        return el('div',{class:'card'},
+          el('div',{class:'split'},el('b',null,kindName),el('span',{class:'k'},ago(r.createdAt))),
+          el('div',null,pill(r.reason||'report','warn'),' ',mediaPill),
+          mediaPreview,
+          el('div',{class:'quote'},isMember?(r.contentPreview||'(no name)'):(r.contentPreview||'(no text)')),
+          el('div',{class:'k'},'Group ',short(r.groupId),' · ',isMember?'member':'owner',' ',short(r.postAuthorId)),
+          el('div',{class:'row'},
+            canDelete?el('button',{class:'bad',onclick:async()=>{
+              const title=isMember?'Remove this person from the group?':'Delete this '+kindName.toLowerCase()+'?';
+              const text=isMember?'They are removed now and cannot rejoin by themselves.':'This cannot be undone.';
+              if(await ask({title,text,word:isMember?'REMOVE':'DELETE',ok:isMember?'Remove':'Delete',danger:true})) run(()=>call('/api/admin/group-content/delete',{groupId:r.groupId,kind:r.kind,targetId:r.targetId,parentId:r.parentId||'',reportKey:r.postId,note:'group report '+(r.reason||'')}),isMember?'Removed':'Deleted');
+            }},isMember?'Remove':'Delete'):'',
+            dismiss,el('button',{class:'ghost',onclick:()=>{cur='users';drawNav();viewUsers(r.postAuthorId);}},'View owner')));
+      }
+      if(r.pageId){
+        return el('div',{class:'card'},
+          el('div',{class:'split'},el('b',null,'Page'),el('span',{class:'k'},ago(r.createdAt))),
+          el('div',null,pill(r.reason||'report','warn')),
+          el('div',{class:'quote'},r.contentPreview||'(no name)'),
+          el('div',{class:'k'},'Owner ',short(r.postAuthorId),' · page ',short(r.pageId)),
+          el('div',{class:'row'},
+            el('button',{class:'bad',onclick:async()=>{ if(await ask({title:'Delete this page?',text:'The page and its followers list are removed for everyone. This cannot be undone.',word:'DELETE',ok:'Delete',danger:true})) run(()=>call('/api/admin/pages/'+encodeURIComponent(r.pageId)+'/delete',{note:'report '+(r.reason||'')}),'Page deleted'); }},'Delete page'),
+            dismiss,el('button',{class:'ghost',onclick:()=>{cur='users';drawNav();viewUsers(r.postAuthorId);}},'View owner')));
+      }
+      if(r.productId){
+        return el('div',{class:'card'},
+          el('div',{class:'split'},el('b',null,'Product listing'),el('span',{class:'k'},ago(r.createdAt))),
+          el('div',null,pill(r.reason||'report','warn'),' ',mediaPill),
+          mediaPreview,
+          el('div',{class:'quote'},r.contentPreview||'(no title)'),
+          el('div',{class:'k'},'Seller ',short(r.postAuthorId),' · product ',short(r.productId)),
+          el('div',{class:'row'},
+            el('button',{class:'bad',onclick:async()=>{ if(await ask({title:'Delete this product?',text:'This cannot be undone. A product with orders in progress cannot be deleted.',word:'DELETE',ok:'Delete',danger:true})) run(()=>call('/api/admin/products/'+encodeURIComponent(r.productId)+'/delete',{note:'report '+(r.reason||'')}),'Product deleted'); }},'Delete product'),
+            dismiss,el('button',{class:'ghost',onclick:()=>{cur='users';drawNav();viewUsers(r.postAuthorId);}},'View seller')));
+      }
+      if(r.chatId){
+        const isPageChat=r.kind==='PAGE_CHAT_MESSAGE';
+        return el('div',{class:'card'},
+          el('div',{class:'split'},el('b',null,'Chat message'),el('span',{class:'k'},ago(r.createdAt))),
+          el('div',null,pill(r.reason||'report','warn'),' ',pill(isPageChat?'Page chat':'Direct message','')),
+          el('div',{class:'quote'},r.contentPreview||'(no text)'),
+          el('div',{class:'k'},'Sender ',short(r.postAuthorId)),
+          el('div',{class:'row'},
+            el('button',{class:'bad',onclick:async()=>{ if(await ask({title:'Delete this message?',text:'This cannot be undone.',word:'DELETE',ok:'Delete',danger:true})) run(()=>call('/api/admin/chat/delete',{kind:r.kind,chatId:r.chatId,targetId:r.targetId,reportKey:r.postId,note:'report '+(r.reason||'')}),'Message deleted'); }},'Delete message'),
+            dismiss,el('button',{class:'ghost',onclick:()=>{cur='users';drawNav();viewUsers(r.postAuthorId);}},'View sender')));
+      }
+      return el('div',{class:'card'},
+        el('div',{class:'split'},el('b',null,'Post'),el('span',{class:'k'},ago(r.createdAt))),
+        el('div',null,pill(r.reason||'report','warn'),' ',mediaPill),
+        mediaPreview,
+        el('div',{class:'quote'},r.contentPreview||'(no text)'),
+        el('div',{class:'k'},'Author ',short(r.postAuthorId)),
+        el('div',{class:'row'},
+          el('button',{class:'bad',onclick:async()=>{ if(await ask({title:'Delete this post?',text:'This cannot be undone.',word:'DELETE',ok:'Delete',danger:true})) run(()=>call('/api/admin/posts/'+encodeURIComponent(r.postId)+'/delete',{note:'report '+(r.reason||'')}),'Post deleted'); }},'Delete post'),
+          dismiss,el('button',{class:'ghost',onclick:()=>{cur='users';drawNav();viewUsers(r.postAuthorId);}},'View author')));
+    }));
+  }catch(e){fail(e);}
+}
+
+// ---------- Users ----------
+function viewUsers(prefill){
+  $('title').textContent='Users';
+  const q=el('input',{placeholder:'Email, username or user ID',value:prefill||'',type:'search'}); const res=el('div');
+  const find=async()=>{
+    if(!q.value.trim()) return; res.replaceChildren(el('div',{class:'empty'},'Searching…'));
+    try{
+      const {user:u}=await get('/api/admin/users/search?q='+encodeURIComponent(q.value.trim()));
+      if(!u){ res.replaceChildren(empty('No user found','Check the spelling, or try the email.')); return; }
+      const toggle=async(ban)=>{
+        let note='';
+        if(ban){ const a=await ask({title:'Ban '+(u.email||u.uid)+'?',text:'They are signed out and cannot sign in.',field:{placeholder:'Reason (min 5 characters)',min:5},word:'BAN',ok:'Ban user',danger:true}); if(!a)return; note=a.value; }
+        else{ if(!await ask({title:'Unban '+(u.email||u.uid)+'?',text:'They can sign in and use the app again right away.',ok:'Unban',danger:true}))return; }
+        act(()=>call('/api/admin/users/'+encodeURIComponent(u.uid)+(ban?'/ban':'/unban'),{note}),ban?'User banned':'User unbanned',()=>setTimeout(find,500));
+      };
+      const toggleSelling=async(disable)=>{
+        let note='';
+        if(disable){ const a=await ask({title:'Stop '+(u.email||u.uid)+' from selling?',text:'They keep the whole app - messaging, buying, existing orders - but cannot list a new product or get a new order until you turn this back on.',field:{placeholder:'Reason (min 5 characters)',min:5},word:'STOP',ok:'Stop selling',danger:true}); if(!a)return; note=a.value; }
+        else{ if(!await ask({title:'Let '+(u.email||u.uid)+' sell again?',text:'They can list products and get new orders right away.',ok:'Allow selling'}))return; }
+        act(()=>call('/api/admin/users/'+encodeURIComponent(u.uid)+'/selling',{disabled:disable,note}),disable?'Selling stopped':'Selling allowed again',()=>setTimeout(find,500));
+      };
+      res.replaceChildren(el('div',{class:'card'},
+        el('div',{class:'split'},el('div',null,el('div',{class:'big'},u.name||'(no name)'),u.username?el('div',{class:'k'},'@'+u.username):''),
+          el('div',null,u.isAdmin?pill('Admin','brand'):'',' ',u.isVerified?pill('Verified','ok'):'',' ',u.disabled?pill('Banned','bad'):'',' ',u.sellingDisabled?pill('Selling stopped','warn'):'')),
+        el('div',{class:'parties'},el('div',null,el('span',null,'Email'),u.email||'—'),el('div',null,el('span',null,'User ID'),u.uid),
+          el('div',null,el('span',null,'Joined'),u.createdAt||'—'),el('div',null,el('span',null,'Last sign-in'),u.lastSignIn||'—'),
+          el('div',null,el('span',null,'Posts'),u.posts),el('div',null,el('span',null,'Bought / sold'),u.bought+' / '+u.sold)),
+        u.bannedReason?el('div',{class:'outcome bad'},'Ban reason: '+u.bannedReason):'',
+        u.sellingDisabledReason?el('div',{class:'outcome warn'},'Selling stopped: '+u.sellingDisabledReason):'',
+        el('div',{class:'row'},el('button',{onclick:async()=>{
+          if(u.isVerified && !await ask({title:'Remove this tick?',text:'The tick disappears now.',word:'REMOVE',ok:'Remove',danger:true}))return;
+          act(()=>call('/api/admin/users/'+encodeURIComponent(u.uid)+'/verify',{verified:!u.isVerified,note:'admin'}),u.isVerified?'Tick removed':'Free tick given',()=>setTimeout(find,500));
+        }},u.isVerified?'Remove tick':'Give free tick')),
+        u.isAdmin?'':el('div',{class:'row'},u.sellingDisabled?el('button',{class:'pri',onclick:()=>toggleSelling(false)},'Allow selling'):el('button',{class:'bad',onclick:()=>toggleSelling(true)},'Stop selling')),
+        u.isAdmin?'':el('div',{class:'row'},u.disabled?el('button',{class:'pri',onclick:()=>toggle(false)},'Unban'):el('button',{class:'bad',onclick:()=>toggle(true)},'Ban user'))));
+    }catch(e){ res.replaceChildren(el('div',{class:'card'},el('b',null,'Search failed'),el('div',{class:'k'},e.message))); }
+  };
+  q.onkeydown=(e)=>{if(e.key==='Enter')find();};
+  box().replaceChildren(el('div',{class:'card'},el('h2',null,'Find a user'),q,el('div',{class:'row'},el('button',{class:'pri',onclick:find},'Search'))),res);
+  if(prefill) find();
+}
+
+// ---------- Orders ----------
+let ofilter='ALL';
+function viewOrders(){
+  const q=el('input',{placeholder:'Order ID or the short code (e.g. 04011A0E)',type:'search'}); const list=el('div');
+  const show=async(id)=>{
+    box().replaceChildren(el('div',{class:'empty'},'Loading…'));
+    try{
+      const j=await get('/api/admin/orders/'+encodeURIComponent(id)); const o=j.order||{};
+      const cell=(k,v)=>el('div',null,el('span',null,k),v==null||v===''?'—':String(v));
+      let itemsArr=[]; try{ itemsArr=JSON.parse(o.itemsJson||'[]'); }catch(_){ itemsArr=[]; } if(!Array.isArray(itemsArr))itemsArr=[];
+      const itemsBlock=itemsArr.length?el('div',{style:'margin-top:10px'},
+        el('div',{class:'k'},'Items in this order ('+itemsArr.length+')'),
+        ...itemsArr.map(it=>el('div',{class:'card',style:'margin-top:6px;display:flex;gap:8px;align-items:center'},
+          it.productImage?el('img',{src:it.productImage,alt:'',style:'width:44px;height:44px;border-radius:8px;object-fit:cover;flex:none',onerror:function(){this.style.display='none';}}):'',
+          el('div',null,el('div',null,it.productTitle||'(no title)'),
+            el('div',{class:'k'},(it.variant?it.variant+' · ':'')+'qty '+(it.quantity||0)+' · '+naira(it.totalNgn||it.subtotalNgn||0)))))):'';
+      const card=el('div',{class:'card'},
+        el('div',{class:'split'},el('div',{class:'big'},o.productTitle||'(no title)'),el('div',null,pill(o.status),' ',pill(o.escrowStatus))),
+        o.productImage?el('img',{src:o.productImage,alt:'Product photo',style:'max-width:100%;max-height:200px;border-radius:10px;margin:6px 0;object-fit:cover',onerror:function(){this.style.display='none';}}):'',
+        el('div',{class:'parties'},cell('Total',naira(o.totalNgn)),cell('Buyer Protection fee',naira(o.escrowFeeNgn)),
+          cell('Buyer',o.buyerName||o.buyerId),cell('Seller',o.sellerName||o.sellerId),cell('Quantity',o.quantity),cell('Created',when(o.createdAt))),
+        el('div',{class:'parties'},o.variant?cell('Size/Colour',o.variant):'',cell('Payment method',o.paymentMethod),
+          cell('Delivery address',o.deliveryAddress),cell('Delivery state',o.deliveryState),
+          cell('Tracking',[o.trackingNumber,o.carrier].filter(Boolean).join(' · '))),
+        itemsBlock,
+        el('div',{class:'k'},'Order ',j.id),
+        el('h2',{style:'margin-top:14px'},'Timeline'),
+        j.timeline.length?el('div',{class:'tl'},...j.timeline.map(t=>el('div',null,el('b',null,t.title||''),t.description?' — '+t.description:'',el('div',{class:'k'},when(t.timestamp))))):el('div',{class:'k'},'No events yet.'));
+      if(!o.paystackReference && !(Number(o.totalNgn)>0)){
+        card.append(el('div',{class:'row'},el('button',{class:'bad',onclick:async()=>{
+          if(!await ask({title:'Delete this test order?',text:'It has no real payment. This cannot be undone.',word:'DELETE',ok:'Delete',danger:true}))return;
+          act(()=>call('/api/admin/orders/'+encodeURIComponent(j.id)+'/delete',{note:'test order clean-up'}),'Deleted',viewOrders);}},'Delete test order')));
+      } else card.append(el('div',{class:'k',style:'margin-top:10px'},'This order has real payment data, so it cannot be deleted here.'));
+      box().replaceChildren(el('button',{class:'back',onclick:viewOrders},'‹ Orders'),card);
+      scrollTo(0,0);
+    }catch(e){ toast('Failed: '+e.message,'err'); viewOrders(); }
+  };
+  const loadList=async()=>{
+    list.replaceChildren(el('div',{class:'empty'},'Loading…'));
+    try{
+      const j=await get('/api/admin/orders?f='+ofilter);
+      const total=j.orders.reduce((s,o)=>s+(o.totalNgn||0),0);
+      list.replaceChildren(el('div',{class:'k',style:'margin:2px 2px 10px'},j.orders.length+' orders · '+naira(total)),
+        ...(j.orders.length?j.orders.map(o=>el('div',{class:'card tap',role:'button',tabIndex:0,onclick:()=>show(o.id),onkeydown:e=>{if(e.key==='Enter')show(o.id);}},
+          el('div',{class:'split'},el('div',{style:'display:flex;align-items:center;gap:8px;min-width:0'},
+            o.productImage?el('img',{src:o.productImage,alt:'',style:'width:36px;height:36px;border-radius:8px;object-fit:cover;flex:none',onerror:function(){this.style.display='none';}}):'',
+            el('b',{style:'overflow:hidden;text-overflow:ellipsis;white-space:nowrap'},o.productTitle||'(no title)')),el('b',null,naira(o.totalNgn))),
+          el('div',{style:'margin:6px 0'},pill(o.escrowStatus||o.status),' ',o.escrowStatus&&o.status?pill(o.status,''):''),
+          el('div',{class:'k'},(o.buyerName||'buyer')+' → '+(o.sellerName||'seller')+' · '+ago(o.createdAt)))):[empty('No orders here','Try a different filter.')]));
+    }catch(e){ list.replaceChildren(el('div',{class:'card'},el('b',null,'Could not load'),el('div',{class:'k'},e.message))); }
+  };
+  const chips=el('div',{class:'chips'},...[['ALL','All'],['LOCKED','On hold'],['REFUND_PENDING','Refund pending'],['DISPUTED','Disputed'],['RELEASED','Released'],['REFUNDED','Refunded']]
+    .map(([k,l])=>el('button',{class:k===ofilter?'on':'',onclick:()=>{ofilter=k;viewOrders();}},l)));
+  const go=async()=>{
+    const v=q.value.trim().replace(/^#/,''); if(!v) return;
+    if(/^ORD-/i.test(v)) return show(v);                       // a full ID opens straight away
+    if(v.length<4){ toast('Type at least 4 characters','err'); return; }
+    try{
+      const j=await get('/api/admin/orders-find?q='+encodeURIComponent(v));
+      if(j.orders.length===1) return show(j.orders[0].id);
+      if(!j.orders.length){ list.replaceChildren(empty('No order with that code','Check the code and try again.')); return; }
+      list.replaceChildren(el('div',{class:'k',style:'margin:2px 2px 10px'},j.orders.length+' matches'),
+        ...j.orders.map(o=>el('div',{class:'card tap',role:'button',tabIndex:0,onclick:()=>show(o.id)},
+          el('div',{class:'split'},el('div',{style:'display:flex;align-items:center;gap:8px;min-width:0'},
+            o.productImage?el('img',{src:o.productImage,alt:'',style:'width:36px;height:36px;border-radius:8px;object-fit:cover;flex:none',onerror:function(){this.style.display='none';}}):'',
+            el('b',{style:'overflow:hidden;text-overflow:ellipsis;white-space:nowrap'},o.productTitle||'(no title)')),el('b',null,naira(o.totalNgn))),
+          el('div',{class:'k'},(o.buyerName||'buyer')+' → '+(o.sellerName||'seller')+' · '+ago(o.createdAt)))));
+    }catch(e){ toast('Failed: '+e.message,'err'); }
+  };
+  q.onkeydown=(e)=>{if(e.key==='Enter')go();};
+  box().replaceChildren(el('div',{class:'row',style:'margin:0 0 10px'},el('div',{style:'flex:1 1 200px'},q),el('button',{onclick:go,style:'margin:6px 0'},'Open')),chips,list);
+  loadList();
+}
+
+// ---------- Payouts (withdrawal requests) ----------
+// A payout is debited from the seller's wallet the moment it is requested, before the bank transfer is
+// confirmed - if Paystack never settles it (most often its "Confirm transfers before sending" dashboard
+// setting silently asking for an OTP nobody will ever type), the automatic reconciler gives up and the money
+// is simply stuck with no further sign of it anywhere except this screen's adminNote.
+let pfilter='PROCESSING';
+async function viewPayouts(){
+  const chips=el('div',{class:'chips'},...[['PROCESSING','Processing'],['PAID','Paid'],['FAILED','Failed'],['REVERSED','Reversed'],['ALL','All']]
+    .map(([k,l])=>el('button',{class:k===pfilter?'on':'',onclick:()=>{pfilter=k;viewPayouts();}},l)));
+  const list=el('div',null,el('div',{class:'empty'},'Loading…'));
+  box().replaceChildren(chips,list);
+  try{
+    const j=await get('/api/admin/payouts?f='+pfilter);
+    const total=j.payouts.reduce((s,p)=>s+(p.netNgn||0),0);
+    list.replaceChildren(el('div',{class:'k',style:'margin:2px 2px 10px'},j.payouts.length+' · '+naira(total)+' net'),
+      ...(j.payouts.length?j.payouts.map(p=>el('div',{class:'card'},
+        el('div',{class:'split'},el('b',null,p.sellerName||short(p.sellerId)),el('b',null,naira(p.netNgn))),
+        el('div',{style:'margin:6px 0'},pill(p.status,p.status==='PAID'?'ok':(p.status==='FAILED'||p.status==='REVERSED')?'bad':'warn')),
+        el('div',{class:'k'},(p.bankName||'Bank')+' '+p.accountMasked+' · asked '+ago(p.requestedAt)),
+        el('div',{class:'k'},'Requested '+naira(p.amountNgn)+(p.feeNgn?' · fee '+naira(p.feeNgn):'')),
+        p.adminNote?el('div',{class:'outcome bad',style:'margin-top:8px'},p.adminNote):'',
+        el('div',{class:'k',style:'margin-top:6px'},'ID '+p.id))):[empty('No payouts here','Try a different filter.')]));
+  }catch(e){ list.replaceChildren(el('div',{class:'card'},el('b',null,'Could not load'),el('div',{class:'k'},e.message))); }
+}
+
+async function viewGroups(){
+  loading();
+  try{
+    const j=await get('/api/admin/groups');
+    box().replaceChildren(...(j.groups.length?j.groups.map(g=>el('div',{class:'card'},
+      el('div',{class:'split'},el('b',null,g.name||'(no name)'),pill(g.isPrivate?'Private':'Public',g.isPrivate?'warn':'ok')),
+      el('div',{class:'k'},(g.category||'General')+' · '+g.membersCount+' members · made '+ago(g.createdAt)),
+      el('div',{class:'k'},'Creator ',short(g.creatorId)),
+      el('div',{class:'row'},
+        el('button',{class:'ghost',onclick:()=>{cur='users';drawNav();viewUsers(g.creatorId);}},'View creator'),
+        el('button',{class:'bad',onclick:async()=>{ if(!await ask({title:'Delete "'+(g.name||'this group')+'"?',text:'The group, its posts, chat and members list are removed for everyone. This cannot be undone.',word:'DELETE',ok:'Delete',danger:true}))return;
+          act(()=>call('/api/admin/group-content/delete',{groupId:g.id,kind:'GROUP',targetId:g.id}),'Group deleted',viewGroups);}},'Delete group')))):[empty('No groups yet')]));
+  }catch(e){fail(e);}
+}
+
+// ---------- Page team (reached from Content → Pages) ----------
+async function viewPageTeam(p){
+  stopPoll(); box().replaceChildren(el('div',{class:'empty'},'Loading…'));
+  let j;
+  try{ j=await get('/api/admin/pages/'+encodeURIComponent(p.id)+'/team'); }catch(e){ toast('Failed: '+e.message,'err'); cfilter='pages'; viewContent(); return; }
+  $('title').textContent='Page team';
+  const head=el('div',{class:'split',style:'margin-bottom:8px'},
+    el('button',{class:'back',style:'margin:0',onclick:()=>{cfilter='pages';viewContent();}},'‹ Pages'),el('b',null,j.name||p.name||'Page'));
+  const row=(m)=>el('div',{class:'card'},
+    el('div',{class:'split'},el('div',null,el('b',null,m.name||'(no name)'),m.username?el('div',{class:'k'},'@'+m.username):''),pill(m.role,m.role==='ADMIN'?'brand':'')),
+    el('div',{class:'row'},
+      el('button',{class:'ghost',onclick:()=>{cur='users';drawNav();viewUsers(m.uid);}},'View person'),
+      el('button',{class:'bad',onclick:async()=>{
+        if(!await ask({title:'Remove '+(m.name||(m.username?'@'+m.username:'')||short(m.uid))+' from the team?',text:'They lose '+(m.role==='ADMIN'?'admin':'editor')+' access to this page right away.',word:'REMOVE',ok:'Remove',danger:true}))return;
+        act(()=>call('/api/admin/pages/'+encodeURIComponent(p.id)+'/team/remove',{uid:m.uid,note:'admin team review'}),'Removed',()=>viewPageTeam(p));
+      }},'Remove')));
+  box().replaceChildren(head,
+    el('div',{class:'card'},el('div',{class:'k'},'Owner'),el('b',null,j.ownerName||short(j.ownerId))),
+    el('div',{class:'sec'},'Admins and editors ('+j.members.length+')'),
+    ...(j.members.length?j.members.map(row):[empty('No admins or editors','Only the owner manages this page.')]));
+}
+
+// ---------- Content (posts + products clean-up) ----------
+let cfilter='posts';
+async function viewContent(){
+  const chips=el('div',{class:'chips'},...[['ticks','Tick requests'],['posts','Posts'],['products','Products'],['pages','Pages']].map(([k,l])=>el('button',{class:k===cfilter?'on':'',onclick:()=>{cfilter=k;viewContent();}},l)));
+  const list=el('div',null,el('div',{class:'empty'},'Loading…'));
+  box().replaceChildren(chips,list);
+  try{
+    if(cfilter==='posts'){
+      const j=await get('/api/admin/posts');
+      const days=el('input',{type:'number',min:'0',value:'30',inputmode:'numeric',style:'width:90px'});
+      const clean=el('div',{class:'card'},el('b',null,'Clean-up: delete old posts'),
+        el('div',{class:'k',style:'margin:4px 0'},'Removes posts older than the number of days below, with their comments, videos and photos. Newer posts stay. Products and orders are never touched. 0 = every post. This cannot be undone.'),
+        el('div',{class:'row'},el('span',{class:'k'},'Older than'),days,el('span',{class:'k'},'days'),el('button',{class:'bad',onclick:async(ev)=>{
+          const btn=ev.currentTarget; const d=Math.max(0,Math.floor(Number(days.value)));
+          if(!Number.isFinite(d)){toast('Write a number of days','err');return;}
+          const before=Date.now()-d*86400000;
+          let total=0; try{ total=(await get('/api/admin/posts/count?before='+before)).count; }catch(e){ toast('Failed: '+e.message,'err'); return; }
+          if(!total){toast('No posts are older than '+d+' days','ok');return;}
+          if(!await ask({title:'Delete '+total+' posts'+(d?' older than '+d+' days':' (everything)')+'?',text:'Their comments, videos and photos are removed for everyone. It cannot be undone.',word:'DELETE',ok:'Delete',danger:true}))return;
+          let cursor=0, n=0, f=0; btn.disabled=true;
+          try{ for(let i=0;i<2000;i++){
+              const r=await call('/api/admin/posts/bulk-delete',{confirm:'DELETE POSTS',before,after:cursor||undefined});
+              n+=r.deleted; f+=r.failed||0; cursor=r.cursor; btn.textContent='Deleted '+n+(f?' ('+f+' failed)':'')+'…';
+              if(r.done)break; }
+            toast('Deleted '+n+' posts'+(f?', '+f+' could not be deleted - try again later':''),f?'err':'ok'); viewContent();
+          }catch(e){ toast('Stopped after '+n+': '+e.message,'err'); btn.disabled=false; btn.textContent='Delete'; }
+        }},'Delete')));
+      list.replaceChildren(clean,...(j.posts.length?j.posts.map(p=>el('div',{class:'card'},el('div',{style:'overflow-wrap:anywhere'},p.content||'(no text)'),
+          p.mediaType==='VIDEO'?el('video',{src:p.mediaUrl,controls:true,preload:'none',style:'max-width:100%;max-height:180px;border-radius:10px;margin:6px 0',onerror:function(){this.style.display='none';}}):
+            (p.mediaType==='IMAGE'||p.mediaType==='COLLAGE')?el('img',{src:p.mediaUrl,alt:'Post media',style:'max-width:100%;max-height:180px;border-radius:10px;margin:6px 0;object-fit:cover',onerror:function(){this.style.display='none';}}):'',
+          el('div',{class:'k',style:'margin-top:4px'},(p.authorName||short(p.authorId))+' · '+ago(p.timestamp)+(p.mediaType&&p.mediaType!=='TEXT'?' · '+p.mediaType.charAt(0)+p.mediaType.slice(1).toLowerCase():'')),
+          el('div',{class:'row'},el('button',{class:'bad',onclick:async()=>{ if(!await ask({title:'Delete this post?',text:'This cannot be undone.',word:'DELETE',ok:'Delete',danger:true}))return;
+            act(()=>call('/api/admin/posts/'+encodeURIComponent(p.id)+'/delete',{note:'admin clean-up'}),'Post deleted',viewContent);}},'Delete post')))):[empty('No posts')]));
+    }else if(cfilter==='ticks'){
+      const [pend,appr,act]=await Promise.all(['PENDING','APPROVED','ACTIVE'].map(st=>get('/api/admin/verifications?status='+st)));
+      const card=(t,mode)=>el('div',{class:'card'},
+        el('div',{class:'split'},el('b',null,(t.name||'(no name)')),el('span',{class:'k'},t.kind==='PAGE'?'Page':'Person')),
+        t.details?el('div',{class:'quote'},t.details):'',
+        el('div',{class:'k'},'Owner '+short(t.ownerId)+(t.appliedAt?' · asked '+ago(t.appliedAt):'')+(mode==='act'?(t.expiresAt?' · ends '+new Date(t.expiresAt).toLocaleDateString():' · free, never ends'):'')),
+        el('div',{class:'row'},
+          mode==='pend'?el('button',{class:'pri',onclick:async()=>{ if(await ask({title:'Approve this request?',text:'They are notified right away that they can pay for the tick.',ok:'Approve'})) act2('/api/admin/verifications/'+encodeURIComponent(t.key)+'/approve',{},'Approved. The person can now pay.'); }},'Approve'):'',
+          mode==='pend'?el('button',{class:'bad',onclick:async()=>{const a=await ask({title:'Say no to this request?',text:'The person sees your reason.',field:{placeholder:'Reason (short)',min:5},ok:'Reject',danger:true}); if(a)act2('/api/admin/verifications/'+encodeURIComponent(t.key)+'/reject',{reason:a.value},'Rejected');}},'Reject'):'',
+          mode==='act'?el('button',{class:'bad',onclick:async()=>{ if(await ask({title:'Remove this tick?',text:'The tick disappears now.',word:'REMOVE',ok:'Remove',danger:true})) act2('/api/admin/verifications/'+encodeURIComponent(t.key)+'/revoke',{note:'admin'},'Tick removed'); }},'Remove tick'):'',
+          el('button',{class:'ghost',onclick:()=>{cur='users';drawNav();viewUsers(t.ownerId);}},'View owner')));
+      const act2=(url,body,msg)=>act(()=>call(url,body),msg,viewContent);
+      const sec=(title,items,mode)=>[el('h2',{style:'margin:14px 0 6px'},title+' ('+items.length+')'),...(items.length?items.map(t=>card(t,mode)):[el('div',{class:'k'},'None')])];
+      list.replaceChildren(...sec('Waiting for your decision',pend.items,'pend'),...sec('Approved, waiting for payment',appr.items,'appr'),...sec('Active ticks',act.items,'act'));
+    }else if(cfilter==='pages'){
+      const j=await get('/api/admin/pages');
+      list.replaceChildren(...(j.pages.length?j.pages.map(p=>el('div',{class:'card'},
+          el('div',{class:'split'},el('div',{style:'display:flex;align-items:center;gap:8px;min-width:0'},
+            p.avatarUrl?el('img',{src:p.avatarUrl,alt:'',style:'width:32px;height:32px;border-radius:50%;object-fit:cover;flex:none',onerror:function(){this.style.display='none';}}):'',
+            el('b',{style:'overflow:hidden;text-overflow:ellipsis;white-space:nowrap'},p.name||'(no name)')),el('span',{class:'k'},p.isVerified?'Verified':'Not verified')),
+          el('div',{class:'k'},'@'+p.handle+' · '+(p.category||'')+' · owner '+(p.ownerName||short(p.ownerId))+' · '+ago(p.createdAt)),
+          p.ownerBanned?el('div',{style:'margin:6px 0'},pill('Owner banned - selling frozen','bad')):'',
+          el('div',{class:'row'},
+            el('button',{onclick:async()=>{
+              if(p.isVerified && !await ask({title:'Remove this tick?',text:'The tick disappears now.',word:'REMOVE',ok:'Remove',danger:true}))return;
+              act(()=>call('/api/admin/pages/'+encodeURIComponent(p.id)+'/verify',{verified:!p.isVerified,note:'admin'}),p.isVerified?'Tick removed':'Free tick given',viewContent);
+            }},p.isVerified?'Remove tick':'Give free tick'),
+            el('button',{class:'ghost',onclick:()=>viewPageTeam(p)},'Team'),
+            el('button',{class:'bad',onclick:async()=>{ if(!await ask({title:'Delete this page?',text:'The page and its followers list are removed for everyone. This cannot be undone.',word:'DELETE',ok:'Delete',danger:true}))return;
+              act(()=>call('/api/admin/pages/'+encodeURIComponent(p.id)+'/delete',{note:'admin clean-up'}),'Page deleted',viewContent);}},'Delete page')))):[empty('No pages yet')]));
+    }else{
+      const j=await get('/api/admin/products');
+      list.replaceChildren(...(j.products.length?j.products.map(p=>el('div',{class:'card'},
+          el('div',{class:'split'},el('b',null,p.title||'(no title)'),el('b',null,naira(p.priceNgn))),
+          p.image?el('img',{src:p.image,alt:'Product photo',style:'max-width:100%;max-height:180px;border-radius:10px;margin:6px 0;object-fit:cover',onerror:function(){this.style.display='none';}}):'',
+          el('div',{class:'k'},'Stock '+(p.stock==null?'—':p.stock)+' · '+(p.sellerName||short(p.sellerId))),
+          el('div',{class:'row'},el('button',{class:'bad',onclick:async()=>{ if(!await ask({title:'Delete this product?',text:'This cannot be undone.',word:'DELETE',ok:'Delete',danger:true}))return;
+            act(()=>call('/api/admin/products/'+encodeURIComponent(p.id)+'/delete',{note:'admin clean-up'}),'Product deleted',viewContent);}},'Delete product')))):[empty('No products')]));
+    }
+  }catch(e){ list.replaceChildren(el('div',{class:'card'},el('b',null,'Could not load'),el('div',{class:'k'},e.message))); }
+}
+
+// ---------- Fees & limits (changes apply within about 30 seconds, no app update needed) ----------
+const GROUPS=[
+  ['Fees',[
+    ['escrowPercent','Buyer Protection fee','% of product price','%'],
+    ['escrowFlatNgn','Fixed fee on every order','added to the percentage','₦']]],
+  ['Order size',[
+    ['minOrderNgn','Smallest order','product price × quantity; 0 = no minimum','₦'],
+    ['maxOrderNgn','Biggest order','','₦']]],
+  ['Withdrawals',[
+    ['minPayoutNgn','Smallest withdrawal','','₦'],
+    ['maxPayoutNgn','Biggest single withdrawal','','₦'],
+    ['maxPayoutsPerDay','Withdrawals per seller per day','','times'],
+    ['newPayoutAccountHoldHours','New bank account waiting time','A bank account used for the first time can receive money only after this many hours. Protects sellers if someone steals their login. 0 = off','hours'],
+    ['maxPayoutNgnPerDay','Total withdrawn per seller per day','','₦']]],
+  ['Transfer fee kept from withdrawals',[
+    ['payoutFeeSmallNgn','Fee: withdrawal up to ₦5,000','Kept from the seller and shown to them before they confirm. The bank charges us about ₦10 for this size. 0 = we pay it','₦'],
+    ['payoutFeeMediumNgn','Fee: above ₦5,000 up to ₦50,000','The bank charges us about ₦25 for this size. 0 = we pay it','₦'],
+    ['payoutFeeLargeNgn','Fee: above ₦50,000','The bank charges us about ₦50 for this size. 0 = we pay it','₦']]],
+  ['Deadlines',[
+    ['acceptWindowHours','Seller must accept within','otherwise the buyer is refunded','hours'],
+    ['shipWindowDays','Seller must ship within','after accepting; otherwise the buyer is refunded','days'],
+    ['reviewWindowDays','Buyer silent after shipping','sent to admin review after this time','days']]],
+  ['Blue tick (paid every month)',[
+    ['verifyPriceUserNgn','Price for a person','Charged after you approve the request. 0 = free','₦'],
+    ['verifyPricePageNgn','Price for a business page','Charged after you approve the request. 0 = free','₦'],
+    ['verifyDays','One payment keeps the tick for','When the days end the tick is removed by itself, unless the person pays again','days']]],
+  ['Deals (agreed prices)',[
+    ['dealOfferDays','Agreed price stays valid for','After the other person accepts an offer in chat, the buyer can pay that price for this many days. Either person can also cancel it earlier','days'],
+    ['checkoutHoldHours','Payment price held for','After the buyer opens payment, the price is kept this long. Money that arrives later is given back','hours']]]];
+const APP_GROUPS=[
+  ['Videos',[
+    ['videoMaxMb','Biggest video file','','MB'],
+    ['videoMaxSeconds','Longest video clip','','seconds'],
+    ['videoDailyLimit','Videos per user per day','','videos']]],
+  ['Video quality (new uploads)',[
+    ['videoQualityKbps','Video data rate','Lower = smaller file, plays on weak networks. 1800 is the default, 3500 = sharper but heavy. Only new videos are affected','kbps'],
+    ['videoMaxHeight','Picture size (short side)','540 is the default. 720 = sharper but heavier. Only new videos are affected','pixels']]],
+  ['Chat refresh speed',[
+    ['disputePollSec','Dispute chat refresh','How often an open dispute chat checks for new messages. Lower = faster but uses more data. 10 is the default','seconds'],
+    ['supportPollSec','Help and support refresh','How often the Help and support screen checks for replies. 30 is the default','seconds']]],
+  ['Video order',[
+    ['videoRecencyWeight','Favour brand-new videos','0 to 100. Lower = old and new videos mix more (35 is the default)','points'],
+    ['videoRandomness','Random mixing','0 to 100. Higher = more surprise in the order (15 is the default)','points']]],
+  ['Feed and database reads',[
+    ['feedCacheSeconds','Reuse the recent-posts list for','30 s to 60 min (300 = 5 min). More time = fewer database reads, but new posts reach others later','seconds'],
+    ['feedWindowPosts','Newest posts the feed looks at','more posts = more database reads on every refresh','posts'],
+    ['videoPoolSeconds','Reuse the older-videos list for','30 s to 2 hours (600 = 10 min)','seconds']]]];
+async function viewSettings(){
+  loading();
+  try{
+    const [j,lj,pj]=await Promise.all([get('/api/admin/settings'),get('/api/admin/links'),get('/api/admin/paystack-settings')]); const inputs={};
+    const blocks=GROUPS.map(([name,fields])=>el('div',{class:'card'},el('h2',null,name),
+      el('div',{class:'field-grid'},...fields.map(([k,label,hint,unit])=>{
+        const i=el('input',{type:'number',step:'any',value:j.settings[k],inputMode:'decimal',id:'f_'+k}); inputs[k]=i;
+        return el('div',null,el('label',{class:'f',htmlFor:'f_'+k},label+' ('+unit+')',el('small',null,(hint?hint+' · ':'')+'allowed '+j.limits[k][0]+' to '+j.limits[k][1]+', default '+j.defaults[k])),i);}))));
+    // Profit checker. Payment-provider numbers below are the usual Nigerian local-card prices: CHECK them in your provider dashboard.
+    const test=el('input',{type:'number',step:'any',value:'5000',inputMode:'decimal'});
+    const prev=el('div');
+    const N=n=>'₦'+Math.round(n*100)/100;
+    const draw=()=>{const p=Number(inputs.escrowPercent.value),f=Number(inputs.escrowFlatNgn.value),price=Number(test.value);
+      if(!Number.isFinite(p)||!Number.isFinite(f)||!Number.isFinite(price)||price<=0){prev.replaceChildren();return;}
+      const fee=Math.round(price*p)/100+f, total=price+fee;
+      const gate=Math.min(2000,total*0.015+(total>=2500?100:0));            // card charge on the payment (estimate)
+      const payout=price;                                                    // seller gets price (+delivery), we keep the fee
+      const tr=payout<=5000?10:payout<=50000?25:50;                          // transfer fee for the withdrawal (estimate)
+      const net=fee-gate-tr;
+      prev.replaceChildren(el('div',{class:'k'},'Buyer pays '+N(total)+' (fee '+N(fee)+'). Estimated costs: '+N(gate)+' on the payment, '+N(tr)+' on the withdrawal.'),
+        el('div',{class:'verdict '+(net>=0?'ok':'bad')},net>=0?'Salog earns about '+N(net)+' on this order':'Salog loses about '+N(-net)+' on this order. Raise the fee or the minimum order.'));};
+    for(const k of ['escrowPercent','escrowFlatNgn']) inputs[k].oninput=draw; test.oninput=draw; draw();
+    const save=el('button',{class:'pri',onclick:async()=>{
+      const body={}; for(const k in inputs) body[k]=inputs[k].value.trim();
+      if(!await ask({title:'Save these fees and limits?',text:'They apply to every new order and withdrawal. Orders already paid keep their old fee.',ok:'Save'}))return;
+      act(()=>call('/api/admin/settings',body),'Saved');
+    }},'Save changes');
+    const storeInput=el('input',{type:'text',value:lj.links.playStoreUrl||'',placeholder:'https://play.google.com/store/apps/details?id=...'});
+    const storeSave=el('button',{class:'pri',onclick:async()=>{
+      act(()=>call('/api/admin/links',{playStoreUrl:storeInput.value.trim()}),'Saved');
+    }},'Save link');
+    const linksCard=el('div',{class:'card'},el('h2',null,'App download link'),
+      el('div',{class:'k'},'Shown to anyone who opens a shared product or page link but does not have Salog yet. Leave empty until the app is on the Play Store.'),
+      el('div',{class:'field-grid'},el('div',null,el('label',{class:'f'},'Play Store link'),storeInput)),
+      el('div',{class:'row'},storeSave));
+    // Paystack PUBLIC key only: changing it here takes effect for everyone within ~30s - no code change, no new app build.
+    // The SECRET key is never handled by this panel at all - it lives only in Render's PAYSTACK_SECRET_KEY environment
+    // variable, changed directly in the Render dashboard, and this page has no field, button or API call that can read,
+    // set or even see it.
+    const pkPublic=el('input',{type:'text',value:pj.publicKey||'',placeholder:pj.effectivePublicKey||'pk_test_... or pk_live_...'});
+    const pkMode=el('div',{class:'verdict '+(pj.mode==='live'?'bad':'ok')}, pj.mode==='live'?'LIVE - real money moves now':'TEST - no real money moves');
+    const pkSave=el('button',{class:'pri',onclick:async()=>{
+      const body={}; if(pkPublic.value.trim())body.publicKey=pkPublic.value.trim();
+      if(!body.publicKey)return;
+      if(!await ask({title:'Save Paystack public key?',text:'This changes which Paystack account the app\'s payment popup opens for EVERYONE, within about 30 seconds. Double-check you pasted the right key (test keys start with pk_test_, live keys with pk_live_).',ok:'Save key'}))return;
+      act(()=>call('/api/admin/paystack-settings',body),'Saved',()=>viewSettings());
+    }},'Save public key');
+    const pkCard=el('div',{class:'card'},el('h2',null,'Paystack public key'),
+      el('div',{class:'k'},pj.updatedAt?'Last changed '+when(pj.updatedAt)+'.':'Still using the app’s built-in default.'),
+      pkMode,
+      el('div',{class:'k'},'The secret key is NOT managed here - it lives only in Render\'s environment settings (PAYSTACK_SECRET_KEY) and must be changed there directly.'),
+      el('div',{class:'field-grid'},
+        el('div',null,el('label',{class:'f'},'Public key',el('small',null,'Goes to the app; safe to show. Leave empty to keep the current one.')),pkPublic)),
+      el('div',{class:'row'},pkSave));
+    box().replaceChildren(el('div',{class:'k',style:'margin:0 2px 10px'},j.updatedAt?'Last changed '+when(j.updatedAt)+'.':'Using default values. Never changed.'),
+      ...blocks,
+      el('div',{class:'card'},el('h2',null,'Profit check'),el('div',{class:'k'},'Type a product price to see if Salog earns or loses on that order with the fee above.'),test,prev),
+      el('div',{class:'row'},save),
+      pkCard,
+      linksCard);
+  }catch(e){fail(e);}
+}
+
+// ---------- App controls: everything about how the app behaves (tabs, messages, updates, lists, videos). Changes reach phones within seconds. ----------
+async function viewControls(){
+  loading();
+  try{
+    const [sj,cj]=await Promise.all([get('/api/admin/settings'),get('/api/admin/app-controls')]);
+    const ac=cj.controls, ctl={}, inputs={};
+    const sw=(k,label,hint)=>{const i=el('input',{type:'checkbox',id:'c_'+k}); i.checked=!!ac[k]; ctl[k]=i;
+      return el('label',{class:'f',htmlFor:'c_'+k,style:'display:flex;align-items:center;gap:10px'},i,el('span',null,label,hint?el('small',null,hint):''));};
+    const tx=(k,label,hint,type)=>{const i=el('input',{type:type||'text',value:ac[k]==null?'':ac[k],id:'c_'+k}); if(type==='number')i.inputMode='numeric'; ctl[k]=i;
+      return el('div',null,el('label',{class:'f',htmlFor:'c_'+k},label,hint?el('small',null,hint):''),i);};
+    const setCard=([name,fields])=>el('div',{class:'card'},el('h2',null,name),
+      el('div',{class:'field-grid'},...fields.map(([k,label,hint,unit])=>{
+        const i=el('input',{type:'number',step:'any',value:sj.settings[k],inputMode:'decimal',id:'f_'+k}); inputs[k]=i;
+        return el('div',null,el('label',{class:'f',htmlFor:'f_'+k},label+' ('+unit+')',el('small',null,(hint?hint+' · ':'')+'allowed '+sj.limits[k][0]+' to '+sj.limits[k][1]+', default '+sj.defaults[k])),i);})));
+    const r2out=el('div');
+    const r2btn=el('button',{onclick:async()=>{
+      r2out.replaceChildren(el('div',{class:'k'},'Testing…'));
+      try{const r=await get('/api/admin/r2-check');
+        r2out.replaceChildren(el('div',{class:'verdict '+(r.ok?'ok':'bad')},r.ok?'Video storage works.':'Video storage has a problem.'),
+          ...r.steps.map(s=>el('div',{class:'k'},(s.ok?'✓ ':'✗ ')+s.name+(s.info?' — '+s.info:''))));}
+      catch(e){r2out.replaceChildren(el('div',{class:'verdict bad'},'Failed: '+e.message));}
+    }},'Test video storage');
+    const save=el('button',{class:'pri',onclick:async()=>{
+      const body={}; for(const k in ctl){ body[k]=ctl[k].type==='checkbox'?ctl[k].checked:ctl[k].value.trim(); }
+      const sbody={}; for(const k in inputs) sbody[k]=inputs[k].value.trim();
+      const risky=body.maintenance_mode||Number(body.min_version_code)>0;
+      if(!await ask({title:'Save app controls?',text:risky?'Maintenance mode or a minimum version is set: some people may be blocked until they update or you switch it off. Continue?':'Phones follow these within seconds.',ok:'Save'}))return;
+      act(async()=>{ await call('/api/admin/app-controls',body); await call('/api/admin/settings',sbody); },'Saved');
+    }},'Save');
+    box().replaceChildren(
+      el('div',{class:'k',style:'margin:0 2px 10px'},'Changes reach every phone within seconds. No app update needed. Fees and withdrawal limits are in "Fees and limits".'),
+      el('div',{class:'card'},el('h2',null,'Tabs and messages'),
+        el('div',{class:'field-grid'},
+          sw('nuna_kasuwa','Show Marketplace tab'),sw('nuna_videos','Show Videos tab'),sw('nuna_chat','Show Chat'),sw('nuna_profile','Show Profile'),sw('nuna_create_post','Show Create post'),
+          sw('maintenance_mode','Maintenance mode','Shows a banner in the app AND stops new checkout and withdrawals on the server right away. Browsing, messaging and admin keep working, and orders already paid for are unaffected. Use only when needed.'),
+          tx('banner_text','Banner message','Shown at the top of the app. Leave empty for none.'))),
+      el('div',{class:'card'},el('h2',null,'App updates'),
+        el('div',{class:'field-grid'},
+          tx('min_version_code','Minimum app version code','0 = nobody is forced. Phones older than this must update.','number'),
+          tx('update_url','Update link','Must start with https://'),
+          tx('update_message','Update screen message','Optional'))),
+      el('div',{class:'card'},el('h2',null,'List sizes'),
+        el('div',{class:'field-grid'},
+          tx('product_limit','Products kept live on each phone','20 to 500. Smaller = fewer database reads.','number'),
+          tx('group_feed_per_group','Group posts in Home per group','1 to 12','number'),
+          tx('feed_page_size','Posts in the Home feed before "load more"','10 to 50','number'),
+          tx('groups_list_limit','Groups shown in the Groups directory','50 to 400','number'))),
+      ...APP_GROUPS.map(setCard),
+      el('div',{class:'row'},save),
+      el('div',{class:'sec'},'Video storage'),
+      el('div',{class:'card'},el('div',{class:'k'},'Checks that videos can be uploaded, shown and deleted.'),el('div',{class:'row'},r2btn),r2out));
+  }catch(e){fail(e);}
+}
+
+// ---------- Logs ----------
+async function viewLogs(){
+  loading();
+  try{
+    const j=await get('/api/admin/logs');
+    box().replaceChildren(...(j.logs.length?j.logs.map(l=>el('div',{class:'card'},el('div',{class:'split'},el('b',null,(l.method||'')+' '+(l.path||'')),el('span',{class:'k'},ago(l.at))),
+      l.note?el('div',{class:'k'},l.note):'',el('div',{class:'k'},'Admin '+short(l.uid)))):[empty('No actions yet','Admin actions will be listed here.')]));
+  }catch(e){fail(e);}
+}
+
+// ---------- Disputes ----------
+let dpoll=null;
+const stopPoll=()=>{clearInterval(dpoll);dpoll=null;};
+const roleName=(m,d)=>m.role==='ADMIN'?'Salog Support':m.role==='BUYER'?(d.buyerName||'Buyer'):(d.sellerName||'Seller');
+function thumbs(urls){
+  const list=(urls||[]).filter(u=>typeof u==='string'&&u.startsWith('https://'));
+  return el('div',{class:'thumbs'},...list.map((u,i)=>{
+    const clean=u.split('?')[0];
+    const img=el('img',{src:clean,alt:'Photo '+(i+1),loading:'lazy'});
+    const a=el('a',{href:clean,target:'_blank',rel:'noopener noreferrer'},img);
+    img.onerror=()=>{a.replaceChildren('Photo '+(i+1));a.className='plink';};
+    return a;}));
+}
+function whoPill(d){
+  if(d.status!=='OPEN') return pill(d.status==='RESOLVED_RELEASED'?'Paid to seller':'Refunded to buyer',d.status==='RESOLVED_RELEASED'?'ok':'brand');
+  return d.lastMessageRole==='ADMIN'?pill('Waiting for them',''):pill('Needs your reply','warn');
+}
+async function load(){
+  stopPoll(); loading();
+  const chips=el('div',{class:'chips'},...[['OPEN','Open'],['DONE','Resolved']].map(([k,l])=>el('button',{class:k===sub?'on':'',onclick:()=>{sub=k;load();}},l)));
+  try{
+    const j=await get('/api/admin/disputes?f='+sub);
+    // open: the ones waiting for an admin first, oldest first; resolved: newest first
+    const items=j.disputes.sort((a,b)=>{
+      if(sub!=='OPEN') return (b.resolvedAt||b.createdAt)-(a.resolvedAt||a.createdAt);
+      const an=a.lastMessageRole==='ADMIN'?1:0, bn=b.lastMessageRole==='ADMIN'?1:0;
+      return an-bn||(a.createdAt-b.createdAt);});
+    const n=items.filter(d=>d.lastMessageRole!=='ADMIN').length;
+    box().replaceChildren(chips,
+      sub==='OPEN'&&items.length?el('div',{class:'k',style:'margin:0 2px 10px'},items.length+' open · '+n+' waiting for your reply'):'',
+      ...(items.length?items.map(d=>el('div',{class:'card tap',role:'button',tabIndex:0,onclick:()=>openDispute(d.orderId),onkeydown:e=>{if(e.key==='Enter')openDispute(d.orderId);}},
+        el('div',{class:'split'},el('b',null,d.productTitle||'(no title)'),el('b',null,naira(d.amountNgn))),
+        el('div',{style:'margin:6px 0'},whoPill(d),' ',el('span',{class:'k'},'opened '+ago(d.createdAt))),
+        el('div',{class:'k'},(d.buyerName||'Buyer')+' → '+(d.sellerName||'Seller')),
+        el('div',{class:'k',style:'margin-top:6px;overflow-wrap:anywhere'},d.lastMessageText?(d.lastMessageRole==='ADMIN'?'You':d.lastMessageRole==='BUYER'?'Buyer':'Seller')+': '+d.lastMessageText+' · '+ago(d.lastMessageAt):(d.status==='OPEN'?'“'+(d.reason||'').slice(0,110)+'”':(d.resolutionNote||''))))):
+        [empty(sub==='OPEN'?'No open disputes':'Nothing resolved yet',sub==='OPEN'?'When a buyer reports a problem, it shows up here.':'')]));
+  }catch(e){ fail(e); }
+}
+
+async function openDispute(id){
+  stopPoll(); box().replaceChildren(el('div',{class:'empty'},'Loading…'));
+  let data;
+  try{ data=await get('/api/admin/disputes/'+encodeURIComponent(id)); }catch(e){ toast('Failed: '+e.message,'err'); load(); return; }
+  const d=data.dispute; let msgs=data.messages;
+  $('title').textContent='Dispute';
+  const open=d.status==='OPEN';
+  const thread=el('div',{class:'chat full'});
+  const nearBottom=()=>innerHeight+scrollY>=document.body.scrollHeight-160;
+  const drawThread=(stick)=>{
+    thread.replaceChildren(...(msgs.length?msgs.map(m=>{
+      const cls=m.role==='ADMIN'?'admin':m.role==='SELLER'?'seller':'';
+      return el('div',{class:'bub '+cls},el('small',null,roleName(m,d)+' · '+ago(m.at)),
+        el('div',{style:'white-space:pre-wrap'},m.text),(m.urls&&m.urls.length)?thumbs(m.urls):'');}):
+      [el('div',{class:'k',style:'text-align:center;padding:18px 0'},open?'No messages yet. Ask the buyer or the seller for more details below.':'No messages were sent.')]));
+    if(stick) scrollTo(0,document.body.scrollHeight);
+  };
+
+  let dItems=[]; try{ dItems=JSON.parse(d.itemsJson||'[]'); }catch(_){ dItems=[]; } if(!Array.isArray(dItems))dItems=[];
+  const dItemsBlock=dItems.length?el('div',{style:'margin-top:8px'},
+    el('div',{class:'k'},'Items in this order ('+dItems.length+')'),
+    ...dItems.map(it=>el('div',{class:'card',style:'margin-top:6px;display:flex;gap:8px;align-items:center'},
+      it.productImage?el('img',{src:it.productImage,alt:'',style:'width:40px;height:40px;border-radius:8px;object-fit:cover;flex:none',onerror:function(){this.style.display='none';}}):'',
+      el('div',null,el('div',null,it.productTitle||'(no title)'),
+        el('div',{class:'k'},(it.variant?it.variant+' · ':'')+'qty '+(it.quantity||0)+' · '+naira(it.totalNgn||it.subtotalNgn||0)))))):'';
+  const summary=el('details',{class:'card',open:innerWidth>=900},
+    el('summary',null,el('div',{class:'split'},el('b',null,d.productTitle||'(no title)'),el('span',{class:'big'},naira(d.amountNgn))),el('div',{class:'k clamp'},'“'+(d.reason||'')+'” · tap for details')),
+    el('div',{class:'k',style:'margin-top:4px'},'Order #'+(d.orderNumber||short(d.orderId))+' · opened '+ago(d.createdAt)),
+    d.productImage?el('div',{style:'margin-top:8px'},el('div',{class:'k'},'What was listed'),thumbs([d.productImage])):'',
+    d.variant?el('div',{class:'k',style:'margin-top:4px'},'Size/Colour chosen: '+d.variant):'',
+    dItemsBlock,
+    el('div',{class:'parties'},el('div',null,el('span',null,'Buyer'),d.buyerName||short(d.buyerId)),el('div',null,el('span',null,'Seller'),d.sellerName||short(d.sellerId))),
+    (d.deliveryAddress||d.deliveryState)?el('div',{class:'k',style:'margin-top:4px'},'Deliver to: '+[d.deliveryAddress,d.deliveryState].filter(Boolean).join(', ')):'',
+    d.paymentMethod?el('div',{class:'k'},'Paid by '+d.paymentMethod):'',
+    (d.trackingNumber||d.carrier)?el('div',{class:'k'},'Shipped with '+(d.carrier||'—')+', tracking '+(d.trackingNumber||'—')):'',
+    el('h2',{style:'margin-top:12px'},'Buyer’s complaint'),el('div',{class:'quote'},d.reason||''),
+    d.evidenceText?el('div',{class:'quote'},d.evidenceText):'',
+    (d.evidenceUrls&&d.evidenceUrls.length)?el('div',{style:'margin-top:4px'},el('div',{class:'k'},'Buyer’s evidence photos'),thumbs(d.evidenceUrls)):'');
+
+  const head=el('div',{class:'split',style:'margin-bottom:8px'},
+    el('button',{class:'back',style:'margin:0',onclick:()=>{stopPoll();load();}},'‹ Disputes'),whoPill(d));
+  const page=[head,summary,el('div',{class:'sec',style:'margin-top:4px'},'Conversation'),thread];
+
+  if(!open){
+    page.push(el('div',{class:'outcome '+(d.status==='RESOLVED_RELEASED'?'ok':'bad'),style:'margin-top:10px'},
+      (d.status==='RESOLVED_RELEASED'?'Paid to the seller':'Refunded to the buyer')+(d.resolutionNote?'. '+d.resolutionNote:'')));
+    box().replaceChildren(...page); drawThread(false); return;
+  }
+
+  const say=el('textarea',{placeholder:'Write to the buyer and the seller…',rows:1});
+  const sendBtn=el('button',{class:'pri'},'Send');
+  const quick=['Please send a clear photo of the item.','Please send proof of postage or delivery.','Seller, please explain what you sent.','Buyer, please confirm your delivery address.'];
+  const send=async()=>{
+    const t=say.value.trim(); if(t.length<2)return;
+    sendBtn.disabled=true;
+    try{
+      await call('/api/admin/disputes/'+encodeURIComponent(d.orderId)+'/message',{text:t});
+      say.value=''; msgs=(await get('/api/admin/disputes/'+encodeURIComponent(d.orderId))).messages; drawThread(true);
+    }catch(e){ toast('Failed: '+e.message,'err'); }
+    sendBtn.disabled=false;
+  };
+  sendBtn.onclick=send;
+  say.onkeydown=e=>{ if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)) send(); };
+  const chipsRow=el('div',{class:'chips hide',style:'padding-bottom:6px'},...quick.map(q=>el('button',{onclick:()=>{say.value=q;say.focus();chipsRow.classList.add('hide');}},q)));
+  const composer=el('div',{class:'composer'},chipsRow,
+    el('div',{class:'compose-row'},say,el('div',{style:'display:flex;flex-direction:column;gap:6px'},sendBtn,el('button',{class:'ghost',style:'padding:6px 10px;font-size:12.5px',onclick:()=>chipsRow.classList.toggle('hide')},'Quick'))));
+
+  const payBtn=el('button',{class:'good'},'Pay the seller'), refBtn=el('button',{class:'bad'},'Refund the buyer');
+  const decide=(release)=>async()=>{
+    const a=await ask({title:release?'Pay the seller?':'Refund the buyer?',
+      text:(release?'The money is released to the seller.':'The buyer is refunded and the stock goes back.')+' This moves real money and cannot be undone. Both sides will see your note.',
+      field:{placeholder:'Why you decided this (at least 5 characters)',min:5},word:release?'RELEASE':'REFUND',ok:release?'Pay seller':'Refund buyer',danger:!release});
+    if(!a)return;
+    // Both buttons are disabled for the whole call, not just the one clicked: a double-tap (or tapping the
+    // other one too, before the first response lands) must not be able to fire a second decision on the same
+    // dispute. The server itself cannot be paid AND refunded twice (resolve-dispute re-checks the order is
+    // still DISPUTED inside its transaction) - this just stops a confusing second error toast after the first
+    // decision already succeeded.
+    payBtn.disabled=true; refBtn.disabled=true;
+    try{
+      await call('/api/admin/orders/'+encodeURIComponent(d.orderId)+'/resolve-dispute',{releaseToSeller:release,note:a.value});
+      toast('Decision saved','ok'); refreshBadges(); load();
+    }catch(e){ toast('Failed: '+e.message,'err'); payBtn.disabled=false; refBtn.disabled=false; }
+  };
+  payBtn.onclick=decide(true); refBtn.onclick=decide(false);
+  page.push(composer,
+    el('div',{class:'card',style:'margin-top:14px'},el('h2',null,'Ready to decide?'),
+      el('div',{class:'k'},'Read the conversation first. Once you decide, the dispute closes and the money moves.'),
+      el('div',{class:'row fill'},payBtn,refBtn)));
+  box().replaceChildren(...page); drawThread(false);
+
+  // new messages from the buyer or the seller show up by themselves
+  dpoll=setInterval(async()=>{
+    if(cur!=='disputes'||document.hidden)return;
+    try{
+      const j=await get('/api/admin/disputes/'+encodeURIComponent(d.orderId));
+      if(j.messages.length!==msgs.length){ const stick=nearBottom(); msgs=j.messages; drawThread(stick); }
+    }catch(_){}
+  },8000);
+}
+
+// ---------- Customer support ----------
+const ticketWho=t=>t.status!=='OPEN'?pill('Closed',''):(t.lastMessageRole==='ADMIN'?pill('Waiting for them',''):pill('Needs your reply','warn'));
+async function viewSupport(){
+  stopPoll(); loading();
+  const chips=el('div',{class:'chips'},...[['OPEN','Open'],['CLOSED','Closed']].map(([k,l])=>el('button',{class:k===ssub?'on':'',onclick:()=>{ssub=k;viewSupport();}},l)));
+  try{
+    const j=await get('/api/admin/support?f='+ssub);
+    const items=j.tickets.sort((a,b)=>{
+      if(ssub!=='OPEN') return b.lastMessageAt-a.lastMessageAt;
+      const an=a.lastMessageRole==='ADMIN'?1:0, bn=b.lastMessageRole==='ADMIN'?1:0;
+      return an-bn||(a.lastMessageAt-b.lastMessageAt);});
+    const n=items.filter(t=>t.lastMessageRole!=='ADMIN').length;
+    box().replaceChildren(chips,
+      ssub==='OPEN'&&items.length?el('div',{class:'k',style:'margin:0 2px 10px'},items.length+' open · '+n+' waiting for your reply'):'',
+      ...(items.length?items.map(t=>el('div',{class:'card tap',role:'button',tabIndex:0,onclick:()=>openTicket(t.id),onkeydown:e=>{if(e.key==='Enter')openTicket(t.id);}},
+        el('div',{class:'split'},el('b',null,t.userName||short(t.userId)),el('span',{class:'k'},ago(t.lastMessageAt))),
+        el('div',{style:'margin:6px 0'},ticketWho(t),' ',pill(t.topic,'brand')),
+        el('div',{class:'k',style:'overflow-wrap:anywhere'},(t.lastMessageRole==='ADMIN'?'You: ':'')+(t.lastMessageText||'')))):
+        [empty(ssub==='OPEN'?'No open requests':'Nothing closed yet',ssub==='OPEN'?'When someone writes to Salog support, it shows up here.':'')]));
+  }catch(e){ fail(e); }
+}
+async function openTicket(id){
+  stopPoll(); box().replaceChildren(el('div',{class:'empty'},'Loading…'));
+  let data;
+  try{ data=await get('/api/admin/support/'+encodeURIComponent(id)); }catch(e){ toast('Failed: '+e.message,'err'); viewSupport(); return; }
+  const t=data.ticket; let msgs=data.messages; const open=t.status==='OPEN';
+  $('title').textContent='Support';
+  const thread=el('div',{class:'chat full'});
+  const nearBottom=()=>innerHeight+scrollY>=document.body.scrollHeight-160;
+  const nm=t.userName||'User';
+  const drawThread=(stick)=>{
+    thread.replaceChildren(...msgs.map(m=>el('div',{class:'bub'+(m.role==='ADMIN'?' admin':'')},
+      el('small',null,(m.role==='ADMIN'?'Salog Support':nm)+' · '+ago(m.at)),
+      el('div',{style:'white-space:pre-wrap'},m.text),(m.urls&&m.urls.length)?thumbs(m.urls):'')));
+    if(stick) scrollTo(0,document.body.scrollHeight);
+  };
+  const head=el('div',{class:'split',style:'margin-bottom:8px'},el('button',{class:'back',style:'margin:0',onclick:()=>{stopPoll();viewSupport();}},'‹ Support'),ticketWho(t));
+  const info=el('div',{class:'card'},el('div',{class:'split'},el('b',null,nm),pill(t.topic,'brand')),
+    el('div',{class:'k',style:'margin-top:4px'},'Opened '+ago(t.createdAt)+' · user '+short(t.userId)),
+    t.orderId?el('div',{class:'row'},el('button',{class:'ghost',onclick:()=>{cur='orders';drawNav();viewOrders();}},'Open orders')):'',
+    el('div',{class:'row'},el('button',{class:'ghost',onclick:()=>{cur='users';drawNav();viewUsers(t.userId);}},'View this user')),
+    t.orderId?el('div',{class:'k',style:'margin-top:6px'},'About order '+t.orderId):'');
+  const page=[head,info,el('div',{class:'sec',style:'margin-top:4px'},'Conversation'),thread];
+  const say=el('textarea',{placeholder:'Write your reply…',rows:1});
+  const sendBtn=el('button',{class:'pri'},'Send');
+  const quick=['Thank you for contacting Salog. We are looking into this now.','Please send a screenshot of what you see.','Please tell us the order number.','This is solved now. Please check and tell us if you still have a problem.'];
+  const send=async()=>{
+    const x=say.value.trim(); if(x.length<2)return; sendBtn.disabled=true;
+    try{ await call('/api/admin/support/'+encodeURIComponent(t.id)+'/message',{text:x}); say.value='';
+         msgs=(await get('/api/admin/support/'+encodeURIComponent(t.id))).messages; drawThread(true); }
+    catch(e){ toast('Failed: '+e.message,'err'); }
+    sendBtn.disabled=false;
+  };
+  sendBtn.onclick=send; say.onkeydown=e=>{ if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)) send(); };
+  const chipsRow=el('div',{class:'chips hide',style:'padding-bottom:6px'},...quick.map(q=>el('button',{onclick:()=>{say.value=q;say.focus();chipsRow.classList.add('hide');}},q)));
+  page.push(el('div',{class:'composer'},chipsRow,el('div',{class:'compose-row'},say,el('div',{style:'display:flex;flex-direction:column;gap:6px'},sendBtn,el('button',{class:'ghost',style:'padding:6px 10px;font-size:12.5px',onclick:()=>chipsRow.classList.toggle('hide')},'Quick')))));
+  page.push(el('div',{class:'row',style:'margin-top:14px'},open?
+    el('button',{class:'good',onclick:async()=>{ if(!await ask({title:'Mark as solved?',text:'The person is told their request is closed. If they write again, it opens again.',ok:'Close request'}))return;
+      act(()=>call('/api/admin/support/'+encodeURIComponent(t.id)+'/close'),'Request closed',()=>{refreshBadges();viewSupport();}); }},'Mark as solved'):
+    el('div',{class:'k'},'This request is closed. If the person writes again, it opens again.')));
+  box().replaceChildren(...page); drawThread(false);
+  dpoll=setInterval(async()=>{
+    if(cur!=='support'||document.hidden)return;
+    try{ const j=await get('/api/admin/support/'+encodeURIComponent(t.id));
+         if(j.messages.length!==msgs.length){ const stick=nearBottom(); msgs=j.messages; drawThread(stick); } }catch(_){}
+  },8000);
+}
+</script></body></html>
