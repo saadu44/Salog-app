@@ -186,6 +186,7 @@ fun GroupsPagesScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     if (selectedTab == "Pages") {
+                        item(key = "page_transfer_requests") { IncomingPageTransfers(repository, myUid) }
                         item(key = "page_filter") {
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 FilterChip(selected = !onlyMinePages, onClick = { onlyMinePages = false }, label = { Text("All pages") })

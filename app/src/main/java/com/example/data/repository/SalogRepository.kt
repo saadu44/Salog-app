@@ -2906,8 +2906,28 @@ try {
     suspend fun pageSetHidden(pageId: String, hidden: Boolean): Result<JSONObject> =
         callRenderBackend(pageUrl(pageId, "update"), "POST", JSONObject().put("isHidden", hidden))
 
+    /** Asks another person to take over the page. They must accept (pageTransferAccept) before
+     *  anything actually changes - this only starts the request. */
     suspend fun pageTransfer(pageId: String, username: String, confirmHandle: String): Result<JSONObject> =
         callRenderBackend(pageUrl(pageId, "transfer"), "POST", JSONObject().put("username", username).put("confirmHandle", confirmHandle))
+
+    /** Is a transfer of this page (started by its owner) still waiting on someone else's answer? */
+    suspend fun pageTransferStatus(pageId: String): Result<JSONObject> = callRenderBackend(pageUrl(pageId, "transfer"), "GET")
+
+    /** Owner only: withdraws a transfer request before the other person has answered it. */
+    suspend fun pageTransferCancel(pageId: String): Result<JSONObject> =
+        callRenderBackend(pageUrl(pageId, "transfer/cancel"), "POST")
+
+    /** Every page someone currently wants to give me. */
+    suspend fun incomingPageTransfers(): Result<JSONObject> = callRenderBackend("/api/page-transfers/incoming", "GET")
+
+    /** Accepts a page given to me - this is the step that actually moves it into my hands. */
+    suspend fun pageTransferAccept(pageId: String): Result<JSONObject> =
+        callRenderBackend("/api/page-transfers/${java.net.URLEncoder.encode(pageId, "UTF-8")}/accept", "POST")
+
+    /** Declines a page given to me - it stays exactly where it was. */
+    suspend fun pageTransferDecline(pageId: String): Result<JSONObject> =
+        callRenderBackend("/api/page-transfers/${java.net.URLEncoder.encode(pageId, "UTF-8")}/decline", "POST")
 
     suspend fun pageActivity(pageId: String): Result<JSONObject> = callRenderBackend(pageUrl(pageId, "activity"), "GET")
 

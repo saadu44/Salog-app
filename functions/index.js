@@ -1804,6 +1804,83 @@ app.post('/api/comments/like', commentLikeLimit, auth, async (req, res) => {
 });
 
 // ---------------------------------------------------------------
+// GROUP POST COMMENTS: the same "server keeps the real counter" rule as /api/comments above.
+// firestore.rules used to let a comment be created/deleted straight from the phone, with a separate
+// rule letting any group member nudge the post's commentsCount by one in its own, unrelated write -
+// nothing tied that nudge to an actual comment being created or removed in the same request, so a
+// member could inflate or deflate the count with no real comment behind it, and a client bug could
+// just as easily leave it stuck too high or too low forever. Both now happen only here, atomically
+// with the real comment write, and the sender's name/avatar come from their own profile (never the
+// client's say-so) exactly like /api/comments does for the main feed.
+function groupMemberRole(g, uid) {
+  if (!g || !Array.isArray(g.memberIds) || !g.memberIds.includes(uid)) return '';
+  const isAdmin = g.creatorId === uid || (Array.isArray(g.adminIds) && g.adminIds.includes(uid));
+  return isAdmin ? 'ADMIN' : 'MEMBER';
+}
+
+app.post('/api/groups/:groupId/posts/:postId/comments', commentLimit, auth, async (req, res) => {
+  try {
+    const groupId = String(req.params.groupId || ''), postId = String(req.params.postId || '');
+    const text = clip((req.body || {}).text, 1000);
+    if (!okId(groupId) || !okId(postId) || !text) return fail(res, 400, 'write something first');
+
+    const gSnap = await db.doc(`groups/${groupId}`).get();
+    if (!gSnap.exists) return fail(res, 404, 'this group is no longer there');
+    if (!groupMemberRole(gSnap.data(), req.uid)) return fail(res, 403, 'you are not a member of this group');
+
+    const meSnap = await db.doc(`users/${req.uid}`).get(); const me = meSnap.data() || {};
+    const name = clip(me.fullName || me.displayName || me.username || 'Salog Member', 60);
+    const av = String(me.profilePicUrl || me.avatarUrl || ''), avatar = av.length > 2000 || av.startsWith('data:') ? '' : av;
+
+    // Commenting "as" a Page: only trusted once pageRole() confirms req.uid really runs it (mirrors /api/comments).
+    let pageAttr = { senderPageId: '', senderPageName: '', senderPageAvatar: '' };
+    const pageId = (req.body || {}).pageId ? String(req.body.pageId) : '';
+    if (pageId) {
+      if (!okId(pageId)) return fail(res, 400, 'bad page');
+      const pgSnap = await db.doc(`pages/${pageId}`).get();
+      if (!pgSnap.exists || !pageRole(pgSnap.data(), req.uid)) return fail(res, 403, 'you do not run that page');
+      const pg = pgSnap.data();
+      pageAttr = { senderPageId: pageId, senderPageName: clip(pg.name || '', 80), senderPageAvatar: String(pg.avatarUrl || '') };
+    }
+
+    const postRef = db.doc(`groups/${groupId}/posts/${postId}`);
+    const cRef = postRef.collection('comments').doc();
+    const comment = { senderId: req.uid, senderName: name, senderAvatar: avatar, text, createdAt: nowMs(), ...pageAttr };
+    const out = await db.runTransaction(async (tx) => {
+      const post = await tx.get(postRef);
+      if (!post.exists) return { err: 'this post is no longer there' };
+      tx.set(cRef, comment);
+      tx.update(postRef, { commentsCount: FieldValue.increment(1) });
+      return { ok: true };
+    });
+    if (out.err) return fail(res, 404, out.err);
+    res.json({ ok: true, id: cRef.id, comment });
+  } catch (e) { console.error('group comment', e.message); fail(res, 500, 'could not send the comment'); }
+});
+
+app.post('/api/groups/:groupId/posts/:postId/comments/:commentId/delete', commentLimit, auth, async (req, res) => {
+  try {
+    const groupId = String(req.params.groupId || ''), postId = String(req.params.postId || ''), commentId = String(req.params.commentId || '');
+    if (!okId(groupId) || !okId(postId) || !okId(commentId)) return fail(res, 400, 'bad request');
+    const postRef = db.doc(`groups/${groupId}/posts/${postId}`);
+    const cRef = postRef.collection('comments').doc(commentId);
+
+    const out = await db.runTransaction(async (tx) => {
+      const [g, post, comment] = await Promise.all([tx.get(db.doc(`groups/${groupId}`)), tx.get(postRef), tx.get(cRef)]);
+      if (!comment.exists) return { already: true };
+      const c = comment.data();
+      const allowed = c.senderId === req.uid || groupMemberRole(g.exists ? g.data() : null, req.uid) === 'ADMIN';
+      if (!allowed) return { err: 'you cannot delete this comment' };
+      tx.delete(cRef);
+      if (post.exists) tx.update(postRef, { commentsCount: FieldValue.increment(-1) });
+      return { ok: true };
+    });
+    if (out.err) return fail(res, 403, out.err);
+    res.json({ ok: true });
+  } catch (e) { console.error('group comment delete', e.message); fail(res, 500, 'could not delete the comment'); }
+});
+
+// ---------------------------------------------------------------
 // FOLLOWS: the server keeps who follows whom (users/{me}/following/{target} and users/{target}/followers/{me}), so follows survive a
 // reinstall or a new phone and followers counts are real. Works for people and for pages.
 // ---------------------------------------------------------------
@@ -2645,6 +2722,43 @@ app.post('/api/video/delete', videoLimit, auth, async (req, res) => {
     if (!r.ok && r.status !== 404) { console.error('r2 delete', r.status); return fail(res, 502, 'Could not delete the video'); }
     res.json({ ok: true });
   } catch (e) { console.error('video delete', e.message); fail(res, 500, 'Could not delete the video'); }
+});
+
+// CONFIRM UPLOAD: the three upload-url endpoints above only make R2 enforce the content-type/length
+// the PHONE *declares* when it asks for the address - nothing ever looked at the real bytes once they
+// landed, so a renamed/disguised file got hosted on our own domain as if it really were a photo, video
+// or voice note. The app calls this right after its PUT succeeds; a mismatch deletes the object at once
+// and this fails, so a bad file is never kept and never reaches a post, message or comment.
+const mp4Family = (b) => b.length >= 8 && b.slice(4, 8).toString('latin1') === 'ftyp';
+const MEDIA_MAGIC = {
+  jpg: (b) => b.length >= 3 && b[0] === 0xFF && b[1] === 0xD8 && b[2] === 0xFF,
+  mp4: mp4Family, mov: mp4Family, '3gp': mp4Family, m4a: mp4Family,
+  webm: (b) => b.length >= 4 && b[0] === 0x1A && b[1] === 0x45 && b[2] === 0xDF && b[3] === 0xA3,
+};
+const confirmUploadLimit = rateLimit({ windowMs: 60_000, limit: 60, standardHeaders: true, legacyHeaders: false, keyGenerator: userKey });
+app.post('/api/media/confirm-upload', confirmUploadLimit, auth, async (req, res) => {
+  try {
+    const cfg = r2Config();
+    if (!cfg) return fail(res, 503, 'Upload check is not available right now');
+    const url = String((req.body || {}).url || '').split('?')[0];
+    const kind = ['videos', 'images', 'audio'].find((k) => url.startsWith(`${cfg.publicUrl}/${k}/${req.uid}/`));
+    if (!kind) return fail(res, 403, 'You can only confirm your own upload');
+    const key = url.slice(cfg.publicUrl.length + 1);
+    const m = key.match(/^(?:videos|images|audio)\/[A-Za-z0-9]{1,128}\/\d{6}\/[a-f0-9]{32}\.([a-z0-9]+)$/);
+    const check = m && MEDIA_MAGIC[m[1]];
+    if (!check) return fail(res, 400, 'bad file address');
+
+    const r = await fetch(presign(cfg, { method: 'GET', key, expires: 60 }), { headers: { Range: 'bytes=0-31' } });
+    if (r.status === 404) return fail(res, 404, 'Upload not found. Try sending it again.');
+    if (!r.ok && r.status !== 206) { console.error('confirm-upload fetch', r.status); return fail(res, 502, 'Could not check the upload. Try again.'); }
+    const bytes = Buffer.from(await r.arrayBuffer());
+    if (!check(bytes)) {
+      await fetch(presign(cfg, { method: 'DELETE', key, expires: 60 }), { method: 'DELETE' }).catch(() => {});
+      const noun = kind === 'images' ? 'photo' : kind === 'audio' ? 'voice message' : 'video';
+      return fail(res, 400, `This does not look like a real ${noun}, so it was removed. Please try a different file.`);
+    }
+    res.json({ ok: true });
+  } catch (e) { console.error('confirm-upload', e.message); fail(res, 500, 'Could not check the upload'); }
 });
 
 // ---------------------------------------------------------------
@@ -3668,7 +3782,6 @@ app.post('/api/pages/create', strictLimit, auth, async (req, res) => {
     if (!/^[a-z0-9_.]{3,30}$/.test(handle)) return fail(res, 400, 'The handle must be 3 to 30 letters, numbers, dots or underscores, with no spaces.');
     const isAdminUser = !!(req.claims && req.claims.admin);
     if (!isAdminUser && (RESERVED_HANDLES.has(handle) || /salog/.test(handle) || /salog/i.test(name))) return fail(res, 400, 'This name is reserved. Please choose another one.');
-    const img = (v) => { const u = clip(v, 600); return /^https:\/\//i.test(u) ? u : ''; };
     const u = await db.doc(`users/${req.uid}`).get();
     const ownerName = clip(u.exists ? (u.data().displayName || u.data().username) : '', 80);
     const pageRef = db.collection('pages').doc();
@@ -3685,7 +3798,7 @@ app.post('/api/pages/create', strictLimit, auth, async (req, res) => {
         if (mine.size >= 3) throw new Error('cap');
         tx.set(hRef, { pageId: pageRef.id, ownerId: req.uid });
         tx.set(pageRef, {
-          name, handle, category: clip(b.category, 40) || 'Other', bio: clip(b.bio, 500), avatarUrl: img(b.avatarUrl), coverUrl: img(b.coverUrl),
+          name, handle, category: clip(b.category, 40) || 'Other', bio: clip(b.bio, 500), avatarUrl: ownPageImageOrEmpty(b.avatarUrl, req.uid), coverUrl: ownPageImageOrEmpty(b.coverUrl, req.uid),
           ownerId: req.uid, ownerName, isVerified: false, createdAt: nowMs(),
           whatsapp: String(b.whatsapp || '').replace(/\D/g, '').slice(0, 15), city: clip(b.city, 60), hours: clip(b.hours, 80),
         });
@@ -3705,7 +3818,17 @@ const pageRole = (pg, uid) => pg.ownerId === uid ? 'OWNER' : (Array.isArray(pg.a
 // A record of who changed what on a page (written by the server only). The owner and admins can read it.
 const pageAudit = (pageId, actorId, action, detail) => db.collection('page_audit').add({ pageId, actorId, action, detail: clip(detail, 300), at: nowMs() }).catch(() => {});
 const nameOkForPage = (name, isAdminUser) => isAdminUser || !/salog/i.test(name);
-const httpsImg = (v) => { const u = clip(v, 600); return /^https:\/\//i.test(u) ? u : ''; };
+// A page's photo must be a file the acting person uploaded to OUR storage, in their own folder -
+// never an arbitrary external URL - same rule already applied to a group's avatar (groupMediaOk
+// in firestore.rules). A mismatch is silently dropped to '' rather than failing the whole
+// request, matching how this field has always behaved here.
+function ownPageImageOrEmpty(v, uid) {
+  const u = clip(v, 600);
+  if (u === '') return '';
+  const cfg = r2Config();
+  const prefix = cfg ? `${cfg.publicUrl}/images/${uid}/` : null;
+  return (prefix && u.length <= 400 && u.startsWith(prefix)) ? u : '';
+}
 
 async function loadPage(req, res) {
   if (!okId(req.params.id)) { fail(res, 400, 'bad id'); return null; }
@@ -3811,8 +3934,8 @@ app.post('/api/pages/:id/update', pageLimit, auth, async (req, res) => {
     }
     if (b.category !== undefined) { const v = clip(b.category, 40) || 'Other'; if (v !== pg.category) { upd.category = v; changed.push('category'); } }
     if (b.bio !== undefined) { const v = clip(b.bio, 500); if (v !== (pg.bio || '')) { upd.bio = v; changed.push('bio'); } }
-    if (b.avatarUrl !== undefined) { const v = httpsImg(b.avatarUrl); if (v !== (pg.avatarUrl || '')) { upd.avatarUrl = v; changed.push('photo'); } }
-    if (b.coverUrl !== undefined) { const v = httpsImg(b.coverUrl); if (v !== (pg.coverUrl || '')) { upd.coverUrl = v; changed.push('cover'); } }
+    if (b.avatarUrl !== undefined) { const v = ownPageImageOrEmpty(b.avatarUrl, req.uid); if (v !== (pg.avatarUrl || '')) { upd.avatarUrl = v; changed.push('photo'); } }
+    if (b.coverUrl !== undefined) { const v = ownPageImageOrEmpty(b.coverUrl, req.uid); if (v !== (pg.coverUrl || '')) { upd.coverUrl = v; changed.push('cover'); } }
     if (b.whatsapp !== undefined) { const v = String(b.whatsapp || '').replace(/\D/g, '').slice(0, 15); if (v !== (pg.whatsapp || '')) { upd.whatsapp = v; changed.push('contact'); } }
     if (b.city !== undefined) { const v = clip(b.city, 60); if (v !== (pg.city || '')) { upd.city = v; changed.push('city'); } }
     if (b.hours !== undefined) { const v = clip(b.hours, 80); if (v !== (pg.hours || '')) { upd.hours = v; changed.push('hours'); } }
@@ -3871,7 +3994,12 @@ app.post('/api/pages/:id/delete', pageLimit, auth, async (req, res) => {
   } catch (e) { console.error('page delete', e.message); fail(res, 500, 'The page could not be deleted. Try again.'); }
 });
 
-// Owner: give the page to another person (by @username). The team is cleared; the tick stays with the page.
+// Owner: ASK another person (by @username) to take the page over - nothing changes until they accept
+// it (see /api/page-transfers/:pageId/accept below). This used to move the page and wipe its team
+// the instant it was called, with no say from the other side at all: the "new owner" could simply
+// wake up owning a page (and its old team simply wake up removed from one) they never agreed to,
+// with no way to undo it from their side. A second call to this (to a different @username, or the
+// same one again) just replaces whatever request was still pending.
 app.post('/api/pages/:id/transfer', strictLimit, auth, async (req, res) => {
   try {
     const p = await loadPage(req, res); if (!p) return;
@@ -3885,23 +4013,110 @@ app.post('/api/pages/:id/transfer', strictLimit, auth, async (req, res) => {
     if (newOwner === req.uid) return fail(res, 400, 'You already own this page.');
     const theirs = await db.collection('pages').where('ownerId', '==', newOwner).limit(10).get();
     if (theirs.size >= 3) return fail(res, 400, 'This person already has 3 pages.');
-    const nu = await db.doc(`users/${newOwner}`).get();
-    const handle = String(p.pg.handle || '').toLowerCase();
-    // The team is wiped by this transfer (see the update below) - collect who they were BEFORE
-    // that happens, so each former admin/editor can be told why they just lost access, instead of
-    // just finding the page gone next time they open it.
-    const formerTeam = [...(Array.isArray(p.pg.adminIds) ? p.pg.adminIds : []), ...(Array.isArray(p.pg.editorIds) ? p.pg.editorIds : [])];
-    const batch = db.batch();
-    batch.update(p.ref, { ownerId: newOwner, ownerName: clip(nu.exists ? (nu.data().displayName || nu.data().username) : '', 80), adminIds: [], editorIds: [] });
-    if (/^[a-z0-9_.]{3,30}$/.test(handle)) batch.set(db.doc(`page_handles/${handle}`), { pageId: req.params.id, ownerId: newOwner });
-    await batch.commit();
-    const vRef = db.doc(`verifications/${verKey('PAGE', req.params.id)}`);
-    if ((await vRef.get()).exists) await vRef.update({ ownerId: newOwner });
-    await pageAudit(req.params.id, req.uid, 'TRANSFER', `to @${name}`);
-    notifySocial(newOwner, 'A page was given to you', `${clip(p.pg.name, 60)} is now yours. Open Pages, then My pages.`);
-    formerTeam.forEach((uid) => notifySocial(uid, 'This page changed owners', `${clip(p.pg.name, 60)} now has a new owner, and its old team (including you) was cleared.`));
+    const nu = await db.doc(`users/${newOwner}`).get(); const nud = nu.exists ? nu.data() : {};
+    const meSnap = await db.doc(`users/${req.uid}`).get(); const me = meSnap.data() || {};
+    await db.doc(`page_transfers/${req.params.id}`).set({
+      pageId: req.params.id, pageName: clip(p.pg.name, 80), pageHandle: String(p.pg.handle || ''),
+      fromUid: req.uid, fromName: clip(me.fullName || me.displayName || me.username || 'Someone', 60),
+      toUid: newOwner, toUsername: name, toName: clip(nud.fullName || nud.displayName || nud.username || name, 60),
+      createdAt: nowMs(),
+    });
+    await pageAudit(req.params.id, req.uid, 'TRANSFER_REQUEST', `to @${name}`);
+    notifySocial(newOwner, 'Someone wants to give you a page', `${clip(p.pg.name, 60)} - open Pages to accept or decline.`);
+    res.json({ ok: true, pending: true });
+  } catch (e) { console.error('page transfer request', e.message); fail(res, 500, 'failed'); }
+});
+
+// Owner/admin: is a transfer currently waiting on someone else's answer?
+app.get('/api/pages/:id/transfer', pageLimit, auth, async (req, res) => {
+  try {
+    const p = await loadPage(req, res); if (!p) return;
+    if (p.role !== 'OWNER' && p.role !== 'ADMIN') return fail(res, 403, 'not allowed');
+    const snap = await db.doc(`page_transfers/${req.params.id}`).get();
+    if (!snap.exists) return res.json({ pending: false });
+    const t = snap.data();
+    res.json({ pending: true, toUsername: t.toUsername || '', toName: t.toName || '', createdAt: t.createdAt || 0 });
+  } catch (e) { console.error('page transfer status', e.message); fail(res, 500, 'failed'); }
+});
+
+// Owner: change your mind before the other person has answered.
+app.post('/api/pages/:id/transfer/cancel', pageLimit, auth, async (req, res) => {
+  try {
+    const p = await loadPage(req, res); if (!p) return;
+    if (p.role !== 'OWNER') return fail(res, 403, 'Only the owner can cancel this.');
+    const ref = db.doc(`page_transfers/${req.params.id}`);
+    const snap = await ref.get();
+    if (snap.exists) {
+      await ref.delete();
+      await pageAudit(req.params.id, req.uid, 'TRANSFER_CANCEL', `was to @${clip(snap.data().toUsername, 40)}`);
+    }
     res.json({ ok: true });
-  } catch (e) { console.error('page transfer', e.message); fail(res, 500, 'failed'); }
+  } catch (e) { console.error('page transfer cancel', e.message); fail(res, 500, 'failed'); }
+});
+
+// Recipient: every page someone currently wants to give you.
+app.get('/api/page-transfers/incoming', pageLimit, auth, async (req, res) => {
+  try {
+    const snap = await db.collection('page_transfers').where('toUid', '==', req.uid).limit(20).get();
+    const items = snap.docs.map((d) => {
+      const t = d.data();
+      return { pageId: t.pageId, pageName: t.pageName || '', pageHandle: t.pageHandle || '', fromName: t.fromName || 'Someone', createdAt: t.createdAt || 0 };
+    }).sort((a, b) => b.createdAt - a.createdAt);
+    res.json({ items });
+  } catch (e) { console.error('page transfers incoming', e.message); fail(res, 500, 'failed'); }
+});
+
+// Recipient accepts: this is the only place the page's ownerId actually changes hands now. Re-checks
+// the 3-page cap at THIS moment (not just when the request was sent - time has passed, and the person
+// could have picked up more pages, or had another one given to them, in the meantime).
+app.post('/api/page-transfers/:pageId/accept', strictLimit, auth, async (req, res) => {
+  try {
+    if (!okId(req.params.pageId)) return fail(res, 400, 'bad id');
+    const tRef = db.doc(`page_transfers/${req.params.pageId}`);
+    const tSnap = await tRef.get();
+    if (!tSnap.exists) return fail(res, 404, 'This request is no longer there.');
+    const t = tSnap.data();
+    if (t.toUid !== req.uid) return fail(res, 403, 'This request is not addressed to you.');
+    const theirs = await db.collection('pages').where('ownerId', '==', req.uid).limit(10).get();
+    if (theirs.size >= 3) return fail(res, 400, 'You already have 3 pages. Give one away first, or decline this one.');
+    const pRef = db.doc(`pages/${t.pageId}`);
+    const pSnap = await pRef.get();
+    if (!pSnap.exists) { await tRef.delete(); return fail(res, 404, 'This page no longer exists.'); }
+    const pg = pSnap.data();
+    const nu = await db.doc(`users/${req.uid}`).get(); const nud = nu.exists ? nu.data() : {};
+    // The team is wiped by this transfer (see the update below) - collect who they were BEFORE that
+    // happens, so each former admin/editor can be told why they just lost access, instead of just
+    // finding the page gone next time they open it.
+    const formerTeam = [...(Array.isArray(pg.adminIds) ? pg.adminIds : []), ...(Array.isArray(pg.editorIds) ? pg.editorIds : [])];
+    const handle = String(pg.handle || '').toLowerCase();
+    const batch = db.batch();
+    batch.update(pRef, { ownerId: req.uid, ownerName: clip(nud.fullName || nud.displayName || nud.username || '', 80), adminIds: [], editorIds: [] });
+    if (/^[a-z0-9_.]{3,30}$/.test(handle)) batch.set(db.doc(`page_handles/${handle}`), { pageId: t.pageId, ownerId: req.uid });
+    batch.delete(tRef);
+    await batch.commit();
+    const vRef = db.doc(`verifications/${verKey('PAGE', t.pageId)}`);
+    if ((await vRef.get()).exists) await vRef.update({ ownerId: req.uid });
+    await pageAudit(t.pageId, req.uid, 'TRANSFER_ACCEPT', `from ${clip(t.fromName, 40)}`);
+    notifySocial(t.fromUid, 'Your page was accepted', `${clip(pg.name, 60)} is now with its new owner.`);
+    formerTeam.forEach((uid) => notifySocial(uid, 'This page changed owners', `${clip(pg.name, 60)} now has a new owner, and its old team (including you) was cleared.`));
+    res.json({ ok: true });
+  } catch (e) { console.error('page transfer accept', e.message); fail(res, 500, 'Could not accept the page. Try again.'); }
+});
+
+// Recipient declines: the page stays exactly as it was, with whoever already owns it.
+app.post('/api/page-transfers/:pageId/decline', pageLimit, auth, async (req, res) => {
+  try {
+    if (!okId(req.params.pageId)) return fail(res, 400, 'bad id');
+    const tRef = db.doc(`page_transfers/${req.params.pageId}`);
+    const tSnap = await tRef.get();
+    if (!tSnap.exists) return res.json({ ok: true });
+    const t = tSnap.data();
+    if (t.toUid !== req.uid) return fail(res, 403, 'This request is not addressed to you.');
+    await tRef.delete();
+    await pageAudit(t.pageId, req.uid, 'TRANSFER_DECLINE', `from ${clip(t.fromName, 40)}`);
+    notifySocial(t.fromUid, 'Page transfer declined', `${t.toUsername ? '@' + t.toUsername : 'They'} declined ${clip(t.pageName, 60)}. It is still yours.`);
+    res.json({ ok: true });
+  } catch (e) { console.error('page transfer decline', e.message); fail(res, 500, 'failed'); }
 });
 
 app.get('/api/pages/:id/activity', pageLimit, auth, async (req, res) => {

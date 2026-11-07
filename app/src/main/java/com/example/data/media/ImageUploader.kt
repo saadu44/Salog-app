@@ -37,6 +37,7 @@ object ImageUploader {
                 onStatus("Connection dropped. Trying again…")
                 VideoUploader.putFile(uploadUrl, file, "image/jpeg") { pct -> onStatus("Uploading photo… $pct%") }
             }
+            VideoUploader.confirmUpload(repository, publicUrl)
             return publicUrl + "?r=" + String.format(java.util.Locale.US, "%.4f", ratio)
         } finally {
             try { file.delete() } catch (_: Throwable) {}

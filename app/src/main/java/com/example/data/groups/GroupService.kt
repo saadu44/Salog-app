@@ -1,17 +1,23 @@
 package com.example.data.groups
 
 import android.util.Log
+import com.example.data.network.BackendConfig
+import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.DocumentSnapshot
-import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Query
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
 
 /**
  * Real, shared community groups on Cloud Firestore (everybody sees the same groups).
@@ -498,28 +504,71 @@ object GroupService {
         ref.delete().await()
     }
 
+    // A comment and the post's commentsCount used to be written together straight from the phone in
+    // one batch - but firestore.rules could only check the counter moved by exactly one, never that a
+    // real comment was actually behind that move, so any member could nudge it with no comment at all,
+    // and nothing server-side ever put a wrong count right again. Both now go through the server
+    // (which also looks up the sender's real name/photo itself, never the client's say-so) - see
+    // /api/groups/:groupId/posts/:postId/comments and its /delete counterpart in functions/index.js.
     suspend fun addComment(groupId: String, postId: String, author: GroupAuthor, text: String) {
         val t = text.trim().take(1000)
         if (t.isEmpty()) return
-        val post = groups().document(groupId).collection("posts").document(postId)
-        val comment = post.collection("comments").document()
-        val batch = db.batch()
-        batch.set(
-            comment, hashMapOf(
-                "senderId" to author.id, "senderName" to author.name, "senderAvatar" to author.avatarUrl,
-                "text" to t, "createdAt" to System.currentTimeMillis(),
-                "senderPageId" to author.pageId, "senderPageName" to author.pageName, "senderPageAvatar" to author.pageAvatar
-            )
-        )
-        batch.update(post, "commentsCount", FieldValue.increment(1))
-        batch.commit().await()
+        val body = JSONObject().put("text", t)
+        if (author.pageId.isNotBlank()) body.put("pageId", author.pageId)
+        callGroupsBackend("/api/groups/$groupId/posts/$postId/comments", body)
     }
 
     suspend fun deleteComment(groupId: String, postId: String, commentId: String) {
-        val post = groups().document(groupId).collection("posts").document(postId)
-        val batch = db.batch()
-        batch.delete(post.collection("comments").document(commentId))
-        batch.update(post, "commentsCount", FieldValue.increment(-1))
-        batch.commit().await()
+        callGroupsBackend("/api/groups/$groupId/posts/$postId/comments/$commentId/delete", null)
+    }
+
+    /** POSTs to one of the server's /api/groups/... endpoints as the signed-in person and returns the
+     *  parsed JSON body on success. Throws [GroupException] with a message fit to show the person on
+     *  any failure - not signed in, offline, or the server's own refusal reason ({error}/{message},
+     *  the same shape SalogRepository.callRenderBackend reads). Kept local here, in the same small,
+     *  self-contained shape as PushRegistrar's own backend call, since GroupService is a standalone
+     *  object with no repository instance to call into. */
+    private suspend fun callGroupsBackend(path: String, body: JSONObject?): JSONObject = withContext(Dispatchers.IO) {
+        val user = FirebaseAuth.getInstance().currentUser ?: throw GroupException("Please sign in again.")
+        val token = try {
+            user.getIdToken(false).await().token
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            null
+        }
+        if (token.isNullOrBlank()) throw GroupException("Session expired. Please sign in again.")
+
+        val (code, text) = try {
+            val conn = (URL(BackendConfig.BASE_URL + path).openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                doOutput = true
+                connectTimeout = 20_000
+                readTimeout = 45_000   // the free server may be asleep and need time to wake up
+                setRequestProperty("Content-Type", "application/json")
+                setRequestProperty("Authorization", "Bearer $token")
+            }
+            try {
+                conn.outputStream.use { it.write((body ?: JSONObject()).toString().toByteArray(Charsets.UTF_8)) }
+                val c = conn.responseCode
+                val stream = if (c in 200..299) conn.inputStream else conn.errorStream
+                c to (stream?.bufferedReader()?.use { it.readText() } ?: "")
+            } finally {
+                conn.disconnect()
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            throw GroupException("Could not reach the server. Check your internet and try again.")
+        }
+        val json = runCatching { JSONObject(text) }.getOrNull()
+        if (code in 200..299) {
+            json ?: JSONObject()
+        } else {
+            val msg = json?.optString("error")?.takeIf { it.isNotBlank() }
+                ?: json?.optString("message")?.takeIf { it.isNotBlank() }
+                ?: "Something went wrong. Try again."
+            throw GroupException(msg)
+        }
     }
 }

@@ -739,7 +739,10 @@ private fun ago(ms: Long): String {
 
 private fun actionLabel(a: String) = when (a) {
     "UPDATE" -> "Changed the page"; "TEAM_ADD" -> "Added to the team"; "TEAM_REMOVE" -> "Removed from the team"
-    "TEAM_ROLE" -> "Changed a role"; "TRANSFER" -> "Gave the page away"; "DELETE" -> "Deleted the page"; else -> a
+    "TEAM_ROLE" -> "Changed a role"
+    "TRANSFER_REQUEST" -> "Asked someone to take the page"; "TRANSFER_CANCEL" -> "Cancelled a transfer request"
+    "TRANSFER_ACCEPT" -> "Accepted the page"; "TRANSFER_DECLINE" -> "Declined the page"
+    "DELETE" -> "Deleted the page"; else -> a
 }
 
 /** One place where the owner (and admins) run the page: numbers, team, settings and a record of changes. */
@@ -759,6 +762,17 @@ fun ManagePageDialog(
     var showEdit by remember { mutableStateOf(false) }
     var showDelete by remember { mutableStateOf(false) }
     var showTransfer by remember { mutableStateOf(false) }
+    var showCancelTransfer by remember { mutableStateOf(false) }
+    // @username this page is currently waiting to be accepted/declined by, or null when none is
+    // pending. Checked once when the dialog opens so "Give page to someone" can be replaced by
+    // "Transfer pending" instead of letting the owner start a second request on top of one already
+    // sitting with someone else.
+    var pendingTo by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(page.id, isOwner) {
+        if (!isOwner) return@LaunchedEffect
+        val j = repository.pageTransferStatus(page.id).getOrNull()
+        pendingTo = if (j != null && j.optBoolean("pending")) j.optString("toUsername").ifBlank { "someone" } else null
+    }
     fun toast(m: String) = Toast.makeText(context, m, Toast.LENGTH_LONG).show()
 
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
@@ -807,7 +821,12 @@ fun ManagePageDialog(
                         "Settings" -> {
                             ManageRow("Edit page", "Name, photo, cover, bio and contact details. A new name pauses the blue tick until Salog checks it.", "Edit") { showEdit = true }
                             if (isOwner) {
-                                ManageRow("Give page to someone", "Move the page to another person. The team is cleared.", "Give") { showTransfer = true }
+                                val waitingFor = pendingTo
+                                if (waitingFor != null) {
+                                    ManageRow("Transfer pending", "Waiting for @$waitingFor to accept or decline. The page is still yours until they do.", "Cancel", enabled = !busy) { showCancelTransfer = true }
+                                } else {
+                                    ManageRow("Give page to someone", "Ask another person to take over. They must accept before anything changes.", "Give") { showTransfer = true }
+                                }
                                 ManageRow("Delete page", "Removes the page and its followers for good.", "Delete", danger = true) { showDelete = true }
                             } else Text("Only the owner can give away or delete the page.", color = ColorTheme.textSecondary, fontSize = 13.sp)
                         }
@@ -830,13 +849,35 @@ fun ManagePageDialog(
     }
 
     if (showTransfer) ConfirmHandleDialog(
-        title = "Give this page away?", body = "The new owner takes full control and the team is removed. You cannot undo this yourself.",
-        handle = page.handle, withUsername = true, confirmLabel = "Give page", onDismiss = { showTransfer = false }
+        title = "Give this page away?", body = "They will get a request and must accept it first. Only once they do does the new owner take full control, with the team removed - until then the page is still yours.",
+        handle = page.handle, withUsername = true, confirmLabel = "Send request", onDismiss = { showTransfer = false }
     ) { username ->
         val r = repository.pageTransfer(page.id, username, page.handle)
-        if (r.isSuccess) { showTransfer = false; toast("The page was given to @${username.removePrefix("@")}."); onDeleted(); null }
-        else friendlyError(r.exceptionOrNull(), "Could not give the page. Try again.")
+        if (r.isSuccess) {
+            val uname = username.removePrefix("@")
+            showTransfer = false; pendingTo = uname; toast("Request sent to @$uname. They need to accept it before anything changes.")
+            null
+        } else friendlyError(r.exceptionOrNull(), "Could not send the request. Try again.")
     }
+
+    if (showCancelTransfer) AlertDialog(
+        onDismissRequest = { showCancelTransfer = false },
+        title = { Text("Cancel this transfer?") },
+        text = { Text("The request to @${pendingTo.orEmpty()} will be withdrawn. You keep the page and its team exactly as it is.") },
+        confirmButton = {
+            TextButton(enabled = !busy, onClick = {
+                showCancelTransfer = false
+                scope.launch {
+                    busy = true
+                    val r = repository.pageTransferCancel(page.id)
+                    busy = false
+                    if (r.isSuccess) { pendingTo = null; toast("Transfer request cancelled.") }
+                    else toast(friendlyError(r.exceptionOrNull(), "Could not cancel. Try again."))
+                }
+            }) { Text("Cancel transfer", color = ColorTheme.error) }
+        },
+        dismissButton = { TextButton(onClick = { showCancelTransfer = false }) { Text("Keep waiting") } }
+    )
 }
 
 @Composable
@@ -849,6 +890,56 @@ private fun ManageRow(title: String, sub: String, action: String, enabled: Boole
             }
             Spacer(Modifier.width(8.dp))
             TextButton(enabled = enabled, onClick = onClick) { Text(action, color = if (danger) ColorTheme.error else ColorTheme.primary, fontWeight = FontWeight.Bold) }
+        }
+    }
+}
+
+/** Pages someone else currently wants to give to the signed-in person. Shown at the top of the Pages
+ *  list so it's seen without hunting for it - nothing here changes anything until Accept or Decline
+ *  is actually tapped. Renders nothing when there is no pending request. */
+@Composable
+fun IncomingPageTransfers(repository: SalogRepository, myUid: String) {
+    if (myUid.isBlank()) return
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var items by remember { mutableStateOf<List<org.json.JSONObject>>(emptyList()) }
+    var busyId by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(myUid) {
+        val j = repository.incomingPageTransfers().getOrNull()
+        val arr = j?.optJSONArray("items")
+        items = (0 until (arr?.length() ?: 0)).mapNotNull { arr?.optJSONObject(it) }
+    }
+    if (items.isEmpty()) return
+
+    fun respond(pageId: String, accept: Boolean) {
+        busyId = pageId
+        scope.launch {
+            val r = if (accept) repository.pageTransferAccept(pageId) else repository.pageTransferDecline(pageId)
+            busyId = null
+            if (r.isSuccess) {
+                items = items.filter { it.optString("pageId") != pageId }
+                if (accept) Toast.makeText(context, "You now own this page.", Toast.LENGTH_SHORT).show()
+            } else {
+                Toast.makeText(context, friendlyError(r.exceptionOrNull(), if (accept) "Could not accept. Try again." else "Could not decline. Try again."), Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Page transfer requests", color = ColorTheme.textPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+        items.forEach { t ->
+            val pageId = t.optString("pageId")
+            val busy = busyId == pageId
+            Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = ColorTheme.warningBg), shape = RoundedCornerShape(14.dp)) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(t.optString("pageName").ifBlank { "A page" }, color = ColorTheme.textPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                    Text("${t.optString("fromName").ifBlank { "Someone" }} wants to give you this page. Its team is cleared if you accept.", color = ColorTheme.textSecondary, fontSize = 12.sp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButton(enabled = !busy, onClick = { respond(pageId, accept = false) }) { Text("Decline", color = ColorTheme.error) }
+                        Button(enabled = !busy, onClick = { respond(pageId, accept = true) }) { Text("Accept") }
+                    }
+                }
+            }
         }
     }
 }

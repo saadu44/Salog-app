@@ -217,6 +217,20 @@ service cloud.firestore {
       }
     }
 
+    // A private holding spot for the name/username chosen at sign-up, saved right after the Auth
+    // account is made and BEFORE the e-mail is verified - deliberately no isVerified() check, same as
+    // users/{uid}'s own create rule above, since the point is to survive until the first verified
+    // login, which may happen on a different phone than the one that signed up. Never readable by
+    // anyone but the account itself, and the app deletes its own doc once the real profile is written.
+    match /pending_profiles/{uid} {
+      allow read, delete: if isUser(uid);
+      allow create, update: if isUser(uid)
+        && request.resource.data.keys().hasOnly(['fullName', 'username', 'createdAt'])
+        && request.resource.data.get('fullName', '').size() <= 80
+        && request.resource.data.get('username', '').size() <= 20
+        && notFuture(request.resource.data.get('createdAt', 0));
+    }
+
     // ===== POSTS =====
     match /posts/{postId} {
       allow read: if true;
@@ -730,30 +744,20 @@ service cloud.firestore {
                 || request.resource.data.likedBy.toSet().difference(resource.data.likedBy.toSet()) == [request.auth.uid].toSet())
             && (resource.data.likedBy.toSet().difference(request.resource.data.likedBy.toSet()).size() == 0
                 || resource.data.likedBy.toSet().difference(request.resource.data.likedBy.toSet()) == [request.auth.uid].toSet()))
-          ||
-          // any member raises / lowers the comment counter by one
-          (isGroupMember(groupId)
-            && changedKeys().hasOnly(['commentsCount'])
-            && (request.resource.data.commentsCount == resource.data.commentsCount + 1
-                || request.resource.data.commentsCount == resource.data.commentsCount - 1))
         );
         allow delete: if isSignedIn() && (resource.data.senderId == request.auth.uid || isGroupAdmin(groupId));
 
         match /comments/{commentId} {
           allow read: if groupReadable(groupId);
-          allow create: if isGroupMember(groupId)
-            && request.resource.data.senderId == request.auth.uid
-            && request.resource.data.keys().hasOnly(['senderId', 'senderName', 'senderAvatar', 'text', 'createdAt', 'senderPageId', 'senderPageName', 'senderPageAvatar'])
-            && request.resource.data.get('text', '') is string
-            && request.resource.data.get('text', '').size() > 0
-            && request.resource.data.get('text', '').size() <= 1000
-            && request.resource.data.get('senderName', '').size() <= 80
-            && smallUrlOk(request.resource.data.get('senderAvatar', ''))
-            && notFuture(request.resource.data.get('createdAt', 0))
-            && (request.resource.data.get('senderPageId', '') == ''
-                || isPageTeamMember(request.resource.data.senderPageId));
+          // Comments are written ONLY by the server (/api/groups/:groupId/posts/:postId/comments and
+          // its /delete counterpart: membership check, real sender name/avatar, real counters). A
+          // direct client write here used to let any member bump the post's commentsCount by one with
+          // no comment behind it at all (the parent post's "raise/lower by one" update branch had no
+          // way to require that a real comment was actually created or removed in the same request) -
+          // moving both off the phone closes that and matches /posts/{postId}/comments on the main feed.
+          allow create: if false;
           allow update: if false;
-          allow delete: if isSignedIn() && (resource.data.senderId == request.auth.uid || isGroupAdmin(groupId));
+          allow delete: if false;
         }
       }
 
@@ -804,6 +808,15 @@ service cloud.firestore {
     match /page_handles/{handle} {
       allow read: if true;
       allow write: if false;              // the server claims and frees handles together with the page
+    }
+
+    // A pending "give this page away" request (at most one per page). Entirely server-only: the owner
+    // starts it with /api/pages/:id/transfer, and the ownership change itself only ever happens once
+    // the recipient accepts it with /api/page-transfers/:pageId/accept (or /decline). Never readable
+    // or writable straight from a phone - the recipient's own consent only ever happens through that
+    // one code path, never a direct write nobody else gets a chance to see first.
+    match /page_transfers/{pageId} {
+      allow read, write: if false;
     }
 
     // ===== APP SETTINGS =====

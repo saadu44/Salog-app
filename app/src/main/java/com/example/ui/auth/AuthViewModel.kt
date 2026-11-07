@@ -45,6 +45,12 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
     companion object {
         private const val TAG = "AuthViewModel"
         const val USERS_COLLECTION = "users"
+        // A private holding spot for the name/username chosen at sign-up, written before the email is
+        // verified (isUser() alone guards it - no isVerified() check, same as the local prefs copy this
+        // backs up). Firestore, unlike local prefs, is not tied to the phone that signed up - so the
+        // choice survives even when the first verified login happens on a different phone. Cleaned up
+        // once the real users/{uid} profile is actually written.
+        private const val PENDING_PROFILES_COLLECTION = "pending_profiles"
         private const val NETWORK_TIMEOUT_MS = 25000L
         private const val FIRESTORE_TIMEOUT_MS = 10000L
     }
@@ -215,7 +221,7 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
                     verificationSendError = com.example.util.friendlyError(e, "please try again")
                 }
 
-                // Remember the chosen name/username; the Firestore profile is written at the first verified login.
+                // Remember the chosen name/username; the real profile is written at the first verified login.
                 try {
                     val prefs = getApplication<Application>().getSharedPreferences("salog_auth_prefs", android.content.Context.MODE_PRIVATE)
                     prefs.edit()
@@ -225,6 +231,20 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
                         .apply()
                 } catch (e: Exception) {
                     Log.w(TAG, "Pending profile save notice: ${e.message}")
+                }
+                // Also save it to Firestore (pending_profiles/{uid}), reachable from ANY phone - the
+                // local prefs above only help when verification is finished on this same phone; without
+                // this, logging in for the first time on a different phone (or after a reinstall) lost
+                // the chosen name/username completely and silently fell back to one derived from the
+                // e-mail address instead.
+                try {
+                    withTimeoutOrNull(5000L) {
+                        getFirebaseFirestore()?.collection(PENDING_PROFILES_COLLECTION)?.document(firebaseUser.uid)?.set(
+                            mapOf("fullName" to trimmedName, "username" to cleanUsername, "createdAt" to System.currentTimeMillis())
+                        )?.await()
+                    }
+                } catch (e: Exception) {
+                    Log.w(TAG, "Pending profile cloud save notice: ${e.message}")
                 }
 
                 try { authInstance.signOut() } catch (_: Throwable) {}
@@ -365,14 +385,30 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
     }
 
 
-    /** Writes the name/username chosen at sign-up to Firestore, once the email is verified. */
+    /** Writes the name/username chosen at sign-up to the real profile, once the email is verified -
+     *  on WHICHEVER phone completes that first verified login. Prefers the Firestore copy saved to
+     *  pending_profiles/{uid} at sign-up (reachable from any phone); the local prefs copy is only a
+     *  same-phone fallback for the rare case nothing ever reached Firestore. Without the Firestore
+     *  copy, verifying on a different phone than the one used to sign up found no pending data at all
+     *  and silently fell back to a username derived from the e-mail address. */
     private suspend fun writePendingProfileIfAny(uid: String) {
         try {
-            val prefs = getApplication<Application>().getSharedPreferences("salog_auth_prefs", android.content.Context.MODE_PRIVATE)
-            if (prefs.getString("pending_profile_uid", null) != uid) return
-            val name = prefs.getString("pending_profile_name", "") ?: ""
-            val uname = prefs.getString("pending_profile_username", "") ?: ""
             val fs = getFirebaseFirestore() ?: return
+            val prefs = getApplication<Application>().getSharedPreferences("salog_auth_prefs", android.content.Context.MODE_PRIVATE)
+
+            val cloudSnap = try {
+                withTimeoutOrNull(FIRESTORE_TIMEOUT_MS) { fs.collection(PENDING_PROFILES_COLLECTION).document(uid).get().await() }
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null }
+
+            val (name, uname) = when {
+                cloudSnap != null && cloudSnap.exists() ->
+                    (cloudSnap.getString("fullName") ?: "") to (cloudSnap.getString("username") ?: "")
+                prefs.getString("pending_profile_uid", null) == uid ->
+                    (prefs.getString("pending_profile_name", "") ?: "") to (prefs.getString("pending_profile_username", "") ?: "")
+                else -> return
+            }
+            if (name.isBlank() && uname.isBlank()) return
+
             val ok = withTimeoutOrNull(FIRESTORE_TIMEOUT_MS) {
                 fs.collection(USERS_COLLECTION).document(uid).set(
                     mapOf(
@@ -389,9 +425,13 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
             if (ok == true) {
                 // Reserve the @name on the server (adds digits if someone took it a moment ago).
                 repository.claimUsername(uname, auto = true)
-                prefs.edit().putBoolean("username_claimed_$uid", true).apply()
-                prefs.edit().remove("pending_profile_uid").remove("pending_profile_name").remove("pending_profile_username").apply()
+                prefs.edit().putBoolean("username_claimed_$uid", true)
+                    .remove("pending_profile_uid").remove("pending_profile_name").remove("pending_profile_username").apply()
+                try { fs.collection(PENDING_PROFILES_COLLECTION).document(uid).delete().await() }
+                catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) {}
             }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.w(TAG, "Pending profile write warning: ${e.message}")
         }

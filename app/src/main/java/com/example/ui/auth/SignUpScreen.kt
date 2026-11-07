@@ -308,7 +308,7 @@ fun SignUpScreen(
                             .testTag("email_input")
                     )
 
-                    // Password Input (Min 6 characters)
+                    // Password Input (Min 8 characters)
                     OutlinedTextField(
                         value = password,
                         onValueChange = {
@@ -316,7 +316,7 @@ fun SignUpScreen(
                             localValidationError = null
                         },
                         label = { Text("Password") },
-                        placeholder = { Text("At least 6 characters") },
+                        placeholder = { Text("At least 8 characters") },
                         leadingIcon = {
                             Icon(
                                 imageVector = Icons.Default.Lock,

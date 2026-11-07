@@ -114,6 +114,8 @@ object VideoUploader {
 
             // 4. Upload to R2
             putFile(uploadUrl, ready, contentType) { pct -> onStatus("Uploading… $pct%") }
+            // 5. Make the server check the real bytes match (catches a disguised/mislabeled file)
+            confirmUpload(repository, publicUrl)
             // The video's real shape travels with the address (?r=width/height) so the feed can size the card BEFORE anything loads.
             return if (info.width > 0 && info.height > 0)
                 publicUrl + "?r=" + String.format(java.util.Locale.US, "%.4f", info.width.toFloat() / info.height)
@@ -128,6 +130,21 @@ object VideoUploader {
         try {
             repository.callRenderBackend("/api/video/delete", "POST", JSONObject().put("url", publicUrl))
         } catch (e: CancellationException) { throw e } catch (_: Throwable) {}
+    }
+
+    /** Asks the server to check the first real bytes of the object just PUT to R2 against what its
+     *  address claims to be (/api/media/confirm-upload). R2 already enforced the content-type/length
+     *  the phone *declared* when it asked for the upload address; this is the one check on what the
+     *  bytes actually ARE. Throws [VideoUploadException] on a mismatch (the server has already deleted
+     *  the object by then) or on any other failure - every caller must call this before using the
+     *  public URL for anything (a post, a message, a comment). */
+    internal suspend fun confirmUpload(repository: SalogRepository, publicUrl: String) {
+        val url = publicUrl.substringBefore('?')   // "?r=width/height" is a local display hint, not part of the R2 address
+        val res = repository.callRenderBackend("/api/media/confirm-upload", "POST", JSONObject().put("url", url))
+        if (res.isFailure) {
+            val msg = res.exceptionOrNull()?.message.orEmpty()
+            throw VideoUploadException(msg.ifBlank { "Could not confirm the upload. Please try again." })
+        }
     }
 
     // ---------------------------------------------------------------- helpers

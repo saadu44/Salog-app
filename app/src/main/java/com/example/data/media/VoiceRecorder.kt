@@ -76,6 +76,7 @@ object AudioUploader {
         try {
             val (uploadUrl, publicUrl) = VideoUploader.requestUploadUrl(repository, "audio/mp4", file.length(), "/api/audio/upload-url")
             VideoUploader.putFile(uploadUrl, file, "audio/mp4") { pct -> onStatus("Sending voice… $pct%") }
+            VideoUploader.confirmUpload(repository, publicUrl)
             return publicUrl
         } finally {
             try { file.delete() } catch (_: Throwable) {}
