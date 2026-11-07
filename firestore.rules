@@ -191,7 +191,8 @@ service cloud.firestore {
         && request.resource.data.get('role', 'user') != 'admin'
         && request.resource.data.get('isAdmin', false) != true;
       allow update: if
-        (isUser(userId) && !changedKeys().hasAny(['isVerified', 'followersCount', 'role', 'isAdmin', 'banned', 'bannedAt', 'bannedReason', 'bannedBy']))
+        (isUser(userId) && !changedKeys().hasAny(['isVerified', 'followersCount', 'role', 'isAdmin', 'banned', 'bannedAt', 'bannedReason', 'bannedBy',
+                                                    'sellingDisabled', 'sellingDisabledAt', 'sellingDisabledReason', 'sellingDisabledBy', 'sellingEnabledAt']))
         ||
         (isSignedIn() && userId != request.auth.uid && followBumpOk(userId));
       allow delete: if false;

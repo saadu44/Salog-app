@@ -4122,6 +4122,10 @@ app.post('/api/account/delete', deleteAccountLimit, auth, async (req, res) => {
       return fail(res, 409, 'You still have money in your Salog wallet. Withdraw it first, then delete your account.');
     const pend = await db.collection('payout_requests').where('vendorId', '==', uid).where('status', '==', 'PROCESSING').limit(1).get();
     if (!pend.empty) return fail(res, 409, 'A withdrawal is still being processed. Try again once it finishes.');
+    // A Page this person owns must not be left behind ownerless (its products would be deleted below
+    // with nothing to replace them, and the Page itself would stay up with a dead ownerId forever).
+    const ownedPages = await db.collection('pages').where('ownerId', '==', uid).limit(1).get();
+    if (!ownedPages.empty) return fail(res, 409, 'You still own a Page. Give it to someone else (Page settings > Transfer ownership) or delete it first, then delete your account.');
 
     // 2. Remove the person's own content (order/payment records are kept for the law and dispute handling).
     const mine = await db.collection('posts').where('authorId', '==', uid).select('mediaUrlsJson', 'authorId').limit(2000).get();
