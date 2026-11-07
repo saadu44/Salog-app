@@ -130,6 +130,18 @@ class SalogRepository(context: Context) {
         } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
     }
 
+    /** Shared by warmUpBackend() and refreshPaystackPublicKeyQuick(): reads paystackPublicKey out of an
+     *  already-successful /api/config response body and, if it looks real, applies it and caches it for
+     *  the next cold start. */
+    private fun applyPaystackPublicKeyFrom(body: String) {
+        try {
+            val key = JSONObject(body).optString("paystackPublicKey", "")
+            if (key.isNotBlank() && com.example.data.payment.PaystackConfig.applyRemote(key)) {
+                configPrefs.edit().putString("paystack_public_key", key).apply()
+            }
+        } catch (_: Exception) { }
+    }
+
     /** Wakes the server while the person is still looking at the first screen, so the first real request is not slow. */
     fun warmUpBackend() {
         if (backendAwake) return
@@ -141,15 +153,36 @@ class SalogRepository(context: Context) {
                 if (conn.responseCode in 200..299) {
                     backendAwake = true
                     // Pick up the admin panel's current Paystack public key (test or live), if it changed.
-                    try {
-                        val body = conn.inputStream.bufferedReader().use(BufferedReader::readText)
-                        val key = JSONObject(body).optString("paystackPublicKey", "")
-                        if (key.isNotBlank() && com.example.data.payment.PaystackConfig.applyRemote(key)) {
-                            configPrefs.edit().putString("paystack_public_key", key).apply()
-                        }
-                    } catch (_: Exception) { }
+                    applyPaystackPublicKeyFrom(conn.inputStream.bufferedReader().use(BufferedReader::readText))
                 }
                 conn.disconnect()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) { }
+        }
+    }
+
+    /** Best-effort, short-timeout refresh of the Paystack public key. Checkout screens call this right
+     *  before they become interactive, so checkout always opens with whatever key the admin panel
+     *  currently has set - whether this is the very first request of a fresh app launch (before
+     *  warmUpBackend's own longer-timeout call would have returned) or the app has simply been open or
+     *  backgrounded for a while since its last check. Never throws and never blocks longer than
+     *  [timeoutMs]: on any failure or timeout it just leaves PaystackConfig as it already was (either the
+     *  last key fetched this session, the one cached on disk from a previous launch, or the built-in
+     *  test-mode default) - which is safe, because Paystack itself rejects a payment attempt whose public
+     *  and secret key belong to different modes rather than silently accepting it. */
+    suspend fun refreshPaystackPublicKeyQuick(timeoutMs: Long = 4000L) {
+        withTimeoutOrNull(timeoutMs) {
+            try {
+                val conn = (URL("$backendBaseUrl/api/config").openConnection() as HttpURLConnection).apply {
+                    connectTimeout = timeoutMs.toInt(); readTimeout = timeoutMs.toInt()
+                }
+                try {
+                    if (conn.responseCode in 200..299) {
+                        backendAwake = true
+                        applyPaystackPublicKeyFrom(conn.inputStream.bufferedReader().use(BufferedReader::readText))
+                    }
+                } finally { conn.disconnect() }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) { }

@@ -253,7 +253,9 @@ fun CartCheckoutModal(
     var checkoutDead by remember { mutableStateOf(false) }
 
     val amountKobo = remember(totalNgn) { CurrencyUtils.toKobo(totalNgn) }
-    val publicKey = com.example.data.payment.PaystackConfig.publicKey
+    // Mutable (not a plain val): refreshed from the server below, right before checkout becomes
+    // interactive, so it is never left showing a key from an earlier app launch.
+    var publicKey by remember { mutableStateOf(com.example.data.payment.PaystackConfig.publicKey) }
 
     val fatalError: String? = when {
         items.isEmpty() -> "Your cart is empty."
@@ -267,6 +269,14 @@ fun CartCheckoutModal(
         if (paidReference != null || serverAccessCode != null) { isInitializing = false; return@LaunchedEffect }
         isInitializing = true; errorMessage = null
         stepText = "Securing order with Salog Buyer Protection..."
+        // Refresh the Paystack public key in parallel with creating the order below, so checkout always
+        // opens with whatever key the admin panel currently has set - never a stale one from an earlier
+        // app launch or from before the admin's last change - without adding extra wait time on top of
+        // the order-creation call.
+        val keyRefreshJob = launch {
+            repository.refreshPaystackPublicKeyQuick()
+            publicKey = com.example.data.payment.PaystackConfig.publicKey
+        }
         try {
             val idToken = withTimeoutOrNull(12_000L) { FirebaseAuth.getInstance().currentUser?.getIdToken(false)?.await()?.token }
             if (idToken.isNullOrBlank()) { errorMessage = "Authentication session expired. Please sign in again."; isInitializing = false; return@LaunchedEffect }
@@ -281,6 +291,7 @@ fun CartCheckoutModal(
             }
             serverReference = r.getString("reference")
             serverAccessCode = r.getString("accessCode")
+            keyRefreshJob.join()
             isInitializing = false
         } catch (e: Exception) {
             errorMessage = e.message ?: "Could not start checkout. Please check your internet connection and try again."

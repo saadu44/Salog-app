@@ -150,7 +150,10 @@ fun PaystackInlineCheckoutModal(
     }
 
     val amountKobo = remember(totalNgn) { CurrencyUtils.toKobo(totalNgn) }
-    val publicKey: String = com.example.data.payment.PaystackConfig.publicKey   // one place to switch between test and live
+    // Mutable (not a plain val): refreshed from the server below, right before checkout becomes
+    // interactive, so it is never left showing a key from an earlier app launch. One place to switch
+    // between test and live.
+    var publicKey by remember { mutableStateOf(com.example.data.payment.PaystackConfig.publicKey) }
 
     val amountsConsistent = remember(product, quantity, unitPriceNgn, subtotalNgn, deliveryFeeNgn, escrowFeeNgn, totalNgn) {
         val expectedSubtotal = unitPriceNgn * quantity
@@ -184,6 +187,15 @@ fun PaystackInlineCheckoutModal(
         isInitializingServerOrder = true
         errorMessage = null
         verificationStepText = "Securing order with Salog Buyer Protection..."
+
+        // Refresh the Paystack public key in parallel with creating the order below, so checkout always
+        // opens with whatever key the admin panel currently has set - never a stale one from an earlier
+        // app launch or from before the admin's last change - without adding extra wait time on top of
+        // the order-creation call.
+        val keyRefreshJob = launch {
+            repository.refreshPaystackPublicKeyQuick()
+            publicKey = com.example.data.payment.PaystackConfig.publicKey
+        }
 
         try {
             val idToken = withTimeoutOrNull(12_000L) {
@@ -220,6 +232,7 @@ fun PaystackInlineCheckoutModal(
 
             serverReference = result.first
             serverAccessCode = result.second
+            keyRefreshJob.join()
             isInitializingServerOrder = false
         } catch (e: Exception) {
             errorMessage = e.message ?: "Could not start checkout. Please check your internet connection and try again."
