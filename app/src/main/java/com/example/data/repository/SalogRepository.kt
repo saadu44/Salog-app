@@ -257,7 +257,6 @@ class SalogRepository(context: Context) {
 
     private val stockMutex = Mutex()
 
-    val paystackEscrowManager = PaystackEscrowManager()
     val firestoreSyncHelper: com.example.data.sync.FirestoreSyncHelper =
         runCatching { org.koin.core.context.GlobalContext.getOrNull()?.get<com.example.data.sync.FirestoreSyncHelper>() }.getOrNull()
             ?: com.example.data.sync.FirestoreSyncHelper(postDao, orderDao, productDao, commentDao)
@@ -1950,73 +1949,6 @@ try {
                 }
             }
         }
-    }
-
-    suspend fun checkoutWithPaystack(
-        product: Product,
-        quantity: Int,
-        address: DeliveryAddress,
-        channel: PaymentChannel = PaymentChannel.CARD,
-        buyerEmail: String = "",
-        buyerPhone: String = "",
-        paymentReference: String = "",
-        onProgress: (String) -> Unit = {}
-    ): Result<Order> {
-        if (quantity <= 0) return Result.failure(IllegalArgumentException("Quantity must be at least 1"))
-        val user = getActiveUser()
-        if (user.id.isBlank()) return Result.failure(IllegalStateException("Please sign in to place an order"))
-
-        val effectiveEmail = buyerEmail.ifBlank { user.email }
-        if (effectiveEmail.isBlank()) {
-            return Result.failure(IllegalStateException("An email address is required to complete payment"))
-        }
-        val effectivePhone = buyerPhone.ifBlank { address.phone }
-
-        val currentProduct = stockMutex.withLock {
-            val snapshot = productDao.getProductSnapshot(product.id)
-                ?: return Result.failure(Exception("Product no longer available"))
-
-            if (OwnershipUtils.isStrictOwner(user.id, snapshot.sellerId)) {
-                return Result.failure(IllegalStateException("You cannot buy your own product"))
-            }
-            if (snapshot.stock < quantity) {
-                return Result.failure(Exception("Insufficient stock! Available: ${snapshot.stock} units"))
-            }
-            snapshot
-        }
-
-        // The order is created ONLY by the escrow server after the Paystack webhook has verified
-        // the payment (amount, currency, reference). The app never fabricates a paid order.
-        val reference = paymentReference.trim()
-        if (reference.isBlank()) {
-            return Result.failure(IllegalStateException("Payment reference missing. Please use the secure checkout."))
-        }
-        onProgress("Confirming payment with our server...")
-        repeat(30) { attempt ->
-            // The live order listener usually delivers the order first; ask the database directly only every 3rd second.
-            if (attempt % 3 == 1) syncOrdersFromFirestore(user.id)
-            val confirmed = orderDao.getOrderSnapshot(reference)
-            if (confirmed != null && confirmed.buyerId == user.id) return Result.success(confirmed)
-            delay(1000L)
-        }
-        return Result.failure(
-            IllegalStateException("Payment received but the order is still being confirmed. Do NOT pay again. Reference: $reference")
-        )
-    }
-
-    suspend fun checkoutWithPi(
-        product: Product,
-        quantity: Int,
-        address: DeliveryAddress,
-        onProgress: (String) -> Unit
-    ): Result<Order> {
-        return checkoutWithPaystack(
-            product = product,
-            quantity = quantity,
-            address = address,
-            channel = PaymentChannel.CARD,
-            onProgress = onProgress
-        )
     }
 
     suspend fun sellerShipOrder(order: Order, trackingNumber: String, carrier: String = "GIG Logistics"): Boolean {
