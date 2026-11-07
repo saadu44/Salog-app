@@ -13,5 +13,8 @@
     "express-rate-limit": "^7.4.0",
     "firebase-admin": "^14.5.0"
   },
+  "overrides": {
+    "jose": "^4.15.4"
+  },
   "private": true
 }
