@@ -483,7 +483,7 @@ function viewOrders(){
         el('div',{class:'split'},el('div',{class:'big'},o.productTitle||'(no title)'),el('div',null,pill(o.status),' ',pill(o.escrowStatus))),
         o.productImage?el('img',{src:o.productImage,alt:'Product photo',style:'max-width:100%;max-height:200px;border-radius:10px;margin:6px 0;object-fit:cover',onerror:function(){this.style.display='none';}}):'',
         el('div',{class:'parties'},cell('Total',naira(o.totalNgn)),cell('Buyer Protection fee',naira(o.escrowFeeNgn)),
-          cell('Buyer',o.buyerName||o.buyerId),cell('Seller',o.sellerName||o.sellerId),cell('Quantity',o.quantity),cell('Created',when(o.createdAt))),
+          cell('Buyer',o.buyerName||o.buyerId),cell('Buyer phone',o.buyerPhone),cell('Seller',o.sellerName||o.sellerId),cell('Quantity',o.quantity),cell('Created',when(o.createdAt))),
         el('div',{class:'parties'},o.variant?cell('Size/Colour',o.variant):'',cell('Payment method',o.paymentMethod),
           cell('Delivery address',o.deliveryAddress),cell('Delivery state',o.deliveryState),
           cell('Tracking',[o.trackingNumber,o.carrier].filter(Boolean).join(' · '))),
@@ -511,7 +511,7 @@ function viewOrders(){
             o.productImage?el('img',{src:o.productImage,alt:'',style:'width:36px;height:36px;border-radius:8px;object-fit:cover;flex:none',onerror:function(){this.style.display='none';}}):'',
             el('b',{style:'overflow:hidden;text-overflow:ellipsis;white-space:nowrap'},o.productTitle||'(no title)')),el('b',null,naira(o.totalNgn))),
           el('div',{style:'margin:6px 0'},pill(o.escrowStatus||o.status),' ',o.escrowStatus&&o.status?pill(o.status,''):''),
-          el('div',{class:'k'},(o.buyerName||'buyer')+' → '+(o.sellerName||'seller')+' · '+ago(o.createdAt)))):[empty('No orders here','Try a different filter.')]));
+          el('div',{class:'k'},(o.buyerName||'buyer')+' → '+(o.sellerName||'seller')+' · '+ago(o.createdAt)),(o.variant||o.paymentMethod)?el('div',{class:'k'},[o.variant,o.paymentMethod].filter(Boolean).join(' · ')):'')):[empty('No orders here','Try a different filter.')]));
     }catch(e){ list.replaceChildren(el('div',{class:'card'},el('b',null,'Could not load'),el('div',{class:'k'},e.message))); }
   };
   const chips=el('div',{class:'chips'},...[['ALL','All'],['LOCKED','On hold'],['REFUND_PENDING','Refund pending'],['DISPUTED','Disputed'],['RELEASED','Released'],['REFUNDED','Refunded']]
@@ -529,7 +529,7 @@ function viewOrders(){
           el('div',{class:'split'},el('div',{style:'display:flex;align-items:center;gap:8px;min-width:0'},
             o.productImage?el('img',{src:o.productImage,alt:'',style:'width:36px;height:36px;border-radius:8px;object-fit:cover;flex:none',onerror:function(){this.style.display='none';}}):'',
             el('b',{style:'overflow:hidden;text-overflow:ellipsis;white-space:nowrap'},o.productTitle||'(no title)')),el('b',null,naira(o.totalNgn))),
-          el('div',{class:'k'},(o.buyerName||'buyer')+' → '+(o.sellerName||'seller')+' · '+ago(o.createdAt)))));
+          el('div',{class:'k'},(o.buyerName||'buyer')+' → '+(o.sellerName||'seller')+' · '+ago(o.createdAt)),(o.variant||o.paymentMethod)?el('div',{class:'k'},[o.variant,o.paymentMethod].filter(Boolean).join(' · ')):'')));
     }catch(e){ toast('Failed: '+e.message,'err'); }
   };
   q.onkeydown=(e)=>{if(e.key==='Enter')go();};
@@ -918,7 +918,7 @@ async function openDispute(id){
     d.productImage?el('div',{style:'margin-top:8px'},el('div',{class:'k'},'What was listed'),thumbs([d.productImage])):'',
     d.variant?el('div',{class:'k',style:'margin-top:4px'},'Size/Colour chosen: '+d.variant):'',
     dItemsBlock,
-    el('div',{class:'parties'},el('div',null,el('span',null,'Buyer'),d.buyerName||short(d.buyerId)),el('div',null,el('span',null,'Seller'),d.sellerName||short(d.sellerId))),
+    el('div',{class:'parties'},el('div',null,el('span',null,'Buyer'),d.buyerName||short(d.buyerId)),el('div',null,el('span',null,'Buyer phone'),d.buyerPhone||'—'),el('div',null,el('span',null,'Seller'),d.sellerName||short(d.sellerId))),
     (d.deliveryAddress||d.deliveryState)?el('div',{class:'k',style:'margin-top:4px'},'Deliver to: '+[d.deliveryAddress,d.deliveryState].filter(Boolean).join(', ')):'',
     d.paymentMethod?el('div',{class:'k'},'Paid by '+d.paymentMethod):'',
     (d.trackingNumber||d.carrier)?el('div',{class:'k'},'Shipped with '+(d.carrier||'—')+', tracking '+(d.trackingNumber||'—')):'',

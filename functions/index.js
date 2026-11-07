@@ -1199,7 +1199,7 @@ app.post('/api/orders/:id/dispute', strictLimit, auth, async (req, res) => {
         disputeReason: reason, disputeTimestamp: t, disputedAt: t, updatedAt: t });
       tx.set(db.doc(`disputes/${req.params.id}`), {
         id: req.params.id, orderId: req.params.id, orderNumber: o.orderNumber || req.params.id,
-        productTitle: o.productTitle || '', productImage: o.productImage || '', buyerId: o.buyerId, buyerName: o.buyerName || '',
+        productTitle: o.productTitle || '', productImage: o.productImage || '', buyerId: o.buyerId, buyerName: o.buyerName || '', buyerPhone: o.buyerPhone || '',
         sellerId: o.sellerId, sellerName: o.sellerName || '', amountNgn: o.totalNgn,
         trackingNumber: o.trackingNumber || '', carrier: o.carrier || '',
         variant: o.variant || '', deliveryAddress: o.deliveryAddress || '', deliveryState: o.deliveryState || '',
@@ -2174,7 +2174,7 @@ async function holdForAdminReview(orderId) {
       disputeTimestamp: t, disputedAt: t, autoReview: true, updatedAt: t });
     tx.set(db.doc(`disputes/${orderId}`), {
       id: orderId, orderId, orderNumber: o.orderNumber || orderId, productTitle: o.productTitle || '', productImage: o.productImage || '',
-      buyerId: o.buyerId, buyerName: o.buyerName || '', sellerId: o.sellerId, sellerName: o.sellerName || '',
+      buyerId: o.buyerId, buyerName: o.buyerName || '', buyerPhone: o.buyerPhone || '', sellerId: o.sellerId, sellerName: o.sellerName || '',
       trackingNumber: o.trackingNumber || '', carrier: o.carrier || '',
       variant: o.variant || '', deliveryAddress: o.deliveryAddress || '', deliveryState: o.deliveryState || '',
       paymentMethod: o.paymentMethod || '', itemsJson: o.itemsJson || '',
@@ -2943,7 +2943,7 @@ app.get('/api/admin/r2-check', adminLimit, adminAuth, async (req, res) => {
 // Dispute list and one dispute with its full conversation (read through the server: no database rules needed).
 const disputeView = (d) => ({
   id: d.orderId || d.id, orderId: d.orderId || d.id, orderNumber: d.orderNumber || '', productTitle: d.productTitle || '', productImage: d.productImage || '', amountNgn: d.amountNgn || 0,
-  buyerId: d.buyerId, buyerName: d.buyerName || '', sellerId: d.sellerId, sellerName: d.sellerName || '',
+  buyerId: d.buyerId, buyerName: d.buyerName || '', buyerPhone: d.buyerPhone || '', sellerId: d.sellerId, sellerName: d.sellerName || '',
   reason: d.reason || '', evidenceText: d.evidenceText || '', evidenceUrls: d.evidenceUrls || [],
   trackingNumber: d.trackingNumber || '', carrier: d.carrier || '', status: d.status, createdAt: d.createdAt || 0,
   resolutionNote: d.resolutionNote || '', resolvedAt: d.resolvedAt || 0,
@@ -2965,7 +2965,7 @@ app.get('/api/admin/disputes/:id', adminReadLimit, adminAuth, async (req, res) =
   if (!d) return fail(res, 404, 'not found');
   // Disputes opened before these fields were copied onto this doc don't have them - the order itself
   // (same id) always does, so fall back there instead of leaving the admin blind on an older dispute.
-  if (!d.productImage || !d.variant || !d.deliveryAddress || !d.itemsJson || !d.paymentMethod) {
+  if (!d.productImage || !d.variant || !d.deliveryAddress || !d.itemsJson || !d.paymentMethod || !d.buyerPhone) {
     try {
       const o = (await db.doc(`orders/${req.params.id}`).get()).data();
       if (o) {
@@ -2974,6 +2974,7 @@ app.get('/api/admin/disputes/:id', adminReadLimit, adminAuth, async (req, res) =
         if (!d.deliveryAddress && o.deliveryAddress) { d.deliveryAddress = o.deliveryAddress; d.deliveryState = o.deliveryState || d.deliveryState; }
         if (!d.itemsJson && o.itemsJson) d.itemsJson = o.itemsJson;
         if (!d.paymentMethod && o.paymentMethod) d.paymentMethod = o.paymentMethod;
+        if (!d.buyerPhone && o.buyerPhone) d.buyerPhone = o.buyerPhone;
       }
     } catch (_) {}
   }
@@ -3338,7 +3339,8 @@ app.get('/api/admin/orders', adminReadLimit, adminAuth, async (req, res) => {
     const snap = await q.get();
     const rows = snap.docs.map((d) => { const o = d.data(); return { id: d.id, productTitle: o.productTitle || '', productImage: o.productImage || '',
       buyerName: o.buyerName || '', sellerName: o.sellerName || '', totalNgn: o.totalNgn || 0,
-      status: o.status || '', escrowStatus: o.escrowStatus || '', createdAt: o.createdAt || 0 }; })
+      status: o.status || '', escrowStatus: o.escrowStatus || '', createdAt: o.createdAt || 0,
+      variant: o.variant || '', paymentMethod: o.paymentMethod || '' }; })
       .sort((a, b) => b.createdAt - a.createdAt);
     res.json({ orders: rows });
   } catch (e) { console.error('orders list', e.message); fail(res, 500, 'failed'); }
@@ -3966,10 +3968,10 @@ app.get('/api/admin/orders-find', adminReadLimit, adminAuth, async (req, res) =>
   if (q.length < 4) return fail(res, 400, 'type at least 4 characters');
   try {
     const snap = await db.collection('orders').orderBy('createdAt', 'desc')
-      .select('productTitle', 'productImage', 'buyerName', 'sellerName', 'totalNgn', 'status', 'escrowStatus', 'createdAt').limit(1000).get();
+      .select('productTitle', 'productImage', 'buyerName', 'sellerName', 'totalNgn', 'status', 'escrowStatus', 'createdAt', 'variant', 'paymentMethod').limit(1000).get();
     const rows = snap.docs.filter((d) => d.id.toUpperCase().includes(q)).slice(0, 20).map((d) => { const o = d.data(); return { id: d.id,
       productTitle: o.productTitle || '', productImage: o.productImage || '', buyerName: o.buyerName || '', sellerName: o.sellerName || '', totalNgn: o.totalNgn || 0,
-      status: o.status || '', escrowStatus: o.escrowStatus || '', createdAt: o.createdAt || 0 }; });
+      status: o.status || '', escrowStatus: o.escrowStatus || '', createdAt: o.createdAt || 0, variant: o.variant || '', paymentMethod: o.paymentMethod || '' }; });
     res.json({ orders: rows });
   } catch (e) { console.error('orders find', e.message); fail(res, 500, 'failed'); }
 });
