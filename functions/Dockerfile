@@ -10,7 +10,17 @@
 #
 # This does exactly what Render's native Node buildpack was already doing: npm install,
 # then `node index.js`, listening on the PORT Render provides.
-FROM node:18-alpine
+#
+# Node 22, not 18: firebase-admin 14.5.0's own package.json declares
+# "engines": { "node": ">=22" }. On Node 18 the install still "succeeds" but
+# silently drops optionalDependencies whose own engines check fails against
+# the running Node - in this case @google-cloud/firestore, which Salog
+# requires directly (functions/index.js uses getFirestore()) - so the
+# container built fine but crashed on boot with "Cannot find module
+# '@google-cloud/firestore'". package.json also now lists it as a direct
+# dependency as a second safeguard, but matching the Node version firebase-
+# admin itself declares is the real fix.
+FROM node:22-alpine
 WORKDIR /app
 COPY package.json package-lock.json ./
 # `npm install` (not `npm ci`) on purpose: package.json's "overrides" pins
