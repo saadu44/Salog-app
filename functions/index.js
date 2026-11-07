@@ -1694,6 +1694,57 @@ app.post('/api/comments', commentLimit, auth, async (req, res) => {
     res.json({ ok: true, comment: out.comment });
   } catch (e) { console.error('comment', e.message); fail(res, 500, 'could not send the comment'); }
 });
+
+// Delete one of my own comments, or (if I own the post) anyone's comment on it. A top comment's
+// replies go with it, and the post's commentsCount (and a reply's parent's own repliesCount) are
+// kept accurate here too: firestore.rules lets the comment document itself be deleted straight from
+// the phone, but a bare commentsCount-only update on the post has no rule letting it through (unlike
+// likes, which have likeBumpOk) - without this endpoint the count on every post that ever had a
+// comment removed stayed stuck too high forever, since nothing server-side ever lowered it back.
+app.post('/api/comments/delete', commentLimit, auth, async (req, res) => {
+  try {
+    const b = req.body || {};
+    const postId = String(b.postId || ''), commentId = String(b.commentId || '');
+    if (!okId(postId) || !okId(commentId)) return fail(res, 400, 'bad request');
+    const postRef = db.doc(`posts/${postId}`);
+    const cRef = postRef.collection('comments').doc(commentId);
+    // A top comment's replies are found with a query, and a transaction can only re-read a specific
+    // document, not re-run one - looked up once here, then deleted inside the transaction below
+    // along with the comment itself and both counters, so nothing is left half-done.
+    const outerSnap = await cRef.get();
+    if (!outerSnap.exists) return res.json({ ok: true });
+    const replyRefs = outerSnap.data().parentId
+      ? []
+      : (await postRef.collection('comments').where('parentId', '==', commentId).limit(500).get()).docs.map((d) => d.ref);
+    const out = await db.runTransaction(async (tx) => {
+      const [post, comment] = await Promise.all([tx.get(postRef), tx.get(cRef)]);
+      if (!comment.exists) return { already: true };
+      const c = comment.data();
+      const pd = post.exists ? post.data() : null;
+      // "Owns the post" has to mean the same thing here as it does for the post itself
+      // (isPostOwnerData in firestore.rules): for a Page's post, authorId is the PAGE's id, never
+      // a real uid (see createPost), so comparing it straight to req.uid can never match - without
+      // this, a Page's own owner/admin/editor could not moderate comments left on the Page's own
+      // posts at all, even though they can already delete the post itself.
+      let allowed = c.authorId === req.uid || !!(pd && pd.authorId === req.uid);
+      if (!allowed && pd && pd.isPagePost && pd.pageId) {
+        const pgSnap = await tx.get(db.doc(`pages/${pd.pageId}`));
+        allowed = pgSnap.exists && !!pageRole(pgSnap.data(), req.uid);
+      }
+      if (!allowed) return { err: 'you cannot delete this comment' };
+      const rootRef = c.parentId ? postRef.collection('comments').doc(c.parentId) : null;
+      const rootExists = rootRef ? (await tx.get(rootRef)).exists : false;
+      tx.delete(cRef);
+      replyRefs.forEach((ref) => tx.delete(ref));
+      if (post.exists) tx.update(postRef, { commentsCount: FieldValue.increment(-(1 + replyRefs.length)) });
+      if (rootRef && rootExists) tx.update(rootRef, { repliesCount: FieldValue.increment(-1) });
+      return { ok: true };
+    });
+    if (out.err) return fail(res, 403, out.err);
+    res.json({ ok: true });
+  } catch (e) { console.error('comment delete', e.message); fail(res, 500, 'could not delete the comment'); }
+});
+
 // Like or unlike one comment (one like per person; the count is kept by the server).
 app.post('/api/comments/like', commentLikeLimit, auth, async (req, res) => {
   try {

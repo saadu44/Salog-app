@@ -259,9 +259,13 @@ service cloud.firestore {
         // Comments are written ONLY by the server (/api/comments: rate limit, banned check, link limit, real counters).
         allow create: if false;
         allow update: if false;
+        // Who may remove this comment matches isPostOwnerData exactly, not just a bare authorId
+        // compare - a Page's post has its PAGE's id as authorId (see createPost), never a real uid,
+        // so without this an owner/admin/editor could delete the Page's own POST but never moderate
+        // a comment left on it.
         allow delete: if isSignedIn() && (
           resource.data.authorId == request.auth.uid ||
-          get(/databases/$(database)/documents/posts/$(postId)).data.authorId == request.auth.uid
+          isPostOwnerData(get(/databases/$(database)/documents/posts/$(postId)).data)
         );
 
         match /likes/{likeUid} {
@@ -353,6 +357,22 @@ service cloud.firestore {
       allow update: if isSignedIn()
         && request.auth.uid in resource.data.participantIds
         && request.resource.data.participantIds == resource.data.participantIds
+        // Mirrors the messages subcollection below: a person blocked by the other side cannot
+        // touch this document either. Without this, blocking could be bypassed - see the field
+        // whitelist just below for how.
+        && !blockedBy(otherParty(conversationId))
+        // Every field the app legitimately writes here - and, just as important, NOT the old
+        // embedded `messages` / `messagesList` array (a last-resort fallback the client uses only
+        // if the messages subcollection write itself fails). That subcollection's own `create` rule
+        // is the one that actually checks blockedBy() and senderId for a new message; this parent
+        // document had no such check on its own update, so without this whitelist a blocked person
+        // - or anyone - could still plant a message (even one faked as sent BY the other person)
+        // straight onto this document instead of through the protected subcollection.
+        && changedKeys().hasOnly(['id', 'participantIds', 'participants', 'participantDetails',
+            'lastMessage', 'lastMessageTimestamp', 'lastSenderId', 'title', 'avatarUrl', 'isGroup',
+            'participantIdsJson', 'unreadCount', 'isSellerInquiry', 'relatedProductId', 'productTitle',
+            'productPricePi', 'productImage', 'relatedOrderId', 'sellerId', 'sellerName', 'sellerPageId',
+            'buyerId', 'buyerName', 'negotiatedPricePi', 'negotiationStatus', 'typing'])
         // the product of a deal chat can never be swapped for another one (an agreed price stays with its product)
         && (!conversationId.matches('deal_.*')
             || (request.resource.data.get('relatedProductId', null) == resource.data.get('relatedProductId', null)

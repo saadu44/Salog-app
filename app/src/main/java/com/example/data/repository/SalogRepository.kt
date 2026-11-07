@@ -1249,14 +1249,23 @@ try {
         val replies = if (comment.parentId.isBlank()) commentDao.getCommentsForPost(comment.postId).firstOrNull().orEmpty().filter { it.parentId == comment.id } else emptyList()
         commentDao.deleteComment(comment.id)
         if (replies.isNotEmpty()) commentDao.deleteReplies(comment.id)
-        if (post != null) {
-            val updated = post.copy(commentsCount = maxOf(0, post.commentsCount - 1 - replies.size))
-            postDao.updatePost(updated)
-            ioScope.launch { firestoreSyncHelper.syncPostToFirestore(updated) }
-        }
-        ioScope.launch {
-            firestoreSyncHelper.deleteCommentFromFirestore(comment.id, comment.postId)
-            for (r in replies) { try { firestoreSyncHelper.deleteCommentFromFirestore(r.id, r.postId) } catch (e: CancellationException) { throw e } catch (_: Throwable) {} }
+        if (post != null) postDao.updatePost(post.copy(commentsCount = maxOf(0, post.commentsCount - 1 - replies.size)))
+        // The real delete - and the post's commentsCount (and a reply's parent's own repliesCount) -
+        // all happen together on the server (see /api/comments/delete). firestore.rules has no rule
+        // letting a bare commentsCount-only update through from the client the way likes' likeBumpOk
+        // does, so writing it straight to Firestore here (as this used to) always silently failed to
+        // correct the count, even though the comment document itself did get removed - every post
+        // that ever had a comment deleted stayed stuck showing too many comments, forever.
+        val body = JSONObject().put("postId", comment.postId).put("commentId", comment.id)
+        val result = callRenderBackend("/api/comments/delete", method = "POST", bodyJson = body)
+        if (result.isFailure) {
+            // The server said no (or could not be reached) - put back what the optimistic local
+            // delete above assumed would happen, so this phone does not show a comment as gone
+            // when, in fact, it never actually left Firestore.
+            commentDao.insertComment(comment)
+            replies.forEach { commentDao.insertComment(it) }
+            if (post != null) postDao.updatePost(post)
+            return false
         }
         return true
     }
