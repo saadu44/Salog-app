@@ -542,7 +542,11 @@ async function onChargeSuccess(data) {
 
 async function onTransferDone(data, success, eventName = '') {
   const payoutRef = db.doc(`payout_requests/${data.reference}`);
+  // Reset on every attempt - runTransaction can retry its callback on contention, and only the
+  // attempt that actually commits should ever lead to a notification below.
+  let outcome = null;
   await db.runTransaction(async (tx) => {
+    outcome = null;
     const snap = await tx.get(payoutRef);
     if (!snap.exists) return;
     const p = snap.data();
@@ -551,17 +555,29 @@ async function onTransferDone(data, success, eventName = '') {
       tx.update(payoutRef, { status: 'REVERSED', processedAt: nowMs(), adminNote: 'Transfer reversed by the bank; balance restored' });
       tx.set(db.doc(`vendor_wallets/${p.vendorId}`),
         { availableBalance: FieldValue.increment(p.amountNgn), updatedAt: nowMs() }, { merge: true });
+      outcome = { kind: 'reversed', vendorId: p.vendorId, amountNgn: p.amountNgn };
       return;
     }
     if (p.status !== 'PROCESSING') return;           // idempotent: reverse only once
     if (success) {
       tx.update(payoutRef, { status: 'PAID', processedAt: nowMs(), adminNote: 'Paid automatically via Paystack' });
+      outcome = { kind: 'paid', vendorId: p.vendorId, amountNgn: p.amountNgn, netNgn: p.netNgn };
     } else {
       tx.update(payoutRef, { status: 'FAILED', processedAt: nowMs(), adminNote: 'Transfer failed; balance restored' });
       tx.set(db.doc(`vendor_wallets/${p.vendorId}`),
         { availableBalance: FieldValue.increment(p.amountNgn), updatedAt: nowMs() }, { merge: true });
+      outcome = { kind: 'failed', vendorId: p.vendorId, amountNgn: p.amountNgn };
     }
   });
+  // Outside the transaction (so a retried attempt can never double-send this): the Seller Dashboard
+  // only shows the new status live if the seller happens to have it open right now, so a failed or
+  // reversed transfer - exactly the kind of silent background change someone needs to be told about -
+  // must also reach them as a push notification, the same way a buyer is already told about a refund.
+  if (outcome && outcome.kind === 'paid') {
+    notifyUser(outcome.vendorId, { title: 'Withdrawal sent', body: `${naira0(outcome.netNgn || outcome.amountNgn)} has been sent to your bank account.`, extra: { type: 'payout' } });
+  } else if (outcome && (outcome.kind === 'failed' || outcome.kind === 'reversed')) {
+    notifyUser(outcome.vendorId, { title: 'Withdrawal did not go through', body: `${naira0(outcome.amountNgn)} could not be sent to your bank. It has been returned to your Salog wallet balance.`, extra: { type: 'payout' } });
+  }
 }
 
 async function refundOneOrder(oRef, success) {
@@ -2169,6 +2185,12 @@ app.post('/api/orders/:id/accept', strictLimit, auth, async (req, res) => {
         quantity: keep.reduce((s, it) => s + it.quantity, 0),
         subtotalNgn: newSubtotal, deliveryFeeNgn: newDelivery, escrowFeeNgn: newEscrow,
         totalNgn: newSubtotal + newDelivery + newEscrow,
+        // Durable the moment this transaction commits, before the Paystack call below ever runs:
+        // unlike a full cancel (escrowStatus -> REFUND_PENDING, already retried by
+        // retryPendingRefunds), this order carries on for its kept items, so there is no other
+        // record anywhere that this smaller amount is still owed back. Cleared once actually paid
+        // out; retryPendingItemRefunds() keeps trying for as long as it isn't.
+        pendingItemRefundKobo: refundKobo, pendingItemRefundAt: t,
       });
       timelineEntry(tx, req.params.id, {
         status: 'ACCEPTED', escrowStatus: 'LOCKED', title: 'Seller accepted the order',
@@ -2182,7 +2204,17 @@ app.post('/api/orders/:id/accept', strictLimit, auth, async (req, res) => {
   if (result.refundKobo > 0) {
     const r = await paystack('POST', '/refund', { transaction: payRef, amount: result.refundKobo });
     result.refunded = r.ok;
-    if (!r.ok) console.error('order accept: refund for removed item(s) failed', req.params.id, result.refundKobo);
+    if (r.ok) {
+      // Only the partial-keep branch ever sets this; clearing it here on the cancelled branch is a
+      // harmless no-op (escrowStatus/REFUND_PENDING, set inside the transaction above, is already
+      // that branch's own durable record, retried by the separate, pre-existing retryPendingRefunds).
+      try { await oRef.update({ pendingItemRefundKobo: 0 }); } catch (_) {}
+    } else {
+      // Not lost: for the partial-keep branch, pendingItemRefundKobo was already written inside the
+      // transaction above (before this call ever ran), and retryPendingItemRefunds() - in the same
+      // 10-minute sweep as every other money safety-net job - keeps trying until it is paid out.
+      console.error('order accept: refund for removed item(s) failed - will retry', req.params.id, result.refundKobo);
+    }
   }
 
   if (result.alreadyAccepted) return res.json(result);   // a harmless retry: no new notification to send
@@ -2192,10 +2224,12 @@ app.post('/api/orders/:id/accept', strictLimit, auth, async (req, res) => {
   if (result.cancelled) {
     notifyUser(o.buyerId, { title: 'Order cancelled', body: `${result.title || 'Your order'} could not be fulfilled. A full refund has been requested.`, orderId: req.params.id, status: 'CANCELLED', escrowStatus: 'REFUND_PENDING', productTitle: result.title });
   } else {
+    // "have been refunded" only once that is actually true (result.refunded) - same principle as
+    // the checkout-stage refund above: never tell the buyer money is back before it really is.
     notifyUser(o.buyerId, {
       title: 'Order accepted',
       body: result.removedCount
-        ? `${result.title} was accepted. ${result.removedCount} item${result.removedCount === 1 ? '' : 's'} were not available and have been refunded.`
+        ? `${result.title} was accepted. ${result.removedCount} item${result.removedCount === 1 ? '' : 's'} were not available - ${result.refunded ? 'that part of your payment has been refunded.' : 'a refund for that part of your payment is being processed.'}`
         : `${result.title} was accepted and will be shipped soon.`,
       orderId: req.params.id, status: 'ACCEPTED', escrowStatus: 'LOCKED', productTitle: result.title,
     });
@@ -2314,6 +2348,24 @@ async function retryPendingRefunds() {
   }
 }
 
+// Orders where accept-with-removal's own immediate Paystack call (POST /api/orders/:id/accept)
+// failed: unlike a full cancel (escrowStatus -> REFUND_PENDING, handled above), this order is still
+// ACCEPTED and going ahead for whatever was kept, so this is the only record anywhere that a
+// smaller, partial amount is still owed back for the item(s) that were not available.
+async function retryPendingItemRefunds() {
+  const snap = await db.collection('orders').where('pendingItemRefundKobo', '>', 0).limit(20).get();
+  for (const d of snap.docs) {
+    const o = d.data();
+    if (!o.paystackReference || (o.pendingItemRefundAttempts || 0) >= 10) continue;
+    if (nowMs() - (o.pendingItemRefundAt || 0) < 10 * MIN) continue;
+    try {
+      await d.ref.update({ pendingItemRefundAttempts: FieldValue.increment(1), pendingItemRefundAt: nowMs() });
+      const r = await paystack('POST', '/refund', { transaction: o.paystackReference, amount: o.pendingItemRefundKobo });
+      if (r.ok) await d.ref.update({ pendingItemRefundKobo: 0 });
+    } catch (e) { console.warn('auto item-refund', d.id, e.message); }
+  }
+}
+
 // Read a whole (equality-filtered) query in pages of 100, up to 1000 docs, so no order is starved by a fixed limit.
 async function allDocs(q, max = 1000) {
   const out = [];
@@ -2362,7 +2414,7 @@ async function sweepEscrow() {
         try { await holdForAdminReview(d.id); } catch (e) { console.warn('review-hold', d.id, e.message); }
       }
     }
-    for (const job of [reconcileCheckouts, reconcilePayouts, retryPendingRefunds, reconcileVerifications]) {
+    for (const job of [reconcileCheckouts, reconcilePayouts, retryPendingRefunds, retryPendingItemRefunds, reconcileVerifications]) {
       try { await job(); } catch (e) { console.warn('safety job', job.name, e.message); }
     }
   } finally { sweeping = false; lastSweep = nowMs(); }
