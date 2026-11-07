@@ -95,11 +95,16 @@ object OwnershipUtils {
     }
 
     /**
-     * Verifies if the active user is authorized to delete or edit a comment.
+     * Verifies if the active user is authorized to delete or edit a comment: either they wrote it
+     * themselves, or they can manage the post it is on - its own author, or, for a post made "as a
+     * Page" (postAuthorId is then that Page's id, never a real uid - see isPostOwner above), an
+     * owner/admin/editor of that Page. Pass the same managedPageIds set used with isPostOwner for
+     * the post itself; omitting it keeps the old, Page-unaware behaviour.
      */
-    fun isCommentManageable(commentAuthorId: String?, postAuthorId: String?, localUser: User? = null): Boolean {
+    fun isCommentManageable(commentAuthorId: String?, postAuthorId: String?, localUser: User? = null, managedPageIds: Set<String> = emptySet()): Boolean {
         val currentUid = resolveCurrentUid(localUser)
         if (currentUid.isBlank()) return false
-        return isStrictOwner(currentUid, commentAuthorId) || isStrictOwner(currentUid, postAuthorId)
+        return isStrictOwner(currentUid, commentAuthorId) || isStrictOwner(currentUid, postAuthorId) ||
+            (!postAuthorId.isNullOrBlank() && postAuthorId in managedPageIds)
     }
 }

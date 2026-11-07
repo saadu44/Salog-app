@@ -352,7 +352,17 @@ fun CommentsSheet(
     val post by repository.getPostById(postId).collectAsState(initial = null)
     val currentUser by repository.currentUser.collectAsState(initial = null)
     val myId = OwnershipUtils.resolveCurrentUid(currentUser)
-    val isPostOwner = post?.let { OwnershipUtils.isStrictOwner(myId, it.authorId) } == true
+    // Same managedPageIds pattern as HomeScreen/PostDetailScreen/VideosScreen, computed here too
+    // (rather than threaded in as a parameter) so every one of this sheet's three call sites gets
+    // the fix for free. Without it, a post made "as a Page" (authorId is then the Page's id, never
+    // a real uid) meant isStrictOwner(myId, it.authorId) could never be true for that Page's own
+    // owner/admin/editor - so "Delete" never appeared on anyone else's comment there, even though
+    // the server (functions/index.js's /api/comments/delete) already allows exactly that moderation.
+    val managedPageIds by produceState(emptySet<String>(), myId) {
+        value = if (myId.isBlank()) emptySet()
+                else try { com.example.data.pages.PageService.managedPageIds(myId).toSet() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Throwable) { emptySet() }
+    }
+    val isPostOwner = post?.let { OwnershipUtils.isPostOwner(it, currentUser, managedPageIds) } == true
 
     // Whichever Page (if any) this phone is currently "acting as" - see ActiveIdentityStore. Shown in
     // the composer so it's clear up front, and read by sendCommentFrom -> repository.addComment.
