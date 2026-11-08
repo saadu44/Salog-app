@@ -191,11 +191,24 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
                     _uiState.value = AuthUiState.Error("The username @$cleanUsername is already taken. Please choose another.")
                     return@launch
                 }
+
+                // The account itself is created on the server (Admin SDK), not here on the phone - that
+                // is the only way an admin's "pause new accounts" switch can really stop a signup, on
+                // ANY build of the app, since the server decides before any account exists at all. See
+                // SalogRepository.serverSignUp().
+                val serverResult = repository.serverSignUp(trimmedName, cleanUsername, trimmedEmail, password)
+                if (serverResult.isFailure) {
+                    _uiState.value = AuthUiState.Error(serverResult.exceptionOrNull()?.message ?: "Registration failed. Please try again.")
+                    return@launch
+                }
+
                 val authInstance = getFirebaseAuth()
                     ?: throw IllegalStateException("Sign-in service is temporarily unavailable. Please retry.")
 
+                // The server already created the account above - sign in to it with the same credentials
+                // the person just typed, instead of creating a second one.
                 val authResult = withTimeout(NETWORK_TIMEOUT_MS) {
-                    authInstance.createUserWithEmailAndPassword(trimmedEmail, password).await()
+                    authInstance.signInWithEmailAndPassword(trimmedEmail, password).await()
                 }
 
                 val firebaseUser = authResult.user

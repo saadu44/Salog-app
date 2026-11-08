@@ -14,6 +14,8 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.data.repository.SalogRepository
 import com.example.ui.MainApp
 import com.example.ui.SalogScreen
+import com.example.ui.UpdateRequiredScreen
+import com.example.ui.installedVersionCode
 import com.example.ui.theme.ColorTheme
 
 enum class AuthScreen {
@@ -39,6 +41,18 @@ fun AuthWrapper(
     onToggleTheme: () -> Unit = {},
     authViewModel: AuthViewModel = viewModel()
 ) {
+    // Same remote "minimum version" gate as MainApp below, but checked here too: MainApp's copy only
+    // ever ran AFTER a successful login, so a phone on a too-old build could still reach Login/SignUp
+    // and create a brand new account even while far below the required version. Admins who need every
+    // old build stopped, not just updated ones, raise this alongside new_signups_paused.
+    val gateConfig by repository.homeConfig.collectAsState()
+    val gateContext = androidx.compose.ui.platform.LocalContext.current
+    val installedVersion = remember { installedVersionCode(gateContext) }
+    if (gateConfig.minVersionCode > installedVersion) {
+        UpdateRequiredScreen(message = gateConfig.updateMessage, updateUrl = gateConfig.updateUrl)
+        return
+    }
+
     val uiState by authViewModel.uiState.collectAsState()
     var currentAuthScreen by remember { mutableStateOf(AuthScreen.LOGIN) }
 

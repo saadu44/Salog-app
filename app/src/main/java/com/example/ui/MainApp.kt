@@ -1042,14 +1042,16 @@ fun MaintenanceBanner(
 }
 
 
-/** The version number of this installed build (CI numbers each build higher than the last). */
-private fun installedVersionCode(context: android.content.Context): Long = try {
+/** The version number of this installed build (CI numbers each build higher than the last). Not
+ *  private: AuthWrapper reuses this to gate the Login/SignUp screens with the same check below. */
+fun installedVersionCode(context: android.content.Context): Long = try {
     val info = context.packageManager.getPackageInfo(context.packageName, 0)
     if (android.os.Build.VERSION.SDK_INT >= 28) info.longVersionCode else @Suppress("DEPRECATION") info.versionCode.toLong()
 } catch (_: Throwable) { Long.MAX_VALUE }   // if we cannot tell, never block the person
 
+// Not private: AuthWrapper shows this same screen for the signed-out Login/SignUp screens too.
 @Composable
-private fun UpdateRequiredScreen(message: String, updateUrl: String) {
+fun UpdateRequiredScreen(message: String, updateUrl: String) {
     val context = androidx.compose.ui.platform.LocalContext.current
     Surface(modifier = Modifier.fillMaxSize(), color = Color.White) {
         Column(

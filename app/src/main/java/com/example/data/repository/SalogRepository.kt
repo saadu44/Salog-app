@@ -130,6 +130,38 @@ class SalogRepository(context: Context) {
         } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
     }
 
+    /** Creates the account on the server (Admin SDK) instead of calling Firebase Auth directly from the
+     *  phone - the only way an admin's "pause new accounts" switch can actually stop a signup no matter
+     *  which build of the app is asking, since the server decides before any account exists at all. No
+     *  Firebase session exists yet at this point, so (like isUsernameAvailable above) this cannot go
+     *  through callRenderBackend, which requires one. On success the caller signs in with the same
+     *  email/password right after; everything past that point (verification email, saving the chosen
+     *  name/username) is unchanged. */
+    suspend fun serverSignUp(fullName: String, username: String, email: String, password: String): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            try {
+                val body = JSONObject().put("fullName", fullName).put("username", username).put("email", email).put("password", password)
+                val conn = (URL("$backendBaseUrl/api/auth/signup").openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    setRequestProperty("Content-Type", "application/json")
+                    connectTimeout = 20000; readTimeout = 45000
+                    doOutput = true
+                }
+                try {
+                    conn.outputStream.use { os -> os.write(body.toString().toByteArray(Charsets.UTF_8)) }
+                    val code = conn.responseCode
+                    if (code in 200..299) {
+                        Result.success(Unit)
+                    } else {
+                        val errText = conn.errorStream?.bufferedReader()?.use(BufferedReader::readText)
+                        val errJson = errText?.let { runCatching { JSONObject(it) }.getOrNull() }
+                        val errorMsg = errJson?.optString("error")?.takeIf { it.isNotBlank() } ?: "Registration failed. Please try again."
+                        Result.failure(IllegalStateException(errorMsg))
+                    }
+                } finally { conn.disconnect() }
+            } catch (e: CancellationException) { throw e } catch (e: Exception) { Result.failure(friendlyNetworkError(e)) }
+        }
+
     /** Shared by warmUpBackend() and refreshPaystackPublicKeyQuick(): reads paystackPublicKey out of an
      *  already-successful /api/config response body and, if it looks real, applies it and caches it for
      *  the next cold start. */

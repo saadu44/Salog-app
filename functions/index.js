@@ -1357,6 +1357,41 @@ app.post('/api/username/claim', strictLimit, auth, async (req, res) => {
   } catch (e) { console.error('username claim', e.message); fail(res, 500, 'Could not save the username. Please try again.'); }
 });
 
+// The only place a Firebase Auth account can be created from the app. No session exists yet at
+// signup, so - like /api/username/available above - this cannot require auth; a tight per-IP limit
+// takes the place of that. The server decides whether new signups are paused BEFORE anything is
+// created (see isNewSignupsPaused() near the other emergency brakes), then creates the real account
+// itself via the Admin SDK. The client then simply signs in with the same email/password it just
+// submitted - everything after that (verification email, saving the chosen name/username) is
+// unchanged. This is the fix for new_signups_paused only ever having stopped the PROFILE document
+// from saving, not the Auth account itself, which used to get created regardless of the pause.
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const signupLimit = rateLimit({ windowMs: 60_000, limit: dynLimit(5), standardHeaders: true, legacyHeaders: false, keyGenerator: userKey });
+app.post('/api/auth/signup', signupLimit, async (req, res) => {
+  try {
+    if (await isNewSignupsPaused()) return fail(res, 503, 'New accounts are briefly paused. Please try again later.');
+    const fullName = clip(req.body.fullName, 100).trim();
+    const username = cleanUsername(req.body.username);
+    const email = clip(req.body.email, 200).trim().toLowerCase();
+    const password = String(req.body.password || '');
+    if (!fullName) return fail(res, 400, 'Please enter your full name.');
+    if (!usernameOk(username)) return fail(res, 400, 'Username must be 3 to 20 letters, numbers, _ or . (no spaces)');
+    if (!EMAIL_RE.test(email)) return fail(res, 400, 'Please enter a valid email address.');
+    if (password.length < 8) return fail(res, 400, 'Password must be at least 8 characters long.');
+    if ((await db.doc(`usernames/${username}`).get()).exists) return fail(res, 409, 'The username @' + username + ' is already taken. Please choose another.');
+    try {
+      const user = await getAuth().createUser({ email, password, displayName: fullName });
+      res.json({ ok: true, uid: user.uid });
+    } catch (e) {
+      const code = e && e.code;
+      if (code === 'auth/email-already-exists') return fail(res, 409, 'This email already has an account. Log in instead, or use Forgot password.');
+      if (code === 'auth/invalid-password') return fail(res, 400, 'That password is too easy to guess. Use at least 8 characters with letters and numbers.');
+      if (code === 'auth/invalid-email') return fail(res, 400, 'Please enter a valid email address.');
+      throw e;
+    }
+  } catch (e) { console.error('signup', e.message); fail(res, 500, 'Registration failed. Please try again.'); }
+});
+
 // ---------------------------------------------------------------
 // PERSONAL FEED: the server looks at recent posts/products and returns the ids that fit THIS person best.
 // The phone only holds a few posts; the server sees many more, so people get matches they would otherwise never load.
@@ -3125,6 +3160,7 @@ app.post('/api/admin/app-controls', adminLimit, adminAuth, adminAudit, async (re
     if (change.uploads_paused !== undefined) uploadsCache.at = 0;   // next upload-url call re-reads instead of trusting the 15s-old cache
     if (change.pages_creation_paused !== undefined) pagesCreationCache.at = 0;   // next page-create call re-reads instead of trusting the 15s-old cache
     if (change.push_paused !== undefined) pushPausedCache.at = 0;   // next notification re-reads instead of trusting the 15s-old cache
+    if (change.new_signups_paused !== undefined) newSignupsPausedCache.at = 0;   // next signup re-reads instead of trusting the 15s-old cache
     if (change.strict_rate_limits !== undefined) strictLimitsCache.at = 0;   // next request re-reads instead of trusting the 15s-old cache
     if (change.blocked_ips_text !== undefined) blockedIpsCache.at = 0;   // next request re-reads instead of trusting the 15s-old cache
     res.json({ ok: true, controls: readControls({ ...(await ref.get()).data() }) });
@@ -3197,6 +3233,22 @@ async function isPushPaused() {
     pushPausedCache = { at: Date.now(), v: d.push_paused === true };
   } catch (e) { console.warn('push-paused check failed, using last known value:', e.message); pushPausedCache.at = Date.now() - 10_000; }
   return pushPausedCache.v;
+}
+
+// Emergency brake on new accounts. This is the ONLY place that actually matters for it: the Firebase
+// Auth account itself is created right here (see /api/auth/signup below), via the Admin SDK, before
+// anything is written to Firestore - so this check runs before any phone, old build or new, can get an
+// account at all. The matching firestore.rules newSignupsPaused() still guards users/{uid} directly as
+// a second layer, but that alone was never enough: the real account already existed by the time that
+// rule could run, so pausing used to stop the PROFILE being saved without stopping the SIGNUP itself.
+let newSignupsPausedCache = { at: 0, v: false };
+async function isNewSignupsPaused() {
+  if (Date.now() - newSignupsPausedCache.at < 15_000) return newSignupsPausedCache.v;
+  try {
+    const d = (await db.doc('app_settings/home_config').get()).data() || {};
+    newSignupsPausedCache = { at: Date.now(), v: d.new_signups_paused === true };
+  } catch (e) { console.warn('new-signups-paused check failed, using last known value:', e.message); newSignupsPausedCache.at = Date.now() - 10_000; }
+  return newSignupsPausedCache.v;
 }
 
 // Emergency brake for an abuse wave: roughly halves every per-minute limit below marked with
