@@ -883,7 +883,7 @@ private fun GroupVideoDialog(url: String, onDismiss: () -> Unit) {
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun GroupCommentsDialog(group: GroupInfo, post: GroupPost, myUid: String, author: GroupAuthor?, canWrite: Boolean, isAdmin: Boolean, blocked: Set<String>, onDismiss: () -> Unit) {
     val scope = rememberCoroutineScope()
