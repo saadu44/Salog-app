@@ -260,6 +260,8 @@ const svg=k=>{const s=document.createElementNS('http://www.w3.org/2000/svg','svg
 const TITLES={home:'Home',disputes:'Disputes',support:'Support',orders:'Orders',users:'Users',more:'More',reports:'Reports',content:'Content',payouts:'Payouts',groups:'Groups',controls:'App controls',settings:'Fees and limits',logs:'Activity log'};
 const PRIMARY=['home','disputes','support','orders'];
 const SECONDARY=['users','reports','content','payouts','groups','controls','settings','logs'];
+// Groups SECONDARY items by what they actually do, so "More" (mobile) and the sidebar (desktop) both show labeled sections instead of one flat list.
+const MORE_GROUPS=[['Moderation',['users','reports','content','groups']],['Money',['payouts','settings']],['System',['controls','logs']]];
 let cur='home', sub='OPEN', ssub='OPEN', badges={disputes:0,reports:0,support:0};
 function navBtn(k,label){
   const n=badges[k]; const active=k===cur||(k==='more'&&SECONDARY.includes(cur));
@@ -268,7 +270,9 @@ function navBtn(k,label){
 function drawNav(){
   $('bottom').replaceChildren(...PRIMARY.map(k=>navBtn(k,TITLES[k])),navBtn('more','More'));
   $('side').replaceChildren(el('div',{class:'brandmark'},el('i'),'Salog Admin'),
-    ...[...PRIMARY,...SECONDARY].map(k=>navBtn(k,TITLES[k])),el('div',{class:'grow'}),
+    ...PRIMARY.map(k=>navBtn(k,TITLES[k])),
+    ...MORE_GROUPS.flatMap(([name,keys])=>[el('div',{class:'sec'},name),...keys.map(k=>navBtn(k,TITLES[k]))]),
+    el('div',{class:'grow'}),
     el('button',{onclick:()=>auth.signOut()},'Sign out'));
   $('title').textContent=TITLES[cur];
 }
@@ -300,8 +304,9 @@ const pill=(t,c)=>el('span',{class:'pill '+(c===undefined?tone(t):c)},String(t||
 // ---------- More ----------
 function viewMore(){
   const desc={users:'Find a person, see their activity, ban if needed',reports:'Posts and group content people reported',content:'Delete posts and products, approve tick requests, delete pages',payouts:'Withdrawal requests, especially any stuck waiting on Paystack',groups:'Browse every group, see who made it, remove one if needed',controls:'Tabs, banner, updates, list sizes, videos, database reads',settings:'Fees, order and withdrawal limits',logs:'What admins did, newest first'};
+  const row=k=>el('button',{class:'list-row',onclick:()=>go(k)},el('span',null,TITLES[k],el('div',{class:'k',style:'font-weight:400'},desc[k])),k==='reports'&&badges.reports?el('span',{class:'badge'},badges.reports):'');
   box().replaceChildren(
-    ...SECONDARY.map(k=>el('button',{class:'list-row',onclick:()=>go(k)},el('span',null,TITLES[k],el('div',{class:'k',style:'font-weight:400'},desc[k])),k==='reports'&&badges.reports?el('span',{class:'badge'},badges.reports):'')),
+    ...MORE_GROUPS.flatMap(([name,keys])=>[el('div',{class:'sec'},name),...keys.map(row)]),
     el('div',{class:'row'},el('button',{class:'ghost',onclick:()=>auth.signOut()},'Sign out')));
 }
 
