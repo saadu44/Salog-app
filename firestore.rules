@@ -124,9 +124,19 @@ service cloud.firestore {
     // extra get(). Deliberately only used below for product create/update, never for delete (the
     // team may still take a listing down) and never for orders (an order already paid for must
     // still be shippable, so a buyer who paid before the ban is never left stranded in escrow).
+    // Also checks sellingDisabled (the LIGHTER tier, not a full ban) on both the page's owner and
+    // the acting team member themselves. Before this, "stop this person selling" did nothing for
+    // anyone who also ran a Page: a disabled owner's page could still be restocked by their own
+    // still-enabled team (only ownerBanned was checked here, never the owner's own sellingDisabled),
+    // and a disabled team member could list through ANY Page they admin even when their own personal
+    // listing was correctly blocked - the comments below at product update already assumed this
+    // function covered that second case ("that one lives in isPageSellingAllowed above"); it never
+    // actually did until now.
     function isPageSellingAllowed(pageId) {
       return isPageOwnerOrAdmin(pageId)
-        && get(/databases/$(database)/documents/pages/$(pageId)).data.get('ownerBanned', false) != true;
+        && get(/databases/$(database)/documents/pages/$(pageId)).data.get('ownerBanned', false) != true
+        && !isSellingDisabled(get(/databases/$(database)/documents/pages/$(pageId)).data.ownerId)
+        && !isSellingDisabled(request.auth.uid);
     }
     // get(key, default) on a data map only falls back to `default` when the key is ABSENT - if
     // the key is present with value null (which the Firestore client SDK writes verbatim for a
@@ -500,6 +510,11 @@ service cloud.firestore {
         && request.resource.data.get('pageId', '') is string
         && request.resource.data.pageId.size() > 0
         && exists(/databases/$(database)/documents/pages/$(request.resource.data.pageId))
+        // Mirrors blockedBy() on conversations/{conversationId} above - without this, a visitor the
+        // Page's owner specifically blocked could still reach them by opening a conversation with
+        // their Page instead of messaging them directly. Anchored on the owner (not any one team
+        // member) since the whole team shares one inbox, same anchor as isPageSellingAllowed.
+        && !blockedBy(get(/databases/$(database)/documents/pages/$(request.resource.data.pageId)).data.ownerId)
         && pgConvId == 'pgconv_' + request.resource.data.pageId + '_' + request.auth.uid
         && request.resource.data.get('unreadForPage', 0) == 0
         && request.resource.data.get('unreadForVisitor', 0) == 0
@@ -518,6 +533,9 @@ service cloud.firestore {
       match /messages/{messageId} {
         allow read: if isPageConvMember(pgConvId);
         allow create: if isPageConvMember(pgConvId)
+          // Mirrors the create check above - a message is also how the thread could otherwise keep
+          // going after a block, same reasoning as messages/{messageId} under conversations above.
+          && !blockedBy(get(/databases/$(database)/documents/pages/$(pageConvPageId(pgConvId))).data.ownerId)
           && request.resource.data.senderId == request.auth.uid
           && request.resource.data.get('messageText', '') is string
           && request.resource.data.get('messageText', '').size() <= 5000
