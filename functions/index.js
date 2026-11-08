@@ -190,6 +190,7 @@ const tokenDocId = (token) => crypto.createHash('sha256').update(String(token)).
 async function notifyUser(uid, { title, body, orderId = '', status = '', orderNumber = '', productTitle = '', escrowStatus = '', extra = {} }) {
   try {
     if (!uid) return;
+    if (await isPushPaused()) return;
     const snap = await db.collection('device_tokens').where('uid', '==', uid).limit(5).get();
     for (const d of snap.docs) {
       const token = d.data().token;
@@ -3072,13 +3073,13 @@ app.post('/api/admin/links', adminLimit, adminAuth, adminAudit, async (req, res)
 });
 
 // App controls (app_settings/home_config): which tabs show, maintenance, banner, forced update, list sizes. Every phone follows live.
-const CONTROL_BOOLS = ['nuna_kasuwa', 'nuna_videos', 'nuna_chat', 'nuna_profile', 'nuna_create_post', 'nuna_groups', 'maintenance_mode', 'uploads_paused', 'groups_creation_paused'];
+const CONTROL_BOOLS = ['nuna_kasuwa', 'nuna_videos', 'nuna_chat', 'nuna_profile', 'nuna_create_post', 'nuna_groups', 'maintenance_mode', 'uploads_paused', 'groups_creation_paused', 'pages_creation_paused', 'push_paused'];
 const CONTROL_NUMS = { min_version_code: [0, 1_000_000], product_limit: [20, 500], group_feed_per_group: [1, 12], feed_page_size: [10, 50], groups_list_limit: [50, 400] };
 const LEGACY_BOOL = { nuna_kasuwa: 'show_marketplace', nuna_videos: 'show_videos', nuna_chat: 'show_chat', nuna_profile: 'show_profile', nuna_create_post: 'show_create_post' };
 // These three default to OFF (false) the first time they are ever read - same idea as maintenance_mode
 // already had: a brand new Firestore field is absent on every install that predates it, and "absent"
 // must mean "nothing is paused", never "everyone just lost a feature with no admin action behind it".
-const CONTROL_DEFAULT_FALSE = new Set(['maintenance_mode', 'uploads_paused', 'groups_creation_paused']);
+const CONTROL_DEFAULT_FALSE = new Set(['maintenance_mode', 'uploads_paused', 'groups_creation_paused', 'pages_creation_paused', 'push_paused']);
 const readControls = (d) => {
   const out = {};
   for (const k of CONTROL_BOOLS) out[k] = typeof d[k] === 'boolean' ? d[k] : (LEGACY_BOOL[k] && typeof d[LEGACY_BOOL[k]] === 'boolean' ? d[LEGACY_BOOL[k]] : !CONTROL_DEFAULT_FALSE.has(k));
@@ -3119,6 +3120,8 @@ app.post('/api/admin/app-controls', adminLimit, adminAuth, adminAudit, async (re
       note: clip(JSON.stringify({ from: Object.fromEntries(Object.keys(change).map((k) => [k, cur[k]])), to: change }), 300), at: nowMs(), ip: req.ip || null });
     if (change.maintenance_mode !== undefined) maintCache.at = 0;   // next checkout/payout call re-reads instead of trusting the 15s-old cache
     if (change.uploads_paused !== undefined) uploadsCache.at = 0;   // next upload-url call re-reads instead of trusting the 15s-old cache
+    if (change.pages_creation_paused !== undefined) pagesCreationCache.at = 0;   // next page-create call re-reads instead of trusting the 15s-old cache
+    if (change.push_paused !== undefined) pushPausedCache.at = 0;   // next notification re-reads instead of trusting the 15s-old cache
     res.json({ ok: true, controls: readControls({ ...(await ref.get()).data() }) });
   } catch (e) { console.error('app-controls save', e.message); fail(res, 500, 'failed'); }
 });
@@ -3158,6 +3161,37 @@ async function isUploadsPaused() {
 async function blockDuringUploadsPaused(req, res, next) {
   if (await isUploadsPaused()) return fail(res, 503, 'Uploads are briefly paused. Please try again in a few minutes.');
   next();
+}
+
+// Emergency brake on new Pages, mirroring groups_creation_paused above: Pages and Groups share one
+// UI section (nuna_groups), but only new GROUPS had a pause lever until now - new Pages had none.
+// Only new Page creation is refused; existing Pages (posting, team, chat, products) keep working.
+let pagesCreationCache = { at: 0, v: false };
+async function isPagesCreationPaused() {
+  if (Date.now() - pagesCreationCache.at < 15_000) return pagesCreationCache.v;
+  try {
+    const d = (await db.doc('app_settings/home_config').get()).data() || {};
+    pagesCreationCache = { at: Date.now(), v: d.pages_creation_paused === true };
+  } catch (e) { console.warn('pages-creation-paused check failed, using last known value:', e.message); pagesCreationCache.at = Date.now() - 10_000; }
+  return pagesCreationCache.v;
+}
+async function blockDuringPagesCreationPaused(req, res, next) {
+  if (await isPagesCreationPaused()) return fail(res, 503, 'Creating a new Page is briefly paused. Please try again in a few minutes.');
+  next();
+}
+
+// Emergency brake on push notifications: if FCM misbehaves, a bad payload is spamming devices, or
+// push costs spike, this stops every outgoing notification (order updates, chat, social) without a
+// deploy. Checked once inside notifyUser() below, so every call site is covered automatically.
+// Orders, chat and posts themselves keep working - people just stop being pinged about it.
+let pushPausedCache = { at: 0, v: false };
+async function isPushPaused() {
+  if (Date.now() - pushPausedCache.at < 15_000) return pushPausedCache.v;
+  try {
+    const d = (await db.doc('app_settings/home_config').get()).data() || {};
+    pushPausedCache = { at: Date.now(), v: d.push_paused === true };
+  } catch (e) { console.warn('push-paused check failed, using last known value:', e.message); pushPausedCache.at = Date.now() - 10_000; }
+  return pushPausedCache.v;
 }
 
 // Admin: one click proves R2 works end to end (upload a tiny file, read it from the public address, delete it).
@@ -3797,7 +3831,7 @@ const pageLimit = rateLimit({ windowMs: 60_000, limit: 20, standardHeaders: true
 // Creating a page goes through the server so it can enforce what the database rules cannot:
 // a limit per person, reserved names (nobody poses as Salog), and a handle that is really unique.
 const RESERVED_HANDLES = new Set(['salog', 'admin', 'administrator', 'support', 'help', 'official', 'moderator', 'staff', 'team', 'security', 'billing', 'payments', 'paystack', 'root', 'system']);
-app.post('/api/pages/create', strictLimit, auth, async (req, res) => {
+app.post('/api/pages/create', strictLimit, blockDuringPagesCreationPaused, auth, async (req, res) => {
   try {
     const b = req.body || {};
     const name = clip(b.name, 60), handle = clip(b.handle, 40).toLowerCase().replace(/^@/, '');

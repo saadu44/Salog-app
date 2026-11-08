@@ -814,8 +814,8 @@ async function viewControls(){
     const save=el('button',{class:'pri',onclick:async()=>{
       const body={}; for(const k in ctl){ body[k]=ctl[k].type==='checkbox'?ctl[k].checked:ctl[k].value.trim(); }
       const sbody={}; for(const k in inputs) sbody[k]=inputs[k].value.trim();
-      const risky=body.maintenance_mode||Number(body.min_version_code)>0||body.uploads_paused||body.groups_creation_paused;
-      if(!await ask({title:'Save app controls?',text:risky?'One of these pauses something for everyone (checkout/withdrawals, uploads, new groups, or forces an update) until you switch it back off. Continue?':'Phones follow these within seconds.',ok:'Save'}))return;
+      const risky=body.maintenance_mode||Number(body.min_version_code)>0||body.uploads_paused||body.groups_creation_paused||body.pages_creation_paused||body.push_paused;
+      if(!await ask({title:'Save app controls?',text:risky?'One of these pauses something for everyone (checkout/withdrawals, uploads, new groups, new Pages, push notifications, or forces an update) until you switch it back off. Continue?':'Phones follow these within seconds.',ok:'Save'}))return;
       act(async()=>{ await call('/api/admin/app-controls',body); await call('/api/admin/settings',sbody); },'Saved');
     }},'Save');
     box().replaceChildren(
@@ -825,10 +825,12 @@ async function viewControls(){
         el('div',{class:'field-grid'},
           sw('uploads_paused','Pause new uploads','Stops new photo, video and voice uploads right away. Anything already uploaded, and everything else in the app, keeps working.'),
           sw('nuna_groups','Show Groups & Pages','Turn off to hide the whole Groups/Pages area from everyone right away. Existing groups, posts, chats and Pages are untouched in the database - people just cannot open that part of the app while this is off.'),
-          sw('groups_creation_paused','Pause new groups','Stops anyone from creating a new group right away. Existing groups keep working as normal.'))),
+          sw('groups_creation_paused','Pause new groups','Stops anyone from creating a new group right away. Existing groups keep working as normal.'),
+          sw('pages_creation_paused','Pause new Pages','Stops anyone from creating a new Page right away. Existing Pages keep posting, selling and chatting as normal.'),
+          sw('push_paused','Pause push notifications','Stops every push notification (orders, chat, social) right away. Nothing is lost - people just stop being pinged about it until this is off.'))),
       el('div',{class:'card'},el('h2',null,'Tabs and messages'),
         el('div',{class:'field-grid'},
-          sw('nuna_kasuwa','Show Marketplace tab'),sw('nuna_videos','Show Videos tab'),sw('nuna_chat','Show Chat'),sw('nuna_profile','Show Profile'),sw('nuna_create_post','Show Create post'),
+          sw('nuna_kasuwa','Show Marketplace tab'),sw('nuna_videos','Show Videos tab'),sw('nuna_chat','Show Chat','Also stops anyone starting a brand new conversation while off. Conversations already open keep working.'),sw('nuna_profile','Show Profile'),sw('nuna_create_post','Show Create post','Also stops new posts (including Page posts) from being saved while off, not just the button.'),
           sw('maintenance_mode','Maintenance mode','Shows a banner in the app AND stops new checkout and withdrawals on the server right away. Browsing, messaging and admin keep working, and orders already paid for are unaffected. Use only when needed.'),
           tx('banner_text','Banner message','Shown at the top of the app. Leave empty for none.'))),
       el('div',{class:'card'},el('h2',null,'App updates'),
