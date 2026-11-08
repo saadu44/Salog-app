@@ -189,10 +189,15 @@ service cloud.firestore {
         && request.resource.data.get('followersCount', 0) == 0
         && request.resource.data.get('banned', false) == false
         && request.resource.data.get('role', 'user') != 'admin'
-        && request.resource.data.get('isAdmin', false) != true;
+        && request.resource.data.get('isAdmin', false) != true
+        // This doc is world-readable (allow read: if true above). Email and bank details belong
+        // only in users/{uid}/private/profile - the app already scrubs these on every write
+        // (SalogRepository.updateCurrentUser, ProfileScreen's save), this just makes it a rule.
+        && !request.resource.data.keys().hasAny(['email', 'bankName', 'accountNumber', 'accountName']);
       allow update: if
         (isUser(userId) && !changedKeys().hasAny(['isVerified', 'followersCount', 'role', 'isAdmin', 'banned', 'bannedAt', 'bannedReason', 'bannedBy',
-                                                    'sellingDisabled', 'sellingDisabledAt', 'sellingDisabledReason', 'sellingDisabledBy', 'sellingEnabledAt']))
+                                                    'sellingDisabled', 'sellingDisabledAt', 'sellingDisabledReason', 'sellingDisabledBy', 'sellingEnabledAt'])
+          && !request.resource.data.keys().hasAny(['email', 'bankName', 'accountNumber', 'accountName']))
         ||
         (isSignedIn() && userId != request.auth.uid && followBumpOk(userId));
       allow delete: if false;
