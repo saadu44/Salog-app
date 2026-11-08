@@ -162,8 +162,18 @@ fun OrderCenterScreen(
     }
 
     // Metrics (Updated to NGN)
-    val activeInEscrowNgn = remember(currentList) {
-        currentList.filter { isHeld(it.escrowStatus) }.sumOf { it.totalNgn }
+    // Same label, two different meanings - the raw totalNgn sum is only right for ONE of them:
+    // - Buyer tab ("Held safely"): the buyer's own full payment sitting in escrow, untouched -
+    //   correctly the gross totalNgn, since nothing has been split into the seller's share vs
+    //   Salog's escrow fee yet.
+    // - Seller tab ("Pending release"): how much the SELLER will actually receive once these
+    //   orders release - exactly like completedNgn below (and SellerDashboardScreen.kt's own,
+    //   identically-labelled "Pending Release" card, which already gets this right), that must
+    //   exclude Salog's escrow fee or it overstates what is really about to be paid out, the same
+    //   mismatch "Paid to you" had before being fixed.
+    val activeInEscrowNgn = remember(currentList, mainTab) {
+        currentList.filter { isHeld(it.escrowStatus) }
+            .sumOf { if (mainTab == "Buyer") it.totalNgn else it.totalNgn - it.escrowFeeNgn }
     }
     // "Paid to you" / "Paid to sellers" must mean money that actually reached the seller's wallet -
     // not the buyer's full payment. totalNgn also includes Salog's own escrow fee (the server's
