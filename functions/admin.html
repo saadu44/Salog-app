@@ -809,12 +809,18 @@ async function viewControls(){
     const save=el('button',{class:'pri',onclick:async()=>{
       const body={}; for(const k in ctl){ body[k]=ctl[k].type==='checkbox'?ctl[k].checked:ctl[k].value.trim(); }
       const sbody={}; for(const k in inputs) sbody[k]=inputs[k].value.trim();
-      const risky=body.maintenance_mode||Number(body.min_version_code)>0;
-      if(!await ask({title:'Save app controls?',text:risky?'Maintenance mode or a minimum version is set: some people may be blocked until they update or you switch it off. Continue?':'Phones follow these within seconds.',ok:'Save'}))return;
+      const risky=body.maintenance_mode||Number(body.min_version_code)>0||body.uploads_paused||body.groups_creation_paused;
+      if(!await ask({title:'Save app controls?',text:risky?'One of these pauses something for everyone (checkout/withdrawals, uploads, new groups, or forces an update) until you switch it back off. Continue?':'Phones follow these within seconds.',ok:'Save'}))return;
       act(async()=>{ await call('/api/admin/app-controls',body); await call('/api/admin/settings',sbody); },'Saved');
     }},'Save');
     box().replaceChildren(
       el('div',{class:'k',style:'margin:0 2px 10px'},'Changes reach every phone within seconds. No app update needed. Fees and withdrawal limits are in "Fees and limits".'),
+      el('div',{class:'card'},el('h2',null,'Emergency controls'),
+        el('div',{class:'k'},'Each of these pauses one thing for everyone, right away, until you switch it back off. Use only when you need to.'),
+        el('div',{class:'field-grid'},
+          sw('uploads_paused','Pause new uploads','Stops new photo, video and voice uploads right away. Anything already uploaded, and everything else in the app, keeps working.'),
+          sw('nuna_groups','Show Groups & Pages','Turn off to hide the whole Groups/Pages area from everyone right away. Existing groups, posts, chats and Pages are untouched in the database - people just cannot open that part of the app while this is off.'),
+          sw('groups_creation_paused','Pause new groups','Stops anyone from creating a new group right away. Existing groups keep working as normal.'))),
       el('div',{class:'card'},el('h2',null,'Tabs and messages'),
         el('div',{class:'field-grid'},
           sw('nuna_kasuwa','Show Marketplace tab'),sw('nuna_videos','Show Videos tab'),sw('nuna_chat','Show Chat'),sw('nuna_profile','Show Profile'),sw('nuna_create_post','Show Create post'),

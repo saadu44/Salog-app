@@ -740,27 +740,35 @@ fun MainApp(
                         }
 
                         SalogScreen.GROUPS_PAGES -> {
-                            GroupsPagesScreen(
-                                repository = repository,
-                                selectedPageIdToOpen = selectedPageId,
-                                groupIdToOpen = selectedGroupId,
-                                onNavigateToProduct = { prodId ->
-                                    selectedProductId = prodId
-                                    navigateTo(SalogScreen.PRODUCT_DETAIL)
-                                },
-                                onBack = { selectedGroupId = null; navigateBack() },
-                                onOpenPost = { postId ->
-                                    selectedPostId = postId
-                                    navigateTo(SalogScreen.POST_DETAIL)
-                                },
-                                onCreatePost = { navigateTo(SalogScreen.CREATE_POST) },
-                                onNavigateToChat = { convId ->
-                                    if (homeConfig.nunaChat) {
-                                        activeChatConversationId = convId
-                                        navigateTo(SalogScreen.CHAT)
+                            if (!homeConfig.nunaGroups) {
+                                // Admin emergency switch (app_settings/home_config -> nuna_groups): hides this
+                                // whole screen for everyone within seconds, no app update needed. Gated once
+                                // here rather than at every button that opens GROUPS_PAGES, so no entry point
+                                // can be missed - same approach as PersonalOnlyBlock below.
+                                FeatureTemporarilyUnavailableBlock(onBack = { selectedGroupId = null; navigateBack() })
+                            } else {
+                                GroupsPagesScreen(
+                                    repository = repository,
+                                    selectedPageIdToOpen = selectedPageId,
+                                    groupIdToOpen = selectedGroupId,
+                                    onNavigateToProduct = { prodId ->
+                                        selectedProductId = prodId
+                                        navigateTo(SalogScreen.PRODUCT_DETAIL)
+                                    },
+                                    onBack = { selectedGroupId = null; navigateBack() },
+                                    onOpenPost = { postId ->
+                                        selectedPostId = postId
+                                        navigateTo(SalogScreen.POST_DETAIL)
+                                    },
+                                    onCreatePost = { navigateTo(SalogScreen.CREATE_POST) },
+                                    onNavigateToChat = { convId ->
+                                        if (homeConfig.nunaChat) {
+                                            activeChatConversationId = convId
+                                            navigateTo(SalogScreen.CHAT)
+                                        }
                                     }
-                                }
-                            )
+                                )
+                            }
                         }
 
                         SalogScreen.CREATE_POST -> {
@@ -934,6 +942,30 @@ private fun ActingAsPageBanner(page: SalogPage, onSwitchBack: () -> Unit) {
             TextButton(onClick = onSwitchBack, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)) {
                 Text("Switch back", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = ColorTheme.primary)
             }
+        }
+    }
+}
+
+/**
+ * Shown instead of a feature's real screen when an admin has switched it off from the web admin
+ * panel (app_settings/home_config, e.g. nuna_groups) - a fast, no-app-update way to pull a feature
+ * from view during a moderation or security issue. Mirrors PersonalOnlyBlock's style below.
+ */
+@Composable
+private fun FeatureTemporarilyUnavailableBlock(onBack: () -> Unit) {
+    Box(Modifier.fillMaxSize().background(ColorTheme.background), contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(32.dp)) {
+            Text(
+                "Temporarily unavailable",
+                color = ColorTheme.textPrimary, fontWeight = FontWeight.Bold, fontSize = 16.sp, textAlign = TextAlign.Center
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "This part of Salog is briefly turned off. Please check back soon.",
+                color = ColorTheme.textSecondary, fontSize = 13.5.sp, textAlign = TextAlign.Center
+            )
+            Spacer(Modifier.height(16.dp))
+            OutlinedButton(onClick = onBack) { Text("Go back") }
         }
     }
 }

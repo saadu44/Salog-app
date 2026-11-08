@@ -133,6 +133,7 @@ data class HomeConfig(
     val nunaChat: Boolean = true,
     val nunaProfile: Boolean = true,
     val nunaCreatePost: Boolean = true,
+    val nunaGroups: Boolean = true,       // admin emergency switch: off hides the whole Groups/Pages screen
     val maintenanceMode: Boolean = false,
     val bannerText: String? = null,
     // Remote controls (change them in Firebase: app_settings/home_config; every phone follows, no app update needed)
@@ -171,6 +172,8 @@ data class HomeConfig(
                     ?: true,
                 nunaCreatePost = (data["nuna_create_post"] as? Boolean)
                     ?: (data["show_create_post"] as? Boolean)
+                    ?: true,
+                nunaGroups = (data["nuna_groups"] as? Boolean)
                     ?: true,
                 maintenanceMode = (data["maintenance_mode"] as? Boolean)
                     ?: false,

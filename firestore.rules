@@ -55,6 +55,13 @@ service cloud.firestore {
         exists(/databases/$(database)/documents/groups/$(groupId)) &&
         request.auth.uid in get(/databases/$(database)/documents/groups/$(groupId)).data.memberIds;
     }
+    // Admin emergency brake (app_settings/home_config, same doc as maintenance_mode/uploads_paused -
+    // see functions/index.js). Only new groups are refused; everything else about existing groups
+    // (joining, posting, chatting, leaving) is untouched. Absent doc/field = not paused.
+    function groupsCreationPaused() {
+      return exists(/databases/$(database)/documents/app_settings/home_config)
+        && get(/databases/$(database)/documents/app_settings/home_config).data.get('groups_creation_paused', false) == true;
+    }
     function isPostOwnerData(data) {
       return data.authorId == request.auth.uid
         || (data.get('isPagePost', false) == true
@@ -648,6 +655,7 @@ service cloud.firestore {
     match /groups/{groupId} {
       allow read: if true;
       allow create: if isSignedIn()
+        && !groupsCreationPaused()
         && request.resource.data.creatorId == request.auth.uid
         && request.resource.data.memberIds == [request.auth.uid]
         && request.resource.data.get('adminIds', []).hasOnly([request.auth.uid])

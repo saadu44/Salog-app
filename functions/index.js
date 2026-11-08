@@ -2626,7 +2626,7 @@ app.get('/api/config', async (req, res) => {
 // ---------------------------------------------------------------
 const VIDEO_TYPES = { 'video/mp4': 'mp4', 'video/quicktime': 'mov', 'video/webm': 'webm', 'video/3gpp': '3gp' };
 const videoLimit = rateLimit({ windowMs: 60_000, limit: 8, standardHeaders: true, legacyHeaders: false, keyGenerator: userKey });
-app.post('/api/video/upload-url', videoLimit, auth, async (req, res) => {
+app.post('/api/video/upload-url', videoLimit, blockDuringUploadsPaused, auth, async (req, res) => {
   try {
     const cfg = r2Config();
     if (!cfg) return fail(res, 503, 'Video upload is not available right now');
@@ -2655,7 +2655,7 @@ app.post('/api/video/upload-url', videoLimit, auth, async (req, res) => {
 
 // PHOTO UPLOAD: photos go to R2 too (not inside the post), so they stay sharp and posts stay small.
 const imageLimit = rateLimit({ windowMs: 60_000, limit: 40, standardHeaders: true, legacyHeaders: false, keyGenerator: userKey });
-app.post('/api/image/upload-url', imageLimit, auth, async (req, res) => {
+app.post('/api/image/upload-url', imageLimit, blockDuringUploadsPaused, auth, async (req, res) => {
   try {
     const cfg = r2Config();
     if (!cfg) return fail(res, 503, 'Photo upload is not available right now');
@@ -2682,7 +2682,7 @@ app.post('/api/image/upload-url', imageLimit, auth, async (req, res) => {
 
 // VOICE MESSAGES: short AAC recordings (.m4a) for chat. Small, so a tight size limit and a daily cap per person.
 const audioLimit = rateLimit({ windowMs: 60_000, limit: 20, standardHeaders: true, legacyHeaders: false, keyGenerator: userKey });
-app.post('/api/audio/upload-url', audioLimit, auth, async (req, res) => {
+app.post('/api/audio/upload-url', audioLimit, blockDuringUploadsPaused, auth, async (req, res) => {
   try {
     const cfg = r2Config();
     if (!cfg) return fail(res, 503, 'Voice upload is not available right now');
@@ -3072,12 +3072,16 @@ app.post('/api/admin/links', adminLimit, adminAuth, adminAudit, async (req, res)
 });
 
 // App controls (app_settings/home_config): which tabs show, maintenance, banner, forced update, list sizes. Every phone follows live.
-const CONTROL_BOOLS = ['nuna_kasuwa', 'nuna_videos', 'nuna_chat', 'nuna_profile', 'nuna_create_post', 'maintenance_mode'];
+const CONTROL_BOOLS = ['nuna_kasuwa', 'nuna_videos', 'nuna_chat', 'nuna_profile', 'nuna_create_post', 'nuna_groups', 'maintenance_mode', 'uploads_paused', 'groups_creation_paused'];
 const CONTROL_NUMS = { min_version_code: [0, 1_000_000], product_limit: [20, 500], group_feed_per_group: [1, 12], feed_page_size: [10, 50], groups_list_limit: [50, 400] };
 const LEGACY_BOOL = { nuna_kasuwa: 'show_marketplace', nuna_videos: 'show_videos', nuna_chat: 'show_chat', nuna_profile: 'show_profile', nuna_create_post: 'show_create_post' };
+// These three default to OFF (false) the first time they are ever read - same idea as maintenance_mode
+// already had: a brand new Firestore field is absent on every install that predates it, and "absent"
+// must mean "nothing is paused", never "everyone just lost a feature with no admin action behind it".
+const CONTROL_DEFAULT_FALSE = new Set(['maintenance_mode', 'uploads_paused', 'groups_creation_paused']);
 const readControls = (d) => {
   const out = {};
-  for (const k of CONTROL_BOOLS) out[k] = typeof d[k] === 'boolean' ? d[k] : (LEGACY_BOOL[k] && typeof d[LEGACY_BOOL[k]] === 'boolean' ? d[LEGACY_BOOL[k]] : k !== 'maintenance_mode');
+  for (const k of CONTROL_BOOLS) out[k] = typeof d[k] === 'boolean' ? d[k] : (LEGACY_BOOL[k] && typeof d[LEGACY_BOOL[k]] === 'boolean' ? d[LEGACY_BOOL[k]] : !CONTROL_DEFAULT_FALSE.has(k));
   const CONTROL_DEFAULTS = { min_version_code: 0, product_limit: 300, group_feed_per_group: 6, feed_page_size: 15, groups_list_limit: 150 };
   for (const k in CONTROL_NUMS) { const v = Number(d[k]); out[k] = Number.isFinite(v) ? Math.min(Math.max(Math.round(v), CONTROL_NUMS[k][0]), CONTROL_NUMS[k][1]) : CONTROL_DEFAULTS[k]; }
   out.banner_text = typeof d.banner_text === 'string' ? d.banner_text : '';
@@ -3114,15 +3118,16 @@ app.post('/api/admin/app-controls', adminLimit, adminAuth, adminAudit, async (re
     await db.collection('admin_logs').add({ uid: req.uid, method: 'APP_CONTROLS', path: '/api/admin/app-controls', orderId: null, target: null,
       note: clip(JSON.stringify({ from: Object.fromEntries(Object.keys(change).map((k) => [k, cur[k]])), to: change }), 300), at: nowMs(), ip: req.ip || null });
     if (change.maintenance_mode !== undefined) maintCache.at = 0;   // next checkout/payout call re-reads instead of trusting the 15s-old cache
+    if (change.uploads_paused !== undefined) uploadsCache.at = 0;   // next upload-url call re-reads instead of trusting the 15s-old cache
     res.json({ ok: true, controls: readControls({ ...(await ref.get()).data() }) });
   } catch (e) { console.error('app-controls save', e.message); fail(res, 500, 'failed'); }
 });
 
 // maintenance_mode used to only show a banner in the app - the server itself never actually
 // stopped anything, so turning it on did not stop new money from moving. This makes it a real
-// switch for the three places new money starts moving (two checkout paths, one payout path);
-// everything else (browsing, admin, messaging, reading) stays up on purpose - the point is an
-// emergency brake on NEW transactions, not taking the whole app down.
+// switch for the four places new money starts moving (two checkout paths, one payout path, and
+// verification/blue-tick payments); everything else (browsing, admin, messaging, reading) stays up
+// on purpose - the point is an emergency brake on NEW transactions, not taking the whole app down.
 let maintCache = { at: 0, v: false };
 async function isMaintenanceMode() {
   if (Date.now() - maintCache.at < 15_000) return maintCache.v;
@@ -3134,6 +3139,24 @@ async function isMaintenanceMode() {
 }
 async function blockDuringMaintenance(req, res, next) {
   if (await isMaintenanceMode()) return fail(res, 503, 'Salog is briefly paused for maintenance. Please try again in a few minutes.');
+  next();
+}
+
+// Emergency brake on new uploads (photo/video/voice), separate from maintenance_mode: an abuse wave
+// or a content/legal concern is not the same kind of emergency as a money bug, and pausing uploads
+// should not also stop checkout, nor should stopping checkout also stop uploads. Only NEW upload
+// addresses are refused; anything already uploaded, and the rest of the app, keeps working.
+let uploadsCache = { at: 0, v: false };
+async function isUploadsPaused() {
+  if (Date.now() - uploadsCache.at < 15_000) return uploadsCache.v;
+  try {
+    const d = (await db.doc('app_settings/home_config').get()).data() || {};
+    uploadsCache = { at: Date.now(), v: d.uploads_paused === true };
+  } catch (e) { console.warn('uploads-paused check failed, using last known value:', e.message); uploadsCache.at = Date.now() - 10_000; }
+  return uploadsCache.v;
+}
+async function blockDuringUploadsPaused(req, res, next) {
+  if (await isUploadsPaused()) return fail(res, 503, 'Uploads are briefly paused. Please try again in a few minutes.');
   next();
 }
 
@@ -3633,7 +3656,7 @@ app.post('/api/verification/apply', strictLimit, auth, async (req, res) => {
   } catch (e) { fail(res, 400, e.message); }
 });
 
-app.post('/api/verification/pay', strictLimit, auth, async (req, res) => {
+app.post('/api/verification/pay', strictLimit, blockDuringMaintenance, auth, async (req, res) => {
   try {
     const sub = await verSubject(req.uid, req.body.kind, req.body.id);
     const cfg = await getSettings();
