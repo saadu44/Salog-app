@@ -799,6 +799,8 @@ async function viewControls(){
       return el('label',{class:'f',htmlFor:'c_'+k,style:'display:flex;align-items:center;gap:10px'},i,el('span',null,label,hint?el('small',null,hint):''));};
     const tx=(k,label,hint,type)=>{const i=el('input',{type:type||'text',value:ac[k]==null?'':ac[k],id:'c_'+k}); if(type==='number')i.inputMode='numeric'; ctl[k]=i;
       return el('div',null,el('label',{class:'f',htmlFor:'c_'+k},label,hint?el('small',null,hint):''),i);};
+    const txarea=(k,label,hint)=>{const i=el('textarea',{id:'c_'+k,rows:4}); i.value=ac[k]||''; ctl[k]=i;
+      return el('div',null,el('label',{class:'f',htmlFor:'c_'+k},label,hint?el('small',null,hint):''),i);};
     const setCard=([name,fields])=>el('div',{class:'card'},el('h2',null,name),
       el('div',{class:'field-grid'},...fields.map(([k,label,hint,unit])=>{
         const i=el('input',{type:'number',step:'any',value:sj.settings[k],inputMode:'decimal',id:'f_'+k}); inputs[k]=i;
@@ -831,6 +833,9 @@ async function viewControls(){
           sw('products_creation_paused','Pause new product listings','Stops anyone from listing a new product right away. Existing products, orders and selling keep working as normal.'),
           sw('new_signups_paused','Pause new accounts','Stops anyone - including real new customers - from creating an account right away. Existing accounts are completely untouched. Use only for a serious signup/bot attack.'),
           sw('strict_rate_limits','Tighten rate limits','Roughly halves how often everyone can post, comment, upload, chat and so on, for as long as this is on. Use during an abuse wave. Your own admin access is never slowed down by this.'))),
+      el('div',{class:'card'},el('h2',null,'Blocked addresses'),
+        el('div',{class:'k'},'Refuses every request from these addresses before anything else happens - not just a pause, a hard block. One address per line (or comma-separated). Exact match only; no ranges.'),
+        txarea('blocked_ips_text','Blocked IP addresses','Example: 203.0.113.9')),
       el('div',{class:'card'},el('h2',null,'Tabs and messages'),
         el('div',{class:'field-grid'},
           sw('nuna_kasuwa','Show Marketplace tab'),sw('nuna_videos','Show Videos tab'),sw('nuna_chat','Show Chat','Also stops anyone starting a brand new conversation while off. Conversations already open keep working.'),sw('nuna_profile','Show Profile'),sw('nuna_create_post','Show Create post','Also stops new posts (including Page posts) from being saved while off, not just the button.'),

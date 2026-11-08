@@ -216,6 +216,7 @@ const naira0 = (n) => '₦' + Number(n || 0).toLocaleString('en-NG', { maximumFr
 
 const app = express();
 app.set('trust proxy', 1);                   // Render sits behind a proxy
+app.use(blockBlockedIps);                     // admin-managed IP blocklist, refused before anything else runs (see definition below)
 // Shrinks JSON replies over 1 KB (brotli, else gzip) when the app asks for it, so users spend less mobile data.
 // Uses Node's built-in zlib (no extra package). Clients that do not send Accept-Encoding get the plain reply.
 {
@@ -3088,6 +3089,7 @@ const readControls = (d) => {
   out.banner_text = typeof d.banner_text === 'string' ? d.banner_text : '';
   out.update_url = typeof d.update_url === 'string' ? d.update_url : '';
   out.update_message = typeof d.update_message === 'string' ? d.update_message : '';
+  out.blocked_ips_text = typeof d.blocked_ips_text === 'string' ? d.blocked_ips_text : '';
   return out;
 };
 app.get('/api/admin/app-controls', adminReadLimit, adminAuth, async (req, res) => {
@@ -3112,6 +3114,7 @@ app.post('/api/admin/app-controls', adminLimit, adminAuth, adminAudit, async (re
       if (u && !u.startsWith('https://')) return fail(res, 400, 'update link must start with https://');
       change.update_url = u;
     }
+    if (body.blocked_ips_text !== undefined) change.blocked_ips_text = clip(body.blocked_ips_text, 4000);
     if (!Object.keys(change).length) return fail(res, 400, 'nothing to change');
     const ref = db.doc('app_settings/home_config');
     const cur = readControls((await ref.get()).data() || {});
@@ -3123,6 +3126,7 @@ app.post('/api/admin/app-controls', adminLimit, adminAuth, adminAudit, async (re
     if (change.pages_creation_paused !== undefined) pagesCreationCache.at = 0;   // next page-create call re-reads instead of trusting the 15s-old cache
     if (change.push_paused !== undefined) pushPausedCache.at = 0;   // next notification re-reads instead of trusting the 15s-old cache
     if (change.strict_rate_limits !== undefined) strictLimitsCache.at = 0;   // next request re-reads instead of trusting the 15s-old cache
+    if (change.blocked_ips_text !== undefined) blockedIpsCache.at = 0;   // next request re-reads instead of trusting the 15s-old cache
     res.json({ ok: true, controls: readControls({ ...(await ref.get()).data() }) });
   } catch (e) { console.error('app-controls save', e.message); fail(res, 500, 'failed'); }
 });
@@ -3215,6 +3219,25 @@ async function isStrictLimits() {
 function dynLimit(base) {
   const half = Math.max(1, Math.ceil(base / 2));
   return () => { isStrictLimits().catch(() => {}); return strictLimitsCache.v ? half : base; };
+}
+
+// Admin-managed IP blocklist, wired in right after `trust proxy` above so a known-bad address is
+// refused before the wide rate limiter or any route even runs. Exact match only (no CIDR) - the
+// admin pastes one address per line or comma-separated; a typo or a stray word just never matches
+// anything, so a mistake here can never block everyone the way a bad CIDR mask could.
+let blockedIpsCache = { at: 0, v: new Set() };
+async function refreshBlockedIps() {
+  if (Date.now() - blockedIpsCache.at < 15_000) return;
+  try {
+    const d = (await db.doc('app_settings/home_config').get()).data() || {};
+    const text = typeof d.blocked_ips_text === 'string' ? d.blocked_ips_text : '';
+    blockedIpsCache = { at: Date.now(), v: new Set(text.split(/[\n,]/).map((s) => s.trim()).filter(Boolean)) };
+  } catch (e) { console.warn('blocked-ips check failed, using last known list:', e.message); blockedIpsCache.at = Date.now() - 10_000; }
+}
+async function blockBlockedIps(req, res, next) {
+  await refreshBlockedIps();   // near-free when the 15s cache is fresh (the common case); this guards EVERY request, so unlike dynLimit above it waits rather than risk a blocked address slipping through on a cold cache
+  if (blockedIpsCache.v.has(req.ip)) return fail(res, 403, 'blocked');
+  next();
 }
 
 // Admin: one click proves R2 works end to end (upload a tiny file, read it from the public address, delete it).
