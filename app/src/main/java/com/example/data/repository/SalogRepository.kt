@@ -1466,9 +1466,14 @@ try {
 
     suspend fun fetchCommentLikers(postId: String, commentId: String, limit: Long = 100): List<LikerInfo> = withContext(Dispatchers.IO) {
         try {
+            // "at", not "timestamp": /api/comments/like (functions/index.js) writes each like doc as
+            // {at, isPage, pageId, name, avatar} - there is no "timestamp" field on these documents at
+            // all. orderBy() silently drops every document missing the field it orders by, so this
+            // query returned an empty list 100% of the time regardless of how many people actually
+            // liked the comment - the "Likes" sheet opened from a comment always said "No likes yet."
             val snap = FirebaseFirestore.getInstance().collection("posts").document(postId)
                 .collection("comments").document(commentId).collection("likes")
-                .orderBy("timestamp", com.google.firebase.firestore.Query.Direction.DESCENDING)
+                .orderBy("at", com.google.firebase.firestore.Query.Direction.DESCENDING)
                 .limit(limit).get().await()
             snap.documents.mapNotNull { doc -> likerFromDoc(doc.id, doc.data) }
         } catch (e: CancellationException) { throw e } catch (e: Throwable) {

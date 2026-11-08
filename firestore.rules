@@ -823,6 +823,15 @@ service cloud.firestore {
           allow create: if false;
           allow update: if false;
           allow delete: if false;
+
+          // Who liked this comment ("Likes" sheet) - written ONLY by the server too
+          // (.../comments/:commentId/like), same reasoning as the comment itself. Only a read rule
+          // is needed since the Admin SDK bypasses these rules entirely; scoped the same as the
+          // comment and the post it is on (groupReadable), never wider.
+          match /likes/{uid} {
+            allow read: if groupReadable(groupId);
+            allow write: if false;
+          }
         }
       }
 

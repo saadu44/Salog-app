@@ -1,9 +1,11 @@
 package com.example.ui.home
 
 import android.widget.Toast
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -71,6 +73,7 @@ class CommentsUiState {
 fun rememberCommentsUiState(postId: String): CommentsUiState = remember(postId) { CommentsUiState() }
 
 /** One comment or reply: avatar, bubble, then time · Reply · Delete on the left and the like on the right. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun CommentItem(
     comment: Comment,
@@ -81,7 +84,10 @@ fun CommentItem(
     onReply: () -> Unit,
     onDelete: () -> Unit,
     showMention: Boolean,
-    onShowLikers: () -> Unit = {}
+    onShowLikers: () -> Unit = {},
+    // Optional press-and-hold hook (e.g. Report/Block in Groups' comments - see GroupCommentsDialog).
+    // Every other caller omits it, so they get no new gesture and no behavior change at all.
+    onLongPress: (() -> Unit)? = null
 ) {
     // Written "as" a Page: show the Page's name/avatar instead of the real person's, same convention
     // already used for a page's own posts. authorId (used for delete/ownership checks) is unaffected.
@@ -95,7 +101,11 @@ fun CommentItem(
     val avatarUrl = if (postedAsPage) com.example.ui.components.rememberAuthorAvatar(comment.authorPageId, comment.authorPageAvatar, true)
         else com.example.ui.components.rememberAuthorAvatar(comment.authorId, comment.authorAvatar)
     val avatarSize = if (isReply) 28.dp else 36.dp
-    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    Row(
+        modifier = if (onLongPress != null) Modifier.fillMaxWidth().combinedClickable(onClick = {}, onLongClick = onLongPress)
+                    else Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
         Box(
             modifier = Modifier
                 .size(avatarSize)
@@ -175,7 +185,9 @@ fun LazyListScope.commentThreadItems(
     onLike: (Comment) -> Unit,
     onShowLikers: (Comment) -> Unit = {},
     horizontalPad: Dp = 0.dp,
-    verticalPad: Dp = 0.dp
+    verticalPad: Dp = 0.dp,
+    // See CommentItem's own onLongPress - unset by default, so existing callers are unaffected.
+    onLongPress: ((Comment) -> Unit)? = null
 ) {
     threads.forEach { t ->
         item(key = t.root.id) {
@@ -184,7 +196,8 @@ fun LazyListScope.commentThreadItems(
                     comment = t.root, isReply = false, liked = t.root.id in likedIds,
                     canDelete = isPostOwner || OwnershipUtils.isStrictOwner(myId, t.root.authorId),
                     onLike = { onLike(t.root) }, onReply = { ui.replyTo = t.root }, onDelete = { ui.pendingDelete = t.root },
-                    showMention = false, onShowLikers = { onShowLikers(t.root) }
+                    showMention = false, onShowLikers = { onShowLikers(t.root) },
+                    onLongPress = onLongPress?.let { cb -> { cb(t.root) } }
                 )
                 if (t.replies.isNotEmpty()) {
                     val open = t.root.id in ui.expanded
@@ -205,7 +218,8 @@ fun LazyListScope.commentThreadItems(
                                     canDelete = isPostOwner || OwnershipUtils.isStrictOwner(myId, r.authorId),
                                     onLike = { onLike(r) }, onReply = { ui.replyTo = r }, onDelete = { ui.pendingDelete = r },
                                     showMention = r.replyToId.isNotBlank() && r.replyToId != t.root.authorId,
-                                    onShowLikers = { onShowLikers(r) }
+                                    onShowLikers = { onShowLikers(r) },
+                                    onLongPress = onLongPress?.let { cb -> { cb(r) } }
                                 )
                             }
                         }

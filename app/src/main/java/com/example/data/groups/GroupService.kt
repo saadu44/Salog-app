@@ -179,7 +179,12 @@ object GroupService {
                         createdAt = d.getLong("createdAt") ?: 0L,
                         senderPageId = d.getString("senderPageId").orEmpty(),
                         senderPageName = d.getString("senderPageName").orEmpty(),
-                        senderPageAvatar = d.getString("senderPageAvatar").orEmpty()
+                        senderPageAvatar = d.getString("senderPageAvatar").orEmpty(),
+                        parentId = d.getString("parentId").orEmpty(),
+                        replyToId = d.getString("replyToId").orEmpty(),
+                        replyToName = d.getString("replyToName").orEmpty(),
+                        likesCount = (d.getLong("likesCount") ?: 0L).toInt(),
+                        repliesCount = (d.getLong("repliesCount") ?: 0L).toInt()
                     )
                 }.orEmpty())
             }
@@ -510,16 +515,94 @@ object GroupService {
     // and nothing server-side ever put a wrong count right again. Both now go through the server
     // (which also looks up the sender's real name/photo itself, never the client's say-so) - see
     // /api/groups/:groupId/posts/:postId/comments and its /delete counterpart in functions/index.js.
-    suspend fun addComment(groupId: String, postId: String, author: GroupAuthor, text: String) {
+    /** [parentId] (pass the reply target's own parentId.ifBlank{id} - already flattened to the true
+     *  root, same rule the server re-applies) makes this a reply instead of a new top comment. */
+    suspend fun addComment(groupId: String, postId: String, author: GroupAuthor, text: String, parentId: String? = null) {
         val t = text.trim().take(1000)
         if (t.isEmpty()) return
         val body = JSONObject().put("text", t)
         if (author.pageId.isNotBlank()) body.put("pageId", author.pageId)
+        if (!parentId.isNullOrBlank()) body.put("parentId", parentId)
         callGroupsBackend("/api/groups/$groupId/posts/$postId/comments", body)
     }
 
     suspend fun deleteComment(groupId: String, postId: String, commentId: String) {
         callGroupsBackend("/api/groups/$groupId/posts/$postId/comments/$commentId/delete", null)
+    }
+
+    // ---------------- comment likes ----------------
+    // Same architecture as SalogRepository's toggleCommentLike/fetchCommentLikers/_likedCommentIds
+    // for the main feed: "do I like this" is never read back from the comment itself (likesCount is
+    // just a number), so it is tracked locally - optimistically on toggle, persisted so it survives
+    // leaving and reopening this group within the same app session - and reconciled with the server
+    // as the source of truth for the count. GroupService is a plain object (no stored Context), so
+    // the prefs handle is lazily created from whichever Context the first call happens to pass in.
+    private var likedCommentPrefs: android.content.SharedPreferences? = null
+    private val _likedCommentIds = kotlinx.coroutines.flow.MutableStateFlow<Set<String>>(emptySet())
+    val likedCommentIds: kotlinx.coroutines.flow.StateFlow<Set<String>> get() = _likedCommentIds
+    private val commentLikeTogglesInFlight = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+    private fun ensureLikedCommentPrefsLoaded(context: android.content.Context) {
+        if (likedCommentPrefs != null) return
+        val prefs = context.applicationContext.getSharedPreferences("salog_group_comment_likes", android.content.Context.MODE_PRIVATE)
+        likedCommentPrefs = prefs
+        _likedCommentIds.value = prefs.getStringSet("ids", emptySet())?.toSet() ?: emptySet()
+    }
+
+    /** Likes/unlikes one group comment. [asPageId] mirrors "liking as a Page" on the main feed - the
+     *  server re-checks it owns that page before trusting it (pageRole() in functions/index.js). */
+    suspend fun toggleCommentLike(context: android.content.Context, groupId: String, postId: String, commentId: String, asPageId: String = ""): Boolean {
+        ensureLikedCommentPrefsLoaded(context)
+        if (!commentLikeTogglesInFlight.add(commentId)) return false
+        try {
+            val wasLiked = commentId in _likedCommentIds.value
+            val nowLiked = !wasLiked
+            fun setLocal(liked: Boolean) {
+                val ids = if (liked) _likedCommentIds.value + commentId else _likedCommentIds.value - commentId
+                _likedCommentIds.value = ids
+                likedCommentPrefs?.edit()?.putStringSet("ids", ids)?.apply()
+            }
+            setLocal(nowLiked)
+            val body = JSONObject().put("like", nowLiked)
+            if (asPageId.isNotBlank()) body.put("pageId", asPageId)
+            return try {
+                callGroupsBackend("/api/groups/$groupId/posts/$postId/comments/$commentId/like", body)
+                true
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                setLocal(wasLiked)
+                false
+            }
+        } finally {
+            commentLikeTogglesInFlight.remove(commentId)
+        }
+    }
+
+    /** Who liked this group comment ("Likes" sheet) - a direct Firestore read, same as
+     *  SalogRepository.fetchCommentLikers, ordered by "at" (the field the like doc is written with). */
+    suspend fun fetchCommentLikers(groupId: String, postId: String, commentId: String, limit: Long = 100): List<com.example.data.model.LikerInfo> = withContext(Dispatchers.IO) {
+        try {
+            val snap = groups().document(groupId).collection("posts").document(postId)
+                .collection("comments").document(commentId).collection("likes")
+                .orderBy("at", Query.Direction.DESCENDING)
+                .limit(limit).get().await()
+            snap.documents.mapNotNull { doc ->
+                val data = doc.data ?: return@mapNotNull null
+                val name = (data["name"] as? String)?.trim().orEmpty()
+                if (name.isBlank()) return@mapNotNull null
+                com.example.data.model.LikerInfo(
+                    id = doc.id, name = name,
+                    avatar = (data["avatar"] as? String).orEmpty(),
+                    isPage = data["isPage"] == true
+                )
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            Log.w(TAG, "fetchCommentLikers failed: ${e.message}")
+            emptyList()
+        }
     }
 
     /** POSTs to one of the server's /api/groups/... endpoints as the signed-in person and returns the

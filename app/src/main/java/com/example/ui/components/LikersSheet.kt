@@ -28,18 +28,26 @@ import com.example.ui.theme.SalogPurplePrimary
  * fetch - likes are not cached in Room, same as the comments list used to be before it got a
  * realtime listener. Shows a small store icon next to anyone who liked it "as" a Page (see
  * ActiveIdentityStore / SalogRepository.toggleLikePost / toggleCommentLike).
+ *
+ * [repository] is only used when [fetchOverride] is omitted. Group comments live under a
+ * different Firestore path (groups/{g}/posts/{p}/comments/{c}/likes, read via GroupService, not
+ * SalogRepository) but want this exact same sheet - passing a [fetchOverride] reuses the whole
+ * UI without needing a SalogRepository instance at all.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LikersSheet(
-    repository: SalogRepository,
+    repository: SalogRepository? = null,
     postId: String,
     commentId: String? = null,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    fetchOverride: (suspend () -> List<LikerInfo>)? = null
 ) {
     var likers by remember(postId, commentId) { mutableStateOf<List<LikerInfo>?>(null) }
     LaunchedEffect(postId, commentId) {
-        likers = if (commentId != null) repository.fetchCommentLikers(postId, commentId) else repository.fetchPostLikers(postId)
+        likers = fetchOverride?.invoke()
+            ?: repository?.let { if (commentId != null) it.fetchCommentLikers(postId, commentId) else it.fetchPostLikers(postId) }
+            ?: emptyList()
     }
     ModalBottomSheet(
         onDismissRequest = onDismiss,

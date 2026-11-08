@@ -76,7 +76,16 @@ data class GroupComment(
     val createdAt: Long = 0L,
     val senderPageId: String = "",
     val senderPageName: String = "",
-    val senderPageAvatar: String = ""
+    val senderPageAvatar: String = "",
+    // Threading/likes, same shape and meaning as the main feed's Comment (SocialModels.kt): "" for
+    // a top comment, else the TRUE root's id (a reply to a reply is flattened to it server-side, in
+    // /api/groups/:groupId/posts/:postId/comments). replyToId/Name are only for the "@Name" mention
+    // shown when a reply answers another reply, not the root (see GroupCommentsDialog's adapter).
+    val parentId: String = "",
+    val replyToId: String = "",
+    val replyToName: String = "",
+    val likesCount: Int = 0,
+    val repliesCount: Int = 0
 )
 
 /** A person in a group (name and photo read from `users/{uid}`). */

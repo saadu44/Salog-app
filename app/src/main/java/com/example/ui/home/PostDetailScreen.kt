@@ -76,6 +76,10 @@ fun PostDetailScreen(
     val commentThreads = remember(comments) { buildCommentThreads(comments) }
     val visibleCommentCount = remember(comments) { comments.distinctBy { it.id }.count { c -> c.parentId.isBlank() || comments.any { it.id == c.parentId } } }
     var isSendingComment by remember { mutableStateOf(false) }
+    // Same likers sheet as CommentsSheet (the bottom-sheet version of comments on Home/Videos/
+    // Profile) - this screen reused commentThreadItems but never wired onShowLikers, so tapping a
+    // comment's like count here (unlike everywhere else) silently did nothing.
+    var likersFor by remember { mutableStateOf<Comment?>(null) }
     val screenContext = androidx.compose.ui.platform.LocalContext.current
 
     // Live real-time listener for comments on this post
@@ -407,6 +411,7 @@ fun PostDetailScreen(
                     myId = currentUserId,
                     isPostOwner = isAuthor,
                     onLike = { c -> coroutineScope.launch { repository.toggleCommentLike(c) } },
+                    onShowLikers = { c -> likersFor = c },
                     horizontalPad = 16.dp,
                     verticalPad = 6.dp
                 )
@@ -416,6 +421,13 @@ fun PostDetailScreen(
 
     DeleteCommentDialog(commentsUi, replyCount = commentsUi.pendingDelete?.let { d -> comments.count { it.parentId == d.id } } ?: 0) { c ->
         coroutineScope.launch { repository.deleteComment(c) }
+    }
+
+    likersFor?.let { c ->
+        com.example.ui.components.LikersSheet(
+            repository = repository, postId = postId, commentId = c.id,
+            onDismiss = { likersFor = null }
+        )
     }
 
     // Photos: one swipeable gallery that starts at the tapped photo

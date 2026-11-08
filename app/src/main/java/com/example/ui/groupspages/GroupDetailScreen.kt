@@ -44,10 +44,16 @@ import com.example.data.groups.*
 import com.example.data.media.ImageUploader
 import com.example.data.media.VideoUploadException
 import com.example.data.media.VideoUploader
+import com.example.data.model.Comment
 import com.example.data.repository.SalogRepository
 import com.example.ui.components.AdaptiveMediaCollage
 import com.example.ui.components.CachedVideoView
 import com.example.ui.components.rememberVideoThumbnail
+import com.example.ui.home.CommentComposer
+import com.example.ui.home.DeleteCommentDialog
+import com.example.ui.home.buildCommentThreads
+import com.example.ui.home.commentThreadItems
+import com.example.ui.home.rememberCommentsUiState
 import com.example.ui.theme.ColorTheme
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.onEach
@@ -883,96 +889,148 @@ fun GroupCommentsDialog(group: GroupInfo, post: GroupPost, myUid: String, author
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val allComments by remember(post.id) { GroupService.commentsFlow(group.id, post.id) }.collectAsState(initial = emptyList())
-    val comments = remember(allComments, blocked) { allComments.filter { it.senderId !in blocked } }
-    var actionFor by remember { mutableStateOf<GroupComment?>(null) }
-    var toDelete by remember { mutableStateOf<GroupComment?>(null) }
-    var text by remember { mutableStateOf("") }
-    var sending by remember { mutableStateOf(false) }
+    val visibleComments = remember(allComments, blocked) { allComments.filter { it.senderId !in blocked }.distinctBy { it.id } }
 
-    val (navMeasure, navBottom) = com.example.ui.components.rememberNavBarSafeBottom()
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = true)) {
-        Surface(modifier = Modifier.fillMaxSize().then(navMeasure), color = ColorTheme.background) {
-            Column(modifier = Modifier.fillMaxSize().padding(bottom = navBottom).statusBarsPadding().imePadding()) {
-                Row(modifier = Modifier.padding(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onDismiss) { Icon(Icons.Default.Close, contentDescription = "Close") }
-                    Text("Comments (${post.commentsCount})", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = ColorTheme.textPrimary)
+    // Adapted onto the SAME shared Comment model (and the same CommentItem/CommentComposer/
+    // commentThreadItems/buildCommentThreads used by Home, Videos, Profile and Post Detail)
+    // instead of this dialog's own, simpler lookalike - so replies, likes, delete-with-confirm and
+    // "posted as a Page" all behave and look identical here too, not a separately-maintained near
+    // copy that can silently drift from the real thing. Every field carries straight through
+    // unchanged, so an adapted Comment's .id is still the real GroupComment id - no lookup table
+    // needed to act back on it.
+    val comments = remember(visibleComments) {
+        visibleComments.map { gc ->
+            Comment(
+                id = gc.id, postId = post.id, authorId = gc.senderId, authorName = gc.senderName, authorAvatar = gc.senderAvatar,
+                content = gc.text, timestamp = gc.createdAt, parentId = gc.parentId, replyToId = gc.replyToId, replyToName = gc.replyToName,
+                likesCount = gc.likesCount, repliesCount = gc.repliesCount,
+                authorPageId = gc.senderPageId, authorPageName = gc.senderPageName, authorPageAvatar = gc.senderPageAvatar
+            )
+        }
+    }
+    val threads = remember(comments) { buildCommentThreads(comments) }
+    val likedIds by GroupService.likedCommentIds.collectAsState()
+
+    val ui = rememberCommentsUiState(post.id)
+    var commentText by remember { mutableStateOf("") }
+    var sending by remember { mutableStateOf(false) }
+    var actionFor by remember { mutableStateOf<Comment?>(null) }
+    var likersFor by remember { mutableStateOf<Comment?>(null) }
+    val listState = rememberLazyListState()
+
+    // A lighter, swipeable sheet over the content - same as every other comment surface in the
+    // app (Home, Videos, Profile, Post Detail) - instead of a Dialog covering the whole screen,
+    // which felt heavier to open and (unlike a sheet) cannot be dismissed with a downward swipe.
+    val (navMeasure, navExtra) = com.example.ui.components.rememberNavBarSafeBottom(onlyWhenUnreported = true)
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = ColorTheme.background
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().fillMaxHeight(0.82f).then(navMeasure).padding(bottom = navExtra)
+                .padding(horizontal = 16.dp, vertical = 6.dp)
+        ) {
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(
+                    "Comments (${comments.count { it.parentId.isBlank() || comments.any { c -> c.id == it.parentId } }})",
+                    fontWeight = FontWeight.Bold, fontSize = 17.sp, color = ColorTheme.textPrimary
+                )
+                IconButton(onClick = onDismiss) { Icon(Icons.Default.Close, contentDescription = "Close") }
+            }
+            HorizontalDivider(color = ColorTheme.border)
+
+            if (threads.isEmpty()) {
+                Box(modifier = Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Icon(Icons.Default.ChatBubbleOutline, contentDescription = null, tint = ColorTheme.textMuted, modifier = Modifier.size(36.dp))
+                        Text("No comments yet. Start the conversation!", color = ColorTheme.textSecondary, fontSize = 13.sp)
+                    }
                 }
-                HorizontalDivider(color = ColorTheme.border)
-                LazyColumn(modifier = Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    if (comments.isEmpty()) item { Text("No comments yet.", color = ColorTheme.textSecondary, fontSize = 13.sp) }
-                    items(comments.distinctBy { it.id }, key = { it.id }) { c ->
-                        Row(modifier = Modifier.combinedClickable(onClick = {}, onLongClick = { actionFor = c })) {
-                            SenderAvatar(c.senderId, c.senderAvatar, c.senderName, c.senderPageId, c.senderPageAvatar, c.senderPageName, 32.dp)
-                            Spacer(Modifier.width(8.dp))
-                            Column {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(senderDisplayName(c.senderId, c.senderName, c.senderPageId, c.senderPageName), fontWeight = FontWeight.Bold, fontSize = 13.sp, color = ColorTheme.textPrimary)
-                                    Spacer(Modifier.width(6.dp))
-                                    Text(timeAgo(c.createdAt), fontSize = 11.sp, color = ColorTheme.textMuted)
-                                }
-                                Text(c.text, fontSize = 14.sp, color = ColorTheme.textPrimary)
+            } else {
+                LazyColumn(
+                    state = listState, modifier = Modifier.weight(1f).fillMaxWidth(),
+                    contentPadding = PaddingValues(vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    commentThreadItems(
+                        threads = threads, ui = ui, likedIds = likedIds, myId = myUid, isPostOwner = isAdmin,
+                        onLike = { c -> scope.launch { GroupService.toggleCommentLike(context, group.id, post.id, c.id, author?.pageId.orEmpty()) } },
+                        onShowLikers = { c -> likersFor = c },
+                        // Preserves this dialog's own existing Report/Block (long-press -> Options),
+                        // which the shared comment UI elsewhere in the app does not have at all -
+                        // CommentItem's onLongPress is opt-in and every other screen leaves it unset.
+                        onLongPress = { c -> actionFor = c }
+                    )
+                }
+            }
+
+            if (canWrite) {
+                if (author?.pageId?.isNotBlank() == true) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier.padding(top = 6.dp, start = 4.dp)
+                    ) {
+                        Icon(Icons.Default.Storefront, contentDescription = null, tint = ColorTheme.primary, modifier = Modifier.size(13.dp))
+                        Text("Commenting as ${author.pageName}", fontSize = 11.5.sp, fontWeight = FontWeight.Medium, color = ColorTheme.primary)
+                    }
+                }
+                CommentComposer(
+                    ui = ui, text = commentText, onTextChange = { commentText = it }, sending = sending,
+                    modifier = Modifier.imePadding().navigationBarsPadding().padding(vertical = 8.dp),
+                    onSend = {
+                        val a = author
+                        val t = commentText.trim()
+                        if (t.isNotBlank() && !sending && a != null) {
+                            sending = true
+                            val replyTarget = ui.replyTo
+                            val replyParentId = replyTarget?.let { it.parentId.ifBlank { it.id } }
+                            scope.launch {
+                                try {
+                                    GroupService.addComment(group.id, post.id, a, t, replyParentId)
+                                    commentText = ""
+                                    // Same as sendCommentFrom (CommentsUi.kt): expand the thread a reply
+                                    // landed in, so it does not stay hidden behind "View N replies".
+                                    if (replyParentId != null) ui.open(replyParentId)
+                                    ui.replyTo = null
+                                    kotlinx.coroutines.delay(150)
+                                    try { listState.animateScrollToItem(0) } catch (_: Throwable) {}
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (e: Throwable) {
+                                    Toast.makeText(context, friendly(e), Toast.LENGTH_SHORT).show()
+                                } finally { sending = false }
                             }
                         }
                     }
-                    if (comments.isNotEmpty()) item {
-                        Text("Press and hold a comment for options.", color = ColorTheme.textMuted, fontSize = 11.sp)
-                    }
-                }
-                actionFor?.let { c ->
-                    val mine = c.senderId == myUid
-                    ContentActionsDialog(
-                        canReport = !mine && myUid.isNotBlank(), canBlock = !mine && myUid.isNotBlank(), canDelete = mine || isAdmin,
-                        onReport = { reason -> scope.launch { sendReport(context, myUid, group.id, "GROUP_COMMENT", c.id, post.id, c.senderId, c.text, reason) } },
-                        onBlock = { scope.launch { blockPerson(context, myUid, c.senderId) } },
-                        // Messages and posts both confirm before deleting; this one skipped straight
-                        // to deleting, with no "Are you sure?" step - including for an admin removing
-                        // someone ELSE's comment as a moderation action, with no undo.
-                        onDelete = { toDelete = c },
-                        onDismiss = { actionFor = null }
-                    )
-                }
-                toDelete?.let { c ->
-                    AlertDialog(
-                        onDismissRequest = { toDelete = null },
-                        title = { Text("Delete this comment?") },
-                        confirmButton = {
-                            TextButton(onClick = {
-                                toDelete = null
-                                scope.launch { try { GroupService.deleteComment(group.id, post.id, c.id) } catch (e: CancellationException) { throw e } catch (e: Throwable) { Toast.makeText(context, friendly(e), Toast.LENGTH_SHORT).show() } }
-                            }) { Text("Delete", color = ColorTheme.error) }
-                        },
-                        dismissButton = { TextButton(onClick = { toDelete = null }) { Text("Cancel") } }
-                    )
-                }
-                if (canWrite) {
-                    HorizontalDivider(color = ColorTheme.border)
-                    Row(modifier = Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        OutlinedTextField(
-                            value = text, onValueChange = { text = it.take(1000) }, placeholder = { Text("Write a comment", fontSize = 14.sp) },
-                            shape = RoundedCornerShape(24.dp), maxLines = 3,
-                            colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = ColorTheme.primary, unfocusedBorderColor = ColorTheme.border),
-                            modifier = Modifier.weight(1f)
-                        )
-                        IconButton(
-                            enabled = !sending && text.isNotBlank() && author != null,
-                            onClick = {
-                                val a = author ?: return@IconButton
-                                val t = text; text = ""
-                                scope.launch {
-                                    sending = true
-                                    try { GroupService.addComment(group.id, post.id, a, t) } catch (e: CancellationException) { throw e } catch (e: Throwable) {
-                                        text = t; Toast.makeText(context, friendly(e), Toast.LENGTH_SHORT).show()
-                                    }
-                                    sending = false
-                                }
-                            }
-                        ) { Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send", tint = if (text.isNotBlank()) ColorTheme.primary else ColorTheme.primaryLight) }
-                    }
-                } else {
-                    Text("Join the group to comment.", color = ColorTheme.textSecondary, fontSize = 13.sp, modifier = Modifier.padding(14.dp))
-                }
+                )
+            } else {
+                Text("Join the group to comment.", color = ColorTheme.textSecondary, fontSize = 13.sp, modifier = Modifier.padding(14.dp))
             }
         }
+    }
+
+    actionFor?.let { c ->
+        val mine = c.authorId == myUid
+        ContentActionsDialog(
+            canReport = !mine && myUid.isNotBlank(), canBlock = !mine && myUid.isNotBlank(), canDelete = mine || isAdmin,
+            onReport = { reason -> scope.launch { sendReport(context, myUid, group.id, "GROUP_COMMENT", c.id, post.id, c.authorId, c.content, reason) } },
+            onBlock = { scope.launch { blockPerson(context, myUid, c.authorId) } },
+            // Same pendingDelete slot the shared CommentItem's own inline "Delete" link uses (see
+            // commentThreadItems above) - one confirm dialog (DeleteCommentDialog, below) covers
+            // both ways of reaching delete instead of two separately-tracked, easy-to-desync ones.
+            onDelete = { ui.pendingDelete = c },
+            onDismiss = { actionFor = null }
+        )
+    }
+    DeleteCommentDialog(ui, replyCount = ui.pendingDelete?.let { d -> comments.count { it.parentId == d.id } } ?: 0) { c ->
+        scope.launch { try { GroupService.deleteComment(group.id, post.id, c.id) } catch (e: CancellationException) { throw e } catch (e: Throwable) { Toast.makeText(context, friendly(e), Toast.LENGTH_SHORT).show() } }
+    }
+    likersFor?.let { c ->
+        com.example.ui.components.LikersSheet(
+            postId = post.id, commentId = c.id,
+            onDismiss = { likersFor = null },
+            fetchOverride = { GroupService.fetchCommentLikers(group.id, post.id, c.id) }
+        )
     }
 }
 

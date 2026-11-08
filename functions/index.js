@@ -1859,7 +1859,9 @@ app.post('/api/groups/:groupId/posts/:postId/comments', commentLimit, auth, asyn
   try {
     const groupId = String(req.params.groupId || ''), postId = String(req.params.postId || '');
     const text = clip((req.body || {}).text, 1000);
+    const parentId = (req.body || {}).parentId ? String(req.body.parentId) : '';
     if (!okId(groupId) || !okId(postId) || !text) return fail(res, 400, 'write something first');
+    if (parentId && !okId(parentId)) return fail(res, 400, 'that reply is not valid');
 
     const gSnap = await db.doc(`groups/${groupId}`).get();
     if (!gSnap.exists) return fail(res, 404, 'this group is no longer there');
@@ -1882,19 +1884,37 @@ app.post('/api/groups/:groupId/posts/:postId/comments', commentLimit, auth, asyn
 
     const postRef = db.doc(`groups/${groupId}/posts/${postId}`);
     const cRef = postRef.collection('comments').doc();
-    const comment = { senderId: req.uid, senderName: name, senderAvatar: avatar, text, createdAt: nowMs(), ...pageAttr };
     const out = await db.runTransaction(async (tx) => {
-      const post = await tx.get(postRef);
+      const pRef = parentId ? postRef.collection('comments').doc(parentId) : null;
+      const [post, parent] = await Promise.all([tx.get(postRef), pRef ? tx.get(pRef) : Promise.resolve(null)]);
       if (!post.exists) return { err: 'this post is no longer there' };
+      // Flatten a reply-to-a-reply to the true root, exactly like /api/comments does on the main
+      // feed - so the thread never grows a third level this app's two-level (root + replies) comment
+      // UI has no way to show.
+      let rootId = '', replyToId = '', replyToName = '', rootRef = null;
+      if (pRef) {
+        if (!parent.exists) return { err: 'the comment you answered is no longer there' };
+        const pd = parent.data();
+        rootId = pd.parentId || parentId; replyToId = pd.senderId || ''; replyToName = pd.senderPageName || pd.senderName || '';
+        rootRef = pd.parentId ? postRef.collection('comments').doc(rootId) : pRef;
+        if (pd.parentId && !(await tx.get(rootRef)).exists) rootRef = null;
+      }
+      const comment = { senderId: req.uid, senderName: name, senderAvatar: avatar, text, createdAt: nowMs(), ...pageAttr, parentId: rootId, replyToId, replyToName, likesCount: 0, repliesCount: 0 };
       tx.set(cRef, comment);
       tx.update(postRef, { commentsCount: FieldValue.increment(1) });
-      return { ok: true };
+      if (rootRef) tx.update(rootRef, { repliesCount: FieldValue.increment(1) });
+      return { ok: true, comment };
     });
     if (out.err) return fail(res, 404, out.err);
-    res.json({ ok: true, id: cRef.id, comment });
+    res.json({ ok: true, id: cRef.id, comment: out.comment });
   } catch (e) { console.error('group comment', e.message); fail(res, 500, 'could not send the comment'); }
 });
 
+// A top comment's own replies go with it, and both counters (the post's commentsCount and, when
+// deleting a reply, its root's repliesCount) are kept accurate here too - same cascade as
+// /api/comments/delete on the main feed, and for the same reason: without it, deleting a group
+// comment that had replies left them behind with no parent, and commentsCount stuck too high by
+// however many replies were orphaned.
 app.post('/api/groups/:groupId/posts/:postId/comments/:commentId/delete', commentLimit, auth, async (req, res) => {
   try {
     const groupId = String(req.params.groupId || ''), postId = String(req.params.postId || ''), commentId = String(req.params.commentId || '');
@@ -1902,19 +1922,81 @@ app.post('/api/groups/:groupId/posts/:postId/comments/:commentId/delete', commen
     const postRef = db.doc(`groups/${groupId}/posts/${postId}`);
     const cRef = postRef.collection('comments').doc(commentId);
 
+    // A transaction can only re-read a known document, not run a query, so the replies (if this is
+    // a root comment) are looked up once here, then deleted inside the transaction below alongside
+    // the comment itself and both counters, so nothing is left half-done.
+    const outerSnap = await cRef.get();
+    if (!outerSnap.exists) return res.json({ ok: true });
+    const replyRefs = outerSnap.data().parentId
+      ? []
+      : (await postRef.collection('comments').where('parentId', '==', commentId).limit(500).get()).docs.map((d) => d.ref);
+
     const out = await db.runTransaction(async (tx) => {
       const [g, post, comment] = await Promise.all([tx.get(db.doc(`groups/${groupId}`)), tx.get(postRef), tx.get(cRef)]);
       if (!comment.exists) return { already: true };
       const c = comment.data();
       const allowed = c.senderId === req.uid || groupMemberRole(g.exists ? g.data() : null, req.uid) === 'ADMIN';
       if (!allowed) return { err: 'you cannot delete this comment' };
+      const rootRef = c.parentId ? postRef.collection('comments').doc(c.parentId) : null;
+      const rootExists = rootRef ? (await tx.get(rootRef)).exists : false;
       tx.delete(cRef);
-      if (post.exists) tx.update(postRef, { commentsCount: FieldValue.increment(-1) });
+      replyRefs.forEach((ref) => tx.delete(ref));
+      if (post.exists) tx.update(postRef, { commentsCount: FieldValue.increment(-(1 + replyRefs.length)) });
+      if (rootRef && rootExists) tx.update(rootRef, { repliesCount: FieldValue.increment(-1) });
       return { ok: true };
     });
     if (out.err) return fail(res, 403, out.err);
     res.json({ ok: true });
   } catch (e) { console.error('group comment delete', e.message); fail(res, 500, 'could not delete the comment'); }
+});
+
+// Like or unlike one group comment (one like per member; the count is kept by the server) -
+// exactly the same shape as /api/comments/like on the main feed, gated by group membership like
+// every other group comment action here.
+app.post('/api/groups/:groupId/posts/:postId/comments/:commentId/like', commentLikeLimit, auth, async (req, res) => {
+  try {
+    const groupId = String(req.params.groupId || ''), postId = String(req.params.postId || ''), commentId = String(req.params.commentId || '');
+    const like = (req.body || {}).like !== false;
+    if (!okId(groupId) || !okId(postId) || !okId(commentId)) return fail(res, 400, 'bad comment');
+
+    const gSnap = await db.doc(`groups/${groupId}`).get();
+    if (!gSnap.exists) return fail(res, 404, 'this group is no longer there');
+    if (!groupMemberRole(gSnap.data(), req.uid)) return fail(res, 403, 'you are not a member of this group');
+
+    const cRef = db.doc(`groups/${groupId}/posts/${postId}/comments/${commentId}`), lRef = cRef.collection('likes').doc(req.uid);
+
+    // Same "as a Page" overlay as the comment's own author fields above: the like doc stays keyed
+    // by req.uid, only the displayed name/avatar changes, and only once pageRole() confirms the
+    // real signed-in person actually runs that page.
+    let name = '', avatar = '', isPage = false, pageId = '';
+    if (like) {
+      const pid = (req.body || {}).pageId ? String(req.body.pageId) : '';
+      if (pid) {
+        if (!okId(pid)) return fail(res, 400, 'bad page');
+        const pgSnap = await db.doc(`pages/${pid}`).get();
+        if (!pgSnap.exists || !pageRole(pgSnap.data(), req.uid)) return fail(res, 403, 'you do not run that page');
+        const pg = pgSnap.data();
+        isPage = true; pageId = pid; name = clip(pg.name || '', 80); avatar = String(pg.avatarUrl || '');
+      } else {
+        const meSnap = await db.doc(`users/${req.uid}`).get(); const me = meSnap.data() || {};
+        name = clip(me.fullName || me.displayName || me.username || 'Salog Member', 60);
+        const av = String(me.profilePicUrl || me.avatarUrl || ''); avatar = av.length > 2000 || av.startsWith('data:') ? '' : av;
+      }
+    }
+
+    const count = await db.runTransaction(async (tx) => {
+      const [c, l] = await Promise.all([tx.get(cRef), tx.get(lRef)]);
+      if (!c.exists) return null;
+      const cur = Math.max(0, Number(c.data().likesCount) || 0);
+      if (l.exists === like) return cur;
+      const next = Math.max(0, cur + (like ? 1 : -1));
+      if (like) tx.set(lRef, { at: nowMs(), isPage, pageId, name, avatar }); else tx.delete(lRef);
+      tx.update(cRef, { likesCount: next });
+      return next;
+    });
+    if (count === null) return fail(res, 404, 'comment not found');
+    res.json({ ok: true, likesCount: count });
+  } catch (e) { console.error('group comment like', e.message); fail(res, 500, 'failed'); }
 });
 
 // ---------------------------------------------------------------
