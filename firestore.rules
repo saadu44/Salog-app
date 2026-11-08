@@ -74,6 +74,16 @@ service cloud.firestore {
       return exists(/databases/$(database)/documents/app_settings/home_config)
         && get(/databases/$(database)/documents/app_settings/home_config).data.get('nuna_chat', true) == false;
     }
+    // Standalone brakes (own switches, not reusing a show/hide toggle): only new listings / new
+    // accounts are refused; existing products, orders and accounts are untouched.
+    function productsCreationPaused() {
+      return exists(/databases/$(database)/documents/app_settings/home_config)
+        && get(/databases/$(database)/documents/app_settings/home_config).data.get('products_creation_paused', false) == true;
+    }
+    function newSignupsPaused() {
+      return exists(/databases/$(database)/documents/app_settings/home_config)
+        && get(/databases/$(database)/documents/app_settings/home_config).data.get('new_signups_paused', false) == true;
+    }
     function isPostOwnerData(data) {
       return data.authorId == request.auth.uid
         || (data.get('isPagePost', false) == true
@@ -204,6 +214,7 @@ service cloud.firestore {
     match /users/{userId} {
       allow read: if true;
       allow create: if isUser(userId)
+        && !newSignupsPaused()
         && request.resource.data.get('isVerified', false) == false
         && request.resource.data.get('followersCount', 0) == 0
         && request.resource.data.get('banned', false) == false
@@ -329,6 +340,7 @@ service cloud.firestore {
       // all (same tier as Sell/Orders in the app, see canManagePageBusiness in MainApp.kt) - a
       // plain editor cannot, for exactly that reason.
       allow create: if isSignedIn()
+        && !productsCreationPaused()
         && request.resource.data.get('rating', 0) == 0
         && request.resource.data.get('reviewsCount', 0) == 0
         && request.resource.data.get('soldCount', 0) == 0      // the number sold is counted by the server only
