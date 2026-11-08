@@ -325,15 +325,24 @@ function feedCard(fs){
     el('div',{class:'grid2',style:'margin-top:10px'},st('Video list loads',sum('videoFeedLoads')),st('Suggested people loads',sum('peopleFeedLoads')),st('Home tabs loads',sum('tabFeedLoads')),st('Comments written',sum('commentsCreated'))),
     el('div',{class:'k',style:'margin-top:8px'},'Good sign: likes, comments and finished videos per 100 loads go UP over the weeks while "not interested" stays low.'));
 }
+const EMERGENCY_FLAGS=[['maintenance_mode','Maintenance mode is on'],['uploads_paused','New uploads are paused'],['groups_creation_paused','New groups are paused'],['pages_creation_paused','New Pages are paused'],['push_paused','Push notifications are paused'],['products_creation_paused','New product listings are paused'],['new_signups_paused','New accounts are paused'],['strict_rate_limits','Rate limits are tightened']];
 async function viewHome(){
   loading();
   try{
     const o=await get('/api/admin/overview');
     const fs=await get('/api/admin/feed-stats').catch(()=>null);
+    const ac=await get('/api/admin/app-controls').catch(()=>null);
     badges={disputes:o.openDisputes||0,reports:o.reports||0,support:o.supportWaiting||0}; drawNav();
     const att=(label,n,to,calm)=>el('button',{class:'attn'+(n>0&&!calm?' hot':''),onclick:()=>go(to)},el('b',null,n),el('span',{class:'k'},label));
     const st=(k,v)=>el('div',{class:'stat'},el('b',null,v),el('span',{class:'k'},k));
+    const activeFlags=ac&&ac.controls?EMERGENCY_FLAGS.filter(([k])=>ac.controls[k]===true):[];
+    const blockedIps=!!(ac&&ac.controls&&String(ac.controls.blocked_ips_text||'').trim());
+    const warnCard=(activeFlags.length||blockedIps)?el('div',{class:'card'},el('h2',null,'Active emergency controls'),
+      ...activeFlags.map(([,label])=>el('div',{class:'outcome bad'},label)),
+      blockedIps?el('div',{class:'outcome bad'},'One or more addresses are blocked'):'',
+      el('div',{class:'row',style:'margin-top:8px'},el('button',{onclick:()=>go('controls')},'Go to App controls'))):'';
     box().replaceChildren(
+      warnCard,
       el('div',{class:'sec'},'Needs you'),
       el('div',{class:'grid2'},att('Open disputes',o.openDisputes,'disputes'),att('Support messages waiting',o.supportWaiting||0,'support')),
       el('div',{class:'grid2',style:'margin-top:10px'},att('Reports to review',o.reports,'reports'),att('Refunds pending',o.refundPending,'orders')),
@@ -459,6 +468,11 @@ function viewUsers(prefill){
           if(u.isVerified && !await ask({title:'Remove this tick?',text:'The tick disappears now.',word:'REMOVE',ok:'Remove',danger:true}))return;
           act(()=>call('/api/admin/users/'+encodeURIComponent(u.uid)+'/verify',{verified:!u.isVerified,note:'admin'}),u.isVerified?'Tick removed':'Free tick given',()=>setTimeout(find,500));
         }},u.isVerified?'Remove tick':'Give free tick')),
+        el('div',{class:'row'},el('button',{onclick:async()=>{
+          try{ const r=await call('/api/admin/users/'+encodeURIComponent(u.uid)+'/test-notify',{});
+            toast(r.ok?'Sent. '+(r.info||''):(r.info||'Could not send'),r.ok?'ok':'err'); }
+          catch(e){ toast('Failed: '+e.message,'err'); }
+        }},'Send test notification')),
         u.isAdmin?'':el('div',{class:'row'},u.sellingDisabled?el('button',{class:'pri',onclick:()=>toggleSelling(false)},'Allow selling'):el('button',{class:'bad',onclick:()=>toggleSelling(true)},'Stop selling')),
         u.isAdmin?'':el('div',{class:'row'},u.disabled?el('button',{class:'pri',onclick:()=>toggle(false)},'Unban'):el('button',{class:'bad',onclick:()=>toggle(true)},'Ban user'))));
     }catch(e){ res.replaceChildren(el('div',{class:'card'},el('b',null,'Search failed'),el('div',{class:'k'},e.message))); }
@@ -773,13 +787,23 @@ async function viewSettings(){
       if(!await ask({title:'Save Paystack public key?',text:'This changes which Paystack account the app\'s payment popup opens for EVERYONE, within about 30 seconds. Double-check you pasted the right key (test keys start with pk_test_, live keys with pk_live_).',ok:'Save key'}))return;
       act(()=>call('/api/admin/paystack-settings',body),'Saved',()=>viewSettings());
     }},'Save public key');
+    const pkCheckOut=el('div');
+    const pkCheckBtn=el('button',{onclick:async()=>{
+      pkCheckOut.replaceChildren(el('div',{class:'k'},'Testing…'));
+      try{const r=await get('/api/admin/paystack-check');
+        pkCheckOut.replaceChildren(el('div',{class:'verdict '+(r.ok?'ok':'bad')},r.ok?'Paystack connection works.':'Paystack connection has a problem.'),
+          ...r.steps.map(s=>el('div',{class:'k'},(s.ok?'✓ ':'✗ ')+s.name+(s.info?' — '+s.info:''))));}
+      catch(e){pkCheckOut.replaceChildren(el('div',{class:'verdict bad'},'Failed: '+e.message));}
+    }},'Test Paystack connection');
     const pkCard=el('div',{class:'card'},el('h2',null,'Paystack public key'),
       el('div',{class:'k'},pj.updatedAt?'Last changed '+when(pj.updatedAt)+'.':'Still using the app’s built-in default.'),
       pkMode,
       el('div',{class:'k'},'The secret key is NOT managed here - it lives only in Render\'s environment settings (PAYSTACK_SECRET_KEY) and must be changed there directly.'),
       el('div',{class:'field-grid'},
         el('div',null,el('label',{class:'f'},'Public key',el('small',null,'Goes to the app; safe to show. Leave empty to keep the current one.')),pkPublic)),
-      el('div',{class:'row'},pkSave));
+      el('div',{class:'row'},pkSave),
+      el('div',{class:'k'},'Read-only check: confirms the secret key on Render can actually reach Paystack, without changing anything.'),
+      el('div',{class:'row'},pkCheckBtn),pkCheckOut);
     box().replaceChildren(el('div',{class:'k',style:'margin:0 2px 10px'},j.updatedAt?'Last changed '+when(j.updatedAt)+'.':'Using default values. Never changed.'),
       ...blocks,
       el('div',{class:'card'},el('h2',null,'Profit check'),el('div',{class:'k'},'Type a product price to see if Salog earns or loses on that order with the fee above.'),test,prev),

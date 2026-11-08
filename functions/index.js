@@ -3260,6 +3260,23 @@ app.get('/api/admin/r2-check', adminLimit, adminAuth, async (req, res) => {
   } catch (e) { step('Unexpected error', false, String(e.message).slice(0, 200)); res.json({ ok: false, steps }); }
 });
 
+// Admin: one click confirms the secret key on Render actually works (read-only - just asks Paystack
+// for the account balance, never changes anything there). Same steps/step() shape as r2-check above
+// so the admin panel can render both with the same code.
+app.get('/api/admin/paystack-check', adminLimit, adminAuth, async (req, res) => {
+  const steps = [];
+  const step = (name, ok, info) => { steps.push({ name, ok, info: info || '' }); return ok; };
+  try {
+    const { secretKey } = await getPaystackKeys();
+    if (!step('Secret key is set on Render', !!secretKey, secretKey ? '' : 'PAYSTACK_SECRET_KEY is missing')) return res.json({ ok: false, steps });
+    const r = await paystack('GET', '/balance');
+    if (!step('Reach Paystack with that key', r.ok, r.ok ? '' : (r.networkError ? 'Could not reach Paystack' : 'HTTP ' + r.httpStatus + ' ' + ((r.json && r.json.message) || '')))) return res.json({ ok: false, steps });
+    const bal = Array.isArray(r.json.data) ? r.json.data.find((b) => b.currency === 'NGN') : null;
+    step('Account balance', true, bal ? naira0(bal.balance / 100) + ' available' : 'connected, balance not shown');
+    res.json({ ok: steps.every((s) => s.ok), steps });
+  } catch (e) { step('Unexpected error', false, String(e.message).slice(0, 200)); res.json({ ok: false, steps }); }
+});
+
 // Dispute list and one dispute with its full conversation (read through the server: no database rules needed).
 const disputeView = (d) => ({
   id: d.orderId || d.id, orderId: d.orderId || d.id, orderNumber: d.orderNumber || '', productTitle: d.productTitle || '', productImage: d.productImage || '', amountNgn: d.amountNgn || 0,
@@ -3649,6 +3666,21 @@ async function setBan(req, res, ban) {
 }
 app.post('/api/admin/users/:uid/ban', adminLimit, adminAuth, adminAudit, (req, res) => setBan(req, res, true));
 app.post('/api/admin/users/:uid/unban', adminLimit, adminAuth, adminAudit, (req, res) => setBan(req, res, false));
+
+// Admin: send one harmless test push to confirm notifications are actually reaching this person's
+// phone right now. Goes through notifyUser() exactly like a real order/chat alert would, so it
+// automatically respects push_paused and only reaches a real registered device - never bypasses either.
+app.post('/api/admin/users/:uid/test-notify', adminLimit, adminAuth, adminAudit, async (req, res) => {
+  const uid = req.params.uid;
+  if (!okId(uid)) return fail(res, 400, 'bad id');
+  try {
+    const snap = await db.collection('device_tokens').where('uid', '==', uid).limit(1).get();
+    if (snap.empty) return res.json({ ok: false, info: 'This person has no device registered for notifications right now.' });
+    if (await isPushPaused()) return res.json({ ok: false, info: 'Push notifications are globally paused right now (App controls). Nothing was sent.' });
+    await notifyUser(uid, { title: 'Test notification', body: 'This is a one-off test message from Salog support. If you can see this, push notifications are working on your phone.', extra: { type: 'social', kind: 'INFO' } });
+    res.json({ ok: true, info: 'Sent.' });
+  } catch (e) { console.error('test-notify', e.message); fail(res, 500, 'failed'); }
+});
 
 app.get('/api/admin/orders', adminReadLimit, adminAuth, async (req, res) => {
   const f = clip(req.query.f, 20);
