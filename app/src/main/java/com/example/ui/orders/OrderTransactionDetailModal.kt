@@ -63,7 +63,13 @@ fun OrderTransactionDetailModal(
     var showOrderHistoryDialog by remember { mutableStateOf(false) }
 
     var carrierInput by remember { mutableStateOf("Speedaf / GIG Logistics") }
-    var trackingInput by remember { mutableStateOf("SAL-NGN-${(100000..999999).random()}") }
+    // Must start EMPTY, not a made-up value: this becomes the buyer's own "Tracking: ..." line
+    // below (and is just as visible from their Order Detail), so a random SAL-NGN-###### here
+    // looked exactly like a real courier code - a seller who just tapped Confirm without typing
+    // their actual tracking number (the "Enter carrier and tracking number" check below exists
+    // for exactly that, but a pre-filled, already non-blank field never let it fire) shipped an
+    // order showing the buyer a tracking number that could never work on any carrier's site.
+    var trackingInput by remember { mutableStateOf("") }
 
     val orderFlow = remember(order.id) { repository.getOrderById(order.id) }
     val liveOrderState by orderFlow.collectAsState(initial = order)
@@ -826,7 +832,12 @@ fun OrderTransactionDetailModal(
                     }
                     Spacer(modifier = Modifier.height(10.dp))
                     Text(
-                        text = "By confirming delivery, you certify that '${currentOrder.productTitle}' was received in good condition. Salog Buyer Protection will immediately release ₦${String.format("%,.2f", displayTotal)} to seller '${currentOrder.sellerName}' and credit their wallet balance.",
+                        // The seller's wallet is only ever credited totalNgn - escrowFeeNgn (see
+                        // releaseOrder() in functions/index.js) - Salog's own Buyer Protection fee,
+                        // shown as its own line in the breakdown above, never reaches their wallet.
+                        // Naming the full displayTotal here told the buyer a bigger number than the
+                        // seller actually receives, the same mismatch "Paid to you" had before.
+                        text = "By confirming delivery, you certify that '${currentOrder.productTitle}' was received in good condition. Salog Buyer Protection will immediately release ₦${String.format("%,.2f", displayTotal - escrowFee)} to seller '${currentOrder.sellerName}' and credit their wallet balance.",
                         color = textSecondaryDark,
                         fontSize = 12.5.sp,
                         lineHeight = 17.sp

@@ -571,7 +571,10 @@ fun OrderCenterScreen(
     // Modal: Quick Ship Dialog directly from list
     orderToShipQuick?.let { targetOrder ->
         var quickCarrier by remember { mutableStateOf("Speedaf / GIG Logistics") }
-        var quickTracking by remember { mutableStateOf("SAL-NGN-${(100000..999999).random()}") }
+        // Must start EMPTY - see the identical fix and comment on OrderTransactionDetailModal.kt's
+        // own trackingInput. A random SAL-NGN-###### here let "Confirm Ship" be tapped with zero
+        // real tracking info typed in, and the buyer would see that fake code as if it were real.
+        var quickTracking by remember { mutableStateOf("") }
 
         Dialog(onDismissRequest = { orderToShipQuick = null }) {
             Card(

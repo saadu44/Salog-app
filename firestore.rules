@@ -609,6 +609,7 @@ service cloud.firestore {
             && request.resource.data.trackingNumber.size() > 0
             && request.resource.data.trackingNumber.size() <= 64
             && request.resource.data.carrier is string
+            && request.resource.data.carrier.size() > 0
             && request.resource.data.carrier.size() <= 64)
         );
 

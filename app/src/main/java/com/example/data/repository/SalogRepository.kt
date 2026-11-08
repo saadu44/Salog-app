@@ -1995,7 +1995,12 @@ try {
     suspend fun sellerShipOrder(order: Order, trackingNumber: String, carrier: String = "GIG Logistics"): Boolean {
         val tracking = trackingNumber.trim()
         val carrierClean = carrier.trim().take(64)
-        if (tracking.isBlank() || tracking.length > 64) return false
+        // Both call sites (OrderCenterScreen.kt's Quick Ship, OrderTransactionDetailModal.kt's Ship
+        // dialog) already disable their submit button/toast-reject on a blank carrier, so this never
+        // fires through the real UI today - but this function is the actual last line of defense
+        // before the Firestore write, exactly like the tracking check right above it, and should not
+        // rely solely on its callers to keep carrier non-blank.
+        if (tracking.isBlank() || tracking.length > 64 || carrierClean.isBlank()) return false
 
         val uid = getCurrentUserId().ifBlank { getActiveUser().id }
         val latest = orderDao.getOrderSnapshot(order.id) ?: order
