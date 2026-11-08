@@ -610,8 +610,8 @@ app.use(express.json({ limit: '50kb' }));
 // Many phone users share ONE public address (mobile networks), so a per-address limit alone would block honest people.
 // The wide limit below is per address (stops floods); every named limiter after it counts per signed-in person (per token), else per address.
 const userKey = (req) => { const a = req.get('authorization'); return a ? 'u:' + crypto.createHash('sha1').update(a).digest('hex').slice(0, 24) : 'ip:' + req.ip; };
-app.use('/api', rateLimit({ windowMs: 60_000, limit: 300, standardHeaders: true, legacyHeaders: false }));
-const strictLimit = rateLimit({ windowMs: 60_000, limit: 10, standardHeaders: true, legacyHeaders: false, keyGenerator: userKey });
+app.use('/api', rateLimit({ windowMs: 60_000, limit: dynLimit(300), standardHeaders: true, legacyHeaders: false }));
+const strictLimit = rateLimit({ windowMs: 60_000, limit: dynLimit(10), standardHeaders: true, legacyHeaders: false, keyGenerator: userKey });
 
 async function auth(req, res, next) {
   try {
@@ -642,7 +642,7 @@ async function auth(req, res, next) {
 const fail = (res, code, msg) => res.status(code).json({ error: msg, message: msg });
 
 // ---- Push: the phone registers / forgets its FCM token ----
-const pushLimit = rateLimit({ windowMs: 60_000, limit: 20, standardHeaders: true, legacyHeaders: false, keyGenerator: userKey });
+const pushLimit = rateLimit({ windowMs: 60_000, limit: dynLimit(20), standardHeaders: true, legacyHeaders: false, keyGenerator: userKey });
 app.post('/api/push/register', pushLimit, auth, async (req, res) => {
   const token = String(req.body.token || '').trim();
   if (token.length < 80 || token.length > 4096 || /\s/.test(token) || token.startsWith('fcm_salog_')) return fail(res, 400, 'bad token');
@@ -651,7 +651,7 @@ app.post('/api/push/register', pushLimit, auth, async (req, res) => {
 });
 // ---- Push for chat: after a message is sent, the phone asks the server to alert the other person ----
 // The server reads the message itself (the text is never taken from the request), so nobody can push made-up words.
-const chatPushLimit = rateLimit({ windowMs: 60_000, limit: 90, standardHeaders: true, legacyHeaders: false, keyGenerator: userKey });
+const chatPushLimit = rateLimit({ windowMs: 60_000, limit: dynLimit(90), standardHeaders: true, legacyHeaders: false, keyGenerator: userKey });
 app.post('/api/chat/notify', chatPushLimit, auth, async (req, res) => {
   const convId = clip(req.body.conversationId, 200);
   if (!convId || convId.includes('/')) return fail(res, 400, 'bad conversation');
@@ -676,7 +676,7 @@ app.post('/api/chat/notify', chatPushLimit, auth, async (req, res) => {
 });
 // ---- Push for GROUP chat: after a group message is sent, alert the other members ----
 // Like direct chat, the words come from the stored message (never from the request) and only a member can trigger it.
-const groupPushLimit = rateLimit({ windowMs: 60_000, limit: 60, standardHeaders: true, legacyHeaders: false, keyGenerator: userKey });
+const groupPushLimit = rateLimit({ windowMs: 60_000, limit: dynLimit(60), standardHeaders: true, legacyHeaders: false, keyGenerator: userKey });
 app.post('/api/group/notify', groupPushLimit, auth, async (req, res) => {
   const gid = clip(req.body.groupId, 200);
   if (!gid || gid.includes('/')) return fail(res, 400, 'bad group');
@@ -705,7 +705,7 @@ app.post('/api/group/notify', groupPushLimit, auth, async (req, res) => {
 // Mirrors /api/chat/notify and /api/group/notify above - same "server reads the message itself,
 // one alert per message" shape. The one real difference: "the other side" here is either a single
 // fixed visitorId, or the page's whole team (owner+admins+editors), depending on who just sent.
-const pageChatPushLimit = rateLimit({ windowMs: 60_000, limit: 90, standardHeaders: true, legacyHeaders: false, keyGenerator: userKey });
+const pageChatPushLimit = rateLimit({ windowMs: 60_000, limit: dynLimit(90), standardHeaders: true, legacyHeaders: false, keyGenerator: userKey });
 app.post('/api/pageconversation/notify', pageChatPushLimit, auth, async (req, res) => {
   const pgConvId = clip(req.body.pgConvId, 200);
   if (!pgConvId || pgConvId.includes('/')) return fail(res, 400, 'bad conversation');
@@ -1286,7 +1286,7 @@ async function applySignals(uid, events) {
     tx.set(ref, { scores: top(scores, 40), tags: top(tags, 80), authors: top(authors, 80), productCats: top(productCats, 40), decayedAt: t, updatedAt: t, picked: cur.picked === true || events.some((e) => e.type === 'INTEREST_PICK') });
   });
 }
-const signalLimit = rateLimit({ windowMs: 60_000, limit: 20, standardHeaders: true, legacyHeaders: false, keyGenerator: userKey });
+const signalLimit = rateLimit({ windowMs: 60_000, limit: dynLimit(20), standardHeaders: true, legacyHeaders: false, keyGenerator: userKey });
 app.post('/api/signals', signalLimit, auth, async (req, res) => {
   const list = Array.isArray(req.body.events) ? req.body.events.slice(0, 50) : [];
   const events = list.map((e) => ({
@@ -1321,7 +1321,7 @@ app.post('/api/signals', signalLimit, auth, async (req, res) => {
 const RESERVED_NAMES = new Set(['admin', 'administrator', 'salog', 'support', 'help', 'official', 'moderator', 'mod', 'root', 'system', 'staff', 'team', 'security', 'billing', 'payments', 'null', 'undefined']);
 const cleanUsername = (u) => String(u || '').trim().replace(/^@/, '').toLowerCase();
 const usernameOk = (u) => /^[a-z0-9_.]{3,20}$/.test(u) && !RESERVED_NAMES.has(u) && !/^[._]|[._]$/.test(u);
-const usernameCheckLimit = rateLimit({ windowMs: 60_000, limit: 20, standardHeaders: true, legacyHeaders: false, keyGenerator: userKey });
+const usernameCheckLimit = rateLimit({ windowMs: 60_000, limit: dynLimit(20), standardHeaders: true, legacyHeaders: false, keyGenerator: userKey });
 app.get('/api/username/available', usernameCheckLimit, async (req, res) => {
   const u = cleanUsername(req.query.u);
   if (!usernameOk(u)) return res.json({ valid: false, available: false });
@@ -1480,7 +1480,7 @@ function countMetric(obj) {
   const inc = {}; for (const k in obj) inc[k] = FieldValue.increment(obj[k]);
   db.doc(`metrics/${dayKey()}`).set(inc, { merge: true }).catch(() => {});   // never slows or breaks a request
 }
-const feedLimit = rateLimit({ windowMs: 60_000, limit: 30, standardHeaders: true, legacyHeaders: false, keyGenerator: userKey });
+const feedLimit = rateLimit({ windowMs: 60_000, limit: dynLimit(30), standardHeaders: true, legacyHeaders: false, keyGenerator: userKey });
 const parseExclude = (q) => new Set(String(q || '').split(',').map((x) => x.trim()).filter((x) => okId(x)).slice(0, 400));
 // Who I follow (people and pages), kept in memory for 5 minutes so the feed does not read the follow list on every request.
 const followCache = new Map();
@@ -1652,8 +1652,8 @@ app.get('/api/trending', feedLimit, auth, async (req, res) => {
 // posts/{postId}/comments/{id}: { authorId, authorName, authorAvatar, content, timestamp, parentId (the top comment of the thread, '' for a top
 // comment), replyToId / replyToName (the person answered), likesCount, repliesCount }. Likes live in comments/{id}/likes/{uid}.
 // ---------------------------------------------------------------
-const commentLimit = rateLimit({ windowMs: 60_000, limit: 20, standardHeaders: true, legacyHeaders: false, keyGenerator: userKey });
-const commentLikeLimit = rateLimit({ windowMs: 60_000, limit: 60, standardHeaders: true, legacyHeaders: false, keyGenerator: userKey });
+const commentLimit = rateLimit({ windowMs: 60_000, limit: dynLimit(20), standardHeaders: true, legacyHeaders: false, keyGenerator: userKey });
+const commentLikeLimit = rateLimit({ windowMs: 60_000, limit: dynLimit(60), standardHeaders: true, legacyHeaders: false, keyGenerator: userKey });
 app.post('/api/comments', commentLimit, auth, async (req, res) => {
   try {
     const b = req.body || {};
@@ -1885,7 +1885,7 @@ app.post('/api/groups/:groupId/posts/:postId/comments/:commentId/delete', commen
 // FOLLOWS: the server keeps who follows whom (users/{me}/following/{target} and users/{target}/followers/{me}), so follows survive a
 // reinstall or a new phone and followers counts are real. Works for people and for pages.
 // ---------------------------------------------------------------
-const followSyncLimit = rateLimit({ windowMs: 60_000, limit: 30, standardHeaders: true, legacyHeaders: false, keyGenerator: userKey });
+const followSyncLimit = rateLimit({ windowMs: 60_000, limit: dynLimit(30), standardHeaders: true, legacyHeaders: false, keyGenerator: userKey });
 async function applyFollow(uid, target, follow) {
   if (!okId(target) || target === uid) return false;
   let coll = 'users';
@@ -2028,7 +2028,7 @@ app.get('/api/products/:id/similar', feedLimit, auth, async (req, res) => {
 // support_tickets/{id} + support_tickets/{id}/messages/{id}
 // ---------------------------------------------------------------
 const SUPPORT_TOPICS = ['Order problem', 'Payment or refund', 'My account', 'Report a bug', 'Other'];
-const supportReadLimit = rateLimit({ windowMs: 60_000, limit: 40, standardHeaders: true, legacyHeaders: false, keyGenerator: userKey });
+const supportReadLimit = rateLimit({ windowMs: 60_000, limit: dynLimit(40), standardHeaders: true, legacyHeaders: false, keyGenerator: userKey });
 const ticketView = (t) => ({
   id: t.id, topic: t.topic || '', status: t.status, orderId: t.orderId || '', createdAt: t.createdAt || 0,
   lastMessageAt: t.lastMessageAt || 0, lastMessageRole: t.lastMessageRole || '', lastMessageText: t.lastMessageText || '',
@@ -2086,7 +2086,7 @@ app.post('/api/support/tickets/:id/message', strictLimit, auth, async (req, res)
 });
 
 // The buyer / seller read the dispute thread through the server (no dependence on database read rules).
-const disputeReadLimit = rateLimit({ windowMs: 60_000, limit: 40, standardHeaders: true, legacyHeaders: false, keyGenerator: userKey });
+const disputeReadLimit = rateLimit({ windowMs: 60_000, limit: dynLimit(40), standardHeaders: true, legacyHeaders: false, keyGenerator: userKey });
 app.get('/api/orders/:id/dispute', disputeReadLimit, auth, async (req, res) => {
   const dRef = db.doc(`disputes/${req.params.id}`);
   const d = (await dRef.get()).data();
@@ -2567,7 +2567,7 @@ ${storeBtn}
 </body></html>`;
 }
 
-const shareLimit = rateLimit({ windowMs: 60_000, limit: 60, standardHeaders: true, legacyHeaders: false, keyGenerator: userKey });
+const shareLimit = rateLimit({ windowMs: 60_000, limit: dynLimit(60), standardHeaders: true, legacyHeaders: false, keyGenerator: userKey });
 
 // A product shared outside the app: real preview + opens straight to it inside Salog.
 app.get('/p/:id', shareLimit, async (req, res) => {
@@ -2626,7 +2626,7 @@ app.get('/api/config', async (req, res) => {
 // VIDEO UPLOAD (Cloudflare R2). The phone never sees our R2 keys: it asks us for a one-object, 10-minute upload URL.
 // ---------------------------------------------------------------
 const VIDEO_TYPES = { 'video/mp4': 'mp4', 'video/quicktime': 'mov', 'video/webm': 'webm', 'video/3gpp': '3gp' };
-const videoLimit = rateLimit({ windowMs: 60_000, limit: 8, standardHeaders: true, legacyHeaders: false, keyGenerator: userKey });
+const videoLimit = rateLimit({ windowMs: 60_000, limit: dynLimit(8), standardHeaders: true, legacyHeaders: false, keyGenerator: userKey });
 app.post('/api/video/upload-url', videoLimit, blockDuringUploadsPaused, auth, async (req, res) => {
   try {
     const cfg = r2Config();
@@ -2655,7 +2655,7 @@ app.post('/api/video/upload-url', videoLimit, blockDuringUploadsPaused, auth, as
 });
 
 // PHOTO UPLOAD: photos go to R2 too (not inside the post), so they stay sharp and posts stay small.
-const imageLimit = rateLimit({ windowMs: 60_000, limit: 40, standardHeaders: true, legacyHeaders: false, keyGenerator: userKey });
+const imageLimit = rateLimit({ windowMs: 60_000, limit: dynLimit(40), standardHeaders: true, legacyHeaders: false, keyGenerator: userKey });
 app.post('/api/image/upload-url', imageLimit, blockDuringUploadsPaused, auth, async (req, res) => {
   try {
     const cfg = r2Config();
@@ -2682,7 +2682,7 @@ app.post('/api/image/upload-url', imageLimit, blockDuringUploadsPaused, auth, as
 });
 
 // VOICE MESSAGES: short AAC recordings (.m4a) for chat. Small, so a tight size limit and a daily cap per person.
-const audioLimit = rateLimit({ windowMs: 60_000, limit: 20, standardHeaders: true, legacyHeaders: false, keyGenerator: userKey });
+const audioLimit = rateLimit({ windowMs: 60_000, limit: dynLimit(20), standardHeaders: true, legacyHeaders: false, keyGenerator: userKey });
 app.post('/api/audio/upload-url', audioLimit, blockDuringUploadsPaused, auth, async (req, res) => {
   try {
     const cfg = r2Config();
@@ -2736,7 +2736,7 @@ const MEDIA_MAGIC = {
   mp4: mp4Family, mov: mp4Family, '3gp': mp4Family, m4a: mp4Family,
   webm: (b) => b.length >= 4 && b[0] === 0x1A && b[1] === 0x45 && b[2] === 0xDF && b[3] === 0xA3,
 };
-const confirmUploadLimit = rateLimit({ windowMs: 60_000, limit: 60, standardHeaders: true, legacyHeaders: false, keyGenerator: userKey });
+const confirmUploadLimit = rateLimit({ windowMs: 60_000, limit: dynLimit(60), standardHeaders: true, legacyHeaders: false, keyGenerator: userKey });
 app.post('/api/media/confirm-upload', confirmUploadLimit, auth, async (req, res) => {
   try {
     const cfg = r2Config();
@@ -3073,13 +3073,13 @@ app.post('/api/admin/links', adminLimit, adminAuth, adminAudit, async (req, res)
 });
 
 // App controls (app_settings/home_config): which tabs show, maintenance, banner, forced update, list sizes. Every phone follows live.
-const CONTROL_BOOLS = ['nuna_kasuwa', 'nuna_videos', 'nuna_chat', 'nuna_profile', 'nuna_create_post', 'nuna_groups', 'maintenance_mode', 'uploads_paused', 'groups_creation_paused', 'pages_creation_paused', 'push_paused', 'products_creation_paused', 'new_signups_paused'];
+const CONTROL_BOOLS = ['nuna_kasuwa', 'nuna_videos', 'nuna_chat', 'nuna_profile', 'nuna_create_post', 'nuna_groups', 'maintenance_mode', 'uploads_paused', 'groups_creation_paused', 'pages_creation_paused', 'push_paused', 'products_creation_paused', 'new_signups_paused', 'strict_rate_limits'];
 const CONTROL_NUMS = { min_version_code: [0, 1_000_000], product_limit: [20, 500], group_feed_per_group: [1, 12], feed_page_size: [10, 50], groups_list_limit: [50, 400] };
 const LEGACY_BOOL = { nuna_kasuwa: 'show_marketplace', nuna_videos: 'show_videos', nuna_chat: 'show_chat', nuna_profile: 'show_profile', nuna_create_post: 'show_create_post' };
 // These three default to OFF (false) the first time they are ever read - same idea as maintenance_mode
 // already had: a brand new Firestore field is absent on every install that predates it, and "absent"
 // must mean "nothing is paused", never "everyone just lost a feature with no admin action behind it".
-const CONTROL_DEFAULT_FALSE = new Set(['maintenance_mode', 'uploads_paused', 'groups_creation_paused', 'pages_creation_paused', 'push_paused', 'products_creation_paused', 'new_signups_paused']);
+const CONTROL_DEFAULT_FALSE = new Set(['maintenance_mode', 'uploads_paused', 'groups_creation_paused', 'pages_creation_paused', 'push_paused', 'products_creation_paused', 'new_signups_paused', 'strict_rate_limits']);
 const readControls = (d) => {
   const out = {};
   for (const k of CONTROL_BOOLS) out[k] = typeof d[k] === 'boolean' ? d[k] : (LEGACY_BOOL[k] && typeof d[LEGACY_BOOL[k]] === 'boolean' ? d[LEGACY_BOOL[k]] : !CONTROL_DEFAULT_FALSE.has(k));
@@ -3122,6 +3122,7 @@ app.post('/api/admin/app-controls', adminLimit, adminAuth, adminAudit, async (re
     if (change.uploads_paused !== undefined) uploadsCache.at = 0;   // next upload-url call re-reads instead of trusting the 15s-old cache
     if (change.pages_creation_paused !== undefined) pagesCreationCache.at = 0;   // next page-create call re-reads instead of trusting the 15s-old cache
     if (change.push_paused !== undefined) pushPausedCache.at = 0;   // next notification re-reads instead of trusting the 15s-old cache
+    if (change.strict_rate_limits !== undefined) strictLimitsCache.at = 0;   // next request re-reads instead of trusting the 15s-old cache
     res.json({ ok: true, controls: readControls({ ...(await ref.get()).data() }) });
   } catch (e) { console.error('app-controls save', e.message); fail(res, 500, 'failed'); }
 });
@@ -3192,6 +3193,28 @@ async function isPushPaused() {
     pushPausedCache = { at: Date.now(), v: d.push_paused === true };
   } catch (e) { console.warn('push-paused check failed, using last known value:', e.message); pushPausedCache.at = Date.now() - 10_000; }
   return pushPausedCache.v;
+}
+
+// Emergency brake for an abuse wave: roughly halves every per-minute limit below marked with
+// dynLimit(), with one switch, instead of waiting for a deploy to lower them one at a time. The
+// three admin-panel limiters (adminLimit, bulkAdminLimit, adminReadLimit) deliberately do NOT use
+// this - an admin must be able to keep using the panel at full speed during the very incident this
+// is for. express-rate-limit accepts a plain function for `limit` and calls it on every request, so
+// that function just reads the cache synchronously; refreshing it is fire-and-forget in the
+// background, the same 15s-cache idea as every other brake above, so rate-limiting itself never
+// waits on Firestore.
+let strictLimitsCache = { at: 0, v: false };
+async function isStrictLimits() {
+  if (Date.now() - strictLimitsCache.at < 15_000) return strictLimitsCache.v;
+  try {
+    const d = (await db.doc('app_settings/home_config').get()).data() || {};
+    strictLimitsCache = { at: Date.now(), v: d.strict_rate_limits === true };
+  } catch (e) { console.warn('strict-rate-limits check failed, using last known value:', e.message); strictLimitsCache.at = Date.now() - 10_000; }
+  return strictLimitsCache.v;
+}
+function dynLimit(base) {
+  const half = Math.max(1, Math.ceil(base / 2));
+  return () => { isStrictLimits().catch(() => {}); return strictLimitsCache.v ? half : base; };
 }
 
 // Admin: one click proves R2 works end to end (upload a tiny file, read it from the public address, delete it).
@@ -3825,7 +3848,7 @@ app.post('/api/admin/verifications/:key/revoke', adminLimit, adminAuth, adminAud
 // ---------------------------------------------------------------
 // PAGES: team (editors) and a push to followers when the page posts.
 // ---------------------------------------------------------------
-const pageLimit = rateLimit({ windowMs: 60_000, limit: 20, standardHeaders: true, legacyHeaders: false, keyGenerator: userKey });
+const pageLimit = rateLimit({ windowMs: 60_000, limit: dynLimit(20), standardHeaders: true, legacyHeaders: false, keyGenerator: userKey });
 
 
 // Creating a page goes through the server so it can enforce what the database rules cannot:
@@ -4379,7 +4402,7 @@ app.use((err, req, res, next) => {
 // One review per order (doc id = orderId). Written ONLY here, so ratings can never be faked from the app.
 // products/{pid}/reviews/{orderId}; product.rating / reviewsCount are kept in step inside one transaction.
 // ---------------------------------------------------------------
-const reviewLimit = rateLimit({ windowMs: 60_000, limit: 12, standardHeaders: true, legacyHeaders: false, keyGenerator: userKey });
+const reviewLimit = rateLimit({ windowMs: 60_000, limit: dynLimit(12), standardHeaders: true, legacyHeaders: false, keyGenerator: userKey });
 app.post('/api/reviews', reviewLimit, auth, async (req, res) => {
   try {
     const orderId = String(req.body.orderId || '');
@@ -4468,7 +4491,7 @@ app.post('/api/reviews/reply', reviewLimit, auth, async (req, res) => {
 app.get('/privacy', (req, res) => res.type('html').send(legal.privacy));
 app.get('/delete-account', (req, res) => res.type('html').send(legal.del));
 
-const deleteAccountLimit = rateLimit({ windowMs: 60 * 60_000, limit: 5, standardHeaders: true, legacyHeaders: false, keyGenerator: userKey });
+const deleteAccountLimit = rateLimit({ windowMs: 60 * 60_000, limit: dynLimit(5), standardHeaders: true, legacyHeaders: false, keyGenerator: userKey });
 async function deleteWhere(query) {
   let n = 0;
   for (;;) {
