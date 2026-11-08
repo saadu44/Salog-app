@@ -491,7 +491,11 @@ service cloud.firestore {
       allow read: if isPageConvMemberDirect();
       // Only a visitor can OPEN a thread with a Page - a team member may only reply into one that
       // already exists, so a Page's team can never cold-message someone who never reached out.
+      // !newChatsPaused() mirrors conversations/{conversationId} above - this is a SEPARATE
+      // collection for Page DMs, so pausing new chats never covered it until this check was added:
+      // a brand new visitor could still open a first conversation with any Page while chat was paused.
       allow create: if isSignedIn()
+        && !newChatsPaused()
         && request.resource.data.visitorId == request.auth.uid
         && request.resource.data.get('pageId', '') is string
         && request.resource.data.pageId.size() > 0
@@ -752,7 +756,10 @@ service cloud.firestore {
       // ---- group wall (posts) ----
       match /posts/{postId} {
         allow read: if groupReadable(groupId);
+        // !postsCreationPaused() mirrors posts/{postId} above - a group wall post is still a new
+        // post, just on a different surface, so pausing new posts covered the main feed but not this.
         allow create: if isGroupMember(groupId)
+          && !postsCreationPaused()
           && request.resource.data.senderId == request.auth.uid
           && request.resource.data.keys().hasOnly(['senderId', 'senderName', 'senderAvatar', 'text', 'mediaUrl', 'mediaType', 'createdAt', 'likedBy', 'likesCount', 'commentsCount', 'senderPageId', 'senderPageName', 'senderPageAvatar'])
           && request.resource.data.get('text', '') is string
