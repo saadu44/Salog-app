@@ -165,8 +165,15 @@ fun OrderCenterScreen(
     val activeInEscrowNgn = remember(currentList) {
         currentList.filter { isHeld(it.escrowStatus) }.sumOf { it.totalNgn }
     }
+    // "Paid to you" / "Paid to sellers" must mean money that actually reached the seller's wallet -
+    // not the buyer's full payment. totalNgn also includes Salog's own escrow fee (the server's
+    // releaseOrder() in functions/index.js keeps that fee and only ever credits totalNgn -
+    // escrowFeeNgn to vendor_wallets/{sellerId}.availableBalance/totalEarned - see the identical
+    // "payout = totalNgn - escrowFeeNgn" line there and in resolve-dispute). Summing the raw
+    // totalNgn here made this card overstate every seller's lifetime earnings by the sum of every
+    // escrow fee they were ever charged, with no way to tell from the screen alone.
     val completedNgn = remember(currentList) {
-        currentList.filter { it.escrowStatus == EscrowStatus.RELEASED }.sumOf { it.totalNgn }
+        currentList.filter { it.escrowStatus == EscrowStatus.RELEASED }.sumOf { it.totalNgn - it.escrowFeeNgn }
     }
     val disputedCount = remember(currentList) {
         currentList.count { it.status == OrderStatus.DISPUTED || it.escrowStatus == EscrowStatus.DISPUTED }
