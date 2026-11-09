@@ -76,6 +76,14 @@ import kotlinx.coroutines.launch
 import org.json.JSONArray
 import java.nio.ByteBuffer
 
+// How many fixed, always-present item(key = ...) slots the main feed's LazyColumn renders before the
+// items(feedEntries, ...) block: "announcement_banner", "feed_filter_tabs", "browse_hub_row",
+// "trending_topics", "quick_post_composer", "marketplace_feed_highlight" - each contributes exactly
+// one slot regardless of whether its own content collapses to nothing, so this stays correct across
+// tabs. Used only to convert a position within feedEntries into a real LazyColumn index when snapping
+// back to a remembered scroll anchor (see anchorKey below); keep this in sync with that item(...) list.
+private const val FEED_ITEMS_PREFIX_COUNT = 6
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(
@@ -137,6 +145,24 @@ fun HomeScreen(
     val userInterests by repository.userInterestsFlow.collectAsState()
     val feedListState = rememberLazyListState()
     val feedContext = androidx.compose.ui.platform.LocalContext.current.applicationContext
+
+    // Remembers exactly which post (by its LazyColumn key) was at the top of the screen, and how many
+    // pixels into it, at the moment this screen is left - so coming back (there is no NavHost here, see
+    // MainApp's SaveableStateProvider("home"); this happens on every trip to view a post's comments,
+    // since that opens its own screen) can put that SAME post back under the person's thumb even if
+    // posts were inserted above it while they were away. LazyListState's own saved (index, offset)
+    // cannot do this alone: an insertion shifts every index below it, and a plain (index, offset) has
+    // no memory of WHICH post that index used to mean - only a remembered identity (the key) does.
+    var anchorKey by rememberSaveable { mutableStateOf("") }
+    var anchorOffset by rememberSaveable { mutableStateOf(0) }
+    DisposableEffect(Unit) {
+        onDispose {
+            feedListState.layoutInfo.visibleItemsInfo.firstOrNull()?.let { info ->
+                (info.key as? String)?.let { anchorKey = it }
+                anchorOffset = feedListState.firstVisibleItemScrollOffset
+            }
+        }
+    }
 
     val joinedGroupIds = remember(groups) { groups.filter { it.isJoined }.map { it.id }.toSet() }
 
@@ -352,6 +378,24 @@ fun HomeScreen(
             }
             "Groups" -> visibleGroupPosts.map { HomeFeedEntry(null, it) }
             else -> posts.map { HomeFeedEntry(it, null) }
+        }
+    }
+
+    // For a few seconds after a fresh mount, if the anchor captured above is findable in the list
+    // (which, right after returning, may have just been changed by effect 2 below inserting new posts)
+    // but the list is not already sitting there, snap back to it. Reacting to feedEntries/rankedPostIds
+    // means this also catches the list settling into its post-merge shape a moment later, and it stops
+    // itself after the window (anchorRestoreDeadline) so it can never fight the person's own later
+    // scrolling.
+    val anchorRestoreDeadline = remember { System.currentTimeMillis() + 2500L }
+    LaunchedEffect(feedEntries, rankedPostIds) {
+        if (anchorKey.isBlank() || System.currentTimeMillis() > anchorRestoreDeadline) return@LaunchedEffect
+        if (feedListState.isScrollInProgress) return@LaunchedEffect
+        if ((feedListState.layoutInfo.visibleItemsInfo.firstOrNull()?.key as? String) == anchorKey) return@LaunchedEffect
+        val distinctEntries = feedEntries.distinctBy { e -> e.post?.id ?: "grp_${e.group?.groupId}_${e.group?.post?.id}" }
+        val pos = distinctEntries.indexOfFirst { e -> (e.post?.id ?: "grp_${e.group?.groupId}_${e.group?.post?.id}") == anchorKey }
+        if (pos >= 0) {
+            try { feedListState.scrollToItem(FEED_ITEMS_PREFIX_COUNT + pos, anchorOffset) } catch (_: Throwable) {}
         }
     }
 
