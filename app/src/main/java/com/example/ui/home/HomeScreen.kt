@@ -38,6 +38,7 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -140,8 +141,17 @@ fun HomeScreen(
     val joinedGroupIds = remember(groups) { groups.filter { it.isJoined }.map { it.id }.toSet() }
 
     // Stable ordered list of post IDs: decoupled from live micro-mutations (likes, tips, comments)
-    // to prevent feed jumping/re-sorting while user is viewing or scrolling
-    var rankedPostIds by remember { mutableStateOf<List<String>>(emptyList()) }
+    // to prevent feed jumping/re-sorting while user is viewing or scrolling. rememberSaveable (not
+    // plain remember) because MainApp wraps this whole screen in a SaveableStateProvider: opening a
+    // post's comments navigates to its own screen and back, and without saving this, that return used
+    // to look exactly like a brand new launch and rebuild the list (see effect 1 below) from scratch.
+    var rankedPostIds by rememberSaveable(stateSaver = listSaver<List<String>, String>(save = { it }, restore = { it })) { mutableStateOf<List<String>>(emptyList()) }
+    // True only until effect 1 (below) has run once for THIS composition of HomeScreen. Returning from
+    // another screen recomposes this whole function fresh, which otherwise looks identical to a cold
+    // start to that effect; this flag lets it tell "just restored, nothing to do" apart from a real
+    // first-ever launch, without affecting a genuine tab switch or pull-to-refresh (both already false
+    // by the time they happen, since this only guards that very first run).
+    var isFirstRankingRunThisMount by remember { mutableStateOf(true) }
     // Bumped whenever the feed should be re-shuffled (app re-opened after a break, fresh posts arrived at launch)
     var rankSeed by remember { mutableStateOf(0) }
     var leftAtMillis by remember { mutableStateOf(0L) }
@@ -219,9 +229,12 @@ fun HomeScreen(
         return sorted.map { it.id }
     }
 
-    // 1. Recalculate ordering ONLY on tab switch or manual pull-to-refresh
+    // 1. Recalculate ordering ONLY on tab switch or manual pull-to-refresh - never on a bare return from
+    // another screen with nothing actually changed (see isFirstRankingRunThisMount's declaration above).
     LaunchedEffect(selectedTab, isRefreshing, rankSeed, if (selectedTab == "For You") 0 else tabPosts.size) {   // For You must not reshuffle by itself when side lists load
-        if (!isRefreshing && (allPosts.isNotEmpty() || tabPosts.isNotEmpty())) {
+        val skipAsJustRestored = isFirstRankingRunThisMount && !isRefreshing && rankedPostIds.isNotEmpty()
+        isFirstRankingRunThisMount = false
+        if (!skipAsJustRestored && !isRefreshing && (allPosts.isNotEmpty() || tabPosts.isNotEmpty())) {
             rankedPostIds = computeRankedIds(if (selectedTab == "For You") allPosts else allPosts + tabPosts, selectedTab)
         }
     }

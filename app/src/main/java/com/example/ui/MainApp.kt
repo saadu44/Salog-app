@@ -14,6 +14,7 @@ import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -460,12 +461,23 @@ fun MainApp(
                     .weight(1f)
                     .fillMaxWidth()
             ) {
+                // Home keeps its own rememberSaveable state (scroll position, feed order, selected tab)
+                // even while another screen is showing. There is no NavHost/back-stack here, only this
+                // Crossfade+when, so without this HomeScreen's whole composition - and every remember in
+                // it - gets torn down and rebuilt from scratch every time you navigate away and back,
+                // e.g. opening a post's comments and returning used to reset Home's feed order
+                // (including re-rolling "For You"'s random jitter) and scroll position. Scoped to just
+                // Home (a fixed key, not `screen`) rather than every destination, since several other
+                // screens are parameterized by a changing id (which chat, whose profile, which product)
+                // that a blanket same-key wrap could otherwise mix up between two different visits.
+                val screenState = rememberSaveableStateHolder()
                 Crossfade(targetState = currentScreen, label = "screen_transition") { screen ->
                     when (screen) {
                         SalogScreen.HOME -> {
                             // Home always stays the everyone-you-follow feed, whether "acting as" a
                             // Page or not - see the PROFILE branch below for where that identity
                             // actually changes what's shown, same as real Facebook/Instagram.
+                            screenState.SaveableStateProvider("home") {
                             HomeScreen(
                                 repository = repository,
                                 onNavigateToPage = { pageId ->
@@ -513,6 +525,7 @@ fun MainApp(
                                     navigateTo(SalogScreen.VIDEOS)
                                 }
                             )
+                            }
                         }
 
                         SalogScreen.VIDEOS -> {
