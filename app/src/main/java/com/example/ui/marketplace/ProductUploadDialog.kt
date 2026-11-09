@@ -145,6 +145,12 @@ fun ProductUploadDialog(
     val variantsState = remember { VariantsEditorState(null) }
     var variantError by remember { mutableStateOf<String?>(null) }
     var deliveryDaysText by rememberSaveable { mutableStateOf("") }
+    // GIG Logistics real-courier fulfilment: off by default (every existing listing keeps working
+    // exactly as before - the seller's own zones above). When the seller switches it on, GIGL prices
+    // and books the shipment itself at checkout, so an accurate weight becomes required.
+    var shipViaGigLogistics by rememberSaveable { mutableStateOf(false) }
+    var weightKgText by rememberSaveable { mutableStateOf("") }
+    var weightError by remember { mutableStateOf<String?>(null) }
 
     // Images State (captured from camera, picked from gallery, or debug presets)
     val capturedImageUris = remember { mutableStateListOf<String>() }
@@ -702,6 +708,54 @@ fun ProductUploadDialog(
                                 FormChip(text = opt, selected = deliveryDaysText == opt) { deliveryDaysText = opt }
                             }
                         }
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (shipViaGigLogistics) brand.copy(alpha = 0.08f) else Color(0xFFF9FAFB),
+                            border = BorderStroke(1.dp, if (shipViaGigLogistics) brand else com.example.ui.theme.ColorTheme.border),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.padding(12.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Icon(Icons.Default.LocalShipping, null, tint = brand, modifier = Modifier.size(20.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text("Ship with GIG Logistics", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = com.example.ui.theme.ColorTheme.textPrimary)
+                                        Text(
+                                            "A real courier picks up and delivers this item, with live tracking. The buyer pays GIGL's real cost instead of the fee above.",
+                                            fontSize = 11.5.sp, lineHeight = 15.sp, color = com.example.ui.theme.ColorTheme.textSecondary
+                                        )
+                                    }
+                                    Switch(
+                                        checked = shipViaGigLogistics,
+                                        onCheckedChange = { shipViaGigLogistics = it; if (!it) weightError = null },
+                                        colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = brand),
+                                        modifier = Modifier.testTag("switch_gig_logistics")
+                                    )
+                                }
+                                if (shipViaGigLogistics) {
+                                    Spacer(Modifier.height(10.dp))
+                                    OutlinedTextField(
+                                        value = weightKgText,
+                                        onValueChange = { raw ->
+                                            val cleaned = raw.replace(",", "")
+                                            if (cleaned.length <= 8 && cleaned.count { c -> c == '.' } <= 1 && cleaned.all { c -> c.isDigit() || c == '.' }) {
+                                                weightKgText = cleaned
+                                                val parsed = cleaned.toDoubleOrNull()
+                                                if (parsed != null && parsed > 0) weightError = null
+                                            }
+                                        },
+                                        label = { Text("Item weight (kg)") },
+                                        placeholder = { Text("e.g. 1.5") },
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                        modifier = Modifier.fillMaxWidth().testTag("input_product_weight"),
+                                        shape = RoundedCornerShape(12.dp),
+                                        colors = fieldColors,
+                                        isError = weightError != null,
+                                        supportingText = { Text(weightError ?: "Packed weight, including box/wrapping - used to price the courier") },
+                                        singleLine = true
+                                    )
+                                }
+                            }
+                        }
                     }
 
                     // ---- Who this is listed as: automatic, read-only (see sellAsPageId above) ----
@@ -800,6 +854,11 @@ fun ProductUploadDialog(
                                 }
                                 deliveryError = zonesError
                                 if (zones == null) hasError = true
+                                val weightKg = weightKgText.trim().toDoubleOrNull()
+                                if (shipViaGigLogistics && (weightKg == null || !weightKg.isFinite() || weightKg <= 0.0)) {
+                                    weightError = "Enter the item's real weight in kg"
+                                    hasError = true
+                                }
                                 if (capturedImageUris.isEmpty()) {
                                     imageError = "Please take a photo with the camera or choose one from your gallery"
                                     hasError = true
@@ -818,6 +877,7 @@ fun ProductUploadDialog(
                                         stockError?.let { add("stock" to it) }
                                         variantError?.let { add("stock" to it) }
                                         deliveryError?.let { add("delivery" to it) }
+                                        weightError?.let { add("delivery" to it) }
                                     }
                                     formIssues = issues
                                     issues.firstOrNull()?.let { (key, _) -> jumpToSection(key) }
@@ -851,6 +911,8 @@ fun ProductUploadDialog(
                                     deliveryFeeNgn = com.example.util.DeliveryZones.minFee(zones),
                                     deliveryZonesJson = com.example.util.DeliveryZones.toJson(zones),
                                     deliveryDays = deliveryDaysText.trim().ifBlank { "2-4 business days" },
+                                    shipViaGigLogistics = shipViaGigLogistics,
+                                    weightKg = if (shipViaGigLogistics) (weightKg ?: 1.0) else 1.0,
                                     rating = 0.0f, // a brand-new listing has no rating yet
                                     reviewsCount = 0,
                                     soldCount = 0,

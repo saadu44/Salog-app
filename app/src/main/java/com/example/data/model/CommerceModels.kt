@@ -155,6 +155,12 @@ data class Product(
     val deliveryFeeNgn: Double = 1500.0,
     val deliveryDays: String = "2-4 business days",
     val deliveryZonesJson: String = "", // {"Kano":1500,"*":4000}; empty = one fee for everywhere
+    // GIG Logistics real-courier fulfilment (as opposed to the seller arranging delivery themselves,
+    // which is what deliveryFeeNgn/deliveryZonesJson above are for). false for every listing until the
+    // seller opts in. When true, weightKg below is what GIGL's API prices the shipment on - it must be
+    // a real, accurate weight (GIGL rejects a Regular-type shipment item with Weight <= 0).
+    val shipViaGigLogistics: Boolean = false,
+    val weightKg: Double = 1.0,
     val rating: Float = 0f,
     val reviewsCount: Int = 0,
     val soldCount: Int = 0,
@@ -189,6 +195,8 @@ data class Product(
         "deliveryFeePi" to deliveryFeeNgn,
         "deliveryZonesJson" to deliveryZonesJson,
         "deliveryDays" to deliveryDays,
+        "shipViaGigLogistics" to shipViaGigLogistics,
+        "weightKg" to weightKg,
         "createdAt" to createdAt,
         "videoUrl" to videoUrl
     )

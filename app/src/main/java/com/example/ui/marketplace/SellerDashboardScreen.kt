@@ -1209,6 +1209,11 @@ fun AddEditProductDialog(
     val variantsState = remember { VariantsEditorState(product) }
     var variantError by remember { mutableStateOf<String?>(null) }
     var deliveryDays by remember { mutableStateOf(product?.deliveryDays ?: "") }
+    // GIG Logistics real-courier fulfilment - see the matching toggle in ProductUploadDialog for
+    // what it means. Pre-filled from the saved listing when editing.
+    var shipViaGigLogistics by remember { mutableStateOf(product?.shipViaGigLogistics ?: false) }
+    var weightKgText by remember { mutableStateOf(product?.weightKg?.takeIf { it > 0.0 }?.toString() ?: "") }
+    var weightError by remember { mutableStateOf<String?>(null) }
 
     val fieldColors = OutlinedTextFieldDefaults.colors(
         focusedTextColor = SalogTextPrimary,
@@ -1337,6 +1342,52 @@ fun AddEditProductDialog(
                         )
                     }
                     item {
+                        val brand = com.example.ui.theme.ColorTheme.brand
+                        Column(
+                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+                                .border(1.dp, if (shipViaGigLogistics) brand else SalogSurfaceBorder, RoundedCornerShape(10.dp))
+                                .padding(12.dp)
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Icon(Icons.Default.LocalShipping, null, tint = brand, modifier = Modifier.size(20.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("Ship with GIG Logistics", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = SalogTextPrimary)
+                                    Text(
+                                        "A real courier picks up and delivers this item, with live tracking. The buyer pays GIGL's real cost instead of the fee above.",
+                                        fontSize = 11.sp, color = SalogTextSecondary
+                                    )
+                                }
+                                Switch(
+                                    checked = shipViaGigLogistics,
+                                    onCheckedChange = { shipViaGigLogistics = it; if (!it) weightError = null },
+                                    colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = brand),
+                                    modifier = Modifier.testTag("switch_gig_logistics")
+                                )
+                            }
+                            if (shipViaGigLogistics) {
+                                Spacer(modifier = Modifier.height(10.dp))
+                                OutlinedTextField(
+                                    value = weightKgText,
+                                    onValueChange = {
+                                        if (it.length <= 8 && it.count { c -> c == '.' } <= 1 && it.all { c -> c.isDigit() || c == '.' }) {
+                                            weightKgText = it
+                                            val parsed = it.toDoubleOrNull()
+                                            if (parsed != null && parsed > 0) weightError = null
+                                        }
+                                    },
+                                    label = { Text("Item weight (kg) *") },
+                                    placeholder = { Text("e.g. 1.5") },
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                    modifier = Modifier.fillMaxWidth().testTag("input_product_weight"),
+                                    singleLine = true,
+                                    isError = weightError != null,
+                                    supportingText = weightError?.let { msg -> { Text(msg) } },
+                                    colors = fieldColors
+                                )
+                            }
+                        }
+                    }
+                    item {
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text("Product video (optional)", color = SalogTextSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                             Text("Buyers will also see it while scrolling Videos, with a Buy button for this product.", color = SalogTextSecondary, fontSize = 11.sp)
@@ -1454,6 +1505,12 @@ fun AddEditProductDialog(
                             errorText = "Please enter a category."
                             return@Button
                         }
+                        val weightKg = weightKgText.trim().toDoubleOrNull()
+                        if (shipViaGigLogistics && (weightKg == null || !weightKg.isFinite() || weightKg <= 0.0)) {
+                            weightError = "Enter the item's real weight in kg"
+                            errorText = "Enter the item's real weight in kg."
+                            return@Button
+                        }
                         if (videoBusy) {
                             errorText = "Please wait, the video is still uploading."
                             return@Button
@@ -1486,6 +1543,8 @@ fun AddEditProductDialog(
                             deliveryFeeNgn = com.example.util.DeliveryZones.minFee(zones),
                             deliveryZonesJson = com.example.util.DeliveryZones.toJson(zones),
                             deliveryDays = deliveryDays.trim().ifBlank { "2-4 business days" },
+                            shipViaGigLogistics = shipViaGigLogistics,
+                            weightKg = if (shipViaGigLogistics) (weightKg ?: 1.0) else 1.0,
                             videoUrl = videoUrl,
                             // Identity is locked at creation (sellAsPageId can no longer change on
                             // edit - see above), so isPageShop/pageId are left exactly as they were;
@@ -1518,6 +1577,8 @@ fun AddEditProductDialog(
                             deliveryFeeNgn = com.example.util.DeliveryZones.minFee(zones),
                             deliveryZonesJson = com.example.util.DeliveryZones.toJson(zones),
                             deliveryDays = deliveryDays.trim().ifBlank { "2-4 business days" },
+                            shipViaGigLogistics = shipViaGigLogistics,
+                            weightKg = if (shipViaGigLogistics) (weightKg ?: 1.0) else 1.0,
                             videoUrl = videoUrl
                         )
                         onSave(prod)
