@@ -422,6 +422,7 @@ async function onChargeSuccess(data) {
         sellerGiglPickupMode: c.sellerGiglPickupMode || 'BRANCH', sellerGiglStationId: c.sellerGiglStationId || '', sellerGiglStationName: c.sellerGiglStationName || '', sellerGiglStateName: c.sellerGiglStateName || '',
         sellerGiglHomeAddressJson: c.sellerGiglHomeAddressJson || '',
         giglVehicleType: c.giglVehicleType ?? null, giglPickUpOptions: c.giglPickUpOptions ?? null,
+        giglTotalWeightKg: c.giglTotalWeightKg || 0,
         paystackReference: ref,
         paymentMethod: channel === 'card' ? 'CARD' : 'BANK_TRANSFER',
         status: 'PAID_PENDING_ACCEPTANCE', escrowStatus: 'LOCKED',
@@ -489,6 +490,7 @@ async function onChargeSuccess(data) {
       sellerGiglPickupMode: c.sellerGiglPickupMode || 'BRANCH', sellerGiglStationId: c.sellerGiglStationId || '', sellerGiglStationName: c.sellerGiglStationName || '', sellerGiglStateName: c.sellerGiglStateName || '',
       sellerGiglHomeAddressJson: c.sellerGiglHomeAddressJson || '',
       giglVehicleType: c.giglVehicleType ?? null, giglPickUpOptions: c.giglPickUpOptions ?? null,
+      giglTotalWeightKg: c.giglTotalWeightKg || 0,
       paystackReference: ref,
       paymentMethod: channel === 'card' ? 'CARD' : 'BANK_TRANSFER',
       status: 'PAID_PENDING_ACCEPTANCE',
@@ -1113,11 +1115,17 @@ app.post('/api/orders/initialize', strictLimit, blockDuringMaintenance, auth, as
   let sellerGiglStationId = '', sellerGiglStationName = '', sellerGiglStateName = '';
   let sellerGiglPickupMode = 'BRANCH', sellerGiglHomeAddressJson = '';
   let giglVehicleType = null, giglPickUpOptions = null;
+  // Captured into its own const (not just inlined below) so it can ALSO be snapshotted onto
+  // pending_checkouts/the order, same reasoning as every other GIGL field there - Task D's real
+  // shipment-creation call must send GIGL the exact same weight this quote used, not whatever the
+  // product's current weightKg happens to be by ship time (which could since have changed, or the
+  // product could even be deleted by then).
+  const totalWeightKg = (Number(p.weightKg) || 1) * qty;
   if (needsGigl) {
     const gq = await quoteGiglDelivery({
       sellerId: p.sellerId, buyerGiglStationId, buyerGiglStationName, buyerGiglStateName,
       buyerGiglPickupMode, buyerHomeAddress: deliveryAddress,
-      totalWeightKg: (Number(p.weightKg) || 1) * qty, totalValueNgn: subtotalKobo / 100, itemName: p.title,
+      totalWeightKg, totalValueNgn: subtotalKobo / 100, itemName: p.title,
     });
     if (!gq.ok) return fail(res, gq.status, gq.message);
     deliveryFeeNgn = gq.deliveryFeeNgn;
@@ -1166,7 +1174,7 @@ app.post('/api/orders/initialize', strictLimit, blockDuringMaintenance, auth, as
     // quote used - task D (real shipment creation) must replay these same values at capture time
     // or GIGL's price will not match this quote (see giglQuoteDeliveryPrice's own comment in gigl.js).
     sellerGiglPickupMode, sellerGiglStationId, sellerGiglStationName, sellerGiglStateName, sellerGiglHomeAddressJson,
-    giglVehicleType, giglPickUpOptions,
+    giglVehicleType, giglPickUpOptions, giglTotalWeightKg: totalWeightKg,
     status: 'INITIATED', createdAt: nowMs(),
   });
   // Client opens Paystack Inline with access_code ONLY (the amount is locked server-side)
@@ -1325,7 +1333,7 @@ app.post('/api/orders/cart-initialize', strictLimit, blockDuringMaintenance, aut
     subtotalKobo, deliveryKobo, escrowKobo, totalKobo,
     shipViaGigLogistics: needsGigl, buyerGiglStationId, buyerGiglStationName, buyerGiglStateName, buyerGiglPickupMode,
     sellerGiglPickupMode, sellerGiglStationId, sellerGiglStationName, sellerGiglStateName, sellerGiglHomeAddressJson,
-    giglVehicleType, giglPickUpOptions,
+    giglVehicleType, giglPickUpOptions, giglTotalWeightKg: totalWeightKg,
     status: 'INITIATED', createdAt: nowMs(),
   });
   res.json({ reference, accessCode: init.json.data.access_code, totalKobo });
@@ -2640,6 +2648,196 @@ app.post('/api/orders/:id/accept', strictLimit, auth, async (req, res) => {
     });
   }
   res.json(result);
+});
+
+// Seller marks an ACCEPTED order as shipped. For a GIGL-shipped order (shipViaGigLogistics), this
+// is also the ONLY place a real GIGL shipment is ever created - by design, never at payment or at
+// acceptance, only here. cancelOrder()'s own status guard allows a plain cancel only while status
+// is PAID_PENDING_ACCEPTANCE, or ACCEPTED-and-unshipped; the moment THIS route flips status away
+// from that (to SHIPPING, then SHIPPED), cancelOrder() refuses - so GIGL is never asked to collect
+// a parcel for an order either side could still plainly back out of. A problem after this point
+// goes through /dispute (admin-mediated), not a plain cancel.
+//
+// Idempotent like /accept: a retry/double-tap on an already-SHIPPED order returns success instead
+// of trying (and paying for) a second GIGL shipment. Unlike /accept, a real GIGL booking is an
+// external, billable, non-instant call, so a third status - 'SHIPPING' - briefly reserves the
+// right to make that call (set inside its own transaction, before any network request), so two
+// concurrent calls can never both reach GIGL for the same order:
+//   - a fresh 'SHIPPING' claim (started less than SHIPPING_STALE_MS ago) makes a racing second
+//     call fail with a "please wait" message instead of proceeding too;
+//   - if the GIGL call itself fails outright, status reverts to ACCEPTED so a retry is simply a
+//     normal, fresh attempt;
+//   - if GIGL successfully creates a shipment but THIS SERVER then fails before finishing (saving
+//     the waybill, flipping to SHIPPED), the waybill is stashed on the order first, separately,
+//     specifically so a retry finds it and finishes cleanly WITHOUT ever calling GIGL again - the
+//     one gap that would otherwise double-book a real shipment;
+//   - if the server crashes before even stashing that waybill (the one case nothing here can fully
+//     protect against), a 'SHIPPING' marker older than SHIPPING_STALE_MS is treated as abandoned
+//     and a fresh attempt is allowed, same as every other stale-claim case.
+const SHIPPING_STALE_MS = 2 * 60 * 1000; // far longer than any real GIGL call should take
+app.post('/api/orders/:id/ship', strictLimit, auth, async (req, res) => {
+  const oRef = db.doc(`orders/${req.params.id}`);
+  let claim;
+  try {
+    claim = await db.runTransaction(async (tx) => {
+      const snap = await tx.get(oRef);
+      if (!snap.exists) throw new Error('order not found');
+      const o = snap.data();
+      if (o.sellerId !== req.uid) {
+        let authorized = false;
+        if (o.isPageShop && o.pageId) {
+          const pgSnap = await tx.get(db.doc(`pages/${o.pageId}`));
+          if (pgSnap.exists && pageRole(pgSnap.data(), req.uid) === 'ADMIN') authorized = true;
+        }
+        if (!authorized) throw new Error('forbidden');
+      }
+      if (o.status === 'SHIPPED') return { finished: true, o };
+      // Known, accepted trade-off: this fires even when o.giglWaybillPending is already set (the
+      // GIGL call itself succeeded and only the follow-up save failed - see finishShipped's own
+      // caller below) - a retry in that exact narrow case has to wait out SHIPPING_STALE_MS too,
+      // instead of finishing immediately. Safe either way (nothing is ever double-booked - see this
+      // route's own top comment), just slower than it has to be for that one already-rare case; not
+      // worth the extra branching to special-case it here.
+      const stillClaimed = o.status === 'SHIPPING' && (nowMs() - (o.shippingStartedAt || 0)) < SHIPPING_STALE_MS;
+      if (stillClaimed) throw new Error('This order is already being marked as shipped - please wait a moment and try again.');
+      if (o.status !== 'ACCEPTED' && o.status !== 'SHIPPING') throw new Error('This order cannot be marked as shipped right now.');
+
+      if (o.shipViaGigLogistics !== true) {
+        // No external call: the seller's own tracking number/carrier is the whole story, same as
+        // before Task D - finish in this one transaction, exactly like /accept does.
+        const trackingNumber = clip(req.body.trackingNumber, 60);
+        if (!trackingNumber) throw new Error('Please enter a tracking number.');
+        const carrier = clip(req.body.carrier, 60) || 'Other';
+        const t = nowMs();
+        tx.update(oRef, { status: 'SHIPPED', shippedAt: t, updatedAt: t, trackingNumber, carrier });
+        timelineEntry(tx, req.params.id, { status: 'SHIPPED', escrowStatus: o.escrowStatus, title: 'Seller shipped the order', description: `Tracking: ${trackingNumber} (${carrier})`, actorName: 'Seller', actorRole: 'SELLER' });
+        return { finished: true, o: { ...o, trackingNumber, carrier } };
+      }
+
+      // A real GIGL shipment: claim the right to call GIGL before any network call is made (see
+      // this route's own top comment). giglWaybillPending, if already set from an earlier partial
+      // attempt, is deliberately left untouched here - the fast path just below this transaction
+      // checks it before ever calling GIGL again.
+      const t = nowMs();
+      tx.update(oRef, { status: 'SHIPPING', shippingStartedAt: t, updatedAt: t });
+      return { finished: false, o };
+    });
+  } catch (e) { return fail(res, 400, e.message); }
+
+  if (claim.finished) return res.json({ ok: true, trackingNumber: claim.o.trackingNumber || '', carrier: claim.o.carrier || '' });
+
+  // --- From here on, this is a GIGL order claimed as 'SHIPPING'. Everything below runs OUTSIDE
+  // any Firestore transaction on purpose - an external network call must never run inside one
+  // (transactions can retry, which would risk calling GIGL more than once for one attempt). ---
+  const o = claim.o;
+
+  const finishShipped = async (waybill) => {
+    const t = nowMs();
+    await db.runTransaction(async (tx) => {
+      tx.update(oRef, { status: 'SHIPPED', shippedAt: t, updatedAt: t, trackingNumber: waybill, carrier: 'GIG Logistics', giglWaybillPending: FieldValue.delete() });
+      timelineEntry(tx, req.params.id, {
+        status: 'SHIPPED', escrowStatus: o.escrowStatus,
+        title: 'Seller shipped the order', description: `GIG Logistics waybill: ${waybill}`,
+        actorName: 'Seller', actorRole: 'SELLER',
+      });
+    });
+    // No notifyUser() call here on purpose: the client calls the existing, already-deduplicated
+    // /api/orders/:id/notify-status right after a successful /ship (see sellerShipOrder in
+    // SalogRepository.kt), exactly as it already does for the manual-tracking branch above and for
+    // /accept. That endpoint reads carrier/trackingNumber fresh off the order, so it picks up
+    // "GIG Logistics" / the real waybill correctly with no GIGL-specific message needed here.
+    res.json({ ok: true, trackingNumber: waybill, carrier: 'GIG Logistics' });
+  };
+
+  // A real shipment may already exist from an earlier attempt whose GIGL call succeeded but whose
+  // own "finish" write then failed (see this route's own top comment) - if so, skip straight to
+  // finishing with that SAME waybill and never call GIGL again for this order.
+  if (o.giglWaybillPending) {
+    try { await finishShipped(o.giglWaybillPending); }
+    catch (e) {
+      console.error('ship: retry-finish failed for an already-created waybill', o.giglWaybillPending, 'order', req.params.id, e.message);
+      fail(res, 500, 'The shipment already exists (waybill ' + o.giglWaybillPending + ') but saving it failed again. Please contact Salog support with this waybill number.');
+    }
+    return;
+  }
+
+  const revertToAccepted = () => oRef.update({ status: 'ACCEPTED', updatedAt: nowMs() })
+    .catch((e) => console.error('ship: failed to revert SHIPPING->ACCEPTED after a failed attempt - order', req.params.id, 'may need a manual fix', e.message));
+
+  // Read fresh (not from the order's own snapshot) so a seller who updates their contact phone
+  // after this order was placed is reached at the number they have on file NOW, not a stale one.
+  let sellerPriv = {};
+  try {
+    const sellerPrivSnap = await db.doc(`users/${o.sellerId}/private/profile`).get();
+    sellerPriv = sellerPrivSnap.exists ? sellerPrivSnap.data() : {};
+  } catch (e) { /* sellerPriv stays {} - the phone check just below fails clearly either way */ }
+
+  let senderName = o.sellerName, senderPhone = clip(sellerPriv.giglContactPhone, 20);
+  let senderStationId = '', senderAddress = '', senderLocality = '';
+  if (o.sellerGiglPickupMode === 'HOME' && o.sellerGiglHomeAddressJson) {
+    let home = {};
+    try { home = JSON.parse(o.sellerGiglHomeAddressJson) || {}; } catch (e) { /* home stays {} */ }
+    senderName = home.contactName || senderName;
+    // A HOME-mode seller's own saved address already carries a phone (collected when they set it
+    // up - see EditGiglHomeAddressDialog in SellerDashboardScreen.kt) - used automatically unless
+    // a separate giglContactPhone was set since (e.g. after switching back to BRANCH at some
+    // point). See giglCaptureShipment's own comment in gigl.js for why this field exists at all.
+    if (!senderPhone) senderPhone = clip(home.phone, 20);
+    senderAddress = `${home.contactName || ''}, ${home.street || ''}, ${home.city || ''}, ${home.state || ''}, Nigeria`;
+    senderLocality = home.city || '';
+  } else {
+    senderStationId = o.sellerGiglStationId || '';
+    senderAddress = `${o.sellerGiglStationName || ''}, ${o.sellerGiglStateName || ''}, Nigeria`;
+    senderLocality = o.sellerGiglStateName || '';
+  }
+  if (!senderPhone) {
+    await revertToAccepted();
+    return fail(res, 400, 'Please add a GIG Logistics contact phone number in your seller settings first, then try again.');
+  }
+
+  // buyerPhone is already collected on every order (see DeliveryAddress) but, unlike
+  // deliveryAddress itself, was never required to be non-blank - checked here, not assumed.
+  const receiverPhone = clip(o.buyerPhone, 20);
+  if (!receiverPhone) {
+    await revertToAccepted();
+    return fail(res, 400, 'This order has no buyer phone number on file, so a GIG Logistics shipment cannot be created. Please contact Salog support.');
+  }
+  let receiverStationId = '', receiverAddress = '';
+  if (o.buyerGiglPickupMode === 'HOME') {
+    receiverAddress = o.deliveryAddress || '';
+  } else {
+    receiverStationId = o.buyerGiglStationId || '';
+    receiverAddress = `${o.buyerGiglStationName || ''}, ${o.buyerGiglStateName || ''}, Nigeria`;
+  }
+
+  const create = await gigl.giglCaptureShipment({
+    senderStationId, senderName, senderPhone, senderAddress, senderLocality,
+    receiverStationId, receiverName: o.buyerName, receiverPhone, receiverAddress,
+    weightKg: o.giglTotalWeightKg || 1, valueNgn: o.subtotalNgn || 0, description: o.productTitle,
+    vehicleType: o.giglVehicleType ?? gigl.GIGL_VEHICLE_TYPE.BIKE,
+  });
+  if (!create.ok) {
+    await revertToAccepted();
+    return fail(res, 502, 'Could not create the GIG Logistics shipment (' + create.message + '). Please try again shortly.');
+  }
+
+  // The shipment is now REAL and booked with GIGL - stash the waybill right away, separately from
+  // the full "finish" transition below, so even if THAT write fails, a retry finds it above and
+  // finishes cleanly without ever calling GIGL a second time (see this route's own top comment).
+  try { await oRef.update({ giglWaybillPending: create.waybill, updatedAt: nowMs() }); }
+  catch (e) {
+    console.error('ship: GIGL shipment created (waybill ' + create.waybill + ') but could not even stash it - order', req.params.id, 'needs a MANUAL fix', e.message);
+    // Kept under ~140 chars on purpose: the Android client's friendlyError() swaps any longer
+    // message for a generic fallback, which would silently drop the one piece of this message that
+    // actually matters here - the waybill number support needs since a retry could double-book it.
+    return fail(res, 500, 'GIG Logistics shipment created (waybill ' + create.waybill + ') but saving it failed. Contact Salog support with this waybill - do not retry.');
+  }
+
+  try { await finishShipped(create.waybill); }
+  catch (e) {
+    console.error('ship: finish-transition failed right after creating waybill', create.waybill, 'order', req.params.id, e.message);
+    fail(res, 500, 'The shipment was created (waybill ' + create.waybill + ') but finishing the order failed. Please try again - it will not be booked twice.');
+  }
 });
 
 // ---------------------------------------------------------------

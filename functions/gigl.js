@@ -345,10 +345,118 @@ async function giglQuoteDeliveryPrice({ senderStationId, receiverStationId, send
   return { ok: true, priceNgn: price, vehicleType, pickUpOptions, message: '' };
 }
 
-// Creates a real shipment (single sender/receiver - what Salog needs). Returns only a Waybill;
-// call giglGetShipmentPrice() below for the authoritative charged amount.
+// Creates a real shipment (single sender/receiver - what Salog needs; raw passthrough to
+// /capture/preshipment - see giglCaptureShipment() below for the actual payload Salog sends).
+// Returns only a Waybill; call giglGetShipmentPrice() below for the authoritative charged amount.
 async function giglCreateShipment(payload) {
   return giglRequest('POST', '/capture/preshipment', payload);
+}
+
+// Builds the real /capture/preshipment payload and creates a REAL, BILLABLE shipment - unlike
+// giglQuoteDeliveryPrice above (free, non-binding, safe to call any number of times), every
+// successful call here books an actual GIGL pickup/delivery. Task D (the order /ship endpoint)
+// is the only intended caller, and only once per order (see its own idempotency guard) - by
+// design this must never run at payment or at acceptance, only once an order can no longer be
+// plainly cancelled (see cancelOrder's own status guard in index.js).
+//
+// Payload shape confirmed directly from GIGL's own hosted API reference (gig-logistics.readme.io,
+// "Capture PreShipment Mobile", screenshotted by the Salog team 2026-11-10 - a private/partner-
+// only doc site this server has no way to reach on its own) rather than by live trial and error
+// the way giglQuoteDeliveryPrice's shape was discovered above - unlike a price quote, a wrong
+// guess here would create a real shipment, so this was deliberately NOT reverse-engineered by
+// trial and error against production. Confirmed fields (required unless noted):
+//   SenderDetails: { SenderName, SenderPhoneNumber, SenderAddress (<=500 chars),
+//     InputtedSenderAddress, SenderLocality, SenderLocation: {Latitude, Longitude},
+//     SenderStationId (optional - omitted entirely for a home-address sender, exactly like
+//     giglQuoteDeliveryPrice's SenderStationId) }
+//   ReceiverDetails: { ReceiverName, ReceiverPhoneNumber, ReceiverAddress (<=500 chars),
+//     InputtedReceiverAddress, ReceiverLocation: {Latitude, Longitude},
+//     ReceiverStationId (optional, omitted for a home-address receiver) } - no Locality field
+//     exists on this side at all (confirmed - asymmetric with SenderDetails).
+//   ShipmentDetails: { VehicleType (enum 0=CAR/1=BIKE/2=VAN/3=TRUCK, required - matches
+//     GIGL_VEHICLE_TYPE exactly), IsCashOnDelivery (boolean - Salog is a prepaid escrow
+//     marketplace, so always false) }
+//   ShipmentItems: [{ Description, Quantity (>=1), ShipmentType (enum, allowed [0,1,4] here -
+//     NOTE wider than /price/v3's own [0,1] - still sends REGULAR=1, same reasoning as the
+//     quote), ItemName, Value, Weight, IsVolumetric (false - Salog only ever has actual weight,
+//     never dimensions, same as the quote) }] - one entry for the whole order/shipment, same
+//     "everything ships together" principle already used for a cart quote.
+// Notably ABSENT from this endpoint (unlike /price/v3): no PickUpOptions field at all - whether a
+// side is a branch or a home address is expressed purely by including/omitting that side's
+// StationId. Also absent: CompanyType/CustomerType (seen only in Get PreShipment Mobile Details'
+// READ response, not in this endpoint's request schema - presumably set server-side from the
+// access token/account, not a caller input, so this never sends them).
+//
+// InputtedSenderAddress/InputtedReceiverAddress are sent identical to SenderAddress/
+// ReceiverAddress (GIGL's own mobile app likely uses these for "what the user typed" vs. a
+// geocoded result; Salog has no separate geocoding step, so there is only ever one address to
+// give either field). SenderLocation/ReceiverLocation reuse the exact {Latitude:0, Longitude:0}
+// placeholder already confirmed safe for /price/v3 (see giglQuoteDeliveryPrice's own comment) -
+// GIGL's station list still has no coordinates, and this is a sibling endpoint on the same API,
+// so the same placeholder is used here rather than assumed untested.
+//
+// SenderLocality has no receiver equivalent in GIGL's schema. For a branch sender there is no
+// city-level address either (see giglQuoteDeliveryPrice's own comment on the station list's
+// fields), so this falls back to the station's own state name - the closest thing Salog has to
+// an area name for a branch.
+async function giglCaptureShipment({
+  senderStationId, senderName, senderPhone, senderAddress, senderLocality,
+  receiverStationId, receiverName, receiverPhone, receiverAddress,
+  weightKg, valueNgn, description, vehicleType,
+}) {
+  let senderId = null;
+  if (senderStationId !== null && senderStationId !== undefined && senderStationId !== '') {
+    senderId = Number(senderStationId);
+    if (!Number.isFinite(senderId)) return { ok: false, waybill: null, message: 'Invalid GIG Logistics sender station id.' };
+  }
+  let receiverId = null;
+  if (receiverStationId !== null && receiverStationId !== undefined && receiverStationId !== '') {
+    receiverId = Number(receiverStationId);
+    if (!Number.isFinite(receiverId)) return { ok: false, waybill: null, message: 'Invalid GIG Logistics receiver station id.' };
+  }
+  const DUMMY_LOCATION = { Latitude: 0, Longitude: 0 };
+  const SenderDetails = {
+    SenderName: String(senderName || '').slice(0, 100),
+    SenderPhoneNumber: String(senderPhone || '').slice(0, 20),
+    SenderAddress: String(senderAddress || '').slice(0, 500),
+    InputtedSenderAddress: String(senderAddress || '').slice(0, 500),
+    SenderLocality: String(senderLocality || '').slice(0, 100),
+    SenderLocation: DUMMY_LOCATION,
+  };
+  if (senderId !== null) SenderDetails.SenderStationId = senderId;
+  const ReceiverDetails = {
+    ReceiverName: String(receiverName || '').slice(0, 100),
+    ReceiverPhoneNumber: String(receiverPhone || '').slice(0, 20),
+    ReceiverAddress: String(receiverAddress || '').slice(0, 500),
+    InputtedReceiverAddress: String(receiverAddress || '').slice(0, 500),
+    ReceiverLocation: DUMMY_LOCATION,
+  };
+  if (receiverId !== null) ReceiverDetails.ReceiverStationId = receiverId;
+  const payload = {
+    SenderDetails, ReceiverDetails,
+    ShipmentDetails: { VehicleType: vehicleType, IsCashOnDelivery: false },
+    // One item for the whole shipment (Weight/Value are already the ORDER's totals by the time
+    // this is called - see quoteGiglDelivery's own totalWeightKg/totalValueNgn in index.js).
+    ShipmentItems: [{
+      Description: String(description || 'Marketplace item').slice(0, 200),
+      ItemName: String(description || 'Marketplace item').slice(0, 100),
+      Quantity: 1,
+      ShipmentType: GIGL_SHIPMENT_TYPE.REGULAR,
+      IsVolumetric: false,
+      Weight: weightKg,
+      Value: valueNgn,
+    }],
+  };
+  const r = await giglCreateShipment(payload);
+  if (!r.ok) return { ok: false, waybill: null, message: r.message || ('HTTP ' + r.httpStatus) };
+  const waybill = r.data && typeof r.data === 'object' ? (r.data.Waybill || null) : null;
+  if (!waybill) {
+    return {
+      ok: false, waybill: null,
+      message: `connected, but no Waybill in the response - top-level: ${describeShape(r.raw)}; .data: ${describeShape(r.raw && r.raw.data)}`,
+    };
+  }
+  return { ok: true, waybill, message: '' };
 }
 
 // The authoritative, final price for an already-created shipment (data comes back as an array
@@ -442,6 +550,7 @@ module.exports = {
   giglPriceQuote,
   giglQuoteDeliveryPrice,
   giglCreateShipment,
+  giglCaptureShipment,
   giglGetShipmentPrice,
   giglTrackShipment,
   giglCancelShipment,
