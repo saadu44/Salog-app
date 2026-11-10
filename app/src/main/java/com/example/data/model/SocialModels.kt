@@ -20,7 +20,15 @@ data class User(
     val followersCount: Int = 0,
     val followingCount: Int = 0,
     val isVerified: Boolean = false,
-    val joinedDate: String = "September 2026"
+    val joinedDate: String = "September 2026",
+    // GIG Logistics pickup branch (set once, in Wallet - not per listing): the branch this seller will
+    // personally drop packages off at / where GIGL's rider picks up from. giglStationId is opaque -
+    // never parsed as a number, only sent back to Salog's own server exactly as received from
+    // /api/gigl/stations. Like bankName/accountNumber/accountName above, stored only in
+    // users/{uid}/private/profile (see SalogRepository), never the world-readable public doc.
+    val giglStationId: String = "",
+    val giglStationName: String = "",
+    val giglStateName: String = ""
 ) {
     val isAdmin: Boolean get() = role.equals("admin", ignoreCase = true)
 }

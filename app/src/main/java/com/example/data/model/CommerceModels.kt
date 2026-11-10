@@ -202,6 +202,17 @@ data class Product(
     )
 }
 
+/** One GIG Logistics branch, as normalized server-side (functions/gigl.js normalizeStation) from
+ *  GIGL's own station list - the app never sees GIGL's raw field names, only this stable shape.
+ *  Used by the seller's "pick your pickup station" setting (SellerDashboardScreen) and, once it
+ *  lands, the buyer's delivery-station picker at checkout. id is opaque here - treat it only as a
+ *  value to send back to Salog's own server, never parse or compare it as a number. */
+data class GiglStation(
+    val id: String,
+    val name: String,
+    val stateName: String = ""
+)
+
 object OrderStatus {
     const val PENDING = "PENDING"
     const val PAID = "PAID" // Funds securely held in Paystack Escrow

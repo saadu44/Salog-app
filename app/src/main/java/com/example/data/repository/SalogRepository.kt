@@ -955,6 +955,9 @@ try {
                 val bName = (priv["bankName"] ?: if (isSelf) data["bankName"] else null)?.toString().orEmpty()
                 val accNo = (priv["accountNumber"] ?: if (isSelf) data["accountNumber"] else null)?.toString().orEmpty()
                 val accName = (priv["accountName"] ?: if (isSelf) data["accountName"] else null)?.toString().orEmpty()
+                val giglStId = (priv["giglStationId"] ?: if (isSelf) data["giglStationId"] else null)?.toString().orEmpty()
+                val giglStName = (priv["giglStationName"] ?: if (isSelf) data["giglStationName"] else null)?.toString().orEmpty()
+                val giglStateNm = (priv["giglStateName"] ?: if (isSelf) data["giglStateName"] else null)?.toString().orEmpty()
                 val isSeller = (data["isSeller"] as? Boolean) ?: false
 
                 val syncedUser = User(
@@ -970,6 +973,9 @@ try {
                     bankName = bName,
                     accountNumber = accNo,
                     accountName = accName,
+                    giglStationId = giglStId,
+                    giglStationName = giglStName,
+                    giglStateName = giglStateNm,
                     followersCount = ((data["followersCount"] as? Number)?.toInt() ?: 0).coerceAtLeast(0),
                     followingCount = ((data["followingCount"] as? Number)?.toInt() ?: 0).coerceAtLeast(0)
                 )
@@ -1099,6 +1105,9 @@ try {
                     if (updated.bankName.isNotBlank()) privateMap["bankName"] = updated.bankName
                     if (updated.accountNumber.isNotBlank()) privateMap["accountNumber"] = updated.accountNumber
                     if (updated.accountName.isNotBlank()) privateMap["accountName"] = updated.accountName
+                    if (updated.giglStationId.isNotBlank()) privateMap["giglStationId"] = updated.giglStationId
+                    if (updated.giglStationName.isNotBlank()) privateMap["giglStationName"] = updated.giglStationName
+                    if (updated.giglStateName.isNotBlank()) privateMap["giglStateName"] = updated.giglStateName
                     if (privateMap.isEmpty()) return@launch
                     userRef.collection("private").document("profile")
                         .set(privateMap, SetOptions.merge()).await()
@@ -2295,6 +2304,27 @@ try {
             return@withContext false
         }
         true
+    }
+
+    /** GIG Logistics' Nigeria branch list (normalized server-side - see functions/gigl.js
+     *  normalizeStation), for the seller's "pick your pickup station" setting and, once it lands,
+     *  the buyer's delivery-station picker at checkout. Any signed-in user may call this - nothing
+     *  in GIGL's own branch list is sensitive. */
+    suspend fun getGiglStations(): Result<List<GiglStation>> {
+        val j = callRenderBackend("/api/gigl/stations", method = "GET").getOrElse { return Result.failure(it) }
+        val arr = j.optJSONArray("stations") ?: return Result.success(emptyList())
+        val out = ArrayList<GiglStation>()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val id = o.optString("id"); val name = o.optString("name")
+            if (id.isBlank() || name.isBlank()) continue
+            // org.json's optString() turns a JSON null into the literal text "null" (it calls
+            // toString() on the JSONObject.NULL sentinel) - isNull() is the correct check, since a
+            // station the server couldn't match a state for must become "" here, not a fake "null" state.
+            val stateNm = if (o.isNull("stateName")) "" else o.optString("stateName")
+            out.add(GiglStation(id = id, name = name, stateName = stateNm))
+        }
+        return Result.success(out)
     }
 
     /** Verifies a Nigerian bank account on the escrow server (Paystack) and returns the real account holder name. */

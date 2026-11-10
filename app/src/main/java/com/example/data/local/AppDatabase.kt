@@ -22,7 +22,7 @@ import com.example.data.model.*
         SalogGroup::class,
         LiveStream::class
     ],
-    version = 16,
+    version = 17,
     exportSchema = false
 )
 @TypeConverters(Converters::class)
@@ -95,6 +95,16 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /** A seller can save their GIG Logistics pickup branch (set once, in Wallet). Nothing is
+         * lost - every existing row just gets "" for all three, same as a seller who hasn't set one yet. */
+        private val MIGRATION_16_17 = object : androidx.room.migration.Migration(16, 17) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE users ADD COLUMN giglStationId TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE users ADD COLUMN giglStationName TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE users ADD COLUMN giglStateName TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
         fun getDatabase(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 if (INSTANCE != null) return INSTANCE!!
@@ -105,7 +115,7 @@ abstract class AppDatabase : RoomDatabase() {
                         AppDatabase::class.java,
                         "salog_database"
                     )
-                        .addMigrations(MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_13_14, MIGRATION_15_16)
+                        .addMigrations(MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_13_14, MIGRATION_15_16, MIGRATION_16_17)
                         .fallbackToDestructiveMigration(true)
                         .fallbackToDestructiveMigrationOnDowngrade(true)
                         .build()

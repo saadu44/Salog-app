@@ -134,6 +134,7 @@ fun SellerDashboardScreen(
     var showInstantPayoutDialog by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { com.example.data.payment.FeeConfig.refresh() }
     var showEditBankDialog by remember { mutableStateOf(false) }
+    var showEditGiglStationDialog by remember { mutableStateOf(false) }
     var productToDelete by remember { mutableStateOf<Product?>(null) }
     var isSavingProduct by remember { mutableStateOf(false) }
     var actionMessage by remember { mutableStateOf<String?>(null) }
@@ -314,6 +315,7 @@ fun SellerDashboardScreen(
                         availableBalance = availableBalance,
                         payoutRequests = payoutRequests,
                         onEditBank = { showEditBankDialog = true },
+                        onEditGiglStation = { showEditGiglStationDialog = true },
                         onInstantPayout = { showInstantPayoutDialog = true }
                     )
                 }
@@ -444,6 +446,18 @@ fun SellerDashboardScreen(
             coroutineScope = coroutineScope,
             context = context,
             onDismiss = { showEditBankDialog = false }
+        )
+    }
+
+    // Modal: GIG Logistics pickup station picker (state -> branch), set once for all this seller's
+    // GIGL-enabled listings.
+    if (showEditGiglStationDialog) {
+        EditGiglStationDialog(
+            currentUser = currentUser,
+            repository = repository,
+            coroutineScope = coroutineScope,
+            context = context,
+            onDismiss = { showEditGiglStationDialog = false }
         )
     }
 }
@@ -622,6 +636,7 @@ private fun LazyListScope.sellerWalletTab(
     availableBalance: Double,
     payoutRequests: List<PayoutRequest>,
     onEditBank: () -> Unit,
+    onEditGiglStation: () -> Unit,
     onInstantPayout: () -> Unit
 ) {
     item {
@@ -659,6 +674,29 @@ private fun LazyListScope.sellerWalletTab(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text("Withdraw Now", color = Color.White, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+    }
+
+    item {
+        Card(
+            shape = RoundedCornerShape(14.dp),
+            colors = CardDefaults.cardColors(containerColor = SalogSurface),
+            border = androidx.compose.foundation.BorderStroke(1.dp, SalogSurfaceBorder),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(modifier = Modifier.padding(14.dp)) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text(text = "GIG Logistics Pickup Station", color = SalogTextPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                    TextButton(onClick = onEditGiglStation) { Text(if (currentUser?.giglStationId.isNullOrBlank()) "Set" else "Change") }
+                }
+                Spacer(modifier = Modifier.height(6.dp))
+                if (currentUser?.giglStationId.isNullOrBlank()) {
+                    Text(text = "Set this once so GIG Logistics can price and pick up packages for your GIGL-enabled listings.", color = SalogTextMuted, fontSize = 12.sp)
+                } else {
+                    Text(text = currentUser?.giglStationName.orEmpty(), color = SalogTextSecondary, fontSize = 12.5.sp)
+                    Text(text = currentUser?.giglStateName.orEmpty(), color = SalogTextMuted, fontSize = 11.5.sp)
                 }
             }
         }
@@ -1033,6 +1071,161 @@ private fun EditBankAccountDialog(
                 }
             }
         )
+}
+
+// Groups any GIG Logistics branch whose state the server couldn't resolve (see gigl.normalizeStation
+// on the backend) so it stays pickable instead of silently disappearing from the list below.
+private const val OTHER_BRANCHES_LABEL = "Other branches"
+
+@Composable
+private fun EditGiglStationDialog(
+    currentUser: User?,
+    repository: SalogRepository,
+    coroutineScope: CoroutineScope,
+    context: android.content.Context,
+    onDismiss: () -> Unit
+) {
+    var stations by remember { mutableStateOf<List<GiglStation>>(emptyList()) }
+    var isLoadingStations by remember { mutableStateOf(true) }
+    var loadError by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(Unit) {
+        repository.getGiglStations()
+            .onSuccess { stations = it; isLoadingStations = false }
+            .onFailure {
+                loadError = com.example.util.friendlyError(it, "Could not load the GIG Logistics branch list. Please try again.")
+                isLoadingStations = false
+            }
+    }
+
+    // A branch GIGL's own data didn't let the server resolve a state for (see gigl.normalizeStation)
+    // must still be reachable here, not silently dropped - it groups under OTHER_BRANCHES_LABEL
+    // instead of under its real state.
+    val statesAvailable = remember(stations) {
+        val named = stations.mapNotNull { it.stateName.ifBlank { null } }.distinct().sorted()
+        if (stations.any { it.stateName.isBlank() }) named + OTHER_BRANCHES_LABEL else named
+    }
+    var selectedState by remember(statesAvailable) {
+        mutableStateOf(
+            currentUser?.giglStateName?.takeIf { it.isNotBlank() && it in statesAvailable } ?: statesAvailable.firstOrNull() ?: ""
+        )
+    }
+    val stationsInState = remember(stations, selectedState) {
+        if (selectedState == OTHER_BRANCHES_LABEL) stations.filter { it.stateName.isBlank() }
+        else stations.filter { it.stateName == selectedState }
+    }
+    var selectedStation by remember(stationsInState) {
+        mutableStateOf(stationsInState.find { it.id == currentUser?.giglStationId } ?: stationsInState.firstOrNull())
+    }
+    var stateMenuExpanded by remember { mutableStateOf(false) }
+    var stationMenuExpanded by remember { mutableStateOf(false) }
+    var isSaving by remember { mutableStateOf(false) }
+
+    AlertDialog(
+        onDismissRequest = { if (!isSaving) onDismiss() },
+        title = { Text("GIG Logistics Pickup Station") },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    "This is the GIG Logistics branch you will personally drop packages off at, or where their rider picks up from. It is used to price GIG Logistics delivery exactly for your GIGL-enabled listings.",
+                    fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                when {
+                    isLoadingStations -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        CircularProgressIndicator(modifier = Modifier.size(18.dp), color = SalogGreen)
+                        Text("Loading GIG Logistics branches…", color = SalogTextMuted, fontSize = 12.sp)
+                    }
+                    loadError != null -> Text(text = loadError ?: "", color = SalogRed, fontSize = 12.sp)
+                    statesAvailable.isEmpty() -> Text("No branches were returned. Please try again shortly.", color = SalogTextMuted, fontSize = 12.sp)
+                    else -> {
+                        Box {
+                            OutlinedTextField(
+                                value = selectedState,
+                                onValueChange = {},
+                                readOnly = true,
+                                label = { Text("State") },
+                                trailingIcon = { Icon(Icons.Default.ArrowDropDown, contentDescription = null) },
+                                modifier = Modifier.fillMaxWidth(),
+                                singleLine = true
+                            )
+                            Box(modifier = Modifier.matchParentSize().clickable { stateMenuExpanded = true })
+                            DropdownMenu(expanded = stateMenuExpanded, onDismissRequest = { stateMenuExpanded = false }) {
+                                statesAvailable.forEach { state ->
+                                    DropdownMenuItem(
+                                        text = { Text(state) },
+                                        onClick = { selectedState = state; stateMenuExpanded = false }
+                                    )
+                                }
+                            }
+                        }
+
+                        Box {
+                            OutlinedTextField(
+                                value = selectedStation?.name ?: "",
+                                onValueChange = {},
+                                readOnly = true,
+                                label = { Text("Branch") },
+                                trailingIcon = { Icon(Icons.Default.ArrowDropDown, contentDescription = null) },
+                                modifier = Modifier.fillMaxWidth(),
+                                singleLine = true
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .matchParentSize()
+                                    .clickable { if (stationsInState.isNotEmpty()) stationMenuExpanded = true }
+                            )
+                            DropdownMenu(expanded = stationMenuExpanded, onDismissRequest = { stationMenuExpanded = false }) {
+                                stationsInState.forEach { st ->
+                                    DropdownMenuItem(
+                                        text = { Text(st.name) },
+                                        onClick = { selectedStation = st; stationMenuExpanded = false }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    if (isSaving) return@Button
+                    val station = selectedStation ?: return@Button
+                    val current = currentUser ?: return@Button
+                    isSaving = true
+                    coroutineScope.launch {
+                        try {
+                            val updatedUser = current.copy(
+                                giglStationId = station.id,
+                                giglStationName = station.name,
+                                giglStateName = selectedState
+                            )
+                            repository.updateCurrentUser(updatedUser)
+                            Toast.makeText(context, "Pickup station saved!", Toast.LENGTH_SHORT).show()
+                            onDismiss()
+                        } catch (e: Exception) {
+                            Toast.makeText(context, com.example.util.friendlyError(e, "Could not save your pickup station. Please try again."), Toast.LENGTH_SHORT).show()
+                        } finally {
+                            isSaving = false
+                        }
+                    }
+                },
+                colors = ButtonDefaults.buttonColors(containerColor = com.example.ui.theme.ColorTheme.primary, contentColor = com.example.ui.theme.ColorTheme.onPrimary),
+                enabled = !isSaving && selectedStation != null
+            ) {
+                Text("Save", color = com.example.ui.theme.ColorTheme.onPrimary)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, enabled = !isSaving) {
+                Text("Cancel")
+            }
+        }
+    )
 }
 
 @Composable
