@@ -465,11 +465,99 @@ async function giglGetShipmentPrice(waybill) {
   return giglRequest('GET', '/get/preshipment?Waybill=' + encodeURIComponent(waybill));
 }
 
-// Current status for one shipment. Status codes include MCRT(created)/MAPT(assigned)/
-// MSHC(in transit)/MSVC(processing)/MAHD(delivered)/MSCC,MSCP(cancelled)/PICKED/RTNINIT
-// (return initiated); any other code is unmapped and must be surfaced, not silently dropped.
+// Finds the actual tracking array in the raw response, trying several plausible spots. GIGL's own
+// docs example for THIS endpoint (confirmed via the user's screenshots, 2026-11-10) shows no outer
+// {success, data:{...}} envelope at all - just {message, apiId, status, data: [...]} directly -
+// unlike every other endpoint in this file, which all use that double wrap (see this file's own
+// header comment). giglGetStations() above already found a DIFFERENT GIGL endpoint whose live
+// response didn't match its own docs either, so this tries the docs-confirmed unwrapped spot
+// first, then the usual double wrap, before giving up - never trust one shape assumption alone
+// for an endpoint that has not been live-tested yet.
+function extractTrackingList(outer) {
+  const candidates = [
+    outer && outer.data,
+    outer && outer.data && outer.data.data,
+    outer,
+  ];
+  for (const c of candidates) {
+    if (Array.isArray(c)) return c;
+  }
+  return null;
+}
+
+// GIGL's own "Scan Status List" (confirmed via the user's screenshots, 2026-11-10) has ~90
+// Code/Reason/Comment entries shared between real shipment-lifecycle scans and purely internal
+// notification triggers that should never reach here (USER_LOGIN, WEBPICKUP, ecommerce-signup
+// confirmation emails, and the like) - only the real lifecycle codes are mapped below; anything
+// else falls through to giglStatusLabel()'s own fallback (the raw ScanStatusComment GIGL already
+// gives, never hidden or dropped). International-only codes (customs, UK/US/Ghana office scans)
+// are deliberately left unmapped too - Salog ships domestically, so they would only ever appear
+// for a batch/haulage the business itself books outside of a normal buyer order, and showing the
+// raw comment for that rare case is perfectly fine.
+const GIGL_STATUS_LABELS = {
+  // Pickup / creation
+  MCRT: 'Shipment created', CRT: 'Shipment created', MAPT: 'Pickup assigned',
+  MENP: 'Courier en route for pickup', DLP: 'Pickup delayed', PICKED: 'Picked up', MPIK: 'Picked up',
+  // Transit
+  DTR: 'In transit', DST: 'In transit', DSC: 'In transit', AST: 'In transit', ARP: 'In transit',
+  APT: 'In transit', TRO: 'In transit', ARO: 'In transit', GOP: 'In transit', MDSE: 'In transit', MSVC: 'In transit',
+  // Out for delivery
+  ADF: 'Arrived at delivery facility', AHD: 'Arrived for home delivery', WC: 'With courier for delivery',
+  OFDU: 'Out for delivery', MSHC: 'Out for delivery', AD: 'Out for delivery',
+  ATD: 'Delivery attempt failed - will retry',
+  // Delivered
+  MAHD: 'Delivered', SHD: 'Delivered', OKC: 'Delivered', OKT: 'Delivered',
+  // Failed / returned
+  DFA: 'Delivery unsuccessful', FID: 'Delivery failed', MRTE: 'Returned to hub', SRHUB: 'Returned to hub',
+  SRC: 'Returned to service centre', MRTD: 'Rerouted', DASH: 'Shipment damaged', SDR: 'Shipment destroyed',
+  DLD: 'Delivery delayed',
+  // Cancelled
+  MSCC: 'Cancelled by customer', MSCP: 'Cancelled by courier', SSC: 'Cancelled',
+  // Misc
+  CLS: 'Under claims review', MRR: 'Misrouted - being corrected', OVDSHP: 'Shipment overdue',
+  DUBC: 'Awaiting customer pickup', STKP: 'Held at facility longer than usual',
+};
+
+function giglStatusLabel(code, fallbackComment) {
+  if (code && GIGL_STATUS_LABELS[code]) return GIGL_STATUS_LABELS[code];
+  const comment = fallbackComment && String(fallbackComment).trim();
+  if (comment) return comment;
+  return code ? `GIGL status: ${code}` : 'Status unavailable';
+}
+
+// Current status + full scan history for one shipment. Returns scans oldest-first (same order
+// GIGL gives them), each with a clean label (never a raw code alone - see giglStatusLabel above)
+// and dateTimeMs (epoch ms, parsed from GIGL's own DateTimeUtc - matches how every other
+// timestamp in this app is stored, rather than passing GIGL's "...WAT" local-time string for the
+// client to somehow parse itself).
 async function giglTrackShipment(waybill) {
-  return giglRequest('GET', '/track/mobileShipment?Waybill=' + encodeURIComponent(waybill));
+  const r = await giglRequest('GET', '/track/mobileShipment?Waybill=' + encodeURIComponent(waybill));
+  if (!r.ok) return { ok: false, shipment: null, message: r.message || ('HTTP ' + r.httpStatus) };
+  const list = extractTrackingList(r.raw);
+  if (!Array.isArray(list) || list.length === 0) {
+    return {
+      ok: false, shipment: null,
+      message: `connected, but no tracking entry found for this waybill - top-level: ${describeShape(r.raw)}; .data: ${describeShape(r.raw && r.raw.data)}`,
+    };
+  }
+  // Exactly one waybill is ever queried here, so the first entry is the right one regardless of
+  // how many the array happens to hold.
+  const entry = list[0] || {};
+  const rawScans = Array.isArray(entry.MobileShipmentTrackings) ? entry.MobileShipmentTrackings : [];
+  const scans = rawScans.map((s) => {
+    const code = s && s.Status ? String(s.Status) : '';
+    const ms = s && s.DateTimeUtc ? Date.parse(s.DateTimeUtc) : NaN;
+    return {
+      code,
+      label: giglStatusLabel(code, s && (s.ScanStatusComment || s.ScanStatusReason || s.ScanStatusIncident)),
+      dateTimeMs: Number.isFinite(ms) ? ms : null,
+    };
+  });
+  return {
+    ok: true,
+    shipment: { waybill: entry.Waybill || waybill, amountNgn: typeof entry.Amount === 'number' ? entry.Amount : null, scans },
+    message: '',
+  };
 }
 
 // Cancels a shipment (auto-generates a ReturnWaybill if it was already picked up). GIGL never

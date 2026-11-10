@@ -2840,6 +2840,39 @@ app.post('/api/orders/:id/ship', strictLimit, auth, async (req, res) => {
   }
 });
 
+// GIGL (E): on-demand tracking refresh for a GIGL-shipped order - called when the buyer or seller
+// opens the order and taps to see where the parcel is. Deliberately NOT polled automatically in
+// the background (no cron, no stored cache): GIGL scans are hours apart in practice, and a plain
+// read-on-demand call is simplest and cheapest for a first version. Either side of the order (or
+// a Page admin) may read this - same authorization shape as /ship above.
+const trackReadLimit = rateLimit({ windowMs: 60_000, limit: dynLimit(40), standardHeaders: true, legacyHeaders: false, keyGenerator: userKey });
+app.get('/api/orders/:id/track', trackReadLimit, auth, async (req, res) => {
+  const oSnap = await db.doc(`orders/${req.params.id}`).get();
+  const o = oSnap.exists ? oSnap.data() : null;
+  if (!o) return fail(res, 404, 'order not found');
+  let authorized = o.buyerId === req.uid || o.sellerId === req.uid;
+  if (!authorized && o.isPageShop && o.pageId) {
+    const pgSnap = await db.doc(`pages/${o.pageId}`).get();
+    if (pgSnap.exists && pageRole(pgSnap.data(), req.uid) === 'ADMIN') authorized = true;
+  }
+  if (!authorized) return fail(res, 403, 'forbidden');
+  if (o.shipViaGigLogistics !== true) return fail(res, 400, 'This order does not use GIG Logistics tracking.');
+  if (!o.trackingNumber) return fail(res, 400, 'This order has not been shipped yet.');
+
+  const r = await gigl.giglTrackShipment(o.trackingNumber);
+  if (!r.ok) {
+    console.error('track: giglTrackShipment failed for order', req.params.id, 'waybill', o.trackingNumber, r.message);
+    return fail(res, 502, 'Could not reach GIG Logistics for tracking right now. Please try again shortly.');
+  }
+  const scans = r.shipment.scans; // oldest-first, same order GIGL gives them
+  res.json({
+    ok: true,
+    waybill: r.shipment.waybill,
+    currentStatus: scans.length ? scans[scans.length - 1].label : 'No tracking updates yet.',
+    scans: scans.map((s) => ({ label: s.label, dateTimeMs: s.dateTimeMs })),
+  });
+});
+
 // ---------------------------------------------------------------
 // 5b. AUTOMATIC ESCROW CLOCK
 //   - seller does not accept within 48h   -> order cancelled + full refund
