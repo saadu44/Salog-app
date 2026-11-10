@@ -245,6 +245,10 @@ function extractQuotedPrice(outer) {
 //      hazardous chemicals, not legal tender/certificates) are squarely Regular, not Special, so
 //      this sends GIGL_SHIPMENT_TYPE.REGULAR (1), not ECOMMERCE - grounded in the SLA's own
 //      definition, not a blind guess between the two allowed values.
+//   6. ShipmentType(1) accepted with no complaint; error moved on to "ShipmentItems[0].ItemName"
+//      is required - a separate field from Description, so both are sent now (ItemName as a
+//      short label, Description unchanged as the longer text) rather than guessing one replaces
+//      the other.
 async function giglQuoteDeliveryPrice({ senderStationId, receiverStationId, senderLocation, receiverLocation, weightKg, valueNgn, description }) {
   const vehicleType = GIGL_VEHICLE_TYPE.BIKE; // small marketplace parcels; see weightKg on Product
   const pickUpOptions = GIGL_PICKUP_OPTIONS.SERVICE_CENTRE;
@@ -262,6 +266,7 @@ async function giglQuoteDeliveryPrice({ senderStationId, receiverStationId, send
     ShipmentItems: [{
       Weight: weightKg,
       Value: valueNgn,
+      ItemName: String(description || 'Marketplace item').slice(0, 100),
       Description: String(description || 'Marketplace item').slice(0, 200),
       Quantity: 1,
       ShipmentType: GIGL_SHIPMENT_TYPE.REGULAR,
