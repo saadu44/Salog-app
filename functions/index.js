@@ -3475,6 +3475,7 @@ app.get('/api/admin/gigl-check', adminLimit, adminAuth, async (req, res) => {
       if (stationA.id && stationB.id) {
         const q = await gigl.giglQuoteDeliveryPrice({
           senderStationId: stationA.id, receiverStationId: stationB.id,
+          senderLocation: stationA.stateName || '', receiverLocation: stationB.stateName || '',
           weightKg: 1, valueNgn: 5000, description: 'Admin connection check - not a real order',
         });
         if (q.ok) {
