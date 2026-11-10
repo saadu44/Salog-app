@@ -44,6 +44,7 @@ import androidx.compose.ui.window.Dialog
 import coil.compose.AsyncImage
 import com.example.data.identity.ActiveIdentityStore
 import com.example.data.model.EscrowStatus
+import com.example.data.model.GiglHomeAddress
 import com.example.data.model.Order
 import com.example.data.model.OrderStatus
 import com.example.data.repository.SalogRepository
@@ -68,6 +69,10 @@ fun OrderCenterScreen(
     val coroutineScope = rememberCoroutineScope()
 
     val buyerOrders by repository.buyerOrders.collectAsState(initial = emptyList())
+    // Only needed for one thing so far: checking, before a GIGL ship dialog lets the seller
+    // confirm, whether they've actually set a contact phone GIGL can reach them on (see
+    // giglPhoneOk below) - the same check the server itself makes in POST /api/orders/:id/ship.
+    val currentUser by repository.currentUser.collectAsState(initial = null)
     // sellerOrders is keyed to whoever is signed in - fine for the real owner (who sees their own
     // personal + every Page mixed together, as always), but an admin "acting as" a Page they
     // don't own has no personal orders of their own to speak of, so while a Page is active, this
@@ -580,6 +585,16 @@ fun OrderCenterScreen(
         // Logistics shipment itself and picks the real waybill/carrier (see sellerShipOrder's own
         // doc comment in SalogRepository.kt).
         val isGigl = targetOrder.shipViaGigLogistics
+        // The server refuses to book a real GIGL shipment without a sender phone number (see
+        // POST /api/orders/:id/ship in index.js) - it reads giglContactPhone fresh off the
+        // seller's own profile, falling back to the HOME pickup address's own saved phone only
+        // when THIS order's pickup mode is HOME. Checked here too, proactively, so a seller who
+        // never set one finds out from a clear in-dialog message instead of tapping Confirm,
+        // waiting on a network round-trip, and landing on a toast with only room for half a
+        // sentence - exactly the kind of silent dead-end this whole GIGL pass has been fixing.
+        val giglPhoneOk = currentUser?.giglContactPhone.orEmpty().isNotBlank() ||
+            (targetOrder.sellerGiglPickupMode == "HOME" &&
+                GiglHomeAddress.parse(currentUser?.giglHomeAddressJson.orEmpty()).phone.isNotBlank())
 
         Dialog(onDismissRequest = { if (!isShipping) orderToShipQuick = null }) {
             Card(
@@ -592,7 +607,14 @@ fun OrderCenterScreen(
                     Text(text = "Dispatch & Ship Order", color = Color(0xFF0F172A), fontWeight = FontWeight.Bold, fontSize = 16.sp)
                     Text(text = "#${targetOrder.orderNumber} - ${targetOrder.productTitle}", color = Color(0xFF64748B), fontSize = 12.sp)
                     Spacer(modifier = Modifier.height(12.dp))
-                    if (isGigl) {
+                    if (isGigl && !giglPhoneOk) {
+                        Text(
+                            text = "Add a GIGL contact phone number before you can ship with GIG Logistics - it's how GIGL's rider or branch staff reach you about this delivery. Go to Seller Dashboard -> Wallet -> GIGL Contact Phone to set it, then come back and confirm.",
+                            color = Color(0xFFB91C1C),
+                            fontSize = 12.5.sp,
+                            lineHeight = 17.sp
+                        )
+                    } else if (isGigl) {
                         // Mode-specific, not a one-size-fits-all line - see the matching comment in
                         // OrderTransactionDetailModal.kt's own copy of this dialog for the full reasoning.
                         val giglMessage = when {
@@ -633,6 +655,7 @@ fun OrderCenterScreen(
                         Button(
                             onClick = {
                                 if (isShipping) return@Button
+                                if (isGigl && !giglPhoneOk) return@Button
                                 if (isGigl || (quickCarrier.isNotBlank() && quickTracking.isNotBlank())) {
                                     isShipping = true
                                     coroutineScope.launch {
@@ -643,7 +666,7 @@ fun OrderCenterScreen(
                                     }
                                 }
                             },
-                            enabled = !isShipping,
+                            enabled = !isShipping && (!isGigl || giglPhoneOk),
                             modifier = Modifier.weight(1f),
                             colors = ButtonDefaults.buttonColors(containerColor = com.example.ui.theme.ColorTheme.primary, contentColor = com.example.ui.theme.ColorTheme.onPrimary)
                         ) {

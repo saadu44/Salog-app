@@ -32,6 +32,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import com.example.data.model.EscrowStatus
+import com.example.data.model.GiglHomeAddress
 import com.example.data.model.Order
 import com.example.data.model.OrderStatus
 import com.example.data.repository.SalogRepository
@@ -82,6 +83,10 @@ fun OrderTransactionDetailModal(
     val liveOrderState by orderFlow.collectAsState(initial = order)
     val currentOrder = liveOrderState ?: order
     val homeConfig by repository.homeConfig.collectAsState()
+    // Only needed for one thing so far: checking, before the GIGL ship dialog lets the seller
+    // confirm, whether they've actually set a contact phone GIGL can reach them on (see
+    // giglPhoneOk below) - the same check the server itself makes in POST /api/orders/:id/ship.
+    val currentUser by repository.currentUser.collectAsState(initial = null)
 
     // Financial calculations - Guaranteed NGN
     val displayTotal = currentOrder.totalNgn
@@ -862,6 +867,16 @@ fun OrderTransactionDetailModal(
         // Logistics shipment itself and picks the real waybill/carrier (see sellerShipOrder's own
         // doc comment in SalogRepository.kt).
         val isGigl = currentOrder.shipViaGigLogistics
+        // The server refuses to book a real GIGL shipment without a sender phone number (see
+        // POST /api/orders/:id/ship in index.js) - it reads giglContactPhone fresh off the
+        // seller's own profile, falling back to the HOME pickup address's own saved phone only
+        // when THIS order's pickup mode is HOME. Checked here too, proactively, so a seller who
+        // never set one finds out from a clear in-dialog message instead of tapping Confirm,
+        // waiting on a network round-trip, and landing on a toast with only room for half a
+        // sentence - exactly the kind of silent dead-end this whole GIGL pass has been fixing.
+        val giglPhoneOk = currentUser?.giglContactPhone.orEmpty().isNotBlank() ||
+            (currentOrder.sellerGiglPickupMode == "HOME" &&
+                GiglHomeAddress.parse(currentUser?.giglHomeAddressJson.orEmpty()).phone.isNotBlank())
         Dialog(onDismissRequest = { showShipDialog = false }) {
             Card(
                 modifier = Modifier.fillMaxWidth(),
@@ -872,7 +887,14 @@ fun OrderTransactionDetailModal(
                 Column(modifier = Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) {
                     Text(text = "Dispatch & Ship Product", color = textPrimaryDark, fontWeight = FontWeight.Bold, fontSize = 16.sp)
                     Spacer(modifier = Modifier.height(10.dp))
-                    if (isGigl) {
+                    if (isGigl && !giglPhoneOk) {
+                        Text(
+                            text = "Add a GIGL contact phone number before you can ship with GIG Logistics - it's how GIGL's rider or branch staff reach you about this delivery. Go to Seller Dashboard -> Wallet -> GIGL Contact Phone to set it, then come back and confirm.",
+                            color = Color(0xFFB91C1C),
+                            fontSize = 12.5.sp,
+                            lineHeight = 17.sp
+                        )
+                    } else if (isGigl) {
                         // Mode-specific, not a one-size-fits-all line: the seller is about to take a
                         // real physical action (drop off at a branch, or wait for a rider), and
                         // sellerGiglPickupMode/sellerGiglStationName/sellerGiglStateName are the exact
@@ -917,6 +939,11 @@ fun OrderTransactionDetailModal(
                         }
                         Button(
                             onClick = {
+                                if (isGigl && !giglPhoneOk) {
+                                    // Button is disabled below in this case too - this is just a second
+                                    // guard, same defensive style as the Quick Ship dialog's own copy.
+                                    return@Button
+                                }
                                 if (!isGigl && (carrierInput.isBlank() || trackingInput.isBlank())) {
                                     Toast.makeText(context, "Enter carrier and tracking number", Toast.LENGTH_SHORT).show()
                                 } else {
@@ -927,6 +954,7 @@ fun OrderTransactionDetailModal(
                                     }
                                 }
                             },
+                            enabled = !isGigl || giglPhoneOk,
                             modifier = Modifier.weight(1f),
                             colors = ButtonDefaults.buttonColors(containerColor = com.example.ui.theme.ColorTheme.primary, contentColor = com.example.ui.theme.ColorTheme.onPrimary)
                         ) {
