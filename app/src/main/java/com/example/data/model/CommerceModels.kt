@@ -213,6 +213,24 @@ data class GiglStation(
     val stateName: String = ""
 )
 
+/** One scan event in a GIG Logistics shipment's history (GET /api/orders/:id/track), oldest first -
+ *  label is already a clean, human phrase (GIGL's raw status codes like "MAHD" are mapped
+ *  server-side in gigl.js's giglStatusLabel, never shown to the person). dateTimeMs is epoch
+ *  millis, or null if GIGL's own timestamp for that scan could not be parsed. */
+data class GiglTrackingScan(
+    val label: String,
+    val dateTimeMs: Long?
+)
+
+/** Result of a live GIGL tracking refresh for one order - not cached or persisted anywhere
+ *  (see the endpoint's own comment in index.js for why this is on-demand only, not a background
+ *  poll); fetched fresh every time the person asks to see it. */
+data class GiglTrackingInfo(
+    val waybill: String,
+    val currentStatus: String,
+    val scans: List<GiglTrackingScan>
+)
+
 object OrderStatus {
     const val PENDING = "PENDING"
     const val PAID = "PAID" // Funds securely held in Paystack Escrow

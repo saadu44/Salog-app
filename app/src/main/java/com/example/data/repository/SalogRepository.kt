@@ -2095,6 +2095,30 @@ try {
     }
 
     /**
+     * Live GIG Logistics tracking for a GIGL-shipped order (GET /api/orders/:id/track) - either
+     * the buyer or the seller (or a Page admin) may call this, same authorization the server
+     * itself re-checks. Deliberately on-demand only (see /track's own comment in index.js, no
+     * background polling, no cache) - call again whenever a fresh read is wanted, there is
+     * nothing here to subscribe to.
+     */
+    suspend fun getGiglTracking(order: Order): Result<com.example.data.model.GiglTrackingInfo> =
+        callRenderBackend("/api/orders/${order.id}/track", method = "GET").mapCatching { j ->
+            val a = j.optJSONArray("scans") ?: org.json.JSONArray()
+            val scans = (0 until a.length()).map { i ->
+                val s = a.getJSONObject(i)
+                com.example.data.model.GiglTrackingScan(
+                    label = s.optString("label").ifBlank { "Status unavailable" },
+                    dateTimeMs = if (s.isNull("dateTimeMs")) null else s.optLong("dateTimeMs")
+                )
+            }
+            com.example.data.model.GiglTrackingInfo(
+                waybill = j.optString("waybill"),
+                currentStatus = j.optString("currentStatus").ifBlank { "No tracking updates yet." },
+                scans = scans
+            )
+        }
+
+    /**
      * Deprecated: "delivered" is no longer written from the device. The buyer confirms delivery
      * through the escrow server (buyerConfirmDelivery), which is the only place that moves money.
      * Pushing a whole order document from the client is rejected by the security rules.

@@ -71,6 +71,13 @@ fun OrderTransactionDetailModal(
     // order showing the buyer a tracking number that could never work on any carrier's site.
     var trackingInput by remember { mutableStateOf("") }
 
+    // GIGL live tracking - on-demand only (no auto-load, no polling, nothing cached beyond this
+    // composition). Keyed on order.id, not currentOrder.id, since the stable param is what this
+    // modal instance was opened for and never changes underneath it.
+    var giglTracking by remember(order.id) { mutableStateOf<com.example.data.model.GiglTrackingInfo?>(null) }
+    var isTrackingLoading by remember(order.id) { mutableStateOf(false) }
+    var trackingError by remember(order.id) { mutableStateOf<String?>(null) }
+
     val orderFlow = remember(order.id) { repository.getOrderById(order.id) }
     val liveOrderState by orderFlow.collectAsState(initial = order)
     val currentOrder = liveOrderState ?: order
@@ -101,6 +108,20 @@ fun OrderTransactionDetailModal(
             } finally {
                 isProcessingAction = false
             }
+        }
+    }
+
+    // Separate from runAction/isProcessingAction on purpose: a tracking refresh is a small,
+    // local read inside one card, not a whole-modal action, so it gets its own tiny loading
+    // flag instead of disabling every button in the sheet while it runs.
+    fun refreshGiglTracking() {
+        coroutineScope.launch {
+            isTrackingLoading = true
+            trackingError = null
+            repository.getGiglTracking(currentOrder)
+                .onSuccess { giglTracking = it }
+                .onFailure { trackingError = com.example.util.friendlyError(it, "Could not load tracking right now.") }
+            isTrackingLoading = false
         }
     }
 
@@ -531,6 +552,80 @@ fun OrderTransactionDetailModal(
                                                 modifier = Modifier.size(24.dp)
                                             ) {
                                                 Icon(imageVector = Icons.Default.ContentCopy, contentDescription = "Copy", tint = SalogPurplePrimary, modifier = Modifier.size(14.dp))
+                                            }
+                                        }
+                                    }
+
+                                    // GIGL orders can be checked live against the courier itself - manual-
+                                    // carrier orders have no such API, so this section only exists for GIGL.
+                                    if (currentOrder.shipViaGigLogistics && currentOrder.trackingNumber.isNotBlank()) {
+                                        Spacer(modifier = Modifier.height(8.dp))
+                                        val tracking = giglTracking
+                                        when {
+                                            isTrackingLoading -> {
+                                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                    CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = SalogPurplePrimary)
+                                                    Text(text = "Checking GIG Logistics...", color = textSecondaryDark, fontSize = 11.5.sp)
+                                                }
+                                            }
+                                            tracking != null -> {
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.SpaceBetween
+                                                ) {
+                                                    Text(
+                                                        text = "Status: ${tracking.currentStatus}",
+                                                        color = textPrimaryDark,
+                                                        fontSize = 12.sp,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        modifier = Modifier.weight(1f)
+                                                    )
+                                                    IconButton(onClick = { refreshGiglTracking() }, modifier = Modifier.size(22.dp)) {
+                                                        Icon(imageVector = Icons.Default.Refresh, contentDescription = "Refresh tracking", tint = SalogPurplePrimary, modifier = Modifier.size(14.dp))
+                                                    }
+                                                }
+                                                if (tracking.scans.isNotEmpty()) {
+                                                    Spacer(modifier = Modifier.height(4.dp))
+                                                    tracking.scans.forEach { scan ->
+                                                        Row(
+                                                            modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                                                            horizontalArrangement = Arrangement.SpaceBetween
+                                                        ) {
+                                                            Text(text = scan.label, color = textSecondaryDark, fontSize = 11.sp, modifier = Modifier.weight(1f))
+                                                            if (scan.dateTimeMs != null) {
+                                                                Text(
+                                                                    text = SimpleDateFormat("MMM dd, HH:mm", Locale.getDefault()).format(Date(scan.dateTimeMs)),
+                                                                    color = textSecondaryDark,
+                                                                    fontSize = 10.sp
+                                                                )
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                                if (trackingError != null) {
+                                                    Spacer(modifier = Modifier.height(4.dp))
+                                                    Text(text = trackingError.orEmpty(), color = Color(0xFFEF4444), fontSize = 10.5.sp)
+                                                }
+                                            }
+                                            trackingError != null -> {
+                                                Text(text = trackingError.orEmpty(), color = Color(0xFFEF4444), fontSize = 11.5.sp)
+                                                Text(
+                                                    text = "Tap to try again",
+                                                    color = SalogPurplePrimary,
+                                                    fontSize = 11.5.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    modifier = Modifier.clickable { refreshGiglTracking() }.padding(top = 2.dp)
+                                                )
+                                            }
+                                            else -> {
+                                                Text(
+                                                    text = "Track Shipment →",
+                                                    color = SalogPurplePrimary,
+                                                    fontSize = 12.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    modifier = Modifier.clickable { refreshGiglTracking() }
+                                                )
                                             }
                                         }
                                     }
