@@ -449,18 +449,27 @@ async function giglCaptureShipment({
   };
   const r = await giglCreateShipment(payload);
   if (!r.ok) return { ok: false, waybill: null, message: r.message || ('HTTP ' + r.httpStatus) };
-  const waybill = r.data && typeof r.data === 'object' ? (r.data.Waybill || null) : null;
+  // Confirmed by a real production response on 2026-11-10: r.data (giglRequest's own generic
+  // double-unwrap, outer.data.data - right for some endpoints, e.g. the price quote) came back
+  // undefined for THIS endpoint. Rather than assume one fixed shape here too, this now tries
+  // r.raw.data (one level shallower - outer.data directly) and r.raw itself (no envelope at all)
+  // as well, same defensive spirit as extractTrackingList/extractQuotedPrice above for their own
+  // endpoints, each of which also turned out not to match GIGL's own docs on the first try.
+  let waybill = null;
+  for (const c of [r.data, r.raw && r.raw.data, r.raw]) {
+    if (c && typeof c === 'object' && c.Waybill) { waybill = c.Waybill; break; }
+  }
   if (!waybill) {
-    // Kept deliberately short, and describing r.data specifically (the exact object just checked
-    // above for .Waybill, not one level up - r.raw.data was the wrong level, a bug in an earlier
-    // version of this same message) - this has to survive BOTH the Android client's
-    // friendlyError() 140-char swap AND a plain system Toast's own, much tighter real visible-text
-    // limit (confirmed empirically in production, 2026-11-10 - see the matching comment on the
-    // /ship route's own create.ok branch in index.js), so every character here earns its place
-    // while this endpoint's own live, undocumented response shape is worked out for the first time.
+    // Kept deliberately short - this has to survive BOTH the Android client's friendlyError()
+    // 140-char swap AND a plain system Toast's own, much tighter real visible-text limit
+    // (confirmed empirically in production, 2026-11-10 - see the matching comment on the /ship
+    // route's own create.ok branch in index.js), so every character here earns its place. Only
+    // shows the first two candidates (a: r.data, b: r.raw.data) - if the fallback above still
+    // did not find a Waybill in either of those or in r.raw itself, this is enough to keep
+    // narrowing down GIGL's real shape without needing a third slot.
     return {
       ok: false, waybill: null,
-      message: `no Waybill (data:${describeShape(r.data)})`,
+      message: `no Waybill (a:${describeShape(r.data)} b:${describeShape(r.raw && r.raw.data)})`,
     };
   }
   return { ok: true, waybill, message: '' };
