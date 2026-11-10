@@ -69,6 +69,28 @@ function giglLastLoginError() {
   return lastLoginError;
 }
 
+// GIGL's docs show the token coming back at outer.data.data['access-token'] (the double
+// envelope documented at the top of this file), confirmed against a real example response -
+// but a live call on 2026-11-10 got a 200/"Success" with no token at that exact spot, so this
+// also tries one level less of wrapping and a few likely alternate key spellings before giving
+// up, in case the real server doesn't match its own docs exactly.
+function extractAccessToken(outer) {
+  const spots = [outer && outer.data && outer.data.data, outer && outer.data, outer];
+  const keys = ['access-token', 'accessToken', 'access_token', 'AccessToken', 'Token', 'token'];
+  for (const obj of spots) {
+    if (!obj || typeof obj !== 'object') continue;
+    for (const k of keys) {
+      // A real JWT is long; this also avoids matching an unrelated short string by accident.
+      if (typeof obj[k] === 'string' && obj[k].length > 20) return obj[k];
+    }
+  }
+  return null;
+}
+
+function safeKeys(obj) {
+  return obj && typeof obj === 'object' ? Object.keys(obj).join(', ') || '(empty object)' : typeof obj;
+}
+
 async function giglLogin() {
   const cfg = giglConfig();
   if (!cfg) {
@@ -84,10 +106,12 @@ async function giglLogin() {
     });
     const outer = await res.json().catch(() => ({}));
     const inner = (outer && outer.data) || {};
-    const payload = inner.data || {};
-    const token = payload['access-token'];
+    const token = extractAccessToken(outer);
     if (!res.ok || !token) {
-      lastLoginError = { httpStatus: res.status, message: inner.message || outer.message || (res.ok ? 'login response had no access-token' : '(no message)') };
+      const detail = res.ok
+        ? `HTTP 200 but no access-token found. top-level keys: [${safeKeys(outer)}]; .data keys: [${safeKeys(outer && outer.data)}]; .data.data keys: [${safeKeys(outer && outer.data && outer.data.data)}]`
+        : (inner.message || outer.message || '(no message)');
+      lastLoginError = { httpStatus: res.status, message: detail };
       console.error('GIGL login failed', res.status, lastLoginError.message);
       return null;
     }
