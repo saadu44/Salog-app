@@ -3429,9 +3429,28 @@ app.get('/api/admin/gigl-check', adminLimit, adminAuth, async (req, res) => {
     }
     step('Log in to GIGL', true, '');
     const r = await gigl.giglGetStations(true);
-    step('Fetch the Nigeria station list', r.ok, r.ok ? (Array.isArray(r.data) ? r.data.length + ' stations' : 'connected') : 'HTTP ' + r.httpStatus + ' ' + (r.message || ''));
+    if (r.ok && Array.isArray(r.data) && r.data.length) {
+      // Shows one real station's exact field names (and values - not sensitive, it's GIGL's own
+      // public branch list) so normalizeStation()'s guessed field names can be checked against
+      // the truth, the same way the login field name had to be.
+      step('Fetch the Nigeria station list', true, `${r.data.length} stations. Sample: ${JSON.stringify(r.data[0]).slice(0, 400)}`);
+    } else {
+      step('Fetch the Nigeria station list', r.ok, r.ok ? 'connected, but the list was empty or an unexpected shape' : 'HTTP ' + r.httpStatus + ' ' + (r.message || ''));
+    }
     res.json({ ok: steps.every((s) => s.ok), steps });
   } catch (e) { step('Unexpected error', false, String(e.message).slice(0, 200)); res.json({ ok: false, steps }); }
+});
+
+// App-facing: GIGL's Nigeria station list, normalized to a stable {id, name, stateId, stateName}
+// shape (see gigl.normalizeStation) so the app never depends on GIGL's own field names directly.
+// Any signed-in user can call this - nothing in it is sensitive, it's GIGL's own public branch
+// list - used by the seller's "pick your pickup branch" setting and the buyer's delivery-branch
+// picker at checkout (both still to come).
+app.get('/api/gigl/stations', feedLimit, auth, async (req, res) => {
+  const r = await gigl.giglGetStations();
+  if (!r.ok || !Array.isArray(r.data)) return fail(res, 502, 'Could not reach GIG Logistics right now');
+  const stations = r.data.map(gigl.normalizeStation).filter((s) => s.id && s.name);
+  res.json({ stations });
 });
 
 // Dispute list and one dispute with its full conversation (read through the server: no database rules needed).

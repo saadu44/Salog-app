@@ -216,10 +216,29 @@ async function giglGetStations(forceRefresh) {
   return r;
 }
 
+// Maps a raw GIGL station to a stable {id, name, stateId, stateName} shape for the app, trying
+// a few plausible field-name variants - the live login response didn't match its own docs
+// exactly (see giglLogin() above), so this doesn't assume the station list's documented field
+// names are exactly right either. id/name come back null (never throw) if nothing matches.
+function normalizeStation(raw) {
+  raw = raw || {};
+  const pick = (...keys) => {
+    for (const k of keys) if (raw[k] != null && raw[k] !== '') return raw[k];
+    return null;
+  };
+  return {
+    id: pick('StationId', 'stationId', 'Id', 'id'),
+    name: pick('StationName', 'stationName', 'Name', 'name'),
+    stateId: pick('StateId', 'stateId'),
+    stateName: pick('StateName', 'stateName', 'State', 'state'),
+  };
+}
+
 module.exports = {
   giglConfig,
   getGiglToken,
   giglLastLoginError,
+  normalizeStation,
   giglRequest,
   giglPriceQuote,
   giglCreateShipment,
