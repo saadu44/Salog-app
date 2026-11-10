@@ -2818,15 +2818,19 @@ app.post('/api/orders/:id/ship', strictLimit, auth, async (req, res) => {
   });
   if (!create.ok) {
     await revertToAccepted();
-    // The Android client's friendlyError() swaps the WHOLE message for its own generic fallback
-    // once it passes 140 chars (see FriendlyError.kt) - GIGL's own real error text (or, in the
-    // rare "no Waybill in response" case, a shape dump - see giglCaptureShipment's own comment
-    // just above in gigl.js) can easily run past that on its own, which would silently throw away
-    // the one thing that is actually useful here: what GIGL said was wrong. Capped the same
-    // deliberate way the two branches just below this one already are.
+    // Two separate limits stack here, and both bit a real seller in production on 2026-11-10: the
+    // Android client's friendlyError() swaps the WHOLE message for its own generic fallback once
+    // it passes 140 chars (see FriendlyError.kt) - but the plain system Toast this surfaces
+    // through (see sellerShipOrder's Toast.makeText call sites) clips its own text MUCH earlier
+    // than that, well under 100 visible characters, independent of friendlyError entirely. So the
+    // wrapper text here is kept to almost nothing, and the reason itself (GIGL's own real error
+    // text, or, in the rarer "no Waybill in response" case, a shape dump - see
+    // giglCaptureShipment's own comment in gigl.js) is capped hard, so the one thing actually worth
+    // reading survives both limits instead of being silently cut off mid-word or swapped away
+    // entirely.
     const rawReason = String(create.message || '');
     const reason = rawReason.length > 55 ? rawReason.slice(0, 55) + '...' : rawReason;
-    return fail(res, 502, 'Could not create the GIG Logistics shipment (' + reason + '). Please try again shortly.');
+    return fail(res, 502, 'GIGL: ' + reason);
   }
 
   // The shipment is now REAL and booked with GIGL - stash the waybill right away, separately from

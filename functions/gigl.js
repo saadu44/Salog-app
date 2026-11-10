@@ -451,9 +451,16 @@ async function giglCaptureShipment({
   if (!r.ok) return { ok: false, waybill: null, message: r.message || ('HTTP ' + r.httpStatus) };
   const waybill = r.data && typeof r.data === 'object' ? (r.data.Waybill || null) : null;
   if (!waybill) {
+    // Kept deliberately short, and describing r.data specifically (the exact object just checked
+    // above for .Waybill, not one level up - r.raw.data was the wrong level, a bug in an earlier
+    // version of this same message) - this has to survive BOTH the Android client's
+    // friendlyError() 140-char swap AND a plain system Toast's own, much tighter real visible-text
+    // limit (confirmed empirically in production, 2026-11-10 - see the matching comment on the
+    // /ship route's own create.ok branch in index.js), so every character here earns its place
+    // while this endpoint's own live, undocumented response shape is worked out for the first time.
     return {
       ok: false, waybill: null,
-      message: `connected, but no Waybill in the response - top-level: ${describeShape(r.raw)}; .data: ${describeShape(r.raw && r.raw.data)}`,
+      message: `no Waybill (data:${describeShape(r.data)})`,
     };
   }
   return { ok: true, waybill, message: '' };
