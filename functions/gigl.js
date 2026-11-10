@@ -220,22 +220,23 @@ function extractQuotedPrice(outer) {
 // exact same values at shipment-creation time later - GIGL's own docs warn the quote and the
 // real capture must use the same VehicleType/PickUpOptions or the prices will not match.
 //
-// A live call on 2026-11-10 rejected a station-only payload with 'ReceiverLocation is required' -
-// not documented anywhere available to us, and the station list itself carries no
-// latitude/longitude to build a real coordinate pair from. Best guess, UNCONFIRMED: send each
-// side's state name (already known from normalizeStation()) as a plain string for *Location,
-// alongside the *StationId that should be the actual routing key - Nigerian courier pricing is
-// usually state/zone based (Salog's own DeliveryZones works the same way), so this is the most
-// plausible value we can supply without new data. If GIGL rejects this shape too, the error will
-// say so concretely (wrong type, still missing, etc.) the same way the previous guess did.
+// Live calls against /price/v3 on 2026-11-10, iterating on GIGL's own error messages (none of
+// this is documented anywhere available to us):
+//   1. station-only payload -> "ReceiverLocation is required"
+//   2. ReceiverLocation as a plain string (the state name) -> "ReceiverLocation must be of type
+//      object" - so it is a nested object, not a label. The station list carries no
+//      latitude/longitude to build a real coordinate pair from.
+// Current guess, UNCONFIRMED: send an EMPTY object for *Location, so GIGL's own validator tells us
+// exactly which nested fields it actually needs next (the same field-by-field discovery that
+// already worked for the outer payload) instead of us guessing Latitude/Longitude blind.
 async function giglQuoteDeliveryPrice({ senderStationId, receiverStationId, senderLocation, receiverLocation, weightKg, valueNgn, description }) {
   const vehicleType = GIGL_VEHICLE_TYPE.BIKE; // small marketplace parcels; see weightKg on Product
   const pickUpOptions = GIGL_PICKUP_OPTIONS.SERVICE_CENTRE;
   const payload = {
     SenderStationId: senderStationId,
     ReceiverStationId: receiverStationId,
-    SenderLocation: senderLocation || '',
-    ReceiverLocation: receiverLocation || '',
+    SenderLocation: senderLocation && typeof senderLocation === 'object' ? senderLocation : {},
+    ReceiverLocation: receiverLocation && typeof receiverLocation === 'object' ? receiverLocation : {},
     VehicleType: vehicleType,
     PickUpOptions: pickUpOptions,
     ShipmentItems: [{
