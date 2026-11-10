@@ -235,9 +235,16 @@ function extractQuotedPrice(outer) {
 //      coordinate to send anyway; (b) GIGL's validator accepted the 0/0 placeholder and moved
 //      past it rather than rejecting it, which is a good early sign (not yet final proof - that
 //      needs a real returned price to look sane) that *Location is required-by-schema but not
-//      actually used to price a station-to-station SERVICE_CENTRE route. ShipmentType is added
-//      below as GIGL_SHIPMENT_TYPE.ECOMMERCE - Salog is exactly that: an e-commerce marketplace
-//      shipping individual buyer orders, not a special/regular/store/haulage shipment.
+//      actually used to price a station-to-station SERVICE_CENTRE route.
+//   5. ShipmentType sent as GIGL_SHIPMENT_TYPE.ECOMMERCE (2) -> "ShipmentItems[0].ShipmentType"
+//      must be one of [1, 0] - so, for THIS field at least, only 0/1 are real; the 5-value enum
+//      (ECOMMERCE/STORE/HAULAGE = 2/3/4) either belongs to a different call (e.g. shipment
+//      creation, not pricing) or is simply wrong, same as other GIGL "docs" this session. The
+//      signed SLA (ecommerce.txt para 1.9) defines "Regular shipments" as "All shipments not in
+//      the [Dangerous Goods / Sensitive Items] categories" - ordinary marketplace parcels (not
+//      hazardous chemicals, not legal tender/certificates) are squarely Regular, not Special, so
+//      this sends GIGL_SHIPMENT_TYPE.REGULAR (1), not ECOMMERCE - grounded in the SLA's own
+//      definition, not a blind guess between the two allowed values.
 async function giglQuoteDeliveryPrice({ senderStationId, receiverStationId, senderLocation, receiverLocation, weightKg, valueNgn, description }) {
   const vehicleType = GIGL_VEHICLE_TYPE.BIKE; // small marketplace parcels; see weightKg on Product
   const pickUpOptions = GIGL_PICKUP_OPTIONS.SERVICE_CENTRE;
@@ -257,7 +264,7 @@ async function giglQuoteDeliveryPrice({ senderStationId, receiverStationId, send
       Value: valueNgn,
       Description: String(description || 'Marketplace item').slice(0, 200),
       Quantity: 1,
-      ShipmentType: GIGL_SHIPMENT_TYPE.ECOMMERCE,
+      ShipmentType: GIGL_SHIPMENT_TYPE.REGULAR,
     }],
   };
   const r = await giglPriceQuote(payload);
