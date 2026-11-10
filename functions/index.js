@@ -843,7 +843,7 @@ function parseDeliveryZones(raw) {
 // charging the wrong delivery price is real money for a real buyer, or a real loss for Salog if
 // Salog ever has to cover the gap. This mirrors giglQuoteDeliveryPrice()'s own fail-loudly
 // discipline in gigl.js.
-async function quoteGiglDelivery({ sellerId, buyerGiglStationId, buyerGiglStationName, buyerGiglStateName, totalWeightKg, totalValueNgn, itemName }) {
+async function quoteGiglDelivery({ sellerId, buyerGiglStationId, buyerGiglStationName, buyerGiglStateName, buyerGiglPickupMode, buyerHomeAddress, totalWeightKg, totalValueNgn, itemName }) {
   const privSnap = await db.doc(`users/${sellerId}/private/profile`).get();
   const priv = privSnap.exists ? privSnap.data() : {};
   const sellerGiglStationId = clip(priv.giglStationId, 40);
@@ -874,16 +874,30 @@ async function quoteGiglDelivery({ sellerId, buyerGiglStationId, buyerGiglStatio
     return { ok: false, status: 400, message: 'This seller has not set up a GIG Logistics pickup branch or address yet, so this item cannot be bought right now.' };
   }
 
-  // Buyer side is BRANCH-only for now - giving the buyer the same HOME/BRANCH choice is the next
-  // step of this feature and will extend this same function with a parallel buyerHome branch;
-  // nothing here should need to change shape when that lands.
+  // Buyer's pickup mode - "HOME" (deliver to the buyer's own address) is the new alternative to
+  // the buyer picking their own nearest branch. Deliberately reuses whatever address string the
+  // caller already has on hand (buyerHomeAddress) instead of a separate new address object: every
+  // checkout route already collects and validates a real delivery address for EVERY order (GIGL or
+  // not, see deliveryAddress on /api/orders/initialize) before this is ever called, so there is no
+  // new data to collect here - just a mode flag and the address Salog already has. A caller with no
+  // real address on hand yet (the standalone preview endpoints, before this existed) passes '' and
+  // correctly falls through to requiring a branch instead, same as blank buyerGiglStationId already
+  // did.
+  const buyerHome = String(buyerGiglPickupMode || '') === 'HOME' && String(buyerHomeAddress || '').trim().length >= 10
+    ? String(buyerHomeAddress).trim()
+    : null;
+
+  if (!buyerHome && !buyerGiglStationId) {
+    return { ok: false, status: 400, message: 'Please choose your GIG Logistics delivery branch or address.' };
+  }
+
   const q = await gigl.giglQuoteDeliveryPrice({
     senderStationId: sellerHome ? null : sellerGiglStationId,
-    receiverStationId: buyerGiglStationId,
+    receiverStationId: buyerHome ? null : buyerGiglStationId,
     senderAddress: sellerHome
       ? `${sellerHome.contactName}, ${sellerHome.street}, ${sellerHome.city}, ${sellerHome.state}, Nigeria`
       : `${sellerGiglStationName}, ${sellerGiglStateName}, Nigeria`,
-    receiverAddress: `${buyerGiglStationName}, ${buyerGiglStateName}, Nigeria`,
+    receiverAddress: buyerHome ? buyerHome : `${buyerGiglStationName}, ${buyerGiglStateName}, Nigeria`,
     weightKg: totalWeightKg, valueNgn: totalValueNgn, description: itemName,
   });
   if (!q.ok) {
@@ -898,6 +912,7 @@ async function quoteGiglDelivery({ sellerId, buyerGiglStationId, buyerGiglStatio
     sellerGiglStationName: sellerHome ? '' : sellerGiglStationName,
     sellerGiglStateName: sellerHome ? '' : sellerGiglStateName,
     sellerGiglHomeAddressJson: sellerHome ? clip(JSON.stringify(sellerHome), 600) : '',
+    buyerGiglPickupMode: buyerHome ? 'HOME' : 'BRANCH',
     giglVehicleType: q.vehicleType, giglPickUpOptions: q.pickUpOptions,
   };
 }
@@ -1057,7 +1072,10 @@ app.post('/api/orders/initialize', strictLimit, blockDuringMaintenance, auth, as
   const buyerGiglStationId = clip(req.body.buyerGiglStationId, 40);
   const buyerGiglStationName = clip(req.body.buyerGiglStationName, 100);
   const buyerGiglStateName = clip(req.body.buyerGiglStateName, 60);
-  if (needsGigl && !buyerGiglStationId) return fail(res, 400, 'Please choose your GIG Logistics delivery branch.');
+  // "HOME" (deliver to the deliveryAddress already required above, for every order) is the new
+  // alternative to the buyer picking a branch - see quoteGiglDelivery()'s own comment.
+  const buyerGiglPickupMode = clip(req.body.buyerGiglPickupMode, 10) === 'HOME' ? 'HOME' : 'BRANCH';
+  if (needsGigl && !buyerGiglStationId && buyerGiglPickupMode !== 'HOME') return fail(res, 400, 'Please choose your GIG Logistics delivery branch or address.');
 
   const uSnap = await db.doc(`users/${req.uid}`).get();
   const buyerName = clip((uSnap.exists && (uSnap.data().displayName || uSnap.data().username)) || 'Buyer', 100);
@@ -1078,6 +1096,7 @@ app.post('/api/orders/initialize', strictLimit, blockDuringMaintenance, auth, as
   if (needsGigl) {
     const gq = await quoteGiglDelivery({
       sellerId: p.sellerId, buyerGiglStationId, buyerGiglStationName, buyerGiglStateName,
+      buyerGiglPickupMode, buyerHomeAddress: deliveryAddress,
       totalWeightKg: (Number(p.weightKg) || 1) * qty, totalValueNgn: subtotalKobo / 100, itemName: p.title,
     });
     if (!gq.ok) return fail(res, gq.status, gq.message);
@@ -1122,7 +1141,7 @@ app.post('/api/orders/initialize', strictLimit, blockDuringMaintenance, auth, as
     productId, productTitle: clip(p.title, 200), productImage, variant,
     quantity: qty, deliveryAddress, deliveryState, offerPath,
     unitPriceKobo, subtotalKobo, deliveryKobo, escrowKobo, totalKobo,
-    shipViaGigLogistics: needsGigl, buyerGiglStationId, buyerGiglStationName, buyerGiglStateName,
+    shipViaGigLogistics: needsGigl, buyerGiglStationId, buyerGiglStationName, buyerGiglStateName, buyerGiglPickupMode,
     // Seller's pickup mode/station (or home address) + the EXACT vehicleType/pickUpOptions this
     // quote used - task D (real shipment creation) must replay these same values at capture time
     // or GIGL's price will not match this quote (see giglQuoteDeliveryPrice's own comment in gigl.js).
@@ -1206,7 +1225,10 @@ app.post('/api/orders/cart-initialize', strictLimit, blockDuringMaintenance, aut
   const buyerGiglStationId = clip(req.body.buyerGiglStationId, 40);
   const buyerGiglStationName = clip(req.body.buyerGiglStationName, 100);
   const buyerGiglStateName = clip(req.body.buyerGiglStateName, 60);
-  if (needsGigl && !buyerGiglStationId) return fail(res, 400, 'Please choose your GIG Logistics delivery branch.');
+  // "HOME" (deliver to the deliveryAddress already required above, for every order) is the new
+  // alternative to the buyer picking a branch - see quoteGiglDelivery()'s own comment.
+  const buyerGiglPickupMode = clip(req.body.buyerGiglPickupMode, 10) === 'HOME' ? 'HOME' : 'BRANCH';
+  if (needsGigl && !buyerGiglStationId && buyerGiglPickupMode !== 'HOME') return fail(res, 400, 'Please choose your GIG Logistics delivery branch or address.');
   const sellerSnap = await db.doc(`users/${lines[0].sellerId}`).get();
   if (sellerSnap.exists && sellerSnap.data().sellingDisabled === true) return fail(res, 400, 'This seller is not accepting new orders right now.');
   const subtotalKobo = lines.reduce((s, l) => s + l.subtotalKobo, 0);
@@ -1227,6 +1249,7 @@ app.post('/api/orders/cart-initialize', strictLimit, blockDuringMaintenance, aut
     const itemName = lines.map((l) => l.productTitle).join(', ').slice(0, 100);
     const gq = await quoteGiglDelivery({
       sellerId: lines[0].sellerId, buyerGiglStationId, buyerGiglStationName, buyerGiglStateName,
+      buyerGiglPickupMode, buyerHomeAddress: deliveryAddress,
       totalWeightKg, totalValueNgn: subtotalKobo / 100, itemName,
     });
     if (!gq.ok) return fail(res, gq.status, gq.message);
@@ -1280,7 +1303,7 @@ app.post('/api/orders/cart-initialize', strictLimit, blockDuringMaintenance, aut
     buyerId: req.uid, buyerName, buyerEmail: req.email, buyerPhone,
     deliveryAddress, deliveryState, isCart: true, items: lines,
     subtotalKobo, deliveryKobo, escrowKobo, totalKobo,
-    shipViaGigLogistics: needsGigl, buyerGiglStationId, buyerGiglStationName, buyerGiglStateName,
+    shipViaGigLogistics: needsGigl, buyerGiglStationId, buyerGiglStationName, buyerGiglStateName, buyerGiglPickupMode,
     sellerGiglPickupMode, sellerGiglStationId, sellerGiglStationName, sellerGiglStateName, sellerGiglHomeAddressJson,
     giglVehicleType, giglPickUpOptions,
     status: 'INITIATED', createdAt: nowMs(),
@@ -3743,7 +3766,17 @@ app.post('/api/gigl/quote', feedLimit, auth, async (req, res) => {
   const buyerGiglStationId = clip(req.body.buyerGiglStationId, 40);
   const buyerGiglStationName = clip(req.body.buyerGiglStationName, 100);
   const buyerGiglStateName = clip(req.body.buyerGiglStateName, 60);
-  if (!buyerGiglStationId) return fail(res, 400, 'Please choose your GIG Logistics delivery branch.');
+  // "HOME" (deliver to the buyer's own address) is the new alternative to picking a branch - this
+  // PREVIEW endpoint, unlike /api/orders/initialize, never otherwise reads a delivery address at
+  // all (not needed for the branch-only quote today), so it's read and length-checked here
+  // explicitly instead of relying on an earlier unconditional check elsewhere in the route.
+  const buyerGiglPickupMode = clip(req.body.buyerGiglPickupMode, 10) === 'HOME' ? 'HOME' : 'BRANCH';
+  const buyerHomeAddress = clip(req.body.deliveryAddress, 500);
+  if (buyerGiglPickupMode === 'HOME') {
+    if (buyerHomeAddress.length < 10) return fail(res, 400, 'Please enter your delivery address first.');
+  } else if (!buyerGiglStationId) {
+    return fail(res, 400, 'Please choose your GIG Logistics delivery branch.');
+  }
 
   const pSnap = await db.doc(`products/${productId}`).get();
   if (!pSnap.exists) return fail(res, 404, 'product not found');
@@ -3753,6 +3786,7 @@ app.post('/api/gigl/quote', feedLimit, auth, async (req, res) => {
 
   const gq = await quoteGiglDelivery({
     sellerId: p.sellerId, buyerGiglStationId, buyerGiglStationName, buyerGiglStateName,
+    buyerGiglPickupMode, buyerHomeAddress,
     totalWeightKg: (Number(p.weightKg) || 1) * qty, totalValueNgn: p.priceNgn * qty, itemName: p.title,
   });
   if (!gq.ok) return fail(res, gq.status, gq.message);
@@ -3770,7 +3804,15 @@ app.post('/api/gigl/cart-quote', feedLimit, auth, async (req, res) => {
   const buyerGiglStationId = clip(req.body.buyerGiglStationId, 40);
   const buyerGiglStationName = clip(req.body.buyerGiglStationName, 100);
   const buyerGiglStateName = clip(req.body.buyerGiglStateName, 60);
-  if (!buyerGiglStationId) return fail(res, 400, 'Please choose your GIG Logistics delivery branch.');
+  // See /api/gigl/quote's matching comment just above it - same new HOME alternative, same reason
+  // this preview route needs its own explicit address read+check.
+  const buyerGiglPickupMode = clip(req.body.buyerGiglPickupMode, 10) === 'HOME' ? 'HOME' : 'BRANCH';
+  const buyerHomeAddress = clip(req.body.deliveryAddress, 500);
+  if (buyerGiglPickupMode === 'HOME') {
+    if (buyerHomeAddress.length < 10) return fail(res, 400, 'Please enter your delivery address first.');
+  } else if (!buyerGiglStationId) {
+    return fail(res, 400, 'Please choose your GIG Logistics delivery branch.');
+  }
 
   let sellerId = null, totalWeightKg = 0, totalValueNgn = 0;
   const titles = [];
@@ -3792,6 +3834,7 @@ app.post('/api/gigl/cart-quote', feedLimit, auth, async (req, res) => {
 
   const gq = await quoteGiglDelivery({
     sellerId, buyerGiglStationId, buyerGiglStationName, buyerGiglStateName,
+    buyerGiglPickupMode, buyerHomeAddress,
     totalWeightKg, totalValueNgn, itemName: titles.join(', ').slice(0, 100),
   });
   if (!gq.ok) return fail(res, gq.status, gq.message);
