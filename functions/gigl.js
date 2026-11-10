@@ -61,10 +61,19 @@ function jwtExpMs(token) {
 // exposed through any route.
 let giglTokenCache = { token: null, expMs: 0 };
 
+// The reason the last giglLogin() attempt failed (null when the last attempt succeeded, or
+// none has run yet). Diagnostics only, for /api/admin/gigl-check to show something more useful
+// than "it didn't work" - never includes the email/password themselves.
+let lastLoginError = null;
+function giglLastLoginError() {
+  return lastLoginError;
+}
+
 async function giglLogin() {
   const cfg = giglConfig();
   if (!cfg) {
-    console.error('GIGL login skipped: GIGL_BASE_URL / GIGL_LOGIN_EMAIL / GIGL_LOGIN_PASSWORD not fully set on Render');
+    lastLoginError = { httpStatus: 0, message: 'GIGL_BASE_URL / GIGL_LOGIN_EMAIL / GIGL_LOGIN_PASSWORD not fully set on Render' };
+    console.error('GIGL login skipped:', lastLoginError.message);
     return null;
   }
   try {
@@ -78,14 +87,17 @@ async function giglLogin() {
     const payload = inner.data || {};
     const token = payload['access-token'];
     if (!res.ok || !token) {
-      console.error('GIGL login failed', res.status, inner.message || outer.message || '(no message)');
+      lastLoginError = { httpStatus: res.status, message: inner.message || outer.message || (res.ok ? 'login response had no access-token' : '(no message)') };
+      console.error('GIGL login failed', res.status, lastLoginError.message);
       return null;
     }
+    lastLoginError = null;
     // If we somehow can't read "exp" from the token, assume it's good for 1h so we don't cache it forever.
     const expMs = jwtExpMs(token) || Date.now() + 60 * 60 * 1000;
     giglTokenCache = { token, expMs };
     return token;
   } catch (e) {
+    lastLoginError = { httpStatus: 0, message: 'network error: ' + e.message };
     console.error('GIGL login network error', e.message);
     return null;
   }
@@ -183,6 +195,7 @@ async function giglGetStations(forceRefresh) {
 module.exports = {
   giglConfig,
   getGiglToken,
+  giglLastLoginError,
   giglRequest,
   giglPriceQuote,
   giglCreateShipment,

@@ -3422,7 +3422,12 @@ app.get('/api/admin/gigl-check', adminLimit, adminAuth, async (req, res) => {
     const cfg = gigl.giglConfig();
     if (!step('GIGL settings found on Render', !!cfg, cfg ? '' : 'One of GIGL_BASE_URL, GIGL_LOGIN_EMAIL, GIGL_LOGIN_PASSWORD is missing')) return res.json({ ok: false, steps });
     const token = await gigl.getGiglToken(true);
-    if (!step('Log in to GIGL', !!token, token ? '' : 'Could not get an access token - check the email/password on Render')) return res.json({ ok: false, steps });
+    if (!token) {
+      const err = gigl.giglLastLoginError();
+      step('Log in to GIGL', false, err ? `HTTP ${err.httpStatus} - ${err.message}` : 'Could not get an access token');
+      return res.json({ ok: false, steps });
+    }
+    step('Log in to GIGL', true, '');
     const r = await gigl.giglGetStations(true);
     step('Fetch the Nigeria station list', r.ok, r.ok ? (Array.isArray(r.data) ? r.data.length + ' stations' : 'connected') : 'HTTP ' + r.httpStatus + ' ' + (r.message || ''));
     res.json({ ok: steps.every((s) => s.ok), steps });
