@@ -249,6 +249,14 @@ function extractQuotedPrice(outer) {
 //      is required - a separate field from Description, so both are sent now (ItemName as a
 //      short label, Description unchanged as the longer text) rather than guessing one replaces
 //      the other.
+//   7. ItemName accepted; error moved on to "ShipmentItems[0].IsVolumetric" is required - this is
+//      the standard courier concept of volumetric (dimensional: Length x Width x Height) weight
+//      vs actual weight, where the courier bills whichever is larger for a bulky-but-light
+//      parcel. Salog's Product only ever collects weightKg from sellers, never dimensions, so
+//      this sends IsVolumetric: false (bill by actual Weight, which we do have) rather than
+//      true, which would need Length/Width/Height Salog has no way to collect today. If GIGL's
+//      next error asks for dimension fields anyway, that confirms false alone isn't enough and
+//      Product will need new dimension fields before GIGL pricing can go further.
 async function giglQuoteDeliveryPrice({ senderStationId, receiverStationId, senderLocation, receiverLocation, weightKg, valueNgn, description }) {
   const vehicleType = GIGL_VEHICLE_TYPE.BIKE; // small marketplace parcels; see weightKg on Product
   const pickUpOptions = GIGL_PICKUP_OPTIONS.SERVICE_CENTRE;
@@ -270,6 +278,7 @@ async function giglQuoteDeliveryPrice({ senderStationId, receiverStationId, send
       Description: String(description || 'Marketplace item').slice(0, 200),
       Quantity: 1,
       ShipmentType: GIGL_SHIPMENT_TYPE.REGULAR,
+      IsVolumetric: false, // see comment above - Salog only has actual weight, never dimensions
     }],
   };
   const r = await giglPriceQuote(payload);
