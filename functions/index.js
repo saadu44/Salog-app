@@ -410,6 +410,18 @@ async function onChargeSuccess(data) {
         totalNgn: c.totalKobo / 100,
         itemsJson: JSON.stringify(itemsOut),
         deliveryAddress: c.deliveryAddress, deliveryState: c.deliveryState || '',
+        // Snapshotted from pending_checkouts (set at cart-initialize, see quoteGiglDelivery's own
+        // comment there) so the real shipment-creation call (Task D, sellerShipOrder's new server
+        // endpoint) can read everything it needs straight off the order itself later - by then
+        // pending_checkouts is long marked PROCESSED and is not meant to be read again. Must
+        // replay the exact same giglVehicleType/giglPickUpOptions this quote used, or GIGL's real
+        // capture price will not match (see giglQuoteDeliveryPrice's own comment in gigl.js).
+        shipViaGigLogistics: c.shipViaGigLogistics === true,
+        buyerGiglStationId: c.buyerGiglStationId || '', buyerGiglStationName: c.buyerGiglStationName || '', buyerGiglStateName: c.buyerGiglStateName || '',
+        buyerGiglPickupMode: c.buyerGiglPickupMode || 'BRANCH',
+        sellerGiglPickupMode: c.sellerGiglPickupMode || 'BRANCH', sellerGiglStationId: c.sellerGiglStationId || '', sellerGiglStationName: c.sellerGiglStationName || '', sellerGiglStateName: c.sellerGiglStateName || '',
+        sellerGiglHomeAddressJson: c.sellerGiglHomeAddressJson || '',
+        giglVehicleType: c.giglVehicleType ?? null, giglPickUpOptions: c.giglPickUpOptions ?? null,
         paystackReference: ref,
         paymentMethod: channel === 'card' ? 'CARD' : 'BANK_TRANSFER',
         status: 'PAID_PENDING_ACCEPTANCE', escrowStatus: 'LOCKED',
@@ -469,6 +481,14 @@ async function onChargeSuccess(data) {
       totalNgn: c.totalKobo / 100,
       deliveryAddress: c.deliveryAddress,
       deliveryState: c.deliveryState || '',
+      // Same snapshot, same reason, as the cart branch above (see its comment) - Task D's real
+      // shipment-creation endpoint reads these straight off the order, not pending_checkouts.
+      shipViaGigLogistics: c.shipViaGigLogistics === true,
+      buyerGiglStationId: c.buyerGiglStationId || '', buyerGiglStationName: c.buyerGiglStationName || '', buyerGiglStateName: c.buyerGiglStateName || '',
+      buyerGiglPickupMode: c.buyerGiglPickupMode || 'BRANCH',
+      sellerGiglPickupMode: c.sellerGiglPickupMode || 'BRANCH', sellerGiglStationId: c.sellerGiglStationId || '', sellerGiglStationName: c.sellerGiglStationName || '', sellerGiglStateName: c.sellerGiglStateName || '',
+      sellerGiglHomeAddressJson: c.sellerGiglHomeAddressJson || '',
+      giglVehicleType: c.giglVehicleType ?? null, giglPickUpOptions: c.giglPickUpOptions ?? null,
       paystackReference: ref,
       paymentMethod: channel === 'card' ? 'CARD' : 'BANK_TRANSFER',
       status: 'PAID_PENDING_ACCEPTANCE',
