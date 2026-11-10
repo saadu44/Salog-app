@@ -43,10 +43,12 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import com.example.data.model.DeliveryAddress
+import com.example.data.model.GiglStation
 import com.example.data.model.Order
 import com.example.data.model.Product
 import com.example.data.model.stockFor
 import com.example.data.repository.SalogRepository
+import com.example.ui.components.GiglStationPickerDialog
 import com.example.ui.components.optimizeDisplayUrl
 import com.example.ui.theme.ColorTheme
 import com.example.util.CurrencyUtils
@@ -91,12 +93,20 @@ fun PageCartSheet(
     var showAddAddress by remember { mutableStateOf(false) }
     var showPay by remember { mutableStateOf(false) }
 
+    // Only asked when at least one cart line ships with a real GIG Logistics courier (see
+    // Product.shipViaGigLogistics) - everything in this cart travels together in one shipment, so
+    // one GIGL line pulls the whole order onto GIGL and needs the buyer's own nearest branch.
+    var buyerGiglStation by remember { mutableStateOf<GiglStation?>(null) }
+    var buyerGiglStateName by remember { mutableStateOf("") }
+    var showGiglStationPicker by remember { mutableStateOf(false) }
+
     LaunchedEffect(addresses) {
         if (selectedAddress == null && addresses.isNotEmpty()) selectedAddress = addresses.firstOrNull { it.isDefault } ?: addresses.first()
     }
     LaunchedEffect(Unit) { com.example.data.payment.FeeConfig.refresh() }
 
     val lines = items.filter { it.quantity > 0 }
+    val needsGigl = lines.any { it.product.shipViaGigLogistics }
     val subtotal = lines.sumOf { it.product.priceNgn * it.quantity }
     val address = selectedAddress
     val deliveryFee = lines.sumOf { (com.example.util.DeliveryZones.feeFor(it.product, address?.state) ?: it.product.deliveryFeeNgn) }
@@ -166,6 +176,35 @@ fun PageCartSheet(
                     }
                 }
                 if (notDelivered) Text("One of these sellers does not deliver to ${address?.state}. Pick another address.", color = ColorTheme.error, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
+
+                if (needsGigl) {
+                    Spacer(Modifier.height(14.dp))
+                    Text("GIG Logistics delivery branch", color = ColorTheme.textPrimary, fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp)
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        "One or more items in this cart ship through GIG Logistics, a real tracked courier. Choose the branch nearest you.",
+                        color = ColorTheme.textSecondary, fontSize = 11.5.sp, lineHeight = 15.sp
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    val station = buyerGiglStation
+                    if (station != null) {
+                        Row(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(ColorTheme.primaryTint)
+                                .clickable { showGiglStationPicker = true }.padding(10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(station.name, color = ColorTheme.textPrimary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                                Text("Tap to change branch", color = ColorTheme.textSecondary, fontSize = 11.sp)
+                            }
+                        }
+                    } else {
+                        OutlinedButton(onClick = { showGiglStationPicker = true }, modifier = Modifier.fillMaxWidth()) {
+                            Text("Choose your GIG Logistics branch")
+                        }
+                    }
+                }
+
                 Spacer(Modifier.height(14.dp))
                 HorizontalDivider(color = ColorTheme.border)
                 Spacer(Modifier.height(10.dp))
@@ -182,7 +221,7 @@ fun PageCartSheet(
                 if (orderLimitMessage != null) Text(orderLimitMessage, color = ColorTheme.error, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
                 Spacer(Modifier.height(16.dp))
                 Button(
-                    enabled = address != null && !notDelivered && orderLimitMessage == null,
+                    enabled = address != null && !notDelivered && orderLimitMessage == null && (!needsGigl || buyerGiglStation != null),
                     onClick = { showPay = true },
                     modifier = Modifier.fillMaxWidth().height(50.dp), shape = RoundedCornerShape(12.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = ColorTheme.primary, contentColor = ColorTheme.onPrimary)
@@ -210,8 +249,27 @@ fun PageCartSheet(
         CartCheckoutModal(
             items = lines, deliveryAddress = address, repository = repository,
             subtotalNgn = subtotal, deliveryFeeNgn = deliveryFee, escrowFeeNgn = escrowFee, totalNgn = totalNgn,
+            buyerGiglStation = buyerGiglStation, buyerGiglStateName = buyerGiglStateName,
             onDismiss = { showPay = false },
             onSuccess = { onSuccess() }
+        )
+    }
+
+    // Choose your GIG Logistics delivery branch (only shown when needsGigl)
+    if (showGiglStationPicker) {
+        GiglStationPickerDialog(
+            repository = repository,
+            title = "Choose Your Delivery Branch",
+            description = "One or more items in this cart ship through GIG Logistics, a real tracked courier. Pick the branch nearest you - pricing is based on the exact route between the seller's branch and yours.",
+            initialStationId = buyerGiglStation?.id.orEmpty(),
+            initialStateName = buyerGiglStateName,
+            confirmLabel = "Choose",
+            onDismiss = { showGiglStationPicker = false },
+            onConfirm = { station, stateName ->
+                buyerGiglStation = station
+                buyerGiglStateName = stateName
+                showGiglStationPicker = false
+            }
         )
     }
 }
@@ -232,6 +290,11 @@ fun CartCheckoutModal(
     deliveryFeeNgn: Double,
     escrowFeeNgn: Double,
     totalNgn: Double,
+    // Only set when needsGigl was true in PageCartSheet (at least one line ships via a real GIGL
+    // courier): the buyer's own chosen GIG Logistics delivery branch. Sent to the server so it can be
+    // stored on the order alongside deliveryAddress - never used to compute a price here.
+    buyerGiglStation: GiglStation? = null,
+    buyerGiglStateName: String = "",
     repository: SalogRepository,
     onDismiss: () -> Unit,
     onSuccess: (Order) -> Unit
@@ -257,10 +320,12 @@ fun CartCheckoutModal(
     // interactive, so it is never left showing a key from an earlier app launch.
     var publicKey by remember { mutableStateOf(com.example.data.payment.PaystackConfig.publicKey) }
 
+    val needsGigl = items.any { it.product.shipViaGigLogistics }
     val fatalError: String? = when {
         items.isEmpty() -> "Your cart is empty."
         amountKobo <= 0 -> "Invalid payment amount."
         com.example.data.payment.FeeConfig.orderLimitMessage(subtotalNgn) != null -> com.example.data.payment.FeeConfig.orderLimitMessage(subtotalNgn)
+        needsGigl && buyerGiglStation == null -> "Please choose your GIG Logistics delivery branch."
         else -> null
     }
 
@@ -282,7 +347,10 @@ fun CartCheckoutModal(
             if (idToken.isNullOrBlank()) { errorMessage = "Authentication session expired. Please sign in again."; isInitializing = false; return@LaunchedEffect }
             val r = repository.initCartOrder(
                 items.map { Triple(it.product.id, it.quantity, it.variant) },
-                deliveryAddress.toFormattedString(), deliveryAddress.state, deliveryAddress.phone
+                deliveryAddress.toFormattedString(), deliveryAddress.state, deliveryAddress.phone,
+                buyerGiglStationId = buyerGiglStation?.id.orEmpty(),
+                buyerGiglStationName = buyerGiglStation?.name.orEmpty(),
+                buyerGiglStateName = buyerGiglStateName
             ).getOrElse { throw it }
             val totalKobo = r.optLong("totalKobo", -1L)
             if (totalKobo > 0 && abs(totalKobo - amountKobo.toLong()) > 100L) {

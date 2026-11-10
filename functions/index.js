@@ -970,6 +970,16 @@ app.post('/api/orders/initialize', strictLimit, blockDuringMaintenance, auth, as
   if (avail !== null && avail < qty) return fail(res, 400, 'out of stock');
   if (typeof p.priceNgn !== 'number' || !(p.priceNgn > 0) || p.priceNgn > 50_000_000) return fail(res, 400, 'product has no valid price');
 
+  // The seller turned on real GIG Logistics courier delivery for this listing (see shipViaGigLogistics
+  // on Product) - so the buyer must have chosen their own nearest GIGL branch for it to ship to. The
+  // Kotlin checkout UI always shows that picker first when this is true; this check only catches a
+  // client bug or a stale app build, never a normal path.
+  const needsGigl = p.shipViaGigLogistics === true;
+  const buyerGiglStationId = clip(req.body.buyerGiglStationId, 40);
+  const buyerGiglStationName = clip(req.body.buyerGiglStationName, 100);
+  const buyerGiglStateName = clip(req.body.buyerGiglStateName, 60);
+  if (needsGigl && !buyerGiglStationId) return fail(res, 400, 'Please choose your GIG Logistics delivery branch.');
+
   const uSnap = await db.doc(`users/${req.uid}`).get();
   const buyerName = clip((uSnap.exists && (uSnap.data().displayName || uSnap.data().username)) || 'Buyer', 100);
 
@@ -1017,6 +1027,7 @@ app.post('/api/orders/initialize', strictLimit, blockDuringMaintenance, auth, as
     productId, productTitle: clip(p.title, 200), productImage, variant,
     quantity: qty, deliveryAddress, deliveryState, offerPath,
     unitPriceKobo, subtotalKobo, deliveryKobo, escrowKobo, totalKobo,
+    shipViaGigLogistics: needsGigl, buyerGiglStationId, buyerGiglStationName, buyerGiglStateName,
     status: 'INITIATED', createdAt: nowMs(),
   });
   // Client opens Paystack Inline with access_code ONLY (the amount is locked server-side)
@@ -1084,10 +1095,19 @@ app.post('/api/orders/cart-initialize', strictLimit, blockDuringMaintenance, aut
       sellerId: p.sellerId, sellerName: clip(p.isPageShop ? (p.pageName || p.sellerName) : p.sellerName, 100),
       isPageShop: p.isPageShop === true, pageId: p.pageId || null, pageName: p.pageName || null,
       unitPriceKobo, subtotalKobo, deliveryKobo, offerPath,
+      shipViaGigLogistics: p.shipViaGigLogistics === true,
     });
   }
   if (new Set(lines.map((l) => l.sellerId)).size > 1)
     return fail(res, 400, 'All items in one order must be from the same seller.');
+  // Everything in this cart ships together in one trip to one address, so if ANY line is GIGL-enabled
+  // the whole order travels by GIGL and needs the buyer's chosen branch - see the matching check in
+  // /api/orders/initialize above.
+  const needsGigl = lines.some((l) => l.shipViaGigLogistics);
+  const buyerGiglStationId = clip(req.body.buyerGiglStationId, 40);
+  const buyerGiglStationName = clip(req.body.buyerGiglStationName, 100);
+  const buyerGiglStateName = clip(req.body.buyerGiglStateName, 60);
+  if (needsGigl && !buyerGiglStationId) return fail(res, 400, 'Please choose your GIG Logistics delivery branch.');
   const sellerSnap = await db.doc(`users/${lines[0].sellerId}`).get();
   if (sellerSnap.exists && sellerSnap.data().sellingDisabled === true) return fail(res, 400, 'This seller is not accepting new orders right now.');
   const subtotalKobo = lines.reduce((s, l) => s + l.subtotalKobo, 0);
@@ -1118,6 +1138,7 @@ app.post('/api/orders/cart-initialize', strictLimit, blockDuringMaintenance, aut
     buyerId: req.uid, buyerName, buyerEmail: req.email, buyerPhone,
     deliveryAddress, deliveryState, isCart: true, items: lines,
     subtotalKobo, deliveryKobo, escrowKobo, totalKobo,
+    shipViaGigLogistics: needsGigl, buyerGiglStationId, buyerGiglStationName, buyerGiglStateName,
     status: 'INITIATED', createdAt: nowMs(),
   });
   res.json({ reference, accessCode: init.json.data.access_code, totalKobo });

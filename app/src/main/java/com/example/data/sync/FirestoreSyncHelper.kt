@@ -1183,6 +1183,13 @@ fun DocumentSnapshot.toProduct(): Product? {
             deliveryFeeNgn = deliveryFee,
             deliveryDays = getString("deliveryDays") ?: "2-4 business days",
             deliveryZonesJson = getString("deliveryZonesJson") ?: "",
+            // Without these two, every product coming through this sync path (the normal
+            // marketplace feed, and a seller reopening their own listing after it round-trips
+            // through Firestore) would silently fall back to the Product() defaults below
+            // (false / 1.0) regardless of what is actually stored - quietly hiding the GIG
+            // Logistics picker from buyers and resetting the seller's own toggle on re-open.
+            shipViaGigLogistics = getBoolean("shipViaGigLogistics") ?: false,
+            weightKg = getDouble("weightKg") ?: 1.0,
             rating = (getDouble("rating") ?: 0.0).toFloat(),
             reviewsCount = getLong("reviewsCount")?.toInt() ?: 0,
             soldCount = getLong("soldCount")?.toInt() ?: 0,

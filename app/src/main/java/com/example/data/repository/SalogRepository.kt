@@ -3040,10 +3040,27 @@ try {
 
     /** Starts paying for several products from one page's shop in a single Paystack charge. */
     /** [items] is (productId, quantity, variant) - variant is "" for a plain product. */
-    suspend fun initCartOrder(items: List<Triple<String, Int, String>>, deliveryAddress: String, deliveryState: String, buyerPhone: String): Result<JSONObject> {
+    // buyerGiglStationId etc. are only non-blank when at least one cart line's product has
+    // shipViaGigLogistics = true (see PageCartSheet) - the server re-checks this itself and rejects
+    // the request if a GIGL line has no station, so a client bug can never silently create an
+    // undeliverable order.
+    suspend fun initCartOrder(
+        items: List<Triple<String, Int, String>>,
+        deliveryAddress: String,
+        deliveryState: String,
+        buyerPhone: String,
+        buyerGiglStationId: String = "",
+        buyerGiglStationName: String = "",
+        buyerGiglStateName: String = ""
+    ): Result<JSONObject> {
         val arr = org.json.JSONArray()
         items.forEach { (productId, qty, variant) -> arr.put(JSONObject().put("productId", productId).put("quantity", qty).put("variant", variant)) }
         val body = JSONObject().put("items", arr).put("deliveryAddress", deliveryAddress).put("deliveryState", deliveryState).put("buyerPhone", buyerPhone)
+        if (buyerGiglStationId.isNotBlank()) {
+            body.put("buyerGiglStationId", buyerGiglStationId)
+            body.put("buyerGiglStationName", buyerGiglStationName)
+            body.put("buyerGiglStateName", buyerGiglStateName)
+        }
         return callRenderBackend("/api/orders/cart-initialize", "POST", body)
     }
 

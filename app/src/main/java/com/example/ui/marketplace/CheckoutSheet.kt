@@ -31,9 +31,11 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import coil.compose.AsyncImage
 import com.example.data.model.DeliveryAddress
+import com.example.data.model.GiglStation
 import com.example.data.model.Order
 import com.example.data.model.Product
 import com.example.data.repository.SalogRepository
+import com.example.ui.components.GiglStationPickerDialog
 import com.example.ui.components.GlowingButton
 import com.example.ui.components.optimizeDisplayUrl
 import com.example.util.CurrencyUtils
@@ -71,6 +73,12 @@ fun CheckoutSheet(
     var showAddAddressDialog by remember { mutableStateOf(false) }
     var showPaystackModal by remember { mutableStateOf(false) }
     var showAddressPicker by remember { mutableStateOf(false) }
+
+    // Only asked of the buyer when this specific listing ships with a real GIG Logistics courier
+    // (see Product.shipViaGigLogistics) - most listings never show this at all.
+    var buyerGiglStation by remember { mutableStateOf<GiglStation?>(null) }
+    var buyerGiglStateName by remember { mutableStateOf("") }
+    var showGiglStationPicker by remember { mutableStateOf(false) }
 
     LaunchedEffect(addresses) {
         if (selectedAddress == null && addresses.isNotEmpty()) {
@@ -305,6 +313,65 @@ fun CheckoutSheet(
                     }
                 }
 
+                // GIG Logistics Delivery Branch - only shown for listings the seller ships with a real
+                // tracked courier (see Product.shipViaGigLogistics, set per-listing in SellerDashboardScreen/
+                // ProductUploadDialog). The seller already chose their own pickup branch there; this is the
+                // matching choice for the buyer, using the same shared GiglStationPickerDialog.
+                if (product.shipViaGigLogistics) {
+                    item {
+                        val station = buyerGiglStation
+                        Column {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(text = "GIG Logistics Delivery Branch:", color = Slate700, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                if (station != null) {
+                                    TextButton(onClick = { showGiglStationPicker = true }) {
+                                        Text("Change Branch", color = SalogPurple, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                    }
+                                }
+                            }
+
+                            if (station != null) {
+                                Card(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = CardDefaults.cardColors(containerColor = Slate50),
+                                    border = BorderStroke(1.dp, SalogPurple.copy(alpha = 0.4f))
+                                ) {
+                                    Column(modifier = Modifier.padding(12.dp)) {
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            Icon(imageVector = Icons.Default.LocalShipping, contentDescription = null, tint = SalogPurple, modifier = Modifier.size(16.dp))
+                                            Text(text = station.name, color = Slate900, fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
+                                        }
+                                        Spacer(modifier = Modifier.height(4.dp))
+                                        Text(
+                                            text = "This item ships via GIG Logistics, a real tracked courier, to the branch above.",
+                                            color = Slate600,
+                                            fontSize = 12.sp,
+                                            lineHeight = 16.sp
+                                        )
+                                    }
+                                }
+                            } else {
+                                Button(
+                                    onClick = { showGiglStationPicker = true },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(10.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = com.example.ui.theme.ColorTheme.primary,
+                                        contentColor = com.example.ui.theme.ColorTheme.onPrimary
+                                    )
+                                ) {
+                                    Text("+ Choose Your GIG Logistics Branch", fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                    }
+                }
+
                 // Breakdown Receipt (Bright, readable, accurate financial figures)
                 item {
                     Card(
@@ -405,10 +472,15 @@ fun CheckoutSheet(
                         errorMessage = "Please enter or select a delivery address."
                         return@GlowingButton
                     }
+                    if (product.shipViaGigLogistics && buyerGiglStation == null) {
+                        errorMessage = "Please choose your GIG Logistics delivery branch."
+                        return@GlowingButton
+                    }
                     errorMessage = null
                     showPaystackModal = true
                 },
-                enabled = priceChecked && selectedAddress != null && orderLimitMessage == null && !notDelivered,
+                enabled = priceChecked && selectedAddress != null && orderLimitMessage == null && !notDelivered &&
+                    (!product.shipViaGigLogistics || buyerGiglStation != null),
                 icon = Icons.Default.Lock,
                 modifier = Modifier.fillMaxWidth(),
                 testTag = "btn_proceed_paystack"
@@ -429,11 +501,31 @@ fun CheckoutSheet(
             deliveryFeeNgn = deliveryFee,
             escrowFeeNgn = escrowFee,
             totalNgn = totalNgn,
+            buyerGiglStation = buyerGiglStation,
+            buyerGiglStateName = buyerGiglStateName,
             repository = repository,
             onDismiss = { showPaystackModal = false },
             onSuccess = { order ->
                 showPaystackModal = false
                 onSuccess(order)
+            }
+        )
+    }
+
+    // Choose your GIG Logistics delivery branch (only shown for GIGL-enabled listings)
+    if (showGiglStationPicker) {
+        GiglStationPickerDialog(
+            repository = repository,
+            title = "Choose Your Delivery Branch",
+            description = "This item ships through GIG Logistics, a real tracked courier. Pick the branch nearest you - pricing is based on the exact route between the seller's branch and yours.",
+            initialStationId = buyerGiglStation?.id.orEmpty(),
+            initialStateName = buyerGiglStateName,
+            confirmLabel = "Choose",
+            onDismiss = { showGiglStationPicker = false },
+            onConfirm = { station, stateName ->
+                buyerGiglStation = station
+                buyerGiglStateName = stateName
+                showGiglStationPicker = false
             }
         )
     }

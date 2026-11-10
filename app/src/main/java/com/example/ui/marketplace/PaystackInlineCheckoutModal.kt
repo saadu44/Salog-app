@@ -34,6 +34,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.data.model.DeliveryAddress
+import com.example.data.model.GiglStation
 import com.example.data.model.Order
 import com.example.data.model.Product
 import com.example.data.model.hasVariants
@@ -112,6 +113,11 @@ fun PaystackInlineCheckoutModal(
     deliveryFeeNgn: Double,
     escrowFeeNgn: Double,
     totalNgn: Double,
+    // Only set when product.shipViaGigLogistics is true: the buyer's own chosen GIG Logistics
+    // delivery branch, picked in CheckoutSheet before this modal ever opens. Sent to the server so
+    // it can be stored on the order alongside deliveryAddress - never used to compute a price here.
+    buyerGiglStation: GiglStation? = null,
+    buyerGiglStateName: String = "",
     repository: SalogRepository,
     backendBaseUrl: String = com.example.data.network.BackendConfig.BASE_URL,
     verifyPayment: (suspend (reference: String, expectedAmountKobo: Long) -> Boolean)? = null,
@@ -215,6 +221,11 @@ fun PaystackInlineCheckoutModal(
                 put("deliveryAddress", deliveryAddress.toFormattedString())
                 put("deliveryState", deliveryAddress.state)
                 put("buyerPhone", deliveryAddress.phone)
+                if (buyerGiglStation != null) {
+                    put("buyerGiglStationId", buyerGiglStation.id)
+                    put("buyerGiglStationName", buyerGiglStation.name)
+                    put("buyerGiglStateName", buyerGiglStateName)
+                }
             }
             // Same call path as everything else: wakes a sleeping server, retries only when nothing could have been created.
             val init = repository.callRenderBackend("/api/orders/initialize", method = "POST", bodyJson = payload)
