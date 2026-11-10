@@ -843,21 +843,46 @@ function parseDeliveryZones(raw) {
 // charging the wrong delivery price is real money for a real buyer, or a real loss for Salog if
 // Salog ever has to cover the gap. This mirrors giglQuoteDeliveryPrice()'s own fail-loudly
 // discipline in gigl.js.
-async function quoteGiglDelivery(sellerId, buyerGiglStationId, buyerGiglStationName, buyerGiglStateName, totalWeightKg, totalValueNgn, itemName) {
+async function quoteGiglDelivery({ sellerId, buyerGiglStationId, buyerGiglStationName, buyerGiglStateName, totalWeightKg, totalValueNgn, itemName }) {
   const privSnap = await db.doc(`users/${sellerId}/private/profile`).get();
   const priv = privSnap.exists ? privSnap.data() : {};
   const sellerGiglStationId = clip(priv.giglStationId, 40);
   const sellerGiglStationName = clip(priv.giglStationName, 100);
   const sellerGiglStateName = clip(priv.giglStateName, 60);
-  if (!sellerGiglStationId) {
+
+  // Seller's pickup mode - "HOME" (GIGL collects from their own address, see GiglHomeAddress in the
+  // Android app) is the new alternative to today's only mode, dropping packages off at their own
+  // chosen branch. Snapshotted from their profile right now, at quote time - same reasoning as
+  // giglVehicleType/giglPickUpOptions below: task D's real shipment-creation later must replay
+  // exactly what was quoted here, not whatever the seller's profile says by the time they ship
+  // (they could edit it in between - the same risk the station fields already guarded against).
+  // A malformed or incomplete address (contactName/phone/street/city/state all required, mirroring
+  // GiglHomeAddress.isComplete on the Kotlin side) is treated as not-yet-usable, same as a blank
+  // station below, rather than trusted half-finished.
+  let sellerHome = null;
+  if (String(priv.giglPickupMode || '') === 'HOME') {
+    try {
+      const parsed = JSON.parse(String(priv.giglHomeAddressJson || '')) || {};
+      if (parsed.contactName && parsed.phone && parsed.street && parsed.city && parsed.state) sellerHome = parsed;
+    } catch (e) { /* malformed - falls through to the BRANCH/blank-station check below */ }
+  }
+
+  if (!sellerHome && !sellerGiglStationId) {
     // The seller's own misconfiguration (see the known gap noted on Product.shipViaGigLogistics) -
     // a 400, not a 502: retrying this exact request will never succeed, only the seller fixing
     // their profile would.
-    return { ok: false, status: 400, message: 'This seller has not set up a GIG Logistics pickup branch yet, so this item cannot be bought right now.' };
+    return { ok: false, status: 400, message: 'This seller has not set up a GIG Logistics pickup branch or address yet, so this item cannot be bought right now.' };
   }
+
+  // Buyer side is BRANCH-only for now - giving the buyer the same HOME/BRANCH choice is the next
+  // step of this feature and will extend this same function with a parallel buyerHome branch;
+  // nothing here should need to change shape when that lands.
   const q = await gigl.giglQuoteDeliveryPrice({
-    senderStationId: sellerGiglStationId, receiverStationId: buyerGiglStationId,
-    senderAddress: `${sellerGiglStationName}, ${sellerGiglStateName}, Nigeria`,
+    senderStationId: sellerHome ? null : sellerGiglStationId,
+    receiverStationId: buyerGiglStationId,
+    senderAddress: sellerHome
+      ? `${sellerHome.contactName}, ${sellerHome.street}, ${sellerHome.city}, ${sellerHome.state}, Nigeria`
+      : `${sellerGiglStationName}, ${sellerGiglStateName}, Nigeria`,
     receiverAddress: `${buyerGiglStationName}, ${buyerGiglStateName}, Nigeria`,
     weightKg: totalWeightKg, valueNgn: totalValueNgn, description: itemName,
   });
@@ -868,7 +893,11 @@ async function quoteGiglDelivery(sellerId, buyerGiglStationId, buyerGiglStationN
   }
   return {
     ok: true, deliveryFeeNgn: q.priceNgn,
-    sellerGiglStationId, sellerGiglStationName, sellerGiglStateName,
+    sellerGiglPickupMode: sellerHome ? 'HOME' : 'BRANCH',
+    sellerGiglStationId: sellerHome ? '' : sellerGiglStationId,
+    sellerGiglStationName: sellerHome ? '' : sellerGiglStationName,
+    sellerGiglStateName: sellerHome ? '' : sellerGiglStateName,
+    sellerGiglHomeAddressJson: sellerHome ? clip(JSON.stringify(sellerHome), 600) : '',
     giglVehicleType: q.vehicleType, giglPickUpOptions: q.pickUpOptions,
   };
 }
@@ -1044,15 +1073,17 @@ app.post('/api/orders/initialize', strictLimit, blockDuringMaintenance, auth, as
   let deliveryFeeNgn = Number(p.deliveryFeeNgn) || 0;
   // GIGL fully replaces the flat/zone fee for this listing - see quoteGiglDelivery()'s own comment.
   let sellerGiglStationId = '', sellerGiglStationName = '', sellerGiglStateName = '';
+  let sellerGiglPickupMode = 'BRANCH', sellerGiglHomeAddressJson = '';
   let giglVehicleType = null, giglPickUpOptions = null;
   if (needsGigl) {
-    const gq = await quoteGiglDelivery(
-      p.sellerId, buyerGiglStationId, buyerGiglStationName, buyerGiglStateName,
-      (Number(p.weightKg) || 1) * qty, subtotalKobo / 100, p.title
-    );
+    const gq = await quoteGiglDelivery({
+      sellerId: p.sellerId, buyerGiglStationId, buyerGiglStationName, buyerGiglStateName,
+      totalWeightKg: (Number(p.weightKg) || 1) * qty, totalValueNgn: subtotalKobo / 100, itemName: p.title,
+    });
     if (!gq.ok) return fail(res, gq.status, gq.message);
     deliveryFeeNgn = gq.deliveryFeeNgn;
     sellerGiglStationId = gq.sellerGiglStationId; sellerGiglStationName = gq.sellerGiglStationName; sellerGiglStateName = gq.sellerGiglStateName;
+    sellerGiglPickupMode = gq.sellerGiglPickupMode; sellerGiglHomeAddressJson = gq.sellerGiglHomeAddressJson;
     giglVehicleType = gq.giglVehicleType; giglPickUpOptions = gq.giglPickUpOptions;
   } else {
     const zones = parseDeliveryZones(p.deliveryZonesJson);
@@ -1092,10 +1123,11 @@ app.post('/api/orders/initialize', strictLimit, blockDuringMaintenance, auth, as
     quantity: qty, deliveryAddress, deliveryState, offerPath,
     unitPriceKobo, subtotalKobo, deliveryKobo, escrowKobo, totalKobo,
     shipViaGigLogistics: needsGigl, buyerGiglStationId, buyerGiglStationName, buyerGiglStateName,
-    // Seller's station + the EXACT vehicleType/pickUpOptions this quote used - task D (real
-    // shipment creation) must replay these same two values at capture time or GIGL's price will
-    // not match this quote (see giglQuoteDeliveryPrice's own comment in gigl.js).
-    sellerGiglStationId, sellerGiglStationName, sellerGiglStateName, giglVehicleType, giglPickUpOptions,
+    // Seller's pickup mode/station (or home address) + the EXACT vehicleType/pickUpOptions this
+    // quote used - task D (real shipment creation) must replay these same values at capture time
+    // or GIGL's price will not match this quote (see giglQuoteDeliveryPrice's own comment in gigl.js).
+    sellerGiglPickupMode, sellerGiglStationId, sellerGiglStationName, sellerGiglStateName, sellerGiglHomeAddressJson,
+    giglVehicleType, giglPickUpOptions,
     status: 'INITIATED', createdAt: nowMs(),
   });
   // Client opens Paystack Inline with access_code ONLY (the amount is locked server-side)
@@ -1188,13 +1220,18 @@ app.post('/api/orders/cart-initialize', strictLimit, blockDuringMaintenance, aut
   // fulfil every item (see the existing per-line refund math elsewhere in this file) - GIGL itself
   // only ever sees ONE shipment, this split is Salog's own bookkeeping.
   let sellerGiglStationId = '', sellerGiglStationName = '', sellerGiglStateName = '';
+  let sellerGiglPickupMode = 'BRANCH', sellerGiglHomeAddressJson = '';
   let giglVehicleType = null, giglPickUpOptions = null;
   if (needsGigl) {
     const totalWeightKg = lines.reduce((s, l) => s + l.weightKg * l.quantity, 0);
     const itemName = lines.map((l) => l.productTitle).join(', ').slice(0, 100);
-    const gq = await quoteGiglDelivery(lines[0].sellerId, buyerGiglStationId, buyerGiglStationName, buyerGiglStateName, totalWeightKg, subtotalKobo / 100, itemName);
+    const gq = await quoteGiglDelivery({
+      sellerId: lines[0].sellerId, buyerGiglStationId, buyerGiglStationName, buyerGiglStateName,
+      totalWeightKg, totalValueNgn: subtotalKobo / 100, itemName,
+    });
     if (!gq.ok) return fail(res, gq.status, gq.message);
     sellerGiglStationId = gq.sellerGiglStationId; sellerGiglStationName = gq.sellerGiglStationName; sellerGiglStateName = gq.sellerGiglStateName;
+    sellerGiglPickupMode = gq.sellerGiglPickupMode; sellerGiglHomeAddressJson = gq.sellerGiglHomeAddressJson;
     giglVehicleType = gq.giglVehicleType; giglPickUpOptions = gq.giglPickUpOptions;
     const combinedDeliveryKobo = Math.min(Math.max(0, Math.round(gq.deliveryFeeNgn * 100)), 500_000_00);
     let left = combinedDeliveryKobo;
@@ -1244,7 +1281,8 @@ app.post('/api/orders/cart-initialize', strictLimit, blockDuringMaintenance, aut
     deliveryAddress, deliveryState, isCart: true, items: lines,
     subtotalKobo, deliveryKobo, escrowKobo, totalKobo,
     shipViaGigLogistics: needsGigl, buyerGiglStationId, buyerGiglStationName, buyerGiglStateName,
-    sellerGiglStationId, sellerGiglStationName, sellerGiglStateName, giglVehicleType, giglPickUpOptions,
+    sellerGiglPickupMode, sellerGiglStationId, sellerGiglStationName, sellerGiglStateName, sellerGiglHomeAddressJson,
+    giglVehicleType, giglPickUpOptions,
     status: 'INITIATED', createdAt: nowMs(),
   });
   res.json({ reference, accessCode: init.json.data.access_code, totalKobo });
@@ -3650,6 +3688,29 @@ app.get('/api/admin/gigl-check', adminLimit, adminAuth, async (req, res) => {
           VehicleType: gigl.GIGL_VEHICLE_TYPE.BIKE, PickUpOptions: gigl.GIGL_PICKUP_OPTIONS.SERVICE_CENTRE,
           ShipmentItems: [baseItem],
         });
+
+        // ---- Test 4, added once the above proved GIGL itself accepts a stationless home leg:
+        // giglQuoteDeliveryPrice() (the actual wrapper quoteGiglDelivery() and so the real checkout
+        // path calls - NOT the raw giglPriceQuote bypass tests 1-3 used) was then extended to accept
+        // a missing station id on either side and to choose HOME_DELIVERY/SERVICE_CENTRE itself
+        // instead of always hardcoding SERVICE_CENTRE. This call exercises THAT function directly,
+        // the same way a seller in the new "HOME" pickup mode will exercise it for real, to confirm
+        // its own null-handling and PickUpOptions choice still produce a real, accepted GIGL quote
+        // end-to-end - not just the hand-built payloads above. senderStationId is left out on
+        // purpose (home) with receiverStationId a real branch (mirrors test 2/3's physical setup,
+        // just through the production function instead of a hand-built payload).
+        const wrapperQ = await gigl.giglQuoteDeliveryPrice({
+          senderStationId: null, receiverStationId: stationA.id,
+          senderLocation: FAKE_HOME_LOCATION, senderAddress: FAKE_HOME_ADDRESS,
+          receiverAddress: `${stationA.name}, ${stationA.stateName}, Nigeria`,
+          weightKg: 1, valueNgn: 5000, description: 'Admin connection check - not a real order',
+        });
+        if (wrapperQ.ok) {
+          step('Pickup/delivery mode test 4: through the real wrapper function (home -> branch, station id omitted)', true,
+            `₦${wrapperQ.priceNgn.toLocaleString('en-NG')}, PickUpOptions=${wrapperQ.pickUpOptions} (0=HOME_DELIVERY, 1=SERVICE_CENTRE)`);
+        } else {
+          step('Pickup/delivery mode test 4: through the real wrapper function (home -> branch, station id omitted)', false, wrapperQ.message);
+        }
       }
     }
     res.json({ ok: coreOk, steps });
@@ -3690,10 +3751,10 @@ app.post('/api/gigl/quote', feedLimit, auth, async (req, res) => {
   if (p.shipViaGigLogistics !== true) return fail(res, 400, 'This item does not ship via GIG Logistics.');
   if (typeof p.priceNgn !== 'number' || !(p.priceNgn > 0)) return fail(res, 400, 'product has no valid price');
 
-  const gq = await quoteGiglDelivery(
-    p.sellerId, buyerGiglStationId, buyerGiglStationName, buyerGiglStateName,
-    (Number(p.weightKg) || 1) * qty, p.priceNgn * qty, p.title
-  );
+  const gq = await quoteGiglDelivery({
+    sellerId: p.sellerId, buyerGiglStationId, buyerGiglStationName, buyerGiglStateName,
+    totalWeightKg: (Number(p.weightKg) || 1) * qty, totalValueNgn: p.priceNgn * qty, itemName: p.title,
+  });
   if (!gq.ok) return fail(res, gq.status, gq.message);
   res.json({ deliveryFeeNgn: gq.deliveryFeeNgn });
 });
@@ -3729,10 +3790,10 @@ app.post('/api/gigl/cart-quote', feedLimit, auth, async (req, res) => {
   }
   if (!sellerId) return fail(res, 400, 'Your cart is empty.');
 
-  const gq = await quoteGiglDelivery(
+  const gq = await quoteGiglDelivery({
     sellerId, buyerGiglStationId, buyerGiglStationName, buyerGiglStateName,
-    totalWeightKg, totalValueNgn, titles.join(', ').slice(0, 100)
-  );
+    totalWeightKg, totalValueNgn, itemName: titles.join(', ').slice(0, 100),
+  });
   if (!gq.ok) return fail(res, gq.status, gq.message);
   res.json({ deliveryFeeNgn: gq.deliveryFeeNgn });
 });

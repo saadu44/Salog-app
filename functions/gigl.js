@@ -270,24 +270,47 @@ function extractQuotedPrice(outer) {
 //      station list - see the admin check's "Fields:" line).
 async function giglQuoteDeliveryPrice({ senderStationId, receiverStationId, senderLocation, receiverLocation, senderAddress, receiverAddress, weightKg, valueNgn, description }) {
   const vehicleType = GIGL_VEHICLE_TYPE.BIKE; // small marketplace parcels; see weightKg on Product
-  const pickUpOptions = GIGL_PICKUP_OPTIONS.SERVICE_CENTRE;
   // Station IDs come from GIGL's own station list as real JSON numbers (see normalizeStation), but
   // every OTHER caller (Firestore, the Android app, req.body) only ever has them as strings - GIGL
   // station pickers store/send StationId as a String throughout the app. Coerced to Number() here,
   // once, for every caller, rather than trusting each call site to remember - a string in a numeric
   // GIGL field is exactly the kind of untested-shape mistake this whole file has been chasing.
-  const senderId = Number(senderStationId), receiverId = Number(receiverStationId);
-  if (!Number.isFinite(senderId) || !Number.isFinite(receiverId)) {
-    return { ok: false, priceNgn: null, vehicleType, pickUpOptions, message: 'Invalid GIG Logistics station id.' };
+  //
+  // Either side may instead have NO station at all (senderStationId/receiverStationId left null,
+  // undefined, or '') - a seller or buyer in "home address" mode rather than "branch" mode. Confirmed
+  // live against GIGL's own /price/v3 (Nov 10 admin-check pickup/delivery-mode exploration, tests 2
+  // and 3): a bare address with no StationId is accepted and priced normally, mixed freely with a
+  // real StationId on the other side. A station id that IS given must still be a real number - same
+  // fail-fast guard as before, just no longer forced on a side that has none to give.
+  let senderId = null;
+  if (senderStationId !== null && senderStationId !== undefined && senderStationId !== '') {
+    senderId = Number(senderStationId);
+    if (!Number.isFinite(senderId)) {
+      return { ok: false, priceNgn: null, vehicleType, pickUpOptions: null, message: 'Invalid GIG Logistics station id.' };
+    }
   }
+  let receiverId = null;
+  if (receiverStationId !== null && receiverStationId !== undefined && receiverStationId !== '') {
+    receiverId = Number(receiverStationId);
+    if (!Number.isFinite(receiverId)) {
+      return { ok: false, priceNgn: null, vehicleType, pickUpOptions: null, message: 'Invalid GIG Logistics station id.' };
+    }
+  }
+  // PickUpOptions is a real, price-affecting field, not a formality - confirmed live that the exact
+  // same station+address pairing quoted about ₦1,146 MORE as HOME_DELIVERY than as SERVICE_CENTRE
+  // (same exploration as above, tests 2 vs 3). Set it honestly from what's actually happening rather
+  // than defaulting to whichever value GIGL's validator happens to tolerate: HOME_DELIVERY whenever
+  // either side is a bare address with no station, SERVICE_CENTRE only when both sides are real GIGL
+  // branches - exactly today's behavior when both are branches.
+  const pickUpOptions = (senderId === null || receiverId === null)
+    ? GIGL_PICKUP_OPTIONS.HOME_DELIVERY
+    : GIGL_PICKUP_OPTIONS.SERVICE_CENTRE;
   // Confirmed live (see comment above): GIGL's station list has no coordinate fields at all, and
   // GIGL's own validator raised no objection to this placeholder, so there is no real value to
   // send here yet - this is schema-filler, not a real geo-point. *Address (below) is what makes
-  // the 0/0 placeholder acceptable to GIGL.
+  // the 0/0 placeholder acceptable to GIGL, for a station leg or a home leg alike.
   const DUMMY_LOCATION = { Latitude: 0, Longitude: 0 };
   const payload = {
-    SenderStationId: senderId,
-    ReceiverStationId: receiverId,
     SenderLocation: senderLocation && typeof senderLocation === 'object' ? senderLocation : DUMMY_LOCATION,
     ReceiverLocation: receiverLocation && typeof receiverLocation === 'object' ? receiverLocation : DUMMY_LOCATION,
     SenderAddress: String(senderAddress || ''),
@@ -304,6 +327,11 @@ async function giglQuoteDeliveryPrice({ senderStationId, receiverStationId, send
       IsVolumetric: false, // see comment above - Salog only has actual weight, never dimensions
     }],
   };
+  // StationId fields are only sent at all for a side that actually has one - omitted entirely (not
+  // sent as 0 or null) for a home-address side, matching exactly what the live exploration above
+  // proved GIGL's quote endpoint accepts.
+  if (senderId !== null) payload.SenderStationId = senderId;
+  if (receiverId !== null) payload.ReceiverStationId = receiverId;
   const r = await giglPriceQuote(payload);
   if (!r.ok) return { ok: false, priceNgn: null, vehicleType, pickUpOptions, message: r.message || ('HTTP ' + r.httpStatus) };
   const price = extractQuotedPrice(r.raw);
