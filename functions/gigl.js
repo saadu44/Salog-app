@@ -1,0 +1,197 @@
+'use strict';
+// GIG Logistics (GIGL) third-party courier API client: login, live pricing, shipment
+// creation, tracking and cancellation. See the signed SLA/Ecommerce Agreement and NDA
+// (GIG Logistics Technologies Ltd <-> SALOG DIGITAL INNOVATIONS LIMITED, RC 9938562) and
+// GIGL's "Third Party API" reference docs for the full contract; this file implements only
+// the calls Salog actually needs, called from index.js.
+//
+// SECURITY: the GIGL login email and password are SERVER ONLY. They live in Render's
+// environment variables (GIGL_BASE_URL, GIGL_LOGIN_EMAIL, GIGL_LOGIN_PASSWORD) - never in
+// Firestore, git, the Docker image, or the Android app - exactly like PAYSTACK_SECRET_KEY
+// elsewhere in this server. Nothing in here, and nothing the admin panel calls, can read
+// those values back out; the admin panel can only ask this file to try logging in and report
+// whether it worked (see the /api/admin/gigl-check route in index.js).
+//
+// RESPONSE SHAPE: GIGL wraps every response twice - the raw HTTP body is
+// {success, data: {message, apiId, status, data}} - where the INNERMOST "data" is the thing
+// each endpoint actually promises (the access token, a price, a waybill, the station list...).
+// giglRequest() below unwraps this once so every function here just returns that innermost
+// "data" plus a plain {ok, httpStatus, message} - callers never see the double wrapper.
+//
+// Confirmed against GIGL's own docs and a live example response (2026-11-10): logging in
+// returns the token under the field name "access-token" - the same name used for the request
+// header on every other call - and the JWT itself carries standard "iat"/"exp" claims, which
+// jwtExpMs() below reads to know when to quietly log in again.
+
+// ---- Enums from GIGL's API docs (used when building request payloads elsewhere) ----
+const GIGL_VEHICLE_TYPE = { CAR: 0, BIKE: 1, VAN: 2, TRUCK: 3 };
+const GIGL_SHIPMENT_TYPE = { SPECIAL: 0, REGULAR: 1, ECOMMERCE: 2, STORE: 3, HAULAGE: 4 };
+const GIGL_PICKUP_OPTIONS = { HOME_DELIVERY: 0, SERVICE_CENTRE: 1 };
+const GIGL_COMPANY_TYPE = { CORPORATE: 0, ECOMMERCE: 1, CLIENT: 2 }; // Salog's own account is Ecommerce (1)
+
+// Reads and validates the three Render env vars. Returns null (never throws) when any of them
+// is missing, so the rest of the server keeps working even before these are set on Render -
+// GIGL is an optional, seller-chosen delivery method, not something the whole app depends on.
+function giglConfig(env = process.env) {
+  const baseUrl = (env.GIGL_BASE_URL || '').trim().replace(/\/+$/, '');
+  const email = (env.GIGL_LOGIN_EMAIL || '').trim();
+  const password = env.GIGL_LOGIN_PASSWORD || ''; // not trimmed: a real password could start/end with a space
+  if (!/^https:\/\//.test(baseUrl) || !email || !password) return null;
+  return { baseUrl, email, password };
+}
+
+// Reads the "exp" claim (seconds since epoch) out of a JWT's payload without verifying its
+// signature - we trust it because GIGL just handed it to us over HTTPS; we only need to know
+// when to quietly log in again. Returns null on anything unexpected rather than throwing.
+function jwtExpMs(token) {
+  try {
+    const parts = String(token).split('.');
+    if (parts.length < 2) return null;
+    const b64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    const pad = b64.length % 4 === 0 ? '' : '='.repeat(4 - (b64.length % 4));
+    const payload = JSON.parse(Buffer.from(b64 + pad, 'base64').toString('utf8'));
+    return typeof payload.exp === 'number' ? payload.exp * 1000 : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+// In-memory token cache (this server is one long-running Node process on Render, so this is
+// shared by every request - same pattern as paystackCache in index.js). Never logged, never
+// exposed through any route.
+let giglTokenCache = { token: null, expMs: 0 };
+
+async function giglLogin() {
+  const cfg = giglConfig();
+  if (!cfg) {
+    console.error('GIGL login skipped: GIGL_BASE_URL / GIGL_LOGIN_EMAIL / GIGL_LOGIN_PASSWORD not fully set on Render');
+    return null;
+  }
+  try {
+    const res = await fetch(cfg.baseUrl + '/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({ email: cfg.email, password: cfg.password }),
+    });
+    const outer = await res.json().catch(() => ({}));
+    const inner = (outer && outer.data) || {};
+    const payload = inner.data || {};
+    const token = payload['access-token'];
+    if (!res.ok || !token) {
+      console.error('GIGL login failed', res.status, inner.message || outer.message || '(no message)');
+      return null;
+    }
+    // If we somehow can't read "exp" from the token, assume it's good for 1h so we don't cache it forever.
+    const expMs = jwtExpMs(token) || Date.now() + 60 * 60 * 1000;
+    giglTokenCache = { token, expMs };
+    return token;
+  } catch (e) {
+    console.error('GIGL login network error', e.message);
+    return null;
+  }
+}
+
+// Returns a usable access token, logging in again only when the cached one is missing or
+// close to expiry (or when forceRefresh is set, e.g. after a surprise 401).
+async function getGiglToken(forceRefresh = false) {
+  const SAFETY_MARGIN_MS = 10 * 60 * 1000; // log in again 10 minutes before the token actually expires
+  if (!forceRefresh && giglTokenCache.token && Date.now() < giglTokenCache.expMs - SAFETY_MARGIN_MS) {
+    return giglTokenCache.token;
+  }
+  return giglLogin();
+}
+
+// Generic authenticated GIGL call. Unwraps the double response envelope and returns
+// {ok, httpStatus, data, message, apiId}. Never throws - network/parse problems come back as
+// {ok:false, networkError:true} instead, same spirit as paystack() in index.js.
+async function giglRequest(method, path, body, _retried) {
+  const cfg = giglConfig();
+  if (!cfg) return { ok: false, httpStatus: 0, data: null, message: 'GIGL is not configured on this server yet', networkError: false };
+  const token = await getGiglToken();
+  if (!token) return { ok: false, httpStatus: 0, data: null, message: 'Could not log in to GIGL - check GIGL_LOGIN_EMAIL/GIGL_LOGIN_PASSWORD on Render', networkError: false };
+  try {
+    const res = await fetch(cfg.baseUrl + path, {
+      method,
+      headers: { 'access-token': token, 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    if (res.status === 401 && !_retried) {
+      // The cached token may have just been invalidated on GIGL's side - log in fresh, once, and retry.
+      const fresh = await getGiglToken(true);
+      if (fresh) return giglRequest(method, path, body, true);
+    }
+    const outer = await res.json().catch(() => ({}));
+    const inner = (outer && outer.data) || {};
+    const ok = res.ok && outer.success !== false;
+    if (!ok) console.error('gigl', method, path, res.status, inner.message || outer.message || '(no message)');
+    return { ok, httpStatus: res.status, data: inner.data, message: inner.message || outer.message || '', apiId: inner.apiId };
+  } catch (e) {
+    console.error('gigl network error', method, path, e.message);
+    return { ok: false, httpStatus: 0, data: null, message: 'network error', networkError: true };
+  }
+}
+
+// Live price quote. payload needs SenderStationId/ReceiverStationId (or lat/long), VehicleType,
+// PickUpOptions and ShipmentItems[] (each with Weight, Value, ...). Quotes are NOT binding -
+// /capture/preshipment below recalculates independently, so the same VehicleType/PickUpOptions
+// must be replayed there to get a matching price.
+async function giglPriceQuote(payload) {
+  return giglRequest('POST', '/price/v3', payload);
+}
+
+// Creates a real shipment (single sender/receiver - what Salog needs). Returns only a Waybill;
+// call giglGetShipmentPrice() below for the authoritative charged amount.
+async function giglCreateShipment(payload) {
+  return giglRequest('POST', '/capture/preshipment', payload);
+}
+
+// The authoritative, final price for an already-created shipment (data comes back as an array
+// even for one waybill).
+async function giglGetShipmentPrice(waybill) {
+  return giglRequest('GET', '/get/preshipment?Waybill=' + encodeURIComponent(waybill));
+}
+
+// Current status for one shipment. Status codes include MCRT(created)/MAPT(assigned)/
+// MSHC(in transit)/MSVC(processing)/MAHD(delivered)/MSCC,MSCP(cancelled)/PICKED/RTNINIT
+// (return initiated); any other code is unmapped and must be surfaced, not silently dropped.
+async function giglTrackShipment(waybill) {
+  return giglRequest('GET', '/track/mobileShipment?Waybill=' + encodeURIComponent(waybill));
+}
+
+// Cancels a shipment (auto-generates a ReturnWaybill if it was already picked up). GIGL never
+// charges a cancellation fee; blocked once a shipment is processed/delivered/already cancelled.
+// Safe to retry.
+async function giglCancelShipment(waybill, cancelReason) {
+  const body = { Waybill: waybill };
+  if (cancelReason) body.CancelReason = cancelReason;
+  return giglRequest('POST', '/cancel/preshipment', body);
+}
+
+// Full Nigeria station list (no query params allowed). Barely changes, so it's cached in memory
+// for a day; pass forceRefresh to bypass that (the admin GIGL check does this).
+let giglStationsCache = { at: 0, data: null };
+async function giglGetStations(forceRefresh) {
+  const CACHE_MS = 24 * 60 * 60 * 1000;
+  if (!forceRefresh && giglStationsCache.data && Date.now() - giglStationsCache.at < CACHE_MS) {
+    return { ok: true, httpStatus: 200, data: giglStationsCache.data, message: '' };
+  }
+  const r = await giglRequest('GET', '/localstations/get');
+  if (r.ok && r.data) giglStationsCache = { at: Date.now(), data: r.data };
+  return r;
+}
+
+module.exports = {
+  giglConfig,
+  getGiglToken,
+  giglRequest,
+  giglPriceQuote,
+  giglCreateShipment,
+  giglGetShipmentPrice,
+  giglTrackShipment,
+  giglCancelShipment,
+  giglGetStations,
+  GIGL_VEHICLE_TYPE,
+  GIGL_SHIPMENT_TYPE,
+  GIGL_PICKUP_OPTIONS,
+  GIGL_COMPANY_TYPE,
+};

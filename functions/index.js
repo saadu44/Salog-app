@@ -19,6 +19,7 @@ const { getMessaging } = require('firebase-admin/messaging');
 const rateLimit = require('express-rate-limit');
 const { r2Config, presign } = require('./r2');
 const legal = require('./legal');
+const gigl = require('./gigl');
 
 if (!process.env.PAYSTACK_SECRET_KEY) {
   console.error('FATAL: PAYSTACK_SECRET_KEY is not set');
@@ -3407,6 +3408,23 @@ app.get('/api/admin/paystack-check', adminLimit, adminAuth, async (req, res) => 
     if (!step('Reach Paystack with that key', r.ok, r.ok ? '' : (r.networkError ? 'Could not reach Paystack' : 'HTTP ' + r.httpStatus + ' ' + ((r.json && r.json.message) || '')))) return res.json({ ok: false, steps });
     const bal = Array.isArray(r.json.data) ? r.json.data.find((b) => b.currency === 'NGN') : null;
     step('Account balance', true, bal ? naira0(bal.balance / 100) + ' available' : 'connected, balance not shown');
+    res.json({ ok: steps.every((s) => s.ok), steps });
+  } catch (e) { step('Unexpected error', false, String(e.message).slice(0, 200)); res.json({ ok: false, steps }); }
+});
+
+// Admin: one click confirms GIGL's email/password on Render actually work (read-only - logs in
+// and fetches the Nigeria station list, creates no real shipment). Same steps/step() shape as
+// r2-check and paystack-check above so the admin panel can render all three with the same code.
+app.get('/api/admin/gigl-check', adminLimit, adminAuth, async (req, res) => {
+  const steps = [];
+  const step = (name, ok, info) => { steps.push({ name, ok, info: info || '' }); return ok; };
+  try {
+    const cfg = gigl.giglConfig();
+    if (!step('GIGL settings found on Render', !!cfg, cfg ? '' : 'One of GIGL_BASE_URL, GIGL_LOGIN_EMAIL, GIGL_LOGIN_PASSWORD is missing')) return res.json({ ok: false, steps });
+    const token = await gigl.getGiglToken(true);
+    if (!step('Log in to GIGL', !!token, token ? '' : 'Could not get an access token - check the email/password on Render')) return res.json({ ok: false, steps });
+    const r = await gigl.giglGetStations(true);
+    step('Fetch the Nigeria station list', r.ok, r.ok ? (Array.isArray(r.data) ? r.data.length + ' stations' : 'connected') : 'HTTP ' + r.httpStatus + ' ' + (r.message || ''));
     res.json({ ok: steps.every((s) => s.ok), steps });
   } catch (e) { step('Unexpected error', false, String(e.message).slice(0, 200)); res.json({ ok: false, steps }); }
 });

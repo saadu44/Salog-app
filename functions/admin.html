@@ -804,11 +804,28 @@ async function viewSettings(){
       el('div',{class:'row'},pkSave),
       el('div',{class:'k'},'Read-only check: confirms the secret key on Render can actually reach Paystack, without changing anything.'),
       el('div',{class:'row'},pkCheckBtn),pkCheckOut);
+    // GIG Logistics (delivery): nothing editable here at all - like the Paystack secret key, the
+    // login email and password GIGL gave Salog live only in Render's environment settings
+    // (GIGL_BASE_URL, GIGL_LOGIN_EMAIL, GIGL_LOGIN_PASSWORD) and this page has no field, button
+    // or API call that can read, set or even see them. Just a read-only connection check.
+    const giglOut=el('div');
+    const giglBtn=el('button',{onclick:async()=>{
+      giglOut.replaceChildren(el('div',{class:'k'},'Testing…'));
+      try{const r=await get('/api/admin/gigl-check');
+        giglOut.replaceChildren(el('div',{class:'verdict '+(r.ok?'ok':'bad')},r.ok?'GIG Logistics connection works.':'GIG Logistics connection has a problem.'),
+          ...r.steps.map(s=>el('div',{class:'k'},(s.ok?'✓ ':'✗ ')+s.name+(s.info?' — '+s.info:''))));}
+      catch(e){giglOut.replaceChildren(el('div',{class:'verdict bad'},'Failed: '+e.message));}
+    }},'Test GIG Logistics connection');
+    const giglCard=el('div',{class:'card'},el('h2',null,'GIG Logistics (delivery)'),
+      el('div',{class:'k'},'The login email and password GIGL gave Salog are NOT managed here - they live only in Render\'s environment settings (GIGL_BASE_URL, GIGL_LOGIN_EMAIL, GIGL_LOGIN_PASSWORD) and must be changed there directly.'),
+      el('div',{class:'k'},'Read-only check: confirms Salog can log in to GIGL and fetch their station list, without creating any real shipment.'),
+      el('div',{class:'row'},giglBtn),giglOut);
     box().replaceChildren(el('div',{class:'k',style:'margin:0 2px 10px'},j.updatedAt?'Last changed '+when(j.updatedAt)+'.':'Using default values. Never changed.'),
       ...blocks,
       el('div',{class:'card'},el('h2',null,'Profit check'),el('div',{class:'k'},'Type a product price to see if Salog earns or loses on that order with the fee above.'),test,prev),
       el('div',{class:'row'},save),
       pkCard,
+      giglCard,
       linksCard);
   }catch(e){fail(e);}
 }
