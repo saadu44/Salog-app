@@ -787,10 +787,25 @@ Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arra
 Icon(imageVector = Icons.Default.LocalShipping, contentDescription = null, tint = ColorTheme.primary, modifier = Modifier.size(18.dp))
 Text(text = "Delivery & Buyer Protection", color = ColorTheme.textPrimary, fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
 }
+// GIGL listings get an honest live-tracking/checkout-priced message here regardless of whatever
+// deliveryDays/deliveryFeeNgn/deliveryZonesJson happen to already hold (all three predate GIGL
+// and are the seller's OWN flat/zone system, which GIGL replaces entirely - see
+// quoteGiglDelivery's own comment in index.js). Deciding this from shipViaGigLogistics directly,
+// not from what deliveryDays currently contains, also means an existing GIGL listing saved
+// before this fix shows correctly immediately, with no backfill needed.
 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
 Text(text = "Delivery Time:", color = ColorTheme.textSecondary, fontSize = 12.5.sp)
-Text(text = prod.deliveryDays, color = ColorTheme.textPrimary, fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp)
+Text(
+    text = if (prod.shipViaGigLogistics) "Live GIG Logistics tracking" else prod.deliveryDays,
+    color = ColorTheme.textPrimary, fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp
+)
 }
+if (prod.shipViaGigLogistics) {
+Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+Text(text = "Delivery Fee:", color = ColorTheme.textSecondary, fontSize = 12.5.sp)
+Text(text = "Calculated by GIG Logistics at checkout", color = ColorTheme.accentGoldDark, fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+}
+} else {
 val deliveryZones = com.example.util.DeliveryZones.parse(prod.deliveryZonesJson)
 if (deliveryZones.isEmpty()) {
 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -807,6 +822,7 @@ Text(text = if (fee == 0.0) "Free" else "₦${"%,.2f".format(fee)}", color = Col
 }
 if (com.example.util.DeliveryZones.OTHER_STATES !in deliveryZones) {
 Text(text = "Not delivered to other states.", color = ColorTheme.textSecondary, fontSize = 11.5.sp)
+}
 }
 }
 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -900,7 +916,12 @@ Icon(imageVector = Icons.Default.DeleteOutline, contentDescription = "Delete Lis
 LaunchedEffect(Unit) { com.example.data.payment.FeeConfig.refresh() }
 val subtotal = ((if (selectedQuantity == 1) agreedPrice else null) ?: prod.priceNgn) * selectedQuantity
 val escrowFee = com.example.data.payment.FeeConfig.escrowFee(subtotal)
-val totalNgn = subtotal + prod.deliveryFeeNgn + escrowFee   // delivery shown here is the lowest; the exact fee is set at checkout from the buyer's state
+// For a GIGL listing, deliveryFeeNgn is the seller's OWN flat/zone number, which GIGL's real,
+// live quote replaces entirely (same reasoning as the Delivery Information Card above) - adding
+// it in here would show the buyer a "Total" that is not actually what GIGL will charge, so a
+// GIGL listing's preview total deliberately excludes it rather than folding in a number that
+// has nothing to do with the real delivery cost.
+val totalNgn = subtotal + (if (prod.shipViaGigLogistics) 0.0 else prod.deliveryFeeNgn) + escrowFee   // delivery shown here is the lowest (or excluded for GIGL); the exact fee is set at checkout
 if (!prod.isActive) {
 // The seller paused this listing (see the Deactivate/Reactivate control in the seller's own
 // overflow menu) - said plainly instead of just disabling Buy, so it doesn't read as a stock
@@ -922,8 +943,11 @@ verticalAlignment = Alignment.CenterVertically,
 horizontalArrangement = Arrangement.spacedBy(10.dp)
 ) {
 Column(modifier = Modifier.widthIn(min = 92.dp)) {
-Text(text = "Total (${selectedQuantity}x)", color = ColorTheme.textSecondary, fontSize = 11.sp)
+Text(text = if (prod.shipViaGigLogistics) "Subtotal (${selectedQuantity}x)" else "Total (${selectedQuantity}x)", color = ColorTheme.textSecondary, fontSize = 11.sp)
 Text(text = "₦${"%,.2f".format(totalNgn)}", color = ColorTheme.textPrimary, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
+if (prod.shipViaGigLogistics) {
+Text(text = "+ GIG Logistics delivery at checkout", color = ColorTheme.textSecondary, fontSize = 9.5.sp, maxLines = 1)
+}
 }
 if (homeConfig.nunaChat) {
 OutlinedButton(

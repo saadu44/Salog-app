@@ -701,20 +701,34 @@ fun ProductUploadDialog(
                     Column(verticalArrangement = Arrangement.spacedBy(14.dp), modifier = trackSection("delivery")) {
                         FormHeading("Delivery", required = true)
                         DeliveryZonesEditor(rows = zoneRows, error = deliveryError, colors = fieldColors)
-                        OutlinedTextField(
-                            value = deliveryDaysText,
-                            onValueChange = { if (it.length <= 40) deliveryDaysText = it },
-                            label = { Text("Delivery time (optional)") },
-                            placeholder = { Text("e.g. 2-4 business days") },
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(12.dp),
-                            colors = fieldColors,
-                            singleLine = true
-                        )
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(listOf("1-2 business days", "2-4 business days", "3-7 business days")) { opt ->
-                                FormChip(text = opt, selected = deliveryDaysText == opt) { deliveryDaysText = opt }
+                        // A GIGL-enabled listing has a real courier with live tracking, not a promise the
+                        // seller types in - showing/collecting this free-text field for it let the seller
+                        // write something ("1-2 business days") that had no connection to the actual GIGL
+                        // shipment at all, and silently saved the same generic "2-4 business days" fallback
+                        // underneath if left blank either way. Hidden for GIGL, unchanged for every other
+                        // listing (same reasoning as the weight field above) - see the matching change to
+                        // what actually gets saved, a few lines below where this product is built.
+                        if (!shipViaGigLogistics) {
+                            OutlinedTextField(
+                                value = deliveryDaysText,
+                                onValueChange = { if (it.length <= 40) deliveryDaysText = it },
+                                label = { Text("Delivery time (optional)") },
+                                placeholder = { Text("e.g. 2-4 business days") },
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(12.dp),
+                                colors = fieldColors,
+                                singleLine = true
+                            )
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                items(listOf("1-2 business days", "2-4 business days", "3-7 business days")) { opt ->
+                                    FormChip(text = opt, selected = deliveryDaysText == opt) { deliveryDaysText = opt }
+                                }
                             }
+                        } else {
+                            Text(
+                                "Delivery time: shown live from GIG Logistics tracking once this item ships - no need to set one here.",
+                                fontSize = 11.5.sp, lineHeight = 15.sp, color = com.example.ui.theme.ColorTheme.textSecondary
+                            )
                         }
                         Surface(
                             shape = RoundedCornerShape(12.dp),
@@ -943,7 +957,10 @@ fun ProductUploadDialog(
                                     category = selectedCategory,
                                     deliveryFeeNgn = com.example.util.DeliveryZones.minFee(zones),
                                     deliveryZonesJson = com.example.util.DeliveryZones.toJson(zones),
-                                    deliveryDays = deliveryDaysText.trim().ifBlank { "2-4 business days" },
+                                    // GIGL ignores whatever is in the (now-hidden, for GIGL) text field above and
+                                    // always gets the same honest, generic phrase - see ProductDetailScreen's
+                                    // matching display and the field's own comment above for why.
+                                    deliveryDays = if (shipViaGigLogistics) "Tracked live via GIG Logistics" else deliveryDaysText.trim().ifBlank { "2-4 business days" },
                                     shipViaGigLogistics = shipViaGigLogistics,
                                     weightKg = if (shipViaGigLogistics) (weightKg ?: 1.0) else 1.0,
                                     rating = 0.0f, // a brand-new listing has no rating yet

@@ -1665,16 +1665,29 @@ fun AddEditProductDialog(
                         }
                     }
                     item { DeliveryZonesEditor(rows = zoneRows, error = zoneError, colors = fieldColors) }
-                    item {
-                        OutlinedTextField(
-                            value = deliveryDays,
-                            onValueChange = { deliveryDays = it },
-                            label = { Text("Delivery time (optional)") },
-                            placeholder = { Text("e.g. 2-4 business days") },
-                            modifier = Modifier.fillMaxWidth(),
-                            singleLine = true,
-                            colors = fieldColors
-                        )
+                    // Same reasoning as ProductUploadDialog's matching field: a GIGL shipment has a real
+                    // courier with live tracking, not a promise the seller types in here, so this is
+                    // hidden (and overridden at save time below) whenever GIGL is on, same as the "new
+                    // listing" dialog.
+                    if (!shipViaGigLogistics) {
+                        item {
+                            OutlinedTextField(
+                                value = deliveryDays,
+                                onValueChange = { deliveryDays = it },
+                                label = { Text("Delivery time (optional)") },
+                                placeholder = { Text("e.g. 2-4 business days") },
+                                modifier = Modifier.fillMaxWidth(),
+                                singleLine = true,
+                                colors = fieldColors
+                            )
+                        }
+                    } else {
+                        item {
+                            Text(
+                                "Delivery time: shown live from GIG Logistics tracking once this item ships - no need to set one here.",
+                                fontSize = 11.5.sp, lineHeight = 15.sp, color = SalogTextSecondary
+                            )
+                        }
                     }
                     item {
                         val brand = com.example.ui.theme.ColorTheme.brand
@@ -1877,7 +1890,10 @@ fun AddEditProductDialog(
                             category = category.trim(),
                             deliveryFeeNgn = com.example.util.DeliveryZones.minFee(zones),
                             deliveryZonesJson = com.example.util.DeliveryZones.toJson(zones),
-                            deliveryDays = deliveryDays.trim().ifBlank { "2-4 business days" },
+                            // GIGL ignores whatever is in the (now-hidden, for GIGL) text field above and
+                            // always gets the same honest, generic phrase - see ProductDetailScreen's
+                            // matching display and the field's own comment above for why.
+                            deliveryDays = if (shipViaGigLogistics) "Tracked live via GIG Logistics" else deliveryDays.trim().ifBlank { "2-4 business days" },
                             shipViaGigLogistics = shipViaGigLogistics,
                             weightKg = if (shipViaGigLogistics) (weightKg ?: 1.0) else 1.0,
                             videoUrl = videoUrl,
@@ -1911,7 +1927,10 @@ fun AddEditProductDialog(
                             category = category.trim(),
                             deliveryFeeNgn = com.example.util.DeliveryZones.minFee(zones),
                             deliveryZonesJson = com.example.util.DeliveryZones.toJson(zones),
-                            deliveryDays = deliveryDays.trim().ifBlank { "2-4 business days" },
+                            // GIGL ignores whatever is in the (now-hidden, for GIGL) text field above and
+                            // always gets the same honest, generic phrase - see ProductDetailScreen's
+                            // matching display and the field's own comment above for why.
+                            deliveryDays = if (shipViaGigLogistics) "Tracked live via GIG Logistics" else deliveryDays.trim().ifBlank { "2-4 business days" },
                             shipViaGigLogistics = shipViaGigLogistics,
                             weightKg = if (shipViaGigLogistics) (weightKg ?: 1.0) else 1.0,
                             videoUrl = videoUrl
