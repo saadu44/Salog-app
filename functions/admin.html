@@ -818,7 +818,7 @@ async function viewSettings(){
     }},'Test GIG Logistics connection');
     const giglCard=el('div',{class:'card'},el('h2',null,'GIG Logistics (delivery)'),
       el('div',{class:'k'},'The login email and password GIGL gave Salog are NOT managed here - they live only in Render\'s environment settings (GIGL_BASE_URL, GIGL_LOGIN_EMAIL, GIGL_LOGIN_PASSWORD) and must be changed there directly.'),
-      el('div',{class:'k'},'Read-only check: confirms Salog can log in to GIGL and fetch their station list, without creating any real shipment.'),
+      el('div',{class:'k'},'Read-only check: confirms Salog can log in to GIGL, fetch their station list, and get a live, non-binding price quote between the first two branches - without ever creating a real shipment.'),
       el('div',{class:'row'},giglBtn),giglOut);
     box().replaceChildren(el('div',{class:'k',style:'margin:0 2px 10px'},j.updatedAt?'Last changed '+when(j.updatedAt)+'.':'Using default values. Never changed.'),
       ...blocks,

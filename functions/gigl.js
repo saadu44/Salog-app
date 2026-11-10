@@ -186,6 +186,67 @@ async function giglPriceQuote(payload) {
   return giglRequest('POST', '/price/v3', payload);
 }
 
+// Extracts a delivery price (in Naira) from a /price/v3 response, trying several plausible
+// paths/field names - same reasoning as extractAccessToken/extractStationList above: this
+// endpoint's real response shape has not been confirmed against a live call yet (unlike login
+// and the station list, which both turned out not to match their own docs), so this tries
+// several candidates and fails loudly, with the full shape, rather than silently guessing 0 or
+// picking the wrong number - a wrong delivery price is real money for a real buyer.
+function extractQuotedPrice(outer) {
+  const spots = [
+    outer,
+    outer && outer.data,
+    outer && outer.data && outer.data.data,
+    outer && outer.data && outer.data.data && Array.isArray(outer.data.data) && outer.data.data[0],
+  ];
+  const keys = ['TotalAmount', 'Price', 'DeliveryPrice', 'Total', 'GrandTotal', 'Amount', 'price', 'amount', 'total'];
+  for (const obj of spots) {
+    if (!obj || typeof obj !== 'object') continue;
+    for (const k of keys) {
+      const v = obj[k];
+      if (typeof v === 'number' && v > 0) return v;
+      if (typeof v === 'string' && v.trim() !== '' && !Number.isNaN(Number(v)) && Number(v) > 0) return Number(v);
+    }
+  }
+  return null;
+}
+
+// Live, NON-BINDING delivery price quote between two GIGL branches. Salog always has the buyer
+// and seller each pick their own nearest branch (never a home pickup/delivery address), so
+// PickUpOptions is always SERVICE_CENTRE at both ends - that is the whole point of the station
+// pickers. The real, binding price is only set when the shipment is actually created
+// (giglCreateShipment) - this is only a preview shown to the buyer before they pay. vehicleType/
+// pickUpOptions are returned alongside the price so the caller can store them and REPLAY the
+// exact same values at shipment-creation time later - GIGL's own docs warn the quote and the
+// real capture must use the same VehicleType/PickUpOptions or the prices will not match.
+async function giglQuoteDeliveryPrice({ senderStationId, receiverStationId, weightKg, valueNgn, description }) {
+  const vehicleType = GIGL_VEHICLE_TYPE.BIKE; // small marketplace parcels; see weightKg on Product
+  const pickUpOptions = GIGL_PICKUP_OPTIONS.SERVICE_CENTRE;
+  const payload = {
+    SenderStationId: senderStationId,
+    ReceiverStationId: receiverStationId,
+    VehicleType: vehicleType,
+    PickUpOptions: pickUpOptions,
+    ShipmentItems: [{
+      Weight: weightKg,
+      Value: valueNgn,
+      Description: String(description || 'Marketplace item').slice(0, 200),
+      Quantity: 1,
+    }],
+  };
+  const r = await giglPriceQuote(payload);
+  if (!r.ok) return { ok: false, priceNgn: null, vehicleType, pickUpOptions, message: r.message || ('HTTP ' + r.httpStatus) };
+  const price = extractQuotedPrice(r.raw);
+  if (price == null) {
+    return {
+      ok: false, priceNgn: null, vehicleType, pickUpOptions,
+      message: `connected, but could not find a price in the response - top-level: ${describeShape(r.raw)}; ` +
+        `.data: ${describeShape(r.raw && r.raw.data)}; .data.data: ${describeShape(r.raw && r.raw.data && r.raw.data.data)}`,
+    };
+  }
+  return { ok: true, priceNgn: price, vehicleType, pickUpOptions, message: '' };
+}
+
 // Creates a real shipment (single sender/receiver - what Salog needs). Returns only a Waybill;
 // call giglGetShipmentPrice() below for the authoritative charged amount.
 async function giglCreateShipment(payload) {
@@ -281,6 +342,7 @@ module.exports = {
   normalizeStation,
   giglRequest,
   giglPriceQuote,
+  giglQuoteDeliveryPrice,
   giglCreateShipment,
   giglGetShipmentPrice,
   giglTrackShipment,

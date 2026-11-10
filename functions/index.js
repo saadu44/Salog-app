@@ -3463,6 +3463,27 @@ app.get('/api/admin/gigl-check', adminLimit, adminAuth, async (req, res) => {
     } else {
       step('Fetch the Nigeria station list', false, r.message || ('HTTP ' + r.httpStatus));
     }
+    // Live, NON-BINDING price quote between the first two stations on the list (never creates a
+    // real shipment - see giglQuoteDeliveryPrice's own comment). Only attempted when the station
+    // list above actually came back with at least two entries - otherwise there is nothing to
+    // quote between. This is the only way to find out whether /price/v3's real response shape
+    // matches any of the guesses in extractQuotedPrice BEFORE a real buyer's checkout depends on it
+    // - the exact same reasoning that caught the station-list shape mismatch earlier.
+    if (r.ok && Array.isArray(r.data) && r.data.length >= 2) {
+      const stationA = gigl.normalizeStation(r.data[0]);
+      const stationB = gigl.normalizeStation(r.data[1]);
+      if (stationA.id && stationB.id) {
+        const q = await gigl.giglQuoteDeliveryPrice({
+          senderStationId: stationA.id, receiverStationId: stationB.id,
+          weightKg: 1, valueNgn: 5000, description: 'Admin connection check - not a real order',
+        });
+        if (q.ok) {
+          step('Get a live price quote', true, `${stationA.name} -> ${stationB.name}, 1kg: ₦${q.priceNgn.toLocaleString('en-NG')}`);
+        } else {
+          step('Get a live price quote', false, q.message);
+        }
+      }
+    }
     res.json({ ok: steps.every((s) => s.ok), steps });
   } catch (e) { step('Unexpected error', false, String(e.message).slice(0, 200)); res.json({ ok: false, steps }); }
 });
