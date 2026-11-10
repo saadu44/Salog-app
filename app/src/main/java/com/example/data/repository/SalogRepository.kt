@@ -2327,6 +2327,45 @@ try {
         return Result.success(out)
     }
 
+    /** Live, non-binding GIGL delivery price for ONE product, fetched right after the buyer picks
+     *  their delivery branch so they see the real cost before paying - NOT a binding quote: the
+     *  server computes the authoritative price again at /api/orders/initialize, and its own
+     *  "price has changed" check is still the final word if GIGL's live price moved in between.
+     *  Only call this when product.shipViaGigLogistics is true. */
+    suspend fun quoteGiglDelivery(
+        productId: String,
+        quantity: Int,
+        buyerGiglStationId: String,
+        buyerGiglStationName: String,
+        buyerGiglStateName: String
+    ): Result<Double> {
+        val body = JSONObject()
+            .put("productId", productId).put("quantity", quantity)
+            .put("buyerGiglStationId", buyerGiglStationId)
+            .put("buyerGiglStationName", buyerGiglStationName)
+            .put("buyerGiglStateName", buyerGiglStateName)
+        return callRenderBackend("/api/gigl/quote", "POST", body).mapCatching { it.getDouble("deliveryFeeNgn") }
+    }
+
+    /** Same as [quoteGiglDelivery] above but for a whole cart - one combined price for the whole
+     *  parcel, matching how /api/orders/cart-initialize prices it for real (see that route's own
+     *  comment: everything in one cart ships together in one GIGL shipment). */
+    suspend fun quoteGiglCartDelivery(
+        items: List<Triple<String, Int, String>>,
+        buyerGiglStationId: String,
+        buyerGiglStationName: String,
+        buyerGiglStateName: String
+    ): Result<Double> {
+        val arr = org.json.JSONArray()
+        items.forEach { (productId, qty, _) -> arr.put(JSONObject().put("productId", productId).put("quantity", qty)) }
+        val body = JSONObject()
+            .put("items", arr)
+            .put("buyerGiglStationId", buyerGiglStationId)
+            .put("buyerGiglStationName", buyerGiglStationName)
+            .put("buyerGiglStateName", buyerGiglStateName)
+        return callRenderBackend("/api/gigl/cart-quote", "POST", body).mapCatching { it.getDouble("deliveryFeeNgn") }
+    }
+
     /** Verifies a Nigerian bank account on the escrow server (Paystack) and returns the real account holder name. */
     suspend fun resolveBankAccount(accountNumber: String, bankCode: String): Result<String> {
         val acc = accountNumber.trim()

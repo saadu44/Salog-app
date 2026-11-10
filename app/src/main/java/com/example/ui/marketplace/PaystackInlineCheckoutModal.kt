@@ -163,7 +163,12 @@ fun PaystackInlineCheckoutModal(
     val amountsConsistent = remember(product, quantity, unitPriceNgn, subtotalNgn, deliveryFeeNgn, escrowFeeNgn, totalNgn) {
         val expectedSubtotal = unitPriceNgn * quantity
         val expectedEscrow = com.example.data.payment.FeeConfig.escrowFee(expectedSubtotal)
-        val expectedDelivery = com.example.util.DeliveryZones.feeFor(product, deliveryAddress.state) ?: product.deliveryFeeNgn
+        // A GIGL listing's delivery fee is a live price CheckoutSheet already fetched from the
+        // server (see quoteGiglDelivery) - DeliveryZones has nothing to do with it and would flag
+        // every real GIGL order as "inconsistent". Trust the already-quoted deliveryFeeNgn instead;
+        // the server re-quotes and re-checks it for real at /api/orders/initialize regardless.
+        val expectedDelivery = if (product.shipViaGigLogistics) deliveryFeeNgn
+            else com.example.util.DeliveryZones.feeFor(product, deliveryAddress.state) ?: product.deliveryFeeNgn
         val expectedTotal = expectedSubtotal + expectedDelivery + expectedEscrow
         abs(expectedTotal - totalNgn) < 1.0 &&
             abs((subtotalNgn + deliveryFeeNgn + escrowFeeNgn) - totalNgn) < 1.0

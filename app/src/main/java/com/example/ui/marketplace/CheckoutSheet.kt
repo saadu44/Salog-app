@@ -79,6 +79,29 @@ fun CheckoutSheet(
     var buyerGiglStation by remember { mutableStateOf<GiglStation?>(null) }
     var buyerGiglStateName by remember { mutableStateOf("") }
     var showGiglStationPicker by remember { mutableStateOf(false) }
+    // Live, non-binding price fetched from the server right after the buyer picks their branch -
+    // see SalogRepository.quoteGiglDelivery. null means "not known yet" (either still loading, or
+    // the fetch failed - giglQuoteError distinguishes the two). The Pay button stays disabled the
+    // whole time this is null, so the buyer never pays a stale/zero delivery fee.
+    var giglDeliveryFee by remember { mutableStateOf<Double?>(null) }
+    var giglQuoteLoading by remember { mutableStateOf(false) }
+    var giglQuoteError by remember { mutableStateOf<String?>(null) }
+    val fetchGiglQuote: suspend () -> Unit = {
+        val station = buyerGiglStation
+        if (station != null) {
+            giglQuoteLoading = true
+            giglQuoteError = null
+            repository.quoteGiglDelivery(product.id, quantity, station.id, station.name, buyerGiglStateName)
+                .onSuccess { giglDeliveryFee = it }
+                .onFailure { giglQuoteError = com.example.util.friendlyError(it, "Could not get a delivery price. Please try again.") }
+            giglQuoteLoading = false
+        }
+    }
+    LaunchedEffect(buyerGiglStation?.id, quantity) {
+        giglDeliveryFee = null
+        giglQuoteError = null
+        if (product.shipViaGigLogistics) fetchGiglQuote()
+    }
 
     LaunchedEffect(addresses) {
         if (selectedAddress == null && addresses.isNotEmpty()) {
@@ -101,9 +124,11 @@ fun CheckoutSheet(
     val unitPrice = agreedUnitPrice ?: product.priceNgn
     val subtotal = unitPrice * quantity
     // The seller prices delivery per state. The buyer's state comes from the chosen address.
+    // A GIGL listing ignores all of this - its delivery fee is the live quote above instead (see
+    // quoteGiglDelivery/giglDeliveryFee), never the seller's flat/zone fee.
     val zoneFee = com.example.util.DeliveryZones.feeFor(product, selectedAddress?.state)
-    val notDelivered = selectedAddress != null && zoneFee == null
-    val deliveryFee = zoneFee ?: product.deliveryFeeNgn
+    val notDelivered = !product.shipViaGigLogistics && selectedAddress != null && zoneFee == null
+    val deliveryFee = if (product.shipViaGigLogistics) (giglDeliveryFee ?: 0.0) else (zoneFee ?: product.deliveryFeeNgn)
     LaunchedEffect(Unit) { com.example.data.payment.FeeConfig.refresh() }
     val escrowFee = com.example.data.payment.FeeConfig.escrowFee(subtotal) // set by the admin on the server
     val totalNgn = subtotal + deliveryFee + escrowFee
@@ -353,6 +378,38 @@ fun CheckoutSheet(
                                             fontSize = 12.sp,
                                             lineHeight = 16.sp
                                         )
+                                        Spacer(modifier = Modifier.height(8.dp))
+                                        when {
+                                            giglQuoteLoading -> Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = SalogPurple)
+                                                Text(text = "Getting the real delivery price...", color = Slate600, fontSize = 12.sp)
+                                            }
+                                            giglQuoteError != null -> Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                modifier = Modifier.fillMaxWidth()
+                                            ) {
+                                                Text(
+                                                    text = giglQuoteError ?: "",
+                                                    color = Color(0xFFDC2626),
+                                                    fontSize = 12.sp,
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                                TextButton(onClick = { coroutineScope.launch { fetchGiglQuote() } }) {
+                                                    Text("Retry", color = SalogPurple, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                                }
+                                            }
+                                            giglDeliveryFee != null -> Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween
+                                            ) {
+                                                Text(text = "Delivery price:", color = Slate700, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                                Text(text = CurrencyUtils.formatNgn(giglDeliveryFee ?: 0.0), color = Slate900, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                            }
+                                        }
                                     }
                                 }
                             } else {
@@ -476,11 +533,15 @@ fun CheckoutSheet(
                         errorMessage = "Please choose your GIG Logistics delivery branch."
                         return@GlowingButton
                     }
+                    if (product.shipViaGigLogistics && giglDeliveryFee == null) {
+                        errorMessage = "Please wait for the delivery price to finish loading."
+                        return@GlowingButton
+                    }
                     errorMessage = null
                     showPaystackModal = true
                 },
                 enabled = priceChecked && selectedAddress != null && orderLimitMessage == null && !notDelivered &&
-                    (!product.shipViaGigLogistics || buyerGiglStation != null),
+                    (!product.shipViaGigLogistics || (buyerGiglStation != null && giglDeliveryFee != null)),
                 icon = Icons.Default.Lock,
                 modifier = Modifier.fillMaxWidth(),
                 testTag = "btn_proceed_paystack"
