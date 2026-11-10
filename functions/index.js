@@ -3579,6 +3579,10 @@ app.get('/api/admin/gigl-check', adminLimit, adminAuth, async (req, res) => {
     // quote between. This is the only way to find out whether /price/v3's real response shape
     // matches any of the guesses in extractQuotedPrice BEFORE a real buyer's checkout depends on it
     // - the exact same reasoning that caught the station-list shape mismatch earlier.
+    // Default: everything that could still have failed by this point (station list fetch) is
+    // already reflected in `steps`, so this is correct even if we never enter the block below
+    // (fewer than 2 stations) - that block only ever narrows coreOk further, never widens it.
+    let coreOk = steps.every((s) => s.ok);
     if (r.ok && Array.isArray(r.data) && r.data.length >= 2) {
       const stationA = gigl.normalizeStation(r.data[0]);
       const stationB = gigl.normalizeStation(r.data[1]);
@@ -3597,9 +3601,58 @@ app.get('/api/admin/gigl-check', adminLimit, adminAuth, async (req, res) => {
         } else {
           step('Get a live price quote', false, q.message);
         }
+        // Re-captured HERE (after the real price-quote step, before the exploratory block below)
+        // so a validator error from one of those deliberately-exploratory calls never flips the
+        // overall pass/fail - see that block's own comment.
+        coreOk = steps.every((s) => s.ok);
+
+        // ---- One-time exploration, requested by the seller: can a buyer/seller each choose
+        // "come get it from me / bring it to me" (home) instead of always a branch? Everything
+        // above only ever uses PickUpOptions.SERVICE_CENTRE at both ends, because that's all the
+        // real checkout flow has needed so far. These three calls are NOT used by any real
+        // checkout path - purely diagnostic, to see what GIGL's own /price/v3 actually accepts
+        // and requires for GIGL_PICKUP_OPTIONS.HOME_DELIVERY, and whether that field governs the
+        // WHOLE shipment or can be mixed with a real StationId on the other leg. They are kept
+        // OUT of the overall ok/pass-fail above (coreOk was captured before this block) because a
+        // validator error here is expected, informative discovery - not a sign the real
+        // integration above is broken. Uses a fixed, obviously-fake Lagos point/address as a
+        // stand-in "home" location - GIGL didn't sanity-check the 0/0 placeholder earlier either,
+        // so a plausible-but-fake point should be enough to see what a home leg actually demands.
+        const FAKE_HOME_LOCATION = { Latitude: 6.5244, Longitude: 3.3792 }; // Ikeja, Lagos - a stand-in test point only
+        const FAKE_HOME_ADDRESS = '12 Test Close, Ikeja, Lagos, Nigeria (diagnostic only, not a real order)';
+        const baseItem = {
+          Weight: 1, Value: 5000, ItemName: 'Admin connection check', Description: 'Admin connection check - not a real order',
+          Quantity: 1, ShipmentType: gigl.GIGL_SHIPMENT_TYPE.REGULAR, IsVolumetric: false,
+        };
+        const tryModeQuote = async (label, payload) => {
+          const result = await gigl.giglPriceQuote(payload);
+          if (result.ok) {
+            step(label, true, `Response: ${JSON.stringify(result.data ?? result.raw).slice(0, 400)}`);
+          } else {
+            step(label, false, result.message || ('HTTP ' + result.httpStatus));
+          }
+        };
+        await tryModeQuote('Pickup/delivery mode test 1: home-to-home (HOME_DELIVERY)', {
+          SenderLocation: FAKE_HOME_LOCATION, ReceiverLocation: FAKE_HOME_LOCATION,
+          SenderAddress: FAKE_HOME_ADDRESS, ReceiverAddress: FAKE_HOME_ADDRESS,
+          VehicleType: gigl.GIGL_VEHICLE_TYPE.BIKE, PickUpOptions: gigl.GIGL_PICKUP_OPTIONS.HOME_DELIVERY,
+          ShipmentItems: [baseItem],
+        });
+        await tryModeQuote('Pickup/delivery mode test 2: seller branch -> buyer home (HOME_DELIVERY)', {
+          SenderStationId: stationA.id, SenderLocation: { Latitude: 0, Longitude: 0 }, SenderAddress: `${stationA.name}, ${stationA.stateName}, Nigeria`,
+          ReceiverLocation: FAKE_HOME_LOCATION, ReceiverAddress: FAKE_HOME_ADDRESS,
+          VehicleType: gigl.GIGL_VEHICLE_TYPE.BIKE, PickUpOptions: gigl.GIGL_PICKUP_OPTIONS.HOME_DELIVERY,
+          ShipmentItems: [baseItem],
+        });
+        await tryModeQuote('Pickup/delivery mode test 3: seller branch -> buyer home (SERVICE_CENTRE, same flag as today)', {
+          SenderStationId: stationA.id, SenderLocation: { Latitude: 0, Longitude: 0 }, SenderAddress: `${stationA.name}, ${stationA.stateName}, Nigeria`,
+          ReceiverLocation: FAKE_HOME_LOCATION, ReceiverAddress: FAKE_HOME_ADDRESS,
+          VehicleType: gigl.GIGL_VEHICLE_TYPE.BIKE, PickUpOptions: gigl.GIGL_PICKUP_OPTIONS.SERVICE_CENTRE,
+          ShipmentItems: [baseItem],
+        });
       }
     }
-    res.json({ ok: steps.every((s) => s.ok), steps });
+    res.json({ ok: coreOk, steps });
   } catch (e) { step('Unexpected error', false, String(e.message).slice(0, 200)); res.json({ ok: false, steps }); }
 });
 
