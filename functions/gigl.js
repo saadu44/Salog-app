@@ -224,19 +224,28 @@ function extractQuotedPrice(outer) {
 // this is documented anywhere available to us):
 //   1. station-only payload -> "ReceiverLocation is required"
 //   2. ReceiverLocation as a plain string (the state name) -> "ReceiverLocation must be of type
-//      object" - so it is a nested object, not a label. The station list carries no
-//      latitude/longitude to build a real coordinate pair from.
-// Current guess, UNCONFIRMED: send an EMPTY object for *Location, so GIGL's own validator tells us
-// exactly which nested fields it actually needs next (the same field-by-field discovery that
-// already worked for the outer payload) instead of us guessing Latitude/Longitude blind.
+//      object" - so it is a nested object, not a label.
+//   3. ReceiverLocation as an empty object {} -> "ReceiverLocation.Latitude" is required - so it
+//      is a real {Latitude, Longitude} geo-point, not just any object. The station list's own
+//      fields were checked (see the "Fields:" line the admin check now prints) specifically to
+//      see if GIGL already hands us per-station coordinates to use here - if it does not, Salog
+//      has no coordinate source yet for any address (seller station, buyer station, or either
+//      one's actual street address), so the next call below is plain 0/0 placeholders, purely to
+//      get past validation and see whether GIGL (a) accepts them and returns a sane price for a
+//      SERVICE_CENTRE-to-SERVICE_CENTRE route, which would suggest Location is schema-required
+//      but not actually used to price a branch-to-branch quote, or (b) rejects 0/0 specifically
+//      (e.g. "invalid coordinates"), which would mean real coordinates are unavoidable and Salog
+//      needs its own lookup (most likely a small hardcoded table of Nigeria's 36 state capitals +
+//      FCT, keyed by the station's own StateName - no new paid dependency needed for that).
 async function giglQuoteDeliveryPrice({ senderStationId, receiverStationId, senderLocation, receiverLocation, weightKg, valueNgn, description }) {
   const vehicleType = GIGL_VEHICLE_TYPE.BIKE; // small marketplace parcels; see weightKg on Product
   const pickUpOptions = GIGL_PICKUP_OPTIONS.SERVICE_CENTRE;
+  const DUMMY_LOCATION = { Latitude: 0, Longitude: 0 }; // placeholder probe only - see comment above
   const payload = {
     SenderStationId: senderStationId,
     ReceiverStationId: receiverStationId,
-    SenderLocation: senderLocation && typeof senderLocation === 'object' ? senderLocation : {},
-    ReceiverLocation: receiverLocation && typeof receiverLocation === 'object' ? receiverLocation : {},
+    SenderLocation: senderLocation && typeof senderLocation === 'object' ? senderLocation : DUMMY_LOCATION,
+    ReceiverLocation: receiverLocation && typeof receiverLocation === 'object' ? receiverLocation : DUMMY_LOCATION,
     VehicleType: vehicleType,
     PickUpOptions: pickUpOptions,
     ShipmentItems: [{

@@ -3453,8 +3453,12 @@ app.get('/api/admin/gigl-check', adminLimit, adminAuth, async (req, res) => {
     if (r.ok && Array.isArray(r.data) && r.data.length) {
       // Shows one real station's exact field names (and values - not sensitive, it's GIGL's own
       // public branch list) so normalizeStation()'s guessed field names can be checked against
-      // the truth, the same way the login field name had to be.
-      step('Fetch the Nigeria station list', true, `${r.data.length} stations. Sample: ${JSON.stringify(r.data[0]).slice(0, 400)}`);
+      // the truth, the same way the login field name had to be. The "Fields:" list (just key
+      // names, so it stays short enough to survive a phone screenshot) is also how we are
+      // checking whether GIGL already hands us a per-station Latitude/Longitude to use for the
+      // price quote's required *Location fields below, before falling back to a hardcoded table.
+      step('Fetch the Nigeria station list', true,
+        `${r.data.length} stations. Fields: ${Object.keys(r.data[0]).join(', ')}. Sample: ${JSON.stringify(r.data[0]).slice(0, 400)}`);
     } else if (r.ok) {
       // r.ok with no usable list only happens when GIGL genuinely returned zero stations -
       // giglGetStations() itself now fails (r.ok=false, with a shape-diagnosing message) whenever
