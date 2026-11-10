@@ -3434,8 +3434,13 @@ app.get('/api/admin/gigl-check', adminLimit, adminAuth, async (req, res) => {
       // public branch list) so normalizeStation()'s guessed field names can be checked against
       // the truth, the same way the login field name had to be.
       step('Fetch the Nigeria station list', true, `${r.data.length} stations. Sample: ${JSON.stringify(r.data[0]).slice(0, 400)}`);
+    } else if (r.ok) {
+      // r.ok with no usable list only happens when GIGL genuinely returned zero stations -
+      // giglGetStations() itself now fails (r.ok=false, with a shape-diagnosing message) whenever
+      // it merely could not find the array, so this branch is no longer the "wrong path" case.
+      step('Fetch the Nigeria station list', false, 'connected, but GIGL returned zero stations');
     } else {
-      step('Fetch the Nigeria station list', r.ok, r.ok ? 'connected, but the list was empty or an unexpected shape' : 'HTTP ' + r.httpStatus + ' ' + (r.message || ''));
+      step('Fetch the Nigeria station list', false, r.message || ('HTTP ' + r.httpStatus));
     }
     res.json({ ok: steps.every((s) => s.ok), steps });
   } catch (e) { step('Unexpected error', false, String(e.message).slice(0, 200)); res.json({ ok: false, steps }); }

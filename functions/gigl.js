@@ -91,6 +91,14 @@ function safeKeys(obj) {
   return obj && typeof obj === 'object' ? Object.keys(obj).join(', ') || '(empty object)' : typeof obj;
 }
 
+// Short, safe-to-log description of any value's shape, for diagnostics (never includes GIGL
+// credentials - this is only ever called on response bodies, and station data isn't sensitive).
+function describeShape(x) {
+  if (Array.isArray(x)) return `array(len=${x.length})`;
+  if (x && typeof x === 'object') return `object{${safeKeys(x)}}`;
+  return String(x === undefined ? 'undefined' : x === null ? 'null' : typeof x);
+}
+
 async function giglLogin() {
   const cfg = giglConfig();
   if (!cfg) {
@@ -160,7 +168,10 @@ async function giglRequest(method, path, body, _retried) {
     const inner = (outer && outer.data) || {};
     const ok = res.ok && outer.success !== false;
     if (!ok) console.error('gigl', method, path, res.status, inner.message || outer.message || '(no message)');
-    return { ok, httpStatus: res.status, data: inner.data, message: inner.message || outer.message || '', apiId: inner.apiId };
+    // raw: the whole parsed response, before the inner.data unwrap above - only giglGetStations()
+    // uses this so far (its own list isn't always at inner.data - see extractStationList below),
+    // kept on every call since the same per-endpoint wrapping surprise could turn up elsewhere.
+    return { ok, httpStatus: res.status, data: inner.data, message: inner.message || outer.message || '', apiId: inner.apiId, raw: outer };
   } catch (e) {
     console.error('gigl network error', method, path, e.message);
     return { ok: false, httpStatus: 0, data: null, message: 'network error', networkError: true };
@@ -203,6 +214,26 @@ async function giglCancelShipment(waybill, cancelReason) {
   return giglRequest('POST', '/cancel/preshipment', body);
 }
 
+// Finds the actual array of stations in the raw response, trying several plausible spots - same
+// reasoning as extractAccessToken() above: a live gigl-check on 2026-11-10 showed this endpoint's
+// real response does NOT hold the array at the double-wrap spot (outer.data.data) that GIGL's docs
+// and every other confirmed endpoint use, so this also tries no envelope at all, a single wrap, and
+// a "stations" key at a few depths, before giving up. Returns null (never throws) if none match.
+function extractStationList(outer) {
+  const candidates = [
+    outer,
+    outer && outer.data,
+    outer && outer.data && outer.data.data,
+    outer && outer.data && outer.data.data && outer.data.data.stations,
+    outer && outer.data && outer.data.stations,
+    outer && outer.stations,
+  ];
+  for (const c of candidates) {
+    if (Array.isArray(c)) return c;
+  }
+  return null;
+}
+
 // Full Nigeria station list (no query params allowed). Barely changes, so it's cached in memory
 // for a day; pass forceRefresh to bypass that (the admin GIGL check does this).
 let giglStationsCache = { at: 0, data: null };
@@ -212,8 +243,17 @@ async function giglGetStations(forceRefresh) {
     return { ok: true, httpStatus: 200, data: giglStationsCache.data, message: '' };
   }
   const r = await giglRequest('GET', '/localstations/get');
-  if (r.ok && r.data) giglStationsCache = { at: Date.now(), data: r.data };
-  return r;
+  if (!r.ok) return r;
+  const list = extractStationList(r.raw);
+  if (!Array.isArray(list)) {
+    return {
+      ok: false, httpStatus: r.httpStatus, data: null,
+      message: `connected, but could not find a station array in the response - top-level: ${describeShape(r.raw)}; ` +
+        `.data: ${describeShape(r.raw && r.raw.data)}; .data.data: ${describeShape(r.raw && r.raw.data && r.raw.data.data)}`,
+    };
+  }
+  giglStationsCache = { at: Date.now(), data: list };
+  return { ok: true, httpStatus: 200, data: list, message: '' };
 }
 
 // Maps a raw GIGL station to a stable {id, name, stateId, stateName} shape for the app, trying
