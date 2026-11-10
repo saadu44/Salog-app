@@ -22,7 +22,7 @@ import com.example.data.model.*
         SalogGroup::class,
         LiveStream::class
     ],
-    version = 18,
+    version = 19,
     exportSchema = false
 )
 @TypeConverters(Converters::class)

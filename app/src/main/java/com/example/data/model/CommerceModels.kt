@@ -312,10 +312,20 @@ data class Order(
     // True only for an order the server snapshotted as GIGL-shipped at checkout (see onChargeSuccess
     // in index.js) - sellerShipOrder() and the ship dialogs (OrderCenterScreen.kt, OrderTransactionDetailModal.kt)
     // read this to skip the manual tracking-number/carrier form: for a GIGL order the server books a
-    // real shipment itself and picks the real waybill/carrier (see /api/orders/:id/ship). The seller's
-    // own pickup setup (branch vs home, station, etc.) lives on their profile, not per-order, so there
-    // is nothing else GIGL-specific the client needs to read off the order itself right now.
-    val shipViaGigLogistics: Boolean = false
+    // real shipment itself and picks the real waybill/carrier (see /api/orders/:id/ship).
+    val shipViaGigLogistics: Boolean = false,
+    // The seller's pickup mode/branch, AS SNAPSHOTTED ONTO THIS ORDER at checkout time (quoteGiglDelivery
+    // in index.js) - deliberately NOT read live from the seller's current profile, because the seller
+    // could change their pickup mode/station in their profile after this specific order was already
+    // quoted/accepted, and /ship must replay exactly what was booked for THIS order, not whatever the
+    // profile says today. Only meaningful when shipViaGigLogistics is true. "BRANCH" (the default) means
+    // the seller drops the package off themselves at sellerGiglStationName; "HOME" means a GIGL rider
+    // collects from the seller's own registered home address (full address not exposed here - the
+    // seller already knows their own address, so the ship dialogs just need to know WHICH mode this
+    // order uses to tell them what to expect, not re-display the address itself).
+    val sellerGiglPickupMode: String = "BRANCH",
+    val sellerGiglStationName: String = "",
+    val sellerGiglStateName: String = ""
 ) {
     val items: List<OrderLineItem> get() = parseOrderItems(itemsJson)
     val isMultiItem: Boolean get() = items.size > 1
@@ -361,7 +371,10 @@ data class Order(
         "disputeTimestamp" to disputeTimestamp,
         "escrowContractAddress" to escrowContractAddress,
         "itemsJson" to itemsJson,
-        "shipViaGigLogistics" to shipViaGigLogistics
+        "shipViaGigLogistics" to shipViaGigLogistics,
+        "sellerGiglPickupMode" to sellerGiglPickupMode,
+        "sellerGiglStationName" to sellerGiglStationName,
+        "sellerGiglStateName" to sellerGiglStateName
     )
 }
 

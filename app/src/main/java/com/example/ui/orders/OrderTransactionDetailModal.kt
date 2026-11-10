@@ -873,10 +873,26 @@ fun OrderTransactionDetailModal(
                     Text(text = "Dispatch & Ship Product", color = textPrimaryDark, fontWeight = FontWeight.Bold, fontSize = 16.sp)
                     Spacer(modifier = Modifier.height(10.dp))
                     if (isGigl) {
-                        Text(
-                            text = "This order ships with GIG Logistics. Confirming will book a real pickup automatically - no tracking number needed.",
-                            color = textSecondaryDark, fontSize = 12.5.sp, lineHeight = 17.sp
-                        )
+                        // Mode-specific, not a one-size-fits-all line: the seller is about to take a
+                        // real physical action (drop off at a branch, or wait for a rider), and
+                        // sellerGiglPickupMode/sellerGiglStationName/sellerGiglStateName are the exact
+                        // values THIS order was booked with (snapshotted at checkout - see Order's own
+                        // doc comment), not whatever the seller's profile says today, so this is always
+                        // accurate even if they changed their default pickup setup since this order was
+                        // placed.
+                        val giglMessage = when {
+                            currentOrder.sellerGiglPickupMode == "HOME" ->
+                                "This order ships with GIG Logistics. Confirming will book a real pickup now - a GIGL rider will come collect the package from your registered home address."
+                            currentOrder.sellerGiglStationName.isNotBlank() -> {
+                                val place = if (currentOrder.sellerGiglStateName.isNotBlank())
+                                    "${currentOrder.sellerGiglStationName}, ${currentOrder.sellerGiglStateName}"
+                                else currentOrder.sellerGiglStationName
+                                "This order ships with GIG Logistics from your $place branch. Confirming will book the real shipment now and generate a waybill - take the package there to complete the drop-off."
+                            }
+                            else ->
+                                "This order ships with GIG Logistics. Confirming will book a real pickup automatically - no tracking number needed."
+                        }
+                        Text(text = giglMessage, color = textSecondaryDark, fontSize = 12.5.sp, lineHeight = 17.sp)
                     } else {
                         OutlinedTextField(
                             value = carrierInput,

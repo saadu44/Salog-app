@@ -1157,7 +1157,13 @@ fun DocumentSnapshot.toOrder(): Order? {
             // order that arrives through this realtime-listener sync path (rather than the pull-based
             // parseOrderFromFirestore() in SalogRepository.kt) would silently fall back to false,
             // quietly putting a GIGL order's Ship dialog back into the manual tracking-number form.
-            shipViaGigLogistics = getBoolean("shipViaGigLogistics") ?: false
+            shipViaGigLogistics = getBoolean("shipViaGigLogistics") ?: false,
+            // Same reasoning again - without these, a GIGL order arriving through this realtime path
+            // would silently lose which pickup mode/branch was actually booked for it, same class of
+            // bug as shipViaGigLogistics just above.
+            sellerGiglPickupMode = (getString("sellerGiglPickupMode") ?: "").ifBlank { "BRANCH" },
+            sellerGiglStationName = getString("sellerGiglStationName") ?: "",
+            sellerGiglStateName = getString("sellerGiglStateName") ?: ""
         )
     } catch (e: Exception) {
         Log.w("FirestoreSyncHelper", "Error converting document to Order: ${e.message}")

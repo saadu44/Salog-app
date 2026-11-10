@@ -593,10 +593,21 @@ fun OrderCenterScreen(
                     Text(text = "#${targetOrder.orderNumber} - ${targetOrder.productTitle}", color = Color(0xFF64748B), fontSize = 12.sp)
                     Spacer(modifier = Modifier.height(12.dp))
                     if (isGigl) {
-                        Text(
-                            text = "This order ships with GIG Logistics. Confirming will book a real pickup automatically - no tracking number needed.",
-                            color = Color(0xFF475569), fontSize = 12.5.sp, lineHeight = 17.sp
-                        )
+                        // Mode-specific, not a one-size-fits-all line - see the matching comment in
+                        // OrderTransactionDetailModal.kt's own copy of this dialog for the full reasoning.
+                        val giglMessage = when {
+                            targetOrder.sellerGiglPickupMode == "HOME" ->
+                                "This order ships with GIG Logistics. Confirming will book a real pickup now - a GIGL rider will come collect the package from your registered home address."
+                            targetOrder.sellerGiglStationName.isNotBlank() -> {
+                                val place = if (targetOrder.sellerGiglStateName.isNotBlank())
+                                    "${targetOrder.sellerGiglStationName}, ${targetOrder.sellerGiglStateName}"
+                                else targetOrder.sellerGiglStationName
+                                "This order ships with GIG Logistics from your $place branch. Confirming will book the real shipment now and generate a waybill - take the package there to complete the drop-off."
+                            }
+                            else ->
+                                "This order ships with GIG Logistics. Confirming will book a real pickup automatically - no tracking number needed."
+                        }
+                        Text(text = giglMessage, color = Color(0xFF475569), fontSize = 12.5.sp, lineHeight = 17.sp)
                     } else {
                         OutlinedTextField(
                             value = quickCarrier,

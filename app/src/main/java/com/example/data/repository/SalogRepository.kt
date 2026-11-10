@@ -2673,6 +2673,9 @@ try {
             val dispTime = (data["disputeTimestamp"] as? Number)?.toLong()
             val itemsJsonStr = data["itemsJson"]?.toString().orEmpty()
             val shipViaGigl = (data["shipViaGigLogistics"] as? Boolean) ?: false
+            val sellerGiglMode = data["sellerGiglPickupMode"]?.toString().orEmpty().ifBlank { "BRANCH" }
+            val sellerGiglStation = data["sellerGiglStationName"]?.toString().orEmpty()
+            val sellerGiglState = data["sellerGiglStateName"]?.toString().orEmpty()
 
             Order(
                 id = docId,
@@ -2708,7 +2711,10 @@ try {
                 disputeReason = dispReason,
                 disputeTimestamp = dispTime,
                 itemsJson = itemsJsonStr,
-                shipViaGigLogistics = shipViaGigl
+                shipViaGigLogistics = shipViaGigl,
+                sellerGiglPickupMode = sellerGiglMode,
+                sellerGiglStationName = sellerGiglStation,
+                sellerGiglStateName = sellerGiglState
             )
         } catch (_: Throwable) {
             null
