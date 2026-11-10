@@ -136,6 +136,7 @@ fun SellerDashboardScreen(
     var showEditBankDialog by remember { mutableStateOf(false) }
     var showEditGiglStationDialog by remember { mutableStateOf(false) }
     var showEditGiglHomeAddressDialog by remember { mutableStateOf(false) }
+    var showEditGiglContactPhoneDialog by remember { mutableStateOf(false) }
     var productToDelete by remember { mutableStateOf<Product?>(null) }
     var isSavingProduct by remember { mutableStateOf(false) }
     var actionMessage by remember { mutableStateOf<String?>(null) }
@@ -318,6 +319,7 @@ fun SellerDashboardScreen(
                         onEditBank = { showEditBankDialog = true },
                         onEditGiglStation = { showEditGiglStationDialog = true },
                         onEditGiglHomeAddress = { showEditGiglHomeAddressDialog = true },
+                        onEditGiglContactPhone = { showEditGiglContactPhoneDialog = true },
                         onSetGiglPickupMode = { mode ->
                             val current = currentUser ?: return@sellerWalletTab
                             coroutineScope.launch {
@@ -504,6 +506,19 @@ fun SellerDashboardScreen(
             onDismiss = { showEditGiglHomeAddressDialog = false }
         )
     }
+
+    // Modal: the phone number GIG Logistics actually calls for this seller when booking a real
+    // shipment (see the GIG Logistics Pickup Method card in sellerWalletTab). Separate from the
+    // pickup address/station dialogs above because it applies to BOTH pickup modes.
+    if (showEditGiglContactPhoneDialog) {
+        EditGiglContactPhoneDialog(
+            currentUser = currentUser,
+            repository = repository,
+            coroutineScope = coroutineScope,
+            context = context,
+            onDismiss = { showEditGiglContactPhoneDialog = false }
+        )
+    }
 }
 
 private fun LazyListScope.sellerProductsTab(
@@ -682,6 +697,7 @@ private fun LazyListScope.sellerWalletTab(
     onEditBank: () -> Unit,
     onEditGiglStation: () -> Unit,
     onEditGiglHomeAddress: () -> Unit,
+    onEditGiglContactPhone: () -> Unit,
     onSetGiglPickupMode: (String) -> Unit,
     onInstantPayout: () -> Unit
 ) {
@@ -780,6 +796,23 @@ private fun LazyListScope.sellerWalletTab(
                         Text(text = currentUser?.giglStationName.orEmpty(), color = SalogTextSecondary, fontSize = 12.5.sp)
                         Text(text = currentUser?.giglStateName.orEmpty(), color = SalogTextMuted, fontSize = 11.5.sp)
                     }
+                }
+                Spacer(modifier = Modifier.height(12.dp))
+                androidx.compose.material3.HorizontalDivider(color = SalogSurfaceBorder)
+                Spacer(modifier = Modifier.height(12.dp))
+                val contactPhone = currentUser?.giglContactPhone.orEmpty()
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text(text = "GIGL Contact Phone", color = SalogTextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp)
+                    TextButton(onClick = onEditGiglContactPhone) { Text(if (contactPhone.isBlank()) "Set" else "Change") }
+                }
+                if (contactPhone.isNotBlank()) {
+                    Text(text = contactPhone, color = SalogTextSecondary, fontSize = 12.5.sp)
+                } else if (pickupMode == "HOME") {
+                    // Not urgent in HOME mode: /api/orders/:id/ship falls back to the phone already
+                    // saved inside the pickup address above when this is left blank.
+                    Text(text = "Optional while GIGL collects from your address above - your pickup address's own phone number is used by default.", color = SalogTextMuted, fontSize = 11.5.sp, lineHeight = 15.sp)
+                } else {
+                    Text(text = "The phone number GIG Logistics will call about pickups. Required before a GIGL order of yours can be shipped.", color = SalogRed, fontSize = 11.5.sp, lineHeight = 15.sp)
                 }
             }
         }
@@ -1265,6 +1298,68 @@ private fun EditGiglHomeAddressDialog(
                 enabled = !isSaving && canSave
             ) {
                 Text("Save Address", color = com.example.ui.theme.ColorTheme.onPrimary)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, enabled = !isSaving) {
+                Text("Cancel")
+            }
+        }
+    )
+}
+
+/** The phone number GIG Logistics calls for this seller when booking a real shipment (see
+ *  giglCaptureShipment in gigl.js / POST /api/orders/:id/ship in index.js) - separate from
+ *  EditGiglHomeAddressDialog above because it applies to BOTH pickup modes, not just HOME. */
+@Composable
+private fun EditGiglContactPhoneDialog(
+    currentUser: User?,
+    repository: SalogRepository,
+    coroutineScope: CoroutineScope,
+    context: android.content.Context,
+    onDismiss: () -> Unit
+) {
+    var phone by remember { mutableStateOf(currentUser?.giglContactPhone.orEmpty()) }
+    var isSaving by remember { mutableStateOf(false) }
+
+    val canSave = phone.trim().length >= 7
+
+    AlertDialog(
+        onDismissRequest = { if (!isSaving) onDismiss() },
+        title = { Text("GIG Logistics Contact Phone") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("The phone number GIG Logistics' rider or branch staff will call about picking up your GIGL-enabled orders.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                OutlinedTextField(
+                    value = phone, onValueChange = { raw -> if (raw.length <= 15 && raw.all { c -> c.isDigit() || c == '+' }) phone = raw },
+                    label = { Text("Phone Number") }, placeholder = { Text("080...") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                    modifier = Modifier.fillMaxWidth(), singleLine = true
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    if (isSaving || !canSave) return@Button
+                    val current = currentUser ?: return@Button
+                    isSaving = true
+                    coroutineScope.launch {
+                        try {
+                            repository.updateCurrentUser(current.copy(giglContactPhone = phone.trim()))
+                            Toast.makeText(context, "Contact phone saved!", Toast.LENGTH_SHORT).show()
+                            onDismiss()
+                        } catch (e: Exception) {
+                            Toast.makeText(context, com.example.util.friendlyError(e, "Could not save your contact phone. Please try again."), Toast.LENGTH_SHORT).show()
+                        } finally {
+                            isSaving = false
+                        }
+                    }
+                },
+                colors = ButtonDefaults.buttonColors(containerColor = com.example.ui.theme.ColorTheme.primary, contentColor = com.example.ui.theme.ColorTheme.onPrimary),
+                enabled = !isSaving && canSave
+            ) {
+                Text("Save", color = com.example.ui.theme.ColorTheme.onPrimary)
             }
         },
         dismissButton = {

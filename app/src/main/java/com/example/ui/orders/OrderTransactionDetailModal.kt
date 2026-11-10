@@ -763,6 +763,10 @@ fun OrderTransactionDetailModal(
 
     // Modal 1: Ship Product Dialog
     if (showShipDialog) {
+        // A GIGL order has no manual tracking/carrier form at all - the server books a real GIG
+        // Logistics shipment itself and picks the real waybill/carrier (see sellerShipOrder's own
+        // doc comment in SalogRepository.kt).
+        val isGigl = currentOrder.shipViaGigLogistics
         Dialog(onDismissRequest = { showShipDialog = false }) {
             Card(
                 modifier = Modifier.fillMaxWidth(),
@@ -773,21 +777,28 @@ fun OrderTransactionDetailModal(
                 Column(modifier = Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) {
                     Text(text = "Dispatch & Ship Product", color = textPrimaryDark, fontWeight = FontWeight.Bold, fontSize = 16.sp)
                     Spacer(modifier = Modifier.height(10.dp))
-                    OutlinedTextField(
-                        value = carrierInput,
-                        onValueChange = { carrierInput = it },
-                        label = { Text("Logistics Carrier") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    OutlinedTextField(
-                        value = trackingInput,
-                        onValueChange = { trackingInput = it },
-                        label = { Text("Tracking Number") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                    if (isGigl) {
+                        Text(
+                            text = "This order ships with GIG Logistics. Confirming will book a real pickup automatically - no tracking number needed.",
+                            color = textSecondaryDark, fontSize = 12.5.sp, lineHeight = 17.sp
+                        )
+                    } else {
+                        OutlinedTextField(
+                            value = carrierInput,
+                            onValueChange = { carrierInput = it },
+                            label = { Text("Logistics Carrier") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        OutlinedTextField(
+                            value = trackingInput,
+                            onValueChange = { trackingInput = it },
+                            label = { Text("Tracking Number") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
                     Spacer(modifier = Modifier.height(14.dp))
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         OutlinedButton(onClick = { showShipDialog = false }, modifier = Modifier.weight(1f)) {
@@ -795,13 +806,13 @@ fun OrderTransactionDetailModal(
                         }
                         Button(
                             onClick = {
-                                if (carrierInput.isBlank() || trackingInput.isBlank()) {
+                                if (!isGigl && (carrierInput.isBlank() || trackingInput.isBlank())) {
                                     Toast.makeText(context, "Enter carrier and tracking number", Toast.LENGTH_SHORT).show()
                                 } else {
                                     showShipDialog = false
                                     runAction("Recording shipment...") {
                                         val actionOk = repository.sellerShipOrder(currentOrder, trackingInput.trim(), carrierInput.trim())
-                                        Toast.makeText(context, if (actionOk) "Shipment recorded" else "Could not record the shipment. Check the order status and your connection.", Toast.LENGTH_SHORT).show()
+                                        Toast.makeText(context, if (actionOk) "Shipment recorded" else "Could not record the shipment. ${repository.lastActionError}", Toast.LENGTH_SHORT).show()
                                     }
                                 }
                             },

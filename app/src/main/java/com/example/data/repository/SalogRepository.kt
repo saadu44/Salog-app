@@ -960,6 +960,7 @@ try {
                 val giglStateNm = (priv["giglStateName"] ?: if (isSelf) data["giglStateName"] else null)?.toString().orEmpty()
                 val giglPickupMd = (priv["giglPickupMode"] ?: if (isSelf) data["giglPickupMode"] else null)?.toString().orEmpty()
                 val giglHomeAddrJson = (priv["giglHomeAddressJson"] ?: if (isSelf) data["giglHomeAddressJson"] else null)?.toString().orEmpty()
+                val giglContactPh = (priv["giglContactPhone"] ?: if (isSelf) data["giglContactPhone"] else null)?.toString().orEmpty()
                 val isSeller = (data["isSeller"] as? Boolean) ?: false
 
                 val syncedUser = User(
@@ -980,6 +981,7 @@ try {
                     giglStateName = giglStateNm,
                     giglPickupMode = giglPickupMd,
                     giglHomeAddressJson = giglHomeAddrJson,
+                    giglContactPhone = giglContactPh,
                     followersCount = ((data["followersCount"] as? Number)?.toInt() ?: 0).coerceAtLeast(0),
                     followingCount = ((data["followingCount"] as? Number)?.toInt() ?: 0).coerceAtLeast(0)
                 )
@@ -1114,6 +1116,7 @@ try {
                     if (updated.giglStateName.isNotBlank()) privateMap["giglStateName"] = updated.giglStateName
                     if (updated.giglPickupMode.isNotBlank()) privateMap["giglPickupMode"] = updated.giglPickupMode
                     if (updated.giglHomeAddressJson.isNotBlank()) privateMap["giglHomeAddressJson"] = updated.giglHomeAddressJson
+                    if (updated.giglContactPhone.isNotBlank()) privateMap["giglContactPhone"] = updated.giglContactPhone
                     if (privateMap.isEmpty()) return@launch
                     userRef.collection("private").document("profile")
                         .set(privateMap, SetOptions.merge()).await()
@@ -2012,54 +2015,63 @@ try {
         }
     }
 
+    /**
+     * Seller marks an order shipped -> calls Render Server API (POST /api/orders/:id/ship).
+     * A plain order: trackingNumber/carrier are the seller's own typed values, sent as-is - the
+     * server repeats the same non-blank check (defense in depth, not the real enforcement).
+     * A GIG Logistics order (order.shipViaGigLogistics): trackingNumber/carrier are ignored and sent
+     * as nothing at all - the server books a REAL shipment with GIGL itself and chooses the real
+     * waybill/carrier (see gigl.js's giglCaptureShipment and /ship's own comment in index.js). Callers
+     * (OrderCenterScreen.kt, OrderTransactionDetailModal.kt) are expected to check
+     * order.shipViaGigLogistics themselves first and skip asking the seller to type anything in that case.
+     */
     suspend fun sellerShipOrder(order: Order, trackingNumber: String, carrier: String = "GIG Logistics"): Boolean {
-        val tracking = trackingNumber.trim()
-        val carrierClean = carrier.trim().take(64)
-        // Both call sites (OrderCenterScreen.kt's Quick Ship, OrderTransactionDetailModal.kt's Ship
-        // dialog) already disable their submit button/toast-reject on a blank carrier, so this never
-        // fires through the real UI today - but this function is the actual last line of defense
-        // before the Firestore write, exactly like the tracking check right above it, and should not
-        // rely solely on its callers to keep carrier non-blank.
-        if (tracking.isBlank() || tracking.length > 64 || carrierClean.isBlank()) return false
-
         val uid = getCurrentUserId().ifBlank { getActiveUser().id }
         val latest = orderDao.getOrderSnapshot(order.id) ?: order
-        // Same owner-or-admin-of-the-Page line as acceptOrderWithReview above - this writes
-        // straight to Firestore (no server endpoint for "ship" exists), so firestore.rules'
-        // matching orders/{orderId} update rule is what actually enforces this; this check just
-        // fails fast with a clean `false` instead of a rules rejection reaching the UI as a raw error.
+        // Same owner-or-admin-of-the-Page check as acceptOrderWithReview - /ship enforces this for
+        // real now (unlike before Task D, when a direct Firestore write was the only enforcement);
+        // this just fails fast with a clean `false` instead of a network round-trip the server
+        // would reject anyway.
         val authorized = OwnershipUtils.isStrictOwner(uid, latest.sellerId) ||
             (latest.isPageShop && latest.pageId?.let { com.example.data.pages.PageService.roleOf(it, uid) } == "ADMIN")
-        if (!authorized) return false
-
-        val now = System.currentTimeMillis()
-        // Server copy first: if Firestore refuses, the seller must NOT see "shipped" locally.
-        val ok = try {
-            withContext(Dispatchers.IO) {
-                awaitOrTimeout(
-                    FirebaseFirestore.getInstance().collection("orders").document(order.id).update(
-                        mapOf(
-                            "status" to OrderStatus.SHIPPED,
-                            "trackingNumber" to tracking,
-                            "carrier" to carrierClean,
-                            "shippedAt" to now,
-                            "updatedAt" to now
-                        )
-                    )
-                )
-            }
-            true
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Throwable) {
-            android.util.Log.w("SalogRepository", "sellerShipOrder failed: ${e.message}")
-            false
+        if (!authorized) {
+            lastActionError = "Only the seller of this order can mark it as shipped."
+            return false
         }
-        if (!ok) return false
 
-        orderDao.updateOrder(
-            latest.copy(status = OrderStatus.SHIPPED, trackingNumber = tracking, carrier = carrierClean, shippedAt = now, updatedAt = now)
-        )
+        val payload = JSONObject()
+        if (!latest.shipViaGigLogistics) {
+            val tracking = trackingNumber.trim()
+            val carrierClean = carrier.trim().take(64)
+            // Both call sites already disable their submit button/toast-reject on a blank field for
+            // a non-GIGL order, so this never fires through the real UI today - but this is still the
+            // last line of defense before the network call, and should not rely solely on callers.
+            if (tracking.isBlank() || tracking.length > 64 || carrierClean.isBlank()) {
+                lastActionError = "Please enter a tracking number and carrier."
+                return false
+            }
+            payload.put("trackingNumber", tracking)
+            payload.put("carrier", carrierClean)
+        }
+        // Else: a GIGL order sends neither field - see this function's own doc comment above.
+
+        val result = callRenderBackend("/api/orders/${order.id}/ship", method = "POST", bodyJson = payload)
+        // Always resync regardless of apparent success/failure: a slow real GIGL booking can succeed
+        // server-side even after the client sees a timeout (see /ship's own SHIPPING-claim comment
+        // in index.js), and the next read must show the real state, not a guess.
+        syncOrdersFromFirestore(uid)
+        if (result.isFailure) {
+            android.util.Log.w("SalogRepository", "sellerShipOrder failed: ${result.exceptionOrNull()?.message}")
+            lastActionError = com.example.util.friendlyError(result.exceptionOrNull(), "Could not mark the order as shipped. Please try again.")
+            return false
+        }
+
+        // The server always echoes back the real trackingNumber/carrier it saved (its own typed
+        // value for a plain order, the real GIGL waybill/"GIG Logistics" for a GIGL one) - read
+        // those back rather than assuming the locally-typed args describe what actually happened.
+        val resp = result.getOrNull()
+        val realTracking = resp?.optString("trackingNumber").orEmpty().ifBlank { trackingNumber.trim() }
+        val realCarrier = resp?.optString("carrier").orEmpty().ifBlank { carrier.trim() }
 
         ioScope.launch { callRenderBackend("/api/orders/${order.id}/notify-status", "POST", JSONObject()) }   // push to the buyer
         ioScope.launch {
@@ -2071,10 +2083,10 @@ try {
                     productTitle = latest.productTitle,
                     status = OrderStatus.SHIPPED,
                     escrowStatus = latest.escrowStatus,
-                    trackingNumber = tracking,
-                    carrier = carrierClean,
+                    trackingNumber = realTracking,
+                    carrier = realCarrier,
                     title = "Order Shipped",
-                    message = "Your order #${latest.orderNumber} has shipped via $carrierClean ($tracking)."
+                    message = "Your order #${latest.orderNumber} has shipped via $realCarrier ($realTracking)."
                 ),
                 showSystemNotification = false   // the seller did this themselves; the BUYER is notified by the server
             )
@@ -2636,6 +2648,7 @@ try {
             val dispReason = data["disputeReason"]?.toString()
             val dispTime = (data["disputeTimestamp"] as? Number)?.toLong()
             val itemsJsonStr = data["itemsJson"]?.toString().orEmpty()
+            val shipViaGigl = (data["shipViaGigLogistics"] as? Boolean) ?: false
 
             Order(
                 id = docId,
@@ -2670,7 +2683,8 @@ try {
                 carrier = carr,
                 disputeReason = dispReason,
                 disputeTimestamp = dispTime,
-                itemsJson = itemsJsonStr
+                itemsJson = itemsJsonStr,
+                shipViaGigLogistics = shipViaGigl
             )
         } catch (_: Throwable) {
             null

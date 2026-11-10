@@ -36,7 +36,14 @@ data class User(
     // once that address is actually set; callers must treat HOME with a blank/incomplete address
     // as not-yet-usable, the same way a blank giglStationId is treated today.
     val giglPickupMode: String = "",
-    val giglHomeAddressJson: String = ""
+    val giglHomeAddressJson: String = "",
+    // The phone number GIGL's rider/branch staff actually calls for THIS seller when booking a real
+    // shipment (see giglCaptureShipment in gigl.js / POST /api/orders/:id/ship in index.js) - needed
+    // because, before this field existed, no phone number was guaranteed to exist for a BRANCH-mode
+    // seller at all (a HOME-mode seller's own saved address already has one inside
+    // giglHomeAddressJson's own `phone`, used automatically there when this is left blank; see
+    // EditGiglHomeAddressDialog in SellerDashboardScreen.kt for where that one is set).
+    val giglContactPhone: String = ""
 ) {
     val isAdmin: Boolean get() = role.equals("admin", ignoreCase = true)
 }

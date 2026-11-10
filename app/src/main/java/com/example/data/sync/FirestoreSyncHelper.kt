@@ -1152,7 +1152,12 @@ fun DocumentSnapshot.toOrder(): Order? {
             disputeReason = getString("disputeReason"),
             disputeTimestamp = getLong("disputeTimestamp"),
             escrowContractAddress = getString("escrowContractAddress") ?: "PAYSTACK_ESCROW_NGN_VAULT",
-            itemsJson = getString("itemsJson") ?: ""
+            itemsJson = getString("itemsJson") ?: "",
+            // Same reasoning as shipViaGigLogistics on toProduct() just below: without this, every
+            // order that arrives through this realtime-listener sync path (rather than the pull-based
+            // parseOrderFromFirestore() in SalogRepository.kt) would silently fall back to false,
+            // quietly putting a GIGL order's Ship dialog back into the manual tracking-number form.
+            shipViaGigLogistics = getBoolean("shipViaGigLogistics") ?: false
         )
     } catch (e: Exception) {
         Log.w("FirestoreSyncHelper", "Error converting document to Order: ${e.message}")

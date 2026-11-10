@@ -290,7 +290,14 @@ data class Order(
     val escrowContractAddress: String = "PAYSTACK_ESCROW_NGN_VAULT",
     // Non-empty only for a multi-item (shopping-cart) order: the full list of items the seller must review
     // before accepting. The top-level productTitle/quantity/totalNgn above are the combined summary.
-    val itemsJson: String = ""
+    val itemsJson: String = "",
+    // True only for an order the server snapshotted as GIGL-shipped at checkout (see onChargeSuccess
+    // in index.js) - sellerShipOrder() and the ship dialogs (OrderCenterScreen.kt, OrderTransactionDetailModal.kt)
+    // read this to skip the manual tracking-number/carrier form: for a GIGL order the server books a
+    // real shipment itself and picks the real waybill/carrier (see /api/orders/:id/ship). The seller's
+    // own pickup setup (branch vs home, station, etc.) lives on their profile, not per-order, so there
+    // is nothing else GIGL-specific the client needs to read off the order itself right now.
+    val shipViaGigLogistics: Boolean = false
 ) {
     val items: List<OrderLineItem> get() = parseOrderItems(itemsJson)
     val isMultiItem: Boolean get() = items.size > 1
@@ -335,7 +342,8 @@ data class Order(
         "disputeReason" to disputeReason,
         "disputeTimestamp" to disputeTimestamp,
         "escrowContractAddress" to escrowContractAddress,
-        "itemsJson" to itemsJson
+        "itemsJson" to itemsJson,
+        "shipViaGigLogistics" to shipViaGigLogistics
     )
 }
 

@@ -575,8 +575,13 @@ fun OrderCenterScreen(
         // own trackingInput. A random SAL-NGN-###### here let "Confirm Ship" be tapped with zero
         // real tracking info typed in, and the buyer would see that fake code as if it were real.
         var quickTracking by remember { mutableStateOf("") }
+        var isShipping by remember { mutableStateOf(false) }
+        // A GIGL order has no manual tracking/carrier form at all - the server books a real GIG
+        // Logistics shipment itself and picks the real waybill/carrier (see sellerShipOrder's own
+        // doc comment in SalogRepository.kt).
+        val isGigl = targetOrder.shipViaGigLogistics
 
-        Dialog(onDismissRequest = { orderToShipQuick = null }) {
+        Dialog(onDismissRequest = { if (!isShipping) orderToShipQuick = null }) {
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(18.dp),
@@ -587,40 +592,51 @@ fun OrderCenterScreen(
                     Text(text = "Dispatch & Ship Order", color = Color(0xFF0F172A), fontWeight = FontWeight.Bold, fontSize = 16.sp)
                     Text(text = "#${targetOrder.orderNumber} - ${targetOrder.productTitle}", color = Color(0xFF64748B), fontSize = 12.sp)
                     Spacer(modifier = Modifier.height(12.dp))
-                    OutlinedTextField(
-                        value = quickCarrier,
-                        onValueChange = { quickCarrier = it },
-                        label = { Text("Logistics Carrier") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    OutlinedTextField(
-                        value = quickTracking,
-                        onValueChange = { quickTracking = it },
-                        label = { Text("Tracking Number") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                    if (isGigl) {
+                        Text(
+                            text = "This order ships with GIG Logistics. Confirming will book a real pickup automatically - no tracking number needed.",
+                            color = Color(0xFF475569), fontSize = 12.5.sp, lineHeight = 17.sp
+                        )
+                    } else {
+                        OutlinedTextField(
+                            value = quickCarrier,
+                            onValueChange = { quickCarrier = it },
+                            label = { Text("Logistics Carrier") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        OutlinedTextField(
+                            value = quickTracking,
+                            onValueChange = { quickTracking = it },
+                            label = { Text("Tracking Number") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
                     Spacer(modifier = Modifier.height(16.dp))
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        OutlinedButton(onClick = { orderToShipQuick = null }, modifier = Modifier.weight(1f)) {
+                        OutlinedButton(onClick = { orderToShipQuick = null }, enabled = !isShipping, modifier = Modifier.weight(1f)) {
                             Text("Cancel", color = Color(0xFF475569))
                         }
                         Button(
                             onClick = {
-                                if (quickCarrier.isNotBlank() && quickTracking.isNotBlank()) {
-                                    orderToShipQuick = null
+                                if (isShipping) return@Button
+                                if (isGigl || (quickCarrier.isNotBlank() && quickTracking.isNotBlank())) {
+                                    isShipping = true
                                     coroutineScope.launch {
                                         val actionOk = repository.sellerShipOrder(targetOrder, quickTracking.trim(), quickCarrier.trim())
-                                        Toast.makeText(context, if (actionOk) "Order marked as Shipped! Buyer notified." else "Could not mark as shipped. Check the order status and your connection.", Toast.LENGTH_SHORT).show()
+                                        isShipping = false
+                                        orderToShipQuick = null
+                                        Toast.makeText(context, if (actionOk) "Order marked as Shipped! Buyer notified." else "Could not mark as shipped. ${repository.lastActionError}", Toast.LENGTH_SHORT).show()
                                     }
                                 }
                             },
+                            enabled = !isShipping,
                             modifier = Modifier.weight(1f),
                             colors = ButtonDefaults.buttonColors(containerColor = com.example.ui.theme.ColorTheme.primary, contentColor = com.example.ui.theme.ColorTheme.onPrimary)
                         ) {
-                            Text("Confirm Ship", color = com.example.ui.theme.ColorTheme.onPrimary, fontWeight = FontWeight.Bold)
+                            Text(if (isShipping) "Please wait..." else "Confirm Ship", color = com.example.ui.theme.ColorTheme.onPrimary, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
