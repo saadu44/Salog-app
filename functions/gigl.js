@@ -257,18 +257,32 @@ function extractQuotedPrice(outer) {
 //      true, which would need Length/Width/Height Salog has no way to collect today. If GIGL's
 //      next error asks for dimension fields anyway, that confirms false alone isn't enough and
 //      Product will need new dimension fields before GIGL pricing can go further.
-async function giglQuoteDeliveryPrice({ senderStationId, receiverStationId, senderLocation, receiverLocation, weightKg, valueNgn, description }) {
+//   8. IsVolumetric(false) accepted; error moved on to a differently-worded message - not another
+//      bare "X is required", but "ReceiverAddress is required when Receiver latitude and
+//      longitude are both 0." This is GIGL explaining its actual rule: *Location's 0/0 placeholder
+//      is fine ONLY as long as a text *Address is also given as a fallback (confirms the earlier
+//      guess in round 4 that 0/0 is accepted, just not on its own). Both Sender and Receiver send
+//      the identical 0/0 placeholder, so by the same rule Sender almost certainly needs
+//      SenderAddress too - added here for both sides at once (not waiting for a second, separate
+//      "SenderAddress is required" round-trip) since GIGL's own wording already states the general
+//      rule, not just one field. Built as "{StationName}, {StateName}, Nigeria" - the only address
+//      Salog actually has for a GIGL branch (no street-level address exists anywhere in the
+//      station list - see the admin check's "Fields:" line).
+async function giglQuoteDeliveryPrice({ senderStationId, receiverStationId, senderLocation, receiverLocation, senderAddress, receiverAddress, weightKg, valueNgn, description }) {
   const vehicleType = GIGL_VEHICLE_TYPE.BIKE; // small marketplace parcels; see weightKg on Product
   const pickUpOptions = GIGL_PICKUP_OPTIONS.SERVICE_CENTRE;
   // Confirmed live (see comment above): GIGL's station list has no coordinate fields at all, and
   // GIGL's own validator raised no objection to this placeholder, so there is no real value to
-  // send here yet - this is schema-filler, not a real geo-point.
+  // send here yet - this is schema-filler, not a real geo-point. *Address (below) is what makes
+  // the 0/0 placeholder acceptable to GIGL.
   const DUMMY_LOCATION = { Latitude: 0, Longitude: 0 };
   const payload = {
     SenderStationId: senderStationId,
     ReceiverStationId: receiverStationId,
     SenderLocation: senderLocation && typeof senderLocation === 'object' ? senderLocation : DUMMY_LOCATION,
     ReceiverLocation: receiverLocation && typeof receiverLocation === 'object' ? receiverLocation : DUMMY_LOCATION,
+    SenderAddress: String(senderAddress || ''),
+    ReceiverAddress: String(receiverAddress || ''),
     VehicleType: vehicleType,
     PickUpOptions: pickUpOptions,
     ShipmentItems: [{
