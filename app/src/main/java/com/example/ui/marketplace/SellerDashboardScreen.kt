@@ -135,6 +135,7 @@ fun SellerDashboardScreen(
     LaunchedEffect(Unit) { com.example.data.payment.FeeConfig.refresh() }
     var showEditBankDialog by remember { mutableStateOf(false) }
     var showEditGiglStationDialog by remember { mutableStateOf(false) }
+    var showEditGiglHomeAddressDialog by remember { mutableStateOf(false) }
     var productToDelete by remember { mutableStateOf<Product?>(null) }
     var isSavingProduct by remember { mutableStateOf(false) }
     var actionMessage by remember { mutableStateOf<String?>(null) }
@@ -316,6 +317,17 @@ fun SellerDashboardScreen(
                         payoutRequests = payoutRequests,
                         onEditBank = { showEditBankDialog = true },
                         onEditGiglStation = { showEditGiglStationDialog = true },
+                        onEditGiglHomeAddress = { showEditGiglHomeAddressDialog = true },
+                        onSetGiglPickupMode = { mode ->
+                            val current = currentUser ?: return@sellerWalletTab
+                            coroutineScope.launch {
+                                try {
+                                    repository.updateCurrentUser(current.copy(giglPickupMode = mode))
+                                } catch (e: Exception) {
+                                    Toast.makeText(context, com.example.util.friendlyError(e, "Could not save your pickup choice. Please try again."), Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        },
                         onInstantPayout = { showInstantPayoutDialog = true }
                     )
                 }
@@ -477,6 +489,19 @@ fun SellerDashboardScreen(
                     Toast.makeText(context, com.example.util.friendlyError(e, "Could not save your pickup station. Please try again."), Toast.LENGTH_SHORT).show()
                 }
             }
+        )
+    }
+
+    // Modal: home/shop pickup address, used only when the seller has chosen "GIGL collects from
+    // my address" above instead of dropping off at a branch themselves (see the GIG Logistics
+    // Pickup Method card in sellerWalletTab).
+    if (showEditGiglHomeAddressDialog) {
+        EditGiglHomeAddressDialog(
+            currentUser = currentUser,
+            repository = repository,
+            coroutineScope = coroutineScope,
+            context = context,
+            onDismiss = { showEditGiglHomeAddressDialog = false }
         )
     }
 }
@@ -656,6 +681,8 @@ private fun LazyListScope.sellerWalletTab(
     payoutRequests: List<PayoutRequest>,
     onEditBank: () -> Unit,
     onEditGiglStation: () -> Unit,
+    onEditGiglHomeAddress: () -> Unit,
+    onSetGiglPickupMode: (String) -> Unit,
     onInstantPayout: () -> Unit
 ) {
     item {
@@ -699,6 +726,10 @@ private fun LazyListScope.sellerWalletTab(
     }
 
     item {
+        // "" (never explicitly set - every seller from before this mode existed) behaves exactly
+        // like "BRANCH": drop off at their own chosen station, unchanged from before this feature.
+        val pickupMode = currentUser?.giglPickupMode?.ifBlank { "BRANCH" } ?: "BRANCH"
+        val homeAddress = remember(currentUser?.giglHomeAddressJson) { GiglHomeAddress.parse(currentUser?.giglHomeAddressJson.orEmpty()) }
         Card(
             shape = RoundedCornerShape(14.dp),
             colors = CardDefaults.cardColors(containerColor = SalogSurface),
@@ -706,16 +737,49 @@ private fun LazyListScope.sellerWalletTab(
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(modifier = Modifier.padding(14.dp)) {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text(text = "GIG Logistics Pickup Station", color = SalogTextPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                    TextButton(onClick = onEditGiglStation) { Text(if (currentUser?.giglStationId.isNullOrBlank()) "Set" else "Change") }
+                Text(text = "GIG Logistics Pickup Method", color = SalogTextPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(text = "How should GIG Logistics get packages from you for your GIGL-enabled listings?", color = SalogTextMuted, fontSize = 11.5.sp, lineHeight = 15.sp)
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PickupModeOption(
+                        label = "I'll drop it off",
+                        description = "at my own branch",
+                        selected = pickupMode == "BRANCH",
+                        modifier = Modifier.weight(1f),
+                        onClick = { onSetGiglPickupMode("BRANCH") }
+                    )
+                    PickupModeOption(
+                        label = "GIGL collects",
+                        description = "from my address",
+                        selected = pickupMode == "HOME",
+                        modifier = Modifier.weight(1f),
+                        onClick = { onSetGiglPickupMode("HOME") }
+                    )
                 }
-                Spacer(modifier = Modifier.height(6.dp))
-                if (currentUser?.giglStationId.isNullOrBlank()) {
-                    Text(text = "Set this once so GIG Logistics can price and pick up packages for your GIGL-enabled listings.", color = SalogTextMuted, fontSize = 12.sp)
+                Spacer(modifier = Modifier.height(12.dp))
+                if (pickupMode == "HOME") {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text(text = "Pickup Address", color = SalogTextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp)
+                        TextButton(onClick = onEditGiglHomeAddress) { Text(if (homeAddress.isComplete) "Change" else "Set") }
+                    }
+                    if (homeAddress.isComplete) {
+                        Text(text = "${homeAddress.contactName} • ${homeAddress.phone}", color = SalogTextSecondary, fontSize = 12.5.sp)
+                        Text(text = "${homeAddress.street}, ${homeAddress.city}, ${homeAddress.state}", color = SalogTextMuted, fontSize = 11.5.sp)
+                    } else {
+                        Text(text = "Set your pickup address so GIG Logistics knows where to collect packages from. Buyers can't buy your GIGL-enabled listings until this is set.", color = SalogRed, fontSize = 11.5.sp, lineHeight = 15.sp)
+                    }
                 } else {
-                    Text(text = currentUser?.giglStationName.orEmpty(), color = SalogTextSecondary, fontSize = 12.5.sp)
-                    Text(text = currentUser?.giglStateName.orEmpty(), color = SalogTextMuted, fontSize = 11.5.sp)
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text(text = "Pickup Station", color = SalogTextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp)
+                        TextButton(onClick = onEditGiglStation) { Text(if (currentUser?.giglStationId.isNullOrBlank()) "Set" else "Change") }
+                    }
+                    if (currentUser?.giglStationId.isNullOrBlank()) {
+                        Text(text = "Set this once so GIG Logistics can price and pick up packages for your GIGL-enabled listings.", color = SalogTextMuted, fontSize = 12.sp)
+                    } else {
+                        Text(text = currentUser?.giglStationName.orEmpty(), color = SalogTextSecondary, fontSize = 12.5.sp)
+                        Text(text = currentUser?.giglStateName.orEmpty(), color = SalogTextMuted, fontSize = 11.5.sp)
+                    }
                 }
             }
         }
@@ -1090,6 +1154,123 @@ private fun EditBankAccountDialog(
                 }
             }
         )
+}
+
+/** A small, tappable "which pickup method" choice - just two of these side by side (see the GIG
+ *  Logistics Pickup Method card above). Not a shared component (only used here today), kept local
+ *  to this file like EditBankAccountDialog/EditGiglHomeAddressDialog next to it. */
+@Composable
+private fun PickupModeOption(
+    label: String,
+    description: String,
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = if (selected) com.example.ui.theme.ColorTheme.primaryTint else SalogSurfaceVariant,
+        border = androidx.compose.foundation.BorderStroke(1.dp, if (selected) com.example.ui.theme.ColorTheme.brand else SalogSurfaceBorder),
+        modifier = modifier.clickable(onClick = onClick)
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+            Text(text = label, color = if (selected) com.example.ui.theme.ColorTheme.brand else SalogTextPrimary, fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+            Text(text = description, color = if (selected) com.example.ui.theme.ColorTheme.brand else SalogTextMuted, fontSize = 10.5.sp)
+        }
+    }
+}
+
+@Composable
+private fun EditGiglHomeAddressDialog(
+    currentUser: User?,
+    repository: SalogRepository,
+    coroutineScope: CoroutineScope,
+    context: android.content.Context,
+    onDismiss: () -> Unit
+) {
+    val existing = remember(currentUser?.giglHomeAddressJson) { GiglHomeAddress.parse(currentUser?.giglHomeAddressJson.orEmpty()) }
+    var contactName by remember { mutableStateOf(existing.contactName) }
+    var phone by remember { mutableStateOf(existing.phone) }
+    var street by remember { mutableStateOf(existing.street) }
+    var city by remember { mutableStateOf(existing.city) }
+    var state by remember { mutableStateOf(existing.state) }
+    var postalCode by remember { mutableStateOf(existing.postalCode) }
+    var isSaving by remember { mutableStateOf(false) }
+
+    val canSave = contactName.isNotBlank() && phone.trim().length >= 7 && street.isNotBlank() && city.isNotBlank() && state.isNotBlank()
+
+    AlertDialog(
+        onDismissRequest = { if (!isSaving) onDismiss() },
+        title = { Text("Your GIG Logistics Pickup Address") },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text("Where GIG Logistics should collect packages from for your GIGL-enabled listings.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                OutlinedTextField(
+                    value = contactName, onValueChange = { contactName = it },
+                    label = { Text("Contact Name") }, modifier = Modifier.fillMaxWidth(), singleLine = true
+                )
+                OutlinedTextField(
+                    value = phone, onValueChange = { raw -> if (raw.length <= 15 && raw.all { c -> c.isDigit() || c == '+' }) phone = raw },
+                    label = { Text("Phone Number") }, placeholder = { Text("080...") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                    modifier = Modifier.fillMaxWidth(), singleLine = true
+                )
+                OutlinedTextField(
+                    value = street, onValueChange = { street = it },
+                    label = { Text("Street Address") }, placeholder = { Text("House number, street, area") },
+                    modifier = Modifier.fillMaxWidth(), singleLine = true
+                )
+                OutlinedTextField(
+                    value = city, onValueChange = { city = it },
+                    label = { Text("City / LGA") }, modifier = Modifier.fillMaxWidth(), singleLine = true
+                )
+                OutlinedTextField(
+                    value = state, onValueChange = { state = it },
+                    label = { Text("State") }, modifier = Modifier.fillMaxWidth(), singleLine = true
+                )
+                OutlinedTextField(
+                    value = postalCode, onValueChange = { postalCode = it },
+                    label = { Text("Postal Code (optional)") }, modifier = Modifier.fillMaxWidth(), singleLine = true
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    if (isSaving || !canSave) return@Button
+                    val current = currentUser ?: return@Button
+                    isSaving = true
+                    coroutineScope.launch {
+                        try {
+                            val address = GiglHomeAddress(
+                                contactName = contactName.trim(), phone = phone.trim(), street = street.trim(),
+                                city = city.trim(), state = state.trim(), postalCode = postalCode.trim()
+                            )
+                            repository.updateCurrentUser(current.copy(giglHomeAddressJson = address.toJson(), giglPickupMode = "HOME"))
+                            Toast.makeText(context, "Pickup address saved!", Toast.LENGTH_SHORT).show()
+                            onDismiss()
+                        } catch (e: Exception) {
+                            Toast.makeText(context, com.example.util.friendlyError(e, "Could not save your pickup address. Please try again."), Toast.LENGTH_SHORT).show()
+                        } finally {
+                            isSaving = false
+                        }
+                    }
+                },
+                colors = ButtonDefaults.buttonColors(containerColor = com.example.ui.theme.ColorTheme.primary, contentColor = com.example.ui.theme.ColorTheme.onPrimary),
+                enabled = !isSaving && canSave
+            ) {
+                Text("Save Address", color = com.example.ui.theme.ColorTheme.onPrimary)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, enabled = !isSaving) {
+                Text("Cancel")
+            }
+        }
+    )
 }
 
 @Composable

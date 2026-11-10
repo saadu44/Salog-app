@@ -28,9 +28,59 @@ data class User(
     // users/{uid}/private/profile (see SalogRepository), never the world-readable public doc.
     val giglStationId: String = "",
     val giglStationName: String = "",
-    val giglStateName: String = ""
+    val giglStateName: String = "",
+    // How GIG Logistics should get packages FROM this seller for their GIGL-enabled listings.
+    // "" or "BRANCH" (the only mode that existed before this field was added - every existing
+    // seller keeps working exactly as before) means they drop packages off at giglStationId
+    // themselves. "HOME" means GIGL collects from giglHomeAddressJson instead - only meaningful
+    // once that address is actually set; callers must treat HOME with a blank/incomplete address
+    // as not-yet-usable, the same way a blank giglStationId is treated today.
+    val giglPickupMode: String = "",
+    val giglHomeAddressJson: String = ""
 ) {
     val isAdmin: Boolean get() = role.equals("admin", ignoreCase = true)
+}
+
+/** A seller's home/shop pickup address for GIG Logistics, used only when giglPickupMode is "HOME"
+ *  instead of the default branch drop-off. Stored as JSON inside users/{uid}/private/profile -
+ *  same private subcollection as bank details and the GIGL station, never the world-readable
+ *  public doc (see SalogRepository's user sync). Deliberately a plain JSON blob, not a new Room
+ *  entity, since a seller only ever has ONE of these (unlike a buyer's multiple DeliveryAddress
+ *  rows) - matches deliveryZonesJson/variantsJson's existing single-field-blob convention. */
+data class GiglHomeAddress(
+    val contactName: String = "",
+    val phone: String = "",
+    val street: String = "",
+    val city: String = "",
+    val state: String = "",
+    val postalCode: String = ""
+) {
+    val isComplete: Boolean get() =
+        contactName.isNotBlank() && phone.isNotBlank() && street.isNotBlank() && city.isNotBlank() && state.isNotBlank()
+
+    fun toJson(): String = org.json.JSONObject()
+        .put("contactName", contactName).put("phone", phone).put("street", street)
+        .put("city", city).put("state", state).put("postalCode", postalCode)
+        .toString()
+
+    companion object {
+        fun parse(json: String): GiglHomeAddress {
+            if (json.isBlank()) return GiglHomeAddress()
+            return try {
+                val o = org.json.JSONObject(json)
+                GiglHomeAddress(
+                    contactName = o.optString("contactName"),
+                    phone = o.optString("phone"),
+                    street = o.optString("street"),
+                    city = o.optString("city"),
+                    state = o.optString("state"),
+                    postalCode = o.optString("postalCode")
+                )
+            } catch (_: Exception) {
+                GiglHomeAddress()
+            }
+        }
+    }
 }
 
 @Entity(tableName = "posts")

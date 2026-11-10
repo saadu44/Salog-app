@@ -958,6 +958,8 @@ try {
                 val giglStId = (priv["giglStationId"] ?: if (isSelf) data["giglStationId"] else null)?.toString().orEmpty()
                 val giglStName = (priv["giglStationName"] ?: if (isSelf) data["giglStationName"] else null)?.toString().orEmpty()
                 val giglStateNm = (priv["giglStateName"] ?: if (isSelf) data["giglStateName"] else null)?.toString().orEmpty()
+                val giglPickupMd = (priv["giglPickupMode"] ?: if (isSelf) data["giglPickupMode"] else null)?.toString().orEmpty()
+                val giglHomeAddrJson = (priv["giglHomeAddressJson"] ?: if (isSelf) data["giglHomeAddressJson"] else null)?.toString().orEmpty()
                 val isSeller = (data["isSeller"] as? Boolean) ?: false
 
                 val syncedUser = User(
@@ -976,6 +978,8 @@ try {
                     giglStationId = giglStId,
                     giglStationName = giglStName,
                     giglStateName = giglStateNm,
+                    giglPickupMode = giglPickupMd,
+                    giglHomeAddressJson = giglHomeAddrJson,
                     followersCount = ((data["followersCount"] as? Number)?.toInt() ?: 0).coerceAtLeast(0),
                     followingCount = ((data["followingCount"] as? Number)?.toInt() ?: 0).coerceAtLeast(0)
                 )
@@ -1108,6 +1112,8 @@ try {
                     if (updated.giglStationId.isNotBlank()) privateMap["giglStationId"] = updated.giglStationId
                     if (updated.giglStationName.isNotBlank()) privateMap["giglStationName"] = updated.giglStationName
                     if (updated.giglStateName.isNotBlank()) privateMap["giglStateName"] = updated.giglStateName
+                    if (updated.giglPickupMode.isNotBlank()) privateMap["giglPickupMode"] = updated.giglPickupMode
+                    if (updated.giglHomeAddressJson.isNotBlank()) privateMap["giglHomeAddressJson"] = updated.giglHomeAddressJson
                     if (privateMap.isEmpty()) return@launch
                     userRef.collection("private").document("profile")
                         .set(privateMap, SetOptions.merge()).await()
