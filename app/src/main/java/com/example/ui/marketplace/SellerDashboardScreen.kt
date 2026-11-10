@@ -1160,7 +1160,9 @@ private fun EditBankAccountDialog(
  *  Logistics Pickup Method card above). Not a shared component (only used here today), kept local
  *  to this file like EditBankAccountDialog/EditGiglHomeAddressDialog next to it. */
 @Composable
-private fun PickupModeOption(
+// Not private: the buyer's own BRANCH/HOME choice (CheckoutSheet.kt, CartCheckout.kt - same package)
+// reuses this exact same toggle for the matching concept, rather than duplicating it.
+fun PickupModeOption(
     label: String,
     description: String,
     selected: Boolean,

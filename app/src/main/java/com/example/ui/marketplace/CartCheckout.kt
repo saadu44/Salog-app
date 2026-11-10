@@ -99,6 +99,10 @@ fun PageCartSheet(
     var buyerGiglStation by remember { mutableStateOf<GiglStation?>(null) }
     var buyerGiglStateName by remember { mutableStateOf("") }
     var showGiglStationPicker by remember { mutableStateOf(false) }
+    // "BRANCH" (default, unchanged behavior) = the buyer picks their own nearest GIGL branch above;
+    // "HOME" = GIGL delivers straight to the delivery address already chosen above instead - no new
+    // address UI, selectedAddress IS the home address.
+    var buyerGiglPickupMode by remember { mutableStateOf("BRANCH") }
     // Live, non-binding price for the WHOLE cart (one combined GIGL shipment - see
     // SalogRepository.quoteGiglCartDelivery), fetched right after the buyer picks their branch.
     // null means "not known yet" (loading, or failed - giglQuoteError distinguishes the two); Pay
@@ -127,18 +131,22 @@ fun PageCartSheet(
 
     val fetchGiglQuote: suspend () -> Unit = {
         val station = buyerGiglStation
-        if (station != null && lines.isNotEmpty()) {
+        val addr = selectedAddress
+        val ready = if (buyerGiglPickupMode == "HOME") addr != null else station != null
+        if (ready && lines.isNotEmpty()) {
             giglQuoteLoading = true
             giglQuoteError = null
             repository.quoteGiglCartDelivery(
                 lines.map { Triple(it.product.id, it.quantity, it.variant) },
-                station.id, station.name, buyerGiglStateName
+                station?.id.orEmpty(), station?.name.orEmpty(), buyerGiglStateName,
+                buyerGiglPickupMode = buyerGiglPickupMode,
+                buyerHomeAddress = if (buyerGiglPickupMode == "HOME") addr?.toFormattedString().orEmpty() else ""
             ).onSuccess { giglDeliveryFee = it }
                 .onFailure { giglQuoteError = com.example.util.friendlyError(it, "Could not get a delivery price. Please try again.") }
             giglQuoteLoading = false
         }
     }
-    LaunchedEffect(buyerGiglStation?.id, lines.map { it.key to it.quantity }) {
+    LaunchedEffect(buyerGiglStation?.id, buyerGiglPickupMode, selectedAddress?.id, lines.map { it.key to it.quantity }) {
         giglDeliveryFee = null
         giglQuoteError = null
         if (needsGigl) fetchGiglQuote()
@@ -208,47 +216,85 @@ fun PageCartSheet(
 
                 if (needsGigl) {
                     Spacer(Modifier.height(14.dp))
-                    Text("GIG Logistics delivery branch", color = ColorTheme.textPrimary, fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp)
+                    Text("GIG Logistics delivery", color = ColorTheme.textPrimary, fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp)
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        "One or more items in this cart ship through GIG Logistics, a real tracked courier. Choose the branch nearest you.",
+                        "One or more items in this cart ship through GIG Logistics, a real tracked courier.",
                         color = ColorTheme.textSecondary, fontSize = 11.5.sp, lineHeight = 15.sp
                     )
-                    Spacer(Modifier.height(6.dp))
-                    val station = buyerGiglStation
-                    if (station != null) {
-                        Row(
-                            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(ColorTheme.primaryTint)
-                                .clickable { showGiglStationPicker = true }.padding(10.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(Modifier.weight(1f)) {
-                                Text(station.name, color = ColorTheme.textPrimary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                                Text("Tap to change branch", color = ColorTheme.textSecondary, fontSize = 11.sp)
-                            }
-                        }
-                        Spacer(Modifier.height(6.dp))
-                        when {
-                            giglQuoteLoading -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = ColorTheme.primary)
-                                Text("Getting the real delivery price...", color = ColorTheme.textSecondary, fontSize = 12.sp)
-                            }
-                            giglQuoteError != null -> Row(
-                                Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text(giglQuoteError ?: "", color = ColorTheme.error, fontSize = 12.sp, modifier = Modifier.weight(1f))
-                                TextButton(onClick = { scope.launch { fetchGiglQuote() } }) {
-                                    Text("Retry", color = ColorTheme.primary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Spacer(Modifier.height(8.dp))
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        PickupModeOption(
+                            label = "Collect at Branch", description = "Pick up at a GIGL branch",
+                            selected = buyerGiglPickupMode != "HOME", modifier = Modifier.weight(1f),
+                            onClick = { buyerGiglPickupMode = "BRANCH" }
+                        )
+                        PickupModeOption(
+                            label = "Deliver to Me", description = "To the address above",
+                            selected = buyerGiglPickupMode == "HOME", modifier = Modifier.weight(1f),
+                            onClick = { buyerGiglPickupMode = "HOME" }
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    if (buyerGiglPickupMode == "HOME") {
+                        if (address == null) {
+                            Text("Choose or add a delivery address above first.", color = ColorTheme.error, fontSize = 12.sp)
+                        } else {
+                            when {
+                                giglQuoteLoading -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = ColorTheme.primary)
+                                    Text("Getting the real delivery price...", color = ColorTheme.textSecondary, fontSize = 12.sp)
                                 }
-                            }
-                            giglDeliveryFee != null -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text("Delivery price:", color = ColorTheme.textPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                                Text(CurrencyUtils.formatNgn(giglDeliveryFee ?: 0.0), color = ColorTheme.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                giglQuoteError != null -> Row(
+                                    Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(giglQuoteError ?: "", color = ColorTheme.error, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                                    TextButton(onClick = { scope.launch { fetchGiglQuote() } }) {
+                                        Text("Retry", color = ColorTheme.primary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                    }
+                                }
+                                giglDeliveryFee != null -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text("Delivery price:", color = ColorTheme.textPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                    Text(CurrencyUtils.formatNgn(giglDeliveryFee ?: 0.0), color = ColorTheme.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                }
                             }
                         }
                     } else {
-                        OutlinedButton(onClick = { showGiglStationPicker = true }, modifier = Modifier.fillMaxWidth()) {
-                            Text("Choose your GIG Logistics branch")
+                        val station = buyerGiglStation
+                        if (station != null) {
+                            Row(
+                                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(ColorTheme.primaryTint)
+                                    .clickable { showGiglStationPicker = true }.padding(10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(station.name, color = ColorTheme.textPrimary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                                    Text("Tap to change branch", color = ColorTheme.textSecondary, fontSize = 11.sp)
+                                }
+                            }
+                            Spacer(Modifier.height(6.dp))
+                            when {
+                                giglQuoteLoading -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = ColorTheme.primary)
+                                    Text("Getting the real delivery price...", color = ColorTheme.textSecondary, fontSize = 12.sp)
+                                }
+                                giglQuoteError != null -> Row(
+                                    Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(giglQuoteError ?: "", color = ColorTheme.error, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                                    TextButton(onClick = { scope.launch { fetchGiglQuote() } }) {
+                                        Text("Retry", color = ColorTheme.primary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                    }
+                                }
+                                giglDeliveryFee != null -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text("Delivery price:", color = ColorTheme.textPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                    Text(CurrencyUtils.formatNgn(giglDeliveryFee ?: 0.0), color = ColorTheme.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        } else {
+                            OutlinedButton(onClick = { showGiglStationPicker = true }, modifier = Modifier.fillMaxWidth()) {
+                                Text("Choose your GIG Logistics branch")
+                            }
                         }
                     }
                 }
@@ -269,7 +315,8 @@ fun PageCartSheet(
                 if (orderLimitMessage != null) Text(orderLimitMessage, color = ColorTheme.error, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
                 Spacer(Modifier.height(16.dp))
                 Button(
-                    enabled = address != null && !notDelivered && orderLimitMessage == null && (!needsGigl || (buyerGiglStation != null && giglDeliveryFee != null)),
+                    enabled = address != null && !notDelivered && orderLimitMessage == null &&
+                        (!needsGigl || (giglDeliveryFee != null && (buyerGiglPickupMode == "HOME" || buyerGiglStation != null))),
                     onClick = { showPay = true },
                     modifier = Modifier.fillMaxWidth().height(50.dp), shape = RoundedCornerShape(12.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = ColorTheme.primary, contentColor = ColorTheme.onPrimary)
@@ -297,7 +344,7 @@ fun PageCartSheet(
         CartCheckoutModal(
             items = lines, deliveryAddress = address, repository = repository,
             subtotalNgn = subtotal, deliveryFeeNgn = deliveryFee, escrowFeeNgn = escrowFee, totalNgn = totalNgn,
-            buyerGiglStation = buyerGiglStation, buyerGiglStateName = buyerGiglStateName,
+            buyerGiglStation = buyerGiglStation, buyerGiglStateName = buyerGiglStateName, buyerGiglPickupMode = buyerGiglPickupMode,
             onDismiss = { showPay = false },
             onSuccess = { onSuccess() }
         )
@@ -343,6 +390,9 @@ fun CartCheckoutModal(
     // stored on the order alongside deliveryAddress - never used to compute a price here.
     buyerGiglStation: GiglStation? = null,
     buyerGiglStateName: String = "",
+    // "" (default) = today's only mode, a branch (buyerGiglStation above); "HOME" = deliver to
+    // deliveryAddress instead - that field is already sent below regardless.
+    buyerGiglPickupMode: String = "",
     repository: SalogRepository,
     onDismiss: () -> Unit,
     onSuccess: (Order) -> Unit
@@ -373,7 +423,7 @@ fun CartCheckoutModal(
         items.isEmpty() -> "Your cart is empty."
         amountKobo <= 0 -> "Invalid payment amount."
         com.example.data.payment.FeeConfig.orderLimitMessage(subtotalNgn) != null -> com.example.data.payment.FeeConfig.orderLimitMessage(subtotalNgn)
-        needsGigl && buyerGiglStation == null -> "Please choose your GIG Logistics delivery branch."
+        needsGigl && buyerGiglPickupMode != "HOME" && buyerGiglStation == null -> "Please choose your GIG Logistics delivery branch."
         else -> null
     }
 
@@ -398,7 +448,8 @@ fun CartCheckoutModal(
                 deliveryAddress.toFormattedString(), deliveryAddress.state, deliveryAddress.phone,
                 buyerGiglStationId = buyerGiglStation?.id.orEmpty(),
                 buyerGiglStationName = buyerGiglStation?.name.orEmpty(),
-                buyerGiglStateName = buyerGiglStateName
+                buyerGiglStateName = buyerGiglStateName,
+                buyerGiglPickupMode = buyerGiglPickupMode
             ).getOrElse { throw it }
             val totalKobo = r.optLong("totalKobo", -1L)
             if (totalKobo > 0 && abs(totalKobo - amountKobo.toLong()) > 100L) {

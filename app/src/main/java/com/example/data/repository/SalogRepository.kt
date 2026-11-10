@@ -2343,13 +2343,20 @@ try {
         quantity: Int,
         buyerGiglStationId: String,
         buyerGiglStationName: String,
-        buyerGiglStateName: String
+        buyerGiglStateName: String,
+        // "" (default) = today's only mode, a branch; "HOME" = deliver to buyerHomeAddress instead
+        // (see quoteGiglDelivery's own comment in functions/index.js) - buyerHomeAddress is simply
+        // the buyer's already-chosen DeliveryAddress.toFormattedString(), never a new address UI.
+        buyerGiglPickupMode: String = "",
+        buyerHomeAddress: String = ""
     ): Result<Double> {
         val body = JSONObject()
             .put("productId", productId).put("quantity", quantity)
             .put("buyerGiglStationId", buyerGiglStationId)
             .put("buyerGiglStationName", buyerGiglStationName)
             .put("buyerGiglStateName", buyerGiglStateName)
+        if (buyerGiglPickupMode.isNotBlank()) body.put("buyerGiglPickupMode", buyerGiglPickupMode)
+        if (buyerHomeAddress.isNotBlank()) body.put("deliveryAddress", buyerHomeAddress)
         return callRenderBackend("/api/gigl/quote", "POST", body).mapCatching { it.getDouble("deliveryFeeNgn") }
     }
 
@@ -2360,7 +2367,9 @@ try {
         items: List<Triple<String, Int, String>>,
         buyerGiglStationId: String,
         buyerGiglStationName: String,
-        buyerGiglStateName: String
+        buyerGiglStateName: String,
+        buyerGiglPickupMode: String = "",
+        buyerHomeAddress: String = ""
     ): Result<Double> {
         val arr = org.json.JSONArray()
         items.forEach { (productId, qty, _) -> arr.put(JSONObject().put("productId", productId).put("quantity", qty)) }
@@ -2369,6 +2378,8 @@ try {
             .put("buyerGiglStationId", buyerGiglStationId)
             .put("buyerGiglStationName", buyerGiglStationName)
             .put("buyerGiglStateName", buyerGiglStateName)
+        if (buyerGiglPickupMode.isNotBlank()) body.put("buyerGiglPickupMode", buyerGiglPickupMode)
+        if (buyerHomeAddress.isNotBlank()) body.put("deliveryAddress", buyerHomeAddress)
         return callRenderBackend("/api/gigl/cart-quote", "POST", body).mapCatching { it.getDouble("deliveryFeeNgn") }
     }
 
@@ -3096,7 +3107,10 @@ try {
         buyerPhone: String,
         buyerGiglStationId: String = "",
         buyerGiglStationName: String = "",
-        buyerGiglStateName: String = ""
+        buyerGiglStateName: String = "",
+        // "" (default) = today's only mode, a branch; "HOME" = deliver to the deliveryAddress
+        // above instead (already sent on every order, GIGL or not - no new field to collect).
+        buyerGiglPickupMode: String = ""
     ): Result<JSONObject> {
         val arr = org.json.JSONArray()
         items.forEach { (productId, qty, variant) -> arr.put(JSONObject().put("productId", productId).put("quantity", qty).put("variant", variant)) }
@@ -3106,6 +3120,7 @@ try {
             body.put("buyerGiglStationName", buyerGiglStationName)
             body.put("buyerGiglStateName", buyerGiglStateName)
         }
+        if (buyerGiglPickupMode.isNotBlank()) body.put("buyerGiglPickupMode", buyerGiglPickupMode)
         return callRenderBackend("/api/orders/cart-initialize", "POST", body)
     }
 

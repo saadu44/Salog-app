@@ -118,6 +118,10 @@ fun PaystackInlineCheckoutModal(
     // it can be stored on the order alongside deliveryAddress - never used to compute a price here.
     buyerGiglStation: GiglStation? = null,
     buyerGiglStateName: String = "",
+    // "" (default) = today's only mode, a branch (buyerGiglStation above); "HOME" = deliver to
+    // deliveryAddress instead - that field is already sent below regardless, so nothing else here
+    // changes shape.
+    buyerGiglPickupMode: String = "",
     repository: SalogRepository,
     backendBaseUrl: String = com.example.data.network.BackendConfig.BASE_URL,
     verifyPayment: (suspend (reference: String, expectedAmountKobo: Long) -> Boolean)? = null,
@@ -231,6 +235,7 @@ fun PaystackInlineCheckoutModal(
                     put("buyerGiglStationName", buyerGiglStation.name)
                     put("buyerGiglStateName", buyerGiglStateName)
                 }
+                if (buyerGiglPickupMode.isNotBlank()) put("buyerGiglPickupMode", buyerGiglPickupMode)
             }
             // Same call path as everything else: wakes a sleeping server, retries only when nothing could have been created.
             val init = repository.callRenderBackend("/api/orders/initialize", method = "POST", bodyJson = payload)
