@@ -151,6 +151,14 @@ fun ProductUploadDialog(
     var shipViaGigLogistics by rememberSaveable { mutableStateOf(false) }
     var weightKgText by rememberSaveable { mutableStateOf("") }
     var weightError by remember { mutableStateOf<String?>(null) }
+    // A seller can only turn GIGL on for a listing once they have their OWN pickup station set
+    // (users/{uid}/private/profile.giglStationId) - otherwise every buyer who reaches checkout
+    // hits a hard "this seller has not set up a GIG Logistics pickup branch yet" dead end (see
+    // quoteGiglDelivery on the backend). Catching it here, at listing time, is much kinder than
+    // letting a real buyer discover it. The picker itself is the same shared dialog used on the
+    // Seller Dashboard and at buyer checkout (com.example.ui.components.GiglStationPickerDialog).
+    var giglStationError by remember { mutableStateOf<String?>(null) }
+    var showSellerGiglStationDialog by remember { mutableStateOf(false) }
 
     // Images State (captured from camera, picked from gallery, or debug presets)
     val capturedImageUris = remember { mutableStateListOf<String>() }
@@ -726,7 +734,7 @@ fun ProductUploadDialog(
                                     }
                                     Switch(
                                         checked = shipViaGigLogistics,
-                                        onCheckedChange = { shipViaGigLogistics = it; if (!it) weightError = null },
+                                        onCheckedChange = { shipViaGigLogistics = it; if (!it) { weightError = null; giglStationError = null } },
                                         colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = brand),
                                         modifier = Modifier.testTag("switch_gig_logistics")
                                     )
@@ -753,6 +761,26 @@ fun ProductUploadDialog(
                                         supportingText = { Text(weightError ?: "Packed weight, including box/wrapping - used to price the courier") },
                                         singleLine = true
                                     )
+                                    if (currentUser?.giglStationId.isNullOrBlank()) {
+                                        Spacer(Modifier.height(10.dp))
+                                        Surface(
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = Color(0xFFFEF2F2),
+                                            border = BorderStroke(1.dp, Color(0xFFFCA5A5)),
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Column(modifier = Modifier.padding(10.dp)) {
+                                                Text(
+                                                    giglStationError ?: "You haven't set your own GIG Logistics pickup station yet. Buyers won't be able to buy this item until you do.",
+                                                    color = Color(0xFFB91C1C), fontSize = 12.sp, lineHeight = 16.sp
+                                                )
+                                                Spacer(Modifier.height(6.dp))
+                                                TextButton(onClick = { showSellerGiglStationDialog = true }, contentPadding = PaddingValues(0.dp)) {
+                                                    Text("Set Pickup Station Now", color = brand, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                                }
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -859,6 +887,10 @@ fun ProductUploadDialog(
                                     weightError = "Enter the item's real weight in kg"
                                     hasError = true
                                 }
+                                if (shipViaGigLogistics && currentUser?.giglStationId.isNullOrBlank()) {
+                                    giglStationError = "Set your GIG Logistics pickup station before listing this item"
+                                    hasError = true
+                                }
                                 if (capturedImageUris.isEmpty()) {
                                     imageError = "Please take a photo with the camera or choose one from your gallery"
                                     hasError = true
@@ -878,6 +910,7 @@ fun ProductUploadDialog(
                                         variantError?.let { add("stock" to it) }
                                         deliveryError?.let { add("delivery" to it) }
                                         weightError?.let { add("delivery" to it) }
+                                        giglStationError?.let { add("delivery" to it) }
                                     }
                                     formIssues = issues
                                     issues.firstOrNull()?.let { (key, _) -> jumpToSection(key) }
@@ -986,6 +1019,40 @@ fun ProductUploadDialog(
             dismissButton = {
                 TextButton(onClick = { showCameraRationale = false }) {
                     Text("Cancel")
+                }
+            }
+        )
+    }
+
+    // Lets the seller set their GIG Logistics pickup station right here, the moment they notice
+    // it's missing above, instead of having to leave this dialog to find it on their Seller
+    // Dashboard. Saves to the same users/{uid}/private/profile fields that dashboard screen uses
+    // (see SellerDashboardScreen's own showEditGiglStationDialog for the original of this pattern);
+    // currentUser is sourced from a live Firestore listener upstream, so once this succeeds the
+    // warning above disappears on its own as soon as the updated profile comes back down.
+    if (showSellerGiglStationDialog) {
+        com.example.ui.components.GiglStationPickerDialog(
+            repository = repository,
+            title = "GIG Logistics Pickup Station",
+            description = "This is the GIG Logistics branch you will personally drop packages off at, or where their rider picks up from. It is used to price GIG Logistics delivery exactly for your GIGL-enabled listings.",
+            initialStationId = currentUser?.giglStationId.orEmpty(),
+            initialStateName = currentUser?.giglStateName.orEmpty(),
+            confirmLabel = "Save",
+            onDismiss = { showSellerGiglStationDialog = false },
+            onConfirm = { station, stateName ->
+                val current = currentUser ?: return@GiglStationPickerDialog
+                try {
+                    val updatedUser = current.copy(
+                        giglStationId = station.id,
+                        giglStationName = station.name,
+                        giglStateName = stateName
+                    )
+                    repository.updateCurrentUser(updatedUser)
+                    giglStationError = null
+                    Toast.makeText(context, "Pickup station saved!", Toast.LENGTH_SHORT).show()
+                    showSellerGiglStationDialog = false
+                } catch (e: Exception) {
+                    Toast.makeText(context, com.example.util.friendlyError(e, "Could not save your pickup station. Please try again."), Toast.LENGTH_SHORT).show()
                 }
             }
         )
