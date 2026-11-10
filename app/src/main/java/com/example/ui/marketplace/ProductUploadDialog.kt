@@ -362,7 +362,9 @@ fun ProductUploadDialog(
     val priceDone = (priceNgnText.trim().toDoubleOrNull() ?: 0.0) > 0.0
     val stockDone = if (variantsState.hasAnyChoice()) validateVariants(variantsState).first != null
         else stockText.trim().toIntOrNull()?.let { it >= 0 } == true
-    val deliveryDone = validateZoneRows(zoneRows).first != null
+    // A GIGL listing has nothing to fill in here at all (see the Delivery section's own comment
+    // for why) - the step is done the moment GIGL is on, regardless of the zone table underneath.
+    val deliveryDone = shipViaGigLogistics || validateZoneRows(zoneRows).first != null
 
     Dialog(
         onDismissRequest = onDismissRequest,
@@ -700,15 +702,19 @@ fun ProductUploadDialog(
                     // ---- Delivery ----
                     Column(verticalArrangement = Arrangement.spacedBy(14.dp), modifier = trackSection("delivery")) {
                         FormHeading("Delivery", required = true)
-                        DeliveryZonesEditor(rows = zoneRows, error = deliveryError, colors = fieldColors)
-                        // A GIGL-enabled listing has a real courier with live tracking, not a promise the
-                        // seller types in - showing/collecting this free-text field for it let the seller
-                        // write something ("1-2 business days") that had no connection to the actual GIGL
-                        // shipment at all, and silently saved the same generic "2-4 business days" fallback
-                        // underneath if left blank either way. Hidden for GIGL, unchanged for every other
-                        // listing (same reasoning as the weight field above) - see the matching change to
-                        // what actually gets saved, a few lines below where this product is built.
+                        // Both the zone-price table AND the free-text delivery-time field are the OLDER,
+                        // pre-GIGL system: the seller's own per-state price list and a typed promise. A
+                        // GIGL-enabled listing has a real courier whose price is quoted live (per order,
+                        // from the buyer's actual station/address - see quoteGiglDelivery's own comment in
+                        // index.js) and whose delivery time shows up as real tracking, not a number anyone
+                        // here can know in advance - so neither applies, and collecting/requiring them was
+                        // both pointless busywork for the seller and, for the zone table specifically, a
+                        // hard block on publishing if left empty (the earlier version of this screen still
+                        // demanded "choose the place for every delivery line" even with GIGL on). Hidden
+                        // for GIGL, unchanged for every other listing - see the matching change to what
+                        // actually gets validated/saved, a few lines below where this product is built.
                         if (!shipViaGigLogistics) {
+                            DeliveryZonesEditor(rows = zoneRows, error = deliveryError, colors = fieldColors)
                             OutlinedTextField(
                                 value = deliveryDaysText,
                                 onValueChange = { if (it.length <= 40) deliveryDaysText = it },
@@ -726,7 +732,7 @@ fun ProductUploadDialog(
                             }
                         } else {
                             Text(
-                                "Delivery time: shown live from GIG Logistics tracking once this item ships - no need to set one here.",
+                                "Delivery price and time: both handled live by GIG Logistics - priced for the buyer at checkout, then shown as real tracking once this item ships. Nothing to set here.",
                                 fontSize = 11.5.sp, lineHeight = 15.sp, color = com.example.ui.theme.ColorTheme.textSecondary
                             )
                         }
@@ -870,7 +876,15 @@ fun ProductUploadDialog(
 
                                 val price = priceNgnText.trim().toDoubleOrNull()
                                 var stock = stockText.trim().toIntOrNull()
-                                val (zones, zonesError) = validateZoneRows(zoneRows)
+                                val (zonesRaw, zonesErrorRaw) = validateZoneRows(zoneRows)
+                                // A GIGL listing's delivery price is quoted live by GIGL itself at checkout
+                                // (see the Delivery section's own comment above) - the seller's zone table is
+                                // moot, so it must never block publishing even left empty/incomplete. Falls
+                                // back to an empty map (never null) rather than discarding whatever the
+                                // seller may have entered before turning GIGL on - that data is simply
+                                // unused while GIGL stays on, not erased.
+                                val zones = if (shipViaGigLogistics) (zonesRaw ?: emptyMap()) else zonesRaw
+                                val zonesError = if (shipViaGigLogistics) null else zonesErrorRaw
                                 val (variants, variantsErr) = validateVariants(variantsState)
                                 val authUid = OwnershipUtils.resolveCurrentUid(currentUser)
                                 var hasError = false

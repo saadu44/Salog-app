@@ -1664,12 +1664,13 @@ fun AddEditProductDialog(
                             }
                         }
                     }
-                    item { DeliveryZonesEditor(rows = zoneRows, error = zoneError, colors = fieldColors) }
-                    // Same reasoning as ProductUploadDialog's matching field: a GIGL shipment has a real
-                    // courier with live tracking, not a promise the seller types in here, so this is
-                    // hidden (and overridden at save time below) whenever GIGL is on, same as the "new
-                    // listing" dialog.
+                    // Same reasoning as ProductUploadDialog's matching section: a GIGL shipment is priced
+                    // live by GIGL itself at checkout and tracked live once shipped, so neither the
+                    // seller's own zone-price table nor the free-text delivery-time field applies - both
+                    // are hidden (and overridden at save time below, including the zone table no longer
+                    // being allowed to block saving) whenever GIGL is on, same as the "new listing" dialog.
                     if (!shipViaGigLogistics) {
+                        item { DeliveryZonesEditor(rows = zoneRows, error = zoneError, colors = fieldColors) }
                         item {
                             OutlinedTextField(
                                 value = deliveryDays,
@@ -1684,7 +1685,7 @@ fun AddEditProductDialog(
                     } else {
                         item {
                             Text(
-                                "Delivery time: shown live from GIG Logistics tracking once this item ships - no need to set one here.",
+                                "Delivery price and time: both handled live by GIG Logistics - priced for the buyer at checkout, then shown as real tracking once this item ships. Nothing to set here.",
                                 fontSize = 11.5.sp, lineHeight = 15.sp, color = SalogTextSecondary
                             )
                         }
@@ -1823,7 +1824,14 @@ fun AddEditProductDialog(
                     onClick = {
                         val price = priceNgnText.trim().toDoubleOrNull()
                         var stock = stockText.trim().toIntOrNull()
-                        val (zones, zonesErr) = validateZoneRows(zoneRows)
+                        val (zonesRaw, zonesErrRaw) = validateZoneRows(zoneRows)
+                        // A GIGL listing's delivery price is quoted live by GIGL itself at checkout (see
+                        // the Delivery section's own comment above) - the seller's zone table is moot, so
+                        // it must never block saving even left empty/incomplete. Falls back to an empty
+                        // map (never null) rather than discarding whatever the seller may have entered
+                        // before turning GIGL on - that data is simply unused while GIGL stays on.
+                        val zones = if (shipViaGigLogistics) (zonesRaw ?: emptyMap()) else zonesRaw
+                        val zonesErr = if (shipViaGigLogistics) null else zonesErrRaw
                         val (variants, variantsErr) = validateVariants(variantsState)
 
                         if (title.isBlank()) {
