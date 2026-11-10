@@ -271,14 +271,23 @@ function extractQuotedPrice(outer) {
 async function giglQuoteDeliveryPrice({ senderStationId, receiverStationId, senderLocation, receiverLocation, senderAddress, receiverAddress, weightKg, valueNgn, description }) {
   const vehicleType = GIGL_VEHICLE_TYPE.BIKE; // small marketplace parcels; see weightKg on Product
   const pickUpOptions = GIGL_PICKUP_OPTIONS.SERVICE_CENTRE;
+  // Station IDs come from GIGL's own station list as real JSON numbers (see normalizeStation), but
+  // every OTHER caller (Firestore, the Android app, req.body) only ever has them as strings - GIGL
+  // station pickers store/send StationId as a String throughout the app. Coerced to Number() here,
+  // once, for every caller, rather than trusting each call site to remember - a string in a numeric
+  // GIGL field is exactly the kind of untested-shape mistake this whole file has been chasing.
+  const senderId = Number(senderStationId), receiverId = Number(receiverStationId);
+  if (!Number.isFinite(senderId) || !Number.isFinite(receiverId)) {
+    return { ok: false, priceNgn: null, vehicleType, pickUpOptions, message: 'Invalid GIG Logistics station id.' };
+  }
   // Confirmed live (see comment above): GIGL's station list has no coordinate fields at all, and
   // GIGL's own validator raised no objection to this placeholder, so there is no real value to
   // send here yet - this is schema-filler, not a real geo-point. *Address (below) is what makes
   // the 0/0 placeholder acceptable to GIGL.
   const DUMMY_LOCATION = { Latitude: 0, Longitude: 0 };
   const payload = {
-    SenderStationId: senderStationId,
-    ReceiverStationId: receiverStationId,
+    SenderStationId: senderId,
+    ReceiverStationId: receiverId,
     SenderLocation: senderLocation && typeof senderLocation === 'object' ? senderLocation : DUMMY_LOCATION,
     ReceiverLocation: receiverLocation && typeof receiverLocation === 'object' ? receiverLocation : DUMMY_LOCATION,
     SenderAddress: String(senderAddress || ''),

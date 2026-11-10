@@ -823,6 +823,56 @@ function parseDeliveryZones(raw) {
   } catch (e) { return null; }
 }
 
+// ---- GIG Logistics delivery pricing: ONE live quote, shared by both checkout routes below ----
+// When a product has shipViaGigLogistics on, GIGL fully REPLACES the seller's flat/zone delivery
+// fee for that order - the buyer pays GIGL's real live cost directly (no Salog markup, Salog never
+// loses money), so deliveryFeeNgn/deliveryZonesJson on the product are simply unused in this case,
+// not blended with the GIGL price.
+//
+// Reads the seller's own chosen GIGL branch from users/{sellerId}/private/profile - the FIRST time
+// this backend reads that subcollection (until now only the owning client read it; bank-withdrawal
+// fields already live there the same way). sellerId/weightKg/valueNgn/itemName all come from data
+// already trusted server-side (the product doc, computed subtotal) - never from the client - so
+// only the buyer's already-validated station (buyerGiglStationId/Name/StateName, checked by the
+// caller before this is called) crosses the trust boundary, exactly like every other buyer input
+// here.
+//
+// Returns {ok:false, message} on ANY failure - no seller station set, GIGL unreachable, no price
+// found in the response. Callers MUST treat that as a hard stop (fail the whole checkout, no
+// order, no payment) and must NEVER fall back to a manual/flat fee or a price of 0: silently
+// charging the wrong delivery price is real money for a real buyer, or a real loss for Salog if
+// Salog ever has to cover the gap. This mirrors giglQuoteDeliveryPrice()'s own fail-loudly
+// discipline in gigl.js.
+async function quoteGiglDelivery(sellerId, buyerGiglStationId, buyerGiglStationName, buyerGiglStateName, totalWeightKg, totalValueNgn, itemName) {
+  const privSnap = await db.doc(`users/${sellerId}/private/profile`).get();
+  const priv = privSnap.exists ? privSnap.data() : {};
+  const sellerGiglStationId = clip(priv.giglStationId, 40);
+  const sellerGiglStationName = clip(priv.giglStationName, 100);
+  const sellerGiglStateName = clip(priv.giglStateName, 60);
+  if (!sellerGiglStationId) {
+    // The seller's own misconfiguration (see the known gap noted on Product.shipViaGigLogistics) -
+    // a 400, not a 502: retrying this exact request will never succeed, only the seller fixing
+    // their profile would.
+    return { ok: false, status: 400, message: 'This seller has not set up a GIG Logistics pickup branch yet, so this item cannot be bought right now.' };
+  }
+  const q = await gigl.giglQuoteDeliveryPrice({
+    senderStationId: sellerGiglStationId, receiverStationId: buyerGiglStationId,
+    senderAddress: `${sellerGiglStationName}, ${sellerGiglStateName}, Nigeria`,
+    receiverAddress: `${buyerGiglStationName}, ${buyerGiglStateName}, Nigeria`,
+    weightKg: totalWeightKg, valueNgn: totalValueNgn, description: itemName,
+  });
+  if (!q.ok) {
+    // An upstream GIGL/network problem - 502, same convention as the Paystack-init failure below -
+    // worth a retry shortly.
+    return { ok: false, status: 502, message: 'Could not get a GIG Logistics delivery price right now (' + q.message + '). Please try again shortly.' };
+  }
+  return {
+    ok: true, deliveryFeeNgn: q.priceNgn,
+    sellerGiglStationId, sellerGiglStationName, sellerGiglStateName,
+    giglVehicleType: q.vehicleType, giglPickUpOptions: q.pickUpOptions,
+  };
+}
+
 // ---------------------------------------------------------------
 // VARIANTS (Size, Color, etc). product.variantsJson = {"attrs":[{"name":"Size","values":["S","M"]},
 // {"name":"Color","values":["Ja","Blue"]}],"stock":{"Size: S, Color: Ja":5,...}}. The stock map's
@@ -992,12 +1042,26 @@ app.post('/api/orders/initialize', strictLimit, blockDuringMaintenance, auth, as
   if (offer) { unitPriceKobo = Math.round(offer.price * 100); offerPath = offer.path; }
   const subtotalKobo = unitPriceKobo * qty;
   let deliveryFeeNgn = Number(p.deliveryFeeNgn) || 0;
-  const zones = parseDeliveryZones(p.deliveryZonesJson);
-  if (zones) {
-    if (!NG_STATES.includes(deliveryState)) return fail(res, 400, 'Please choose a delivery address in a Nigerian state.');
-    const zoneFee = zones[deliveryState] !== undefined ? zones[deliveryState] : zones['*'];
-    if (zoneFee === undefined) return fail(res, 400, 'The seller does not deliver to ' + deliveryState + '.');
-    deliveryFeeNgn = zoneFee;
+  // GIGL fully replaces the flat/zone fee for this listing - see quoteGiglDelivery()'s own comment.
+  let sellerGiglStationId = '', sellerGiglStationName = '', sellerGiglStateName = '';
+  let giglVehicleType = null, giglPickUpOptions = null;
+  if (needsGigl) {
+    const gq = await quoteGiglDelivery(
+      p.sellerId, buyerGiglStationId, buyerGiglStationName, buyerGiglStateName,
+      (Number(p.weightKg) || 1) * qty, subtotalKobo / 100, p.title
+    );
+    if (!gq.ok) return fail(res, gq.status, gq.message);
+    deliveryFeeNgn = gq.deliveryFeeNgn;
+    sellerGiglStationId = gq.sellerGiglStationId; sellerGiglStationName = gq.sellerGiglStationName; sellerGiglStateName = gq.sellerGiglStateName;
+    giglVehicleType = gq.giglVehicleType; giglPickUpOptions = gq.giglPickUpOptions;
+  } else {
+    const zones = parseDeliveryZones(p.deliveryZonesJson);
+    if (zones) {
+      if (!NG_STATES.includes(deliveryState)) return fail(res, 400, 'Please choose a delivery address in a Nigerian state.');
+      const zoneFee = zones[deliveryState] !== undefined ? zones[deliveryState] : zones['*'];
+      if (zoneFee === undefined) return fail(res, 400, 'The seller does not deliver to ' + deliveryState + '.');
+      deliveryFeeNgn = zoneFee;
+    }
   }
   const deliveryKobo = Math.min(Math.max(0, Math.round(deliveryFeeNgn * 100)), 500_000_00);
   const cfg = await getSettings();
@@ -1028,6 +1092,10 @@ app.post('/api/orders/initialize', strictLimit, blockDuringMaintenance, auth, as
     quantity: qty, deliveryAddress, deliveryState, offerPath,
     unitPriceKobo, subtotalKobo, deliveryKobo, escrowKobo, totalKobo,
     shipViaGigLogistics: needsGigl, buyerGiglStationId, buyerGiglStationName, buyerGiglStateName,
+    // Seller's station + the EXACT vehicleType/pickUpOptions this quote used - task D (real
+    // shipment creation) must replay these same two values at capture time or GIGL's price will
+    // not match this quote (see giglQuoteDeliveryPrice's own comment in gigl.js).
+    sellerGiglStationId, sellerGiglStationName, sellerGiglStateName, giglVehicleType, giglPickUpOptions,
     status: 'INITIATED', createdAt: nowMs(),
   });
   // Client opens Paystack Inline with access_code ONLY (the amount is locked server-side)
@@ -1077,15 +1145,12 @@ app.post('/api/orders/cart-initialize', strictLimit, blockDuringMaintenance, aut
     const offer = qty === 1 ? await findAcceptedOffer(req.uid, productId, p) : null;
     if (offer) { unitPriceKobo = Math.round(offer.price * 100); offerPath = offer.path; }
     const subtotalKobo = unitPriceKobo * qty;
-    let deliveryFeeNgn = Number(p.deliveryFeeNgn) || 0;
-    const zones = parseDeliveryZones(p.deliveryZonesJson);
-    if (zones) {
-      if (!NG_STATES.includes(deliveryState)) return fail(res, 400, 'Please choose a delivery address in a Nigerian state.');
-      const zoneFee = zones[deliveryState] !== undefined ? zones[deliveryState] : zones['*'];
-      if (zoneFee === undefined) return fail(res, 400, `${name} does not deliver to ${deliveryState}.`);
-      deliveryFeeNgn = zoneFee;
-    }
-    const deliveryKobo = Math.min(Math.max(0, Math.round(deliveryFeeNgn * 100)), 500_000_00);
+    // Delivery pricing happens in a second pass below, once we know whether the WHOLE cart ships
+    // as one GIGL parcel (see needsGigl below) - a line's own deliveryFeeNgn/deliveryZonesJson
+    // only matter when it doesn't, and computing them here (before we know that) risks wrongly
+    // rejecting the checkout over a non-GIGL line's zones when the order is about to travel by
+    // GIGL anyway. _raw*/name are only needed for that second pass, then stripped before the order
+    // is written - see the pending_checkouts write below.
     // Same colour-specific photo preference as single-item checkout above - see imageForVariant.
     const firstImage = clip(String(p.imageUrlsJson || '').split(',')[0], 2000);
     const defaultImage = /^https?:\/\//i.test(firstImage) ? firstImage : '';
@@ -1094,8 +1159,10 @@ app.post('/api/orders/cart-initialize', strictLimit, blockDuringMaintenance, aut
       productId, productTitle: clip(p.title, 200), productImage, quantity: qty, variant,
       sellerId: p.sellerId, sellerName: clip(p.isPageShop ? (p.pageName || p.sellerName) : p.sellerName, 100),
       isPageShop: p.isPageShop === true, pageId: p.pageId || null, pageName: p.pageName || null,
-      unitPriceKobo, subtotalKobo, deliveryKobo, offerPath,
+      unitPriceKobo, subtotalKobo, deliveryKobo: 0, offerPath,
       shipViaGigLogistics: p.shipViaGigLogistics === true,
+      weightKg: Number(p.weightKg) || 1,
+      _rawDeliveryFeeNgn: Number(p.deliveryFeeNgn) || 0, _rawDeliveryZonesJson: p.deliveryZonesJson, _rawName: name,
     });
   }
   if (new Set(lines.map((l) => l.sellerId)).size > 1)
@@ -1111,6 +1178,44 @@ app.post('/api/orders/cart-initialize', strictLimit, blockDuringMaintenance, aut
   const sellerSnap = await db.doc(`users/${lines[0].sellerId}`).get();
   if (sellerSnap.exists && sellerSnap.data().sellingDisabled === true) return fail(res, 400, 'This seller is not accepting new orders right now.');
   const subtotalKobo = lines.reduce((s, l) => s + l.subtotalKobo, 0);
+
+  // Delivery pricing, second pass - either ONE combined GIGL quote for the whole parcel (GIGL fully
+  // replaces every line's own flat/zone fee - see quoteGiglDelivery()'s comment, even for a line
+  // that individually has shipViaGigLogistics off, since the whole cart ships together), or each
+  // line's own flat/zone fee exactly as before. The combined GIGL fee is split across lines
+  // proportional to subtotal share, same idiom as the escrow split below, purely so each line still
+  // carries a sensible deliveryKobo for display and for a later partial refund if the seller can't
+  // fulfil every item (see the existing per-line refund math elsewhere in this file) - GIGL itself
+  // only ever sees ONE shipment, this split is Salog's own bookkeeping.
+  let sellerGiglStationId = '', sellerGiglStationName = '', sellerGiglStateName = '';
+  let giglVehicleType = null, giglPickUpOptions = null;
+  if (needsGigl) {
+    const totalWeightKg = lines.reduce((s, l) => s + l.weightKg * l.quantity, 0);
+    const itemName = lines.map((l) => l.productTitle).join(', ').slice(0, 100);
+    const gq = await quoteGiglDelivery(lines[0].sellerId, buyerGiglStationId, buyerGiglStationName, buyerGiglStateName, totalWeightKg, subtotalKobo / 100, itemName);
+    if (!gq.ok) return fail(res, gq.status, gq.message);
+    sellerGiglStationId = gq.sellerGiglStationId; sellerGiglStationName = gq.sellerGiglStationName; sellerGiglStateName = gq.sellerGiglStateName;
+    giglVehicleType = gq.giglVehicleType; giglPickUpOptions = gq.giglPickUpOptions;
+    const combinedDeliveryKobo = Math.min(Math.max(0, Math.round(gq.deliveryFeeNgn * 100)), 500_000_00);
+    let left = combinedDeliveryKobo;
+    lines.forEach((l, i) => {
+      l.deliveryKobo = i === lines.length - 1 ? left : (subtotalKobo > 0 ? Math.round(combinedDeliveryKobo * l.subtotalKobo / subtotalKobo) : 0);
+      left -= l.deliveryKobo;
+    });
+  } else {
+    for (const l of lines) {
+      let deliveryFeeNgn = l._rawDeliveryFeeNgn;
+      const zones = parseDeliveryZones(l._rawDeliveryZonesJson);
+      if (zones) {
+        if (!NG_STATES.includes(deliveryState)) return fail(res, 400, 'Please choose a delivery address in a Nigerian state.');
+        const zoneFee = zones[deliveryState] !== undefined ? zones[deliveryState] : zones['*'];
+        if (zoneFee === undefined) return fail(res, 400, `${l._rawName} does not deliver to ${deliveryState}.`);
+        deliveryFeeNgn = zoneFee;
+      }
+      l.deliveryKobo = Math.min(Math.max(0, Math.round(deliveryFeeNgn * 100)), 500_000_00);
+    }
+  }
+  lines.forEach((l) => { delete l._rawDeliveryFeeNgn; delete l._rawDeliveryZonesJson; delete l._rawName; });
   const deliveryKobo = lines.reduce((s, l) => s + l.deliveryKobo, 0);
   const cfg = await getSettings();
   if (subtotalKobo < Math.round(cfg.minOrderNgn * 100)) return fail(res, 400, 'Order too small: the minimum order is ₦' + cfg.minOrderNgn.toLocaleString('en-NG'));
@@ -1139,6 +1244,7 @@ app.post('/api/orders/cart-initialize', strictLimit, blockDuringMaintenance, aut
     deliveryAddress, deliveryState, isCart: true, items: lines,
     subtotalKobo, deliveryKobo, escrowKobo, totalKobo,
     shipViaGigLogistics: needsGigl, buyerGiglStationId, buyerGiglStationName, buyerGiglStateName,
+    sellerGiglStationId, sellerGiglStationName, sellerGiglStateName, giglVehicleType, giglPickUpOptions,
     status: 'INITIATED', createdAt: nowMs(),
   });
   res.json({ reference, accessCode: init.json.data.access_code, totalKobo });
@@ -3501,12 +3607,81 @@ app.get('/api/admin/gigl-check', adminLimit, adminAuth, async (req, res) => {
 // shape (see gigl.normalizeStation) so the app never depends on GIGL's own field names directly.
 // Any signed-in user can call this - nothing in it is sensitive, it's GIGL's own public branch
 // list - used by the seller's "pick your pickup branch" setting and the buyer's delivery-branch
-// picker at checkout (both still to come).
+// picker at checkout.
 app.get('/api/gigl/stations', feedLimit, auth, async (req, res) => {
   const r = await gigl.giglGetStations();
   if (!r.ok || !Array.isArray(r.data)) return fail(res, 502, 'Could not reach GIG Logistics right now');
   const stations = r.data.map(gigl.normalizeStation).filter((s) => s.id && s.name);
   res.json({ stations });
+});
+
+// Read-only PREVIEW of the GIGL delivery price for ONE product, shown to the buyer right after
+// they pick their delivery branch, BEFORE they commit to paying - uses the exact same
+// quoteGiglDelivery() helper /api/orders/initialize calls moments later when they actually pay, so
+// what the buyer sees here should normally match what they're charged. It can still differ if
+// GIGL's own live price moves between this call and the real one - the existing "price has
+// changed, please confirm again" check at checkout time is still the final authority; this is
+// purely a preview. Creates nothing - no pending_checkouts doc, no other side effects.
+app.post('/api/gigl/quote', feedLimit, auth, async (req, res) => {
+  const productId = req.body.productId;
+  const qty = Math.max(1, Math.min(100, Number(req.body.quantity) || 1));
+  if (typeof productId !== 'string' || !productId) return fail(res, 400, 'bad input');
+  const buyerGiglStationId = clip(req.body.buyerGiglStationId, 40);
+  const buyerGiglStationName = clip(req.body.buyerGiglStationName, 100);
+  const buyerGiglStateName = clip(req.body.buyerGiglStateName, 60);
+  if (!buyerGiglStationId) return fail(res, 400, 'Please choose your GIG Logistics delivery branch.');
+
+  const pSnap = await db.doc(`products/${productId}`).get();
+  if (!pSnap.exists) return fail(res, 404, 'product not found');
+  const p = pSnap.data();
+  if (p.shipViaGigLogistics !== true) return fail(res, 400, 'This item does not ship via GIG Logistics.');
+  if (typeof p.priceNgn !== 'number' || !(p.priceNgn > 0)) return fail(res, 400, 'product has no valid price');
+
+  const gq = await quoteGiglDelivery(
+    p.sellerId, buyerGiglStationId, buyerGiglStationName, buyerGiglStateName,
+    (Number(p.weightKg) || 1) * qty, p.priceNgn * qty, p.title
+  );
+  if (!gq.ok) return fail(res, gq.status, gq.message);
+  res.json({ deliveryFeeNgn: gq.deliveryFeeNgn });
+});
+
+// Same PREVIEW idea as /api/gigl/quote above, but for a whole cart - one combined GIGL shipment,
+// the same "ships together" rule as /api/orders/cart-initialize (see its own comment). Creates
+// nothing. Deliberately lighter-weight than cart-initialize's own item loop (no isActive/stock/
+// variant/pageRole checks) - those only matter at the moment of actually committing to buy, not
+// for a non-binding price preview.
+app.post('/api/gigl/cart-quote', feedLimit, auth, async (req, res) => {
+  const raw = Array.isArray(req.body.items) ? req.body.items.slice(0, MAX_CART_ITEMS) : [];
+  if (!raw.length) return fail(res, 400, 'Your cart is empty.');
+  const buyerGiglStationId = clip(req.body.buyerGiglStationId, 40);
+  const buyerGiglStationName = clip(req.body.buyerGiglStationName, 100);
+  const buyerGiglStateName = clip(req.body.buyerGiglStateName, 60);
+  if (!buyerGiglStationId) return fail(res, 400, 'Please choose your GIG Logistics delivery branch.');
+
+  let sellerId = null, totalWeightKg = 0, totalValueNgn = 0;
+  const titles = [];
+  for (const it of raw) {
+    const productId = it && it.productId;
+    const qty = Math.max(1, Math.min(100, Number(it && it.quantity) || 1));
+    if (typeof productId !== 'string' || !productId) return fail(res, 400, 'bad item in cart');
+    const pSnap = await db.doc(`products/${productId}`).get();
+    if (!pSnap.exists) return fail(res, 404, 'An item in your cart is no longer available.');
+    const p = pSnap.data();
+    if (typeof p.priceNgn !== 'number' || !(p.priceNgn > 0)) return fail(res, 400, `${clip(p.title, 60) || 'An item'} has no valid price.`);
+    if (sellerId === null) sellerId = p.sellerId;
+    else if (sellerId !== p.sellerId) return fail(res, 400, 'All items in one order must be from the same seller.');
+    totalWeightKg += (Number(p.weightKg) || 1) * qty;
+    totalValueNgn += p.priceNgn * qty;
+    titles.push(p.title);
+  }
+  if (!sellerId) return fail(res, 400, 'Your cart is empty.');
+
+  const gq = await quoteGiglDelivery(
+    sellerId, buyerGiglStationId, buyerGiglStationName, buyerGiglStateName,
+    totalWeightKg, totalValueNgn, titles.join(', ').slice(0, 100)
+  );
+  if (!gq.ok) return fail(res, gq.status, gq.message);
+  res.json({ deliveryFeeNgn: gq.deliveryFeeNgn });
 });
 
 // Dispute list and one dispute with its full conversation (read through the server: no database rules needed).
