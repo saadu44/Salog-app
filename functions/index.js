@@ -2876,7 +2876,14 @@ app.get('/api/orders/:id/track', trackReadLimit, auth, async (req, res) => {
     console.error('track: giglTrackShipment failed for order', req.params.id, 'waybill', o.trackingNumber, r.message);
     return fail(res, 502, 'Could not reach GIG Logistics for tracking right now. Please try again shortly.');
   }
-  const scans = r.shipment.scans; // oldest-first, same order GIGL gives them
+  const raw = r.shipment.scans; // oldest-first, same order GIGL gives them
+  // GIGL (their test/staging environment especially - confirmed 2026-11-11 that Salog is still on
+  // staging, not live, per their own onboarding email) can hand back the exact same scan (same
+  // label, same timestamp) twice in a row. Showing that twice in the timeline looks like a glitch
+  // to a buyer/seller, so only a true BACK-TO-BACK duplicate is collapsed here - a status that
+  // genuinely repeats later at a DIFFERENT time (e.g. "In Transit" pinged twice in one day) still
+  // shows every time, since that is real information, not a repeat of the same event.
+  const scans = raw.filter((s, i) => i === 0 || s.label !== raw[i - 1].label || s.dateTimeMs !== raw[i - 1].dateTimeMs);
   res.json({
     ok: true,
     waybill: r.shipment.waybill,
