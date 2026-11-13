@@ -10,6 +10,7 @@ import com.example.services.OrderNotificationEvent
 import com.example.services.OrderRealtimeManager
 import com.example.util.CurrencyUtils
 import com.example.util.OwnershipUtils
+import com.google.firebase.auth.EmailAuthProvider
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
@@ -275,6 +276,31 @@ class SalogRepository(context: Context) {
         }
         @Suppress("UNREACHABLE_CODE")
         Result.failure(IllegalStateException("unreachable"))
+    }
+
+    /** Re-proves the signed-in person's password with Firebase itself (the password is never sent to
+     *  our own server) right before a sensitive, irreversible action - today only account deletion.
+     *  Firebase's reauthenticate() records a fresh auth_time; forcing a token refresh right after
+     *  makes the very next callRenderBackend() call (which reads the SDK's own cached token) actually
+     *  carry that fresh auth_time, which /api/account/delete now requires to be recent. Found by a
+     *  security audit asking what stops a stolen/unlocked phone from deleting the real owner's
+     *  account - a thief would also need the account's password, not just the open app, to get past
+     *  this. */
+    suspend fun reauthenticateWithPassword(password: String): Result<Unit> = withContext(Dispatchers.IO) {
+        try {
+            val user = FirebaseAuth.getInstance().currentUser
+                ?: return@withContext Result.failure(IllegalStateException("Session expired. Please sign in again."))
+            val email = user.email
+                ?: return@withContext Result.failure(IllegalStateException("This account has no password to confirm with."))
+            val credential = EmailAuthProvider.getCredential(email, password)
+            awaitOrTimeout(user.reauthenticate(credential))
+            awaitOrTimeout(user.getIdToken(true))
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(IllegalStateException(com.example.util.friendlyError(e, "Incorrect password. Please try again.")))
+        }
     }
 
     private suspend fun <T> awaitOrTimeout(task: Task<T>, timeoutMs: Long = 20_000L): T =

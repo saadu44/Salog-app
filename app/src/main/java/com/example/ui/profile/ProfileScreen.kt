@@ -123,6 +123,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -1242,21 +1243,53 @@ private fun ProfileAccountDialogs(
 
     if (showDeleteAccountDialog) {
         var deletingAccount by remember { mutableStateOf(false) }
+        var deletePassword by remember { mutableStateOf("") }
+        var deletePasswordError by remember { mutableStateOf<String?>(null) }
         AlertDialog(
             onDismissRequest = { if (!deletingAccount) onDismissDeleteAccount() },
             title = { Text("Delete your account?", fontWeight = FontWeight.Bold) },
             text = {
-                Text(
-                    "This permanently removes your profile, posts and listings. Order and payment records are kept as required by law. " +
-                        "You cannot delete the account while you have an open order or money in your wallet."
-                )
+                Column {
+                    Text(
+                        "This permanently removes your profile, posts and listings. Order and payment records are kept as required by law. " +
+                            "You cannot delete the account while you have an open order or money in your wallet."
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    Text(
+                        "Enter your password to confirm - this protects your account if your phone is ever lost or left unlocked.",
+                        fontSize = 13.sp,
+                        color = ColorTheme.textSecondary
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = deletePassword,
+                        onValueChange = { deletePassword = it; deletePasswordError = null },
+                        label = { Text("Password") },
+                        singleLine = true,
+                        enabled = !deletingAccount,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        isError = deletePasswordError != null,
+                        supportingText = {
+                            if (deletePasswordError != null) Text(deletePasswordError!!, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
             },
             confirmButton = {
                 TextButton(
-                    enabled = !deletingAccount,
+                    enabled = !deletingAccount && deletePassword.isNotBlank(),
                     onClick = {
                         deletingAccount = true
+                        deletePasswordError = null
                         coroutineScope.launch {
+                            val reauth = repository.reauthenticateWithPassword(deletePassword)
+                            if (reauth.isFailure) {
+                                deletingAccount = false
+                                deletePasswordError = reauth.exceptionOrNull()?.message?.takeIf { it.isNotBlank() } ?: "Incorrect password. Please try again."
+                                return@launch
+                            }
                             val r = repository.callRenderBackend("/api/account/delete", "POST", org.json.JSONObject())
                             deletingAccount = false
                             if (r.isSuccess) {

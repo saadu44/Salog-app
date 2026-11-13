@@ -5621,6 +5621,15 @@ async function deleteWhere(query) {
 app.post('/api/account/delete', deleteAccountLimit, auth, async (req, res) => {
   try {
     const uid = req.uid;
+    // Deleting an account is irreversible, so it requires a RECENT sign-in, not just any still-valid
+    // token - the Android app makes the person re-enter their password (Firebase reauthenticate(),
+    // never sent to us) right before calling this, which refreshes auth_time; a token whose auth_time
+    // is old came from a session that was already open before this request, which a stolen/unlocked
+    // phone could also have used. Found by a security audit. auth_time is in SECONDS (JWT
+    // convention) - everything else here is milliseconds.
+    const authTimeMs = Number(req.claims && req.claims.auth_time) * 1000;
+    if (!Number.isFinite(authTimeMs) || nowMs() - authTimeMs > 10 * MIN)
+      return fail(res, 401, 'For your safety, please re-enter your password to delete your account, then try again.');
     // 1. Money safety: nothing may be in flight, and the wallet must be empty.
     const [asBuyer, asSeller] = await Promise.all([
       db.collection('orders').where('buyerId', '==', uid).get(),
