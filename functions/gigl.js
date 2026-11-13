@@ -268,7 +268,24 @@ function extractQuotedPrice(outer) {
 //      rule, not just one field. Built as "{StationName}, {StateName}, Nigeria" - the only address
 //      Salog actually has for a GIGL branch (no street-level address exists anywhere in the
 //      station list - see the admin check's "Fields:" line).
-async function giglQuoteDeliveryPrice({ senderStationId, receiverStationId, senderLocation, receiverLocation, senderAddress, receiverAddress, weightKg, valueNgn, description }) {
+// Returns the ShipmentItems fields that describe a package's physical size: real dimensions
+// (and IsVolumetric:true) when the caller actually has all three, in cm - otherwise exactly
+// today's weight-only shape (IsVolumetric:false, no Length/Height/Width keys added at all), so
+// every existing caller that never passes these - which is still every caller except the new
+// optional "pick a standard box size" product feature - is completely unaffected. Shared by the
+// price quote and the real shipment capture below so both always agree on this: the real capture
+// must replay exactly what was quoted, same discipline as every other quoted field (see
+// quoteGiglDelivery's own comment in index.js on why vehicleType/pickUpOptions are snapshotted
+// for the same reason).
+function volumetricFields(lengthCm, heightCm, widthCm) {
+  const nums = [lengthCm, heightCm, widthCm];
+  if (nums.every((n) => typeof n === 'number' && Number.isFinite(n) && n > 0)) {
+    return { IsVolumetric: true, Length: lengthCm, Height: heightCm, Width: widthCm };
+  }
+  return { IsVolumetric: false };
+}
+
+async function giglQuoteDeliveryPrice({ senderStationId, receiverStationId, senderLocation, receiverLocation, senderAddress, receiverAddress, weightKg, valueNgn, description, packageLengthCm, packageHeightCm, packageWidthCm }) {
   const vehicleType = GIGL_VEHICLE_TYPE.BIKE; // small marketplace parcels; see weightKg on Product
   // Station IDs come from GIGL's own station list as real JSON numbers (see normalizeStation), but
   // every OTHER caller (Firestore, the Android app, req.body) only ever has them as strings - GIGL
@@ -324,7 +341,9 @@ async function giglQuoteDeliveryPrice({ senderStationId, receiverStationId, send
       Description: String(description || 'Marketplace item').slice(0, 200),
       Quantity: 1,
       ShipmentType: GIGL_SHIPMENT_TYPE.REGULAR,
-      IsVolumetric: false, // see comment above - Salog only has actual weight, never dimensions
+      // IsVolumetric:false (plain weight) unless a real chosen box size was passed in - see
+      // volumetricFields() above.
+      ...volumetricFields(packageLengthCm, packageHeightCm, packageWidthCm),
     }],
   };
   // StationId fields are only sent at all for a side that actually has one - omitted entirely (not
@@ -378,9 +397,12 @@ async function giglCreateShipment(payload) {
 //     marketplace, so always false) }
 //   ShipmentItems: [{ Description, Quantity (>=1), ShipmentType (enum, allowed [0,1,4] here -
 //     NOTE wider than /price/v3's own [0,1] - still sends REGULAR=1, same reasoning as the
-//     quote), ItemName, Value, Weight, IsVolumetric (false - Salog only ever has actual weight,
-//     never dimensions, same as the quote) }] - one entry for the whole order/shipment, same
-//     "everything ships together" principle already used for a cart quote.
+//     quote), ItemName, Value, Weight, IsVolumetric (false - plain weight - unless a real chosen
+//     box size is given, same volumetricFields() helper and same optional packageLengthCm/
+//     packageHeightCm/packageWidthCm params as the quote above - whatever was quoted must be
+//     replayed here exactly, so a listing's "pick a standard box size" choice prices and ships
+//     consistently) }] - one entry for the whole order/shipment, same "everything ships
+//     together" principle already used for a cart quote.
 // Notably ABSENT from this endpoint (unlike /price/v3): no PickUpOptions field at all - whether a
 // side is a branch or a home address is expressed purely by including/omitting that side's
 // StationId. Also absent: CompanyType/CustomerType (seen only in Get PreShipment Mobile Details'
@@ -403,6 +425,7 @@ async function giglCaptureShipment({
   senderStationId, senderName, senderPhone, senderAddress, senderLocality,
   receiverStationId, receiverName, receiverPhone, receiverAddress,
   weightKg, valueNgn, description, vehicleType,
+  packageLengthCm, packageHeightCm, packageWidthCm,
 }) {
   let senderId = null;
   if (senderStationId !== null && senderStationId !== undefined && senderStationId !== '') {
@@ -442,9 +465,11 @@ async function giglCaptureShipment({
       ItemName: String(description || 'Marketplace item').slice(0, 100),
       Quantity: 1,
       ShipmentType: GIGL_SHIPMENT_TYPE.REGULAR,
-      IsVolumetric: false,
       Weight: weightKg,
       Value: valueNgn,
+      // Same volumetricFields() helper as giglQuoteDeliveryPrice above - IsVolumetric:false
+      // (plain weight) unless a real chosen box size was passed in.
+      ...volumetricFields(packageLengthCm, packageHeightCm, packageWidthCm),
     }],
   };
   const r = await giglCreateShipment(payload);

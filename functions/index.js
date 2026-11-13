@@ -423,6 +423,10 @@ async function onChargeSuccess(data) {
         sellerGiglHomeAddressJson: c.sellerGiglHomeAddressJson || '',
         giglVehicleType: c.giglVehicleType ?? null, giglPickUpOptions: c.giglPickUpOptions ?? null,
         giglTotalWeightKg: c.giglTotalWeightKg || 0,
+        // Same snapshot-and-replay reasoning, for a seller's optional chosen box size (see
+        // useBoxDims in cart-initialize) - null for every order that didn't use one, exactly like
+        // every GIGL field above when its mode doesn't apply.
+        giglPackageLengthCm: c.giglPackageLengthCm ?? null, giglPackageHeightCm: c.giglPackageHeightCm ?? null, giglPackageWidthCm: c.giglPackageWidthCm ?? null,
         paystackReference: ref,
         paymentMethod: channel === 'card' ? 'CARD' : 'BANK_TRANSFER',
         status: 'PAID_PENDING_ACCEPTANCE', escrowStatus: 'LOCKED',
@@ -491,6 +495,10 @@ async function onChargeSuccess(data) {
       sellerGiglHomeAddressJson: c.sellerGiglHomeAddressJson || '',
       giglVehicleType: c.giglVehicleType ?? null, giglPickUpOptions: c.giglPickUpOptions ?? null,
       giglTotalWeightKg: c.giglTotalWeightKg || 0,
+      // Same snapshot-and-replay reasoning, for a seller's optional chosen box size (see
+      // useBoxDims in /api/orders/initialize) - null for every order that didn't use one, exactly
+      // like every GIGL field above when its mode doesn't apply.
+      giglPackageLengthCm: c.giglPackageLengthCm ?? null, giglPackageHeightCm: c.giglPackageHeightCm ?? null, giglPackageWidthCm: c.giglPackageWidthCm ?? null,
       paystackReference: ref,
       paymentMethod: channel === 'card' ? 'CARD' : 'BANK_TRANSFER',
       status: 'PAID_PENDING_ACCEPTANCE',
@@ -865,7 +873,7 @@ function parseDeliveryZones(raw) {
 // charging the wrong delivery price is real money for a real buyer, or a real loss for Salog if
 // Salog ever has to cover the gap. This mirrors giglQuoteDeliveryPrice()'s own fail-loudly
 // discipline in gigl.js.
-async function quoteGiglDelivery({ sellerId, buyerGiglStationId, buyerGiglStationName, buyerGiglStateName, buyerGiglPickupMode, buyerHomeAddress, totalWeightKg, totalValueNgn, itemName }) {
+async function quoteGiglDelivery({ sellerId, buyerGiglStationId, buyerGiglStationName, buyerGiglStateName, buyerGiglPickupMode, buyerHomeAddress, totalWeightKg, totalValueNgn, itemName, packageLengthCm, packageHeightCm, packageWidthCm }) {
   const privSnap = await db.doc(`users/${sellerId}/private/profile`).get();
   const priv = privSnap.exists ? privSnap.data() : {};
   const sellerGiglStationId = clip(priv.giglStationId, 40);
@@ -921,6 +929,7 @@ async function quoteGiglDelivery({ sellerId, buyerGiglStationId, buyerGiglStatio
       : `${sellerGiglStationName}, ${sellerGiglStateName}, Nigeria`,
     receiverAddress: buyerHome ? buyerHome : `${buyerGiglStationName}, ${buyerGiglStateName}, Nigeria`,
     weightKg: totalWeightKg, valueNgn: totalValueNgn, description: itemName,
+    packageLengthCm, packageHeightCm, packageWidthCm,
   });
   if (!q.ok) {
     // An upstream GIGL/network problem - 502, same convention as the Paystack-init failure below -
@@ -1121,11 +1130,23 @@ app.post('/api/orders/initialize', strictLimit, blockDuringMaintenance, auth, as
   // product's current weightKg happens to be by ship time (which could since have changed, or the
   // product could even be deleted by then).
   const totalWeightKg = (Number(p.weightKg) || 1) * qty;
+  // A seller MAY describe a listing by a real box size instead of plain weight (see
+  // giglGetPackageTypes/ giglBoxLengthCm etc. on Product) - but its exact Length/Height/Width only
+  // describes ONE unit of ONE product. The instant two or more of that box end up in the same
+  // parcel (qty>1 here, or several different products combined - see cart-initialize below), "the
+  // shipment's dimensions" has no honest single answer (stacking boxes isn't a simple sum), so
+  // this only ever applies at qty===1 - any other quantity quietly falls back to plain weight,
+  // exactly like every listing that never set a box size at all.
+  const useBoxDims = qty === 1 && Number(p.giglBoxLengthCm) > 0 && Number(p.giglBoxHeightCm) > 0 && Number(p.giglBoxWidthCm) > 0;
+  const packageLengthCm = useBoxDims ? Number(p.giglBoxLengthCm) : null;
+  const packageHeightCm = useBoxDims ? Number(p.giglBoxHeightCm) : null;
+  const packageWidthCm = useBoxDims ? Number(p.giglBoxWidthCm) : null;
   if (needsGigl) {
     const gq = await quoteGiglDelivery({
       sellerId: p.sellerId, buyerGiglStationId, buyerGiglStationName, buyerGiglStateName,
       buyerGiglPickupMode, buyerHomeAddress: deliveryAddress,
       totalWeightKg, totalValueNgn: subtotalKobo / 100, itemName: p.title,
+      packageLengthCm, packageHeightCm, packageWidthCm,
     });
     if (!gq.ok) return fail(res, gq.status, gq.message);
     deliveryFeeNgn = gq.deliveryFeeNgn;
@@ -1175,6 +1196,7 @@ app.post('/api/orders/initialize', strictLimit, blockDuringMaintenance, auth, as
     // or GIGL's price will not match this quote (see giglQuoteDeliveryPrice's own comment in gigl.js).
     sellerGiglPickupMode, sellerGiglStationId, sellerGiglStationName, sellerGiglStateName, sellerGiglHomeAddressJson,
     giglVehicleType, giglPickUpOptions, giglTotalWeightKg: totalWeightKg,
+    giglPackageLengthCm: packageLengthCm, giglPackageHeightCm: packageHeightCm, giglPackageWidthCm: packageWidthCm,
     status: 'INITIATED', createdAt: nowMs(),
   });
   // Client opens Paystack Inline with access_code ONLY (the amount is locked server-side)
@@ -1241,6 +1263,10 @@ app.post('/api/orders/cart-initialize', strictLimit, blockDuringMaintenance, aut
       unitPriceKobo, subtotalKobo, deliveryKobo: 0, offerPath,
       shipViaGigLogistics: p.shipViaGigLogistics === true,
       weightKg: Number(p.weightKg) || 1,
+      // Only ever actually used when this ends up the cart's ONE line at qty 1 - see useBoxDims
+      // below for why (same reasoning as initialize's own useBoxDims, just re-checked here for
+      // the cart shape: several lines, or several of one line, can't share one box's dimensions).
+      giglBoxLengthCm: Number(p.giglBoxLengthCm) || null, giglBoxHeightCm: Number(p.giglBoxHeightCm) || null, giglBoxWidthCm: Number(p.giglBoxWidthCm) || null,
       _rawDeliveryFeeNgn: Number(p.deliveryFeeNgn) || 0, _rawDeliveryZonesJson: p.deliveryZonesJson, _rawName: name,
     });
   }
@@ -1272,13 +1298,32 @@ app.post('/api/orders/cart-initialize', strictLimit, blockDuringMaintenance, aut
   let sellerGiglStationId = '', sellerGiglStationName = '', sellerGiglStateName = '';
   let sellerGiglPickupMode = 'BRANCH', sellerGiglHomeAddressJson = '';
   let giglVehicleType = null, giglPickUpOptions = null;
+  // Declared out here (not with its own const inside the if-block below) because the
+  // pending_checkouts write further down, after this if/else closes, needs to read it too - a
+  // bug fixed 2026-11-13: it was previously a `const` scoped INSIDE the if(needsGigl) block only,
+  // so that later read threw "totalWeightKg is not defined" and crashed EVERY GIGL-enabled cart
+  // checkout with a 500, right after Paystack's own initialize call and before the buyer ever saw
+  // the payment sheet (no card was ever charged - just a broken checkout for any cart with a GIGL
+  // item in it).
+  let totalWeightKg = 0;
+  // A chosen box size only ever describes ONE unit of ONE product - see /api/orders/initialize's
+  // own useBoxDims comment. A cart can combine several lines, or several of one line, into ONE
+  // GIGL shipment (see "everything ships together" above), so this only applies when the WHOLE
+  // cart amounts to exactly one unit of one box-sized product - any other shape (more lines, or
+  // more than 1 of this one) falls back to plain summed weight, exactly as before this feature.
+  const singleLine = lines.length === 1 ? lines[0] : null;
+  const useBoxDims = !!singleLine && singleLine.quantity === 1 && singleLine.giglBoxLengthCm > 0 && singleLine.giglBoxHeightCm > 0 && singleLine.giglBoxWidthCm > 0;
+  const packageLengthCm = useBoxDims ? singleLine.giglBoxLengthCm : null;
+  const packageHeightCm = useBoxDims ? singleLine.giglBoxHeightCm : null;
+  const packageWidthCm = useBoxDims ? singleLine.giglBoxWidthCm : null;
   if (needsGigl) {
-    const totalWeightKg = lines.reduce((s, l) => s + l.weightKg * l.quantity, 0);
+    totalWeightKg = lines.reduce((s, l) => s + l.weightKg * l.quantity, 0);
     const itemName = lines.map((l) => l.productTitle).join(', ').slice(0, 100);
     const gq = await quoteGiglDelivery({
       sellerId: lines[0].sellerId, buyerGiglStationId, buyerGiglStationName, buyerGiglStateName,
       buyerGiglPickupMode, buyerHomeAddress: deliveryAddress,
       totalWeightKg, totalValueNgn: subtotalKobo / 100, itemName,
+      packageLengthCm, packageHeightCm, packageWidthCm,
     });
     if (!gq.ok) return fail(res, gq.status, gq.message);
     sellerGiglStationId = gq.sellerGiglStationId; sellerGiglStationName = gq.sellerGiglStationName; sellerGiglStateName = gq.sellerGiglStateName;
@@ -1303,7 +1348,10 @@ app.post('/api/orders/cart-initialize', strictLimit, blockDuringMaintenance, aut
       l.deliveryKobo = Math.min(Math.max(0, Math.round(deliveryFeeNgn * 100)), 500_000_00);
     }
   }
-  lines.forEach((l) => { delete l._rawDeliveryFeeNgn; delete l._rawDeliveryZonesJson; delete l._rawName; });
+  // giglBoxLengthCm/HeightCm/WidthCm were only ever scratch state to compute useBoxDims above -
+  // the three top-level packageLengthCm/HeightCm/WidthCm constants already carry whatever matters
+  // from here on, so these per-line copies are stripped same as the _raw* fields.
+  lines.forEach((l) => { delete l._rawDeliveryFeeNgn; delete l._rawDeliveryZonesJson; delete l._rawName; delete l.giglBoxLengthCm; delete l.giglBoxHeightCm; delete l.giglBoxWidthCm; });
   const deliveryKobo = lines.reduce((s, l) => s + l.deliveryKobo, 0);
   const cfg = await getSettings();
   if (subtotalKobo < Math.round(cfg.minOrderNgn * 100)) return fail(res, 400, 'Order too small: the minimum order is ₦' + cfg.minOrderNgn.toLocaleString('en-NG'));
@@ -1334,6 +1382,7 @@ app.post('/api/orders/cart-initialize', strictLimit, blockDuringMaintenance, aut
     shipViaGigLogistics: needsGigl, buyerGiglStationId, buyerGiglStationName, buyerGiglStateName, buyerGiglPickupMode,
     sellerGiglPickupMode, sellerGiglStationId, sellerGiglStationName, sellerGiglStateName, sellerGiglHomeAddressJson,
     giglVehicleType, giglPickUpOptions, giglTotalWeightKg: totalWeightKg,
+    giglPackageLengthCm: packageLengthCm, giglPackageHeightCm: packageHeightCm, giglPackageWidthCm: packageWidthCm,
     status: 'INITIATED', createdAt: nowMs(),
   });
   res.json({ reference, accessCode: init.json.data.access_code, totalKobo });
@@ -2815,6 +2864,11 @@ app.post('/api/orders/:id/ship', strictLimit, auth, async (req, res) => {
     receiverStationId, receiverName: o.buyerName, receiverPhone, receiverAddress,
     weightKg: o.giglTotalWeightKg || 1, valueNgn: o.subtotalNgn || 0, description: o.productTitle,
     vehicleType: o.giglVehicleType ?? gigl.GIGL_VEHICLE_TYPE.BIKE,
+    // Replays whatever box size (if any) was quoted for this order at checkout time - see
+    // giglPackageLengthCm's own comment on the order doc. null/undefined for every order that
+    // didn't use one, which giglCaptureShipment's volumetricFields() already treats as "plain
+    // weight", exactly as before this feature existed.
+    packageLengthCm: o.giglPackageLengthCm, packageHeightCm: o.giglPackageHeightCm, packageWidthCm: o.giglPackageWidthCm,
   });
   if (!create.ok) {
     await revertToAccepted();
