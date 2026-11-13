@@ -1201,6 +1201,13 @@ fun DocumentSnapshot.toProduct(): Product? {
             // Logistics picker from buyers and resetting the seller's own toggle on re-open.
             shipViaGigLogistics = getBoolean("shipViaGigLogistics") ?: false,
             weightKg = getDouble("weightKg") ?: 1.0,
+            // Absent (null) on every listing saved before this feature existed, and on any GIGL
+            // listing that simply uses plain weight - same "missing means off" default as every
+            // other optional field read here.
+            giglBoxDescription = getString("giglBoxDescription"),
+            giglBoxLengthCm = getDouble("giglBoxLengthCm"),
+            giglBoxHeightCm = getDouble("giglBoxHeightCm"),
+            giglBoxWidthCm = getDouble("giglBoxWidthCm"),
             rating = (getDouble("rating") ?: 0.0).toFloat(),
             reviewsCount = getLong("reviewsCount")?.toInt() ?: 0,
             soldCount = getLong("soldCount")?.toInt() ?: 0,

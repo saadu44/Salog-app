@@ -2369,6 +2369,28 @@ try {
         return Result.success(out)
     }
 
+    /** GIG Logistics' own catalog of standard box/package sizes (functions/gigl.js
+     *  giglGetPackageTypes), for the seller's optional "pick a standard box size" alternative to
+     *  typing a plain weight when listing a GIGL-enabled product (see Product.giglBoxLengthCm
+     *  etc. and GiglPackageTypePickerDialog). Any signed-in user may call this - nothing in it is
+     *  sensitive, same as getGiglStations() above. */
+    suspend fun getGiglPackageTypes(): Result<List<GiglPackageType>> {
+        val j = callRenderBackend("/api/gigl/package-types", method = "GET").getOrElse { return Result.failure(it) }
+        val arr = j.optJSONArray("types") ?: return Result.success(emptyList())
+        val out = ArrayList<GiglPackageType>()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val description = o.optString("description")
+            val lengthCm = o.optDouble("lengthCm", 0.0)
+            val heightCm = o.optDouble("heightCm", 0.0)
+            val widthCm = o.optDouble("widthCm", 0.0)
+            val weightKg = o.optDouble("weightKg", 0.0)
+            if (description.isBlank() || lengthCm <= 0.0 || heightCm <= 0.0 || widthCm <= 0.0) continue
+            out.add(GiglPackageType(description, lengthCm, heightCm, widthCm, weightKg.takeIf { it > 0.0 } ?: 1.0))
+        }
+        return Result.success(out)
+    }
+
     /** Live, non-binding GIGL delivery price for ONE product, fetched right after the buyer picks
      *  their delivery branch so they see the real cost before paying - NOT a binding quote: the
      *  server computes the authoritative price again at /api/orders/initialize, and its own

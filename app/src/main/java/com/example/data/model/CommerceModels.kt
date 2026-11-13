@@ -161,6 +161,20 @@ data class Product(
     // a real, accurate weight (GIGL rejects a Regular-type shipment item with Weight <= 0).
     val shipViaGigLogistics: Boolean = false,
     val weightKg: Double = 1.0,
+    // A seller may instead describe this GIGL listing by a real standard box size (from GIGL's
+    // own catalog - see SalogRepository.getGiglPackageTypes()) rather than typing a plain weight.
+    // null on every listing that uses plain weight - which is every listing before this feature,
+    // and any GIGL listing where the seller simply never opens the box-size picker.
+    // functions/index.js only ever uses these three when all are present AND the order is exactly
+    // one unit of one such product (see useBoxDims in /api/orders/initialize) - any other shape
+    // (bigger quantity, or several different products in one cart) falls back to weightKg alone,
+    // same as a listing that never set a box at all. weightKg itself is still always kept in sync
+    // with the chosen box's own catalog weight (see ProductUploadDialog/SellerDashboardScreen), so
+    // every OTHER calculation that already sums weightKg * quantity keeps working unchanged.
+    val giglBoxDescription: String? = null,
+    val giglBoxLengthCm: Double? = null,
+    val giglBoxHeightCm: Double? = null,
+    val giglBoxWidthCm: Double? = null,
     val rating: Float = 0f,
     val reviewsCount: Int = 0,
     val soldCount: Int = 0,
@@ -197,6 +211,13 @@ data class Product(
         "deliveryDays" to deliveryDays,
         "shipViaGigLogistics" to shipViaGigLogistics,
         "weightKg" to weightKg,
+        // null is written as an explicit null (same as pageId/pageName above don't do, since
+        // THOSE specifically need '' for the firestore.rules noPageId() check) - these four have
+        // no such rule depending on them, so a plain null for "no box chosen" is fine as-is.
+        "giglBoxDescription" to giglBoxDescription,
+        "giglBoxLengthCm" to giglBoxLengthCm,
+        "giglBoxHeightCm" to giglBoxHeightCm,
+        "giglBoxWidthCm" to giglBoxWidthCm,
         "createdAt" to createdAt,
         "videoUrl" to videoUrl
     )
@@ -211,6 +232,18 @@ data class GiglStation(
     val id: String,
     val name: String,
     val stateName: String = ""
+)
+
+/** One standard box/package size from GIGL's own catalog (GET /api/gigl/package-types - see
+ *  giglGetPackageTypes in functions/gigl.js), for a seller's optional "pick a standard box size"
+ *  alternative to typing a plain weight (see Product.giglBoxLengthCm etc.). Dimensions in cm,
+ *  weight in kg - confirmed against a real GIGL response on 2026-11-13. */
+data class GiglPackageType(
+    val description: String,
+    val lengthCm: Double,
+    val heightCm: Double,
+    val widthCm: Double,
+    val weightKg: Double
 )
 
 /** One scan event in a GIG Logistics shipment's history (GET /api/orders/:id/track), oldest first -

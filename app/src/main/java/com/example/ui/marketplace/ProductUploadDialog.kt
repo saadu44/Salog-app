@@ -151,6 +151,18 @@ fun ProductUploadDialog(
     var shipViaGigLogistics by rememberSaveable { mutableStateOf(false) }
     var weightKgText by rememberSaveable { mutableStateOf("") }
     var weightError by remember { mutableStateOf<String?>(null) }
+    // Optional alternative to typing a plain weight: pick one of GIG Logistics' own standard box
+    // sizes instead (see GiglPackageTypePickerDialog, Product.giglBoxLengthCm etc.). Stored as
+    // plain primitives (not the GiglPackageType data class itself) so rememberSaveable can survive
+    // a rotation, same reasoning as weightKgText being a String above rather than a Double.
+    // selectedBoxDescription blank = no box chosen yet, same meaning as "" everywhere else here.
+    var useBoxSize by rememberSaveable { mutableStateOf(false) }
+    var selectedBoxDescription by rememberSaveable { mutableStateOf("") }
+    var selectedBoxLengthCm by rememberSaveable { mutableStateOf(0.0) }
+    var selectedBoxHeightCm by rememberSaveable { mutableStateOf(0.0) }
+    var selectedBoxWidthCm by rememberSaveable { mutableStateOf(0.0) }
+    var selectedBoxWeightKg by rememberSaveable { mutableStateOf(0.0) }
+    var showPackageTypeDialog by remember { mutableStateOf(false) }
     // A seller can only turn GIGL on for a listing once they have their OWN pickup station set
     // (users/{uid}/private/profile.giglStationId) - otherwise every buyer who reaches checkout
     // hits a hard "this seller has not set up a GIG Logistics pickup branch yet" dead end (see
@@ -761,26 +773,79 @@ fun ProductUploadDialog(
                                 }
                                 if (shipViaGigLogistics) {
                                     Spacer(Modifier.height(10.dp))
-                                    OutlinedTextField(
-                                        value = weightKgText,
-                                        onValueChange = { raw ->
-                                            val cleaned = raw.replace(",", "")
-                                            if (cleaned.length <= 8 && cleaned.count { c -> c == '.' } <= 1 && cleaned.all { c -> c.isDigit() || c == '.' }) {
-                                                weightKgText = cleaned
-                                                val parsed = cleaned.toDoubleOrNull()
-                                                if (parsed != null && parsed > 0) weightError = null
+                                    // Plain weight (the original, still-default way) vs. picking one of
+                                    // GIGL's own standard box sizes (optional - see
+                                    // GiglPackageTypePickerDialog) - either describes the SAME thing
+                                    // (this listing's packed size, for GIGL's own pricing/booking), so
+                                    // only one is shown/required at a time, never both.
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        FormChip(text = "Enter weight", selected = !useBoxSize) {
+                                            useBoxSize = false; weightError = null
+                                        }
+                                        FormChip(text = "Pick a box size", selected = useBoxSize) {
+                                            useBoxSize = true; weightError = null
+                                            if (selectedBoxDescription.isBlank()) showPackageTypeDialog = true
+                                        }
+                                    }
+                                    Spacer(Modifier.height(10.dp))
+                                    if (useBoxSize) {
+                                        if (selectedBoxDescription.isNotBlank()) {
+                                            Surface(
+                                                shape = RoundedCornerShape(12.dp),
+                                                color = Color.White,
+                                                border = BorderStroke(1.dp, com.example.ui.theme.ColorTheme.border),
+                                                modifier = Modifier.fillMaxWidth()
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.padding(12.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                                ) {
+                                                    Column(modifier = Modifier.weight(1f)) {
+                                                        Text(selectedBoxDescription, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = com.example.ui.theme.ColorTheme.textPrimary)
+                                                        Text(
+                                                            "${selectedBoxLengthCm} × ${selectedBoxHeightCm} × ${selectedBoxWidthCm} cm, ${selectedBoxWeightKg} kg",
+                                                            fontSize = 11.5.sp, color = com.example.ui.theme.ColorTheme.textSecondary
+                                                        )
+                                                    }
+                                                    TextButton(onClick = { showPackageTypeDialog = true }, contentPadding = PaddingValues(0.dp)) {
+                                                        Text("Change", color = brand, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                                    }
+                                                }
                                             }
-                                        },
-                                        label = { Text("Item weight (kg)") },
-                                        placeholder = { Text("e.g. 1.5") },
-                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                        modifier = Modifier.fillMaxWidth().testTag("input_product_weight"),
-                                        shape = RoundedCornerShape(12.dp),
-                                        colors = fieldColors,
-                                        isError = weightError != null,
-                                        supportingText = { Text(weightError ?: "Packed weight, including box/wrapping - used to price the courier") },
-                                        singleLine = true
-                                    )
+                                        } else {
+                                            OutlinedButton(
+                                                onClick = { showPackageTypeDialog = true },
+                                                modifier = Modifier.fillMaxWidth(),
+                                                shape = RoundedCornerShape(12.dp)
+                                            ) { Text("Choose a box size") }
+                                        }
+                                        weightError?.let {
+                                            Spacer(Modifier.height(4.dp))
+                                            Text(it, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
+                                        }
+                                    } else {
+                                        OutlinedTextField(
+                                            value = weightKgText,
+                                            onValueChange = { raw ->
+                                                val cleaned = raw.replace(",", "")
+                                                if (cleaned.length <= 8 && cleaned.count { c -> c == '.' } <= 1 && cleaned.all { c -> c.isDigit() || c == '.' }) {
+                                                    weightKgText = cleaned
+                                                    val parsed = cleaned.toDoubleOrNull()
+                                                    if (parsed != null && parsed > 0) weightError = null
+                                                }
+                                            },
+                                            label = { Text("Item weight (kg)") },
+                                            placeholder = { Text("e.g. 1.5") },
+                                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                            modifier = Modifier.fillMaxWidth().testTag("input_product_weight"),
+                                            shape = RoundedCornerShape(12.dp),
+                                            colors = fieldColors,
+                                            isError = weightError != null,
+                                            supportingText = { Text(weightError ?: "Packed weight, including box/wrapping - used to price the courier") },
+                                            singleLine = true
+                                        )
+                                    }
                                     if (currentUser?.giglStationId.isNullOrBlank()) {
                                         Spacer(Modifier.height(10.dp))
                                         Surface(
@@ -911,7 +976,11 @@ fun ProductUploadDialog(
                                 deliveryError = zonesError
                                 if (zones == null) hasError = true
                                 val weightKg = weightKgText.trim().toDoubleOrNull()
-                                if (shipViaGigLogistics && (weightKg == null || !weightKg.isFinite() || weightKg <= 0.0)) {
+                                if (shipViaGigLogistics && useBoxSize && selectedBoxDescription.isBlank()) {
+                                    weightError = "Please choose a box size"
+                                    hasError = true
+                                }
+                                if (shipViaGigLogistics && !useBoxSize && (weightKg == null || !weightKg.isFinite() || weightKg <= 0.0)) {
                                     weightError = "Enter the item's real weight in kg"
                                     hasError = true
                                 }
@@ -976,7 +1045,14 @@ fun ProductUploadDialog(
                                     // matching display and the field's own comment above for why.
                                     deliveryDays = if (shipViaGigLogistics) "Tracked live via GIG Logistics" else deliveryDaysText.trim().ifBlank { "2-4 business days" },
                                     shipViaGigLogistics = shipViaGigLogistics,
-                                    weightKg = if (shipViaGigLogistics) (weightKg ?: 1.0) else 1.0,
+                                    // A chosen box's own catalog weight stands in for the typed weight when
+                                    // useBoxSize is on, so every existing calculation that already sums
+                                    // weightKg * quantity (cart totals etc.) keeps working unchanged either way.
+                                    weightKg = if (shipViaGigLogistics) (if (useBoxSize) selectedBoxWeightKg else (weightKg ?: 1.0)) else 1.0,
+                                    giglBoxDescription = if (shipViaGigLogistics && useBoxSize) selectedBoxDescription else null,
+                                    giglBoxLengthCm = if (shipViaGigLogistics && useBoxSize) selectedBoxLengthCm else null,
+                                    giglBoxHeightCm = if (shipViaGigLogistics && useBoxSize) selectedBoxHeightCm else null,
+                                    giglBoxWidthCm = if (shipViaGigLogistics && useBoxSize) selectedBoxWidthCm else null,
                                     rating = 0.0f, // a brand-new listing has no rating yet
                                     reviewsCount = 0,
                                     soldCount = 0,
@@ -1085,6 +1161,30 @@ fun ProductUploadDialog(
                 } catch (e: Exception) {
                     Toast.makeText(context, com.example.util.friendlyError(e, "Could not save your pickup station. Please try again."), Toast.LENGTH_SHORT).show()
                 }
+            }
+        )
+    }
+
+    if (showPackageTypeDialog) {
+        com.example.ui.components.GiglPackageTypePickerDialog(
+            repository = repository,
+            initialDescription = selectedBoxDescription,
+            onDismiss = {
+                showPackageTypeDialog = false
+                // Opened automatically when the seller tapped "Pick a box size" with nothing chosen
+                // yet (see the chip's onClick above) - dismissing without picking anything then
+                // leaves them on a dead-end "Choose a box size" button, so this quietly falls back
+                // to the weight chip instead, same as if they'd never tapped it.
+                if (selectedBoxDescription.isBlank()) useBoxSize = false
+            },
+            onConfirm = { type ->
+                selectedBoxDescription = type.description
+                selectedBoxLengthCm = type.lengthCm
+                selectedBoxHeightCm = type.heightCm
+                selectedBoxWidthCm = type.widthCm
+                selectedBoxWeightKg = type.weightKg
+                weightError = null
+                showPackageTypeDialog = false
             }
         )
     }
