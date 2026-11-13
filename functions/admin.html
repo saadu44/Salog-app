@@ -498,6 +498,12 @@ function viewOrders(){
           it.productImage?el('img',{src:it.productImage,alt:'',style:'width:44px;height:44px;border-radius:8px;object-fit:cover;flex:none',onerror:function(){this.style.display='none';}}):'',
           el('div',null,el('div',null,it.productTitle||'(no title)'),
             el('div',{class:'k'},(it.variant?it.variant+' · ':'')+'qty '+(it.quantity||0)+' · '+naira(it.totalNgn||it.subtotalNgn||0)))))):'';
+      // Real GIGL evidence (signature photo / POD document) for ANY order shipped with GIGL (has
+      // a trackingNumber) - not just disputed ones, so admin can sanity-check delivery from the
+      // plain Orders view too (e.g. before a dispute even happens, or before releasing escrow).
+      // Same read-only endpoint the dispute page already uses; fetched async below, after this
+      // card is already up, so a slow/failed GIGL call never blocks viewing the order itself.
+      const podOut=el('div',{class:'k'},'Checking…');
       const card=el('div',{class:'card'},
         el('div',{class:'split'},el('div',{class:'big'},o.productTitle||'(no title)'),el('div',null,pill(o.status),' ',pill(o.escrowStatus))),
         o.productImage?el('img',{src:o.productImage,alt:'Product photo',style:'max-width:100%;max-height:200px;border-radius:10px;margin:6px 0;object-fit:cover',onerror:function(){this.style.display='none';}}):'',
@@ -506,10 +512,30 @@ function viewOrders(){
         el('div',{class:'parties'},o.variant?cell('Size/Colour',o.variant):'',cell('Payment method',o.paymentMethod),
           cell('Delivery address',o.deliveryAddress),cell('Delivery state',o.deliveryState),
           cell('Tracking',[o.trackingNumber,o.carrier].filter(Boolean).join(' · '))),
+        o.trackingNumber?el('h2',{style:'margin-top:14px'},'GIG Logistics proof of delivery'):'',
+        o.trackingNumber?podOut:'',
         itemsBlock,
         el('div',{class:'k'},'Order ',j.id),
         el('h2',{style:'margin-top:14px'},'Timeline'),
         j.timeline.length?el('div',{class:'tl'},...j.timeline.map(t=>el('div',null,el('b',null,t.title||''),t.description?' — '+t.description:'',el('div',{class:'k'},when(t.timestamp))))):el('div',{class:'k'},'No events yet.'));
+      if(o.trackingNumber){
+        (async()=>{
+          try{
+            const r=await get('/api/admin/gigl/proof-of-delivery?waybill='+encodeURIComponent(o.trackingNumber));
+            const f=r.found&&r.found[0];
+            if(f&&f.delivered){
+              podOut.replaceChildren(el('div',{class:'verdict ok'},'GIGL confirms this was delivered.'),
+                f.signatureImageUrl?el('div',{style:'margin-top:6px'},el('div',{class:'k'},'Signature'),
+                  el('img',{src:f.signatureImageUrl,alt:'',style:'max-width:160px;border-radius:8px',onerror:function(){this.style.display='none';}})):'',
+                f.proofOfDeliveryUrl?el('div',{style:'margin-top:4px'},el('a',{href:f.proofOfDeliveryUrl,target:'_blank',rel:'noopener'},'Open proof-of-delivery document')):'');
+            }else if(f){
+              podOut.replaceChildren(el('div',{class:'k'},'GIGL has a record for this waybill but has not marked it delivered yet.'));
+            }else{
+              podOut.replaceChildren(el('div',{class:'k'},'No proof of delivery on file with GIGL yet.'));
+            }
+          }catch(e){ podOut.replaceChildren(el('div',{class:'k'},'Could not check GIG Logistics: '+e.message)); }
+        })();
+      }
       if(!o.paystackReference && !(Number(o.totalNgn)>0)){
         card.append(el('div',{class:'row'},el('button',{class:'bad',onclick:async()=>{
           if(!await ask({title:'Delete this test order?',text:'It has no real payment. This cannot be undone.',word:'DELETE',ok:'Delete',danger:true}))return;

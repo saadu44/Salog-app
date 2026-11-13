@@ -4102,8 +4102,9 @@ app.post('/api/admin/gigl/cancel-shipment', adminLimit, adminAuth, adminAudit, a
 });
 
 // Admin-only, read-only: proof of delivery (signature photo + POD document) for one waybill -
-// used by the dispute-detail page below to show real GIGL evidence (not just the buyer's own
-// word) before an admin decides to pay the seller or refund the buyer.
+// used by both the dispute-detail page (real GIGL evidence, not just the buyer's own word,
+// before an admin decides to pay the seller or refund the buyer) and the plain Orders page
+// (so admin can sanity-check delivery on any GIGL-shipped order, disputed or not).
 app.get('/api/admin/gigl/proof-of-delivery', adminLimit, adminAuth, async (req, res) => {
   const waybill = clip(req.query.waybill, 40);
   if (!waybill) return fail(res, 400, 'Waybill is required.');
