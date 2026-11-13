@@ -4010,6 +4010,25 @@ app.get('/api/admin/gigl-check', adminLimit, adminAuth, async (req, res) => {
   } catch (e) { step('Unexpected error', false, String(e.message).slice(0, 200)); res.json({ ok: false, steps }); }
 });
 
+// Admin-only: cancel a real GIGL shipment by its waybill number alone. A booked GIGL shipment has
+// no self-service "undo" anywhere else in Salog (see /api/orders/:id/ship's own comment: a
+// problem after shipping goes through /dispute, never a plain cancel) - until now the only way to
+// stop a mistaken or unwanted real shipment was to contact GIGL support directly. Deliberately
+// does NOT look up or touch any Salog order here - if the matching order (if one even still has
+// the right waybill on file - see the GIGL capture-shipment bug this was fixed alongside)
+// also needs cancelling, refunding or disputing, that still goes through the existing, carefully
+// state-guarded order flows above; this endpoint only ever talks to GIGL.
+app.post('/api/admin/gigl/cancel-shipment', adminLimit, adminAuth, adminAudit, async (req, res) => {
+  const waybill = clip(req.body.waybill, 40);
+  if (!waybill) return fail(res, 400, 'Waybill is required.');
+  const note = clip(req.body.note, 300);
+  try {
+    const r = await gigl.giglCancelShipment(waybill, note);
+    if (!r.ok) return fail(res, 502, r.message || 'GIG Logistics could not cancel this shipment.');
+    res.json({ ok: true, message: r.message, returnWaybill: r.returnWaybill || null });
+  } catch (e) { fail(res, 500, String(e.message || e).slice(0, 200)); }
+});
+
 // App-facing: GIGL's Nigeria station list, normalized to a stable {id, name, stateId, stateName}
 // shape (see gigl.normalizeStation) so the app never depends on GIGL's own field names directly.
 // Any signed-in user can call this - nothing in it is sensitive, it's GIGL's own public branch

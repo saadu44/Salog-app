@@ -579,10 +579,26 @@ async function giglTrackShipment(waybill) {
 // Cancels a shipment (auto-generates a ReturnWaybill if it was already picked up). GIGL never
 // charges a cancellation fee; blocked once a shipment is processed/delivered/already cancelled.
 // Safe to retry.
+//
+// GIGL's own docs for this endpoint (confirmed via the user's screenshots, 2026-11-13) show the
+// useful fields ONE LEVEL ABOVE where giglRequest's generic double-unwrap looks: their example
+// response is {message, apiId, status, data:{Waybill, ReturnWaybill?}} - a single wrap, not the
+// outer.data.data double-wrap giglRequest assumes by default. That puts the real data at
+// r.raw.data, not r.data - the exact same "docs don't match giglRequest's default" surprise as
+// giglCaptureShipment/giglTrackShipment above, so this does not trust the documented shape blindly
+// either: it checks r.raw.data first (what the docs show), then still falls back to r.data and
+// r.raw in case a live call ever disagrees with GIGL's own docs here too, same defensive spirit.
 async function giglCancelShipment(waybill, cancelReason) {
-  const body = { Waybill: waybill };
-  if (cancelReason) body.CancelReason = cancelReason;
-  return giglRequest('POST', '/cancel/preshipment', body);
+  if (!waybill) return { ok: false, returnWaybill: null, message: 'Waybill is required.' };
+  const body = { Waybill: String(waybill) };
+  if (cancelReason) body.CancelReason = String(cancelReason).slice(0, 200);
+  const r = await giglRequest('POST', '/cancel/preshipment', body);
+  if (!r.ok) return { ok: false, returnWaybill: null, message: r.message || ('HTTP ' + r.httpStatus) };
+  let returnWaybill = null;
+  for (const c of [r.raw && r.raw.data, r.data, r.raw]) {
+    if (c && typeof c === 'object' && c.ReturnWaybill) { returnWaybill = c.ReturnWaybill; break; }
+  }
+  return { ok: true, returnWaybill, message: r.message || (returnWaybill ? 'Shipment cancelled; a return shipment was created.' : 'Shipment cancelled.') };
 }
 
 // Finds the actual array of stations in the raw response, trying several plausible spots - same
