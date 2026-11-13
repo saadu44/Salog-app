@@ -4006,6 +4006,24 @@ app.get('/api/admin/gigl-check', adminLimit, adminAuth, async (req, res) => {
         }
       }
     }
+
+    // One more read-only exploration, same spirit as the pickup-mode tests above - needs no
+    // station data, so it runs regardless of how the station-list/price-quote steps above went.
+    // Does GIGL's "package types" catalog (Get Shipment Package Types) return an ARRAY of
+    // standard box sizes - as "catalog of ... types", plural, suggests - or only the single
+    // Small-Box object their own docs example shows? Not used by any real checkout/shipping path
+    // yet - Salog still sends a plain seller-entered weight with IsVolumetric:false, which already
+    // works correctly end to end (see the real completed order, waybill 1349115529), so this is
+    // purely informational - a step towards a nicer "pick your box size" seller UX later, not a
+    // fix for anything broken today. Kept OUT of coreOk (already captured above), same reason as
+    // the pickup-mode block: a surprise here is useful information, not a sign the real
+    // integration above is broken.
+    const pkgTypes = await gigl.giglRequest('GET', '/shipmentPackage/get');
+    if (pkgTypes.ok) {
+      step('Explore: Get Shipment Package Types catalog shape', true, `top-level: ${JSON.stringify(pkgTypes.raw).slice(0, 400)}`);
+    } else {
+      step('Explore: Get Shipment Package Types catalog shape', false, pkgTypes.message || ('HTTP ' + pkgTypes.httpStatus));
+    }
     res.json({ ok: coreOk, steps });
   } catch (e) { step('Unexpected error', false, String(e.message).slice(0, 200)); res.json({ ok: false, steps }); }
 });
