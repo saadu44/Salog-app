@@ -484,40 +484,55 @@ function viewUsers(prefill){
 
 // ---------- Orders ----------
 let ofilter='ALL';
-// Shared by the Orders page (below) and the dispute-detail page further down: fetches and
-// renders GIGL's delivery-status check for one waybill into outEl. The backend tries a real
-// signature/POD document first (the strongest evidence) and falls back to GIGL's plain
-// delivered/cancelled status when there is no signature on file yet (expected on a STAGING
-// shipment - see the matching comment on the backend route). Fire-and-forget - callers never
+// Shared by the Orders page (below) and the dispute-detail page further down: fetches GIGL's
+// delivery-status check for one waybill and renders it into outEl as TWO SEPARATE boxes (the
+// user asked for this split, 2026-11-13, for easier reading - one box per independent GIGL
+// check, instead of one shared verdict line). Box 1 (signature/POD) needs a real courier to have
+// scanned a signature at the doorstep - something a staging/test shipment never goes through
+// (confirmed live on 2026-11-13: a real, successfully-shipped STAGING order's proofOfDelivery
+// call came back a bare HTTP 404). Box 2 (GIGL's own shipment-status field) needs no signature,
+// so it still has something to say even on staging - except when box 1 already found the
+// strongest possible answer, in which case the backend deliberately skips this second GIGL call
+// and box 2 says so instead of looking like a failed check. Fire-and-forget - callers never
 // await this, so a slow or failed GIGL call never blocks the page it's shown on.
 async function fetchGiglDelivery(waybill,outEl){
+  const h=(t)=>el('h2',{style:'margin:0 0 6px'},t);
+  const podCard=el('div',{class:'card',style:'margin-top:8px'},h('Signature check'),el('div',{class:'k'},'Checking…'));
+  const statusCard=el('div',{class:'card',style:'margin-top:8px'},h('GIGL shipment status'),el('div',{class:'k'},'Checking…'));
+  outEl.replaceChildren(podCard,statusCard);
   try{
     const r=await get('/api/admin/gigl/proof-of-delivery?waybill='+encodeURIComponent(waybill));
-    // Every branch below leads with a small "Source:" line so admin always knows which of the
-    // two independent GIGL checks answered - a real signature on file is much stronger evidence
-    // than GIGL's plain shipment-status field, and the two should never be mistaken for each
-    // other (see the fetchGiglDelivery comment above for why the fallback exists at all).
     if(r.pod&&r.pod.delivered){
-      outEl.replaceChildren(el('div',{class:'k'},'Source: signature photo on file'),
-        el('div',{class:'verdict ok',style:'margin-top:4px'},'GIGL confirms this was delivered.'),
+      podCard.replaceChildren(h('Signature check'),
+        el('div',{class:'verdict ok'},'GIGL confirms this was delivered.'),
         r.pod.signatureImageUrl?el('div',{style:'margin-top:6px'},el('div',{class:'k'},'Signature'),
           el('img',{src:r.pod.signatureImageUrl,alt:'',style:'max-width:160px;border-radius:8px',onerror:function(){this.style.display='none';}})):'',
         r.pod.proofOfDeliveryUrl?el('div',{style:'margin-top:4px'},el('a',{href:r.pod.proofOfDeliveryUrl,target:'_blank',rel:'noopener'},'Open proof-of-delivery document')):'');
-    }else if(r.preshipment&&r.preshipment.cancelled){
-      outEl.replaceChildren(el('div',{class:'k'},'Source: GIGL shipment status (no signature on file)'),
-        el('div',{class:'verdict bad',style:'margin-top:4px'},'GIGL shows this shipment as cancelled.'));
+      statusCard.replaceChildren(h('GIGL shipment status'),el('div',{class:'k'},'Not checked - already confirmed by the signature above.'));
+      return;
+    }
+    podCard.replaceChildren(h('Signature check'),el('div',{class:'k'},
+      r.pod?'GIGL has a record for this waybill but has not marked it delivered yet.':'No signature or proof-of-delivery document on file with GIGL for this waybill.'));
+    if(r.preshipment&&r.preshipment.cancelled){
+      statusCard.replaceChildren(h('GIGL shipment status'),
+        el('div',{class:'verdict bad'},'GIGL shows this shipment as cancelled.'),
+        r.preshipment.waybillImageUrl?el('div',{style:'margin-top:4px'},el('a',{href:r.preshipment.waybillImageUrl,target:'_blank',rel:'noopener'},'Open waybill label')):'');
     }else if(r.preshipment&&r.preshipment.delivered){
-      outEl.replaceChildren(el('div',{class:'k'},'Source: GIGL shipment status (no signature on file)'),
-        el('div',{class:'verdict ok',style:'margin-top:4px'},'GIGL’s records show this as delivered.'),
+      statusCard.replaceChildren(h('GIGL shipment status'),
+        el('div',{class:'verdict ok'},'GIGL’s records show this as delivered.'),
         r.preshipment.waybillImageUrl?el('div',{style:'margin-top:4px'},el('a',{href:r.preshipment.waybillImageUrl,target:'_blank',rel:'noopener'},'Open waybill label')):'');
     }else if(r.preshipment){
-      outEl.replaceChildren(el('div',{class:'k'},'Source: GIGL shipment status (no signature on file)'),
-        el('div',{class:'k',style:'margin-top:4px'},'Not marked as delivered yet'+(r.preshipment.statusText?' (status: '+r.preshipment.statusText+').':'.')),
+      statusCard.replaceChildren(h('GIGL shipment status'),
+        el('div',{class:'k'},'Not marked as delivered yet'+(r.preshipment.statusText?' (status: '+r.preshipment.statusText+').':'.')),
         r.preshipment.waybillImageUrl?el('div',{style:'margin-top:4px'},el('a',{href:r.preshipment.waybillImageUrl,target:'_blank',rel:'noopener'},'Open waybill label')):'');
     }else{
-      outEl.replaceChildren(el('div',{class:'k'},'No record found - checked both the signature/proof-of-delivery document and GIGL\'s plain shipment status.'));
+      statusCard.replaceChildren(h('GIGL shipment status'),el('div',{class:'k'},'No status record on file with GIGL for this waybill.'));
     }
-  }catch(e){ outEl.replaceChildren(el('div',{class:'k'},'Could not check GIG Logistics: '+e.message)); }
+  }catch(e){
+    const msg='Could not check GIG Logistics: '+e.message;
+    podCard.replaceChildren(h('Signature check'),el('div',{class:'k'},msg));
+    statusCard.replaceChildren(h('GIGL shipment status'),el('div',{class:'k'},msg));
+  }
 }
 function viewOrders(){
   const q=el('input',{placeholder:'Order ID or the short code (e.g. 04011A0E)',type:'search'}); const list=el('div');
