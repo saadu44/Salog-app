@@ -1424,6 +1424,19 @@ app.get('/api/orders/checkout-status', strictLimit, auth, async (req, res) => {
 // ---------------------------------------------------------------
 // 3. CONFIRM DELIVERY: release escrow to seller wallet (atomic, idempotent)
 // ---------------------------------------------------------------
+// Payout = subtotal + delivery fee, EXCEPT for a GIGL-shipped order: there, Salog itself owes
+// GIG Logistics for the real delivery (see gigl.js's header comment on the signed SLA/Ecommerce
+// Agreement - that billing happens outside this app entirely) using the SAME deliveryFeeNgn the
+// buyer was charged here, so that part is retained by the platform rather than handed to the
+// seller too. Before 2026-11-13 this always paid subtotal+delivery to the seller regardless of
+// shipping method - found by a full money-flow audit and confirmed with the user that Salog,
+// not the seller, should keep the GIGL delivery fee on a GIGL-shipped order. Shared by
+// releaseOrder() and resolve-dispute's release branch below so the two can never drift apart.
+function sellerPayoutNgn(o) {
+  const payoutBeforeDelivery = o.shipViaGigLogistics === true ? o.subtotalNgn : o.totalNgn - o.escrowFeeNgn;
+  return Math.round(payoutBeforeDelivery * 100) / 100;
+}
+
 async function releaseOrder(orderId, { buyerId = null } = {}) {
   const oRef = db.doc(`orders/${orderId}`);
   let rel = null;
@@ -1434,7 +1447,7 @@ async function releaseOrder(orderId, { buyerId = null } = {}) {
     if (buyerId && o.buyerId !== buyerId) throw new Error('forbidden');
     if (o.status !== 'SHIPPED' || o.escrowStatus !== 'LOCKED') throw new Error('invalid state');
 
-    const payout = Math.round((o.totalNgn - o.escrowFeeNgn) * 100) / 100;
+    const payout = sellerPayoutNgn(o);
     const t = nowMs();
     rel = { sellerId: o.sellerId, payout, title: o.productTitle };
     tx.update(oRef, { status: 'COMPLETED', escrowStatus: 'RELEASED', completedAt: t, releasedAt: t, updatedAt: t });
@@ -3560,7 +3573,7 @@ app.post('/api/admin/orders/:id/resolve-dispute', adminLimit, adminAuth, adminAu
       const t = nowMs();
 
       if (release) {
-        const payout = Math.round((o.totalNgn - o.escrowFeeNgn) * 100) / 100;
+        const payout = sellerPayoutNgn(o);
         tx.update(oRef, { status: 'COMPLETED', escrowStatus: 'RELEASED', completedAt: t, releasedAt: t, updatedAt: t });
         tx.set(db.doc(`vendor_wallets/${o.sellerId}`),
           { sellerId: o.sellerId, availableBalance: FieldValue.increment(payout),
