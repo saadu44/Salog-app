@@ -1021,7 +1021,34 @@ async function openDispute(id){
 
   const head=el('div',{class:'split',style:'margin-bottom:8px'},
     el('button',{class:'back',style:'margin:0',onclick:()=>{stopPoll();load();}},'‹ Disputes'),whoPill(d));
-  const page=[head,summary,el('div',{class:'sec',style:'margin-top:4px'},'Conversation'),thread];
+
+  // Real GIGL evidence (signature photo / POD document), not just the buyer's own word, shown
+  // before the "pay seller or refund buyer" decision below. Only attempted when this order was
+  // actually shipped with GIGL (d.trackingNumber - same field the summary card above already
+  // shows under "Shipped with"); fetched async, after the page is already up, so a slow or failed
+  // GIGL call never blocks or breaks opening the dispute itself.
+  const podOut=el('div',{class:'k'},'Checking…');
+  const podBlock=d.trackingNumber?el('div',{class:'card',style:'margin-top:8px'},el('h2',null,'GIG Logistics proof of delivery'),podOut):'';
+  if(d.trackingNumber){
+    (async()=>{
+      try{
+        const r=await get('/api/admin/gigl/proof-of-delivery?waybill='+encodeURIComponent(d.trackingNumber));
+        const f=r.found&&r.found[0];
+        if(f&&f.delivered){
+          podOut.replaceChildren(el('div',{class:'verdict ok'},'GIGL confirms this was delivered.'),
+            f.signatureImageUrl?el('div',{style:'margin-top:6px'},el('div',{class:'k'},'Signature'),
+              el('img',{src:f.signatureImageUrl,alt:'',style:'max-width:160px;border-radius:8px',onerror:function(){this.style.display='none';}})):'',
+            f.proofOfDeliveryUrl?el('div',{style:'margin-top:4px'},el('a',{href:f.proofOfDeliveryUrl,target:'_blank',rel:'noopener'},'Open proof-of-delivery document')):'');
+        }else if(f){
+          podOut.replaceChildren(el('div',{class:'k'},'GIGL has a record for this waybill but has not marked it delivered yet.'));
+        }else{
+          podOut.replaceChildren(el('div',{class:'k'},'No proof of delivery on file with GIGL yet.'));
+        }
+      }catch(e){ podOut.replaceChildren(el('div',{class:'k'},'Could not check GIG Logistics: '+e.message)); }
+    })();
+  }
+
+  const page=[head,summary,podBlock,el('div',{class:'sec',style:'margin-top:4px'},'Conversation'),thread];
 
   if(!open){
     page.push(el('div',{class:'outcome '+(d.status==='RESOLVED_RELEASED'?'ok':'bad'),style:'margin-top:10px'},

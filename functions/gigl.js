@@ -601,6 +601,46 @@ async function giglCancelShipment(waybill, cancelReason) {
   return { ok: true, returnWaybill, message: r.message || (returnWaybill ? 'Shipment cancelled; a return shipment was created.' : 'Shipment cancelled.') };
 }
 
+// Proof of delivery (signature photo + POD document URL) for up to 20 waybills in one call -
+// accepts a single waybill string too, for the common case of checking just one order/dispute.
+// GIGL's own docs example for this endpoint (confirmed via the user's screenshots, 2026-11-13)
+// already matches giglRequest's generic double-unwrap (outer.data.data.{foundWaybills,
+// notFoundWaybills} -> r.data.{foundWaybills,notFoundWaybills}) - unlike Cancel/Capture Preshipment
+// above, which both needed a shallower level. Still not trusted blindly: every other endpoint in
+// this file needed at least one fallback the first time it was actually called live, so this tries
+// r.data first (what the docs show) and still falls back to r.raw.data/r.raw before giving up.
+async function giglGetProofOfDelivery(waybills) {
+  const list = (Array.isArray(waybills) ? waybills : [waybills]).filter(Boolean).map(String).slice(0, 20);
+  if (!list.length) return { ok: false, found: [], notFound: [], message: 'At least one waybill is required.' };
+  const r = await giglRequest('POST', '/shipment/proofOfDelivery', { Waybill: list });
+  if (!r.ok) return { ok: false, found: [], notFound: [], message: r.message || ('HTTP ' + r.httpStatus) };
+  let found = null, notFound = [];
+  for (const c of [r.data, r.raw && r.raw.data, r.raw]) {
+    if (c && typeof c === 'object' && (Array.isArray(c.foundWaybills) || Array.isArray(c.notFoundWaybills))) {
+      found = Array.isArray(c.foundWaybills) ? c.foundWaybills : [];
+      notFound = Array.isArray(c.notFoundWaybills) ? c.notFoundWaybills.map(String) : [];
+      break;
+    }
+  }
+  if (found === null) {
+    return {
+      ok: false, found: [], notFound: [],
+      message: `connected, but no foundWaybills/notFoundWaybills in the response (a:${describeShape(r.data)} b:${describeShape(r.raw && r.raw.data)})`,
+    };
+  }
+  return {
+    ok: true,
+    found: found.map((f) => ({
+      waybill: f && f.waybill != null ? String(f.waybill) : '',
+      delivered: !!(f && f.deliveredStatus),
+      signatureImageUrl: (f && f.signatureImageUrl) || null,
+      proofOfDeliveryUrl: (f && f.proofOfDeliveryUrl) || null,
+    })),
+    notFound,
+    message: '',
+  };
+}
+
 // Finds the actual array of stations in the raw response, trying several plausible spots - same
 // reasoning as extractAccessToken() above: a live gigl-check on 2026-11-10 showed this endpoint's
 // real response does NOT hold the array at the double-wrap spot (outer.data.data) that GIGL's docs
@@ -674,6 +714,7 @@ module.exports = {
   giglGetShipmentPrice,
   giglTrackShipment,
   giglCancelShipment,
+  giglGetProofOfDelivery,
   giglGetStations,
   GIGL_VEHICLE_TYPE,
   GIGL_SHIPMENT_TYPE,

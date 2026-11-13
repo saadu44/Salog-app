@@ -4029,6 +4029,19 @@ app.post('/api/admin/gigl/cancel-shipment', adminLimit, adminAuth, adminAudit, a
   } catch (e) { fail(res, 500, String(e.message || e).slice(0, 200)); }
 });
 
+// Admin-only, read-only: proof of delivery (signature photo + POD document) for one waybill -
+// used by the dispute-detail page below to show real GIGL evidence (not just the buyer's own
+// word) before an admin decides to pay the seller or refund the buyer.
+app.get('/api/admin/gigl/proof-of-delivery', adminLimit, adminAuth, async (req, res) => {
+  const waybill = clip(req.query.waybill, 40);
+  if (!waybill) return fail(res, 400, 'Waybill is required.');
+  try {
+    const r = await gigl.giglGetProofOfDelivery(waybill);
+    if (!r.ok) return fail(res, 502, r.message || 'Could not reach GIG Logistics.');
+    res.json(r);
+  } catch (e) { fail(res, 500, String(e.message || e).slice(0, 200)); }
+});
+
 // App-facing: GIGL's Nigeria station list, normalized to a stable {id, name, stateId, stateName}
 // shape (see gigl.normalizeStation) so the app never depends on GIGL's own field names directly.
 // Any signed-in user can call this - nothing in it is sensitive, it's GIGL's own public branch
