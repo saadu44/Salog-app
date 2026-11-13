@@ -1464,7 +1464,7 @@ async function releaseOrder(orderId, { buyerId = null } = {}) {
   if (rel) notifyUser(rel.sellerId, { title: 'Payment released', body: `${naira0(rel.payout)} for ${rel.title} is now in your Salog wallet.`, orderId, status: 'COMPLETED', escrowStatus: 'RELEASED', productTitle: rel.title });
 }
 
-app.post('/api/orders/:id/confirm-delivery', auth, async (req, res) => {
+app.post('/api/orders/:id/confirm-delivery', strictLimit, auth, async (req, res) => {
   try {
     await releaseOrder(req.params.id, { buyerId: req.uid });
     res.json({ ok: true });
@@ -2518,6 +2518,29 @@ async function refundOrder(orderId, paystackReference) {
   return r.ok;
 }
 
+// refundOrder() above has NO guard of its own against being called twice for the same order - it just
+// calls Paystack's /refund unconditionally. That is fine for its two "just transitioned into
+// REFUND_PENDING, try it right away" callers (cancelOrder, resolve-dispute's refund branch), since each
+// fires once per event with a freshly-stamped updatedAt. But retryPendingRefunds() (the automatic job)
+// and the admin's manual /api/admin/jobs/retry-refunds BOTH scan for already-REFUND_PENDING orders and
+// could race each other on the SAME stale order, each passing a wall-clock cooldown check independently
+// and both firing a concurrent /refund call for the same Paystack reference - found by a security audit.
+// This claims one attempt atomically (cooldown + 10-attempt cap, same limits as before) so only one
+// caller's transaction can win for a given order; the other sees the freshly-bumped updatedAt and backs
+// off. Shared by both retry callers so they can never drift apart.
+async function claimRefundAttempt(orderId) {
+  const oRef = db.doc(`orders/${orderId}`);
+  return db.runTransaction(async (tx) => {
+    const snap = await tx.get(oRef);
+    const o = snap.data();
+    if (!o || o.escrowStatus !== 'REFUND_PENDING') return false;
+    if ((o.refundAttempts || 0) >= 10) return false;
+    if (nowMs() - (o.updatedAt || 0) < 10 * MIN) return false;
+    tx.update(oRef, { updatedAt: nowMs(), refundAttempts: FieldValue.increment(1) });
+    return true;
+  });
+}
+
 // uid = the buyer/seller asking; uid === null means the system (auto-cancel after the seller stays silent).
 async function cancelOrder(orderId, uid, { unshipped = false } = {}) {
   const oRef = db.doc(`orders/${orderId}`);
@@ -2564,7 +2587,7 @@ async function cancelOrder(orderId, uid, { unshipped = false } = {}) {
   return refundOrder(orderId, order.paystackReference);
 }
 
-app.post('/api/orders/:id/cancel', auth, async (req, res) => {
+app.post('/api/orders/:id/cancel', strictLimit, auth, async (req, res) => {
   try {
     const refunded = await cancelOrder(req.params.id, req.uid);
     res.json({ ok: true, refunded });
@@ -3061,10 +3084,9 @@ async function retryPendingRefunds() {
   const snap = await db.collection('orders').where('escrowStatus', '==', 'REFUND_PENDING').limit(20).get();
   for (const d of snap.docs) {
     const o = d.data();
-    if (!o.paystackReference || (o.refundAttempts || 0) >= 10) continue;
-    if (nowMs() - (o.updatedAt || 0) < 10 * MIN) continue;
+    if (!o.paystackReference) continue;
     try {
-      await d.ref.update({ refundAttempts: FieldValue.increment(1) });
+      if (!(await claimRefundAttempt(d.id))) continue;
       await refundOrder(d.id, o.paystackReference);
     } catch (e) { console.warn('auto refund', d.id, e.message); }
   }
@@ -3472,13 +3494,22 @@ app.post('/api/payouts/instant-transfer', strictLimit, blockDuringMaintenance, a
       // Daily limits are checked INSIDE the transaction, so parallel requests cannot bypass them.
       const day = new Date().toISOString().slice(0, 10);
       if (w.lastPayoutAt && nowMs() - w.lastPayoutAt < 15_000) throw new Error('Please wait a few seconds before another withdrawal.');   // a double tap cannot send twice
+      // The Paystack transfer calls below happen AFTER this transaction, outside it. If the CLIENT's own
+      // connection drops/times out waiting for those (slow network, backgrounded app) and it retries, a
+      // fresh payoutId here would send a SECOND real bank transfer for the same intent - the 15s check
+      // above is too short to catch a retry that comes after a slower timeout. Found by a security audit.
+      // A matching bank+amount within the last 2 minutes is almost certainly that same retried intent, not
+      // a genuinely new withdrawal, so it is held rather than sent again.
+      const fingerprint = bankCode + ':' + accountNumber + ':' + amount;
+      if (w.lastPayoutFingerprint === fingerprint && w.lastPayoutAt && nowMs() - w.lastPayoutAt < 2 * MIN)
+        throw new Error('This looks like the same withdrawal you just made. If it failed, please check your payout history before trying again in a couple of minutes.');
       const sameDay = w.payoutDay === day;
       const cnt = sameDay ? (w.payoutCount || 0) : 0;
       const tot = sameDay ? (w.payoutTotal || 0) : 0;
       if (cnt >= cfg.maxPayoutsPerDay) throw new Error('Daily withdrawal limit reached');
       if (tot + amount > cfg.maxPayoutNgnPerDay) throw new Error('Daily withdrawal amount limit reached');
       tx.update(wRef, { availableBalance: FieldValue.increment(-amount), payoutDay: day,
-        payoutCount: cnt + 1, payoutTotal: Math.round((tot + amount) * 100) / 100, lastPayoutAt: nowMs(), updatedAt: nowMs() });
+        payoutCount: cnt + 1, payoutTotal: Math.round((tot + amount) * 100) / 100, lastPayoutAt: nowMs(), lastPayoutFingerprint: fingerprint, updatedAt: nowMs() });
       tx.set(payoutRef, { id: payoutId, vendorId: req.uid, sellerId: req.uid, sellerName, amountNgn: amount, feeNgn, netNgn,
         status: 'PROCESSING', bankName, bankCode, accountNumber, accountName, requestedAt: nowMs() });
     });
@@ -3610,22 +3641,18 @@ app.post('/api/admin/jobs/sweep-escrow', adminLimit, adminAuth, adminAudit, asyn
 app.post('/api/admin/jobs/retry-refunds', adminLimit, adminAuth, adminAudit, async (req, res) => {
   const snap = await db.collection('orders').where('escrowStatus', '==', 'REFUND_PENDING').limit(25).get();
   let ok = 0, skipped = 0;
-  const now = nowMs();
   // Each order stands on its own (same pattern as the automatic retryPendingRefunds() above): one order's
   // refund throwing used to blow up the whole request with no response at all, leaving the admin staring at
-  // a spinner forever and every order later in the batch untried.
+  // a spinner forever and every order later in the batch untried. claimRefundAttempt() (shared with that
+  // same automatic job) is what actually stops this button and the job from double-firing a /refund call
+  // if they ever land on the same stale order at the same moment - see its own comment above.
   for (const d of snap.docs) {
     const o = d.data();
-    // Same 10-minute cooldown as the automatic retryPendingRefunds() job above - refundOrder() itself has
-    // NO guard of its own against being called twice for the same order (it just calls Paystack's /refund
-    // unconditionally), so without this check here an order whose refund was triggered moments ago (e.g.
-    // inline from resolve-dispute or cancel, still REFUND_PENDING only because Paystack hasn't confirmed
-    // back yet) could get a SECOND concurrent /refund call for the same reference if an admin clicks this
-    // button in that window - this codebase has no idempotency guard of its own for that second call, so
-    // whether the buyer gets refunded twice would depend entirely on Paystack's own server-side behavior.
-    if (now - (o.updatedAt || 0) < 10 * MIN) { skipped++; continue; }
-    try { if (o.paystackReference && await refundOrder(d.id, o.paystackReference)) ok++; }
-    catch (e) { console.warn('admin retry refund', d.id, e.message); }
+    try {
+      if (!o.paystackReference) { skipped++; continue; }
+      if (!(await claimRefundAttempt(d.id))) { skipped++; continue; }
+      if (await refundOrder(d.id, o.paystackReference)) ok++;
+    } catch (e) { console.warn('admin retry refund', d.id, e.message); }
   }
   res.json({ ok: true, tried: snap.size, refunded: ok, skipped });
 });
