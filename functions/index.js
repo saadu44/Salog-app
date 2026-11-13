@@ -3596,16 +3596,25 @@ app.post('/api/admin/jobs/sweep-escrow', adminLimit, adminAuth, adminAudit, asyn
 
 app.post('/api/admin/jobs/retry-refunds', adminLimit, adminAuth, adminAudit, async (req, res) => {
   const snap = await db.collection('orders').where('escrowStatus', '==', 'REFUND_PENDING').limit(25).get();
-  let ok = 0;
+  let ok = 0, skipped = 0;
+  const now = nowMs();
   // Each order stands on its own (same pattern as the automatic retryPendingRefunds() above): one order's
   // refund throwing used to blow up the whole request with no response at all, leaving the admin staring at
   // a spinner forever and every order later in the batch untried.
   for (const d of snap.docs) {
     const o = d.data();
+    // Same 10-minute cooldown as the automatic retryPendingRefunds() job above - refundOrder() itself has
+    // NO guard of its own against being called twice for the same order (it just calls Paystack's /refund
+    // unconditionally), so without this check here an order whose refund was triggered moments ago (e.g.
+    // inline from resolve-dispute or cancel, still REFUND_PENDING only because Paystack hasn't confirmed
+    // back yet) could get a SECOND concurrent /refund call for the same reference if an admin clicks this
+    // button in that window - this codebase has no idempotency guard of its own for that second call, so
+    // whether the buyer gets refunded twice would depend entirely on Paystack's own server-side behavior.
+    if (now - (o.updatedAt || 0) < 10 * MIN) { skipped++; continue; }
     try { if (o.paystackReference && await refundOrder(d.id, o.paystackReference)) ok++; }
     catch (e) { console.warn('admin retry refund', d.id, e.message); }
   }
-  res.json({ ok: true, tried: snap.size, refunded: ok });
+  res.json({ ok: true, tried: snap.size, refunded: ok, skipped });
 });
 
 // ---------------------------------------------------------------

@@ -354,7 +354,7 @@ async function viewHome(){
       el('div',{class:'sec'},'Maintenance'),
       el('div',{class:'card'},el('div',{class:'k'},'Tries again to refund buyers whose refund did not go through.'),
         el('div',{class:'row'},el('button',{onclick:async()=>{
-          try{ const j=await call('/api/admin/jobs/retry-refunds'); toast('Tried '+j.tried+', refunded '+j.refunded,'ok'); viewHome(); }
+          try{ const j=await call('/api/admin/jobs/retry-refunds'); toast('Tried '+j.tried+', refunded '+j.refunded+(j.skipped?', '+j.skipped+' too recent (try again shortly)':''),'ok'); viewHome(); }
           catch(e){ toast('Failed: '+e.message,'err'); }
         }},'Retry pending refunds'))));
   }catch(e){fail(e);}
