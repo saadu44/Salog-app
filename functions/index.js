@@ -3464,6 +3464,24 @@ app.post('/api/payouts/instant-transfer', strictLimit, blockDuringMaintenance, a
   if (!rs.ok) return fail(res, 400, 'Could not verify this bank account' + (rs.json && rs.json.message ? ': ' + rs.json.message : ''));
   const accountName = rs.json.data.account_name;
 
+  // A fraud ring can create a SECOND Salog account and withdraw to the exact same real bank account as
+  // an existing seller - each uid gets its own 24h-new-account clock and its own daily caps above, so N
+  // accounts sharing one destination multiply the effective daily ceiling by N with nothing noticing the
+  // money converges on one real account. Found by a security audit. This is one document lookup (no
+  // query, no index needed) keyed on the bank account itself: the first uid ever to withdraw to a given
+  // (bankCode, accountNumber) owns it; a different uid trying that same pair later is held rather than
+  // silently allowed. Two people genuinely sharing one family/joint account is a real possibility, so
+  // this asks them to go through support once rather than quietly letting payouts stack up unnoticed.
+  const ownerRef = db.doc(`payout_destination_owners/${bankCode}_${accountNumber}`);
+  const ownerSnap = await ownerRef.get();
+  if (ownerSnap.exists && ownerSnap.data().uid !== req.uid) {
+    db.collection('admin_logs').add({ uid: req.uid, method: 'SHARED_PAYOUT_ACCOUNT', path: '/api/payouts/instant-transfer', orderId: null,
+      target: ownerSnap.data().uid, note: clip(`blocked: this account already withdraws to ${bankName || bankCode} ${accountNumber}, already owned by ${ownerSnap.data().uid}`, 300), at: nowMs(), ip: req.ip || null })
+      .catch((e) => console.warn('admin_logs shared-payout-account', e.message));
+    return fail(res, 403, 'This bank account is already registered to another Salog seller. For your safety, please contact Salog support to withdraw to it.');
+  }
+  if (!ownerSnap.exists) await ownerRef.set({ uid: req.uid, bankCode, accountNumber, firstSeenAt: nowMs() });
+
   // A bank account never used before must wait a while before it can receive money. Accounts this seller already
   // withdrew to (before this rule existed) are known and not held.
   if (cfg.newPayoutAccountHoldHours > 0) {
