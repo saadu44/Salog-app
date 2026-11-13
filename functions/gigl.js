@@ -506,6 +506,45 @@ async function giglGetShipmentPrice(waybill) {
   return giglRequest('GET', '/get/preshipment?Waybill=' + encodeURIComponent(waybill));
 }
 
+// Same endpoint as giglGetShipmentPrice() above (GET /get/preshipment?Waybill=...), which only
+// returns the raw price fields - this extracts the delivery-STATUS fields instead (IsDelivered,
+// IsCancelled, shipmentstatus, WaybillImageUrl), confirmed against the user's screenshots of
+// GIGL's own docs example (2026-11-13). Used as a fallback by the admin proof-of-delivery check
+// in index.js: giglGetProofOfDelivery's /shipment/proofOfDelivery endpoint needs a REAL courier
+// to have scanned a signature at the doorstep - confirmed live on 2026-11-13, where a real,
+// successfully-shipped STAGING order's proofOfDelivery call came back a bare HTTP 404 (no JSON
+// body at all, not even GIGL's usual {status,message,apiId,data} shape, and not documented as a
+// possible response for that endpoint either) - almost certainly because staging/test shipments
+// never go through a real doorstep scan. This endpoint still tells admin GIGL's own
+// delivered/cancelled status even when there is no signature photo to show.
+async function giglGetPreshipmentDetails(waybill) {
+  const wb = String(waybill || '').trim();
+  if (!wb) return { ok: false, found: false, message: 'A waybill is required.' };
+  const r = await giglRequest('GET', '/get/preshipment?Waybill=' + encodeURIComponent(wb));
+  if (!r.ok) return { ok: false, found: false, message: r.message || ('HTTP ' + r.httpStatus) };
+  let list = null;
+  for (const c of [r.data, r.raw && r.raw.data, r.raw]) {
+    if (Array.isArray(c)) { list = c; break; }
+  }
+  if (!list) {
+    return {
+      ok: false, found: false,
+      message: `connected, but no array found in the response (a:${describeShape(r.data)} b:${describeShape(r.raw && r.raw.data)})`,
+    };
+  }
+  const match = list.find((x) => x && String(x.Waybill) === wb) || list[0] || null;
+  if (!match) return { ok: true, found: false, message: '' };
+  return {
+    ok: true,
+    found: true,
+    delivered: !!match.IsDelivered,
+    cancelled: !!match.IsCancelled,
+    statusText: match.shipmentstatus ? String(match.shipmentstatus) : '',
+    waybillImageUrl: match.WaybillImageUrl || null,
+    message: '',
+  };
+}
+
 // Finds the actual tracking array in the raw response, trying several plausible spots. GIGL's own
 // docs example for THIS endpoint (confirmed via the user's screenshots, 2026-11-10) shows no outer
 // {success, data:{...}} envelope at all - just {message, apiId, status, data: [...]} directly -
@@ -775,6 +814,7 @@ module.exports = {
   giglCreateShipment,
   giglCaptureShipment,
   giglGetShipmentPrice,
+  giglGetPreshipmentDetails,
   giglTrackShipment,
   giglCancelShipment,
   giglGetProofOfDelivery,

@@ -4101,17 +4101,40 @@ app.post('/api/admin/gigl/cancel-shipment', adminLimit, adminAuth, adminAudit, a
   } catch (e) { fail(res, 500, String(e.message || e).slice(0, 200)); }
 });
 
-// Admin-only, read-only: proof of delivery (signature photo + POD document) for one waybill -
-// used by both the dispute-detail page (real GIGL evidence, not just the buyer's own word,
-// before an admin decides to pay the seller or refund the buyer) and the plain Orders page
-// (so admin can sanity-check delivery on any GIGL-shipped order, disputed or not).
+// Admin-only, read-only: delivery evidence for one waybill - used by both the dispute-detail
+// page (real GIGL evidence, not just the buyer's and seller's own word, before an admin decides
+// to pay the seller or refund the buyer) and the plain Orders page (so admin can sanity-check
+// delivery on any GIGL-shipped order, disputed or not).
+//
+// Tries giglGetProofOfDelivery() (signature photo + POD document) first, since that is the
+// strongest evidence when it exists. Falls back to giglGetPreshipmentDetails() - a different
+// GIGL endpoint that reports GIGL's own delivered/cancelled status without needing a real
+// signature - whenever proofOfDelivery has nothing usable. That fallback was confirmed
+// necessary live on 2026-11-13: a real, successfully-shipped STAGING order's proofOfDelivery
+// call came back a bare HTTP 404 (no JSON body, not even documented by GIGL as a possible
+// response for this endpoint) - almost certainly because a real signature needs an actual
+// courier's handheld scanner at the doorstep, which a staging/test shipment never goes through.
+// Responds {ok, pod, preshipment} - either can be null when that source had nothing; only fails
+// the whole request when NEITHER source returned anything usable.
 app.get('/api/admin/gigl/proof-of-delivery', adminLimit, adminAuth, async (req, res) => {
   const waybill = clip(req.query.waybill, 40);
   if (!waybill) return fail(res, 400, 'Waybill is required.');
   try {
     const r = await gigl.giglGetProofOfDelivery(waybill);
-    if (!r.ok) return fail(res, 502, r.message || 'Could not reach GIG Logistics.');
-    res.json(r);
+    const f = (r.ok && r.found && r.found[0]) || null;
+    const pod = f ? { delivered: !!f.delivered, signatureImageUrl: f.signatureImageUrl || null, proofOfDeliveryUrl: f.proofOfDeliveryUrl || null } : null;
+    // Only spend a second GIGL call when the first didn't already give us the strongest evidence
+    // (a real signature/POD on file) - a fully-confirmed real delivery never pays for, or
+    // depends on, a second round-trip.
+    let preshipment = null;
+    if (!(pod && pod.delivered)) {
+      const p = await gigl.giglGetPreshipmentDetails(waybill);
+      if (p.ok && p.found) {
+        preshipment = { delivered: p.delivered, cancelled: p.cancelled, statusText: p.statusText, waybillImageUrl: p.waybillImageUrl };
+      }
+    }
+    if (!pod && !preshipment) return fail(res, 502, r.message || 'Could not reach GIG Logistics.');
+    res.json({ ok: true, pod, preshipment });
   } catch (e) { fail(res, 500, String(e.message || e).slice(0, 200)); }
 });
 
