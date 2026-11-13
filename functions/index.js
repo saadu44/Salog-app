@@ -1598,9 +1598,23 @@ app.post('/api/signals', signalLimit, auth, async (req, res) => {
 // ---------------------------------------------------------------
 // USERNAMES: one @name belongs to one person. usernames/{name} = { uid }.
 // ---------------------------------------------------------------
-const RESERVED_NAMES = new Set(['admin', 'administrator', 'salog', 'support', 'help', 'official', 'moderator', 'mod', 'root', 'system', 'staff', 'team', 'security', 'billing', 'payments', 'null', 'undefined']);
+// This used to be checked with an EXACT match only (Set.has(u)), so "salog_support",
+// "salogofficial1", "the_real_admin" etc. all slipped straight through untouched - and
+// fullName/displayName at signup had no check at all, so anyone could register with the display
+// name "Salog Support" outright (a ready-made phishing vector in chat/DMs against buyers and
+// sellers). Found by a security audit. hasReservedWord() below checks these words as SUBSTRINGS
+// after stripping separators/digits, closing both gaps - it only substring-matches words
+// distinctive enough that a real person's own name is very unlikely to contain them; a short or
+// common word (mod, root, help, team) is matched EXACTLY only, so someone genuinely named e.g.
+// "Modupe" is never wrongly blocked from using their own name.
+const RESERVED_WORDS = ['admin', 'administrator', 'salog', 'support', 'official', 'moderator', 'system', 'security', 'billing', 'payments', 'staff'];
+const RESERVED_EXACT = new Set(['help', 'mod', 'root', 'team', 'null', 'undefined']);
+const hasReservedWord = (s) => {
+  const norm = String(s || '').toLowerCase().replace(/[^a-z]/g, '');
+  return RESERVED_EXACT.has(norm) || RESERVED_WORDS.some((w) => norm.includes(w));
+};
 const cleanUsername = (u) => String(u || '').trim().replace(/^@/, '').toLowerCase();
-const usernameOk = (u) => /^[a-z0-9_.]{3,20}$/.test(u) && !RESERVED_NAMES.has(u) && !/^[._]|[._]$/.test(u);
+const usernameOk = (u) => /^[a-z0-9_.]{3,20}$/.test(u) && !hasReservedWord(u) && !/^[._]|[._]$/.test(u);
 const usernameCheckLimit = rateLimit({ windowMs: 60_000, limit: dynLimit(20), standardHeaders: true, legacyHeaders: false, keyGenerator: userKey });
 app.get('/api/username/available', usernameCheckLimit, async (req, res) => {
   const u = cleanUsername(req.query.u);
@@ -1654,6 +1668,7 @@ app.post('/api/auth/signup', signupLimit, async (req, res) => {
     const email = clip(req.body.email, 200).trim().toLowerCase();
     const password = String(req.body.password || '');
     if (!fullName) return fail(res, 400, 'Please enter your full name.');
+    if (hasReservedWord(fullName)) return fail(res, 400, 'Please use your own real name - that name is reserved.');
     if (!usernameOk(username)) return fail(res, 400, 'Username must be 3 to 20 letters, numbers, _ or . (no spaces)');
     if (!EMAIL_RE.test(email)) return fail(res, 400, 'Please enter a valid email address.');
     if (password.length < 8) return fail(res, 400, 'Password must be at least 8 characters long.');
@@ -3594,7 +3609,11 @@ async function adminAudit(req, res, next) {
 
 async function adminAuth(req, res, next) {
   await auth(req, res, () => {
-    if (!req.isAdmin) return fail(res, 403, req.adminReason ? 'forbidden: ' + req.adminReason : 'forbidden');
+    // req.adminReason (set only when the caller already holds a stale admin:true claim) is logged
+    // by auth() above already - it must stay out of THIS response: returning it would tell that
+    // caller exactly why they were denied, including the admin allowlist's size. Found by a
+    // security audit.
+    if (!req.isAdmin) return fail(res, 403, 'forbidden');
     next();
   });
 }
