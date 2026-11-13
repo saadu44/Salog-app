@@ -641,6 +641,44 @@ async function giglGetProofOfDelivery(waybills) {
   };
 }
 
+// Catalog of standard package/box types (Description, CountryId, Length, Height, Width, Weight -
+// dimensions in cm, Weight in kg - confirmed by a real call on 2026-11-13: entries like
+// {Description:"BLACK BOX 152x152x100mm", Length:15.2, Height:15.2, Width:10, Weight:1} - 15.2cm
+// matches 152mm, confirming the unit). GIGL's own docs call this a "catalog of ... types" (plural)
+// but show a single object as the example response body; the real response is in fact an array of
+// several entries, sitting at the SAME single-wrap level as Cancel Preshipment above (r.raw.data -
+// NOT r.data, which comes up undefined here since giglRequest's generic double-unwrap assumes one
+// level deeper than this endpoint actually has - there is no outer.data.data for this endpoint).
+async function giglGetPackageTypes(countryId) {
+  const path = '/shipmentPackage/get' + (countryId ? ('?CountryId=' + encodeURIComponent(countryId)) : '');
+  const r = await giglRequest('GET', path);
+  if (!r.ok) return { ok: false, types: [], message: r.message || ('HTTP ' + r.httpStatus) };
+  let list = null;
+  for (const c of [r.raw && r.raw.data, r.data, r.raw]) {
+    if (Array.isArray(c)) { list = c; break; }
+  }
+  if (list === null) {
+    return {
+      ok: false,
+      types: [],
+      message: `connected, but no array found in the response (a:${describeShape(r.raw && r.raw.data)} b:${describeShape(r.data)})`,
+    };
+  }
+  return {
+    ok: true,
+    types: list
+      .map((t) => ({
+        description: t && t.Description ? String(t.Description) : '',
+        lengthCm: t && typeof t.Length === 'number' ? t.Length : null,
+        heightCm: t && typeof t.Height === 'number' ? t.Height : null,
+        widthCm: t && typeof t.Width === 'number' ? t.Width : null,
+        weightKg: t && typeof t.Weight === 'number' ? t.Weight : null,
+      }))
+      .filter((t) => t.description && t.lengthCm && t.heightCm && t.widthCm),
+    message: '',
+  };
+}
+
 // Finds the actual array of stations in the raw response, trying several plausible spots - same
 // reasoning as extractAccessToken() above: a live gigl-check on 2026-11-10 showed this endpoint's
 // real response does NOT hold the array at the double-wrap spot (outer.data.data) that GIGL's docs
@@ -715,6 +753,7 @@ module.exports = {
   giglTrackShipment,
   giglCancelShipment,
   giglGetProofOfDelivery,
+  giglGetPackageTypes,
   giglGetStations,
   GIGL_VEHICLE_TYPE,
   GIGL_SHIPMENT_TYPE,

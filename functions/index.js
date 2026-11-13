@@ -4072,6 +4072,16 @@ app.get('/api/gigl/stations', feedLimit, auth, async (req, res) => {
   res.json({ stations });
 });
 
+// Read-only catalog of GIGL's standard box/package sizes (description + length/height/width in cm,
+// weight in kg). Nothing in the app calls this yet - it exists so a future "pick a standard box
+// size" seller control has real data to show, as an OPTIONAL alternative sitting alongside
+// today's plain-weight entry, never replacing it. Side-effect-free: just a catalog lookup.
+app.get('/api/gigl/package-types', feedLimit, auth, async (req, res) => {
+  const r = await gigl.giglGetPackageTypes();
+  if (!r.ok) return fail(res, 502, r.message || 'Could not reach GIG Logistics right now');
+  res.json({ types: r.types });
+});
+
 // Read-only PREVIEW of the GIGL delivery price for ONE product, shown to the buyer right after
 // they pick their delivery branch, BEFORE they commit to paying - uses the exact same
 // quoteGiglDelivery() helper /api/orders/initialize calls moments later when they actually pay, so
