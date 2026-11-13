@@ -493,21 +493,29 @@ let ofilter='ALL';
 async function fetchGiglDelivery(waybill,outEl){
   try{
     const r=await get('/api/admin/gigl/proof-of-delivery?waybill='+encodeURIComponent(waybill));
+    // Every branch below leads with a small "Source:" line so admin always knows which of the
+    // two independent GIGL checks answered - a real signature on file is much stronger evidence
+    // than GIGL's plain shipment-status field, and the two should never be mistaken for each
+    // other (see the fetchGiglDelivery comment above for why the fallback exists at all).
     if(r.pod&&r.pod.delivered){
-      outEl.replaceChildren(el('div',{class:'verdict ok'},'GIGL confirms this was delivered.'),
+      outEl.replaceChildren(el('div',{class:'k'},'Source: signature photo on file'),
+        el('div',{class:'verdict ok',style:'margin-top:4px'},'GIGL confirms this was delivered.'),
         r.pod.signatureImageUrl?el('div',{style:'margin-top:6px'},el('div',{class:'k'},'Signature'),
           el('img',{src:r.pod.signatureImageUrl,alt:'',style:'max-width:160px;border-radius:8px',onerror:function(){this.style.display='none';}})):'',
         r.pod.proofOfDeliveryUrl?el('div',{style:'margin-top:4px'},el('a',{href:r.pod.proofOfDeliveryUrl,target:'_blank',rel:'noopener'},'Open proof-of-delivery document')):'');
     }else if(r.preshipment&&r.preshipment.cancelled){
-      outEl.replaceChildren(el('div',{class:'verdict bad'},'GIGL shows this shipment as cancelled.'));
+      outEl.replaceChildren(el('div',{class:'k'},'Source: GIGL shipment status (no signature on file)'),
+        el('div',{class:'verdict bad',style:'margin-top:4px'},'GIGL shows this shipment as cancelled.'));
     }else if(r.preshipment&&r.preshipment.delivered){
-      outEl.replaceChildren(el('div',{class:'verdict ok'},'GIGL’s records show this as delivered (no signature photo on file yet).'),
+      outEl.replaceChildren(el('div',{class:'k'},'Source: GIGL shipment status (no signature on file)'),
+        el('div',{class:'verdict ok',style:'margin-top:4px'},'GIGL’s records show this as delivered.'),
         r.preshipment.waybillImageUrl?el('div',{style:'margin-top:4px'},el('a',{href:r.preshipment.waybillImageUrl,target:'_blank',rel:'noopener'},'Open waybill label')):'');
     }else if(r.preshipment){
-      outEl.replaceChildren(el('div',{class:'k'},'GIGL has not marked this as delivered yet'+(r.preshipment.statusText?' (status: '+r.preshipment.statusText+').':'.')),
+      outEl.replaceChildren(el('div',{class:'k'},'Source: GIGL shipment status (no signature on file)'),
+        el('div',{class:'k',style:'margin-top:4px'},'Not marked as delivered yet'+(r.preshipment.statusText?' (status: '+r.preshipment.statusText+').':'.')),
         r.preshipment.waybillImageUrl?el('div',{style:'margin-top:4px'},el('a',{href:r.preshipment.waybillImageUrl,target:'_blank',rel:'noopener'},'Open waybill label')):'');
     }else{
-      outEl.replaceChildren(el('div',{class:'k'},'No proof of delivery on file with GIGL yet.'));
+      outEl.replaceChildren(el('div',{class:'k'},'No record found - checked both the signature/proof-of-delivery document and GIGL\'s plain shipment status.'));
     }
   }catch(e){ outEl.replaceChildren(el('div',{class:'k'},'Could not check GIG Logistics: '+e.message)); }
 }
