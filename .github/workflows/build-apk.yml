@@ -177,8 +177,15 @@ jobs:
             echo "::warning title=testlog-tail::test.log does not exist -- gradlew likely never started printing"
           fi
 
+      # This is pure diagnostics (the human-readable HTML test report), not the deliverable - the
+      # Decode keystore / Build APK / Upload APK steps below are. continue-on-error here means a
+      # transient upload-artifact problem (e.g. GitHub's Actions storage/cache backend having a bad
+      # moment, or an account's artifact quota being temporarily exhausted) can never again silently
+      # skip every step after it, which is what happened without this: the whole signing+build path
+      # never ran at all, with no compile error or signing error - just quietly skipped.
       - name: Upload Test Report
         if: always()
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: unit-test-report
