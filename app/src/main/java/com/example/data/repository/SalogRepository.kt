@@ -1125,8 +1125,16 @@ try {
                         "accountName" to com.google.firebase.firestore.FieldValue.delete()
                     )
                     if (updated.isSeller) publicMap["isSeller"] = true
-                    if (updated.displayName.isNotBlank()) publicMap["displayName"] = updated.displayName
-                    if (updated.username.isNotBlank()) publicMap["username"] = updated.username
+                    // /api/auth/signup blocks a reserved/impersonation name ("Salog Support", "Admin")
+                    // at sign-up, but this function is the general-purpose Firestore sync used by every
+                    // profile edit afterwards, and Firestore's own rule for this field only checks size,
+                    // not content - so without this, an already-verified person could rename themselves
+                    // to "Admin" today from the ordinary Edit Profile screen. Skipping the field here
+                    // (not the whole sync) just means that one edit silently doesn't take effect, the
+                    // same way an edit made while offline doesn't wipe what's already saved. Found by an
+                    // account-takeover audit.
+                    if (updated.displayName.isNotBlank() && !com.example.util.ReservedNames.hasReservedWord(updated.displayName)) publicMap["displayName"] = updated.displayName
+                    if (updated.username.isNotBlank() && !com.example.util.ReservedNames.hasReservedWord(updated.username)) publicMap["username"] = updated.username
                     if (updated.avatarUrl.isNotBlank()) publicMap["avatarUrl"] = updated.avatarUrl
                     if (updated.coverUrl.isNotBlank() && !(updated.coverUrl.startsWith("data:") && updated.coverUrl.length > 500_000)) publicMap["coverUrl"] = updated.coverUrl
                     if (updated.bio.isNotBlank()) publicMap["bio"] = updated.bio

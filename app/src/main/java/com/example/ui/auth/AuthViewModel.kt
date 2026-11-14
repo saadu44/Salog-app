@@ -322,11 +322,16 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
                 var profile = fetchProfileFromFirestore(firebaseUser.uid)
                 if (profile == null) {
                     val currentRoomUser = repository.currentUser.firstOrNull()
-                    val displayName = firebaseUser.displayName?.ifBlank { null }
-                        ?: currentRoomUser?.displayName?.ifBlank { null }
+                    // firebaseUser.displayName is a Firebase Auth user-record field, settable by
+                    // anyone signed in as that uid via the SDK's own updateProfile() - Firestore rules
+                    // don't touch it at all, so it could carry a reserved/impersonation name into this
+                    // brand-new profile doc otherwise. Fall through to the next option exactly like an
+                    // already-blank value does. Found by an account-takeover audit.
+                    val displayName = firebaseUser.displayName?.ifBlank { null }?.takeUnless { com.example.util.ReservedNames.hasReservedWord(it) }
+                        ?: currentRoomUser?.displayName?.ifBlank { null }?.takeUnless { com.example.util.ReservedNames.hasReservedWord(it) }
                         ?: trimmedEmail.substringBefore("@").replace(".", " ")
                             .replaceFirstChar { if (it.isLowerCase()) it.uppercase() else it.toString() }
-                    val username = currentRoomUser?.username?.ifBlank { null }
+                    val username = currentRoomUser?.username?.ifBlank { null }?.takeUnless { com.example.util.ReservedNames.hasReservedWord(it) }
                         ?: trimmedEmail.substringBefore("@").lowercase()
 
                     profile = UserProfile(
@@ -421,6 +426,19 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
                 else -> return
             }
             if (name.isBlank() && uname.isBlank()) return
+
+            // Someone could sign up with a DIFFERENT email than the one they actually control, pick
+            // an innocuous name to pass /api/auth/signup's reserved-word check, then write a reserved/
+            // impersonation name straight into this Firestore doc afterwards (that write never goes
+            // through the signup route's validation again). If the email's real owner later verifies
+            // that same account, this function would otherwise silently hand them that poisoned name.
+            // Treat a reserved name/username sitting here exactly like no pending profile at all -
+            // the real owner still gets their account, just without adopting the planted name. Found
+            // by an account-takeover audit.
+            if (com.example.util.ReservedNames.hasReservedWord(name) || com.example.util.ReservedNames.hasReservedWord(uname)) {
+                Log.w(TAG, "Pending profile for $uid carried a reserved name/username - ignored, not adopted.")
+                return
+            }
 
             val ok = withTimeoutOrNull(FIRESTORE_TIMEOUT_MS) {
                 fs.collection(USERS_COLLECTION).document(uid).set(
