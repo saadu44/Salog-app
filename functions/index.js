@@ -1678,7 +1678,12 @@ app.post('/api/auth/signup', signupLimit, async (req, res) => {
       res.json({ ok: true, uid: user.uid });
     } catch (e) {
       const code = e && e.code;
-      if (code === 'auth/email-already-exists') return fail(res, 409, 'This email already has an account. Log in instead, or use Forgot password.');
+      // Deliberately does NOT say "this email already has an account" - that confirms to anyone
+      // scripting signup attempts (not just the real owner) that a given email is a registered Salog
+      // user, which is exactly the reconnaissance step a credential-stuffing attack needs before it
+      // tries leaked passwords against it. The password-reset flow already phrases this the same
+      // conditional way for the same reason. Found by an account-takeover audit.
+      if (code === 'auth/email-already-exists') return fail(res, 409, 'Could not create an account with those details. If you already have a Salog account, log in instead, or use Forgot password.');
       if (code === 'auth/invalid-password') return fail(res, 400, 'That password is too easy to guess. Use at least 8 characters with letters and numbers.');
       if (code === 'auth/invalid-email') return fail(res, 400, 'Please enter a valid email address.');
       throw e;
