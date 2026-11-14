@@ -140,6 +140,7 @@ import com.example.ui.home.CommentsSheet
 import com.example.ui.home.resolveMediaModel
 import com.example.ui.home.sharePost
 import com.example.ui.components.ProductCard
+import com.example.ui.components.ReauthPasswordDialog
 import com.example.ui.components.rememberNavBarSafeBottom
 import com.example.ui.marketplace.ProductUploadDialog
 import com.example.ui.theme.ColorTheme
@@ -1388,6 +1389,74 @@ private fun ProfileEditDialogs(
     coroutineScope: CoroutineScope,
     snackbarHostState: SnackbarHostState
 ) {
+    // Holds the edited profile while the password-confirm dialog below is up, ONLY when this edit
+    // actually changes the bank account number; null the rest of the time (the ordinary case -
+    // editing your name/bio/photo never asks for the password). A stolen-but-unlocked phone must
+    // not be able to redirect a seller's future payouts through this same screen that was never
+    // protected when only the name/bio/photo were editable here. Found by an account-takeover audit.
+    var pendingBankAccountSave by remember { mutableStateOf<User?>(null) }
+
+    suspend fun performProfileSave(saved: User) {
+        var updated = saved
+        // A changed @username must be reserved on the server first: one name per person.
+        if (saved.username.isNotBlank() && !saved.username.equals(currentUser.username, ignoreCase = true)) {
+            val claim = repository.claimUsername(saved.username, auto = false)
+            if (claim.isFailure) {
+                snackbarHostState.showSnackbar(claim.exceptionOrNull()?.message ?: "Could not save the username. Please try again.")
+                return
+            }
+            updated = saved.copy(username = claim.getOrDefault(saved.username))
+        }
+        try {
+            repository.updateCurrentUser(updated)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            snackbarHostState.showSnackbar("Could not save your profile. Please try again.")
+            return
+        }
+        // Saved locally: close the dialog right away, then sync online
+        onDismissEditProfile()
+        var message = "Profile updated successfully"
+        if (updated.id.isNotBlank()) {
+            try {
+                val fs = com.google.firebase.firestore.FirebaseFirestore.getInstance()
+                val profileMap = mutableMapOf<String, Any>(
+                    "fullName" to updated.displayName,
+                    "displayName" to updated.displayName,
+                    "username" to updated.username,
+                    "bio" to updated.bio,
+                    // users/{uid} is world-readable: bank details live ONLY in users/{uid}/private/profile
+                    // (written by repository.updateCurrentUser). Scrub any legacy public copy.
+                    "accountNumber" to com.google.firebase.firestore.FieldValue.delete(),
+                    "bankName" to com.google.firebase.firestore.FieldValue.delete(),
+                    "accountName" to com.google.firebase.firestore.FieldValue.delete()
+                )
+                // Firestore documents are limited to ~1 MB: never push huge base64 images.
+                if (!(updated.avatarUrl.startsWith("data:") && updated.avatarUrl.length > 500_000)) {
+                    profileMap["profilePicUrl"] = updated.avatarUrl
+                    profileMap["avatarUrl"] = updated.avatarUrl
+                }
+                if (!(updated.coverUrl.startsWith("data:") && updated.coverUrl.length > 500_000)) {
+                    profileMap["coverUrl"] = updated.coverUrl
+                }
+                val done = withTimeoutOrNull(8000L) {
+                    fs.collection("users").document(updated.id)
+                        .set(profileMap, com.google.firebase.firestore.SetOptions.merge())
+                        .await()
+                    true
+                }
+                if (done == null) message = "Profile saved. It will sync when you are back online."
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                android.util.Log.w("ProfileScreen", "Firestore profile update failed: ${e.message}")
+                message = "Saved on this device, but online sync failed."
+            }
+        }
+        snackbarHostState.showSnackbar(message)
+    }
+
     // Edit profile dialog
     if (showEditProfileDialog) {
         EditProfileDialog(
@@ -1395,66 +1464,27 @@ private fun ProfileEditDialogs(
             repository = repository,
             onDismiss = onDismissEditProfile,
             onSave = { saved ->
-                coroutineScope.launch {
-                    var updated = saved
-                    // A changed @username must be reserved on the server first: one name per person.
-                    if (saved.username.isNotBlank() && !saved.username.equals(currentUser.username, ignoreCase = true)) {
-                        val claim = repository.claimUsername(saved.username, auto = false)
-                        if (claim.isFailure) {
-                            snackbarHostState.showSnackbar(claim.exceptionOrNull()?.message ?: "Could not save the username. Please try again.")
-                            return@launch
-                        }
-                        updated = saved.copy(username = claim.getOrDefault(saved.username))
-                    }
-                    try {
-                        repository.updateCurrentUser(updated)
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        snackbarHostState.showSnackbar("Could not save your profile. Please try again.")
-                        return@launch
-                    }
-                    // Saved locally: close the dialog right away, then sync online
-                    onDismissEditProfile()
-                    var message = "Profile updated successfully"
-                    if (updated.id.isNotBlank()) {
-                        try {
-                            val fs = com.google.firebase.firestore.FirebaseFirestore.getInstance()
-                            val profileMap = mutableMapOf<String, Any>(
-                                "fullName" to updated.displayName,
-                                "displayName" to updated.displayName,
-                                "username" to updated.username,
-                                "bio" to updated.bio,
-                                // users/{uid} is world-readable: bank details live ONLY in users/{uid}/private/profile
-                                // (written by repository.updateCurrentUser). Scrub any legacy public copy.
-                                "accountNumber" to com.google.firebase.firestore.FieldValue.delete(),
-                                "bankName" to com.google.firebase.firestore.FieldValue.delete(),
-                                "accountName" to com.google.firebase.firestore.FieldValue.delete()
-                            )
-                            // Firestore documents are limited to ~1 MB: never push huge base64 images.
-                            if (!(updated.avatarUrl.startsWith("data:") && updated.avatarUrl.length > 500_000)) {
-                                profileMap["profilePicUrl"] = updated.avatarUrl
-                                profileMap["avatarUrl"] = updated.avatarUrl
-                            }
-                            if (!(updated.coverUrl.startsWith("data:") && updated.coverUrl.length > 500_000)) {
-                                profileMap["coverUrl"] = updated.coverUrl
-                            }
-                            val done = withTimeoutOrNull(8000L) {
-                                fs.collection("users").document(updated.id)
-                                    .set(profileMap, com.google.firebase.firestore.SetOptions.merge())
-                                    .await()
-                                true
-                            }
-                            if (done == null) message = "Profile saved. It will sync when you are back online."
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (e: Exception) {
-                            android.util.Log.w("ProfileScreen", "Firestore profile update failed: ${e.message}")
-                            message = "Saved on this device, but online sync failed."
-                        }
-                    }
-                    snackbarHostState.showSnackbar(message)
+                val bankChanged = saved.accountNumber.trim().isNotBlank() &&
+                    saved.accountNumber.trim() != currentUser.accountNumber.trim()
+                if (bankChanged) {
+                    pendingBankAccountSave = saved
+                } else {
+                    coroutineScope.launch { performProfileSave(saved) }
                 }
+            }
+        )
+    }
+
+    pendingBankAccountSave?.let { saved ->
+        ReauthPasswordDialog(
+            title = "Confirm bank account change",
+            message = "Enter your password to confirm this bank account change - this protects your payouts if your phone is ever lost or left unlocked.",
+            repository = repository,
+            coroutineScope = coroutineScope,
+            onDismiss = { pendingBankAccountSave = null },
+            onConfirmed = {
+                pendingBankAccountSave = null
+                coroutineScope.launch { performProfileSave(saved) }
             }
         )
     }

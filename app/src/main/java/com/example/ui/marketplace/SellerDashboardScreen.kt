@@ -42,6 +42,7 @@ import com.example.data.pages.PageService
 import com.example.data.repository.SalogRepository
 import com.example.ui.components.OrderStatusBadge
 import com.example.ui.components.PageAttributionTag
+import com.example.ui.components.ReauthPasswordDialog
 import com.example.ui.theme.*
 import com.example.util.CurrencyUtils
 import com.example.util.OwnershipUtils
@@ -1038,6 +1039,23 @@ private fun EditBankAccountDialog(
         var isResolvingAccount by remember { mutableStateOf(false) }
         var isSavingBank by remember { mutableStateOf(false) }
         var resolveError by remember { mutableStateOf<String?>(null) }
+        // Holds the new bank details while the password-confirm dialog below is up; null the rest
+        // of the time. Only set when the details actually differ from what's already saved, so
+        // re-opening this dialog without changing anything never asks for the password again.
+        var pendingBankSave by remember { mutableStateOf<User?>(null) }
+
+        suspend fun saveBankDetails(updatedUser: User) {
+            isSavingBank = true
+            try {
+                repository.updateCurrentUser(updatedUser)
+                Toast.makeText(context, "Bank details saved and linked!", Toast.LENGTH_SHORT).show()
+                onDismiss()
+            } catch (e: Exception) {
+                Toast.makeText(context, com.example.util.friendlyError(e, "Could not save the bank details. Please try again."), Toast.LENGTH_SHORT).show()
+            } finally {
+                isSavingBank = false
+            }
+        }
 
         // Auto resolve account number when 10 digits are entered
         LaunchedEffect(accNo, selectedBankObj) {
@@ -1155,24 +1173,23 @@ private fun EditBankAccountDialog(
                             return@Button
                         }
                         val current = currentUser ?: return@Button
-
-                        isSavingBank = true
-                        coroutineScope.launch {
-                            try {
-                                val updatedUser = current.copy(
-                                    bankName = selectedBankObj.name.trim(),
-                                    accountNumber = accNo.trim(),
-                                    accountName = accName.trim(),
-                                    isSeller = true
-                                )
-                                repository.updateCurrentUser(updatedUser)
-                                Toast.makeText(context, "Bank details saved and linked!", Toast.LENGTH_SHORT).show()
-                                onDismiss()
-                            } catch (e: Exception) {
-                                Toast.makeText(context, com.example.util.friendlyError(e, "Could not save the bank details. Please try again."), Toast.LENGTH_SHORT).show()
-                            } finally {
-                                isSavingBank = false
-                            }
+                        val updatedUser = current.copy(
+                            bankName = selectedBankObj.name.trim(),
+                            accountNumber = accNo.trim(),
+                            accountName = accName.trim(),
+                            isSeller = true
+                        )
+                        // A thief with the phone unlocked, but not the password, must not be able to
+                        // redirect this seller's future payouts - only ask for it when the account is
+                        // actually changing, not on an unrelated re-save of the same details. Found by
+                        // an account-takeover audit.
+                        val reallyChanged = updatedUser.bankName != current.bankName ||
+                            updatedUser.accountNumber != current.accountNumber ||
+                            updatedUser.accountName != current.accountName
+                        if (reallyChanged) {
+                            pendingBankSave = updatedUser
+                        } else {
+                            coroutineScope.launch { saveBankDetails(updatedUser) }
                         }
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = com.example.ui.theme.ColorTheme.primary, contentColor = com.example.ui.theme.ColorTheme.onPrimary),
@@ -1187,6 +1204,20 @@ private fun EditBankAccountDialog(
                 }
             }
         )
+
+    pendingBankSave?.let { toSave ->
+        ReauthPasswordDialog(
+            title = "Confirm bank account change",
+            message = "Enter your password to confirm this bank account - this protects your payouts if your phone is ever lost or left unlocked.",
+            repository = repository,
+            coroutineScope = coroutineScope,
+            onDismiss = { pendingBankSave = null },
+            onConfirmed = {
+                pendingBankSave = null
+                coroutineScope.launch { saveBankDetails(toSave) }
+            }
+        )
+    }
 }
 
 /** A small, tappable "which pickup method" choice - just two of these side by side (see the GIG

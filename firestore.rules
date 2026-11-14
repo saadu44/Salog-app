@@ -243,7 +243,19 @@ service cloud.firestore {
       allow delete: if false;
 
       match /private/{docId} {
-        allow read, write: if isUser(userId);
+        allow read: if isUser(userId);
+        // Bank/payout details live here. A stolen-but-unlocked phone (or any client with a merely
+        // still-valid token) must not be able to silently redirect a seller's future payouts - so
+        // actually CHANGING bankName/accountNumber/accountName needs a recent real sign-in
+        // (auth_time within the last 10 minutes), the same freshness check /api/account/delete
+        // already requires server-side. changedKeys() is unaffected by any OTHER field in the same
+        // write (bio, avatar, GIGL address, ...), and by a write that resends the SAME bank details
+        // unchanged - only an actual change to one of these three fields is gated. Found by an
+        // account-takeover audit.
+        allow write: if isUser(userId) && (
+          !changedKeys().hasAny(['bankName', 'accountNumber', 'accountName']) ||
+          (request.auth.token.auth_time is number && (request.time.toMillis() / 1000 - request.auth.token.auth_time) < 600)
+        );
       }
       // Interest profile used for feed ranking (owner only)
       match /interest_profile/{docId} {
