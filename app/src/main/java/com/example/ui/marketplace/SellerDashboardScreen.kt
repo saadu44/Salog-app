@@ -890,6 +890,39 @@ private fun InstantPayoutDialog(
         var amountText by remember { mutableStateOf(availableBalance.toInt().toString()) }
         var isSubmittingPayout by remember { mutableStateOf(false) }
         var payoutErrorMessage by remember { mutableStateOf<String?>(null) }
+        // A stolen-but-still-valid session must never be able to move real money out on its own - see
+        // the matching server-side auth_time check added to /api/payouts/instant-transfer. Holding the
+        // validated amount here (rather than re-validating after reauth) means the password prompt only
+        // ever appears once the amount/balance checks below already passed.
+        var pendingPayoutAmount by remember { mutableStateOf<Double?>(null) }
+
+        suspend fun submitPayout(amount: Double) {
+            // Never guess the bank: a wrong bank code can send money to a stranger.
+            val matchedBank = NIGERIAN_BANK_LIST.find { it.name.equals(bank, ignoreCase = true) }
+            if (matchedBank == null || accNo.trim().length != 10) {
+                payoutErrorMessage = "Please link your bank account again (Market > Wallet > Link Bank Account)."
+                isSubmittingPayout = false
+                return
+            }
+
+            val result = repository.requestVendorPayout(
+                sellerId = authUid,
+                sellerName = currentUser?.displayName.orEmpty(),
+                amountNgn = amount,
+                bankName = matchedBank.name,
+                accountNumber = accNo.trim(),
+                accountName = accName.trim(),
+                bankCode = matchedBank.code
+            )
+
+            isSubmittingPayout = false
+            if (result.isSuccess) {
+                onDismiss()
+                Toast.makeText(context, "Withdrawal started. We are sending the money to your bank.", Toast.LENGTH_LONG).show()
+            } else {
+                payoutErrorMessage = result.exceptionOrNull()?.message ?: "Transfer failed. Please try again."
+            }
+        }
 
         AlertDialog(
             onDismissRequest = { if (!isSubmittingPayout) onDismiss() },
@@ -969,36 +1002,10 @@ private fun InstantPayoutDialog(
                         }
 
                         if (isSubmittingPayout) return@Button
-                        isSubmittingPayout = true
                         payoutErrorMessage = null
-
-                        coroutineScope.launch {
-                            // Never guess the bank: a wrong bank code can send money to a stranger.
-                            val matchedBank = NIGERIAN_BANK_LIST.find { it.name.equals(bank, ignoreCase = true) }
-                            if (matchedBank == null || accNo.trim().length != 10) {
-                                payoutErrorMessage = "Please link your bank account again (Market > Wallet > Link Bank Account)."
-                                isSubmittingPayout = false
-                                return@launch
-                            }
-
-                            val result = repository.requestVendorPayout(
-                                sellerId = authUid,
-                                sellerName = currentUser?.displayName.orEmpty(),
-                                amountNgn = amount,
-                                bankName = matchedBank.name,
-                                accountNumber = accNo.trim(),
-                                accountName = accName.trim(),
-                                bankCode = matchedBank.code
-                            )
-
-                            isSubmittingPayout = false
-                            if (result.isSuccess) {
-                                onDismiss()
-                                Toast.makeText(context, "Withdrawal started. We are sending the money to your bank.", Toast.LENGTH_LONG).show()
-                            } else {
-                                payoutErrorMessage = result.exceptionOrNull()?.message ?: "Transfer failed. Please try again."
-                            }
-                        }
+                        // Password re-entry happens next (ReauthPasswordDialog below), BEFORE
+                        // isSubmittingPayout is set or anything is sent to the server.
+                        pendingPayoutAmount = amount
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = SalogGreen),
                     enabled = !isSubmittingPayout
@@ -1018,6 +1025,21 @@ private fun InstantPayoutDialog(
                 }
             }
         )
+
+        pendingPayoutAmount?.let { amt ->
+            ReauthPasswordDialog(
+                title = "Confirm withdrawal",
+                message = "Enter your password to confirm this withdrawal - this stops a lost or unlocked phone from sending your money out.",
+                repository = repository,
+                coroutineScope = coroutineScope,
+                onDismiss = { pendingPayoutAmount = null },
+                onConfirmed = {
+                    pendingPayoutAmount = null
+                    isSubmittingPayout = true
+                    coroutineScope.launch { submitPayout(amt) }
+                }
+            )
+        }
 }
 
 @Composable

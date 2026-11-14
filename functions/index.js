@@ -3466,6 +3466,19 @@ app.get('/api/banks/resolve', strictLimit, auth, async (req, res) => {
 // ---------------------------------------------------------------
 const payoutFeeFor = (cfg, amount) => amount <= 5000 ? cfg.payoutFeeSmallNgn : amount <= 50000 ? cfg.payoutFeeMediumNgn : cfg.payoutFeeLargeNgn;
 app.post('/api/payouts/instant-transfer', strictLimit, blockDuringMaintenance, auth, async (req, res) => {
+  // Withdrawing is the one action that actually moves real money out to a bank account the seller
+  // controls, so - same reasoning as /api/account/delete and the private/profile bank-detail rule in
+  // firestore.rules - it requires a RECENT sign-in, not just any still-valid token. The 24h hold on a
+  // brand-new destination (below) already stops a stolen session from receiving money INSTANTLY, but
+  // that hold does nothing once it expires if the real owner never noticed the "new account added"
+  // notification in time. Requiring a fresh password re-entry at the moment of withdrawal itself closes
+  // that window completely: a stolen-but-still-valid token can never even START a withdrawal, from the
+  // very first attempt, no matter how much time has passed. auth_time is in SECONDS (JWT convention) -
+  // everything else here is milliseconds. Found by a security audit.
+  const authTimeMs = Number(req.claims && req.claims.auth_time) * 1000;
+  if (!Number.isFinite(authTimeMs) || nowMs() - authTimeMs > 10 * MIN)
+    return fail(res, 401, 'For your safety, please re-enter your password before withdrawing, then try again.');
+
   const amount = Math.round(Number(req.body.amountNgn) * 100) / 100;
   const accountNumber = String(req.body.accountNumber || '').trim();
   const bankCode = String(req.body.bankCode || '').trim();
