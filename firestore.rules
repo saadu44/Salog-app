@@ -220,6 +220,20 @@ service cloud.firestore {
           && !existsAfter(/databases/$(database)/documents/users/$(targetId)/followers/$(request.auth.uid)))
       );
     }
+    // Mirrors RESERVED_WORDS/RESERVED_EXACT in functions/index.js's hasReservedWord() - rules
+    // cannot import JS, so the same short, deliberately conservative list is duplicated here.
+    // /api/auth/signup already checks a chosen name/username against this list, but that is the
+    // ONLY place it was ever checked: a display name or username impersonating Salog itself or an
+    // admin ("Salog Support", "Admin") could otherwise be set straight from the ordinary Edit
+    // Profile screen (users/{userId} below only ever checked length, never content) - a real,
+    // ready-made phishing vector in chat/DMs. The app's own SalogRepository.updateCurrentUser
+    // already skips sending a reserved name client-side, but that is only the official app's own
+    // good behaviour - a modified client or a direct Firestore SDK/REST call bypassed it
+    // completely. Found by a security audit.
+    function hasReservedWordIn(s) {
+      return s.lower() in ['help', 'mod', 'root', 'team', 'null', 'undefined']
+        || s.lower().matches('.*(admin|administrator|salog|support|official|moderator|system|security|billing|payments|staff).*');
+    }
     // ===== USERS =====
     match /users/{userId} {
       allow read: if true;
@@ -230,6 +244,8 @@ service cloud.firestore {
         && request.resource.data.get('banned', false) == false
         && request.resource.data.get('role', 'user') != 'admin'
         && request.resource.data.get('isAdmin', false) != true
+        && !hasReservedWordIn(request.resource.data.get('displayName', ''))
+        && !hasReservedWordIn(request.resource.data.get('username', ''))
         // This doc is world-readable (allow read: if true above). Email and bank details belong
         // only in users/{uid}/private/profile - the app already scrubs these on every write
         // (SalogRepository.updateCurrentUser, ProfileScreen's save), this just makes it a rule.
@@ -237,7 +253,12 @@ service cloud.firestore {
       allow update: if
         (isUser(userId) && !changedKeys().hasAny(['isVerified', 'followersCount', 'role', 'isAdmin', 'banned', 'bannedAt', 'bannedReason', 'bannedBy',
                                                     'sellingDisabled', 'sellingDisabledAt', 'sellingDisabledReason', 'sellingDisabledBy', 'sellingEnabledAt'])
-          && !request.resource.data.keys().hasAny(['email', 'bankName', 'accountNumber', 'accountName']))
+          && !request.resource.data.keys().hasAny(['email', 'bankName', 'accountNumber', 'accountName'])
+          // Only actually CHANGING one of these to a reserved value is blocked - an already-reserved
+          // name from before this check existed is left alone on an otherwise-unrelated edit (bio,
+          // avatar, ...), exactly like the app's own silent-skip behaviour above.
+          && (!changedKeys().hasAny(['displayName']) || !hasReservedWordIn(request.resource.data.get('displayName', '')))
+          && (!changedKeys().hasAny(['username']) || !hasReservedWordIn(request.resource.data.get('username', ''))))
         ||
         (isSignedIn() && userId != request.auth.uid && followBumpOk(userId));
       allow delete: if false;
