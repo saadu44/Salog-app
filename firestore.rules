@@ -749,6 +749,11 @@ service cloud.firestore {
         // the branch above, may do that) - without that last line, this branch's own rules let
         // adminIds stay untouched while a regular admin still removed/banned another admin straight
         // out of memberIds, something the app's own UI already hides from anyone but the creator.
+        // Also never ADD someone who is currently banned: the join-request flow below already
+        // refuses a banned person's own request, but this branch had no matching check of its own,
+        // so an admin could re-add a banned uid straight into memberIds and skip that refusal
+        // entirely - only the creator (the unrestricted branch above) may knowingly override a ban
+        // this way. Found by a security audit.
         (request.auth.uid in resource.data.get('adminIds', [])
           && request.auth.uid in resource.data.memberIds
           && request.resource.data.creatorId == resource.data.creatorId
@@ -756,7 +761,9 @@ service cloud.firestore {
           && request.resource.data.membersCount == request.resource.data.memberIds.size()
           && request.resource.data.creatorId in request.resource.data.memberIds
           && resource.data.memberIds.toSet().difference(request.resource.data.memberIds.toSet())
-               .intersection(resource.data.get('adminIds', []).toSet()).size() == 0)
+               .intersection(resource.data.get('adminIds', []).toSet()).size() == 0
+          && request.resource.data.memberIds.toSet().difference(resource.data.memberIds.toSet())
+               .intersection(resource.data.get('bannedIds', []).toSet()).size() == 0)
         ||
         // anyone can join a public group or leave a group (only themselves)
         (changedKeys().hasOnly(['memberIds', 'membersCount'])
