@@ -687,26 +687,23 @@ service cloud.firestore {
       allow create: if false;
 
       allow update: if isSignedIn()
-        // Accepting/shipping is the actual point of "Orders" access - an admin who can only READ
-        // a Page's orders (the clause above) but not act on them would see Accept/Ship buttons
-        // in the app that silently fail here, so the same owner-or-admin line applies to both.
+        // Accepting is the actual point of "Orders" access here - an admin who can only READ
+        // a Page's orders (the clause above) but not act on them would see an Accept button in
+        // the app that silently fails here, so the same owner-or-admin line applies to both.
         && (resource.data.sellerId == request.auth.uid || isPageOwnerOrAdmin(resource.data.get('pageId', '')))
         && resource.data.get('escrowStatus', '') == 'LOCKED'
-        && changedKeys().hasOnly(['status', 'updatedAt', 'acceptedAt', 'shippedAt',
-                                  'trackingNumber', 'carrier'])
-        && (
-          (resource.data.status in ['PAID_PENDING_ACCEPTANCE', 'PAID']
-            && request.resource.data.status == 'ACCEPTED')
-          ||
-          (resource.data.status == 'ACCEPTED'
-            && request.resource.data.status == 'SHIPPED'
-            && request.resource.data.trackingNumber is string
-            && request.resource.data.trackingNumber.size() > 0
-            && request.resource.data.trackingNumber.size() <= 64
-            && request.resource.data.carrier is string
-            && request.resource.data.carrier.size() > 0
-            && request.resource.data.carrier.size() <= 64)
-        );
+        && changedKeys().hasOnly(['status', 'updatedAt', 'acceptedAt'])
+        && resource.data.status in ['PAID_PENDING_ACCEPTANCE', 'PAID']
+        && request.resource.data.status == 'ACCEPTED';
+      // Shipping is deliberately NOT a direct write here. It used to be (before the real
+      // /api/orders/:id/ship endpoint existed, which actually books the GIG Logistics shipment,
+      // validates phone numbers, and guards against double-booking - see sellerShipOrder()'s own
+      // comment in SalogRepository.kt), but this rule's old ACCEPTED->SHIPPED branch was never
+      // removed once that endpoint took over, and a full search of the Kotlin codebase confirms the
+      // app has not used it since - every real ship goes through /ship now. Left in place, that old
+      // branch let any seller flip a GIGL order straight to SHIPPED with a made-up tracking number
+      // via a raw Firestore write, skipping GIGL entirely while the order still looked legitimately
+      // shipped to the buyer and to the dispute/auto-review timers - removed. Found by a security audit.
 
       allow delete: if false;
 
