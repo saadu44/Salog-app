@@ -390,17 +390,27 @@ service cloud.firestore {
         // Whether it may become/stay a Page's listing: the TARGET pageId must actually belong to
         // request.resource.data.sellerId (which, per the line at the top of this rule, can never
         // differ from the listing's existing sellerId) - the same invariant create() already
-        // enforces above. Before this fix, only isPageTeamMember(targetPageId) was required here:
-        // an ordinary EDITOR of any unrelated page they do not own or admin could "move" their own
-        // listing (personal, or from a page they do control) to display under that OTHER page's
-        // storefront - trading on its reputation/verified badge - while the payout (sellerId, pinned
-        // above) silently stayed with the original seller, never the page actually shown as selling
-        // it. The app itself already guards against this client-side (SalogRepository.updateProduct
-        // pins pageId/sellerId/isPageShop to their existing values before every sync), but that is
-        // only the official app's own good behaviour - a modified client or a direct API/SDK call
-        // bypassed it completely, since rules (the one real boundary) never re-checked it. Found by
-        // a security audit.
+        // enforces above - UNLESS pageId simply isn't changing at all, which is every ordinary edit
+        // of an already-established page listing (price, stock, description, ...) and is already
+        // gated by the owner/admin-or-sellerId check above; this clause only needs to fire when
+        // pageId is actually being attached or switched to a DIFFERENT page. Without that escape, a
+        // legitimate page transfer (/api/page-transfers/:id/accept moves pages/{id}.ownerId but, by
+        // design, never rewrites sellerId on that page's own pre-existing listings) would silently
+        // lock the new owner out of editing anything they didn't personally create, since sellerId
+        // (the OLD owner, pinned forever) would no longer match the page's CURRENT owner even though
+        // pageId itself never changed. Found while re-checking this same fix.
+        // Before the ownership-match requirement below existed at all, only isPageTeamMember(targetPageId)
+        // was required: an ordinary EDITOR of any unrelated page they do not own or admin could "move"
+        // their own listing (personal, or from a page they do control) to display under that OTHER
+        // page's storefront - trading on its reputation/verified badge - while the payout (sellerId,
+        // pinned above) silently stayed with the original seller, never the page actually shown as
+        // selling it. The app itself already guards against this client-side (SalogRepository.
+        // updateProduct pins pageId/sellerId/isPageShop to their existing values before every sync),
+        // but that is only the official app's own good behaviour - a modified client or a direct
+        // API/SDK call bypassed it completely, since rules (the one real boundary) never re-checked
+        // it. Found by a security audit.
         && (noPageId(request.resource.data)
+            || request.resource.data.pageId == resource.data.pageId
             || (isPageSellingAllowed(request.resource.data.pageId)
                 && request.resource.data.sellerId == get(/databases/$(database)/documents/pages/$(request.resource.data.pageId)).data.ownerId));
       allow delete: if isSignedIn()
@@ -467,20 +477,32 @@ service cloud.firestore {
             'productPricePi', 'productImage', 'relatedOrderId', 'sellerId', 'sellerName', 'sellerPageId',
             'buyerId', 'buyerName', 'negotiatedPricePi', 'negotiationStatus', 'typing'])
         // the product of a deal chat can never be swapped for another one (an agreed price stays with its product).
-        // On any OTHER conversation (plain conv_, or anything else) these five fields have no
-        // legitimate meaning at all - see the matching check on create() above for why - so instead
-        // they may simply never change there: not introduced, not altered, not cleared. The app's own
-        // generic "send a message" write only ever touches isSellerInquiry and relatedProductId (and
-        // only by re-sending whatever value the chat already has), never these. No financial risk
-        // either way - checkout only ever trusts a message's own protected offerStatus, never these
-        // mirror fields (see functions/index.js's findAcceptedOffer) - but a forged "agreed price" or
-        // counterparty should not even be displayable. Found by a security audit.
+        // On any OTHER conversation (plain conv_, or anything else), sellerId/sellerPageId/buyerId
+        // have no legitimate meaning at all - see the matching check on create() above for why - so
+        // those three may simply never change there. negotiatedPricePi/negotiationStatus are
+        // different: endDeal()'s pre-deal_-era fallback branch (FirestoreChatManager.kt) legitimately
+        // CLEARS these back to null/NONE on an old, plain-id conversation that still has a real
+        // negotiated price attached from before the deal_ scheme existed - blocking every change
+        // would also block that clear. So on a non-deal_ conversation these two may only ever move
+        // TO their empty value (null / 'NONE') or stay exactly as they were - never be newly set to,
+        // or swapped between, actual non-empty values, which is the only thing that was ever the
+        // real risk (a forged "agreed price" or status). The app's own generic "send a message"
+        // write never touches any of these five at all on a non-deal_ conversation (it only ever
+        // touches isSellerInquiry and relatedProductId there, and only by re-sending the chat's
+        // existing value) - confirmed by tracing every caller. No financial risk either way -
+        // checkout only ever trusts a message's own protected offerStatus, never these mirror fields
+        // (see functions/index.js's findAcceptedOffer). Found by a security audit; corrected after
+        // an independent re-check surfaced the endDeal() regression.
         && (conversationId.matches('deal_.*')
             ? (request.resource.data.get('relatedProductId', null) == resource.data.get('relatedProductId', null)
                 && request.resource.data.get('sellerId', null) == resource.data.get('sellerId', null)
                 && request.resource.data.get('sellerPageId', null) == resource.data.get('sellerPageId', null)
                 && request.resource.data.get('buyerId', null) == resource.data.get('buyerId', null))
-            : !changedKeys().hasAny(['sellerId', 'sellerPageId', 'buyerId', 'negotiatedPricePi', 'negotiationStatus']));
+            : (!changedKeys().hasAny(['sellerId', 'sellerPageId', 'buyerId'])
+                && (request.resource.data.get('negotiatedPricePi', null) == null
+                    || request.resource.data.get('negotiatedPricePi', null) == resource.data.get('negotiatedPricePi', null))
+                && (request.resource.data.get('negotiationStatus', 'NONE') == 'NONE'
+                    || request.resource.data.get('negotiationStatus', 'NONE') == resource.data.get('negotiationStatus', 'NONE'))));
       allow delete: if false;
 
       match /messages/{messageId} {
