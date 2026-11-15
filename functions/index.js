@@ -1084,9 +1084,19 @@ app.post('/api/orders/initialize', strictLimit, blockDuringMaintenance, auth, as
   if (p.isPageShop && p.pageId) {
     const pgSnap = await db.doc(`pages/${p.pageId}`).get();
     if (pgSnap.exists && pageRole(pgSnap.data(), req.uid)) return fail(res, 400, "You help run this page, so you can't buy its own product.");
+    // ownerBanned mirrors the sellingDisabled check below, but for a Page whose owner has been
+    // fully banned (setBan -> syncPageOwnerBan) rather than just selling-disabled - without this,
+    // the page's listing stayed buyable forever even though its owner can never sign back in to
+    // accept/ship it, leaving every such order stuck until the accept-window sweep auto-cancels
+    // and refunds it. Found by a security audit.
+    if (pgSnap.exists && pgSnap.data().ownerBanned === true) return fail(res, 400, 'This page is not accepting new orders right now.');
   }
   const sellerSnap = await db.doc(`users/${p.sellerId}`).get();
   if (sellerSnap.exists && sellerSnap.data().sellingDisabled === true) return fail(res, 400, 'This seller is not accepting new orders right now.');
+  // A fully banned seller (not just selling-disabled) can never sign back in to accept/ship an
+  // order either - same reasoning as ownerBanned above, for a personal (non-page) listing.
+  // Found by a security audit.
+  if (sellerSnap.exists && sellerSnap.data().banned === true) return fail(res, 400, 'This seller is not accepting new orders right now.');
   // A product with variants (Size/Color/...) must have ONE of them chosen before it can be bought
   // at all - "out of stock" otherwise would be misleading (the PRODUCT may have stock; this
   // specific, unselected line doesn't mean anything).
@@ -1237,6 +1247,8 @@ app.post('/api/orders/cart-initialize', strictLimit, blockDuringMaintenance, aut
     if (p.isPageShop && p.pageId) {
       const pgSnap = await db.doc(`pages/${p.pageId}`).get();
       if (pgSnap.exists && pageRole(pgSnap.data(), req.uid)) return fail(res, 400, `You help run the page selling ${name}, so you can't buy it.`);
+      // Same reasoning as the matching check in /api/orders/initialize above - found by a security audit.
+      if (pgSnap.exists && pgSnap.data().ownerBanned === true) return fail(res, 400, `${name} is not available for purchase right now.`);
     }
     if (parseVariants(p.variantsJson) && !variant) return fail(res, 400, `Please choose an option (e.g. size/color) for ${name}.`);
     const avail = stockFor(p, variant);
@@ -1285,6 +1297,8 @@ app.post('/api/orders/cart-initialize', strictLimit, blockDuringMaintenance, aut
   if (needsGigl && !buyerGiglStationId && buyerGiglPickupMode !== 'HOME') return fail(res, 400, 'Please choose your GIG Logistics delivery branch or address.');
   const sellerSnap = await db.doc(`users/${lines[0].sellerId}`).get();
   if (sellerSnap.exists && sellerSnap.data().sellingDisabled === true) return fail(res, 400, 'This seller is not accepting new orders right now.');
+  // Same reasoning as the matching check in /api/orders/initialize above - found by a security audit.
+  if (sellerSnap.exists && sellerSnap.data().banned === true) return fail(res, 400, 'This seller is not accepting new orders right now.');
   const subtotalKobo = lines.reduce((s, l) => s + l.subtotalKobo, 0);
 
   // Delivery pricing, second pass - either ONE combined GIGL quote for the whole parcel (GIGL fully
