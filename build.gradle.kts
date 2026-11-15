@@ -8,3 +8,55 @@ plugins {
   alias(libs.plugins.google.services) apply false
   alias(libs.plugins.firebase.crashlytics) apply false
 }
+
+// ---------------------------------------------------------------
+// DEPENDABOT SECURITY FIXES (Gradle side). None of these packages are declared anywhere in this
+// project's own files - every one of them is pulled in transitively, almost entirely through
+// Robolectric's test-only dependency tree (Robolectric simulates the whole Android framework on
+// the JVM and drags in old, unrelated libraries - XML, compression, crypto, networking - to do
+// it). They never reach the real app a user installs; they only ever sit on the unit-test
+// classpath. Forcing them here, globally, is the Android-side equivalent of
+// functions/package.json's "overrides" block: it keeps whatever already-working version
+// Robolectric expects for everything it actually uses, while bumping just the exact vulnerable
+// coordinate to the version GitHub's own Dependabot advisory data names as fixed (the "fixed"
+// field of each alert - see Security > Dependabot alerts on GitHub). Netty ships every one of its
+// modules in one lockstep release, so all io.netty:* modules are pinned together to the single
+// highest version any individual module's alert required, rather than pinning each module to a
+// different patch version (mixed Netty module versions are not supported upstream).
+//
+// Deliberately NOT force-fixed here, after weighing the real risk of each:
+// - org.jetbrains.kotlin:kotlin-gradle-plugin: GitHub's own advisory data says the fix only
+//   exists as a BETA release (2.4.20-Beta1) - there is no stable release yet. Pinning the exact
+//   compiler plugin that builds this whole app to a beta, to resolve a medium-severity report
+//   against a tool that only ever runs on our own trusted CI machine (never shipped to a Salog
+//   user), is a worse trade than leaving it alone until a stable fix exists.
+// - com.google.guava:guava and 3 of the org.bouncycastle:bcprov-jdk18on alerts (the ones marked
+//   "direct", not "transitive"): these are not declared anywhere in this project either - they
+//   are bundled inside the Android Gradle Plugin's (currently 8.7.3) own internal tooling, a
+//   known, publicly-reported AGP issue, not anything specific to Salog. The real fix is upgrading
+//   AGP itself, which - unlike the test-only packages below - touches the entire build's
+//   compilation, not just the test classpath, and AGP is itself never shipped to users either.
+//   This sandbox has no network access to Google's/Maven's servers to actually resolve and verify
+//   a new AGP version compiles cleanly before pushing it, so - exactly like the Kotlin plugin
+//   above - it is safer left for a deliberate, separately-tested AGP upgrade than guessed at
+//   blindly here.
+// ---------------------------------------------------------------
+allprojects {
+  configurations.all {
+    resolutionStrategy {
+      eachDependency {
+        if (requested.group == "io.netty") useVersion("4.1.137.Final")
+      }
+      force(
+        "org.bouncycastle:bcprov-jdk18on:1.85",
+        "org.bouncycastle:bcpkix-jdk18on:1.85",
+        "com.google.protobuf:protobuf-java:3.25.5",
+        "org.jdom:jdom2:2.0.6.1",
+        "commons-io:commons-io:2.14.0",
+        "org.apache.commons:commons-compress:1.26.0",
+        "org.bitbucket.b_c:jose4j:0.9.6",
+        "com.google.guava:guava:33.7.2",
+      )
+    }
+  }
+}
