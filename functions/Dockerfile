@@ -1,7 +1,8 @@
 # Minimal Docker image for the Salog backend (functions/).
 #
 # Why this file exists: the Render service "Salog.appN" (https://salog-appn.onrender.com,
-# the URL the Android app is built to call) is configured on Render's side to build with
+# reachable by the Android app through the custom domain https://api.salogapp.com) is
+# configured on Render's side to build with
 # Docker rather than Render's native Node environment, and that setting cannot be changed
 # after a service is created. Without a real Dockerfile, Render's Docker build step was
 # mistakenly trying to parse index.js itself as a Dockerfile and failing on line 1. Adding
