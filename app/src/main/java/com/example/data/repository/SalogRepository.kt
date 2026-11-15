@@ -1641,7 +1641,24 @@ try {
 
 
     // --- Products & Marketplace ---
-    val allProducts: Flow<List<Product>> = productDao.getAllProducts().safeFlow()
+    // Every flow below that can show someone ELSE's listing filters out people on my own block list
+    // (BlockList.ids - see that file) right here, so a blocked seller's products disappear from
+    // marketplace browsing, the Home strip, search, a shop view and a product's own detail screen
+    // all at once, instead of needing the same check copied into every screen that reads from here
+    // (MarketplaceScreen's grid already had its own copy of this exact check before this change; it
+    // still works, just redundantly now, on top of this one).
+    // This is a client-side convenience, not the hard guarantee - a modified app could still read
+    // Firestore directly and see everything. The real guarantee that two blocked people truly
+    // cannot buy from each other, whatever happens on screen, is enforced server-side at checkout
+    // instead (isBlockedPair in functions/index.js). A products/{id} Firestore rule can't do this
+    // job for the FEED: Firestore requires a list query's rule to be provable from the query's own
+    // where()/orderBy() clauses alone (confirmed against Firestore's "Securely query data" docs
+    // before relying on this), and a per-document block check never is, so a rule like that would
+    // reject the WHOLE marketplace feed for EVERY user, blocked or not - not just hide one seller
+    // from one blocker. Found by a security audit.
+    val allProducts: Flow<List<Product>> = combine(productDao.getAllProducts().safeFlow(), com.example.data.groups.BlockList.ids) { products, blocked ->
+        if (blocked.isEmpty()) products else products.filter { it.sellerId !in blocked }
+    }
 
     // Paginated view of the same products table, for the Marketplace browsing grid specifically
     // (other screens — related products, the Home marketplace strip, product videos — keep using
@@ -1652,7 +1669,9 @@ try {
     private val _productFeedLimit = MutableStateFlow(20)
     @OptIn(ExperimentalCoroutinesApi::class)
     val productsFeed: Flow<List<Product>> = _productFeedLimit.flatMapLatest { limit ->
-        productDao.getProductsWithLimit(limit).safeFlow()
+        combine(productDao.getProductsWithLimit(limit).safeFlow(), com.example.data.groups.BlockList.ids) { products, blocked ->
+            if (blocked.isEmpty()) products else products.filter { it.sellerId !in blocked }
+        }
     }
 
     private val _canLoadMoreProducts = MutableStateFlow(true)
@@ -1680,10 +1699,15 @@ try {
         _canLoadMoreProducts.value = true
     }
 
-    fun getProductById(id: String): Flow<Product?> = productDao.getProductById(id).safeFlow()
+    fun getProductById(id: String): Flow<Product?> =
+        combine(productDao.getProductById(id).safeFlow(), com.example.data.groups.BlockList.ids) { product, blocked ->
+            if (product != null && product.sellerId in blocked) null else product
+        }
 
     fun getProductsByPersonalShop(sellerId: String): Flow<List<Product>> =
-        productDao.getProductsByPersonalShop(sellerId).safeFlow()
+        combine(productDao.getProductsByPersonalShop(sellerId).safeFlow(), com.example.data.groups.BlockList.ids) { products, blocked ->
+            if (blocked.isEmpty()) products else products.filter { it.sellerId !in blocked }
+        }
 
     suspend fun getCurrentUserId(): String {
         val fbUid = firebaseUid()
@@ -1839,7 +1863,9 @@ try {
     }
 
     fun getProductsByPageShop(pageId: String): Flow<List<Product>> =
-        productDao.getProductsByPageShop(pageId).safeFlow()
+        combine(productDao.getProductsByPageShop(pageId).safeFlow(), com.example.data.groups.BlockList.ids) { products, blocked ->
+            if (blocked.isEmpty()) products else products.filter { it.sellerId !in blocked }
+        }
 
     suspend fun addProduct(product: Product): Boolean {
         val currentUserId = getCurrentUserId()

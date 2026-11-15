@@ -800,6 +800,26 @@ app.post('/api/orders/:id/notify-status', pushLimit, auth, async (req, res) => {
 
 
 // ---------------------------------------------------------------
+// Blocking: neither side of a block may buy from the other
+// ---------------------------------------------------------------
+// Blocks live at users/{uid}/private/blocks as {ids: [...]} (see BlockList.kt) and firestore.rules
+// restricts that path to its own owner - but this runs with the Admin SDK, which reads straight
+// past rules, so it can check both sides directly. Checked both ways (either party blocking the
+// other is enough to stop it) because blocking is normally a one-sided safety decision: the person
+// who got blocked should not still be able to buy from, or sell to, the one who blocked them just
+// because they themselves never blocked back. Found by a security audit.
+async function isBlockedPair(uidA, uidB) {
+  if (!uidA || !uidB || uidA === uidB) return false;
+  const [aSnap, bSnap] = await Promise.all([
+    db.doc(`users/${uidA}/private/blocks`).get(),
+    db.doc(`users/${uidB}/private/blocks`).get(),
+  ]);
+  const aBlocks = aSnap.exists && Array.isArray(aSnap.data().ids) ? aSnap.data().ids : [];
+  const bBlocks = bSnap.exists && Array.isArray(bSnap.data().ids) ? bSnap.data().ids : [];
+  return aBlocks.includes(uidB) || bBlocks.includes(uidA);
+}
+
+// ---------------------------------------------------------------
 // Negotiated prices
 // ---------------------------------------------------------------
 async function findAcceptedOffer(buyerId, productId, p) {
@@ -1097,6 +1117,10 @@ app.post('/api/orders/initialize', strictLimit, blockDuringMaintenance, auth, as
   // order either - same reasoning as ownerBanned above, for a personal (non-page) listing.
   // Found by a security audit.
   if (sellerSnap.exists && sellerSnap.data().banned === true) return fail(res, 400, 'This seller is not accepting new orders right now.');
+  // Same message as the checks just above on purpose - it must not be able to tell a buyer WHY a
+  // seller is unavailable to them (banned, paused, or a block in either direction all look
+  // identical from here). Found by a security audit.
+  if (await isBlockedPair(req.uid, p.sellerId)) return fail(res, 400, 'This seller is not accepting new orders right now.');
   // A product with variants (Size/Color/...) must have ONE of them chosen before it can be bought
   // at all - "out of stock" otherwise would be misleading (the PRODUCT may have stock; this
   // specific, unselected line doesn't mean anything).
@@ -1299,6 +1323,10 @@ app.post('/api/orders/cart-initialize', strictLimit, blockDuringMaintenance, aut
   if (sellerSnap.exists && sellerSnap.data().sellingDisabled === true) return fail(res, 400, 'This seller is not accepting new orders right now.');
   // Same reasoning as the matching check in /api/orders/initialize above - found by a security audit.
   if (sellerSnap.exists && sellerSnap.data().banned === true) return fail(res, 400, 'This seller is not accepting new orders right now.');
+  // Same reasoning as the matching check in /api/orders/initialize above - every line is already
+  // confirmed to share this one seller (the single-seller check just above), so one lookup covers
+  // the whole cart. Found by a security audit.
+  if (await isBlockedPair(req.uid, lines[0].sellerId)) return fail(res, 400, 'This seller is not accepting new orders right now.');
   const subtotalKobo = lines.reduce((s, l) => s + l.subtotalKobo, 0);
 
   // Delivery pricing, second pass - either ONE combined GIGL quote for the whole parcel (GIGL fully
