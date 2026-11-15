@@ -438,7 +438,15 @@ service cloud.firestore {
                 // (never the client's say-so) - mirrors isPageTeamMember's role everywhere else.
                 && request.resource.data.get('sellerPageId', null) == get(/databases/$(database)/documents/products/$(request.resource.data.relatedProductId)).data.get('pageId', null)
                 && (conversationId == 'deal_' + request.resource.data.participantIds[0] + '_' + request.resource.data.participantIds[1] + '_' + request.resource.data.relatedProductId
-                    || conversationId == 'deal_' + request.resource.data.participantIds[1] + '_' + request.resource.data.participantIds[0] + '_' + request.resource.data.relatedProductId)));
+                    || conversationId == 'deal_' + request.resource.data.participantIds[1] + '_' + request.resource.data.participantIds[0] + '_' + request.resource.data.relatedProductId)))
+        // sellerId/sellerPageId/buyerId/negotiatedPricePi/negotiationStatus only ever mean anything
+        // on a deal_ chat - the one place a few lines above actually validates sellerId/sellerPageId
+        // against the real product. A plain conv_ (or any other non-deal_) id has no such check, so
+        // without this, any one of these could be created holding a completely made-up value (a fake
+        // "agreed price", a fake counterparty) with nothing to catch it. The app's own chat code never
+        // sends any of these when creating a plain conversation. Found by a security audit.
+        && (conversationId.matches('deal_.*')
+            || !request.resource.data.keys().hasAny(['sellerId', 'sellerPageId', 'buyerId', 'negotiatedPricePi', 'negotiationStatus']));
       allow update: if isSignedIn()
         && request.auth.uid in resource.data.participantIds
         && request.resource.data.participantIds == resource.data.participantIds
@@ -458,12 +466,21 @@ service cloud.firestore {
             'participantIdsJson', 'unreadCount', 'isSellerInquiry', 'relatedProductId', 'productTitle',
             'productPricePi', 'productImage', 'relatedOrderId', 'sellerId', 'sellerName', 'sellerPageId',
             'buyerId', 'buyerName', 'negotiatedPricePi', 'negotiationStatus', 'typing'])
-        // the product of a deal chat can never be swapped for another one (an agreed price stays with its product)
-        && (!conversationId.matches('deal_.*')
-            || (request.resource.data.get('relatedProductId', null) == resource.data.get('relatedProductId', null)
+        // the product of a deal chat can never be swapped for another one (an agreed price stays with its product).
+        // On any OTHER conversation (plain conv_, or anything else) these five fields have no
+        // legitimate meaning at all - see the matching check on create() above for why - so instead
+        // they may simply never change there: not introduced, not altered, not cleared. The app's own
+        // generic "send a message" write only ever touches isSellerInquiry and relatedProductId (and
+        // only by re-sending whatever value the chat already has), never these. No financial risk
+        // either way - checkout only ever trusts a message's own protected offerStatus, never these
+        // mirror fields (see functions/index.js's findAcceptedOffer) - but a forged "agreed price" or
+        // counterparty should not even be displayable. Found by a security audit.
+        && (conversationId.matches('deal_.*')
+            ? (request.resource.data.get('relatedProductId', null) == resource.data.get('relatedProductId', null)
                 && request.resource.data.get('sellerId', null) == resource.data.get('sellerId', null)
                 && request.resource.data.get('sellerPageId', null) == resource.data.get('sellerPageId', null)
-                && request.resource.data.get('buyerId', null) == resource.data.get('buyerId', null)));
+                && request.resource.data.get('buyerId', null) == resource.data.get('buyerId', null))
+            : !changedKeys().hasAny(['sellerId', 'sellerPageId', 'buyerId', 'negotiatedPricePi', 'negotiationStatus']));
       allow delete: if false;
 
       match /messages/{messageId} {
