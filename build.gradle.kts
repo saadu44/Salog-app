@@ -55,7 +55,13 @@ allprojects {
         "commons-io:commons-io:2.14.0",
         "org.apache.commons:commons-compress:1.26.0",
         "org.bitbucket.b_c:jose4j:0.9.6",
-        "com.google.guava:guava:33.7.2",
+        // Guava has not published a bare "X.Y.Z" version in years - every release ships as both
+        // "X.Y.Z-jre" and "X.Y.Z-android" (confirmed: 33.7.2-jre is published; 33.7.2-android
+        // follows the same lockstep pattern every prior 33.x release used). The first attempt at
+        // this line used the bare "33.7.2" from Dependabot's advisory data directly, which failed
+        // CI with "Could not find com.google.guava:guava:33.7.2." - the advisory names the fixed
+        // semver, not the exact Maven coordinate. "-android" is the right flavor for this project.
+        "com.google.guava:guava:33.7.2-android",
       )
     }
   }
