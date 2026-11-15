@@ -387,11 +387,22 @@ service cloud.firestore {
         // personally create). isPageSellingAllowed (not isPageOwnerOrAdmin) so a banned owner's
         // page can no longer be restocked or repriced by the rest of its team either.
         && (resource.data.sellerId == request.auth.uid || isPageSellingAllowed(resource.data.get('pageId', '')))
-        // Whether it may become/stay a Page's listing: unchanged from before - still just needs
-        // isPageTeamMember of the TARGET pageId (this is about which page a listing points at,
-        // not about who is allowed to perform the edit - that is the line above).
+        // Whether it may become/stay a Page's listing: the TARGET pageId must actually belong to
+        // request.resource.data.sellerId (which, per the line at the top of this rule, can never
+        // differ from the listing's existing sellerId) - the same invariant create() already
+        // enforces above. Before this fix, only isPageTeamMember(targetPageId) was required here:
+        // an ordinary EDITOR of any unrelated page they do not own or admin could "move" their own
+        // listing (personal, or from a page they do control) to display under that OTHER page's
+        // storefront - trading on its reputation/verified badge - while the payout (sellerId, pinned
+        // above) silently stayed with the original seller, never the page actually shown as selling
+        // it. The app itself already guards against this client-side (SalogRepository.updateProduct
+        // pins pageId/sellerId/isPageShop to their existing values before every sync), but that is
+        // only the official app's own good behaviour - a modified client or a direct API/SDK call
+        // bypassed it completely, since rules (the one real boundary) never re-checked it. Found by
+        // a security audit.
         && (noPageId(request.resource.data)
-            || isPageTeamMember(request.resource.data.pageId));
+            || (isPageSellingAllowed(request.resource.data.pageId)
+                && request.resource.data.sellerId == get(/databases/$(database)/documents/pages/$(request.resource.data.pageId)).data.ownerId));
       allow delete: if isSignedIn()
         && (resource.data.sellerId == request.auth.uid || isPageOwnerOrAdmin(resource.data.get('pageId', '')));
 
