@@ -402,12 +402,19 @@ service cloud.firestore {
         // A suspended seller cannot restock/reprice their OWN personal listing either (a Page's
         // listing is a separate, unaffected case - that one lives in isPageSellingAllowed above).
         && (!noPageId(resource.data) || !isSellingDisabled(request.auth.uid))
-        // Who may touch this listing at all: its own sellerId (covers the owner editing their
-        // own Page's listing, since sellerId IS the owner's uid there - see create above) OR an
-        // admin of the Page it already belongs to (so an admin can manage listings they did not
-        // personally create). isPageSellingAllowed (not isPageOwnerOrAdmin) so a banned owner's
-        // page can no longer be restocked or repriced by the rest of its team either.
-        && (resource.data.sellerId == request.auth.uid || isPageSellingAllowed(resource.data.get('pageId', '')))
+        // Who may touch this listing at all: for a PERSONAL (non-page) listing, its own sellerId is
+        // enough on its own (isSellingDisabled for that case is already checked just above) - but
+        // for a PAGE's listing, sellerId alone must NOT be enough, even though it always equals that
+        // page's owner's own uid (see create above): that uid-match proves nothing about whether the
+        // owner, or the page itself, is currently restricted, so a page listing must always clear
+        // isPageSellingAllowed too - for the owner exactly as for any other admin of that page, so an
+        // admin can still manage listings they did not personally create. Before this required
+        // isPageSellingAllowed for a page's OWNER too, an owner whose own selling had been disabled
+        // (or whose page had been marked ownerBanned) could still freely restock/reprice their page's
+        // existing listings forever, since "sellerId == request.auth.uid" is always true for a page's
+        // own owner and short-circuited straight past isPageSellingAllowed without ever evaluating it.
+        // Found by a security audit.
+        && ((noPageId(resource.data) && resource.data.sellerId == request.auth.uid) || isPageSellingAllowed(resource.data.get('pageId', '')))
         // Whether it may become/stay a Page's listing: the TARGET pageId must actually belong to
         // request.resource.data.sellerId (which, per the line at the top of this rule, can never
         // differ from the listing's existing sellerId) - the same invariant create() already
@@ -431,7 +438,12 @@ service cloud.firestore {
         // API/SDK call bypassed it completely, since rules (the one real boundary) never re-checked
         // it. Found by a security audit.
         && (noPageId(request.resource.data)
-            || request.resource.data.pageId == resource.data.pageId
+            // .get() with a default, not direct access - resource.data (a personal, non-page
+            // listing) may never have had a pageId key at all, and comparing against an absent key
+            // directly risks an evaluation error instead of a clean false, which could in turn put
+            // weight on how this engine's || treats an error next to an otherwise-true third branch
+            // below - using .get() here removes that dependency entirely. Found by a security audit.
+            || request.resource.data.pageId == resource.data.get('pageId', null)
             || (isPageSellingAllowed(request.resource.data.pageId)
                 && request.resource.data.sellerId == get(/databases/$(database)/documents/pages/$(request.resource.data.pageId)).data.ownerId));
       allow delete: if isSignedIn()
