@@ -125,7 +125,7 @@ img { max-width: 100%; display: block; }
 .frow h3 { font-size: 18px; margin-bottom: 8px; }
 .frow p { margin: 0; color: var(--ink-soft); font-size: 15.5px; max-width: 42ch; }
 
-/* ---- Escrow steps (a real sequence, numbered on purpose) ---- */
+/* ---- Buyer-protection steps (a real sequence, numbered on purpose) ---- */
 .steps { background: var(--paper-tint); padding: 72px 48px; border-radius: 28px; margin: 24px auto; }
 .steps h2 { font-size: clamp(28px, 3.4vw, 38px); max-width: 20ch; }
 .steps .sub { color: var(--ink-soft); margin: 14px 0 48px; max-width: 56ch; font-size: 17px; }
