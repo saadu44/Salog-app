@@ -1,6 +1,6 @@
 'use strict';
 // Public legal pages (Google Play needs a privacy-policy URL and a "how to delete my account" URL).
-const SUPPORT = (process.env.SUPPORT_EMAIL || 'saaduabdurrazak86@gmail.com').trim();
+const SUPPORT = (process.env.SUPPORT_EMAIL || 'support@salogapp.com').trim();
 const UPDATED = '18 October 2026';
 
 const page = (title, body) => `<!doctype html><html lang="en"><head><meta charset="utf-8">
