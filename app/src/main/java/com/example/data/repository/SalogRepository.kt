@@ -3015,6 +3015,49 @@ try {
         }
     }
 
+    /** Finds posts by their text, author, hashtag, category or tag (GET /api/posts/search) - the
+     *  destination behind the Home top-bar search icon. Scoped server-side to the newest batch of
+     *  posts (the same shared cache the main feeds already use), not the whole history, so a
+     *  years-old post nobody has engaged with lately may not surface - a disclosed trade-off that
+     *  keeps this fast enough to call as the person types, not a bug. Carries no media (the server
+     *  never reads that column for this, on purpose - see the endpoint), so mediaUrlsJson is always
+     *  empty here; tapping a result opens the real PostDetailScreen for the full post either way. */
+    suspend fun searchPosts(query: String): List<Post> {
+        return try {
+            val encoded = java.net.URLEncoder.encode(query, "UTF-8")
+            val r = callRenderBackend("/api/posts/search?q=$encoded", method = "GET")
+            val arr = r.getOrNull()?.optJSONArray("posts") ?: return emptyList()
+            (0 until arr.length()).mapNotNull { i ->
+                val o = arr.optJSONObject(i) ?: return@mapNotNull null
+                val id = o.optString("id")
+                val authorId = o.optString("authorId")
+                if (id.isBlank() || authorId in OwnershipUtils.INSECURE_PLACEHOLDER_IDS) return@mapNotNull null
+                val tagsArr = o.optJSONArray("tags")
+                Post(
+                    id = id,
+                    authorId = authorId,
+                    authorName = o.optString("authorName").ifBlank { "Salog Member" },
+                    authorUsername = o.optString("authorUsername").ifBlank { "member" },
+                    authorAvatar = o.optString("authorAvatar"),
+                    content = o.optString("content"),
+                    mediaUrlsJson = "",
+                    mediaType = o.optString("mediaType").ifBlank { "TEXT" },
+                    likesCount = o.optInt("likesCount", 0),
+                    commentsCount = o.optInt("commentsCount", 0),
+                    timestamp = o.optLong("timestamp", 0L),
+                    isPagePost = o.optBoolean("isPagePost", false),
+                    pageId = o.optString("pageId").ifBlank { null },
+                    category = o.optString("category").ifBlank { "general_community" },
+                    tags = if (tagsArr == null) emptyList() else (0 until tagsArr.length()).map { j -> tagsArr.optString(j) }
+                )
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            emptyList()
+        }
+    }
+
     suspend fun getOrCreateDirectConversation(peerUser: User): Conversation {
         val user = getActiveUser()
         return firestoreChatManager.getOrCreateDirectConversation(currentUser = user, peerUser = peerUser)

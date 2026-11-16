@@ -1880,7 +1880,7 @@ async function feedCandidates(kind) {
   let list;
   if (kind === 'recent') {
     // never select the media columns: old posts can hold large inline photos
-    const snap = await db.collection('posts').orderBy('timestamp', 'desc').select('content', 'authorId', 'timestamp', 'likesCount', 'commentsCount', 'category', 'tags', 'mediaType', 'pageId', 'isPagePost').limit(cfg.feedWindowPosts).get();
+    const snap = await db.collection('posts').orderBy('timestamp', 'desc').select('content', 'authorId', 'authorName', 'authorUsername', 'authorAvatar', 'timestamp', 'likesCount', 'commentsCount', 'category', 'tags', 'mediaType', 'pageId', 'isPagePost').limit(cfg.feedWindowPosts).get();
     const [rep, ban] = await Promise.all([
       db.collection('reports').orderBy('createdAt', 'desc').select('postId').limit(500).get().catch(() => ({ docs: [] })),
       db.collection('users').where('banned', '==', true).select().limit(300).get().catch(() => ({ docs: [] })),
@@ -1896,7 +1896,7 @@ async function feedCandidates(kind) {
       if (q.drop) continue;
       const key = `${p.authorId}|${String(p.content || '').trim().toLowerCase().slice(0, 120)}`;
       if (String(p.content || '').trim().length > 10) { if (seenText.has(key)) continue; seenText.add(key); }
-      list.push({ id: d.id, authorId: p.authorId || '', ts: p.timestamp || 0, likes: p.likesCount || 0, comments: p.commentsCount || 0, cat: feedCategory(p), tags: (Array.isArray(p.tags) ? p.tags : []).slice(0, 8).map(interestKey), penalty: q.penalty, hashtags: [...new Set((String(p.content || '').match(/#[\p{L}0-9_]{2,30}/gu) || []).slice(0, 5).map(interestKey))], isVideo: p.mediaType === 'VIDEO', isPage: p.isPagePost === true, pageId: p.pageId || '' });
+      list.push({ id: d.id, authorId: p.authorId || '', ts: p.timestamp || 0, likes: p.likesCount || 0, comments: p.commentsCount || 0, cat: feedCategory(p), tags: (Array.isArray(p.tags) ? p.tags : []).slice(0, 8).map(interestKey), penalty: q.penalty, hashtags: [...new Set((String(p.content || '').match(/#[\p{L}0-9_]{2,30}/gu) || []).slice(0, 5).map(interestKey))], isVideo: p.mediaType === 'VIDEO', isPage: p.isPagePost === true, pageId: p.pageId || '', content: String(p.content || ''), authorName: p.authorName || '', authorUsername: p.authorUsername || '', authorAvatar: p.authorAvatar || '' });
     }
   } else {
     const snap = await db.collection('products').select('category', 'priceNgn', 'stock', 'sellerId', 'rating', 'soldCount', 'createdAt', 'isActive').limit(300).get();
@@ -2536,6 +2536,46 @@ app.get('/api/users/search', userSearchLimit, auth, async (req, res) => {
     }));
     res.json({ users });
   } catch (e) { console.error('user search', e.message); fail(res, 500, 'search failed'); }
+});
+// Searches posts by their text, author name/username, hashtags, category or tags - built on the
+// same shared "recent posts" cache the For You/tab feeds already use (feedCandidates('recent')),
+// so it is instant and already excludes banned authors and duplicate/dropped posts for free.
+// Scoped to the newest feedWindowPosts posts rather than the whole collection on purpose: that is
+// what keeps a search endpoint cheap enough to call on every keystroke, and it needs no backfill
+// for older posts since nothing new is ever written to them by this change. A post from long ago
+// that nobody has engaged with recently may not surface - a disclosed trade-off, not a bug.
+const postSearchLimit = rateLimit({ windowMs: 60_000, limit: dynLimit(30), standardHeaders: true, legacyHeaders: false, keyGenerator: userKey });
+app.get('/api/posts/search', postSearchLimit, auth, async (req, res) => {
+  try {
+    const q = String(req.query.q || '').trim().toLowerCase().slice(0, 60);
+    if (!q) return res.json({ posts: [] });
+    const qTag = q.replace(/^#/, '');
+    const cands = await feedCandidates('recent');
+    let matched = cands.filter((p) =>
+      p.content.toLowerCase().includes(q) ||
+      p.authorName.toLowerCase().includes(q) ||
+      p.authorUsername.toLowerCase().includes(q) ||
+      p.hashtags.some((h) => h.includes(qTag)) ||
+      p.tags.includes(qTag) ||
+      p.cat.includes(qTag)
+    );
+    matched.sort((a, b) => b.ts - a.ts);
+    matched = matched.slice(0, 60);   // bound how many block-pair checks run below
+    const authorIds = [...new Set(matched.map((p) => p.authorId))];
+    const checks = await Promise.all(authorIds.map((id) => isBlockedPair(req.uid, id)));
+    const blocked = new Set(authorIds.filter((_, i) => checks[i]));
+    const posts = matched.filter((p) => !blocked.has(p.authorId)).slice(0, 30).map((p) => ({
+      id: p.id, authorId: p.authorId, authorName: p.authorName, authorUsername: p.authorUsername,
+      authorAvatar: p.authorAvatar, content: p.content, category: p.cat, tags: p.tags,
+      likesCount: p.likes, commentsCount: p.comments, timestamp: p.ts,
+      // Always 'TEXT': this endpoint never reads a post's media (see feedCandidates's own comment -
+      // old posts can hold large inline photos), so there is no real media URL to back a VIDEO/IMAGE
+      // card here. Saying TEXT keeps the result card to a safe, honest text preview; the real media
+      // shows correctly once the person opens the actual post.
+      mediaType: 'TEXT', isPagePost: p.isPage, pageId: p.pageId,
+    }));
+    res.json({ posts });
+  } catch (e) { console.error('post search', e.message); fail(res, 500, 'search failed'); }
 });
 // Suggested people: active writers ranked for this person (shared interests, people whose posts they already engage with,
 // popularity this fortnight, freshness). People already followed (?exclude=) and the person themselves are left out.

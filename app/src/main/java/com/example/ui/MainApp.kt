@@ -70,6 +70,7 @@ enum class SalogScreen {
     GROUPS_PAGES,
     CREATE_POST,
     POST_DETAIL,
+    POST_SEARCH,
     ADMIN_DASHBOARD
 }
 
@@ -404,13 +405,12 @@ fun MainApp(
                         SalogTopBar(
                             title = "Salog",
                             unreadNotifsCount = unreadNotifsCount,
-                            // null (not a no-op lambda) hides the button itself when Marketplace is off
-                            // (see SalogTopBar's own "if (onSearchClick != null)") - it used to stay
-                            // visible and tappable but silently do nothing, which looked like a broken
-                            // button rather than a feature that just isn't on right now.
-                            onSearchClick = if (homeConfig.nunaKasuwa) {
-                                { navigateTo(SalogScreen.MARKETPLACE) }
-                            } else null,
+                            // Opens post search - a core social feature of its own, so unlike the
+                            // Marketplace shortcut this used to be, it is never gated behind
+                            // homeConfig.nunaKasuwa (see SalogTopBar's own "if (onSearchClick != null)"
+                            // for why null, not a no-op lambda, is how this button would be hidden if it
+                            // ever needed to be).
+                            onSearchClick = { navigateTo(SalogScreen.POST_SEARCH) },
                             onNotificationsClick = {
                                 navigateTo(SalogScreen.NOTIFICATIONS)
                             }
@@ -800,6 +800,17 @@ fun MainApp(
                                 postId = pid,
                                 repository = repository,
                                 onBack = { navigateBack() }
+                            )
+                        }
+
+                        SalogScreen.POST_SEARCH -> {
+                            com.example.ui.home.PostSearchScreen(
+                                repository = repository,
+                                onBack = { navigateBack() },
+                                onOpenPost = { postId ->
+                                    selectedPostId = postId
+                                    navigateTo(SalogScreen.POST_DETAIL)
+                                }
                             )
                         }
 
