@@ -540,15 +540,23 @@ try {
         val scores = parseFeedItems(j)
         if (scores.isEmpty()) return emptyList()
         _serverFeedScores.value = _serverFeedScores.value + scores
-        try {
-            val have = postDao.getExistingPostIds(scores.keys.toList()).toSet()
-            val missing = scores.keys.filter { it !in have }.take(24)
+        return try {
+            val have0 = postDao.getExistingPostIds(scores.keys.toList()).toSet()
+            val missing = scores.keys.filter { it !in have0 }
             if (missing.isNotEmpty()) {
-                val got = firestoreSyncHelper.fetchPostsByIds(missing)
+                val got = firestoreSyncHelper.fetchPostsByIds(missing.take(24))
                 if (got > 0) _feedLimit.value = _feedLimit.value + minOf(got + 5, 60)
             }
-        } catch (e: CancellationException) { throw e } catch (_: Throwable) {}
-        return scores.keys.toList()
+            // Only hand back ids that are actually on the phone now - the server can return more
+            // ids (up to 30, see pickDiverse in functions/index.js) than the fetch above downloads
+            // in one go (capped at 24). Returning every scored id regardless used to make the caller
+            // (HomeScreen's "have" set) treat an un-downloaded id as already handled forever, so any
+            // post beyond the 24-fetch cap silently never appeared and was never offered again for
+            // the rest of the session. Same fix as refreshServerVideos() above: re-check existence
+            // after the fetch and only claim what is actually resolvable.
+            val have = if (missing.isEmpty()) have0 else postDao.getExistingPostIds(scores.keys.toList()).toSet()
+            scores.keys.filter { it in have }
+        } catch (e: CancellationException) { throw e } catch (_: Throwable) { emptyList() }
     }
 
     // --- Home tabs (Following / Popular / Pages): the server finds the posts, the phone downloads the missing ones ---
@@ -1563,7 +1571,7 @@ try {
      * Sends a comment, or a reply when [replyTo] is given. It appears at once on this phone, the server checks and counts it
      * and tells the person being answered. On failure it is taken back and the reason is returned, so nothing is lost silently.
      */
-    suspend fun addComment(postId: String, content: String, replyTo: Comment? = null): Result<Unit> {
+    suspend fun addComment(postId: String, content: String, replyTo: Comment? = null): Result<Comment> {
         if (postId.isBlank() || content.isBlank()) return Result.failure(IllegalArgumentException("Write something first"))
         val user = getActiveUser()
         val currentUserId = getCurrentUserId().ifBlank { user.id.ifBlank { OwnershipUtils.resolveCurrentUid(user) } }
@@ -1599,7 +1607,7 @@ try {
             return Result.failure(result.exceptionOrNull() ?: IllegalStateException("Could not send"))
         }
         if (post != null) trackSignal("COMMENT", "POST", post.id, post.category, post.tags, post.authorId)
-        return Result.success(Unit)
+        return Result.success(comment)
     }
 
     // Same missing-reentrancy-guard risk that toggleLikePost had (see its own comment above): two

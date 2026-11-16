@@ -161,16 +161,21 @@ fun CreatePostScreen(
 
     // 1. Android Photo Picker Launcher for Multi-Image Selection (up to 10 photos)
     val multiImagePickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickMultipleVisualMedia(maxItems = 6)
+        contract = ActivityResultContracts.PickMultipleVisualMedia(maxItems = 10)
     ) { uris: List<Uri> ->
         if (uris.isNotEmpty()) {
-            val remainingSlots = 6 - attachedPhotos.size
+            val remainingSlots = 10 - attachedPhotos.size
             if (remainingSlots <= 0) {
-                Toast.makeText(context, "Maximum 6 photos reached", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, "Maximum 10 photos reached", Toast.LENGTH_SHORT).show()
                 return@rememberLauncherForActivityResult
             }
 
             val toProcess = uris.take(remainingSlots)
+            if (uris.size > toProcess.size) {
+                // Picked more than the remaining slots: say so, instead of the extra ones just
+                // quietly never appearing with nothing explaining why.
+                Toast.makeText(context, "Only added ${toProcess.size} - maximum 10 photos per post", Toast.LENGTH_SHORT).show()
+            }
             isProcessingMedia = true
             coroutineScope.launch(Dispatchers.IO) {
                 val processedList = mutableListOf<AttachedPhoto>()
@@ -231,8 +236,8 @@ fun CreatePostScreen(
     ) { success: Boolean ->
         if (success && currentCaptureUri != null) {
             val uri = currentCaptureUri!!
-            if (attachedPhotos.size >= 6) {
-                Toast.makeText(context, "Maximum 6 photos reached", Toast.LENGTH_SHORT).show()
+            if (attachedPhotos.size >= 10) {
+                Toast.makeText(context, "Maximum 10 photos reached", Toast.LENGTH_SHORT).show()
                 return@rememberLauncherForActivityResult
             }
             isProcessingMedia = true
@@ -473,7 +478,7 @@ fun CreatePostScreen(
                                         fontSize = 22.sp,
                                         modifier = Modifier
                                             .clickable {
-                                                postContent += emoji
+                                                postContent = (postContent + emoji).take(1000)
                                             }
                                             .padding(4.dp)
                                     )
@@ -797,7 +802,7 @@ fun CreatePostScreen(
             // Spacious, Borderless Auto-Expanding Text Input Area
             OutlinedTextField(
                 value = postContent,
-                onValueChange = { postContent = it },
+                onValueChange = { postContent = it.take(1000) },
                 placeholder = {
                     Text(
                         text = "What's happening?",

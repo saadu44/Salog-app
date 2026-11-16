@@ -74,6 +74,10 @@ fun PostDetailScreen(
     val likedCommentIds by repository.likedCommentIds.collectAsState()
     val commentsUi = rememberCommentsUiState(postId)
     val commentThreads = remember(comments) { buildCommentThreads(comments) }
+    // Read inside the delayed onSend coroutine below, after commentThreads has had time to
+    // include the just-sent comment - a plain captured `commentThreads` would still be whatever
+    // list existed at the moment the person tapped Send.
+    val latestCommentThreads by rememberUpdatedState(commentThreads)
     val visibleCommentCount = remember(comments) { comments.distinctBy { it.id }.count { c -> c.parentId.isBlank() || comments.any { it.id == c.parentId } } }
     var isSendingComment by remember { mutableStateOf(false) }
     // Same likers sheet as CommentsSheet (the bottom-sheet version of comments on Home/Videos/
@@ -245,10 +249,17 @@ fun PostDetailScreen(
                             isSendingComment = true
                             coroutineScope.launch {
                                 try {
-                                    if (sendCommentFrom(repository, currentPost.id, text, commentsUi, screenContext)) {
+                                    val sent = sendCommentFrom(repository, currentPost.id, text, commentsUi, screenContext)
+                                    if (sent != null) {
                                         commentText = ""
                                         kotlinx.coroutines.delay(250)
-                                        try { listState.animateScrollToItem(1) } catch (_: Throwable) {}
+                                        // Scroll to wherever the new comment/reply's thread actually
+                                        // landed (threads sort by likes first, not purely newest-first -
+                                        // see buildCommentThreads), not always item 1. +1 for this
+                                        // screen's own header item at index 0.
+                                        val rootId = sent.parentId.ifBlank { sent.id }
+                                        val idx = latestCommentThreads.indexOfFirst { it.root.id == rootId }
+                                        try { listState.animateScrollToItem(if (idx >= 0) idx + 1 else 1) } catch (_: Throwable) {}
                                     }
                                 } finally { isSendingComment = false }
                             }

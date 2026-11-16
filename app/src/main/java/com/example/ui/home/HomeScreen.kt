@@ -448,13 +448,21 @@ fun HomeScreen(
     }
     // LOOK-AHEAD: while the person reads one post, quietly prepare the next few (video first frame, start of the video,
     // photo) so they are already there when scrolled to. Waits until scrolling stops and only the next few are touched (saves data).
-    LaunchedEffect(feedListState, feedEntries) {
+    // Read through rememberUpdatedState, NOT as a restart key below - same reasoning as
+    // latestDisplayedPosts/ForegroundEffect further down: feedEntries is rebuilt as a fresh list of
+    // brand-new HomeFeedEntry objects (a plain class, no equals/hashCode of its own) on every live
+    // tick to any visible post's likes/comments/tips, which is constant in an active feed. Keying
+    // this effect on feedEntries directly meant it was cancelled and relaunched before its own
+    // delay(150) could ever elapse in anything but a perfectly quiet feed, so the look-ahead
+    // prefetch this whole effect exists for almost never actually ran.
+    val latestFeedEntriesForPrefetch = rememberUpdatedState(feedEntries)
+    LaunchedEffect(feedListState, selectedTab) {
         snapshotFlow { feedListState.firstVisibleItemIndex to feedListState.isScrollInProgress }
             .collect { (first, scrolling) ->
                 if (scrolling) return@collect
                 kotlinx.coroutines.delay(150)
                 var videosWarmed = 0
-                val upcoming = feedEntries.drop(first + 1).take(6)
+                val upcoming = latestFeedEntriesForPrefetch.value.drop(first + 1).take(6)
                 for (entry in upcoming) {
                     val post = entry.post ?: continue
                     val urls = try { com.example.util.Base64ImageHelper.parseMediaUrls(post.mediaUrlsJson) } catch (_: Throwable) { emptyList() }

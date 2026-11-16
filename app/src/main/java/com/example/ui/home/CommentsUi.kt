@@ -333,23 +333,26 @@ fun DeleteCommentDialog(ui: CommentsUiState, replyCount: Int, onConfirm: (Commen
     )
 }
 
-/** Sends the text as a comment or as a reply, and shows the reason if it could not be sent. True when it was sent. */
+/** Sends the text as a comment or as a reply, and shows the reason if it could not be sent.
+ *  Returns the comment that was actually created (so the caller can scroll to where it really
+ *  landed - see buildCommentThreads: threads are sorted by likes first, not purely by newest,
+ *  so a freshly-sent comment is almost never at the top/first position), or null if it failed. */
 suspend fun sendCommentFrom(
     repository: SalogRepository,
     postId: String,
     text: String,
     ui: CommentsUiState,
     context: android.content.Context
-): Boolean {
+): Comment? {
     val target = ui.replyTo
     val r = repository.addComment(postId, text, target)
     if (r.isFailure) {
         Toast.makeText(context, r.exceptionOrNull()?.message ?: "Could not send. Try again.", Toast.LENGTH_LONG).show()
-        return false
+        return null
     }
     if (target != null) ui.open(target.parentId.ifBlank { target.id })
     ui.replyTo = null
-    return true
+    return r.getOrNull()
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -391,6 +394,10 @@ fun CommentsSheet(
     var likersFor by remember { mutableStateOf<Comment?>(null) }
     val listState = rememberLazyListState()
     val threads = remember(comments) { buildCommentThreads(comments) }
+    // Read inside the delayed onSend coroutine below, after threads has had time to include the
+    // just-sent comment - a plain captured `threads` would still be whatever list existed at the
+    // moment the person tapped Send.
+    val latestThreads by rememberUpdatedState(threads)
 
     DisposableEffect(postId) {
         val listener = repository.startListeningToComments(postId, coroutineScope)
@@ -455,10 +462,15 @@ fun CommentsSheet(
                         isSending = true
                         coroutineScope.launch {
                             try {
-                                if (sendCommentFrom(repository, postId, text, ui, context)) {
+                                val sent = sendCommentFrom(repository, postId, text, ui, context)
+                                if (sent != null) {
                                     commentText = ""
                                     kotlinx.coroutines.delay(150)
-                                    try { listState.animateScrollToItem(0) } catch (_: Throwable) {}
+                                    // Scroll to wherever the new comment/reply's thread actually
+                                    // landed (likes-first order), not always the very top.
+                                    val rootId = sent.parentId.ifBlank { sent.id }
+                                    val idx = latestThreads.indexOfFirst { it.root.id == rootId }
+                                    try { listState.animateScrollToItem(if (idx >= 0) idx else 0) } catch (_: Throwable) {}
                                 }
                             } finally { isSending = false }
                         }
