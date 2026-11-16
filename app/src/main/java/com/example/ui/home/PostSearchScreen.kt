@@ -91,6 +91,7 @@ fun PostSearchScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
                         .fillMaxWidth()
+                        .statusBarsPadding()
                         .padding(horizontal = 4.dp, vertical = 6.dp)
                 ) {
                     IconButton(onClick = onBack) {
