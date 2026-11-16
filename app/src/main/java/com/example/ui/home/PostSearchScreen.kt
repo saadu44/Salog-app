@@ -100,7 +100,7 @@ fun PostSearchScreen(
                     OutlinedTextField(
                         value = query,
                         onValueChange = { query = it },
-                        placeholder = { Text("Nemi sakonni…", color = ColorTheme.textSecondary, fontSize = 14.sp) },
+                        placeholder = { Text("Search posts…", color = ColorTheme.textSecondary, fontSize = 14.sp) },
                         singleLine = true,
                         shape = RoundedCornerShape(14.dp),
                         colors = OutlinedTextFieldDefaults.colors(
@@ -133,12 +133,12 @@ fun PostSearchScreen(
                     }
                 }
                 !hasSearched -> PostSearchMessage(
-                    title = "Nemi sakonni",
-                    subtitle = "Rubuta kalma, #hashtag, ko sunan mai wallafa domin nemo sakonnin da suka dace."
+                    title = "Search posts",
+                    subtitle = "Type a word, #hashtag, or an author's name to find matching posts."
                 )
                 results.isEmpty() -> PostSearchMessage(
-                    title = "Babu sakon da ya dace da \"$query\"",
-                    subtitle = "Binciken yana duban sakonnin kwanan nan kawai - tsohon sako da babu wanda ya taɓa yin hulɗa da shi kwanan nan na iya rasa."
+                    title = "No posts match \"$query\"",
+                    subtitle = "Search only looks at recent posts - an older post nobody has interacted with lately may not turn up."
                 )
                 else -> {
                     LazyColumn(modifier = Modifier.fillMaxSize()) {
@@ -172,7 +172,7 @@ fun PostSearchScreen(
                                     onClick = { onOpenPost(post.id) },
                                     modifier = Modifier.padding(start = 8.dp, bottom = 4.dp)
                                 ) {
-                                    Text("Duba cikakken sako", color = ColorTheme.brand, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                    Text("View full post", color = ColorTheme.brand, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                                 }
                                 HorizontalDivider(color = ColorTheme.border, thickness = 0.5.dp)
                             }
