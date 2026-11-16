@@ -433,6 +433,20 @@ try {
         trackSignal("VIDEO_WATCH", "POST", post.id, post.category, post.tags, post.authorId, watchedMs, durationMs, post.productId)
     }
 
+    /**
+     * Counts this video as watched by this person (once - the server de-duplicates by uid, see
+     * POST /api/video/:postId/watched). Fire-and-forget: a dropped view is not worth retrying or
+     * showing an error for, the same way a missed engagement signal is not.
+     */
+    fun recordVideoView(postId: String) {
+        if (postId.isBlank()) return
+        recommendationScope.launch {
+            try { callRenderBackend("/api/video/${java.net.URLEncoder.encode(postId, "UTF-8")}/watched") }
+            catch (e: CancellationException) { throw e }
+            catch (_: Throwable) { /* ignored on purpose, see above */ }
+        }
+    }
+
     fun trackProductView(product: Product) {
         // Same local-interest mechanism that powers Home's "For You" ranking (userInterests),
         // extended to product categories: actually opening a product is a stronger, deliberate
@@ -721,7 +735,7 @@ try {
         if (!videoFeedBusy.compareAndSet(false, true)) return false
         try {
             val current = if (reset) emptyList() else _videoFeedIds.value
-            val ex = (current + seen).filter { it.length in 1..200 }.take(300).joinToString(",")
+            val ex = (current + seen).distinct().filter { it.length in 1..200 }.take(300).joinToString(",")
             val path = StringBuilder("/api/feed/videos?exclude=").append(java.net.URLEncoder.encode(ex, "UTF-8"))
             if (followingIds != null) path.append("&authors=").append(java.net.URLEncoder.encode(followingIds.take(100).joinToString(","), "UTF-8"))
             val j = callRenderBackend(path.toString(), method = "GET").getOrNull() ?: return false
@@ -1409,6 +1423,7 @@ try {
             mediaType = mediaType,
             likesCount = 0,
             commentsCount = 0,
+            viewsCount = 0,
             piTipsTotal = 0.0,
             timestamp = System.currentTimeMillis(),
             isLiked = false,

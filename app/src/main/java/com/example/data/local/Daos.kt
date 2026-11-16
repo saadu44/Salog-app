@@ -47,7 +47,7 @@ private const val FEED_POST_COLS =
     "CASE WHEN length(authorAvatar) > 60000 THEN '' ELSE authorAvatar END AS authorAvatar, " +
     "CASE WHEN length(content) > 20000 THEN substr(content, 1, 20000) ELSE content END AS content, " +
     "CASE WHEN length(mediaUrlsJson) > 30000 THEN '' ELSE mediaUrlsJson END AS mediaUrlsJson, " +
-    "mediaType, likesCount, commentsCount, piTipsTotal, timestamp, isLiked, isPagePost, pageId, pageName, category, tags, productId"
+    "mediaType, likesCount, commentsCount, viewsCount, piTipsTotal, timestamp, isLiked, isPagePost, pageId, pageName, category, tags, productId"
 
 @Dao
 interface PostDao {

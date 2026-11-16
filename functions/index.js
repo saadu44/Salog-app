@@ -3382,6 +3382,29 @@ app.post('/api/video/upload-url', videoLimit, blockDuringUploadsPaused, auth, as
   } catch (e) { console.error('video upload-url', e.message); fail(res, 500, 'Could not start the upload'); }
 });
 
+// Counts one view of a video (once per person - the server is the only thing that can move this
+// number, see touchesPostCounters() in firestore.rules). The phone calls this once per video, right
+// after VideosScreen decides someone actually watched it (its own existing "watched" threshold, not a
+// new one invented here) - a marker under posts/{postId}/views/{uid} stops the SAME person from
+// inflating it by rewatching, retrying on a bad connection, or opening the same video on a second phone.
+const viewLimit = rateLimit({ windowMs: 60_000, limit: dynLimit(60), standardHeaders: true, legacyHeaders: false, keyGenerator: userKey });
+app.post('/api/video/:postId/watched', viewLimit, auth, async (req, res) => {
+  try {
+    const postId = String(req.params.postId || '');
+    if (!okId(postId)) return fail(res, 400, 'bad post id');
+    const postRef = db.doc(`posts/${postId}`);
+    const viewRef = db.doc(`posts/${postId}/views/${req.uid}`);
+    const counted = await db.runTransaction(async (tx) => {
+      const [postSnap, viewSnap] = await Promise.all([tx.get(postRef), tx.get(viewRef)]);
+      if (!postSnap.exists || viewSnap.exists) return false;
+      tx.set(viewRef, { at: nowMs() });
+      tx.update(postRef, { viewsCount: FieldValue.increment(1) });
+      return true;
+    });
+    res.json({ ok: true, counted });
+  } catch (e) { console.error('video watched', e.message); fail(res, 500, 'failed'); }
+});
+
 // PHOTO UPLOAD: photos go to R2 too (not inside the post), so they stay sharp and posts stay small.
 const imageLimit = rateLimit({ windowMs: 60_000, limit: dynLimit(40), standardHeaders: true, legacyHeaders: false, keyGenerator: userKey });
 app.post('/api/image/upload-url', imageLimit, blockDuringUploadsPaused, auth, async (req, res) => {

@@ -194,7 +194,7 @@ service cloud.firestore {
       return request.resource.data.diff(resource.data).affectedKeys();
     }
     function touchesPostCounters() {
-      return changedKeys().hasAny(['likesCount', 'commentsCount']);
+      return changedKeys().hasAny(['likesCount', 'commentsCount', 'viewsCount']);
     }
     function likeBumpOk(postId) {
       return changedKeys().hasOnly(['likesCount']) && (
@@ -318,6 +318,7 @@ service cloud.firestore {
         && newVideoPostOk()
         && request.resource.data.get('likesCount', 0) == 0
         && request.resource.data.get('commentsCount', 0) == 0
+        && request.resource.data.get('viewsCount', 0) == 0
         && request.resource.data.get('content', '') is string
         && request.resource.data.get('content', '').size() <= 10000;
       allow update: if isSignedIn() && (

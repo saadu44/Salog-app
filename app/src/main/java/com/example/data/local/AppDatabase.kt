@@ -22,7 +22,7 @@ import com.example.data.model.*
         SalogGroup::class,
         LiveStream::class
     ],
-    version = 20, // bumped: Product gained giglBoxDescription/giglBoxLengthCm/HeightCm/WidthCm (destructive migration below just rebuilds the local cache, which is always re-fetched from Firestore anyway)
+    version = 21, // bumped: Post gained viewsCount (destructive migration below just rebuilds the local cache, which is always re-fetched from Firestore anyway)
     exportSchema = false
 )
 @TypeConverters(Converters::class)

@@ -61,6 +61,17 @@ import kotlinx.coroutines.launch
 /** A thin shadow behind the white text, so it stays readable on bright videos without darkening the picture. */
 private val videoTextShadow = TextStyle(shadow = Shadow(color = Color.Black.copy(alpha = 0.6f), offset = Offset(0f, 1.5f), blurRadius = 5f))
 
+/** "1.2K", "3.4M" - the short form every major video app shows a view count in, instead of the raw number. */
+private fun formatViewCount(n: Int): String {
+    val v = n.coerceAtLeast(0)
+    fun trim(x: Double): String { val s = "%.1f".format(x); return if (s.endsWith(".0")) s.dropLast(2) else s }
+    return when {
+        v < 1000 -> v.toString()
+        v < 1_000_000 -> trim(v / 1000.0) + "K"
+        else -> trim(v / 1_000_000.0) + "M"
+    }
+}
+
 private fun isOnlineNow(context: Context): Boolean = try {
     val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
     val caps = cm.getNetworkCapabilities(cm.activeNetwork)
@@ -323,10 +334,10 @@ fun VideosScreen(
         }
     }
 
-    // Download the beginning of the next two videos before the person swipes to them (like TikTok / Facebook)
+    // Download the beginning of the next few videos before the person swipes to them (like TikTok / Facebook)
     val preloadContext = LocalContext.current
     LaunchedEffect(pagerState.currentPage, shortVideos.size) {
-        // Let the video in front of the person start first (so the two do not fight for a weak network),
+        // Let the video in front of the person start first (so they do not all fight for a weak network),
         // and do nothing while they are flicking quickly through videos.
         kotlinx.coroutines.delay(250)
         val urls = (1..4).mapNotNull { shortVideos.getOrNull(pagerState.currentPage + it)?.videoUrl }
@@ -424,7 +435,10 @@ fun VideosScreen(
                 },
                 onWatched = { ms, dur ->
                     if (groupSrc == null) repository.trackVideoWatch(item.post, ms, dur)
-                    if (ms >= 2_000L) VideoSeenStore.add(context, item.post.id)   // watched: next time the server sends new ones
+                    if (ms >= 2_000L) {
+                        VideoSeenStore.add(context, item.post.id)   // watched: next time the server sends new ones
+                        if (groupSrc == null) repository.recordVideoView(item.post.id)   // counts once per person, on the server
+                    }
                 },
                 onLikeClick = {
                     if (groupSrc != null) {
@@ -1059,6 +1073,24 @@ fun SingleShortVideoPlayer(
 
             }
 
+            if (item.post.viewsCount > 0) {
+                Spacer(modifier = Modifier.height(4.dp))
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Icon(
+                        imageVector = Icons.Default.Visibility,
+                        contentDescription = null,
+                        tint = Color.White.copy(alpha = 0.85f),
+                        modifier = Modifier.size(13.dp)
+                    )
+                    Text(
+                        text = "${formatViewCount(item.post.viewsCount)} views",
+                        style = videoTextShadow,
+                        color = Color.White.copy(alpha = 0.85f),
+                        fontSize = 12.5.sp
+                    )
+                }
+            }
+
             Spacer(modifier = Modifier.height(6.dp))
 
             // Caption / Description
@@ -1071,6 +1103,19 @@ fun SingleShortVideoPlayer(
                 maxLines = 3,
                 overflow = TextOverflow.Ellipsis
             )
+
+            if (item.tagList.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = item.tagList.joinToString(" ") { "#$it" },
+                    style = videoTextShadow,
+                    color = SalogCyan,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
 
             Spacer(modifier = Modifier.height(8.dp))
 

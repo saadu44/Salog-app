@@ -102,6 +102,7 @@ data class Post(
     val mediaType: String = "TEXT", // TEXT, IMAGE, VIDEO, COLLAGE
     val likesCount: Int = 0,
     val commentsCount: Int = 0,
+    val viewsCount: Int = 0,
     val piTipsTotal: Double = 0.0,
     val timestamp: Long = System.currentTimeMillis(),
     val isLiked: Boolean = false,

@@ -1092,6 +1092,7 @@ fun DocumentSnapshot.toPost(): Post? {
             mediaType = getString("mediaType") ?: "TEXT",
             likesCount = getLong("likesCount")?.toInt() ?: 0,
             commentsCount = getLong("commentsCount")?.toInt() ?: 0,
+            viewsCount = getLong("viewsCount")?.toInt() ?: 0,
             piTipsTotal = getDouble("piTipsTotal") ?: 0.0,
             timestamp = getLong("timestamp") ?: System.currentTimeMillis(),
             isLiked = false, // like state is per-phone; kept locally by keepLocalLikes()
