@@ -188,9 +188,24 @@ function timelineEntry(tx, orderId, o) {
 // Data-only messages, so the app always builds the notification itself (foreground and background alike).
 // ---------------------------------------------------------------
 const tokenDocId = (token) => crypto.createHash('sha256').update(String(token)).digest('hex').slice(0, 40);
+// Status -> the client's NotificationType string, used only for the history row written below (see
+// GET /api/notifications/sync). Mirrors OrderRealtimeManager.kt's own when-block, kept here too so a
+// synced history row gets the same bucket/icon a live push would have, without the client re-deriving
+// it from a bare status string.
+const ORDER_NOTIF_TYPE = { PAID_PENDING_ACCEPTANCE: 'ORDER_NEW', ACCEPTED: 'ORDER_ACCEPTED', SHIPPED: 'ORDER_SHIPPED', COMPLETED: 'ORDER_COMPLETED', CANCELLED: 'ORDER_CANCELLED', DISPUTED: 'ORDER_DISPUTED' };
 async function notifyUser(uid, { title, body, orderId = '', status = '', orderNumber = '', productTitle = '', escrowStatus = '', extra = {} }) {
   try {
     if (!uid) return;
+    // A copy for the in-app Notification Center, kept even when no device ends up getting the push below
+    // (push paused, no token on file, token dead...). Without this the whole notification history lived
+    // only in the phone's own local database, nothing kept on the server, so it was gone for good after a
+    // reinstall, an app-data clear, or a new phone. GET /api/notifications/sync hands this back.
+    const notifId = `n_${nowMs()}_${crypto.randomUUID().slice(0, 8)}`;
+    const histType = (extra && extra.type === 'social') ? String(extra.kind || 'COMMENT') : (ORDER_NOTIF_TYPE[status] || 'ORDER_NEW');
+    db.doc(`users/${uid}/notifications/${notifId}`).set({
+      title: clip(title, 120), body: clip(body, 300), type: histType,
+      relatedId: String(orderId || (extra && extra.post_id) || ''), ts: nowMs(),
+    }).catch((e) => console.warn('notif history', e.message));
     if (await isPushPaused()) return;
     const snap = await db.collection('device_tokens').where('uid', '==', uid).limit(5).get();
     for (const d of snap.docs) {
@@ -198,7 +213,7 @@ async function notifyUser(uid, { title, body, orderId = '', status = '', orderNu
       try {
         await getMessaging().send({
           token,
-          data: { title: clip(title, 120), body: clip(body, 300), order_id: String(orderId), order_number: String(orderNumber || orderId),
+          data: { notif_id: notifId, title: clip(title, 120), body: clip(body, 300), order_id: String(orderId), order_number: String(orderNumber || orderId),
             product_title: clip(productTitle, 120), status: String(status), escrow_status: String(escrowStatus), ...extra },
           android: { priority: 'high' },
         });
@@ -2222,6 +2237,47 @@ app.post('/api/comments/like', commentLikeLimit, auth, async (req, res) => {
   } catch (e) { console.error('comment like', e.message); fail(res, 500, 'failed'); }
 });
 
+// The like/unlike write itself goes straight from the phone to Firestore (see toggleLikePost in
+// SalogRepository.kt) - this route only does the notification side-effect, the same split
+// /api/chat/notify and /api/group/notify use for messages the client also writes directly. Best
+// effort: a post's like should never fail just because this call fails, so the client never awaits it
+// inline. The server re-checks that a like document for this post/user really exists before saying
+// anything, rather than trusting the client's word that it just liked something.
+const postLikeNotifyLimit = rateLimit({ windowMs: 60_000, limit: dynLimit(60), standardHeaders: true, legacyHeaders: false, keyGenerator: userKey });
+app.post('/api/posts/like-notify', postLikeNotifyLimit, auth, async (req, res) => {
+  try {
+    const b = req.body || {};
+    const postId = String(b.postId || '');
+    if (!okId(postId)) return fail(res, 400, 'bad post');
+    const [postSnap, likeSnap] = await Promise.all([
+      db.doc(`posts/${postId}`).get(),
+      db.doc(`posts/${postId}/likes/${req.uid}`).get(),
+    ]);
+    if (!postSnap.exists || !likeSnap.exists) return res.json({ ok: true });   // post gone, or this isn't actually a like
+    const post = postSnap.data();
+    const authorId = String(post.authorId || '');
+    if (!authorId || authorId === req.uid) return res.json({ ok: true });     // no self-notify
+
+    const pid = b.pageId ? String(b.pageId) : '';
+    let displayName = '';
+    if (pid) {
+      if (!okId(pid)) return fail(res, 400, 'bad page');
+      const pgSnap = await db.doc(`pages/${pid}`).get();
+      if (!pgSnap.exists || !pageRole(pgSnap.data(), req.uid)) return fail(res, 403, 'you do not run that page');
+      displayName = clip(pgSnap.data().name || '', 80) || 'A Salog Page';
+    } else {
+      const meSnap = await db.doc(`users/${req.uid}`).get(); const me = meSnap.data() || {};
+      displayName = clip(me.fullName || me.displayName || me.username || 'Salog Member', 60);
+    }
+    notifyUser(authorId, {
+      title: `${displayName} liked your post`,
+      body: clip(post.content || '', 80) || 'Tap to see your post.',
+      extra: { type: 'social', kind: 'LIKE', post_id: postId },
+    });
+    res.json({ ok: true });
+  } catch (e) { console.error('post like notify', e.message); fail(res, 500, 'failed'); }
+});
+
 // ---------------------------------------------------------------
 // GROUP POST COMMENTS: the same "server keeps the real counter" rule as /api/comments above.
 // firestore.rules used to let a comment be created/deleted straight from the phone, with a separate
@@ -2395,15 +2451,23 @@ async function applyFollow(uid, target, follow) {
   }
   const fRef = db.doc(`users/${uid}/following/${target}`), tRef = db.doc(`${coll}/${target}`), meRef = db.doc(`users/${uid}`);
   const fwRef = coll === 'users' ? db.doc(`users/${target}/followers/${uid}`) : null;
+  let changed = false, me = null;
   await db.runTransaction(async (tx) => {
-    const [cur, t, me] = await Promise.all([tx.get(fRef), tx.get(tRef), tx.get(meRef)]);   // all reads before any write
+    const [cur, t, meSnap] = await Promise.all([tx.get(fRef), tx.get(tRef), tx.get(meRef)]);   // all reads before any write
     if (cur.exists === follow) return;
+    changed = true; me = meSnap.data() || null;
     const d = follow ? 1 : -1;
     if (follow) { tx.set(fRef, { at: nowMs(), kind: coll === 'users' ? 'user' : 'page' }); if (fwRef) tx.set(fwRef, { at: nowMs() }); }
     else { tx.delete(fRef); if (fwRef) tx.delete(fwRef); }
     tx.set(tRef, { followersCount: Math.max(0, (Number(t.data() && t.data().followersCount) || 0) + d) }, { merge: true });
-    if (me.exists) tx.set(meRef, { followingCount: Math.max(0, (Number(me.data().followingCount) || 0) + d) }, { merge: true });
+    if (meSnap.exists) tx.set(meRef, { followingCount: Math.max(0, (Number(meSnap.data().followingCount) || 0) + d) }, { merge: true });
   });
+  // Only a real person has a device to push to (a page is run by its team, not signed into itself), and
+  // only a genuine new follow should say anything - never on unfollow, never when already following.
+  if (changed && follow && coll === 'users') {
+    const name = clip((me && (me.fullName || me.displayName || me.username)) || 'Someone', 60);
+    notifyUser(target, { title: `${name} started following you`, body: 'Tap to see their profile.', extra: { type: 'social', kind: 'FOLLOW', post_id: uid } });
+  }
   return true;
 }
 // Body: { add: [ids], remove: [ids] } (up to 200 each). Returns everything this person follows (so a new phone gets it back).
@@ -2416,6 +2480,22 @@ app.post('/api/follows/sync', followSyncLimit, auth, async (req, res) => {
     const snap = await db.collection(`users/${req.uid}/following`).select().limit(3000).get();
     res.json({ ids: snap.docs.map((d) => d.id) });
   } catch (e) { console.error('follows sync', e.message); fail(res, 500, 'failed'); }
+});
+// So a reinstall or a new phone gets its notification history back too, the same reason
+// /api/follows/sync exists - the in-app Notifications list used to live only in the phone's own local
+// database. Each row here is written by notifyUser as it sends (or tries to send) a push; this just
+// hands the most recent ones back.
+const notifSyncLimit = rateLimit({ windowMs: 60_000, limit: dynLimit(20), standardHeaders: true, legacyHeaders: false, keyGenerator: userKey });
+app.get('/api/notifications/sync', notifSyncLimit, auth, async (req, res) => {
+  try {
+    const snap = await db.collection(`users/${req.uid}/notifications`).orderBy('ts', 'desc').limit(200).get();
+    res.json({
+      items: snap.docs.map((d) => {
+        const v = d.data() || {};
+        return { id: d.id, title: String(v.title || ''), body: String(v.body || ''), type: String(v.type || ''), relatedId: String(v.relatedId || ''), ts: Number(v.ts) || 0 };
+      }),
+    });
+  } catch (e) { console.error('notif sync', e.message); fail(res, 500, 'failed'); }
 });
 // Suggested people: active writers ranked for this person (shared interests, people whose posts they already engage with,
 // popularity this fortnight, freshness). People already followed (?exclude=) and the person themselves are left out.

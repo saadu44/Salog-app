@@ -344,6 +344,12 @@ interface NotificationDao {
     @Query("SELECT * FROM notifications ORDER BY timestamp DESC")
     fun getAllNotifications(): Flow<List<NotificationItem>>
 
+    // Used only to decide, during a server-history sync, which rows are genuinely new - never to
+    // overwrite a row the phone already has (that would also stomp its real isRead state, since
+    // insertNotification below is a REPLACE-on-conflict, not a merge).
+    @Query("SELECT id FROM notifications")
+    suspend fun getAllIds(): List<String>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertNotification(notification: NotificationItem)
 

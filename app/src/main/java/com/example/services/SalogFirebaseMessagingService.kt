@@ -47,17 +47,25 @@ class SalogFirebaseMessagingService : FirebaseMessagingService() {
             return
         }
 
-        // Someone replied to me / commented on my post: keep it in the app's notification list and show it
+        // Someone liked/replied to/commented on/followed you: keep it in the app's notification list and show it
         if (data["type"] == "social") {
             val title = data["title"].orEmpty()
             val body = data["body"].orEmpty()
             val postId = data["post_id"].orEmpty()
-            val kind = if (data["kind"] == "REPLY") com.example.data.model.NotificationType.COMMENT else com.example.data.model.NotificationType.COMMENT
+            val notifId = data["notif_id"].orEmpty()
+            // These three used to all collapse to COMMENT no matter what the server actually sent (a real
+            // bug, not a simplification) - a reply, a like and a follow were indistinguishable here.
+            val kind = when (data["kind"]) {
+                "REPLY" -> com.example.data.model.NotificationType.REPLY
+                "LIKE" -> com.example.data.model.NotificationType.LIKE
+                "FOLLOW" -> com.example.data.model.NotificationType.FOLLOW
+                else -> com.example.data.model.NotificationType.COMMENT
+            }
             serviceScope.launch {
                 try {
                     com.example.data.local.AppDatabase.getDatabase(applicationContext).notificationDao().insertNotification(
                         com.example.data.model.NotificationItem(
-                            id = "social_${System.currentTimeMillis()}_${postId.hashCode().coerceAtLeast(0)}",
+                            id = notifId.ifBlank { "social_${System.currentTimeMillis()}_${postId.hashCode().coerceAtLeast(0)}" },
                             title = title.ifBlank { "New activity" }, message = body, type = kind,
                             relatedId = postId.ifBlank { null }, timestamp = System.currentTimeMillis(), isRead = false
                         )
@@ -90,6 +98,7 @@ class SalogFirebaseMessagingService : FirebaseMessagingService() {
             carrier = carrier,
             title = title,
             message = body,
+            notifId = data["notif_id"].orEmpty(),
             timestamp = System.currentTimeMillis()
         )
 

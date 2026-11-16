@@ -1520,6 +1520,18 @@ try {
 
             if (newIsLiked) {
                 recordEngagementSignal(postId = post.id, category = post.category, signalType = "LIKE", score = 5.0)
+                // Best-effort: tells the post's owner they got a like. The like itself is already safely
+                // committed above no matter how this call goes - same "data written straight to
+                // Firestore, notification as a separate small call" split already used for chat/group
+                // messages (see /api/chat/notify and friends). Launched on its own, not awaited here, so
+                // a slow/sleeping backend never delays releasing likeTogglesInFlight below.
+                ioScope.launch {
+                    try {
+                        val notifyBody = JSONObject().put("postId", post.id)
+                        if (asPage != null) notifyBody.put("pageId", asPage.id)
+                        callRenderBackend("/api/posts/like-notify", method = "POST", bodyJson = notifyBody)
+                    } catch (_: Throwable) {}
+                }
             }
         } finally {
             likeTogglesInFlight.remove(post.id)
@@ -3129,6 +3141,40 @@ try {
 
     suspend fun markNotificationAsRead(id: String) {
         notificationDao.markAsRead(id)
+    }
+
+    /** Pulls recent notification history kept on the server (GET /api/notifications/sync) and fills in
+     *  only the rows this phone doesn't already have - a reinstall, a cleared app, or a new phone used
+     *  to show an empty Notification Center forever, since that list used to live only in this one
+     *  local database with no backup anywhere. Never touches a row already here, so it can't clobber
+     *  that row's real isRead state (insertNotification below is REPLACE-on-conflict, not a merge). */
+    suspend fun syncNotificationHistory() {
+        try {
+            val result = callRenderBackend("/api/notifications/sync", method = "GET")
+            val obj = result.getOrNull() ?: return
+            val items = obj.optJSONArray("items") ?: return
+            val existingIds = notificationDao.getAllIds().toSet()
+            for (i in 0 until items.length()) {
+                val item = items.optJSONObject(i) ?: continue
+                val id = item.optString("id")
+                if (id.isBlank() || id in existingIds) continue
+                notificationDao.insertNotification(
+                    NotificationItem(
+                        id = id,
+                        title = item.optString("title"),
+                        message = item.optString("body"),
+                        type = item.optString("type").ifBlank { NotificationType.COMMENT },
+                        relatedId = item.optString("relatedId").ifBlank { null },
+                        timestamp = item.optLong("ts", System.currentTimeMillis()),
+                        isRead = true // backfilled history, not a live arrival - never show it as "new"
+                    )
+                )
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            // best-effort: a failed sync just leaves local history as it was
+        }
     }
 
     // --- Community ---

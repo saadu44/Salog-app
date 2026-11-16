@@ -38,6 +38,10 @@ fun NotificationsScreen(
     val coroutineScope = rememberCoroutineScope()
     val allNotifications by repository.allNotifications.collectAsState(initial = emptyList())
 
+    // Backfills history kept on the server (see /api/notifications/sync) - without this, a reinstall or
+    // a new phone showed an empty list even though the account had notifications before.
+    LaunchedEffect(Unit) { repository.syncNotificationHistory() }
+
     var selectedFilter by remember { mutableStateOf("All") }
     val filters = listOf("All", "Orders & Buyer Protection", "Social")
 
@@ -50,11 +54,12 @@ fun NotificationsScreen(
                     NotificationType.ORDER_SHIPPED,
                     NotificationType.ORDER_COMPLETED,
                     NotificationType.ORDER_CANCELLED,
+                    NotificationType.ORDER_DISPUTED,
                     NotificationType.ESCROW_RELEASED
                 )
             }
             "Social" -> allNotifications.filter {
-                it.type in listOf(NotificationType.LIKE, NotificationType.COMMENT, NotificationType.FOLLOW, NotificationType.MESSAGE)
+                it.type in listOf(NotificationType.LIKE, NotificationType.COMMENT, NotificationType.REPLY, NotificationType.FOLLOW, NotificationType.MESSAGE)
             }
             else -> allNotifications
         }
@@ -154,10 +159,13 @@ fun NotificationCard(
     val (icon: ImageVector, iconBg: Color, iconTint: Color) = when (notification.type) {
         NotificationType.LIKE -> Triple(Icons.Default.Favorite, SalogPink.copy(alpha = 0.2f), SalogPink)
         NotificationType.COMMENT -> Triple(Icons.Default.ChatBubble, SalogPurplePrimary.copy(alpha = 0.2f), SalogPurpleLight)
+        NotificationType.REPLY -> Triple(Icons.Default.Reply, SalogPurplePrimary.copy(alpha = 0.2f), SalogPurpleLight)
+        NotificationType.FOLLOW -> Triple(Icons.Default.PersonAdd, SalogCyan.copy(alpha = 0.2f), SalogCyan)
         NotificationType.ORDER_NEW, NotificationType.ORDER_ACCEPTED -> Triple(Icons.Default.ReceiptLong, SalogPurplePrimary.copy(alpha = 0.2f), SalogPurpleLight)
         NotificationType.ORDER_SHIPPED -> Triple(Icons.Default.LocalShipping, SalogCyan.copy(alpha = 0.2f), SalogCyan)
         NotificationType.ORDER_COMPLETED, NotificationType.ESCROW_RELEASED -> Triple(Icons.Default.CheckCircle, SalogGreen.copy(alpha = 0.2f), SalogGreen)
         NotificationType.ORDER_CANCELLED -> Triple(Icons.Default.Cancel, SalogRed.copy(alpha = 0.2f), SalogRed)
+        NotificationType.ORDER_DISPUTED -> Triple(Icons.Default.Warning, SalogRed.copy(alpha = 0.2f), SalogRed)
         else -> Triple(Icons.Default.Notifications, SalogSurfaceVariant, SalogTextSecondary)
     }
 

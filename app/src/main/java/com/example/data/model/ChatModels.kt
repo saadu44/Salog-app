@@ -473,6 +473,7 @@ data class PageConversation(
 object NotificationType {
     const val LIKE = "LIKE"
     const val COMMENT = "COMMENT"
+    const val REPLY = "REPLY"
     const val FOLLOW = "FOLLOW"
     const val MESSAGE = "MESSAGE"
     const val ORDER_NEW = "ORDER_NEW"

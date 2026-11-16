@@ -38,6 +38,7 @@ data class OrderNotificationEvent(
     val carrier: String = "Salog Logistics",
     val title: String = "",
     val message: String = "",
+    val notifId: String = "",
     val timestamp: Long = System.currentTimeMillis()
 )
 
@@ -167,7 +168,7 @@ object OrderRealtimeManager {
 
             // 3. Insert into Room Notifications
             val notifItem = NotificationItem(
-                id = "fcm_notif_${System.currentTimeMillis()}_${event.orderId.hashCode().coerceAtLeast(0)}",
+                id = event.notifId.ifBlank { "fcm_notif_${System.currentTimeMillis()}_${event.orderId.hashCode().coerceAtLeast(0)}" },
                 title = event.title.ifBlank { "Order #${event.orderNumber.takeLast(8)}: ${event.status.replace("_", " ")}" },
                 message = event.message.ifBlank { "Status for '${event.productTitle}' updated to ${event.status}" },
                 type = notifType,
