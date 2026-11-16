@@ -143,11 +143,11 @@ fun SellerDashboardScreen(
     var actionMessage by remember { mutableStateOf<String?>(null) }
 
     // The server never stores a "pending" total, so it is worked out from the orders that are still waiting for delivery.
-    val pendingBalance = sellerOrders.filter { it.status in listOf(OrderStatus.PAID, OrderStatus.PAID_PENDING_ACCEPTANCE, OrderStatus.ACCEPTED, OrderStatus.SHIPPED, OrderStatus.DELIVERED) }.sumOf { it.totalNgn - it.escrowFeeNgn }
+    val pendingBalance = sellerOrders.filter { it.status in listOf(OrderStatus.PAID, OrderStatus.PAID_PENDING_ACCEPTANCE, OrderStatus.ACCEPTED, OrderStatus.SHIPPED) }.sumOf { it.totalNgn - it.escrowFeeNgn }
     // Never guess the withdrawable balance from orders (it ignores past withdrawals and fees): only the server wallet counts.
     val availableBalance = vendorWallet?.availableBalance ?: 0.0
     val activeOrdersCount = remember(sellerOrders) {
-        sellerOrders.count { it.status in listOf(OrderStatus.PAID, OrderStatus.PAID_PENDING_ACCEPTANCE, OrderStatus.ACCEPTED, OrderStatus.SHIPPED, OrderStatus.DELIVERED) }
+        sellerOrders.count { it.status in listOf(OrderStatus.PAID, OrderStatus.PAID_PENDING_ACCEPTANCE, OrderStatus.ACCEPTED, OrderStatus.SHIPPED) }
     }
 
     Box(modifier = Modifier.fillMaxSize().background(SalogBackground)) {
@@ -1538,6 +1538,11 @@ fun AddEditProductDialog(
     // Photos are kept as a list and shown as thumbnails. (They used to be dumped into one text box: a listing with
     // big photos is hundreds of thousands of characters and froze the whole app.)
     val photos = remember { mutableStateListOf<String>().apply { addAll(com.example.util.Base64ImageHelper.parseMediaUrls(product?.imageUrlsJson ?: "")) } }
+    // Previously-saved photos exactly as they stood when this dialog opened - compared against the
+    // final `photos` list at save time so an OLD photo that gets replaced/removed during this edit
+    // has its file deleted from storage too (sessionUploads below only tracks ones uploaded THIS
+    // session, which is a separate, already-correct cleanup left untouched).
+    val originalPhotos = remember { photos.toList() }
     var photoBusy by remember { mutableStateOf(false) }
     // Photos uploaded in THIS session: if they never reach a saved listing they are removed from storage.
     val sessionUploads = remember { mutableSetOf<String>() }
@@ -1602,6 +1607,11 @@ fun AddEditProductDialog(
     var shipViaGigLogistics by remember { mutableStateOf(product?.shipViaGigLogistics ?: false) }
     var weightKgText by remember { mutableStateOf(product?.weightKg?.takeIf { it > 0.0 }?.toString() ?: "") }
     var weightError by remember { mutableStateOf<String?>(null) }
+    var giglStationError by remember { mutableStateOf<String?>(null) }
+    // Whether this seller's own GIG Logistics pickup is actually usable yet - same readiness check as
+    // ProductUploadDialog's "new listing" dialog, mirrored here so an EDIT can't turn GIGL on with
+    // nothing configured either (the buyer would otherwise only discover the dead-end at checkout).
+    val currentUser by repository.currentUser.collectAsState(initial = null)
     // Optional alternative to plain weight: pick one of GIG Logistics' own standard box sizes
     // instead - see the matching feature/comment in ProductUploadDialog and
     // GiglPackageTypePickerDialog. Pre-filled from the saved listing when editing one that already
@@ -1773,7 +1783,7 @@ fun AddEditProductDialog(
                                 }
                                 Switch(
                                     checked = shipViaGigLogistics,
-                                    onCheckedChange = { shipViaGigLogistics = it; if (!it) weightError = null },
+                                    onCheckedChange = { shipViaGigLogistics = it; if (!it) { weightError = null; giglStationError = null } },
                                     colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = brand),
                                     modifier = Modifier.testTag("switch_gig_logistics")
                                 )
@@ -1852,6 +1862,10 @@ fun AddEditProductDialog(
                                         supportingText = weightError?.let { msg -> { Text(msg) } },
                                         colors = fieldColors
                                     )
+                                }
+                                giglStationError?.let {
+                                    Spacer(modifier = Modifier.height(8.dp))
+                                    Text(it, color = SalogRed, fontSize = 12.sp)
                                 }
                             }
                         }
@@ -1992,6 +2006,23 @@ fun AddEditProductDialog(
                             errorText = "Enter the item's real weight in kg."
                             return@Button
                         }
+                        if (shipViaGigLogistics) {
+                            val homeMode = currentUser?.giglPickupMode == "HOME"
+                            val giglReady = if (homeMode) {
+                                com.example.data.model.GiglHomeAddress.parse(currentUser?.giglHomeAddressJson.orEmpty()).isComplete
+                            } else {
+                                !currentUser?.giglStationId.isNullOrBlank()
+                            }
+                            if (!giglReady) {
+                                giglStationError = if (homeMode) {
+                                    "Finish your GIG Logistics home pickup address in Wallet before listing this item"
+                                } else {
+                                    "Set your GIG Logistics pickup station before listing this item"
+                                }
+                                errorText = giglStationError
+                                return@Button
+                            }
+                        }
                         if (videoBusy) {
                             errorText = "Please wait, the video is still uploading."
                             return@Button
@@ -2076,6 +2107,20 @@ fun AddEditProductDialog(
                             giglBoxWidthCm = if (shipViaGigLogistics && useBoxSize) selectedBoxWidthCm else null,
                             videoUrl = videoUrl
                         )
+                        // Any OLD (pre-existing when this dialog opened) photo or video that didn't make it
+                        // into what's being saved now was replaced or removed during this edit - nothing else
+                        // references it once this save lands, so delete it from storage instead of leaving it
+                        // orphaned forever. Never touches a session upload (sessionUploads/newVideoUrl already
+                        // have their own, separate cleanup above) or anything still present in the final list.
+                        originalPhotos.filter { it !in photos }.forEach { stale ->
+                            com.example.data.media.ImageUploader.deleteQuietly(repository, stale)
+                        }
+                        val oldVideoUrl = product?.videoUrl.orEmpty()
+                        if (oldVideoUrl.isNotBlank() && oldVideoUrl != videoUrl) {
+                            kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+                                try { com.example.data.media.VideoUploader.deleteRemote(repository, oldVideoUrl) } catch (_: Throwable) {}
+                            }
+                        }
                         onSave(prod)
                     },
                     modifier = Modifier.fillMaxWidth(),

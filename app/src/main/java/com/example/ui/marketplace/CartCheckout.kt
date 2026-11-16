@@ -504,6 +504,11 @@ fun CartCheckoutModal(
                         // so check for the order ONE more time afterwards before giving up on it.
                         val statusJson = repository.checkoutStatus(effectiveRef).getOrNull()
                         val st = statusJson?.optString("status", "").orEmpty()
+                        if (st == "REFUND_GAVE_UP") {
+                            errorMessage = "Payment received, but the order could not be placed, and the automatic refund needs a closer look from our team. We've been alerted - contact Salog support if you do not hear back soon. Reference: $effectiveRef."
+                            checkoutDead = true
+                            isVerifying = false; return@withContext
+                        }
                         if (st == "REFUNDED" || st == "REFUND_FAILED" || st == "REFUND_NEEDED" || st == "EXPIRED") {
                             val why = when (statusJson?.optString("reason", "")) {
                                 "out_of_stock" -> "the item sold out right before your payment was confirmed"

@@ -268,7 +268,6 @@ object OrderStatus {
     const val PENDING = "PENDING"
     const val PAID = "PAID" // Funds securely held in Paystack Escrow
     const val SHIPPED = "SHIPPED" // Dispatched by vendor
-    const val DELIVERED = "DELIVERED" // Delivered to buyer; awaiting buyer inspection/confirmation
     const val COMPLETED = "COMPLETED" // Buyer confirmed receipt; escrow funds released to vendor available balance
     const val CANCELLED = "CANCELLED" // Cancelled; refunded to buyer
     const val DISPUTED = "DISPUTED" // Buyer opened dispute; escrow frozen
@@ -281,7 +280,7 @@ object OrderStatus {
 
 /** Plain words for a payment status, for screens people read. */
 fun paymentStatusLabel(status: String): String = when (status) {
-    EscrowStatus.HELD, "LOCKED" -> "Protected"
+    EscrowStatus.HELD, EscrowStatus.LOCKED -> "Protected"
     "REFUND_PENDING" -> "Refund in progress"
     EscrowStatus.RELEASED -> "Released to seller"
     EscrowStatus.REFUNDED -> "Refunded"
@@ -290,8 +289,15 @@ fun paymentStatusLabel(status: String): String = when (status) {
 }
 
 object EscrowStatus {
-    const val HELD = "HELD" // Funds held securely in Escrow vault
-    const val LOCKED = "HELD" // Synonym for backward compatibility
+    // LOCKED is the value the server has always actually written for "funds held" (see
+    // functions/index.js - every escrowStatus: 'LOCKED' site); HELD is kept only to still
+    // recognize an older record from before the server settled on that name. LOCKED used to be
+    // defined as the string "HELD" here ("a synonym for backward compatibility"), which was
+    // backwards from reality and a trap for any new code trusting this constant to equal
+    // "LOCKED" - every comparison site that needed both values already worked around it with a
+    // raw "LOCKED" string literal alongside this constant. Found while reviewing the marketplace.
+    const val HELD = "HELD" // Legacy value, from before the server switched to writing LOCKED
+    const val LOCKED = "LOCKED" // Funds held securely in Escrow vault - what the server writes today
     const val RELEASED = "RELEASED" // Released to vendor available wallet balance
     const val REFUNDED = "REFUNDED" // Refunded to buyer via Paystack
     const val DISPUTED = "DISPUTED" // Frozen under admin mediation
@@ -335,7 +341,7 @@ data class Order(
     // change) when showing a per-step timeline - see TransactionStepperTimeline.
     val acceptedAt: Long? = null,
     val shippedAt: Long? = null,
-    val escrowStatus: String = EscrowStatus.HELD,
+    val escrowStatus: String = EscrowStatus.LOCKED,
     val disputeReason: String? = null,
     val disputeTimestamp: Long? = null,
     val escrowContractAddress: String = "PAYSTACK_ESCROW_NGN_VAULT",

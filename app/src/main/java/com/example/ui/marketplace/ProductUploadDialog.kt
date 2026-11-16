@@ -984,9 +984,21 @@ fun ProductUploadDialog(
                                     weightError = "Enter the item's real weight in kg"
                                     hasError = true
                                 }
-                                if (shipViaGigLogistics && currentUser?.giglStationId.isNullOrBlank()) {
-                                    giglStationError = "Set your GIG Logistics pickup station before listing this item"
-                                    hasError = true
+                                if (shipViaGigLogistics) {
+                                    // A seller can be in either pickup mode (see User.giglPickupMode) - this used to
+                                    // check giglStationId only, wrongly blocking a seller who had correctly set up
+                                    // HOME pickup instead of a branch station.
+                                    val giglReady = if (currentUser?.giglPickupMode == "HOME") {
+                                        com.example.data.model.GiglHomeAddress.parse(currentUser?.giglHomeAddressJson.orEmpty()).isComplete
+                                    } else {
+                                        !currentUser?.giglStationId.isNullOrBlank()
+                                    }
+                                    if (!giglReady) {
+                                        giglStationError = if (currentUser?.giglPickupMode == "HOME")
+                                            "Finish your GIG Logistics home pickup address in Wallet before listing this item"
+                                        else "Set your GIG Logistics pickup station before listing this item"
+                                        hasError = true
+                                    }
                                 }
                                 if (capturedImageUris.isEmpty()) {
                                     imageError = "Please take a photo with the camera or choose one from your gallery"

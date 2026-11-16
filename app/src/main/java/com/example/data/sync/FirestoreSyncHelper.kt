@@ -1149,7 +1149,7 @@ fun DocumentSnapshot.toOrder(): Order? {
             updatedAt = getLong("updatedAt") ?: System.currentTimeMillis(),
             acceptedAt = getLong("acceptedAt"),
             shippedAt = getLong("shippedAt"),
-            escrowStatus = getString("escrowStatus") ?: EscrowStatus.HELD,
+            escrowStatus = getString("escrowStatus") ?: EscrowStatus.LOCKED,
             disputeReason = getString("disputeReason"),
             disputeTimestamp = getLong("disputeTimestamp"),
             escrowContractAddress = getString("escrowContractAddress") ?: "PAYSTACK_ESCROW_NGN_VAULT",

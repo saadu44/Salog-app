@@ -890,7 +890,7 @@ fun EnhancedOrderManagementCard(
 
 // ------------------------------------------------------------------ small pieces
 
-private fun isHeld(escrowStatus: String) = escrowStatus == "LOCKED" || escrowStatus == EscrowStatus.HELD
+private fun isHeld(escrowStatus: String) = escrowStatus == EscrowStatus.LOCKED || escrowStatus == EscrowStatus.HELD
 
 private fun formatNaira(v: Double): String =
     if (v % 1.0 == 0.0) String.format("₦%,.0f", v) else String.format("₦%,.2f", v)
@@ -923,7 +923,6 @@ private fun StatusPill(status: String) {
         OrderStatus.PAID_PENDING_ACCEPTANCE, "PENDING", "PAID" -> "Awaiting seller" to Color(0xFFB45309)
         OrderStatus.ACCEPTED -> "Accepted" to Color(0xFF1D4ED8)
         OrderStatus.SHIPPED -> "Shipped" to Color(0xFF1D4ED8)
-        OrderStatus.DELIVERED -> "Delivered" to Color(0xFF15803D)
         OrderStatus.COMPLETED -> "Completed" to Color(0xFF15803D)
         OrderStatus.DISPUTED -> "In dispute" to Color(0xFFB91C1C)
         OrderStatus.CANCELLED -> "Cancelled" to Color(0xFF64748B)
@@ -958,7 +957,7 @@ fun CardMiniStepper(status: String, escrowStatus: String) {
         OrderStatus.PAID_PENDING_ACCEPTANCE, "PENDING", "PAID" -> 0
         OrderStatus.ACCEPTED -> 1
         OrderStatus.SHIPPED -> 2
-        OrderStatus.DELIVERED, OrderStatus.COMPLETED -> 3
+        OrderStatus.COMPLETED -> 3
         OrderStatus.DISPUTED -> 2
         else -> 0
     }

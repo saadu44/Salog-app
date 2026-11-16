@@ -226,7 +226,7 @@ fun PageAttributionTag(pageName: String, pageAvatar: String = "") {
 @Composable
 fun EscrowStatusBadge(escrowStatus: String) {
     val (label, bg, fg) = when (escrowStatus) {
-        EscrowStatus.LOCKED, "LOCKED" -> Triple("Payment Protected", Color(0xFFE8F5E9), Color(0xFF1B5E20)) // Soft green
+        EscrowStatus.HELD, EscrowStatus.LOCKED -> Triple("Payment Protected", Color(0xFFE8F5E9), Color(0xFF1B5E20)) // Soft green
         EscrowStatus.RELEASED -> Triple("Payment Released", Color(0xFFE8F5E9), Color(0xFF1B5E20))
         EscrowStatus.REFUNDED -> Triple("Payment Refunded", Color(0xFFFFF8E1), Color(0xFFB45309)) // Soft amber
         EscrowStatus.DISPUTED -> Triple("Payment On Hold", Color(0xFFFEF2F2), Color(0xFF991B1B)) // Soft rose/red

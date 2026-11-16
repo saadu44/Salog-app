@@ -395,19 +395,23 @@ fun ProductDetailScreen(
                                                     } catch (_: Throwable) { actionNotification = "Could not open sharing." }
                                                 }
                                             )
-                                            DropdownMenuItem(
-                                                text = { Text("Report Listing") },
-                                                leadingIcon = {
-                                                    Icon(Icons.Default.Flag, contentDescription = null, modifier = Modifier.size(18.dp))
-                                                },
-                                                onClick = {
-                                                    showOptionsMenu = false
-                                                    coroutineScope.launch {
-                                                        val ok = try { repository.reportProduct(prod) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Throwable) { false }
-                                                        actionNotification = if (ok) "Listing reported for review. Thank you." else "Could not send the report. Please try again."
+                                            if (!isOnPageTeam) {
+                                                // Nobody on this page's own team (owner, admin, or editor) can report
+                                                // their own team's listing - matches isOnPageTeam's other uses.
+                                                DropdownMenuItem(
+                                                    text = { Text("Report Listing") },
+                                                    leadingIcon = {
+                                                        Icon(Icons.Default.Flag, contentDescription = null, modifier = Modifier.size(18.dp))
+                                                    },
+                                                    onClick = {
+                                                        showOptionsMenu = false
+                                                        coroutineScope.launch {
+                                                            val ok = try { repository.reportProduct(prod) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Throwable) { false }
+                                                            actionNotification = if (ok) "Listing reported for review. Thank you." else "Could not send the report. Please try again."
+                                                        }
                                                     }
-                                                }
-                                            )
+                                                )
+                                            }
                                         }
                                     }
                                 }

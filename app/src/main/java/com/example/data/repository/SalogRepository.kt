@@ -469,10 +469,12 @@ try {
 
     class AdResult(
         val productId: String, val title: String, val views: Int, val finishes: Int,
-        val buyTaps: Int, val likes: Int, val comments: Int, val sold: Int
+        val buyTaps: Int, val sold: Int
     )
 
-    /** The seller's product videos with their results (from the server). */
+    /** The seller's product videos with their results (from the server). "likes"/"comments" were
+     *  removed from here: they always read as 0 since nothing in this app ever creates the feed
+     *  post they were read from for a product video, so they reported fake data as if measured. */
     suspend fun sellerAdResults(): Result<List<AdResult>> {
         val j = callRenderBackend("/api/seller/ad-results", method = "GET").getOrElse { return Result.failure(it) }
         val arr = j.optJSONArray("items") ?: return Result.success(emptyList())
@@ -480,7 +482,7 @@ try {
         for (i in 0 until arr.length()) {
             val o = arr.optJSONObject(i) ?: continue
             out.add(AdResult(o.optString("productId"), o.optString("title"), o.optInt("views"), o.optInt("finishes"),
-                o.optInt("buyTaps"), o.optInt("likes"), o.optInt("comments"), o.optInt("sold")))
+                o.optInt("buyTaps"), o.optInt("sold")))
         }
         return Result.success(out)
     }
@@ -1860,6 +1862,10 @@ try {
     suspend fun reportProduct(product: com.example.data.model.Product, reason: String = "inappropriate"): Boolean {
         val reporterId = getCurrentUserId()
         if (reporterId.isBlank() || OwnershipUtils.isStrictOwner(reporterId, product.sellerId)) return false
+        // A page's own admin/editor reporting their own team's listing is pointless noise for
+        // moderation - the whole team, not just the literal owner, is blocked from reporting it.
+        val pageId = product.pageId
+        if (!pageId.isNullOrBlank() && com.example.data.pages.PageService.isOnTeam(pageId, reporterId)) return false
         return try {
             val key = "product_${product.id}"
             val data = hashMapOf<String, Any>(
@@ -2326,14 +2332,31 @@ try {
     /** Dispute chat: the buyer or the seller writes to the thread that Salog support also reads. */
     suspend fun sendDisputeMessage(order: Order, text: String, photoUrls: List<String>): Boolean {
         val uid = getCurrentUserId().ifBlank { getActiveUser().id }
-        if (!OwnershipUtils.isStrictOwner(uid, order.sellerId) && !OwnershipUtils.isStrictOwner(uid, order.buyerId)) return false
+        // Same owner-or-page-admin allowance as acceptOrderWithReview below - without it, a Page's
+        // admin (not its literal owner) could never reply in a dispute over the Page's own order,
+        // even once the server route accepts them too.
+        val authorized = OwnershipUtils.isStrictOwner(uid, order.sellerId) || OwnershipUtils.isStrictOwner(uid, order.buyerId) ||
+            (order.isPageShop && order.pageId?.let { com.example.data.pages.PageService.roleOf(it, uid) } == "ADMIN")
+        if (!authorized) {
+            lastActionError = "You do not have permission to reply to this dispute."
+            return false
+        }
         val payload = JSONObject().apply {
             put("text", text.trim())
             put("evidenceUrls", org.json.JSONArray(photoUrls.take(3)))
         }
         val result = callRenderBackend("/api/orders/${order.id}/dispute/message", method = "POST", bodyJson = payload)
         if (result.isFailure) {
-            android.util.Log.e("SalogRepository", "Dispute message error: ${result.exceptionOrNull()?.message}")
+            val serverMsg = result.exceptionOrNull()?.message
+            android.util.Log.e("SalogRepository", "Dispute message error: $serverMsg")
+            // callRenderBackend reads the server's {error,message} JSON body into the exception's
+            // message rather than collapsing every non-2xx response into one generic error, and
+            // "forbidden" specifically is what the /dispute/message route throws for a genuine
+            // permission problem (not this order's buyer/seller/page-admin) - as opposed to a real
+            // network/connection failure. Only that specific, cleanly-detectable case gets a
+            // distinct message; anything else leaves lastActionError blank so the UI's existing
+            // "check your connection" wording is unchanged.
+            lastActionError = if (serverMsg == "forbidden") "You do not have permission to reply to this dispute." else ""
             return false
         }
         return true
@@ -2342,7 +2365,13 @@ try {
     suspend fun sellerAcceptOrder(order: Order): Boolean {
         val uid = getCurrentUserId().ifBlank { getActiveUser().id }
         val latest = orderDao.getOrderSnapshot(order.id) ?: order
-        if (!OwnershipUtils.isStrictOwner(uid, latest.sellerId)) {
+        // Same owner-or-page-admin allowance as acceptOrderWithReview below - this single-item path
+        // used to check isStrictOwner only, so a Page's admin (not its literal owner) saw a working
+        // Accept button in Order Center that always failed right here, before ever reaching the
+        // server (which, via firestore.rules' /orders update rule, already allows this for an admin).
+        val authorized = OwnershipUtils.isStrictOwner(uid, latest.sellerId) ||
+            (latest.isPageShop && latest.pageId?.let { com.example.data.pages.PageService.roleOf(it, uid) } == "ADMIN")
+        if (!authorized) {
             lastActionError = "Only the seller of this order can accept it."
             return false
         }
@@ -2380,7 +2409,11 @@ try {
      */
     suspend fun cancelOrder(order: Order, isInitiatedBySeller: Boolean = false, onProgress: (String) -> Unit = {}): Boolean = withContext(Dispatchers.IO) {
         val currentUserId = getCurrentUserId().ifBlank { getActiveUser().id }
-        val isParty = OwnershipUtils.isStrictOwner(currentUserId, order.buyerId) || OwnershipUtils.isStrictOwner(currentUserId, order.sellerId)
+        // Same owner-or-page-admin allowance as acceptOrderWithReview below - the server's own
+        // cancelOrder() already accepts a Page's admin (see functions/index.js), so this
+        // client-side pre-check must not reject them first.
+        val isParty = OwnershipUtils.isStrictOwner(currentUserId, order.buyerId) || OwnershipUtils.isStrictOwner(currentUserId, order.sellerId) ||
+            (order.isPageShop && order.pageId?.let { com.example.data.pages.PageService.roleOf(it, currentUserId) } == "ADMIN")
         if (!isParty) return@withContext false
 
         onProgress("Processing order cancellation & refund...")

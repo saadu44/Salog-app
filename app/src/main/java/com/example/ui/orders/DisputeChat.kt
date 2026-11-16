@@ -81,9 +81,20 @@ fun DisputeChatDialog(
     var reloadTick by remember { mutableIntStateOf(0) }
     var text by remember { mutableStateOf("") }
     var photos by remember { mutableStateOf(listOf<String>()) }
+    // Photos uploaded to storage for the reply currently being composed but not yet attached to a
+    // sent message. Cleared (without deleting) right after a successful send, since those photos
+    // are then legitimately part of that message. Anything still here when the dialog closes is an
+    // orphaned upload (picked but never sent) and gets deleted below - same pattern as
+    // WriteReviewDialog/ProductUploadDialog's sessionUploads, adapted for a chat that can send many
+    // times instead of once.
+    val stagedPhotos = remember { mutableSetOf<String>() }
     var uploading by remember { mutableStateOf(false) }
     var sending by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
+
+    DisposableEffect(Unit) {
+        onDispose { stagedPhotos.forEach { com.example.data.media.ImageUploader.deleteQuietly(repository, it) } }
+    }
 
     // Read the thread now, then again every few seconds while the screen is open.
     com.example.ui.components.ForegroundEffect(order.id, reloadTick) {
@@ -104,6 +115,7 @@ fun DisputeChatDialog(
             try {
                 val url = com.example.data.media.ImageUploader.upload(context, repository, uri)
                 photos = (photos + url).take(3)
+                stagedPhotos.add(url)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
@@ -227,7 +239,11 @@ fun DisputeChatDialog(
                                         )
                                         Box(
                                             modifier = Modifier.align(Alignment.TopEnd).size(20.dp).clip(CircleShape)
-                                                .background(ColorTheme.textPrimary).clickable { photos = photos - url },
+                                                .background(ColorTheme.textPrimary).clickable {
+                                                    photos = photos - url
+                                                    stagedPhotos.remove(url)
+                                                    com.example.data.media.ImageUploader.deleteQuietly(repository, url)
+                                                },
                                             contentAlignment = Alignment.Center
                                         ) { Icon(Icons.Default.Close, contentDescription = "Remove photo", tint = ColorTheme.onPrimary, modifier = Modifier.size(13.dp)) }
                                     }
@@ -260,8 +276,12 @@ fun DisputeChatDialog(
                                     scope.launch {
                                         val ok = repository.sendDisputeMessage(order, msg, ph)
                                         sending = false
-                                        if (ok) { text = ""; photos = emptyList(); reloadTick++ }
-                                        else Toast.makeText(context, "Could not send. Check your connection and try again.", Toast.LENGTH_SHORT).show()
+                                        if (ok) { text = ""; photos = emptyList(); stagedPhotos.clear(); reloadTick++ }
+                                        else Toast.makeText(
+                                            context,
+                                            "Could not send. " + repository.lastActionError.ifBlank { "Check your connection and try again." },
+                                            Toast.LENGTH_SHORT
+                                        ).show()
                                     }
                                 },
                                 enabled = !sending && !uploading && text.trim().length >= 2,

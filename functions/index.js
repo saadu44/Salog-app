@@ -391,7 +391,9 @@ async function onChargeSuccess(data) {
         const orig = pSnaps[id].data(), upd = {};
         if (working[id].stock !== orig.stock) upd.stock = working[id].stock;
         if (working[id].variantsJson !== orig.variantsJson) upd.variantsJson = working[id].variantsJson;
-        tx.update(pRefs[id], { ...upd, soldCount: FieldValue.increment(soldDelta[id]) });
+        // activeOrderCount: see firestore.rules' /products delete rule - raised the moment an order
+        // is created, lowered by restoreOrderStock/releaseActiveOrderCount once it stops being active.
+        tx.update(pRefs[id], { ...upd, soldCount: FieldValue.increment(soldDelta[id]), activeOrderCount: FieldValue.increment(soldDelta[id]) });
       });
       const first = items[0];
       const multiTitle = items.length === 1 ? first.productTitle
@@ -469,6 +471,9 @@ async function onChargeSuccess(data) {
     }
     const stockUpd = stockDeltaUpdate(pSnap.data(), c.variant || '', -c.quantity);
     if (Object.keys(stockUpd).length) tx.update(pRef, { ...stockUpd, soldCount: FieldValue.increment(c.quantity) });
+    // activeOrderCount: see firestore.rules' /products delete rule - unconditional (unlike soldCount
+    // just above), since an order is just as active whether or not this product tracks stock.
+    tx.update(pRef, { activeOrderCount: FieldValue.increment(c.quantity) });
 
     const t = nowMs();
     const channel = String(data.channel || 'card').toLowerCase();
@@ -1076,7 +1081,39 @@ async function restoreOrderStock(tx, o) {
     const orig = pSnaps[id].data(), upd = {};
     if (working[id].stock !== orig.stock) upd.stock = working[id].stock;
     if (working[id].variantsJson !== orig.variantsJson) upd.variantsJson = working[id].variantsJson;
-    tx.update(pRefs[id], { ...upd, soldCount: FieldValue.increment(-qtyDelta[id]) });
+    upd.soldCount = FieldValue.increment(-qtyDelta[id]);
+    // Lower activeOrderCount too (see firestore.rules' /products delete rule), the same amount
+    // soldCount just gave back - clamped at 0 via an absolute value, not FieldValue.increment,
+    // because an order created before this field existed contributed nothing to the count going
+    // IN, so letting it freely go negative coming OUT would silently under-protect a later,
+    // perfectly real order on the same product once enough of these old orders cycle through.
+    upd.activeOrderCount = Math.max(0, (orig.activeOrderCount || 0) - qtyDelta[id]);
+    tx.update(pRefs[id], upd);
+  });
+}
+
+// Lower a product's activeOrderCount (see firestore.rules' /products delete rule) by an order's
+// own per-line quantities, the moment it is no longer "still possibly needing this product" -
+// SHIPPED -> COMPLETED (confirm-delivery, or a dispute resolved in the seller's favour). The
+// cancel/remove-item side of this same bookkeeping lives inside restoreOrderStock just above,
+// right next to the soldCount reversal it already does - this is that function's counterpart for
+// the OTHER way an order stops being active. Does its reads before any write so a caller's
+// transaction can call this first and write afterwards (Firestore requires every read before any
+// write in one transaction).
+async function releaseActiveOrderCount(tx, o) {
+  let lines = null;
+  try { const parsed = JSON.parse(o.itemsJson || '[]'); if (Array.isArray(parsed) && parsed.length) lines = parsed; } catch (_) {}
+  if (!lines) lines = [{ productId: o.productId, quantity: o.quantity }];
+  const qty = {};
+  lines.forEach((l) => { qty[l.productId] = (qty[l.productId] || 0) + (l.quantity || 0); });
+  const ids = Object.keys(qty).filter((id) => qty[id]);
+  if (!ids.length) return;
+  const refs = ids.map((id) => db.doc(`products/${id}`));
+  const snaps = await Promise.all(refs.map((r) => tx.get(r)));
+  snaps.forEach((snap, i) => {
+    if (!snap.exists) return;
+    const current = snap.data().activeOrderCount || 0;
+    tx.update(refs[i], { activeOrderCount: Math.max(0, current - qty[ids[i]]) });
   });
 }
 
@@ -1488,6 +1525,7 @@ async function releaseOrder(orderId, { buyerId = null } = {}) {
     const o = snap.data();
     if (buyerId && o.buyerId !== buyerId) throw new Error('forbidden');
     if (o.status !== 'SHIPPED' || o.escrowStatus !== 'LOCKED') throw new Error('invalid state');
+    await releaseActiveOrderCount(tx, o);   // reads first - Firestore requires this before any write below
 
     const payout = sellerPayoutNgn(o);
     const t = nowMs();
@@ -1913,17 +1951,20 @@ app.post('/api/deals/withdraw', strictLimit, auth, async (req, res) => {
     res.json({ ok: true, withdrawn: n });
   } catch (e) { console.error('deal withdraw', e.message); fail(res, 500, 'could not cancel the price'); }
 });
-// The seller's own product videos with their results (viewers, finished, likes, comments, Buy taps, units sold).
+// The seller's own product videos with their results (viewers, finished, Buy taps, units sold).
+// likes/comments used to be read from posts/pv_${id} too, but nothing in this app ever creates
+// that post for a product video, so they always read as 0 - removed rather than keep showing fake
+// data as if it were measured.
 app.get('/api/seller/ad-results', feedLimit, auth, async (req, res) => {
   try {
     const ps = await db.collection('products').where('sellerId', '==', req.uid).limit(60).get();
     const withVideo = ps.docs.filter((d) => String(d.data().videoUrl || '').trim());
-    const refs = withVideo.flatMap((d) => [db.doc(`product_stats/${d.id}`), db.doc(`posts/pv_${d.id}`)]);
+    const refs = withVideo.map((d) => db.doc(`product_stats/${d.id}`));
     const docs = refs.length ? await db.getAll(...refs) : [];
     const items = withVideo.map((d, i) => {
-      const st = docs[i * 2].data() || {}, po = docs[i * 2 + 1].data() || {}, p = d.data();
+      const st = docs[i].data() || {}, p = d.data();
       return { productId: d.id, title: String(p.title || '').slice(0, 80), views: st.views || 0, finishes: st.finishes || 0, buyTaps: st.buyTaps || 0,
-        likes: po.likesCount || 0, comments: po.commentsCount || 0, sold: p.soldCount || 0, createdAt: Number(p.createdAt) || 0 };
+        sold: p.soldCount || 0, createdAt: Number(p.createdAt) || 0 };
     }).sort((a, b) => b.views - a.views);
     res.json({ items });
   } catch (e) { console.error('ad results', e.message); fail(res, 500, 'Could not load your video results'); }
@@ -2563,7 +2604,15 @@ app.post('/api/orders/:id/dispute/message', strictLimit, auth, async (req, res) 
   try {
     const o = (await db.doc(`orders/${req.params.id}`).get()).data();
     if (!o) throw new Error('forbidden');
-    const role = o.buyerId === req.uid ? 'BUYER' : o.sellerId === req.uid ? 'SELLER' : null;
+    let role = o.buyerId === req.uid ? 'BUYER' : o.sellerId === req.uid ? 'SELLER' : null;
+    // Not the buyer and not the literal seller - still fine if req.uid is an ADMIN of the order's
+    // Page (same allowance as /accept and /cancel above: an admin can now run Sell/Orders for a
+    // Page too, see canManagePageBusiness in MainApp.kt). Without this, a Page's admin could never
+    // reply in a dispute over the Page's own order.
+    if (!role && o.isPageShop && o.pageId) {
+      const pgSnap = await db.doc(`pages/${o.pageId}`).get();
+      if (pgSnap.exists && pageRole(pgSnap.data(), req.uid) === 'ADMIN') role = 'SELLER';
+    }
     if (!role) throw new Error('forbidden');
     await addDisputeMessage(req.params.id, { uid: req.uid, role, name: role === 'BUYER' ? o.buyerName : o.sellerName, text, urls: cleanEvidenceUrls(req.body.evidenceUrls, req.uid) });
     res.json({ ok: true });
@@ -3725,6 +3774,7 @@ app.post('/api/admin/orders/:id/resolve-dispute', adminLimit, adminAuth, adminAu
 
       if (release) {
         const payout = sellerPayoutNgn(o);
+        await releaseActiveOrderCount(tx, o);   // reads first - Firestore requires this before any write below
         tx.update(oRef, { status: 'COMPLETED', escrowStatus: 'RELEASED', completedAt: t, releasedAt: t, updatedAt: t });
         tx.set(db.doc(`vendor_wallets/${o.sellerId}`),
           { sellerId: o.sellerId, availableBalance: FieldValue.increment(payout),

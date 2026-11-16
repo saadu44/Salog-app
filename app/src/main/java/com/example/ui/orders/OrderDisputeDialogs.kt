@@ -42,6 +42,10 @@ fun RaiseDisputeDialog(
     onSubmitDispute: (reason: String, photoUrls: List<String>) -> Unit
 ) {
     var photoUrls by remember { mutableStateOf(listOf<String>()) }
+    // Whether the dispute was actually submitted. Lets onDispose below tell a legitimately-attached
+    // set of evidence photos (leave them alone) apart from ones abandoned by cancelling/backing out
+    // of this dialog (orphaned uploads - delete them).
+    var dialogSubmitted by remember { mutableStateOf(false) }
     var selectedReasonCategory by remember { mutableStateOf("Item not received") }
     var detailedNotes by remember { mutableStateOf("") }
     val commonReasons = listOf(
@@ -51,6 +55,10 @@ fun RaiseDisputeDialog(
         "Package tracking stagnant",
         "Other dispute issue"
     )
+
+    DisposableEffect(Unit) {
+        onDispose { if (!dialogSubmitted) photoUrls.forEach { com.example.data.media.ImageUploader.deleteQuietly(repository, it) } }
+    }
 
     Dialog(onDismissRequest = onDismiss) {
         Card(
@@ -222,6 +230,7 @@ fun RaiseDisputeDialog(
                     Button(
                         onClick = {
                             val finalReason = if (detailedNotes.isNotBlank()) "$selectedReasonCategory: ${detailedNotes.trim()}" else selectedReasonCategory
+                            dialogSubmitted = true
                             onSubmitDispute(finalReason, photoUrls)
                             onDismiss()
                         },
@@ -267,7 +276,10 @@ fun EvidencePhotoPicker(repository: SalogRepository, urls: List<String>, onChang
             ) { Text(if (busy) "Uploading..." else "Add photo", fontSize = 12.sp) }
             Text("${urls.size}/3 added", color = SalogTextSecondary, fontSize = 11.5.sp)
             if (urls.isNotEmpty()) {
-                TextButton(onClick = { onChange(emptyList()) }) { Text("Clear", color = Color(0xFFEF4444), fontSize = 12.sp) }
+                TextButton(onClick = {
+                    urls.forEach { com.example.data.media.ImageUploader.deleteQuietly(repository, it) }
+                    onChange(emptyList())
+                }) { Text("Clear", color = Color(0xFFEF4444), fontSize = 12.sp) }
             }
         }
     }

@@ -447,8 +447,17 @@ service cloud.firestore {
             || request.resource.data.pageId == resource.data.get('pageId', null)
             || (isPageSellingAllowed(request.resource.data.pageId)
                 && request.resource.data.sellerId == get(/databases/$(database)/documents/pages/$(request.resource.data.pageId)).data.ownerId));
+      // activeOrderCount (server-maintained only, like soldCount/reviewsCount above) must also be
+      // at/below zero: an order already paid for must still be shippable, so delete alone - not
+      // orders or payouts - gets this extra check. This is a BACKSTOP for a modified client, a
+      // stale local cache, or a direct API call; the official app's own deleteProduct already
+      // checks this locally first and never even tries once it already knows better. <= 0 rather
+      // than == 0 on purpose: an order from before this counter existed contributed nothing coming
+      // IN, so it can only ever push this negative on its way OUT, never positive - a negative
+      // value must still mean "safe to delete", not accidentally block one forever.
       allow delete: if isSignedIn()
-        && (resource.data.sellerId == request.auth.uid || isPageOwnerOrAdmin(resource.data.get('pageId', '')));
+        && (resource.data.sellerId == request.auth.uid || isPageOwnerOrAdmin(resource.data.get('pageId', '')))
+        && resource.data.get('activeOrderCount', 0) <= 0;
 
       // Reviews: anyone can read; written only by the server after a confirmed purchase
       match /reviews/{orderId} {
