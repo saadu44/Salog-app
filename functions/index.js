@@ -3780,14 +3780,26 @@ app.post('/api/payouts/instant-transfer', strictLimit, blockDuringMaintenance, a
   // silently allowed. Two people genuinely sharing one family/joint account is a real possibility, so
   // this asks them to go through support once rather than quietly letting payouts stack up unnoticed.
   const ownerRef = db.doc(`payout_destination_owners/${bankCode}_${accountNumber}`);
-  const ownerSnap = await ownerRef.get();
-  if (ownerSnap.exists && ownerSnap.data().uid !== req.uid) {
+  // Checking whether this account is already owned, and claiming it if not, has to happen as one
+  // atomic step. A plain get() then set() left a window: two concurrent FIRST withdrawals to the
+  // same (bankCode, accountNumber) could both read "not yet owned" before either claim was written,
+  // so both would pass the check above and both proceed - exactly the fraud-ring scenario this is
+  // meant to stop, just delayed by a race instead of prevented. A transaction forces one of the two
+  // to retry and see the other's claim already there. Found evaluating a second AI's security review.
+  let ownerConflictUid = null;
+  try {
+    await db.runTransaction(async (tx) => {
+      const ownerSnap = await tx.get(ownerRef);
+      if (ownerSnap.exists && ownerSnap.data().uid !== req.uid) { ownerConflictUid = ownerSnap.data().uid; return; }
+      if (!ownerSnap.exists) tx.set(ownerRef, { uid: req.uid, bankCode, accountNumber, firstSeenAt: nowMs() });
+    });
+  } catch (e) { return fail(res, 500, 'Could not verify this bank account right now, please try again.'); }
+  if (ownerConflictUid) {
     db.collection('admin_logs').add({ uid: req.uid, method: 'SHARED_PAYOUT_ACCOUNT', path: '/api/payouts/instant-transfer', orderId: null,
-      target: ownerSnap.data().uid, note: clip(`blocked: this account already withdraws to ${bankName || bankCode} ${accountNumber}, already owned by ${ownerSnap.data().uid}`, 300), at: nowMs(), ip: req.ip || null })
+      target: ownerConflictUid, note: clip(`blocked: this account already withdraws to ${bankName || bankCode} ${accountNumber}, already owned by ${ownerConflictUid}`, 300), at: nowMs(), ip: req.ip || null })
       .catch((e) => console.warn('admin_logs shared-payout-account', e.message));
     return fail(res, 403, 'This bank account is already registered to another Salog seller. For your safety, please contact Salog support to withdraw to it.');
   }
-  if (!ownerSnap.exists) await ownerRef.set({ uid: req.uid, bankCode, accountNumber, firstSeenAt: nowMs() });
 
   // A bank account never used before must wait a while before it can receive money. Accounts this seller already
   // withdrew to (before this rule existed) are known and not held.
