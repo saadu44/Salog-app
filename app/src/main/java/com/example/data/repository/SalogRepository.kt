@@ -2982,9 +2982,37 @@ try {
         firestoreChatManager.startListeningToConversations(userId)
     }
 
+    /** Finds people to start a chat with or follow: a reliable @username match (see
+     *  GET /api/users/search - a username is already stored lowercase everywhere, so the server can
+     *  find the exact account no matter how many people have signed up) plus a smaller, best-effort
+     *  name/bio match on the side. Used to be a flat fetch-50-users-then-filter-on-the-phone with no
+     *  query ever reaching Firestore, which could only "find" someone who happened to be in that same
+     *  arbitrary batch of 50 - on any app with more than 50 people, searching for a real person by
+     *  name routinely came back empty. */
     suspend fun getRegisteredUsers(query: String = ""): List<User> {
-        val user = getActiveUser()
-        return firestoreChatManager.getRegisteredUsers(currentUserId = user.id, query = query)
+        return try {
+            val encoded = java.net.URLEncoder.encode(query, "UTF-8")
+            val r = callRenderBackend("/api/users/search?q=$encoded", method = "GET")
+            val arr = r.getOrNull()?.optJSONArray("users") ?: return emptyList()
+            (0 until arr.length()).mapNotNull { i ->
+                val o = arr.optJSONObject(i) ?: return@mapNotNull null
+                val id = o.optString("id")
+                if (id.isBlank() || id in OwnershipUtils.INSECURE_PLACEHOLDER_IDS) return@mapNotNull null
+                User(
+                    id = id,
+                    displayName = o.optString("displayName").ifBlank { "Salog Member" },
+                    username = o.optString("username").ifBlank { "member" },
+                    avatarUrl = o.optString("avatarUrl"),
+                    bio = o.optString("bio"),
+                    coverUrl = o.optString("coverUrl"),
+                    isVerified = o.optBoolean("isVerified", false)
+                )
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            emptyList()
+        }
     }
 
     suspend fun getOrCreateDirectConversation(peerUser: User): Conversation {

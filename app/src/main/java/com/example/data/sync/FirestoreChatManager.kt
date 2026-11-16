@@ -1193,61 +1193,10 @@ try {
         }
     }
 
-    /**
-     * Queries registered Pioneers from Firestore /users collection.
-     */
-    suspend fun getRegisteredUsers(currentUserId: String, query: String = ""): List<User> = withContext(Dispatchers.IO) {
-        val fs = firestore
-        val registeredList = mutableListOf<User>()
-
-        if (fs != null) {
-            try {
-                val snapshot = withTimeoutOrNull(8000L) {
-                    fs.collection(COLLECTION_USERS)
-                        .limit(50)
-                        .get()
-                        .await()
-                }
-
-                if (snapshot != null) {
-                    for (doc in snapshot.documents) {
-                        val uid = doc.getString("userId") ?: doc.getString("id") ?: doc.id
-                        if (uid.isBlank() || uid == currentUserId || uid in OwnershipUtils.INSECURE_PLACEHOLDER_IDS) {
-                            continue
-                        }
-                        val displayName = doc.getString("fullName") ?: doc.getString("displayName") ?: "Salog Member"
-                        val username = doc.getString("username") ?: "member"
-                        val avatarUrl = doc.getString("avatarUrl")?.takeIf { it.isNotBlank() } ?: doc.getString("profilePicUrl") ?: ""
-                        val bio = doc.getString("bio") ?: ""
-
-                        registeredList.add(
-                            User(
-                                id = uid,
-                                displayName = displayName,
-                                username = username,
-                                avatarUrl = avatarUrl,
-                                bio = bio,
-                                coverUrl = doc.getString("coverUrl") ?: "",
-                                isVerified = doc.getBoolean("isVerified") ?: false
-                            )
-                        )
-                    }
-                }
-            } catch (e: Exception) {
-                Log.w(TAG, "Failed to query users from Firestore: ${e.message}")
-            }
-        }
-
-        if (query.isBlank()) {
-            registeredList
-        } else {
-            val q = query.trim().lowercase()
-            registeredList.filter {
-                it.displayName.lowercase().contains(q) ||
-                it.username.lowercase().contains(q) ||
-                it.bio.lowercase().contains(q) ||
-                it.id.lowercase().contains(q)
-            }
-        }
-    }
+    // getRegisteredUsers used to live here as a flat fetch-50-users-then-filter-on-the-phone, with no
+    // query ever reaching Firestore itself - on any app with more than 50 people it routinely "found"
+    // nobody for a perfectly real name, since the person searched for was simply not among that same
+    // arbitrary batch of 50. Replaced by SalogRepository.getRegisteredUsers calling the server's new
+    // GET /api/users/search, which searches by @username reliably (already stored lowercase - see
+    // cleanUsername in functions/index.js) no matter how many people have signed up.
 }

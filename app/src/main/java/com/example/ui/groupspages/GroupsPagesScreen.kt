@@ -52,6 +52,7 @@ fun GroupsPagesScreen(
 ) {
     BackHandler { onBack() }
     var pageQuery by remember { mutableStateOf("") }
+    var groupQuery by remember { mutableStateOf("") }
     LaunchedEffect(Unit) { repository.ensurePagesSync() }
 
     val coroutineScope = rememberCoroutineScope()
@@ -227,12 +228,24 @@ fun GroupsPagesScreen(
                                 FilterChip(selected = onlyMineGroups, onClick = { onlyMineGroups = true }, label = { Text("My groups") })
                             }
                         }
-                        val shownGroups = allGroups.distinctBy { it.id }.filter { !onlyMineGroups || it.isMember(myUid) }
+                        // The Pages tab right above already had this search box; Groups never did, so
+                        // with enough groups there was simply no way to find a specific one by name here.
+                        item(key = "group_search") {
+                            OutlinedTextField(
+                                value = groupQuery, onValueChange = { groupQuery = it.take(40) }, singleLine = true,
+                                placeholder = { Text("Search groups by name or category") },
+                                shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                        val gq = groupQuery.trim()
+                        val shownGroups = allGroups.distinctBy { it.id }
+                            .filter { !onlyMineGroups || it.isMember(myUid) }
+                            .filter { gq.isEmpty() || it.name.contains(gq, true) || it.description.contains(gq, true) || it.category.contains(gq, true) }
                         if (shownGroups.isEmpty()) {
                             item(key = "group_empty") {
                                 Box(Modifier.fillMaxWidth().padding(vertical = 40.dp), contentAlignment = Alignment.Center) {
                                     Text(
-                                        if (onlyMineGroups) "You have not joined any group yet." else "No groups yet. Tap \"New Group\" to start the first one.",
+                                        if (groupQuery.isNotBlank()) "No group matches your search." else if (onlyMineGroups) "You have not joined any group yet." else "No groups yet. Tap \"New Group\" to start the first one.",
                                         color = ColorTheme.textSecondary, fontSize = 13.sp
                                     )
                                 }

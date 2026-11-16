@@ -404,11 +404,13 @@ fun MainApp(
                         SalogTopBar(
                             title = "Salog",
                             unreadNotifsCount = unreadNotifsCount,
-                            onSearchClick = {
-                                if (homeConfig.nunaKasuwa) {
-                                    navigateTo(SalogScreen.MARKETPLACE)
-                                }
-                            },
+                            // null (not a no-op lambda) hides the button itself when Marketplace is off
+                            // (see SalogTopBar's own "if (onSearchClick != null)") - it used to stay
+                            // visible and tappable but silently do nothing, which looked like a broken
+                            // button rather than a feature that just isn't on right now.
+                            onSearchClick = if (homeConfig.nunaKasuwa) {
+                                { navigateTo(SalogScreen.MARKETPLACE) }
+                            } else null,
                             onNotificationsClick = {
                                 navigateTo(SalogScreen.NOTIFICATIONS)
                             }

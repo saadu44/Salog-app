@@ -2497,6 +2497,46 @@ app.get('/api/notifications/sync', notifSyncLimit, auth, async (req, res) => {
     });
   } catch (e) { console.error('notif sync', e.message); fail(res, 500, 'failed'); }
 });
+// Finds a registered person to start a chat with or follow. A username is already stored lowercase
+// everywhere (see cleanUsername above), so a prefix-range query finds the exact account by @handle no
+// matter how many people have signed up. The client used to just fetch a flat batch of 50 users and
+// filter on the phone, with no query ever reaching Firestore - on any app with more than 50 people
+// that routinely found nobody for a perfectly real name, since the person searched for was simply not
+// in that same arbitrary batch. The second pass below keeps that same best-effort name/bio matching,
+// now only as a smaller supplement to the reliable username search, never worse than before it existed.
+const userSearchLimit = rateLimit({ windowMs: 60_000, limit: dynLimit(30), standardHeaders: true, legacyHeaders: false, keyGenerator: userKey });
+app.get('/api/users/search', userSearchLimit, auth, async (req, res) => {
+  try {
+    const qRaw = String(req.query.q || '').trim();
+    const q = qRaw.replace(/^@/, '').toLowerCase().slice(0, 40);
+    const out = new Map();
+    if (q) {
+      const snap = await db.collection('users').where('username', '>=', q).where('username', '<', q + '').limit(20).get();
+      for (const d of snap.docs) if (d.id !== req.uid) out.set(d.id, d.data() || {});
+    }
+    if (out.size < 20) {
+      const snap2 = await db.collection('users').limit(60).get();
+      for (const d of snap2.docs) {
+        if (d.id === req.uid || out.has(d.id)) continue;
+        const v = d.data() || {};
+        if (!q || String(v.displayName || v.fullName || '').toLowerCase().includes(q) || String(v.bio || '').toLowerCase().includes(q)) {
+          out.set(d.id, v);
+        }
+        if (out.size >= 50) break;
+      }
+    }
+    const users = [...out.entries()].map(([uid, v]) => ({
+      id: uid,
+      displayName: v.displayName || v.fullName || 'Salog Member',
+      username: v.username || 'member',
+      avatarUrl: v.avatarUrl || v.profilePicUrl || '',
+      bio: v.bio || '',
+      coverUrl: v.coverUrl || '',
+      isVerified: v.isVerified === true,
+    }));
+    res.json({ users });
+  } catch (e) { console.error('user search', e.message); fail(res, 500, 'search failed'); }
+});
 // Suggested people: active writers ranked for this person (shared interests, people whose posts they already engage with,
 // popularity this fortnight, freshness). People already followed (?exclude=) and the person themselves are left out.
 app.get('/api/feed/people', feedLimit, auth, async (req, res) => {
