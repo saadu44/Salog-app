@@ -242,7 +242,7 @@ fun SellerDashboardScreen(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        listOf("Products", "Orders", "Video results").forEach { tab ->
+                        listOf("Products", "Orders", "Pickup", "Video results").forEach { tab ->
                             val isSelected = selectedTab == tab
                             Surface(
                                 shape = RoundedCornerShape(10.dp),
@@ -256,6 +256,7 @@ fun SellerDashboardScreen(
                                     text = when (tab) {
                                         "Products" -> "Items (${sellerProducts.size})"
                                         "Orders" -> "Orders (${shopOrders.size})"
+                                        "Pickup" -> "Pickup"
                                         "Video results" -> "Videos"
                                         else -> "Wallet"
                                     },
@@ -307,6 +308,25 @@ fun SellerDashboardScreen(
                     sellerOrdersTab(sellerOrders = shopOrders, onOpenOrderDetails = onOpenOrderDetails)
                 }
 
+                if (selectedTab == "Pickup") {
+                    sellerPickupTab(
+                        currentUser = currentUser,
+                        onEditGiglStation = { showEditGiglStationDialog = true },
+                        onEditGiglHomeAddress = { showEditGiglHomeAddressDialog = true },
+                        onEditGiglContactPhone = { showEditGiglContactPhoneDialog = true },
+                        onSetGiglPickupMode = { mode ->
+                            val current = currentUser ?: return@sellerPickupTab
+                            coroutineScope.launch {
+                                try {
+                                    repository.updateCurrentUser(current.copy(giglPickupMode = mode))
+                                } catch (e: Exception) {
+                                    Toast.makeText(context, com.example.util.friendlyError(e, "Could not save your pickup choice. Please try again."), Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        }
+                    )
+                }
+
                 if (selectedTab == "Video results") {
                     sellerVideoResultsTab(repository = repository)
                 }
@@ -318,19 +338,6 @@ fun SellerDashboardScreen(
                         availableBalance = availableBalance,
                         payoutRequests = payoutRequests,
                         onEditBank = { showEditBankDialog = true },
-                        onEditGiglStation = { showEditGiglStationDialog = true },
-                        onEditGiglHomeAddress = { showEditGiglHomeAddressDialog = true },
-                        onEditGiglContactPhone = { showEditGiglContactPhoneDialog = true },
-                        onSetGiglPickupMode = { mode ->
-                            val current = currentUser ?: return@sellerWalletTab
-                            coroutineScope.launch {
-                                try {
-                                    repository.updateCurrentUser(current.copy(giglPickupMode = mode))
-                                } catch (e: Exception) {
-                                    Toast.makeText(context, com.example.util.friendlyError(e, "Could not save your pickup choice. Please try again."), Toast.LENGTH_SHORT).show()
-                                }
-                            }
-                        },
                         onInstantPayout = { showInstantPayoutDialog = true }
                     )
                 }
@@ -497,7 +504,7 @@ fun SellerDashboardScreen(
 
     // Modal: home/shop pickup address, used only when the seller has chosen "GIGL collects from
     // my address" above instead of dropping off at a branch themselves (see the GIG Logistics
-    // Pickup Method card in sellerWalletTab).
+    // Pickup Method card in sellerPickupTab).
     if (showEditGiglHomeAddressDialog) {
         EditGiglHomeAddressDialog(
             currentUser = currentUser,
@@ -509,7 +516,7 @@ fun SellerDashboardScreen(
     }
 
     // Modal: the phone number GIG Logistics actually calls for this seller when booking a real
-    // shipment (see the GIG Logistics Pickup Method card in sellerWalletTab). Separate from the
+    // shipment (see the GIG Logistics Pickup Method card in sellerPickupTab). Separate from the
     // pickup address/station dialogs above because it applies to BOTH pickup modes.
     if (showEditGiglContactPhoneDialog) {
         EditGiglContactPhoneDialog(
@@ -690,58 +697,13 @@ private fun LazyListScope.sellerVideoResultsTab(repository: SalogRepository) {
     }
 }
 
-private fun LazyListScope.sellerWalletTab(
-    vendorWallet: VendorWallet?,
+private fun LazyListScope.sellerPickupTab(
     currentUser: User?,
-    availableBalance: Double,
-    payoutRequests: List<PayoutRequest>,
-    onEditBank: () -> Unit,
     onEditGiglStation: () -> Unit,
     onEditGiglHomeAddress: () -> Unit,
     onEditGiglContactPhone: () -> Unit,
-    onSetGiglPickupMode: (String) -> Unit,
-    onInstantPayout: () -> Unit
+    onSetGiglPickupMode: (String) -> Unit
 ) {
-    item {
-        Card(
-            shape = RoundedCornerShape(14.dp),
-            colors = CardDefaults.cardColors(containerColor = SalogSurface),
-            border = androidx.compose.foundation.BorderStroke(1.dp, SalogSurfaceBorder),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(modifier = Modifier.padding(14.dp)) {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text(text = "Instant Bank Payouts", color = SalogTextPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                    TextButton(onClick = onEditBank) { Text("Edit Bank") }
-                }
-                Spacer(modifier = Modifier.height(6.dp))
-
-                val bank = vendorWallet?.bankName?.ifBlank { currentUser?.bankName } ?: ""
-                val accNo = vendorWallet?.accountNumber?.ifBlank { currentUser?.accountNumber } ?: ""
-                val accName = vendorWallet?.accountName?.ifBlank { currentUser?.accountName } ?: ""
-
-                if (bank.isBlank() || accNo.isBlank()) {
-                    Text(text = "Link your bank account to withdraw your earnings.", color = SalogTextMuted, fontSize = 12.sp)
-                    Spacer(modifier = Modifier.height(8.dp))
-                    TextButton(onClick = onEditBank) { Text("Link your bank") }
-                } else {
-                    Text(text = bank, color = SalogTextSecondary, fontSize = 12.5.sp)
-                    Text(text = "$accNo • $accName", color = SalogTextMuted, fontSize = 11.5.sp)
-                }
-
-                Spacer(modifier = Modifier.height(10.dp))
-                Button(
-                    onClick = onInstantPayout,
-                    enabled = availableBalance > 0 && bank.isNotBlank() && accNo.isNotBlank(),
-                    colors = ButtonDefaults.buttonColors(containerColor = SalogGreen, contentColor = Color.White),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text("Withdraw Now", color = Color.White, fontWeight = FontWeight.Bold)
-                }
-            }
-        }
-    }
-
     item {
         // "" (never explicitly set - every seller from before this mode existed) behaves exactly
         // like "BRANCH": drop off at their own chosen station, unchanged from before this feature.
@@ -814,6 +776,55 @@ private fun LazyListScope.sellerWalletTab(
                     Text(text = "Optional while the courier collects from your address above - your pickup address's own phone number is used by default.", color = SalogTextMuted, fontSize = 11.5.sp, lineHeight = 15.sp)
                 } else {
                     Text(text = "The phone number the courier will call about pickups. Required before a courier-shipped order of yours can be shipped.", color = SalogRed, fontSize = 11.5.sp, lineHeight = 15.sp)
+                }
+            }
+        }
+    }
+}
+
+private fun LazyListScope.sellerWalletTab(
+    vendorWallet: VendorWallet?,
+    currentUser: User?,
+    availableBalance: Double,
+    payoutRequests: List<PayoutRequest>,
+    onEditBank: () -> Unit,
+    onInstantPayout: () -> Unit
+) {
+    item {
+        Card(
+            shape = RoundedCornerShape(14.dp),
+            colors = CardDefaults.cardColors(containerColor = SalogSurface),
+            border = androidx.compose.foundation.BorderStroke(1.dp, SalogSurfaceBorder),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(modifier = Modifier.padding(14.dp)) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text(text = "Instant Bank Payouts", color = SalogTextPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                    TextButton(onClick = onEditBank) { Text("Edit Bank") }
+                }
+                Spacer(modifier = Modifier.height(6.dp))
+
+                val bank = vendorWallet?.bankName?.ifBlank { currentUser?.bankName } ?: ""
+                val accNo = vendorWallet?.accountNumber?.ifBlank { currentUser?.accountNumber } ?: ""
+                val accName = vendorWallet?.accountName?.ifBlank { currentUser?.accountName } ?: ""
+
+                if (bank.isBlank() || accNo.isBlank()) {
+                    Text(text = "Link your bank account to withdraw your earnings.", color = SalogTextMuted, fontSize = 12.sp)
+                    Spacer(modifier = Modifier.height(8.dp))
+                    TextButton(onClick = onEditBank) { Text("Link your bank") }
+                } else {
+                    Text(text = bank, color = SalogTextSecondary, fontSize = 12.5.sp)
+                    Text(text = "$accNo • $accName", color = SalogTextMuted, fontSize = 11.5.sp)
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+                Button(
+                    onClick = onInstantPayout,
+                    enabled = availableBalance > 0 && bank.isNotBlank() && accNo.isNotBlank(),
+                    colors = ButtonDefaults.buttonColors(containerColor = SalogGreen, contentColor = Color.White),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Withdraw Now", color = Color.White, fontWeight = FontWeight.Bold)
                 }
             }
         }
