@@ -3467,42 +3467,71 @@ const jsonLdScript = (obj) => `<script type="application/ld+json">${JSON.stringi
 // A small inline SVG so a product/page with no photo still shows a clean placeholder instead of an
 // empty box - it's drawn, never fetched, so it can never itself end up broken.
 const SHARE_IMG_PLACEHOLDER = `<svg viewBox="0 0 24 24" width="40" height="40" fill="none" stroke="#B7AEDE" stroke-width="1.5"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.5"/><path d="M21 15l-5-5-7 7"/></svg>`;
+// Every real https:// URL stored in a product/page's media field, in order, de-duplicated - a
+// blind scan for the URL pattern works correctly no matter how multiple entries are wrapped (a
+// JSON array, "|||"-joined, plain comma-separated, or even malformed/truncated JSON), since a URL
+// never needs an internal comma, quote or bracket of its own.
+const MEDIA_URL_RE = /https?:\/\/[^\s",\[\]]+/g;
+function allMediaUrls(raw) { return Array.from(new Set(String(raw || '').match(MEDIA_URL_RE) || [])); }
+// First real URL inside a JSON/plain string of media links - good enough for a single moderation
+// preview (admin) or a single representative photo (checkout).
+function firstMediaUrl(raw) { return allMediaUrls(raw)[0] || ''; }
+
 // A product/page saved before this app's R2-upload migration (see Base64ImageHelper.kt) may still
-// have its first photo stored as inline base64 JPEG data rather than a link. og:image/twitter:image
-// and the JSON-LD below all need a URL a crawler can actually fetch, so a data: photo never counts
-// for those (firstMediaUrl already correctly returns '' for one) - but it renders directly in this
-// page's own <img>, with no network fetch at all, so it's still worth showing to a person who opens
-// the link even though WhatsApp/Twitter's own preview card can't thumbnail it.
-function firstStoredDataPhoto(raw) {
+// have some or all of its photos stored as inline base64 JPEG data rather than real links.
+// og:image/twitter:image and the JSON-LD below all need a URL a crawler can actually fetch, so a
+// data: photo never counts for those (allMediaUrls above already correctly skips them) - but it
+// renders directly in this page's own <img>, with no network fetch at all, so it's still worth
+// showing to a person who opens the link even though WhatsApp/Twitter's own preview card can't
+// thumbnail it.
+//
+// Unlike a URL, a base64 entry can't be found with the same blind delimiter-scan: the
+// "data:image/jpeg;base64," prefix itself contains a comma as part of its own syntax, so a scan
+// that stops at "any delimiter including comma" would cut the match off right there, before any
+// of the actual payload. This has to read the whole value structurally instead, in the exact same
+// priority order Base64ImageHelper.parseMediaUrls() (the Kotlin app's own client-side parser)
+// already uses: JSON array first, then the "|||" multi-photo delimiter, then a single bare data:
+// URL - so a legacy photo here is split exactly the way the app itself already splits it.
+function allStoredDataPhotos(raw) {
   const s = String(raw || '').trim();
-  if (!s) return '';
-  // Mirrors Base64ImageHelper.parseMediaUrls()'s own priority order (the Kotlin app's client-side
-  // parser): JSON array first, then the "|||" multi-photo delimiter, then a single bare data: URL.
-  // Checking bare data: URL first (the old order) misread a "|||"-joined multi-photo legacy string
-  // as one single corrupted data: URL instead of splitting it, since such a string also starts with
-  // "data:image".
+  if (!s) return [];
   if (s.startsWith('[') && s.endsWith(']')) {
     try {
       const arr = JSON.parse(s);
-      const hit = Array.isArray(arr) ? arr.find((x) => typeof x === 'string' && /^data:image/i.test(x.trim())) : null;
-      if (hit) return hit.trim();
-      if (Array.isArray(arr)) return ''; // a real JSON array with no inline photo in it - nothing to show here
+      if (Array.isArray(arr)) {
+        return arr.filter((x) => typeof x === 'string' && /^data:image/i.test(x.trim())).map((x) => x.trim());
+      }
     } catch (e) { /* not valid JSON - fall through to the other shapes below */ }
   }
-  if (s.includes('|||')) {
-    const hit = s.split('|||').map((x) => x.trim()).find((x) => /^data:image/i.test(x));
-    return hit || '';
-  }
-  if (/^data:image/i.test(s)) return s;
-  return '';
+  if (s.includes('|||')) return s.split('|||').map((x) => x.trim()).filter((x) => /^data:image/i.test(x));
+  if (/^data:image/i.test(s)) return [s];
+  return [];
 }
+function firstStoredDataPhoto(raw) { return allStoredDataPhotos(raw)[0] || ''; }
 
-function shareLandingPage({ title, description, image, displayImage, intentPath, storeUrl, pageUrl, jsonLd }) {
-  const t = escHtml(title), d = escHtml(description), img = escHtml(image), dispImg = escHtml(displayImage || image), url = escHtml(pageUrl);
+function shareLandingPage({ title, description, images, displayImages, intentPath, storeUrl, pageUrl, jsonLd }) {
+  const t = escHtml(title), d = escHtml(description), url = escHtml(pageUrl);
+  // "images": real https:// URLs only - what a crawler can fetch for og:image/twitter:image/JSON-LD.
+  // "displayImages": whatever this page's own <img> tags can show (same real URLs, or - only when
+  // there is no real URL at all - a legacy inline base64 photo). The two are often the same list;
+  // they differ only for an old, pre-R2-migration listing.
+  const realImgs = (images || []).filter(Boolean);
+  const shown = ((displayImages && displayImages.length) ? displayImages : realImgs).filter(Boolean).map(escHtml);
+  const multi = shown.length > 1;
   const intentUrl = `intent://${intentPath}#Intent;scheme=salog;package=${APP_PACKAGE};S.browser_fallback_url=${encodeURIComponent(pageUrl)};end`;
   const storeBtn = storeUrl
     ? `<a class="btn btn2" href="${escHtml(storeUrl)}">Download Salog</a>`
     : `<p class="hint">Don't have Salog yet? Ask whoever sent you this link to share the app with you.</p>`;
+  const ogImageTags = realImgs.map((u) => `<meta property="og:image" content="${escHtml(u)}">`).join('\n');
+  const twitterImageTags = realImgs.map((u) => `<meta name="twitter:image" content="${escHtml(u)}">`).join('\n');
+  // One photo (the common case): the original single big image, unchanged. Several: a swipeable
+  // full-width strip showing every photo, with a small "1 / N" badge so it's clear there's more to
+  // see. None: the placeholder icon.
+  const mediaHtml = shown.length === 0
+    ? `<div class="img">${SHARE_IMG_PLACEHOLDER}</div>`
+    : !multi
+      ? `<img class="img" src="${shown[0]}" alt="${t}">`
+      : `<div class="imgwrap"><div class="gallery" id="g">${shown.map((u) => `<img class="slide" src="${u}" alt="${t}">`).join('')}</div><div class="count" id="c">1 / ${shown.length}</div></div>`;
   return `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#6C4EF2">
@@ -3513,16 +3542,21 @@ function shareLandingPage({ title, description, image, displayImage, intentPath,
 <meta property="og:url" content="${url}">
 <meta property="og:title" content="${t}">
 ${d ? `<meta property="og:description" content="${d}">` : ''}
-${img ? `<meta property="og:image" content="${img}">` : ''}
-<meta name="twitter:card" content="${img ? 'summary_large_image' : 'summary'}">
+${ogImageTags}
+<meta name="twitter:card" content="${realImgs.length ? 'summary_large_image' : 'summary'}">
 <meta name="twitter:title" content="${t}">
 ${d ? `<meta name="twitter:description" content="${d}">` : ''}
-${img ? `<meta name="twitter:image" content="${img}">` : ''}
+${twitterImageTags}
 ${jsonLd ? jsonLdScript(jsonLd) : ''}
 <style>
 body{margin:0;background:#F6F5FB;font-family:-apple-system,Roboto,Segoe UI,sans-serif;color:#17132B}
 .wrap{max-width:420px;margin:0 auto;min-height:100vh;background:#fff}
 .img{width:100%;aspect-ratio:1/1;object-fit:cover;background:#EDEAF8;display:flex;align-items:center;justify-content:center}
+.imgwrap{position:relative}
+.gallery{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;-webkit-overflow-scrolling:touch;scrollbar-width:none}
+.gallery::-webkit-scrollbar{display:none}
+.slide{flex:0 0 100%;scroll-snap-align:start;width:100%;aspect-ratio:1/1;object-fit:cover;background:#EDEAF8}
+.count{position:absolute;top:10px;right:10px;background:rgba(23,19,43,.55);color:#fff;font-size:12px;font-weight:600;padding:3px 9px;border-radius:999px}
 .body{padding:18px}
 h1{font-size:18px;margin:0 0 6px}
 p{font-size:14px;color:#6B6480;margin:0 0 16px;line-height:1.5}
@@ -3534,7 +3568,7 @@ p{font-size:14px;color:#6B6480;margin:0 0 16px;line-height:1.5}
 </style></head><body>
 <div class="wrap">
 <div class="brand">Salog</div>
-${dispImg ? `<img class="img" src="${dispImg}" alt="${t}">` : `<div class="img">${SHARE_IMG_PLACEHOLDER}</div>`}
+${mediaHtml}
 <div class="body">
 <h1>${t}</h1>
 ${d ? `<p>${d}</p>` : ''}
@@ -3545,6 +3579,16 @@ ${storeBtn}
 <script>
   try {
     if (/Android/i.test(navigator.userAgent)) { setTimeout(function(){ window.location.href = ${JSON.stringify(intentUrl)}; }, 600); }
+  } catch (e) {}
+  try {
+    var g = document.getElementById('g'), c = document.getElementById('c');
+    if (g && c) {
+      var n = g.children.length;
+      g.addEventListener('scroll', function () {
+        var i = Math.min(n, Math.max(1, Math.round(g.scrollLeft / g.clientWidth) + 1));
+        c.textContent = i + ' / ' + n;
+      }, { passive: true });
+    }
   } catch (e) {}
 </script>
 </body></html>`;
@@ -3590,21 +3634,25 @@ app.get('/p/:id', shareLimit, async (req, res) => {
     const links = await getLinks();
     const pageUrl = `${req.protocol}://${req.get('host')}/p/${req.params.id}`;
     const title = clip(p.title, 80) || 'A product on Salog';
-    const image = firstMediaUrl(p.imageUrlsJson);
-    const displayImage = image || firstStoredDataPhoto(p.imageUrlsJson);
+    // Every real photo (R2), in the order the seller added them - not just the first - so a
+    // multi-photo listing shows the whole set here, the same way a buyer sees it inside the app.
+    const images = allMediaUrls(p.imageUrlsJson);
+    const displayImages = images.length ? images : allStoredDataPhotos(p.imageUrlsJson);
     const priceNgn = Number(p.priceNgn) || 0;
     res.set('Cache-Control', 'public, max-age=120');
     res.send(shareLandingPage({
       title,
       description: `${fmtNgn(priceNgn)} · ${clip(p.category, 40) || 'Salog'}`,
-      image, displayImage,
+      images, displayImages,
       intentPath: `product/${req.params.id}`,
       storeUrl: links.playStoreUrl, pageUrl,
       // Lets WhatsApp/Google show a rich product card (with price) instead of a plain link -
       // availability is deliberately left out rather than guessed, since stock here is per-variant.
+      // schema.org's "image" takes either one URL or an array - send an array only when there's
+      // genuinely more than one photo, so a single-photo listing's JSON-LD stays the simpler shape.
       jsonLd: {
         '@context': 'https://schema.org', '@type': 'Product', name: title,
-        ...(image ? { image } : {}),
+        ...(images.length === 1 ? { image: images[0] } : images.length > 1 ? { image: images } : {}),
         ...(p.category ? { category: clip(p.category, 40) } : {}),
         offers: { '@type': 'Offer', url: pageUrl, priceCurrency: 'NGN', price: String(priceNgn) },
       },
@@ -3622,11 +3670,15 @@ app.get('/pg/:id', shareLimit, async (req, res) => {
     const links = await getLinks();
     const pageUrl = `${req.protocol}://${req.get('host')}/pg/${req.params.id}`;
     res.set('Cache-Control', 'public, max-age=120');
+    // A page has one cover photo, not a multi-photo gallery - single-element arrays here just
+    // adapt to shareLandingPage's shared shape, with no gallery/swipe behaviour for pages.
     const pgImage = firstMediaUrl(pg.coverUrl || pg.avatarUrl);
+    const pgDisplayImage = pgImage || firstStoredDataPhoto(pg.coverUrl || pg.avatarUrl);
     res.send(shareLandingPage({
       title: clip(pg.name, 80) || 'A page on Salog',
       description: clip(pg.bio, 160) || clip(pg.category, 40) || 'A business page on Salog',
-      image: pgImage, displayImage: pgImage || firstStoredDataPhoto(pg.coverUrl || pg.avatarUrl),
+      images: pgImage ? [pgImage] : [],
+      displayImages: pgDisplayImage ? [pgDisplayImage] : [],
       intentPath: `page/${req.params.id}`,
       storeUrl: links.playStoreUrl, pageUrl,
     }));
@@ -4093,8 +4145,8 @@ app.post('/api/admin/jobs/retry-refunds', adminLimit, adminAuth, adminAudit, asy
 const adminReadLimit = rateLimit({ windowMs: 60_000, limit: 60, standardHeaders: true, legacyHeaders: false, keyGenerator: userKey, message: ADMIN_RATE_MSG });
 const okId = (s) => typeof s === 'string' && /^[A-Za-z0-9_\-:.]{1,200}$/.test(s);
 const countOf = async (q) => (await q.count().get()).data().count;
-// First real URL inside a JSON/plain string of media links - good enough for a single moderation preview.
-const firstMediaUrl = (s) => (String(s || '').match(/https?:\/\/[^\s",\[\]]+/) || [])[0] || '';
+// firstMediaUrl/allMediaUrls/firstStoredDataPhoto/allStoredDataPhotos are defined earlier, next to
+// the share-link page helpers that first needed them.
 // Best single photo to represent a product in the admin page: its general photos first, then any ONE
 // colour/variant's own photo. A seller who only ever added per-colour pictures (no general cover shot -
 // see imageForVariant/v.images above) would otherwise have no thumbnail anywhere in admin at all.
