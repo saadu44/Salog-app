@@ -2090,20 +2090,20 @@ fun EditProfileDialog(
                         photoBusy = true
                         photoError = null
                         pickScope.launch {
-                            // Best: upload the picture to our photo storage and keep only its web address,
-                            // so everybody sees it fast. If that fails (weak network) fall back to a small embedded copy.
-                            var data: String? = null
-                            if (repository != null) {
-                                data = try {
-                                    com.example.data.media.ImageUploader.upload(pickCtx, repository, uri)
-                                } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Throwable) { null }
+                            // Photos go to our own storage (Cloudflare R2) - the same path every other
+                            // screen in the app uses - and the profile keeps only the short link. No
+                            // base64 fallback: a failed upload is reported honestly instead of being
+                            // saved as a giant embedded copy stuck in this account forever.
+                            var failMsg: String? = null
+                            val data = if (repository == null) null else try {
+                                com.example.data.media.ImageUploader.upload(pickCtx, repository, uri)
+                            } catch (e: kotlinx.coroutines.CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                failMsg = com.example.util.friendlyError(e, "Could not upload this picture. Please try again.")
+                                null
                             }
-                            if (data.isNullOrBlank()) data = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                                if (isAvatar) com.example.util.Base64ImageHelper.uriToBase64Jpeg(pickCtx, uri, 256, 256, 70)
-                                else com.example.util.Base64ImageHelper.uriToBase64Jpeg(pickCtx, uri, 1080, 600, 72)
-                            }
-                            if (data.isNullOrBlank()) photoError = "Could not read this picture. Please choose another one."
-                            else if (data.length > 420_000) photoError = "This picture is too large. Please choose a smaller one."
+                            if (data.isNullOrBlank()) photoError = failMsg?.takeIf { it.isNotBlank() } ?: "Could not upload this picture. Please try again."
                             else if (isAvatar) avatarUrl = data else coverUrl = data
                             photoBusy = false
                         }
