@@ -45,7 +45,7 @@ fun GiglPackageTypePickerDialog(
         repository.getGiglPackageTypes()
             .onSuccess { types = it; isLoading = false }
             .onFailure {
-                loadError = com.example.util.friendlyError(it, "Could not load GIG Logistics' box size catalog. Please try again.")
+                loadError = com.example.util.friendlyError(it, "Could not load the courier's box size catalog. Please try again.")
                 isLoading = false
             }
     }
@@ -64,7 +64,7 @@ fun GiglPackageTypePickerDialog(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text(
-                    "Pick the standard GIG Logistics box that best fits this item, packed. Its weight and dimensions price and book the courier - you won't need to enter a weight separately.",
+                    "Pick the standard courier box that best fits this item, packed. Its weight and dimensions price and book the courier - you won't need to enter a weight separately.",
                     fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 when {

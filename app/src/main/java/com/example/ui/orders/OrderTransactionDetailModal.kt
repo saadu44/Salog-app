@@ -63,7 +63,7 @@ fun OrderTransactionDetailModal(
     var showOrderSupport by remember { mutableStateOf(false) }
     var showOrderHistoryDialog by remember { mutableStateOf(false) }
 
-    var carrierInput by remember { mutableStateOf("Speedaf / GIG Logistics") }
+    var carrierInput by remember { mutableStateOf("") }
     // Must start EMPTY, not a made-up value: this becomes the buyer's own "Tracking: ..." line
     // below (and is just as visible from their Order Detail), so a random SAL-NGN-###### here
     // looked exactly like a real courier code - a seller who just tapped Confirm without typing
@@ -534,7 +534,7 @@ fun OrderTransactionDetailModal(
                                         }
                                     }
                                     Spacer(modifier = Modifier.height(4.dp))
-                                    Text(text = "Carrier: ${currentOrder.carrier.ifBlank { "GIG Logistics" }}", color = textPrimaryDark, fontSize = 12.sp)
+                                    Text(text = "Carrier: ${currentOrder.carrier.ifBlank { "Courier" }}", color = textPrimaryDark, fontSize = 12.sp)
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         verticalAlignment = Alignment.CenterVertically,
@@ -570,7 +570,7 @@ fun OrderTransactionDetailModal(
                                             isTrackingLoading -> {
                                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                                     CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = SalogPurplePrimary)
-                                                    Text(text = "Checking GIG Logistics...", color = textSecondaryDark, fontSize = 11.5.sp)
+                                                    Text(text = "Checking delivery status...", color = textSecondaryDark, fontSize = 11.5.sp)
                                                 }
                                             }
                                             tracking != null -> {
@@ -889,7 +889,7 @@ fun OrderTransactionDetailModal(
                     Spacer(modifier = Modifier.height(10.dp))
                     if (isGigl && !giglPhoneOk) {
                         Text(
-                            text = "Add a GIGL contact phone number before you can ship with GIG Logistics - it's how GIGL's rider or branch staff reach you about this delivery. Go to Seller Dashboard -> Wallet -> GIGL Contact Phone to set it, then come back and confirm.",
+                            text = "Add a courier contact phone number before you can ship with our logistics partner - it's how the courier's rider or branch staff reach you about this delivery. Go to Seller Dashboard -> Wallet -> Courier Contact Phone to set it, then come back and confirm.",
                             color = Color(0xFFB91C1C),
                             fontSize = 12.5.sp,
                             lineHeight = 17.sp
@@ -904,15 +904,15 @@ fun OrderTransactionDetailModal(
                         // placed.
                         val giglMessage = when {
                             currentOrder.sellerGiglPickupMode == "HOME" ->
-                                "This order ships with GIG Logistics. Confirming will book a real pickup now - a GIGL rider will come collect the package from your registered home address."
+                                "This order ships with our logistics partner. Confirming will book a real pickup now - a courier rider will come collect the package from your registered home address."
                             currentOrder.sellerGiglStationName.isNotBlank() -> {
                                 val place = if (currentOrder.sellerGiglStateName.isNotBlank())
                                     "${currentOrder.sellerGiglStationName}, ${currentOrder.sellerGiglStateName}"
                                 else currentOrder.sellerGiglStationName
-                                "This order ships with GIG Logistics from your $place branch. Confirming will book the real shipment now and generate a waybill - take the package there to complete the drop-off."
+                                "This order ships with our logistics partner from your $place branch. Confirming will book the real shipment now and generate a waybill - take the package there to complete the drop-off."
                             }
                             else ->
-                                "This order ships with GIG Logistics. Confirming will book a real pickup automatically - no tracking number needed."
+                                "This order ships with our logistics partner. Confirming will book a real pickup automatically - no tracking number needed."
                         }
                         Text(text = giglMessage, color = textSecondaryDark, fontSize = 12.5.sp, lineHeight = 17.sp)
                     } else {

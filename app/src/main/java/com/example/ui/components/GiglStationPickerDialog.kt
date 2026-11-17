@@ -57,7 +57,7 @@ fun GiglStationPickerDialog(
         repository.getGiglStations()
             .onSuccess { stations = it; isLoadingStations = false }
             .onFailure {
-                loadError = com.example.util.friendlyError(it, "Could not load the GIG Logistics branch list. Please try again.")
+                loadError = com.example.util.friendlyError(it, "Could not load the courier branch list. Please try again.")
                 isLoadingStations = false
             }
     }
@@ -93,7 +93,7 @@ fun GiglStationPickerDialog(
                 when {
                     isLoadingStations -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         CircularProgressIndicator(modifier = Modifier.size(18.dp), color = ColorTheme.primary)
-                        Text("Loading GIG Logistics branches…", color = ColorTheme.textMuted, fontSize = 12.sp)
+                        Text("Loading courier branches…", color = ColorTheme.textMuted, fontSize = 12.sp)
                     }
                     loadError != null -> Text(text = loadError ?: "", color = ColorTheme.error, fontSize = 12.sp)
                     statesAvailable.isEmpty() -> Text("No branches were returned. Please try again shortly.", color = ColorTheme.textMuted, fontSize = 12.sp)

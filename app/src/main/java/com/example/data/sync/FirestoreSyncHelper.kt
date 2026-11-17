@@ -1144,7 +1144,7 @@ fun DocumentSnapshot.toOrder(): Order? {
             paystackReference = ref,
             paymentMethod = getString("paymentMethod") ?: "CARD",
             trackingNumber = getString("trackingNumber") ?: "",
-            carrier = getString("carrier") ?: "GIG Logistics",
+            carrier = getString("carrier") ?: "Courier",
             createdAt = getLong("createdAt") ?: System.currentTimeMillis(),
             updatedAt = getLong("updatedAt") ?: System.currentTimeMillis(),
             acceptedAt = getLong("acceptedAt"),

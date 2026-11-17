@@ -800,14 +800,14 @@ Text(text = "Delivery & Buyer Protection", color = ColorTheme.textPrimary, fontW
 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
 Text(text = "Delivery Time:", color = ColorTheme.textSecondary, fontSize = 12.5.sp)
 Text(
-    text = if (prod.shipViaGigLogistics) "Live GIG Logistics tracking" else prod.deliveryDays,
+    text = if (prod.shipViaGigLogistics) "Live courier tracking" else prod.deliveryDays,
     color = ColorTheme.textPrimary, fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp
 )
 }
 if (prod.shipViaGigLogistics) {
 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
 Text(text = "Delivery Fee:", color = ColorTheme.textSecondary, fontSize = 12.5.sp)
-Text(text = "Calculated by GIG Logistics at checkout", color = ColorTheme.accentGoldDark, fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+Text(text = "Calculated by our logistics partner at checkout", color = ColorTheme.accentGoldDark, fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
 }
 } else {
 val deliveryZones = com.example.util.DeliveryZones.parse(prod.deliveryZonesJson)
@@ -950,7 +950,7 @@ Column(modifier = Modifier.widthIn(min = 92.dp)) {
 Text(text = if (prod.shipViaGigLogistics) "Subtotal (${selectedQuantity}x)" else "Total (${selectedQuantity}x)", color = ColorTheme.textSecondary, fontSize = 11.sp)
 Text(text = "₦${"%,.2f".format(totalNgn)}", color = ColorTheme.textPrimary, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
 if (prod.shipViaGigLogistics) {
-Text(text = "+ GIG Logistics delivery at checkout", color = ColorTheme.textSecondary, fontSize = 9.5.sp, maxLines = 1)
+Text(text = "+ courier delivery at checkout", color = ColorTheme.textSecondary, fontSize = 9.5.sp, maxLines = 1)
 }
 }
 if (homeConfig.nunaChat) {

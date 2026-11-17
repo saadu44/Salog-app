@@ -2126,7 +2126,7 @@ try {
      * (OrderCenterScreen.kt, OrderTransactionDetailModal.kt) are expected to check
      * order.shipViaGigLogistics themselves first and skip asking the seller to type anything in that case.
      */
-    suspend fun sellerShipOrder(order: Order, trackingNumber: String, carrier: String = "GIG Logistics"): Boolean {
+    suspend fun sellerShipOrder(order: Order, trackingNumber: String, carrier: String = "Courier"): Boolean {
         val uid = getCurrentUserId().ifBlank { getActiveUser().id }
         val latest = orderDao.getOrderSnapshot(order.id) ?: order
         // Same owner-or-admin-of-the-Page check as acceptOrderWithReview - /ship enforces this for

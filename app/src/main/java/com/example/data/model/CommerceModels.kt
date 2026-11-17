@@ -331,7 +331,7 @@ data class Order(
     val paystackReference: String = "",
     val paymentMethod: String = "CARD", // CARD or BANK_TRANSFER
     val trackingNumber: String = "",
-    val carrier: String = "GIG Logistics",
+    val carrier: String = "Courier",
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis(),
     // The real moment the seller accepted / shipped this order - written to Firestore by

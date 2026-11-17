@@ -744,7 +744,7 @@ fun ProductUploadDialog(
                             }
                         } else {
                             Text(
-                                "Delivery price and time: both handled live by GIG Logistics - priced for the buyer at checkout, then shown as real tracking once this item ships. Nothing to set here.",
+                                "Delivery price and time: both handled live by the courier - priced for the buyer at checkout, then shown as real tracking once this item ships. Nothing to set here.",
                                 fontSize = 11.5.sp, lineHeight = 15.sp, color = com.example.ui.theme.ColorTheme.textSecondary
                             )
                         }
@@ -758,9 +758,9 @@ fun ProductUploadDialog(
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                     Icon(Icons.Default.LocalShipping, null, tint = brand, modifier = Modifier.size(20.dp))
                                     Column(modifier = Modifier.weight(1f)) {
-                                        Text("Ship with GIG Logistics", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = com.example.ui.theme.ColorTheme.textPrimary)
+                                        Text("Ship with a tracked courier", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = com.example.ui.theme.ColorTheme.textPrimary)
                                         Text(
-                                            "A real courier picks up and delivers this item, with live tracking. The buyer pays GIGL's real cost instead of the fee above.",
+                                            "A real courier picks up and delivers this item, with live tracking. The buyer pays the courier's real cost instead of the fee above.",
                                             fontSize = 11.5.sp, lineHeight = 15.sp, color = com.example.ui.theme.ColorTheme.textSecondary
                                         )
                                     }
@@ -856,7 +856,7 @@ fun ProductUploadDialog(
                                         ) {
                                             Column(modifier = Modifier.padding(10.dp)) {
                                                 Text(
-                                                    giglStationError ?: "You haven't set your own GIG Logistics pickup station yet. Buyers won't be able to buy this item until you do.",
+                                                    giglStationError ?: "You haven't set your own courier pickup station yet. Buyers won't be able to buy this item until you do.",
                                                     color = Color(0xFFB91C1C), fontSize = 12.sp, lineHeight = 16.sp
                                                 )
                                                 Spacer(Modifier.height(6.dp))
@@ -995,8 +995,8 @@ fun ProductUploadDialog(
                                     }
                                     if (!giglReady) {
                                         giglStationError = if (currentUser?.giglPickupMode == "HOME")
-                                            "Finish your GIG Logistics home pickup address in Wallet before listing this item"
-                                        else "Set your GIG Logistics pickup station before listing this item"
+                                            "Finish your courier home pickup address in Wallet before listing this item"
+                                        else "Set your courier pickup station before listing this item"
                                         hasError = true
                                     }
                                 }
@@ -1055,7 +1055,7 @@ fun ProductUploadDialog(
                                     // GIGL ignores whatever is in the (now-hidden, for GIGL) text field above and
                                     // always gets the same honest, generic phrase - see ProductDetailScreen's
                                     // matching display and the field's own comment above for why.
-                                    deliveryDays = if (shipViaGigLogistics) "Tracked live via GIG Logistics" else deliveryDaysText.trim().ifBlank { "2-4 business days" },
+                                    deliveryDays = if (shipViaGigLogistics) "Tracked live via courier" else deliveryDaysText.trim().ifBlank { "2-4 business days" },
                                     shipViaGigLogistics = shipViaGigLogistics,
                                     // A chosen box's own catalog weight stands in for the typed weight when
                                     // useBoxSize is on, so every existing calculation that already sums
@@ -1152,8 +1152,8 @@ fun ProductUploadDialog(
     if (showSellerGiglStationDialog) {
         com.example.ui.components.GiglStationPickerDialog(
             repository = repository,
-            title = "GIG Logistics Pickup Station",
-            description = "This is the GIG Logistics branch you will personally drop packages off at, or where their rider picks up from. It is used to price GIG Logistics delivery exactly for your GIGL-enabled listings.",
+            title = "Courier Pickup Station",
+            description = "This is the courier branch you will personally drop packages off at, or where their rider picks up from. It is used to price courier delivery exactly for your courier-enabled listings.",
             initialStationId = currentUser?.giglStationId.orEmpty(),
             initialStateName = currentUser?.giglStateName.orEmpty(),
             confirmLabel = "Save",

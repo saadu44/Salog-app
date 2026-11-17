@@ -216,16 +216,16 @@ fun PageCartSheet(
 
                 if (needsGigl) {
                     Spacer(Modifier.height(14.dp))
-                    Text("GIG Logistics delivery", color = ColorTheme.textPrimary, fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp)
+                    Text("Courier delivery", color = ColorTheme.textPrimary, fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp)
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        "One or more items in this cart ship through GIG Logistics, a real tracked courier.",
+                        "One or more items in this cart ship through our logistics partner, a real tracked courier.",
                         color = ColorTheme.textSecondary, fontSize = 11.5.sp, lineHeight = 15.sp
                     )
                     Spacer(Modifier.height(8.dp))
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         PickupModeOption(
-                            label = "Collect at Branch", description = "Pick up at a GIGL branch",
+                            label = "Collect at Branch", description = "Pick up at a courier branch",
                             selected = buyerGiglPickupMode != "HOME", modifier = Modifier.weight(1f),
                             onClick = { buyerGiglPickupMode = "BRANCH" }
                         )
@@ -293,7 +293,7 @@ fun PageCartSheet(
                             }
                         } else {
                             OutlinedButton(onClick = { showGiglStationPicker = true }, modifier = Modifier.fillMaxWidth()) {
-                                Text("Choose your GIG Logistics branch")
+                                Text("Choose your courier branch")
                             }
                         }
                     }
@@ -355,7 +355,7 @@ fun PageCartSheet(
         GiglStationPickerDialog(
             repository = repository,
             title = "Choose Your Delivery Branch",
-            description = "One or more items in this cart ship through GIG Logistics, a real tracked courier. Pick the branch nearest you - pricing is based on the exact route between the seller's branch and yours.",
+            description = "One or more items in this cart ship through our logistics partner, a real tracked courier. Pick the branch nearest you - pricing is based on the exact route between the seller's branch and yours.",
             initialStationId = buyerGiglStation?.id.orEmpty(),
             initialStateName = buyerGiglStateName,
             confirmLabel = "Choose",
@@ -423,7 +423,7 @@ fun CartCheckoutModal(
         items.isEmpty() -> "Your cart is empty."
         amountKobo <= 0 -> "Invalid payment amount."
         com.example.data.payment.FeeConfig.orderLimitMessage(subtotalNgn) != null -> com.example.data.payment.FeeConfig.orderLimitMessage(subtotalNgn)
-        needsGigl && buyerGiglPickupMode != "HOME" && buyerGiglStation == null -> "Please choose your GIG Logistics delivery branch."
+        needsGigl && buyerGiglPickupMode != "HOME" && buyerGiglStation == null -> "Please choose your courier delivery branch."
         else -> null
     }
 

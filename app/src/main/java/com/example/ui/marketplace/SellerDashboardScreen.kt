@@ -471,8 +471,8 @@ fun SellerDashboardScreen(
     if (showEditGiglStationDialog) {
         com.example.ui.components.GiglStationPickerDialog(
             repository = repository,
-            title = "GIG Logistics Pickup Station",
-            description = "This is the GIG Logistics branch you will personally drop packages off at, or where their rider picks up from. It is used to price GIG Logistics delivery exactly for your GIGL-enabled listings.",
+            title = "Courier Pickup Station",
+            description = "This is the courier branch you will personally drop packages off at, or where their rider picks up from. It is used to price courier delivery exactly for your courier-enabled listings.",
             initialStationId = currentUser?.giglStationId.orEmpty(),
             initialStateName = currentUser?.giglStateName.orEmpty(),
             confirmLabel = "Save",
@@ -754,9 +754,9 @@ private fun LazyListScope.sellerWalletTab(
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(modifier = Modifier.padding(14.dp)) {
-                Text(text = "GIG Logistics Pickup Method", color = SalogTextPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                Text(text = "Courier Pickup Method", color = SalogTextPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                 Spacer(modifier = Modifier.height(2.dp))
-                Text(text = "How should GIG Logistics get packages from you for your GIGL-enabled listings?", color = SalogTextMuted, fontSize = 11.5.sp, lineHeight = 15.sp)
+                Text(text = "How should the courier get packages from you for your courier-enabled listings?", color = SalogTextMuted, fontSize = 11.5.sp, lineHeight = 15.sp)
                 Spacer(modifier = Modifier.height(10.dp))
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     PickupModeOption(
@@ -767,7 +767,7 @@ private fun LazyListScope.sellerWalletTab(
                         onClick = { onSetGiglPickupMode("BRANCH") }
                     )
                     PickupModeOption(
-                        label = "GIGL collects",
+                        label = "Courier collects",
                         description = "from my address",
                         selected = pickupMode == "HOME",
                         modifier = Modifier.weight(1f),
@@ -784,7 +784,7 @@ private fun LazyListScope.sellerWalletTab(
                         Text(text = "${homeAddress.contactName} • ${homeAddress.phone}", color = SalogTextSecondary, fontSize = 12.5.sp)
                         Text(text = "${homeAddress.street}, ${homeAddress.city}, ${homeAddress.state}", color = SalogTextMuted, fontSize = 11.5.sp)
                     } else {
-                        Text(text = "Set your pickup address so GIG Logistics knows where to collect packages from. Buyers can't buy your GIGL-enabled listings until this is set.", color = SalogRed, fontSize = 11.5.sp, lineHeight = 15.sp)
+                        Text(text = "Set your pickup address so the courier knows where to collect packages from. Buyers can't buy your courier-enabled listings until this is set.", color = SalogRed, fontSize = 11.5.sp, lineHeight = 15.sp)
                     }
                 } else {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -792,7 +792,7 @@ private fun LazyListScope.sellerWalletTab(
                         TextButton(onClick = onEditGiglStation) { Text(if (currentUser?.giglStationId.isNullOrBlank()) "Set" else "Change") }
                     }
                     if (currentUser?.giglStationId.isNullOrBlank()) {
-                        Text(text = "Set this once so GIG Logistics can price and pick up packages for your GIGL-enabled listings.", color = SalogTextMuted, fontSize = 12.sp)
+                        Text(text = "Set this once so the courier can price and pick up packages for your courier-enabled listings.", color = SalogTextMuted, fontSize = 12.sp)
                     } else {
                         Text(text = currentUser?.giglStationName.orEmpty(), color = SalogTextSecondary, fontSize = 12.5.sp)
                         Text(text = currentUser?.giglStateName.orEmpty(), color = SalogTextMuted, fontSize = 11.5.sp)
@@ -803,7 +803,7 @@ private fun LazyListScope.sellerWalletTab(
                 Spacer(modifier = Modifier.height(12.dp))
                 val contactPhone = currentUser?.giglContactPhone.orEmpty()
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text(text = "GIGL Contact Phone", color = SalogTextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp)
+                    Text(text = "Courier Contact Phone", color = SalogTextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp)
                     TextButton(onClick = onEditGiglContactPhone) { Text(if (contactPhone.isBlank()) "Set" else "Change") }
                 }
                 if (contactPhone.isNotBlank()) {
@@ -811,9 +811,9 @@ private fun LazyListScope.sellerWalletTab(
                 } else if (pickupMode == "HOME") {
                     // Not urgent in HOME mode: /api/orders/:id/ship falls back to the phone already
                     // saved inside the pickup address above when this is left blank.
-                    Text(text = "Optional while GIGL collects from your address above - your pickup address's own phone number is used by default.", color = SalogTextMuted, fontSize = 11.5.sp, lineHeight = 15.sp)
+                    Text(text = "Optional while the courier collects from your address above - your pickup address's own phone number is used by default.", color = SalogTextMuted, fontSize = 11.5.sp, lineHeight = 15.sp)
                 } else {
-                    Text(text = "The phone number GIG Logistics will call about pickups. Required before a GIGL order of yours can be shipped.", color = SalogRed, fontSize = 11.5.sp, lineHeight = 15.sp)
+                    Text(text = "The phone number the courier will call about pickups. Required before a courier-shipped order of yours can be shipped.", color = SalogRed, fontSize = 11.5.sp, lineHeight = 15.sp)
                 }
             }
         }
@@ -1289,13 +1289,13 @@ private fun EditGiglHomeAddressDialog(
 
     AlertDialog(
         onDismissRequest = { if (!isSaving) onDismiss() },
-        title = { Text("Your GIG Logistics Pickup Address") },
+        title = { Text("Your Courier Pickup Address") },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text("Where GIG Logistics should collect packages from for your GIGL-enabled listings.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Where the courier should collect packages from for your courier-enabled listings.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 OutlinedTextField(
                     value = contactName, onValueChange = { contactName = it },
                     label = { Text("Contact Name") }, modifier = Modifier.fillMaxWidth(), singleLine = true
@@ -1379,10 +1379,10 @@ private fun EditGiglContactPhoneDialog(
 
     AlertDialog(
         onDismissRequest = { if (!isSaving) onDismiss() },
-        title = { Text("GIG Logistics Contact Phone") },
+        title = { Text("Courier Contact Phone") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("The phone number GIG Logistics' rider or branch staff will call about picking up your GIGL-enabled orders.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("The phone number the courier's rider or branch staff will call about picking up your courier-enabled orders.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 OutlinedTextField(
                     value = phone, onValueChange = { raw -> if (raw.length <= 15 && raw.all { c -> c.isDigit() || c == '+' }) phone = raw },
                     label = { Text("Phone Number") }, placeholder = { Text("080...") },
@@ -1760,7 +1760,7 @@ fun AddEditProductDialog(
                     } else {
                         item {
                             Text(
-                                "Delivery price and time: both handled live by GIG Logistics - priced for the buyer at checkout, then shown as real tracking once this item ships. Nothing to set here.",
+                                "Delivery price and time: both handled live by the courier - priced for the buyer at checkout, then shown as real tracking once this item ships. Nothing to set here.",
                                 fontSize = 11.5.sp, lineHeight = 15.sp, color = SalogTextSecondary
                             )
                         }
@@ -1775,9 +1775,9 @@ fun AddEditProductDialog(
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Icon(Icons.Default.LocalShipping, null, tint = brand, modifier = Modifier.size(20.dp))
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text("Ship with GIG Logistics", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = SalogTextPrimary)
+                                    Text("Ship with a tracked courier", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = SalogTextPrimary)
                                     Text(
-                                        "A real courier picks up and delivers this item, with live tracking. The buyer pays GIGL's real cost instead of the fee above.",
+                                        "A real courier picks up and delivers this item, with live tracking. The buyer pays the courier's real cost instead of the fee above.",
                                         fontSize = 11.sp, color = SalogTextSecondary
                                     )
                                 }
@@ -2015,9 +2015,9 @@ fun AddEditProductDialog(
                             }
                             if (!giglReady) {
                                 giglStationError = if (homeMode) {
-                                    "Finish your GIG Logistics home pickup address in Wallet before listing this item"
+                                    "Finish your courier home pickup address in Wallet before listing this item"
                                 } else {
-                                    "Set your GIG Logistics pickup station before listing this item"
+                                    "Set your courier pickup station before listing this item"
                                 }
                                 errorText = giglStationError
                                 return@Button
@@ -2057,7 +2057,7 @@ fun AddEditProductDialog(
                             // GIGL ignores whatever is in the (now-hidden, for GIGL) text field above and
                             // always gets the same honest, generic phrase - see ProductDetailScreen's
                             // matching display and the field's own comment above for why.
-                            deliveryDays = if (shipViaGigLogistics) "Tracked live via GIG Logistics" else deliveryDays.trim().ifBlank { "2-4 business days" },
+                            deliveryDays = if (shipViaGigLogistics) "Tracked live via courier" else deliveryDays.trim().ifBlank { "2-4 business days" },
                             shipViaGigLogistics = shipViaGigLogistics,
                             weightKg = if (shipViaGigLogistics) (if (useBoxSize) selectedBoxWeightKg else (weightKg ?: 1.0)) else 1.0,
                             giglBoxDescription = if (shipViaGigLogistics && useBoxSize) selectedBoxDescription else null,
@@ -2098,7 +2098,7 @@ fun AddEditProductDialog(
                             // GIGL ignores whatever is in the (now-hidden, for GIGL) text field above and
                             // always gets the same honest, generic phrase - see ProductDetailScreen's
                             // matching display and the field's own comment above for why.
-                            deliveryDays = if (shipViaGigLogistics) "Tracked live via GIG Logistics" else deliveryDays.trim().ifBlank { "2-4 business days" },
+                            deliveryDays = if (shipViaGigLogistics) "Tracked live via courier" else deliveryDays.trim().ifBlank { "2-4 business days" },
                             shipViaGigLogistics = shipViaGigLogistics,
                             weightKg = if (shipViaGigLogistics) (if (useBoxSize) selectedBoxWeightKg else (weightKg ?: 1.0)) else 1.0,
                             giglBoxDescription = if (shipViaGigLogistics && useBoxSize) selectedBoxDescription else null,

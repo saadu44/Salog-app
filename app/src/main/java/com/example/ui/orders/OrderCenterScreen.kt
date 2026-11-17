@@ -575,7 +575,7 @@ fun OrderCenterScreen(
 
     // Modal: Quick Ship Dialog directly from list
     orderToShipQuick?.let { targetOrder ->
-        var quickCarrier by remember { mutableStateOf("Speedaf / GIG Logistics") }
+        var quickCarrier by remember { mutableStateOf("") }
         // Must start EMPTY - see the identical fix and comment on OrderTransactionDetailModal.kt's
         // own trackingInput. A random SAL-NGN-###### here let "Confirm Ship" be tapped with zero
         // real tracking info typed in, and the buyer would see that fake code as if it were real.
@@ -609,7 +609,7 @@ fun OrderCenterScreen(
                     Spacer(modifier = Modifier.height(12.dp))
                     if (isGigl && !giglPhoneOk) {
                         Text(
-                            text = "Add a GIGL contact phone number before you can ship with GIG Logistics - it's how GIGL's rider or branch staff reach you about this delivery. Go to Seller Dashboard -> Wallet -> GIGL Contact Phone to set it, then come back and confirm.",
+                            text = "Add a courier contact phone number before you can ship with our logistics partner - it's how the courier's rider or branch staff reach you about this delivery. Go to Seller Dashboard -> Wallet -> Courier Contact Phone to set it, then come back and confirm.",
                             color = Color(0xFFB91C1C),
                             fontSize = 12.5.sp,
                             lineHeight = 17.sp
@@ -619,15 +619,15 @@ fun OrderCenterScreen(
                         // OrderTransactionDetailModal.kt's own copy of this dialog for the full reasoning.
                         val giglMessage = when {
                             targetOrder.sellerGiglPickupMode == "HOME" ->
-                                "This order ships with GIG Logistics. Confirming will book a real pickup now - a GIGL rider will come collect the package from your registered home address."
+                                "This order ships with our logistics partner. Confirming will book a real pickup now - a courier rider will come collect the package from your registered home address."
                             targetOrder.sellerGiglStationName.isNotBlank() -> {
                                 val place = if (targetOrder.sellerGiglStateName.isNotBlank())
                                     "${targetOrder.sellerGiglStationName}, ${targetOrder.sellerGiglStateName}"
                                 else targetOrder.sellerGiglStationName
-                                "This order ships with GIG Logistics from your $place branch. Confirming will book the real shipment now and generate a waybill - take the package there to complete the drop-off."
+                                "This order ships with our logistics partner from your $place branch. Confirming will book the real shipment now and generate a waybill - take the package there to complete the drop-off."
                             }
                             else ->
-                                "This order ships with GIG Logistics. Confirming will book a real pickup automatically - no tracking number needed."
+                                "This order ships with our logistics partner. Confirming will book a real pickup automatically - no tracking number needed."
                         }
                         Text(text = giglMessage, color = Color(0xFF475569), fontSize = 12.5.sp, lineHeight = 17.sp)
                     } else {

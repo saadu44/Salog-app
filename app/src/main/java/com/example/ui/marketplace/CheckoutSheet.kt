@@ -356,11 +356,11 @@ fun CheckoutSheet(
                     item {
                         val station = buyerGiglStation
                         Column {
-                            Text(text = "GIG Logistics Delivery:", color = Slate700, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Text(text = "Courier Delivery:", color = Slate700, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                             Spacer(modifier = Modifier.height(6.dp))
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 com.example.ui.marketplace.PickupModeOption(
-                                    label = "Collect at Branch", description = "Pick up at a GIGL branch",
+                                    label = "Collect at Branch", description = "Pick up at a courier branch",
                                     selected = buyerGiglPickupMode != "HOME", modifier = Modifier.weight(1f),
                                     onClick = { buyerGiglPickupMode = "BRANCH" }
                                 )
@@ -385,7 +385,7 @@ fun CheckoutSheet(
                                         Column(modifier = Modifier.padding(12.dp)) {
                                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                                 Icon(imageVector = Icons.Default.LocalShipping, contentDescription = null, tint = SalogPurple, modifier = Modifier.size(16.dp))
-                                                Text(text = "This item ships via GIG Logistics, a real tracked courier, direct to the address above.", color = Slate900, fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp, lineHeight = 16.sp)
+                                                Text(text = "This item ships via our logistics partner, a real tracked courier, direct to the address above.", color = Slate900, fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp, lineHeight = 16.sp)
                                             }
                                             Spacer(modifier = Modifier.height(8.dp))
                                             when {
@@ -434,7 +434,7 @@ fun CheckoutSheet(
                                         Text(text = "Tap to change branch", color = Slate600, fontSize = 11.sp)
                                         Spacer(modifier = Modifier.height(4.dp))
                                         Text(
-                                            text = "This item ships via GIG Logistics, a real tracked courier, to the branch above.",
+                                            text = "This item ships via our logistics partner, a real tracked courier, to the branch above.",
                                             color = Slate600,
                                             fontSize = 12.sp,
                                             lineHeight = 16.sp
@@ -483,7 +483,7 @@ fun CheckoutSheet(
                                         contentColor = com.example.ui.theme.ColorTheme.onPrimary
                                     )
                                 ) {
-                                    Text("+ Choose Your GIG Logistics Branch", fontWeight = FontWeight.Bold)
+                                    Text("+ Choose Your Courier Branch", fontWeight = FontWeight.Bold)
                                 }
                             }
                             }
@@ -592,7 +592,7 @@ fun CheckoutSheet(
                         return@GlowingButton
                     }
                     if (product.shipViaGigLogistics && buyerGiglPickupMode != "HOME" && buyerGiglStation == null) {
-                        errorMessage = "Please choose your GIG Logistics delivery branch."
+                        errorMessage = "Please choose your courier delivery branch."
                         return@GlowingButton
                     }
                     if (product.shipViaGigLogistics && giglDeliveryFee == null) {
@@ -641,7 +641,7 @@ fun CheckoutSheet(
         GiglStationPickerDialog(
             repository = repository,
             title = "Choose Your Delivery Branch",
-            description = "This item ships through GIG Logistics, a real tracked courier. Pick the branch nearest you - pricing is based on the exact route between the seller's branch and yours.",
+            description = "This item ships through our logistics partner, a real tracked courier. Pick the branch nearest you - pricing is based on the exact route between the seller's branch and yours.",
             initialStationId = buyerGiglStation?.id.orEmpty(),
             initialStateName = buyerGiglStateName,
             confirmLabel = "Choose",
