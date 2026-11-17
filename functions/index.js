@@ -3467,9 +3467,26 @@ const jsonLdScript = (obj) => `<script type="application/ld+json">${JSON.stringi
 // A small inline SVG so a product/page with no photo still shows a clean placeholder instead of an
 // empty box - it's drawn, never fetched, so it can never itself end up broken.
 const SHARE_IMG_PLACEHOLDER = `<svg viewBox="0 0 24 24" width="40" height="40" fill="none" stroke="#B7AEDE" stroke-width="1.5"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.5"/><path d="M21 15l-5-5-7 7"/></svg>`;
+// A product/page saved before this app's R2-upload migration (see Base64ImageHelper.kt) may still
+// have its first photo stored as inline base64 JPEG data rather than a link. og:image/twitter:image
+// and the JSON-LD below all need a URL a crawler can actually fetch, so a data: photo never counts
+// for those (firstMediaUrl already correctly returns '' for one) - but it renders directly in this
+// page's own <img>, with no network fetch at all, so it's still worth showing to a person who opens
+// the link even though WhatsApp/Twitter's own preview card can't thumbnail it.
+function firstStoredDataPhoto(raw) {
+  const s = String(raw || '').trim();
+  if (/^data:image/i.test(s)) return s;
+  if (s.startsWith('[')) {
+    try {
+      const hit = JSON.parse(s).find((x) => typeof x === 'string' && /^data:image/i.test(x.trim()));
+      if (hit) return hit.trim();
+    } catch (e) { /* not valid JSON - there's simply no inline photo here */ }
+  }
+  return '';
+}
 
-function shareLandingPage({ title, description, image, intentPath, storeUrl, pageUrl, jsonLd }) {
-  const t = escHtml(title), d = escHtml(description), img = escHtml(image), url = escHtml(pageUrl);
+function shareLandingPage({ title, description, image, displayImage, intentPath, storeUrl, pageUrl, jsonLd }) {
+  const t = escHtml(title), d = escHtml(description), img = escHtml(image), dispImg = escHtml(displayImage || image), url = escHtml(pageUrl);
   const intentUrl = `intent://${intentPath}#Intent;scheme=salog;package=${APP_PACKAGE};S.browser_fallback_url=${encodeURIComponent(pageUrl)};end`;
   const storeBtn = storeUrl
     ? `<a class="btn btn2" href="${escHtml(storeUrl)}">Download Salog</a>`
@@ -3505,7 +3522,7 @@ p{font-size:14px;color:#6B6480;margin:0 0 16px;line-height:1.5}
 </style></head><body>
 <div class="wrap">
 <div class="brand">Salog</div>
-${img ? `<img class="img" src="${img}" alt="${t}">` : `<div class="img">${SHARE_IMG_PLACEHOLDER}</div>`}
+${dispImg ? `<img class="img" src="${dispImg}" alt="${t}">` : `<div class="img">${SHARE_IMG_PLACEHOLDER}</div>`}
 <div class="body">
 <h1>${t}</h1>
 ${d ? `<p>${d}</p>` : ''}
@@ -3562,12 +3579,13 @@ app.get('/p/:id', shareLimit, async (req, res) => {
     const pageUrl = `${req.protocol}://${req.get('host')}/p/${req.params.id}`;
     const title = clip(p.title, 80) || 'A product on Salog';
     const image = firstMediaUrl(p.imageUrlsJson);
+    const displayImage = image || firstStoredDataPhoto(p.imageUrlsJson);
     const priceNgn = Number(p.priceNgn) || 0;
     res.set('Cache-Control', 'public, max-age=120');
     res.send(shareLandingPage({
       title,
       description: `${fmtNgn(priceNgn)} · ${clip(p.category, 40) || 'Salog'}`,
-      image,
+      image, displayImage,
       intentPath: `product/${req.params.id}`,
       storeUrl: links.playStoreUrl, pageUrl,
       // Lets WhatsApp/Google show a rich product card (with price) instead of a plain link -
@@ -3592,10 +3610,11 @@ app.get('/pg/:id', shareLimit, async (req, res) => {
     const links = await getLinks();
     const pageUrl = `${req.protocol}://${req.get('host')}/pg/${req.params.id}`;
     res.set('Cache-Control', 'public, max-age=120');
+    const pgImage = firstMediaUrl(pg.coverUrl || pg.avatarUrl);
     res.send(shareLandingPage({
       title: clip(pg.name, 80) || 'A page on Salog',
       description: clip(pg.bio, 160) || clip(pg.category, 40) || 'A business page on Salog',
-      image: firstMediaUrl(pg.coverUrl || pg.avatarUrl),
+      image: pgImage, displayImage: pgImage || firstStoredDataPhoto(pg.coverUrl || pg.avatarUrl),
       intentPath: `page/${req.params.id}`,
       storeUrl: links.playStoreUrl, pageUrl,
     }));
