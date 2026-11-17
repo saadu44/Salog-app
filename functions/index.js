@@ -3475,13 +3475,25 @@ const SHARE_IMG_PLACEHOLDER = `<svg viewBox="0 0 24 24" width="40" height="40" f
 // the link even though WhatsApp/Twitter's own preview card can't thumbnail it.
 function firstStoredDataPhoto(raw) {
   const s = String(raw || '').trim();
-  if (/^data:image/i.test(s)) return s;
-  if (s.startsWith('[')) {
+  if (!s) return '';
+  // Mirrors Base64ImageHelper.parseMediaUrls()'s own priority order (the Kotlin app's client-side
+  // parser): JSON array first, then the "|||" multi-photo delimiter, then a single bare data: URL.
+  // Checking bare data: URL first (the old order) misread a "|||"-joined multi-photo legacy string
+  // as one single corrupted data: URL instead of splitting it, since such a string also starts with
+  // "data:image".
+  if (s.startsWith('[') && s.endsWith(']')) {
     try {
-      const hit = JSON.parse(s).find((x) => typeof x === 'string' && /^data:image/i.test(x.trim()));
+      const arr = JSON.parse(s);
+      const hit = Array.isArray(arr) ? arr.find((x) => typeof x === 'string' && /^data:image/i.test(x.trim())) : null;
       if (hit) return hit.trim();
-    } catch (e) { /* not valid JSON - there's simply no inline photo here */ }
+      if (Array.isArray(arr)) return ''; // a real JSON array with no inline photo in it - nothing to show here
+    } catch (e) { /* not valid JSON - fall through to the other shapes below */ }
   }
+  if (s.includes('|||')) {
+    const hit = s.split('|||').map((x) => x.trim()).find((x) => /^data:image/i.test(x));
+    return hit || '';
+  }
+  if (/^data:image/i.test(s)) return s;
   return '';
 }
 
