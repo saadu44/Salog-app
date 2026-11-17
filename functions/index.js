@@ -1259,8 +1259,9 @@ app.post('/api/orders/initialize', strictLimit, blockDuringMaintenance, auth, as
   // Only a short http(s) thumbnail is copied into the order (never base64 blobs: 1 MiB doc limit).
   // Prefer the exact photo the seller tagged for this colour (so the seller doesn't glance at the
   // order later and ship the wrong one) and fall back to the product's default photo otherwise.
-  const firstImage = clip(String(p.imageUrlsJson || '').split(',')[0], 2000);
-  const defaultImage = /^https?:\/\//i.test(firstImage) ? firstImage : '';
+  // firstMediaUrl (not a plain split(',')) also copes with imageUrlsJson stored as a JSON array
+  // (["url1","url2"]) rather than a comma-separated string - see its own comment below.
+  const defaultImage = firstMediaUrl(p.imageUrlsJson);
   const productImage = clip(imageForVariant(p, variant) || defaultImage, 2000);
 
   const init = await paystack('POST', '/transaction/initialize', {
@@ -1341,8 +1342,7 @@ app.post('/api/orders/cart-initialize', strictLimit, blockDuringMaintenance, aut
     // GIGL anyway. _raw*/name are only needed for that second pass, then stripped before the order
     // is written - see the pending_checkouts write below.
     // Same colour-specific photo preference as single-item checkout above - see imageForVariant.
-    const firstImage = clip(String(p.imageUrlsJson || '').split(',')[0], 2000);
-    const defaultImage = /^https?:\/\//i.test(firstImage) ? firstImage : '';
+    const defaultImage = firstMediaUrl(p.imageUrlsJson);
     const productImage = clip(imageForVariant(p, variant) || defaultImage, 2000);
     lines.push({
       productId, productTitle: clip(p.title, 200), productImage, quantity: qty, variant,
@@ -3459,24 +3459,41 @@ async function getLinks(force = false) {
 const escHtml = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmtNgn = (n) => '\u20a6' + Math.round(Number(n) || 0).toLocaleString('en-NG');
 
-function shareLandingPage({ title, description, image, intentPath, storeUrl, pageUrl }) {
-  const t = escHtml(title), d = escHtml(description), img = escHtml(image);
+// Embedding JSON inside an HTML <script> tag needs one extra escape beyond JSON.stringify: a
+// seller-controlled string (e.g. a product title) containing "</script>" would otherwise close the
+// tag early and let the rest of the string run as HTML. The \u003c escape still reads back as "<"
+// to any JSON parser, so this only changes how it's written, never what it means.
+const jsonLdScript = (obj) => `<script type="application/ld+json">${JSON.stringify(obj).replace(/</g, '\\u003c')}</script>`;
+// A small inline SVG so a product/page with no photo still shows a clean placeholder instead of an
+// empty box - it's drawn, never fetched, so it can never itself end up broken.
+const SHARE_IMG_PLACEHOLDER = `<svg viewBox="0 0 24 24" width="40" height="40" fill="none" stroke="#B7AEDE" stroke-width="1.5"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.5"/><path d="M21 15l-5-5-7 7"/></svg>`;
+
+function shareLandingPage({ title, description, image, intentPath, storeUrl, pageUrl, jsonLd }) {
+  const t = escHtml(title), d = escHtml(description), img = escHtml(image), url = escHtml(pageUrl);
   const intentUrl = `intent://${intentPath}#Intent;scheme=salog;package=${APP_PACKAGE};S.browser_fallback_url=${encodeURIComponent(pageUrl)};end`;
   const storeBtn = storeUrl
-    ? `<a class="btn btn2" href="${escHtml(storeUrl)}">Sauke Salog</a>`
-    : `<p class="hint">Idan baka da Salog a wayarka tukuna, tambayi wanda ya turo maka wannan link ya baka app ɗin.</p>`;
-  return `<!doctype html><html lang="ha"><head><meta charset="utf-8">
+    ? `<a class="btn btn2" href="${escHtml(storeUrl)}">Download Salog</a>`
+    : `<p class="hint">Don't have Salog yet? Ask whoever sent you this link to share the app with you.</p>`;
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#6C4EF2">
 <title>${t} · Salog</title>
+<link rel="canonical" href="${url}">
 <meta property="og:type" content="website">
+<meta property="og:site_name" content="Salog">
+<meta property="og:url" content="${url}">
 <meta property="og:title" content="${t}">
 ${d ? `<meta property="og:description" content="${d}">` : ''}
 ${img ? `<meta property="og:image" content="${img}">` : ''}
-<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:card" content="${img ? 'summary_large_image' : 'summary'}">
+<meta name="twitter:title" content="${t}">
+${d ? `<meta name="twitter:description" content="${d}">` : ''}
+${img ? `<meta name="twitter:image" content="${img}">` : ''}
+${jsonLd ? jsonLdScript(jsonLd) : ''}
 <style>
 body{margin:0;background:#F6F5FB;font-family:-apple-system,Roboto,Segoe UI,sans-serif;color:#17132B}
 .wrap{max-width:420px;margin:0 auto;min-height:100vh;background:#fff}
-.img{width:100%;aspect-ratio:1/1;object-fit:cover;background:#EDEAF8}
+.img{width:100%;aspect-ratio:1/1;object-fit:cover;background:#EDEAF8;display:flex;align-items:center;justify-content:center}
 .body{padding:18px}
 h1{font-size:18px;margin:0 0 6px}
 p{font-size:14px;color:#6B6480;margin:0 0 16px;line-height:1.5}
@@ -3488,11 +3505,11 @@ p{font-size:14px;color:#6B6480;margin:0 0 16px;line-height:1.5}
 </style></head><body>
 <div class="wrap">
 <div class="brand">Salog</div>
-${img ? `<img class="img" src="${img}" alt="">` : ''}
+${img ? `<img class="img" src="${img}" alt="${t}">` : `<div class="img">${SHARE_IMG_PLACEHOLDER}</div>`}
 <div class="body">
 <h1>${t}</h1>
 ${d ? `<p>${d}</p>` : ''}
-<a class="btn btn1" href="${intentUrl}">Buɗe a cikin Salog</a>
+<a class="btn btn1" href="${intentUrl}">Open in Salog</a>
 ${storeBtn}
 </div>
 </div>
@@ -3504,6 +3521,32 @@ ${storeBtn}
 </body></html>`;
 }
 
+// Same card shell for a dead/removed link, so a shared product or page that's gone (or a server
+// error) still looks like part of Salog instead of a bare, unstyled error string.
+function shareMissingPage(message) {
+  const m = escHtml(message);
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#6C4EF2">
+<title>Not available · Salog</title>
+<style>
+body{margin:0;background:#F6F5FB;font-family:-apple-system,Roboto,Segoe UI,sans-serif;color:#17132B}
+.wrap{max-width:420px;margin:0 auto;min-height:100vh;background:#fff;display:flex;flex-direction:column}
+.brand{display:flex;align-items:center;gap:8px;padding:14px 18px;border-bottom:1px solid #EFEDF7;font-weight:800;color:#6C4EF2}
+.body{padding:40px 24px;text-align:center;margin:auto}
+h1{font-size:16px;margin:0 0 8px}
+p{font-size:14px;color:#6B6480;margin:0;line-height:1.5}
+</style></head><body>
+<div class="wrap">
+<div class="brand">Salog</div>
+<div class="body">
+<h1>This link isn't available anymore</h1>
+<p>${m}</p>
+</div>
+</div>
+</body></html>`;
+}
+
 const shareLimit = rateLimit({ windowMs: 60_000, limit: dynLimit(60), standardHeaders: true, legacyHeaders: false, keyGenerator: userKey });
 
 // A product shared outside the app: real preview + opens straight to it inside Salog.
@@ -3511,19 +3554,32 @@ app.get('/p/:id', shareLimit, async (req, res) => {
   try {
     if (!okId(req.params.id)) return res.status(404).send('Not found');
     const snap = await db.doc(`products/${req.params.id}`).get();
-    if (!snap.exists) return res.status(404).send('This item is no longer available on Salog.');
-    const p = snap.data();
+    const p = snap.exists ? snap.data() : null;
+    // Deleted products already 404 via !snap.exists; a seller-deactivated one (isActive === false)
+    // should read the same way instead of inviting a tap on an item nobody can actually buy.
+    if (!p || p.isActive === false) return res.status(404).send(shareMissingPage('This item is no longer available on Salog.'));
     const links = await getLinks();
     const pageUrl = `${req.protocol}://${req.get('host')}/p/${req.params.id}`;
+    const title = clip(p.title, 80) || 'A product on Salog';
+    const image = firstMediaUrl(p.imageUrlsJson);
+    const priceNgn = Number(p.priceNgn) || 0;
     res.set('Cache-Control', 'public, max-age=120');
     res.send(shareLandingPage({
-      title: clip(p.title, 80) || 'A product on Salog',
-      description: `${fmtNgn(p.priceNgn)} · ${clip(p.category, 40) || 'Salog'}`,
-      image: clip(String(p.imageUrlsJson || '').split(',')[0], 2000),
+      title,
+      description: `${fmtNgn(priceNgn)} · ${clip(p.category, 40) || 'Salog'}`,
+      image,
       intentPath: `product/${req.params.id}`,
       storeUrl: links.playStoreUrl, pageUrl,
+      // Lets WhatsApp/Google show a rich product card (with price) instead of a plain link -
+      // availability is deliberately left out rather than guessed, since stock here is per-variant.
+      jsonLd: {
+        '@context': 'https://schema.org', '@type': 'Product', name: title,
+        ...(image ? { image } : {}),
+        ...(p.category ? { category: clip(p.category, 40) } : {}),
+        offers: { '@type': 'Offer', url: pageUrl, priceCurrency: 'NGN', price: String(priceNgn) },
+      },
     }));
-  } catch (e) { console.error('share product', e.message); res.status(500).send('Could not open this page.'); }
+  } catch (e) { console.error('share product', e.message); res.status(500).send(shareMissingPage('Something went wrong loading this page. Please try again.')); }
 });
 
 // A page shared outside the app: real preview + opens straight to it inside Salog.
@@ -3531,19 +3587,19 @@ app.get('/pg/:id', shareLimit, async (req, res) => {
   try {
     if (!okId(req.params.id)) return res.status(404).send('Not found');
     const snap = await db.doc(`pages/${req.params.id}`).get();
-    if (!snap.exists || snap.data().isHidden === true) return res.status(404).send('This page is no longer available on Salog.');
-    const pg = snap.data();
+    const pg = snap.exists ? snap.data() : null;
+    if (!pg || pg.isHidden === true) return res.status(404).send(shareMissingPage('This page is no longer available on Salog.'));
     const links = await getLinks();
     const pageUrl = `${req.protocol}://${req.get('host')}/pg/${req.params.id}`;
     res.set('Cache-Control', 'public, max-age=120');
     res.send(shareLandingPage({
       title: clip(pg.name, 80) || 'A page on Salog',
       description: clip(pg.bio, 160) || clip(pg.category, 40) || 'A business page on Salog',
-      image: clip(pg.coverUrl || pg.avatarUrl, 2000),
+      image: firstMediaUrl(pg.coverUrl || pg.avatarUrl),
       intentPath: `page/${req.params.id}`,
       storeUrl: links.playStoreUrl, pageUrl,
     }));
-  } catch (e) { console.error('share page', e.message); res.status(500).send('Could not open this page.'); }
+  } catch (e) { console.error('share page', e.message); res.status(500).send(shareMissingPage('Something went wrong loading this page. Please try again.')); }
 });
 
 // Public (no login): the app reads the current fee so it can show the buyer the exact total.
