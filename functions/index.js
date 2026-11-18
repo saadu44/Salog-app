@@ -3701,6 +3701,24 @@ app.get('/pg/:id', shareLimit, async (req, res) => {
   } catch (e) { console.error('share page', e.message); res.status(500).send(shareMissingPage('Something went wrong loading this page. Please try again.')); }
 });
 
+// TEMPORARY diagnostic route - not linked from anywhere, gated by a one-time random token,
+// and meant to be removed again as soon as it has answered the current "why does this
+// product's share page show no photo gallery" question. Shows exactly what is stored in
+// a product's imageUrlsJson field, as plain text, with nothing decoded or reformatted.
+app.get('/debug/raw-product/:id', async (req, res) => {
+  if (req.query.t !== '59297bbe11578054a03942f88362e740572b95bc8fa2eb95') return res.status(404).send('Not found');
+  try {
+    const snap = await db.doc(`products/${req.params.id}`).get();
+    if (!snap.exists) return res.status(404).type('text/plain').send('product not found');
+    const p = snap.data();
+    res.type('text/plain').send(JSON.stringify({
+      imageUrlsJsonType: typeof p.imageUrlsJson,
+      imageUrlsJsonLength: p.imageUrlsJson == null ? null : String(p.imageUrlsJson).length,
+      imageUrlsJsonRaw: p.imageUrlsJson,
+    }, null, 2));
+  } catch (e) { res.status(500).type('text/plain').send(String(e && e.message || e)); }
+});
+
 // Public (no login): the app reads the current fee so it can show the buyer the exact total.
 app.get('/api/config', async (req, res) => {
   try {
