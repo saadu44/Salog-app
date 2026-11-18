@@ -625,6 +625,11 @@ async function viewPayouts(){
   const relBank=el('input',{placeholder:'Bank code, e.g. 058'});
   const relAcct=el('input',{placeholder:'10-digit account number'});
   const relOut=el('div',{class:'k',style:'margin-top:6px'});
+  // Release must act on the exact claim an admin just looked at, never on whatever happens to be
+  // there by the time they click Release - so a lookup result is kept here and Release refuses to run
+  // without one matching the fields currently typed. Any edit to either field invalidates it.
+  let lastLookup=null;
+  relBank.oninput=relAcct.oninput=()=>{lastLookup=null;};
   const readBankAcct=()=>{
     const bankCode=relBank.value.trim(), accountNumber=relAcct.value.trim();
     if(!/^\d{3,6}$/.test(bankCode)||!/^\d{10}$/.test(accountNumber)){relOut.textContent='Enter a valid bank code and a 10-digit account number.';return null;}
@@ -634,16 +639,22 @@ async function viewPayouts(){
     const d=readBankAcct(); if(!d)return;
     try{
       const j=await get('/api/admin/payout-destination-owners/lookup?bankCode='+encodeURIComponent(d.bankCode)+'&accountNumber='+encodeURIComponent(d.accountNumber));
+      lastLookup={...d,held:j.held,uid:j.uid||null};
       relOut.textContent=j.held?('Currently held by seller '+short(j.uid)+' · since '+ago(j.firstSeenAt)+'.'):'Free - no one has claimed this account yet.';
-    }catch(e){ relOut.textContent='Failed: '+e.message; }
+    }catch(e){ lastLookup=null; relOut.textContent='Failed: '+e.message; }
   }},'Look up');
   const relBtn=el('button',{class:'pri',onclick:async()=>{
     const d=readBankAcct(); if(!d)return;
-    if(!await ask({title:'Release this bank account?',text:'The next withdrawal request to this account will be able to claim it fresh. Only do this after confirming with the real owner (e.g. through their support ticket) that it is genuinely theirs.',ok:'Release'}))return;
+    if(!lastLookup||lastLookup.bankCode!==d.bankCode||lastLookup.accountNumber!==d.accountNumber){relOut.textContent='Look up this account first, so you release exactly what you just saw.';return;}
+    if(!lastLookup.held){relOut.textContent='Nothing to release, this account is already free.';return;}
+    const a=await ask({title:'Release this bank account?',text:'Held by seller '+short(lastLookup.uid)+'. The next withdrawal request to this account will be able to claim it fresh. Only do this after confirming with the real owner (e.g. through their support ticket) that it is genuinely theirs.',
+      field:{placeholder:'Why? (support ticket number or reason)',min:4},ok:'Release'});
+    if(!a)return;
     try{
-      const j=await call('/api/admin/payout-destination-owners/release',d);
+      const j=await call('/api/admin/payout-destination-owners/release',{...d,expectedUid:lastLookup.uid,note:a.value});
+      lastLookup=null;
       relOut.textContent=j.released?('Released - it was held by seller '+short(j.previousUid)+'.'):'Nothing was holding this account, it is already free.';
-    }catch(e){ relOut.textContent='Failed: '+e.message; }
+    }catch(e){ lastLookup=null; relOut.textContent='Failed: '+e.message+' - look it up again before retrying.'; }
   }},'Release');
   const releaseCard=el('div',{class:'card'},el('h2',null,'Release a blocked bank account'),
     el('div',{class:'k'},'If a seller says their own bank account is "already registered to another seller," look it up first, confirm with the real owner that the account is genuinely theirs, then release it so they can withdraw to it again.'),

@@ -5066,14 +5066,33 @@ app.get('/api/admin/payout-destination-owners/lookup', adminReadLimit, adminAuth
 app.post('/api/admin/payout-destination-owners/release', adminLimit, adminAuth, adminAudit, async (req, res) => {
   const accountNumber = String(req.body.accountNumber || '').trim();
   const bankCode = String(req.body.bankCode || '').trim();
+  // expectedUid is the uid the admin SAW on their last lookup, not just whatever is in the box - a
+  // plain get()-then-delete() here raced two admins releasing the same account at nearly the same
+  // time: the first admin's delete could land AFTER a seller's new, legitimate claim had already been
+  // written in between, silently wiping out that brand-new claim instead of the stale one the admin
+  // actually looked at. Requiring the admin's own last-seen uid and checking it again inside the same
+  // transaction that deletes closes that window - a release now only ever removes the exact claim the
+  // admin confirmed, never whatever happens to be there by the time the request lands. Found evaluating
+  // a second AI's review of this same release tool.
+  const expectedUid = String(req.body.expectedUid || '').trim();
   if (!/^\d{10}$/.test(accountNumber) || !/^\d{3,6}$/.test(bankCode)) return fail(res, 400, 'bad bank details');
+  if (!expectedUid) return fail(res, 400, 'Look up the current holder first, then release.');
   const ref = db.doc(`payout_destination_owners/${bankCode}_${accountNumber}`);
-  const snap = await ref.get();
-  if (!snap.exists) return res.json({ ok: true, released: false });
-  const previousUid = snap.data().uid;
-  await ref.delete();
+  let previousUid = null, mismatch = false;
+  try {
+    await db.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      if (!snap.exists) return;                       // nothing to release - previousUid stays null
+      previousUid = snap.data().uid;
+      if (previousUid !== expectedUid) { mismatch = true; return; }   // changed since the admin looked it up - do NOT delete
+      tx.delete(ref);
+    });
+  } catch (e) { return fail(res, 500, 'Could not release this account right now, please try again.'); }
+  if (mismatch) return fail(res, 409, `This account is now held by a different seller than when you looked it up. Please look it up again before releasing.`);
+  if (!previousUid) return res.json({ ok: true, released: false });
+  const reason = clip(req.body.note, 200);
   db.collection('admin_logs').add({ uid: req.uid, method: 'RELEASE_PAYOUT_ACCOUNT', path: '/api/admin/payout-destination-owners/release',
-    orderId: null, target: previousUid, note: clip(`released ${bankCode} ${accountNumber}, was held by ${previousUid}`, 300), at: nowMs(), ip: req.ip || null })
+    orderId: null, target: previousUid, note: clip(`released ${bankCode} ${accountNumber}, was held by ${previousUid}.` + (reason ? ' Reason: ' + reason : ''), 300), at: nowMs(), ip: req.ip || null })
     .catch((e) => console.warn('admin_logs release-payout-account', e.message));
   res.json({ ok: true, released: true, previousUid });
 });
