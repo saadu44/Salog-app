@@ -264,12 +264,6 @@ app.use((req, res, next) => {
   next();
 });
 
-// salogapp.com (marketing site + legal pages) is this same Render service on a second custom
-// domain, not a separate deploy - so this one app also serves functions/public/ (index.html,
-// privacy.html, terms.html, style.css, assets/). A real file there wins; anything else (every
-// /api/... route, /p/:id, /privacy, /health, ...) falls through unchanged to the routes below.
-app.use(express.static(require('path').join(__dirname, 'public')));
-
 // Express 4 does not catch errors thrown inside async handlers: one Firestore hiccup used to crash
 // the whole server (and could strand a payout half-way). Wrap every async handler automatically.
 for (const m of ['get', 'post']) {
