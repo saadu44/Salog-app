@@ -622,8 +622,35 @@ let pfilter='PROCESSING';
 async function viewPayouts(){
   const chips=el('div',{class:'chips'},...[['PROCESSING','Processing'],['PAID','Paid'],['FAILED','Failed'],['REVERSED','Reversed'],['ALL','All']]
     .map(([k,l])=>el('button',{class:k===pfilter?'on':'',onclick:()=>{pfilter=k;viewPayouts();}},l)));
+  const relBank=el('input',{placeholder:'Bank code, e.g. 058'});
+  const relAcct=el('input',{placeholder:'10-digit account number'});
+  const relOut=el('div',{class:'k',style:'margin-top:6px'});
+  const readBankAcct=()=>{
+    const bankCode=relBank.value.trim(), accountNumber=relAcct.value.trim();
+    if(!/^\d{3,6}$/.test(bankCode)||!/^\d{10}$/.test(accountNumber)){relOut.textContent='Enter a valid bank code and a 10-digit account number.';return null;}
+    return {bankCode,accountNumber};
+  };
+  const lookBtn=el('button',{class:'ghost',onclick:async()=>{
+    const d=readBankAcct(); if(!d)return;
+    try{
+      const j=await get('/api/admin/payout-destination-owners/lookup?bankCode='+encodeURIComponent(d.bankCode)+'&accountNumber='+encodeURIComponent(d.accountNumber));
+      relOut.textContent=j.held?('Currently held by seller '+short(j.uid)+' · since '+ago(j.firstSeenAt)+'.'):'Free - no one has claimed this account yet.';
+    }catch(e){ relOut.textContent='Failed: '+e.message; }
+  }},'Look up');
+  const relBtn=el('button',{class:'pri',onclick:async()=>{
+    const d=readBankAcct(); if(!d)return;
+    if(!await ask({title:'Release this bank account?',text:'The next withdrawal request to this account will be able to claim it fresh. Only do this after confirming with the real owner (e.g. through their support ticket) that it is genuinely theirs.',ok:'Release'}))return;
+    try{
+      const j=await call('/api/admin/payout-destination-owners/release',d);
+      relOut.textContent=j.released?('Released - it was held by seller '+short(j.previousUid)+'.'):'Nothing was holding this account, it is already free.';
+    }catch(e){ relOut.textContent='Failed: '+e.message; }
+  }},'Release');
+  const releaseCard=el('div',{class:'card'},el('h2',null,'Release a blocked bank account'),
+    el('div',{class:'k'},'If a seller says their own bank account is "already registered to another seller," look it up first, confirm with the real owner that the account is genuinely theirs, then release it so they can withdraw to it again.'),
+    el('div',{class:'field-grid'},el('div',null,el('label',{class:'f'},'Bank code'),relBank),el('div',null,el('label',{class:'f'},'Account number'),relAcct)),
+    el('div',{class:'row'},lookBtn,relBtn),relOut);
   const list=el('div',null,el('div',{class:'empty'},'Loading…'));
-  box().replaceChildren(chips,list);
+  box().replaceChildren(releaseCard,chips,list);
   try{
     const j=await get('/api/admin/payouts?f='+pfilter);
     const total=j.payouts.reduce((s,p)=>s+(p.netNgn||0),0);

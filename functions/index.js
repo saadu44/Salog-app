@@ -4065,27 +4065,14 @@ app.post('/api/payouts/instant-transfer', strictLimit, blockDuringMaintenance, a
   // (bankCode, accountNumber) owns it; a different uid trying that same pair later is held rather than
   // silently allowed. Two people genuinely sharing one family/joint account is a real possibility, so
   // this asks them to go through support once rather than quietly letting payouts stack up unnoticed.
+  // The check-and-claim itself happens INSIDE the balance-debit transaction below, not here - claiming a
+  // destination used to be its own separate, free-standing transaction with no balance check anywhere
+  // near it, so anyone could permanently "claim" a stranger's real bank account from a brand-new, always-
+  // empty wallet: the claim went through long before the later, separate transaction ever discovered
+  // there was no money to withdraw, and nothing ever undid it afterwards. Bundling the claim into the
+  // same atomic transaction as the balance check means a request that was never going to be paid can
+  // never walk away owning someone else's account. Found evaluating a second AI's security review.
   const ownerRef = db.doc(`payout_destination_owners/${bankCode}_${accountNumber}`);
-  // Checking whether this account is already owned, and claiming it if not, has to happen as one
-  // atomic step. A plain get() then set() left a window: two concurrent FIRST withdrawals to the
-  // same (bankCode, accountNumber) could both read "not yet owned" before either claim was written,
-  // so both would pass the check above and both proceed - exactly the fraud-ring scenario this is
-  // meant to stop, just delayed by a race instead of prevented. A transaction forces one of the two
-  // to retry and see the other's claim already there. Found evaluating a second AI's security review.
-  let ownerConflictUid = null;
-  try {
-    await db.runTransaction(async (tx) => {
-      const ownerSnap = await tx.get(ownerRef);
-      if (ownerSnap.exists && ownerSnap.data().uid !== req.uid) { ownerConflictUid = ownerSnap.data().uid; return; }
-      if (!ownerSnap.exists) tx.set(ownerRef, { uid: req.uid, bankCode, accountNumber, firstSeenAt: nowMs() });
-    });
-  } catch (e) { return fail(res, 500, 'Could not verify this bank account right now, please try again.'); }
-  if (ownerConflictUid) {
-    db.collection('admin_logs').add({ uid: req.uid, method: 'SHARED_PAYOUT_ACCOUNT', path: '/api/payouts/instant-transfer', orderId: null,
-      target: ownerConflictUid, note: clip(`blocked: this account already withdraws to ${bankName || bankCode} ${accountNumber}, already owned by ${ownerConflictUid}`, 300), at: nowMs(), ip: req.ip || null })
-      .catch((e) => console.warn('admin_logs shared-payout-account', e.message));
-    return fail(res, 403, 'This bank account is already registered to another Salog seller. For your safety, please contact Salog support to withdraw to it.');
-  }
 
   // A bank account never used before must wait a while before it can receive money. Accounts this seller already
   // withdrew to (before this rule existed) are known and not held.
@@ -4112,6 +4099,13 @@ app.post('/api/payouts/instant-transfer', strictLimit, blockDuringMaintenance, a
   try {
     await db.runTransaction(async (tx) => {
       const wRef = db.doc(`vendor_wallets/${req.uid}`);
+      // Whether this destination already belongs to someone else is settled first, before any balance
+      // check - see the comment above this function for why the claim itself waits until the very end
+      // of this same transaction, once every check below has actually passed.
+      const ownerSnap = await tx.get(ownerRef);
+      if (ownerSnap.exists && ownerSnap.data().uid !== req.uid) {
+        const sharedErr = new Error('SHARED_ACCOUNT'); sharedErr.conflictUid = ownerSnap.data().uid; throw sharedErr;
+      }
       const w = (await tx.get(wRef)).data();
       if (!w || Math.round((w.availableBalance || 0) * 100) < Math.round(amount * 100)) throw new Error('insufficient balance');
       // Daily limits are checked INSIDE the transaction, so parallel requests cannot bypass them.
@@ -4135,8 +4129,18 @@ app.post('/api/payouts/instant-transfer', strictLimit, blockDuringMaintenance, a
         payoutCount: cnt + 1, payoutTotal: Math.round((tot + amount) * 100) / 100, lastPayoutAt: nowMs(), lastPayoutFingerprint: fingerprint, updatedAt: nowMs() });
       tx.set(payoutRef, { id: payoutId, vendorId: req.uid, sellerId: req.uid, sellerName, amountNgn: amount, feeNgn, netNgn,
         status: 'PROCESSING', bankName, bankCode, accountNumber, accountName, requestedAt: nowMs() });
+      // Claimed last, only once every check above has actually passed.
+      if (!ownerSnap.exists) tx.set(ownerRef, { uid: req.uid, bankCode, accountNumber, firstSeenAt: nowMs() });
     });
-  } catch (e) { return fail(res, 400, e.message); }
+  } catch (e) {
+    if (e.message === 'SHARED_ACCOUNT' && e.conflictUid) {
+      db.collection('admin_logs').add({ uid: req.uid, method: 'SHARED_PAYOUT_ACCOUNT', path: '/api/payouts/instant-transfer', orderId: null,
+        target: e.conflictUid, note: clip(`blocked: this account already withdraws to ${bankName || bankCode} ${accountNumber}, already owned by ${e.conflictUid}`, 300), at: nowMs(), ip: req.ip || null })
+        .catch((err) => console.warn('admin_logs shared-payout-account', err.message));
+      return fail(res, 403, 'This bank account is already registered to another Salog seller. For your safety, please contact Salog support to withdraw to it.');
+    }
+    return fail(res, 400, e.message);
+  }
 
   const rec = await paystack('POST', '/transferrecipient', {
     type: 'nuban', name: accountName, account_number: accountNumber, bank_code: bankCode, currency: 'NGN' });
@@ -5042,6 +5046,36 @@ app.get('/api/admin/payouts', adminReadLimit, adminAuth, async (req, res) => {
       requestedAt: p.requestedAt || 0, adminNote: p.adminNote || '',
     })) });
   } catch (e) { console.error('admin payouts', e.message); fail(res, 500, 'failed'); }
+});
+
+// A seller blocked from withdrawing to their own real bank account (because someone else's withdrawal
+// attempt claimed that (bankCode, accountNumber) pair first - see payout_destination_owners above) is
+// told to "contact Salog support" - this and the release route below are the other half of that promise:
+// the tools support actually needs to check a claim and then release it, once they have confirmed who
+// really owns the account (outside this tool - e.g. via the seller's own support ticket). Neither route
+// moves any money; releasing only lets the NEXT withdrawal attempt to this (bankCode, accountNumber)
+// claim it fresh, exactly as if no one had ever withdrawn to it before.
+app.get('/api/admin/payout-destination-owners/lookup', adminReadLimit, adminAuth, async (req, res) => {
+  const accountNumber = String(req.query.accountNumber || '').trim();
+  const bankCode = String(req.query.bankCode || '').trim();
+  if (!/^\d{10}$/.test(accountNumber) || !/^\d{3,6}$/.test(bankCode)) return fail(res, 400, 'bad bank details');
+  const snap = await db.doc(`payout_destination_owners/${bankCode}_${accountNumber}`).get();
+  res.json({ ok: true, held: snap.exists, uid: snap.exists ? snap.data().uid : null, firstSeenAt: snap.exists ? snap.data().firstSeenAt : null });
+});
+
+app.post('/api/admin/payout-destination-owners/release', adminLimit, adminAuth, adminAudit, async (req, res) => {
+  const accountNumber = String(req.body.accountNumber || '').trim();
+  const bankCode = String(req.body.bankCode || '').trim();
+  if (!/^\d{10}$/.test(accountNumber) || !/^\d{3,6}$/.test(bankCode)) return fail(res, 400, 'bad bank details');
+  const ref = db.doc(`payout_destination_owners/${bankCode}_${accountNumber}`);
+  const snap = await ref.get();
+  if (!snap.exists) return res.json({ ok: true, released: false });
+  const previousUid = snap.data().uid;
+  await ref.delete();
+  db.collection('admin_logs').add({ uid: req.uid, method: 'RELEASE_PAYOUT_ACCOUNT', path: '/api/admin/payout-destination-owners/release',
+    orderId: null, target: previousUid, note: clip(`released ${bankCode} ${accountNumber}, was held by ${previousUid}`, 300), at: nowMs(), ip: req.ip || null })
+    .catch((e) => console.warn('admin_logs release-payout-account', e.message));
+  res.json({ ok: true, released: true, previousUid });
 });
 
 app.get('/api/admin/reports', adminReadLimit, adminAuth, async (req, res) => {
