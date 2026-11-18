@@ -5077,6 +5077,11 @@ app.post('/api/admin/payout-destination-owners/release', adminLimit, adminAuth, 
   const expectedUid = String(req.body.expectedUid || '').trim();
   if (!/^\d{10}$/.test(accountNumber) || !/^\d{3,6}$/.test(bankCode)) return fail(res, 400, 'bad bank details');
   if (!expectedUid) return fail(res, 400, 'Look up the current holder first, then release.');
+  // admin.html already requires a reason before it will even send this request, but that is only a UI
+  // courtesy - a direct API call skips it completely. The one real enforcement point is here, checked
+  // before anything is touched. Found evaluating a second AI's review of this same release tool.
+  const reason = clip(req.body.note, 200);
+  if (reason.length < 4) return fail(res, 400, 'A reason or support ticket reference is required (at least 4 characters).');
   const ref = db.doc(`payout_destination_owners/${bankCode}_${accountNumber}`);
   let previousUid = null, mismatch = false;
   try {
@@ -5090,9 +5095,12 @@ app.post('/api/admin/payout-destination-owners/release', adminLimit, adminAuth, 
   } catch (e) { return fail(res, 500, 'Could not release this account right now, please try again.'); }
   if (mismatch) return fail(res, 409, `This account is now held by a different seller than when you looked it up. Please look it up again before releasing.`);
   if (!previousUid) return res.json({ ok: true, released: false });
-  const reason = clip(req.body.note, 200);
+  // The account number itself never sits in a log line as plain text - masked the same way the
+  // Payouts list already masks it for an admin to read (bank CODE is a public routing number, not
+  // sensitive, so it stays as-is).
+  const masked = '••••' + accountNumber.slice(-4);
   db.collection('admin_logs').add({ uid: req.uid, method: 'RELEASE_PAYOUT_ACCOUNT', path: '/api/admin/payout-destination-owners/release',
-    orderId: null, target: previousUid, note: clip(`released ${bankCode} ${accountNumber}, was held by ${previousUid}.` + (reason ? ' Reason: ' + reason : ''), 300), at: nowMs(), ip: req.ip || null })
+    orderId: null, target: previousUid, note: clip(`released ${bankCode} ${masked}, was held by ${previousUid}. Reason: ${reason}`, 300), at: nowMs(), ip: req.ip || null })
     .catch((e) => console.warn('admin_logs release-payout-account', e.message));
   res.json({ ok: true, released: true, previousUid });
 });
