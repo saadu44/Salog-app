@@ -3532,7 +3532,12 @@ function shareLandingPage({ title, description, images, displayImages, intentPat
     : !multi
       ? `<img class="img" src="${shown[0]}" alt="${t}">`
       : `<div class="imgwrap"><div class="gallery" id="g">${shown.map((u) => `<img class="slide" src="${u}" alt="${t}">`).join('')}</div><div class="count" id="c">1 / ${shown.length}</div></div>`;
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8">
+  // A plain HTML comment naming the exact commit this server is running - not shown to anyone,
+  // but lets "View Page Source" (or a fresh fetch) settle, with certainty, whether a change has
+  // actually reached this live page yet or Render's own deploy is still catching up - rather than
+  // guessing from how the page looks.
+  const buildTag = process.env.RENDER_GIT_COMMIT ? process.env.RENDER_GIT_COMMIT.slice(0, 8) : 'dev';
+  return `<!doctype html><!-- salog-share-build:${buildTag} --><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#6C4EF2">
 <title>${t} · Salog</title>
@@ -3598,7 +3603,12 @@ ${storeBtn}
 // error) still looks like part of Salog instead of a bare, unstyled error string.
 function shareMissingPage(message) {
   const m = escHtml(message);
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8">
+  // A plain HTML comment naming the exact commit this server is running - not shown to anyone,
+  // but lets "View Page Source" (or a fresh fetch) settle, with certainty, whether a change has
+  // actually reached this live page yet or Render's own deploy is still catching up - rather than
+  // guessing from how the page looks.
+  const buildTag = process.env.RENDER_GIT_COMMIT ? process.env.RENDER_GIT_COMMIT.slice(0, 8) : 'dev';
+  return `<!doctype html><!-- salog-share-build:${buildTag} --><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#6C4EF2">
 <title>Not available · Salog</title>
@@ -3639,7 +3649,10 @@ app.get('/p/:id', shareLimit, async (req, res) => {
     const images = allMediaUrls(p.imageUrlsJson);
     const displayImages = images.length ? images : allStoredDataPhotos(p.imageUrlsJson);
     const priceNgn = Number(p.priceNgn) || 0;
-    res.set('Cache-Control', 'public, max-age=120');
+    // This page reflects live data (price, stock, every current photo) - never let a shared cache
+    // (a CDN in front of this domain, or the visitor's own browser) serve an old copy of it to
+    // anyone after a photo or price changes.
+    res.set('Cache-Control', 'no-store');
     res.send(shareLandingPage({
       title,
       description: `${fmtNgn(priceNgn)} · ${clip(p.category, 40) || 'Salog'}`,
@@ -3669,7 +3682,10 @@ app.get('/pg/:id', shareLimit, async (req, res) => {
     if (!pg || pg.isHidden === true) return res.status(404).send(shareMissingPage('This page is no longer available on Salog.'));
     const links = await getLinks();
     const pageUrl = `${req.protocol}://${req.get('host')}/pg/${req.params.id}`;
-    res.set('Cache-Control', 'public, max-age=120');
+    // This page reflects live data (price, stock, every current photo) - never let a shared cache
+    // (a CDN in front of this domain, or the visitor's own browser) serve an old copy of it to
+    // anyone after a photo or price changes.
+    res.set('Cache-Control', 'no-store');
     // A page has one cover photo, not a multi-photo gallery - single-element arrays here just
     // adapt to shareLandingPage's shared shape, with no gallery/swipe behaviour for pages.
     const pgImage = firstMediaUrl(pg.coverUrl || pg.avatarUrl);
