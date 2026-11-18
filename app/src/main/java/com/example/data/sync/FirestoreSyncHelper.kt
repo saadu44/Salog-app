@@ -1183,6 +1183,15 @@ fun DocumentSnapshot.toProduct(): Product? {
             description = getString("description") ?: "",
             priceNgn = price,
             stock = getLong("stock")?.toInt() ?: 1,
+            // Missing here meant this always fell back to the Product() default of true on every
+            // sync - Firestore stayed correct, but Room's REPLACE-on-conflict upsert (insertProducts,
+            // called below and from the bulk fetch further down) overwrote the previously-correct
+            // local row the moment a paused product round-tripped through this listener, so it could
+            // silently reappear as "for sale" in buyer-facing Room queries (Daos.kt's isActive = 1
+            // filters) even though Firestore and the seller's own toggle still said paused. The
+            // backend independently re-checks isActive at checkout (functions/index.js), so this was
+            // never a money-safety issue - just the seller's pause looking like it didn't take.
+            isActive = getBoolean("isActive") ?: true,
             variantsJson = getString("variantsJson") ?: "",
             imageUrlsJson = getString("imageUrlsJson") ?: "",
             sellerId = getString("sellerId") ?: "",
