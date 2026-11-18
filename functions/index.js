@@ -3467,12 +3467,21 @@ const jsonLdScript = (obj) => `<script type="application/ld+json">${JSON.stringi
 // A small inline SVG so a product/page with no photo still shows a clean placeholder instead of an
 // empty box - it's drawn, never fetched, so it can never itself end up broken.
 const SHARE_IMG_PLACEHOLDER = `<svg viewBox="0 0 24 24" width="40" height="40" fill="none" stroke="#B7AEDE" stroke-width="1.5"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.5"/><path d="M21 15l-5-5-7 7"/></svg>`;
+// When a listing has 2+ photos, Base64ImageHelper.formatMediaUrls (the Kotlin app) saves them as
+// a real JSON array via org.json - which writes every "/" in each URL as "\/". A single photo is
+// stored bare with no JSON wrapping at all (same file, formatMediaUrls' size==1 branch), so this
+// never touches it - which is exactly why this only ever broke multi-photo listings. Confirmed
+// directly against a real 3-photo product's stored data: "https:\/\/pub-....r2.dev\/images\/...".
+// "\/" and "/" mean exactly the same character in JSON, so undoing this escaping first is always
+// safe and never changes a well-formed value's meaning.
+function unescapeJsonSlashes(raw) { return String(raw || '').replace(/\\\//g, '/'); }
+
 // Every real https:// URL stored in a product/page's media field, in order, de-duplicated - a
 // blind scan for the URL pattern works correctly no matter how multiple entries are wrapped (a
 // JSON array, "|||"-joined, plain comma-separated, or even malformed/truncated JSON), since a URL
 // never needs an internal comma, quote or bracket of its own.
 const MEDIA_URL_RE = /https?:\/\/[^\s",\[\]]+/g;
-function allMediaUrls(raw) { return Array.from(new Set(String(raw || '').match(MEDIA_URL_RE) || [])); }
+function allMediaUrls(raw) { return Array.from(new Set(unescapeJsonSlashes(raw).match(MEDIA_URL_RE) || [])); }
 // First real URL inside a JSON/plain string of media links - good enough for a single moderation
 // preview (admin) or a single representative photo (checkout).
 function firstMediaUrl(raw) { return allMediaUrls(raw)[0] || ''; }
@@ -3493,7 +3502,7 @@ function firstMediaUrl(raw) { return allMediaUrls(raw)[0] || ''; }
 // already uses: JSON array first, then the "|||" multi-photo delimiter, then a single bare data:
 // URL - so a legacy photo here is split exactly the way the app itself already splits it.
 function allStoredDataPhotos(raw) {
-  const s = String(raw || '').trim();
+  const s = unescapeJsonSlashes(raw).trim();
   if (!s) return [];
   if (s.startsWith('[') && s.endsWith(']')) {
     try {
@@ -3699,24 +3708,6 @@ app.get('/pg/:id', shareLimit, async (req, res) => {
       storeUrl: links.playStoreUrl, pageUrl,
     }));
   } catch (e) { console.error('share page', e.message); res.status(500).send(shareMissingPage('Something went wrong loading this page. Please try again.')); }
-});
-
-// TEMPORARY diagnostic route - not linked from anywhere, gated by a one-time random token,
-// and meant to be removed again as soon as it has answered the current "why does this
-// product's share page show no photo gallery" question. Shows exactly what is stored in
-// a product's imageUrlsJson field, as plain text, with nothing decoded or reformatted.
-app.get('/debug/raw-product/:id', async (req, res) => {
-  if (req.query.t !== '59297bbe11578054a03942f88362e740572b95bc8fa2eb95') return res.status(404).send('Not found');
-  try {
-    const snap = await db.doc(`products/${req.params.id}`).get();
-    if (!snap.exists) return res.status(404).type('text/plain').send('product not found');
-    const p = snap.data();
-    res.type('text/plain').send(JSON.stringify({
-      imageUrlsJsonType: typeof p.imageUrlsJson,
-      imageUrlsJsonLength: p.imageUrlsJson == null ? null : String(p.imageUrlsJson).length,
-      imageUrlsJsonRaw: p.imageUrlsJson,
-    }, null, 2));
-  } catch (e) { res.status(500).type('text/plain').send(String(e && e.message || e)); }
 });
 
 // Public (no login): the app reads the current fee so it can show the buyer the exact total.
