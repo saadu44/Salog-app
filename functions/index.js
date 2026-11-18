@@ -3710,6 +3710,128 @@ app.get('/pg/:id', shareLimit, async (req, res) => {
   } catch (e) { console.error('share page', e.message); res.status(500).send(shareMissingPage('Something went wrong loading this page. Please try again.')); }
 });
 
+// A public, crawlable catalog of active products - the one thing a sitemap alone can't give a
+// search engine: ordinary links a crawler (or a person in a plain browser, not the app) can just
+// follow on its own. Each card links to that product's own /p/:id share page, which already has
+// the real preview and the "open in app" step - this page's only job is to be a legible, linkable
+// front door to all of them, so Google has a path to every listing, not just the ones someone
+// happens to share directly.
+const BROWSE_PAGE_SIZE = 24;
+// Pure HTML builder (no req/res/db) so this is as directly testable as shareLandingPage above -
+// everything it needs (which products, what page, whether there's a next one) is passed in.
+function browsePageHtml({ items, page, hasNext, pageUrl, storeUrl }) {
+  const cardsHtml = items.map((p) => {
+    const img = firstMediaUrl(p.imageUrlsJson) || firstStoredDataPhoto(p.imageUrlsJson);
+    const thumb = img ? `<img src="${escHtml(img)}" alt="${escHtml(clip(p.title, 80) || 'Product')}" loading="lazy">` : `<div class="ph">${SHARE_IMG_PLACEHOLDER}</div>`;
+    return `<a class="card" href="/p/${encodeURIComponent(p.id)}">${thumb}<div class="ci"><p class="ct">${escHtml(clip(p.title, 80) || 'Salog product')}</p><p class="cp">${escHtml(fmtNgn(Number(p.priceNgn) || 0))}</p></div></a>`;
+  }).join('');
+  const pagerHtml = `<div class="pager">${page > 1 ? `<a href="/browse${page - 1 > 1 ? `?page=${page - 1}` : ''}">&larr; Newer</a>` : ''}${hasNext ? `<a href="/browse?page=${page + 1}">Older &rarr;</a>` : ''}</div>`;
+  const storeBtn = storeUrl ? `<a class="appbtn" href="${escHtml(storeUrl)}">Get the Salog app</a>` : '';
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#6C4EF2">
+<title>Shop on Salog</title>
+<meta name="description" content="Browse products for sale on Salog right now.">
+<link rel="canonical" href="${escHtml(pageUrl)}">
+<meta property="og:type" content="website"><meta property="og:site_name" content="Salog">
+<meta property="og:title" content="Shop on Salog"><meta property="og:url" content="${escHtml(pageUrl)}">
+<style>
+body{margin:0;background:#F6F5FB;font-family:-apple-system,Roboto,'Segoe UI',sans-serif;color:#17132B}
+.brand{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:14px 18px;font-weight:800;color:#6C4EF2;background:#fff;border-bottom:1px solid #EFEDF7;position:sticky;top:0}
+.appbtn{font-size:13px;font-weight:700;color:#fff;background:#6C4EF2;padding:8px 14px;border-radius:999px;text-decoration:none;white-space:nowrap}
+.wrap{max-width:980px;margin:0 auto;padding-bottom:32px}
+.hd{padding:20px 18px 4px}
+.hd h1{font-size:20px;margin:0 0 4px}
+.hd p{margin:0;color:#6B6480;font-size:14px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px;padding:14px 18px}
+.card{display:block;background:#fff;border-radius:14px;overflow:hidden;text-decoration:none;color:inherit;border:1px solid #EFEDF7}
+.card img{width:100%;aspect-ratio:1/1;object-fit:cover;display:block;background:#F0EEFA}
+.ph{width:100%;aspect-ratio:1/1;display:flex;align-items:center;justify-content:center;background:#F0EEFA}
+.ci{padding:10px 12px}
+.ct{font-size:13px;font-weight:600;margin:0 0 4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cp{font-size:14px;font-weight:800;color:#6C4EF2;margin:0}
+.pager{display:flex;justify-content:center;gap:10px;padding:18px}
+.pager a{padding:8px 16px;border-radius:999px;background:#fff;border:1px solid #E3DFF5;color:#6C4EF2;text-decoration:none;font-weight:700;font-size:14px}
+.empty{padding:60px 20px;text-align:center;color:#6B6480}
+</style></head><body>
+<div class="brand"><span>Salog</span>${storeBtn}</div>
+<div class="wrap">
+<div class="hd"><h1>Shop on Salog</h1><p>Products for sale right now, straight from the app.</p></div>
+${items.length ? `<div class="grid">${cardsHtml}</div>` : `<div class="empty">No products to show right now.</div>`}
+${pagerHtml}
+</div>
+</body></html>`;
+}
+
+app.get('/browse', shareLimit, async (req, res) => {
+  try {
+    const page = Math.max(1, Math.min(400, parseInt(req.query.page, 10) || 1));
+    const links = await getLinks();
+    const base = `${req.protocol}://${req.get('host')}`;
+    const pageUrl = `${base}/browse${page > 1 ? `?page=${page}` : ''}`;
+    // Firestore has no clean way to query "isActive is not exactly false, including documents
+    // where the field is simply absent" in one where() clause, so this reads a little past one
+    // page and filters in memory with the exact same rule the /p/:id route itself already uses -
+    // a product that shows up here is always one that will actually open correctly.
+    const snap = await db.collection('products').orderBy('createdAt', 'desc').offset((page - 1) * BROWSE_PAGE_SIZE).limit(BROWSE_PAGE_SIZE + 25).get();
+    const items = snap.docs.map((d) => ({ ...d.data(), id: d.id })).filter((p) => p.isActive !== false).slice(0, BROWSE_PAGE_SIZE);
+    const hasNext = items.length === BROWSE_PAGE_SIZE;
+    res.set('Cache-Control', 'public, max-age=120');
+    res.type('html').send(browsePageHtml({ items, page, hasNext, pageUrl, storeUrl: links.playStoreUrl }));
+  } catch (e) { console.error('browse', e.message); res.status(500).type('text/plain').send('Something went wrong loading this page. Please try again.'); }
+});
+
+// Tells a search engine (Google etc.) which pages on this domain it may crawl, and where to find
+// the full list of them (sitemap.xml below). Everything under /api/ is either login-gated or a
+// machine-to-machine endpoint (webhooks, uploads), never a page meant to be indexed; /admin is the
+// store's own private dashboard - both are explicitly kept out, same as a "no public entrance"
+// sign, even though nothing short of the real admin login would let a crawler do anything there.
+app.get('/robots.txt', shareLimit, (req, res) => {
+  const base = `${req.protocol}://${req.get('host')}`;
+  res.set('Cache-Control', 'public, max-age=3600');
+  res.type('text/plain').send(`User-agent: *\nAllow: /p/\nAllow: /pg/\nAllow: /browse\nAllow: /privacy\nAllow: /delete-account\nDisallow: /api/\nDisallow: /admin\n\nSitemap: ${base}/sitemap.xml\n`);
+});
+
+// The map handed to search engines so they can find every current listing on their own, with no
+// need for anyone to have shared a link first. /browse (page 1) is enough as a standalone entry -
+// a crawler reaches every later page just by following that page's own "Older" link, the same way
+// a person would.
+// Pure XML builder (no req/res/db), same reasoning as browsePageHtml above.
+function sitemapXml(urls) {
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.map((u) => `  <url>\n    <loc>${escHtml(u.loc)}</loc>\n${u.lastmod ? `    <lastmod>${u.lastmod}</lastmod>\n` : ''}    <changefreq>${u.changefreq}</changefreq>\n    <priority>${u.priority}</priority>\n  </url>`).join('\n')}\n</urlset>\n`;
+}
+
+app.get('/sitemap.xml', shareLimit, async (req, res) => {
+  try {
+    const base = `${req.protocol}://${req.get('host')}`;
+    const iso = (ms) => (ms ? new Date(ms).toISOString() : undefined);
+    const urls = [
+      { loc: `${base}/browse`, changefreq: 'hourly', priority: '0.8' },
+      { loc: `${base}/privacy`, changefreq: 'monthly', priority: '0.3' },
+      { loc: `${base}/delete-account`, changefreq: 'monthly', priority: '0.3' },
+    ];
+    // Capped well under the sitemap protocol's own 50,000-URL limit, newest first, so a growing
+    // catalog degrades gracefully (freshest listings stay included) rather than the file simply
+    // failing once the store outgrows this number.
+    const [productsSnap, pagesSnap] = await Promise.all([
+      db.collection('products').orderBy('createdAt', 'desc').limit(5000).get(),
+      db.collection('pages').orderBy('createdAt', 'desc').limit(2000).get(),
+    ]);
+    productsSnap.docs.forEach((d) => {
+      const p = d.data();
+      if (p.isActive === false) return;
+      urls.push({ loc: `${base}/p/${d.id}`, lastmod: iso(p.createdAt), changefreq: 'daily', priority: '0.6' });
+    });
+    pagesSnap.docs.forEach((d) => {
+      const pg = d.data();
+      if (pg.isHidden === true) return;
+      urls.push({ loc: `${base}/pg/${d.id}`, lastmod: iso(pg.createdAt), changefreq: 'weekly', priority: '0.5' });
+    });
+    res.set('Cache-Control', 'public, max-age=3600');
+    res.type('application/xml').send(sitemapXml(urls));
+  } catch (e) { console.error('sitemap', e.message); res.status(500).type('text/plain').send('Could not build the sitemap right now.'); }
+});
+
 // Public (no login): the app reads the current fee so it can show the buyer the exact total.
 app.get('/api/config', async (req, res) => {
   try {
