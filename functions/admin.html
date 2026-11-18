@@ -613,27 +613,59 @@ function viewOrders(){
   loadList();
 }
 
+// A pure decision, no DOM involved: Release may only be enabled when the lookup currently held is for
+// the EXACT bank+account still sitting in the fields, and that lookup actually found a holder to
+// release. Kept as its own top-level function (not a closure) so it can be tested on its own, the same
+// way every other security-relevant decision in this panel has been tested since the destination-claim
+// bug was found - do not inline this back into viewPayouts().
+function releaseButtonEnabled(lookup,current){
+  if(!lookup||!current)return false;
+  if(lookup.bankCode!==current.bankCode||lookup.accountNumber!==current.accountNumber)return false;
+  return lookup.held===true;
+}
+
 // ---------- Payouts (withdrawal requests) ----------
 // A payout is debited from the seller's wallet the moment it is requested, before the bank transfer is
 // confirmed - if Paystack never settles it (most often its "Confirm transfers before sending" dashboard
 // setting silently asking for an OTP nobody will ever type), the automatic reconciler gives up and the money
 // is simply stuck with no further sign of it anywhere except this screen's adminNote.
 let pfilter='PROCESSING';
+// The bank name list rarely changes and is already cached a full day on the server - this just avoids
+// re-fetching it every time an admin switches a filter chip within the same visit. A failed fetch clears
+// the cached promise so the next call retries instead of staying stuck on a failure.
+let banksListPromise=null;
+function getBanksOnce(){
+  if(!banksListPromise)banksListPromise=get('/api/admin/banks').then(j=>j.banks||[]).catch(e=>{banksListPromise=null;throw e;});
+  return banksListPromise;
+}
 async function viewPayouts(){
   const chips=el('div',{class:'chips'},...[['PROCESSING','Processing'],['PAID','Paid'],['FAILED','Failed'],['REVERSED','Reversed'],['ALL','All']]
     .map(([k,l])=>el('button',{class:k===pfilter?'on':'',onclick:()=>{pfilter=k;viewPayouts();}},l)));
-  const relBank=el('input',{placeholder:'Bank code, e.g. 058'});
+  let banksByName=new Map();
+  const bankListId='bankListOptions_'+Math.random().toString(36).slice(2);
+  const bankInput=el('input',{placeholder:'Type a bank name…'});
+  bankInput.setAttribute('list',bankListId);     // input.list is read-only as a property - must use setAttribute
+  const bankOptions=el('datalist',{id:bankListId});
   const relAcct=el('input',{placeholder:'10-digit account number'});
   const relOut=el('div',{class:'k',style:'margin-top:6px'});
   // Release must act on the exact claim an admin just looked at, never on whatever happens to be
   // there by the time they click Release - so a lookup result is kept here and Release refuses to run
-  // without one matching the fields currently typed. Any edit to either field invalidates it.
+  // without one matching the fields currently typed. Any edit to either field invalidates it, and the
+  // button itself is kept genuinely disabled whenever it would not be honoured (see releaseButtonEnabled),
+  // not just refused after the fact inside the click handler.
   let lastLookup=null;
-  relBank.oninput=relAcct.oninput=()=>{lastLookup=null;};
+  const resolveCurrent=()=>{
+    const bank=banksByName.get(bankInput.value.trim());
+    const accountNumber=relAcct.value.trim();
+    if(!bank||!/^\d{10}$/.test(accountNumber))return null;
+    return {bankCode:bank.code,accountNumber};
+  };
+  const syncRelease=()=>{ relBtn.disabled=!releaseButtonEnabled(lastLookup,resolveCurrent()); };
+  bankInput.oninput=relAcct.oninput=()=>{lastLookup=null;syncRelease();};
   const readBankAcct=()=>{
-    const bankCode=relBank.value.trim(), accountNumber=relAcct.value.trim();
-    if(!/^\d{3,6}$/.test(bankCode)||!/^\d{10}$/.test(accountNumber)){relOut.textContent='Enter a valid bank code and a 10-digit account number.';return null;}
-    return {bankCode,accountNumber};
+    const d=resolveCurrent();
+    if(!d)relOut.textContent='Select a bank from the list and enter a 10-digit account number.';
+    return d;
   };
   const lookBtn=el('button',{class:'ghost',onclick:async()=>{
     const d=readBankAcct(); if(!d)return;
@@ -642,6 +674,7 @@ async function viewPayouts(){
       lastLookup={...d,held:j.held,uid:j.uid||null};
       relOut.textContent=j.held?('Currently held by seller '+short(j.uid)+' · since '+ago(j.firstSeenAt)+'.'):'Free - no one has claimed this account yet.';
     }catch(e){ lastLookup=null; relOut.textContent='Failed: '+e.message; }
+    syncRelease();
   }},'Look up');
   const relBtn=el('button',{class:'pri',onclick:async()=>{
     const d=readBankAcct(); if(!d)return;
@@ -655,13 +688,19 @@ async function viewPayouts(){
       lastLookup=null;
       relOut.textContent=j.released?('Released - it was held by seller '+short(j.previousUid)+'.'):'Nothing was holding this account, it is already free.';
     }catch(e){ lastLookup=null; relOut.textContent='Failed: '+e.message+' - look it up again before retrying.'; }
+    syncRelease();
   }},'Release');
+  syncRelease();
   const releaseCard=el('div',{class:'card'},el('h2',null,'Release a blocked bank account'),
     el('div',{class:'k'},'If a seller says their own bank account is "already registered to another seller," look it up first, confirm with the real owner that the account is genuinely theirs, then release it so they can withdraw to it again.'),
-    el('div',{class:'field-grid'},el('div',null,el('label',{class:'f'},'Bank code'),relBank),el('div',null,el('label',{class:'f'},'Account number'),relAcct)),
+    el('div',{class:'field-grid'},el('div',null,el('label',{class:'f'},'Bank'),bankInput,bankOptions),el('div',null,el('label',{class:'f'},'Account number'),relAcct)),
     el('div',{class:'row'},lookBtn,relBtn),relOut);
   const list=el('div',null,el('div',{class:'empty'},'Loading…'));
   box().replaceChildren(releaseCard,chips,list);
+  getBanksOnce().then(banks=>{
+    banksByName=new Map(banks.map(b=>[b.name,b]));
+    bankOptions.replaceChildren(...banks.map(b=>el('option',{value:b.name})));
+  }).catch(()=>{ relOut.textContent='Could not load the bank list. Try again.'; });
   try{
     const j=await get('/api/admin/payouts?f='+pfilter);
     const total=j.payouts.reduce((s,p)=>s+(p.netNgn||0),0);

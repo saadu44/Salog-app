@@ -168,6 +168,42 @@ async function paystack(method, path, body) {
   }
 }
 
+// ---------------------------------------------------------------
+// BANK LIST: lets the admin panel offer a searchable bank-NAME dropdown instead of making an admin
+// type a numeric bank code from memory - Paystack is the source of truth for which codes are real, and
+// an admin typing the wrong code for the right-sounding bank would silently look up (or release) the
+// wrong account. Nigerian bank codes essentially never change, so this is cached for a full day.
+// ---------------------------------------------------------------
+let banksCache = { at: 0, list: [] };
+async function getBanksList(force = false) {
+  if (!force && banksCache.list.length && Date.now() - banksCache.at < 24 * 60 * 60_000) return banksCache.list;
+  try {
+    const all = [];
+    let next = null;
+    for (let page = 0; page < 10; page++) {   // safety cap - Paystack's Nigeria list has never needed more than 2-3 pages
+      const qs = `country=nigeria&use_cursor=true&perPage=100` + (next ? `&next=${encodeURIComponent(next)}` : '');
+      const r = await paystack('GET', `/bank?${qs}`);
+      if (!r.ok) break;
+      const data = Array.isArray(r.json.data) ? r.json.data : [];
+      all.push(...data);
+      next = (r.json.meta && r.json.meta.next) || null;
+      if (!next) break;
+    }
+    if (all.length) {
+      const seen = new Set();
+      const list = [];
+      for (const b of all) {
+        if (!b || !b.code || !b.name || b.active === false || seen.has(b.code)) continue;
+        seen.add(b.code);
+        list.push({ name: b.name, code: b.code });
+      }
+      list.sort((a, b) => a.name.localeCompare(b.name));
+      if (list.length) banksCache = { at: Date.now(), list };
+    }
+  } catch (e) { console.warn('bank list fetch failed, using last known list:', e.message); }
+  return banksCache.list;
+}
+
 // Order timeline entry (read by FirestoreSyncHelper.fetchOrderTimelineDirectlyFromFirestore).
 function timelineEntry(tx, orderId, o) {
   const id = crypto.randomUUID();
@@ -5046,6 +5082,14 @@ app.get('/api/admin/payouts', adminReadLimit, adminAuth, async (req, res) => {
       requestedAt: p.requestedAt || 0, adminNote: p.adminNote || '',
     })) });
   } catch (e) { console.error('admin payouts', e.message); fail(res, 500, 'failed'); }
+});
+
+// Feeds the admin panel's searchable bank-name dropdown for the lookup/release tool below - read-only
+// reference data (no money, no PII), so like the payouts list itself this only needs adminAuth, no
+// adminAudit trail.
+app.get('/api/admin/banks', adminReadLimit, adminAuth, async (req, res) => {
+  const list = await getBanksList();
+  res.json({ ok: true, banks: list });
 });
 
 // A seller blocked from withdrawing to their own real bank account (because someone else's withdrawal
