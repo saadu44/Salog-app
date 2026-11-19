@@ -1,0 +1,95 @@
+'use strict';
+// A Firestore-like in-memory mock with REAL optimistic-concurrency transaction semantics, used by every
+// suite in test/mocked/. This is explicitly NOT a real Firestore connection -- see test/integration/
+// README.md for what that distinction means and why none exist yet.
+//
+// Every document a transaction attempt reads is version-stamped at read time, from ONE consistent
+// snapshot taken at that attempt's first read (never a fresh live value per individual get() --
+// Firestore transactions are isolated from uncommitted concurrent writes for their whole duration, not
+// just at the instant of each read). If any document that attempt read was modified by another
+// transaction's successful commit before this attempt's own commit, the whole callback is discarded and
+// re-run with a fresh snapshot -- this mirrors Firestore's own documented behaviour: a transaction's
+// write operations only complete if none of the documents it read changed during its execution, and the
+// client library automatically retries a transaction that fails due to data contention.
+// Source: https://firebase.google.com/docs/firestore/transaction-data-contention
+//
+// db.onRead can be set by a test to observe/pause a specific read (after its snapshot value is fixed,
+// before it is returned) to force a genuine, deterministic interleaving between two "concurrent"
+// transactions, instead of hoping Node's own scheduler happens to cooperate.
+function makeMockFirestore(initial) {
+  const store = new Map(Object.entries(initial || {}));
+  const versions = new Map();
+  for (const k of store.keys()) versions.set(k, 0);
+
+  function applyPatch(current, patch) {
+    const out = Object.assign({}, current);
+    for (const k in patch) {
+      const v = patch[k];
+      out[k] = (v && typeof v === 'object' && '__increment' in v) ? ((current && current[k]) || 0) + v.__increment : v;
+    }
+    return out;
+  }
+
+  function doc(p) {
+    return {
+      __path: p,
+      get: async () => ({ exists: store.has(p), data: () => store.get(p) }),
+      set: async (data, opts) => { store.set(p, (opts && opts.merge) ? applyPatch(store.get(p), data) : data); versions.set(p, (versions.get(p) || 0) + 1); },
+      update: async (patch) => { store.set(p, applyPatch(store.get(p), patch)); versions.set(p, (versions.get(p) || 0) + 1); },
+      delete: async () => { store.delete(p); versions.set(p, (versions.get(p) || 0) + 1); },
+    };
+  }
+
+  function collection(name) {
+    const chain = { where: () => chain, limit: () => chain, orderBy: () => chain, select: () => chain, get: async () => ({ empty: true, docs: [] }) };
+    return Object.assign({ add: async (data) => { store.set(name + '/_log_' + Math.random().toString(36).slice(2), data); return {}; } }, chain);
+  }
+
+  let onReadHook = null;
+
+  async function runTransaction(fn, attempt = 0) {
+    let snapshot = null;
+    const readPaths = new Set();
+    const staged = [];
+    const tx = {
+      get: async (ref) => {
+        if (!snapshot) snapshot = { versions: new Map(versions), data: new Map(store) };
+        readPaths.add(ref.__path);
+        const result = { exists: snapshot.data.has(ref.__path), data: () => snapshot.data.get(ref.__path) };
+        if (onReadHook) await onReadHook(ref.__path, attempt, result);
+        return result;
+      },
+      set: (ref, data, opts) => staged.push({ type: 'set', ref, data, opts }),
+      update: (ref, patch) => staged.push({ type: 'update', ref, patch }),
+      delete: (ref) => staged.push({ type: 'delete', ref }),
+    };
+    const result = await fn(tx);   // a throw here means `staged` below never runs -- nothing commits, exactly like a real aborted transaction
+    for (const p of readPaths) {
+      if ((versions.get(p) || 0) !== (snapshot.versions.get(p) || 0)) {
+        if (attempt >= 10) throw new Error('transaction conflict - too many retries');
+        return runTransaction(fn, attempt + 1);   // real Firestore: automatic retry, with a fresh snapshot
+      }
+    }
+    for (const w of staged) {
+      if (w.type === 'set') store.set(w.ref.__path, (w.opts && w.opts.merge) ? applyPatch(store.get(w.ref.__path), w.data) : w.data);
+      else if (w.type === 'update') store.set(w.ref.__path, applyPatch(store.get(w.ref.__path), w.patch));
+      else if (w.type === 'delete') store.delete(w.ref.__path);
+      versions.set(w.ref.__path, (versions.get(w.ref.__path) || 0) + 1);
+    }
+    return result;
+  }
+
+  const dbObj = { doc, collection, runTransaction, _store: store };
+  Object.defineProperty(dbObj, 'onRead', { get: () => onReadHook, set: (v) => { onReadHook = v; } });
+  return dbObj;
+}
+
+// Convenience for assertions on db.collection(name).add(...) calls (e.g. admin_logs): returns every
+// logged document's data for that collection, in insertion order.
+function collectionEntries(db, name) {
+  const out = [];
+  for (const [k, v] of db._store.entries()) if (k.startsWith(name + '/_log_')) out.push(v);
+  return out;
+}
+
+module.exports = { makeMockFirestore, collectionEntries };

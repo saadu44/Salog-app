@@ -2,7 +2,8 @@
   "name": "salog-escrow-server",
   "description": "Salog Paystack escrow, payout and dispute server (deploy on Render)",
   "scripts": {
-    "start": "node index.js"
+    "start": "node index.js",
+    "test": "node --test test/mocked/*.test.js"
   },
   "engines": {
     "node": ">=22.0.0"
