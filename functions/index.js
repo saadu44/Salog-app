@@ -629,6 +629,16 @@ async function onChargeSuccess(data) {
   }
 }
 
+// One withdrawal INTENT (same seller, same bank destination, same amount - see payout_intents in
+// /api/payouts/instant-transfer below) must only ever tie up one Paystack transfer. The lock is
+// released the instant the real outcome is known - in the SAME transaction that settles it, never on
+// a timer - so a genuinely new withdrawal with the same bank+amount is free to proceed the moment the
+// previous one is actually done, while one that is still truly in flight stays locked for exactly as
+// long as that takes, however long that is. Both call sites below (this function, which reads a STORED
+// payout_requests doc, and the instant-transfer route, which reads the live request body) must derive
+// the exact same key from the same four facts, so this is the one shared place that defines it.
+const payoutIntentKey = (uid, bankCode, accountNumber, amountNgn) => `${uid}_${bankCode}_${accountNumber}_${Math.round(amountNgn * 100)}`;
+
 async function onTransferDone(data, success, eventName = '') {
   const payoutRef = db.doc(`payout_requests/${data.reference}`);
   // Reset on every attempt - runTransaction can retry its callback on contention, and only the
@@ -639,22 +649,26 @@ async function onTransferDone(data, success, eventName = '') {
     const snap = await tx.get(payoutRef);
     if (!snap.exists) return;
     const p = snap.data();
+    const intentRef = db.doc(`payout_intents/${payoutIntentKey(p.vendorId, p.bankCode, p.accountNumber, p.amountNgn)}`);
     // Bank sent the money back AFTER we showed "PAID": Paystack returns it to our balance, so the seller gets it back once.
     if (!success && p.status === 'PAID' && eventName === 'transfer.reversed') {
       tx.update(payoutRef, { status: 'REVERSED', processedAt: nowMs(), adminNote: 'Transfer reversed by the bank; balance restored' });
       tx.set(db.doc(`vendor_wallets/${p.vendorId}`),
         { availableBalance: FieldValue.increment(p.amountNgn), updatedAt: nowMs() }, { merge: true });
+      tx.delete(intentRef);
       outcome = { kind: 'reversed', vendorId: p.vendorId, amountNgn: p.amountNgn };
       return;
     }
     if (p.status !== 'PROCESSING') return;           // idempotent: reverse only once
     if (success) {
       tx.update(payoutRef, { status: 'PAID', processedAt: nowMs(), adminNote: 'Paid automatically via Paystack' });
+      tx.delete(intentRef);
       outcome = { kind: 'paid', vendorId: p.vendorId, amountNgn: p.amountNgn, netNgn: p.netNgn };
     } else {
       tx.update(payoutRef, { status: 'FAILED', processedAt: nowMs(), adminNote: 'Transfer failed; balance restored' });
       tx.set(db.doc(`vendor_wallets/${p.vendorId}`),
         { availableBalance: FieldValue.increment(p.amountNgn), updatedAt: nowMs() }, { merge: true });
+      tx.delete(intentRef);
       outcome = { kind: 'failed', vendorId: p.vendorId, amountNgn: p.amountNgn };
     }
   });
@@ -667,6 +681,33 @@ async function onTransferDone(data, success, eventName = '') {
   } else if (outcome && (outcome.kind === 'failed' || outcome.kind === 'reversed')) {
     notifyUser(outcome.vendorId, { title: 'Withdrawal did not go through', body: `${naira0(outcome.amountNgn)} could not be sent to your bank. It has been returned to your Salog wallet balance.`, extra: { type: 'payout' } });
   }
+}
+
+// A retry of a withdrawal already claimed by an existing payout_requests record (see payout_intents in
+// /api/payouts/instant-transfer) never gets to create a second transfer - it only ever asks Paystack
+// what has really happened so far, and settles through this SAME onTransferDone() used by the webhook
+// and the reconciler, so a retry can resolve a little earlier than the background jobs would have, but
+// can never itself send a transfer. An unclear answer from Paystack (network error, not found yet,
+// 5xx) is left exactly as it is - never a reason to send another one; the webhook and reconcilePayouts()
+// remain the only two places that ever settle a PROCESSING payout besides this one read-only check.
+async function reuseExistingPayout(existingPayoutId) {
+  const ref = db.doc(`payout_requests/${existingPayoutId}`);
+  const snap = await ref.get();
+  let p = snap.exists ? snap.data() : null;
+  if (p && p.status === 'PROCESSING') {
+    try {
+      const v = await paystack('GET', `/transfer/verify/${encodeURIComponent(existingPayoutId)}`);
+      if (v.ok && v.json && v.json.data) {
+        const st = v.json.data.status;
+        if (st === 'success') await onTransferDone({ reference: existingPayoutId }, true);
+        else if (st === 'failed' || st === 'reversed') await onTransferDone({ reference: existingPayoutId }, false, 'transfer.' + st);
+        // any other status (still processing/pending at Paystack) - nothing to settle yet
+      }
+    } catch (e) { console.warn('reuseExistingPayout verify', existingPayoutId, e.message); }
+    const fresh = await ref.get();
+    if (fresh.exists) p = fresh.data();
+  }
+  return p || { status: 'PROCESSING' };
 }
 
 async function refundOneOrder(oRef, success) {
@@ -4132,8 +4173,23 @@ app.post('/api/payouts/instant-transfer', strictLimit, blockDuringMaintenance, a
 
   const payoutId = 'po_' + crypto.randomBytes(12).toString('hex');     // lowercase, valid Paystack reference
   const payoutRef = db.doc(`payout_requests/${payoutId}`);
+  // Persistent, durable idempotency: this exact withdrawal INTENT (this seller, this bank destination,
+  // this amount) gets ONE lock document, claimed atomically inside the very same transaction as the
+  // balance debit below. The Paystack transfer calls happen AFTER this transaction, outside it, so if
+  // the CLIENT's own connection drops/times out waiting for those (slow network, backgrounded app,
+  // app/server restart) and it retries, this transaction sees the lock already held and reuses the
+  // EXISTING payout record and Paystack reference instead of minting a new payoutId and sending a
+  // second real transfer. Unlike the old wallet-level fingerprint this replaces, the lock has no time
+  // limit and is not kept in server memory at all (it lives in Firestore, alongside everything else
+  // here) - it is released exactly once, by onTransferDone, the instant the real outcome is known,
+  // never by a clock running out while the original attempt could still genuinely be in flight.
+  // Found by a security review of the previous 2-minute fingerprint check.
+  const intentRef = db.doc(`payout_intents/${payoutIntentKey(req.uid, bankCode, accountNumber, amount)}`);
+  let reuseExistingPayoutId = null;
   try {
     await db.runTransaction(async (tx) => {
+      const intentSnap = await tx.get(intentRef);
+      if (intentSnap.exists) { reuseExistingPayoutId = intentSnap.data().payoutId; return; }   // handled after the transaction, below
       const wRef = db.doc(`vendor_wallets/${req.uid}`);
       // Whether this destination already belongs to someone else is settled first, before any balance
       // check - see the comment above this function for why the claim itself waits until the very end
@@ -4147,24 +4203,16 @@ app.post('/api/payouts/instant-transfer', strictLimit, blockDuringMaintenance, a
       // Daily limits are checked INSIDE the transaction, so parallel requests cannot bypass them.
       const day = new Date().toISOString().slice(0, 10);
       if (w.lastPayoutAt && nowMs() - w.lastPayoutAt < 15_000) throw new Error('Please wait a few seconds before another withdrawal.');   // a double tap cannot send twice
-      // The Paystack transfer calls below happen AFTER this transaction, outside it. If the CLIENT's own
-      // connection drops/times out waiting for those (slow network, backgrounded app) and it retries, a
-      // fresh payoutId here would send a SECOND real bank transfer for the same intent - the 15s check
-      // above is too short to catch a retry that comes after a slower timeout. Found by a security audit.
-      // A matching bank+amount within the last 2 minutes is almost certainly that same retried intent, not
-      // a genuinely new withdrawal, so it is held rather than sent again.
-      const fingerprint = bankCode + ':' + accountNumber + ':' + amount;
-      if (w.lastPayoutFingerprint === fingerprint && w.lastPayoutAt && nowMs() - w.lastPayoutAt < 2 * MIN)
-        throw new Error('This looks like the same withdrawal you just made. If it failed, please check your payout history before trying again in a couple of minutes.');
       const sameDay = w.payoutDay === day;
       const cnt = sameDay ? (w.payoutCount || 0) : 0;
       const tot = sameDay ? (w.payoutTotal || 0) : 0;
       if (cnt >= cfg.maxPayoutsPerDay) throw new Error('Daily withdrawal limit reached');
       if (tot + amount > cfg.maxPayoutNgnPerDay) throw new Error('Daily withdrawal amount limit reached');
       tx.update(wRef, { availableBalance: FieldValue.increment(-amount), payoutDay: day,
-        payoutCount: cnt + 1, payoutTotal: Math.round((tot + amount) * 100) / 100, lastPayoutAt: nowMs(), lastPayoutFingerprint: fingerprint, updatedAt: nowMs() });
+        payoutCount: cnt + 1, payoutTotal: Math.round((tot + amount) * 100) / 100, lastPayoutAt: nowMs(), updatedAt: nowMs() });
       tx.set(payoutRef, { id: payoutId, vendorId: req.uid, sellerId: req.uid, sellerName, amountNgn: amount, feeNgn, netNgn,
         status: 'PROCESSING', bankName, bankCode, accountNumber, accountName, requestedAt: nowMs() });
+      tx.set(intentRef, { payoutId, vendorId: req.uid, createdAt: nowMs() });
       // Claimed last, only once every check above has actually passed.
       if (!ownerSnap.exists) tx.set(ownerRef, { uid: req.uid, bankCode, accountNumber, firstSeenAt: nowMs() });
     });
@@ -4176,6 +4224,15 @@ app.post('/api/payouts/instant-transfer', strictLimit, blockDuringMaintenance, a
       return fail(res, 403, 'This bank account is already registered to another Salog seller. For your safety, please contact Salog support to withdraw to it.');
     }
     return fail(res, 400, e.message);
+  }
+
+  // This exact withdrawal was already claimed by an earlier attempt (a retry after a timeout, a lost
+  // response, or an app/server restart) - never send a second transfer for it. Ask Paystack what has
+  // really happened so far and report the honest current state of the ORIGINAL record; only the first
+  // attempt that ever wins the lock above gets to call Paystack's transfer endpoint at all.
+  if (reuseExistingPayoutId) {
+    const p = await reuseExistingPayout(reuseExistingPayoutId);
+    return res.json({ ok: true, payoutId: reuseExistingPayoutId, status: p.status || 'PROCESSING', feeNgn: p.feeNgn, netNgn: p.netNgn, reused: true });
   }
 
   const rec = await paystack('POST', '/transferrecipient', {
