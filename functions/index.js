@@ -737,8 +737,34 @@ async function onRefund(data, success) {
 // ---------------------------------------------------------------
 app.use(express.json({ limit: '50kb' }));
 // Many phone users share ONE public address (mobile networks), so a per-address limit alone would block honest people.
-// The wide limit below is per address (stops floods); every named limiter after it counts per signed-in person (per token), else per address.
-const userKey = (req) => { const a = req.get('authorization'); return a ? 'u:' + crypto.createHash('sha1').update(a).digest('hex').slice(0, 24) : 'ip:' + req.ip; };
+// The wide limit below is per address (stops floods); every named limiter after it counts per signed-in person, else per address.
+// Pulls the Firebase UID straight out of a JWT's own payload, WITHOUT verifying its signature - used
+// only to pick a stable per-person rate-limit bucket in userKey below, never to authorize anything.
+// The real identity check is still auth()'s own getAuth().verifyIdToken(token, true) a few lines down,
+// which every route goes through regardless of what key the limiter below picked, so nothing here is
+// ever trusted on its own. Before this, userKey hashed the whole raw Authorization header, which
+// changes completely on every token refresh (hourly, or on demand) - so a real signed-in person's own
+// rate-limit budget quietly reset itself far more often than the limiter's name implied. A forged or
+// garbage Authorization value could already get a fresh, unlimited rate-limit bucket on every single
+// request before this fix (a different garbage string in, a different hash out) and still can after it
+// (a different garbage "JWT" in, nothing parses out, same fallback as before) - that was and remains
+// bounded only by the wide per-address limiter just below; what changes here is solely that a GENUINE,
+// still-valid token for the same person now keys to the same bucket every time instead of a new one
+// per refresh. Found by a security audit.
+function uidFromToken(token) {
+  try {
+    const payload = String(token).split('.')[1];
+    const claims = JSON.parse(Buffer.from(payload.replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8'));
+    const uid = claims.user_id || claims.sub;
+    return typeof uid === 'string' && uid ? uid : null;
+  } catch (e) { return null; }
+}
+const userKey = (req) => {
+  const a = req.get('authorization');
+  if (!a) return 'ip:' + req.ip;
+  const uid = uidFromToken(a.replace(/^Bearer\s+/i, ''));
+  return 'u:' + crypto.createHash('sha1').update(uid || a).digest('hex').slice(0, 24);
+};
 app.use('/api', rateLimit({ windowMs: 60_000, limit: dynLimit(300), standardHeaders: true, legacyHeaders: false }));
 const strictLimit = rateLimit({ windowMs: 60_000, limit: dynLimit(10), standardHeaders: true, legacyHeaders: false, keyGenerator: userKey });
 
