@@ -2,17 +2,19 @@
 // REAL executed adversarial test for the payout IDEMPOTENCY fix in functions/index.js: a single
 // withdrawal intent (same seller, same bank destination, same amount) must tie up at most one real
 // Paystack transfer, however many times the client retries it - a slow network, a timeout, an app
-// restart or a SERVER restart must all land on the exact same payout record and the exact same Paystack
-// reference, never a fresh one. Extracted byte-for-byte from the CURRENT functions/index.js (see
-// ../support/payoutModule.js) against an in-memory Firestore mock that models REAL optimistic-
-// concurrency transactions (per-document versions, commit-time conflict detection, automatic retry of
-// the whole transaction callback on conflict - see ../support/mockFirestore.js and
-// test/integration/README.md) - not just a stage-then-apply mock - because the concurrency guarantee
-// this fix depends on cannot be exercised honestly without that.
+// restart or a SERVER restart must all land on the exact same payout record and the exact same
+// Paystack reference, never a fresh one. Extracted byte-for-byte from the CURRENT functions/index.js
+// (see ../support/payoutModule.js) against a Firestore mock that models REAL optimistic-concurrency
+// transactions (per-document versions, commit-time conflict detection, automatic retry of the whole
+// transaction callback on conflict - see ../support/mockFirestore.js) - not just a stage-then-apply
+// mock - because the concurrency guarantee this fix depends on cannot be exercised honestly without
+// that.
 //
-// MOCKED: ../support/mockFirestore.js and ../support/mockPaystack.js, not live services - see
-// test/integration/README.md for what a real-service version of this suite would need and why none
-// exists yet.
+// MOCKED: the Firestore and Paystack mocks in ../support/, not live services. No live Firestore
+// Emulator or live Paystack test account was reachable from the sandbox this suite was written in
+// (outbound access to the registries/SDKs needed to stand one up was blocked by network policy, not by
+// a code issue) - see test/integration/README.md for exactly what that means and how to add a real
+// integration suite later.
 const { describe, it, before } = require('node:test');
 const assert = require('node:assert/strict');
 const { buildPayoutModule } = require('../support/payoutModule');
@@ -25,9 +27,9 @@ const { makeReq, makeRes } = require('../support/httpHarness');
 const intentPath = (uid, bankCode, accountNumber, amountNgn) => `payout_intents/${uid}_${bankCode}_${accountNumber}_${Math.round(amountNgn * 100)}`;
 const reqBody = (overrides) => Object.assign({ amountNgn: 5000, accountNumber: '0123456789', bankCode: '058', bankName: 'GTBank' }, overrides);
 
-// Resolves an already-created, still-PROCESSING payoutId to a terminal state via a CLIENT retry hitting
-// the real route again (one of the three legitimate ways a PROCESSING payout gets settled - the other
-// two, the webhook and the reconciler, are exercised directly via onTransferDone in IDEM-10/11 below).
+// Helper used by IDEM-6: resolves an already-created, still-PROCESSING payoutId to a terminal state via
+// a CLIENT retry hitting the real route again (one of the three legitimate ways a PROCESSING payout
+// gets settled - the other two, the webhook and the reconciler, are exercised directly in IDEM-10/11).
 // Always goes through the real extracted route code, never a hand-rolled shortcut.
 async function reuseViaModule(db, callLog, payoutId, verifyImpl) {
   const mod = buildPayoutModule(db, makeMockPaystack(callLog, { transferOutcome: 'hang', verifyImpl }));
@@ -37,9 +39,9 @@ async function reuseViaModule(db, callLog, payoutId, verifyImpl) {
   return res._body;
 }
 
-describe('/api/payouts/instant-transfer - persistent idempotency lock', () => {
-  describe('IDEM-1 (baseline): nothing broken by the fix', () => {
-    let callLog, db, res;
+describe('/api/payouts/instant-transfer - idempotency lock', () => {
+  describe('IDEM-1 (baseline): a single legitimate withdrawal still succeeds', () => {
+    let res, callLog, db;
     before(async () => {
       callLog = [];
       db = makeMockFirestore({ 'vendor_wallets/seller1': { availableBalance: 100000 } });
@@ -61,8 +63,8 @@ describe('/api/payouts/instant-transfer - persistent idempotency lock', () => {
     });
   });
 
-  describe('IDEM-2 (duplicate request while the original is genuinely still in flight / outcome unknown)', () => {
-    let callLog, db, res1, res2;
+  describe('IDEM-2: a duplicate request while the original transfer\'s outcome is genuinely still unknown', () => {
+    let res1, res2, callLog, db;
     before(async () => {
       callLog = [];
       db = makeMockFirestore({ 'vendor_wallets/seller2': { availableBalance: 100000 } });
@@ -87,12 +89,12 @@ describe('/api/payouts/instant-transfer - persistent idempotency lock', () => {
     });
   });
 
-  describe('IDEM-2b (the EXACT gap reported: a retry that comes back more than 2 minutes later)', () => {
+  describe('IDEM-2b: the EXACT gap reported - a retry arriving more than 2 minutes later, while the outcome is still unknown', () => {
     // Confirmed by running this exact scenario against the pre-fix code from git history, which does
-    // produce two different payoutIds and two /transfer calls - see the PR description / session notes
-    // for that sanity check. The new lock has no time limit at all, so the retry must be reused
-    // identically whether it comes back immediately or, as here, more than two minutes later.
-    let callLog, db, res1, res2;
+    // produce two different payoutIds and two /transfer calls - see the PR description for that
+    // sanity check. The new lock has no time limit at all, so the retry must be reused identically
+    // whether it comes back immediately or, as here, more than two minutes later.
+    let res1, res2, callLog, db;
     before(async () => {
       callLog = [];
       db = makeMockFirestore({ 'vendor_wallets/seller2b': { availableBalance: 100000 } });
@@ -114,8 +116,8 @@ describe('/api/payouts/instant-transfer - persistent idempotency lock', () => {
     });
   });
 
-  describe('IDEM-3 (successful retry): the retry\'s own live verify check finds Paystack actually says success', () => {
-    let callLog, db, res1, res2;
+  describe('IDEM-3: a successful retry - the retry\'s own live verify check finds Paystack actually says success', () => {
+    let res1, res2, callLog, db;
     before(async () => {
       callLog = [];
       db = makeMockFirestore({ 'vendor_wallets/seller3': { availableBalance: 100000 } });
@@ -140,8 +142,12 @@ describe('/api/payouts/instant-transfer - persistent idempotency lock', () => {
     });
   });
 
-  describe('IDEM-4 (retry discovers the original actually failed)', () => {
-    let callLog, db, res1, res2, balanceAfterFirst;
+  describe('IDEM-4: a retry discovers the original actually failed', () => {
+    // IDEM-4 itself needs the wallet balance AS IT STOOD right after the first attempt, before the
+    // retry's refund runs - a snapshot only before() can take, since every it() below only runs once
+    // before() (both the first attempt AND the retry) has already finished. Reading db._store live from
+    // an it() would always see the POST-retry state (IDEM-4c's 100000), never this intermediate one.
+    let res1, res2, callLog, db, balanceAfterFirstAttempt;
     before(async () => {
       callLog = [];
       db = makeMockFirestore({ 'vendor_wallets/seller4': { availableBalance: 100000 } });
@@ -149,12 +155,12 @@ describe('/api/payouts/instant-transfer - persistent idempotency lock', () => {
       const { handler } = buildPayoutModule(db, makeMockPaystack(callLog, { transferOutcome: 'hang', verifyImpl }));
       res1 = makeRes();
       await handler(makeReq('seller4', reqBody()), res1);
-      balanceAfterFirst = db._store.get('vendor_wallets/seller4').availableBalance;
+      balanceAfterFirstAttempt = db._store.get('vendor_wallets/seller4').availableBalance;
       res2 = makeRes();
       await handler(makeReq('seller4', reqBody()), res2);
     });
     it('IDEM-4: after the first (unknown-outcome) attempt the wallet is already debited', () => {
-      assert.strictEqual(balanceAfterFirst, 95000);
+      assert.strictEqual(balanceAfterFirstAttempt, 95000);
     });
     it('IDEM-4b: the retry settles and reports FAILED', () => {
       assert.ok(res2._body.payoutId === res1._body.payoutId && res2._body.status === 'FAILED', JSON.stringify(res2._body));
@@ -167,8 +173,8 @@ describe('/api/payouts/instant-transfer - persistent idempotency lock', () => {
     });
   });
 
-  describe('IDEM-5 (every signal is uncertain - network timeout on the original AND on the retry\'s verify check)', () => {
-    let callLog, db, res1, res2, res3;
+  describe('IDEM-5: every signal is uncertain - network timeout on the original AND on every retry\'s verify check', () => {
+    let res1, res2, res3, callLog, db;
     before(async () => {
       callLog = [];
       db = makeMockFirestore({ 'vendor_wallets/seller5': { availableBalance: 100000 } });
@@ -191,8 +197,13 @@ describe('/api/payouts/instant-transfer - persistent idempotency lock', () => {
     });
   });
 
-  describe('IDEM-6 (a genuinely NEW withdrawal after the previous identical one fully resolved)', () => {
-    let callLog, db, res1, res2, settled, lockReleasedAfterFirstSettled;
+  describe('IDEM-6: a genuinely NEW withdrawal after the previous identical one fully resolved', () => {
+    // IDEM-6a needs to know whether the lock was released right after the FIRST withdrawal settled -
+    // before the second, brand-new withdrawal (same uid+bank+amount, so the SAME lock key) takes the
+    // lock again. Every it() below only runs after before() has finished BOTH withdrawals, so by then
+    // the lock is held again by the second one; only a snapshot taken mid-before(), between the two
+    // calls, can see the moment the first withdrawal's lock was actually released.
+    let res1, res2, settled, callLog, db, lockReleasedAfterSettlement;
     before(async () => {
       callLog = [];
       db = makeMockFirestore({ 'vendor_wallets/seller6': { availableBalance: 100000 } });
@@ -202,20 +213,16 @@ describe('/api/payouts/instant-transfer - persistent idempotency lock', () => {
 
       const verifyImpl = () => ({ ok: true, json: { data: { status: 'success' } } });
       settled = await reuseViaModule(db, callLog, res1._body.payoutId, verifyImpl);   // settle it to PAID, same as a webhook/reconciler would
-      // Captured HERE, before the second (genuinely new) withdrawal below reuses this exact same
-      // uid+bank+account+amount key for its OWN fresh lock - checking db._store after that point would
-      // see the SECOND withdrawal's lock, not tell us anything about whether the first one was released.
-      lockReleasedAfterFirstSettled = !db._store.has(intentPath('seller6', '058', '0123456789', 5000));
+      lockReleasedAfterSettlement = !db._store.has(intentPath('seller6', '058', '0123456789', 5000));
 
       // Push the wallet's own unrelated 15-second double-tap cooldown into the past, so this test only
-      // exercises the idempotency LOCK (already released above), not the separate, unrelated cooldown -
-      // in real use this second withdrawal would simply happen more than 15 seconds later.
+      // exercises the idempotency LOCK (already released above), not the separate, unrelated cooldown.
       db._store.get('vendor_wallets/seller6').lastPayoutAt -= 20_000;
       res2 = makeRes();
       await handler(makeReq('seller6', reqBody()), res2);   // a brand-new withdrawal, same bank+amount, submitted AFTER the first is done
     });
     it('IDEM-6a: the first withdrawal settles to PAID and its lock is released', () => {
-      assert.ok(settled.status === 'PAID' && lockReleasedAfterFirstSettled, JSON.stringify(settled));
+      assert.ok(settled.status === 'PAID' && lockReleasedAfterSettlement, JSON.stringify({ settled, lockReleasedAfterSettlement }));
     });
     it('IDEM-6b: a genuinely new withdrawal with the same bank+amount gets a FRESH payoutId once the previous one is resolved', () => {
       assert.ok(res2._body.payoutId !== res1._body.payoutId && res2._body.reused !== true, JSON.stringify([res1._body, res2._body]));
@@ -225,8 +232,8 @@ describe('/api/payouts/instant-transfer - persistent idempotency lock', () => {
     });
   });
 
-  describe('IDEM-7 (server restart): the first attempt\'s transfer outcome is unknown when the "server" goes down', () => {
-    let callLog, db, res1, res2;
+  describe('IDEM-7: server restart - a fresh module instance (no shared in-process state) must still find and reuse the record', () => {
+    let res1, res2, callLog, db;
     before(async () => {
       callLog = [];
       db = makeMockFirestore({ 'vendor_wallets/seller7': { availableBalance: 100000 } });
@@ -234,9 +241,10 @@ describe('/api/payouts/instant-transfer - persistent idempotency lock', () => {
       res1 = makeRes();
       await moduleA.handler(makeReq('seller7', reqBody()), res1);   // the "server" dies right after this, outcome unknown
 
-      // Simulate the restart: a completely fresh module load (see loadFreshModule), zero shared JS
-      // state, only the arguments handed back in (the persistent db) - exactly what a real restart
-      // would also have.
+      // Simulate the restart: a completely fresh require of the same route code (buildPayoutModule
+      // writes a new temp file and requires it fresh every call), zero shared JS state, only the
+      // arguments handed to it again - exactly what a real restart would also have: the persistent db,
+      // nothing else.
       const moduleB = buildPayoutModule(db, makeMockPaystack(callLog, { transferOutcome: 'hang' }));
       res2 = makeRes();
       await moduleB.handler(makeReq('seller7', reqBody()), res2);
@@ -252,8 +260,11 @@ describe('/api/payouts/instant-transfer - persistent idempotency lock', () => {
     });
   });
 
-  describe('IDEM-8 (a genuine, forced concurrent race - double tap / two devices at almost the same instant)', () => {
-    let callLog, db, resA, resB;
+  describe('IDEM-8: a genuine, forced concurrent race - double tap / two devices at almost the same instant', () => {
+    // Two transactions both read the intent lock as NOT YET existing before either commits. Only one
+    // may actually win; the other's commit-time conflict check must force it to retry and discover the
+    // lock, taking the reuse path - never both creating a payout, never double-debiting the wallet.
+    let resA, resB, callLog, db;
     before(async () => {
       callLog = [];
       db = makeMockFirestore({ 'vendor_wallets/seller8': { availableBalance: 100000 } });
@@ -294,8 +305,10 @@ describe('/api/payouts/instant-transfer - persistent idempotency lock', () => {
     });
   });
 
-  describe('IDEM-9 (double-tap under natural scheduling, no forced instrumentation)', () => {
-    let callLog, db, resA, resB;
+  describe('IDEM-9: double-tap under natural scheduling, no forced instrumentation', () => {
+    // Fire two identical requests via Promise.all and let Node's own interleaving do what it does -
+    // the outcome guarantee must hold either way (fully serial or genuinely interleaved).
+    let resA, resB, callLog, db;
     before(async () => {
       callLog = [];
       db = makeMockFirestore({ 'vendor_wallets/seller9': { availableBalance: 100000 } });
@@ -318,14 +331,15 @@ describe('/api/payouts/instant-transfer - persistent idempotency lock', () => {
     });
   });
 
-  describe('IDEM-10 (duplicate webhook delivery, PAID)', () => {
+  describe('IDEM-10: duplicate webhook delivery, PAID', () => {
     // Paystack retries webhooks on anything but a 200, so the exact same transfer.success event can
     // arrive twice. This calls onTransferDone DIRECTLY, twice - exactly how two webhook deliveries
     // would, never through the client-facing route. The second delivery must be a pure no-op.
     let db, payoutId, processedAt1, processedAt2;
     before(async () => {
+      const callLog = [];
       db = makeMockFirestore({ 'vendor_wallets/seller10': { availableBalance: 100000 } });
-      const { handler, onTransferDone } = buildPayoutModule(db, makeMockPaystack([], { transferOutcome: 'hang' }));
+      const { handler, onTransferDone } = buildPayoutModule(db, makeMockPaystack(callLog, { transferOutcome: 'hang' }));
       const res1 = makeRes();
       await handler(makeReq('seller10', reqBody()), res1);
       payoutId = res1._body.payoutId;
@@ -350,37 +364,39 @@ describe('/api/payouts/instant-transfer - persistent idempotency lock', () => {
     });
   });
 
-  describe('IDEM-11 (duplicate webhook delivery, FAILED)', () => {
-    let db, balanceAfterFirstDelivery, balanceAfterSecondDelivery;
+  describe('IDEM-11: duplicate webhook delivery, FAILED', () => {
+    // The second delivery must not restore the balance a second time.
+    let db, balanceAfterFirstDelivery;
     before(async () => {
+      const callLog = [];
       db = makeMockFirestore({ 'vendor_wallets/seller11': { availableBalance: 100000 } });
-      const { handler, onTransferDone } = buildPayoutModule(db, makeMockPaystack([], { transferOutcome: 'hang' }));
+      const { handler, onTransferDone } = buildPayoutModule(db, makeMockPaystack(callLog, { transferOutcome: 'hang' }));
       const res1 = makeRes();
       await handler(makeReq('seller11', reqBody()), res1);
       const payoutId = res1._body.payoutId;
       await onTransferDone({ reference: payoutId }, false);   // webhook delivery #1: transfer.failed
       balanceAfterFirstDelivery = db._store.get('vendor_wallets/seller11').availableBalance;
       await onTransferDone({ reference: payoutId }, false);   // webhook delivery #2: redelivered (Paystack retries on anything but 200)
-      balanceAfterSecondDelivery = db._store.get('vendor_wallets/seller11').availableBalance;
     });
     it('IDEM-11: first delivery restores the balance', () => {
       assert.strictEqual(balanceAfterFirstDelivery, 100000);
     });
     it('IDEM-11b: a second FAILED delivery does not restore the balance again (still 100000, not 105000)', () => {
-      assert.strictEqual(balanceAfterSecondDelivery, 100000, JSON.stringify(balanceAfterSecondDelivery));
+      assert.strictEqual(db._store.get('vendor_wallets/seller11').availableBalance, 100000, JSON.stringify(db._store.get('vendor_wallets/seller11')));
     });
   });
 
-  describe('IDEM-12 (a definite Paystack verify ANSWER that is neither success nor failed/reversed, e.g. "pending")', () => {
-    // Paystack itself has simply not decided yet. The route must treat this exactly like an uncertain/
-    // unknown outcome: never settle, never send a second transfer, same payoutId, lock stays held. This
-    // exercises the "any other status" branch of reuseExistingPayout() (index.js) that IDEM-2/3/4/5
-    // above never specifically hit, since those only ever returned success/failed/reversed/networkError.
-    let callLog, db, res1, res2;
+  describe('IDEM-12: a definite Paystack verify answer that is neither success nor failed/reversed (e.g. "pending")', () => {
+    // Added in the follow-up verification pass: Paystack itself has simply not decided yet. The route
+    // must treat this exactly like an uncertain/unknown outcome: never settle, never send a second
+    // transfer, same payoutId, lock stays held. Exercises the "any other status" branch of
+    // reuseExistingPayout() that IDEM-2/3/4/5 never specifically hit, since those only ever returned
+    // success/failed/reversed/networkError.
+    let res1, res2, callLog, db;
     before(async () => {
       callLog = [];
       db = makeMockFirestore({ 'vendor_wallets/seller12': { availableBalance: 100000 } });
-      const verifyImpl = () => ({ ok: true, json: { data: { status: 'pending' } } });   // Paystack answered, but has not itself decided yet
+      const verifyImpl = () => ({ ok: true, json: { data: { status: 'pending' } } });
       const { handler } = buildPayoutModule(db, makeMockPaystack(callLog, { transferOutcome: 'hang', verifyImpl }));
       res1 = makeRes();
       await handler(makeReq('seller12', reqBody()), res1);
@@ -398,11 +414,10 @@ describe('/api/payouts/instant-transfer - persistent idempotency lock', () => {
     });
   });
 
-  describe('IDEM-13 (a FAILED VERIFICATION REQUEST that is a definite HTTP error, not a bare network error)', () => {
-    // E.g. a 404 because Paystack has not indexed the reference yet. Must be treated with the same
-    // caution as a network timeout: never guessed as failed, never a reason to refund or retry the
-    // transfer.
-    let callLog, db, res1, res2;
+  describe('IDEM-13: a FAILED VERIFICATION REQUEST that is a definite HTTP error, not a bare network error (e.g. a 404)', () => {
+    // Must be treated with the same caution as a network timeout: never guessed as failed, never a
+    // reason to refund or retry the transfer.
+    let res1, res2, callLog, db;
     before(async () => {
       callLog = [];
       db = makeMockFirestore({ 'vendor_wallets/seller13': { availableBalance: 100000 } });
@@ -424,13 +439,13 @@ describe('/api/payouts/instant-transfer - persistent idempotency lock', () => {
     });
   });
 
-  describe('IDEM-14 (direct, explicit proof for "legitimate identical withdrawals")', () => {
+  describe('IDEM-14: direct, explicit proof for "legitimate identical withdrawals"', () => {
     // After the FIRST withdrawal is fully settled to PAID (via the webhook, not just a retry), a
     // second, genuinely separate withdrawal - same seller, same bank, same account, same amount - must
     // not just get a different payoutId (IDEM-6 already showed that): it must actually cause a REAL
     // second call to Paystack's /transfer endpoint. Counting callLog here (2 real /transfer calls
     // total) is a stronger, more direct assertion than IDEM-6's wallet-balance inference.
-    let callLog, db, res1, res2, firstSettled, lockReleasedAfterFirstSettled;
+    let res1, res2, callLog, db, firstFullyPaid;
     before(async () => {
       callLog = [];
       db = makeMockFirestore({ 'vendor_wallets/seller14': { availableBalance: 200000 } });
@@ -439,17 +454,14 @@ describe('/api/payouts/instant-transfer - persistent idempotency lock', () => {
       res1 = makeRes();
       await handler(makeReq('seller14', reqBody()), res1);
       await onTransferDone({ reference: res1._body.payoutId }, true);   // the webhook settles the FIRST withdrawal to PAID
-      firstSettled = db._store.get(`payout_requests/${res1._body.payoutId}`);
-      // Captured HERE, before the second withdrawal below reuses this exact same uid+bank+account+amount
-      // key for its OWN fresh lock - see the identical note in the IDEM-6 block above.
-      lockReleasedAfterFirstSettled = !db._store.has(intentPath('seller14', '058', '0123456789', 5000));
+      firstFullyPaid = db._store.get(`payout_requests/${res1._body.payoutId}`).status === 'PAID' && !db._store.has(intentPath('seller14', '058', '0123456789', 5000));
 
       db._store.get('vendor_wallets/seller14').lastPayoutAt -= 20_000;   // clear the unrelated 15s double-tap cooldown only - not the idempotency lock, which is already released above
       res2 = makeRes();
       await handler(makeReq('seller14', reqBody()), res2);   // a second, genuinely separate, intentional withdrawal - same bank+amount, submitted after the first is fully done
     });
     it('IDEM-14 setup: the first withdrawal is fully PAID and its lock released', () => {
-      assert.ok(firstSettled.status === 'PAID' && lockReleasedAfterFirstSettled, JSON.stringify(firstSettled));
+      assert.strictEqual(firstFullyPaid, true);
     });
     it('IDEM-14: the second genuine withdrawal gets its OWN fresh payoutId, not the first one reused', () => {
       assert.ok(res2._body.payoutId !== res1._body.payoutId && res2._body.reused !== true, JSON.stringify([res1._body, res2._body]));
