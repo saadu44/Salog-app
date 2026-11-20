@@ -751,11 +751,51 @@ service cloud.firestore {
     }
 
     // ===== REPORTS =====
+    // "postId" is a historical name - the app writes 6 different shapes into it, one per kind of
+    // thing a person can report (see SalogRepository.reportPost/reportChatMessage/reportProduct/
+    // reportPage and GroupService.report, the only 5 call sites that ever write here):
+    //   - a plain post:        postId == the real posts/{id} document id, no "kind" field at all
+    //   - a product listing:   postId == 'product_' + productId, no "kind" field, productId is set
+    //   - a Page:               postId == 'page_' + pageId, no "kind" field, pageId is set
+    //   - a DM message:         kind == 'DM_MESSAGE', chatId is the conversations/{id} document id
+    //   - a Page-chat message:  kind == 'PAGE_CHAT_MESSAGE', chatId is the pageConversations/{id} id
+    //   - group content:        kind in [GROUP_POST, GROUP_MESSAGE, GROUP_COMMENT, GROUP_MEMBER, GROUP], groupId is set
+    // Before this, none of the 6 shapes were checked against anything real - a report could name a
+    // post/product/page/conversation/group that never existed, or set a "kind" nobody ever reads, and
+    // still be accepted and shown in the admin Reports queue as if it were genuine. Found by a security
+    // audit. This checks the TOP-LEVEL target exists (the post, the product, the page, the conversation,
+    // the group) - for a chat message or a specific piece of group content, the exact message/comment/
+    // member inside that container is not separately re-checked here, since nothing in the app ever
+    // reads this collection to look one up by that nested id; the admin page shows the stored
+    // contentPreview/reason and moderates the container (the chat, the group) directly.
+    function reportTargetOk() {
+      let d = request.resource.data;
+      let kind = d.get('kind', '');
+      return
+        (kind == '' && d.get('productId', '') == '' && d.get('pageId', '') == ''
+          && exists(/databases/$(database)/documents/posts/$(d.postId)))
+        ||
+        (kind == '' && d.get('productId', '') != '' && d.postId == 'product_' + d.productId
+          && exists(/databases/$(database)/documents/products/$(d.productId)))
+        ||
+        (kind == '' && d.get('pageId', '') != '' && d.postId == 'page_' + d.pageId
+          && exists(/databases/$(database)/documents/pages/$(d.pageId)))
+        ||
+        (kind == 'DM_MESSAGE' && d.get('chatId', '') != ''
+          && exists(/databases/$(database)/documents/conversations/$(d.chatId)))
+        ||
+        (kind == 'PAGE_CHAT_MESSAGE' && d.get('chatId', '') != ''
+          && exists(/databases/$(database)/documents/pageConversations/$(d.chatId)))
+        ||
+        (kind in ['GROUP_POST', 'GROUP_MESSAGE', 'GROUP_COMMENT', 'GROUP_MEMBER', 'GROUP'] && d.get('groupId', '') != ''
+          && exists(/databases/$(database)/documents/groups/$(d.groupId)));
+    }
     match /reports/{reportId} {
       allow create: if isSignedIn()
         && request.resource.data.reporterId == request.auth.uid
         && request.resource.data.postId is string
-        && reportId == request.resource.data.postId + '_' + request.auth.uid;
+        && reportId == request.resource.data.postId + '_' + request.auth.uid
+        && reportTargetOk();
       allow read, update, delete: if false;
     }
 
