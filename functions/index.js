@@ -915,6 +915,30 @@ async function isBlockedPair(uidA, uidB) {
   const bBlocks = bSnap.exists && Array.isArray(bSnap.data().ids) ? bSnap.data().ids : [];
   return aBlocks.includes(uidB) || bBlocks.includes(uidA);
 }
+// Batch version of isBlockedPair for a whole page of candidate authors at once (For You / tab /
+// videos feeds) - fetches the viewer's OWN block list only ONCE, then each distinct candidate
+// author's block list once each, instead of the 2 reads per author calling isBlockedPair() in a loop
+// would cost (it always re-fetches the viewer's own doc on every call). A security audit found that
+// /api/posts/search filters blocked authors out but the three main Feed endpoints never did, so a
+// blocked person's posts kept showing up everywhere except search. Callers pass a bounded, already-
+// sliced-to-page-size list of candidates (never the full, possibly-hundreds-long feed window) so this
+// never costs more reads than one page of results actually needs.
+async function blockedAuthorsAgainst(uid, authorIds) {
+  const others = [...new Set(authorIds.filter((id) => id && id !== uid))];
+  if (!others.length) return new Set();
+  const [mySnap, ...otherSnaps] = await Promise.all([
+    db.doc(`users/${uid}/private/blocks`).get(),
+    ...others.map((id) => db.doc(`users/${id}/private/blocks`).get()),
+  ]);
+  const myBlocks = new Set(mySnap.exists && Array.isArray(mySnap.data().ids) ? mySnap.data().ids : []);
+  const blocked = new Set();
+  otherSnaps.forEach((snap, i) => {
+    const id = others[i];
+    const theirBlocks = snap.exists && Array.isArray(snap.data().ids) ? snap.data().ids : [];
+    if (myBlocks.has(id) || theirBlocks.includes(uid)) blocked.add(id);
+  });
+  return blocked;
+}
 
 // ---------------------------------------------------------------
 // Negotiated prices
@@ -2107,8 +2131,13 @@ app.get('/api/feed/for-you', feedLimit, auth, async (req, res) => {
       const fol = followed.has(p.authorId) || (p.pageId && followed.has(p.pageId)) ? 22 : 0;   // people and pages I follow come first
       return { id: p.id, authorId: p.authorId, score: Math.round((rel + vel + rec + fol - p.penalty + Math.random() * 8) * 10) / 10 };
     });
+    const picked = pickDiverse(scored, 30, 2, (s) => s.authorId);
+    // Blocking is checked LAST, on just this final small page (never the whole candidate pool) - see
+    // blockedAuthorsAgainst's own comment. A rare request whose top picks include a blocked author's
+    // post simply comes back with slightly fewer than 30 items, same as any other lightly-filtered page.
+    const blocked = await blockedAuthorsAgainst(req.uid, picked.map((s) => s.authorId));
     countMetric({ feedLoads: 1 });
-    res.json({ items: pickDiverse(scored, 30, 2, (s) => s.authorId).map((s) => ({ id: s.id, score: s.score })) });
+    res.json({ items: picked.filter((s) => !blocked.has(s.authorId)).map((s) => ({ id: s.id, score: s.score })) });
   } catch (e) { console.error('feed', e.message); fail(res, 500, 'failed'); }
 });
 // Home tabs other than For You, cut from the latest 400 posts so the phone does not need to have loaded them first.
@@ -2132,6 +2161,10 @@ app.get('/api/feed/tab', feedLimit, auth, async (req, res) => {
       const sc = (p) => (1 + p.likes * 1.5 + p.comments * 2) / Math.pow(Math.max(0, (t - p.ts) / 3600000) + 6, 1.2);
       list = all.filter((p) => (kind === 'tag' ? p.hashtags.includes(k) : p.cat === k)).sort((a, b) => sc(b) - sc(a)).slice(0, 40);
     } else return fail(res, 400, 'bad tab');
+    // See blockedAuthorsAgainst's own comment: checked last, on just this already-sliced-to-page-size
+    // list, never the full up-to-feedWindowPosts candidate pool.
+    const blocked = await blockedAuthorsAgainst(req.uid, list.map((p) => p.authorId));
+    list = list.filter((p) => !blocked.has(p.authorId));
     countMetric({ tabFeedLoads: 1 });
     res.json({ items: list.map((p) => ({ id: p.id, score: p.ts })) });
   } catch (e) { console.error('feed tab', e.message); fail(res, 500, 'failed'); }
@@ -2724,6 +2757,10 @@ app.get('/api/feed/videos', feedLimit, auth, async (req, res) => {
       items = items.concat(pickDiverse(again, 12, following ? 12 : 2, (s) => s.authorId));
       recycled = true;
     }
+    // See blockedAuthorsAgainst's own comment: checked last, on just this already-sliced-to-page-size
+    // list, never the full candidate pool.
+    const blocked = await blockedAuthorsAgainst(req.uid, items.map((s) => s.authorId));
+    items = items.filter((s) => !blocked.has(s.authorId));
     countMetric({ videoFeedLoads: 1 });
     res.json({ items: items.map((s) => ({ id: s.id, score: s.score })), recycled });
   } catch (e) { console.error('feed videos', e.message); fail(res, 500, 'failed'); }
