@@ -6438,8 +6438,15 @@ app.post('/api/account/delete', deleteAccountLimit, auth, async (req, res) => {
     if (!ownedPages.empty) return fail(res, 409, 'You still own a Page. Give it to someone else (Page settings > Transfer ownership) or delete it first, then delete your account.');
 
     // 2. Remove the person's own content (order/payment records are kept for the law and dispute handling).
-    const mine = await db.collection('posts').where('authorId', '==', uid).select('mediaUrlsJson', 'authorId').limit(2000).get();
-    for (const d of mine.docs) { await deleteVideoOfPost(d.data()); await db.recursiveDelete(d.ref); }   // the post, its comments and its files
+    // Paginated the same way deleteWhere() below is, rather than one single .limit(2000) - a prolific
+    // user's posts past 2000 used to be left behind, still public and still naming a now-deleted
+    // author, even though the rest of the account was otherwise fully erased. Found by a security audit.
+    for (;;) {
+      const batch = await db.collection('posts').where('authorId', '==', uid).select('mediaUrlsJson', 'authorId').limit(400).get();
+      if (batch.empty) break;
+      for (const d of batch.docs) { await deleteVideoOfPost(d.data()); await db.recursiveDelete(d.ref); }   // the post, its comments and its files
+      if (batch.size < 400) break;
+    }
     await deleteWhere(db.collection('products').where('sellerId', '==', uid));
     await deleteWhere(db.collection('device_tokens').where('uid', '==', uid));
     await deleteWhere(db.collection('payout_destinations').where('uid', '==', uid));
