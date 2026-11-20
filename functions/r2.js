@@ -19,6 +19,23 @@ function r2Config(env = process.env) {
   return { accountId, accessKeyId, secretAccessKey, bucket, publicUrl };
 }
 
+// A SECOND bucket, on the SAME account/key, that is never given public read access - unlike
+// R2_BUCKET above, nothing at R2_PRIVATE_BUCKET is ever reachable except through a presign() URL
+// we hand out ourselves, on purpose, for a short time. Used for voice messages (see
+// index.js's /api/audio/upload-url and /api/audio/playback-url): a security audit found their old
+// public R2 address stayed fetchable by anyone who ever saw it, forever, with no membership check -
+// a plain public bucket cannot fix that (public is public for every object in it, R2 has no per-key
+// ACL), so this is a second bucket instead. Returns null - exactly like r2Config() returning null
+// when unconfigured - until whoever runs the Cloudflare account creates that bucket and sets
+// R2_PRIVATE_BUCKET on Render; until then, every caller below falls back to today's public-bucket
+// behaviour unchanged (see index.js), so shipping this is not itself a behaviour change.
+function r2PrivateConfig(env = process.env) {
+  const base = r2Config(env);
+  const bucket = (env.R2_PRIVATE_BUCKET || '').trim();
+  if (!base || !bucket) return null;
+  return { accountId: base.accountId, accessKeyId: base.accessKeyId, secretAccessKey: base.secretAccessKey, bucket, publicUrl: null };
+}
+
 // Generic SigV4 query-string presigner (exported separately so it can be checked against AWS's published test vector).
 function sigv4Presign({ host, region, uri, accessKeyId, secretAccessKey, method, expires, headers = {}, now }) {
   const amzDate = now.toISOString().replace(/[:-]|\.\d{3}/g, '');          // 20260101T000000Z
@@ -58,4 +75,4 @@ function presign(cfg, { method, key, expires = 300, headers = {}, now = new Date
   });
 }
 
-module.exports = { r2Config, presign, sigv4Presign };
+module.exports = { r2Config, r2PrivateConfig, presign, sigv4Presign };

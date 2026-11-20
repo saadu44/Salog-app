@@ -193,6 +193,22 @@ fun PageConversationDetailScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val myUid by produceState("") { value = try { repository.getCurrentUserId() } catch (e: CancellationException) { throw e } catch (_: Throwable) { "" } }
+    // See ConversationDetailScreen's own copy of this in ChatScreen.kt for the full explanation -
+    // a voice message's mediaUrl can be a private-bucket key that only resolves to something
+    // playable through the server, which re-checks membership in THIS Page conversation.
+    val resolvedVoiceUrls = remember { mutableStateMapOf<String, String>() }
+    val onPlayVoice: (ChatMessage) -> Unit = { m ->
+        val stored = m.mediaUrl
+        if (!stored.startsWith("r2key:") || resolvedVoiceUrls.containsKey(m.id)) {
+            VoicePlayback.toggle(resolvedVoiceUrls[m.id] ?: stored)
+        } else {
+            scope.launch {
+                val url = repository.getVoicePlaybackUrl(pgConvId, m.id, kind = "pgchat")
+                if (url != null) { resolvedVoiceUrls[m.id] = url; VoicePlayback.toggle(url) }
+                else Toast.makeText(context, "Could not play the voice message.", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
 
     // Same remember-keying as above, and it matters even more here: `text` (the message box's
     // own state) is read further down in this same composable, so every keystroke while typing a
@@ -359,7 +375,9 @@ fun PageConversationDetailScreen(
                         // who actually typed this may take it back - see MessageBubble.canDelete.
                         canDelete = m.senderId.isNotBlank() && m.senderId == myUid,
                         onDelete = { deleteTarget = m },
-                        onReport = { reportTarget = m }
+                        onReport = { reportTarget = m },
+                        resolvedVoiceUrl = { id -> resolvedVoiceUrls[id] },
+                        onPlayVoice = onPlayVoice
                     )
                 }
             }

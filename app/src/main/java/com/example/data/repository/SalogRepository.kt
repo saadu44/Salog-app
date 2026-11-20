@@ -278,6 +278,20 @@ class SalogRepository(context: Context) {
         Result.failure(IllegalStateException("unreachable"))
     }
 
+    /** A voice message's stored address is either an old public one (played directly, unchanged) or
+     *  a bare private-bucket key (see the big comment on /api/audio/upload-url in index.js) that is
+     *  never itself fetchable - this is the only way to turn the second kind into something
+     *  MediaPlayer can actually open: the server re-checks (again, server-side, never trusting this
+     *  call alone) that the signed-in person is really in [conversationId] before handing back a
+     *  short-lived signed URL. Returns null on any failure (network, not a member, message gone) -
+     *  VoiceBubble's tap handler simply does nothing rather than crash on a null. */
+    suspend fun getVoicePlaybackUrl(conversationId: String, messageId: String, kind: String = "dm"): String? {
+        val enc = { s: String -> java.net.URLEncoder.encode(s, "UTF-8") }
+        val path = "/api/audio/playback-url?chatId=${enc(conversationId)}&messageId=${enc(messageId)}&kind=${enc(kind)}"
+        val res = callRenderBackend(path, "GET")
+        return res.getOrNull()?.optString("playbackUrl")?.takeIf { it.isNotBlank() }
+    }
+
     /** Re-proves the signed-in person's password with Firebase itself (the password is never sent to
      *  our own server) right before a sensitive, irreversible action - today only account deletion.
      *  Firebase's reauthenticate() records a fresh auth_time; forcing a token refresh right after

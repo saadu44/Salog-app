@@ -17,7 +17,7 @@ const { getAuth } = require('firebase-admin/auth');
 const { getFirestore, FieldValue, FieldPath } = require('firebase-admin/firestore');
 const { getMessaging } = require('firebase-admin/messaging');
 const rateLimit = require('express-rate-limit');
-const { r2Config, presign } = require('./r2');
+const { r2Config, r2PrivateConfig, presign } = require('./r2');
 const legal = require('./legal');
 const gigl = require('./gigl');
 
@@ -4068,10 +4068,26 @@ app.post('/api/image/upload-url', imageLimit, blockDuringUploadsPaused, auth, as
 });
 
 // VOICE MESSAGES: short AAC recordings (.m4a) for chat. Small, so a tight size limit and a daily cap per person.
+//
+// A security audit found this handed back a PUBLIC R2 address (cfg.publicUrl) - the same unguarded
+// pattern used for photos/videos - with no check that the listener was ever part of the
+// conversation; once sent, that address stayed fetchable by anyone who ever saw it, forever. A
+// public bucket cannot be fixed by "signing" the URL we hand out - R2 serves every object under a
+// public bucket directly, bypassing this server entirely, regardless of what we do here. The real
+// fix needs a SECOND bucket that is never given public access (see r2PrivateConfig() in r2.js) and
+// a new authenticated endpoint that only ever hands out a short-lived presigned GET to someone who
+// is actually in that chat (/api/audio/playback-url, below) - so the key itself, not a fetchable
+// address, is what we hand the phone and what it stores as the message's mediaUrl (prefixed
+// 'r2key:' so the phone - and /api/media/confirm-upload below - can tell old messages' real public
+// URLs apart from new ones' bare keys). Until R2_PRIVATE_BUCKET is configured (a manual step on the
+// Cloudflare/Render side, outside what this server can do for itself) r2PrivateConfig() returns
+// null and this falls straight back to exactly today's public-bucket behaviour - so landing this
+// code is not itself a behaviour change, and voice messages keep working either way.
 const audioLimit = rateLimit({ windowMs: 60_000, limit: dynLimit(20), standardHeaders: true, legacyHeaders: false, keyGenerator: userKey });
 app.post('/api/audio/upload-url', audioLimit, blockDuringUploadsPaused, auth, async (req, res) => {
   try {
-    const cfg = r2Config();
+    const privateCfg = r2PrivateConfig();
+    const cfg = privateCfg || r2Config();
     if (!cfg) return fail(res, 503, 'Voice upload is not available right now');
     const type = String(req.body.contentType || '').toLowerCase().split(';')[0].trim();
     if (type !== 'audio/mp4') return fail(res, 400, 'Unsupported voice format');
@@ -4090,7 +4106,8 @@ app.post('/api/audio/upload-url', audioLimit, blockDuringUploadsPaused, auth, as
     if (!allowed) return fail(res, 429, "You reached today's voice message limit. Try again tomorrow.");
     const key = `audio/${req.uid}/${day.slice(0, 7).replace('-', '')}/${crypto.randomBytes(16).toString('hex')}.m4a`;
     const uploadUrl = presign(cfg, { method: 'PUT', key, expires: 600, headers: { 'content-type': type, 'content-length': String(size) } });
-    res.json({ uploadUrl, publicUrl: `${cfg.publicUrl}/${key}`, contentType: type, sizeBytes: size });
+    const publicUrl = privateCfg ? `r2key:${key}` : `${cfg.publicUrl}/${key}`;
+    res.json({ uploadUrl, publicUrl, private: !!privateCfg, contentType: type, sizeBytes: size });
   } catch (e) { console.error('audio upload-url', e.message); fail(res, 500, 'Could not start the upload'); }
 });
 
@@ -4125,12 +4142,23 @@ const MEDIA_MAGIC = {
 const confirmUploadLimit = rateLimit({ windowMs: 60_000, limit: dynLimit(60), standardHeaders: true, legacyHeaders: false, keyGenerator: userKey });
 app.post('/api/media/confirm-upload', confirmUploadLimit, auth, async (req, res) => {
   try {
-    const cfg = r2Config();
+    // A 'r2key:' address (see /api/audio/upload-url above) is a bare key on the PRIVATE bucket,
+    // already scoped to this uid by the key itself (audio/{uid}/...) - never the public bucket, so
+    // cfg here must be r2PrivateConfig(), not r2Config(). Anything else is the legacy public-bucket
+    // address, unchanged from before.
+    const rawUrl = String((req.body || {}).url || '').split('?')[0];
+    const isPrivateKey = rawUrl.startsWith('r2key:');
+    const cfg = isPrivateKey ? r2PrivateConfig() : r2Config();
     if (!cfg) return fail(res, 503, 'Upload check is not available right now');
-    const url = String((req.body || {}).url || '').split('?')[0];
-    const kind = ['videos', 'images', 'audio'].find((k) => url.startsWith(`${cfg.publicUrl}/${k}/${req.uid}/`));
+    let kind, key;
+    if (isPrivateKey) {
+      key = rawUrl.slice('r2key:'.length);
+      kind = key.startsWith(`audio/${req.uid}/`) ? 'audio' : null;
+    } else {
+      kind = ['videos', 'images', 'audio'].find((k) => rawUrl.startsWith(`${cfg.publicUrl}/${k}/${req.uid}/`));
+      key = kind ? rawUrl.slice(cfg.publicUrl.length + 1) : '';
+    }
     if (!kind) return fail(res, 403, 'You can only confirm your own upload');
-    const key = url.slice(cfg.publicUrl.length + 1);
     const m = key.match(/^(?:videos|images|audio)\/[A-Za-z0-9]{1,128}\/\d{6}\/[a-f0-9]{32}\.([a-z0-9]+)$/);
     const check = m && MEDIA_MAGIC[m[1]];
     if (!check) return fail(res, 400, 'bad file address');
@@ -4146,6 +4174,61 @@ app.post('/api/media/confirm-upload', confirmUploadLimit, auth, async (req, res)
     }
     res.json({ ok: true });
   } catch (e) { console.error('confirm-upload', e.message); fail(res, 500, 'Could not check the upload'); }
+});
+
+// Is uid really in this DM? (mirrors firestore.rules' isConversationMember - see conversations/{conversationId} there)
+async function isDmMember(chatId, uid) {
+  const snap = await db.doc(`conversations/${chatId}`).get();
+  if (!snap.exists) return false;
+  const ids = snap.data().participantIds;
+  return Array.isArray(ids) && ids.includes(uid);
+}
+// Is uid really allowed into this Page's inbox thread? (mirrors firestore.rules' isPageConvMember/isPageTeamMember)
+async function isPageChatMember(chatId, uid) {
+  const snap = await db.doc(`pageConversations/${chatId}`).get();
+  if (!snap.exists) return false;
+  const d = snap.data();
+  if (d.visitorId === uid) return true;
+  const page = await db.doc(`pages/${d.pageId}`).get();
+  if (!page.exists) return false;
+  const p = page.data();
+  return p.ownerId === uid || (Array.isArray(p.editorIds) && p.editorIds.includes(uid)) || (Array.isArray(p.adminIds) && p.adminIds.includes(uid));
+}
+
+// VOICE PLAYBACK: a voice message's mediaUrl is either a legacy public R2 address (unchanged, kept
+// working exactly as before) or a bare 'r2key:' key on the private bucket (see /api/audio/upload-url
+// above) - for the latter, this is the ONLY way to ever get something playable out of it, and it
+// only hands one out to someone who is genuinely in the specific chat that message belongs to,
+// re-checked here on every call against the real conversation/pageConversation document (never
+// trusting the phone's own say-so about which chat a message came from). The signed URL it returns
+// is good for 5 minutes - plenty to start playback - and useless after that.
+const audioPlaybackLimit = rateLimit({ windowMs: 60_000, limit: dynLimit(120), standardHeaders: true, legacyHeaders: false, keyGenerator: userKey });
+app.get('/api/audio/playback-url', audioPlaybackLimit, auth, async (req, res) => {
+  try {
+    const chatId = String(req.query.chatId || '');
+    const messageId = String(req.query.messageId || '');
+    const kind = String(req.query.kind || '');
+    if (!okId(chatId) || !okId(messageId)) return fail(res, 400, 'bad chat or message id');
+    if (kind !== 'dm' && kind !== 'pgchat') return fail(res, 400, 'bad kind');
+    const member = kind === 'dm' ? await isDmMember(chatId, req.uid) : await isPageChatMember(chatId, req.uid);
+    if (!member) return fail(res, 403, 'You are not part of this conversation');
+    const collection = kind === 'dm' ? 'conversations' : 'pageConversations';
+    const msgSnap = await db.doc(`${collection}/${chatId}/messages/${messageId}`).get();
+    if (!msgSnap.exists) return fail(res, 404, 'Voice message not found');
+    const msg = msgSnap.data();
+    if (msg.messageType !== 'VOICE' || msg.deleted === true || !msg.mediaUrl) return fail(res, 404, 'Voice message not found');
+    const mediaUrl = String(msg.mediaUrl);
+    if (!mediaUrl.startsWith('r2key:')) {
+      // Legacy address, sent before this fix: still just a plain public URL, nothing new to sign -
+      // see the comment on /api/audio/upload-url above for why that cannot be retrofitted here.
+      return res.json({ playbackUrl: mediaUrl });
+    }
+    const cfg = r2PrivateConfig();
+    if (!cfg) return fail(res, 503, 'Voice playback is not available right now');
+    const key = mediaUrl.slice('r2key:'.length);
+    const playbackUrl = presign(cfg, { method: 'GET', key, expires: 300 });
+    res.json({ playbackUrl, expiresInSec: 300 });
+  } catch (e) { console.error('audio playback-url', e.message); fail(res, 500, 'Could not get the voice message'); }
 });
 
 // ---------------------------------------------------------------

@@ -705,6 +705,23 @@ fun ConversationDetailScreen(
     val context = androidx.compose.ui.platform.LocalContext.current
     val cleanConvId = remember(conversation.id) { conversation.id.trim() }
     val coroutineScope = rememberCoroutineScope()
+    // A voice message whose mediaUrl is a private-bucket key (not yet a playable address) resolves
+    // to a real, short-lived signed URL the first time someone taps it - cached here per message id
+    // for the life of this screen so repeat taps (pause/resume) never re-hit the server; see
+    // getVoicePlaybackUrl's own comment in SalogRepository.kt for why this extra round trip exists.
+    val resolvedVoiceUrls = remember { mutableStateMapOf<String, String>() }
+    val onPlayVoice: (ChatMessage) -> Unit = { msg ->
+        val stored = msg.mediaUrl
+        if (!stored.startsWith("r2key:") || resolvedVoiceUrls.containsKey(msg.id)) {
+            VoicePlayback.toggle(resolvedVoiceUrls[msg.id] ?: stored)
+        } else {
+            coroutineScope.launch {
+                val url = repository.getVoicePlaybackUrl(cleanConvId, msg.id)
+                if (url != null) { resolvedVoiceUrls[msg.id] = url; VoicePlayback.toggle(url) }
+                else android.widget.Toast.makeText(context, "Could not play the voice message.", android.widget.Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
     // Observe live conversation updates from Room database so title/lastMessage/unread counts stay synchronized
     val liveConv by repository.getConversationByIdFlow(cleanConvId).collectAsState(initial = conversation)
     val rawConv = liveConv ?: conversation
@@ -1135,6 +1152,8 @@ fun ConversationDetailScreen(
                                             val target = rows.indexOfFirst { it is ChatRow.Msg && it.m.id == msg.replyToId }
                                             if (target >= 0) coroutineScope.launch { listState.animateScrollToItem(target) }
                                         },
+                                        resolvedVoiceUrl = { id -> resolvedVoiceUrls[id] },
+                                        onPlayVoice = onPlayVoice,
                                         onAcceptOffer = {
                                             coroutineScope.launch {
                                                 try { repository.respondToPriceOffer(conversationId = cleanConvId, offerMessage = msg, accept = true) }
@@ -1769,6 +1788,14 @@ fun MessageBubble(
     onCounterOffer: () -> Unit = {},
     onProceedToCheckout: (Double) -> Unit = {},
     canCheckout: Boolean = false,
+    // A voice message's mediaUrl may be a bare private-bucket key (see getVoicePlaybackUrl's own
+    // comment in SalogRepository.kt), never itself playable - resolvedVoiceUrl(messageId) is the
+    // caller's own cache of the short-lived signed URL fetched for it, if any yet; onPlayVoice(message)
+    // is the tap action (resolve-if-needed, then actually play), kept as a callback rather than
+    // calling the repository from in here so this composable stays a plain function of its inputs,
+    // the same reason every other action on this message (onReply, onDelete, ...) is a callback too.
+    resolvedVoiceUrl: (String) -> String? = { null },
+    onPlayVoice: (ChatMessage) -> Unit = {},
     // Normally the same as isFromMe (a personal chat's "mine" is always the real signed-in uid).
     // A Page's shared inbox needs these to differ: every page-side message renders on "my" side
     // for the whole team (isFromMe), but only the one real person who actually sent it may take
@@ -1871,7 +1898,13 @@ fun MessageBubble(
                             }
                         }
                         if (message.messageType == MessageType.VOICE && message.mediaUrl.isNotBlank()) {
-                            VoiceBubble(url = message.mediaUrl, seconds = message.voiceDurationSec, mine = mineStyle, textColor = textColor)
+                            VoiceBubble(
+                                url = resolvedVoiceUrl(message.id) ?: message.mediaUrl,
+                                seconds = message.voiceDurationSec,
+                                mine = mineStyle,
+                                textColor = textColor,
+                                onToggle = { onPlayVoice(message) }
+                            )
                         } else if (message.messageType == MessageType.VIDEO && message.mediaUrl.isNotBlank()) {
                             ChatVideoThumb(url = message.mediaUrl) { onVideoClick(message.mediaUrl) }
                         }
@@ -2295,7 +2328,7 @@ fun NewChatUserPickerDialog(
 
 
 @Composable
-fun VoiceBubble(url: String, seconds: Int, mine: Boolean, textColor: Color) {
+fun VoiceBubble(url: String, seconds: Int, mine: Boolean, textColor: Color, onToggle: () -> Unit = { VoicePlayback.toggle(url) }) {
     val active = VoicePlayback.currentUrl.value == url
     val playing = active && VoicePlayback.isPlaying.value
     val loading = active && VoicePlayback.loading.value
@@ -2312,7 +2345,7 @@ fun VoiceBubble(url: String, seconds: Int, mine: Boolean, textColor: Color) {
                 .size(40.dp)
                 .clip(CircleShape)
                 .background(if (mine) Color.White.copy(alpha = 0.22f) else ChatBrand.copy(alpha = 0.12f))
-                .clickable { VoicePlayback.toggle(url) },
+                .clickable { onToggle() },
             contentAlignment = Alignment.Center
         ) {
             if (loading) CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = textColor)
