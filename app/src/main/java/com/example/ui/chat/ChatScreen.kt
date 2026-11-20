@@ -253,7 +253,11 @@ fun ChatScreen(
             val readVersion = ChatReadStore.version.intValue
             // Groups I belong to appear in the same list, with their newest message
             var groupsEmitted by remember { mutableStateOf(ChatListMemory.settled) }
-            val allGroups by remember { com.example.data.groups.GroupService.groupsFlow(repository.homeConfig.value.groupsListLimit.toLong()).onEach { groupsEmitted = true } }.collectAsState(initial = ChatListMemory.groups)
+            // Keyed on myAuthUid (like mine/closedDeals above) so the listener is rebuilt with the
+            // real uid once sign-in resolves it, not stuck with whatever it was on first composition -
+            // GroupService.groupsFlow needs it up front now to resolve isMember(myAuthUid) just below
+            // (a group's memberIds no longer lives on the group document at all; see GroupService).
+            val allGroups by remember(myAuthUid) { com.example.data.groups.GroupService.groupsFlow(repository.homeConfig.value.groupsListLimit.toLong(), myAuthUid).onEach { groupsEmitted = true } }.collectAsState(initial = ChatListMemory.groups)
             LaunchedEffect(allGroups) { if (allGroups.isNotEmpty()) ChatListMemory.groups = allGroups }
             val myGroups = remember(allGroups, myAuthUid) { allGroups.filter { it.isMember(myAuthUid) }.distinctBy { it.id } }
             var groupLast by remember { mutableStateOf<Map<String, com.example.data.groups.GroupMessage?>>(ChatListMemory.groupLast) }

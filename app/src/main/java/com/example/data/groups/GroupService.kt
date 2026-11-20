@@ -13,6 +13,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -31,9 +32,29 @@ object GroupService {
     private val db: FirebaseFirestore get() = FirebaseFirestore.getInstance()
     private fun groups() = db.collection("groups")
 
+    // Who is actually in a group (memberIds/adminIds/bannedIds) lives here, not on the group
+    // document itself - see the big comment on match /groups/{groupId}/private/roster in
+    // firestore.rules for why (a private group's roster must not be readable by just anyone, but
+    // its name/photo/description/membersCount must stay visible for Discover/browse - one document
+    // cannot have some fields public and others member-only, so this is a second, separate one).
+    private fun rosterRef(groupId: String) = groups().document(groupId).collection("private").document("roster")
+
+    // Reverse index: which groups does this uid belong to - one tiny doc per group (existence
+    // alone is the signal; see GroupMembership below), so a screen showing many groups at once can
+    // answer "have I joined this one" for all of them from a single read of this collection,
+    // instead of one extra read of rosterRef(groupId) PER group shown. Kept in sync with the real
+    // roster by every function below that adds/removes someone from memberIds.
+    private fun membershipsCol(uid: String) = db.collection("users").document(uid).collection("groupMemberships")
+
     // ------------------------------------------------------------ reading
 
-    private fun DocumentSnapshot.toGroup(): GroupInfo? {
+    /** Builds a GroupInfo from the public groups/{id} document plus its private/roster document
+     *  (the real member/admin/ban lists) - for ONE open group at a time (groupFlow, below).
+     *  [roster] is null when its own listener has not reported back yet, when this viewer cannot
+     *  read it (not a member of a private group - see firestore.rules), or for a group whose roster
+     *  has not been backfilled yet (functions/index.js runs that migration once, automatically) -
+     *  every case is treated the same, as "no one visible to me yet", rather than crashing. */
+    private fun DocumentSnapshot.toGroup(roster: DocumentSnapshot?): GroupInfo? {
         if (!exists()) return null
         return GroupInfo(
             id = id,
@@ -44,9 +65,37 @@ object GroupService {
             coverUrl = getString("coverUrl").orEmpty(),
             isPrivate = getBoolean("isPrivate") ?: false,
             creatorId = getString("creatorId").orEmpty(),
-            adminIds = strings("adminIds"),
-            memberIds = strings("memberIds"),
-            bannedIds = strings("bannedIds"),
+            adminIds = roster?.strings("adminIds").orEmpty(),
+            memberIds = roster?.strings("memberIds").orEmpty(),
+            bannedIds = roster?.strings("bannedIds").orEmpty(),
+            membersCount = (getLong("membersCount") ?: 0L).toInt(),
+            createdAt = getLong("createdAt") ?: 0L
+        )
+    }
+
+    /** Builds a GroupInfo for a SCROLLING LIST of many groups (groupsFlow, below). Fetching every
+     *  group's real roster here would mean one extra read PER group shown (100+ on a long list), so
+     *  this only ever answers "am I, [myUid], a member" - all a list screen actually asks (see
+     *  ChatScreen's myGroups filter and GroupsPagesScreen's onlyMine filter / isMember badge) - from
+     *  the viewer's own small reverse index ([myGroupIds]: one extra read total, not one per group).
+     *  adminIds/bannedIds stay empty and memberIds holds at most [myUid] - never the group's real
+     *  roster - which is fine since nothing fed a list-sourced GroupInfo ever calls isAdmin/
+     *  isCreator or reads memberIds/adminIds/bannedIds directly, only isMember(myUid). Opening a
+     *  group for real (groupFlow) always re-fetches its true roster. */
+    private fun DocumentSnapshot.toGroupSummary(myUid: String, myGroupIds: Set<String>): GroupInfo? {
+        if (!exists()) return null
+        return GroupInfo(
+            id = id,
+            name = getString("name").orEmpty(),
+            description = getString("description").orEmpty(),
+            category = getString("category") ?: "General",
+            avatarUrl = getString("avatarUrl").orEmpty(),
+            coverUrl = getString("coverUrl").orEmpty(),
+            isPrivate = getBoolean("isPrivate") ?: false,
+            creatorId = getString("creatorId").orEmpty(),
+            adminIds = emptyList(),
+            memberIds = if (myUid.isNotBlank() && id in myGroupIds) listOf(myUid) else emptyList(),
+            bannedIds = emptyList(),
             membersCount = (getLong("membersCount") ?: 0L).toInt(),
             createdAt = getLong("createdAt") ?: 0L
         )
@@ -55,24 +104,53 @@ object GroupService {
     private fun DocumentSnapshot.strings(field: String): List<String> =
         (get(field) as? List<*>)?.mapNotNull { it as? String }.orEmpty()
 
-    /** Every group, biggest first. [limit] defaults to the same 150 this always used - callers that
-     *  want the admin-configured app_settings/home_config value (groupsListLimit) pass it in; see
-     *  SalogRepository.allGroups for the live-reactive version every screen should really use. */
-    fun groupsFlow(limit: Long = 150): Flow<List<GroupInfo>> = callbackFlow {
-        val reg = groups().orderBy("membersCount", Query.Direction.DESCENDING).limit(limit)
-            .addSnapshotListener { snap, err ->
-                if (err != null) { Log.w(TAG, "groups listener: ${err.message}"); return@addSnapshotListener }
-                trySend(snap?.documents?.mapNotNull { it.toGroup() }.orEmpty())
-            }
+    /** Ids of every group [uid] currently belongs to (see membershipsCol above) - a single cheap
+     *  listener that every scrolling list of groups combines with its own query, instead of each of
+     *  them reading every shown group's real roster just to answer "have I joined this one". */
+    private fun myGroupIdsFlow(uid: String): Flow<Set<String>> = callbackFlow {
+        if (uid.isBlank()) { trySend(emptySet()); close(); return@callbackFlow }
+        val reg = membershipsCol(uid).addSnapshotListener { snap, err ->
+            if (err != null) { Log.w(TAG, "groupMemberships listener: ${err.message}"); return@addSnapshotListener }
+            trySend(snap?.documents?.map { it.id }?.toSet().orEmpty())
+        }
         awaitClose { reg.remove() }
     }
 
-    fun groupFlow(groupId: String): Flow<GroupInfo?> = callbackFlow {
-        val reg = groups().document(groupId).addSnapshotListener { snap, err ->
-            if (err != null) { Log.w(TAG, "group listener: ${err.message}"); return@addSnapshotListener }
-            trySend(snap?.toGroup())
+    /** Every group, biggest first. [limit] defaults to the same 150 this always used - callers that
+     *  want the admin-configured app_settings/home_config value (groupsListLimit) pass it in; see
+     *  SalogRepository.allGroups for the live-reactive version every screen should really use.
+     *  [myUid] is only ever used to resolve each group's isMember(myUid) cheaply (see
+     *  toGroupSummary above) - blank is fine (nothing then counts as joined). */
+    fun groupsFlow(limit: Long = 150, myUid: String = ""): Flow<List<GroupInfo>> {
+        val groupsQuery = callbackFlow {
+            val reg = groups().orderBy("membersCount", Query.Direction.DESCENDING).limit(limit)
+                .addSnapshotListener { snap, err ->
+                    if (err != null) { Log.w(TAG, "groups listener: ${err.message}"); return@addSnapshotListener }
+                    trySend(snap?.documents.orEmpty())
+                }
+            awaitClose { reg.remove() }
         }
-        awaitClose { reg.remove() }
+        return groupsQuery.combine(myGroupIdsFlow(myUid)) { docs, myGroupIds ->
+            docs.mapNotNull { it.toGroupSummary(myUid, myGroupIds) }
+        }
+    }
+
+    fun groupFlow(groupId: String): Flow<GroupInfo?> = callbackFlow {
+        var pub: DocumentSnapshot? = null
+        var roster: DocumentSnapshot? = null
+        fun emit() { pub?.let { trySend(it.toGroup(roster)) } }
+        val regPub = groups().document(groupId).addSnapshotListener { snap, err ->
+            if (err != null) { Log.w(TAG, "group listener: ${err.message}"); return@addSnapshotListener }
+            pub = snap; emit()
+        }
+        // PERMISSION_DENIED here (a non-member of a private group) is expected, not an error - same
+        // as "no roster visible to me yet" while it is still loading: toGroup(null) already treats
+        // either case as "no one visible", which is exactly right (isMember(myUid) comes out false).
+        val regRoster = rosterRef(groupId).addSnapshotListener { snap, err ->
+            if (err != null) { roster = null; emit(); return@addSnapshotListener }
+            roster = snap; emit()
+        }
+        awaitClose { regPub.remove(); regRoster.remove() }
     }
 
     fun messagesFlow(groupId: String): Flow<List<GroupMessage>> = callbackFlow {
@@ -263,12 +341,24 @@ object GroupService {
             "coverUrl" to "",
             "isPrivate" to isPrivate,
             "creatorId" to author.id,
-            "adminIds" to listOf(author.id),
-            "memberIds" to listOf(author.id),
             "membersCount" to 1,
             "createdAt" to System.currentTimeMillis()
         )
-        ref.set(data).await()
+        // The public document above never carries memberIds/adminIds/bannedIds (see firestore.rules) -
+        // those live in this group's own private/roster document instead, and the creator's
+        // membership is mirrored into their own reverse-index doc too (membershipsCol) - all three
+        // written together so nobody, including the creator themselves re-opening the app a moment
+        // later, ever sees a brand-new group with no roster yet.
+        val rosterData = hashMapOf<String, Any>(
+            "memberIds" to listOf(author.id),
+            "adminIds" to listOf(author.id),
+            "bannedIds" to emptyList<String>()
+        )
+        db.batch()
+            .set(ref, data)
+            .set(rosterRef(ref.id), rosterData)
+            .set(membershipsCol(author.id).document(ref.id), hashMapOf("joinedAt" to System.currentTimeMillis()))
+            .commit().await()
         return ref.id
     }
 
@@ -277,13 +367,21 @@ object GroupService {
      *  ("you were removed...") instead of a bare, confusing permission error. */
     suspend fun join(groupId: String, uid: String) {
         if (uid.isNotBlank() && isBanned(groupId, uid)) throw GroupException("You were removed from this group by its admins.")
-        changeMembers(groupId) { ids -> if (uid in ids) ids else ids + uid }
+        changeMembers(groupId, uid) { ids -> if (uid in ids) ids else ids + uid }
     }
 
-    suspend fun leave(groupId: String, uid: String) = changeMembers(groupId) { ids -> ids - uid }
+    suspend fun leave(groupId: String, uid: String) = changeMembers(groupId, uid) { ids -> ids - uid }
 
+    // Only ever a USEFUL pre-check for a PUBLIC group (join()'s only real caller from the UI - a
+    // private group's "ask to join" screen calls requestToJoin below instead): the roster is
+    // readable here the same way everything else about a public group is. For a private group a
+    // non-member cannot read the roster at all (firestore.rules - a private group's roster is
+    // member-only), so this quietly comes back false instead of the real answer; that is fine
+    // because the actual ban is still fully enforced server-side (requestToJoin's own create rule
+    // checks the roster through a get() that is NOT subject to that same restriction) - the only
+    // thing lost for that one case is this function's nicer, more specific error message.
     private suspend fun isBanned(groupId: String, uid: String): Boolean = try {
-        val banned = groups().document(groupId).get().await().get("bannedIds") as? List<*>
+        val banned = rosterRef(groupId).get().await().get("bannedIds") as? List<*>
         banned?.any { it == uid } == true
     } catch (e: CancellationException) { throw e } catch (_: Throwable) { false }
 
@@ -315,7 +413,7 @@ object GroupService {
         val key = "$groupId:$uid"
         if (!requestActionsInFlight.add(key)) return
         try {
-            changeMembers(groupId) { ids -> if (uid in ids) ids else ids + uid }
+            changeMembers(groupId, uid) { ids -> if (uid in ids) ids else ids + uid }
             try { groups().document(groupId).collection("requests").document(uid).delete().await() } catch (_: Throwable) {}
         } finally {
             requestActionsInFlight.remove(key)
@@ -334,23 +432,26 @@ object GroupService {
 
     /** Admin takes someone out. With [ban] they cannot come back by themselves (a public group would let them join again). */
     suspend fun removeMember(groupId: String, uid: String, ban: Boolean = false) {
-        val ref = groups().document(groupId)
+        val groupRef = groups().document(groupId)
+        val rosterRefD = rosterRef(groupId)
         db.runTransaction { tx ->
-            val snap = tx.get(ref)
+            val snap = tx.get(rosterRefD)
             val ids = (snap.get("memberIds") as? List<*>)?.mapNotNull { it as? String }.orEmpty()
             val next = (ids - uid).distinct()
-            val update = hashMapOf<String, Any>("memberIds" to next, "membersCount" to next.size)
+            val update = hashMapOf<String, Any>("memberIds" to next)
             if (ban) {
                 val banned = (snap.get("bannedIds") as? List<*>)?.mapNotNull { it as? String }.orEmpty()
                 update["bannedIds"] = (banned + uid).distinct()
             }
-            tx.update(ref, update)
+            tx.update(rosterRefD, update)
+            tx.update(groupRef, "membersCount", next.size)
+            tx.delete(membershipsCol(uid).document(groupId))
             Unit
         }.await()
     }
 
     suspend fun unban(groupId: String, uid: String) {
-        val ref = groups().document(groupId)
+        val ref = rosterRef(groupId)
         db.runTransaction { tx ->
             val snap = tx.get(ref)
             val banned = (snap.get("bannedIds") as? List<*>)?.mapNotNull { it as? String }.orEmpty()
@@ -376,20 +477,31 @@ object GroupService {
         ).await()
     }
 
-    private suspend fun changeMembers(groupId: String, change: (List<String>) -> List<String>) {
-        val ref = groups().document(groupId)
+    /** [changeUid] is whichever single uid [change] actually adds or removes (join/leave/approve
+     *  all touch exactly one) - used only to keep that uid's own reverse-index doc (membershipsCol)
+     *  in step with the real roster, in the SAME transaction, so a scrolling list of groups never
+     *  drifts out of sync with who they really just joined or left. */
+    private suspend fun changeMembers(groupId: String, changeUid: String, change: (List<String>) -> List<String>) {
+        val groupRef = groups().document(groupId)
+        val rosterRefD = rosterRef(groupId)
         db.runTransaction { tx ->
-            val snap = tx.get(ref)
+            val snap = tx.get(rosterRefD)
             val ids = (snap.get("memberIds") as? List<*>)?.mapNotNull { it as? String }.orEmpty()
             val next = change(ids).distinct()
-            tx.update(ref, mapOf("memberIds" to next, "membersCount" to next.size))
+            tx.update(rosterRefD, "memberIds", next)
+            tx.update(groupRef, "membersCount", next.size)
+            if (changeUid.isNotBlank()) {
+                val membershipRef = membershipsCol(changeUid).document(groupId)
+                if (changeUid in next && changeUid !in ids) tx.set(membershipRef, hashMapOf("joinedAt" to System.currentTimeMillis()))
+                else if (changeUid !in next && changeUid in ids) tx.delete(membershipRef)
+            }
             Unit
         }.await()
     }
 
     /** Only the creator can name or remove admins. */
     suspend fun setAdmin(groupId: String, uid: String, admin: Boolean) {
-        val ref = groups().document(groupId)
+        val ref = rosterRef(groupId)
         db.runTransaction { tx ->
             val snap = tx.get(ref)
             val ids = (snap.get("adminIds") as? List<*>)?.mapNotNull { it as? String }.orEmpty()
@@ -440,6 +552,10 @@ object GroupService {
                 }
             } catch (e: CancellationException) { throw e } catch (_: Throwable) {}
         }
+        // Best-effort, same spirit as the subcollections above: nothing can read the roster once
+        // the group itself is gone (every rule that matters also requires the group to exist), but
+        // deleting it too avoids leaving a pointless orphan doc behind.
+        try { rosterRef(groupId).delete().await() } catch (e: CancellationException) { throw e } catch (_: Throwable) {}
         ref.delete().await()
     }
 

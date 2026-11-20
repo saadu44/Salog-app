@@ -50,10 +50,20 @@ service cloud.firestore {
         (get(/databases/$(database)/documents/orders/$(orderId)).data.buyerId == request.auth.uid ||
          get(/databases/$(database)/documents/orders/$(orderId)).data.sellerId == request.auth.uid);
     }
+    // Who is in a group (memberIds/adminIds/bannedIds) lives in groups/{groupId}/private/roster,
+    // never on the group document itself (see the big comment on that match block, under GROUPS
+    // below, for why) - get()/exists() calls made from here are a DIFFERENT rule's evaluation than
+    // the roster document's own allow-read, so they are not re-checked against it and this works
+    // even though that rule only lets a member read the roster directly.
+    function groupRosterExists(groupId) {
+      return exists(/databases/$(database)/documents/groups/$(groupId)/private/roster);
+    }
+    function groupRosterData(groupId) {
+      return get(/databases/$(database)/documents/groups/$(groupId)/private/roster).data;
+    }
     function isGroupMember(groupId) {
-      return isSignedIn() &&
-        exists(/databases/$(database)/documents/groups/$(groupId)) &&
-        request.auth.uid in get(/databases/$(database)/documents/groups/$(groupId)).data.memberIds;
+      return isSignedIn() && groupRosterExists(groupId) &&
+        request.auth.uid in groupRosterData(groupId).memberIds;
     }
     // Admin emergency brake (app_settings/home_config, same doc as maintenance_mode/uploads_paused -
     // see functions/index.js). Only new groups are refused; everything else about existing groups
@@ -800,7 +810,14 @@ service cloud.firestore {
     }
 
     // ===== GROUPS =====
-    // A group document holds: name, description, category, avatarUrl, coverUrl, isPrivate, creatorId, adminIds[], memberIds[], membersCount.
+    // A group document holds: name, description, category, avatarUrl, coverUrl, isPrivate, creatorId, membersCount.
+    // Who is actually in it - adminIds[], memberIds[], bannedIds[] - lives separately, in
+    // groups/{groupId}/private/roster (see that match block below): the group document's own
+    // "allow read: if true" must stay true for the public profile fields (Discover/browse shows
+    // every group, locked ones included), but the roster must not - a private group's member list,
+    // admin list and ban list are never anyone else's to read. Found by a security audit: the
+    // roster used to live on this same document, so "allow read: if true" exposed all three lists
+    // for every group, public or private, to anyone, member or not.
     // Content (chat, posts, comments) is readable by everyone in a public group and only by members in a private one.
     function groupData(groupId) {
       return get(/databases/$(database)/documents/groups/$(groupId)).data;
@@ -815,10 +832,10 @@ service cloud.firestore {
     }
     // An admin only counts while still a member (someone who was removed or who left loses the powers at once).
     function isGroupAdmin(groupId) {
-      return isSignedIn() && groupExists(groupId)
+      return isSignedIn() && groupExists(groupId) && groupRosterExists(groupId)
         && (groupData(groupId).creatorId == request.auth.uid
-            || (request.auth.uid in groupData(groupId).get('adminIds', [])
-                && request.auth.uid in groupData(groupId).memberIds));
+            || (request.auth.uid in groupRosterData(groupId).get('adminIds', [])
+                && request.auth.uid in groupRosterData(groupId).memberIds));
     }
     // Photos and videos in groups must be files the person uploaded to OUR storage (their own folder), or empty.
     function groupMediaOk(url) {
@@ -839,66 +856,114 @@ service cloud.firestore {
         && request.resource.data.get('description', '') is string && request.resource.data.get('description', '').size() <= 500
         && request.resource.data.get('category', 'General') is string && request.resource.data.get('category', 'General').size() <= 30
         && request.resource.data.get('isPrivate', false) is bool
-        && request.resource.data.get('bannedIds', []) is list
         && request.resource.data.get('avatarUrl', '') is string
         && request.resource.data.get('avatarUrl', '').size() <= 600;
     }
+    // Shape check for groups/{groupId}/private/roster (see below) - memberIds/adminIds/bannedIds only.
+    function rosterFieldsOk() {
+      return request.resource.data.memberIds is list
+        && request.resource.data.get('adminIds', []) is list
+        && request.resource.data.get('bannedIds', []) is list
+        && request.resource.data.keys().hasOnly(['memberIds', 'adminIds', 'bannedIds']);
+    }
     match /groups/{groupId} {
+      // allow read: if true is safe here ONLY because memberIds/adminIds/bannedIds live in the
+      // private/roster document below instead, never as fields on this one - a private group's
+      // name/photo/description/membersCount must stay visible to non-members (the Discover/browse
+      // list shows every group, locked ones included, by design), but who is actually in it must not.
+      // Security audit finding: this document used to carry memberIds/adminIds/bannedIds directly,
+      // so "allow read: if true" exposed every private group's full member list, admin list and ban
+      // list to anyone, member or not. Fixed by moving those three fields to private/roster (member-
+      // only read) and leaving only non-sensitive fields here.
       allow read: if true;
       allow create: if isSignedIn()
         && !groupsCreationPaused()
         && request.resource.data.creatorId == request.auth.uid
-        && request.resource.data.memberIds == [request.auth.uid]
-        && request.resource.data.get('adminIds', []).hasOnly([request.auth.uid])
         && request.resource.data.membersCount == 1
-        && request.resource.data.keys().hasOnly(['name', 'description', 'category', 'avatarUrl', 'coverUrl', 'isPrivate', 'creatorId', 'adminIds', 'memberIds', 'membersCount', 'createdAt'])
+        && request.resource.data.keys().hasOnly(['name', 'description', 'category', 'avatarUrl', 'coverUrl', 'isPrivate', 'creatorId', 'membersCount', 'createdAt'])
         && groupFieldsOk()
         && groupMediaOk(request.resource.data.get('avatarUrl', ''))
         && notFuture(request.resource.data.get('createdAt', 0));
       allow update: if isSignedIn() && groupFieldsOk()
         && (request.resource.data.get('avatarUrl', '') == resource.data.get('avatarUrl', '')
             || groupMediaOk(request.resource.data.get('avatarUrl', '')))
+        && request.resource.data.creatorId == resource.data.creatorId
         && (
-        // the creator can change everything except who the creator is
-        (resource.data.creatorId == request.auth.uid
-          && request.resource.data.creatorId == resource.data.creatorId)
+        // the creator or an admin edits the group's own public profile fields
+        (resource.data.creatorId == request.auth.uid || isGroupAdmin(groupId))
         ||
-        // admins (who are still members) can edit the group and add / remove members, but never
-        // change the creator or the admin list, and never remove a fellow admin (only the creator,
-        // the branch above, may do that) - without that last line, this branch's own rules let
-        // adminIds stay untouched while a regular admin still removed/banned another admin straight
-        // out of memberIds, something the app's own UI already hides from anyone but the creator.
-        // Also never ADD someone who is currently banned: the join-request flow below already
-        // refuses a banned person's own request, but this branch had no matching check of its own,
-        // so an admin could re-add a banned uid straight into memberIds and skip that refusal
-        // entirely - only the creator (the unrestricted branch above) may knowingly override a ban
-        // this way. Found by a security audit.
-        (request.auth.uid in resource.data.get('adminIds', [])
-          && request.auth.uid in resource.data.memberIds
-          && request.resource.data.creatorId == resource.data.creatorId
-          && request.resource.data.get('adminIds', []) == resource.data.get('adminIds', [])
-          && request.resource.data.membersCount == request.resource.data.memberIds.size()
-          && request.resource.data.creatorId in request.resource.data.memberIds
-          && resource.data.memberIds.toSet().difference(request.resource.data.memberIds.toSet())
-               .intersection(resource.data.get('adminIds', []).toSet()).size() == 0
-          && request.resource.data.memberIds.toSet().difference(resource.data.memberIds.toSet())
-               .intersection(resource.data.get('bannedIds', []).toSet()).size() == 0)
-        ||
-        // anyone can join a public group or leave a group (only themselves)
-        (changedKeys().hasOnly(['memberIds', 'membersCount'])
-          && request.resource.data.membersCount == request.resource.data.memberIds.size()
-          && (
-            (resource.data.get('isPrivate', false) != true
-              && !(request.auth.uid in resource.data.get('bannedIds', []))
-              && request.resource.data.memberIds.toSet().difference(resource.data.memberIds.toSet()) == [request.auth.uid].toSet()
-              && resource.data.memberIds.toSet().difference(request.resource.data.memberIds.toSet()).size() == 0)
-            ||
-            (resource.data.memberIds.toSet().difference(request.resource.data.memberIds.toSet()) == [request.auth.uid].toSet()
-              && request.resource.data.memberIds.toSet().difference(resource.data.memberIds.toSet()).size() == 0
-              && resource.data.creatorId != request.auth.uid)
-          ))
+        // anyone changes ONLY membersCount - always alongside a matching write to private/roster's
+        // memberIds in the SAME batch (see GroupService.kt), which is what actually enforces who may
+        // join/leave/be removed; rules cannot cross-check two documents' new values against each
+        // other atomically, so this half just checks the shape of the number, not who moved it - the
+        // worst a bad actor could do with only this is cosmetically misreport one group's member
+        // count, never read or change who is actually in it.
+        (changedKeys().hasOnly(['membersCount'])
+          && request.resource.data.membersCount is int && request.resource.data.membersCount >= 0)
       );
       allow delete: if isSignedIn() && resource.data.creatorId == request.auth.uid;
+
+      // ---- who is actually in this group - never readable by just anyone (see allow read above) ----
+      match /private/roster {
+        // Same public-or-member line groupReadable already draws for this group's chat/posts: a
+        // PUBLIC group's member list stays visible to a non-member too, exactly as the Members tab
+        // already shows it today before you join - only a PRIVATE group's roster (member/admin/ban
+        // lists alike) becomes member-only. Narrower than "isGroupMember always" on purpose, to fix
+        // only the confirmed issue (a private group's roster readable by non-members) and change
+        // nothing about how public groups already behaved. Checks membership with resource.data
+        // directly (this document's own, already-available data) rather than the isGroupMember()
+        // helper's get() on this same path - get() on a document from within a DIFFERENT rule is
+        // confirmed to bypass that document's own allow-read, but this just sidesteps needing that
+        // same guarantee for a rule reading its own document, since resource.data already says it
+        // directly, for free, with no get() at all.
+        allow read: if groupExists(groupId) &&
+          (groupData(groupId).get('isPrivate', false) != true
+           || (isSignedIn() && request.auth.uid in resource.data.memberIds));
+        allow create: if isSignedIn()
+          && request.resource.data.memberIds == [request.auth.uid]
+          && request.resource.data.get('adminIds', []).hasOnly([request.auth.uid])
+          && request.resource.data.get('bannedIds', []) == []
+          && rosterFieldsOk();
+        allow update: if isSignedIn() && rosterFieldsOk()
+          && (
+          // the creator can change the roster however they like
+          groupData(groupId).creatorId == request.auth.uid
+          ||
+          // admins (who are still members) can add / remove members, but never change the admin
+          // list (only the creator, above, may do that) and never remove a fellow admin that way -
+          // without that last line, this branch's own rules let adminIds stay untouched while a
+          // regular admin still removed/banned another admin straight out of memberIds, something
+          // the app's own UI already hides from anyone but the creator. Also never ADD someone who
+          // is currently banned: the join-request flow below already refuses a banned person's own
+          // request, but this branch had no matching check of its own, so an admin could re-add a
+          // banned uid straight into memberIds and skip that refusal entirely - only the creator (the
+          // unrestricted branch above) may knowingly override a ban this way. (Ported unchanged from
+          // this same security-audit fix, before memberIds/adminIds/bannedIds lived here.)
+          (request.auth.uid in resource.data.get('adminIds', [])
+            && request.auth.uid in resource.data.memberIds
+            && request.resource.data.get('adminIds', []) == resource.data.get('adminIds', [])
+            && groupData(groupId).creatorId in request.resource.data.memberIds
+            && resource.data.memberIds.toSet().difference(request.resource.data.memberIds.toSet())
+                 .intersection(resource.data.get('adminIds', []).toSet()).size() == 0
+            && request.resource.data.memberIds.toSet().difference(resource.data.memberIds.toSet())
+                 .intersection(resource.data.get('bannedIds', []).toSet()).size() == 0)
+          ||
+          // anyone can join a public group or leave a group (only themselves) - membersCount changes
+          // alongside this, on the group document itself, in the same batch (see above).
+          (changedKeys().hasOnly(['memberIds'])
+            && (
+              (groupData(groupId).get('isPrivate', false) != true
+                && !(request.auth.uid in resource.data.get('bannedIds', []))
+                && request.resource.data.memberIds.toSet().difference(resource.data.memberIds.toSet()) == [request.auth.uid].toSet()
+                && resource.data.memberIds.toSet().difference(request.resource.data.memberIds.toSet()).size() == 0)
+              ||
+              (resource.data.memberIds.toSet().difference(request.resource.data.memberIds.toSet()) == [request.auth.uid].toSet()
+                && request.resource.data.memberIds.toSet().difference(resource.data.memberIds.toSet()).size() == 0
+                && groupData(groupId).creatorId != request.auth.uid)
+            ))
+          );
+        allow delete: if false;
+      }
 
       // ---- group chat ----
       match /messages/{msgId} {
@@ -995,11 +1060,26 @@ service cloud.firestore {
           && smallUrlOk(request.resource.data.get('avatarUrl', ''))
           && notFuture(request.resource.data.get('createdAt', 0))
           && groupData(groupId).get('isPrivate', false) == true
-          && !(request.auth.uid in groupData(groupId).get('bannedIds', []))
+          && groupRosterExists(groupId)
+          && !(request.auth.uid in groupRosterData(groupId).get('bannedIds', []))
           && !isGroupMember(groupId);
         allow update: if false;
         allow delete: if isSignedIn() && (requesterId == request.auth.uid || isGroupAdmin(groupId));
       }
+    }
+
+    // Reverse index: which groups does {uid} belong to - one tiny doc per group, so a screen that
+    // lists many groups at once (Discover/browse, the Chats tab's "my groups" filter) can answer
+    // "have I joined this one" for all of them from ONE read of this collection, instead of one
+    // extra read of groups/{groupId}/private/roster PER group shown (100+ on a long list). Written
+    // by the same transaction that adds/removes {uid} from that group's roster (see GroupService.kt) -
+    // either {uid} themselves (join/leave) or an admin of that same group acting on them (approve/
+    // remove/ban), the same two cases private/roster's own update rule allows, just checked here
+    // against the one specific groupId this document's own path already names. Only {uid} can read
+    // their own list; nobody else - this never reveals anyone's membership but their own.
+    match /users/{uid}/groupMemberships/{groupId} {
+      allow read: if isUser(uid);
+      allow write: if isUser(uid) || isGroupAdmin(groupId);
     }
 
     // ===== PAGES =====

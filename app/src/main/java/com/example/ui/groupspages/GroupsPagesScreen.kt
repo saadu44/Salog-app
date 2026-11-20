@@ -58,8 +58,11 @@ fun GroupsPagesScreen(
     val coroutineScope = rememberCoroutineScope()
     val allPages by repository.allPages.collectAsState(initial = emptyList())
     val context = androidx.compose.ui.platform.LocalContext.current
-    val allGroups by remember { GroupService.groupsFlow(repository.homeConfig.value.groupsListLimit.toLong()) }.collectAsState(initial = emptyList())
     val myUid by produceState("") { value = try { repository.getCurrentUserId() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Throwable) { "" } }
+    // Keyed on myUid so the listener is rebuilt with the real uid once sign-in resolves it -
+    // GroupService.groupsFlow needs it up front now to resolve isMember(myUid) (a group's
+    // memberIds no longer lives on the group document at all; see GroupService).
+    val allGroups by remember(myUid) { GroupService.groupsFlow(repository.homeConfig.value.groupsListLimit.toLong(), myUid) }.collectAsState(initial = emptyList())
     var activeGroupId by remember(groupIdToOpen) { mutableStateOf<String?>(groupIdToOpen) }
     // Two separate flags, not one shared "onlyMine" - a shared flag meant switching tabs carried
     // along whichever filter you'd picked on the OTHER tab (tap "My pages", switch to Groups, and
@@ -332,8 +335,9 @@ fun CreateGroupFlow(repository: SalogRepository, onDismiss: () -> Unit, onCreate
 /** Groups for the Chat tab: the ones I belong to, a way to find others, and a button to start a new one. */
 @Composable
 fun GroupsDirectory(repository: SalogRepository, onOpenGroup: (String) -> Unit, modifier: Modifier = Modifier) {
-    val groups by remember { GroupService.groupsFlow(repository.homeConfig.value.groupsListLimit.toLong()) }.collectAsState(initial = emptyList())
     val myUid by produceState("") { value = try { repository.getCurrentUserId() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Throwable) { "" } }
+    // Keyed on myUid - see the same comment in GroupsPagesScreen above.
+    val groups by remember(myUid) { GroupService.groupsFlow(repository.homeConfig.value.groupsListLimit.toLong(), myUid) }.collectAsState(initial = emptyList())
     var onlyMine by remember { mutableStateOf(true) }
     var showCreate by remember { mutableStateOf(false) }
     val shown = groups.distinctBy { it.id }.filter { !onlyMine || it.isMember(myUid) }

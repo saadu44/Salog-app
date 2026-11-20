@@ -3269,14 +3269,20 @@ try {
      *  same live-reactive pattern as allPosts/_feedLimit just above, not a one-time read. */
     @OptIn(ExperimentalCoroutinesApi::class)
     val allGroups: Flow<List<SalogGroup>> = homeConfig.map { it.groupsListLimit }.distinctUntilChanged()
-        .flatMapLatest { limit -> com.example.data.groups.GroupService.groupsFlow(limit.toLong()) }
-        .map { list ->
+        .flatMapLatest { limit ->
+            // GroupService.groupsFlow now needs myUid up front (see its own doc comment) - it uses it
+            // only to resolve each group's isMember(myUid) cheaply, from the viewer's own small
+            // reverse index, instead of a memberIds field that no longer lives on the group document
+            // at all (see firestore.rules: a private group's roster must not be readable by just
+            // anyone - see GroupService.toGroupSummary for the full reasoning).
             val uid = try { getCurrentUserId() } catch (e: CancellationException) { throw e } catch (_: Throwable) { "" }
-            list.map { g ->
-                SalogGroup(
-                    id = g.id, name = g.name, description = g.description, memberCount = g.membersCount,
-                    avatarUrl = g.avatarUrl, coverUrl = g.coverUrl, isJoined = g.isMember(uid), category = g.category
-                )
+            com.example.data.groups.GroupService.groupsFlow(limit.toLong(), uid).map { list ->
+                list.map { g ->
+                    SalogGroup(
+                        id = g.id, name = g.name, description = g.description, memberCount = g.membersCount,
+                        avatarUrl = g.avatarUrl, coverUrl = g.coverUrl, isJoined = g.isMember(uid), category = g.category
+                    )
+                }
             }
         }
         .safeFlow()

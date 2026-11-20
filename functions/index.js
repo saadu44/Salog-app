@@ -6573,8 +6573,75 @@ app.post('/api/account/delete', deleteAccountLimit, auth, async (req, res) => {
   } catch (e) { console.error('account delete', e.message); fail(res, 500, 'Could not delete the account right now. Please try again.'); }
 });
 
+// ---- ONE-TIME MIGRATION (security audit finding, task #154) ----
+// Every existing group's memberIds/adminIds/bannedIds used to live as plain fields on the public
+// groups/{id} document, which firestore.rules has always read with "allow read: if true" (so that a
+// PRIVATE group's name/photo/description/membersCount still show up in Discover/browse for people
+// who have not joined it) - meaning anyone, member or not, could also read those three lists for
+// every private group: its full member list, its admin list, and its ban list. Firestore rules
+// cannot make some fields of one document public and others member-only, so the real fix moves
+// memberIds/adminIds/bannedIds to a second, separate document instead: groups/{id}/private/roster
+// (member-only to read - or public-group-readable, matching how the rest of a public group already
+// behaves - see firestore.rules). Every group created from here on gets that second document from
+// the start (see POST /api/groups and the Android app's own GroupService.create); this function only
+// backfills groups that already existed before this fix shipped.
+// Runs automatically on every server boot - never a manual step - and is idempotent: a group that
+// still has a memberIds field on its public document has not been migrated yet (migrating ALWAYS
+// deletes that field in the very same batch commit that creates its private/roster copy, so the two
+// can never drift apart, even if the server restarts mid-migration); a group with no memberIds field
+// left is already done and is skipped at no cost. That makes it safe to just call this on every
+// startup forever, rather than needing a one-off script run by hand. The only user-visible cost is a
+// brief window, on the FIRST deploy of this fix only, where a private group whose turn has not come
+// up yet in this scan shows its chat/posts/members tab as empty to its own real members (its roster
+// does not exist yet, so firestore.rules' isGroupMember() - correctly - is not yet satisfied for
+// anyone) - self-resolving within however long this one scan takes, and never a window where the
+// OLD exposure (anyone can read any private group's roster) is still open, which is the trade-off
+// actually worth making for a privacy fix.
+async function migrateGroupRostersOnce() {
+  let scanned = 0, migrated = 0, failed = 0;
+  try {
+    const snap = await db.collection('groups').get();
+    scanned = snap.size;
+    for (const doc of snap.docs) {
+      const data = doc.data();
+      if (!('memberIds' in data)) continue;   // already migrated, or created after this fix shipped (never has the field at all)
+      const memberIds = Array.isArray(data.memberIds) ? data.memberIds.filter((x) => typeof x === 'string') : [];
+      const adminIds = Array.isArray(data.adminIds) ? data.adminIds.filter((x) => typeof x === 'string') : [];
+      const bannedIds = Array.isArray(data.bannedIds) ? data.bannedIds.filter((x) => typeof x === 'string') : [];
+      try {
+        const groupBatch = db.batch();
+        groupBatch.set(doc.ref.collection('private').doc('roster'), { memberIds, adminIds, bannedIds });
+        groupBatch.update(doc.ref, { memberIds: FieldValue.delete(), adminIds: FieldValue.delete(), bannedIds: FieldValue.delete() });
+        // Best-effort reverse index (users/{uid}/groupMemberships/{groupId} - see firestore.rules and
+        // the Android app's GroupService) so "which groups am I in" keeps working cheaply for a
+        // scrolling list straight after this migration too, not just for groups joined from now on.
+        // A huge group (hundreds of members) could in theory push a single batch over Firestore's
+        // 500-write cap - caught below per group, logged, and simply retried on the next restart,
+        // rather than failing this whole migration or the server's own startup.
+        for (const uid of memberIds) {
+          if (!uid) continue;
+          groupBatch.set(db.collection('users').doc(uid).collection('groupMemberships').doc(doc.id), { joinedAt: data.createdAt || Date.now() });
+        }
+        await groupBatch.commit();
+        migrated++;
+      } catch (e) {
+        failed++;
+        console.error('migrateGroupRostersOnce: group', doc.id, 'failed:', e.message);
+      }
+    }
+    console.log(`migrateGroupRostersOnce: scanned ${scanned} group(s), migrated ${migrated}, failed ${failed}${failed ? ' (will retry on next restart)' : ''}`);
+  } catch (e) {
+    console.error('migrateGroupRostersOnce: could not list groups:', e.message);
+  }
+}
+
 // Host is explicit (not left to Node's default) so the socket binds to every IPv4
 // address, not just an IPv6-only wildcard some container networks pick when no host
 // is given - Render's deploy scanner checks IPv4, so an IPv6-only bind can leave the
 // process reportedly "up" in its own logs while the platform still sees no open port.
-app.listen(process.env.PORT || 3000, '0.0.0.0', () => console.log('Salog escrow server up'));
+app.listen(process.env.PORT || 3000, '0.0.0.0', () => {
+  console.log('Salog escrow server up');
+  // Fire-and-forget, after the port is already bound, so a slow or large first-run migration
+  // never delays Render's own health check - see migrateGroupRostersOnce's own comment above.
+  migrateGroupRostersOnce().catch((e) => console.error('migrateGroupRostersOnce: unexpected error:', e.message));
+});
