@@ -54,8 +54,43 @@ function makeMockFirestore(initial) {
     };
   }
 
+  // Real top-level-field filtering for db.collection(name).where(...).limit(n).get() - every call
+  // site in index.js that reaches this (retryPendingItemRefunds, reconcileCheckouts, the payout
+  // destination-history lookup) reads the LIVE store directly, outside any transaction, exactly like
+  // real Firestore does for a plain (non-transactional) query. Supports the operators index.js
+  // actually uses against this mock (==, >, >=, <, <=, in, array-contains); chained .where() calls
+  // combine with AND, same as real Firestore. Only matches DIRECT children of [name] - a doc under a
+  // nested subcollection path never matches a shallower collection() query, same as real Firestore.
+  function matchesOp(v, op, value) {
+    if (op === '==') return v === value;
+    if (op === '>') return typeof v === 'number' && v > value;
+    if (op === '>=') return typeof v === 'number' && v >= value;
+    if (op === '<') return typeof v === 'number' && v < value;
+    if (op === '<=') return typeof v === 'number' && v <= value;
+    if (op === 'in') return Array.isArray(value) && value.includes(v);
+    if (op === 'array-contains') return Array.isArray(v) && v.includes(value);
+    throw new Error(`mockFirestore: unsupported where() operator ${op}`);
+  }
   function collection(name) {
-    const chain = { where: () => chain, limit: () => chain, orderBy: () => chain, select: () => chain, get: async () => ({ empty: true, docs: [] }) };
+    const filters = [];
+    let limitN = Infinity;
+    const chain = {
+      where: (field, op, value) => { filters.push([field, op, value]); return chain; },
+      limit: (n) => { limitN = n; return chain; },
+      orderBy: () => chain,
+      select: () => chain,
+      get: async () => {
+        const prefix = name + '/';
+        const docs = [];
+        for (const [p, data] of store.entries()) {
+          if (!p.startsWith(prefix) || p.slice(prefix.length).includes('/')) continue;   // direct children only
+          if (!filters.every(([field, op, value]) => matchesOp(data ? data[field] : undefined, op, value))) continue;
+          docs.push({ id: p.slice(prefix.length), data: () => data, ref: doc(p) });
+          if (docs.length >= limitN) break;
+        }
+        return { empty: docs.length === 0, docs };
+      },
+    };
     return Object.assign({ add: async (data) => { store.set(name + '/_log_' + Math.random().toString(36).slice(2), data); return {}; }, doc: (id) => doc(`${name}/${id}`) }, chain);
   }
 

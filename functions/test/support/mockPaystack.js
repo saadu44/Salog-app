@@ -1,9 +1,25 @@
 'use strict';
-// A fake `paystack(method, path, body)` call whose /transfer, /transfer/verify and /bank outcomes are
-// controlled per test, and which logs every call so a test can assert exactly how many real transfer
-// attempts were ever made. This never talks to the real Paystack API -- see test/integration/README.md.
-function makeMockPaystack(callLog, { transferOutcome = 'success', verifyImpl = null, bankListImpl = null } = {}) {
-  return async (method, urlPath) => {
+// A fake `paystack(method, path, body)` call whose /transfer, /transfer/verify, /bank and /refund
+// outcomes are controlled per test, and which logs every call so a test can assert exactly how many
+// real transfer/refund attempts were ever made. This never talks to the real Paystack API -- see
+// test/integration/README.md.
+//
+// /refund behaviour models the real, documented Paystack contract (see
+// https://paystack.com/docs/payments/refunds/, fetched while writing the fix this mock supports):
+// POST /refund takes an optional caller-supplied `reference`; reusing a reference Paystack has
+// already seen returns 409 and creates NO new refund, which is the one real guarantee
+// claimItemRefundAttempt()/claimCheckoutRefundAttempt() (functions/index.js) lean on to make a
+// crash-then-retry safe. `seenReferences` (a Set, shared across every call this mock makes) is what
+// actually enforces that here: the FIRST POST /refund for a given reference gets [refundOutcome]'s
+// outcome; every later POST /refund for that SAME reference gets 409, regardless of outcome,
+// exactly like the real API - a test never has to orchestrate the 409 itself. GET
+// /refund?reference=... is answered by [refundVerifyImpl], defaulting to "uncertain" (a network
+// error) as every other not-yet-known outcome in this mock already does.
+function makeMockPaystack(callLog, {
+  transferOutcome = 'success', verifyImpl = null, bankListImpl = null,
+  refundOutcome = 'success', refundVerifyImpl = null, seenReferences = new Set(),
+} = {}) {
+  return async (method, urlPath, body) => {
     callLog.push(urlPath);
     if (urlPath.indexOf('/bank/resolve') === 0) return { ok: true, json: { data: { account_name: 'Real Account Owner' } } };
     if (urlPath.indexOf('/bank?') === 0) { if (bankListImpl) return bankListImpl(urlPath); return { ok: true, json: { data: [], meta: {} } }; }
@@ -15,6 +31,27 @@ function makeMockPaystack(callLog, { transferOutcome = 'success', verifyImpl = n
     }
     if (/^\/transfer\/verify\//.test(urlPath)) {
       if (verifyImpl) return verifyImpl(urlPath);
+      return { ok: false, httpStatus: 0, json: {}, networkError: true };   // "uncertain" by default
+    }
+    if (method === 'POST' && urlPath === '/refund') {
+      // Every real call site (functions/index.js) sends `reference` in the POST body, never in the
+      // URL - unlike GET /refund?reference=... below, which is a query string on the path. Reading
+      // body.reference here (not urlPath) is what actually lets this mock enforce the dedup real
+      // Paystack documents.
+      const reference = body && body.reference || null;
+      // Real Paystack's own dedup: a reference it has already created a refund record for is
+      // refused with 409 and no new refund is created - this is checked BEFORE [refundOutcome], so
+      // it applies no matter what the first call's own outcome was (success, rejected, or hang: even
+      // a "hang" may really have reached Paystack and created the refund server-side, which is
+      // exactly the case this models).
+      if (reference && seenReferences.has(reference)) return { ok: false, httpStatus: 409, json: { message: 'Duplicate Refund' } };
+      if (reference) seenReferences.add(reference);
+      if (refundOutcome === 'success') return { ok: true, json: { data: { id: 1, reference, status: 'pending' } } };
+      if (refundOutcome === 'rejected') return { ok: false, httpStatus: 400, json: { message: 'amount exceeds refundable balance' } };
+      if (refundOutcome === 'hang') return { ok: false, httpStatus: 0, json: {}, networkError: true };   // we never learn what really happened
+    }
+    if (method === 'GET' && urlPath.indexOf('/refund?reference=') === 0) {
+      if (refundVerifyImpl) return refundVerifyImpl(urlPath);
       return { ok: false, httpStatus: 0, json: {}, networkError: true };   // "uncertain" by default
     }
     return { ok: true, json: { data: {} } };
