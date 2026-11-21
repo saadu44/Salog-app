@@ -806,12 +806,17 @@ async function onRefund(data, success) {
   // the event itself. An uncertain/null verify result (or no reference recorded yet) leaves the
   // obligation exactly as it is - retryPendingItemRefunds() keeps working it until Paystack gives a
   // terminal answer.
+  //
+  // One more gap a later review caught: verifyRefundByReference() is itself a real network call, so
+  // real time passes between reading o (above) and writing the answer below - long enough for THIS
+  // exact obligation to already have been resolved and replaced by a brand-new one in between.
+  // settlePartialItemRefundIfStillCurrent() closes that - see its own comment above.
   const refundedKobo = Number(data.amount) || 0;
   if (o.pendingItemRefundKobo > 0 && refundedKobo === o.pendingItemRefundKobo) {
     if (o.pendingItemRefundReference) {
       const row = await verifyRefundByReference(o.pendingItemRefundReference);
-      if (row && row.status === 'processed') await oRef.update({ pendingItemRefundKobo: 0, pendingItemRefundReferenceFailed: false });
-      else if (row && row.status === 'failed') await oRef.update({ pendingItemRefundReferenceFailed: true });
+      if (row && row.status === 'processed') await settlePartialItemRefundIfStillCurrent(oRef, o.pendingItemRefundReference, o.pendingItemRefundKobo, 'processed');
+      else if (row && row.status === 'failed') await settlePartialItemRefundIfStillCurrent(oRef, o.pendingItemRefundReference, o.pendingItemRefundKobo, 'failed');
     }
     return;
   }
@@ -3074,6 +3079,32 @@ async function verifyRefundByReference(reference) {
   } catch (e) { return null; }
 }
 
+// Every caller below learns a partial-item-refund's outcome ('processed' or 'failed') only after a real
+// Paystack network call (the POST /refund itself, or a GET verify-by-reference after a 409) - and real
+// wall-clock time passes during that call. A security review caught the gap this leaves: the order was
+// read (or claimed) BEFORE that call started, so by the time the caller is ready to write the answer
+// back, THIS EXACT obligation may already have been resolved and REPLACED by a brand-new one (same or
+// different amount) - a time-of-check/time-of-use race. Writing the old answer unconditionally would
+// silently clear or kill the NEW obligation instead of the one Paystack actually just answered about -
+// the same stale-webhook mistake onRefund() already closed once, just moved earlier, into the gap
+// between learning the answer and writing it rather than between a webhook arriving and reading.
+// checkedReference/checkedKobo are exactly what was true of the order at the moment THIS Paystack call
+// was launched (the reference asked about, and the amount that obligation was for) - this re-reads the
+// order fresh, inside a transaction, and writes only if BOTH still match right now. If either changed,
+// the order has moved on to a different obligation and this stale answer is simply dropped - never
+// overwriting or clearing whatever is current. outcome must be 'processed' or 'failed'; any other
+// result (still in flight, or an uncertain verify) must never reach this function at all.
+async function settlePartialItemRefundIfStillCurrent(oRef, checkedReference, checkedKobo, outcome) {
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(oRef);
+    if (!snap.exists) return;
+    const o = snap.data();
+    if (o.pendingItemRefundReference !== checkedReference || o.pendingItemRefundKobo !== checkedKobo) return;
+    if (outcome === 'processed') tx.update(oRef, { pendingItemRefundKobo: 0, pendingItemRefundReferenceFailed: false });
+    else tx.update(oRef, { pendingItemRefundReferenceFailed: true });
+  });
+}
+
 // retryPendingItemRefunds() and reconcileCheckouts()'s refund branch (both below) used to check
 // their own cooldown and bump their attempt counter with a plain, non-transactional update before
 // ever calling Paystack - exactly the race claimRefundAttempt() above already closed once for full
@@ -3318,8 +3349,13 @@ app.post('/api/orders/:id/accept', strictLimit, auth, async (req, res) => {
   } else if (result.refundKobo > 0) {
     const r = await paystack('POST', '/refund', { transaction: payRef, amount: result.refundKobo, reference: result.itemRefundReference });
     result.refunded = refundProcessed(r);
+    // settlePartialItemRefundIfStillCurrent() (see its own comment right after verifyRefundByReference(),
+    // far above) re-checks that this order is STILL tracking result.itemRefundReference/
+    // result.refundKobo before writing anything - this POST /refund call is itself a real network
+    // round-trip, so by the time it returns, this very obligation could in principle already have
+    // moved on (resolved, or replaced by a brand-new one).
     if (result.refunded) {
-      try { await oRef.update({ pendingItemRefundKobo: 0, pendingItemRefundReferenceFailed: false }); } catch (_) {}
+      try { await settlePartialItemRefundIfStillCurrent(oRef, result.itemRefundReference, result.refundKobo, 'processed'); } catch (_) {}
     } else if (r.httpStatus === 409) {
       // This reference was already used - essentially never on this very first attempt (it was just
       // minted above), but handled the same defensive way as every later retry: ask Paystack what
@@ -3328,15 +3364,15 @@ app.post('/api/orders/:id/accept', strictLimit, auth, async (req, res) => {
       const row = await verifyRefundByReference(result.itemRefundReference);
       if (row && row.status === 'processed') {
         result.refunded = true;
-        try { await oRef.update({ pendingItemRefundKobo: 0, pendingItemRefundReferenceFailed: false }); } catch (_) {}
+        try { await settlePartialItemRefundIfStillCurrent(oRef, result.itemRefundReference, result.refundKobo, 'processed'); } catch (_) {}
       } else {
-        if (row && row.status === 'failed') try { await oRef.update({ pendingItemRefundReferenceFailed: true }); } catch (_) {}
+        if (row && row.status === 'failed') try { await settlePartialItemRefundIfStillCurrent(oRef, result.itemRefundReference, result.refundKobo, 'failed'); } catch (_) {}
         console.error('order accept: refund reference already existed but is not yet confirmed processed - will retry', req.params.id);
       }
     } else if (refundConfirmedFailed(r)) {
       // Confirmed dead on the very first try - never reuse this reference again; retryPendingItemRefunds()
       // mints a fresh one next time, per claimRefundReferenceAttempt()'s own referenceDeadField logic.
-      try { await oRef.update({ pendingItemRefundReferenceFailed: true }); } catch (_) {}
+      try { await settlePartialItemRefundIfStillCurrent(oRef, result.itemRefundReference, result.refundKobo, 'failed'); } catch (_) {}
       console.error('order accept: refund for removed item(s) was confirmed failed by Paystack - will retry with a fresh reference', req.params.id, result.refundKobo);
     } else {
       // Not lost: for the partial-keep branch, pendingItemRefundKobo was already written inside the
@@ -3749,22 +3785,27 @@ async function retryPendingItemRefunds() {
       const claim = await claimItemRefundAttempt(d.id);
       if (!claim) continue;   // ineligible, already capped, still cooling down, or another worker just claimed it
       const r = await paystack('POST', '/refund', { transaction: claim.data.paystackReference, amount: claim.data.pendingItemRefundKobo, reference: claim.reference });
+      // claim.reference/claim.data.pendingItemRefundKobo are exactly what this order was tracking at
+      // the moment this POST /refund call was launched - settlePartialItemRefundIfStillCurrent() (see
+      // its own comment right after verifyRefundByReference(), above) re-checks both are STILL current
+      // before writing anything, since the call itself is a real network round-trip and this very
+      // obligation could in principle already have moved on by the time it returns.
       if (refundProcessed(r)) {
-        await d.ref.update({ pendingItemRefundKobo: 0, pendingItemRefundReferenceFailed: false });
+        await settlePartialItemRefundIfStillCurrent(d.ref, claim.reference, claim.data.pendingItemRefundKobo, 'processed');
       } else if (r.httpStatus === 409) {
         // This reference already exists at Paystack - an earlier attempt (ours, right before a
         // crash, or one that simply won this claim first) already created the refund; never guess
         // at the outcome or send a fresh reference while this one might still be the real, pending
         // refund - verify it instead.
         const row = await verifyRefundByReference(claim.reference);
-        if (row && row.status === 'processed') await d.ref.update({ pendingItemRefundKobo: 0, pendingItemRefundReferenceFailed: false });
-        else if (row && row.status === 'failed') await d.ref.update({ pendingItemRefundReferenceFailed: true });
+        if (row && row.status === 'processed') await settlePartialItemRefundIfStillCurrent(d.ref, claim.reference, claim.data.pendingItemRefundKobo, 'processed');
+        else if (row && row.status === 'failed') await settlePartialItemRefundIfStillCurrent(d.ref, claim.reference, claim.data.pendingItemRefundKobo, 'failed');
         // any other verify outcome (still pending/needs-attention, or the verify call itself failed) -
         // left exactly as claimed; the SAME reference is retried next time, which stays safe by design.
       } else if (refundConfirmedFailed(r)) {
         // Confirmed dead on this very attempt (not merely a 409 against an earlier one) - the next
         // claim mints a fresh reference instead of reusing this one, which can never succeed.
-        await d.ref.update({ pendingItemRefundReferenceFailed: true });
+        await settlePartialItemRefundIfStillCurrent(d.ref, claim.reference, claim.data.pendingItemRefundKobo, 'failed');
       }
       // any other outcome (network error, 4xx, or HTTP 200 but still pending/processing/needs-
       // attention): pendingItemRefundKobo is never cleared here on purpose, and the SAME stored

@@ -451,4 +451,43 @@ describe('Full-order refund idempotency (refundOrder/claimRefundAttempt and ever
       assert.strictEqual(o.refundReferenceFailed, false);
     });
   });
+
+  describe('ORDERREFUND-15 (bonus - a third review\'s time-of-check/time-of-use finding, same guard applied to accept-with-removal\'s own PARTIAL-KEEP branch): the order moves on to a brand-new obligation B WHILE Paystack is still confirming the OLD reference (A) THIS very request just created', () => {
+    // Mirrors ITEMREFUND-12/WEBHOOK-15..17, reached through the real /accept route this time (not a
+    // pre-seeded pendingItemRefundKobo fixture). The route's own first POST /refund attempt is forced
+    // to 409 (its real reference is minted fresh inside the route's own transaction, so it cannot be
+    // known in advance to pre-seed a duplicate) - the verify call that follows races the order to a
+    // brand-new obligation B before answering that A (the reference this very request just minted and
+    // sent) came back confirmed processed.
+    const multiItemOrder = () => ({
+      status: 'PAID_PENDING_ACCEPTANCE', escrowStatus: 'LOCKED', sellerId: 'seller1', buyerId: 'buyer1',
+      paystackReference: 'payref_race15', productTitle: 'Multi-item order', itemsJson: JSON.stringify([
+        { productId: 'p1', productTitle: 'Item A', quantity: 1, variant: '', subtotalNgn: 1000, deliveryFeeNgn: 100, escrowFeeNgn: 50, productImage: '' },
+        { productId: 'p2', productTitle: 'Item B', quantity: 1, variant: '', subtotalNgn: 2000, deliveryFeeNgn: 150, escrowFeeNgn: 75, productImage: '' },
+      ]),
+    });
+    let db, res;
+    before(async () => {
+      db = makeMockFirestore({ 'orders/race15': multiItemOrder() });
+      const paystackImpl = async (method, urlPath) => {
+        if (method === 'POST' && urlPath === '/refund') return { ok: false, httpStatus: 409, json: { message: 'Duplicate Refund' } };
+        if (method === 'GET' && urlPath.indexOf('/refund?reference=') === 0) {
+          await db.doc('orders/race15').update({ pendingItemRefundReference: 'itemrefund_race15_B' });
+          return { ok: true, json: { data: { status: 'processed' } } };   // A's OWN true answer
+        }
+        return { ok: true, json: { data: {} } };
+      };
+      const mod = buildOrderRefundModule(db, paystackImpl);
+      res = makeRes();
+      await mod.acceptOrder(makeReq('seller1', { removeProductIds: ['p1'] }, { params: { id: 'race15' } }), res);
+    });
+    it('ORDERREFUND-15: the route still reports refunded:true for A - Paystack genuinely did confirm THAT reference, which is accurate', () => {
+      assert.strictEqual(res._body.refunded, true, JSON.stringify(res._body));
+    });
+    it('ORDERREFUND-15b: but B\'s own Firestore bookkeeping is untouched - A\'s now-stale answer was correctly dropped, never applied to B', () => {
+      const o = db._store.get('orders/race15');
+      assert.strictEqual(o.pendingItemRefundKobo, 115000);
+      assert.strictEqual(o.pendingItemRefundReference, 'itemrefund_race15_B');
+    });
+  });
 });

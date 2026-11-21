@@ -291,4 +291,32 @@ describe('retryPendingItemRefunds() - atomic claim for partial item refunds', ()
       assert.strictEqual(log2.filter((u) => u === '/refund').length, 1, JSON.stringify(log2));
     });
   });
+
+  describe('ITEMREFUND-12 (bonus - a third review\'s time-of-check/time-of-use finding, same guard applied here too): the order moves on to a brand-new obligation B WHILE Paystack is still confirming the OLD reference (A)', () => {
+    // verifyRefundByReference() is a real network call - real time passes while it is in flight. This
+    // forces that exact window deterministically: the 409 branch's verify call mutates the order
+    // mid-call, exactly where a real network round-trip would otherwise leave the race open, before
+    // answering that the OLD reference (A, claimed and sent to Paystack by THIS attempt) came back
+    // confirmed processed. settlePartialItemRefundIfStillCurrent() (functions/index.js, right after
+    // verifyRefundByReference()) must drop that now-stale answer rather than clearing B.
+    let db;
+    before(async () => {
+      db = makeMockFirestore({ 'orders/raceRetry': { pendingItemRefundKobo: 3000, paystackReference: 'payref_raceRetry' } });
+      const paystackImpl = async (method, urlPath) => {
+        if (method === 'POST' && urlPath === '/refund') return { ok: false, httpStatus: 409, json: { message: 'Duplicate Refund' } };
+        if (method === 'GET' && urlPath.indexOf('/refund?reference=') === 0) {
+          await db.doc('orders/raceRetry').update({ pendingItemRefundReference: 'itemrefund_raceRetry_B' });
+          return { ok: true, json: { data: { status: 'processed' } } };   // A's OWN true answer
+        }
+        return { ok: true, json: { data: {} } };
+      };
+      const mod = buildRefundClaimModule(db, paystackImpl);
+      await mod.retryPendingItemRefunds();
+    });
+    it('ITEMREFUND-12: B is untouched - A\'s now-stale confirmed-processed answer was correctly dropped, never applied to B', () => {
+      const o = db._store.get('orders/raceRetry');
+      assert.strictEqual(o.pendingItemRefundKobo, 3000);
+      assert.strictEqual(o.pendingItemRefundReference, 'itemrefund_raceRetry_B');
+    });
+  });
 });

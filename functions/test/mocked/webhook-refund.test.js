@@ -18,6 +18,13 @@
 // the event type (`success`) to settle anything by themselves. WEBHOOK-4/5 below now supply a mock
 // paystack so that real verify call has something to answer; WEBHOOK-10 through WEBHOOK-14 are the
 // regression tests for this second fix specifically (stale-same-amount-different-obligation safety).
+// (4) A THIRD review then caught a time-of-check/time-of-use race IN that fix itself: the verify call
+// is a real network round-trip, so by the time it returns and onRefund() is ready to write its answer,
+// the order could already have moved on to a brand-new obligation. settlePartialItemRefundIfStillCurrent()
+// (functions/index.js, right after verifyRefundByReference()) re-reads the order in a transaction and
+// writes only if the reference AND amount it just verified are still exactly what the order is tracking
+// right now. WEBHOOK-15 through WEBHOOK-17 force this race deterministically (mutating the order from
+// inside the mock Paystack call itself, exactly where the real network call would otherwise be in flight).
 //
 // MOCKED: the Firestore and Paystack mocks in ../support/, not live services.
 const { describe, it, before } = require('node:test');
@@ -278,6 +285,92 @@ describe('refund.processed / refund.failed webhook handling (onRefund/refundOneO
       const o = db._store.get('orders/stale5');
       assert.strictEqual(o.pendingItemRefundKobo, 3000);
       assert.ok(!o.pendingItemRefundReferenceFailed, JSON.stringify(o));
+    });
+  });
+
+  // WEBHOOK-15 through WEBHOOK-17: a THIRD review caught a genuine time-of-check/time-of-use race in
+  // the WEBHOOK-10..14 fix itself. verifyRefundByReference() is a real network call; real time passes
+  // while it is in flight. If, during exactly that window, the order is resolved and replaced by a
+  // brand-new obligation (B) - same amount as the old one (A), under a fresh reference - then A's
+  // answer (which really is true, about A) must never be allowed to settle B, which Paystack was never
+  // asked about at all. These tests force that interleaving deterministically: the mock Paystack
+  // function itself mutates the order mid-call, at exactly the point a real network round-trip would
+  // otherwise leave the race window open.
+  describe('onRefund() time-of-check/time-of-use race (a third review): the order moves on to a brand-new obligation B WHILE Paystack is still being asked about the OLD one (A)', () => {
+    const raceOrder = (ref) => ({ escrowStatus: 'LOCKED', status: 'ACCEPTED', pendingItemRefundKobo: 3000, pendingItemRefundReference: ref });
+
+    describe('WEBHOOK-15 (required race test 1): A verifies as "processed" after the order already moved on to B - B must remain pending, never cleared', () => {
+      let db;
+      before(async () => {
+        db = makeMockFirestore({ 'orders/race1': raceOrder('itemrefund_race1_A') });
+        const paystackImpl = async (method, urlPath) => {
+          if (method === 'GET' && urlPath.indexOf('/refund?reference=') === 0) {
+            // The race: BEFORE this verify call returns, some other process (another accept-route
+            // call, or retryPendingItemRefunds()) resolves A and replaces it with a brand-new
+            // obligation B - same amount, a completely different reference.
+            await db.doc('orders/race1').update({ pendingItemRefundReference: 'itemrefund_race1_B' });
+            return { ok: true, json: { data: { status: 'processed' } } };   // A's OWN true answer
+          }
+          return { ok: true, json: { data: {} } };
+        };
+        const mod = buildWebhookRefundModule(db, paystackImpl);
+        await mod.onRefund({ transaction_reference: 'race1', amount: 3000 }, true);
+      });
+      it('WEBHOOK-15: pendingItemRefundKobo is untouched - B is still exactly as outstanding as before A\'s (now-stale) answer arrived', () => {
+        assert.strictEqual(db._store.get('orders/race1').pendingItemRefundKobo, 3000);
+      });
+      it('WEBHOOK-15b: B\'s reference is still B\'s - A\'s confirmed-processed answer was correctly dropped, never applied to B', () => {
+        const o = db._store.get('orders/race1');
+        assert.strictEqual(o.pendingItemRefundReference, 'itemrefund_race1_B');
+        assert.ok(!o.pendingItemRefundReferenceFailed, JSON.stringify(o));
+      });
+    });
+
+    describe('WEBHOOK-16 (required race test 2): A verifies as "failed" after the order already moved on to B - B\'s reference must NOT be marked dead', () => {
+      let db;
+      before(async () => {
+        db = makeMockFirestore({ 'orders/race2': raceOrder('itemrefund_race2_A') });
+        const paystackImpl = async (method, urlPath) => {
+          if (method === 'GET' && urlPath.indexOf('/refund?reference=') === 0) {
+            await db.doc('orders/race2').update({ pendingItemRefundReference: 'itemrefund_race2_B' });
+            return { ok: true, json: { data: { status: 'failed' } } };   // A's OWN true answer - confirmed dead
+          }
+          return { ok: true, json: { data: {} } };
+        };
+        const mod = buildWebhookRefundModule(db, paystackImpl);
+        await mod.onRefund({ transaction_reference: 'race2', amount: 3000 }, false);
+      });
+      it('WEBHOOK-16: B\'s reference is NOT marked dead - A\'s confirmed failure was correctly dropped, never applied to B', () => {
+        const o = db._store.get('orders/race2');
+        assert.ok(!o.pendingItemRefundReferenceFailed, JSON.stringify(o));
+        assert.strictEqual(o.pendingItemRefundReference, 'itemrefund_race2_B');
+      });
+      it('WEBHOOK-16b: and the amount stays outstanding too - nothing about B was settled either way', () => {
+        assert.strictEqual(db._store.get('orders/race2').pendingItemRefundKobo, 3000);
+      });
+    });
+
+    describe('WEBHOOK-17 (required race test 3): once B is independently verified as processed UNDER ITS OWN REFERENCE (no race this time), B may then genuinely be cleared', () => {
+      let db;
+      before(async () => {
+        // B is already the CURRENT obligation here - no race in flight. This proves the guard only
+        // ever blocks a STALE mismatch, never a genuine, up-to-date confirmation.
+        db = makeMockFirestore({ 'orders/race3': raceOrder('itemrefund_race3_B') });
+        const paystackImpl = async (method, urlPath) => {
+          if (method === 'GET' && urlPath.indexOf('/refund?reference=') === 0) {
+            assert.ok(urlPath.includes('itemrefund_race3_B'), urlPath);   // genuinely asking about B, not A
+            return { ok: true, json: { data: { status: 'processed' } } };
+          }
+          return { ok: true, json: { data: {} } };
+        };
+        const mod = buildWebhookRefundModule(db, paystackImpl);
+        await mod.onRefund({ transaction_reference: 'race3', amount: 3000 }, true);
+      });
+      it('WEBHOOK-17: B is genuinely cleared - the guard never blocks a confirmation that is actually still current', () => {
+        const o = db._store.get('orders/race3');
+        assert.strictEqual(o.pendingItemRefundKobo, 0);
+        assert.strictEqual(o.pendingItemRefundReferenceFailed, false);
+      });
     });
   });
 });
