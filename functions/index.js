@@ -708,12 +708,19 @@ async function onTransferDone(data, success, eventName = '') {
     if (!snap.exists) return;
     const p = snap.data();
     const intentRef = db.doc(`payout_intents/${payoutIntentKey(p.vendorId, p.bankCode, p.accountNumber, p.amountNgn)}`);
+    // The OTP transfer_code, if this payout ever needed one, lives only in payout_secrets/{reference}
+    // (see the otp branch of /api/payouts/instant-transfer and the finalize-otp route) - once a payout
+    // leaves PROCESSING for good, in any of the three ways below, that code can never be needed again,
+    // so it is deleted right alongside the other per-attempt state (payout_intents). A payout that never
+    // needed an OTP simply has no such document, and tx.delete() on one that doesn't exist is a no-op.
+    const secretRef = db.doc(`payout_secrets/${data.reference}`);
     // Bank sent the money back AFTER we showed "PAID": Paystack returns it to our balance, so the seller gets it back once.
     if (!success && p.status === 'PAID' && eventName === 'transfer.reversed') {
       tx.update(payoutRef, { status: 'REVERSED', processedAt: nowMs(), adminNote: 'Transfer reversed by the bank; balance restored' });
       tx.set(db.doc(`vendor_wallets/${p.vendorId}`),
         { availableBalance: FieldValue.increment(p.amountNgn), updatedAt: nowMs() }, { merge: true });
       tx.delete(intentRef);
+      tx.delete(secretRef);
       outcome = { kind: 'reversed', vendorId: p.vendorId, amountNgn: p.amountNgn };
       return;
     }
@@ -721,12 +728,14 @@ async function onTransferDone(data, success, eventName = '') {
     if (success) {
       tx.update(payoutRef, { status: 'PAID', processedAt: nowMs(), adminNote: 'Paid automatically via Paystack' });
       tx.delete(intentRef);
+      tx.delete(secretRef);
       outcome = { kind: 'paid', vendorId: p.vendorId, amountNgn: p.amountNgn, netNgn: p.netNgn };
     } else {
       tx.update(payoutRef, { status: 'FAILED', processedAt: nowMs(), adminNote: FAILURE_NOTES[eventName] || 'Transfer failed; balance restored' });
       tx.set(db.doc(`vendor_wallets/${p.vendorId}`),
         { availableBalance: FieldValue.increment(p.amountNgn), updatedAt: nowMs() }, { merge: true });
       tx.delete(intentRef);
+      tx.delete(secretRef);
       outcome = { kind: 'failed', vendorId: p.vendorId, amountNgn: p.amountNgn };
     }
   });
@@ -4721,11 +4730,16 @@ app.post('/api/payouts/instant-transfer', strictLimit, blockDuringMaintenance, a
   }
   if (t && t.ok && t.json && t.json.data && t.json.data.status === 'otp') {
     // transfer_code is what /transfer/finalize_transfer (the admin-only route further below) needs to
-    // answer this OTP later - kept here, server-side only, never in any response this route or the
-    // admin payouts list ever sends: a seller never sees it, and an admin only ever acts on it by typing
-    // the OTP digits Paystack sent them, never by reading or copying this value itself.
+    // answer this OTP later. It never goes on payout_requests itself - that document is readable by the
+    // seller who owns it (see firestore.rules), and a security rule cannot hide one field from someone
+    // allowed to read the rest of the document. So the code lives only in payout_secrets/{payoutId},
+    // which firestore.rules denies to every client, read or write, with no exception for the owning
+    // seller or even an admin: the only thing that ever reads it is this server's own Admin SDK, in the
+    // finalize-otp route below, which itself never returns the raw code to anyone either.
+    if (t.json.data.transfer_code) {
+      await db.doc('payout_secrets/' + payoutId).set({ transferCode: t.json.data.transfer_code });
+    }
     await payoutRef.update({
-      transferCode: t.json.data.transfer_code || null,
       adminNote: 'Paystack is waiting for an OTP. Turn OFF "Confirm transfers before sending" in the Paystack dashboard (Settings > Preferences), or finalize this one transfer from the admin Payouts panel.',
     });
     console.error('payout', payoutId, 'needs OTP: disable transfer OTP in Paystack settings, or finalize it from the admin panel');
@@ -5614,14 +5628,21 @@ app.get('/api/admin/payouts', adminReadLimit, adminAuth, async (req, res) => {
     // avoids ever needing one.
     const snap = await db.collection('payout_requests').orderBy('requestedAt', 'desc').limit(200).get();
     const rows = snap.docs.map((d) => d.data()).filter((p) => f === 'ALL' || (p.status || '') === f).slice(0, 60);
-    res.json({ payouts: rows.map((p) => ({
+    // otpPending now comes from whether payout_secrets/{id} exists, never from a field on payout_requests
+    // itself - transferCode no longer lives on this seller-readable document at all (see payout_secrets
+    // in firestore.rules). Only a PROCESSING row can possibly have a pending secret; anything else has
+    // already settled or never needed an OTP, and onTransferDone() always deletes the secret the moment
+    // a row leaves PROCESSING, so skipping the lookup for other statuses is just an optimization.
+    const otpFlags = await Promise.all(rows.map((p) =>
+      p.status === 'PROCESSING' ? db.doc(`payout_secrets/${p.id}`).get().then((s) => s.exists) : Promise.resolve(false)));
+    res.json({ payouts: rows.map((p, i) => ({
       id: p.id || '', sellerId: p.vendorId || p.sellerId || '', sellerName: p.sellerName || '',
       amountNgn: p.amountNgn || 0, netNgn: p.netNgn || 0, feeNgn: p.feeNgn || 0, status: p.status || '',
       bankName: p.bankName || '', accountMasked: p.accountNumber ? '••••' + String(p.accountNumber).slice(-4) : '',
       requestedAt: p.requestedAt || 0, adminNote: p.adminNote || '',
       // Never the transfer_code itself (see the instant-transfer route's otp branch above) - just enough
       // for admin.html to know whether its own finalize-with-OTP control should show for this payout.
-      otpPending: !!p.transferCode,
+      otpPending: otpFlags[i],
     })) });
   } catch (e) { console.error('admin payouts', e.message); fail(res, 500, 'failed'); }
 });
@@ -5647,9 +5668,15 @@ app.post('/api/admin/payouts/:id/finalize-otp', adminLimit, adminAuth, adminAudi
   if (!snap.exists) return fail(res, 404, 'Payout not found.');
   const p = snap.data();
   if (p.status !== 'PROCESSING') return fail(res, 409, `This payout is already ${p.status}, there is nothing to finalize.`);
-  if (!p.transferCode) return fail(res, 400, 'Paystack is not waiting for an OTP on this payout.');
+  // The transfer_code itself never lives on payout_requests - a seller can read their own payout
+  // document (see firestore.rules), and a security rule cannot hide one field from someone allowed to
+  // read the rest of the document. So Paystack's code lives only in the separate, fully-client-denied
+  // payout_secrets/{id} instead (see the instant-transfer route's own otp branch above).
+  const secretSnap = await db.doc(`payout_secrets/${req.params.id}`).get();
+  const transferCode = secretSnap.exists ? secretSnap.data().transferCode : null;
+  if (!transferCode) return fail(res, 400, 'Paystack is not waiting for an OTP on this payout.');
   let r;
-  try { r = await paystack('POST', '/transfer/finalize_transfer', { transfer_code: p.transferCode, otp }); }
+  try { r = await paystack('POST', '/transfer/finalize_transfer', { transfer_code: transferCode, otp }); }
   catch (e) { return fail(res, 502, 'Could not reach Paystack, please try again.'); }
   const st = r.ok && r.json && r.json.data && r.json.data.status;
   db.collection('admin_logs').add({ uid: req.uid, method: 'FINALIZE_PAYOUT_OTP', path: '/api/admin/payouts/:id/finalize-otp',

@@ -759,6 +759,22 @@ service cloud.firestore {
       allow create, update, delete: if false;
     }
 
+    // A server-only secret attached to a payout_requests document: Paystack's transfer_code for a
+    // withdrawal that is waiting on an OTP (see POST /api/admin/payouts/:id/finalize-otp and the
+    // instant-transfer route's own otp branch in functions/index.js - the only code that ever reads or
+    // writes this). payout_requests/{requestId} above is readable by the seller who owns it, but
+    // firestore.rules cannot hide one field from someone allowed to read the rest of a document - so
+    // this value lives in its own, entirely separate document instead, denied to every client read or
+    // write the same way page_transfers/{pageId} elsewhere in this file is: a seller who can read their
+    // own payout_requests row can never also read payout_secrets/{requestId}, admin included (isAdmin()
+    // is deliberately NOT checked here either - no client, admin panel included, ever needs the raw
+    // transfer_code itself; the admin-only finalize endpoint runs on the server, via the Admin SDK,
+    // which bypasses these rules entirely, same as every other document in this file). Found by a
+    // follow-up security review of this same OTP fix.
+    match /payout_secrets/{requestId} {
+      allow read, write: if false;
+    }
+
     // ===== DISPUTES (server only; created by /api/orders/:id/dispute) =====
     match /disputes/{disputeId} {
       allow read: if isAdmin() || (isSignedIn() && (

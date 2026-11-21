@@ -21,13 +21,20 @@ function extractPayoutSource() {
   const lockAndSettle = extractBetween(source, 'const payoutIntentKey = ', '\nasync function refundOneOrder', INDEX_JS_PATH);
   // payoutFeeFor + the full /api/payouts/instant-transfer route itself.
   const route = extractBetween(source, 'const payoutFeeFor = ', '\n// 8. ADMIN', INDEX_JS_PATH);
+  // The read-only admin payouts list (GET /api/admin/payouts) -- a separate, non-contiguous block
+  // further down the file, between /api/admin/overview and the admin-only finalize-otp route below
+  // (verified not to overlap any other test-support module's own extraction range: nothing else extracts
+  // from anywhere in this file by searching for text inside this specific route). Added together with
+  // the payout_secrets follow-up fix, since that fix changed exactly how this route derives its
+  // response's otpPending field, and admin.html's own "needs OTP" control depends on it being right.
+  const listRoute = extractBetween(source, "app.get('/api/admin/payouts', adminReadLimit, adminAuth, async (req, res) => {", '\n\n// An admin-only way to answer Paystack', INDEX_JS_PATH);
   // The admin-only finalize-otp route -- a separate, non-contiguous block much further down the file,
   // between /api/admin/payouts and /api/admin/banks (verified, when this was written, not to overlap
   // any OTHER test-support module's own extraction range - see adminPayoutRoutesModule.js and
   // banksModule.js, which independently extract the routes immediately before and after this one from
   // this same canonical source).
   const finalizeOtpRoute = extractBetween(source, "app.post('/api/admin/payouts/:id/finalize-otp'", "app.get('/api/admin/banks'", INDEX_JS_PATH);
-  return [nowMsSrc, clipSrc, failSrc, minSrc, lockAndSettle, route, finalizeOtpRoute];
+  return [nowMsSrc, clipSrc, failSrc, minSrc, lockAndSettle, route, listRoute, finalizeOtpRoute];
 }
 
 // `cfgOverrides` lets a test shrink/loosen the daily-limit or new-account-hold settings; everything
@@ -46,13 +53,15 @@ function buildPayoutModule(db, paystackImpl, cfgOverrides) {
     blockDuringMaintenance: (req, res, next) => next(),
     strictLimit: (req, res, next) => next(),
     auth: (req, res, next) => next(),
-    // The admin finalize-otp route's own middleware -- no-ops here, same as every other test module that
-    // extracts an admin route (see adminPayoutRoutesModule.js/orderRefundModule.js).
+    // The admin finalize-otp route's and admin payouts list route's own middleware -- no-ops here, same
+    // as every other test module that extracts an admin route (see adminPayoutRoutesModule.js/orderRefundModule.js).
     adminLimit: (req, res, next) => next(), adminAuth: (req, res, next) => next(), adminAudit: (req, res, next) => next(),
+    adminReadLimit: (req, res, next) => next(),
   };
   const mod = loadFreshModule(extractPayoutSource(), globals, ['onTransferDone']);
   return {
     handler: mod.routeFor('/api/payouts/instant-transfer'),
+    listPayoutsHandler: mod.routeFor('/api/admin/payouts'),
     finalizeOtpHandler: mod.routeFor('/api/admin/payouts/:id/finalize-otp'),
     onTransferDone: mod.onTransferDone,
   };

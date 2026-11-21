@@ -37,8 +37,8 @@ describe('OTP handling - persisting transfer_code and the admin finalize-otp end
     it('OTP-1: the withdrawal still reports PROCESSING to the seller (never "otp", never PAID)', () => {
       assert.strictEqual(res._body.status, 'PROCESSING', JSON.stringify(res._body));
     });
-    it('OTP-1b: the transfer_code is persisted on the stored payout record', () => {
-      assert.strictEqual(db._store.get(`payout_requests/${payoutId}`).transferCode, 'TRF_test_otp_code');
+    it('OTP-1b: the transfer_code is persisted on a separate, server-only payout_secrets document', () => {
+      assert.strictEqual(db._store.get(`payout_secrets/${payoutId}`).transferCode, 'TRF_test_otp_code');
     });
     it('OTP-1c: the transfer code never appears anywhere in the seller-facing response', () => {
       const text = JSON.stringify(res._body);
@@ -46,6 +46,10 @@ describe('OTP handling - persisting transfer_code and the admin finalize-otp end
     });
     it('OTP-1d: the wallet was still debited exactly once, same as any other withdrawal', () => {
       assert.strictEqual(db._store.get('vendor_wallets/sellerOtp1').availableBalance, 95000);
+    });
+    it('OTP-1e: payout_requests/{payoutId} itself never gets a transferCode field at all - a seller can read their own payout_requests row (see firestore.rules), so a security rule could never hide one field from them; the code must live only in payout_secrets, which every client is denied for both read and write', () => {
+      const stored = db._store.get(`payout_requests/${payoutId}`);
+      assert.ok(stored && !('transferCode' in stored), JSON.stringify(stored));
     });
   });
 
@@ -73,6 +77,9 @@ describe('OTP handling - persisting transfer_code and the admin finalize-otp end
     it('OTP-2d: an admin_logs entry records the finalize attempt', () => {
       assert.ok(logEntries.some((l) => l.method === 'FINALIZE_PAYOUT_OTP'), JSON.stringify(logEntries));
     });
+    it('OTP-2e: the payout_secrets document is deleted once finalizing settles the payout to PAID - never left behind once it is no longer needed', () => {
+      assert.strictEqual(db._store.has(`payout_secrets/${payoutId}`), false, JSON.stringify(db._store.get(`payout_secrets/${payoutId}`)));
+    });
   });
 
   describe('OTP-3: a wrong/unconfirmed OTP never marks the payout PAID, and changes nothing', () => {
@@ -95,6 +102,9 @@ describe('OTP handling - persisting transfer_code and the admin finalize-otp end
     });
     it('OTP-3c: the wallet is untouched by the failed attempt (still just the one original debit)', () => {
       assert.strictEqual(db._store.get('vendor_wallets/sellerOtp3').availableBalance, 95000);
+    });
+    it('OTP-3e: a wrong OTP never deletes the payout_secrets document - the admin genuinely can retry with the same stored code', () => {
+      assert.strictEqual(db._store.get(`payout_secrets/${payoutId}`).transferCode, 'TRF_test_otp_code', JSON.stringify(db._store.get(`payout_secrets/${payoutId}`)));
     });
     it('OTP-3d: the admin can simply try again - a later, correct OTP still finalizes normally', async () => {
       const db2 = makeMockFirestore({ 'vendor_wallets/sellerOtp3b': { availableBalance: 100000 } });
@@ -290,5 +300,49 @@ describe('Idempotency and cross-caller safety for the new terminal statuses', ()
     it('DUP-4b: the balance was restored exactly once despite the race', () => {
       assert.strictEqual(db._store.get('vendor_wallets/sellerDup4').availableBalance, 100000, JSON.stringify(db._store.get('vendor_wallets/sellerDup4')));
     });
+    it('DUP-4c: the OTP secret is cleaned up once the payout leaves PROCESSING, even settled via this exact race', () => {
+      assert.strictEqual(db._store.has(`payout_secrets/${payoutId}`), false);
+    });
+  });
+});
+
+describe('Admin payouts list (GET /api/admin/payouts) - otpPending now derives from payout_secrets, never from a field on payout_requests', () => {
+  // Seeded directly (never via the real route) so this describe block can set up all three scenarios -
+  // pending, no secret, and a settled row with a stale leftover secret - as one fixed snapshot, rather
+  // than driving each through a real withdrawal + OTP branch first.
+  let db, listPayoutsHandler;
+  before(() => {
+    db = makeMockFirestore({
+      'payout_requests/poListPending': { id: 'poListPending', vendorId: 'sellerList1', sellerId: 'sellerList1', status: 'PROCESSING', amountNgn: 5000, netNgn: 4900, feeNgn: 100, requestedAt: 3 },
+      'payout_secrets/poListPending': { transferCode: 'TRF_should_never_leak' },
+      'payout_requests/poListNoSecret': { id: 'poListNoSecret', vendorId: 'sellerList2', sellerId: 'sellerList2', status: 'PROCESSING', amountNgn: 3000, netNgn: 2900, feeNgn: 100, requestedAt: 2 },
+      'payout_requests/poListPaidStaleSecret': { id: 'poListPaidStaleSecret', vendorId: 'sellerList3', sellerId: 'sellerList3', status: 'PAID', amountNgn: 1000, netNgn: 950, feeNgn: 50, requestedAt: 1 },
+      // A leftover secret that should never exist once a payout leaves PROCESSING (onTransferDone always
+      // deletes it) - seeded directly here only to prove this route's own PROCESSING-only check is a real
+      // second line of defense, not something that merely happens to work because cleanup always ran.
+      'payout_secrets/poListPaidStaleSecret': { transferCode: 'TRF_should_never_leak_either' },
+    });
+    ({ listPayoutsHandler } = buildPayoutModule(db, makeMockPaystack([])));
+  });
+  async function listAll() {
+    const res = makeRes();
+    await listPayoutsHandler(makeReq('admin1', {}, { query: { f: 'ALL' } }), res);
+    return res._body.payouts;
+  }
+  it('LIST-1: a PROCESSING payout with a payout_secrets document reports otpPending: true', async () => {
+    const row = (await listAll()).find((p) => p.id === 'poListPending');
+    assert.ok(row && row.otpPending === true, JSON.stringify(row));
+  });
+  it('LIST-2: a PROCESSING payout with no payout_secrets document reports otpPending: false', async () => {
+    const row = (await listAll()).find((p) => p.id === 'poListNoSecret');
+    assert.ok(row && row.otpPending === false, JSON.stringify(row));
+  });
+  it('LIST-3: a settled (non-PROCESSING) payout reports otpPending: false even with a stale leftover secret - the route never looks one up for a row that is not PROCESSING', async () => {
+    const row = (await listAll()).find((p) => p.id === 'poListPaidStaleSecret');
+    assert.ok(row && row.otpPending === false, JSON.stringify(row));
+  });
+  it('LIST-4: the raw transfer code never appears anywhere in the list response, under either field name', async () => {
+    const text = JSON.stringify(await listAll());
+    assert.ok(!text.includes('TRF_should_never_leak') && !text.includes('transferCode') && !text.includes('transfer_code'), text);
   });
 });
