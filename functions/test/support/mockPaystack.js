@@ -30,6 +30,7 @@
 function makeMockPaystack(callLog, {
   transferOutcome = 'success', verifyImpl = null, bankListImpl = null,
   refundOutcome = 'pending', refundVerifyImpl = null, seenReferences = new Set(),
+  finalizeImpl = null,
 } = {}) {
   return async (method, urlPath, body) => {
     callLog.push(urlPath);
@@ -38,12 +39,26 @@ function makeMockPaystack(callLog, {
     if (urlPath === '/transferrecipient') return { ok: true, json: { data: { recipient_code: 'RCP_test' } } };
     if (urlPath === '/transfer') {
       if (transferOutcome === 'success') return { ok: true, json: { data: { status: 'success' } } };
+      // Real Paystack, per its own docs (https://paystack.com/docs/transfers/how-transfers-work/): when
+      // the account has "Confirm transfers before sending" on, the initiate call itself comes back 200 OK
+      // with status:'otp' rather than 'success' -- a transfer_code is part of Paystack's general
+      // transfer-response schema (no dedicated otp-status example is shown on that page, so this is the
+      // same schema the 'success' case already uses, not a documented otp-specific sample).
+      if (transferOutcome === 'otp') return { ok: true, json: { data: { status: 'otp', transfer_code: 'TRF_test_otp_code' } } };
       if (transferOutcome === 'rejected') return { ok: false, httpStatus: 400, json: { message: 'bad recipient' } };
       if (transferOutcome === 'hang') return { ok: false, httpStatus: 0, json: {}, networkError: true };   // we never learn what really happened
     }
     if (/^\/transfer\/verify\//.test(urlPath)) {
       if (verifyImpl) return verifyImpl(urlPath);
       return { ok: false, httpStatus: 0, json: {}, networkError: true };   // "uncertain" by default
+    }
+    // POST /transfer/finalize_transfer {transfer_code, otp} -- confirmed via Paystack's own docs
+    // (https://paystack.com/docs/api/transfer/): success is HTTP 200 with data.status:'success'. The
+    // failure shape for a wrong/expired OTP is NOT documented on that page, so this mock makes no
+    // assumption about it beyond what a test's own finalizeImpl explicitly says.
+    if (urlPath === '/transfer/finalize_transfer') {
+      if (finalizeImpl) return finalizeImpl(body);
+      return { ok: true, json: { status: true, message: 'Transfer has been queued', data: { status: 'success' } } };   // default: finalizing just works
     }
     if (method === 'POST' && urlPath === '/refund') {
       // Every real call site (functions/index.js) sends `reference` in the POST body, never in the

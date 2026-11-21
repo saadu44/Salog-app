@@ -704,6 +704,25 @@ async function viewPayouts(){
   try{
     const j=await get('/api/admin/payouts?f='+pfilter);
     const total=j.payouts.reduce((s,p)=>s+(p.netNgn||0),0);
+    // A payout stuck on Paystack's OTP prompt (otpPending) gets its own small inline control, right on
+    // its own card - the admin never sees or types the transfer_code itself, only the OTP digits
+    // Paystack sent them; the server looks up the stored transfer_code by this payout's own id.
+    const otpRow=(p)=>{
+      const otpInput=el('input',{placeholder:'OTP code',style:'width:120px'});
+      const otpOut=el('div',{class:'k',style:'margin-top:6px'});
+      const otpBtn=el('button',{class:'ghost',onclick:async()=>{
+        const otp=otpInput.value.trim();
+        if(!otp){otpOut.textContent='Enter the OTP code first.';return;}
+        otpBtn.disabled=true;
+        try{
+          const j2=await call('/api/admin/payouts/'+encodeURIComponent(p.id)+'/finalize-otp',{otp});
+          otpOut.textContent=j2.message||('Now: '+j2.status);
+          if(j2.status&&j2.status!=='PROCESSING')setTimeout(()=>viewPayouts(),1200);   // settled - refresh the list shortly
+        }catch(e){ otpOut.textContent='Failed: '+e.message; }
+        otpBtn.disabled=false;
+      }},'Finalize with OTP');
+      return el('div',null,el('div',{class:'row',style:'margin-top:8px'},otpInput,otpBtn),otpOut);
+    };
     list.replaceChildren(el('div',{class:'k',style:'margin:2px 2px 10px'},j.payouts.length+' · '+naira(total)+' net'),
       ...(j.payouts.length?j.payouts.map(p=>el('div',{class:'card'},
         el('div',{class:'split'},el('b',null,p.sellerName||short(p.sellerId)),el('b',null,naira(p.netNgn))),
@@ -711,6 +730,7 @@ async function viewPayouts(){
         el('div',{class:'k'},(p.bankName||'Bank')+' '+p.accountMasked+' · asked '+ago(p.requestedAt)),
         el('div',{class:'k'},'Requested '+naira(p.amountNgn)+(p.feeNgn?' · fee '+naira(p.feeNgn):'')),
         p.adminNote?el('div',{class:'outcome bad',style:'margin-top:8px'},p.adminNote):'',
+        p.otpPending?otpRow(p):'',
         el('div',{class:'k',style:'margin-top:6px'},'ID '+p.id))):[empty('No payouts here','Try a different filter.')]));
   }catch(e){ list.replaceChildren(el('div',{class:'card'},el('b',null,'Could not load'),el('div',{class:'k'},e.message))); }
 }

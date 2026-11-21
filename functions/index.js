@@ -675,6 +675,28 @@ async function onChargeSuccess(data) {
 // the exact same key from the same four facts, so this is the one shared place that defines it.
 const payoutIntentKey = (uid, bankCode, accountNumber, amountNgn) => `${uid}_${bankCode}_${accountNumber}_${Math.round(amountNgn * 100)}`;
 
+// Paystack transfer-verify statuses that mean "this transfer will never succeed" - confirmed against
+// Paystack's own docs (https://paystack.com/docs/transfers/how-transfers-work/): abandoned (the OTP was
+// never entered within 30 minutes), blocked and rejected (Paystack's own Transfer Approval feature, when
+// an account has it turned on, timed out or declined the transfer before it was ever sent) sit alongside
+// the already-handled failed/reversed as the full set of conclusive failures. None of the three new ones
+// has a documented webhook event, so they can only ever be discovered here, by asking the verify
+// endpoint - never by a webhook. pending/otp/received (and anything else Paystack might add later) are
+// deliberately left out of this list: they are still in progress, so onTransferDone must never be called
+// for them - the payout simply stays PROCESSING until a later poll finds a conclusive answer.
+const TERMINAL_TRANSFER_FAILURES = ['failed', 'reversed', 'abandoned', 'blocked', 'rejected'];
+
+// A human-readable reason for each terminal failure, kept in the payout's own adminNote - without this,
+// onTransferDone's generic text below ("Transfer failed; balance restored") was the ONLY explanation
+// ever on file, so an admin looking at a stuck payout afterwards had no way to tell "the bank rejected
+// it" apart from "the OTP was never entered" apart from "Paystack's own approval gate blocked it". Keyed
+// by the exact eventName onTransferDone already receives from every caller below.
+const FAILURE_NOTES = {
+  'transfer.abandoned': 'Transfer abandoned - the OTP was never entered within 30 minutes; balance restored',
+  'transfer.blocked': 'Transfer blocked by Paystack before it was sent; balance restored',
+  'transfer.rejected': 'Transfer rejected by Paystack before it was sent; balance restored',
+};
+
 async function onTransferDone(data, success, eventName = '') {
   const payoutRef = db.doc(`payout_requests/${data.reference}`);
   // Reset on every attempt - runTransaction can retry its callback on contention, and only the
@@ -701,7 +723,7 @@ async function onTransferDone(data, success, eventName = '') {
       tx.delete(intentRef);
       outcome = { kind: 'paid', vendorId: p.vendorId, amountNgn: p.amountNgn, netNgn: p.netNgn };
     } else {
-      tx.update(payoutRef, { status: 'FAILED', processedAt: nowMs(), adminNote: 'Transfer failed; balance restored' });
+      tx.update(payoutRef, { status: 'FAILED', processedAt: nowMs(), adminNote: FAILURE_NOTES[eventName] || 'Transfer failed; balance restored' });
       tx.set(db.doc(`vendor_wallets/${p.vendorId}`),
         { availableBalance: FieldValue.increment(p.amountNgn), updatedAt: nowMs() }, { merge: true });
       tx.delete(intentRef);
@@ -736,8 +758,8 @@ async function reuseExistingPayout(existingPayoutId) {
       if (v.ok && v.json && v.json.data) {
         const st = v.json.data.status;
         if (st === 'success') await onTransferDone({ reference: existingPayoutId }, true);
-        else if (st === 'failed' || st === 'reversed') await onTransferDone({ reference: existingPayoutId }, false, 'transfer.' + st);
-        // any other status (still processing/pending at Paystack) - nothing to settle yet
+        else if (TERMINAL_TRANSFER_FAILURES.includes(st)) await onTransferDone({ reference: existingPayoutId }, false, 'transfer.' + st);
+        // any other status (pending/otp/received, or anything else still in progress at Paystack) - nothing to settle yet
       }
     } catch (e) { console.warn('reuseExistingPayout verify', existingPayoutId, e.message); }
     const fresh = await ref.get();
@@ -3752,7 +3774,8 @@ async function reconcilePayouts() {
       if (v.ok && v.json.data) {
         const st = v.json.data.status;
         if (st === 'success') await onTransferDone({ reference: d.id }, true);
-        else if (st === 'failed' || st === 'reversed') await onTransferDone({ reference: d.id }, false, 'transfer.' + st);
+        else if (TERMINAL_TRANSFER_FAILURES.includes(st)) await onTransferDone({ reference: d.id }, false, 'transfer.' + st);
+        // any other status (pending/otp/received) - still in progress at Paystack, nothing to settle yet
       } else if (v.httpStatus === 404 && age > 30 * MIN) {
         await onTransferDone({ reference: d.id }, false);         // Paystack never received it: give the balance back
       }
@@ -4697,8 +4720,15 @@ app.post('/api/payouts/instant-transfer', strictLimit, blockDuringMaintenance, a
     return fail(res, 400, 'Transfer rejected, balance restored');
   }
   if (t && t.ok && t.json && t.json.data && t.json.data.status === 'otp') {
-    await payoutRef.update({ adminNote: 'Paystack is waiting for an OTP. Turn OFF "Confirm transfers before sending" in the Paystack dashboard (Settings > Preferences).' });
-    console.error('payout', payoutId, 'needs OTP: disable transfer OTP in Paystack settings');
+    // transfer_code is what /transfer/finalize_transfer (the admin-only route further below) needs to
+    // answer this OTP later - kept here, server-side only, never in any response this route or the
+    // admin payouts list ever sends: a seller never sees it, and an admin only ever acts on it by typing
+    // the OTP digits Paystack sent them, never by reading or copying this value itself.
+    await payoutRef.update({
+      transferCode: t.json.data.transfer_code || null,
+      adminNote: 'Paystack is waiting for an OTP. Turn OFF "Confirm transfers before sending" in the Paystack dashboard (Settings > Preferences), or finalize this one transfer from the admin Payouts panel.',
+    });
+    console.error('payout', payoutId, 'needs OTP: disable transfer OTP in Paystack settings, or finalize it from the admin panel');
   }
   res.json({ ok: true, payoutId, status: 'PROCESSING', feeNgn, netNgn });
 });
@@ -5589,8 +5619,54 @@ app.get('/api/admin/payouts', adminReadLimit, adminAuth, async (req, res) => {
       amountNgn: p.amountNgn || 0, netNgn: p.netNgn || 0, feeNgn: p.feeNgn || 0, status: p.status || '',
       bankName: p.bankName || '', accountMasked: p.accountNumber ? '••••' + String(p.accountNumber).slice(-4) : '',
       requestedAt: p.requestedAt || 0, adminNote: p.adminNote || '',
+      // Never the transfer_code itself (see the instant-transfer route's otp branch above) - just enough
+      // for admin.html to know whether its own finalize-with-OTP control should show for this payout.
+      otpPending: !!p.transferCode,
     })) });
   } catch (e) { console.error('admin payouts', e.message); fail(res, 500, 'failed'); }
+});
+
+// An admin-only way to answer Paystack's OTP prompt for ONE specific stuck transfer - for when an admin
+// would rather finalize this single payout right now than either turn OFF "Confirm transfers before
+// sending" in the Paystack dashboard (the usual, recommended fix - see the instant-transfer route's own
+// otp branch above) or wait the 30 minutes reconcilePayouts()/reuseExistingPayout() already take before
+// an abandoned OTP restores the balance on its own. The admin only ever types the OTP DIGITS Paystack
+// sent them - never the transfer_code itself, which stays entirely server-side (written once, by the
+// instant-transfer route's otp branch, and never returned by any response here or by GET
+// /api/admin/payouts) - so it can never leak into a browser, a clipboard, or a log line. A wrong or
+// expired OTP changes nothing here: this route only ever reaches PAID through the exact same
+// onTransferDone() success path every other settlement route shares (so finalizing is never itself what
+// marks a payout PAID - Paystack's own confirmed 'success' is), and it never marks a payout FAILED just
+// because one OTP attempt was wrong - the admin can simply try again, and if the window genuinely
+// expires, the existing abandoned-handling sweep still settles it either way.
+app.post('/api/admin/payouts/:id/finalize-otp', adminLimit, adminAuth, adminAudit, async (req, res) => {
+  const otp = String(req.body.otp || '').trim();
+  if (!otp) return fail(res, 400, 'Enter the OTP Paystack sent for this transfer.');
+  const ref = db.doc(`payout_requests/${req.params.id}`);
+  const snap = await ref.get();
+  if (!snap.exists) return fail(res, 404, 'Payout not found.');
+  const p = snap.data();
+  if (p.status !== 'PROCESSING') return fail(res, 409, `This payout is already ${p.status}, there is nothing to finalize.`);
+  if (!p.transferCode) return fail(res, 400, 'Paystack is not waiting for an OTP on this payout.');
+  let r;
+  try { r = await paystack('POST', '/transfer/finalize_transfer', { transfer_code: p.transferCode, otp }); }
+  catch (e) { return fail(res, 502, 'Could not reach Paystack, please try again.'); }
+  const st = r.ok && r.json && r.json.data && r.json.data.status;
+  db.collection('admin_logs').add({ uid: req.uid, method: 'FINALIZE_PAYOUT_OTP', path: '/api/admin/payouts/:id/finalize-otp',
+    orderId: req.params.id, target: p.vendorId || null, note: clip(`otp finalize attempt, Paystack said: ${st || (r.json && r.json.message) || 'no response'}`, 300), at: nowMs(), ip: req.ip || null })
+    .catch((e) => console.warn('admin_logs finalize-payout-otp', e.message));
+  // Settles through the SAME shared function every other path uses - never marks PAID just because this
+  // endpoint was called, only when Paystack's own response just confirmed 'success'; and the existing
+  // p.status !== 'PROCESSING' guard inside it means a race with a webhook/reconciler/another admin click
+  // can never double-settle, exactly like every other caller below and above.
+  if (st === 'success') await onTransferDone({ reference: req.params.id }, true);
+  else if (TERMINAL_TRANSFER_FAILURES.includes(st)) await onTransferDone({ reference: req.params.id }, false, 'transfer.' + st);
+  const fresh = await ref.get();
+  const nowStatus = fresh.exists ? fresh.data().status : p.status;
+  if (nowStatus !== 'PROCESSING') {
+    return res.json({ ok: true, status: nowStatus, message: nowStatus === 'PAID' ? 'Transfer confirmed and paid.' : 'Transfer could not be completed; balance restored.' });
+  }
+  res.json({ ok: true, status: 'PROCESSING', message: (r.json && r.json.message) || 'Paystack did not confirm the transfer yet - check the OTP and try again, or wait for it to resolve automatically.' });
 });
 
 // Feeds the admin panel's searchable bank-name dropdown for the lookup/release tool below - read-only
