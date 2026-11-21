@@ -21,14 +21,18 @@ const okId = (s) => typeof s === 'string' && /^[A-Za-z0-9_\-:.]{1,200}$/.test(s)
 // and their messages subcollections - seeded directly as plain objects keyed by full path.
 function makeDb(docs) {
   const data = new Map(Object.entries(docs));
-  return {
-    doc: (path) => ({
+  function doc(path) {
+    return {
       get: async () => {
         const d = data.get(path);
         return { exists: d !== undefined, data: () => d };
       },
-    }),
-  };
+      // Subcollection access, e.g. db.doc('pages/page1').collection('team').doc('roster') -
+      // needed since isPageChatMember() reads the Page's private team roster via pageTeamRef().
+      collection: (name) => ({ doc: (id) => doc(`${path}/${name}/${id}`) }),
+    };
+  }
+  return { doc };
 }
 
 function buildAudioPlaybackModule(docs, overrides) {
@@ -36,6 +40,9 @@ function buildAudioPlaybackModule(docs, overrides) {
   const defaults = {
     db,
     okId,
+    // isPageChatMember() reads a Page's private team roster through this - same shape as the real
+    // pageTeamRef in index.js (task #164: adminIds/editorIds moved off the public pages/{id} doc).
+    pageTeamRef: (pageId) => db.doc(`pages/${pageId}`).collection('team').doc('roster'),
     fail: (res, code, msg) => res.status(code).json({ error: msg, message: msg }),
     r2PrivateConfig: () => ({ accountId: 'acct', accessKeyId: 'ak', secretAccessKey: 'sk', bucket: 'salog-private', publicUrl: null }),
     presign: (cfg, { method, key, expires }) => `https://${cfg.accountId}.r2.cloudflarestorage.com/${cfg.bucket}/${key}?X-Amz-Method=${method}&X-Amz-Expires=${expires}`,

@@ -25,7 +25,8 @@ const baseDocs = () => ({
   'conversations/conv_alice_bob/messages/m4': { messageType: 'VOICE', senderId: 'alice', deleted: true, mediaUrl: '' },
   'pageConversations/pgconv_page1_carol': { pageId: 'page1', visitorId: 'carol' },
   'pageConversations/pgconv_page1_carol/messages/p1': { messageType: 'VOICE', senderId: 'carol', mediaUrl: 'r2key:audio/carol/202611/def456.m4a' },
-  'pages/page1': { ownerId: 'dave', editorIds: ['erin'], adminIds: [] },
+  'pages/page1': { ownerId: 'dave' },
+  'pages/page1/team/roster': { editorIds: ['erin'], adminIds: [] },
 });
 
 describe('GET /api/audio/playback-url', () => {

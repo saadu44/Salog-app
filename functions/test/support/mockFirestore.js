@@ -25,7 +25,18 @@ function makeMockFirestore(initial) {
     const out = Object.assign({}, current);
     for (const k in patch) {
       const v = patch[k];
-      out[k] = (v && typeof v === 'object' && '__increment' in v) ? ((current && current[k]) || 0) + v.__increment : v;
+      if (v && typeof v === 'object' && '__increment' in v) {
+        out[k] = ((current && current[k]) || 0) + v.__increment;
+      } else if (v && typeof v === 'object' && '__arrayUnion' in v) {
+        // Real Firestore arrayUnion: append only the values not already present, keep existing order.
+        const base = Array.isArray(current && current[k]) ? current[k] : [];
+        out[k] = base.concat(v.__arrayUnion.filter((x) => !base.includes(x)));
+      } else if (v && typeof v === 'object' && '__arrayRemove' in v) {
+        const base = Array.isArray(current && current[k]) ? current[k] : [];
+        out[k] = base.filter((x) => !v.__arrayRemove.includes(x));
+      } else {
+        out[k] = v;
+      }
     }
     return out;
   }
@@ -37,12 +48,15 @@ function makeMockFirestore(initial) {
       set: async (data, opts) => { store.set(p, (opts && opts.merge) ? applyPatch(store.get(p), data) : data); versions.set(p, (versions.get(p) || 0) + 1); },
       update: async (patch) => { store.set(p, applyPatch(store.get(p), patch)); versions.set(p, (versions.get(p) || 0) + 1); },
       delete: async () => { store.delete(p); versions.set(p, (versions.get(p) || 0) + 1); },
+      // Subcollection access, e.g. db.doc('pages/p1').collection('team').doc('roster') -- scopes the
+      // SAME collection() below at the nested path, so it gets real doc()/get() behaviour for free.
+      collection: (name) => collection(`${p}/${name}`),
     };
   }
 
   function collection(name) {
     const chain = { where: () => chain, limit: () => chain, orderBy: () => chain, select: () => chain, get: async () => ({ empty: true, docs: [] }) };
-    return Object.assign({ add: async (data) => { store.set(name + '/_log_' + Math.random().toString(36).slice(2), data); return {}; } }, chain);
+    return Object.assign({ add: async (data) => { store.set(name + '/_log_' + Math.random().toString(36).slice(2), data); return {}; }, doc: (id) => doc(`${name}/${id}`) }, chain);
   }
 
   let onReadHook = null;
@@ -79,7 +93,17 @@ function makeMockFirestore(initial) {
     return result;
   }
 
-  const dbObj = { doc, collection, runTransaction, _store: store };
+  // db.getAll(ref1, ref2, ..., [{fieldMask: [...]}]) - every real call site in index.js spreads refs
+  // first and then, optionally, one trailing plain options object (never itself a ref) - a field mask
+  // is a real-Firestore bandwidth optimization with nothing to simulate here, so it's simply ignored.
+  async function getAll(...args) {
+    const last = args[args.length - 1];
+    const hasOpts = args.length > 0 && last && typeof last === 'object' && typeof last.__path === 'undefined';
+    const refs = hasOpts ? args.slice(0, -1) : args;
+    return refs.map((ref) => ({ exists: store.has(ref.__path), data: () => store.get(ref.__path) }));
+  }
+
+  const dbObj = { doc, collection, runTransaction, getAll, _store: store };
   Object.defineProperty(dbObj, 'onRead', { get: () => onReadHook, set: (v) => { onReadHook = v; } });
   return dbObj;
 }

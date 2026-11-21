@@ -867,10 +867,10 @@ app.post('/api/pageconversation/notify', pageChatPushLimit, auth, async (req, re
   const cs = await db.doc(`pageConversations/${pgConvId}`).get();
   if (!cs.exists) return fail(res, 404, 'not found');
   const c = cs.data();
-  const pgSnap = await db.doc(`pages/${c.pageId}`).get();
+  const [pgSnap, teamSnap] = await Promise.all([db.doc(`pages/${c.pageId}`).get(), pageTeamRef(c.pageId).get()]);
   if (!pgSnap.exists) return res.json({ ok: true });
-  const pg = pgSnap.data();
-  const teamIds = [pg.ownerId, ...(Array.isArray(pg.adminIds) ? pg.adminIds : []), ...(Array.isArray(pg.editorIds) ? pg.editorIds : [])].filter(Boolean);
+  const pg = pgSnap.data(), team = teamSnap.exists ? teamSnap.data() : {};
+  const teamIds = [pg.ownerId, ...(Array.isArray(team.adminIds) ? team.adminIds : []), ...(Array.isArray(team.editorIds) ? team.editorIds : [])].filter(Boolean);
   if (!teamIds.includes(req.uid) && c.visitorId !== req.uid) return fail(res, 403, 'forbidden');
   const last = await db.collection(`pageConversations/${pgConvId}/messages`).orderBy('timestamp', 'desc').limit(1).get();
   const m = last.empty ? null : last.docs[0].data();
@@ -1281,8 +1281,8 @@ app.post('/api/orders/initialize', strictLimit, blockDuringMaintenance, auth, as
   // team member can't farm a verifiedPurchase review (/api/reviews requires o.buyerId === the
   // reviewer) for their own page's product.
   if (p.isPageShop && p.pageId) {
-    const pgSnap = await db.doc(`pages/${p.pageId}`).get();
-    if (pgSnap.exists && pageRole(pgSnap.data(), req.uid)) return fail(res, 400, "You help run this page, so you can't buy its own product.");
+    const [pgSnap, teamSnap] = await Promise.all([db.doc(`pages/${p.pageId}`).get(), pageTeamRef(p.pageId).get()]);
+    if (pgSnap.exists && pageRole(pgSnap.data(), teamSnap.exists ? teamSnap.data() : {}, req.uid)) return fail(res, 400, "You help run this page, so you can't buy its own product.");
     // ownerBanned mirrors the sellingDisabled check below, but for a Page whose owner has been
     // fully banned (setBan -> syncPageOwnerBan) rather than just selling-disabled - without this,
     // the page's listing stayed buyable forever even though its owner can never sign back in to
@@ -1449,8 +1449,8 @@ app.post('/api/orders/cart-initialize', strictLimit, blockDuringMaintenance, aut
     if (p.isActive === false) return fail(res, 400, `${name} is no longer available.`);
     if (p.sellerId === req.uid) return fail(res, 400, 'You cannot buy your own product.');
     if (p.isPageShop && p.pageId) {
-      const pgSnap = await db.doc(`pages/${p.pageId}`).get();
-      if (pgSnap.exists && pageRole(pgSnap.data(), req.uid)) return fail(res, 400, `You help run the page selling ${name}, so you can't buy it.`);
+      const [pgSnap, teamSnap] = await Promise.all([db.doc(`pages/${p.pageId}`).get(), pageTeamRef(p.pageId).get()]);
+      if (pgSnap.exists && pageRole(pgSnap.data(), teamSnap.exists ? teamSnap.data() : {}, req.uid)) return fail(res, 400, `You help run the page selling ${name}, so you can't buy it.`);
       // Same reasoning as the matching check in /api/orders/initialize above - found by a security audit.
       if (pgSnap.exists && pgSnap.data().ownerBanned === true) return fail(res, 400, `${name} is not available for purchase right now.`);
     }
@@ -2243,8 +2243,8 @@ app.post('/api/comments', commentLimit, auth, async (req, res) => {
     const pageId = b.pageId ? String(b.pageId) : '';
     if (pageId) {
       if (!okId(pageId)) return fail(res, 400, 'bad page');
-      const pgSnap = await db.doc(`pages/${pageId}`).get();
-      if (!pgSnap.exists || !pageRole(pgSnap.data(), req.uid)) return fail(res, 403, 'you do not run that page');
+      const [pgSnap, teamSnap] = await Promise.all([db.doc(`pages/${pageId}`).get(), pageTeamRef(pageId).get()]);
+      if (!pgSnap.exists || !pageRole(pgSnap.data(), teamSnap.exists ? teamSnap.data() : {}, req.uid)) return fail(res, 403, 'you do not run that page');
       const pg = pgSnap.data();
       pageAttr = { authorPageId: pageId, authorPageName: clip(pg.name || '', 80), authorPageAvatar: String(pg.avatarUrl || '') };
     }
@@ -2314,8 +2314,8 @@ app.post('/api/comments/delete', commentLimit, auth, async (req, res) => {
       // posts at all, even though they can already delete the post itself.
       let allowed = c.authorId === req.uid || !!(pd && pd.authorId === req.uid);
       if (!allowed && pd && pd.isPagePost && pd.pageId) {
-        const pgSnap = await tx.get(db.doc(`pages/${pd.pageId}`));
-        allowed = pgSnap.exists && !!pageRole(pgSnap.data(), req.uid);
+        const [pgSnap, teamSnap] = await Promise.all([tx.get(db.doc(`pages/${pd.pageId}`)), tx.get(pageTeamRef(pd.pageId))]);
+        allowed = pgSnap.exists && !!pageRole(pgSnap.data(), teamSnap.exists ? teamSnap.data() : {}, req.uid);
       }
       if (!allowed) return { err: 'you cannot delete this comment' };
       const rootRef = c.parentId ? postRef.collection('comments').doc(c.parentId) : null;
@@ -2347,8 +2347,8 @@ app.post('/api/comments/like', commentLikeLimit, auth, async (req, res) => {
       const pid = b.pageId ? String(b.pageId) : '';
       if (pid) {
         if (!okId(pid)) return fail(res, 400, 'bad page');
-        const pgSnap = await db.doc(`pages/${pid}`).get();
-        if (!pgSnap.exists || !pageRole(pgSnap.data(), req.uid)) return fail(res, 403, 'you do not run that page');
+        const [pgSnap, teamSnap] = await Promise.all([db.doc(`pages/${pid}`).get(), pageTeamRef(pid).get()]);
+        if (!pgSnap.exists || !pageRole(pgSnap.data(), teamSnap.exists ? teamSnap.data() : {}, req.uid)) return fail(res, 403, 'you do not run that page');
         const pg = pgSnap.data();
         isPage = true; pageId = pid; name = clip(pg.name || '', 80); avatar = String(pg.avatarUrl || '');
       } else {
@@ -2398,8 +2398,8 @@ app.post('/api/posts/like-notify', postLikeNotifyLimit, auth, async (req, res) =
     let displayName = '';
     if (pid) {
       if (!okId(pid)) return fail(res, 400, 'bad page');
-      const pgSnap = await db.doc(`pages/${pid}`).get();
-      if (!pgSnap.exists || !pageRole(pgSnap.data(), req.uid)) return fail(res, 403, 'you do not run that page');
+      const [pgSnap, teamSnap] = await Promise.all([db.doc(`pages/${pid}`).get(), pageTeamRef(pid).get()]);
+      if (!pgSnap.exists || !pageRole(pgSnap.data(), teamSnap.exists ? teamSnap.data() : {}, req.uid)) return fail(res, 403, 'you do not run that page');
       displayName = clip(pgSnap.data().name || '', 80) || 'A Salog Page';
     } else {
       const meSnap = await db.doc(`users/${req.uid}`).get(); const me = meSnap.data() || {};
@@ -2450,8 +2450,8 @@ app.post('/api/groups/:groupId/posts/:postId/comments', commentLimit, auth, asyn
     const pageId = (req.body || {}).pageId ? String(req.body.pageId) : '';
     if (pageId) {
       if (!okId(pageId)) return fail(res, 400, 'bad page');
-      const pgSnap = await db.doc(`pages/${pageId}`).get();
-      if (!pgSnap.exists || !pageRole(pgSnap.data(), req.uid)) return fail(res, 403, 'you do not run that page');
+      const [pgSnap, teamSnap] = await Promise.all([db.doc(`pages/${pageId}`).get(), pageTeamRef(pageId).get()]);
+      if (!pgSnap.exists || !pageRole(pgSnap.data(), teamSnap.exists ? teamSnap.data() : {}, req.uid)) return fail(res, 403, 'you do not run that page');
       const pg = pgSnap.data();
       pageAttr = { senderPageId: pageId, senderPageName: clip(pg.name || '', 80), senderPageAvatar: String(pg.avatarUrl || '') };
     }
@@ -2547,8 +2547,8 @@ app.post('/api/groups/:groupId/posts/:postId/comments/:commentId/like', commentL
       const pid = (req.body || {}).pageId ? String(req.body.pageId) : '';
       if (pid) {
         if (!okId(pid)) return fail(res, 400, 'bad page');
-        const pgSnap = await db.doc(`pages/${pid}`).get();
-        if (!pgSnap.exists || !pageRole(pgSnap.data(), req.uid)) return fail(res, 403, 'you do not run that page');
+        const [pgSnap, teamSnap] = await Promise.all([db.doc(`pages/${pid}`).get(), pageTeamRef(pid).get()]);
+        if (!pgSnap.exists || !pageRole(pgSnap.data(), teamSnap.exists ? teamSnap.data() : {}, req.uid)) return fail(res, 403, 'you do not run that page');
         const pg = pgSnap.data();
         isPage = true; pageId = pid; name = clip(pg.name || '', 80); avatar = String(pg.avatarUrl || '');
       } else {
@@ -2910,8 +2910,8 @@ app.post('/api/orders/:id/dispute/message', strictLimit, auth, async (req, res) 
     // Page too, see canManagePageBusiness in MainApp.kt). Without this, a Page's admin could never
     // reply in a dispute over the Page's own order.
     if (!role && o.isPageShop && o.pageId) {
-      const pgSnap = await db.doc(`pages/${o.pageId}`).get();
-      if (pgSnap.exists && pageRole(pgSnap.data(), req.uid) === 'ADMIN') role = 'SELLER';
+      const [pgSnap, teamSnap] = await Promise.all([db.doc(`pages/${o.pageId}`).get(), pageTeamRef(o.pageId).get()]);
+      if (pgSnap.exists && pageRole(pgSnap.data(), teamSnap.exists ? teamSnap.data() : {}, req.uid) === 'ADMIN') role = 'SELLER';
     }
     if (!role) throw new Error('forbidden');
     await addDisputeMessage(req.params.id, { uid: req.uid, role, name: role === 'BUYER' ? o.buyerName : o.sellerName, text, urls: cleanEvidenceUrls(req.body.evidenceUrls, req.uid) });
@@ -2967,8 +2967,8 @@ async function cancelOrder(orderId, uid, { unshipped = false } = {}) {
       // /products create rule in firestore.rules), so the owner already passed above.
       let authorized = false;
       if (o.isPageShop && o.pageId) {
-        const pgSnap = await tx.get(db.doc(`pages/${o.pageId}`));
-        if (pgSnap.exists && pageRole(pgSnap.data(), uid) === 'ADMIN') authorized = true;
+        const [pgSnap, teamSnap] = await Promise.all([tx.get(db.doc(`pages/${o.pageId}`)), tx.get(pageTeamRef(o.pageId))]);
+        if (pgSnap.exists && pageRole(pgSnap.data(), teamSnap.exists ? teamSnap.data() : {}, uid) === 'ADMIN') authorized = true;
       }
       if (!authorized) throw new Error('forbidden');
     }
@@ -3028,8 +3028,8 @@ app.post('/api/orders/:id/accept', strictLimit, auth, async (req, res) => {
         // never reaches this branch - only a team member needs it.
         let authorized = false;
         if (o.isPageShop && o.pageId) {
-          const pgSnap = await tx.get(db.doc(`pages/${o.pageId}`));
-          if (pgSnap.exists && pageRole(pgSnap.data(), req.uid) === 'ADMIN') authorized = true;
+          const [pgSnap, teamSnap] = await Promise.all([tx.get(db.doc(`pages/${o.pageId}`)), tx.get(pageTeamRef(o.pageId))]);
+          if (pgSnap.exists && pageRole(pgSnap.data(), teamSnap.exists ? teamSnap.data() : {}, req.uid) === 'ADMIN') authorized = true;
         }
         if (!authorized) throw new Error('forbidden');
       }
@@ -3182,8 +3182,8 @@ app.post('/api/orders/:id/ship', strictLimit, auth, async (req, res) => {
       if (o.sellerId !== req.uid) {
         let authorized = false;
         if (o.isPageShop && o.pageId) {
-          const pgSnap = await tx.get(db.doc(`pages/${o.pageId}`));
-          if (pgSnap.exists && pageRole(pgSnap.data(), req.uid) === 'ADMIN') authorized = true;
+          const [pgSnap, teamSnap] = await Promise.all([tx.get(db.doc(`pages/${o.pageId}`)), tx.get(pageTeamRef(o.pageId))]);
+          if (pgSnap.exists && pageRole(pgSnap.data(), teamSnap.exists ? teamSnap.data() : {}, req.uid) === 'ADMIN') authorized = true;
         }
         if (!authorized) throw new Error('forbidden');
       }
@@ -3365,8 +3365,8 @@ app.get('/api/orders/:id/track', trackReadLimit, auth, async (req, res) => {
   if (!o) return fail(res, 404, 'order not found');
   let authorized = o.buyerId === req.uid || o.sellerId === req.uid;
   if (!authorized && o.isPageShop && o.pageId) {
-    const pgSnap = await db.doc(`pages/${o.pageId}`).get();
-    if (pgSnap.exists && pageRole(pgSnap.data(), req.uid) === 'ADMIN') authorized = true;
+    const [pgSnap, teamSnap] = await Promise.all([db.doc(`pages/${o.pageId}`).get(), pageTeamRef(o.pageId).get()]);
+    if (pgSnap.exists && pageRole(pgSnap.data(), teamSnap.exists ? teamSnap.data() : {}, req.uid) === 'ADMIN') authorized = true;
   }
   if (!authorized) return fail(res, 403, 'forbidden');
   if (o.shipViaGigLogistics !== true) return fail(res, 400, 'This order does not use GIG Logistics tracking.');
@@ -4189,10 +4189,10 @@ async function isPageChatMember(chatId, uid) {
   if (!snap.exists) return false;
   const d = snap.data();
   if (d.visitorId === uid) return true;
-  const page = await db.doc(`pages/${d.pageId}`).get();
+  const [page, teamSnap] = await Promise.all([db.doc(`pages/${d.pageId}`).get(), pageTeamRef(d.pageId).get()]);
   if (!page.exists) return false;
-  const p = page.data();
-  return p.ownerId === uid || (Array.isArray(p.editorIds) && p.editorIds.includes(uid)) || (Array.isArray(p.adminIds) && p.adminIds.includes(uid));
+  const p = page.data(), team = teamSnap.exists ? teamSnap.data() : {};
+  return p.ownerId === uid || (Array.isArray(team.editorIds) && team.editorIds.includes(uid)) || (Array.isArray(team.adminIds) && team.adminIds.includes(uid));
 }
 
 // VOICE PLAYBACK: a voice message's mediaUrl is either a legacy public R2 address (unchanged, kept
@@ -5906,7 +5906,12 @@ app.post('/api/pages/create', strictLimit, blockDuringPagesCreationPaused, auth,
   }
 });
 
-const pageRole = (pg, uid) => pg.ownerId === uid ? 'OWNER' : (Array.isArray(pg.adminIds) && pg.adminIds.includes(uid)) ? 'ADMIN' : (Array.isArray(pg.editorIds) && pg.editorIds.includes(uid)) ? 'EDITOR' : '';
+// Who is actually on a Page's team (adminIds/editorIds) lives in pages/{pageId}/team/roster, not on
+// the page document itself (see the big comment on it in firestore.rules - task #164). [team] is
+// that roster document's data (or {} if the page has no team yet - a brand-new page has none at all,
+// see /api/pages/create below).
+const pageRole = (pg, team, uid) => pg.ownerId === uid ? 'OWNER' : (Array.isArray(team?.adminIds) && team.adminIds.includes(uid)) ? 'ADMIN' : (Array.isArray(team?.editorIds) && team.editorIds.includes(uid)) ? 'EDITOR' : '';
+const pageTeamRef = (pageId) => db.doc(`pages/${pageId}`).collection('team').doc('roster');
 // A record of who changed what on a page (written by the server only). The owner and admins can read it.
 const pageAudit = (pageId, actorId, action, detail) => db.collection('page_audit').add({ pageId, actorId, action, detail: clip(detail, 300), at: nowMs() }).catch(() => {});
 const nameOkForPage = (name, isAdminUser) => isAdminUser || !/salog/i.test(name);
@@ -5925,10 +5930,12 @@ function ownPageImageOrEmpty(v, uid) {
 async function loadPage(req, res) {
   if (!okId(req.params.id)) { fail(res, 400, 'bad id'); return null; }
   const ref = db.doc(`pages/${req.params.id}`);
-  const snap = await ref.get();
+  const teamRef = pageTeamRef(req.params.id);
+  const [snap, teamSnap] = await Promise.all([ref.get(), teamRef.get()]);
   if (!snap.exists) { fail(res, 404, 'page not found'); return null; }
   const pg = snap.data();
-  return { ref, pg, role: pageRole(pg, req.uid) };
+  const team = teamSnap.exists ? teamSnap.data() : {};
+  return { ref, teamRef, pg, team, role: pageRole(pg, team, req.uid) };
 }
 
 // Your role on this page, and (for the owner and admins) the team.
@@ -5938,7 +5945,7 @@ app.get('/api/pages/:id/team', pageLimit, auth, async (req, res) => {
     if (!p.role) return res.json({ role: '', members: [] });
     let members = [];
     if (p.role === 'OWNER' || p.role === 'ADMIN') {
-      const list = [...(p.pg.adminIds || []).slice(0, 10).map((uid) => ({ uid, role: 'ADMIN' })), ...(p.pg.editorIds || []).slice(0, 10).map((uid) => ({ uid, role: 'EDITOR' }))];
+      const list = [...(p.team.adminIds || []).slice(0, 10).map((uid) => ({ uid, role: 'ADMIN' })), ...(p.team.editorIds || []).slice(0, 10).map((uid) => ({ uid, role: 'EDITOR' }))];
       const snaps = list.length ? await db.getAll(...list.map((m) => db.doc(`users/${m.uid}`)), { fieldMask: ['displayName', 'fullName', 'username'] }) : [];
       members = list.map((m, i) => { const d = snaps[i].data() || {}; return { uid: m.uid, role: m.role, name: clip(d.displayName || d.fullName, 60), username: clip(d.username, 40) }; });
     }
@@ -5946,13 +5953,16 @@ app.get('/api/pages/:id/team', pageLimit, auth, async (req, res) => {
   } catch (e) { console.error('page team', e.message); fail(res, 500, 'failed'); }
 });
 
-// Owner: add / remove / change role of anyone. Admin: add and remove Editors only. Only the server writes the team.
+// Owner: add / remove / change role of anyone. Admin: add and remove Editors only. Only the server
+// writes the team - always via set(..., {merge:true}) rather than update(), since a page with no
+// team yet (every brand-new page - see /api/pages/create) has no team/roster document at all until
+// its first admin/editor is added, and update() would throw on a document that does not exist yet.
 app.post('/api/pages/:id/team', pageLimit, auth, async (req, res) => {
   try {
     const p = await loadPage(req, res); if (!p) return;
     if (p.role !== 'OWNER' && p.role !== 'ADMIN') return fail(res, 403, 'Only the owner or an admin can change the team.');
     const action = req.body.action;
-    const pg = p.pg, admins = Array.isArray(pg.adminIds) ? pg.adminIds : [], editors = Array.isArray(pg.editorIds) ? pg.editorIds : [];
+    const pg = p.pg, admins = Array.isArray(p.team.adminIds) ? p.team.adminIds : [], editors = Array.isArray(p.team.editorIds) ? p.team.editorIds : [];
     if (action === 'remove' || action === 'setrole') {
       const uid = clip(req.body.uid, 128);
       if (!okId(uid)) return fail(res, 400, 'bad person');
@@ -5960,7 +5970,7 @@ app.post('/api/pages/:id/team', pageLimit, auth, async (req, res) => {
       if (!current) return fail(res, 404, 'This person is not in the team.');
       if (p.role === 'ADMIN' && current !== 'EDITOR') return fail(res, 403, 'Only the owner can change an admin.');
       if (action === 'remove') {
-        await p.ref.update({ adminIds: FieldValue.arrayRemove(uid), editorIds: FieldValue.arrayRemove(uid) });
+        await p.teamRef.set({ adminIds: FieldValue.arrayRemove(uid), editorIds: FieldValue.arrayRemove(uid) }, { merge: true });
         await pageAudit(req.params.id, req.uid, 'TEAM_REMOVE', uid);
         notifySocial(uid, 'Removed from a page team', `${clip(pg.name, 60)} removed you from its team.`);
       } else {
@@ -5972,11 +5982,11 @@ app.post('/api/pages/:id/team', pageLimit, auth, async (req, res) => {
         // through, landing the page one admin/editor over its stated limit.
         try {
           await db.runTransaction(async (tx) => {
-            const d = (await tx.get(p.ref)).data() || {};
+            const d = (await tx.get(p.teamRef)).data() || {};
             const admins2 = Array.isArray(d.adminIds) ? d.adminIds : [], editors2 = Array.isArray(d.editorIds) ? d.editorIds : [];
             if (role === 'ADMIN' && admins2.length >= 3) throw new Error('A page can have up to 3 admins.');
             if (role === 'EDITOR' && editors2.length >= 5) throw new Error('A page can have up to 5 editors.');
-            tx.update(p.ref, role === 'ADMIN' ? { editorIds: FieldValue.arrayRemove(uid), adminIds: FieldValue.arrayUnion(uid) } : { adminIds: FieldValue.arrayRemove(uid), editorIds: FieldValue.arrayUnion(uid) });
+            tx.set(p.teamRef, role === 'ADMIN' ? { editorIds: FieldValue.arrayRemove(uid), adminIds: FieldValue.arrayUnion(uid) } : { adminIds: FieldValue.arrayRemove(uid), editorIds: FieldValue.arrayUnion(uid) }, { merge: true });
           });
         } catch (e) { return fail(res, 400, e.message); }
         await pageAudit(req.params.id, req.uid, 'TEAM_ROLE', `${uid} -> ${role}`);
@@ -5997,12 +6007,12 @@ app.post('/api/pages/:id/team', pageLimit, auth, async (req, res) => {
     // "add" (even adding two different people at once) can't both slip in under the cap.
     try {
       await db.runTransaction(async (tx) => {
-        const d = (await tx.get(p.ref)).data() || {};
+        const d = (await tx.get(p.teamRef)).data() || {};
         const admins2 = Array.isArray(d.adminIds) ? d.adminIds : [], editors2 = Array.isArray(d.editorIds) ? d.editorIds : [];
         if (admins2.includes(uid) || editors2.includes(uid)) throw new Error('@' + name + ' is already in the team.');
         if (role === 'ADMIN' && admins2.length >= 3) throw new Error('A page can have up to 3 admins.');
         if (role === 'EDITOR' && editors2.length >= 5) throw new Error('A page can have up to 5 editors.');
-        tx.update(p.ref, role === 'ADMIN' ? { adminIds: FieldValue.arrayUnion(uid) } : { editorIds: FieldValue.arrayUnion(uid) });
+        tx.set(p.teamRef, role === 'ADMIN' ? { adminIds: FieldValue.arrayUnion(uid) } : { editorIds: FieldValue.arrayUnion(uid) }, { merge: true });
       });
     } catch (e) { return fail(res, 400, e.message); }
     await pageAudit(req.params.id, req.uid, 'TEAM_ADD', `@${name} as ${role}`);
@@ -6175,14 +6185,18 @@ app.post('/api/page-transfers/:pageId/accept', strictLimit, auth, async (req, re
     const pSnap = await pRef.get();
     if (!pSnap.exists) { await tRef.delete(); return fail(res, 404, 'This page no longer exists.'); }
     const pg = pSnap.data();
+    const teamRef = pageTeamRef(t.pageId);
+    const teamSnap = await teamRef.get();
     const nu = await db.doc(`users/${req.uid}`).get(); const nud = nu.exists ? nu.data() : {};
-    // The team is wiped by this transfer (see the update below) - collect who they were BEFORE that
+    // The team is wiped by this transfer (see the delete below) - collect who they were BEFORE that
     // happens, so each former admin/editor can be told why they just lost access, instead of just
     // finding the page gone next time they open it.
-    const formerTeam = [...(Array.isArray(pg.adminIds) ? pg.adminIds : []), ...(Array.isArray(pg.editorIds) ? pg.editorIds : [])];
+    const oldTeam = teamSnap.exists ? teamSnap.data() : {};
+    const formerTeam = [...(Array.isArray(oldTeam.adminIds) ? oldTeam.adminIds : []), ...(Array.isArray(oldTeam.editorIds) ? oldTeam.editorIds : [])];
     const handle = String(pg.handle || '').toLowerCase();
     const batch = db.batch();
-    batch.update(pRef, { ownerId: req.uid, ownerName: clip(nud.fullName || nud.displayName || nud.username || '', 80), adminIds: [], editorIds: [] });
+    batch.update(pRef, { ownerId: req.uid, ownerName: clip(nud.fullName || nud.displayName || nud.username || '', 80) });
+    batch.delete(teamRef);   // a page changes hands with a clean slate - the old team never carries over to a new owner
     if (/^[a-z0-9_.]{3,30}$/.test(handle)) batch.set(db.doc(`page_handles/${handle}`), { pageId: t.pageId, ownerId: req.uid });
     batch.delete(tRef);
     await batch.commit();
@@ -6229,10 +6243,10 @@ app.post('/api/pages/:id/notify-post', pageLimit, auth, async (req, res) => {
   if (!okId(req.params.id)) return fail(res, 400, 'bad id');
   try {
     const ref = db.doc(`pages/${req.params.id}`);
-    const p = await ref.get();
+    const [p, teamSnap] = await Promise.all([ref.get(), pageTeamRef(req.params.id).get()]);
     if (!p.exists) return fail(res, 404, 'page not found');
     const pg = p.data();
-    if (!pageRole(pg, req.uid)) return fail(res, 403, 'not allowed');
+    if (!pageRole(pg, teamSnap.exists ? teamSnap.data() : {}, req.uid)) return fail(res, 403, 'not allowed');
     if (pg.isHidden === true) return res.json({ ok: true, skipped: 'hidden' });
     const postId = clip(req.body.postId, 200);
     const post = okId(postId) ? await db.doc(`posts/${postId}`).get() : null;
@@ -6276,10 +6290,10 @@ app.post('/api/admin/pages/:id/verify', adminLimit, adminAuth, adminAudit, async
 app.get('/api/admin/pages/:id/team', adminReadLimit, adminAuth, async (req, res) => {
   if (!okId(req.params.id)) return fail(res, 400, 'bad id');
   try {
-    const snap = await db.doc(`pages/${req.params.id}`).get();
+    const [snap, teamSnap] = await Promise.all([db.doc(`pages/${req.params.id}`).get(), pageTeamRef(req.params.id).get()]);
     if (!snap.exists) return fail(res, 404, 'page not found');
-    const pg = snap.data();
-    const list = [...(pg.adminIds || []).slice(0, 10).map((uid) => ({ uid, role: 'ADMIN' })), ...(pg.editorIds || []).slice(0, 10).map((uid) => ({ uid, role: 'EDITOR' }))];
+    const pg = snap.data(), team = teamSnap.exists ? teamSnap.data() : {};
+    const list = [...(team.adminIds || []).slice(0, 10).map((uid) => ({ uid, role: 'ADMIN' })), ...(team.editorIds || []).slice(0, 10).map((uid) => ({ uid, role: 'EDITOR' }))];
     const snaps = list.length ? await db.getAll(...list.map((m) => db.doc(`users/${m.uid}`)), { fieldMask: ['displayName', 'fullName', 'username'] }) : [];
     const members = list.map((m, i) => { const d = snaps[i].data() || {}; return { uid: m.uid, role: m.role, name: clip(d.displayName || d.fullName, 60), username: clip(d.username, 40) }; });
     res.json({ ownerId: pg.ownerId || '', ownerName: clip(pg.ownerName, 60), name: clip(pg.name, 80), members });
@@ -6287,8 +6301,9 @@ app.get('/api/admin/pages/:id/team', adminReadLimit, adminAuth, async (req, res)
 });
 
 // Removes one admin/editor from a page's team (never the owner - banning or messaging the owner is
-// the right tool for that). Reuses the same fields the owner-facing team route writes, so the app's
-// own team screen reflects the change at once.
+// the right tool for that). Reuses the same document the owner-facing team route writes, so the
+// app's own team screen reflects the change at once. set(...,{merge:true}), not update() - see the
+// comment on POST /api/pages/:id/team above for why.
 app.post('/api/admin/pages/:id/team/remove', adminLimit, adminAuth, adminAudit, async (req, res) => {
   if (!okId(req.params.id)) return fail(res, 400, 'bad id');
   const uid = clip(req.body.uid, 128);
@@ -6299,7 +6314,7 @@ app.post('/api/admin/pages/:id/team/remove', adminLimit, adminAuth, adminAudit, 
     if (!snap.exists) return fail(res, 404, 'page not found');
     const pg = snap.data();
     if (pg.ownerId === uid) return fail(res, 400, 'cannot remove the owner this way - ban the account instead');
-    await ref.update({ adminIds: FieldValue.arrayRemove(uid), editorIds: FieldValue.arrayRemove(uid) });
+    await pageTeamRef(req.params.id).set({ adminIds: FieldValue.arrayRemove(uid), editorIds: FieldValue.arrayRemove(uid) }, { merge: true });
     await pageAudit(req.params.id, req.uid, 'ADMIN_TEAM_REMOVE', uid);
     notifySocial(uid, 'Removed from a page team', `${clip(pg.name, 60)} removed you from its team.`);
     res.json({ ok: true });
@@ -6486,8 +6501,8 @@ app.post('/api/reviews/reply', reviewLimit, auth, async (req, res) => {
       const prodSnap = await db.doc(`products/${productId}`).get();
       const pageId = prodSnap.exists ? String(prodSnap.data().pageId || '') : '';
       if (pageId) {
-        const pgSnap = await db.doc(`pages/${pageId}`).get();
-        allowed = pgSnap.exists && !!pageRole(pgSnap.data(), req.uid);
+        const [pgSnap, teamSnap] = await Promise.all([db.doc(`pages/${pageId}`).get(), pageTeamRef(pageId).get()]);
+        allowed = pgSnap.exists && !!pageRole(pgSnap.data(), teamSnap.exists ? teamSnap.data() : {}, req.uid);
       }
     }
     if (!allowed) return fail(res, 403, 'Only the seller can reply');
@@ -6573,7 +6588,7 @@ app.post('/api/account/delete', deleteAccountLimit, auth, async (req, res) => {
   } catch (e) { console.error('account delete', e.message); fail(res, 500, 'Could not delete the account right now. Please try again.'); }
 });
 
-// ---- ONE-TIME MIGRATION (security audit finding, task #154) ----
+// ---- ONE-TIME MIGRATION (security audit finding, task #154; batch-limit fix, task #162) ----
 // Every existing group's memberIds/adminIds/bannedIds used to live as plain fields on the public
 // groups/{id} document, which firestore.rules has always read with "allow read: if true" (so that a
 // PRIVATE group's name/photo/description/membersCount still show up in Discover/browse for people
@@ -6585,44 +6600,68 @@ app.post('/api/account/delete', deleteAccountLimit, auth, async (req, res) => {
 // behaves - see firestore.rules). Every group created from here on gets that second document from
 // the start (see POST /api/groups and the Android app's own GroupService.create); this function only
 // backfills groups that already existed before this fix shipped.
-// Runs automatically on every server boot - never a manual step - and is idempotent: a group that
-// still has a memberIds field on its public document has not been migrated yet (migrating ALWAYS
-// deletes that field in the very same batch commit that creates its private/roster copy, so the two
-// can never drift apart, even if the server restarts mid-migration); a group with no memberIds field
-// left is already done and is skipped at no cost. That makes it safe to just call this on every
-// startup forever, rather than needing a one-off script run by hand. The only user-visible cost is a
-// brief window, on the FIRST deploy of this fix only, where a private group whose turn has not come
-// up yet in this scan shows its chat/posts/members tab as empty to its own real members (its roster
-// does not exist yet, so firestore.rules' isGroupMember() - correctly - is not yet satisfied for
-// anyone) - self-resolving within however long this one scan takes, and never a window where the
+// Runs automatically on every server boot - never a manual step. Three steps per group, STRICTLY in
+// this order, each its own Firestore batch (never combined into one):
+//   1. create/overwrite groups/{id}/private/roster with the current memberIds/adminIds/bannedIds.
+//      A single-document write, so it is never anywhere near Firestore's 500-writes-per-batch cap no
+//      matter how large the group is, and redoing it with the same source data on a retry is harmless.
+//   2. the reverse index (users/{uid}/groupMemberships/{groupId} - see firestore.rules and the
+//      Android app's GroupService) so "which groups am I in" keeps working cheaply for a scrolling
+//      list straight after this migration too, not just for groups joined from now on. Split into
+//      chunks of GROUP_MIGRATION_INDEX_CHUNK members, each its own batch, well under the 500-write
+//      cap - a group with hundreds (or thousands) of members can now never fail here, and redoing an
+//      already-written chunk on a retry just re-sets the same joinedAt value, which is harmless.
+//      (The previous version of this migration put the roster write, the field delete below, AND
+//      every member's reverse-index write all in ONE batch - fine for a small group, but a group
+//      with more than ~498 members would push that single batch over Firestore's hard 500-write cap,
+//      and since the member count driving that failure never changes on its own, that group would
+//      fail in exactly the same way on every future restart forever, never actually getting migrated.)
+//   3. ONLY once steps 1 and 2 have BOTH fully succeeded, delete memberIds/adminIds/bannedIds off the
+//      public document. If anything in step 1 or 2 throws, this line is never reached, memberIds
+//      stays on the public document, and the next restart safely redoes steps 1-2 (both idempotent,
+//      harmless to repeat) and retries step 3 - so a group can never get stuck retrying the same
+//      failure forever, and the old exposure is never closed on a half-finished migration.
+// Idempotent and resumable as a whole: a group that still has a memberIds field on its public
+// document has not finished migrating yet (step 3 is always the LAST thing that happens for a group,
+// so its absence on a retry means "pick this group up again from step 1"); a group with no memberIds
+// field left is already fully done and is skipped at no cost. That makes it safe to just call this on
+// every startup forever, rather than needing a one-off script run by hand. The only user-visible cost
+// is a brief window, on the FIRST deploy of this fix only, where a private group whose turn has not
+// come up yet in this scan shows its chat/posts/members tab as empty to its own real members (its
+// roster does not exist yet, so firestore.rules' isGroupMember() - correctly - is not yet satisfied
+// for anyone) - self-resolving within however long this one scan takes, and never a window where the
 // OLD exposure (anyone can read any private group's roster) is still open, which is the trade-off
 // actually worth making for a privacy fix.
 async function migrateGroupRostersOnce() {
+  const GROUP_MIGRATION_INDEX_CHUNK = 400;   // comfortably under Firestore's 500-writes-per-batch cap
   let scanned = 0, migrated = 0, failed = 0;
   try {
     const snap = await db.collection('groups').get();
     scanned = snap.size;
     for (const doc of snap.docs) {
       const data = doc.data();
-      if (!('memberIds' in data)) continue;   // already migrated, or created after this fix shipped (never has the field at all)
+      if (!('memberIds' in data)) continue;   // already fully migrated, or created after this fix shipped (never has the field at all)
       const memberIds = Array.isArray(data.memberIds) ? data.memberIds.filter((x) => typeof x === 'string') : [];
       const adminIds = Array.isArray(data.adminIds) ? data.adminIds.filter((x) => typeof x === 'string') : [];
       const bannedIds = Array.isArray(data.bannedIds) ? data.bannedIds.filter((x) => typeof x === 'string') : [];
       try {
-        const groupBatch = db.batch();
-        groupBatch.set(doc.ref.collection('private').doc('roster'), { memberIds, adminIds, bannedIds });
-        groupBatch.update(doc.ref, { memberIds: FieldValue.delete(), adminIds: FieldValue.delete(), bannedIds: FieldValue.delete() });
-        // Best-effort reverse index (users/{uid}/groupMemberships/{groupId} - see firestore.rules and
-        // the Android app's GroupService) so "which groups am I in" keeps working cheaply for a
-        // scrolling list straight after this migration too, not just for groups joined from now on.
-        // A huge group (hundreds of members) could in theory push a single batch over Firestore's
-        // 500-write cap - caught below per group, logged, and simply retried on the next restart,
-        // rather than failing this whole migration or the server's own startup.
-        for (const uid of memberIds) {
-          if (!uid) continue;
-          groupBatch.set(db.collection('users').doc(uid).collection('groupMemberships').doc(doc.id), { joinedAt: data.createdAt || Date.now() });
+        // Step 1: the private roster copy, alone - independent of group size.
+        await db.batch().set(doc.ref.collection('private').doc('roster'), { memberIds, adminIds, bannedIds }).commit();
+
+        // Step 2: the reverse index, chunked well under the 500-writes-per-batch cap.
+        const validUids = memberIds.filter((uid) => !!uid);
+        for (let i = 0; i < validUids.length; i += GROUP_MIGRATION_INDEX_CHUNK) {
+          const chunk = validUids.slice(i, i + GROUP_MIGRATION_INDEX_CHUNK);
+          const indexBatch = db.batch();
+          for (const uid of chunk) {
+            indexBatch.set(db.collection('users').doc(uid).collection('groupMemberships').doc(doc.id), { joinedAt: data.createdAt || Date.now() });
+          }
+          await indexBatch.commit();
         }
-        await groupBatch.commit();
+
+        // Step 3: only now delete the old exposed fields - see the big comment above for why this
+        // must stay last.
+        await db.batch().update(doc.ref, { memberIds: FieldValue.delete(), adminIds: FieldValue.delete(), bannedIds: FieldValue.delete() }).commit();
         migrated++;
       } catch (e) {
         failed++;
@@ -6635,6 +6674,143 @@ async function migrateGroupRostersOnce() {
   }
 }
 
+// ---- ONE-TIME MIGRATION: legacy public voice-message files (code review finding, task #163) ----
+// /api/audio/playback-url (above) already refuses a legacy voice message's playback URL to anyone who
+// is not a genuine member of its conversation - but what it hands back for a legacy message is still
+// the SAME bare public R2 address that has existed since the message was first sent, and a public
+// bucket has no per-key ACL, so that exact address stays fetchable by anyone who has ever seen it
+// (through this endpoint, through the chat screen's own Firestore listener reading mediaUrl directly,
+// through a server log or cached response, anywhere) forever, with NO further membership check,
+// completely bypassing this server. The membership check above stops someone from *discovering* that
+// address through this endpoint if they were never in the chat; it cannot make an address that is
+// already public stop being public. The only real fix is to actually move each legacy file's bytes
+// onto the private bucket and repoint its message at the new r2key: form - this function does exactly
+// that, automatically, for every pre-existing voice message, the same way migrateGroupRostersOnce()
+// above backfills pre-existing groups.
+// Finds every VOICE message across every conversation AND every pageConversation in one query (a
+// Firestore collection-group query against every "messages" subcollection, regardless of parent) and,
+// for each one still on the public bucket: downloads its bytes, re-uploads them to the private bucket
+// under the SAME key, repoints the message's mediaUrl at 'r2key:<key>' (the same form newly sent
+// messages already use - from this moment on, /api/audio/playback-url's existing, already
+// membership-gated signed-URL path serves it, no route change needed), and only THEN deletes the
+// original object off the public bucket. That order matters: if anything fails before the message's
+// mediaUrl is actually repointed, playback keeps working exactly as before (the old public address is
+// still there and still referenced) and this message is simply retried on the next restart; the old
+// address is never deleted while it is still the only copy anything points to. A delete that itself
+// fails (the new private copy already in place and already referenced) is logged and left for a
+// future pass - worth knowing about, but no worse than today's exposure for that one file, never a
+// new one, and the message itself is still counted as migrated since the part that matters (where
+// playback now reads from) is already fixed.
+// Guarded by r2PrivateConfig(): with no private bucket configured yet, this is a pure no-op (nothing
+// to migrate TO) and is retried on every restart until that one manual infra step is done, exactly
+// like the rest of the voice-privacy work.
+// A full scan reads every voice message that still looks unmigrated on every call, which is fine for
+// a small/medium collection but would mean re-reading a potentially large history forever even once
+// there is truly nothing left to do - so once a scan finds and fully migrates (or finds already
+// migrated) every voice message with zero failures, it records that in app_settings/voice_migration
+// so every later restart can skip the scan entirely with one cheap document read. Any failure during a
+// run simply leaves that marker unset, so the next restart scans again - and, thanks to the same
+// per-item idempotency check, only the still-unmigrated messages do any real work then.
+async function migrateLegacyVoiceMessagesOnce() {
+  const markerRef = db.doc('app_settings/voice_migration');
+  try {
+    const marker = await markerRef.get();
+    if (marker.exists && marker.data().legacyCleared === true) return;   // already fully done - skip the scan entirely
+    const cfg = r2Config();
+    const privateCfg = r2PrivateConfig();
+    if (!cfg || !privateCfg) {
+      console.log('migrateLegacyVoiceMessagesOnce: private bucket not configured yet - skipping (will retry on next restart)');
+      return;
+    }
+    const snap = await db.collectionGroup('messages').where('messageType', '==', 'VOICE').get();
+    let scanned = 0, migrated = 0, skipped = 0, failed = 0;
+    for (const doc of snap.docs) {
+      scanned++;
+      const msg = doc.data();
+      const mediaUrl = String(msg.mediaUrl || '');
+      if (msg.deleted === true || !mediaUrl || mediaUrl.startsWith('r2key:')) { skipped++; continue; }   // already migrated, or nothing to migrate
+      if (!mediaUrl.startsWith(`${cfg.publicUrl}/`)) { skipped++; continue; }   // not actually one of our public-bucket addresses - leave it alone
+      const key = mediaUrl.slice(cfg.publicUrl.length + 1);
+      if (!/^audio\/[A-Za-z0-9]{1,128}\/\d{6}\/[a-f0-9]{32}\.m4a$/.test(key)) { skipped++; continue; }   // not a voice-upload-shaped key - leave it alone
+      try {
+        const getRes = await fetch(presign(cfg, { method: 'GET', key, expires: 60 }));
+        if (!getRes.ok) throw new Error(`GET from public bucket failed: ${getRes.status}`);
+        const bytes = Buffer.from(await getRes.arrayBuffer());
+        const putHeaders = { 'content-type': 'audio/mp4', 'content-length': String(bytes.length) };
+        const putRes = await fetch(presign(privateCfg, { method: 'PUT', key, expires: 60, headers: putHeaders }), { method: 'PUT', headers: putHeaders, body: bytes });
+        if (!putRes.ok) throw new Error(`PUT to private bucket failed: ${putRes.status}`);
+        await doc.ref.update({ mediaUrl: `r2key:${key}` });
+        const delRes = await fetch(presign(cfg, { method: 'DELETE', key, expires: 60 }), { method: 'DELETE' });
+        if (!delRes.ok && delRes.status !== 404) {
+          console.error('migrateLegacyVoiceMessagesOnce: could not delete old public copy for', doc.ref.path, '- status', delRes.status, '(private copy is already in place and already in use; safe to clean up later)');
+        }
+        migrated++;
+      } catch (e) {
+        failed++;
+        console.error('migrateLegacyVoiceMessagesOnce: message', doc.ref.path, 'failed:', e.message);
+      }
+    }
+    console.log(`migrateLegacyVoiceMessagesOnce: scanned ${scanned} voice message(s), migrated ${migrated}, skipped ${skipped}, failed ${failed}${failed ? ' (will retry on next restart)' : ''}`);
+    if (failed === 0) await markerRef.set({ legacyCleared: true, at: Date.now() }, { merge: true });
+  } catch (e) {
+    console.error('migrateLegacyVoiceMessagesOnce: could not scan voice messages:', e.message);
+  }
+}
+
+// ---- ONE-TIME MIGRATION: Page team roster split (code review finding, task #164) ----
+// Every existing page's adminIds/editorIds used to live as plain fields on the public pages/{id}
+// document, which firestore.rules has always read with "allow read: if true" (so a page's public
+// profile - and Discover/browse - works for anyone, signed in or not) - meaning anyone could also
+// read the full admin/editor list for every page on Salog, team member or not. The real fix moves
+// adminIds/editorIds to a second, separate document instead: pages/{id}/team/roster (team-only to
+// read - see firestore.rules). Every page created from here on starts with no team/roster document
+// at all (a brand-new page has no admin/editor yet - see POST /api/pages/create) and gets one the
+// first time someone is actually added (see POST /api/pages/:id/team); this function only backfills
+// pages that already existed, with a real team, before this fix shipped.
+// Runs automatically on every server boot - never a manual step - using the same idempotent,
+// steps-strictly-in-order shape as migrateGroupRostersOnce() above: create the roster copy, THEN
+// delete the old fields off the public document, and only once the first step has actually
+// succeeded. A page's team is capped at 3 admins + 5 editors (see POST /api/pages/:id/team), so
+// unlike a group's membership there is no reverse index and no risk of ever approaching Firestore's
+// 500-write batch cap here - both steps safely fit in one tiny batch each. A page that still has an
+// adminIds OR editorIds field on its public document has not been migrated yet; one with neither
+// field left is already done (or never had a team at all) and is skipped at no cost - safe to call
+// on every startup forever.
+// The only user-visible cost is a brief window, on the FIRST deploy of this fix only, where a page
+// team member whose page's turn has not come up yet in this scan is treated as a visitor (not yet
+// recognised as admin/editor) until its roster is created - self-resolving within however long this
+// one scan takes, and never a window where the OLD exposure (anyone can read any page's team) is
+// still open.
+async function migratePageTeamsOnce() {
+  let scanned = 0, migrated = 0, failed = 0;
+  try {
+    const snap = await db.collection('pages').get();
+    scanned = snap.size;
+    for (const doc of snap.docs) {
+      const data = doc.data();
+      if (!('adminIds' in data) && !('editorIds' in data)) continue;   // already fully migrated, or never had a team at all
+      const adminIds = Array.isArray(data.adminIds) ? data.adminIds.filter((x) => typeof x === 'string') : [];
+      const editorIds = Array.isArray(data.editorIds) ? data.editorIds.filter((x) => typeof x === 'string') : [];
+      try {
+        if (adminIds.length || editorIds.length) {
+          await db.batch().set(doc.ref.collection('team').doc('roster'), { adminIds, editorIds }).commit();
+        }
+        // Only now delete the old exposed fields - never before the roster copy (if there was
+        // anything worth copying) has actually committed, so a crash in between always leaves the
+        // old, already-open exposure as the worst case, never a page with neither copy at all.
+        await db.batch().update(doc.ref, { adminIds: FieldValue.delete(), editorIds: FieldValue.delete() }).commit();
+        migrated++;
+      } catch (e) {
+        failed++;
+        console.error('migratePageTeamsOnce: page', doc.id, 'failed:', e.message);
+      }
+    }
+    console.log(`migratePageTeamsOnce: scanned ${scanned} page(s), migrated ${migrated}, failed ${failed}${failed ? ' (will retry on next restart)' : ''}`);
+  } catch (e) {
+    console.error('migratePageTeamsOnce: could not list pages:', e.message);
+  }
+}
+
 // Host is explicit (not left to Node's default) so the socket binds to every IPv4
 // address, not just an IPv6-only wildcard some container networks pick when no host
 // is given - Render's deploy scanner checks IPv4, so an IPv6-only bind can leave the
@@ -6644,4 +6820,6 @@ app.listen(process.env.PORT || 3000, '0.0.0.0', () => {
   // Fire-and-forget, after the port is already bound, so a slow or large first-run migration
   // never delays Render's own health check - see migrateGroupRostersOnce's own comment above.
   migrateGroupRostersOnce().catch((e) => console.error('migrateGroupRostersOnce: unexpected error:', e.message));
+  migrateLegacyVoiceMessagesOnce().catch((e) => console.error('migrateLegacyVoiceMessagesOnce: unexpected error:', e.message));
+  migratePageTeamsOnce().catch((e) => console.error('migratePageTeamsOnce: unexpected error:', e.message));
 });

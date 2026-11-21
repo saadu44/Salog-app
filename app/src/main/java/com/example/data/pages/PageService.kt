@@ -30,6 +30,15 @@ object PageService {
     private val db: FirebaseFirestore get() = FirebaseFirestore.getInstance()
     private fun pages() = db.collection("pages")
 
+    // Who is actually on a page's team (adminIds/editorIds) lives here, not on the page document
+    // itself (see the big comment on it in firestore.rules - task #164): a page is allow-read:-if-
+    // true for its public profile (name/handle/bio/...), and a single document cannot be public in
+    // some fields and team-only in others, so the team moved to this second, team-only document. A
+    // brand-new page (POST /api/pages/create) has no team/roster document at all until its first
+    // admin/editor is added, so a read of it can come back not-exists - every caller below treats
+    // that exactly like an empty team, never a crash.
+    private fun teamRef(pageId: String) = pages().document(pageId).collection("team").document("roster")
+
     private fun DocumentSnapshot.toPage(): SalogPage? {
         if (!exists()) return null
         return SalogPage(
@@ -73,17 +82,21 @@ object PageService {
         null
     }
 
-    /** OWNER, ADMIN, EDITOR, or "" when not on the team at all - one direct Firestore read, kept
-     *  deliberately separate from the fuller Render-server team API (SalogRepository.pageTeam):
-     *  this one only decides which screen to show (routing/navigation gating), so it must resolve
-     *  quickly and correctly even on a weak connection or while the escrow server is asleep. */
+    /** OWNER, ADMIN, EDITOR, or "" when not on the team at all - two direct Firestore reads (the
+     *  page, for ownerId, and its team/roster, for adminIds/editorIds), fired together since
+     *  neither depends on the other's result - kept deliberately separate from the fuller
+     *  Render-server team API (SalogRepository.pageTeam): this one only decides which screen to
+     *  show (routing/navigation gating), so it must resolve quickly and correctly even on a weak
+     *  connection or while the escrow server is asleep. */
     suspend fun roleOf(pageId: String, uid: String): String = try {
-        if (uid.isBlank()) "" else {
-            val d = pages().document(pageId).get().await()
+        if (uid.isBlank()) "" else coroutineScope {
+            val pageDoc = async { pages().document(pageId).get().await() }
+            val teamDoc = async { teamRef(pageId).get().await() }
+            val d = pageDoc.await(); val t = teamDoc.await()
             when {
                 d.getString("ownerId") == uid -> "OWNER"
-                (d.get("adminIds") as? List<*>)?.contains(uid) == true -> "ADMIN"
-                (d.get("editorIds") as? List<*>)?.contains(uid) == true -> "EDITOR"
+                (t.get("adminIds") as? List<*>)?.contains(uid) == true -> "ADMIN"
+                (t.get("editorIds") as? List<*>)?.contains(uid) == true -> "EDITOR"
                 else -> ""
             }
         }
@@ -92,17 +105,19 @@ object PageService {
         ""
     }
 
-    /** One page read, returning both this uid's role AND the page's real ownerId - for a call site
-     *  (SalogRepository.addProduct) that needs both and shouldn't pay for two separate reads of the
-     *  same document the way calling roleOf() then a second lookup would. */
+    /** One page read plus one team/roster read, returning both this uid's role AND the page's real
+     *  ownerId - for a call site (SalogRepository.addProduct) that needs both and shouldn't pay for
+     *  separate round trips the way calling roleOf() then a second lookup would. */
     suspend fun roleAndOwner(pageId: String, uid: String): Pair<String, String> = try {
-        if (uid.isBlank()) "" to "" else {
-            val d = pages().document(pageId).get().await()
+        if (uid.isBlank()) "" to "" else coroutineScope {
+            val pageDoc = async { pages().document(pageId).get().await() }
+            val teamDoc = async { teamRef(pageId).get().await() }
+            val d = pageDoc.await(); val t = teamDoc.await()
             val ownerId = d.getString("ownerId").orEmpty()
             val role = when {
                 ownerId.isNotBlank() && ownerId == uid -> "OWNER"
-                (d.get("adminIds") as? List<*>)?.contains(uid) == true -> "ADMIN"
-                (d.get("editorIds") as? List<*>)?.contains(uid) == true -> "EDITOR"
+                (t.get("adminIds") as? List<*>)?.contains(uid) == true -> "ADMIN"
+                (t.get("editorIds") as? List<*>)?.contains(uid) == true -> "EDITOR"
                 else -> ""
             }
             role to ownerId
@@ -143,7 +158,9 @@ object PageService {
      *  wrongly say "no" for a page not yet synced to this device even for its own real owner. */
     suspend fun isOnTeam(pageId: String, uid: String): Boolean = isOnTeamRole(roleOf(pageId, uid))
 
-    /** Ids of the pages where this person is on the team. */
+    /** Ids of the pages where this person is on the team. Queries the team/roster documents
+     *  directly (a Firestore collection-group query across every page's "team" subcollection),
+     *  not the page documents themselves - adminIds/editorIds no longer live there (task #164). */
     // The two queries don't depend on each other, so they're fired together instead of one after
     // the other - this is on the critical path of the Profile screen's account-switcher pill,
     // which stays hidden until this resolves (see ProfileScreen.kt), so the wait matters.
@@ -154,9 +171,9 @@ object PageService {
             // added to as an editor/admin, so a small limit here would silently drop some of their
             // pages (missing from the account switcher, Marketplace's "isMine", the post-as-Page
             // picker, etc.) past it. Matches pagesFlow()'s own limit just above.
-            val editor = async { pages().whereArrayContains("editorIds", uid).limit(200).get().await().documents }
-            val admin = async { pages().whereArrayContains("adminIds", uid).limit(200).get().await().documents }
-            (editor.await() + admin.await()).map { it.id }.distinct()
+            val editor = async { db.collectionGroup("team").whereArrayContains("editorIds", uid).limit(200).get().await().documents }
+            val admin = async { db.collectionGroup("team").whereArrayContains("adminIds", uid).limit(200).get().await().documents }
+            (editor.await() + admin.await()).mapNotNull { it.reference.parent.parent?.id }.distinct()
         }
     } catch (e: Exception) {
         if (e is kotlinx.coroutines.CancellationException) throw e
@@ -170,7 +187,7 @@ object PageService {
      *  isPageOwnerOrAdmin enforces the same line server-side), and a plain editor was never meant
      *  to be able to list products for a Page in the first place. */
     suspend fun adminPageIds(uid: String): List<String> = try {
-        pages().whereArrayContains("adminIds", uid).limit(200).get().await().documents.map { it.id }
+        db.collectionGroup("team").whereArrayContains("adminIds", uid).limit(200).get().await().documents.mapNotNull { it.reference.parent.parent?.id }
     } catch (e: Exception) {
         if (e is kotlinx.coroutines.CancellationException) throw e
         emptyList()

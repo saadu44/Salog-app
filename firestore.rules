@@ -94,14 +94,30 @@ service cloud.firestore {
       return exists(/databases/$(database)/documents/app_settings/home_config)
         && get(/databases/$(database)/documents/app_settings/home_config).data.get('new_signups_paused', false) == true;
     }
+    // Who is actually on a Page's team (adminIds/editorIds) lives separately, in
+    // pages/{pageId}/team/roster (code review finding, task #164) - NOT as fields on the public
+    // pages/{pageId} document, even though every page is allow-read:-if-true (Discover/browse,
+    // sharing a page's profile link, etc. must work for anyone, member of the team or not). A
+    // single document cannot be public in some fields and team-only in others, so the fix is the
+    // same shape as groups/{groupId}'s own private/roster split above: the team roster moves to a
+    // second document that is only ever readable by someone actually on it. pages/{pageId} itself
+    // keeps ownerId readable to everyone (ownership, unlike team membership, was never the
+    // sensitive part - the owner's identity is already shown on the page's own public profile).
+    function pageTeamExists(pageId) {
+      return exists(/databases/$(database)/documents/pages/$(pageId)/team/roster);
+    }
+    function pageTeamData(pageId) {
+      return get(/databases/$(database)/documents/pages/$(pageId)/team/roster).data;
+    }
     function isPostOwnerData(data) {
       return data.authorId == request.auth.uid
         || (data.get('isPagePost', false) == true
             && data.get('pageId', null) != null
             && exists(/databases/$(database)/documents/pages/$(data.pageId))
             && (get(/databases/$(database)/documents/pages/$(data.pageId)).data.ownerId == request.auth.uid
-                || request.auth.uid in get(/databases/$(database)/documents/pages/$(data.pageId)).data.get('editorIds', [])
-                || request.auth.uid in get(/databases/$(database)/documents/pages/$(data.pageId)).data.get('adminIds', [])));
+                || (pageTeamExists(data.pageId)
+                    && (request.auth.uid in pageTeamData(data.pageId).get('editorIds', [])
+                        || request.auth.uid in pageTeamData(data.pageId).get('adminIds', [])))));
     }
     // Same "owner, editor or admin" check as isPostOwnerData, for a single pageId rather than a post's
     // data map. Used so a chat message can only be attributed to (senderPageId) a Page the sender
@@ -109,8 +125,9 @@ service cloud.firestore {
     function isPageTeamMember(pageId) {
       return pageId != null && exists(/databases/$(database)/documents/pages/$(pageId))
         && (get(/databases/$(database)/documents/pages/$(pageId)).data.ownerId == request.auth.uid
-            || request.auth.uid in get(/databases/$(database)/documents/pages/$(pageId)).data.get('editorIds', [])
-            || request.auth.uid in get(/databases/$(database)/documents/pages/$(pageId)).data.get('adminIds', []));
+            || (pageTeamExists(pageId)
+                && (request.auth.uid in pageTeamData(pageId).get('editorIds', [])
+                    || request.auth.uid in pageTeamData(pageId).get('adminIds', []))));
     }
     // Narrower than isPageTeamMember on purpose: wherever selling or a Page's own orders are
     // involved, only the owner or an admin may act (never a plain editor) - the app's own
@@ -125,7 +142,7 @@ service cloud.firestore {
     function isPageOwnerOrAdmin(pageId) {
       return pageId != null && pageId != '' && exists(/databases/$(database)/documents/pages/$(pageId))
         && (get(/databases/$(database)/documents/pages/$(pageId)).data.ownerId == request.auth.uid
-            || request.auth.uid in get(/databases/$(database)/documents/pages/$(pageId)).data.get('adminIds', []));
+            || (pageTeamExists(pageId) && request.auth.uid in pageTeamData(pageId).get('adminIds', [])));
     }
     // Same as isPageOwnerOrAdmin, but also false once the page's owner has been banned (setBan() in
     // functions/index.js sets ownerBanned on every page that person owns, and clears it on unban) -
@@ -1085,6 +1102,7 @@ service cloud.firestore {
     // ===== PAGES =====
     // A page holds: name, handle, category, bio, avatarUrl, coverUrl, ownerId, ownerName, isVerified, createdAt.
     // The blue tick (isVerified) is given by an admin only. The handle is unique (claimed in page_handles) and cannot change.
+    // adminIds/editorIds do NOT live here (see pageTeamExists/pageTeamData above and team/roster below).
     match /pages/{pageId} {
       allow read: if true;
       // A page is created ONLY by the server (it limits pages per person, blocks reserved names, claims the handle).
@@ -1099,6 +1117,27 @@ service cloud.firestore {
           && exists(/databases/$(database)/documents/pages/$(pageId))
           && request.resource.data.keys().hasOnly(['createdAt']);
         allow delete: if isSignedIn() && followerId == request.auth.uid;
+      }
+
+      // Who is actually on the team (code review finding, task #164): adminIds/editorIds used to be
+      // plain fields on the page document just above, which is allow-read:-if-true so that a page's
+      // public profile (and Discover/browse) works for signed-out browsing too - meaning anyone could
+      // also read the full admin/editor list for every page on Salog, team member or not. Only
+      // someone actually listed here can read it now; everyone else (including a plain visitor, and
+      // even a page's own owner, who is identified by pages/{pageId}.ownerId instead and never needs
+      // to appear in this list) gets nothing. Written ONLY by the server (/api/pages/:id/team and the
+      // admin panel's equivalent, both using the Admin SDK, which bypasses these rules entirely) -
+      // exactly like the page document itself, nothing here has ever had a direct client write path,
+      // so allow write: if false is not a behaviour change, only allow read needed to actually move.
+      // An editor reading this also sees the admin list (and vice versa) - a little more than the
+      // owner/admin-only team list GET /api/pages/:id/team hands back to a plain editor, but still
+      // only to someone genuinely on this exact page's own team, never anyone else; narrowing that
+      // further was judged not worth the extra rule complexity for how low-sensitivity that is.
+      match /team/roster {
+        allow read: if isSignedIn()
+          && (request.auth.uid in resource.data.get('adminIds', [])
+              || request.auth.uid in resource.data.get('editorIds', []));
+        allow write: if false;
       }
 
       // nothing else may be stored under a page
