@@ -9,12 +9,22 @@
 // every partial refund's webhook fell straight through to the whole-order branch. WEBHOOK-4/5 below
 // are the regression tests for that real, previously-undetected bug.
 // (2) Duplicate and out-of-order webhook delivery must stay safe - WEBHOOK-6/7/8.
+// (3) A SECOND review then found that amount-match alone is still not safe: an OLDER, already-resolved
+// partial refund's stale/duplicate webhook can share the exact same amount as a BRAND NEW partial
+// refund created afterwards on the same order (item-refund amounts are often round numbers), and the
+// event's own data never says which obligation it is really about. onRefund() now treats the amount
+// match only as a trigger and reconciles by asking Paystack directly what the order's CURRENTLY
+// persisted reference (pendingItemRefundReference) has actually done - never trusting data.amount or
+// the event type (`success`) to settle anything by themselves. WEBHOOK-4/5 below now supply a mock
+// paystack so that real verify call has something to answer; WEBHOOK-10 through WEBHOOK-14 are the
+// regression tests for this second fix specifically (stale-same-amount-different-obligation safety).
 //
-// MOCKED: the Firestore mock in ../support/, not a live service.
+// MOCKED: the Firestore and Paystack mocks in ../support/, not live services.
 const { describe, it, before } = require('node:test');
 const assert = require('node:assert/strict');
 const { buildWebhookRefundModule } = require('../support/webhookRefundModule');
 const { makeMockFirestore } = require('../support/mockFirestore');
+const { makeMockPaystack } = require('../support/mockPaystack');
 
 const fullOrder = (overrides) => Object.assign({ escrowStatus: 'REFUND_PENDING', refundReference: 'refund_o1_abc' }, overrides);
 
@@ -67,7 +77,10 @@ describe('refund.processed / refund.failed webhook handling (onRefund/refundOneO
         escrowStatus: 'LOCKED', status: 'ACCEPTED',   // the order is still actively proceeding for its kept items
         pendingItemRefundKobo: 3000, pendingItemRefundReference: 'itemrefund_p1_abc',
       } });
-      const mod = buildWebhookRefundModule(db);
+      // The webhook's amount match is now only a TRIGGER - the actual clearing decision comes from
+      // verifyRefundByReference() asking Paystack about this order's OWN persisted reference, so the
+      // mock must confirm THAT reference (itemrefund_p1_abc) as genuinely processed.
+      const mod = buildWebhookRefundModule(db, makeMockPaystack([], { refundVerifyImpl: () => ({ ok: true, json: { data: { status: 'processed' } } }) }));
       // Paystack's real payload: transaction_reference + amount, nothing that names which obligation
       // this is about by reference - amount (3000) is what correctly matches the PARTIAL amount here,
       // not the (absent in this fixture, and in reality irrelevant) full order total.
@@ -90,7 +103,9 @@ describe('refund.processed / refund.failed webhook handling (onRefund/refundOneO
         escrowStatus: 'LOCKED', status: 'ACCEPTED',
         pendingItemRefundKobo: 3000, pendingItemRefundReference: 'itemrefund_p2_abc',
       } });
-      const mod = buildWebhookRefundModule(db);
+      // Confirm THIS order's own persisted reference (itemrefund_p2_abc) as genuinely failed - the
+      // webhook's `success=false` flag is no longer trusted by itself to mark anything dead.
+      const mod = buildWebhookRefundModule(db, makeMockPaystack([], { refundVerifyImpl: () => ({ ok: true, json: { data: { status: 'failed' } } }) }));
       await mod.onRefund({ transaction_reference: 'p2', amount: '3000' }, false);
     });
     it('WEBHOOK-5: the amount outstanding is left exactly as it was - recoverable, not cleared on a failure', () => {
@@ -169,6 +184,100 @@ describe('refund.processed / refund.failed webhook handling (onRefund/refundOneO
       const o = db._store.get('orders/o4');
       assert.strictEqual(o.escrowStatus, 'REFUNDED');
       assert.strictEqual(o.refundReferenceFailed, false);
+    });
+  });
+
+  // WEBHOOK-10 through WEBHOOK-14: a second security review found that matching a partial-refund
+  // webhook by amount alone (WEBHOOK-4/5 above) is still not safe - an OLDER, already-resolved partial
+  // refund (call it A) can leave a stale or duplicate webhook in flight, and a BRAND NEW partial refund
+  // (B) created afterwards on the SAME order can easily have the exact same amount (item-refund amounts
+  // are often round numbers). The event's own data never says which obligation it is really about, so
+  // onRefund() no longer trusts data.amount or the event type (`success`) to settle anything for the
+  // partial branch - it only uses the amount match as a trigger, then asks Paystack directly what the
+  // order's CURRENTLY persisted reference (pendingItemRefundReference, i.e. B's) has actually done.
+  const staleOrder = (ref) => ({ escrowStatus: 'LOCKED', status: 'ACCEPTED', pendingItemRefundKobo: 3000, pendingItemRefundReference: ref });
+
+  describe('WEBHOOK-10 (stale-same-amount safety, required test 1): a delayed "processed" webhook that merely matches B\'s CURRENT amount must not clear it while B\'s OWN reference is still only pending', () => {
+    let db, log;
+    before(async () => {
+      db = makeMockFirestore({ 'orders/stale1': staleOrder('itemrefund_stale1_B') });
+      log = [];
+      const mod = buildWebhookRefundModule(db, makeMockPaystack(log, { refundVerifyImpl: () => ({ ok: true, json: { data: { status: 'pending' } } }) }));
+      await mod.onRefund({ transaction_reference: 'stale1', amount: 3000 }, true);   // A's stale refund.processed webhook, amount coincides with B
+    });
+    it('WEBHOOK-10: B stays outstanding - never cleared merely because the webhook amount matched', () => {
+      assert.strictEqual(db._store.get('orders/stale1').pendingItemRefundKobo, 3000);
+    });
+    it('WEBHOOK-10b: the verify call went to B\'s OWN persisted reference, never A\'s', () => {
+      assert.ok(log.some((u) => u.includes('itemrefund_stale1_B')), JSON.stringify(log));
+    });
+  });
+
+  describe('WEBHOOK-11 (required test 2): a delayed "failed" webhook that merely matches B\'s CURRENT amount must not mark B\'s reference dead while B\'s OWN reference is still only pending', () => {
+    let db;
+    before(async () => {
+      db = makeMockFirestore({ 'orders/stale2': staleOrder('itemrefund_stale2_B') });
+      const mod = buildWebhookRefundModule(db, makeMockPaystack([], { refundVerifyImpl: () => ({ ok: true, json: { data: { status: 'pending' } } }) }));
+      await mod.onRefund({ transaction_reference: 'stale2', amount: 3000 }, false);   // A's stale refund.failed webhook, amount coincides with B
+    });
+    it('WEBHOOK-11: B\'s own reference is NOT marked dead - a stale failure signal is never enough by itself', () => {
+      assert.ok(!db._store.get('orders/stale2').pendingItemRefundReferenceFailed, JSON.stringify(db._store.get('orders/stale2')));
+    });
+    it('WEBHOOK-11b: and the amount stays outstanding too - nothing about B was settled either way', () => {
+      assert.strictEqual(db._store.get('orders/stale2').pendingItemRefundKobo, 3000);
+    });
+  });
+
+  describe('WEBHOOK-12 (required test 3): B is cleared once, and only once, ITS OWN reference is independently verified as processed - regardless of which event type triggered the check', () => {
+    let db;
+    before(async () => {
+      db = makeMockFirestore({ 'orders/stale3': staleOrder('itemrefund_stale3_B') });
+      const mod = buildWebhookRefundModule(db, makeMockPaystack([], { refundVerifyImpl: () => ({ ok: true, json: { data: { status: 'processed' } } }) }));
+      // Deliberately the OPPOSITE event type (refund.failed / success=false) - proves the event's own
+      // flag never settles this; only the verify call's answer about B's OWN reference does.
+      await mod.onRefund({ transaction_reference: 'stale3', amount: 3000 }, false);
+    });
+    it('WEBHOOK-12: B is genuinely cleared because ITS OWN reference came back confirmed processed', () => {
+      const o = db._store.get('orders/stale3');
+      assert.strictEqual(o.pendingItemRefundKobo, 0);
+      assert.strictEqual(o.pendingItemRefundReferenceFailed, false);
+    });
+  });
+
+  describe('WEBHOOK-13 (required test 4): duplicate stale webhook deliveries never accumulate any effect on B - each is independently reconciled against the same ground truth', () => {
+    let db, log;
+    before(async () => {
+      db = makeMockFirestore({ 'orders/stale4': staleOrder('itemrefund_stale4_B') });
+      log = [];
+      const mod = buildWebhookRefundModule(db, makeMockPaystack(log, { refundVerifyImpl: () => ({ ok: true, json: { data: { status: 'pending' } } }) }));
+      await mod.onRefund({ transaction_reference: 'stale4', amount: 3000 }, true);
+      await mod.onRefund({ transaction_reference: 'stale4', amount: 3000 }, true);    // Paystack redelivers
+      await mod.onRefund({ transaction_reference: 'stale4', amount: 3000 }, false);   // and again, a different event type entirely
+    });
+    it('WEBHOOK-13: three duplicate/stale deliveries later, B is still exactly as outstanding as before any of them', () => {
+      const o = db._store.get('orders/stale4');
+      assert.strictEqual(o.pendingItemRefundKobo, 3000);
+      assert.ok(!o.pendingItemRefundReferenceFailed, JSON.stringify(o));
+    });
+    it('WEBHOOK-13b: each delivery independently re-verified the SAME reference - three checks, never trusting an earlier one', () => {
+      assert.strictEqual(log.filter((u) => u.includes('itemrefund_stale4_B')).length, 3, JSON.stringify(log));
+    });
+  });
+
+  describe('WEBHOOK-14 (required test 5): an UNKNOWN/uncertain Paystack verification result leaves B exactly as pending - never guessed either way', () => {
+    let db;
+    before(async () => {
+      db = makeMockFirestore({ 'orders/stale5': staleOrder('itemrefund_stale5_B') });
+      // No refundVerifyImpl supplied - makeMockPaystack's own documented default for GET
+      // /refund?reference=... is a network error ("uncertain"), exactly like Paystack being
+      // unreachable or returning something verifyRefundByReference() cannot parse.
+      const mod = buildWebhookRefundModule(db, makeMockPaystack([]));
+      await mod.onRefund({ transaction_reference: 'stale5', amount: 3000 }, true);
+    });
+    it('WEBHOOK-14: B is left exactly as it was - an uncertain verification is never treated as either answer', () => {
+      const o = db._store.get('orders/stale5');
+      assert.strictEqual(o.pendingItemRefundKobo, 3000);
+      assert.ok(!o.pendingItemRefundReferenceFailed, JSON.stringify(o));
     });
   });
 });

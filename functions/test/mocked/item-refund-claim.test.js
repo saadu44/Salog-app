@@ -131,12 +131,13 @@ describe('retryPendingItemRefunds() - atomic claim for partial item refunds', ()
     });
   });
 
-  describe('ITEMREFUND-5: repeated retry ticks while Paystack stays silent both times (no real webhook exists for this code path, so a redelivered/duplicate signal here means the retry loop itself running again)', () => {
-    // pendingItemRefundKobo has no webhook-driven settlement path at all (onRefund() explicitly
-    // skips partial refunds) - it relies entirely on this synchronous retry loop. The closest analog
-    // to "duplicate webhook delivery" for this code path is the loop ticking again, unprompted by any
+  describe('ITEMREFUND-5: repeated retry ticks while Paystack stays silent both times (this test is about the synchronous retry loop\'s own resilience, not the webhook path - see webhook-refund.test.js for that)', () => {
+    // This test exercises retryPendingItemRefunds() in isolation, with no webhook involved at all - the
+    // closest analog here to "duplicate webhook delivery" is the loop ticking again, unprompted by any
     // crash, while the outcome is still genuinely unknown. It must stay safely stuck (same reference,
-    // never a second real refund, never falsely cleared) rather than guessing.
+    // never a second real refund, never falsely cleared) rather than guessing. (onRefund() DOES also
+    // resolve partial refunds, via its own amount-match-then-verify-by-reference path - see
+    // webhook-refund.test.js's WEBHOOK-4/5/10-14 - this test just isn't exercising that path.)
     let db, callLog;
     before(async () => {
       callLog = [];

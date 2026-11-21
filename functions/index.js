@@ -787,14 +787,32 @@ async function onRefund(data, success) {
   // refunded amount - no refund-level reference and no nested original-transaction object (confirmed
   // against Paystack's own documented webhook payload: an EARLIER version of this check looked for
   // data.transaction.amount, which does not exist in the real payload, so it silently never fired and
-  // every partial-refund webhook fell through to the whole-order branch below - found while fixing this).
-  // amount is the only safe way left to tell which obligation this event is about; an order only ever
-  // has one partial-item-refund outstanding at a time, so matching by amount against the order's own
-  // pendingItemRefundKobo is unambiguous.
+  // every partial-refund webhook fell through to the whole-order branch below - found while fixing that).
+  //
+  // amount-matching against pendingItemRefundKobo is only ever a TRIGGER to go look, never itself the
+  // answer, and `success` (which event type fired) is never trusted for this branch either - a second
+  // AI's security review caught why: item-refund amounts are often round numbers, so an OLDER, already-
+  // resolved partial refund's stale/duplicate webhook can share the exact same amount as a BRAND NEW
+  // partial refund created afterwards on the same order, and this function has no data of its own to
+  // tell those two events apart - the earlier amount-only check could let a stale "success" wrongly
+  // clear a brand-new, still-outstanding obligation, or a stale "failed" wrongly mark a brand-new
+  // reference dead. The durable reference this order is CURRENTLY tracking (pendingItemRefundReference)
+  // is the one piece of state that always names the right obligation, so once triggered, this goes
+  // straight to Paystack to ask what THAT reference has actually done - verifyRefundByReference() is
+  // the exact same authoritative, side-effect-free check refundOrder()/retryPendingItemRefunds() already
+  // use after a 409. That answer is correct by construction regardless of which stale or duplicate event
+  // happened to trigger the check, which is what makes this safe under duplicate and out-of-order
+  // delivery: every arrival just re-confirms the same ground truth instead of trusting data carried by
+  // the event itself. An uncertain/null verify result (or no reference recorded yet) leaves the
+  // obligation exactly as it is - retryPendingItemRefunds() keeps working it until Paystack gives a
+  // terminal answer.
   const refundedKobo = Number(data.amount) || 0;
   if (o.pendingItemRefundKobo > 0 && refundedKobo === o.pendingItemRefundKobo) {
-    if (success) await oRef.update({ pendingItemRefundKobo: 0, pendingItemRefundReferenceFailed: false });
-    else await oRef.update({ pendingItemRefundReferenceFailed: true });   // left outstanding on purpose - retryPendingItemRefunds() mints a fresh reference next time
+    if (o.pendingItemRefundReference) {
+      const row = await verifyRefundByReference(o.pendingItemRefundReference);
+      if (row && row.status === 'processed') await oRef.update({ pendingItemRefundKobo: 0, pendingItemRefundReferenceFailed: false });
+      else if (row && row.status === 'failed') await oRef.update({ pendingItemRefundReferenceFailed: true });
+    }
     return;
   }
   await refundOneOrder(oRef, success);

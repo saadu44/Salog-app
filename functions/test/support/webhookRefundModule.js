@@ -7,12 +7,22 @@
 // checked a field that does not exist in Paystack's real refund.processed/refund.failed payload (only
 // a flat `data.transaction_reference` and `data.amount` exist - confirmed against Paystack's own docs
 // and a third-party webhook-payload reference), so it silently never fired and every partial refund's
-// webhook fell through to the whole-order branch - a real, previously-undetected bug, now fixed by
-// matching on amount against the order's own pendingItemRefundKobo instead (see onRefund()'s own
-// comment in functions/index.js for the full reasoning).
+// webhook fell through to the whole-order branch - a real, previously-undetected bug, fixed by matching
+// on amount against the order's own pendingItemRefundKobo.
+//
+// A SECOND review then found that amount-match alone is still not enough: a stale/duplicate webhook for
+// an OLDER, already-resolved partial refund can share the exact same amount as a BRAND NEW partial
+// refund created afterwards on the same order (item-refund amounts are often round numbers), and
+// nothing in the event's own data says which obligation it is really about. onRefund() now treats the
+// amount match only as a trigger, and reconciles by asking Paystack directly what the order's
+// CURRENTLY persisted reference (pendingItemRefundReference) has actually done via
+// verifyRefundByReference() - see onRefund()'s own comment in functions/index.js for the full
+// reasoning. That makes verifyRefundByReference() (and the `paystack` call it makes) part of this
+// module's own real, extracted code now, not just refundOneOrder()/onRefund() - a mock paystackImpl
+// must be supplied.
 //
 // Extracted byte-for-byte from the CURRENT functions/index.js - never a hand-copied reimplementation.
-// MOCKED: the Firestore mock in ../support/, not a live service.
+// MOCKED: the Firestore and Paystack mocks in ../support/, not live services.
 const { readIndexSource, extractLine, extractBetween, INDEX_JS_PATH } = require('./extractSource');
 const { loadFreshModule } = require('./httpHarness');
 
@@ -20,11 +30,14 @@ function extractWebhookRefundSource() {
   const source = readIndexSource();
   const nowMsSrc = extractLine(source, 'const nowMs = () => Date.now();', INDEX_JS_PATH);
   const webhookSrc = extractBetween(source, 'async function refundOneOrder', '\n// Everything below: JSON body', INDEX_JS_PATH);
-  return [nowMsSrc, webhookSrc];
+  // verifyRefundByReference() - onRefund()'s own partial-refund branch now calls this directly (see
+  // above); defined on its own, far below refundOneOrder/onRefund in the real file.
+  const verifySrc = extractBetween(source, 'async function verifyRefundByReference', '\n// retryPendingItemRefunds() and reconcileCheckouts()', INDEX_JS_PATH);
+  return [nowMsSrc, verifySrc, webhookSrc];
 }
 
-function buildWebhookRefundModule(db) {
-  const mod = loadFreshModule(extractWebhookRefundSource(), { db }, ['refundOneOrder', 'onRefund']);
+function buildWebhookRefundModule(db, paystackImpl) {
+  const mod = loadFreshModule(extractWebhookRefundSource(), { db, paystack: paystackImpl }, ['refundOneOrder', 'onRefund', 'verifyRefundByReference']);
   return mod;
 }
 
