@@ -13,6 +13,22 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.tasks.await
 
+/** Pure "given these raw facts, what's the role" decision, extracted out of roleOf()/roleAndOwner()
+ *  below so it can be unit-tested without a Firestore emulator (see ShadowFirebaseFirestore.kt -
+ *  Robolectric shadows FirebaseFirestore.getInstance() out entirely in this app's tests, so nothing
+ *  that touches PageService.pages()/teamRef() can be exercised end-to-end here; this is the part of
+ *  the logic that doesn't need to). OWNER always wins and never depends on adminIds/editorIds - the
+ *  caller is expected to have already read the public page document for ownerId, and [adminIds]/
+ *  [editorIds] are whatever team/roster held (both null for a brand-new page with no roster document
+ *  at all yet - see /api/pages/create).
+ */
+fun resolveRole(ownerId: String, uid: String, adminIds: List<*>?, editorIds: List<*>?): String = when {
+    ownerId.isNotBlank() && ownerId == uid -> "OWNER"
+    adminIds?.contains(uid) == true -> "ADMIN"
+    editorIds?.contains(uid) == true -> "EDITOR"
+    else -> ""
+}
+
 /**
  * Real business pages that everybody can see (kept online, not only on one phone).
  * Who may do what is enforced by firestore.rules; the checks here only give friendly messages.
@@ -82,22 +98,25 @@ object PageService {
         null
     }
 
-    /** OWNER, ADMIN, EDITOR, or "" when not on the team at all - two direct Firestore reads (the
-     *  page, for ownerId, and its team/roster, for adminIds/editorIds), fired together since
-     *  neither depends on the other's result - kept deliberately separate from the fuller
-     *  Render-server team API (SalogRepository.pageTeam): this one only decides which screen to
-     *  show (routing/navigation gating), so it must resolve quickly and correctly even on a weak
-     *  connection or while the escrow server is asleep. */
+    /** OWNER, ADMIN, EDITOR, or "" when not on the team at all. Reads the page document FIRST and
+     *  checks ownerId before ever touching team/roster: firestore.rules only lets someone actually
+     *  LISTED in adminIds/editorIds read that document (see the rule right above match /team/roster
+     *  in firestore.rules), and a page's owner is never automatically in either array (ownerId lives
+     *  on the public page document instead, which everyone can read) - so fetching the roster
+     *  unconditionally, as this used to, made a real PERMISSION_DENIED on that read for every owner
+     *  who hadn't also separately added themselves as an admin/editor of their own page, caught by
+     *  the catch block below and silently turned into "", the SAME empty role as a total stranger
+     *  (code review finding, task #164 follow-up). Only a non-owner's role now costs a second,
+     *  sequential read - kept deliberately separate from the fuller Render-server team API
+     *  (SalogRepository.pageTeam): this one only decides which screen to show (routing/navigation
+     *  gating), so it must resolve correctly even on a weak connection or while the escrow server is
+     *  asleep, and correct matters more here than the extra round trip for a non-owner costs. */
     suspend fun roleOf(pageId: String, uid: String): String = try {
-        if (uid.isBlank()) "" else coroutineScope {
-            val pageDoc = async { pages().document(pageId).get().await() }
-            val teamDoc = async { teamRef(pageId).get().await() }
-            val d = pageDoc.await(); val t = teamDoc.await()
-            when {
-                d.getString("ownerId") == uid -> "OWNER"
-                (t.get("adminIds") as? List<*>)?.contains(uid) == true -> "ADMIN"
-                (t.get("editorIds") as? List<*>)?.contains(uid) == true -> "EDITOR"
-                else -> ""
+        if (uid.isBlank()) "" else {
+            val ownerId = pages().document(pageId).get().await().getString("ownerId").orEmpty()
+            if (ownerId == uid) "OWNER" else {
+                val t = teamRef(pageId).get().await()
+                resolveRole(ownerId, uid, t.get("adminIds") as? List<*>, t.get("editorIds") as? List<*>)
             }
         }
     } catch (e: Exception) {
@@ -105,20 +124,18 @@ object PageService {
         ""
     }
 
-    /** One page read plus one team/roster read, returning both this uid's role AND the page's real
-     *  ownerId - for a call site (SalogRepository.addProduct) that needs both and shouldn't pay for
-     *  separate round trips the way calling roleOf() then a second lookup would. */
+    /** One page read, and - only for a non-owner - one more team/roster read, returning both this
+     *  uid's role AND the page's real ownerId, for a call site (SalogRepository.addProduct) that
+     *  needs both. Same owner-first ordering as roleOf() above and for the same reason: the page's
+     *  owner is never automatically in adminIds/editorIds, so firestore.rules denies a plain owner's
+     *  read of team/roster, and reading it unconditionally used to turn that into a wrong, empty role
+     *  for every owner (task #164 follow-up). */
     suspend fun roleAndOwner(pageId: String, uid: String): Pair<String, String> = try {
-        if (uid.isBlank()) "" to "" else coroutineScope {
-            val pageDoc = async { pages().document(pageId).get().await() }
-            val teamDoc = async { teamRef(pageId).get().await() }
-            val d = pageDoc.await(); val t = teamDoc.await()
-            val ownerId = d.getString("ownerId").orEmpty()
-            val role = when {
-                ownerId.isNotBlank() && ownerId == uid -> "OWNER"
-                (t.get("adminIds") as? List<*>)?.contains(uid) == true -> "ADMIN"
-                (t.get("editorIds") as? List<*>)?.contains(uid) == true -> "EDITOR"
-                else -> ""
+        if (uid.isBlank()) "" to "" else {
+            val ownerId = pages().document(pageId).get().await().getString("ownerId").orEmpty()
+            val role = if (ownerId.isNotBlank() && ownerId == uid) "OWNER" else {
+                val t = teamRef(pageId).get().await()
+                resolveRole(ownerId, uid, t.get("adminIds") as? List<*>, t.get("editorIds") as? List<*>)
             }
             role to ownerId
         }

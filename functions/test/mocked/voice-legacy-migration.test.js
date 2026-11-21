@@ -45,11 +45,12 @@ describe('migrateLegacyVoiceMessagesOnce', () => {
     assert.deepEqual(db._updates, []);
   });
 
-  it('VOICEMIG-5: a key that does not match the voice-upload shape (corrupt/foreign data under our own public host) is left alone, not crashed on', async () => {
+  it('VOICEMIG-5 (code review fix, task #164 follow-up): a key that does not match the voice-upload shape, but IS still sitting on our own public host, is left alone AND must never let the completion marker be set - it is still genuinely exposed, not "done"', async () => {
     const docs = [{ path: 'conversations/c1/messages/m1', data: { messageType: 'VOICE', mediaUrl: legacyUrl('something/weird/not-a-real-key.txt') } }];
     const { migrate, db } = buildVoiceMigrationModule(docs);
     await assert.doesNotReject(() => migrate());
-    assert.deepEqual(db._updates, []);
+    assert.deepEqual(db._updates, [], 'not crashed on, and never guessed at');
+    assert.notStrictEqual(db._marker()?.legacyCleared, true, 'a still-public URL this scan could not recognise must block legacyCleared, exactly like a real failure does - otherwise nothing would ever look at it again');
   });
 
   it('VOICEMIG-6: several legacy messages, across different conversations AND page-conversations, all migrate independently in one call', async () => {
@@ -140,5 +141,30 @@ describe('migrateLegacyVoiceMessagesOnce', () => {
     assert.strictEqual(docs[0].data.mediaUrl, legacyUrl(LEGACY_KEY), 'the group with no seeded bytes must fail without crashing the run');
     assert.strictEqual(docs[1].data.mediaUrl, `r2key:${goodKey}`, 'the other message must still have migrated successfully');
     assert.ok(r2.buckets['salog-private'].has(goodKey));
+  });
+
+  it('VOICEMIG-15 (code review fix, task #164 follow-up): ANY one unresolved still-public URL blocks the completion marker, even when every other message in the same scan migrated cleanly', async () => {
+    const goodKey = 'audio/grace/202604/dddddddddddddddddddddddddddddddd.m4a';
+    const weirdUrl = legacyUrl('something/weird/not-a-real-key.txt');
+    const docs = [
+      { path: 'conversations/c1/messages/m1', data: { messageType: 'VOICE', mediaUrl: legacyUrl(goodKey) } },
+      { path: 'conversations/c2/messages/m2', data: { messageType: 'VOICE', mediaUrl: weirdUrl } },
+    ];
+    const { migrate, db, r2 } = buildVoiceMigrationModule(docs, { seedPublicBucket: { [goodKey]: Buffer.from('ok') } });
+    await assert.doesNotReject(() => migrate());
+    assert.strictEqual(docs[0].data.mediaUrl, `r2key:${goodKey}`, 'the recognisable message must still migrate - one bad record must not block the rest');
+    assert.ok(r2.buckets['salog-private'].has(goodKey));
+    assert.strictEqual(docs[1].data.mediaUrl, weirdUrl, 'the unrecognisable one is left exactly as it was');
+    assert.notStrictEqual(db._marker()?.legacyCleared, true, 'the one message this scan could not resolve must keep the marker unset so a future restart looks at it again');
+  });
+
+  it('VOICEMIG-16 (code review fix, task #164 follow-up): a real voice-upload key whose uid segment uses an underscore/hyphen/dot (allowed by this file\'s own okId() convention, not just plain alphanumerics) is still recognised and migrated, not wrongly treated as foreign data', async () => {
+    const key = 'audio/user_name-99.x/202605/eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee.m4a';
+    const docs = [{ path: 'conversations/c1/messages/m1', data: { messageType: 'VOICE', mediaUrl: legacyUrl(key) } }];
+    const { migrate, db, r2 } = buildVoiceMigrationModule(docs, { seedPublicBucket: { [key]: Buffer.from('ok') } });
+    await migrate();
+    assert.strictEqual(docs[0].data.mediaUrl, `r2key:${key}`, 'a uid containing _ - or . must not make a real voice upload look unrecognisable');
+    assert.ok(r2.buckets['salog-private'].has(key));
+    assert.strictEqual(db._marker().legacyCleared, true, 'nothing left unresolved, so the marker is set as usual');
   });
 });

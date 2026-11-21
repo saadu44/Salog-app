@@ -6723,15 +6723,31 @@ async function migrateLegacyVoiceMessagesOnce() {
       return;
     }
     const snap = await db.collectionGroup('messages').where('messageType', '==', 'VOICE').get();
-    let scanned = 0, migrated = 0, skipped = 0, failed = 0;
+    let scanned = 0, migrated = 0, skipped = 0, unresolved = 0, failed = 0;
     for (const doc of snap.docs) {
       scanned++;
       const msg = doc.data();
       const mediaUrl = String(msg.mediaUrl || '');
       if (msg.deleted === true || !mediaUrl || mediaUrl.startsWith('r2key:')) { skipped++; continue; }   // already migrated, or nothing to migrate
-      if (!mediaUrl.startsWith(`${cfg.publicUrl}/`)) { skipped++; continue; }   // not actually one of our public-bucket addresses - leave it alone
+      if (!mediaUrl.startsWith(`${cfg.publicUrl}/`)) { skipped++; continue; }   // not actually one of our public-bucket addresses - never ours to migrate, so never a public-exposure gap either
+      // From this point on mediaUrl IS confirmed to still be sitting on OUR public bucket right now -
+      // genuinely, measurably exposed - so "doesn't match the key shape we expect" must never be
+      // waved through as a plain, safe skip the way the two checks above are (code review finding,
+      // task #164 follow-up: this used to fall into the same `skipped` bucket as those, so the
+      // completion marker below - gated only on `failed === 0` - could still get set with a real
+      // public URL left behind forever, nothing ever retrying it again). It's counted and logged
+      // separately as `unresolved` instead, and blocks the marker exactly like a real failure does.
+      // The uid segment allows the same characters as this file's own okId() convention
+      // (`_-:.` alongside alphanumerics, not just alphanumerics - see okId above), not only because a
+      // real uid could contain one of those, but because a real voice upload that merely used one of
+      // those characters must end up HERE, counted and retried, never silently through the safe-skip
+      // checks above.
       const key = mediaUrl.slice(cfg.publicUrl.length + 1);
-      if (!/^audio\/[A-Za-z0-9]{1,128}\/\d{6}\/[a-f0-9]{32}\.m4a$/.test(key)) { skipped++; continue; }   // not a voice-upload-shaped key - leave it alone
+      if (!/^audio\/[A-Za-z0-9_\-:.]{1,128}\/\d{6}\/[a-f0-9]{32}\.m4a$/.test(key)) {
+        unresolved++;
+        console.error('migrateLegacyVoiceMessagesOnce: still-public URL for', doc.ref.path, "doesn't match the expected voice-upload key shape - leaving it in place, will retry on next restart:", mediaUrl);
+        continue;
+      }
       try {
         const getRes = await fetch(presign(cfg, { method: 'GET', key, expires: 60 }));
         if (!getRes.ok) throw new Error(`GET from public bucket failed: ${getRes.status}`);
@@ -6750,8 +6766,12 @@ async function migrateLegacyVoiceMessagesOnce() {
         console.error('migrateLegacyVoiceMessagesOnce: message', doc.ref.path, 'failed:', e.message);
       }
     }
-    console.log(`migrateLegacyVoiceMessagesOnce: scanned ${scanned} voice message(s), migrated ${migrated}, skipped ${skipped}, failed ${failed}${failed ? ' (will retry on next restart)' : ''}`);
-    if (failed === 0) await markerRef.set({ legacyCleared: true, at: Date.now() }, { merge: true });
+    console.log(`migrateLegacyVoiceMessagesOnce: scanned ${scanned} voice message(s), migrated ${migrated}, skipped ${skipped}, unresolved ${unresolved}, failed ${failed}${(failed || unresolved) ? ' (will retry on next restart)' : ''}`);
+    // Never set legacyCleared while ANY still-public URL - resolved-but-failed, or never recognised
+    // in the first place - is left behind: either one means a real object is still sitting in the
+    // public bucket right now, and this marker is the only thing deciding whether a future restart
+    // ever looks at it again.
+    if (failed === 0 && unresolved === 0) await markerRef.set({ legacyCleared: true, at: Date.now() }, { merge: true });
   } catch (e) {
     console.error('migrateLegacyVoiceMessagesOnce: could not scan voice messages:', e.message);
   }
