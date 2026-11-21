@@ -2936,33 +2936,50 @@ app.post('/api/orders/:id/dispute/message', strictLimit, auth, async (req, res) 
 // ---------------------------------------------------------------
 // 5. CANCEL / DECLINE before acceptance (buyer or seller) + Paystack refund
 // ---------------------------------------------------------------
-async function refundOrder(orderId, paystackReference) {
-  const r = await paystack('POST', '/refund', { transaction: paystackReference });
-  // "refund.processed" webhook flips REFUND_PENDING -> REFUNDED if it is asynchronous
-  await db.doc(`orders/${orderId}`).update({ escrowStatus: r.ok ? 'REFUNDED' : 'REFUND_PENDING', updatedAt: nowMs() });
-  return r.ok;
+// `reference` is this refund OBLIGATION's own durable Paystack idempotency key - minted once, the
+// moment escrowStatus first becomes REFUND_PENDING (see cancelOrder(), resolve-dispute's refund
+// branch, and accept-with-removal's whole-cancellation branch, each of which mints-or-reuses it in
+// the SAME transaction as that transition), and reused on every later attempt for as long as this
+// exact obligation stays unresolved (claimRefundAttempt() below never mints a different one).
+// REQUIRED, not optional: a second AI's security review found this function previously called
+// Paystack with no reference at all, so a crash between sending that request and recording its
+// outcome could cost a second, real refund on retry - Paystack's own /refund endpoint rejects a
+// reused reference with 409 and creates no new refund, which only works if every caller, including
+// the very first one, actually sends one.
+async function refundOrder(orderId, paystackReference, reference) {
+  if (!reference) { console.error('refundOrder: refusing to call Paystack with no durable reference', orderId); return false; }
+  const r = await paystack('POST', '/refund', { transaction: paystackReference, reference });
+  let refunded = r.ok;
+  if (!r.ok && r.httpStatus === 409) {
+    // This reference already exists at Paystack - an earlier attempt (ours, right before a crash, or
+    // one that simply won a concurrent claim first) already created the refund; never guess at the
+    // outcome or send a fresh reference while this one might still be the real, pending refund -
+    // verify it instead. A null/uncertain verify result is never treated as success.
+    const row = await verifyRefundByReference(reference);
+    refunded = !!(row && row.status === 'processed');
+  }
+  // "refund.processed" webhook flips REFUND_PENDING -> REFUNDED if it is asynchronous. On anything
+  // less than a confirmed refund, escrowStatus is left exactly as REFUND_PENDING - a recoverable
+  // state the retry loop keeps working on - never a separate "failed" dead end.
+  await db.doc(`orders/${orderId}`).update({ escrowStatus: refunded ? 'REFUNDED' : 'REFUND_PENDING', updatedAt: nowMs() });
+  return refunded;
 }
 
-// refundOrder() above has NO guard of its own against being called twice for the same order - it just
-// calls Paystack's /refund unconditionally. That is fine for its two "just transitioned into
-// REFUND_PENDING, try it right away" callers (cancelOrder, resolve-dispute's refund branch), since each
-// fires once per event with a freshly-stamped updatedAt. But retryPendingRefunds() (the automatic job)
-// and the admin's manual /api/admin/jobs/retry-refunds BOTH scan for already-REFUND_PENDING orders and
-// could race each other on the SAME stale order, each passing a wall-clock cooldown check independently
-// and both firing a concurrent /refund call for the same Paystack reference - found by a security audit.
-// This claims one attempt atomically (cooldown + 10-attempt cap, same limits as before) so only one
-// caller's transaction can win for a given order; the other sees the freshly-bumped updatedAt and backs
-// off. Shared by both retry callers so they can never drift apart.
+// retryPendingRefunds() (the automatic job) and the admin's manual /api/admin/jobs/retry-refunds BOTH
+// scan for already-REFUND_PENDING orders and could race each other on the SAME stale order, each
+// passing a wall-clock cooldown check independently and both firing a concurrent /refund call for the
+// same Paystack reference - found by a security audit. This claims one attempt atomically (cooldown +
+// 10-attempt cap, same limits as before) so only one caller's transaction can win for a given order;
+// the other sees the freshly-bumped updatedAt and backs off. Shared by both retry callers so they can
+// never drift apart. Built on the SAME claimRefundReferenceAttempt() helper claimItemRefundAttempt()/
+// claimCheckoutRefundAttempt() use below, so a retry here reuses the exact same durable reference
+// cancelOrder()/resolve-dispute/accept-with-removal minted when they first created this obligation,
+// rather than risking a fresh, undeduplicated one on every retry.
 async function claimRefundAttempt(orderId) {
-  const oRef = db.doc(`orders/${orderId}`);
-  return db.runTransaction(async (tx) => {
-    const snap = await tx.get(oRef);
-    const o = snap.data();
-    if (!o || o.escrowStatus !== 'REFUND_PENDING') return false;
-    if ((o.refundAttempts || 0) >= 10) return false;
-    if (nowMs() - (o.updatedAt || 0) < 10 * MIN) return false;
-    tx.update(oRef, { updatedAt: nowMs(), refundAttempts: FieldValue.increment(1) });
-    return true;
+  return claimRefundReferenceAttempt(db.doc(`orders/${orderId}`), orderId, {
+    isEligible: (o) => o.escrowStatus === 'REFUND_PENDING',
+    attemptsField: 'refundAttempts', triedAtField: 'updatedAt',
+    referenceField: 'refundReference', referencePrefix: 'refund',
   });
 }
 
@@ -3052,7 +3069,18 @@ async function cancelOrder(orderId, uid, { unshipped = false } = {}) {
     if (!okStatus || o.escrowStatus !== 'LOCKED') throw new Error('invalid state');
     await restoreOrderStock(tx, o);
     const t = nowMs();
-    tx.update(oRef, { status: 'CANCELLED', escrowStatus: 'REFUND_PENDING', cancelledAt: t, updatedAt: t });
+    // This refund obligation's own durable Paystack idempotency key (see claimRefundAttempt() above)
+    // - minted here, the one time this obligation is ever newly created (o.refundReference can only
+    // already be set if some earlier, abandoned transaction attempt got this far before a conflict
+    // forced a retry - escrowStatus was just confirmed LOCKED above, and a locked order can never
+    // already have a full-refund obligation, so o.refundReference || mint-fresh is the same
+    // never-reuse-a-different-obligation's-reference rule every claim below also follows). So that
+    // even this very FIRST Paystack call (made right after this transaction commits, below) is
+    // already covered: if the server crashes after sending it but before recording the outcome,
+    // claimRefundAttempt()/retryPendingRefunds() reuse this exact SAME reference on the next attempt
+    // instead of risking a second, real refund under a fresh one.
+    const refundReference = o.refundReference || `refund_${orderId}_${crypto.randomBytes(8).toString('hex')}`;
+    tx.update(oRef, { status: 'CANCELLED', escrowStatus: 'REFUND_PENDING', cancelledAt: t, updatedAt: t, refundAttempts: 1, refundReference });
     const byBuyer = uid !== null && o.buyerId === uid;
     timelineEntry(tx, orderId, {
       status: 'CANCELLED', escrowStatus: 'REFUND_PENDING',
@@ -3062,7 +3090,7 @@ async function cancelOrder(orderId, uid, { unshipped = false } = {}) {
       actorName: uid === null ? 'Salog Buyer Protection' : byBuyer ? 'Buyer' : 'Seller',
       actorRole: uid === null ? 'ESCROW_VAULT' : byBuyer ? 'BUYER' : 'SELLER',
     });
-    order = o;
+    order = o; order.refundReference = refundReference;
   });
   const cancelBody = (who) => who === order.buyerId
     ? `Your order for ${order.productTitle} was cancelled. A full refund has been requested.`
@@ -3071,7 +3099,7 @@ async function cancelOrder(orderId, uid, { unshipped = false } = {}) {
     if (uid !== null && who === uid) continue;                       // the person who pressed the button already knows
     notifyUser(who, { title: 'Order cancelled', body: cancelBody(who), orderId, status: 'CANCELLED', escrowStatus: 'REFUND_PENDING', productTitle: order.productTitle });
   }
-  return refundOrder(orderId, order.paystackReference);
+  return refundOrder(orderId, order.paystackReference, order.refundReference);
 }
 
 app.post('/api/orders/:id/cancel', strictLimit, auth, async (req, res) => {
@@ -3154,14 +3182,21 @@ app.post('/api/orders/:id/accept', strictLimit, auth, async (req, res) => {
       const itemRefundReference = `itemrefund_${req.params.id}_${crypto.randomBytes(8).toString('hex')}`;
 
       if (!keep.length) {
-        // Nothing left to sell: the whole order is cancelled, not "accepted with zero items".
-        tx.update(oRef, { status: 'CANCELLED', escrowStatus: 'REFUND_PENDING', cancelledAt: t, updatedAt: t, itemsJson: '[]' });
+        // Nothing left to sell: the whole order is cancelled, not "accepted with zero items" - this
+        // is a WHOLE-order refund obligation (the same one claimRefundAttempt()/retryPendingRefunds()
+        // watch via escrowStatus: REFUND_PENDING), not a partial one, so it must mint-or-reuse the
+        // SAME kind of durable reference cancelOrder()/resolve-dispute use (see refundOrder()'s own
+        // comment) - never itemRefundReference above, which is for the still-active partial-keep
+        // branch below. This call used to send Paystack no reference at all for this branch - found
+        // while closing the identical gap in cancelOrder()/resolve-dispute/retryPendingRefunds().
+        const refundReference = o.refundReference || `refund_${req.params.id}_${crypto.randomBytes(8).toString('hex')}`;
+        tx.update(oRef, { status: 'CANCELLED', escrowStatus: 'REFUND_PENDING', cancelledAt: t, updatedAt: t, itemsJson: '[]', refundAttempts: 1, refundReference });
         timelineEntry(tx, req.params.id, {
           status: 'CANCELLED', escrowStatus: 'REFUND_PENDING', title: 'Seller could not fulfil this order',
           description: 'None of the items were available. A full refund has been requested.',
           actorName: 'Seller', actorRole: 'SELLER',
         });
-        result = { ok: true, cancelled: true, removedCount: removed.length, refundKobo, title: o.productTitle };
+        result = { ok: true, cancelled: true, removedCount: removed.length, refundKobo, title: o.productTitle, refundReference };
         return;
       }
 
@@ -3194,13 +3229,14 @@ app.post('/api/orders/:id/accept', strictLimit, auth, async (req, res) => {
     });
   } catch (e) { return fail(res, 400, e.message); }
 
-  if (result.refundKobo > 0) {
+  if (result.cancelled) {
+    // Whole-order refund: goes through refundOrder() itself (same mechanism as cancelOrder()/
+    // resolve-dispute), not the item-refund inline call below.
+    if (result.refundKobo > 0) result.refunded = await refundOrder(req.params.id, payRef, result.refundReference);
+  } else if (result.refundKobo > 0) {
     const r = await paystack('POST', '/refund', { transaction: payRef, amount: result.refundKobo, reference: result.itemRefundReference });
     result.refunded = r.ok;
     if (r.ok) {
-      // Only the partial-keep branch ever sets this; clearing it here on the cancelled branch is a
-      // harmless no-op (escrowStatus/REFUND_PENDING, set inside the transaction above, is already
-      // that branch's own durable record, retried by the separate, pre-existing retryPendingRefunds).
       try { await oRef.update({ pendingItemRefundKobo: 0 }); } catch (_) {}
     } else if (r.httpStatus === 409) {
       // This reference was already used - essentially never on this very first attempt (it was just
@@ -3604,8 +3640,9 @@ async function retryPendingRefunds() {
     const o = d.data();
     if (!o.paystackReference) continue;
     try {
-      if (!(await claimRefundAttempt(d.id))) continue;
-      await refundOrder(d.id, o.paystackReference);
+      const claim = await claimRefundAttempt(d.id);
+      if (!claim) continue;   // already capped, still cooling down, or another worker just claimed it
+      await refundOrder(d.id, o.paystackReference, claim.reference);
     } catch (e) { console.warn('auto refund', d.id, e.message); }
   }
 }
@@ -4610,7 +4647,12 @@ app.post('/api/admin/orders/:id/resolve-dispute', adminLimit, adminAuth, adminAu
           { type: 'DISPUTE_RELEASE', amountNgn: payout, orderId: req.params.id, createdAt: t });
       } else {
         await restoreOrderStock(tx, o);
-        tx.update(oRef, { status: 'CANCELLED', escrowStatus: 'REFUND_PENDING', cancelledAt: t, updatedAt: t });
+        // See cancelOrder()'s own comment on this same pattern (refundOrder() above) - minted here,
+        // the one time this obligation is ever newly created, so even this very first Paystack call
+        // is already covered by the same reused-reference protection as every later retry.
+        const refundReference = o.refundReference || `refund_${req.params.id}_${crypto.randomBytes(8).toString('hex')}`;
+        tx.update(oRef, { status: 'CANCELLED', escrowStatus: 'REFUND_PENDING', cancelledAt: t, updatedAt: t, refundAttempts: 1, refundReference });
+        o.refundReference = refundReference;
       }
       tx.set(dRef, { status: release ? 'RESOLVED_RELEASED' : 'RESOLVED_REFUNDED',
         resolutionNote: note, resolvedBy: req.uid, resolvedAt: t }, { merge: true });
@@ -4623,7 +4665,7 @@ app.post('/api/admin/orders/:id/resolve-dispute', adminLimit, adminAuth, adminAu
     });
   } catch (e) { return fail(res, 400, e.message); }
 
-  if (!release) await refundOrder(req.params.id, order.paystackReference);
+  if (!release) await refundOrder(req.params.id, order.paystackReference, order.refundReference);
   for (const who of new Set([order.buyerId, order.sellerId]))
     notifyUser(who, { title: release ? 'Dispute resolved: paid to seller' : 'Dispute resolved: refunded to buyer', body: `${order.productTitle || 'The order'}: ${release ? 'the money was released to the seller.' : 'the buyer is being refunded.'}`, orderId: req.params.id, status: release ? 'COMPLETED' : 'CANCELLED', escrowStatus: release ? 'RELEASED' : 'REFUND_PENDING', productTitle: order.productTitle });
   res.json({ ok: true });
@@ -4647,8 +4689,9 @@ app.post('/api/admin/jobs/retry-refunds', adminLimit, adminAuth, adminAudit, asy
     const o = d.data();
     try {
       if (!o.paystackReference) { skipped++; continue; }
-      if (!(await claimRefundAttempt(d.id))) { skipped++; continue; }
-      if (await refundOrder(d.id, o.paystackReference)) ok++;
+      const claim = await claimRefundAttempt(d.id);
+      if (!claim) { skipped++; continue; }
+      if (await refundOrder(d.id, o.paystackReference, claim.reference)) ok++;
     } catch (e) { console.warn('admin retry refund', d.id, e.message); }
   }
   res.json({ ok: true, tried: snap.size, refunded: ok, skipped });

@@ -1,0 +1,82 @@
+'use strict';
+// Builds real instances of the full-order-refund idempotency fix in functions/index.js:
+// refundOrder(), claimRefundAttempt(), cancelOrder(), the admin's
+// /api/admin/orders/:id/resolve-dispute refund branch, retryPendingRefunds(), and the admin's manual
+// /api/admin/jobs/retry-refunds - every caller of refundOrder() a second AI's security review named
+// by name, plus accept-with-removal's own whole-cancellation branch (found while auditing "any other
+// direct caller of refundOrder()": it creates the exact same REFUND_PENDING obligation through a
+// different code path and used to send Paystack no reference at all). Extracted byte-for-byte from
+// the CURRENT functions/index.js - never a hand-copied reimplementation.
+//
+// MOCKED: the Firestore and Paystack mocks in ../support/, not live services - see
+// test/integration/README.md for what that means, and the final report for why Paystack Test Mode
+// itself could not be exercised from this sandbox.
+const { readIndexSource, extractLine, extractBetween, INDEX_JS_PATH } = require('./extractSource');
+const { loadFreshModule } = require('./httpHarness');
+
+function extractOrderRefundSource() {
+  const source = readIndexSource();
+  const nowMsSrc = extractLine(source, 'const nowMs = () => Date.now();', INDEX_JS_PATH);
+  const minSrc = extractLine(source, 'const MIN = 60 * 1000;', INDEX_JS_PATH);
+  const clipSrc = extractLine(source, "const clip = (v, n) => String(v == null ? '' : v).trim().slice(0, n);", INDEX_JS_PATH);
+  const failSrc = extractLine(source, 'const fail = (res, code, msg) => res.status(code).json({ error: msg, message: msg });', INDEX_JS_PATH);
+  const maxCartItemsSrc = extractLine(source, 'const MAX_CART_ITEMS = 20;', INDEX_JS_PATH);
+  const pageRoleSrc = extractLine(source, 'const pageRole = ', INDEX_JS_PATH);
+  const pageTeamRefSrc = extractLine(source, 'const pageTeamRef = ', INDEX_JS_PATH);
+  // timelineEntry() - the order-timeline writer every path below calls.
+  const timelineSrc = extractBetween(source, 'function timelineEntry', '\n// PUSH NOTIFICATIONS', INDEX_JS_PATH);
+  // parseVariants/stockFor/stockDeltaUpdate/isColorAttr/imageForVariant/restoreOrderStock - the stock-
+  // restore chain cancelOrder()/resolve-dispute/accept-with-removal all call before creating a refund
+  // obligation. Pulled in as one block since they sit back-to-back in the real file; the ones besides
+  // stockDeltaUpdate/restoreOrderStock are unused here but harmless (pure, no free variables of
+  // their own beyond what this module already provides).
+  const stockSrc = extractBetween(source, 'function parseVariants', '\n// Lower a product', INDEX_JS_PATH);
+  // refundOrder(), claimRefundAttempt(), verifyRefundByReference(), claimRefundReferenceAttempt(),
+  // claimItemRefundAttempt(), claimCheckoutRefundAttempt() - the shared claim/reference core. The
+  // last two are unused by anything in this module but harmless to include (see refundClaimModule.js,
+  // which extracts the exact same block for the item/checkout refund fixes).
+  const refundCoreSrc = extractBetween(source, 'async function refundOrder', '\n// uid = the buyer/seller asking', INDEX_JS_PATH);
+  const cancelOrderSrc = extractBetween(source, 'async function cancelOrder', "\napp.post('/api/orders/:id/cancel'", INDEX_JS_PATH);
+  // The accept-with-removal route itself - not just simulated via a pre-seeded doc. Its whole-cancel
+  // branch (`if (!keep.length)`) is the one ChatGPT's "any other direct caller of refundOrder()"
+  // prompted auditing and is exercised for real here, not only through retryPendingRefunds() picking
+  // up an already-created obligation afterwards.
+  const acceptRouteSrc = extractBetween(source, "app.post('/api/orders/:id/accept'", '\n// Seller marks an ACCEPTED order as shipped', INDEX_JS_PATH);
+  const retryPendingRefundsSrc = extractBetween(source, 'async function retryPendingRefunds', '\n// Orders where accept-with-removal', INDEX_JS_PATH);
+  const resolveDisputeRouteSrc = extractBetween(source, "app.post('/api/admin/orders/:id/resolve-dispute'", '\n// Retry refunds that failed earlier', INDEX_JS_PATH);
+  const retryRefundsRouteSrc = extractBetween(source, "app.post('/api/admin/jobs/retry-refunds'", '\n// 9. ADMIN TOOLS', INDEX_JS_PATH);
+  return [
+    nowMsSrc, minSrc, clipSrc, failSrc, maxCartItemsSrc, pageRoleSrc, pageTeamRefSrc, timelineSrc, stockSrc, refundCoreSrc,
+    cancelOrderSrc, acceptRouteSrc, retryPendingRefundsSrc, resolveDisputeRouteSrc, retryRefundsRouteSrc,
+  ];
+}
+
+function buildOrderRefundModule(db, paystackImpl) {
+  const notifications = [];
+  const globals = {
+    db, paystack: paystackImpl,
+    FieldValue: { increment: (n) => ({ __increment: n }) },
+    notifyUser: async (uid, payload) => { notifications.push({ uid, payload }); },
+    // Only reached by resolve-dispute's releaseToSeller:true branch, which no test in this module
+    // exercises (that branch is unrelated to the refund-idempotency fix) - simple fakes so the module
+    // loads cleanly regardless.
+    sellerPayoutNgn: () => 0, releaseActiveOrderCount: async () => {},
+    // Express middleware arguments to app.post(path, ...middleware, handler) are evaluated as plain
+    // identifiers the moment that line runs, even though httpHarness.js's fake app.post only keeps
+    // the LAST argument (the real handler) - every middleware name used by the two admin routes below
+    // must still resolve to something, even though it is never actually invoked here.
+    adminLimit: (req, res, next) => next(), adminAuth: (req, res, next) => next(), adminAudit: (req, res, next) => next(),
+    strictLimit: (req, res, next) => next(), auth: (req, res, next) => next(),
+  };
+  const mod = loadFreshModule(extractOrderRefundSource(), globals, [
+    'refundOrder', 'claimRefundAttempt', 'verifyRefundByReference', 'cancelOrder', 'retryPendingRefunds',
+  ]);
+  return Object.assign({
+    notifications,
+    acceptOrder: mod.routeFor('/api/orders/:id/accept'),
+    resolveDispute: mod.routeFor('/api/admin/orders/:id/resolve-dispute'),
+    retryRefundsEndpoint: mod.routeFor('/api/admin/jobs/retry-refunds'),
+  }, mod);
+}
+
+module.exports = { buildOrderRefundModule, extractOrderRefundSource };
