@@ -16,6 +16,10 @@ function extractRefundClaimSource() {
   const source = readIndexSource();
   const nowMsSrc = extractLine(source, 'const nowMs = () => Date.now();', INDEX_JS_PATH);
   const minSrc = extractLine(source, 'const MIN = 60 * 1000;', INDEX_JS_PATH);
+  // refundProcessed()/refundConfirmedFailed() - the status-awareness fix's own tiny helpers, defined
+  // right next to paystack() itself, far above everything else this module extracts.
+  const refundProcessedSrc = extractLine(source, 'const refundProcessed = (r) =>', INDEX_JS_PATH);
+  const refundConfirmedFailedSrc = extractLine(source, 'const refundConfirmedFailed = (r) =>', INDEX_JS_PATH);
   // verifyRefundByReference, claimRefundReferenceAttempt, claimItemRefundAttempt,
   // claimCheckoutRefundAttempt -- the shared claim helpers both retry loops below call.
   const claims = extractBetween(source, 'async function verifyRefundByReference', '\n// uid = the buyer/seller asking', INDEX_JS_PATH);
@@ -26,7 +30,7 @@ function extractRefundClaimSource() {
   const reconcile = extractBetween(source, 'async function reconcileCheckouts', '\n// A payout is debited BEFORE the transfer is sent', INDEX_JS_PATH);
   // retryPendingItemRefunds() is Fix #1 (partial item refunds).
   const retryItem = extractBetween(source, 'async function retryPendingItemRefunds', '\n// Read a whole (equality-filtered)', INDEX_JS_PATH);
-  return [nowMsSrc, minSrc, claims, reconcile, retryItem];
+  return [nowMsSrc, minSrc, refundProcessedSrc, refundConfirmedFailedSrc, claims, reconcile, retryItem];
 }
 
 function buildRefundClaimModule(db, paystackImpl) {

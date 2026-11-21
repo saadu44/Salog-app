@@ -385,4 +385,70 @@ describe('Full-order refund idempotency (refundOrder/claimRefundAttempt and ever
       assert.strictEqual(log.length, 0, JSON.stringify(log));
     });
   });
+
+  describe('ORDERREFUND-13: a bare HTTP 200 is never enough on its own - only a CONFIRMED "processed" status settles the refund, on the very first (direct) response, no 409 involved', () => {
+    // A second AI's security review found refundOrder() (and every other refund call site) treating
+    // r.ok alone as "refunded", when Paystack's own documented behaviour is that a successful POST
+    // /refund very often still comes back with a refund object whose OWN status is only "pending" -
+    // genuinely queued, not done. ORDERREFUND-7 above already covers these same statuses reached via
+    // the 409-then-verify path; this covers the OTHER, more common path: the very FIRST response.
+    const scenarioFor = (refundOutcome) => async () => {
+      const db = makeMockFirestore({ 'orders/s1': order({ paystackReference: 'payref_s1' }) });
+      const mod = buildOrderRefundModule(db, makeMockPaystack([], { refundOutcome }));
+      const refunded = await mod.cancelOrder('s1', 'buyer1');
+      return { refunded, escrowStatus: db._store.get('orders/s1').escrowStatus };
+    };
+    it('ORDERREFUND-13a: status "pending" (Paystack\'s own documented default) -> not yet refunded, stays recoverable', async () => {
+      const r = await scenarioFor('pending')();
+      assert.strictEqual(r.refunded, false);
+      assert.strictEqual(r.escrowStatus, 'REFUND_PENDING');
+    });
+    it('ORDERREFUND-13b: status "processing" -> not yet refunded, stays recoverable', async () => {
+      const r = await scenarioFor('processing')();
+      assert.strictEqual(r.refunded, false);
+      assert.strictEqual(r.escrowStatus, 'REFUND_PENDING');
+    });
+    it('ORDERREFUND-13c: status "needs-attention" (Paystack needs a bank account to complete it) -> not yet refunded, stays recoverable', async () => {
+      const r = await scenarioFor('needs-attention')();
+      assert.strictEqual(r.refunded, false);
+      assert.strictEqual(r.escrowStatus, 'REFUND_PENDING');
+    });
+    it('ORDERREFUND-13d: status "processed" -> genuinely settles to REFUNDED', async () => {
+      const r = await scenarioFor('processed')();
+      assert.strictEqual(r.refunded, true);
+      assert.strictEqual(r.escrowStatus, 'REFUNDED');
+    });
+  });
+
+  describe('ORDERREFUND-14: a CONFIRMED "failed" status (not merely uncertain) makes the reference eligible for appropriate recovery - the next claim mints a FRESH reference instead of reusing a dead one', () => {
+    let db, refReferenceAfterFailure, claimed, recovered;
+    before(async () => {
+      db = makeMockFirestore({ 'orders/f1': order({ paystackReference: 'payref_f1' }) });
+      const mod1 = buildOrderRefundModule(db, makeMockPaystack([], { refundOutcome: 'failed' }));
+      const refundedFirstTry = await mod1.cancelOrder('f1', 'buyer1');
+      assert.strictEqual(refundedFirstTry, false, 'sanity: confirmed failed, not merely uncertain');
+      refReferenceAfterFailure = db._store.get('orders/f1').refundReference;
+      assert.strictEqual(db._store.get('orders/f1').refundReferenceFailed, true, 'sanity: marked dead');
+
+      db._store.get('orders/f1').updatedAt -= 11 * 60 * 1000;
+      const log2 = [];
+      const mod2 = buildOrderRefundModule(db, makeMockPaystack(log2, { refundOutcome: 'success' }));
+      claimed = await mod2.claimRefundAttempt('f1');
+      recovered = claimed && await mod2.refundOrder('f1', 'payref_f1', claimed.reference);
+    });
+    it('ORDERREFUND-14: the dead reference was recorded as confirmed-failed right after the first attempt', () => {
+      assert.ok(refReferenceAfterFailure);
+    });
+    it('ORDERREFUND-14b: the next claim minted a genuinely DIFFERENT reference - the old, dead one is never reused', () => {
+      assert.ok(claimed && claimed.reference);
+      assert.notStrictEqual(claimed.reference, refReferenceAfterFailure);
+    });
+    it('ORDERREFUND-14c: that fresh reference then succeeds normally and the order recovers all the way to REFUNDED', () => {
+      assert.strictEqual(recovered, true);
+      const o = db._store.get('orders/f1');
+      assert.strictEqual(o.escrowStatus, 'REFUNDED');
+      assert.strictEqual(o.refundReference, claimed.reference);
+      assert.strictEqual(o.refundReferenceFailed, false);
+    });
+  });
 });

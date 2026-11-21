@@ -198,4 +198,53 @@ describe('reconcileCheckouts() - atomic claim for checkout refunds', () => {
       assert.strictEqual(mod.onChargeSuccessCalls[0].reference, 'ck8');
     });
   });
+
+  describe('CKOUTREFUND-9: a bare HTTP 200 is never enough on its own - only a CONFIRMED "processed" status settles the checkout as REFUNDED', () => {
+    // A second AI's security review found this call site treating a bare 200 as "refunded", when
+    // Paystack's own documented behaviour is that a successful POST /refund very often still comes
+    // back with a refund object whose OWN status is only "pending" - genuinely queued, not done.
+    const scenarioFor = (refundOutcome) => async () => {
+      const db = makeMockFirestore({ 'pending_checkouts/ck9': { status: 'REFUND_NEEDED', createdAt: Date.now() } });
+      const mod = buildRefundClaimModule(db, makeMockPaystack([], { refundOutcome }));
+      await mod.reconcileCheckouts();
+      return db._store.get('pending_checkouts/ck9').status;
+    };
+    it('CKOUTREFUND-9a: status "processing" -> stays REFUND_FAILED (recoverable), never REFUNDED', async () => {
+      assert.strictEqual(await scenarioFor('processing')(), 'REFUND_FAILED');
+    });
+    it('CKOUTREFUND-9b: status "needs-attention" -> stays REFUND_FAILED (recoverable), never REFUNDED', async () => {
+      assert.strictEqual(await scenarioFor('needs-attention')(), 'REFUND_FAILED');
+    });
+    it('CKOUTREFUND-9c: status "processed" -> genuinely settles to REFUNDED', async () => {
+      assert.strictEqual(await scenarioFor('processed')(), 'REFUNDED');
+    });
+  });
+
+  describe('CKOUTREFUND-10: a CONFIRMED "failed" status makes the checkout refund eligible for appropriate recovery - the next retry mints a FRESH reference instead of reusing a dead one', () => {
+    let db, referenceAfterFailure, log2;
+    before(async () => {
+      db = makeMockFirestore({ 'pending_checkouts/ck10': { status: 'REFUND_NEEDED', createdAt: Date.now() } });
+      const mod1 = buildRefundClaimModule(db, makeMockPaystack([], { refundOutcome: 'failed' }));
+      await mod1.reconcileCheckouts();
+      referenceAfterFailure = db._store.get('pending_checkouts/ck10').refundReference;
+      assert.ok(referenceAfterFailure, 'sanity: a reference was minted on this first try');
+      assert.strictEqual(db._store.get('pending_checkouts/ck10').refundReferenceFailed, true, 'sanity: marked dead');
+      assert.strictEqual(db._store.get('pending_checkouts/ck10').status, 'REFUND_FAILED', 'sanity: recoverable, not REFUNDED');
+
+      db._store.get('pending_checkouts/ck10').refundTriedAt -= 11 * 60 * 1000;
+      log2 = [];
+      const mod2 = buildRefundClaimModule(db, makeMockPaystack(log2, { refundOutcome: 'success' }));
+      await mod2.reconcileCheckouts();
+    });
+    it('CKOUTREFUND-10: the retry minted a genuinely DIFFERENT reference - the old, dead one is never reused', () => {
+      const fresh = db._store.get('pending_checkouts/ck10').refundReference;
+      assert.ok(fresh);
+      assert.notStrictEqual(fresh, referenceAfterFailure);
+    });
+    it('CKOUTREFUND-10b: that fresh reference then succeeds and the checkout finally settles to REFUNDED', () => {
+      const c = db._store.get('pending_checkouts/ck10');
+      assert.strictEqual(c.status, 'REFUNDED');
+      assert.strictEqual(log2.filter((u) => u === '/refund').length, 1, JSON.stringify(log2));
+    });
+  });
 });

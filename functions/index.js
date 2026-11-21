@@ -168,6 +168,26 @@ async function paystack(method, path, body) {
   }
 }
 
+// Paystack's own documented refund object has FIVE possible `status` values - pending, processing,
+// needs-attention, failed, processed (https://paystack.com/docs/payments/refunds/) - and a 200 OK from
+// POST /refund means only that the REQUEST was accepted, not that the refund itself is done: Paystack's
+// own example response for a successful call still carries status "pending" ("Refund has been queued
+// for processing"). A second AI's security review found every refund call site in this file treating a
+// bare HTTP 200 (`r.ok`) as a completed refund - found true by inspection. Every refund call site below
+// now goes through this instead: ONLY "processed" ever counts as a real, completed refund; pending,
+// processing, needs-attention, and even another plain 200 are all left exactly as not-yet-done, so nothing
+// settles REFUNDED (or clears a pending amount) before Paystack's own processor has actually finished.
+const refundProcessed = (r) => !!(r && r.ok && r.json && r.json.data && r.json.data.status === 'processed');
+// true only once a status is CONFIRMED (not merely assumed) as the OTHER terminal outcome, "failed" -
+// Paystack's own docs: "the refund can't be processed, and the amount is credited back to your account."
+// Unlike pending/processing/needs-attention (still genuinely in flight), a failed reference can never
+// become processed no matter how many more times it is retried - Paystack returns the SAME dead record
+// for that exact reference forever. claimRefundReferenceAttempt() below uses this to mint a fresh
+// reference instead of reusing a dead one - the one case where reusing the existing reference would be
+// wrong, and the only way a confirmed-failed refund is ever "eligible for appropriate recovery" rather
+// than a silent, permanent dead end.
+const refundConfirmedFailed = (r) => !!(r && r.ok && r.json && r.json.data && r.json.data.status === 'failed');
+
 // ---------------------------------------------------------------
 // BANK LIST: lets the admin panel offer a searchable bank-NAME dropdown instead of making an admin
 // type a numeric bank code from memory - Paystack is the source of truth for which codes are real, and
@@ -623,12 +643,14 @@ async function onChargeSuccess(data) {
     // creates no new refund.
     const reference = c.refundReference || `ckoutrefund_${ref}_${crypto.randomBytes(8).toString('hex')}`;
     const r = await paystack('POST', '/refund', { transaction: ref, reference });
-    let refunded = r.ok;
+    let refunded = refundProcessed(r);
+    let dead = refundConfirmedFailed(r);
     if (!r.ok && r.httpStatus === 409) {
       const row = await verifyRefundByReference(reference);
       refunded = !!(row && row.status === 'processed');
+      dead = !!(row && row.status === 'failed');
     }
-    await checkoutRef.update({ status: refunded ? 'REFUNDED' : 'REFUND_FAILED', refundTriedAt: nowMs(), refundReference: reference });
+    await checkoutRef.update({ status: refunded ? 'REFUNDED' : 'REFUND_FAILED', refundTriedAt: nowMs(), refundReference: reference, refundReferenceFailed: dead });
     // The buyer paid but no order will ever appear for this reference (see the branches above) - without
     // this, the app just polls forever and shows a dead-end "still confirming, tap Retry" message with no
     // explanation. checkout-status (GET /api/orders/checkout-status) lets the client ask why directly;
@@ -728,22 +750,54 @@ async function refundOneOrder(oRef, success) {
   const snap = await oRef.get();
   if (!snap.exists) return;
   const cur = snap.data().escrowStatus;
-  if (success && cur === 'REFUNDED') return;
-  // A failed refund must reopen the order even if we had already shown REFUNDED, otherwise the buyer is never paid.
-  if (!success && !['REFUNDED', 'REFUND_PENDING'].includes(cur)) return;
-  await oRef.update({ escrowStatus: success ? 'REFUNDED' : 'REFUND_PENDING', updatedAt: nowMs() });
+  // Once genuinely REFUNDED, terminal - full stop, regardless of `success`. An earlier version of this
+  // function let a "failed" signal reopen the order even from REFUNDED, back when REFUNDED could be set
+  // on a bare HTTP 200 before Paystack's own status was actually checked (the exact bug this round
+  // fixes) - reopening was the only way to correct THAT mistake. Now that REFUNDED is only ever set
+  // after a genuinely confirmed "processed" status (direct response, verify-by-reference, or this same
+  // webhook), a LATER "failed" event can only be stale or out of order - claimRefundAttempt()'s own
+  // mint-a-fresh-reference-after-confirmed-failure means an order can legitimately move on to a NEW
+  // reference after an OLD one failed, and Paystack's real webhook payload carries no reference/id to
+  // tell which attempt a late event is even about - so once a real success is confirmed, nothing is
+  // ever allowed to undo it again. Likewise this webhook only ever CONFIRMS a whole-order refund
+  // obligation we already know is outstanding - it never spontaneously creates one on its own, so a
+  // SUCCESS signal is just as strictly gated as a failure one: without this, a stale/out-of-order event
+  // whose amount happens to match an OLDER, already-resolved PARTIAL item refund (onRefund()'s own
+  // branch above falls through to this function once pendingItemRefundKobo reaches 0 and so no longer
+  // matches) could otherwise flip an order that was never awaiting a whole-order refund at all - found
+  // while writing this fix's own out-of-order-webhook tests.
+  if (cur === 'REFUNDED') return;
+  if (cur !== 'REFUND_PENDING') return;
+  // refundReferenceFailed: this webhook IS Paystack's own authoritative word on whether the reference
+  // this order is tracking is now confirmed dead (refund.failed) or resolved (refund.processed) - same
+  // confidence as a direct verify-by-reference call, so claimRefundAttempt() reads it the same way.
+  await oRef.update({ escrowStatus: success ? 'REFUNDED' : 'REFUND_PENDING', updatedAt: nowMs(), refundReferenceFailed: !success });
 }
 async function onRefund(data, success) {
   const ref = data.transaction_reference || (data.transaction && data.transaction.reference);
   if (!ref) return;
-  // A PARTIAL refund (the seller removed one item from a multi-item order before accepting it) is handled
-  // synchronously by POST /api/orders/:id/accept, which already updated the order's items/total/status.
-  // This webhook must not then flip the whole order's escrowStatus — only a FULL refund should do that.
+  const oRef = db.doc(`orders/${ref}`);
+  const snap = await oRef.get();
+  if (!snap.exists) return;
+  const o = snap.data();
+  // A PARTIAL refund (the seller removed one item from a multi-item order before accepting it) is its
+  // OWN separate obligation (pendingItemRefundKobo), independent of the whole order's escrowStatus -
+  // this webhook must resolve THAT, not the whole order, when it is about the partial amount. Paystack's
+  // real refund.processed/refund.failed payload carries only a flat transaction_reference and the
+  // refunded amount - no refund-level reference and no nested original-transaction object (confirmed
+  // against Paystack's own documented webhook payload: an EARLIER version of this check looked for
+  // data.transaction.amount, which does not exist in the real payload, so it silently never fired and
+  // every partial-refund webhook fell through to the whole-order branch below - found while fixing this).
+  // amount is the only safe way left to tell which obligation this event is about; an order only ever
+  // has one partial-item-refund outstanding at a time, so matching by amount against the order's own
+  // pendingItemRefundKobo is unambiguous.
   const refundedKobo = Number(data.amount) || 0;
-  const fullKobo = data.transaction && Number(data.transaction.amount);
-  if (fullKobo && refundedKobo > 0 && refundedKobo < fullKobo) return;
-  const snap = await db.doc(`orders/${ref}`).get();
-  if (snap.exists) await refundOneOrder(snap.ref, success);
+  if (o.pendingItemRefundKobo > 0 && refundedKobo === o.pendingItemRefundKobo) {
+    if (success) await oRef.update({ pendingItemRefundKobo: 0, pendingItemRefundReferenceFailed: false });
+    else await oRef.update({ pendingItemRefundReferenceFailed: true });   // left outstanding on purpose - retryPendingItemRefunds() mints a fresh reference next time
+    return;
+  }
+  await refundOneOrder(oRef, success);
 }
 
 // ---------------------------------------------------------------
@@ -2949,7 +3003,8 @@ app.post('/api/orders/:id/dispute/message', strictLimit, auth, async (req, res) 
 async function refundOrder(orderId, paystackReference, reference) {
   if (!reference) { console.error('refundOrder: refusing to call Paystack with no durable reference', orderId); return false; }
   const r = await paystack('POST', '/refund', { transaction: paystackReference, reference });
-  let refunded = r.ok;
+  let refunded = refundProcessed(r);
+  let dead = refundConfirmedFailed(r);
   if (!r.ok && r.httpStatus === 409) {
     // This reference already exists at Paystack - an earlier attempt (ours, right before a crash, or
     // one that simply won a concurrent claim first) already created the refund; never guess at the
@@ -2957,11 +3012,15 @@ async function refundOrder(orderId, paystackReference, reference) {
     // verify it instead. A null/uncertain verify result is never treated as success.
     const row = await verifyRefundByReference(reference);
     refunded = !!(row && row.status === 'processed');
+    dead = !!(row && row.status === 'failed');
   }
   // "refund.processed" webhook flips REFUND_PENDING -> REFUNDED if it is asynchronous. On anything
   // less than a confirmed refund, escrowStatus is left exactly as REFUND_PENDING - a recoverable
-  // state the retry loop keeps working on - never a separate "failed" dead end.
-  await db.doc(`orders/${orderId}`).update({ escrowStatus: refunded ? 'REFUNDED' : 'REFUND_PENDING', updatedAt: nowMs() });
+  // state the retry loop keeps working on - never a separate "failed" dead end. refundReferenceFailed
+  // records whether THIS reference is now confirmed dead, so claimRefundAttempt()'s next claim mints a
+  // fresh one instead of retrying something that can never succeed - "eligible for appropriate
+  // recovery" even after a genuine Paystack-side failure, not just a silent, permanent stall.
+  await db.doc(`orders/${orderId}`).update({ escrowStatus: refunded ? 'REFUNDED' : 'REFUND_PENDING', updatedAt: nowMs(), refundReferenceFailed: dead });
   return refunded;
 }
 
@@ -2979,7 +3038,7 @@ async function claimRefundAttempt(orderId) {
   return claimRefundReferenceAttempt(db.doc(`orders/${orderId}`), orderId, {
     isEligible: (o) => o.escrowStatus === 'REFUND_PENDING',
     attemptsField: 'refundAttempts', triedAtField: 'updatedAt',
-    referenceField: 'refundReference', referencePrefix: 'refund',
+    referenceField: 'refundReference', referenceDeadField: 'refundReferenceFailed', referencePrefix: 'refund',
   });
 }
 
@@ -3010,15 +3069,20 @@ async function verifyRefundByReference(reference) {
 // refund, so even a crash between sending a request and recording its outcome can never cost a
 // second, real refund once that attempt's reference is reused. Returns null when nothing may be
 // claimed right now.
-async function claimRefundReferenceAttempt(ref, id, { isEligible, attemptsField, triedAtField, referenceField, referencePrefix }) {
+async function claimRefundReferenceAttempt(ref, id, { isEligible, attemptsField, triedAtField, referenceField, referenceDeadField, referencePrefix }) {
   return db.runTransaction(async (tx) => {
     const snap = await tx.get(ref);
     const o = snap.exists ? snap.data() : null;
     if (!o || !isEligible(o)) return null;
     if ((o[attemptsField] || 0) >= 10) return null;
     if (nowMs() - (o[triedAtField] || 0) < 10 * MIN) return null;
-    const reference = o[referenceField] || `${referencePrefix}_${id}_${crypto.randomBytes(8).toString('hex')}`;
-    tx.update(ref, { [attemptsField]: FieldValue.increment(1), [triedAtField]: nowMs(), [referenceField]: reference });
+    // Reuse the existing reference UNLESS it was already confirmed "failed" (see refundConfirmedFailed()
+    // above) - that one is dead and can never become processed, so this is the one case where minting a
+    // fresh reference is correct instead of reusing. [referenceDeadField] is cleared the moment a fresh
+    // one is minted, so it only ever means "the reference CURRENTLY on this field is the dead one".
+    const reusable = o[referenceField] && !o[referenceDeadField];
+    const reference = reusable ? o[referenceField] : `${referencePrefix}_${id}_${crypto.randomBytes(8).toString('hex')}`;
+    tx.update(ref, { [attemptsField]: FieldValue.increment(1), [triedAtField]: nowMs(), [referenceField]: reference, [referenceDeadField]: false });
     return { reference, data: o };
   });
 }
@@ -3030,7 +3094,7 @@ async function claimItemRefundAttempt(orderId) {
   return claimRefundReferenceAttempt(db.doc(`orders/${orderId}`), orderId, {
     isEligible: (o) => o.pendingItemRefundKobo > 0 && !!o.paystackReference,
     attemptsField: 'pendingItemRefundAttempts', triedAtField: 'pendingItemRefundAt',
-    referenceField: 'pendingItemRefundReference', referencePrefix: 'itemrefund',
+    referenceField: 'pendingItemRefundReference', referenceDeadField: 'pendingItemRefundReferenceFailed', referencePrefix: 'itemrefund',
   });
 }
 
@@ -3041,7 +3105,7 @@ async function claimCheckoutRefundAttempt(checkoutId) {
   return claimRefundReferenceAttempt(db.doc(`pending_checkouts/${checkoutId}`), checkoutId, {
     isEligible: (c) => c.status === 'REFUND_NEEDED' || c.status === 'REFUND_FAILED',
     attemptsField: 'refundAttempts', triedAtField: 'refundTriedAt',
-    referenceField: 'refundReference', referencePrefix: 'ckoutrefund',
+    referenceField: 'refundReference', referenceDeadField: 'refundReferenceFailed', referencePrefix: 'ckoutrefund',
   });
 }
 
@@ -3235,9 +3299,9 @@ app.post('/api/orders/:id/accept', strictLimit, auth, async (req, res) => {
     if (result.refundKobo > 0) result.refunded = await refundOrder(req.params.id, payRef, result.refundReference);
   } else if (result.refundKobo > 0) {
     const r = await paystack('POST', '/refund', { transaction: payRef, amount: result.refundKobo, reference: result.itemRefundReference });
-    result.refunded = r.ok;
-    if (r.ok) {
-      try { await oRef.update({ pendingItemRefundKobo: 0 }); } catch (_) {}
+    result.refunded = refundProcessed(r);
+    if (result.refunded) {
+      try { await oRef.update({ pendingItemRefundKobo: 0, pendingItemRefundReferenceFailed: false }); } catch (_) {}
     } else if (r.httpStatus === 409) {
       // This reference was already used - essentially never on this very first attempt (it was just
       // minted above), but handled the same defensive way as every later retry: ask Paystack what
@@ -3246,16 +3310,23 @@ app.post('/api/orders/:id/accept', strictLimit, auth, async (req, res) => {
       const row = await verifyRefundByReference(result.itemRefundReference);
       if (row && row.status === 'processed') {
         result.refunded = true;
-        try { await oRef.update({ pendingItemRefundKobo: 0 }); } catch (_) {}
+        try { await oRef.update({ pendingItemRefundKobo: 0, pendingItemRefundReferenceFailed: false }); } catch (_) {}
       } else {
+        if (row && row.status === 'failed') try { await oRef.update({ pendingItemRefundReferenceFailed: true }); } catch (_) {}
         console.error('order accept: refund reference already existed but is not yet confirmed processed - will retry', req.params.id);
       }
+    } else if (refundConfirmedFailed(r)) {
+      // Confirmed dead on the very first try - never reuse this reference again; retryPendingItemRefunds()
+      // mints a fresh one next time, per claimRefundReferenceAttempt()'s own referenceDeadField logic.
+      try { await oRef.update({ pendingItemRefundReferenceFailed: true }); } catch (_) {}
+      console.error('order accept: refund for removed item(s) was confirmed failed by Paystack - will retry with a fresh reference', req.params.id, result.refundKobo);
     } else {
       // Not lost: for the partial-keep branch, pendingItemRefundKobo was already written inside the
       // transaction above (before this call ever ran), and retryPendingItemRefunds() - in the same
       // 10-minute sweep as every other money safety-net job - keeps trying, with this exact SAME
-      // reference, until it is paid out.
-      console.error('order accept: refund for removed item(s) failed - will retry', req.params.id, result.refundKobo);
+      // reference, until it is paid out. Covers both a plain HTTP failure and an HTTP-200-but-still-
+      // queued (pending/processing/needs-attention) response - neither is a completed refund yet.
+      console.error('order accept: refund for removed item(s) not yet processed (status=' + (r.json && r.json.data && r.json.data.status) + ') - will retry', req.params.id, result.refundKobo);
     }
   }
 
@@ -3592,7 +3663,8 @@ async function reconcileCheckouts() {
         const claim = await claimCheckoutRefundAttempt(d.id);
         if (!claim) continue;   // already capped, still cooling down, or another worker just claimed it
         const r = await paystack('POST', '/refund', { transaction: d.id, reference: claim.reference });
-        let refunded = r.ok;
+        let refunded = refundProcessed(r);
+        let dead = refundConfirmedFailed(r);
         if (!r.ok && r.httpStatus === 409) {
           // This reference already exists at Paystack - an earlier attempt (ours, right before a
           // crash, or one that simply won this claim first) already created the refund; never guess
@@ -3600,8 +3672,9 @@ async function reconcileCheckouts() {
           // refund - verify it instead.
           const row = await verifyRefundByReference(claim.reference);
           refunded = !!(row && row.status === 'processed');
+          dead = !!(row && row.status === 'failed');
         }
-        await d.ref.update({ status: refunded ? 'REFUNDED' : 'REFUND_FAILED' });
+        await d.ref.update({ status: refunded ? 'REFUNDED' : 'REFUND_FAILED', refundReferenceFailed: dead });
         // onChargeSuccess() only notifies the buyer when ITS OWN refund attempt succeeds immediately; if that
         // one failed (or the server crashed before it ever ran), this is the first time the refund actually
         // goes through, so this is the first and only chance to tell the buyer - same wording either way.
@@ -3658,21 +3731,26 @@ async function retryPendingItemRefunds() {
       const claim = await claimItemRefundAttempt(d.id);
       if (!claim) continue;   // ineligible, already capped, still cooling down, or another worker just claimed it
       const r = await paystack('POST', '/refund', { transaction: claim.data.paystackReference, amount: claim.data.pendingItemRefundKobo, reference: claim.reference });
-      if (r.ok) {
-        await d.ref.update({ pendingItemRefundKobo: 0 });
+      if (refundProcessed(r)) {
+        await d.ref.update({ pendingItemRefundKobo: 0, pendingItemRefundReferenceFailed: false });
       } else if (r.httpStatus === 409) {
         // This reference already exists at Paystack - an earlier attempt (ours, right before a
         // crash, or one that simply won this claim first) already created the refund; never guess
         // at the outcome or send a fresh reference while this one might still be the real, pending
         // refund - verify it instead.
         const row = await verifyRefundByReference(claim.reference);
-        if (row && row.status === 'processed') await d.ref.update({ pendingItemRefundKobo: 0 });
-        // any other verify outcome (still pending/failed, or the verify call itself failed) - left
-        // exactly as claimed; the SAME reference is retried next time, which stays safe by design.
+        if (row && row.status === 'processed') await d.ref.update({ pendingItemRefundKobo: 0, pendingItemRefundReferenceFailed: false });
+        else if (row && row.status === 'failed') await d.ref.update({ pendingItemRefundReferenceFailed: true });
+        // any other verify outcome (still pending/needs-attention, or the verify call itself failed) -
+        // left exactly as claimed; the SAME reference is retried next time, which stays safe by design.
+      } else if (refundConfirmedFailed(r)) {
+        // Confirmed dead on this very attempt (not merely a 409 against an earlier one) - the next
+        // claim mints a fresh reference instead of reusing this one, which can never succeed.
+        await d.ref.update({ pendingItemRefundReferenceFailed: true });
       }
-      // any other failure (network error, 4xx, 5xx): pendingItemRefundKobo is never cleared here on
-      // purpose, and the SAME stored reference is reused on the next attempt - never a fresh one for
-      // an uncertain outcome.
+      // any other outcome (network error, 4xx, or HTTP 200 but still pending/processing/needs-
+      // attention): pendingItemRefundKobo is never cleared here on purpose, and the SAME stored
+      // reference is reused on the next attempt - never a fresh one for a merely uncertain outcome.
     } catch (e) { console.warn('auto item-refund', d.id, e.message); }
   }
 }

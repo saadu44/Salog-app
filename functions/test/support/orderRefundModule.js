@@ -21,6 +21,10 @@ function extractOrderRefundSource() {
   const clipSrc = extractLine(source, "const clip = (v, n) => String(v == null ? '' : v).trim().slice(0, n);", INDEX_JS_PATH);
   const failSrc = extractLine(source, 'const fail = (res, code, msg) => res.status(code).json({ error: msg, message: msg });', INDEX_JS_PATH);
   const maxCartItemsSrc = extractLine(source, 'const MAX_CART_ITEMS = 20;', INDEX_JS_PATH);
+  // refundProcessed()/refundConfirmedFailed() - the status-awareness fix's own tiny helpers, defined
+  // right next to paystack() itself, far above refundOrder() and everything else in this module.
+  const refundProcessedSrc = extractLine(source, 'const refundProcessed = (r) =>', INDEX_JS_PATH);
+  const refundConfirmedFailedSrc = extractLine(source, 'const refundConfirmedFailed = (r) =>', INDEX_JS_PATH);
   const pageRoleSrc = extractLine(source, 'const pageRole = ', INDEX_JS_PATH);
   const pageTeamRefSrc = extractLine(source, 'const pageTeamRef = ', INDEX_JS_PATH);
   // timelineEntry() - the order-timeline writer every path below calls.
@@ -46,7 +50,8 @@ function extractOrderRefundSource() {
   const resolveDisputeRouteSrc = extractBetween(source, "app.post('/api/admin/orders/:id/resolve-dispute'", '\n// Retry refunds that failed earlier', INDEX_JS_PATH);
   const retryRefundsRouteSrc = extractBetween(source, "app.post('/api/admin/jobs/retry-refunds'", '\n// 9. ADMIN TOOLS', INDEX_JS_PATH);
   return [
-    nowMsSrc, minSrc, clipSrc, failSrc, maxCartItemsSrc, pageRoleSrc, pageTeamRefSrc, timelineSrc, stockSrc, refundCoreSrc,
+    nowMsSrc, minSrc, clipSrc, failSrc, maxCartItemsSrc, refundProcessedSrc, refundConfirmedFailedSrc,
+    pageRoleSrc, pageTeamRefSrc, timelineSrc, stockSrc, refundCoreSrc,
     cancelOrderSrc, acceptRouteSrc, retryPendingRefundsSrc, resolveDisputeRouteSrc, retryRefundsRouteSrc,
   ];
 }

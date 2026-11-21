@@ -170,7 +170,7 @@ describe('retryPendingItemRefunds() - atomic claim for partial item refunds', ()
         'orders/large': { pendingItemRefundKobo: 250000, paystackReference: 'payref_large' },
       });
       const paystackImpl = async (method, urlPath, body) => {
-        if (method === 'POST' && urlPath === '/refund') { bodies.push(body); return { ok: true, json: { data: { id: 1, status: 'pending' } } }; }
+        if (method === 'POST' && urlPath === '/refund') { bodies.push(body); return { ok: true, json: { data: { id: 1, status: 'processed' } } }; }
         return { ok: true, json: { data: {} } };
       };
       const mod = buildRefundClaimModule(db, paystackImpl);
@@ -238,6 +238,56 @@ describe('retryPendingItemRefunds() - atomic claim for partial item refunds', ()
     });
     it('ITEMREFUND-9b: Paystack was never called', () => {
       assert.strictEqual(callLog.filter((u) => u === '/refund').length, 0, JSON.stringify(callLog));
+    });
+  });
+
+  describe('ITEMREFUND-10: a bare HTTP 200 is never enough on its own - only a CONFIRMED "processed" status clears pendingItemRefundKobo', () => {
+    // A second AI's security review found this call site treating a bare 200 as "paid out", when
+    // Paystack's own documented behaviour is that a successful POST /refund very often still comes
+    // back with a refund object whose OWN status is only "pending" - genuinely queued, not done.
+    const scenarioFor = (refundOutcome) => async () => {
+      const db = makeMockFirestore({ 'orders/g1': { pendingItemRefundKobo: 5000, paystackReference: 'payref_g1' } });
+      const mod = buildRefundClaimModule(db, makeMockPaystack([], { refundOutcome }));
+      await mod.retryPendingItemRefunds();
+      return db._store.get('orders/g1').pendingItemRefundKobo;
+    };
+    it('ITEMREFUND-10a: status "pending" -> the amount stays outstanding', async () => {
+      assert.strictEqual(await scenarioFor('pending')(), 5000);
+    });
+    it('ITEMREFUND-10b: status "needs-attention" -> the amount stays outstanding', async () => {
+      assert.strictEqual(await scenarioFor('needs-attention')(), 5000);
+    });
+    it('ITEMREFUND-10c: status "processed" -> genuinely cleared', async () => {
+      assert.strictEqual(await scenarioFor('processed')(), 0);
+    });
+  });
+
+  describe('ITEMREFUND-11: a CONFIRMED "failed" status makes the partial refund eligible for appropriate recovery - the next retry mints a FRESH reference instead of reusing a dead one', () => {
+    let db, referenceAfterFailure, log2;
+    before(async () => {
+      db = makeMockFirestore({ 'orders/g2': { pendingItemRefundKobo: 5000, paystackReference: 'payref_g2' } });
+      const mod1 = buildRefundClaimModule(db, makeMockPaystack([], { refundOutcome: 'failed' }));
+      await mod1.retryPendingItemRefunds();
+      referenceAfterFailure = db._store.get('orders/g2').pendingItemRefundReference;
+      assert.ok(referenceAfterFailure, 'sanity: a reference was minted on this first try');
+      assert.strictEqual(db._store.get('orders/g2').pendingItemRefundReferenceFailed, true, 'sanity: marked dead');
+      assert.strictEqual(db._store.get('orders/g2').pendingItemRefundKobo, 5000, 'sanity: still outstanding, never cleared on a failure');
+
+      db._store.get('orders/g2').pendingItemRefundAt -= 11 * 60 * 1000;
+      log2 = [];
+      const mod2 = buildRefundClaimModule(db, makeMockPaystack(log2, { refundOutcome: 'success' }));
+      await mod2.retryPendingItemRefunds();
+    });
+    it('ITEMREFUND-11: the retry minted a genuinely DIFFERENT reference - the old, dead one is never reused', () => {
+      const fresh = db._store.get('orders/g2').pendingItemRefundReference;
+      assert.ok(fresh);
+      assert.notStrictEqual(fresh, referenceAfterFailure);
+    });
+    it('ITEMREFUND-11b: that fresh reference then succeeds and the amount is finally cleared', () => {
+      const o = db._store.get('orders/g2');
+      assert.strictEqual(o.pendingItemRefundKobo, 0);
+      assert.strictEqual(o.pendingItemRefundReferenceFailed, false);
+      assert.strictEqual(log2.filter((u) => u === '/refund').length, 1, JSON.stringify(log2));
     });
   });
 });

@@ -5,9 +5,9 @@
 // test/integration/README.md.
 //
 // /refund behaviour models the real, documented Paystack contract (see
-// https://paystack.com/docs/payments/refunds/, fetched while writing the fix this mock supports):
-// POST /refund takes an optional caller-supplied `reference`; reusing a reference Paystack has
-// already seen returns 409 and creates NO new refund, which is the one real guarantee
+// https://paystack.com/docs/payments/refunds/, re-fetched while writing the status-awareness fix this
+// mock now supports): POST /refund takes an optional caller-supplied `reference`; reusing a reference
+// Paystack has already seen returns 409 and creates NO new refund, which is the one real guarantee
 // claimItemRefundAttempt()/claimCheckoutRefundAttempt() (functions/index.js) lean on to make a
 // crash-then-retry safe. `seenReferences` (a Set, shared across every call this mock makes) is what
 // actually enforces that here: the FIRST POST /refund for a given reference gets [refundOutcome]'s
@@ -15,9 +15,21 @@
 // exactly like the real API - a test never has to orchestrate the 409 itself. GET
 // /refund?reference=... is answered by [refundVerifyImpl], defaulting to "uncertain" (a network
 // error) as every other not-yet-known outcome in this mock already does.
+//
+// `refundOutcome` is now the REAL refund `status` Paystack's own docs give for a 200 OK response -
+// "pending" (the documented default: a successful call is still only "queued for processing"),
+// "processing" (the processor has received it), "needs-attention" (a bank account is needed to
+// complete it), "failed" (could not be processed; the amount is credited back - the 200 OK itself
+// still carries this as a TERMINAL status, distinct from a flat HTTP rejection), and "processed" (the
+// processor completed it - the ONLY status any real call site ever treats as a finished refund).
+// "success" is kept as a plain synonym for "processed", since every test written before this mock knew
+// about Paystack's own status field already meant "the refund genuinely completes" by that name.
+// "rejected" (HTTP 400 - Paystack refuses to even create a refund object, e.g. amount exceeds the
+// refundable balance) and "hang" (a network error - we never learn what Paystack actually did) are a
+// different axis entirely (the REQUEST itself, not the refund object's status) and are unchanged.
 function makeMockPaystack(callLog, {
   transferOutcome = 'success', verifyImpl = null, bankListImpl = null,
-  refundOutcome = 'success', refundVerifyImpl = null, seenReferences = new Set(),
+  refundOutcome = 'pending', refundVerifyImpl = null, seenReferences = new Set(),
 } = {}) {
   return async (method, urlPath, body) => {
     callLog.push(urlPath);
@@ -46,9 +58,12 @@ function makeMockPaystack(callLog, {
       // exactly the case this models).
       if (reference && seenReferences.has(reference)) return { ok: false, httpStatus: 409, json: { message: 'Duplicate Refund' } };
       if (reference) seenReferences.add(reference);
-      if (refundOutcome === 'success') return { ok: true, json: { data: { id: 1, reference, status: 'pending' } } };
       if (refundOutcome === 'rejected') return { ok: false, httpStatus: 400, json: { message: 'amount exceeds refundable balance' } };
       if (refundOutcome === 'hang') return { ok: false, httpStatus: 0, json: {}, networkError: true };   // we never learn what really happened
+      const status = refundOutcome === 'success' ? 'processed' : refundOutcome;
+      if (['pending', 'processing', 'needs-attention', 'failed', 'processed'].includes(status)) {
+        return { ok: true, json: { data: { id: 1, reference, status } } };   // Paystack: 200 OK even for a terminal "failed" refund object
+      }
     }
     if (method === 'GET' && urlPath.indexOf('/refund?reference=') === 0) {
       if (refundVerifyImpl) return refundVerifyImpl(urlPath);
