@@ -5024,6 +5024,27 @@ app.post('/api/admin/jobs/retry-refunds', adminLimit, adminAuth, adminAudit, asy
 // means and what still needs real integration testing. (C) catches a wallet changed by anything OTHER
 // than the five real, now-ledgered call sites - a direct Firestore edit bypassing the API, or a future
 // regression that reintroduces an unlogged write.
+//
+// summary.state - CLEAN / INCOMPLETE / MISMATCH / ERROR, in that precedence order (an ERROR outranks a
+// MISMATCH because a lookup that itself failed can make an unrelated "mismatch" found elsewhere
+// untrustworthy too; a confirmed MISMATCH outranks merely-INCOMPLETE coverage because it is a specific,
+// actionable finding; INCOMPLETE means nothing wrong was found but not everything was actually checked).
+// An earlier version of this function looked only at the three mismatch arrays, so a Paystack/Firestore
+// lookup that failed outright, a dataset that silently hit its page/doc cap, or a wallet whose ledger
+// could not be replayed at all (legacy-shaped entries, or itself over the cap) could still be reported
+// "clean" - confusing "nothing bad observed" with "everything was actually checked" (a real bug, caught
+// by independent review and fixed here). summary.clean is kept as a plain boolean (true iff
+// state === 'CLEAN') only so existing callers that check it keep working; it is no longer computed from
+// the three mismatch arrays alone.
+//
+// report.coverage - how much of each capped dataset was actually looked at this run, so a partial check
+// is always visible rather than silently indistinguishable from a complete one. Each Firestore query
+// capped at N now fetches N+1 and, if all N+1 come back, treats the dataset as truncated and processes
+// only the first N (the cap on work done per run is unchanged - only the former blindness to overflow
+// is fixed); the Paystack transaction pager instead checks whether its LAST page (20) was itself still
+// full. ledgerTruncatedWallets is distinct from legacyLedgerWallets below: one wallet can be neither,
+// either, or both, and either one alone is enough to keep that wallet out of ledgerBalanceMismatches
+// (a comparison against a replay that is missing data, whether legacy or truncated, proves nothing).
 async function buildReconciliationReport({ fromMs, toMs }) {
   const fromIso = new Date(fromMs).toISOString();
   const toIso = new Date(toMs).toISOString();
@@ -5034,14 +5055,22 @@ async function buildReconciliationReport({ fromMs, toMs }) {
     ledgerBalanceMismatches: [],  // (C)
     legacyLedgerWallets: [],      // (C) - has a pre-audit-shaped ledger entry; not verifiable by replay, never a mismatch
     errors: [],                   // any single lookup that itself failed (network, bad response) - never silently dropped
+    coverage: {                   // how much of each dataset was actually checked this run - see header comment above
+      transactions: { pages: 0, count: 0, truncated: false },
+      payouts: { count: 0, truncated: false },
+      wallets: { count: 0, truncated: false },
+      ledgerTruncatedWallets: [],   // sellerIds with >1000 ledger entries - only the first 1000 were replayed
+    },
   };
 
   // (A) Collections.
   for (let page = 1; page <= 20; page++) {   // 20 pages (<=1000 txns) per run - a deliberate cap, never an unbounded crawl
     let r;
     try { r = await paystack('GET', `/transaction?status=success&from=${encodeURIComponent(fromIso)}&to=${encodeURIComponent(toIso)}&perPage=50&page=${page}`); }
-    catch (e) { report.errors.push({ stage: 'list-transactions', page, message: e.message }); break; }
-    if (!r.ok || !r.json || !Array.isArray(r.json.data)) { report.errors.push({ stage: 'list-transactions', page, message: (r.json && r.json.message) || 'request failed' }); break; }
+    catch (e) { report.errors.push({ stage: 'list-transactions', page, message: e.message }); report.coverage.transactions.truncated = true; break; }
+    if (!r.ok || !r.json || !Array.isArray(r.json.data)) { report.errors.push({ stage: 'list-transactions', page, message: (r.json && r.json.message) || 'request failed' }); report.coverage.transactions.truncated = true; break; }
+    report.coverage.transactions.pages = page;
+    report.coverage.transactions.count += r.json.data.length;
     for (const txn of r.json.data) {
       const ref = txn.reference;
       if (!ref) continue;
@@ -5056,13 +5085,17 @@ async function buildReconciliationReport({ fromMs, toMs }) {
         });
       }
     }
-    if (r.json.data.length === 0) break;
+    if (r.json.data.length === 0) break;                             // genuinely exhausted - not truncated
+    if (page === 20) report.coverage.transactions.truncated = true;   // page 20 itself was still full - more may exist beyond the cap
   }
 
-  // (B) Payouts.
+  // (B) Payouts. Fetches one MORE than the stated 200-payout cap so a 201st doc reveals truncation;
+  // only the first 200 are ever compared against Paystack, so the Paystack-call budget per run is unchanged.
   let payoutSnap;
-  try { payoutSnap = await db.collection('payout_requests').where('requestedAt', '>=', fromMs).where('requestedAt', '<=', toMs).limit(200).get(); }
+  try { payoutSnap = await db.collection('payout_requests').where('requestedAt', '>=', fromMs).where('requestedAt', '<=', toMs).limit(201).get(); }
   catch (e) { report.errors.push({ stage: 'list-payouts', message: e.message }); payoutSnap = { docs: [] }; }
+  if (payoutSnap.docs.length > 200) { report.coverage.payouts.truncated = true; payoutSnap = { docs: payoutSnap.docs.slice(0, 200) }; }
+  report.coverage.payouts.count = payoutSnap.docs.length;
   for (const d of payoutSnap.docs) {
     const p = d.data();
     let v;
@@ -5087,17 +5120,21 @@ async function buildReconciliationReport({ fromMs, toMs }) {
     }
   }
 
-  // (C) Ledger self-consistency - no Paystack call needed.
+  // (C) Ledger self-consistency - no Paystack call needed. Same N+1-fetch truncation technique as (B).
   let walletSnap;
-  try { walletSnap = await db.collection('vendor_wallets').limit(500).get(); }
+  try { walletSnap = await db.collection('vendor_wallets').limit(501).get(); }
   catch (e) { report.errors.push({ stage: 'list-wallets', message: e.message }); walletSnap = { docs: [] }; }
+  if (walletSnap.docs.length > 500) { report.coverage.wallets.truncated = true; walletSnap = { docs: walletSnap.docs.slice(0, 500) }; }
+  report.coverage.wallets.count = walletSnap.docs.length;
   for (const d of walletSnap.docs) {
     const sellerId = d.id;
     const liveBalanceKobo = Math.round((d.data().availableBalance || 0) * 100);
     let ledgerSnap;
-    try { ledgerSnap = await db.collection(`vendor_wallets/${sellerId}/ledger`).limit(1000).get(); }
+    try { ledgerSnap = await db.collection(`vendor_wallets/${sellerId}/ledger`).limit(1001).get(); }
     catch (e) { report.errors.push({ stage: 'list-ledger', sellerId, message: e.message }); continue; }
     if (ledgerSnap.docs.length === 0) continue;   // nothing ever ledgered for this wallet - nothing to replay
+    let ledgerDocs = ledgerSnap.docs, ledgerTruncated = false;
+    if (ledgerDocs.length > 1000) { ledgerTruncated = true; report.coverage.ledgerTruncatedWallets.push(sellerId); ledgerDocs = ledgerDocs.slice(0, 1000); }
     // A seller active before this audit has ledger entries in the OLD shape it found incomplete
     // ({type, amountNgn, orderId, createdAt} - no amountKobo, no direction: see walletLedgerEntry()'s
     // own comment). Silently skipping those rows (as an earlier version of this function did) would
@@ -5109,25 +5146,38 @@ async function buildReconciliationReport({ fromMs, toMs }) {
     // built - see the final report) giving old entries the new fields would let these wallets be
     // checked too.
     let replayed = 0, hasLegacyEntry = false;
-    for (const entryDoc of ledgerSnap.docs) {
+    for (const entryDoc of ledgerDocs) {
       const row = entryDoc.data();
       if (typeof row.amountKobo !== 'number' || (row.direction !== 'CREDIT' && row.direction !== 'DEBIT')) { hasLegacyEntry = true; continue; }
       replayed += row.direction === 'CREDIT' ? row.amountKobo : -row.amountKobo;
     }
     if (hasLegacyEntry) {
       report.legacyLedgerWallets.push({ sellerId, liveBalanceKobo });
+    } else if (ledgerTruncated) {
+      // A replay over only PART of the ledger (the >1000 case) is just as unreliable as the legacy
+      // case above - comparing it to the live balance could manufacture a false mismatch purely from
+      // missing data, so this wallet is left out of ledgerBalanceMismatches too. It is already recorded
+      // in coverage.ledgerTruncatedWallets above.
     } else if (replayed !== liveBalanceKobo) {
       report.ledgerBalanceMismatches.push({ sellerId, liveBalanceKobo, replayedFromLedgerKobo: replayed, differenceKobo: liveBalanceKobo - replayed });
     }
   }
 
+  const anyError = report.errors.length > 0;
+  const anyMismatch = report.paystackUnreflected.length > 0 || report.payoutMismatches.length > 0 || report.ledgerBalanceMismatches.length > 0;
+  const anyIncomplete = report.coverage.transactions.truncated || report.coverage.payouts.truncated ||
+                         report.coverage.wallets.truncated || report.coverage.ledgerTruncatedWallets.length > 0 ||
+                         report.legacyLedgerWallets.length > 0;
+  const state = anyError ? 'ERROR' : anyMismatch ? 'MISMATCH' : anyIncomplete ? 'INCOMPLETE' : 'CLEAN';
+
   report.summary = {
     paystackUnreflectedCount: report.paystackUnreflected.length,
     payoutMismatchCount: report.payoutMismatches.length,
     ledgerBalanceMismatchCount: report.ledgerBalanceMismatches.length,
-    legacyLedgerWalletCount: report.legacyLedgerWallets.length,   // informational only - never counted against "clean"
+    legacyLedgerWalletCount: report.legacyLedgerWallets.length,
     errorCount: report.errors.length,
-    clean: report.paystackUnreflected.length === 0 && report.payoutMismatches.length === 0 && report.ledgerBalanceMismatches.length === 0,
+    state,            // CLEAN / INCOMPLETE / MISMATCH / ERROR - see header comment for the precedence order
+    clean: state === 'CLEAN',   // derived, kept only for callers that still check a plain boolean
   };
   return report;
 }

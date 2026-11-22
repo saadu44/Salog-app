@@ -19,9 +19,12 @@ const { makeMockFirestore } = require('../support/mockFirestore');
 
 // `transactionPages[0]` answers page=1 of GET /transaction?...; every later page answers empty, which
 // is what actually stops the real function's own pagination loop (see its "data.length === 0 -> break").
-function fakePaystack({ transactionPages = [[]], transferVerifyByRef = {} } = {}) {
+// `transactionError`, if set, makes every /transaction?... call throw instead - simulating the Paystack
+// list call itself failing outright (network error, 5xx), never a bad/empty response.
+function fakePaystack({ transactionPages = [[]], transferVerifyByRef = {}, transactionError = null } = {}) {
   return async (method, path) => {
     if (method === 'GET' && path.startsWith('/transaction?')) {
+      if (transactionError) throw new Error(transactionError);
       const m = /page=(\d+)/.exec(path);
       const page = m ? Number(m[1]) : 1;
       return { ok: true, json: { data: transactionPages[page - 1] || [], meta: { next: null } } };
@@ -34,6 +37,21 @@ function fakePaystack({ transactionPages = [[]], transferVerifyByRef = {} } = {}
     }
     throw new Error('fakePaystack: unexpected call ' + method + ' ' + path);
   };
+}
+
+// Wraps a real mockFirestore db so db.collection(failingName) itself throws on .get() (any .where()/
+// .limit() chaining before it still works, same as the real mock's chain) - simulates the Firestore
+// QUERY itself failing outright, never a query that succeeds but returns zero/bad data.
+function withFailingCollection(db, failingName, message) {
+  return Object.assign({}, db, {
+    collection: (name) => {
+      if (name === failingName) {
+        const chain = { where: () => chain, limit: () => chain, get: async () => { throw new Error(message); } };
+        return chain;
+      }
+      return db.collection(name);
+    },
+  });
 }
 
 const window = { fromMs: 1_000_000, toMs: 2_000_000 };
@@ -58,6 +76,7 @@ describe('buildReconciliationReport(): Paystack + internal-ledger reconciliation
     });
     it('RECON-1: clean, zero flags, zero errors', () => {
       assert.strictEqual(report.summary.clean, true, JSON.stringify(report));
+      assert.strictEqual(report.summary.state, 'CLEAN');
       assert.strictEqual(report.paystackUnreflected.length, 0);
       assert.strictEqual(report.payoutMismatches.length, 0);
       assert.strictEqual(report.ledgerBalanceMismatches.length, 0);
@@ -154,9 +173,11 @@ describe('buildReconciliationReport(): Paystack + internal-ledger reconciliation
       const mod = buildReconciliationModule(db, fakePaystack({}));   // transferVerifyByRef has no entry for poUnknown -> 404
       report = await mod.buildReconciliationReport(window);
     });
-    it('RECON-7: recorded under errors, not payoutMismatches', () => {
+    it('RECON-7: recorded under errors, not payoutMismatches, and the report is ERROR, never CLEAN', () => {
       assert.strictEqual(report.payoutMismatches.length, 0, JSON.stringify(report.payoutMismatches));
       assert.strictEqual(report.errors.some((e) => e.stage === 'verify-transfer' && e.payoutId === 'poUnknown'), true, JSON.stringify(report.errors));
+      assert.strictEqual(report.summary.state, 'ERROR');
+      assert.strictEqual(report.summary.clean, false);
     });
   });
 
@@ -208,10 +229,11 @@ describe('buildReconciliationReport(): Paystack + internal-ledger reconciliation
     it('RECON-10a: NOT reported as a ledger balance mismatch', () => {
       assert.strictEqual(report.ledgerBalanceMismatches.some((m) => m.sellerId === 'sellerLegacy'), false, JSON.stringify(report.ledgerBalanceMismatches));
     });
-    it('RECON-10b: reported instead as a legacy-ledger wallet, which does not count against summary.clean', () => {
+    it('RECON-10b: reported instead as a legacy-ledger wallet, which the overall report now treats as INCOMPLETE - not fully verifiable, and never CLEAN', () => {
       assert.strictEqual(report.legacyLedgerWallets.some((m) => m.sellerId === 'sellerLegacy'), true, JSON.stringify(report.legacyLedgerWallets));
-      assert.strictEqual(report.summary.clean, true);
       assert.strictEqual(report.summary.legacyLedgerWalletCount, 1);
+      assert.strictEqual(report.summary.state, 'INCOMPLETE');
+      assert.strictEqual(report.summary.clean, false);
     });
   });
 
@@ -226,9 +248,122 @@ describe('buildReconciliationReport(): Paystack + internal-ledger reconciliation
       const mod = buildReconciliationModule(db, fakePaystack({}));
       report = await mod.buildReconciliationReport(window);
     });
-    it('RECON-11: reported as legacy, not as a mismatch (replaying only the new entry would wrongly show a 20000-kobo gap)', () => {
+    it('RECON-11: reported as legacy, not as a mismatch (replaying only the new entry would wrongly show a 20000-kobo gap), and the report is INCOMPLETE, never CLEAN', () => {
       assert.strictEqual(report.ledgerBalanceMismatches.some((m) => m.sellerId === 'sellerMixed'), false, JSON.stringify(report.ledgerBalanceMismatches));
       assert.strictEqual(report.legacyLedgerWallets.some((m) => m.sellerId === 'sellerMixed'), true, JSON.stringify(report.legacyLedgerWallets));
+      assert.strictEqual(report.summary.state, 'INCOMPLETE');
+      assert.strictEqual(report.summary.clean, false);
+    });
+  });
+
+  describe('RECON-12 (A): the Paystack transaction-list call itself failing outright (network error/5xx) must never produce a CLEAN report', () => {
+    let report;
+    before(async () => {
+      const db = makeMockFirestore({});
+      const mod = buildReconciliationModule(db, fakePaystack({ transactionError: 'ECONNRESET' }));
+      report = await mod.buildReconciliationReport(window);
+    });
+    it('RECON-12: recorded as an error, and the report state is ERROR, never CLEAN', () => {
+      assert.strictEqual(report.errors.some((e) => e.stage === 'list-transactions' && e.message === 'ECONNRESET'), true, JSON.stringify(report.errors));
+      assert.strictEqual(report.summary.state, 'ERROR');
+      assert.strictEqual(report.summary.clean, false);
+    });
+  });
+
+  describe('RECON-13 (C): the Firestore vendor_wallets query itself failing must never produce a CLEAN report', () => {
+    let report;
+    before(async () => {
+      const realDb = makeMockFirestore({});
+      const db = withFailingCollection(realDb, 'vendor_wallets', 'Firestore unavailable');
+      const mod = buildReconciliationModule(db, fakePaystack({}));
+      report = await mod.buildReconciliationReport(window);
+    });
+    it('RECON-13: recorded as an error, and the report state is ERROR, never CLEAN', () => {
+      assert.strictEqual(report.errors.some((e) => e.stage === 'list-wallets'), true, JSON.stringify(report.errors));
+      assert.strictEqual(report.summary.state, 'ERROR');
+      assert.strictEqual(report.summary.clean, false);
+    });
+  });
+
+  describe('RECON-14 (B): the Firestore payout_requests query itself failing must never produce a CLEAN report', () => {
+    let report;
+    before(async () => {
+      const realDb = makeMockFirestore({});
+      const db = withFailingCollection(realDb, 'payout_requests', 'Firestore unavailable');
+      const mod = buildReconciliationModule(db, fakePaystack({}));
+      report = await mod.buildReconciliationReport(window);
+    });
+    it('RECON-14: recorded as an error, and the report state is ERROR, never CLEAN', () => {
+      assert.strictEqual(report.errors.some((e) => e.stage === 'list-payouts'), true, JSON.stringify(report.errors));
+      assert.strictEqual(report.summary.state, 'ERROR');
+      assert.strictEqual(report.summary.clean, false);
+    });
+  });
+
+  describe('RECON-15 (B): more than 200 payouts in the window must be marked truncated/incomplete, never silently capped', () => {
+    let report;
+    before(async () => {
+      const seed = {};
+      const transferVerifyByRef = {};
+      for (let i = 0; i < 205; i++) {
+        const id = 'poMany' + String(i).padStart(4, '0');
+        seed['payout_requests/' + id] = { vendorId: 'vMany', amountNgn: 100, status: 'PAID', requestedAt: 1_500_000 };
+        transferVerifyByRef[id] = 'success';   // consistent with Salog's own PAID status - isolates the truncation signal from any mismatch/error
+      }
+      const db = makeMockFirestore(seed);
+      const mod = buildReconciliationModule(db, fakePaystack({ transferVerifyByRef }));
+      report = await mod.buildReconciliationReport(window);
+    });
+    it('RECON-15: only 200 processed, flagged truncated in coverage, and the report is INCOMPLETE, never CLEAN', () => {
+      assert.strictEqual(report.coverage.payouts.count, 200, JSON.stringify(report.coverage));
+      assert.strictEqual(report.coverage.payouts.truncated, true);
+      assert.strictEqual(report.payoutMismatches.length, 0, JSON.stringify(report.payoutMismatches));
+      assert.strictEqual(report.errors.length, 0, JSON.stringify(report.errors));
+      assert.strictEqual(report.summary.state, 'INCOMPLETE');
+      assert.strictEqual(report.summary.clean, false);
+    });
+  });
+
+  describe('RECON-16 (C): more than 500 wallets must be marked truncated/incomplete, never silently capped', () => {
+    let report;
+    before(async () => {
+      const seed = {};
+      for (let i = 0; i < 505; i++) {
+        seed['vendor_wallets/sellerMany' + String(i).padStart(4, '0')] = { availableBalance: 0 };   // no ledger at all - isolates the wallets-truncation signal
+      }
+      const db = makeMockFirestore(seed);
+      const mod = buildReconciliationModule(db, fakePaystack({}));
+      report = await mod.buildReconciliationReport(window);
+    });
+    it('RECON-16: only 500 processed, flagged truncated in coverage, and the report is INCOMPLETE, never CLEAN', () => {
+      assert.strictEqual(report.coverage.wallets.count, 500, JSON.stringify(report.coverage));
+      assert.strictEqual(report.coverage.wallets.truncated, true);
+      assert.strictEqual(report.ledgerBalanceMismatches.length, 0, JSON.stringify(report.ledgerBalanceMismatches));
+      assert.strictEqual(report.summary.state, 'INCOMPLETE');
+      assert.strictEqual(report.summary.clean, false);
+    });
+  });
+
+  describe('RECON-17 (C): a single wallet with over 1000 ledger entries must not have its overflow silently ignored', () => {
+    let report;
+    before(async () => {
+      // 1000 CREDIT entries of 100 kobo + 5 DEBIT entries of 100 kobo = 99500 kobo replayed over all
+      // 1005 entries - matching the 995-Naira live balance exactly IF fully replayed. Replaying only
+      // the first 1000 (all CREDIT) gives 100000 kobo instead - a 500-kobo gap that must NOT be reported
+      // as a ledgerBalanceMismatch, since a partial replay proves nothing either way.
+      const seed = { 'vendor_wallets/sellerBigLedger': { availableBalance: 995 } };
+      for (let i = 0; i < 1000; i++) seed['vendor_wallets/sellerBigLedger/ledger/e' + String(i).padStart(4, '0')] = { amountKobo: 100, direction: 'CREDIT' };
+      for (let i = 1000; i < 1005; i++) seed['vendor_wallets/sellerBigLedger/ledger/e' + String(i).padStart(4, '0')] = { amountKobo: 100, direction: 'DEBIT' };
+      const db = makeMockFirestore(seed);
+      const mod = buildReconciliationModule(db, fakePaystack({}));
+      report = await mod.buildReconciliationReport(window);
+    });
+    it('RECON-17: flagged as a ledger-truncated wallet, never as a false mismatch, and the report is INCOMPLETE, never CLEAN', () => {
+      assert.strictEqual(report.coverage.ledgerTruncatedWallets.includes('sellerBigLedger'), true, JSON.stringify(report.coverage));
+      assert.strictEqual(report.ledgerBalanceMismatches.some((m) => m.sellerId === 'sellerBigLedger'), false, JSON.stringify(report.ledgerBalanceMismatches));
+      assert.strictEqual(report.legacyLedgerWallets.some((m) => m.sellerId === 'sellerBigLedger'), false, JSON.stringify(report.legacyLedgerWallets));
+      assert.strictEqual(report.summary.state, 'INCOMPLETE');
+      assert.strictEqual(report.summary.clean, false);
     });
   });
 });

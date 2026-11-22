@@ -326,6 +326,24 @@ function feedCard(fs){
     el('div',{class:'k',style:'margin-top:8px'},'Good sign: likes, comments and finished videos per 100 loads go UP over the weeks while "not interested" stays low.'));
 }
 const EMERGENCY_FLAGS=[['maintenance_mode','Maintenance mode is on'],['uploads_paused','New uploads are paused'],['groups_creation_paused','New groups are paused'],['pages_creation_paused','New Pages are paused'],['push_paused','Push notifications are paused'],['products_creation_paused','New product listings are paused'],['new_signups_paused','New accounts are paused'],['strict_rate_limits','Rate limits are tightened']];
+// Turns a reconciliation report's own summary/coverage/errors into the text and toast kind the admin
+// sees - kept as its own top-level function (not a closure), the same way releaseButtonEnabled() above
+// is, so "never shows a clean-looking toast unless summary.state is really CLEAN" is an actual tested
+// guarantee instead of a claim. Takes the report object itself, never the DOM or the network call.
+function reconciliationReportMessage(report){
+  const s=report.summary,c=report.coverage||{};
+  if(s.state==='CLEAN')return{text:'CLEAN - every check ran to completion with no discrepancies found.',kind:'ok'};
+  const parts=['State: '+s.state+'.'];
+  if(s.errorCount)parts.push(s.errorCount+' lookup error(s): '+(report.errors||[]).slice(0,5).map(e=>e.stage+(e.message?' ('+e.message+')':'')).join('; ')+((report.errors||[]).length>5?'; ...':''));
+  if(s.paystackUnreflectedCount)parts.push(s.paystackUnreflectedCount+' Paystack payment(s) not reflected in Salog.');
+  if(s.payoutMismatchCount)parts.push(s.payoutMismatchCount+' payout mismatch(es).');
+  if(s.ledgerBalanceMismatchCount)parts.push(s.ledgerBalanceMismatchCount+' ledger balance mismatch(es).');
+  const trunc=[c.transactions&&c.transactions.truncated?'transactions':null,c.payouts&&c.payouts.truncated?'payouts':null,c.wallets&&c.wallets.truncated?'wallets':null].filter(Boolean);
+  if(trunc.length)parts.push('Truncated at the per-run cap (more may exist): '+trunc.join(', ')+'.');
+  if(c.ledgerTruncatedWallets&&c.ledgerTruncatedWallets.length)parts.push(c.ledgerTruncatedWallets.length+' wallet(s) have over 1000 ledger entries - only the first 1000 were checked.');
+  if(s.legacyLedgerWalletCount)parts.push(s.legacyLedgerWalletCount+' wallet(s) have pre-ledger-audit entries and could not be ledger-checked.');
+  return{text:parts.join(' '),kind:'err'};
+}
 async function viewHome(){
   loading();
   try{
@@ -357,15 +375,12 @@ async function viewHome(){
           try{ const j=await call('/api/admin/jobs/retry-refunds'); toast('Tried '+j.tried+', refunded '+j.refunded+(j.skipped?', '+j.skipped+' too recent (try again shortly)':''),'ok'); viewHome(); }
           catch(e){ toast('Failed: '+e.message,'err'); }
         }},'Retry pending refunds'))),
-      el('div',{class:'card'},el('div',{class:'k'},'Compares the last 24h of Paystack payments/payouts against Salog\'s own records, and every wallet\'s ledger against its live balance. Never changes a balance itself - only reports.'),
+      el('div',{class:'card'},el('div',{class:'k'},'Compares the last 24h of Paystack payments/payouts against Salog\'s own records, and every wallet\'s ledger against its live balance. Never changes a balance itself - only reports, and never shows a clean result unless every check actually ran to completion.'),
         el('div',{class:'row'},el('button',{onclick:async()=>{
           try{
             const j=await call('/api/admin/jobs/reconciliation-report');
-            const s=j.report.summary;
-            const legacyNote=s.legacyLedgerWalletCount?(' ('+s.legacyLedgerWalletCount+' wallet(s) have pre-ledger-audit entries and could not be ledger-checked.)'):'';
-            toast((s.clean?'Clean - no discrepancies found in the last 24h.':
-              ('Found: '+s.paystackUnreflectedCount+' unreflected payment(s), '+s.payoutMismatchCount+' payout mismatch(es), '+s.ledgerBalanceMismatchCount+' ledger mismatch(es). Saved as '+j.id+' (see reconciliation_reports in Firestore for full detail).'))+legacyNote,
-              s.clean?'ok':'err');
+            const m=reconciliationReportMessage(j.report);
+            toast(m.text+' Saved as '+j.id+' (see reconciliation_reports in Firestore for full detail).',m.kind);
           } catch(e){ toast('Failed: '+e.message,'err'); }
         }},'Run reconciliation report (24h)'))));
   }catch(e){fail(e);}
