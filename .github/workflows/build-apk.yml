@@ -340,13 +340,34 @@ jobs:
             exit 1
           fi
 
-          APK_CERT_RAW="$(echo "$APK_VERIFY_OUTPUT" | sed -n 's/^Signer #1 certificate SHA-256 digest: *//p' | head -1)"
+          # The third real CI run proved apksigner DOES verify fine (no "could not verify" error
+          # above) but STILL came back with an empty cert - so "Signer #1 certificate SHA-256
+          # digest:" isn't the exact line this apksigner version prints either. Per apksigner's own
+          # docs, when a scheme reports signers scoped to an SDK range it labels them
+          # "Signer (minSdkVersion=X, maxSdkVersion=Y) certificate SHA-256 digest:" instead of
+          # "Signer #1 ...", which this compileSdk 35 / v3.1-capable build-tools likely does even
+          # for one plain, non-rotated key. Rather than guess a third exact label, match ANY line
+          # ending in "certificate SHA-256 digest: <64 hex chars>" regardless of what identifies the
+          # signer, and de-duplicate: one real key reported across several scheme blocks collapses
+          # to one value; if it doesn't, that's a genuinely different situation (e.g. real key
+          # rotation) worth failing loudly on rather than silently picking one side of it.
+          ALL_APK_CERTS="$(echo "$APK_VERIFY_OUTPUT" | sed -n 's/^.*certificate SHA-256 digest: *\([0-9a-fA-F]\{64\}\)[[:space:]]*$/\1/p' | tr 'A-F' 'a-f' | sort -u)"
+          APK_CERT_COUNT=$(echo "$ALL_APK_CERTS" | grep -c . || true)
+          if [ "$APK_CERT_COUNT" -eq 0 ]; then
+            echo "::error title=signing-cert-extract::Could not find a 'certificate SHA-256 digest' line in apksigner's output. Raw output for diagnosis:"
+            echo "$APK_VERIFY_OUTPUT"
+            exit 1
+          fi
+          if [ "$APK_CERT_COUNT" -gt 1 ]; then
+            echo "::error title=signing-multiple-certs::apksigner reported more than one DISTINCT signing certificate for the Release APK (possible key rotation) - refusing to guess which one is authoritative: $ALL_APK_CERTS"
+            exit 1
+          fi
+          APK_CERT="$(echo "$ALL_APK_CERTS" | head -1)"
           AAB_CERT_RAW="$(keytool -printcert -jarfile "$AAB" 2>/dev/null | awk -F': ' '/SHA256:/{print $2; exit}')"
-          APK_CERT="$(echo "$APK_CERT_RAW" | tr -d ':' | tr 'A-F' 'a-f')"
           AAB_CERT="$(echo "$AAB_CERT_RAW" | tr -d ':' | tr 'A-F' 'a-f')"
           echo "APK signing cert (SHA-256, normalized): $APK_CERT"
           echo "AAB signing cert (SHA-256, normalized): $AAB_CERT"
-          if [ -z "$APK_CERT" ] || [ "$APK_CERT" != "$AAB_CERT" ]; then
+          if [ -z "$AAB_CERT" ] || [ "$APK_CERT" != "$AAB_CERT" ]; then
             echo "::error title=signing-mismatch::APK and AAB are not signed by the same certificate (APK: $APK_CERT, AAB: $AAB_CERT)"
             exit 1
           fi
