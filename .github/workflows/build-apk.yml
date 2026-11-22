@@ -302,9 +302,18 @@ jobs:
           echo "APK: $APK"
           echo "AAB: $AAB"
 
+          # aapt2's "package:" line has several other fields that also end in ...name='...'
+          # later on (e.g. compileSdkVersionCodename='15' - "codename" ends in the lowercase
+          # substring "name" too), so a greedy `.*name='...'` pattern silently matches the LAST
+          # such field on the line instead of the real `name='...'` (the package name, always
+          # the first field) - that bug is exactly what produced a bogus "15" here on the first
+          # attempt at this step. Anchoring to the start of the line, in aapt2's fixed field
+          # order (name first, versionCode second, always separated by one space), removes the
+          # ambiguity instead of just getting lucky with it.
           BADGING="$("$AAPT2" dump badging "$APK")"
-          PKG="$(echo "$BADGING" | grep "^package:" | sed -n "s/.*name='\([^']*\)'.*/\1/p")"
-          VCODE="$(echo "$BADGING" | grep "^package:" | sed -n "s/.*versionCode='\([^']*\)'.*/\1/p")"
+          PKGLINE="$(echo "$BADGING" | grep "^package:" | head -1)"
+          PKG="$(echo "$PKGLINE" | sed -n "s/^package: name='\([^']*\)' .*/\1/p")"
+          VCODE="$(echo "$PKGLINE" | sed -n "s/^package: name='[^']*' versionCode='\([^']*\)' .*/\1/p")"
           echo "APK package: $PKG, versionCode: $VCODE"
           if [ "$PKG" != "com.salog.app" ]; then
             echo "::error title=package-name::Release APK package is '$PKG', expected 'com.salog.app'"
