@@ -16,3 +16,8 @@
 local.properties
 .env
 debug.keystore
+
+# Node.js generated files
+**/node_modules/
+functions/audit-report.json
+functions/package-lock.json.backup
