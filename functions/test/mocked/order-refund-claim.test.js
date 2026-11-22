@@ -490,4 +490,100 @@ describe('Full-order refund idempotency (refundOrder/claimRefundAttempt and ever
       assert.strictEqual(o.pendingItemRefundReference, 'itemrefund_race15_B');
     });
   });
+
+  // ORDERREFUND-16/17: resolve-dispute's OTHER branch - releaseToSeller:true, which pays the seller
+  // instead of refunding the buyer. Until a full financial-ledger audit, sellerPayoutNgn/
+  // releaseActiveOrderCount were faked out as a constant 0/no-op in this module specifically because no
+  // test here ever exercised this branch (confirmed by grepping this file for "releaseToSeller" before
+  // these tests were added - only ORDERREFUND-6 above existed, and it always passes false). Both are
+  // now extracted for real (see orderRefundModule.js), so these are the first tests to exercise the
+  // real payout math and the new DISPUTE_RELEASE ledger entry the audit added.
+  describe('ORDERREFUND-16: resolving a dispute with releaseToSeller:true pays the seller and writes a DISPUTE_RELEASE ledger entry', () => {
+    let db;
+    before(async () => {
+      db = makeMockFirestore({
+        'orders/disp16': order({
+          status: 'DISPUTED', escrowStatus: 'DISPUTED', sellerId: 'sellerDisp16',
+          subtotalNgn: 8000, totalNgn: 10000, escrowFeeNgn: 1000, shipViaGigLogistics: false,
+        }),
+        'disputes/disp16': { status: 'OPEN' },
+      });
+      const mod = buildOrderRefundModule(db, makeMockPaystack([], {}));
+      const res = makeRes();
+      await mod.resolveDispute(makeReq('admin1', { releaseToSeller: true, note: 'seller delivered as promised' }, { params: { id: 'disp16' } }), res);
+    });
+    it('ORDERREFUND-16a: the order settles to COMPLETED/RELEASED and the dispute to RESOLVED_RELEASED', () => {
+      const o = db._store.get('orders/disp16');
+      assert.strictEqual(o.status, 'COMPLETED');
+      assert.strictEqual(o.escrowStatus, 'RELEASED');
+      assert.strictEqual(db._store.get('disputes/disp16').status, 'RESOLVED_RELEASED');
+    });
+    it('ORDERREFUND-16b: the seller\'s wallet is credited totalNgn - escrowFeeNgn = 9000 (real sellerPayoutNgn, not the old faked 0)', () => {
+      assert.strictEqual(db._store.get('vendor_wallets/sellerDisp16').availableBalance, 9000);
+    });
+    it('ORDERREFUND-16c: exactly one DISPUTE_RELEASE ledger entry exists, in kobo, with the right previous/resulting balance', () => {
+      const entry = db._store.get('vendor_wallets/sellerDisp16/ledger/disp16');
+      assert.ok(entry, 'expected a ledger entry at vendor_wallets/sellerDisp16/ledger/disp16');
+      assert.strictEqual(entry.type, 'DISPUTE_RELEASE');
+      assert.strictEqual(entry.direction, 'CREDIT');
+      assert.strictEqual(entry.amountKobo, 900000);
+      assert.strictEqual(entry.previousBalanceKobo, 0);
+      assert.strictEqual(entry.resultingBalanceKobo, 900000);
+      assert.strictEqual(entry.orderId, 'disp16');
+    });
+  });
+
+  describe('ORDERREFUND-16d: a GIGL-shipped disputed order pays subtotalNgn only, same as releaseOrder()', () => {
+    let db;
+    before(async () => {
+      db = makeMockFirestore({
+        'orders/disp16g': order({
+          status: 'DISPUTED', escrowStatus: 'DISPUTED', sellerId: 'sellerDisp16g',
+          subtotalNgn: 8000, totalNgn: 10000, escrowFeeNgn: 1000, shipViaGigLogistics: true,
+        }),
+        'disputes/disp16g': { status: 'OPEN' },
+      });
+      const mod = buildOrderRefundModule(db, makeMockPaystack([], {}));
+      await mod.resolveDispute(makeReq('admin1', { releaseToSeller: true, note: 'GIGL order' }, { params: { id: 'disp16g' } }), makeRes());
+    });
+    it('ORDERREFUND-16d: wallet credited 8000 (subtotalNgn), not 9000', () => {
+      assert.strictEqual(db._store.get('vendor_wallets/sellerDisp16g').availableBalance, 8000);
+      assert.strictEqual(db._store.get('vendor_wallets/sellerDisp16g/ledger/disp16g').amountKobo, 800000);
+    });
+  });
+
+  describe('ORDERREFUND-17: resolving the same dispute a second time (already RESOLVED_RELEASED) is rejected outright, never double-credits', () => {
+    let db, secondError, res2;
+    before(async () => {
+      db = makeMockFirestore({
+        'orders/disp17': order({
+          status: 'DISPUTED', escrowStatus: 'DISPUTED', sellerId: 'sellerDisp17',
+          subtotalNgn: 8000, totalNgn: 10000, escrowFeeNgn: 1000, shipViaGigLogistics: false,
+        }),
+        'disputes/disp17': { status: 'OPEN' },
+      });
+      const mod = buildOrderRefundModule(db, makeMockPaystack([], {}));
+      await mod.resolveDispute(makeReq('admin1', { releaseToSeller: true, note: 'first resolution' }, { params: { id: 'disp17' } }), makeRes());
+      secondError = null;
+      res2 = makeRes();
+      try {
+        // A second admin click, or a retried request, on the SAME already-resolved dispute.
+        await mod.resolveDispute(makeReq('admin1', { releaseToSeller: true, note: 'duplicate click' }, { params: { id: 'disp17' } }), res2);
+      } catch (e) { secondError = e; }
+    });
+    it('ORDERREFUND-17a: the order-level guard rejects the duplicate with a clean 400 error response, never an uncaught rejection', () => {
+      // resolveDispute's own try/catch turns the transaction's "invalid state" throw into a JSON
+      // error response, same as every other route in this file.
+      assert.strictEqual(secondError, null);
+      assert.strictEqual(res2._status, 400);
+      assert.strictEqual(res2._body.error, 'invalid state');
+    });
+    it('ORDERREFUND-17b: the wallet was credited exactly once (9000), not twice (18000)', () => {
+      assert.strictEqual(db._store.get('vendor_wallets/sellerDisp17').availableBalance, 9000);
+    });
+    it('ORDERREFUND-17c: exactly one ledger entry exists for this order', () => {
+      const entries = [...db._store.entries()].filter(([k]) => k.startsWith('vendor_wallets/sellerDisp17/ledger/'));
+      assert.strictEqual(entries.length, 1, JSON.stringify(entries));
+    });
+  });
 });

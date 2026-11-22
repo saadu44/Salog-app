@@ -239,6 +239,36 @@ function timelineEntry(tx, orderId, o) {
   });
 }
 
+// Builds one row for vendor_wallets/{sellerId}/ledger/{entryId} - the append-only, server-only record
+// of every operation that has ever credited or debited a seller's wallet balance (escrow release,
+// dispute release, a withdrawal's own debit, and a failed/reversed withdrawal's balance restoration -
+// see firestore.rules, which denies this subcollection to every client, read or write, the same way it
+// denies payout_secrets). Found incomplete - only escrow/dispute release ever wrote one - by a full
+// financial-ledger audit; payout debits and restorations below now write one too.
+// previousBalanceNgn must come from a tx.get() done BEFORE this same transaction's first write
+// (Firestore requires every read before every write in one transaction) - every call site below already
+// reads the wallet early enough for that; pass null only where no wallet was read at all, never a
+// guess. amountNgn/previousBalanceNgn are this codebase's existing Naira-float fields (already always a
+// whole number of kobo underneath - the escrow/delivery-fee math elsewhere in this file is already done
+// in kobo; Ngn is just kobo/100 for display and for every other collection) - amountKobo/
+// previousBalanceKobo/resultingBalanceKobo below are the one place this ledger itself stores a plain
+// integer, per the ledger audit's own requirement to never use floating-point arithmetic for a
+// financial amount. The entry's own Firestore document ID (not stored as a field here - the caller
+// passes it to .doc(...) directly) is chosen per call site so a retried write is naturally idempotent:
+// an order ID for escrow/dispute release (at most one of those two ever happens per order), or
+// `${payoutId}_debit` / `${payoutId}_restore_failed` / `${payoutId}_restore_reversed` for a payout.
+function walletLedgerEntry({ sellerId, type, direction, amountNgn, previousBalanceNgn = null, orderId = null, payoutId = null, providerReference = null, status = 'COMPLETED' }) {
+  const toKobo = (n) => (n == null ? null : Math.round(n * 100));
+  const amountKobo = toKobo(amountNgn);
+  const previousBalanceKobo = toKobo(previousBalanceNgn);
+  const resultingBalanceKobo = previousBalanceKobo == null ? null
+    : (direction === 'CREDIT' ? previousBalanceKobo + amountKobo : previousBalanceKobo - amountKobo);
+  return {
+    sellerId, type, direction, amountKobo, previousBalanceKobo, resultingBalanceKobo,
+    orderId, payoutId, providerReference, status, createdAt: nowMs(),
+  };
+}
+
 // ---------------------------------------------------------------
 // PUSH NOTIFICATIONS (Firebase Cloud Messaging). Best effort: a failed push must NEVER break an order or a payout.
 // Data-only messages, so the app always builds the notification itself (foreground and background alike).
@@ -716,9 +746,24 @@ async function onTransferDone(data, success, eventName = '') {
     const secretRef = db.doc(`payout_secrets/${data.reference}`);
     // Bank sent the money back AFTER we showed "PAID": Paystack returns it to our balance, so the seller gets it back once.
     if (!success && p.status === 'PAID' && eventName === 'transfer.reversed') {
+      // Wallet read added here, before this branch's own balance write below, so the ledger entry can
+      // record previousBalanceNgn - a full financial-ledger audit found this branch changed the wallet
+      // with no ledger record at all. onTransferDone had no read before any of its branches previously;
+      // this is the first one, and it is safe because only one of this function's branches ever runs per
+      // transaction attempt (no write in any OTHER branch happens first).
+      const wRef = db.doc(`vendor_wallets/${p.vendorId}`);
+      const wSnap = await tx.get(wRef);
+      const previousBalanceNgn = (wSnap.exists && wSnap.data().availableBalance) || 0;
       tx.update(payoutRef, { status: 'REVERSED', processedAt: nowMs(), adminNote: 'Transfer reversed by the bank; balance restored' });
-      tx.set(db.doc(`vendor_wallets/${p.vendorId}`),
+      tx.set(wRef,
         { availableBalance: FieldValue.increment(p.amountNgn), updatedAt: nowMs() }, { merge: true });
+      // `${reference}_restore_reversed` as the doc ID: this exact transaction attempt can retry on
+      // contention (mockFirestore.js's/Firestore's own documented behaviour) and re-run this whole
+      // callback, but can never log the restore twice under two different IDs.
+      tx.set(db.doc(`vendor_wallets/${p.vendorId}/ledger/${data.reference}_restore_reversed`), walletLedgerEntry({
+        sellerId: p.vendorId, type: 'PAYOUT_RESTORE', direction: 'CREDIT', amountNgn: p.amountNgn,
+        previousBalanceNgn, payoutId: data.reference, providerReference: data.reference,
+      }));
       tx.delete(intentRef);
       tx.delete(secretRef);
       outcome = { kind: 'reversed', vendorId: p.vendorId, amountNgn: p.amountNgn };
@@ -731,9 +776,17 @@ async function onTransferDone(data, success, eventName = '') {
       tx.delete(secretRef);
       outcome = { kind: 'paid', vendorId: p.vendorId, amountNgn: p.amountNgn, netNgn: p.netNgn };
     } else {
+      // Same restructuring and same reasoning as the reversed branch above.
+      const wRef = db.doc(`vendor_wallets/${p.vendorId}`);
+      const wSnap = await tx.get(wRef);
+      const previousBalanceNgn = (wSnap.exists && wSnap.data().availableBalance) || 0;
       tx.update(payoutRef, { status: 'FAILED', processedAt: nowMs(), adminNote: FAILURE_NOTES[eventName] || 'Transfer failed; balance restored' });
-      tx.set(db.doc(`vendor_wallets/${p.vendorId}`),
+      tx.set(wRef,
         { availableBalance: FieldValue.increment(p.amountNgn), updatedAt: nowMs() }, { merge: true });
+      tx.set(db.doc(`vendor_wallets/${p.vendorId}/ledger/${data.reference}_restore_failed`), walletLedgerEntry({
+        sellerId: p.vendorId, type: 'PAYOUT_RESTORE', direction: 'CREDIT', amountNgn: p.amountNgn,
+        previousBalanceNgn, payoutId: data.reference, providerReference: data.reference,
+      }));
       tx.delete(intentRef);
       tx.delete(secretRef);
       outcome = { kind: 'failed', vendorId: p.vendorId, amountNgn: p.amountNgn };
@@ -777,32 +830,57 @@ async function reuseExistingPayout(existingPayoutId) {
   return p || { status: 'PROCESSING' };
 }
 
-async function refundOneOrder(oRef, success) {
-  const snap = await oRef.get();
-  if (!snap.exists) return;
-  const cur = snap.data().escrowStatus;
-  // Once genuinely REFUNDED, terminal - full stop, regardless of `success`. An earlier version of this
-  // function let a "failed" signal reopen the order even from REFUNDED, back when REFUNDED could be set
-  // on a bare HTTP 200 before Paystack's own status was actually checked (the exact bug this round
-  // fixes) - reopening was the only way to correct THAT mistake. Now that REFUNDED is only ever set
-  // after a genuinely confirmed "processed" status (direct response, verify-by-reference, or this same
-  // webhook), a LATER "failed" event can only be stale or out of order - claimRefundAttempt()'s own
-  // mint-a-fresh-reference-after-confirmed-failure means an order can legitimately move on to a NEW
-  // reference after an OLD one failed, and Paystack's real webhook payload carries no reference/id to
-  // tell which attempt a late event is even about - so once a real success is confirmed, nothing is
-  // ever allowed to undo it again. Likewise this webhook only ever CONFIRMS a whole-order refund
-  // obligation we already know is outstanding - it never spontaneously creates one on its own, so a
-  // SUCCESS signal is just as strictly gated as a failure one: without this, a stale/out-of-order event
-  // whose amount happens to match an OLDER, already-resolved PARTIAL item refund (onRefund()'s own
-  // branch above falls through to this function once pendingItemRefundKobo reaches 0 and so no longer
-  // matches) could otherwise flip an order that was never awaiting a whole-order refund at all - found
-  // while writing this fix's own out-of-order-webhook tests.
-  if (cur === 'REFUNDED') return;
-  if (cur !== 'REFUND_PENDING') return;
-  // refundReferenceFailed: this webhook IS Paystack's own authoritative word on whether the reference
-  // this order is tracking is now confirmed dead (refund.failed) or resolved (refund.processed) - same
-  // confidence as a direct verify-by-reference call, so claimRefundAttempt() reads it the same way.
-  await oRef.update({ escrowStatus: success ? 'REFUNDED' : 'REFUND_PENDING', updatedAt: nowMs(), refundReferenceFailed: !success });
+async function refundOneOrder(oRef, success, orderId) {
+  // Wrapped in a transaction (it wasn't, before a full financial-ledger audit found this) - read and
+  // write used to be two separate calls, so a late/stale refund.failed retry for an OLD, already-
+  // superseded reference (claimRefundAttempt() can mint a fresh reference after a confirmed failure,
+  // and Paystack's webhook payload carries no reference of its own to say which attempt it's about -
+  // see the comment below) could in principle read escrowStatus === 'REFUND_PENDING' in the gap right
+  // before a genuinely fresh refund.processed event's own write landed, then write its OWN (wrong,
+  // stale) answer second and silently revert an order that had just become REFUNDED back to
+  // REFUND_PENDING. One Firestore transaction closes that gap the same way every other settlement path
+  // in this file already works: whichever call commits first wins, and the other's own guard below -
+  // unchanged - then correctly sees the real, already-committed state and no-ops instead of overwriting it.
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(oRef);
+    if (!snap.exists) return;
+    const o = snap.data();
+    const cur = o.escrowStatus;
+    // Once genuinely REFUNDED, terminal - full stop, regardless of `success`. An earlier version of this
+    // function let a "failed" signal reopen the order even from REFUNDED, back when REFUNDED could be set
+    // on a bare HTTP 200 before Paystack's own status was actually checked (the exact bug this round
+    // fixes) - reopening was the only way to correct THAT mistake. Now that REFUNDED is only ever set
+    // after a genuinely confirmed "processed" status (direct response, verify-by-reference, or this same
+    // webhook), a LATER "failed" event can only be stale or out of order - claimRefundAttempt()'s own
+    // mint-a-fresh-reference-after-confirmed-failure means an order can legitimately move on to a NEW
+    // reference after an OLD one failed, and Paystack's real webhook payload carries no reference/id to
+    // tell which attempt a late event is even about - so once a real success is confirmed, nothing is
+    // ever allowed to undo it again. Likewise this webhook only ever CONFIRMS a whole-order refund
+    // obligation we already know is outstanding - it never spontaneously creates one on its own, so a
+    // SUCCESS signal is just as strictly gated as a failure one: without this, a stale/out-of-order event
+    // whose amount happens to match an OLDER, already-resolved PARTIAL item refund (onRefund()'s own
+    // branch above falls through to this function once pendingItemRefundKobo reaches 0 and so no longer
+    // matches) could otherwise flip an order that was never awaiting a whole-order refund at all - found
+    // while writing this fix's own out-of-order-webhook tests.
+    if (cur === 'REFUNDED') return;
+    if (cur !== 'REFUND_PENDING') return;
+    // refundReferenceFailed: this webhook IS Paystack's own authoritative word on whether the reference
+    // this order is tracking is now confirmed dead (refund.failed) or resolved (refund.processed) - same
+    // confidence as a direct verify-by-reference call, so claimRefundAttempt() reads it the same way.
+    const t = nowMs();
+    tx.update(oRef, { escrowStatus: success ? 'REFUNDED' : 'REFUND_PENDING', updatedAt: t, refundReferenceFailed: !success });
+    // Refund INITIATION already gets a timeline entry (cancelOrder()/resolve-dispute, above) - until a
+    // full financial-ledger audit found the gap, COMPLETION never did, leaving no immutable record of
+    // the one fact that actually matters financially: that the money really went back. Buyer and seller
+    // can already both read this order's own timeline (see firestore.rules), so this is also the first
+    // time either of them can see a refund actually finish, not just that one was requested.
+    if (success) {
+      timelineEntry(tx, orderId, {
+        status: o.status, escrowStatus: 'REFUNDED', title: 'Refund completed',
+        description: `Paystack confirmed the refund of ${naira0(o.totalNgn)} to the buyer's original payment method.`,
+      });
+    }
+  });
 }
 async function onRefund(data, success) {
   const ref = data.transaction_reference || (data.transaction && data.transaction.reference);
@@ -851,7 +929,7 @@ async function onRefund(data, success) {
     }
     return;
   }
-  await refundOneOrder(oRef, success);
+  await refundOneOrder(oRef, success, ref);
 }
 
 // ---------------------------------------------------------------
@@ -1789,17 +1867,27 @@ async function releaseOrder(orderId, { buyerId = null } = {}) {
     const o = snap.data();
     if (buyerId && o.buyerId !== buyerId) throw new Error('forbidden');
     if (o.status !== 'SHIPPED' || o.escrowStatus !== 'LOCKED') throw new Error('invalid state');
+    // Wallet read moved here, BEFORE releaseActiveOrderCount(tx, o)'s own reads+writes below - a full
+    // financial-ledger audit added this so the ledger entry further down can record previousBalanceNgn.
+    // Firestore requires every read in a transaction before any write in that SAME transaction (the real
+    // Admin SDK throws synchronously if you get() after an earlier set()/update(); the state guard above
+    // already made this release's OWN order-level idempotency, so this read adds nothing to that - it
+    // only feeds the ledger entry).
+    const wRef = db.doc(`vendor_wallets/${o.sellerId}`);
+    const wSnap = await tx.get(wRef);
+    const previousBalanceNgn = (wSnap.exists && wSnap.data().availableBalance) || 0;
     await releaseActiveOrderCount(tx, o);   // reads first - Firestore requires this before any write below
 
     const payout = sellerPayoutNgn(o);
     const t = nowMs();
     rel = { sellerId: o.sellerId, payout, title: o.productTitle };
     tx.update(oRef, { status: 'COMPLETED', escrowStatus: 'RELEASED', completedAt: t, releasedAt: t, updatedAt: t });
-    tx.set(db.doc(`vendor_wallets/${o.sellerId}`),
+    tx.set(wRef,
       { sellerId: o.sellerId, availableBalance: FieldValue.increment(payout),
         totalEarned: FieldValue.increment(payout), updatedAt: t }, { merge: true });
-    tx.set(db.doc(`vendor_wallets/${o.sellerId}/ledger/${orderId}`),
-      { type: 'ESCROW_RELEASE', amountNgn: payout, orderId, createdAt: t });
+    tx.set(db.doc(`vendor_wallets/${o.sellerId}/ledger/${orderId}`), walletLedgerEntry({
+      sellerId: o.sellerId, type: 'ESCROW_RELEASE', direction: 'CREDIT', amountNgn: payout, previousBalanceNgn, orderId,
+    }));
     timelineEntry(tx, orderId, {
       status: 'COMPLETED', escrowStatus: 'RELEASED', title: 'Delivery confirmed',
       description: 'Buyer confirmed delivery. Payment released to the seller.', actorName: 'Buyer', actorRole: 'BUYER',
@@ -4688,6 +4776,18 @@ app.post('/api/payouts/instant-transfer', strictLimit, blockDuringMaintenance, a
       if (tot + amount > cfg.maxPayoutNgnPerDay) throw new Error('Daily withdrawal amount limit reached');
       tx.update(wRef, { availableBalance: FieldValue.increment(-amount), payoutDay: day,
         payoutCount: cnt + 1, payoutTotal: Math.round((tot + amount) * 100) / 100, lastPayoutAt: nowMs(), updatedAt: nowMs() });
+      // Ledger entry for the debit itself - a full financial-ledger audit found this route changed the
+      // wallet balance with no ledger record at all. `w` (above) was read before this transaction's first
+      // write, so previousBalanceNgn is the real pre-debit balance. The debit is recorded as COMPLETED
+      // here regardless of what the Paystack transfer below ends up doing - a failed/reversed transfer
+      // gets its OWN separate PAYOUT_RESTORE entry later (onTransferDone), never a rewrite of this one:
+      // an immutable ledger corrects itself with a new entry, not an edit to an old one. `${payoutId}_debit`
+      // as the doc ID means a retried transaction (the whole callback re-runs on contention, per
+      // mockFirestore.js's/Firestore's own documented retry behaviour) can never log this debit twice.
+      tx.set(db.doc(`vendor_wallets/${req.uid}/ledger/${payoutId}_debit`), walletLedgerEntry({
+        sellerId: req.uid, type: 'PAYOUT_DEBIT', direction: 'DEBIT', amountNgn: amount,
+        previousBalanceNgn: w.availableBalance || 0, payoutId, providerReference: payoutId,
+      }));
       tx.set(payoutRef, { id: payoutId, vendorId: req.uid, sellerId: req.uid, sellerName, amountNgn: amount, feeNgn, netNgn,
         status: 'PROCESSING', bankName, bankCode, accountNumber, accountName, requestedAt: nowMs() });
       tx.set(intentRef, { payoutId, vendorId: req.uid, createdAt: nowMs() });
@@ -4819,13 +4919,21 @@ app.post('/api/admin/orders/:id/resolve-dispute', adminLimit, adminAuth, adminAu
 
       if (release) {
         const payout = sellerPayoutNgn(o);
+        // Wallet read moved here, first, before releaseActiveOrderCount(tx, o)'s own reads+writes below -
+        // same reason and same pattern as releaseOrder()'s identical restructuring (a full financial-
+        // ledger audit): every read in a transaction must happen before every write in that SAME
+        // transaction, and this is the only read the ledger entry further down needs.
+        const wRef = db.doc(`vendor_wallets/${o.sellerId}`);
+        const wSnap = await tx.get(wRef);
+        const previousBalanceNgn = (wSnap.exists && wSnap.data().availableBalance) || 0;
         await releaseActiveOrderCount(tx, o);   // reads first - Firestore requires this before any write below
         tx.update(oRef, { status: 'COMPLETED', escrowStatus: 'RELEASED', completedAt: t, releasedAt: t, updatedAt: t });
-        tx.set(db.doc(`vendor_wallets/${o.sellerId}`),
+        tx.set(wRef,
           { sellerId: o.sellerId, availableBalance: FieldValue.increment(payout),
             totalEarned: FieldValue.increment(payout), updatedAt: t }, { merge: true });
-        tx.set(db.doc(`vendor_wallets/${o.sellerId}/ledger/${req.params.id}`),
-          { type: 'DISPUTE_RELEASE', amountNgn: payout, orderId: req.params.id, createdAt: t });
+        tx.set(db.doc(`vendor_wallets/${o.sellerId}/ledger/${req.params.id}`), walletLedgerEntry({
+          sellerId: o.sellerId, type: 'DISPUTE_RELEASE', direction: 'CREDIT', amountNgn: payout, previousBalanceNgn, orderId: req.params.id,
+        }));
       } else {
         await restoreOrderStock(tx, o);
         // See cancelOrder()'s own comment on this same pattern (refundOrder() above) - minted here,
@@ -4876,6 +4984,148 @@ app.post('/api/admin/jobs/retry-refunds', adminLimit, adminAuth, adminAudit, asy
     } catch (e) { console.warn('admin retry refund', d.id, e.message); }
   }
   res.json({ ok: true, tried: snap.size, refunded: ok, skipped });
+});
+
+// ---------------------------------------------------------------
+// PAYSTACK RECONCILIATION REPORT (read-only; admin-triggered). A full financial-ledger audit asked
+// specifically for this: compare Salog's own financial records against Paystack's authoritative ones
+// and against the wallet ledger's own internal consistency, and report discrepancies rather than ever
+// fixing them automatically - the audit's own explicit instruction ("Do not automatically modify
+// balances merely because a mismatch is detected... require safe, traceable resolution") is followed
+// to the letter: this function only ever returns/stores a REPORT. Nothing here writes to an order, a
+// payout, or a wallet balance.
+//
+// Three independent checks:
+// (A) COLLECTIONS: every transaction Paystack itself calls "success" in the window (GET /transaction -
+// its real documented response DOES carry `reference`, confirmed against Paystack's own docs while
+// writing this) must have a matching pending_checkouts/{reference} doc that actually advanced past
+// INITIATED. A transaction Paystack confirms but Salog has no record of, or never processed, means a
+// webhook was silently lost - exactly the "payments received by Paystack but not reflected in Salog"
+// case asked for.
+// (B) PAYOUTS: GET /transfer's own LIST response does NOT include `reference` at all (confirmed against
+// Paystack's own docs while writing this - only transfer_code/id/status/amount/createdAt) and Salog's
+// own records drop the Paystack transfer_code once a payout resolves (payout_secrets is deleted by
+// onTransferDone - see its own comment), so matching Paystack's list against Salog's records by
+// reference is not possible. Instead, for every payout_requests doc Salog ITSELF created in the window,
+// GET /transfer/verify/:reference (reference = the payoutId Salog minted and sent as Paystack's own
+// `reference` field - see /api/payouts/instant-transfer's POST /transfer call) asks Paystack directly
+// about that one specific payout - the same endpoint reconcilePayouts()/reuseExistingPayout() already
+// use, never a new, untested call shape. This can only ever find a payout Salog already has a record
+// of; it cannot discover a transfer sent with Salog's own secret key through some OTHER path (the
+// Paystack dashboard, a different integration), since every real call site that ever calls POST
+// /transfer creates its payout_requests doc in the SAME transaction, before Paystack is ever called -
+// a transfer with no matching internal record would mean the secret key itself was used outside this
+// app, a credential-compromise question, not a bookkeeping one.
+// (C) LEDGER SELF-CONSISTENCY: for every seller wallet, the full ordered ledger
+// (vendor_wallets/{id}/ledger) is replayed from zero and compared against the wallet's own live
+// availableBalance. This needs no Paystack call at all, so it is the one check genuinely exercised
+// end-to-end by this sandbox's own tests (test/mocked/reconciliation-report.test.js) - sections A and B
+// need a live, reachable Paystack account to ever actually run; see the final report for what that
+// means and what still needs real integration testing. (C) catches a wallet changed by anything OTHER
+// than the five real, now-ledgered call sites - a direct Firestore edit bypassing the API, or a future
+// regression that reintroduces an unlogged write.
+async function buildReconciliationReport({ fromMs, toMs }) {
+  const fromIso = new Date(fromMs).toISOString();
+  const toIso = new Date(toMs).toISOString();
+  const report = {
+    generatedAt: nowMs(), fromMs, toMs,
+    paystackUnreflected: [],      // (A)
+    payoutMismatches: [],         // (B)
+    ledgerBalanceMismatches: [],  // (C)
+    errors: [],                   // any single lookup that itself failed (network, bad response) - never silently dropped
+  };
+
+  // (A) Collections.
+  for (let page = 1; page <= 20; page++) {   // 20 pages (<=1000 txns) per run - a deliberate cap, never an unbounded crawl
+    let r;
+    try { r = await paystack('GET', `/transaction?status=success&from=${encodeURIComponent(fromIso)}&to=${encodeURIComponent(toIso)}&perPage=50&page=${page}`); }
+    catch (e) { report.errors.push({ stage: 'list-transactions', page, message: e.message }); break; }
+    if (!r.ok || !r.json || !Array.isArray(r.json.data)) { report.errors.push({ stage: 'list-transactions', page, message: (r.json && r.json.message) || 'request failed' }); break; }
+    for (const txn of r.json.data) {
+      const ref = txn.reference;
+      if (!ref) continue;
+      let checkout = null;
+      try { const snap = await db.doc(`pending_checkouts/${ref}`).get(); checkout = snap.exists ? snap.data() : null; }
+      catch (e) { report.errors.push({ stage: 'lookup-checkout', reference: ref, message: e.message }); continue; }
+      const advanced = checkout && !['INITIATED', 'EXPIRED'].includes(checkout.status);
+      if (!advanced) {
+        report.paystackUnreflected.push({
+          reference: ref, amountKobo: txn.amount, paidAt: txn.paid_at || txn.paidAt || null,
+          salogStatus: checkout ? checkout.status : 'NO_RECORD',
+        });
+      }
+    }
+    if (r.json.data.length === 0) break;
+  }
+
+  // (B) Payouts.
+  let payoutSnap;
+  try { payoutSnap = await db.collection('payout_requests').where('requestedAt', '>=', fromMs).where('requestedAt', '<=', toMs).limit(200).get(); }
+  catch (e) { report.errors.push({ stage: 'list-payouts', message: e.message }); payoutSnap = { docs: [] }; }
+  for (const d of payoutSnap.docs) {
+    const p = d.data();
+    let v;
+    try { v = await paystack('GET', `/transfer/verify/${encodeURIComponent(d.id)}`); }
+    catch (e) { report.errors.push({ stage: 'verify-transfer', payoutId: d.id, message: e.message }); continue; }
+    if (!v.ok || !v.json || !v.json.data) { report.errors.push({ stage: 'verify-transfer', payoutId: d.id, message: (v.json && v.json.message) || 'verify failed' }); continue; }
+    const paystackStatus = v.json.data.status;
+    const salogSaysPaid = p.status === 'PAID';
+    const salogSaysDead = p.status === 'FAILED' || p.status === 'REVERSED';
+    const paystackSaysSuccess = paystackStatus === 'success';
+    const paystackSaysDead = TERMINAL_TRANSFER_FAILURES.includes(paystackStatus);
+    const mismatch = (salogSaysPaid && !paystackSaysSuccess) || (salogSaysDead && paystackSaysSuccess) ||
+                      (!salogSaysPaid && !salogSaysDead && (paystackSaysSuccess || paystackSaysDead));
+    if (mismatch) {
+      report.payoutMismatches.push({
+        payoutId: d.id, vendorId: p.vendorId, amountNgn: p.amountNgn,
+        salogStatus: p.status, paystackStatus,
+        // The one direction that would mean money actually LEFT the platform while Salog's own books
+        // think it came back (a dead payout Paystack says actually succeeded) is the dangerous one.
+        severity: (salogSaysDead && paystackSaysSuccess) ? 'HIGH' : 'MEDIUM',
+      });
+    }
+  }
+
+  // (C) Ledger self-consistency - no Paystack call needed.
+  let walletSnap;
+  try { walletSnap = await db.collection('vendor_wallets').limit(500).get(); }
+  catch (e) { report.errors.push({ stage: 'list-wallets', message: e.message }); walletSnap = { docs: [] }; }
+  for (const d of walletSnap.docs) {
+    const sellerId = d.id;
+    const liveBalanceKobo = Math.round((d.data().availableBalance || 0) * 100);
+    let ledgerSnap;
+    try { ledgerSnap = await db.collection(`vendor_wallets/${sellerId}/ledger`).limit(1000).get(); }
+    catch (e) { report.errors.push({ stage: 'list-ledger', sellerId, message: e.message }); continue; }
+    if (ledgerSnap.docs.length === 0) continue;   // nothing ever ledgered for this wallet - nothing to replay
+    let replayed = 0;
+    for (const entryDoc of ledgerSnap.docs) {
+      const row = entryDoc.data();
+      if (typeof row.amountKobo !== 'number') continue;
+      replayed += row.direction === 'CREDIT' ? row.amountKobo : -row.amountKobo;
+    }
+    if (replayed !== liveBalanceKobo) {
+      report.ledgerBalanceMismatches.push({ sellerId, liveBalanceKobo, replayedFromLedgerKobo: replayed, differenceKobo: liveBalanceKobo - replayed });
+    }
+  }
+
+  report.summary = {
+    paystackUnreflectedCount: report.paystackUnreflected.length,
+    payoutMismatchCount: report.payoutMismatches.length,
+    ledgerBalanceMismatchCount: report.ledgerBalanceMismatches.length,
+    errorCount: report.errors.length,
+    clean: report.paystackUnreflected.length === 0 && report.payoutMismatches.length === 0 && report.ledgerBalanceMismatches.length === 0,
+  };
+  return report;
+}
+
+app.post('/api/admin/jobs/reconciliation-report', adminLimit, adminAuth, adminAudit, async (req, res) => {
+  const toMs = Number(req.body.toMs) || nowMs();
+  const fromMs = Number(req.body.fromMs) || (toMs - 24 * 3600_000);   // defaults to the last 24h
+  if (!(fromMs < toMs) || toMs - fromMs > 31 * 24 * 3600_000) return fail(res, 400, 'bad range (max 31 days)');
+  const report = await buildReconciliationReport({ fromMs, toMs });
+  const id = 'recon_' + nowMs();
+  await db.doc(`reconciliation_reports/${id}`).set(Object.assign({ id }, report));
+  res.json({ ok: true, id, report });
 });
 
 // ---------------------------------------------------------------

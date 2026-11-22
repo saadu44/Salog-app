@@ -15,6 +15,12 @@ function extractPayoutSource() {
   const clipSrc = extractLine(source, "const clip = (v, n) => String(v == null ? '' : v).trim().slice(0, n);", INDEX_JS_PATH);
   const failSrc = extractLine(source, "const fail = (res, code, msg) => res.status(code).json({ error: msg, message: msg });", INDEX_JS_PATH);
   const minSrc = extractLine(source, 'const MIN = 60 * 1000;', INDEX_JS_PATH);
+  // walletLedgerEntry() - a full financial-ledger audit found the balance-changing code below (the
+  // instant-transfer debit, and onTransferDone's reversed/failed restore branches) had no ledger record
+  // at all, and gave each one one of these. Reuses the SAME extraction span as orderRefundModule.js/
+  // webhookRefundModule.js (`function timelineEntry` -> `// PUSH NOTIFICATIONS`) rather than inventing a
+  // second marker pair for the same span - timelineEntry itself is pulled in too and unused here, harmless.
+  const walletLedgerEntrySrc = extractBetween(source, 'function timelineEntry', '\n// PUSH NOTIFICATIONS', INDEX_JS_PATH);
   // payoutIntentKey, TERMINAL_TRANSFER_FAILURES, FAILURE_NOTES, onTransferDone, reuseExistingPayout: the
   // persistent idempotency lock and the one function (onTransferDone) that every settlement path --
   // webhook, reconciler, a client retry, and now the admin OTP-finalize route below -- funnels through.
@@ -34,7 +40,7 @@ function extractPayoutSource() {
   // banksModule.js, which independently extract the routes immediately before and after this one from
   // this same canonical source).
   const finalizeOtpRoute = extractBetween(source, "app.post('/api/admin/payouts/:id/finalize-otp'", "app.get('/api/admin/banks'", INDEX_JS_PATH);
-  return [nowMsSrc, clipSrc, failSrc, minSrc, lockAndSettle, route, listRoute, finalizeOtpRoute];
+  return [nowMsSrc, clipSrc, failSrc, minSrc, walletLedgerEntrySrc, lockAndSettle, route, listRoute, finalizeOtpRoute];
 }
 
 // `cfgOverrides` lets a test shrink/loosen the daily-limit or new-account-hold settings; everything

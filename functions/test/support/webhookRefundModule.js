@@ -29,11 +29,17 @@ const { loadFreshModule } = require('./httpHarness');
 function extractWebhookRefundSource() {
   const source = readIndexSource();
   const nowMsSrc = extractLine(source, 'const nowMs = () => Date.now();', INDEX_JS_PATH);
+  const naira0Src = extractLine(source, "const naira0 = (n) => '₦' + Number(n || 0).toLocaleString('en-NG', { maximumFractionDigits: 2 });", INDEX_JS_PATH);
+  // timelineEntry() - a full financial-ledger audit found that refundOneOrder() left refund COMPLETION
+  // (unlike initiation, elsewhere) with no immutable record at all, and fixed that by giving it one of
+  // these on success. Pulls in walletLedgerEntry() too (defined directly after it in the real file) -
+  // unused here, harmless.
+  const timelineEntrySrc = extractBetween(source, 'function timelineEntry', '\n// PUSH NOTIFICATIONS', INDEX_JS_PATH);
   const webhookSrc = extractBetween(source, 'async function refundOneOrder', '\n// Everything below: JSON body', INDEX_JS_PATH);
   // verifyRefundByReference() - onRefund()'s own partial-refund branch now calls this directly (see
   // above); defined on its own, far below refundOneOrder/onRefund in the real file.
   const verifySrc = extractBetween(source, 'async function verifyRefundByReference', '\n// retryPendingItemRefunds() and reconcileCheckouts()', INDEX_JS_PATH);
-  return [nowMsSrc, verifySrc, webhookSrc];
+  return [nowMsSrc, naira0Src, timelineEntrySrc, verifySrc, webhookSrc];
 }
 
 function buildWebhookRefundModule(db, paystackImpl) {

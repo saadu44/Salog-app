@@ -27,8 +27,22 @@ function extractOrderRefundSource() {
   const refundConfirmedFailedSrc = extractLine(source, 'const refundConfirmedFailed = (r) =>', INDEX_JS_PATH);
   const pageRoleSrc = extractLine(source, 'const pageRole = ', INDEX_JS_PATH);
   const pageTeamRefSrc = extractLine(source, 'const pageTeamRef = ', INDEX_JS_PATH);
-  // timelineEntry() - the order-timeline writer every path below calls.
+  // timelineEntry() - the order-timeline writer every path below calls. walletLedgerEntry() (defined
+  // directly after it, in the same extracted span) is pulled in too: a full financial-ledger audit
+  // found resolve-dispute's releaseToSeller:true branch changed the wallet with no ledger record at
+  // all, same gap as releaseOrder() had, and gave it one. Same reused span as payoutModule.js/
+  // webhookRefundModule.js/releaseOrderModule.js.
   const timelineSrc = extractBetween(source, 'function timelineEntry', '\n// PUSH NOTIFICATIONS', INDEX_JS_PATH);
+  // sellerPayoutNgn() - the real GIGL-vs-non-GIGL payout math shared with releaseOrder(). Until this
+  // audit, resolve-dispute's OWN release branch (this module's resolveDispute()) was tested only with
+  // this faked out as a constant 0 (see buildOrderRefundModule's comment), because no test exercised
+  // releaseToSeller:true at all - confirmed by grepping this module's own test file. Extracted for
+  // real now so the ledger/payout tests this audit adds exercise the actual production function, never
+  // a stand-in.
+  const sellerPayoutNgnSrc = extractBetween(source, 'function sellerPayoutNgn', '\nasync function releaseOrder', INDEX_JS_PATH);
+  // releaseActiveOrderCount() - same reasoning, same previously-faked function, extracted for real.
+  // Shares the identical marker pair as releaseOrderModule.js's own extraction of this function.
+  const releaseActiveOrderCountSrc = extractBetween(source, 'async function releaseActiveOrderCount', "\napp.post('/api/orders/initialize'", INDEX_JS_PATH);
   // parseVariants/stockFor/stockDeltaUpdate/isColorAttr/imageForVariant/restoreOrderStock - the stock-
   // restore chain cancelOrder()/resolve-dispute/accept-with-removal all call before creating a refund
   // obligation. Pulled in as one block since they sit back-to-back in the real file; the ones besides
@@ -51,7 +65,7 @@ function extractOrderRefundSource() {
   const retryRefundsRouteSrc = extractBetween(source, "app.post('/api/admin/jobs/retry-refunds'", '\n// 9. ADMIN TOOLS', INDEX_JS_PATH);
   return [
     nowMsSrc, minSrc, clipSrc, failSrc, maxCartItemsSrc, refundProcessedSrc, refundConfirmedFailedSrc,
-    pageRoleSrc, pageTeamRefSrc, timelineSrc, stockSrc, refundCoreSrc,
+    pageRoleSrc, pageTeamRefSrc, timelineSrc, sellerPayoutNgnSrc, releaseActiveOrderCountSrc, stockSrc, refundCoreSrc,
     cancelOrderSrc, acceptRouteSrc, retryPendingRefundsSrc, resolveDisputeRouteSrc, retryRefundsRouteSrc,
   ];
 }
@@ -62,10 +76,9 @@ function buildOrderRefundModule(db, paystackImpl) {
     db, paystack: paystackImpl,
     FieldValue: { increment: (n) => ({ __increment: n }) },
     notifyUser: async (uid, payload) => { notifications.push({ uid, payload }); },
-    // Only reached by resolve-dispute's releaseToSeller:true branch, which no test in this module
-    // exercises (that branch is unrelated to the refund-idempotency fix) - simple fakes so the module
-    // loads cleanly regardless.
-    sellerPayoutNgn: () => 0, releaseActiveOrderCount: async () => {},
+    // sellerPayoutNgn/releaseActiveOrderCount used to be faked out here (resolve-dispute's
+    // releaseToSeller:true branch was reached by no test in this module) - both are now extracted for
+    // real above, so they come from sourceBlocks, not a global.
     // Express middleware arguments to app.post(path, ...middleware, handler) are evaluated as plain
     // identifiers the moment that line runs, even though httpHarness.js's fake app.post only keeps
     // the LAST argument (the real handler) - every middleware name used by the two admin routes below

@@ -356,7 +356,17 @@ async function viewHome(){
         el('div',{class:'row'},el('button',{onclick:async()=>{
           try{ const j=await call('/api/admin/jobs/retry-refunds'); toast('Tried '+j.tried+', refunded '+j.refunded+(j.skipped?', '+j.skipped+' too recent (try again shortly)':''),'ok'); viewHome(); }
           catch(e){ toast('Failed: '+e.message,'err'); }
-        }},'Retry pending refunds'))));
+        }},'Retry pending refunds'))),
+      el('div',{class:'card'},el('div',{class:'k'},'Compares the last 24h of Paystack payments/payouts against Salog\'s own records, and every wallet\'s ledger against its live balance. Never changes a balance itself - only reports.'),
+        el('div',{class:'row'},el('button',{onclick:async()=>{
+          try{
+            const j=await call('/api/admin/jobs/reconciliation-report');
+            const s=j.report.summary;
+            toast(s.clean?'Clean - no discrepancies found in the last 24h.':
+              ('Found: '+s.paystackUnreflectedCount+' unreflected payment(s), '+s.payoutMismatchCount+' payout mismatch(es), '+s.ledgerBalanceMismatchCount+' ledger mismatch(es). Saved as '+j.id+' (see reconciliation_reports in Firestore for full detail).'),
+              s.clean?'ok':'err');
+          } catch(e){ toast('Failed: '+e.message,'err'); }
+        }},'Run reconciliation report (24h)'))));
   }catch(e){fail(e);}
 }
 

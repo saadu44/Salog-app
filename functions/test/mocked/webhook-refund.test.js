@@ -373,4 +373,59 @@ describe('refund.processed / refund.failed webhook handling (onRefund/refundOneO
       });
     });
   });
+
+  describe('LEDGER-GAP-1: refund completion now gets an immutable timeline entry too (initiation already had one; completion never did until a full financial-ledger audit found the gap)', () => {
+    let db;
+    before(async () => {
+      db = makeMockFirestore({ 'orders/ledgerGap1': fullOrder({ totalNgn: 15000, status: 'CANCELLED' }) });
+      const mod = buildWebhookRefundModule(db);
+      await mod.onRefund({ transaction_reference: 'ledgerGap1', amount: '15000' }, true);
+    });
+    it('LEDGER-GAP-1: exactly one timeline entry now exists, recording the completed refund', () => {
+      const entries = [...db._store.entries()].filter(([k]) => k.startsWith('orders/ledgerGap1/timeline/'));
+      assert.strictEqual(entries.length, 1, JSON.stringify(entries));
+      assert.strictEqual(entries[0][1].escrowStatus, 'REFUNDED');
+      assert.strictEqual(entries[0][1].status, 'CANCELLED');
+      assert.ok(entries[0][1].description.includes('₦15,000'), entries[0][1].description);
+    });
+    it('LEDGER-GAP-1b: a failed (not yet refunded) attempt gets no completion entry - only a genuine completion does', async () => {
+      const db2 = makeMockFirestore({ 'orders/ledgerGap1b': fullOrder({ totalNgn: 5000 }) });
+      const mod2 = buildWebhookRefundModule(db2);
+      await mod2.onRefund({ transaction_reference: 'ledgerGap1b', amount: '5000' }, false);
+      const entries = [...db2._store.entries()].filter(([k]) => k.startsWith('orders/ledgerGap1b/timeline/'));
+      assert.strictEqual(entries.length, 0, JSON.stringify(entries));
+    });
+  });
+
+  describe('RACE-REFUND: refundOneOrder is now transactional - a stale refund.failed landing mid-flight cannot un-refund an order a concurrent refund.processed just settled', () => {
+    let db;
+    before(async () => {
+      db = makeMockFirestore({ 'orders/raceFull': fullOrder({ totalNgn: 15000 }) });
+      const modA = buildWebhookRefundModule(db);   // the late, stale refund.failed - loses the race
+      const modB = buildWebhookRefundModule(db);   // the fresh refund.processed - commits in between
+      let armed = true;
+      db.onRead = async (path) => {
+        if (armed && path === 'orders/raceFull') {
+          armed = false;   // fire exactly once - B's own read of the same path must pass straight through
+          // B's WHOLE transaction - genuinely concurrent in reality - completes here, strictly between A's
+          // read (A's snapshot value is already fixed) and A's own eventual commit attempt below.
+          await modB.onRefund({ transaction_reference: 'raceFull', amount: '15000' }, true);
+        }
+      };
+      // A: a late, stale refund.failed for the very same order reference (Paystack's real payload has no
+      // way to say which refund ATTEMPT an event is about - see refundOneOrder()'s own comment).
+      await modA.onRefund({ transaction_reference: 'raceFull', amount: '15000' }, false);
+    });
+    it('RACE-REFUND-1: the order stays REFUNDED - A was forced to retry against the new state and correctly no-opped instead of overwriting it', () => {
+      assert.strictEqual(db._store.get('orders/raceFull').escrowStatus, 'REFUNDED');
+    });
+    it('RACE-REFUND-2: refundReferenceFailed was never set true by the stale loser', () => {
+      assert.strictEqual(db._store.get('orders/raceFull').refundReferenceFailed, false);
+    });
+    it('RACE-REFUND-3: exactly one "Refund completed" timeline entry exists - B\'s genuine success, never duplicated by A\'s retried no-op', () => {
+      const entries = [...db._store.entries()].filter(([k]) => k.startsWith('orders/raceFull/timeline/'));
+      assert.strictEqual(entries.length, 1, JSON.stringify(entries));
+      assert.strictEqual(entries[0][1].title, 'Refund completed');
+    });
+  });
 });

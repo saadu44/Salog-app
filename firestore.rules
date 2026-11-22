@@ -701,6 +701,20 @@ service cloud.firestore {
     match /vendor_wallets/{vendorId} {
       allow read: if isUser(vendorId);
       allow write: if false;
+
+      // The immutable financial ledger (functions/index.js's walletLedgerEntry()) - every operation
+      // that has ever credited or debited this wallet: escrow/dispute release, a withdrawal's own
+      // debit, and a failed/reversed withdrawal's restoration. A `match` block does not inherit into
+      // its own subcollection - the read grant above never reached here, so this was already denied
+      // to everyone, the wallet's own owner included, by the file's final catch-all. Written out
+      // explicitly anyway, the same reasoning as payout_secrets below: a security rule cannot hide
+      // one field from someone allowed to read the rest of a document, so the only way to keep a
+      // financial record server-only is a subcollection with no client grant at all, not a field
+      // filtered out of a response the client could otherwise read. Found incomplete (2 of 5 writers
+      // had no ledger entry at all) and completed by a full financial-ledger audit.
+      match /ledger/{entryId} {
+        allow read, write: if false;
+      }
     }
 
     // ===== ORDERS & ESCROW =====
@@ -773,6 +787,17 @@ service cloud.firestore {
     // follow-up security review of this same OTP fix.
     match /payout_secrets/{requestId} {
       allow read, write: if false;
+    }
+
+    // ===== RECONCILIATION REPORTS (server / Admin SDK only - functions/index.js's
+    // buildReconciliationReport(), a full financial-ledger audit's own addition) =====
+    // Read-only even for an admin, and only through the admin panel's own authenticated fetch of
+    // /api/admin/jobs/reconciliation-report - never written by a client. A report only ever compares
+    // and flags; it is never itself financial state, but it can reveal which sellers/payouts a mismatch
+    // was found on, so it gets the same admin-only read as every other admin-surfaced collection.
+    match /reconciliation_reports/{reportId} {
+      allow read: if isAdmin();
+      allow write: if false;
     }
 
     // ===== DISPUTES (server only; created by /api/orders/:id/dispute) =====
