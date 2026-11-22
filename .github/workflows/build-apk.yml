@@ -324,15 +324,28 @@ jobs:
             exit 1
           fi
 
-          if ! "$APKSIGNER" verify "$APK"; then
+          # The second real CI run got this far and then found APK_CERT empty: this release APK
+          # (minSdk 24) is signed with the modern, block-based APK Signature Scheme v2/v3, not the
+          # older JAR/v1 scheme - keytool's -jarfile reader only understands v1, so it silently
+          # finds nothing on a v2/v3-only APK. An AAB is never installed directly and has no v2/v3
+          # scheme at all; Gradle signs it with a plain JAR/v1 signature instead, which is exactly
+          # what -jarfile DOES read (confirmed: AAB_CERT came back correct on that run). So the two
+          # containers need two different readers for their one shared certificate: apksigner's own
+          # --print-certs for the APK (it understands whichever scheme(s) actually signed it), and
+          # keytool -jarfile for the AAB. Their digest text formats differ (apksigner: lowercase,
+          # no colons; keytool: uppercase, colon-separated), so both are normalized before comparing.
+          if ! APK_VERIFY_OUTPUT="$("$APKSIGNER" verify --print-certs "$APK" 2>&1)"; then
             echo "::error title=signing::apksigner could not verify the Release APK's signature"
+            echo "$APK_VERIFY_OUTPUT"
             exit 1
           fi
 
-          APK_CERT="$(keytool -printcert -jarfile "$APK" 2>/dev/null | awk -F': ' '/SHA256:/{print $2; exit}')"
-          AAB_CERT="$(keytool -printcert -jarfile "$AAB" 2>/dev/null | awk -F': ' '/SHA256:/{print $2; exit}')"
-          echo "APK signing cert (SHA-256): $APK_CERT"
-          echo "AAB signing cert (SHA-256): $AAB_CERT"
+          APK_CERT_RAW="$(echo "$APK_VERIFY_OUTPUT" | sed -n 's/^Signer #1 certificate SHA-256 digest: *//p' | head -1)"
+          AAB_CERT_RAW="$(keytool -printcert -jarfile "$AAB" 2>/dev/null | awk -F': ' '/SHA256:/{print $2; exit}')"
+          APK_CERT="$(echo "$APK_CERT_RAW" | tr -d ':' | tr 'A-F' 'a-f')"
+          AAB_CERT="$(echo "$AAB_CERT_RAW" | tr -d ':' | tr 'A-F' 'a-f')"
+          echo "APK signing cert (SHA-256, normalized): $APK_CERT"
+          echo "AAB signing cert (SHA-256, normalized): $AAB_CERT"
           if [ -z "$APK_CERT" ] || [ "$APK_CERT" != "$AAB_CERT" ]; then
             echo "::error title=signing-mismatch::APK and AAB are not signed by the same certificate (APK: $APK_CERT, AAB: $AAB_CERT)"
             exit 1
