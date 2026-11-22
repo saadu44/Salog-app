@@ -191,4 +191,44 @@ describe('buildReconciliationReport(): Paystack + internal-ledger reconciliation
       assert.strictEqual(report.ledgerBalanceMismatches.length, 0, JSON.stringify(report.ledgerBalanceMismatches));
     });
   });
+
+  describe('RECON-10 (C): a wallet with an OLD-shaped ledger entry (from before this audit - no amountKobo/direction) is reported separately, never as a false mismatch', () => {
+    let report;
+    before(async () => {
+      const db = makeMockFirestore({
+        'vendor_wallets/sellerLegacy': { availableBalance: 200 },   // 20000 kobo live - real, correct balance
+        // The OLD shape this audit found incomplete: no amountKobo, no direction (see
+        // walletLedgerEntry()'s own comment in index.js) - exactly what every pre-existing escrow/
+        // dispute-release entry looked like before this round.
+        'vendor_wallets/sellerLegacy/ledger/old1': { type: 'ESCROW_RELEASE', amountNgn: 200, orderId: 'oldOrder1', createdAt: 1 },
+      });
+      const mod = buildReconciliationModule(db, fakePaystack({}));
+      report = await mod.buildReconciliationReport(window);
+    });
+    it('RECON-10a: NOT reported as a ledger balance mismatch', () => {
+      assert.strictEqual(report.ledgerBalanceMismatches.some((m) => m.sellerId === 'sellerLegacy'), false, JSON.stringify(report.ledgerBalanceMismatches));
+    });
+    it('RECON-10b: reported instead as a legacy-ledger wallet, which does not count against summary.clean', () => {
+      assert.strictEqual(report.legacyLedgerWallets.some((m) => m.sellerId === 'sellerLegacy'), true, JSON.stringify(report.legacyLedgerWallets));
+      assert.strictEqual(report.summary.clean, true);
+      assert.strictEqual(report.summary.legacyLedgerWalletCount, 1);
+    });
+  });
+
+  describe('RECON-11 (C): a wallet with BOTH an old-shaped entry and new-shaped entries is still reported as legacy, not partially replayed', () => {
+    let report;
+    before(async () => {
+      const db = makeMockFirestore({
+        'vendor_wallets/sellerMixed': { availableBalance: 290 },   // 29000 kobo live (200 old + 90 new, correctly)
+        'vendor_wallets/sellerMixed/ledger/old1': { type: 'ESCROW_RELEASE', amountNgn: 200, orderId: 'oldOrder1', createdAt: 1 },
+        'vendor_wallets/sellerMixed/ledger/new1': { amountKobo: 900000, direction: 'CREDIT', sellerId: 'sellerMixed', createdAt: 2 },
+      });
+      const mod = buildReconciliationModule(db, fakePaystack({}));
+      report = await mod.buildReconciliationReport(window);
+    });
+    it('RECON-11: reported as legacy, not as a mismatch (replaying only the new entry would wrongly show a 20000-kobo gap)', () => {
+      assert.strictEqual(report.ledgerBalanceMismatches.some((m) => m.sellerId === 'sellerMixed'), false, JSON.stringify(report.ledgerBalanceMismatches));
+      assert.strictEqual(report.legacyLedgerWallets.some((m) => m.sellerId === 'sellerMixed'), true, JSON.stringify(report.legacyLedgerWallets));
+    });
+  });
 });

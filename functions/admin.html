@@ -362,8 +362,9 @@ async function viewHome(){
           try{
             const j=await call('/api/admin/jobs/reconciliation-report');
             const s=j.report.summary;
-            toast(s.clean?'Clean - no discrepancies found in the last 24h.':
-              ('Found: '+s.paystackUnreflectedCount+' unreflected payment(s), '+s.payoutMismatchCount+' payout mismatch(es), '+s.ledgerBalanceMismatchCount+' ledger mismatch(es). Saved as '+j.id+' (see reconciliation_reports in Firestore for full detail).'),
+            const legacyNote=s.legacyLedgerWalletCount?(' ('+s.legacyLedgerWalletCount+' wallet(s) have pre-ledger-audit entries and could not be ledger-checked.)'):'';
+            toast((s.clean?'Clean - no discrepancies found in the last 24h.':
+              ('Found: '+s.paystackUnreflectedCount+' unreflected payment(s), '+s.payoutMismatchCount+' payout mismatch(es), '+s.ledgerBalanceMismatchCount+' ledger mismatch(es). Saved as '+j.id+' (see reconciliation_reports in Firestore for full detail).'))+legacyNote,
               s.clean?'ok':'err');
           } catch(e){ toast('Failed: '+e.message,'err'); }
         }},'Run reconciliation report (24h)'))));

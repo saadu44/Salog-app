@@ -5032,6 +5032,7 @@ async function buildReconciliationReport({ fromMs, toMs }) {
     paystackUnreflected: [],      // (A)
     payoutMismatches: [],         // (B)
     ledgerBalanceMismatches: [],  // (C)
+    legacyLedgerWallets: [],      // (C) - has a pre-audit-shaped ledger entry; not verifiable by replay, never a mismatch
     errors: [],                   // any single lookup that itself failed (network, bad response) - never silently dropped
   };
 
@@ -5097,13 +5098,25 @@ async function buildReconciliationReport({ fromMs, toMs }) {
     try { ledgerSnap = await db.collection(`vendor_wallets/${sellerId}/ledger`).limit(1000).get(); }
     catch (e) { report.errors.push({ stage: 'list-ledger', sellerId, message: e.message }); continue; }
     if (ledgerSnap.docs.length === 0) continue;   // nothing ever ledgered for this wallet - nothing to replay
-    let replayed = 0;
+    // A seller active before this audit has ledger entries in the OLD shape it found incomplete
+    // ({type, amountNgn, orderId, createdAt} - no amountKobo, no direction: see walletLedgerEntry()'s
+    // own comment). Silently skipping those rows (as an earlier version of this function did) would
+    // replay only the NEW-shape entries and then wrongly report every such wallet as a balance
+    // mismatch, purely because its older history is missing from the replay, never because anything is
+    // actually wrong - a false alarm on what would otherwise be most existing sellers. Any wallet with
+    // even one legacy-shaped entry is reported separately instead, as genuinely not verifiable by a
+    // ledger replay alone, never folded into ledgerBalanceMismatches. A backfill migration (not yet
+    // built - see the final report) giving old entries the new fields would let these wallets be
+    // checked too.
+    let replayed = 0, hasLegacyEntry = false;
     for (const entryDoc of ledgerSnap.docs) {
       const row = entryDoc.data();
-      if (typeof row.amountKobo !== 'number') continue;
+      if (typeof row.amountKobo !== 'number' || (row.direction !== 'CREDIT' && row.direction !== 'DEBIT')) { hasLegacyEntry = true; continue; }
       replayed += row.direction === 'CREDIT' ? row.amountKobo : -row.amountKobo;
     }
-    if (replayed !== liveBalanceKobo) {
+    if (hasLegacyEntry) {
+      report.legacyLedgerWallets.push({ sellerId, liveBalanceKobo });
+    } else if (replayed !== liveBalanceKobo) {
       report.ledgerBalanceMismatches.push({ sellerId, liveBalanceKobo, replayedFromLedgerKobo: replayed, differenceKobo: liveBalanceKobo - replayed });
     }
   }
@@ -5112,6 +5125,7 @@ async function buildReconciliationReport({ fromMs, toMs }) {
     paystackUnreflectedCount: report.paystackUnreflected.length,
     payoutMismatchCount: report.payoutMismatches.length,
     ledgerBalanceMismatchCount: report.ledgerBalanceMismatches.length,
+    legacyLedgerWalletCount: report.legacyLedgerWallets.length,   // informational only - never counted against "clean"
     errorCount: report.errors.length,
     clean: report.paystackUnreflected.length === 0 && report.payoutMismatches.length === 0 && report.ledgerBalanceMismatches.length === 0,
   };
