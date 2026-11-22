@@ -15,6 +15,12 @@ jobs:
     steps:
       - name: Checkout Code
         uses: actions/checkout@v4
+        with:
+          # Full history, not the default shallow (depth-1) checkout: the permanent versionCode (see
+          # app/build.gradle.kts's gitCommitCount()) is the real commit count, which a shallow clone
+          # cannot give - it would see only the one fetched commit and silently produce an unstable,
+          # wrong version number on every run.
+          fetch-depth: 0
 
       - name: Set up JDK 21
         uses: actions/setup-java@v4
@@ -192,43 +198,63 @@ jobs:
           path: app/build/reports/tests/
           if-no-files-found: ignore
 
-      # A real Release APK needs its own permanent signing key (see app/build.gradle.kts's
-      # "release" signingConfig). Without one, this job used to fall back to a Debug build every
-      # single run - each with a BRAND NEW throwaway debug.keystore (see the "Generate Debug
-      # Keystore" step above) - so every build was signed by a different key. Android refuses to
-      # install an "update" unless it's signed by the SAME key as what's already on the phone, so
-      # that mismatch silently forced a full uninstall on every single update, wiping all of the
-      # app's local data each time. Once ANDROID_KEYSTORE_BASE64 is set as a repo secret (see the
-      # setup instructions sent alongside the keystore file), this decodes it to a real file and
-      # every future build reuses that one persistent key, so normal updates install in place.
-      - name: Decode release keystore (if configured)
+      # A separate, always-built Debug APK for quick manual sideloading/testing - kept clearly apart
+      # from the Release path below (different build type, different signing key, different artifact
+      # name) so a debug build is never mistaken for, or silently substituted as, a release.
+      - name: Build Debug APK
+        shell: bash
+        run: ./gradlew assembleDebug --no-daemon --stacktrace
+
+      - name: Upload Debug APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: salog-app-debug
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+
+      # A real Release APK needs its own permanent signing key (see app/build.gradle.kts's "release"
+      # signingConfig). This job used to fall back to a Debug build whenever that key's secrets weren't
+      # configured - each one signed by a BRAND NEW throwaway debug.keystore (see "Generate Debug
+      # Keystore" above), so every "release" was really signed by a different key every run. Android
+      # refuses to install an update unless it's signed by the SAME key already on the phone, so that
+      # mismatch silently forced a full uninstall on every single update, wiping all of the app's local
+      # data each time - and because the fallback APK still ended up in a build meant to produce a
+      # release, it was effectively a debug build standing in for one. This step now refuses outright:
+      # if the signing secrets aren't configured, the job fails here, loudly, instead of building
+      # anything and calling it a release.
+      - name: Verify release-signing secrets are configured
+        shell: bash
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          missing=()
+          [ -z "$ANDROID_KEYSTORE_BASE64" ] && missing+=("ANDROID_KEYSTORE_BASE64")
+          [ -z "$STORE_PASSWORD" ] && missing+=("ANDROID_STORE_PASSWORD")
+          [ -z "$KEY_PASSWORD" ] && missing+=("ANDROID_KEY_PASSWORD")
+          if [ ${#missing[@]} -gt 0 ]; then
+            echo "::error title=release-signing::Release signing secret(s) missing: ${missing[*]}. Refusing to build a Release APK/AAB without the project's real, permanent signing key - see the keystore setup instructions to configure these repo secrets under Settings -> Secrets and variables -> Actions."
+            exit 1
+          fi
+          echo "Release-signing secrets are present - proceeding with a real signed Release build."
+
+      - name: Decode release keystore
         shell: bash
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
         run: |
-          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
-            echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
-            echo "KEYSTORE_PATH=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
-          else
-            echo "ANDROID_KEYSTORE_BASE64 repo secret is not set yet -- will build Debug instead."
-          fi
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+          echo "KEYSTORE_PATH=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
 
-      - name: Build APK (Release when the signing secret is set, Debug otherwise)
+      - name: Build Release APK and AAB (signed)
         shell: bash
         env:
           STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           set -o pipefail
-          if [ -n "$KEYSTORE_PATH" ]; then
-            echo "Signing secret is configured -- building the real Release APK, plus an .aab (App Bundle) for Play Store."
-            ./gradlew assembleRelease bundleRelease --no-daemon --stacktrace 2>&1 | tee build.log
-            echo "APK_VARIANT=release" >> "$GITHUB_ENV"
-          else
-            echo "::warning title=signing::ANDROID_KEYSTORE_BASE64 repo secret is not set yet -- building a Debug APK instead. See the setup instructions to switch to a real, stably-signed Release build."
-            ./gradlew assembleDebug --no-daemon --stacktrace 2>&1 | tee build.log
-            echo "APK_VARIANT=debug" >> "$GITHUB_ENV"
-          fi
+          ./gradlew assembleRelease bundleRelease --no-daemon --stacktrace 2>&1 | tee build.log
 
       - name: Show compile errors as annotations
         if: failure()
@@ -257,18 +283,61 @@ jobs:
             echo "::error title=build-root-cause::${BODY}"
           fi
 
-      - name: Upload APK Artifact
+      # Confirms the two things a "Release" is actually supposed to guarantee, every run, not just
+      # when someone remembers to check by hand: (1) the APK really is com.salog.app at the versionCode
+      # Gradle computed (see build.gradle.kts's gitCommitCount()), and (2) the APK and the AAB are
+      # signed by the EXACT SAME certificate. Play Store rejects a second upload signed by a different
+      # key than the first, and a phone refuses to install an update signed by a different key than
+      # what's already installed (silently forcing an uninstall) - this catches either case here,
+      # before anything is uploaded, rather than discovering it at the Play Console or on a user's phone.
+      - name: Verify package name, versionCode, and that APK+AAB share one signing certificate
+        shell: bash
+        run: |
+          set -euo pipefail
+          BUILD_TOOLS="$(ls -1 "$ANDROID_SDK_ROOT/build-tools" | sort -V | tail -1)"
+          AAPT2="$ANDROID_SDK_ROOT/build-tools/$BUILD_TOOLS/aapt2"
+          APKSIGNER="$ANDROID_SDK_ROOT/build-tools/$BUILD_TOOLS/apksigner"
+          APK="$(ls app/build/outputs/apk/release/*.apk | head -1)"
+          AAB="$(ls app/build/outputs/bundle/release/*.aab | head -1)"
+          echo "APK: $APK"
+          echo "AAB: $AAB"
+
+          BADGING="$("$AAPT2" dump badging "$APK")"
+          PKG="$(echo "$BADGING" | grep "^package:" | sed -n "s/.*name='\([^']*\)'.*/\1/p")"
+          VCODE="$(echo "$BADGING" | grep "^package:" | sed -n "s/.*versionCode='\([^']*\)'.*/\1/p")"
+          echo "APK package: $PKG, versionCode: $VCODE"
+          if [ "$PKG" != "com.salog.app" ]; then
+            echo "::error title=package-name::Release APK package is '$PKG', expected 'com.salog.app'"
+            exit 1
+          fi
+          if [ -z "$VCODE" ] || [ "$VCODE" -le 0 ]; then
+            echo "::error title=version-code::Release APK versionCode is '$VCODE' - expected a positive, permanent build number"
+            exit 1
+          fi
+
+          if ! "$APKSIGNER" verify "$APK"; then
+            echo "::error title=signing::apksigner could not verify the Release APK's signature"
+            exit 1
+          fi
+
+          APK_CERT="$(keytool -printcert -jarfile "$APK" 2>/dev/null | awk -F': ' '/SHA256:/{print $2; exit}')"
+          AAB_CERT="$(keytool -printcert -jarfile "$AAB" 2>/dev/null | awk -F': ' '/SHA256:/{print $2; exit}')"
+          echo "APK signing cert (SHA-256): $APK_CERT"
+          echo "AAB signing cert (SHA-256): $AAB_CERT"
+          if [ -z "$APK_CERT" ] || [ "$APK_CERT" != "$AAB_CERT" ]; then
+            echo "::error title=signing-mismatch::APK and AAB are not signed by the same certificate (APK: $APK_CERT, AAB: $AAB_CERT)"
+            exit 1
+          fi
+          echo "Verified: package=com.salog.app, versionCode=$VCODE, APK and AAB share one signing certificate."
+
+      - name: Upload Release APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: salog-app-${{ env.APK_VARIANT }}
-          path: app/build/outputs/apk/${{ env.APK_VARIANT }}/*.apk
+          name: salog-app-release
+          path: app/build/outputs/apk/release/*.apk
           if-no-files-found: error
 
-      # Only produced alongside a real signed Release build (see above) - Play Store needs this
-      # .aab format specifically, not the .apk. There's no meaningful Debug equivalent, so this
-      # step is skipped entirely on the Debug fallback.
-      - name: Upload AAB Artifact (for Play Store)
-        if: ${{ env.APK_VARIANT == 'release' }}
+      - name: Upload Release AAB Artifact (for Play Store)
         uses: actions/upload-artifact@v4
         with:
           name: salog-app-release-aab

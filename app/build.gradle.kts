@@ -31,17 +31,50 @@ val fetchRobolectricJars by tasks.registering(Copy::class) {
   into(robolectricJarsDir)
 }
 
+// Permanent, account/repo-independent versionCode: the number of commits in this checkout's git
+// history. Unlike the GITHUB_RUN_NUMBER this replaces (which starts over at 1 the moment the project
+// moves to a new GitHub Actions run-number counter - exactly what happened when this project moved to
+// a new repository), the commit count travels WITH the git history itself, across any clone, account,
+// or repository, and can only ever go up. Requires a real, non-shallow git checkout - never falls back
+// to a guessed number, so a plain ZIP export (no .git folder) or a shallow CI checkout fails loudly
+// here instead of silently producing an unstable build number.
+fun gitCommitCount(): Int {
+  val gitDir = File(rootDir, ".git")
+  require(gitDir.exists()) {
+    "No .git directory found at $rootDir - a permanent versionCode is computed from real git commit " +
+      "history (git rev-list --count HEAD), never from a CI run number or a guessed fallback, so a " +
+      "plain ZIP export (no .git folder) cannot build a signed Release here. Clone the repository " +
+      "with git instead."
+  }
+  val proc = ProcessBuilder("git", "rev-list", "--count", "HEAD")
+    .directory(rootDir)
+    .redirectErrorStream(true)
+    .start()
+  val output = proc.inputStream.bufferedReader().readText().trim()
+  val exitCode = proc.waitFor()
+  val count = output.toIntOrNull()
+  require(exitCode == 0 && count != null) {
+    "Could not determine a permanent versionCode from git history (`git rev-list --count HEAD` " +
+      "exited $exitCode, output: '$output'). If this is a SHALLOW clone (e.g. actions/checkout without " +
+      "fetch-depth: 0), the commit count is incomplete and unstable - fetch full history instead of " +
+      "guessing a version."
+  }
+  return count
+}
+
+val permanentVersionCode = gitCommitCount()
+
 android {
   namespace = "com.example"
   compileSdk = 35
 
   defaultConfig {
-    applicationId = "com.aistudio.salog.pkjrqw"
+    applicationId = "com.salog.app"
     minSdk = 24
     targetSdk = 35
-    // Each CI build gets a higher number (GitHub run number), so "minimum version" checks can tell builds apart
-    versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
-    versionName = "1.0"
+    // Permanent, account/repo-independent build number - see gitCommitCount() above.
+    versionCode = permanentVersionCode
+    versionName = "1.0.$permanentVersionCode"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

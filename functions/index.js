@@ -3997,7 +3997,7 @@ app.use('/api', (req, res, next) => {
 // SHARE LINKS: a product or page shared outside the app (WhatsApp, SMS) opens a real web page
 // (so WhatsApp shows a photo and title) which then tries to open the Salog app straight to that item.
 // ---------------------------------------------------------------
-const APP_PACKAGE = 'com.aistudio.salog.pkjrqw';
+const APP_PACKAGE = 'com.salog.app';   // the Android app's permanent identity (see app/build.gradle.kts)
 const linksDocPath = 'app_settings/links';
 let linksCache = { at: 0, v: { playStoreUrl: '' } };
 async function getLinks(force = false) {
