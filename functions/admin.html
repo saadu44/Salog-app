@@ -342,6 +342,7 @@ function reconciliationReportMessage(report){
   if(trunc.length)parts.push('Truncated at the per-run cap (more may exist): '+trunc.join(', ')+'.');
   if(c.ledgerTruncatedWallets&&c.ledgerTruncatedWallets.length)parts.push(c.ledgerTruncatedWallets.length+' wallet(s) have over 1000 ledger entries - only the first 1000 were checked.');
   if(s.legacyLedgerWalletCount)parts.push(s.legacyLedgerWalletCount+' wallet(s) have pre-ledger-audit entries and could not be ledger-checked.');
+  if(s.noLedgerWalletCount)parts.push(s.noLedgerWalletCount+' wallet(s) have a non-zero balance with NO ledger entries at all - cannot be verified.');
   return{text:parts.join(' '),kind:'err'};
 }
 async function viewHome(){

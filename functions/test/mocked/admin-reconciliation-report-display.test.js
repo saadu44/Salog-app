@@ -82,4 +82,15 @@ describe('admin.html reconciliationReportMessage()', () => {
     assert.match(m.text, /1 payout mismatch/);
     assert.match(m.text, /2 ledger balance mismatch/);
   });
+
+  it('UI-6: wallets with a balance but no ledger at all are named, with kind "err"', () => {
+    const report = {
+      summary: { state: 'INCOMPLETE', clean: false, errorCount: 0, paystackUnreflectedCount: 0, payoutMismatchCount: 0, ledgerBalanceMismatchCount: 0, legacyLedgerWalletCount: 0, noLedgerWalletCount: 1 },
+      errors: [],
+      coverage: { transactions: { truncated: false }, payouts: { truncated: false }, wallets: { truncated: false }, ledgerTruncatedWallets: [] },
+    };
+    const m = reconciliationReportMessage(report);
+    assert.strictEqual(m.kind, 'err');
+    assert.match(m.text, /1 wallet\(s\) have a non-zero balance with NO ledger entries/);
+  });
 });

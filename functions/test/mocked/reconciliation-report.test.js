@@ -211,6 +211,11 @@ describe('buildReconciliationReport(): Paystack + internal-ledger reconciliation
     it('RECON-9: not flagged - nothing to replay is not treated as a mismatch', () => {
       assert.strictEqual(report.ledgerBalanceMismatches.length, 0, JSON.stringify(report.ledgerBalanceMismatches));
     });
+    it('RECON-9b: a genuinely untouched wallet (zero balance too) is not added to noLedgerWallets either, and the report stays CLEAN', () => {
+      assert.strictEqual(report.noLedgerWallets.length, 0, JSON.stringify(report.noLedgerWallets));
+      assert.strictEqual(report.summary.state, 'CLEAN');
+      assert.strictEqual(report.summary.clean, true);
+    });
   });
 
   describe('RECON-10 (C): a wallet with an OLD-shaped ledger entry (from before this audit - no amountKobo/direction) is reported separately, never as a false mismatch', () => {
@@ -362,6 +367,27 @@ describe('buildReconciliationReport(): Paystack + internal-ledger reconciliation
       assert.strictEqual(report.coverage.ledgerTruncatedWallets.includes('sellerBigLedger'), true, JSON.stringify(report.coverage));
       assert.strictEqual(report.ledgerBalanceMismatches.some((m) => m.sellerId === 'sellerBigLedger'), false, JSON.stringify(report.ledgerBalanceMismatches));
       assert.strictEqual(report.legacyLedgerWallets.some((m) => m.sellerId === 'sellerBigLedger'), false, JSON.stringify(report.legacyLedgerWallets));
+      assert.strictEqual(report.summary.state, 'INCOMPLETE');
+      assert.strictEqual(report.summary.clean, false);
+    });
+  });
+
+  describe('RECON-18 (C): a wallet with a NON-ZERO balance but NO ledger entries at all must never be silently treated as fine', () => {
+    let report;
+    before(async () => {
+      // 250,000 found separately by independent review: a wallet holding real money with an entirely
+      // empty ledger means either a write that bypassed every ledgered call site, or history old
+      // enough that even a legacy-shaped entry was never written - either way, exactly what check (C)
+      // exists to catch, never something to wave through as "nothing to replay".
+      const db = makeMockFirestore({ 'vendor_wallets/sellerNoLedger': { availableBalance: 250000 } });   // =N=250,000 = 25,000,000 kobo
+      const mod = buildReconciliationModule(db, fakePaystack({}));
+      report = await mod.buildReconciliationReport(window);
+    });
+    it('RECON-18: flagged as a no-ledger wallet, never fabricated as a mismatch against an invented history, and the report is INCOMPLETE, never CLEAN', () => {
+      assert.strictEqual(report.noLedgerWallets.some((m) => m.sellerId === 'sellerNoLedger' && m.liveBalanceKobo === 25000000), true, JSON.stringify(report.noLedgerWallets));
+      assert.strictEqual(report.ledgerBalanceMismatches.some((m) => m.sellerId === 'sellerNoLedger'), false, JSON.stringify(report.ledgerBalanceMismatches));
+      assert.strictEqual(report.legacyLedgerWallets.some((m) => m.sellerId === 'sellerNoLedger'), false, JSON.stringify(report.legacyLedgerWallets));
+      assert.strictEqual(report.summary.noLedgerWalletCount, 1);
       assert.strictEqual(report.summary.state, 'INCOMPLETE');
       assert.strictEqual(report.summary.clean, false);
     });

@@ -5025,6 +5025,20 @@ app.post('/api/admin/jobs/retry-refunds', adminLimit, adminAuth, adminAudit, asy
 // than the five real, now-ledgered call sites - a direct Firestore edit bypassing the API, or a future
 // regression that reintroduces an unlogged write.
 //
+// NOT covered by this report (explicitly out of scope - each would need its own implementation plan
+// and its own tests before being added, rather than growing this function ad hoc):
+// - Payment amount vs order amount reconciliation: does the amount Paystack actually collected match
+//   what the order itself was priced at, independent of whether the payment was merely "reflected" (A
+//   only checks that a matching, advanced checkout record exists, never that the amounts agree).
+// - Refund reconciliation: does a refund Paystack's own records show as paid out match a refund Salog
+//   believes it issued, the way (B) already does for payouts - refunds are a distinct Paystack call
+//   shape (see onRefund()/refundOneOrder()) and are not touched by this function at all.
+// - Escrow liability reconciliation: does the sum of every order currently held in escrow match
+//   whatever Salog's books claim is escrowed platform-wide - this report checks seller WALLETS (C),
+//   never escrow balances.
+// - Paystack's own account balance vs Salog's total financial liabilities (wallets + pending payouts +
+//   escrow combined): a platform-wide solvency check, not a per-record comparison like A/B/C above.
+//
 // summary.state - CLEAN / INCOMPLETE / MISMATCH / ERROR, in that precedence order (an ERROR outranks a
 // MISMATCH because a lookup that itself failed can make an unrelated "mismatch" found elsewhere
 // untrustworthy too; a confirmed MISMATCH outranks merely-INCOMPLETE coverage because it is a specific,
@@ -5042,9 +5056,11 @@ app.post('/api/admin/jobs/retry-refunds', adminLimit, adminAuth, adminAudit, asy
 // capped at N now fetches N+1 and, if all N+1 come back, treats the dataset as truncated and processes
 // only the first N (the cap on work done per run is unchanged - only the former blindness to overflow
 // is fixed); the Paystack transaction pager instead checks whether its LAST page (20) was itself still
-// full. ledgerTruncatedWallets is distinct from legacyLedgerWallets below: one wallet can be neither,
-// either, or both, and either one alone is enough to keep that wallet out of ledgerBalanceMismatches
-// (a comparison against a replay that is missing data, whether legacy or truncated, proves nothing).
+// full. A wallet can be unverifiable in three independent ways - legacyLedgerWallets (has old-shaped
+// entries), ledgerTruncatedWallets (has over 1000 entries), or noLedgerWallets (a non-zero balance with
+// NO ledger entries at all, below) - one wallet can be none, one, or more than one of these, and any one
+// alone is enough to keep it out of ledgerBalanceMismatches (a comparison against a replay that is
+// missing data, for whatever reason, proves nothing).
 async function buildReconciliationReport({ fromMs, toMs }) {
   const fromIso = new Date(fromMs).toISOString();
   const toIso = new Date(toMs).toISOString();
@@ -5054,6 +5070,7 @@ async function buildReconciliationReport({ fromMs, toMs }) {
     payoutMismatches: [],         // (B)
     ledgerBalanceMismatches: [],  // (C)
     legacyLedgerWallets: [],      // (C) - has a pre-audit-shaped ledger entry; not verifiable by replay, never a mismatch
+    noLedgerWallets: [],          // (C) - a NON-ZERO balance with no ledger entries at all; not verifiable, never a mismatch
     errors: [],                   // any single lookup that itself failed (network, bad response) - never silently dropped
     coverage: {                   // how much of each dataset was actually checked this run - see header comment above
       transactions: { pages: 0, count: 0, truncated: false },
@@ -5132,7 +5149,20 @@ async function buildReconciliationReport({ fromMs, toMs }) {
     let ledgerSnap;
     try { ledgerSnap = await db.collection(`vendor_wallets/${sellerId}/ledger`).limit(1001).get(); }
     catch (e) { report.errors.push({ stage: 'list-ledger', sellerId, message: e.message }); continue; }
-    if (ledgerSnap.docs.length === 0) continue;   // nothing ever ledgered for this wallet - nothing to replay
+    if (ledgerSnap.docs.length === 0) {
+      // Every real balance-changing call site writes a ledger entry (see walletLedgerEntry()'s own
+      // comment) - so a wallet with NOTHING in its ledger at all should only ever mean one thing: a
+      // genuinely new wallet that has never been touched, which also has a zero live balance. A
+      // NON-ZERO balance with no ledger trail at all is exactly what check (C) exists to catch - it
+      // means a write reached this wallet through something other than the five ledgered call sites
+      // (a direct Firestore edit, a regression, or history old enough that even a legacy-shaped entry
+      // was never written). Caught independently by review: the old code silently `continue`d here
+      // regardless of balance, so a wallet in this state contributed to none of the three arrays below
+      // and could still let the overall report claim CLEAN. Recorded as unverifiable instead - never
+      // assumed clean, and never a fabricated mismatch against an invented history.
+      if (liveBalanceKobo !== 0) report.noLedgerWallets.push({ sellerId, liveBalanceKobo });
+      continue;
+    }
     let ledgerDocs = ledgerSnap.docs, ledgerTruncated = false;
     if (ledgerDocs.length > 1000) { ledgerTruncated = true; report.coverage.ledgerTruncatedWallets.push(sellerId); ledgerDocs = ledgerDocs.slice(0, 1000); }
     // A seller active before this audit has ledger entries in the OLD shape it found incomplete
@@ -5167,7 +5197,7 @@ async function buildReconciliationReport({ fromMs, toMs }) {
   const anyMismatch = report.paystackUnreflected.length > 0 || report.payoutMismatches.length > 0 || report.ledgerBalanceMismatches.length > 0;
   const anyIncomplete = report.coverage.transactions.truncated || report.coverage.payouts.truncated ||
                          report.coverage.wallets.truncated || report.coverage.ledgerTruncatedWallets.length > 0 ||
-                         report.legacyLedgerWallets.length > 0;
+                         report.legacyLedgerWallets.length > 0 || report.noLedgerWallets.length > 0;
   const state = anyError ? 'ERROR' : anyMismatch ? 'MISMATCH' : anyIncomplete ? 'INCOMPLETE' : 'CLEAN';
 
   report.summary = {
@@ -5175,6 +5205,7 @@ async function buildReconciliationReport({ fromMs, toMs }) {
     payoutMismatchCount: report.payoutMismatches.length,
     ledgerBalanceMismatchCount: report.ledgerBalanceMismatches.length,
     legacyLedgerWalletCount: report.legacyLedgerWallets.length,
+    noLedgerWalletCount: report.noLedgerWallets.length,
     errorCount: report.errors.length,
     state,            // CLEAN / INCOMPLETE / MISMATCH / ERROR - see header comment for the precedence order
     clean: state === 'CLEAN',   // derived, kept only for callers that still check a plain boolean
