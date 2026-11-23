@@ -387,3 +387,100 @@ jobs:
           name: salog-app-release-aab
           path: app/build/outputs/bundle/release/*.aab
           if-no-files-found: error
+
+      # Prints a compact, human-readable summary of the dependency-graph JSON files that
+      # gradle/actions/setup-gradle (dependency-graph: generate-and-upload, set above) writes to
+      # $DEPENDENCY_GRAPH_REPORT_DIR - one real file per gradlew invocation in this job. The
+      # artifact ZIPs themselves can only be downloaded via GitHub's signed Azure Blob Storage
+      # URLs, which some environments cannot reach, so this gives a second, log-based way to read
+      # the same data. Finds the actual files Gradle wrote (no guessed/hardcoded path). Each file
+      # is validated as JSON before use; an unparseable file is named in a warning and skipped,
+      # never silently dropped or allowed to abort the other files. Classification matches
+      # "release" for the Release variant and "unittest" (one word, Gradle's own naming for
+      # test{Variant}UnitTest*Classpath configs) for real unit-test configs specifically - not a
+      # bare "test" substring, which would also wrongly catch testFixtures*, androidTest*, or
+      # testAnnotationProcessor*. A manifest matching both is labeled with both tags, not
+      # duplicated. Reads only these dependency-graph files and prints only package
+      # name/version/relationship/scope/PURL - no secrets, no environment dump, nothing else from
+      # the build.
+      - name: Print compact dependency report (Release + Unit Test graphs)
+        shell: bash
+        run: |
+          set -uo pipefail
+          REPORT_DIR="${DEPENDENCY_GRAPH_REPORT_DIR:-}"
+          if [ -z "$REPORT_DIR" ] || [ ! -d "$REPORT_DIR" ]; then
+            echo "::warning title=dependency-report::DEPENDENCY_GRAPH_REPORT_DIR is unset or not a directory - no dependency-graph files to read."
+            exit 0
+          fi
+          echo "Dependency graph report directory: $REPORT_DIR"
+          shopt -s nullglob
+          ALL_FILES=("$REPORT_DIR"/*.json)
+          echo "Found ${#ALL_FILES[@]} dependency-graph file(s)."
+          if [ ${#ALL_FILES[@]} -eq 0 ]; then
+            echo "::warning title=dependency-report::No .json files found in $REPORT_DIR"
+            exit 0
+          fi
+
+          # Validate each file as parseable JSON up front. A malformed file is named in a clear
+          # warning and excluded from both passes below; it never aborts the step.
+          VALID_FILES=()
+          for f in "${ALL_FILES[@]}"; do
+            if JQ_ERR=$(jq -e . "$f" 2>&1 >/dev/null); then
+              VALID_FILES+=("$f")
+            else
+              echo "::warning title=dependency-report::$(basename "$f") could not be parsed as JSON and was skipped (jq: ${JQ_ERR:-unknown parse error})."
+            fi
+          done
+          if [ ${#VALID_FILES[@]} -eq 0 ]; then
+            echo "::warning title=dependency-report::No valid JSON dependency-graph files remained after validation."
+            exit 0
+          fi
+
+          echo "::group::All manifests found, in all valid files (unfiltered - for verification)"
+          for f in "${VALID_FILES[@]}"; do
+            jq -r --arg file "$(basename "$f")" '
+              .manifests // {}
+              | to_entries[]
+              | "\($file)  key=\(.key)  name=\(.value.name // "n/a")  source=\(.value.file.source_location // "n/a")  (\((.value.resolved // {}) | length) resolved)"
+            ' "$f"
+          done
+          echo "::endgroup::"
+
+          FOUND_MATCH=0
+          for f in "${VALID_FILES[@]}"; do
+            FNAME="$(basename "$f")"
+            MANIFEST_KEYS=$(jq -r '.manifests // {} | keys[]' "$f")
+            [ -z "$MANIFEST_KEYS" ] && continue
+            while IFS= read -r mkey; do
+              [ -z "$mkey" ] && continue
+              IDENT=$(jq -r --arg mkey "$mkey" '
+                (.manifests[$mkey].name // "") + " " + (.manifests[$mkey].file.source_location // "") + " " + $mkey
+              ' "$f")
+              LABEL=""
+              echo "$IDENT" | grep -qiE "release" && LABEL="RELEASE"
+              if echo "$IDENT" | grep -qiE "unittest"; then
+                LABEL="${LABEL:+${LABEL}+}UNIT-TEST"
+              fi
+              [ -z "$LABEL" ] && continue
+              FOUND_MATCH=1
+              echo "::group::[$LABEL] $FNAME -> manifest: $mkey"
+              jq -r --arg mkey "$mkey" '
+                (.manifests[$mkey].resolved // {})
+                | to_entries[]
+                | (.value.package_url // "") as $purl
+                | [
+                    .key,
+                    (if ($purl | test("@[^?#]+")) then ($purl | capture("@(?<ver>[^?#]+)").ver) else "n/a" end),
+                    (.value.relationship // "n/a"),
+                    (.value.scope // "n/a"),
+                    $purl
+                  ]
+                | @tsv
+              ' "$f" | awk -F'\t' 'BEGIN{printf "  %-55s %-18s %-12s %-12s %s\n","PACKAGE","VERSION","RELATIONSHIP","SCOPE","PURL"} {printf "  %-55s %-18s %-12s %-12s %s\n",$1,$2,$3,$4,$5}'
+              echo "::endgroup::"
+            done <<< "$MANIFEST_KEYS"
+          done
+
+          if [ "$FOUND_MATCH" -eq 0 ]; then
+            echo "::warning title=dependency-report::No manifest matched RELEASE ('release') or UNIT-TEST ('unittest') patterns - see the 'All manifests found' group above for the real names, so the filter can be adjusted."
+          fi
