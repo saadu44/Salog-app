@@ -740,3 +740,51 @@ jobs:
             ./gradlew :app:buildEnvironment --console=plain
 
           exit 0
+
+      # Read-only follow-up: explicitly inspect com.google.protobuf:protobuf-javalite (not just
+      # protobuf-java) by its own exact coordinate, across the three configurations relevant to
+      # this check: debugRuntimeClasspath (the real app classpath), debugUnitTestRuntimeClasspath,
+      # and debugUnitTestCompileClasspath (the real unit-test classpaths, confirmed by the prior
+      # discovery step). Every earlier run in this investigation queried dependencyInsight using
+      # the coordinate "com.google.protobuf:protobuf-java" only; in every case where a result was
+      # found, Gradle reported it under the *different* module "com.google.protobuf:protobuf-javalite"
+      # instead (this project has not been seen to resolve a real protobuf-java module in any
+      # configuration checked so far - only protobuf-javalite, which conflicts with protobuf-java
+      # via a shared Gradle capability). Querying "protobuf-javalite" by its own coordinate
+      # directly - not done in any earlier step - is the one remaining way to confirm, rather than
+      # infer from the capability-based result, whether the existing
+      # force("com.google.protobuf:protobuf-java:3.25.5") rule has any real effect on the module
+      # that is actually used. Never edits build.gradle.kts, any dependency version, AGP, force
+      # rules, or any existing step. Gradle may update its normal local caches while running.
+      - name: Inspect com.google.protobuf:protobuf-javalite by its own coordinate (read-only, answers whether force() reaches it)
+        shell: bash
+        run: |
+          set -uo pipefail
+
+          # Same -e-safe pattern as the earlier diagnostic steps: the command is the condition of
+          # this `if`, so a non-zero exit cannot abort the step under the `-e` this job's shell
+          # inherits from GitHub Actions, and the real exit code is printed explicitly rather than
+          # swallowed into a generic message.
+          run_group() {
+            local title="$1"; shift
+            local status
+            echo "::group::$title"
+            if "$@"; then
+              status=0
+            else
+              status=$?
+            fi
+            if [ "$status" -eq 0 ]; then
+              echo "  Exit code: $status (success)"
+            else
+              echo "  Exit code: $status (FAILED - see Gradle output above)"
+            fi
+            echo "::endgroup::"
+          }
+
+          for cfg in debugRuntimeClasspath debugUnitTestRuntimeClasspath debugUnitTestCompileClasspath; do
+            run_group "dependencyInsight [protobuf-javalite, own coordinate] com.google.protobuf:protobuf-javalite in $cfg" \
+              ./gradlew :app:dependencyInsight --dependency com.google.protobuf:protobuf-javalite --configuration "$cfg" --console=plain
+          done
+
+          exit 0
