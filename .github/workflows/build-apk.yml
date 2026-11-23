@@ -788,3 +788,89 @@ jobs:
           done
 
           exit 0
+
+      # Read-only diagnostic, explicitly scoped: does the new buildscript{ configurations.classpath {
+      # resolutionStrategy { force(...) } } } block just added to build.gradle.kts (bcprov-jdk18on
+      # only) actually reach AGP's own buildscript/plugin classpath in THIS project, which resolves
+      # AGP exclusively through the plugins{} DSL (no buildscript{} block existed anywhere in this
+      # repo before this one diagnostic addition)? Three questions, each checked with real Gradle
+      # output rather than assumed:
+      #   1. Does root buildEnvironment now show bcprov-jdk18on as "(forced)" at 1.85, instead of
+      #      the already-confirmed, unforced 1.77-1.79 baseline for this branch/AGP version?
+      #   2. Is there a second, separate bcprov-jdk18on occurrence elsewhere in :app's own real
+      #      dependency graph that this one force() does not reach (the kind of per-module/test-
+      #      tooling classpath another project reported hitting even after this same fix)? Answered
+      #      by grepping an UNFILTERED, full ":app:dependencies" dump (every configuration Gradle
+      #      will print, not just the pre-filtered test+debug+(runtime|compile) candidates used in
+      #      the earlier discovery step) for every bouncycastle mention, so no configuration name
+      #      has to be guessed in advance.
+      #   3. What does bcpkix-jdk18on - deliberately NOT forced by this diagnostic - look like in
+      #      the same three real configurations, as an unchanged baseline for comparison?
+      # This step changes nothing in build.gradle.kts itself; it only reads and reports. Nothing
+      # here is merged to main or treated as a finished fix - it is strictly a measurement to
+      # inform a decision that has not been made yet.
+      - name: Diagnostic ONLY - does buildscript.configurations.classpath.force() reach bcprov-jdk18on (bcprov-only, not a fix)
+        shell: bash
+        run: |
+          set -uo pipefail
+
+          run_group() {
+            local title="$1"; shift
+            local status
+            echo "::group::$title"
+            if "$@"; then
+              status=0
+            else
+              status=$?
+            fi
+            if [ "$status" -eq 0 ]; then
+              echo "  Exit code: $status (success)"
+            else
+              echo "  Exit code: $status (FAILED - see Gradle output above)"
+            fi
+            echo "::endgroup::"
+          }
+
+          # Question 1: root buildscript/plugin classpath - does the new buildscript{} force
+          # block show up as "(forced)" against bcprov-jdk18on now?
+          run_group "buildEnvironment (root) - does bcprov-jdk18on show (forced) 1.85 now?" \
+            ./gradlew buildEnvironment --console=plain
+
+          # Sanity re-check: :app's own buildscript classpath was already confirmed empty
+          # ("No dependencies") before this diagnostic. Re-run to confirm that is still true -
+          # the new block was added to the ROOT build.gradle.kts only, not :app's.
+          run_group ":app:buildEnvironment - sanity re-check, should still be empty" \
+            ./gradlew :app:buildEnvironment --console=plain
+
+          # Question 3 (and bcprov again for direct side-by-side comparison in the same configs):
+          for cfg in debugRuntimeClasspath debugUnitTestRuntimeClasspath debugUnitTestCompileClasspath; do
+            run_group "dependencyInsight [bcpkix-jdk18on, unforced baseline] in $cfg" \
+              ./gradlew :app:dependencyInsight --dependency org.bouncycastle:bcpkix-jdk18on --configuration "$cfg" --console=plain
+            run_group "dependencyInsight [bcprov-jdk18on, for comparison] in $cfg" \
+              ./gradlew :app:dependencyInsight --dependency org.bouncycastle:bcprov-jdk18on --configuration "$cfg" --console=plain
+          done
+
+          # Question 2: unfiltered, full ":app:dependencies" dump across every configuration
+          # Gradle will print (already confirmed exit-0-safe on this exact project by the earlier
+          # discovery step), saved to a file and scanned with the same configuration-header regex
+          # already validated in that discovery step, so every bouncycastle mention gets attributed
+          # to the real configuration name it was found under - no name guessed in advance.
+          echo "::group:::app:dependencies (ALL configurations, unfiltered) -> every bouncycastle mention, by configuration"
+          if ./gradlew :app:dependencies --console=plain > /tmp/app_deps_full_bcprov_diag.txt 2>&1; then
+            dep_status=0
+          else
+            dep_status=$?
+          fi
+          echo "  gradlew exit code: $dep_status"
+          echo "  Total lines in full unfiltered dump: $(wc -l < /tmp/app_deps_full_bcprov_diag.txt)"
+          echo "  --- Every bouncycastle mention, with its enclosing configuration name ---"
+          awk '
+            /^[A-Za-z][A-Za-z0-9_.-]*( - .*)?$/ { header = $0 }
+            /[Bb]ouncycastle/ { print "  [" header "] " $0 }
+          ' /tmp/app_deps_full_bcprov_diag.txt || true
+          if ! grep -qi "bouncycastle" /tmp/app_deps_full_bcprov_diag.txt; then
+            echo "  (no line anywhere in the full unfiltered dump mentions bouncycastle)"
+          fi
+          echo "::endgroup::"
+
+          exit 0

@@ -10,6 +10,44 @@ plugins {
 }
 
 // ---------------------------------------------------------------
+// DIAGNOSTIC ONLY - NOT a confirmed fix, NOT to be merged to main as-is. Added 2026-11-23 to
+// answer one narrow, previously-unresolved question before deciding anything else:
+//
+// The allprojects{} force() block below has already been proven, by this project's own CI
+// (buildEnvironment, commit 3f03ca3), NOT to reach AGP's own buildscript/plugin classpath -
+// that is a separate Gradle resolution scope, and it is exactly where 61 open Dependabot
+// "maven" alerts trace back to (manifest_path: settings.gradle.kts), with bcprov-jdk18on
+// resolving there at 1.77-1.79 depending on AGP version, never at the 1.85 this project needs.
+//
+// buildscript{ configurations.classpath { resolutionStrategy { force(...) } } } is a different,
+// separate Gradle mechanism, confirmed (by real, merged pull requests on other Android projects)
+// to close identical Dependabot alerts elsewhere - but this project resolves AGP exclusively
+// through the modern plugins{} DSL above, with NO buildscript{} block anywhere else in this
+// repo, and Gradle's own community has given inconsistent, non-authoritative answers to whether
+// this mechanism reaches plugins{}-DSL-resolved dependencies at all. That question cannot be
+// settled by documentation alone - only by running this and reading Gradle's own output.
+//
+// This forces ONLY org.bouncycastle:bcprov-jdk18on, and ONLY to test the mechanism - not
+// bcpkix-jdk18on, not netty, not any other package the Dependabot audit also covers. The CI
+// step that follows checks: (1) whether buildEnvironment now reports this as "(forced) 1.85"
+// instead of the already-confirmed, unforced 1.77-1.79 baseline, and (2) whether a second,
+// separate bcprov-jdk18on occurrence remains elsewhere in :app's own real dependency graph (a
+// pattern another project reported hitting even after this same fix, in an internal test-
+// tooling classpath this project has not yet checked for).
+//
+// If the diagnostic confirms this reaches bcprov-jdk18on, extending it to the other affected
+// packages is a separate, later decision requiring its own authorization. If it does not, this
+// block should be removed, not expanded or reworked blindly.
+// ---------------------------------------------------------------
+buildscript {
+  configurations.classpath {
+    resolutionStrategy {
+      force("org.bouncycastle:bcprov-jdk18on:1.85")
+    }
+  }
+}
+
+// ---------------------------------------------------------------
 // DEPENDABOT SECURITY FIXES (Gradle side). None of these packages are declared anywhere in this
 // project's own files - every one of them is pulled in transitively, almost entirely through
 // Robolectric's test-only dependency tree (Robolectric simulates the whole Android framework on
