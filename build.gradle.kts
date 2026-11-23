@@ -10,6 +10,51 @@ plugins {
 }
 
 // ---------------------------------------------------------------
+// DEPENDABOT SECURITY FIXES (Gradle root buildscript/plugin classpath). The allprojects{} block
+// below already force-fixes org.bouncycastle:bcprov-jdk18on and bcpkix-jdk18on to 1.85 for this
+// project's own application/test dependency graph - but this project has had 10 bcprov-jdk18on
+// and 2 bcpkix-jdk18on Dependabot alerts open regardless, all attributed to manifest_path
+// "settings.gradle.kts". That manifest path is this project's OWN root buildscript/plugin
+// classpath - the dependencies used to resolve the Android Gradle Plugin itself and its own
+// internal tooling, not anything the allprojects{} block's configurations.all{} can reach, since
+// that only governs application/subproject configurations. This project's own CI confirmed the
+// gap directly: with only the allprojects{} block in place, root buildEnvironment still showed
+// bcprov-jdk18on resolving unforced at 1.77-1.79 in this classpath (commit 3f03ca3).
+//
+// This separate buildscript { configurations.classpath { resolutionStrategy { force(...) } } }
+// block reaches that other scope instead - confirmed by two real CI runs on this project, not
+// assumed from documentation or another project's experience:
+//   - Run 45264492553 (bcprov-jdk18on alone): root buildEnvironment showed bcprov-jdk18on move
+//     from unforced 1.79 to forced 1.85; no second, unforced bcprov occurrence anywhere in
+//     :app's own full, unfiltered dependency graph; full build+unit-test+APK/AAB build+signing
+//     cycle still succeeded.
+//   - Run 45279921093 (all three modules together, same as below): root buildEnvironment showed
+//     bcprov-jdk18on, bcpkix-jdk18on AND bcutil-jdk18on all resolving to 1.85; the real
+//     bcpkix-jdk18on:1.85 and bcutil-jdk18on:1.85 artifacts' own published POM metadata each
+//     declare the next module in the chain at a matching 1.85 version (Bouncy Castle ships these
+//     three "-jdk18on" modules as version-coupled siblings - forcing bcprov alone while leaving
+//     bcpkix/bcutil on an older version is a combination Bouncy Castle itself never ships or
+//     tests); no bouncycastle line anywhere in :app's own full, unfiltered dependency graph
+//     resolved to anything other than 1.85; and the full build+unit-test+APK/AAB build+signing
+//     cycle again succeeded.
+//
+// bcutil-jdk18on itself currently carries no Dependabot alert of its own (unexplained - possibly
+// GitHub's advisory database has no published CVE naming this specific module), but it is forced
+// here alongside bcprov/bcpkix anyway, for the version-coupling reason above.
+// ---------------------------------------------------------------
+buildscript {
+  configurations.classpath {
+    resolutionStrategy {
+      force(
+        "org.bouncycastle:bcprov-jdk18on:1.85",
+        "org.bouncycastle:bcpkix-jdk18on:1.85",
+        "org.bouncycastle:bcutil-jdk18on:1.85",
+      )
+    }
+  }
+}
+
+// ---------------------------------------------------------------
 // DEPENDABOT SECURITY FIXES (Gradle side). None of these packages are declared anywhere in this
 // project's own files - every one of them is pulled in transitively, almost entirely through
 // Robolectric's test-only dependency tree (Robolectric simulates the whole Android framework on
