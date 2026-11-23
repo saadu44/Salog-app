@@ -590,3 +590,153 @@ jobs:
           done
 
           exit 0
+
+      # Read-only follow-up diagnostic: the previous step's configuration name
+      # "testDebugUnitTestRuntimeClasspath" does not exist in this project (confirmed in run
+      # 45188603828 - all 15 failures there had this exact, single cause: "configuration ...
+      # not found in configuration container for project ':app'"). This step makes NO
+      # assumption about the correct name. It first enumerates every real configuration Gradle
+      # reports for :app from an unfiltered `:app:dependencies` run (which lists every
+      # configuration's header whether or not it has dependencies), prints that full list, then
+      # narrows it to names that look test+debug+runtime/compile related, and finally re-runs
+      # :app:dependencies and :app:dependencyInsight (for the same 14 tracked coordinates as the
+      # previous step) against EVERY name that actually matched - not a hardcoded guess. Also
+      # runs :app:buildEnvironment (the :app module's own buildscript classpath, if it has one
+      # of its own, separate from the root project's) so it can be compared against the root
+      # buildEnvironment already captured in the previous step's log, without re-running that
+      # root-level command again. Like the root-level buildEnvironment, this shows what that
+      # classpath actually resolves to, but it is not a complete guarantee of visibility into
+      # every plugin-resolution path under the plugins{} DSL. Never edits build.gradle.kts, any
+      # dependency version, AGP, force rules, or any other file. Gradle may update its normal
+      # local caches while running.
+      # The unfiltered :app:dependencies dump used for discovery is NOT echoed in full - it can
+      # be extremely large across every configuration - only the extracted configuration-name
+      # headers and the subsequent targeted re-runs are printed.
+      - name: Discover the real :app unit-test configuration name and re-run diagnostics against it (read-only)
+        shell: bash
+        run: |
+          set -uo pipefail
+
+          # Runs one command in its own log group and prints its REAL exit code explicitly
+          # (not just a generic "something failed" message), so success and failure are both
+          # visible at a glance without having to search the Gradle output text for
+          # "BUILD SUCCESSFUL"/"BUILD FAILED". The command is the condition of this `if` so a
+          # non-zero exit cannot abort the step under the `-e` this job's shell inherits from
+          # GitHub Actions; the function itself always returns 0, so one failing call never
+          # stops the rest of this diagnostic from running.
+          run_group() {
+            local title="$1"; shift
+            local status
+            echo "::group::$title"
+            if "$@"; then
+              status=0
+            else
+              status=$?
+            fi
+            if [ "$status" -eq 0 ]; then
+              echo "  Exit code: $status (success)"
+            else
+              echo "  Exit code: $status (FAILED - see Gradle output above)"
+            fi
+            echo "::endgroup::"
+          }
+
+          DISCOVERY_FILE="${RUNNER_TEMP:-/tmp}/app_dependencies_unfiltered.txt"
+          NAMES_FILE="${RUNNER_TEMP:-/tmp}/app_config_names.txt"
+          CANDIDATES_FILE="${RUNNER_TEMP:-/tmp}/test_config_candidates.txt"
+
+          echo "::group:::app:dependencies (unfiltered - all configurations, used only to discover real names)"
+          if ./gradlew :app:dependencies --console=plain > "$DISCOVERY_FILE" 2>&1; then
+            echo "  Discovery exit code: 0 (success)"
+          else
+            status=$?
+            echo "  Discovery exit code: $status (FAILED - see captured output below; this diagnostic continues regardless)"
+          fi
+          echo "  (full output saved to a runner temp file and NOT echoed here - it can be very large across every configuration; only the extracted configuration names are shown below)"
+          echo "::endgroup::"
+
+          # A configuration header line, as Gradle's `dependencies` report prints it, has no
+          # leading whitespace and is an identifier (starting with a letter, as every real
+          # Gradle/Java identifier does) optionally followed by " - <description>". The
+          # character class is deliberately wide (letters, digits, underscore, hyphen, dot)
+          # to cover any realistic configuration name, not just the plain camelCase AGP uses -
+          # but it is still a pattern match, not a guarantee, so this is labeled "candidates
+          # found by pattern match", never "complete enumeration". Requiring the first
+          # character to be a letter was added after testing this against the horizontal rule
+          # line ("---...---") Gradle prints around "Project ':app'" - without that, the rule
+          # line itself was wrongly picked up as a candidate, since hyphens are allowed
+          # elsewhere in the name.
+          #
+          # Deliberately NOT filtered by any list of known non-configuration words (such as
+          # "BUILD", "Daemon", "Resolving", etc.): a blacklist like that would silently drop a
+          # line from the candidates below AND, since it only applies after the pattern above
+          # already matched, that same line would still pass the pattern and so would NOT
+          # show up in the "did not match" group below either - a real configuration name that
+          # happened to start with a blacklisted word could be lost with no visible trace. The
+          # pattern above is already strict enough in practice (tested against this project's
+          # actual Gradle banner/status lines - e.g. "Daemon JVM: ...", "BUILD SUCCESSFUL in
+          # 3s", "Resolving dependency graph plugin ..." all fail it on their own, because they
+          # have extra space-separated words with no " - " separator) that noise which does get
+          # through (observed in practice: a bare word like "done", from this job's own script
+          # source being echoed) is obviously not a real configuration name to anyone reading
+          # the list, so no blacklist is needed. The second group below prints every remaining
+          # non-indented, non-blank line that still did NOT match the pattern, specifically so
+          # a real configuration name hiding in unexpected formatting would still be visible
+          # for manual review, instead of silently dropped.
+          echo "::group:::app configuration-name CANDIDATES found by pattern match (not asserted complete - see the next group for what did not match; includes occasional obvious non-matches such as script-echo artifacts - nothing is pre-filtered out)"
+          { grep -E '^[A-Za-z][A-Za-z0-9_.-]*( - .*)?$' "$DISCOVERY_FILE" \
+              | sed -E 's/ - .*$//' \
+              | sort -u \
+              | tee "$NAMES_FILE"; } || echo "  (no configuration-name lines matched this extraction pattern - see the raw file noted above)"
+          echo "::endgroup::"
+
+          echo "::group::Non-indented, non-blank lines that did NOT match the pattern above (manual check: if a real configuration name appears here, the candidates above are incomplete)"
+          { grep -vE '^[[:space:]]' "$DISCOVERY_FILE" \
+              | grep -vE '^[A-Za-z][A-Za-z0-9_.-]*( - .*)?$' \
+              | grep -v '^$' \
+              | sort -u; } || echo "  (none - every non-indented, non-blank line matched the candidate pattern above)"
+          echo "::endgroup::"
+
+          echo "::group::Configuration-name candidates matching test+debug+(runtime|compile) (still only candidates - each is verified for real below by actually running Gradle against it, nothing is assumed)"
+          { grep -iE 'test.*debug.*(runtime|compile)|debug.*test.*(runtime|compile)' "$NAMES_FILE" | tee "$CANDIDATES_FILE"; } || echo "  (no candidate names matched this pattern - see the full enumeration above)"
+          CANDIDATE_COUNT=0
+          [ -f "$CANDIDATES_FILE" ] && CANDIDATE_COUNT=$(wc -l < "$CANDIDATES_FILE")
+          echo "  ($CANDIDATE_COUNT candidate name(s) found)"
+          echo "::endgroup::"
+
+          declare -A PACKAGES=(
+            ["netty-handler"]="io.netty:netty-handler"
+            ["netty-codec-http"]="io.netty:netty-codec-http"
+            ["netty-codec-http2"]="io.netty:netty-codec-http2"
+            ["netty-codec"]="io.netty:netty-codec"
+            ["netty-common"]="io.netty:netty-common"
+            ["netty-handler-proxy"]="io.netty:netty-handler-proxy"
+            ["bcprov"]="org.bouncycastle:bcprov-jdk18on"
+            ["bcpkix"]="org.bouncycastle:bcpkix-jdk18on"
+            ["protobuf"]="com.google.protobuf:protobuf-java"
+            ["jdom2"]="org.jdom:jdom2"
+            ["commons-io"]="commons-io:commons-io"
+            ["commons-compress"]="org.apache.commons:commons-compress"
+            ["jose4j"]="org.bitbucket.b_c:jose4j"
+            ["guava"]="com.google.guava:guava"
+          )
+
+          if [ ! -s "$CANDIDATES_FILE" ]; then
+            echo "::warning title=config-discovery::No configuration name matched the test+debug+(runtime|compile) pattern. See the full enumeration above and treat this as unresolved - nothing further was run against a test configuration this time."
+          else
+            while IFS= read -r cfg; do
+              [ -z "$cfg" ] && continue
+              run_group ":app:dependencies --configuration $cfg (candidate configuration being tested)" \
+                ./gradlew :app:dependencies --configuration "$cfg" --console=plain
+              for label in "${!PACKAGES[@]}"; do
+                coord="${PACKAGES[$label]}"
+                run_group "dependencyInsight [$label] $coord in $cfg (candidate configuration being tested)" \
+                  ./gradlew :app:dependencyInsight --dependency "$coord" --configuration "$cfg" --console=plain
+              done
+            done < "$CANDIDATES_FILE"
+          fi
+
+          run_group ":app:buildEnvironment (the :app module's OWN buildscript classpath, if any - to compare against the root project's buildEnvironment already captured in the previous step's log)" \
+            ./gradlew :app:buildEnvironment --console=plain
+
+          exit 0
