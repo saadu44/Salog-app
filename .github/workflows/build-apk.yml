@@ -513,3 +513,80 @@ jobs:
               echo "::endgroup::"
             done <<< "$MANIFEST_KEYS"
           done
+
+      # Read-only diagnostic: shows the REAL resolved dependency tree via Gradle's own
+      # `dependencies` / `dependencyInsight` / `buildEnvironment` tasks, which report state
+      # AFTER allprojects{}.configurations.all.resolutionStrategy (force()/eachDependency) has
+      # been applied - unlike the GitHub dependency-graph JSON printed above, whose relationship
+      # to resolutionStrategy is exactly what this step exists to check. This diagnostic does
+      # not modify project source files, build configuration, or dependency versions. Gradle
+      # may update its normal local caches while running. Covers the app's three named
+      # classpaths (unit-test runtime, debug runtime, debug compile), then runs a focused
+      # dependencyInsight trace for each of 14 package coordinates covered by the
+      # force()/eachDependency block - Netty is checked across all 6 of its modules named in
+      # the Dependabot alerts, not one representative module, since each Netty module can
+      # resolve to a different version independently - across each of those three app
+      # configurations, so the exact point where each version is selected, and whether a
+      # forced version actually wins, is visible directly in the log. Also runs
+      # buildEnvironment on the root project to inspect the buildscript/plugin classpath - this
+      # shows what that classpath actually resolves to, but it is not a complete guarantee of
+      # visibility into every plugin-resolution path under the plugins{} DSL; if its output
+      # does not surface the specific plugin dependencies we are checking for, a different,
+      # more targeted method will be needed and is not covered by this step.
+      - name: Gradle-native dependency diagnostic (dependencies, dependencyInsight, buildEnvironment)
+        shell: bash
+        run: |
+          set -uo pipefail
+
+          # Wraps one Gradle invocation in a log group and never lets it fail the step: this
+          # diagnostic is purely informational, so one configuration/dependency genuinely not
+          # existing somewhere is expected and must not abort the rest of the report.
+          run_group() {
+            local title="$1"; shift
+            echo "::group::$title"
+            "$@" || echo "  (command exited non-zero - see Gradle output above; this diagnostic continues regardless)"
+            echo "::endgroup::"
+          }
+
+          run_group ":app:dependencies --configuration testDebugUnitTestRuntimeClasspath" \
+            ./gradlew :app:dependencies --configuration testDebugUnitTestRuntimeClasspath --console=plain
+          run_group ":app:dependencies --configuration debugRuntimeClasspath" \
+            ./gradlew :app:dependencies --configuration debugRuntimeClasspath --console=plain
+          run_group ":app:dependencies --configuration debugCompileClasspath" \
+            ./gradlew :app:dependencies --configuration debugCompileClasspath --console=plain
+          run_group "buildEnvironment (root project - buildscript/plugin classpath)" \
+            ./gradlew buildEnvironment --console=plain
+
+          # dependencyInsight for each of the 14 package coordinates covered by the
+          # force()/eachDependency block - Netty checked across all 6 of its modules named in
+          # the Dependabot alerts (not just one representative module, since each Netty module
+          # can resolve independently), plus the other 8 single-module package families -
+          # across each of the three app configurations above. Shows exactly which requested
+          # version(s) compete for each coordinate, and whether a forced version actually wins.
+          declare -A PACKAGES=(
+            ["netty-handler"]="io.netty:netty-handler"
+            ["netty-codec-http"]="io.netty:netty-codec-http"
+            ["netty-codec-http2"]="io.netty:netty-codec-http2"
+            ["netty-codec"]="io.netty:netty-codec"
+            ["netty-common"]="io.netty:netty-common"
+            ["netty-handler-proxy"]="io.netty:netty-handler-proxy"
+            ["bcprov"]="org.bouncycastle:bcprov-jdk18on"
+            ["bcpkix"]="org.bouncycastle:bcpkix-jdk18on"
+            ["protobuf"]="com.google.protobuf:protobuf-java"
+            ["jdom2"]="org.jdom:jdom2"
+            ["commons-io"]="commons-io:commons-io"
+            ["commons-compress"]="org.apache.commons:commons-compress"
+            ["jose4j"]="org.bitbucket.b_c:jose4j"
+            ["guava"]="com.google.guava:guava"
+          )
+          CONFIGS=("testDebugUnitTestRuntimeClasspath" "debugRuntimeClasspath" "debugCompileClasspath")
+
+          for label in "${!PACKAGES[@]}"; do
+            coord="${PACKAGES[$label]}"
+            for cfg in "${CONFIGS[@]}"; do
+              run_group "dependencyInsight [$label] $coord in $cfg" \
+                ./gradlew :app:dependencyInsight --dependency "$coord" --configuration "$cfg" --console=plain
+            done
+          done
+
+          exit 0
