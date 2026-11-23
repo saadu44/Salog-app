@@ -789,27 +789,25 @@ jobs:
 
           exit 0
 
-      # Read-only diagnostic, explicitly scoped: does the new buildscript{ configurations.classpath {
-      # resolutionStrategy { force(...) } } } block just added to build.gradle.kts (bcprov-jdk18on
-      # only) actually reach AGP's own buildscript/plugin classpath in THIS project, which resolves
-      # AGP exclusively through the plugins{} DSL (no buildscript{} block existed anywhere in this
-      # repo before this one diagnostic addition)? Three questions, each checked with real Gradle
-      # output rather than assumed:
-      #   1. Does root buildEnvironment now show bcprov-jdk18on as "(forced)" at 1.85, instead of
-      #      the already-confirmed, unforced 1.77-1.79 baseline for this branch/AGP version?
-      #   2. Is there a second, separate bcprov-jdk18on occurrence elsewhere in :app's own real
-      #      dependency graph that this one force() does not reach (the kind of per-module/test-
-      #      tooling classpath another project reported hitting even after this same fix)? Answered
-      #      by grepping an UNFILTERED, full ":app:dependencies" dump (every configuration Gradle
-      #      will print, not just the pre-filtered test+debug+(runtime|compile) candidates used in
-      #      the earlier discovery step) for every bouncycastle mention, so no configuration name
-      #      has to be guessed in advance.
-      #   3. What does bcpkix-jdk18on - deliberately NOT forced by this diagnostic - look like in
-      #      the same three real configurations, as an unchanged baseline for comparison?
+      # Read-only diagnostic, STAGE 2: stage 1 (bcprov-jdk18on alone, commit 8d70a4f, run
+      # 45264492553) already confirmed the buildscript{ configurations.classpath {
+      # resolutionStrategy { force(...) } } } mechanism reaches AGP's own buildscript/plugin
+      # classpath in this project, with no second unforced bcprov occurrence anywhere in :app's
+      # own dependency graph, and a full build+test+sign cycle still succeeded. This stage checks
+      # the same things for all three Bouncy Castle "-jdk18on" modules now forced together:
+      #   1. Does root buildEnvironment now show bcprov-jdk18on, bcpkix-jdk18on, AND
+      #      bcutil-jdk18on all moved to 1.85 - not bcprov alone this time?
+      #   2. Is there any OLD (pre-1.85) Bouncy Castle version anywhere in :app's own real
+      #      dependency graph? Answered by grepping an UNFILTERED, full ":app:dependencies" dump
+      #      (every configuration Gradle will print, not a pre-filtered list) for every
+      #      bouncycastle mention, so no configuration name has to be guessed in advance.
+      #   3. What do all three modules look like via dependencyInsight in the three real
+      #      configurations already used throughout this investigation, now that bcpkix/bcutil
+      #      are forced too (not left as an "unforced baseline" the way stage 1 checked them)?
       # This step changes nothing in build.gradle.kts itself; it only reads and reports. Nothing
       # here is merged to main or treated as a finished fix - it is strictly a measurement to
       # inform a decision that has not been made yet.
-      - name: Diagnostic ONLY - does buildscript.configurations.classpath.force() reach bcprov-jdk18on (bcprov-only, not a fix)
+      - name: Diagnostic STAGE 2 - does forcing all three Bouncy Castle -jdk18on modules together reach AGP's classpath cleanly
         shell: bash
         run: |
           set -uo pipefail
@@ -831,46 +829,62 @@ jobs:
             echo "::endgroup::"
           }
 
-          # Question 1: root buildscript/plugin classpath - does the new buildscript{} force
-          # block show up as "(forced)" against bcprov-jdk18on now?
-          run_group "buildEnvironment (root) - does bcprov-jdk18on show (forced) 1.85 now?" \
-            ./gradlew buildEnvironment --console=plain
+          # Question 1: root buildscript/plugin classpath - print the full tree, then extract
+          # every Bouncy Castle line specifically so the three modules' resolved versions are
+          # easy to verify without reading the whole tree by eye.
+          echo "::group::buildEnvironment (root) - do bcprov/bcpkix/bcutil all show 1.85 now?"
+          if ./gradlew buildEnvironment --console=plain > /tmp/root_build_env_stage2.txt 2>&1; then
+            root_status=0
+          else
+            root_status=$?
+          fi
+          cat /tmp/root_build_env_stage2.txt
+          echo "  gradlew exit code: $root_status"
+          echo "  --- Every bouncycastle line in the root buildscript/plugin classpath tree ---"
+          grep -i "bouncycastle" /tmp/root_build_env_stage2.txt || echo "  (no bouncycastle line found - unexpected, investigate)"
+          echo "::endgroup::"
 
           # Sanity re-check: :app's own buildscript classpath was already confirmed empty
-          # ("No dependencies") before this diagnostic. Re-run to confirm that is still true -
-          # the new block was added to the ROOT build.gradle.kts only, not :app's.
+          # ("No dependencies") before stage 1. Re-run to confirm that is still true - this
+          # block was added to the ROOT build.gradle.kts only, not :app's.
           run_group ":app:buildEnvironment - sanity re-check, should still be empty" \
             ./gradlew :app:buildEnvironment --console=plain
 
-          # Question 3 (and bcprov again for direct side-by-side comparison in the same configs):
+          # Question 3: all three modules, now all forced, in the three real configurations used
+          # throughout this investigation.
           for cfg in debugRuntimeClasspath debugUnitTestRuntimeClasspath debugUnitTestCompileClasspath; do
-            run_group "dependencyInsight [bcpkix-jdk18on, unforced baseline] in $cfg" \
-              ./gradlew :app:dependencyInsight --dependency org.bouncycastle:bcpkix-jdk18on --configuration "$cfg" --console=plain
-            run_group "dependencyInsight [bcprov-jdk18on, for comparison] in $cfg" \
+            run_group "dependencyInsight [bcprov-jdk18on, now forced stage 2] in $cfg" \
               ./gradlew :app:dependencyInsight --dependency org.bouncycastle:bcprov-jdk18on --configuration "$cfg" --console=plain
+            run_group "dependencyInsight [bcpkix-jdk18on, now forced stage 2] in $cfg" \
+              ./gradlew :app:dependencyInsight --dependency org.bouncycastle:bcpkix-jdk18on --configuration "$cfg" --console=plain
+            run_group "dependencyInsight [bcutil-jdk18on, now forced stage 2] in $cfg" \
+              ./gradlew :app:dependencyInsight --dependency org.bouncycastle:bcutil-jdk18on --configuration "$cfg" --console=plain
           done
 
           # Question 2: unfiltered, full ":app:dependencies" dump across every configuration
           # Gradle will print (already confirmed exit-0-safe on this exact project by the earlier
           # discovery step), saved to a file and scanned with the same configuration-header regex
-          # already validated in that discovery step, so every bouncycastle mention gets attributed
-          # to the real configuration name it was found under - no name guessed in advance.
+          # already validated in that discovery step, so every bouncycastle mention (any of the
+          # three modules) gets attributed to the real configuration name it was found under -
+          # no name guessed in advance, and any OLD (pre-1.85) version would show up here too.
           echo "::group:::app:dependencies (ALL configurations, unfiltered) -> every bouncycastle mention, by configuration"
-          if ./gradlew :app:dependencies --console=plain > /tmp/app_deps_full_bcprov_diag.txt 2>&1; then
+          if ./gradlew :app:dependencies --console=plain > /tmp/app_deps_full_bc_stage2.txt 2>&1; then
             dep_status=0
           else
             dep_status=$?
           fi
           echo "  gradlew exit code: $dep_status"
-          echo "  Total lines in full unfiltered dump: $(wc -l < /tmp/app_deps_full_bcprov_diag.txt)"
+          echo "  Total lines in full unfiltered dump: $(wc -l < /tmp/app_deps_full_bc_stage2.txt)"
           echo "  --- Every bouncycastle mention, with its enclosing configuration name ---"
           awk '
             /^[A-Za-z][A-Za-z0-9_.-]*( - .*)?$/ { header = $0 }
             /[Bb]ouncycastle/ { print "  [" header "] " $0 }
-          ' /tmp/app_deps_full_bcprov_diag.txt || true
-          if ! grep -qi "bouncycastle" /tmp/app_deps_full_bcprov_diag.txt; then
+          ' /tmp/app_deps_full_bc_stage2.txt || true
+          if ! grep -qi "bouncycastle" /tmp/app_deps_full_bc_stage2.txt; then
             echo "  (no line anywhere in the full unfiltered dump mentions bouncycastle)"
           fi
+          echo "  --- Any line mentioning bouncycastle at a version OTHER than 1.85 (should be none) ---"
+          grep -i "bouncycastle" /tmp/app_deps_full_bc_stage2.txt | grep -v "1\.85" || echo "  (none - every bouncycastle line resolves to 1.85)"
           echo "::endgroup::"
 
           exit 0

@@ -10,39 +10,39 @@ plugins {
 }
 
 // ---------------------------------------------------------------
-// DIAGNOSTIC ONLY - NOT a confirmed fix, NOT to be merged to main as-is. Added 2026-11-23 to
-// answer one narrow, previously-unresolved question before deciding anything else:
+// DIAGNOSTIC, STAGE 2 - NOT yet a confirmed, final fix; NOT to be merged to main as-is.
+// Added 2026-11-23. Stage 1 (bcprov-jdk18on alone, commit 8d70a4f) already confirmed, by this
+// project's own CI (root buildEnvironment, run 45264492553): this buildscript{} mechanism DOES
+// reach AGP's own buildscript/plugin classpath in this project - a separate Gradle resolution
+// scope the allprojects{} force() block below is already proven NOT to reach (buildEnvironment,
+// commit 3f03ca3) - even though this project resolves AGP exclusively through the modern
+// plugins{} DSL above, with no other buildscript{} block anywhere in this repo. That stage-1 run
+// also confirmed: no second, unforced bcprov-jdk18on occurrence anywhere in :app's own full,
+// unfiltered dependency graph, and a full build+test+sign cycle still succeeded with bcprov at
+// 1.85 while bcpkix/bcutil stayed at 1.79.
 //
-// The allprojects{} force() block below has already been proven, by this project's own CI
-// (buildEnvironment, commit 3f03ca3), NOT to reach AGP's own buildscript/plugin classpath -
-// that is a separate Gradle resolution scope, and it is exactly where 61 open Dependabot
-// "maven" alerts trace back to (manifest_path: settings.gradle.kts), with bcprov-jdk18on
-// resolving there at 1.77-1.79 depending on AGP version, never at the 1.85 this project needs.
+// Stage 2 forces all three Bouncy Castle "-jdk18on" modules together, not bcprov alone. Reason:
+// this project's own root buildEnvironment tree (captured in stage 1) shows bcpkix-jdk18on:1.79
+// and bcutil-jdk18on:1.79 each declaring bcprov-jdk18on:1.79 as their own dependency at the
+// matching version - i.e. Bouncy Castle's own published POM metadata couples these three
+// modules' version numbers by design (the same lockstep pattern this file's allprojects{} block
+// already treats Netty's modules as following, below). Leaving bcpkix/bcutil at 1.79 while
+// bcprov alone moves to 1.85 is a combination Bouncy Castle's own releases never ship or test
+// together.
 //
-// buildscript{ configurations.classpath { resolutionStrategy { force(...) } } } is a different,
-// separate Gradle mechanism, confirmed (by real, merged pull requests on other Android projects)
-// to close identical Dependabot alerts elsewhere - but this project resolves AGP exclusively
-// through the modern plugins{} DSL above, with NO buildscript{} block anywhere else in this
-// repo, and Gradle's own community has given inconsistent, non-authoritative answers to whether
-// this mechanism reaches plugins{}-DSL-resolved dependencies at all. That question cannot be
-// settled by documentation alone - only by running this and reading Gradle's own output.
-//
-// This forces ONLY org.bouncycastle:bcprov-jdk18on, and ONLY to test the mechanism - not
-// bcpkix-jdk18on, not netty, not any other package the Dependabot audit also covers. The CI
-// step that follows checks: (1) whether buildEnvironment now reports this as "(forced) 1.85"
-// instead of the already-confirmed, unforced 1.77-1.79 baseline, and (2) whether a second,
-// separate bcprov-jdk18on occurrence remains elsewhere in :app's own real dependency graph (a
-// pattern another project reported hitting even after this same fix, in an internal test-
-// tooling classpath this project has not yet checked for).
-//
-// If the diagnostic confirms this reaches bcprov-jdk18on, extending it to the other affected
-// packages is a separate, later decision requiring its own authorization. If it does not, this
-// block should be removed, not expanded or reworked blindly.
+// Still NOT touched: AGP version, any other force()'d package, the allprojects{} block below,
+// or main. If this stage's CI (full build, unit tests, APK/AAB build+sign, and a re-check of
+// root buildEnvironment plus every :app configuration) does not come back clean, this block
+// should be reverted to stage 1 or removed, not reworked blindly.
 // ---------------------------------------------------------------
 buildscript {
   configurations.classpath {
     resolutionStrategy {
-      force("org.bouncycastle:bcprov-jdk18on:1.85")
+      force(
+        "org.bouncycastle:bcprov-jdk18on:1.85",
+        "org.bouncycastle:bcpkix-jdk18on:1.85",
+        "org.bouncycastle:bcutil-jdk18on:1.85",
+      )
     }
   }
 }
