@@ -388,22 +388,34 @@ jobs:
           path: app/build/outputs/bundle/release/*.aab
           if-no-files-found: error
 
-      # Prints a compact, human-readable summary of the dependency-graph JSON files that
-      # gradle/actions/setup-gradle (dependency-graph: generate-and-upload, set above) writes to
-      # $DEPENDENCY_GRAPH_REPORT_DIR - one real file per gradlew invocation in this job. The
-      # artifact ZIPs themselves can only be downloaded via GitHub's signed Azure Blob Storage
-      # URLs, which some environments cannot reach, so this gives a second, log-based way to read
-      # the same data. Finds the actual files Gradle wrote (no guessed/hardcoded path). Each file
-      # is validated as JSON before use; an unparseable file is named in a warning and skipped,
-      # never silently dropped or allowed to abort the other files. Classification matches
-      # "release" for the Release variant and "unittest" (one word, Gradle's own naming for
-      # test{Variant}UnitTest*Classpath configs) for real unit-test configs specifically - not a
-      # bare "test" substring, which would also wrongly catch testFixtures*, androidTest*, or
-      # testAnnotationProcessor*. A manifest matching both is labeled with both tags, not
-      # duplicated. Reads only these dependency-graph files and prints only package
-      # name/version/relationship/scope/PURL - no secrets, no environment dump, nothing else from
-      # the build.
-      - name: Print compact dependency report (Release + Unit Test graphs)
+      # Prints every resolved package from every manifest in every dependency-graph JSON file
+      # that gradle/actions/setup-gradle (dependency-graph: generate-and-upload, set above)
+      # writes to $DEPENDENCY_GRAPH_REPORT_DIR - one real file per gradlew invocation in this
+      # job. The artifact ZIPs themselves can only be downloaded via GitHub's signed Azure Blob
+      # Storage URLs, which some environments cannot reach, so this gives a second, log-based way
+      # to read the same data. Finds the actual files Gradle wrote (no guessed/hardcoded path).
+      # Each file is validated as JSON before use; an unparseable file is named in a warning and
+      # skipped, never silently dropped or allowed to abort the other files.
+      #
+      # A real run against this project showed that gradle/actions/setup-gradle names each
+      # manifest after GITHUB_DEPENDENCY_GRAPH_JOB_CORRELATOR plus a sequence number (e.g.
+      # "build_salog_android_apk-build-2"), not after the Gradle task or configuration that
+      # produced it - the manifest's own name/key/source_location never contain words like
+      # "release" or "test". Matching those words is therefore not attempted at all: every
+      # manifest in every file is printed in full below, independently, with no filtering,
+      # merging, or deduplication across files or manifests. The one thing that CAN be checked
+      # directly from the dependency content itself is whether org.robolectric is present -
+      # Robolectric is normally associated with unit-test classpaths, so finding it is a useful
+      # signal that this graph includes Robolectric - not proof that the whole graph is
+      # definitively the unit-test graph. Its absence proves nothing about which of the other
+      # graphs (clean/debug/release/wrapper-gen) a file is, so those are labeled
+      # "ROBOLECTRIC NOT FOUND" rather than guessed to be Release. For each
+      # manifest, the number of printed package rows is compared against the JSON's own resolved
+      # count and a warning is raised on any mismatch, so a silent extraction gap would be caught
+      # rather than hidden. Reads only these dependency-graph files and prints only the source
+      # filename plus package name/version/relationship/scope/PURL - no secrets, no environment
+      # dump, nothing else from the build.
+      - name: Print full dependency report (all graphs, Robolectric-confirmed labeling)
         shell: bash
         run: |
           set -uo pipefail
@@ -422,7 +434,7 @@ jobs:
           fi
 
           # Validate each file as parseable JSON up front. A malformed file is named in a clear
-          # warning and excluded from both passes below; it never aborts the step.
+          # warning and excluded below; it never aborts the step.
           VALID_FILES=()
           for f in "${ALL_FILES[@]}"; do
             if JQ_ERR=$(jq -e . "$f" 2>&1 >/dev/null); then
@@ -436,7 +448,7 @@ jobs:
             exit 0
           fi
 
-          echo "::group::All manifests found, in all valid files (unfiltered - for verification)"
+          echo "::group::All manifests found, in all valid files (quick index)"
           for f in "${VALID_FILES[@]}"; do
             jq -r --arg file "$(basename "$f")" '
               .manifests // {}
@@ -446,29 +458,33 @@ jobs:
           done
           echo "::endgroup::"
 
-          FOUND_MATCH=0
+          # Every manifest in every valid file is printed in full below - independently, with no
+          # filtering, merging, or deduplication across files or manifests.
           for f in "${VALID_FILES[@]}"; do
             FNAME="$(basename "$f")"
             MANIFEST_KEYS=$(jq -r '.manifests // {} | keys[]' "$f")
             [ -z "$MANIFEST_KEYS" ] && continue
             while IFS= read -r mkey; do
               [ -z "$mkey" ] && continue
-              IDENT=$(jq -r --arg mkey "$mkey" '
-                (.manifests[$mkey].name // "") + " " + (.manifests[$mkey].file.source_location // "") + " " + $mkey
+
+              RESOLVED_COUNT=$(jq -r --arg mkey "$mkey" '(.manifests[$mkey].resolved // {}) | length' "$f")
+
+              HAS_ROBOLECTRIC=$(jq -r --arg mkey "$mkey" '
+                any((.manifests[$mkey].resolved // {}) | to_entries[]; ((.key) + " " + (.value.package_url // "")) | test("org\\.robolectric"; "i"))
               ' "$f")
-              LABEL=""
-              echo "$IDENT" | grep -qiE "release" && LABEL="RELEASE"
-              if echo "$IDENT" | grep -qiE "unittest"; then
-                LABEL="${LABEL:+${LABEL}+}UNIT-TEST"
+
+              if [ "$HAS_ROBOLECTRIC" = "true" ]; then
+                LABEL="UNIT TEST — ROBOLECTRIC PRESENT"
+              else
+                LABEL="UNIT TEST — ROBOLECTRIC NOT FOUND"
               fi
-              [ -z "$LABEL" ] && continue
-              FOUND_MATCH=1
-              echo "::group::[$LABEL] $FNAME -> manifest: $mkey"
-              jq -r --arg mkey "$mkey" '
+
+              TSV_OUTPUT=$(jq -r --arg mkey "$mkey" --arg file "$FNAME" '
                 (.manifests[$mkey].resolved // {})
                 | to_entries[]
                 | (.value.package_url // "") as $purl
                 | [
+                    $file,
                     .key,
                     (if ($purl | test("@[^?#]+")) then ($purl | capture("@(?<ver>[^?#]+)").ver) else "n/a" end),
                     (.value.relationship // "n/a"),
@@ -476,11 +492,24 @@ jobs:
                     $purl
                   ]
                 | @tsv
-              ' "$f" | awk -F'\t' 'BEGIN{printf "  %-55s %-18s %-12s %-12s %s\n","PACKAGE","VERSION","RELATIONSHIP","SCOPE","PURL"} {printf "  %-55s %-18s %-12s %-12s %s\n",$1,$2,$3,$4,$5}'
+              ' "$f")
+
+              if [ -z "$TSV_OUTPUT" ]; then
+                PRINTED_COUNT=0
+              else
+                PRINTED_COUNT=$(printf '%s\n' "$TSV_OUTPUT" | wc -l)
+              fi
+
+              echo "::group::[$LABEL] $FNAME -> manifest: $mkey ($RESOLVED_COUNT resolved per JSON)"
+              if [ "$PRINTED_COUNT" -gt 0 ]; then
+                printf '%s\n' "$TSV_OUTPUT" | awk -F'\t' 'BEGIN{printf "  %-32s %-55s %-18s %-12s %-12s %s\n","FILE","PACKAGE","VERSION","RELATIONSHIP","SCOPE","PURL"} {printf "  %-32s %-55s %-18s %-12s %-12s %s\n",$1,$2,$3,$4,$5,$6}'
+              else
+                echo "  (no resolved packages in this manifest)"
+              fi
+              echo "  Resolved count per JSON: $RESOLVED_COUNT | Printed package rows: $PRINTED_COUNT"
+              if [ "$PRINTED_COUNT" != "$RESOLVED_COUNT" ]; then
+                echo "::warning title=dependency-report::$FNAME manifest '$mkey': printed $PRINTED_COUNT package row(s) but JSON reports $RESOLVED_COUNT resolved entrie(s) - counts do not match, some entries may not have printed correctly."
+              fi
               echo "::endgroup::"
             done <<< "$MANIFEST_KEYS"
           done
-
-          if [ "$FOUND_MATCH" -eq 0 ]; then
-            echo "::warning title=dependency-report::No manifest matched RELEASE ('release') or UNIT-TEST ('unittest') patterns - see the 'All manifests found' group above for the real names, so the filter can be adjusted."
-          fi
