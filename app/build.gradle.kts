@@ -3,7 +3,12 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
   alias(libs.plugins.android.application)
-  alias(libs.plugins.kotlin.android)
+  // kotlin-android removed (ROUND 6, 2026-11-24, part of fixing the AGP-8.x-vs-Gradle-9.9.1
+  // incompatibility that GitHub's own "Automatic Dependency Submission (Gradle)" check hit after
+  // the round-5 AGP 8.13.2 fix for alert #58 was merged -- see the root build.gradle.kts note and
+  // this round's commit message for the full chain of evidence). AGP 9.0+ has built-in Kotlin
+  // support and its release notes say org.jetbrains.kotlin.android "is not compatible with the
+  // new DSL" AGP 9 uses, so it must come out rather than just being left unused.
   alias(libs.plugins.kotlin.compose)
   alias(libs.plugins.google.devtools.ksp)
   alias(libs.plugins.secrets)
@@ -132,19 +137,19 @@ android {
     includeInApk = false
     includeInBundle = true
   }
-}
 
-// Migrated off android{}'s deprecated kotlinOptions{} block (ROUND 4, 2026-11-24, part of the
-// Kotlin 2.4.20 upgrade for Dependabot alert #58/CVE-2026-53914): Kotlin 2.4.20 makes
-// 'jvmTarget: String' and 'freeCompilerArgs: List<String>' hard compile errors, not just
-// deprecation warnings (confirmed via real CI: "Using 'jvmTarget: String' is an error. Please
-// migrate to the compilerOptions DSL."). Per kotlinlang.org/docs/gradle-compiler-options.html,
-// the replacement is this top-level kotlin{} extension block, not a nested android{} one -
-// same behavior (same JVM target, same compiler flag), different DSL shape only.
-kotlin {
-  compilerOptions {
-    jvmTarget = JvmTarget.fromTarget("11")
-    freeCompilerArgs.add("-Xskip-metadata-version-check")
+  // Moved from a top-level sibling kotlin{} block into here (ROUND 6, 2026-11-24, part of the
+  // AGP 9.0 migration -- see the plugins{} comment above for why AGP 9 was needed at all): the
+  // ROUND 4 top-level `kotlin { compilerOptions {...} }` block was correct for AGP 8.13.2 +
+  // the separate org.jetbrains.kotlin.android plugin, but AGP 9's built-in-Kotlin docs/examples
+  // (developer.android.com/build/migrate-to-built-in-kotlin, via the Flutter AGP-9 migration
+  // guide's own before/after example) nest this same compilerOptions{} block INSIDE android{}
+  // instead. Same JVM target, same compiler flag -- different DSL placement only.
+  kotlin {
+    compilerOptions {
+      jvmTarget = JvmTarget.fromTarget("11")
+      freeCompilerArgs.add("-Xskip-metadata-version-check")
+    }
   }
 }
 

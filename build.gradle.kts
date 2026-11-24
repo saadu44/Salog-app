@@ -1,7 +1,10 @@
 // Top-level build file where you can add configuration options common to all sub-projects/modules.
 plugins {
   alias(libs.plugins.android.application) apply false
-  alias(libs.plugins.kotlin.android) apply false
+  // kotlin-android deliberately NOT applied here anymore: AGP 9.0+ has "built-in Kotlin" support
+  // enabled by default, and its own release notes say the separate org.jetbrains.kotlin.android
+  // plugin "is not compatible with the new DSL" that AGP 9 uses. See the matching note in
+  // app/build.gradle.kts for the Kotlin-version-pinning and compilerOptions{} follow-up.
   alias(libs.plugins.kotlin.compose) apply false
   alias(libs.plugins.google.devtools.ksp) apply false
   alias(libs.plugins.secrets) apply false
