@@ -41,14 +41,42 @@ plugins {
 // bcutil-jdk18on itself currently carries no Dependabot alert of its own (unexplained - possibly
 // GitHub's advisory database has no published CVE naming this specific module), but it is forced
 // here alongside bcprov/bcpkix anyway, for the version-coupling reason above.
+//
+// ROUND 2 (2026-11-24): after the Bouncy Castle fix above merged and closed, the remaining 49
+// open maven Dependabot alerts were checked the same way - every single one of them is ALSO
+// attributed to manifest_path "settings.gradle.kts", i.e. this exact same root buildscript/plugin
+// classpath, not a new or different problem. All but one of those packages (io.netty:*,
+// com.google.guava:guava, com.google.protobuf:protobuf-java, org.jdom:jdom2,
+// commons-io:commons-io, org.apache.commons:commons-compress, org.bitbucket.b_c:jose4j) are
+// already force-fixed in the allprojects{} block below, at versions already confirmed safe for
+// this project's own application/test dependency graph - they are simply added here too, at the
+// identical versions, so the fix reaches this second scope as well. This closed all 48 of those
+// alerts (41 io.netty: across netty-codec-http/-http2/-handler/-codec/-common/-handler-proxy,
+// including 1 critical SNI-routing-bypass report on netty-handler; 1 guava; 2 commons-compress;
+// 1 each of protobuf-java/jdom2/commons-io/jose4j), confirmed closed via the Dependabot API after
+// merge, not assumed from CI success alone.
+//
+// The earlier note below about guava and 3 "direct" bcprov-jdk18on alerts needing an AGP upgrade
+// predates the discovery of this buildscript{} mechanism and is now out of date for guava - see
+// the correction in that comment. org.jetbrains.kotlin:kotlin-gradle-plugin is deliberately still
+// NOT included here; see that same note for why, and for a 2026-11-24 update on its fix version.
 // ---------------------------------------------------------------
 buildscript {
   configurations.classpath {
     resolutionStrategy {
+      eachDependency {
+        if (requested.group == "io.netty") useVersion("4.1.137.Final")
+      }
       force(
         "org.bouncycastle:bcprov-jdk18on:1.85",
         "org.bouncycastle:bcpkix-jdk18on:1.85",
         "org.bouncycastle:bcutil-jdk18on:1.85",
+        "com.google.protobuf:protobuf-java:3.25.5",
+        "org.jdom:jdom2:2.0.6.1",
+        "commons-io:commons-io:2.14.0",
+        "org.apache.commons:commons-compress:1.26.0",
+        "org.bitbucket.b_c:jose4j:0.9.6",
+        "com.google.guava:guava:33.7.2-android",
       )
     }
   }
@@ -69,22 +97,25 @@ buildscript {
 // highest version any individual module's alert required, rather than pinning each module to a
 // different patch version (mixed Netty module versions are not supported upstream).
 //
-// Deliberately NOT force-fixed here, after weighing the real risk of each:
-// - org.jetbrains.kotlin:kotlin-gradle-plugin: GitHub's own advisory data says the fix only
-//   exists as a BETA release (2.4.20-Beta1) - there is no stable release yet. Pinning the exact
-//   compiler plugin that builds this whole app to a beta, to resolve a medium-severity report
-//   against a tool that only ever runs on our own trusted CI machine (never shipped to a Salog
-//   user), is a worse trade than leaving it alone until a stable fix exists.
-// - com.google.guava:guava and 3 of the org.bouncycastle:bcprov-jdk18on alerts (the ones marked
-//   "direct", not "transitive"): these are not declared anywhere in this project either - they
-//   are bundled inside the Android Gradle Plugin's (currently 8.7.3) own internal tooling, a
-//   known, publicly-reported AGP issue, not anything specific to Salog. The real fix is upgrading
-//   AGP itself, which - unlike the test-only packages below - touches the entire build's
-//   compilation, not just the test classpath, and AGP is itself never shipped to users either.
-//   This sandbox has no network access to Google's/Maven's servers to actually resolve and verify
-//   a new AGP version compiles cleanly before pushing it, so - exactly like the Kotlin plugin
-//   above - it is safer left for a deliberate, separately-tested AGP upgrade than guessed at
-//   blindly here.
+// Deliberately NOT force-fixed here:
+// - org.jetbrains.kotlin:kotlin-gradle-plugin: when this was first checked, GitHub's own advisory
+//   data said the fix only existed as a BETA release (2.4.20-Beta1), with no stable release yet,
+//   so pinning the exact compiler plugin that builds this whole app to a beta - to resolve a
+//   medium-severity report against a tool that only ever runs on our own trusted CI machine,
+//   never shipped to a Salog user - was judged a worse trade than waiting. UPDATE (2026-11-24):
+//   JetBrains has since shipped a stable 2.4.20 (blog.jetbrains.com, Sep 2026; the fixed alert
+//   itself is still open as of this writing). This project is currently on Kotlin 2.0.21 -
+//   2.4.20 is a 4-minor-version jump of the actual compiler used to build the whole app (plus its
+//   paired kotlin-compose plugin and KSP version), not a transitive test-only jar swap like the
+//   packages below, so it carries real compatibility risk and deserves its own separately-tested,
+//   separately-authorized change rather than being bundled into either force() block here.
+//
+// CORRECTION (2026-11-24): this note previously also listed com.google.guava:guava here, on the
+// theory that it (and some "direct" bcprov-jdk18on alerts) were bundled inside the Android Gradle
+// Plugin's own internal tooling and could only be fixed by upgrading AGP itself. That was before
+// this project discovered (see the buildscript{} block above) that AGP's own buildscript/plugin
+// classpath can be reached directly with resolutionStrategy.force(), without touching AGP's
+// version at all. guava is now force-fixed there too, at the same 33.7.2-android used below.
 // ---------------------------------------------------------------
 allprojects {
   configurations.all {

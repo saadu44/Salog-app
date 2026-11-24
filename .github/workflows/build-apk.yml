@@ -198,6 +198,37 @@ jobs:
           path: app/build/reports/tests/
           if-no-files-found: ignore
 
+      # TEST-BRANCH-ONLY diagnostic for the round-2 root buildscript/plugin classpath fix (Netty,
+      # guava, protobuf-java, jdom2, commons-io, commons-compress, jose4j, alongside the already-
+      # confirmed Bouncy Castle fix). Not meant for main: this just directly confirms, via real
+      # Gradle output rather than assumption, that every one of these newly-added coordinates
+      # resolves to its forced/useVersion target in the ROOT classpath specifically (the one scope
+      # these versions were never previously checked in - they were already proven fine in the
+      # app/test classpath via the existing allprojects{} block).
+      - name: Diagnostic ONLY - round 2 root classpath versions (Netty/guava/protobuf/jdom2/commons-io/commons-compress/jose4j)
+        shell: bash
+        run: |
+          set -uo pipefail
+          if ./gradlew buildEnvironment --console=plain > /tmp/root_build_env_round2.txt 2>&1; then
+            status=0
+          else
+            status=$?
+          fi
+          echo "gradlew exit code: $status"
+          echo "--- every matching line, by package ---"
+          for pat in "netty" "guava" "protobuf" "jdom" "commons-io" "commons-compress" "jose4j" "bouncycastle"; do
+            echo "::group::$pat"
+            grep -i "$pat" /tmp/root_build_env_round2.txt || echo "(no line matches)"
+            echo "::endgroup::"
+          done
+          echo "--- any netty line NOT at 4.1.137.Final (should be none) ---"
+          grep -i "netty" /tmp/root_build_env_round2.txt | grep -v "4\.1\.137\.Final" || echo "(none)"
+          echo "--- any guava line NOT at 33.7.2 (should be none) ---"
+          grep -i "guava" /tmp/root_build_env_round2.txt | grep -v "33\.7\.2" || echo "(none)"
+          echo "--- any protobuf-java/jdom2/commons-io/commons-compress/jose4j line at an old version (should be none) ---"
+          grep -iE "protobuf-java|jdom2|commons-io|commons-compress|jose4j" /tmp/root_build_env_round2.txt | grep -vE "3\.25\.5|2\.0\.6\.1|2\.14\.0|1\.26\.0|0\.9\.6" || echo "(none)"
+          exit 0
+
       # A separate, always-built Debug APK for quick manual sideloading/testing - kept clearly apart
       # from the Release path below (different build type, different signing key, different artifact
       # name) so a debug build is never mistaken for, or silently substituted as, a release.
