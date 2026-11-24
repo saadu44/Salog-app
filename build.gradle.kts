@@ -60,6 +60,19 @@ plugins {
 // predates the discovery of this buildscript{} mechanism and is now out of date for guava - see
 // the correction in that comment. org.jetbrains.kotlin:kotlin-gradle-plugin is deliberately still
 // NOT included here; see that same note for why, and for a 2026-11-24 update on its fix version.
+//
+// ROUND 3 (2026-11-24): merging ROUND 2 above (which upgraded org.apache.commons:commons-compress
+// from unforced 1.21 to forced 1.26.0, to close ITS OWN alert) immediately surfaced a brand-new
+// alert (#67, created at 10:08:32Z, i.e. minutes after that merge - confirmed via the Dependabot
+// API to NOT have existed in the prior 49-alert set) for org.apache.commons:commons-lang3:3.14.0
+// (CVE-2025-48924, uncontrolled recursion). Root cause traced via GitHub's own read-only
+// dependency-graph SBOM API (zero new CI runs needed): the SBOM's own relationship edges show
+// exactly one parent, "org.apache.commons:commons-compress@1.26.0 DEPENDS_ON
+// org.apache.commons:commons-lang3@3.14.0" - i.e. commons-compress 1.26.0 itself pulls in
+// commons-lang3 as a transitive dependency that commons-compress 1.21 apparently did not expose
+// the same way in this classpath. Same category as every other package here (Robolectric-only
+// test tooling, never shipped to a Salog user). Dependabot's own data names 3.18.0 as
+// first_patched_version (vulnerable_version_range ">= 3.0, < 3.18.0"), so that is forced here too.
 // ---------------------------------------------------------------
 buildscript {
   configurations.classpath {
@@ -75,6 +88,7 @@ buildscript {
         "org.jdom:jdom2:2.0.6.1",
         "commons-io:commons-io:2.14.0",
         "org.apache.commons:commons-compress:1.26.0",
+        "org.apache.commons:commons-lang3:3.18.0",
         "org.bitbucket.b_c:jose4j:0.9.6",
         "com.google.guava:guava:33.7.2-android",
       )
@@ -116,6 +130,10 @@ buildscript {
 // this project discovered (see the buildscript{} block above) that AGP's own buildscript/plugin
 // classpath can be reached directly with resolutionStrategy.force(), without touching AGP's
 // version at all. guava is now force-fixed there too, at the same 33.7.2-android used below.
+//
+// ROUND 3 (2026-11-24): org.apache.commons:commons-lang3 added below too, at the same 3.18.0 used
+// in the buildscript{} block above - see that block's comment for the full story (alert #67,
+// CVE-2025-48924, surfaced as a transitive dependency of commons-compress 1.26.0 itself).
 // ---------------------------------------------------------------
 allprojects {
   configurations.all {
@@ -130,6 +148,7 @@ allprojects {
         "org.jdom:jdom2:2.0.6.1",
         "commons-io:commons-io:2.14.0",
         "org.apache.commons:commons-compress:1.26.0",
+        "org.apache.commons:commons-lang3:3.18.0",
         "org.bitbucket.b_c:jose4j:0.9.6",
         // Guava has not published a bare "X.Y.Z" version in years - every release ships as both
         // "X.Y.Z-jre" and "X.Y.Z-android" (confirmed: 33.7.2-jre is published; 33.7.2-android
