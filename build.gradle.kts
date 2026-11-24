@@ -76,6 +76,27 @@ plugins {
 // the same way in this classpath. Same category as every other package here (Robolectric-only
 // test tooling, never shipped to a Salog user). Dependabot's own data names 3.18.0 as
 // first_patched_version (vulnerable_version_range ">= 3.0, < 3.18.0"), so that is forced here too.
+//
+// ROUND 7 (2026-11-24): after the AGP 9.5.0 + Gradle 9.9.1 fix (see the kotlin-gradle-plugin note
+// below, now superseded - that bump is done and merged) restored GitHub's "Automatic Dependency
+// Submission", Dependabot immediately surfaced a brand-new alert (#68, CVE-2020-13956, "Cross-site
+// scripting in Apache HttpClient", vulnerable_version_range "< 4.5.13") for
+// org.apache.httpcomponents:httpclient. Traced via the dependency-graph SBOM's own relationship
+// edges (zero new CI needed to find the source): this comes from AGP 9.5.0 ITSELF
+// (com.android.tools.build:gradle:9.5.0), through its own internal tooling -
+// com.android.tools:sdklib:32.5.0 and com.android.tools.analytics-library:crash:32.5.0 - both of
+// which depend on org.apache.httpcomponents:httpmime:4.5.6, which in turn declares httpclient at
+// the same lockstep 4.5.6 (same release-together pattern as Bouncy Castle's three modules above).
+// Never declared anywhere in this project's own files; never shipped to a Salog user - same
+// category as everything else in this file.
+// Chose 4.5.14, not the bare 4.5.13 minimum Dependabot's advisory names, because the SBOM shows
+// com.android.tools.analytics-library:crash:32.5.0 ALSO directly depends on httpclient:4.5.14
+// itself - i.e. AGP 9.5.0's own internal tooling already requests and runs against exactly that
+// version elsewhere in this same buildscript classpath, so it's proven compatible here already,
+// not an untested pick. (The SBOM shows both 4.5.6 and 4.5.14 resolved simultaneously, confirming
+// Gradle's per-configuration conflict resolution doesn't uniformly pick the higher version the way
+// it did for kotlin-gradle-plugin below - the vulnerable 4.5.6 is a real resolved occurrence in at
+// least one configuration here, not just a shadowed/moot declared edge.)
 // ---------------------------------------------------------------
 buildscript {
   configurations.classpath {
@@ -94,6 +115,7 @@ buildscript {
         "org.apache.commons:commons-lang3:3.18.0",
         "org.bitbucket.b_c:jose4j:0.9.6",
         "com.google.guava:guava:33.7.2-android",
+        "org.apache.httpcomponents:httpclient:4.5.14",
       )
     }
   }
@@ -114,18 +136,16 @@ buildscript {
 // highest version any individual module's alert required, rather than pinning each module to a
 // different patch version (mixed Netty module versions are not supported upstream).
 //
-// Deliberately NOT force-fixed here:
-// - org.jetbrains.kotlin:kotlin-gradle-plugin: when this was first checked, GitHub's own advisory
-//   data said the fix only existed as a BETA release (2.4.20-Beta1), with no stable release yet,
-//   so pinning the exact compiler plugin that builds this whole app to a beta - to resolve a
-//   medium-severity report against a tool that only ever runs on our own trusted CI machine,
-//   never shipped to a Salog user - was judged a worse trade than waiting. UPDATE (2026-11-24):
-//   JetBrains has since shipped a stable 2.4.20 (blog.jetbrains.com, Sep 2026; the fixed alert
-//   itself is still open as of this writing). This project is currently on Kotlin 2.0.21 -
-//   2.4.20 is a 4-minor-version jump of the actual compiler used to build the whole app (plus its
-//   paired kotlin-compose plugin and KSP version), not a transitive test-only jar swap like the
-//   packages below, so it carries real compatibility risk and deserves its own separately-tested,
-//   separately-authorized change rather than being bundled into either force() block here.
+// RESOLVED (2026-11-24, ROUND 6): org.jetbrains.kotlin:kotlin-gradle-plugin, previously listed
+// below as "deliberately NOT force-fixed" (that old note said JetBrains had only shipped a BETA
+// fix and that a direct 4-minor-version compiler jump on Kotlin 2.0.21 carried too much risk to
+// bundle in here without its own separate, tested change) - alert #58 (CVE-2026-53914) is now
+// confirmed "fixed" by Dependabot's own API. It was NOT fixed by adding a force() entry here:
+// the project's own AGP 9.5.0 + Gradle 9.9.1 + built-in-Kotlin migration (its own separately
+// authorized, separately tested change, exactly as that old note said this would need) made
+// Kotlin's own version-catalog-pinned 2.4.20 (via the kotlin-compose plugin) win Gradle's normal
+// version-conflict resolution for kotlin-gradle-plugin too, confirmed via buildEnvironment showing
+// "2.2.10 -> 2.4.20". See gradle/libs.versions.toml and app/build.gradle.kts for that change.
 //
 // CORRECTION (2026-11-24): this note previously also listed com.google.guava:guava here, on the
 // theory that it (and some "direct" bcprov-jdk18on alerts) were bundled inside the Android Gradle
@@ -137,6 +157,11 @@ buildscript {
 // ROUND 3 (2026-11-24): org.apache.commons:commons-lang3 added below too, at the same 3.18.0 used
 // in the buildscript{} block above - see that block's comment for the full story (alert #67,
 // CVE-2025-48924, surfaced as a transitive dependency of commons-compress 1.26.0 itself).
+//
+// ROUND 7 (2026-11-24): org.apache.httpcomponents:httpclient added below too, at the same 4.5.14
+// used in the buildscript{} block above - see that block's comment for the full story (alert #68,
+// CVE-2020-13956, surfaced from AGP 9.5.0's own internal tooling once ROUND 6 above restored
+// GitHub's "Automatic Dependency Submission").
 // ---------------------------------------------------------------
 allprojects {
   configurations.all {
@@ -160,6 +185,7 @@ allprojects {
         // CI with "Could not find com.google.guava:guava:33.7.2." - the advisory names the fixed
         // semver, not the exact Maven coordinate. "-android" is the right flavor for this project.
         "com.google.guava:guava:33.7.2-android",
+        "org.apache.httpcomponents:httpclient:4.5.14",
       )
     }
   }
