@@ -31,13 +31,13 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v3
         with:
-          gradle-version: 8.9
+          gradle-version: 8.13
           cache-read-only: false
 
       - name: Generate Gradle Wrapper if missing
         run: |
           if [ ! -f "gradlew" ]; then
-            gradle wrapper --gradle-version 8.9
+            gradle wrapper --gradle-version 8.13
           fi
           chmod +x gradlew
 
