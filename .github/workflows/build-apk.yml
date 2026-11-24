@@ -62,17 +62,6 @@ jobs:
       - name: Clean Build Cache
         run: ./gradlew clean --no-daemon
 
-      - name: TEMP DIAGNOSTIC (round 6, remove before any real PR) - print resolved kotlin-gradle-plugin version under built-in Kotlin
-        run: |
-          ./gradlew buildEnvironment --no-daemon > buildenv.log 2>&1 || true
-          echo "--- full buildEnvironment output (classpath configuration section) ---"
-          grep -A 100 "^classpath" buildenv.log | head -150 || true
-          echo "--- grep for kotlin-gradle-plugin specifically ---"
-          grep -i "kotlin-gradle-plugin\|org.jetbrains.kotlin:kotlin" buildenv.log || echo "(no match for kotlin-gradle-plugin in buildEnvironment output)"
-          echo "--- also check :app module's own buildEnvironment, in case it differs from root ---"
-          ./gradlew :app:buildEnvironment --no-daemon > app_buildenv.log 2>&1 || true
-          grep -i "kotlin-gradle-plugin\|org.jetbrains.kotlin:kotlin" app_buildenv.log || echo "(no match in :app:buildEnvironment either)"
-
       - name: Run Unit Tests (with thread-dump diagnostics while it's stuck)
         shell: bash
         timeout-minutes: 15
