@@ -1,4 +1,5 @@
 import com.google.gms.googleservices.GoogleServicesPlugin.MissingGoogleServicesStrategy
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
   alias(libs.plugins.android.application)
@@ -108,10 +109,6 @@ android {
     sourceCompatibility = JavaVersion.VERSION_11
     targetCompatibility = JavaVersion.VERSION_11
   }
-  kotlinOptions {
-    jvmTarget = "11"
-    freeCompilerArgs += listOf("-Xskip-metadata-version-check")
-  }
   buildFeatures {
     compose = true
     buildConfig = true
@@ -134,6 +131,20 @@ android {
   dependenciesInfo {
     includeInApk = false
     includeInBundle = true
+  }
+}
+
+// Migrated off android{}'s deprecated kotlinOptions{} block (ROUND 4, 2026-11-24, part of the
+// Kotlin 2.4.20 upgrade for Dependabot alert #58/CVE-2026-53914): Kotlin 2.4.20 makes
+// 'jvmTarget: String' and 'freeCompilerArgs: List<String>' hard compile errors, not just
+// deprecation warnings (confirmed via real CI: "Using 'jvmTarget: String' is an error. Please
+// migrate to the compilerOptions DSL."). Per kotlinlang.org/docs/gradle-compiler-options.html,
+// the replacement is this top-level kotlin{} extension block, not a nested android{} one -
+// same behavior (same JVM target, same compiler flag), different DSL shape only.
+kotlin {
+  compilerOptions {
+    jvmTarget = JvmTarget.fromTarget("11")
+    freeCompilerArgs.add("-Xskip-metadata-version-check")
   }
 }
 
