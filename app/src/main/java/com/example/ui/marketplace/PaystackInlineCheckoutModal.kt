@@ -247,6 +247,10 @@ fun PaystackInlineCheckoutModal(
             if (result.third > 0 && abs(result.third - amountKobo.toLong()) > 100L) {
                 errorMessage = "The price has changed to ${CurrencyUtils.formatNgn(result.third / 100.0)}. Please refresh checkout."
                 isInitializingServerOrder = false
+                // One thing that changes the total is the admin changing Salog's fee while the
+                // checkout sheet was open. Read the fee again now, so that the total on the sheet
+                // behind this dialog is the current one as soon as the buyer goes back to it.
+                com.example.data.payment.FeeConfig.refresh(force = true)
                 return@LaunchedEffect
             }
 

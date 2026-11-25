@@ -4,7 +4,6 @@ import java.util.UUID
 
 object PaystackConfig {
     const val LIVE_PUBLIC_KEY = "pk_live_cfaa7f4b891f6f9846fe697fd4567f1ce3fa1e88"
-    const val ESCROW_FEE_PERCENTAGE = 0.015 // legacy default only; the live fee comes from FeeConfig (admin page)
 
     const val TEST_PUBLIC_KEY = "pk_test_fa93482e4a851d177c8d1fd8f47b549c2aa65d5d"
 

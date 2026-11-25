@@ -917,7 +917,10 @@ Icon(imageVector = Icons.Default.DeleteOutline, contentDescription = "Delete Lis
 // BUYER ACTIONS: nobody from this page's own team sees these, even a plain editor who
 // can't manage the listing above - same self-purchase/fake-review line the checkout
 // server enforces for the whole team, not just its owner or admin.
-LaunchedEffect(Unit) { com.example.data.payment.FeeConfig.refresh() }
+// The Buyer Protection fee is the admin's, read from the server; the app has no number of its own
+// for it. Until it is known (feeKnown) the bar below shows the price of the goods only, and says so.
+LaunchedEffect(Unit) { com.example.data.payment.FeeConfig.awaitEscrowFee() }
+val feeKnown = com.example.data.payment.FeeConfig.escrowFeeKnown
 val subtotal = ((if (selectedQuantity == 1) agreedPrice else null) ?: prod.priceNgn) * selectedQuantity
 val escrowFee = com.example.data.payment.FeeConfig.escrowFee(subtotal)
 // For a GIGL listing, deliveryFeeNgn is the seller's OWN flat/zone number, which GIGL's real,
@@ -947,8 +950,8 @@ verticalAlignment = Alignment.CenterVertically,
 horizontalArrangement = Arrangement.spacedBy(10.dp)
 ) {
 Column(modifier = Modifier.widthIn(min = 92.dp)) {
-Text(text = if (prod.shipViaGigLogistics) "Subtotal (${selectedQuantity}x)" else "Total (${selectedQuantity}x)", color = ColorTheme.textSecondary, fontSize = 11.sp)
-Text(text = "₦${"%,.2f".format(totalNgn)}", color = ColorTheme.textPrimary, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
+Text(text = if (!feeKnown) "Price (${selectedQuantity}x)" else if (prod.shipViaGigLogistics) "Subtotal (${selectedQuantity}x)" else "Total (${selectedQuantity}x)", color = ColorTheme.textSecondary, fontSize = 11.sp)
+Text(text = "₦${"%,.2f".format(if (feeKnown) totalNgn else subtotal)}", color = ColorTheme.textPrimary, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
 if (prod.shipViaGigLogistics) {
 Text(text = "+ courier delivery at checkout", color = ColorTheme.textSecondary, fontSize = 9.5.sp, maxLines = 1)
 }

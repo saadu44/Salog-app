@@ -1114,7 +1114,10 @@ fun DocumentSnapshot.toOrder(): Order? {
     return try {
         val total = getDouble("totalNgn") ?: 0.0
         val unitPrice = getDouble("unitPriceNgn") ?: getDouble("unitPricePi") ?: 0.0
-        val deliveryFee = getDouble("deliveryFeeNgn") ?: getDouble("deliveryFeePi") ?: 1500.0
+        // No delivery fee recorded on the order = 0, the way parseOrderFromFirestore() in
+        // SalogRepository already reads it. This used to fill in 1,500 - an amount nobody was
+        // charged - which then showed on the order as its delivery fee.
+        val deliveryFee = getDouble("deliveryFeeNgn") ?: getDouble("deliveryFeePi") ?: 0.0
         val escrowFee = getDouble("escrowFeeNgn") ?: getDouble("escrowFeePi") ?: 0.0
         val email = getString("buyerEmail") ?: getString("buyerPiWallet") ?: ""
         val ref = getString("paystackReference") ?: getString("txHash") ?: ""
@@ -1176,7 +1179,10 @@ fun DocumentSnapshot.toProduct(): Product? {
     val docId = id.ifBlank { getString("id") ?: return null }
     return try {
         val price = getDouble("priceNgn") ?: getDouble("pricePi") ?: 0.0
-        val deliveryFee = getDouble("deliveryFeeNgn") ?: getDouble("deliveryFeePi") ?: 1500.0
+        // No delivery fee on the listing = 0: that is what the server charges for it
+        // (Number(p.deliveryFeeNgn) || 0 in functions/index.js). This used to fill in 1,500, so
+        // for such a listing the app showed a total 1,500 above the one the server would charge.
+        val deliveryFee = getDouble("deliveryFeeNgn") ?: getDouble("deliveryFeePi") ?: 0.0
         Product(
             id = docId,
             title = getString("title") ?: "",

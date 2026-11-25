@@ -70,6 +70,10 @@ fun VerificationDialog(repository: SalogRepository, kind: String, subjectId: Str
 
     val status = info?.optString("status").orEmpty()
     val price = info?.optDouble("priceNgn", 0.0) ?: 0.0
+    // The price of the tick is the admin's to set, and the server sends none (null) while it is not
+    // set. That is not the same as free: the server takes no payment and gives no tick until there
+    // is a price, so while it is not known nothing below names an amount or says the tick is free.
+    val priceKnown = info?.let { !it.isNull("priceNgn") } ?: false
     val days = info?.optInt("days", 30) ?: 30
     val expiresAt = info?.optLong("expiresAt", 0L) ?: 0L
     val money = remember(price) { "₦" + NumberFormat.getNumberInstance(Locale.US).format(price.toLong()) }
@@ -120,7 +124,7 @@ fun VerificationDialog(repository: SalogRepository, kind: String, subjectId: Str
                                     Text("You are verified", color = ColorTheme.textPrimary, fontWeight = FontWeight.Bold, fontSize = 17.sp)
                                 }
                                 Text(if (expiresAt > 0) "Your blue tick is active until $dateText." else "Your blue tick is active and has no end date.", color = ColorTheme.textSecondary)
-                                if (canRenew) {
+                                if (canRenew && priceKnown) {
                                     Text("It ends soon. Renew now to keep it without a break. $money adds $days more days.", color = ColorTheme.textSecondary)
                                     PayButton(busy, "Renew for $money", ::pay)
                                 }
@@ -131,7 +135,7 @@ fun VerificationDialog(repository: SalogRepository, kind: String, subjectId: Str
                                         Text("How it works", fontWeight = FontWeight.SemiBold, color = ColorTheme.textPrimary)
                                         Text("1. Tell us about yourself and send your request.", color = ColorTheme.textSecondary, fontSize = 13.sp)
                                         Text("2. Salog checks it by hand.", color = ColorTheme.textSecondary, fontSize = 13.sp)
-                                        Text(if (price > 0) "3. If approved, you pay $money. The tick lasts $days days." else "3. If approved, you get your tick.", color = ColorTheme.textSecondary, fontSize = 13.sp)
+                                        Text(if (!priceKnown) "3. If approved, you pay for the tick. It lasts $days days." else if (price > 0) "3. If approved, you pay $money. The tick lasts $days days." else "3. If approved, you get your tick.", color = ColorTheme.textSecondary, fontSize = 13.sp)
                                         Text("Paying does not skip the check. If we say no, you pay nothing.", color = ColorTheme.textMuted, fontSize = 12.sp)
                                     }
                                 }
@@ -139,11 +143,11 @@ fun VerificationDialog(repository: SalogRepository, kind: String, subjectId: Str
                                     "PENDING" -> Text("Your request is with Salog. We will tell you when it is checked.", color = ColorTheme.textPrimary, fontWeight = FontWeight.SemiBold)
                                     "APPROVED" -> {
                                         Text("Approved. You can pay now.", color = ColorTheme.textPrimary, fontWeight = FontWeight.SemiBold)
-                                        PayButton(busy || waitingPayment, if (waitingPayment) "Waiting for your payment…" else "Pay $money", ::pay)
+                                        PayButton(busy || waitingPayment || !priceKnown, if (waitingPayment) "Waiting for your payment…" else if (priceKnown) "Pay $money" else "The price is not available yet", ::pay)
                                     }
                                     "EXPIRED" -> {
                                         Text("Your blue tick ended. Pay again to get it back.", color = ColorTheme.textPrimary, fontWeight = FontWeight.SemiBold)
-                                        PayButton(busy || waitingPayment, if (waitingPayment) "Waiting for your payment…" else "Pay $money", ::pay)
+                                        PayButton(busy || waitingPayment || !priceKnown, if (waitingPayment) "Waiting for your payment…" else if (priceKnown) "Pay $money" else "The price is not available yet", ::pay)
                                     }
                                     else -> {
                                         if (status == "REJECTED") {
