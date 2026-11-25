@@ -183,6 +183,33 @@ jobs:
             echo "::warning title=testlog-tail::test.log does not exist -- gradlew likely never started printing"
           fi
 
+      # Gradle prints nothing per test when every test passes, so "BUILD SUCCESSFUL" alone never said
+      # WHICH test classes ran or how many tests each one held - and the HTML report uploaded below is
+      # an artifact, which cannot always be downloaded and read afterwards. This prints one plain line
+      # per test class into the job log itself, read straight from the XML results Gradle has just
+      # written (tests / skipped / failures / errors), and a total. Diagnostics only: nothing here
+      # can fail the job.
+      - name: Show per-class unit test counts in the job log
+        if: always()
+        continue-on-error: true
+        shell: bash
+        run: |
+          DIR=app/build/test-results/testDebugUnitTest
+          if ! ls "$DIR"/TEST-*.xml >/dev/null 2>&1; then
+            echo "unit-test-counts: no XML results in $DIR (the test task did not get as far as running tests)"
+            exit 0
+          fi
+          attr() { printf '%s' "$1" | sed -n -E "s/.*[[:space:]]$2=\"([^\"]*)\".*/\1/p"; }
+          num() { local v="${1//[^0-9]/}"; echo "${v:-0}"; }
+          T=0; S=0; F=0; E=0; C=0
+          for f in "$DIR"/TEST-*.xml; do
+            HEAD=$(grep -m1 -o '<testsuite[^>]*>' "$f" || true)
+            n=$(attr "$HEAD" name); t=$(attr "$HEAD" tests); s=$(attr "$HEAD" skipped); x=$(attr "$HEAD" failures); e=$(attr "$HEAD" errors)
+            echo "unit-test-counts: ${n:-$f} tests=${t:-?} skipped=${s:-?} failures=${x:-?} errors=${e:-?}"
+            T=$((T + $(num "$t"))); S=$((S + $(num "$s"))); F=$((F + $(num "$x"))); E=$((E + $(num "$e"))); C=$((C + 1))
+          done
+          echo "unit-test-counts: TOTAL classes=$C tests=$T skipped=$S failures=$F errors=$E"
+
       # This is pure diagnostics (the human-readable HTML test report), not the deliverable - the
       # Decode keystore / Build APK / Upload APK steps below are. continue-on-error here means a
       # transient upload-artifact problem (e.g. GitHub's Actions storage/cache backend having a bad

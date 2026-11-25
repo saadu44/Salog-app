@@ -9,6 +9,11 @@ That distinction matters, so it is made structural (a separate folder), not just
 and nothing in this repository currently makes that claim. If you add a real-service test, put it here,
 not in `../mocked/`, so the separation stays visible in the file tree itself.
 
+One kind of real-emulator test does exist now, in its own folder at the top of the repository:
+`rules-tests/` runs `firestore.rules` against the real Firestore emulator (in CI - see its README). That
+covers the security rules only. The server code in `functions/index.js` is still tested with the mocks
+described above.
+
 ## Why none exist yet
 
 When this suite was made permanent, the sandbox this was built in had no outbound access to the hosts a

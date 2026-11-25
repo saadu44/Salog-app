@@ -8,8 +8,13 @@ on:
         required: true
         default: "true"
 
+permissions:
+  contents: read
+
 jobs:
   scrub:
+    # Only ever from main - see the same line in set-admin.yml for why.
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
