@@ -217,6 +217,13 @@ service cloud.firestore {
             && request.resource.data.get('mediaUrlsJson', '') == resource.data.get('mediaUrlsJson', ''))
         || videoUrlOk(request.resource.data.get('mediaUrlsJson', ''));
     }
+    // affectedKeys() is the union of the diff's added, removed AND changed-value keys (Firebase's own
+    // docs: "the set equivalent to the combined results of MapDiff.addedKeys(), MapDiff.removedKeys()
+    // and MapDiff.changedKeys()" - https://firebase.google.com/docs/reference/rules/rules.MapDiff).
+    // So changedKeys() below - this project's own helper, not the built-in MapDiff.changedKeys()
+    // method, which is a different, narrower thing - already fires when a field goes from ABSENT to
+    // present or present to ABSENT, not only when an existing value is replaced by a different one.
+    // Every "only when X actually changes" comment in this file relies on that wider meaning.
     function changedKeys() {
       return request.resource.data.diff(resource.data).affectedKeys();
     }
@@ -261,6 +268,24 @@ service cloud.firestore {
       return s.lower() in ['help', 'mod', 'root', 'team', 'null', 'undefined']
         || s.lower().matches('.*(admin|administrator|salog|support|official|moderator|system|security|billing|payments|staff).*');
     }
+    // One @name belongs to one person: usernames/{name} = { uid }, claimed only through the server's
+    // /api/username/claim transaction (functions/index.js). True only when that reservation document
+    // already exists AND already names the signed-in caller as its owner - never true for a name
+    // nobody has claimed yet, and never true for a name someone else owns. A client can only ever make
+    // this true by first calling claimUsername() successfully; it can never make it true by writing
+    // users/{uid} directly. Security audit (2026-11-25): username ownership & duplicate-username fix.
+    function ownsUsername(name) {
+      return exists(/databases/$(database)/documents/usernames/$(name))
+        && get(/databases/$(database)/documents/usernames/$(name)).data.uid == request.auth.uid;
+    }
+    // ===== USERNAMES =====
+    // The reservation collection itself: server-only, exactly like page_handles/{handle} below. The
+    // Admin SDK (functions/index.js) bypasses rules entirely, so this never affects the claim
+    // transaction - it only stops a client from ever writing or overwriting a reservation directly.
+    match /usernames/{name} {
+      allow read: if true;
+      allow write: if false;
+    }
     // ===== USERS =====
     match /users/{userId} {
       allow read: if true;
@@ -273,6 +298,11 @@ service cloud.firestore {
         && request.resource.data.get('isAdmin', false) != true
         && !hasReservedWordIn(request.resource.data.get('displayName', ''))
         && !hasReservedWordIn(request.resource.data.get('username', ''))
+        // A profile can only ever be CREATED with a username the caller has already reserved on the
+        // server (claimUsername() first, then create the profile) - never blank-to-anything by direct
+        // write. A blank username at create time is still fine (the app fills it in once a claim
+        // succeeds). Security audit (2026-11-25): username ownership & duplicate-username fix.
+        && (request.resource.data.get('username', '') == '' || ownsUsername(request.resource.data.username))
         // This doc is world-readable (allow read: if true above). Email and bank details belong
         // only in users/{uid}/private/profile - the app already scrubs these on every write
         // (SalogRepository.updateCurrentUser, ProfileScreen's save), this just makes it a rule.
@@ -285,7 +315,16 @@ service cloud.firestore {
           // name from before this check existed is left alone on an otherwise-unrelated edit (bio,
           // avatar, ...), exactly like the app's own silent-skip behaviour above.
           && (!changedKeys().hasAny(['displayName']) || !hasReservedWordIn(request.resource.data.get('displayName', '')))
-          && (!changedKeys().hasAny(['username']) || !hasReservedWordIn(request.resource.data.get('username', ''))))
+          // Changing to a DIFFERENT username - which, per changedKeys()'s definition above, also
+          // covers a username being ADDED where none existed, or REMOVED entirely, not only an
+          // existing value being replaced - is only allowed once the server has already reserved
+          // that exact name for this exact uid. Resending the SAME username alongside an unrelated
+          // edit (bio, avatar, ...) never hits this at all, so it can never break an ordinary profile
+          // save; and removing it back to blank always falls through to the '' == '' exemption below,
+          // same as never having set one.
+          && (!changedKeys().hasAny(['username']) ||
+              (!hasReservedWordIn(request.resource.data.get('username', ''))
+                && (request.resource.data.get('username', '') == '' || ownsUsername(request.resource.data.username)))))
         ||
         (isSignedIn() && userId != request.auth.uid && followBumpOk(userId));
       allow delete: if false;

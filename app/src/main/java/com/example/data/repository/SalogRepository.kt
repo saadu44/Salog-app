@@ -1172,7 +1172,16 @@ try {
                     // same way an edit made while offline doesn't wipe what's already saved. Found by an
                     // account-takeover audit.
                     if (updated.displayName.isNotBlank() && !com.example.util.ReservedNames.hasReservedWord(updated.displayName)) publicMap["displayName"] = updated.displayName
-                    if (updated.username.isNotBlank() && !com.example.util.ReservedNames.hasReservedWord(updated.username)) publicMap["username"] = updated.username
+                    // username is deliberately NEVER written here. The server's claim transaction
+                    // (claimUsername() -> /api/username/claim) is the only place allowed to set it, and
+                    // it already writes users/{uid}.username itself (Admin SDK) the moment a claim
+                    // succeeds. Syncing updated.username through this general-purpose function too - with
+                    // no way to know whether that value was ever actually claimed by this uid - is
+                    // exactly how an unclaimed or stale local username could silently overwrite a real
+                    // owner's confirmed one; firestore.rules' ownsUsername() now blocks it server-side as
+                    // well. Local Room/UI state above (userDao.insertUser) is unaffected: it still shows
+                    // whatever username is already in `updated`. Security audit (2026-11-25): username
+                    // ownership & duplicate-username fix.
                     if (updated.avatarUrl.isNotBlank()) publicMap["avatarUrl"] = updated.avatarUrl
                     if (updated.coverUrl.isNotBlank() && !(updated.coverUrl.startsWith("data:") && updated.coverUrl.length > 500_000)) publicMap["coverUrl"] = updated.coverUrl
                     if (updated.bio.isNotBlank()) publicMap["bio"] = updated.bio
