@@ -8,6 +8,7 @@
 // finalize_transfer, and abandoned/blocked/rejected terminal-failure fix).
 const { readIndexSource, extractLine, extractBetween, INDEX_JS_PATH } = require('./extractSource');
 const { loadFreshModule } = require('./httpHarness');
+const { extractFeeGuards } = require('./settingsSource');
 
 function extractPayoutSource() {
   const source = readIndexSource();
@@ -40,7 +41,9 @@ function extractPayoutSource() {
   // banksModule.js, which independently extract the routes immediately before and after this one from
   // this same canonical source).
   const finalizeOtpRoute = extractBetween(source, "app.post('/api/admin/payouts/:id/finalize-otp'", "app.get('/api/admin/banks'", INDEX_JS_PATH);
-  return [nowMsSrc, clipSrc, failSrc, minSrc, walletLedgerEntrySrc, lockAndSettle, route, listRoute, finalizeOtpRoute];
+  // feesNotSet() and friends: the withdrawal route refuses to run while the admin has not set the fee
+  // kept from a withdrawal (see settingsSource.js). The settings themselves stay this module's own.
+  return [nowMsSrc, clipSrc, failSrc, minSrc, extractFeeGuards(source), walletLedgerEntrySrc, lockAndSettle, route, listRoute, finalizeOtpRoute];
 }
 
 // `cfgOverrides` lets a test shrink/loosen the daily-limit or new-account-hold settings; everything

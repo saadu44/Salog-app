@@ -101,6 +101,9 @@ function makeMockFirestore(initial) {
       orderBy: (field) => { if (field === '__name__') byName = true; return chain; },
       startAfter: (last) => { afterId = last && last.id !== undefined ? last.id : last; return chain; },
       select: () => chain,
+      // q.count().get() - the aggregate the admin overview uses: how many documents match, without
+      // returning them.
+      count: () => ({ get: async () => { const n = (await chain.get()).size; return { data: () => ({ count: n }) }; } }),
       get: async () => {
         const prefix = name + '/';
         let docs = [];

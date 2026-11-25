@@ -15,7 +15,7 @@ function extractRefundShared(source) {
   return {
     states: extractBetween(source, 'const REFUND_STATES_IN_FLIGHT', '\n// ---------------------------------------------------------------\n// BANK LIST', INDEX_JS_PATH),
     askAndSettleCheckout: extractBetween(source, 'async function askForRefund', '\n// One withdrawal INTENT', INDEX_JS_PATH),
-    allDocs: extractBetween(source, 'async function allDocs', '\nlet sweeping = false', INDEX_JS_PATH),
+    allDocs: extractBetween(source, 'async function allDocs', '\n// POST /api/orders/:id/ship puts a courier order into the status SHIPPING', INDEX_JS_PATH),
   };
 }
 

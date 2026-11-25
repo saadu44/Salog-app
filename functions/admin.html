@@ -255,13 +255,14 @@ const ICON={
   logs:'<path d="M6 3h9l4 4v14H6z"/><path d="M9 12h7M9 16h7"/>',
   support:'<path d="M4 5h16v11H9l-5 4z"/><path d="M8 9h8M8 12h5"/>',
   payouts:'<rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18"/><circle cx="16" cy="14.5" r="1.3"/>',
+  money:'<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5v9M9.6 14.6c.5.9 1.4 1.3 2.4 1.3 1.4 0 2.4-.7 2.4-1.9 0-2.6-4.6-1.3-4.6-3.9 0-1.1.9-1.9 2.2-1.9 1 0 1.8.4 2.3 1.2"/>',
   groups:'<circle cx="8" cy="9" r="3.2"/><circle cx="17" cy="10.5" r="2.6"/><path d="M2.3 19c.5-3.3 2.7-5 5.7-5s5.2 1.7 5.7 5"/><path d="M13.4 14.4c2.3.3 3.9 1.8 4.3 4.6"/>'};
 const svg=k=>{const s=document.createElementNS('http://www.w3.org/2000/svg','svg');s.setAttribute('viewBox','0 0 24 24');s.innerHTML=ICON[k]||'';return s;};
-const TITLES={home:'Home',disputes:'Disputes',support:'Support',orders:'Orders',users:'Users',more:'More',reports:'Reports',content:'Content',payouts:'Payouts',groups:'Groups',controls:'App controls',settings:'Fees and limits',logs:'Activity log'};
+const TITLES={home:'Home',disputes:'Disputes',support:'Support',orders:'Orders',users:'Users',more:'More',reports:'Reports',content:'Content',payouts:'Payouts',money:'Money check',groups:'Groups',controls:'App controls',settings:'Fees and limits',logs:'Activity log'};
 const PRIMARY=['home','disputes','support','orders'];
-const SECONDARY=['users','reports','content','payouts','groups','controls','settings','logs'];
+const SECONDARY=['users','reports','content','payouts','money','groups','controls','settings','logs'];
 // Groups SECONDARY items by what they actually do, so "More" (mobile) and the sidebar (desktop) both show labeled sections instead of one flat list.
-const MORE_GROUPS=[['Moderation',['users','reports','content','groups']],['Money',['payouts','settings']],['System',['controls','logs']]];
+const MORE_GROUPS=[['Moderation',['users','reports','content','groups']],['Money',['payouts','money','settings']],['System',['controls','logs']]];
 let cur='home', sub='OPEN', ssub='OPEN', badges={disputes:0,reports:0,support:0};
 function navBtn(k,label){
   const n=badges[k]; const active=k===cur||(k==='more'&&SECONDARY.includes(cur));
@@ -280,7 +281,7 @@ function go(k){cur=k;drawNav();route();scrollTo(0,0);}
 async function refreshBadges(){
   try{const o=await get('/api/admin/overview'); badges={disputes:o.openDisputes||0,reports:o.reports||0,support:o.supportWaiting||0}; drawNav();}catch(_){}
 }
-function route(){ stopPoll(); ({home:viewHome,disputes:load,support:viewSupport,reports:viewReports,users:()=>viewUsers(),orders:viewOrders,content:viewContent,payouts:viewPayouts,groups:viewGroups,controls:viewControls,settings:viewSettings,logs:viewLogs,more:viewMore})[cur](); }
+function route(){ stopPoll(); ({home:viewHome,disputes:load,support:viewSupport,reports:viewReports,users:()=>viewUsers(),orders:viewOrders,content:viewContent,payouts:viewPayouts,money:viewMoney,groups:viewGroups,controls:viewControls,settings:viewSettings,logs:viewLogs,more:viewMore})[cur](); }
 const box=()=>$('list');
 const loading=()=>box().replaceChildren(el('div',{class:'empty'},'Loading…'));
 const fail=(e)=>box().replaceChildren(el('div',{class:'card'},el('b',null,'Could not load'),el('div',{class:'k'},e.message),el('div',{class:'row'},el('button',{onclick:route},'Try again'))));
@@ -303,7 +304,7 @@ const pill=(t,c)=>el('span',{class:'pill '+(c===undefined?tone(t):c)},String(t||
 
 // ---------- More ----------
 function viewMore(){
-  const desc={users:'Find a person, see their activity, ban if needed',reports:'Posts and group content people reported',content:'Delete posts and products, approve tick requests, delete pages',payouts:'Withdrawal requests, especially any stuck waiting on Paystack',groups:'Browse every group, see who made it, remove one if needed',controls:'Tabs, banner, updates, list sizes, videos, database reads',settings:'Fees, order and withdrawal limits',logs:'What admins did, newest first'};
+  const desc={users:'Find a person, see their activity, ban if needed',reports:'Posts and group content people reported',content:'Delete posts and products, approve tick requests, delete pages',payouts:'Withdrawal requests, especially any stuck waiting on Paystack',money:'Refunds that need you, chargebacks, and what is owed in all',groups:'Browse every group, see who made it, remove one if needed',controls:'Tabs, banner, updates, list sizes, videos, database reads',settings:'Fees, order and withdrawal limits',logs:'What admins did, newest first'};
   const row=k=>el('button',{class:'list-row',onclick:()=>go(k)},el('span',null,TITLES[k],el('div',{class:'k',style:'font-weight:400'},desc[k])),k==='reports'&&badges.reports?el('span',{class:'badge'},badges.reports):'');
   box().replaceChildren(
     ...MORE_GROUPS.flatMap(([name,keys])=>[el('div',{class:'sec'},name),...keys.map(row)]),
@@ -360,20 +361,32 @@ async function viewHome(){
       ...activeFlags.map(([,label])=>el('div',{class:'outcome bad'},label)),
       blockedIps?el('div',{class:'outcome bad'},'One or more addresses are blocked'):'',
       el('div',{class:'row',style:'margin-top:8px'},el('button',{onclick:()=>go('controls')},'Go to App controls'))):'';
+    // A fee that is not set stops what it prices (the server refuses rather than charge a number
+    // nobody chose), so it is the first thing on the page.
+    const feesCard=(o.feesNotSet&&o.feesNotSet.length)?el('div',{class:'card'},el('h2',null,'Fees not set'),
+      el('div',{class:'outcome bad'},feesNotSetText(o.feesNotSet)),
+      el('div',{class:'row',style:'margin-top:8px'},el('button',{class:'pri',onclick:()=>go('settings')},'Go to Fees and limits'))):'';
+    // A refund takes days to reach the buyer, so "on their way" is the normal state and is shown calm.
+    // What is hot is only what a person has to do something about. A count the server could not work
+    // out arrives as null and is shown as a dash, never as 0.
+    const num=n=>n===null||n===undefined?'—':n;
+    const onTheWay=(o.refundPending||0)+(o.refundsOnTheWay||0);
     box().replaceChildren(
+      feesCard,
       warnCard,
       el('div',{class:'sec'},'Needs you'),
       el('div',{class:'grid2'},att('Open disputes',o.openDisputes,'disputes'),att('Support messages waiting',o.supportWaiting||0,'support')),
-      el('div',{class:'grid2',style:'margin-top:10px'},att('Reports to review',o.reports,'reports'),att('Refunds pending',o.refundPending,'orders')),
-      el('div',{class:'grid2',style:'margin-top:10px'},att('Payments on hold',o.escrowLocked,'orders',true),att('Withdrawals stuck',o.stuckPayouts||0,'payouts')),
+      el('div',{class:'grid2',style:'margin-top:10px'},att('Reports to review',o.reports,'reports'),att('Withdrawals stuck',o.stuckPayouts||0,'payouts')),
+      el('div',{class:'grid2',style:'margin-top:10px'},att('Refunds that need you',num(o.refundsNeedYou),'money'),att('Chargebacks to answer',num(o.chargebacksOpen),'money')),
+      el('div',{class:'grid2',style:'margin-top:10px'},att('Payments on hold',o.escrowLocked,'orders',true),att('Refunds on their way',onTheWay,'money',true)),
       el('div',{class:'sec'},'Platform'),
       el('div',{class:'grid2'},st('Users',o.users),st('Orders',o.orders),st('Posts',o.posts),st('Products',o.products)),
       el('div',{class:'sec'},'Feed health (last 7 days)'),
       feedCard(fs),
       el('div',{class:'sec'},'Maintenance'),
-      el('div',{class:'card'},el('div',{class:'k'},'Tries again to refund buyers whose refund did not go through.'),
+      el('div',{class:'card'},el('div',{class:'k'},'Goes through every refund that is not finished - orders, and payments that never became an order. One Paystack is already working on is only checked; one Paystack never accepted is sent again, even after the automatic tries are used up.'),
         el('div',{class:'row'},el('button',{onclick:async()=>{
-          try{ const j=await call('/api/admin/jobs/retry-refunds'); toast('Tried '+j.tried+', refunded '+j.refunded+(j.skipped?', '+j.skipped+' too recent (try again shortly)':''),'ok'); viewHome(); }
+          try{ const j=await call('/api/admin/jobs/retry-refunds'); toast(retryRefundsMessage(j),'ok'); viewHome(); }
           catch(e){ toast('Failed: '+e.message,'err'); }
         }},'Retry pending refunds'))),
       el('div',{class:'card'},el('div',{class:'k'},'Compares the last 24h of Paystack payments/payouts against Salog\'s own records, and every wallet\'s ledger against its live balance. Never changes a balance itself - only reports, and never shows a clean result unless every check actually ran to completion.'),
@@ -757,6 +770,7 @@ async function viewPayouts(){
         el('div',{class:'k'},(p.bankName||'Bank')+' '+p.accountMasked+' · asked '+ago(p.requestedAt)),
         el('div',{class:'k'},'Requested '+naira(p.amountNgn)+(p.feeNgn?' · fee '+naira(p.feeNgn):'')),
         p.adminNote?el('div',{class:'outcome bad',style:'margin-top:8px'},p.adminNote):'',
+        p.providerMessage?el('div',{class:'k',style:'margin-top:4px'},'Paystack said: '+p.providerMessage):'',
         p.otpPending?otpRow(p):'',
         el('div',{class:'k',style:'margin-top:6px'},'ID '+p.id))):[empty('No payouts here','Try a different filter.')]));
   }catch(e){ list.replaceChildren(el('div',{class:'card'},el('b',null,'Could not load'),el('div',{class:'k'},e.message))); }
@@ -874,7 +888,114 @@ async function viewContent(){
   }catch(e){ list.replaceChildren(el('div',{class:'card'},el('b',null,'Could not load'),el('div',{class:'k'},e.message))); }
 }
 
+// ---------- Money check: what needs a person about money, and what is owed in all ----------
+async function viewMoney(){
+  loading();
+  try{
+    const j=await get('/api/admin/money-attention');
+    const head=(title,amount)=>el('div',{class:'row',style:'justify-content:space-between;margin-top:0'},el('b',null,title),el('b',null,naira(amount)));
+    const ref=(label,v)=>v?el('div',{class:'k',style:'word-break:break-all'},label+': '+v):'';
+    const refundCard=r=>el('div',{class:'card'},
+      head((r.kind==='order'?'Order: ':'Payment with no order: ')+(r.title||r.id),r.amountNgn),
+      el('div',{class:'outcome bad',style:'margin-top:8px'},r.why+'.'),
+      el('div',{class:'k',style:'margin-top:6px'},[r.buyerName&&('Buyer: '+r.buyerName),r.since&&('since '+when(r.since)),r.attempts+' request'+(r.attempts===1?'':'s')+' sent'].filter(Boolean).join(' · ')),
+      ref('Paystack payment reference',r.paystackReference),ref('Refund reference',r.refundReference));
+    const chargebackCard=c=>el('div',{class:'card'},
+      head(c.orderId?'Order '+c.orderId:'Payment '+(c.transactionReference||c.id),c.amountNgn),
+      el('div',{class:'outcome bad',style:'margin-top:8px'},'The buyer has disputed this payment with their bank. Answer it in your Paystack dashboard (Disputes)'+(c.dueAt?' before '+(Number.isFinite(Date.parse(c.dueAt))?when(Date.parse(c.dueAt)):c.dueAt):'')+'. A dispute left unanswered is normally decided for the buyer.'),
+      el('div',{class:'k',style:'margin-top:6px'},[c.status&&('Paystack status: '+c.status),c.category&&('kind: '+c.category),
+        c.escrowStatusThen&&('the order\'s money was '+c.escrowStatusThen.toLowerCase().replace(/_/g,' ')+' when it arrived'),c.firstSeenAt&&('first seen '+when(c.firstSeenAt))].filter(Boolean).join(' · ')));
+    const owedOut=el('div');
+    const owedBtn=el('button',{class:'pri',onclick:async()=>{
+      owedBtn.disabled=true; owedOut.replaceChildren(el('div',{class:'k',style:'margin-top:8px'},'Adding up…'));
+      try{
+        const m=await get('/api/admin/money-owed'), rep=moneyOwedReport(m);
+        owedOut.replaceChildren(
+          ...rep.lines.map(([label,amount])=>el('div',{class:'row',style:'justify-content:space-between'},el('span',{class:'k'},label),el('b',null,amount))),
+          el('div',{class:'verdict '+rep.kind},rep.verdict),
+          el('div',{class:'k',style:'margin-top:6px'},'Worked out '+when(m.at)+'. This only reads and adds up; it changes nothing.'));
+      }catch(e){ owedOut.replaceChildren(el('div',{class:'outcome bad',style:'margin-top:8px'},'Could not work it out: '+e.message)); }
+      owedBtn.disabled=false;
+    }},'Work out money owed');
+    box().replaceChildren(
+      el('div',{class:'sec'},'Refunds that need you'),
+      ...(j.refunds.length?j.refunds.map(refundCard):[empty('None','Every refund is finished or on its way.')]),
+      j.refunds.length?el('div',{class:'k',style:'margin:0 2px 10px'},'When you have dealt with one in the Paystack dashboard, press "Retry pending refunds" on the Home page: it asks Paystack again and clears what is done.'):'',
+      el('div',{class:'sec'},'Chargebacks to answer'),
+      ...(j.chargebacks.length?j.chargebacks.map(chargebackCard):[empty('None','No buyer has an open dispute with their bank.')]),
+      el('div',{class:'sec'},'Money owed'),
+      el('div',{class:'card'},el('div',{class:'k'},'Adds up what sellers can withdraw, what is being held for orders that are not finished, and what is on its way back to buyers - and shows it beside what Paystack says it is holding for you.'),
+        el('div',{class:'row'},owedBtn),owedOut));
+  }catch(e){fail(e);}
+}
+
 // ---------- Fees & limits (changes apply within about 30 seconds, no app update needed) ----------
+// The small print under one settings box. For what Salog earns (adminOnly) there is no default to
+// show: the server has no value for it except the one saved on this page.
+function settingSmallPrint(k,limits,defaults,adminOnly){
+  const range='allowed '+limits[k][0]+' to '+limits[k][1];
+  return adminOnly.has(k)?range+' · charged exactly as saved here; there is no default':range+', default '+defaults[k];
+}
+// What is stopped while some of those are not set, in plain words. notSet: the setting names the server sent.
+function feesNotSetText(notSet){
+  const has=p=>notSet.some(k=>k.indexOf(p)===0);
+  const stopped=[];
+  if(has('escrow'))stopped.push('buyers cannot pay for anything');
+  if(has('payoutFee'))stopped.push('sellers cannot withdraw');
+  if(has('verifyPrice'))stopped.push('nobody can pay for a blue tick');
+  const list=stopped.length>1?stopped.slice(0,-1).join(', ')+' and '+stopped[stopped.length-1]:stopped.join('');
+  return 'Until you set '+(notSet.length===1?'it':'them')+', '+list+'. Type a value in '+(notSet.length===1?'its box':'each of these boxes')+' below (0 is allowed) and press Save changes.';
+}
+// What Paystack charges Salog, from Paystack's own published prices for Nigeria (support.paystack.com,
+// "Paystack pricing" and "Transfer fees", read 25 November 2026). These are PAYSTACK'S prices - what
+// Salog pays, never what Salog charges - and are used by the profit check below and by nothing else.
+const PAYSTACK_PRICES={percent:1.5,flat:100,flatFromNgn:2500,capNgn:2000,transferTiers:[[5000,10],[50000,25],[Infinity,50]],stampDutyFromNgn:10000,stampDutyNgn:50};
+// What is left of Salog's fee on ONE order after Paystack's own charges. Returns null when the numbers
+// typed in are not usable. percent/flat: the Buyer Protection fee; price: product price; delivery: what
+// the buyer pays the seller for delivery (0 when there is none); keptFromWithdrawal: the withdrawal fee
+// Salog keeps for a withdrawal of this size. Same fee formula as the server: percent of the product
+// price, rounded to the kobo, plus the fixed part. Paystack charges on the WHOLE payment, delivery and
+// fee included, which is why a small percentage of the product price alone can come out below zero.
+function profitCheck({percent,flat,price,delivery,keptFromWithdrawal}){
+  if(![percent,flat,price,delivery,keptFromWithdrawal].every(Number.isFinite)||price<=0||delivery<0||percent<0||flat<0||keptFromWithdrawal<0)return null;
+  const P=PAYSTACK_PRICES;
+  const fee=Math.round(price*percent)/100+flat, total=price+delivery+fee;
+  const onPayment=Math.min(P.capNgn,total*P.percent/100+(total>=P.flatFromNgn?P.flat:0));
+  const sellerGets=price+delivery;
+  const onTransfer=P.transferTiers.find(([upTo])=>sellerGets<=upTo)[1]+(sellerGets>=P.stampDutyFromNgn?P.stampDutyNgn:0);
+  // Each part is rounded to the kobo first and the result worked out from the rounded parts, so the
+  // line the admin reads always adds up with the amounts shown beside it.
+  const r2=n=>Math.round(n*100)/100;
+  const out={fee:r2(fee),total:r2(total),onPayment:r2(onPayment),onTransfer,kept:r2(keptFromWithdrawal)};
+  out.net=r2(out.fee+out.kept-out.onPayment-out.onTransfer);
+  return out;
+}
+// What the "Retry pending refunds" button reports, in plain words. j: the server's answer.
+function retryRefundsMessage(j){
+  if(!j.tried)return 'No refund is waiting.';
+  const parts=[(j.refunded||0)+' finished'];
+  if(j.waiting)parts.push(j.waiting+' with Paystack or sent to it again');
+  if(j.skipped)parts.push(j.skipped+' looked at too recently to look again yet');
+  return 'Went through '+j.tried+' refund'+(j.tried===1?'':'s')+': '+parts.join(', ')+'.';
+}
+// The "money owed" report as lines to show, plus one sentence saying what the numbers mean. m: the
+// server's answer (GET /api/admin/money-owed). The sentence claims only what the numbers show: a total
+// that was cut off, or a Paystack balance that could not be read, is said to be exactly that.
+function moneyOwedReport(m){
+  const N=n=>'₦'+Number(n||0).toLocaleString('en-NG',{maximumFractionDigits:2});
+  const lines=[
+    ['Sellers can withdraw ('+m.sellersWithMoney+' with money)',N(m.walletsNgn)],
+    ['Held for orders not finished ('+m.ordersHeld+')',N(m.heldForOrdersNgn)],
+    ['On its way back to buyers ('+m.refundsCount+')',N(m.refundsOnTheWayNgn)],
+    ['Withdrawals being sent ('+m.withdrawalsCount+')',N(m.withdrawalsBeingSentNgn)],
+    ['Owed in all',N(m.owedNgn)],
+    ['Paystack says it is holding',m.paystackBalanceNgn===null?'could not be read':N(m.paystackBalanceNgn)],
+  ];
+  if(m.partial&&m.partial.length)return {lines,kind:'bad',verdict:'Not complete: there are more records than this report adds up in one go ('+m.partial.join(', ')+'). What is owed is at least the total above.'};
+  if(m.paystackBalanceNgn===null)return {lines,kind:'bad',verdict:'Paystack\'s balance could not be read just now, so there is nothing to compare with. Try again.'};
+  if(m.shortNgn>0)return {lines,kind:'bad',verdict:'Paystack is holding '+N(m.shortNgn)+' less than the total above. Withdrawals are sent from that balance, so some will fail unless it is topped up. Two things can make the gap look bigger than it is: refunds Paystack is already working on may already be out of its figure, and takings Paystack has paid out to your bank account are yours to put back.'};
+  return {lines,kind:'ok',verdict:'Paystack is holding enough to cover everything that is owed.'};
+}
 const GROUPS=[
   ['Fees',[
     ['escrowPercent','Buyer Protection fee','% of product price','%'],
@@ -925,24 +1046,37 @@ async function viewSettings(){
   loading();
   try{
     const [j,lj,pj]=await Promise.all([get('/api/admin/settings'),get('/api/admin/links'),get('/api/admin/paystack-settings')]); const inputs={};
+    // What Salog earns (j.adminOnly) has no value on the server except the one saved here: its box
+    // shows what is saved, or is empty when nothing is, and carries no "default".
+    const adminOnly=new Set(j.adminOnly||[]), notSet=j.notSet||[];
     const blocks=GROUPS.map(([name,fields])=>el('div',{class:'card'},el('h2',null,name),
       el('div',{class:'field-grid'},...fields.map(([k,label,hint,unit])=>{
-        const i=el('input',{type:'number',step:'any',value:j.settings[k],inputMode:'decimal',id:'f_'+k}); inputs[k]=i;
-        return el('div',null,el('label',{class:'f',htmlFor:'f_'+k},label+' ('+unit+')',el('small',null,(hint?hint+' · ':'')+'allowed '+j.limits[k][0]+' to '+j.limits[k][1]+', default '+j.defaults[k])),i);}))));
-    // Profit checker. Payment-provider numbers below are the usual Nigerian local-card prices: CHECK them in your provider dashboard.
-    const test=el('input',{type:'number',step:'any',value:'5000',inputMode:'decimal'});
+        const v=j.settings[k];
+        const i=el('input',{type:'number',step:'any',value:v===null||v===undefined?'':v,inputMode:'decimal',id:'f_'+k,placeholder:adminOnly.has(k)?'not set':''}); inputs[k]=i;
+        return el('div',null,el('label',{class:'f',htmlFor:'f_'+k},label+' ('+unit+')',el('small',null,(hint?hint+' · ':'')+settingSmallPrint(k,j.limits,j.defaults,adminOnly))),i);}))));
+    const LABELS=Object.fromEntries(GROUPS.flatMap(([,fields])=>fields.map(([k,label])=>[k,label])));
+    const notSetCard=notSet.length?el('div',{class:'card'},el('h2',null,'Not set yet'),
+      ...notSet.map(k=>el('div',{class:'outcome bad'},LABELS[k]||k)),
+      el('div',{class:'k',style:'margin-top:8px'},feesNotSetText(notSet))):'';
+    // Profit check: what is left of the fee above after what Paystack charges Salog for that same order.
+    const test=el('input',{type:'number',step:'any',value:'5000',inputMode:'decimal',id:'pc_price'});
+    const testDelivery=el('input',{type:'number',step:'any',value:'0',inputMode:'decimal',id:'pc_delivery'});
     const prev=el('div');
-    const N=n=>'₦'+Math.round(n*100)/100;
-    const draw=()=>{const p=Number(inputs.escrowPercent.value),f=Number(inputs.escrowFlatNgn.value),price=Number(test.value);
-      if(!Number.isFinite(p)||!Number.isFinite(f)||!Number.isFinite(price)||price<=0){prev.replaceChildren();return;}
-      const fee=Math.round(price*p)/100+f, total=price+fee;
-      const gate=Math.min(2000,total*0.015+(total>=2500?100:0));            // card charge on the payment (estimate)
-      const payout=price;                                                    // seller gets price (+delivery), we keep the fee
-      const tr=payout<=5000?10:payout<=50000?25:50;                          // transfer fee for the withdrawal (estimate)
-      const net=fee-gate-tr;
-      prev.replaceChildren(el('div',{class:'k'},'Buyer pays '+N(total)+' (fee '+N(fee)+'). Estimated costs: '+N(gate)+' on the payment, '+N(tr)+' on the withdrawal.'),
-        el('div',{class:'verdict '+(net>=0?'ok':'bad')},net>=0?'Salog earns about '+N(net)+' on this order':'Salog loses about '+N(-net)+' on this order. Raise the fee or the minimum order.'));};
-    for(const k of ['escrowPercent','escrowFlatNgn']) inputs[k].oninput=draw; test.oninput=draw; draw();
+    const N=n=>'₦'+(Math.round(n*100)/100).toLocaleString('en-NG');
+    const draw=()=>{
+      const blank=k=>inputs[k].value.trim()==='';
+      if(blank('escrowPercent')||blank('escrowFlatNgn')){prev.replaceChildren(el('div',{class:'k'},'Set the Buyer Protection fee above to see what an order earns.'));return;}
+      const price=Number(test.value), delivery=Number(testDelivery.value)||0;
+      const sellerGets=price+delivery;
+      const tierKey=sellerGets<=5000?'payoutFeeSmallNgn':sellerGets<=50000?'payoutFeeMediumNgn':'payoutFeeLargeNgn';
+      const r=profitCheck({percent:Number(inputs.escrowPercent.value),flat:Number(inputs.escrowFlatNgn.value),price,delivery,keptFromWithdrawal:Number(inputs[tierKey].value)||0});
+      if(!r){prev.replaceChildren();return;}
+      prev.replaceChildren(
+        el('div',{class:'k'},'Buyer pays '+N(r.total)+': '+N(price)+' for the item, '+N(delivery)+' delivery, '+N(r.fee)+' Buyer Protection fee.'),
+        el('div',{class:'k'},'Paystack takes '+N(r.onPayment)+' of that payment. When the seller withdraws this order on its own, Paystack takes '+N(r.onTransfer)+' for the transfer'+(r.kept>0?' and you keep '+N(r.kept)+' from the withdrawal':'')+'.'),
+        el('div',{class:'verdict '+(r.net>=0?'ok':'bad')},r.net>=0?'Salog earns about '+N(r.net)+' on this order':'Salog loses about '+N(-r.net)+' on this order. Raise the fee or the minimum order.'),
+        el('div',{class:'k'},'Paystack\'s charges used here are its published prices: '+PAYSTACK_PRICES.percent+'% of the whole payment plus ₦'+PAYSTACK_PRICES.flat+' (no ₦'+PAYSTACK_PRICES.flat+' under ₦'+PAYSTACK_PRICES.flatFromNgn.toLocaleString('en-NG')+', never more than ₦'+PAYSTACK_PRICES.capNgn.toLocaleString('en-NG')+'); a transfer costs ₦10, ₦25 or ₦50 by size, plus ₦'+PAYSTACK_PRICES.stampDutyNgn+' stamp duty from ₦'+PAYSTACK_PRICES.stampDutyFromNgn.toLocaleString('en-NG')+'. They are Paystack\'s prices, not a Salog setting: check them against your Paystack dashboard.'));};
+    for(const k of ['escrowPercent','escrowFlatNgn','payoutFeeSmallNgn','payoutFeeMediumNgn','payoutFeeLargeNgn']) inputs[k].oninput=draw; test.oninput=draw; testDelivery.oninput=draw; draw();
     const save=el('button',{class:'pri',onclick:async()=>{
       const body={}; for(const k in inputs) body[k]=inputs[k].value.trim();
       if(!await ask({title:'Save these fees and limits?',text:'They apply to every new order and withdrawal. Orders already paid keep their old fee.',ok:'Save'}))return;
@@ -1031,9 +1165,11 @@ async function viewSettings(){
       el('div',{class:'k'},'Use this if a real shipment was created by mistake (or simply needs to be stopped) and you only have its waybill number - the matching Salog order does not need to exist or be in any particular state.'),
       el('div',{class:'field-grid'},el('div',null,el('label',{class:'f'},'Waybill number'),cancelWaybill)),
       el('div',{class:'row'},cancelBtn),cancelOut);
-    box().replaceChildren(el('div',{class:'k',style:'margin:0 2px 10px'},j.updatedAt?'Last changed '+when(j.updatedAt)+'.':'Using default values. Never changed.'),
+    box().replaceChildren(el('div',{class:'k',style:'margin:0 2px 10px'},(j.updatedAt?'Last changed '+when(j.updatedAt)+'. ':'Nothing has been changed on this page yet. ')+'The fees Salog charges are only the ones saved here.'),
+      notSetCard,
       ...blocks,
-      el('div',{class:'card'},el('h2',null,'Profit check'),el('div',{class:'k'},'Type a product price to see if Salog earns or loses on that order with the fee above.'),test,prev),
+      el('div',{class:'card'},el('h2',null,'Profit check'),el('div',{class:'k'},'Type a product price (and the delivery the buyer pays, if the seller delivers) to see if Salog earns or loses on that order with the fees above.'),
+        el('div',{class:'field-grid'},el('div',null,el('label',{class:'f',htmlFor:'pc_price'},'Product price (₦)'),test),el('div',null,el('label',{class:'f',htmlFor:'pc_delivery'},'Delivery paid by the buyer (₦)'),testDelivery)),prev),
       el('div',{class:'row'},save),
       pkCard,
       giglCard,
