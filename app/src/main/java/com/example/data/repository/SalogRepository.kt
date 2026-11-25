@@ -262,7 +262,9 @@ class SalogRepository(context: Context) {
                         val errText = conn.errorStream?.bufferedReader()?.use(BufferedReader::readText)
                         val errJson = errText?.let { runCatching { JSONObject(it) }.getOrNull() }
                         val errorMsg = errJson?.optString("error") ?: errJson?.optString("message") ?: "Something went wrong (error $code). Please try again."
-                        Result.failure(IllegalStateException(errorMsg))
+                        // Still an IllegalStateException with the same message; it now also carries
+                        // the HTTP status (see BackendHttpException for who needs it and why).
+                        Result.failure(BackendHttpException(code, errorMsg))
                     }
                 } finally {
                     conn.disconnect()

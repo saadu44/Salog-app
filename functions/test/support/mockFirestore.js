@@ -53,6 +53,13 @@ function makeMockFirestore(initial) {
       id: p.slice(p.lastIndexOf('/') + 1),
       get: async () => ({ exists: store.has(p), data: () => store.get(p) }),
       set: async (data, opts) => { if (onWriteHook) await onWriteHook(p, 'set'); store.set(p, (opts && opts.merge) ? applyPatch(store.get(p), data) : data); versions.set(p, (versions.get(p) || 0) + 1); },
+      // Real DocumentReference.create(): writes the document only if there is none at this path yet;
+      // if there is one it rejects with gRPC status 6 (ALREADY_EXISTS) and changes nothing.
+      create: async (data) => {
+        if (onWriteHook) await onWriteHook(p, 'create');
+        if (store.has(p)) { const e = new Error(`6 ALREADY_EXISTS: Document already exists: ${p}`); e.code = 6; throw e; }
+        store.set(p, data); versions.set(p, (versions.get(p) || 0) + 1);
+      },
       update: async (patch) => { if (onWriteHook) await onWriteHook(p, 'update'); store.set(p, applyPatch(store.get(p), patch)); versions.set(p, (versions.get(p) || 0) + 1); },
       delete: async () => { if (onWriteHook) await onWriteHook(p, 'delete'); store.delete(p); versions.set(p, (versions.get(p) || 0) + 1); },
       // Subcollection access, e.g. db.doc('pages/p1').collection('team').doc('roster') -- scopes the

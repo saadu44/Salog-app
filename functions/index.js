@@ -2207,6 +2207,28 @@ app.post('/api/username/claim', strictLimit, auth, async (req, res) => {
 // from saving, not the Auth account itself, which used to get created regardless of the pause.
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const signupLimit = rateLimit({ windowMs: 60_000, limit: dynLimit(5), standardHeaders: true, legacyHeaders: false, keyGenerator: userKey });
+// A new account's uid is made up HERE rather than left to Firebase Auth, so that it is known before
+// the account exists - see "WRITTEN FIRST" in the route below. Same shape as the ones Firebase makes
+// up itself: 28 characters, A-Z a-z 0-9.
+const UID_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+const newAccountUid = () => {
+  let out = '';
+  while (out.length < 28) {
+    // 248 = 4 x 62: a byte of 248 or more is thrown away, so that every character is equally likely.
+    for (const b of crypto.randomBytes(48)) if (b < 248 && out.length < 28) out += UID_ALPHABET[b % 62];
+  }
+  return out;
+};
+// For when createUser() failed in a way that does not say whether the account was made (a timeout,
+// a dropped connection - the request may have gone through and only the answer been lost):
+// true = an account with this uid and this e-mail exists, so it WAS made; false = there is certainly
+// none; null = that could not be found out either.
+async function signupAccountExists(uid, email) {
+  try {
+    const u = await getAuth().getUser(uid);
+    return String((u && u.email) || '').toLowerCase() === email;
+  } catch (e) { return (e && e.code) === 'auth/user-not-found' ? false : null; }
+}
 app.post('/api/auth/signup', signupLimit, async (req, res) => {
   try {
     if (await isNewSignupsPaused()) return fail(res, 503, 'New accounts are briefly paused. Please try again later.');
@@ -2220,24 +2242,51 @@ app.post('/api/auth/signup', signupLimit, async (req, res) => {
     if (!EMAIL_RE.test(email)) return fail(res, 400, 'Please enter a valid email address.');
     if (password.length < 8) return fail(res, 400, 'Password must be at least 8 characters long.');
     if ((await db.doc(`usernames/${username}`).get()).exists) return fail(res, 409, 'The username @' + username + ' is already taken. Please choose another.');
+    // Keep the name and @username the person just chose where their FIRST verified login can find
+    // them from any phone (pending_profiles/{uid} - AuthViewModel.writePendingProfileIfAny reads it,
+    // claims the username, then deletes it). The app has always tried to save this itself straight
+    // after signing up, but firestore.rules only lets a VERIFIED account write there (isUser ->
+    // isSignedIn requires email_verified), and nobody is verified yet at that moment - so that write
+    // was refused every time, silently, and the only copy that ever existed was the one inside the
+    // phone that signed up. Verifying and logging in on a different phone (or after a reinstall)
+    // then lost the chosen username and fell back to one made from the e-mail address. Written here
+    // instead, with the Admin SDK, it does not depend on the rules or on the app at all.
+    // Security audit 2026-11-25.
+    //
+    // WRITTEN FIRST - before the account exists. For a few hours of that same audit it was written
+    // straight AFTER createUser(), and a failure there was logged and ignored: the account existed,
+    // sign-up answered "ok", and the chosen @username was gone for anyone who then verified on
+    // another phone - the very loss this document is here to prevent, only rarer. Now the order is
+    // the other way round and nothing is ignored:
+    //   1. the uid is chosen here, and pending_profiles/{uid} is created under it. If that fails,
+    //      nothing else has happened yet: the person is asked to try again, and no account exists.
+    //   2. only then is the account made, under that same uid.
+    //   3. if making the account fails, the document is removed again - but ONLY when it is certain
+    //      that no account was made. When that cannot be established it is left where it is:
+    //      harmless if there is no account (nobody but that uid can read it), and exactly what is
+    //      needed if there is one.
+    // So whenever an account exists, its pending profile was safely stored before it did.
+    // create(), not set(): it can never write over a document that is already there.
+    const uid = newAccountUid();
+    const pendingRef = db.doc(`pending_profiles/${uid}`);
     try {
-      const user = await getAuth().createUser({ email, password, displayName: fullName });
-      // Keep the name and @username the person just chose where their FIRST verified login can find
-      // them from any phone (pending_profiles/{uid} - AuthViewModel.writePendingProfileIfAny reads it,
-      // claims the username, then deletes it). The app has always tried to save this itself straight
-      // after signing up, but firestore.rules only lets a VERIFIED account write there (isUser ->
-      // isSignedIn requires email_verified), and nobody is verified yet at that moment - so that write
-      // was refused every time, silently, and the only copy that ever existed was the one inside the
-      // phone that signed up. Verifying and logging in on a different phone (or after a reinstall)
-      // then lost the chosen username and fell back to one made from the e-mail address. Written here
-      // instead, with the Admin SDK, it does not depend on the rules or on the app at all. A failure
-      // is logged, never thrown: the account already exists, and the phone still has its own copy.
-      // Security audit 2026-11-25.
-      await db.doc(`pending_profiles/${user.uid}`).set({ fullName: clip(fullName, 80), username, createdAt: nowMs() })
-        .catch((e2) => console.warn('signup: could not keep the chosen name/username:', e2 && e2.message));
+      await pendingRef.create({ fullName: clip(fullName, 80), username, createdAt: nowMs() });
+    } catch (e) {
+      console.error('signup: the chosen name/username could not be stored, so no account was created:', e && e.message);
+      return fail(res, 503, 'We could not create your account just now. Please try again in a moment.');
+    }
+    try {
+      const user = await getAuth().createUser({ uid, email, password, displayName: fullName });
       res.json({ ok: true, uid: user.uid });
     } catch (e) {
       const code = e && e.code;
+      // These four mean Firebase looked at the request and turned it down: no account was made.
+      // Anything else leaves that open, so it is looked up.
+      const refusedOutright = code === 'auth/email-already-exists' || code === 'auth/invalid-password' || code === 'auth/invalid-email' || code === 'auth/uid-already-exists';
+      const made = refusedOutright ? false : await signupAccountExists(uid, email);
+      if (made === true) return res.json({ ok: true, uid });
+      if (made === false) await pendingRef.delete().catch((e2) => console.warn('signup: could not remove a pending profile that is not needed after all:', e2 && e2.message));
+      else console.error('signup: createUser failed and it could not be established whether the account exists - pending profile', uid, 'left in place');
       // Deliberately does NOT say "this email already has an account" - that confirms to anyone
       // scripting signup attempts (not just the real owner) that a given email is a registered Salog
       // user, which is exactly the reconnaissance step a credential-stuffing attack needs before it

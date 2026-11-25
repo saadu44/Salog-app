@@ -56,4 +56,42 @@ object UsernameCandidates {
         }
         return out
     }
+
+    /**
+     * Asks the server for each of [candidates] in turn, through [claim], and returns the @username
+     * it granted - or "" when none was granted this time.
+     *
+     * EVERY candidate is asked for if need be, the last one included. forAccount() ends its list with
+     * a "user_<number>" that is always valid precisely so that the list can never run out - but the
+     * caller used to cut the list to its first three before asking, which threw away exactly that
+     * one whenever the person had a chosen name, an e-mail name and a real name. If the server
+     * refused all three, such an account got no username: not that time, and not on any later
+     * opening of the app either, because the same three were asked for again.
+     *
+     * The NEXT candidate is asked for only when the server REFUSED the one before it - it looked at
+     * that name and said no (not a valid username, a reserved one, or taken); [refused] says whether
+     * a failure was that kind. Any other failure - no network, the server still waking up, too many
+     * requests, a session that has expired - stops the asking at once and returns "": the same list
+     * is tried again, from the top, the next time the app opens. Moving on after a failure like that
+     * would hand the person a worse name than the one they chose - in the end the "user_<number>"
+     * one - for no better reason than that the first request timed out.
+     *
+     * Pure like the rest of this object: what [claim] does (a network call, in the app) is the
+     * caller's business, so a unit test can stand in for the server.
+     */
+    suspend fun claimFirstGranted(
+        candidates: List<String>,
+        refused: (Throwable) -> Boolean,
+        claim: suspend (String) -> Result<String>
+    ): String {
+        for (candidate in candidates) {
+            val result = claim(candidate)
+            val granted = result.getOrNull().orEmpty()
+            if (granted.isNotBlank()) return granted
+            // A success that carries no name is not an answer about this candidate: do not guess.
+            val error = result.exceptionOrNull() ?: return ""
+            if (!refused(error)) return ""
+        }
+        return ""
+    }
 }

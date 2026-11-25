@@ -678,7 +678,14 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
      * (repository.claimUsername -> /api/username/claim), which is the ONLY thing that ever writes
      * users/{uid}.username; nothing here writes the profile document, so a name, photo or bio the
      * person has since changed is never touched. auto = true: if the name is taken the server adds
-     * digits instead of failing. At most three requests per run.
+     * digits instead of failing.
+     *
+     * Which candidate is asked for next, and when to stop, is UsernameCandidates.claimFirstGranted():
+     * every candidate in the list is asked for if the server refuses the ones before it - including
+     * the last, always-valid "user_<number>" one, which a ".take(3)" here used to drop - and a
+     * failure that is not a refusal (no network, server waking up) stops the run instead of moving
+     * the person on to a worse name. At most four requests per run, and only when the server has
+     * said no three times.
      */
     private suspend fun claimMissingUsername(uid: String, email: String, fullName: String): String {
         return try {
@@ -691,13 +698,14 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
             val localChosen = if (prefs.getString("pending_profile_uid", null) == uid) prefs.getString("pending_profile_username", null) else null
             val chosen = cloudChosen?.ifBlank { null } ?: localChosen
 
-            var claimed = ""
-            for (candidate in com.example.util.UsernameCandidates.forAccount(chosen, email, fullName, uid).take(3)) {
-                val result = try {
+            val claimed = com.example.util.UsernameCandidates.claimFirstGranted(
+                candidates = com.example.util.UsernameCandidates.forAccount(chosen, email, fullName, uid),
+                // The server's own "no" to one name: 400 (not valid, or reserved) or 409 (taken).
+                refused = { e -> (e as? com.example.data.repository.BackendHttpException)?.isRefusal == true }
+            ) { candidate ->
+                try {
                     repository.claimUsername(candidate, auto = true)
                 } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { Result.failure(e) }
-                claimed = result.getOrNull().orEmpty()
-                if (claimed.isNotBlank()) break
             }
             if (claimed.isNotBlank()) {
                 prefs.edit().putBoolean("username_claimed_$uid", true)
