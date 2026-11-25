@@ -187,6 +187,26 @@ const refundProcessed = (r) => !!(r && r.ok && r.json && r.json.data && r.json.d
 // wrong, and the only way a confirmed-failed refund is ever "eligible for appropriate recovery" rather
 // than a silent, permanent dead end.
 const refundConfirmedFailed = (r) => !!(r && r.ok && r.json && r.json.data && r.json.data.status === 'failed');
+// The third kind of answer, between "done" and "dead": Paystack HAS the refund and is working on it.
+// Paystack's own page on refund statuses (support.paystack.com, "Understanding refund statuses") says
+// "processed" means the refund has reached the customer - for a card that takes days - so this is
+// where nearly every refund sits for most of its life. Nothing is wrong while it does, and nothing
+// must be sent again: the retry loops further down only LOOK at such a refund
+// (verifyRefundByReference) until Paystack says it finished or failed. They used to count every one of
+// those looks as a failed attempt, so a healthy refund was abandoned after ten of them (about 100
+// minutes): an order then depended on one webhook ever arriving, and a payment that never became an
+// order was marked "gave up" and its buyer told the refund "needs a closer look" while it was simply
+// on its way.
+const REFUND_STATES_IN_FLIGHT = ['pending', 'processing', 'needs-attention'];
+// Paystack's own word for a refund, out of a POST /refund answer ('' when the answer carries none).
+const refundStateOf = (r) => (r && r.ok && r.json && r.json.data && typeof r.json.data.status === 'string' ? r.json.data.status : '');
+// The same, out of the record verifyRefundByReference() returns (null when Paystack could not say).
+const refundRowState = (row) => (row && typeof row.status === 'string' ? row.status : '');
+// How long to leave a refund Paystack is working on before looking at it again: every half hour for
+// the first day, every three hours after that. The refund.processed webhook normally gets there first.
+const refundRecheckGapMs = (sinceLastSentMs) => (sinceLastSentMs < 24 * 3600 * 1000 ? 30 : 180) * 60 * 1000;
+// A refund Paystack has had this long without finishing it is shown to the admin as needing a person.
+const REFUND_TOO_LONG_MS = 21 * 24 * 3600 * 1000;
 
 // ---------------------------------------------------------------
 // BANK LIST: lets the admin panel offer a searchable bank-NAME dropdown instead of making an admin
@@ -408,35 +428,46 @@ async function onChargeSuccess(data) {
   const holdMs = (await getSettings()).checkoutHoldHours * 3600 * 1000;
   const ref = data.reference;
   const checkoutRef = db.doc(`pending_checkouts/${ref}`);
-  let refundNeeded = false, paidInfo = null, refundInfo = null, refundReason = '';
+  let refundNeeded = false, paidInfo = null, refundReference = '';
+  // The name this payment's refund will go by at Paystack, should it turn out to need one. Decided
+  // here, before the transaction, and stored BY the transaction in the same write that marks the
+  // checkout REFUND_NEEDED (needRefund() below) - so the name is on record before Paystack is ever
+  // asked, and whatever happens to this server next, reconcileCheckouts() asks again under the SAME
+  // name. Paystack creates one refund per name and answers 409 to a second request for it.
+  const newRefundReference = `ckoutrefund_${ref}_${crypto.randomBytes(8).toString('hex')}`;
 
   await db.runTransaction(async (tx) => {
     // Firestore can run this function more than once if it retries on contention (two buyers hitting the
     // same product's stock at once, exactly what the stock check below guards against) before one attempt
     // finally commits - every closure variable it sets must be reset here, or a flag set by an earlier,
     // abandoned attempt could leak into the attempt that actually commits.
-    paidInfo = null; refundNeeded = false; refundInfo = null; refundReason = '';
+    paidInfo = null; refundNeeded = false; refundReference = '';
     const cSnap = await tx.get(checkoutRef);
     if (!cSnap.exists) return;                       // not our checkout
     const c = cSnap.data();
+    // Every branch below that gives the money back instead of making an order goes through here.
+    const needRefund = (reason, extra) => {
+      refundReference = c.refundReference || newRefundReference;
+      tx.update(checkoutRef, Object.assign({ status: 'REFUND_NEEDED', refundTriedAt: nowMs(), reason, refundReference, refundAttempts: 1 }, extra || {}));
+      refundNeeded = true;
+    };
+    // Paid after we had stopped waiting for it (reconcileCheckouts() marks a checkout EXPIRED after 48
+    // hours unpaid). There is no order to make any more, and the money is not ours to keep: give it back.
+    // This used to fall into the "already processed" line just below, which did nothing at all.
+    if (c.status === 'EXPIRED') { needRefund('checkout_too_old', { paidKobo: data.amount || 0 }); return; }
     if (c.status !== 'INITIATED') return;            // idempotent: already processed
-    // Captured unconditionally (cheap, no write) so a notification can be sent below for ANY branch
-    // that refunds instead of creating an order - the buyer must never be left with no explanation.
-    refundInfo = { buyerId: c.buyerId, totalKobo: c.totalKobo, title: checkoutTitleFor(c) };
 
     // Amount + currency MUST match what the SERVER computed at initialize
     // (this cannot normally happen: the amount is locked at initialize). If it does, give the money back.
     if (data.currency !== 'NGN' || data.amount !== c.totalKobo) {
-      tx.update(checkoutRef, { status: 'REFUND_NEEDED', refundTriedAt: nowMs(), reason: 'amount_mismatch', paidKobo: data.amount || 0 });
-      refundNeeded = true; refundReason = 'amount_mismatch';
+      needRefund('amount_mismatch', { paidKobo: data.amount || 0 });
       return;
     }
     // A checkout is a price promise for a short time only: money arriving much later (an old payment link) is given back,
     // so an old list price or an old agreed price can never be used for a new purchase.
     const paidAtMs = (data.paid_at && Date.parse(data.paid_at)) || nowMs();
     if (paidAtMs - (c.createdAt || 0) > holdMs) {
-      tx.update(checkoutRef, { status: 'REFUND_NEEDED', refundTriedAt: nowMs(), reason: 'checkout_too_old' });
-      refundNeeded = true; refundReason = 'checkout_too_old';
+      needRefund('checkout_too_old');
       return;
     }
     if (c.isCart) {
@@ -455,19 +486,10 @@ async function onChargeSuccess(data) {
       const offerSnaps = await Promise.all(offerRefs.map((r) => (r ? tx.get(r) : null)));
       for (let i = 0; i < items.length; i++) {
         const l = items[i], pSnap = pSnaps[l.productId];
-        if (!pSnap.exists || pSnap.data().isActive === false) {
-          tx.update(checkoutRef, { status: 'REFUND_NEEDED', refundTriedAt: nowMs(), reason: 'product_unavailable' });
-          refundNeeded = true; refundReason = 'product_unavailable'; return;
-        }
-        if (offerSnaps[i] && offerSnaps[i].exists && offerSnaps[i].data().offerUsed === true) {
-          tx.update(checkoutRef, { status: 'REFUND_NEEDED', refundTriedAt: nowMs(), reason: 'offer_already_used' });
-          refundNeeded = true; refundReason = 'offer_already_used'; return;
-        }
+        if (!pSnap.exists || pSnap.data().isActive === false) { needRefund('product_unavailable'); return; }
+        if (offerSnaps[i] && offerSnaps[i].exists && offerSnaps[i].data().offerUsed === true) { needRefund('offer_already_used'); return; }
         const avail = stockFor(pSnap.data(), l.variant || '');
-        if (avail !== null && avail < l.quantity) {
-          tx.update(checkoutRef, { status: 'REFUND_NEEDED', refundTriedAt: nowMs(), reason: 'out_of_stock' });
-          refundNeeded = true; refundReason = 'out_of_stock'; return;
-        }
+        if (avail !== null && avail < l.quantity) { needRefund('out_of_stock'); return; }
       }
       const t = nowMs();
       const channel = String(data.channel || 'card').toLowerCase();
@@ -550,8 +572,7 @@ async function onChargeSuccess(data) {
     const pSnap = await tx.get(pRef);
     // Product deleted or switched off between "initialize" and "paid": nothing to sell, so refund at once.
     if (!pSnap.exists || pSnap.data().isActive === false) {
-      tx.update(checkoutRef, { status: 'REFUND_NEEDED', refundTriedAt: nowMs(), reason: 'product_unavailable' });
-      refundNeeded = true; refundReason = 'product_unavailable';
+      needRefund('product_unavailable');
       return;
     }
     let offerRef = null;
@@ -559,15 +580,13 @@ async function onChargeSuccess(data) {
       offerRef = db.doc(c.offerPath);
       const oSnap = await tx.get(offerRef);
       if (oSnap.exists && oSnap.data().offerUsed === true) {   // the same offer was already used for another order
-        tx.update(checkoutRef, { status: 'REFUND_NEEDED', refundTriedAt: nowMs(), reason: 'offer_already_used' });
-        refundNeeded = true; refundReason = 'offer_already_used';
+        needRefund('offer_already_used');
         return;
       }
     }
     const avail = stockFor(pSnap.data(), c.variant || '');
     if (avail !== null && avail < c.quantity) {
-      tx.update(checkoutRef, { status: 'REFUND_NEEDED', refundTriedAt: nowMs(), reason: 'out_of_stock' });
-      refundNeeded = true; refundReason = 'out_of_stock';
+      needRefund('out_of_stock');
       return;
     }
     const stockUpd = stockDeltaUpdate(pSnap.data(), c.variant || '', -c.quantity);
@@ -663,35 +682,70 @@ async function onChargeSuccess(data) {
   }
 
   if (refundNeeded) {
-    // This checkout's own durable Paystack idempotency key (see claimCheckoutRefundAttempt() below)
-    // - minted here, the one time this obligation is ever newly created (c is the snapshot from
-    // BEFORE the transaction above ran, so c.refundReference is unset the first time this checkout
-    // ever becomes REFUND_NEEDED), so that even this very FIRST Paystack call is already covered: if
-    // the server crashes after sending it but before recording the outcome, reconcileCheckouts()
-    // reuses this exact SAME reference on its next attempt instead of risking a second, real refund
-    // under a fresh one. Paystack's own /refund endpoint rejects a reused reference with a 409 and
-    // creates no new refund.
-    const reference = c.refundReference || `ckoutrefund_${ref}_${crypto.randomBytes(8).toString('hex')}`;
-    const r = await paystack('POST', '/refund', { transaction: ref, reference });
-    let refunded = refundProcessed(r);
-    let dead = refundConfirmedFailed(r);
-    if (!r.ok && r.httpStatus === 409) {
-      const row = await verifyRefundByReference(reference);
-      refunded = !!(row && row.status === 'processed');
-      dead = !!(row && row.status === 'failed');
+    // The buyer paid but no order will ever appear for this reference (see the branches above): ask
+    // Paystack to send the money back now, under the name the transaction above just put on record.
+    // This block used to read that name off `c`, a variable that exists only INSIDE the transaction
+    // callback - so it threw ("c is not defined") before Paystack was ever asked, on every payment
+    // that needed a refund: no request, no word to the buyer, a 500 to Paystack, and the refund left
+    // to reconcileCheckouts() ten or more minutes later. No test had ever run this block.
+    // settleCheckoutRefund() records what Paystack answered and tells the buyer, once, as soon as
+    // Paystack has the refund - checkout-status (GET /api/orders/checkout-status) is the other half
+    // of that, for an app still sitting on the checkout screen.
+    const state = await askForRefund({ transaction: ref, reference: refundReference });
+    await settleCheckoutRefund(ref, refundReference, state);
+  }
+}
+
+// Asks Paystack for one refund under one reference and returns what became of it, in Paystack's own
+// word - 'processed', 'failed', 'pending', 'processing' or 'needs-attention' - or '' when there is no
+// answer about this reference at all (the request was refused outright, or never got through). A 409
+// means the reference is already in use at Paystack, so the refund it names is looked up rather than
+// guessed at: 409 only ever says that THIS call created nothing new.
+async function askForRefund(body) {
+  const r = await paystack('POST', '/refund', body);
+  if (!r.ok && r.httpStatus === 409) return refundRowState(await verifyRefundByReference(body.reference));
+  return refundStateOf(r);
+}
+
+// Writes down what Paystack said about the refund of a payment that never became an order
+// (pending_checkouts/{id}), and tells the buyer - once, the first time Paystack actually has the
+// refund, whether it is still on its way or already complete. `state` is askForRefund()'s answer, or
+// the status verifyRefundByReference() found. In a transaction, and only if the checkout is still
+// waiting on THIS reference: the answer took a network call to get, and by now the checkout may have
+// been settled by someone else or moved on to a fresh reference after this one failed.
+//   processed       -> REFUNDED
+//   failed          -> this reference is dead; the next attempt asks again under a new one
+//   pending / processing / needs-attention -> Paystack has it: from here on it is only looked at
+//   ''              -> no answer; left as it is and tried again later
+// The status stays REFUND_FAILED while a refund is on its way: that is the name the apps already in
+// people's hands understand as "your money is being refunded".
+async function settleCheckoutRefund(checkoutId, reference, state) {
+  const cRef = db.doc(`pending_checkouts/${checkoutId}`);
+  let tell = null;
+  await db.runTransaction(async (tx) => {
+    tell = null;
+    const snap = await tx.get(cRef);
+    const c = snap.exists ? snap.data() : null;
+    if (!c || !['REFUND_NEEDED', 'REFUND_FAILED', 'REFUND_GAVE_UP'].includes(c.status) || c.refundReference !== reference) return;
+    const t = nowMs();
+    const inFlight = REFUND_STATES_IN_FLIGHT.includes(state);
+    const upd = { refundCheckedAt: t };
+    if (state === 'processed') Object.assign(upd, { status: 'REFUNDED', refundedAt: t, refundState: state, refundInFlight: false, refundReferenceFailed: false, refundNeedsAttention: false });
+    else if (state === 'failed') Object.assign(upd, { status: c.status === 'REFUND_GAVE_UP' ? 'REFUND_GAVE_UP' : 'REFUND_FAILED', refundState: state, refundInFlight: false, refundReferenceFailed: true });
+    else if (inFlight) {
+      const since = c.refundInFlightSince || t;
+      Object.assign(upd, { status: 'REFUND_FAILED', refundState: state, refundInFlight: true, refundInFlightSince: since, refundReferenceFailed: false,
+        // Paystack is waiting for a person (it needs the customer's bank details), or has had this far too long.
+        refundNeedsAttention: state === 'needs-attention' || t - since > REFUND_TOO_LONG_MS });
+    } else if (c.status === 'REFUND_NEEDED') upd.status = 'REFUND_FAILED';   // asked, no answer yet
+    if ((state === 'processed' || inFlight) && c.refundNotified !== true && c.buyerId) {
+      upd.refundNotified = true;
+      tell = { buyerId: c.buyerId, title: checkoutTitleFor(c), kobo: c.paidKobo > 0 ? c.paidKobo : (c.totalKobo || 0), reason: c.reason };
     }
-    await checkoutRef.update({ status: refunded ? 'REFUNDED' : 'REFUND_FAILED', refundTriedAt: nowMs(), refundReference: reference, refundReferenceFailed: dead });
-    // The buyer paid but no order will ever appear for this reference (see the branches above) - without
-    // this, the app just polls forever and shows a dead-end "still confirming, tap Retry" message with no
-    // explanation. checkout-status (GET /api/orders/checkout-status) lets the client ask why directly;
-    // this push is the proactive half of that, for whenever the app isn't sitting on the checkout screen.
-    // Only sent once the refund ACTUALLY went through: if it hasn't, the doc stays REFUND_FAILED and
-    // reconcileCheckouts() below retries it in the background, sending this exact same notification
-    // itself once THAT succeeds - so the buyer is never told "refunded" before it is true, and never
-    // told twice either way.
-    if (refunded && refundInfo) {
-      notifyUser(refundInfo.buyerId, { title: 'Order could not be placed - refunded', body: `Your payment for ${refundInfo.title} (${naira0(refundInfo.totalKobo / 100)}) is being refunded because ${refundReasonText(refundReason)}. Do not pay again for this order; the money returns to your card/account within a few days.` });
-    }
+    tx.update(cRef, upd);
+  });
+  if (tell) {
+    notifyUser(tell.buyerId, { title: 'Order could not be placed - your money is being returned', body: `Your payment for ${tell.title} (${naira0(tell.kobo / 100)}) is being refunded because ${refundReasonText(tell.reason)}. Do not pay again for this order; the money returns to your card/account within a few days.` });
   }
 }
 
@@ -868,7 +922,10 @@ async function refundOneOrder(oRef, success, orderId) {
     // this order is tracking is now confirmed dead (refund.failed) or resolved (refund.processed) - same
     // confidence as a direct verify-by-reference call, so claimRefundAttempt() reads it the same way.
     const t = nowMs();
-    tx.update(oRef, { escrowStatus: success ? 'REFUNDED' : 'REFUND_PENDING', updatedAt: t, refundReferenceFailed: !success });
+    // Either way Paystack is no longer working on the reference this order was tracking: it finished,
+    // or it is dead and the next claim mints a new one (refundInFlight - see REFUND_STATES_IN_FLIGHT).
+    tx.update(oRef, Object.assign({ escrowStatus: success ? 'REFUNDED' : 'REFUND_PENDING', updatedAt: t, refundReferenceFailed: !success, refundInFlight: false },
+      success ? { refundState: 'processed', refundNeedsAttention: false } : { refundState: 'failed' }));
     // Refund INITIATION already gets a timeline entry (cancelOrder()/resolve-dispute, above) - until a
     // full financial-ledger audit found the gap, COMPLETION never did, leaving no immutable record of
     // the one fact that actually matters financially: that the money really went back. Buyer and seller
@@ -887,7 +944,20 @@ async function onRefund(data, success) {
   if (!ref) return;
   const oRef = db.doc(`orders/${ref}`);
   const snap = await oRef.get();
-  if (!snap.exists) return;
+  if (!snap.exists) {
+    // No order under this reference: a payment that never became one (pending_checkouts/{ref} - sold
+    // out, late, wrong amount) and is being given back. This used to stop here, so nothing ever
+    // marked such a refund complete except a retry that happened to look while it was "processed".
+    // As everywhere else, the event is only the cue to go and ask Paystack about the reference this
+    // checkout is tracking; what Paystack says about THAT is what gets written down.
+    const cSnap = await db.doc(`pending_checkouts/${ref}`).get();
+    const c = cSnap.exists ? cSnap.data() : null;
+    if (c && c.refundReference && ['REFUND_NEEDED', 'REFUND_FAILED', 'REFUND_GAVE_UP'].includes(c.status)) {
+      const state = refundRowState(await verifyRefundByReference(c.refundReference));
+      if (state) await settleCheckoutRefund(ref, c.refundReference, state);
+    }
+    return;
+  }
   const o = snap.data();
   // A PARTIAL refund (the seller removed one item from a multi-item order before accepting it) is its
   // OWN separate obligation (pendingItemRefundKobo), independent of the whole order's escrowStatus -
@@ -927,9 +997,32 @@ async function onRefund(data, success) {
       if (row && row.status === 'processed') await settlePartialItemRefundIfStillCurrent(oRef, o.pendingItemRefundReference, o.pendingItemRefundKobo, 'processed');
       else if (row && row.status === 'failed') await settlePartialItemRefundIfStillCurrent(oRef, o.pendingItemRefundReference, o.pendingItemRefundKobo, 'failed');
     }
+    // The same amount can also be the whole order's own refund (two equal items, one removed, the
+    // other cancelled later). That refund has a reference of its own, so it is checked as well, the
+    // same safe way - by asking Paystack about it, never on this event's word. An order with no
+    // reference of its own to ask about is left alone here, as before.
+    if (o.escrowStatus === 'REFUND_PENDING' && o.refundReference && !o.refundReferenceFailed) {
+      const state = refundRowState(await verifyRefundByReference(o.refundReference));
+      if (state === 'processed') await refundOneOrder(oRef, true, ref);
+      else if (state === 'failed') await refundOneOrder(oRef, false, ref);
+    }
     return;
   }
-  await refundOneOrder(oRef, success, ref);
+  // The whole order's refund. The event does not say WHICH refund of this payment it is about (see
+  // above), and one payment can have two: a removed item's, and later the whole order's. A late or
+  // repeated event for the first must not be read as the second finishing or failing - a wrong
+  // "finished" would hide a refund that then failed, for good (REFUNDED is never reopened). So when
+  // this order is waiting on a reference of its own, Paystack is asked about THAT reference and its
+  // answer is what counts; only when Paystack cannot be asked right now (null) does the event's own
+  // word stand, exactly as before.
+  let outcome = success;
+  if (o.escrowStatus === 'REFUND_PENDING' && o.refundReference && !o.refundReferenceFailed) {
+    const state = refundRowState(await verifyRefundByReference(o.refundReference));
+    if (state === 'processed') outcome = true;
+    else if (state === 'failed') outcome = false;
+    else if (state) return;   // Paystack is still working on this order's own refund: the event was about another one
+  }
+  await refundOneOrder(oRef, outcome, ref);
 }
 
 // ---------------------------------------------------------------
@@ -3368,28 +3461,63 @@ app.post('/api/orders/:id/dispute/message', strictLimit, auth, async (req, res) 
 // outcome could cost a second, real refund on retry - Paystack's own /refund endpoint rejects a
 // reused reference with 409 and creates no new refund, which only works if every caller, including
 // the very first one, actually sends one.
-async function refundOrder(orderId, paystackReference, reference) {
+// What to ask Paystack to send back when a WHOLE order is refunded. Normally nothing is named and
+// Paystack returns the full payment. But an order the seller accepted after removing an item has
+// already had that item's share refunded on its own (pendingItemRefundReference is what shows it;
+// totalNgn was lowered to what is left at the same moment - see /api/orders/:id/accept), so what is
+// owed back now is only what is left. Paystack's own page says a request with no amount is "a full
+// refund" and that a refund may not exceed the payment; it does not say what a "full refund" does once
+// part of the payment has already gone back. Naming the amount is right whichever way that goes, and
+// leaves the removed item's own refund (which may not have reached Paystack yet) to finish by itself.
+const wholeRefundAmountKobo = (o) => (o && o.pendingItemRefundReference && o.totalNgn > 0 ? Math.round(o.totalNgn * 100) : 0);
+
+// amountKobo: see wholeRefundAmountKobo() just above - 0/undefined means "the full payment".
+async function refundOrder(orderId, paystackReference, reference, amountKobo) {
   if (!reference) { console.error('refundOrder: refusing to call Paystack with no durable reference', orderId); return false; }
-  const r = await paystack('POST', '/refund', { transaction: paystackReference, reference });
-  let refunded = refundProcessed(r);
-  let dead = refundConfirmedFailed(r);
-  if (!r.ok && r.httpStatus === 409) {
-    // This reference already exists at Paystack - an earlier attempt (ours, right before a crash, or
-    // one that simply won a concurrent claim first) already created the refund; never guess at the
-    // outcome or send a fresh reference while this one might still be the real, pending refund -
-    // verify it instead. A null/uncertain verify result is never treated as success.
-    const row = await verifyRefundByReference(reference);
-    refunded = !!(row && row.status === 'processed');
-    dead = !!(row && row.status === 'failed');
+  const body = { transaction: paystackReference, reference };
+  if (amountKobo > 0) body.amount = amountKobo;
+  // A 409 here means this reference already exists at Paystack - an earlier attempt (ours, right before
+  // a crash, or one that simply won a concurrent claim first) already created the refund; askForRefund()
+  // then looks that refund up instead of guessing at it or sending a fresh reference. An uncertain
+  // answer ('') is never treated as success.
+  const state = await askForRefund(body);
+  return settleOrderRefund(orderId, reference, state);
+}
+
+// Writes down what Paystack said about an order's whole refund (`state` as askForRefund() returns it).
+//   processed -> REFUNDED, with the same timeline entry the refund.processed webhook writes
+//   anything else -> escrowStatus stays REFUND_PENDING, a state the retry loop keeps working on, never
+//   a separate "failed" dead end:
+//     failed  - refundReferenceFailed, so the next claim mints a fresh reference instead of retrying
+//               one that can never succeed;
+//     pending / processing / needs-attention - refundInFlight: Paystack has it, and from here on the
+//               retry loop only looks at it (see REFUND_STATES_IN_FLIGHT).
+// Guarded, in a transaction: the answer took a network call to get, and meanwhile the webhook may have
+// settled this order (it used to be possible for this function's plain write to put a REFUNDED order
+// back to REFUND_PENDING), or the order may have moved on to a newer reference.
+async function settleOrderRefund(orderId, reference, state) {
+  const oRef = db.doc(`orders/${orderId}`);
+  if (state === 'processed') {
+    await refundOneOrder(oRef, true, orderId);
+    return true;
   }
-  // "refund.processed" webhook flips REFUND_PENDING -> REFUNDED if it is asynchronous. On anything
-  // less than a confirmed refund, escrowStatus is left exactly as REFUND_PENDING - a recoverable
-  // state the retry loop keeps working on - never a separate "failed" dead end. refundReferenceFailed
-  // records whether THIS reference is now confirmed dead, so claimRefundAttempt()'s next claim mints a
-  // fresh one instead of retrying something that can never succeed - "eligible for appropriate
-  // recovery" even after a genuine Paystack-side failure, not just a silent, permanent stall.
-  await db.doc(`orders/${orderId}`).update({ escrowStatus: refunded ? 'REFUNDED' : 'REFUND_PENDING', updatedAt: nowMs(), refundReferenceFailed: dead });
-  return refunded;
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(oRef);
+    const o = snap.exists ? snap.data() : null;
+    if (!o || o.escrowStatus !== 'REFUND_PENDING' || o.refundReference !== reference) return;
+    const t = nowMs();
+    const inFlight = REFUND_STATES_IN_FLIGHT.includes(state);
+    const upd = { refundReferenceFailed: state === 'failed', refundCheckedAt: t };
+    if (state) Object.assign(upd, { refundState: state, refundInFlight: inFlight });
+    if (inFlight) {
+      const since = o.refundInFlightSince || t;
+      upd.refundInFlightSince = since;
+      // Paystack is waiting for a person (it needs the buyer's bank details), or has had this far too long.
+      if (state === 'needs-attention' || t - since > REFUND_TOO_LONG_MS) upd.refundNeedsAttention = true;
+    }
+    tx.update(oRef, upd);
+  });
+  return false;
 }
 
 // retryPendingRefunds() (the automatic job) and the admin's manual /api/admin/jobs/retry-refunds BOTH
@@ -3402,11 +3530,12 @@ async function refundOrder(orderId, paystackReference, reference) {
 // claimCheckoutRefundAttempt() use below, so a retry here reuses the exact same durable reference
 // cancelOrder()/resolve-dispute/accept-with-removal minted when they first created this obligation,
 // rather than risking a fresh, undeduplicated one on every retry.
-async function claimRefundAttempt(orderId) {
+async function claimRefundAttempt(orderId, { ignoreCap = false } = {}) {
   return claimRefundReferenceAttempt(db.doc(`orders/${orderId}`), orderId, {
     isEligible: (o) => o.escrowStatus === 'REFUND_PENDING',
     attemptsField: 'refundAttempts', triedAtField: 'updatedAt',
     referenceField: 'refundReference', referenceDeadField: 'refundReferenceFailed', referencePrefix: 'refund',
+    inFlightField: 'refundInFlight', checkedAtField: 'refundCheckedAt', ignoreCap,
   });
 }
 
@@ -3445,8 +3574,13 @@ async function settlePartialItemRefundIfStillCurrent(oRef, checkedReference, che
     if (!snap.exists) return;
     const o = snap.data();
     if (o.pendingItemRefundReference !== checkedReference || o.pendingItemRefundKobo !== checkedKobo) return;
-    if (outcome === 'processed') tx.update(oRef, { pendingItemRefundKobo: 0, pendingItemRefundReferenceFailed: false });
-    else tx.update(oRef, { pendingItemRefundReferenceFailed: true });
+    if (outcome === 'processed') tx.update(oRef, { pendingItemRefundKobo: 0, pendingItemRefundReferenceFailed: false, pendingItemRefundInFlight: false });
+    else if (outcome === 'failed') tx.update(oRef, { pendingItemRefundReferenceFailed: true, pendingItemRefundInFlight: false });
+    // A third outcome since the rule above was written: Paystack has this refund and is working on it
+    // (see REFUND_STATES_IN_FLIGHT). Nothing is cleared and nothing is marked dead - the obligation is
+    // only noted as being in Paystack's hands, so retryPendingItemRefunds() looks at it from now on
+    // instead of sending it again and counting that as a failure. Anything else is still ignored.
+    else if (REFUND_STATES_IN_FLIGHT.includes(outcome)) tx.update(oRef, { pendingItemRefundInFlight: true });
   });
 }
 
@@ -3463,12 +3597,28 @@ async function settlePartialItemRefundIfStillCurrent(oRef, checkedReference, che
 // refund, so even a crash between sending a request and recording its outcome can never cost a
 // second, real refund once that attempt's reference is reused. Returns null when nothing may be
 // claimed right now.
-async function claimRefundReferenceAttempt(ref, id, { isEligible, attemptsField, triedAtField, referenceField, referenceDeadField, referencePrefix }) {
+//
+// Two later additions, both optional:
+// - [inFlightField]/[checkedAtField]: once Paystack HAS a refund and is working on it (see
+//   REFUND_STATES_IN_FLIGHT), the claim that comes back is `lookOnly` - the caller must only ask
+//   Paystack what the reference has done (verifyRefundByReference), never send it again. A look is not
+//   an attempt: it is not counted towards the cap of ten, it is spaced by refundRecheckGapMs() rather
+//   than ten minutes, and the time it happened goes in [checkedAtField], leaving [triedAtField] to
+//   mean "when this was last SENT".
+// - [ignoreCap]: for the admin's own "Retry pending refunds" button only. Ten failed tries stop the
+//   automatic loop; a person deciding to try once more is not that loop. The cooldown still applies.
+async function claimRefundReferenceAttempt(ref, id, { isEligible, attemptsField, triedAtField, referenceField, referenceDeadField, referencePrefix, inFlightField, checkedAtField, ignoreCap }) {
   return db.runTransaction(async (tx) => {
     const snap = await tx.get(ref);
     const o = snap.exists ? snap.data() : null;
     if (!o || !isEligible(o)) return null;
-    if ((o[attemptsField] || 0) >= 10) return null;
+    if (inFlightField && o[inFlightField] === true && o[referenceField] && !o[referenceDeadField]) {
+      const t = nowMs(), sent = o[triedAtField] || 0;
+      if (t - Math.max(sent, o[checkedAtField] || 0) < refundRecheckGapMs(t - sent)) return null;
+      tx.update(ref, { [checkedAtField]: t });
+      return { reference: o[referenceField], data: o, lookOnly: true };
+    }
+    if (!ignoreCap && (o[attemptsField] || 0) >= 10) return null;
     if (nowMs() - (o[triedAtField] || 0) < 10 * MIN) return null;
     // Reuse the existing reference UNLESS it was already confirmed "failed" (see refundConfirmedFailed()
     // above) - that one is dead and can never become processed, so this is the one case where minting a
@@ -3489,17 +3639,21 @@ async function claimItemRefundAttempt(orderId) {
     isEligible: (o) => o.pendingItemRefundKobo > 0 && !!o.paystackReference,
     attemptsField: 'pendingItemRefundAttempts', triedAtField: 'pendingItemRefundAt',
     referenceField: 'pendingItemRefundReference', referenceDeadField: 'pendingItemRefundReferenceFailed', referencePrefix: 'itemrefund',
+    inFlightField: 'pendingItemRefundInFlight', checkedAtField: 'pendingItemRefundCheckedAt',
   });
 }
 
 // pending_checkouts/{id} already in REFUND_NEEDED/REFUND_FAILED: onChargeSuccess()'s own immediate
 // attempt failed or crashed before it ever ran, see that function's comment for where
 // refundReference first comes from.
-async function claimCheckoutRefundAttempt(checkoutId) {
+// ignoreCap (the admin's own retry button, never the automatic loop) also reopens a checkout the loop
+// had given up on.
+async function claimCheckoutRefundAttempt(checkoutId, { ignoreCap = false } = {}) {
   return claimRefundReferenceAttempt(db.doc(`pending_checkouts/${checkoutId}`), checkoutId, {
-    isEligible: (c) => c.status === 'REFUND_NEEDED' || c.status === 'REFUND_FAILED',
+    isEligible: (c) => c.status === 'REFUND_NEEDED' || c.status === 'REFUND_FAILED' || (ignoreCap && c.status === 'REFUND_GAVE_UP'),
     attemptsField: 'refundAttempts', triedAtField: 'refundTriedAt',
     referenceField: 'refundReference', referenceDeadField: 'refundReferenceFailed', referencePrefix: 'ckoutrefund',
+    inFlightField: 'refundInFlight', checkedAtField: 'refundCheckedAt', ignoreCap,
   });
 }
 
@@ -3557,7 +3711,7 @@ async function cancelOrder(orderId, uid, { unshipped = false } = {}) {
     if (uid !== null && who === uid) continue;                       // the person who pressed the button already knows
     notifyUser(who, { title: 'Order cancelled', body: cancelBody(who), orderId, status: 'CANCELLED', escrowStatus: 'REFUND_PENDING', productTitle: order.productTitle });
   }
-  return refundOrder(orderId, order.paystackReference, order.refundReference);
+  return refundOrder(orderId, order.paystackReference, order.refundReference, wholeRefundAmountKobo(order));
 }
 
 app.post('/api/orders/:id/cancel', strictLimit, auth, async (req, res) => {
@@ -3711,7 +3865,9 @@ app.post('/api/orders/:id/accept', strictLimit, auth, async (req, res) => {
         result.refunded = true;
         try { await settlePartialItemRefundIfStillCurrent(oRef, result.itemRefundReference, result.refundKobo, 'processed'); } catch (_) {}
       } else {
-        if (row && row.status === 'failed') try { await settlePartialItemRefundIfStillCurrent(oRef, result.itemRefundReference, result.refundKobo, 'failed'); } catch (_) {}
+        // 'failed' marks the reference dead; pending/processing/needs-attention notes that Paystack has
+        // the refund, so the retry loop only looks at it from here on (see REFUND_STATES_IN_FLIGHT).
+        if (refundRowState(row)) try { await settlePartialItemRefundIfStillCurrent(oRef, result.itemRefundReference, result.refundKobo, refundRowState(row)); } catch (_) {}
         console.error('order accept: refund reference already existed but is not yet confirmed processed - will retry', req.params.id);
       }
     } else if (refundConfirmedFailed(r)) {
@@ -3725,6 +3881,9 @@ app.post('/api/orders/:id/accept', strictLimit, auth, async (req, res) => {
       // 10-minute sweep as every other money safety-net job - keeps trying, with this exact SAME
       // reference, until it is paid out. Covers both a plain HTTP failure and an HTTP-200-but-still-
       // queued (pending/processing/needs-attention) response - neither is a completed refund yet.
+      // The queued kind is the normal one (Paystack has the refund; the bank takes days): it is noted
+      // as such, so the retry loop looks at it rather than sending it again and counting a failure.
+      if (REFUND_STATES_IN_FLIGHT.includes(refundStateOf(r))) try { await settlePartialItemRefundIfStillCurrent(oRef, result.itemRefundReference, result.refundKobo, refundStateOf(r)); } catch (_) {}
       console.error('order accept: refund for removed item(s) not yet processed (status=' + (r.json && r.json.data && r.json.data.status) + ') - will retry', req.params.id, result.refundKobo);
     }
   }
@@ -4039,50 +4198,65 @@ const MIN = 60 * 1000;
 
 // (a) Buyer paid but the webhook never arrived (or we crashed half-way): ask Paystack and finish the job.
 // (b) A refund that failed or was interrupted: try again.
+//
+// (b) is done first, and each kind is read with a query of its own, page by page (allDocs). This used
+// to be ONE query for all three statuses with a limit of 30. Checkout ids start with the time they
+// were made (ORD-<ms>-...), so those 30 were always the 30 OLDEST - and a checkout nobody paid for
+// stays INITIATED for 48 hours. Thirty abandoned checkouts in any two days therefore pushed every
+// newer one out of sight: a payment waiting to be given back, or a paid order whose webhook was lost,
+// was not looked at until the abandoned ones ahead of it expired.
 async function reconcileCheckouts() {
-  const snap = await db.collection('pending_checkouts')
-    .where('status', 'in', ['INITIATED', 'REFUND_NEEDED', 'REFUND_FAILED']).limit(30).get();
-  for (const d of snap.docs) {
+  for (const status of ['REFUND_NEEDED', 'REFUND_FAILED']) {
+    for (const d of await allDocs(db.collection('pending_checkouts').where('status', '==', status), 500)) {
+      try { await workCheckoutRefund(d.id, d.data()); } catch (e) { console.warn('reconcile checkout', d.id, e.message); }
+    }
+  }
+  // Every unpaid checkout is now reached, so they are not all asked about on every run: one that is
+  // less than two hours old is checked each time (that is when a lost webhook matters most), an older
+  // one once for every further hour of its age - on the first run after it passes that hour. A fresh
+  // server start checks them all once.
+  const t0 = nowMs(), sinceLastRun = lastUnpaidCheckoutRunAt ? t0 - lastUnpaidCheckoutRunAt : Infinity;
+  lastUnpaidCheckoutRunAt = t0;
+  const HOUR = 60 * MIN;
+  for (const d of await allDocs(db.collection('pending_checkouts').where('status', '==', 'INITIATED'))) {
     const c = d.data(), age = nowMs() - (c.createdAt || 0);
+    if (age < 10 * MIN) continue;
+    if (age >= 2 * HOUR && Math.floor(age / HOUR) === Math.floor((age - sinceLastRun) / HOUR)) continue;
     try {
-      if (c.status === 'INITIATED') {
-        if (age < 10 * MIN) continue;
-        const v = await paystack('GET', `/transaction/verify/${encodeURIComponent(d.id)}`);
-        if (v.ok && v.json.data && v.json.data.status === 'success') await onChargeSuccess(v.json.data);
-        else if (age > 48 * 3600 * 1000 && !v.networkError) await d.ref.update({ status: 'EXPIRED' });   // never paid
-      } else {
-        if ((c.refundAttempts || 0) >= 10) {
-          await d.ref.update({ status: 'REFUND_GAVE_UP' });
-          console.error('checkout refund gave up, needs a human:', d.id);
-          // 10 automatic tries failed - this now needs a person, but the buyer should not be left wondering
-          // in total silence while that happens.
-          if (c.buyerId) notifyUser(c.buyerId, { title: 'Your refund needs a closer look', body: `We are still working on refunding your payment for ${checkoutTitleFor(c)}. Our team has been alerted - contact Salog support if you do not hear back soon.` });
-          continue;
-        }
-        const claim = await claimCheckoutRefundAttempt(d.id);
-        if (!claim) continue;   // already capped, still cooling down, or another worker just claimed it
-        const r = await paystack('POST', '/refund', { transaction: d.id, reference: claim.reference });
-        let refunded = refundProcessed(r);
-        let dead = refundConfirmedFailed(r);
-        if (!r.ok && r.httpStatus === 409) {
-          // This reference already exists at Paystack - an earlier attempt (ours, right before a
-          // crash, or one that simply won this claim first) already created the refund; never guess
-          // at the outcome or send a fresh reference while this one might still be the real, pending
-          // refund - verify it instead.
-          const row = await verifyRefundByReference(claim.reference);
-          refunded = !!(row && row.status === 'processed');
-          dead = !!(row && row.status === 'failed');
-        }
-        await d.ref.update({ status: refunded ? 'REFUNDED' : 'REFUND_FAILED', refundReferenceFailed: dead });
-        // onChargeSuccess() only notifies the buyer when ITS OWN refund attempt succeeds immediately; if that
-        // one failed (or the server crashed before it ever ran), this is the first time the refund actually
-        // goes through, so this is the first and only chance to tell the buyer - same wording either way.
-        if (refunded && c.buyerId) {
-          notifyUser(c.buyerId, { title: 'Order could not be placed - refunded', body: `Your payment for ${checkoutTitleFor(c)} (${naira0((c.totalKobo || 0) / 100)}) is being refunded because ${refundReasonText(c.reason)}. Do not pay again for this order; the money returns to your card/account within a few days.` });
-        }
-      }
+      const v = await paystack('GET', `/transaction/verify/${encodeURIComponent(d.id)}`);
+      if (v.ok && v.json.data && v.json.data.status === 'success') await onChargeSuccess(v.json.data);
+      else if (age > 48 * 3600 * 1000 && !v.networkError) await d.ref.update({ status: 'EXPIRED' });   // never paid
     } catch (e) { console.warn('reconcile checkout', d.id, e.message); }
   }
+}
+let lastUnpaidCheckoutRunAt = 0;   // when reconcileCheckouts() last went through the unpaid checkouts (this server instance)
+
+// One turn of work on one payment that is being given back (pending_checkouts/{id}, REFUND_NEEDED or
+// REFUND_FAILED; also REFUND_GAVE_UP when the admin asks - ignoreCap). Returns what it did:
+// 'refunded', 'waiting' (asked or looked, not finished), or 'skipped' (nothing was due).
+async function workCheckoutRefund(checkoutId, c, { ignoreCap = false } = {}) {
+  const cRef = db.doc(`pending_checkouts/${checkoutId}`);
+  const inFlight = c.refundInFlight === true && c.refundReference && !c.refundReferenceFailed;
+  if (!inFlight && !ignoreCap && (c.refundAttempts || 0) >= 10) {
+    // Ten requests that Paystack never accepted - not ten looks at a refund it is working on, which no
+    // longer count (see REFUND_STATES_IN_FLIGHT). This now needs a person, but the buyer should not be
+    // left wondering in total silence while that happens.
+    await cRef.update({ status: 'REFUND_GAVE_UP', refundNeedsAttention: true });
+    console.error('checkout refund gave up, needs a human:', checkoutId);
+    if (c.buyerId) notifyUser(c.buyerId, { title: 'Your refund needs a closer look', body: `We are still working on refunding your payment for ${checkoutTitleFor(c)}. Our team has been alerted - contact Salog support if you do not hear back soon.` });
+    return 'waiting';
+  }
+  const claim = await claimCheckoutRefundAttempt(checkoutId, { ignoreCap });
+  if (!claim) return 'skipped';   // already capped, still cooling down, or another worker just claimed it
+  // lookOnly: Paystack already has this refund - ask what it has done, never send it again. Otherwise
+  // send it under the claimed reference; askForRefund() looks the refund up itself if Paystack answers
+  // 409 (an earlier attempt of ours, right before a crash, already created it).
+  const state = claim.lookOnly
+    ? refundRowState(await verifyRefundByReference(claim.reference))
+    : await askForRefund({ transaction: checkoutId, reference: claim.reference });
+  // settleCheckoutRefund() also tells the buyer, the first time Paystack actually has the refund.
+  await settleCheckoutRefund(checkoutId, claim.reference, state);
+  return state === 'processed' ? 'refunded' : 'waiting';
 }
 
 // A payout is debited BEFORE the transfer is sent. If we crashed or the webhook was lost it would stay
@@ -4106,18 +4280,35 @@ async function reconcilePayouts() {
   }
 }
 
-// Orders whose refund failed: retry automatically (max 10 tries, then it waits for an admin).
+// Orders whose refund is not finished: a request Paystack did not accept is sent again (max 10 tries,
+// then it waits for an admin); one Paystack is working on is only looked at until it finishes.
+// Read page by page (allDocs), not the first 20: a refund takes days to finish, so on any busy week
+// more than 20 orders sit here at once, and the ones past the 20th were never reached at all.
 async function retryPendingRefunds() {
-  const snap = await db.collection('orders').where('escrowStatus', '==', 'REFUND_PENDING').limit(20).get();
-  for (const d of snap.docs) {
-    const o = d.data();
-    if (!o.paystackReference) continue;
-    try {
-      const claim = await claimRefundAttempt(d.id);
-      if (!claim) continue;   // already capped, still cooling down, or another worker just claimed it
-      await refundOrder(d.id, o.paystackReference, claim.reference);
-    } catch (e) { console.warn('auto refund', d.id, e.message); }
+  for (const d of await allDocs(db.collection('orders').where('escrowStatus', '==', 'REFUND_PENDING'))) {
+    try { await workOrderRefund(d.id, d.data()); } catch (e) { console.warn('auto refund', d.id, e.message); }
   }
+}
+
+// One turn of work on one order's whole refund. Returns 'refunded', 'waiting' (asked or looked, not
+// finished) or 'skipped' (nothing was due, or the order has no payment to refund).
+async function workOrderRefund(orderId, o, { ignoreCap = false } = {}) {
+  if (!o.paystackReference) return 'skipped';
+  const inFlight = o.refundInFlight === true && o.refundReference && !o.refundReferenceFailed;
+  if (!inFlight && !ignoreCap && (o.refundAttempts || 0) >= 10) {
+    // The automatic tries are used up and Paystack never accepted one: only a person can move this
+    // now. Say so where the admin page counts it (once - the flag is what the count reads).
+    if (o.refundNeedsAttention !== true) await db.doc(`orders/${orderId}`).update({ refundNeedsAttention: true });
+    return 'skipped';
+  }
+  const claim = await claimRefundAttempt(orderId, { ignoreCap });
+  if (!claim) return 'skipped';   // still cooling down, or another worker just claimed it
+  if (claim.lookOnly) {
+    // Paystack already has this refund: ask what it has done, never send it again.
+    const state = refundRowState(await verifyRefundByReference(claim.reference));
+    return (await settleOrderRefund(orderId, claim.reference, state)) ? 'refunded' : 'waiting';
+  }
+  return (await refundOrder(orderId, o.paystackReference, claim.reference, wholeRefundAmountKobo(claim.data))) ? 'refunded' : 'waiting';
 }
 
 // Orders where accept-with-removal's own immediate Paystack call (POST /api/orders/:id/accept)
@@ -4125,37 +4316,34 @@ async function retryPendingRefunds() {
 // ACCEPTED and going ahead for whatever was kept, so this is the only record anywhere that a
 // smaller, partial amount is still owed back for the item(s) that were not available.
 async function retryPendingItemRefunds() {
-  const snap = await db.collection('orders').where('pendingItemRefundKobo', '>', 0).limit(20).get();
+  // 200, not the 20 this used to stop at: a refund sits here for days while the bank finishes it, so
+  // more than 20 can be waiting at once (a range query like this one cannot be paged by allDocs).
+  const snap = await db.collection('orders').where('pendingItemRefundKobo', '>', 0).limit(200).get();
   for (const d of snap.docs) {
     try {
       const claim = await claimItemRefundAttempt(d.id);
       if (!claim) continue;   // ineligible, already capped, still cooling down, or another worker just claimed it
-      const r = await paystack('POST', '/refund', { transaction: claim.data.paystackReference, amount: claim.data.pendingItemRefundKobo, reference: claim.reference });
+      // lookOnly: Paystack already has this refund and is working on it - ask what it has done and
+      // never send it again. Otherwise send it under the claimed reference; if Paystack answers 409
+      // (an earlier attempt of ours, right before a crash, or one that simply won this claim first,
+      // already created the refund) askForRefund() looks that refund up instead of guessing at it or
+      // sending a fresh reference while this one might still be the real, pending refund.
+      const state = claim.lookOnly
+        ? refundRowState(await verifyRefundByReference(claim.reference))
+        : await askForRefund({ transaction: claim.data.paystackReference, amount: claim.data.pendingItemRefundKobo, reference: claim.reference });
       // claim.reference/claim.data.pendingItemRefundKobo are exactly what this order was tracking at
-      // the moment this POST /refund call was launched - settlePartialItemRefundIfStillCurrent() (see
-      // its own comment right after verifyRefundByReference(), above) re-checks both are STILL current
-      // before writing anything, since the call itself is a real network round-trip and this very
-      // obligation could in principle already have moved on by the time it returns.
-      if (refundProcessed(r)) {
-        await settlePartialItemRefundIfStillCurrent(d.ref, claim.reference, claim.data.pendingItemRefundKobo, 'processed');
-      } else if (r.httpStatus === 409) {
-        // This reference already exists at Paystack - an earlier attempt (ours, right before a
-        // crash, or one that simply won this claim first) already created the refund; never guess
-        // at the outcome or send a fresh reference while this one might still be the real, pending
-        // refund - verify it instead.
-        const row = await verifyRefundByReference(claim.reference);
-        if (row && row.status === 'processed') await settlePartialItemRefundIfStillCurrent(d.ref, claim.reference, claim.data.pendingItemRefundKobo, 'processed');
-        else if (row && row.status === 'failed') await settlePartialItemRefundIfStillCurrent(d.ref, claim.reference, claim.data.pendingItemRefundKobo, 'failed');
-        // any other verify outcome (still pending/needs-attention, or the verify call itself failed) -
-        // left exactly as claimed; the SAME reference is retried next time, which stays safe by design.
-      } else if (refundConfirmedFailed(r)) {
-        // Confirmed dead on this very attempt (not merely a 409 against an earlier one) - the next
-        // claim mints a fresh reference instead of reusing this one, which can never succeed.
-        await settlePartialItemRefundIfStillCurrent(d.ref, claim.reference, claim.data.pendingItemRefundKobo, 'failed');
-      }
-      // any other outcome (network error, 4xx, or HTTP 200 but still pending/processing/needs-
-      // attention): pendingItemRefundKobo is never cleared here on purpose, and the SAME stored
-      // reference is reused on the next attempt - never a fresh one for a merely uncertain outcome.
+      // the moment Paystack was asked - settlePartialItemRefundIfStillCurrent() (see its own comment
+      // right after verifyRefundByReference(), above) re-checks both are STILL current before writing
+      // anything, since the call itself is a real network round-trip and this very obligation could
+      // in principle already have moved on by the time it returns.
+      //   processed -> the obligation is cleared;
+      //   failed    -> the reference is confirmed dead: the next claim mints a fresh one instead of
+      //                reusing something that can never succeed;
+      //   pending / processing / needs-attention -> noted as in Paystack's hands, looked at from now on;
+      //   no answer (network error, a refused request, an uncertain look) -> nothing is written:
+      //                pendingItemRefundKobo is never cleared on anything less than "processed", and
+      //                the SAME stored reference is used again next time, never a fresh one.
+      if (state) await settlePartialItemRefundIfStillCurrent(d.ref, claim.reference, claim.data.pendingItemRefundKobo, state);
     } catch (e) { console.warn('auto item-refund', d.id, e.message); }
   }
 }
@@ -5189,7 +5377,7 @@ app.post('/api/admin/orders/:id/resolve-dispute', adminLimit, adminAuth, adminAu
     });
   } catch (e) { return fail(res, 400, e.message); }
 
-  if (!release) await refundOrder(req.params.id, order.paystackReference, order.refundReference);
+  if (!release) await refundOrder(req.params.id, order.paystackReference, order.refundReference, wholeRefundAmountKobo(order));
   for (const who of new Set([order.buyerId, order.sellerId]))
     notifyUser(who, { title: release ? 'Dispute resolved: paid to seller' : 'Dispute resolved: refunded to buyer', body: `${order.productTitle || 'The order'}: ${release ? 'the money was released to the seller.' : 'the buyer is being refunded.'}`, orderId: req.params.id, status: release ? 'COMPLETED' : 'CANCELLED', escrowStatus: release ? 'RELEASED' : 'REFUND_PENDING', productTitle: order.productTitle });
   res.json({ ok: true });
@@ -5202,23 +5390,29 @@ app.post('/api/admin/jobs/sweep-escrow', adminLimit, adminAuth, adminAudit, asyn
 });
 
 app.post('/api/admin/jobs/retry-refunds', adminLimit, adminAuth, adminAudit, async (req, res) => {
-  const snap = await db.collection('orders').where('escrowStatus', '==', 'REFUND_PENDING').limit(25).get();
-  let ok = 0, skipped = 0;
+  // Everything that is still owed back, of both kinds: orders (REFUND_PENDING) and payments that never
+  // became an order (pending_checkouts) - this button used to see only the first 25 orders and none of
+  // the payments. ignoreCap: the automatic loop stops after ten tries Paystack did not accept, and a
+  // payment it gave up on stays given up; a person pressing this button is a decision to try once
+  // more. A refund Paystack is already working on is only looked at, never sent again, here too.
+  const docs = await allDocs(db.collection('orders').where('escrowStatus', '==', 'REFUND_PENDING'), 300);
+  const counts = { refunded: 0, waiting: 0, skipped: 0 };
   // Each order stands on its own (same pattern as the automatic retryPendingRefunds() above): one order's
   // refund throwing used to blow up the whole request with no response at all, leaving the admin staring at
   // a spinner forever and every order later in the batch untried. claimRefundAttempt() (shared with that
   // same automatic job) is what actually stops this button and the job from double-firing a /refund call
   // if they ever land on the same stale order at the same moment - see its own comment above.
-  for (const d of snap.docs) {
-    const o = d.data();
-    try {
-      if (!o.paystackReference) { skipped++; continue; }
-      const claim = await claimRefundAttempt(d.id);
-      if (!claim) { skipped++; continue; }
-      if (await refundOrder(d.id, o.paystackReference, claim.reference)) ok++;
-    } catch (e) { console.warn('admin retry refund', d.id, e.message); }
+  for (const d of docs) {
+    try { counts[await workOrderRefund(d.id, d.data(), { ignoreCap: true })]++; } catch (e) { console.warn('admin retry refund', d.id, e.message); }
   }
-  res.json({ ok: true, tried: snap.size, refunded: ok, skipped });
+  let checkouts = 0;
+  for (const status of ['REFUND_NEEDED', 'REFUND_FAILED', 'REFUND_GAVE_UP']) {
+    for (const d of await allDocs(db.collection('pending_checkouts').where('status', '==', status), 200)) {
+      checkouts++;
+      try { counts[await workCheckoutRefund(d.id, d.data(), { ignoreCap: true })]++; } catch (e) { console.warn('admin retry checkout refund', d.id, e.message); }
+    }
+  }
+  res.json({ ok: true, tried: docs.length + checkouts, refunded: counts.refunded, waiting: counts.waiting, skipped: counts.skipped });
 });
 
 // ---------------------------------------------------------------

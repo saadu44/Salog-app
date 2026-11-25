@@ -91,20 +91,29 @@ function makeMockFirestore(initial) {
   }
   function collection(name) {
     const filters = [];
-    let limitN = Infinity;
+    let limitN = Infinity, byName = false, afterId = null;
     const chain = {
       where: (field, op, value) => { filters.push([field, op, value]); return chain; },
       limit: (n) => { limitN = n; return chain; },
-      orderBy: () => chain,
+      // orderBy('__name__') + startAfter(lastDoc) is how index.js's allDocs() reads a whole query a page
+      // at a time: documents come back in document-id order, and the next page starts after the last
+      // one already seen. Any other orderBy() is still accepted and ignored (insertion order), as before.
+      orderBy: (field) => { if (field === '__name__') byName = true; return chain; },
+      startAfter: (last) => { afterId = last && last.id !== undefined ? last.id : last; return chain; },
       select: () => chain,
       get: async () => {
         const prefix = name + '/';
-        const docs = [];
+        let docs = [];
         for (const [p, data] of store.entries()) {
           if (!p.startsWith(prefix) || p.slice(prefix.length).includes('/')) continue;   // direct children only
           if (!filters.every(([field, op, value]) => matchesOp(data ? data[field] : undefined, op, value))) continue;
           docs.push({ id: p.slice(prefix.length), data: () => data, ref: doc(p) });
-          if (docs.length >= limitN) break;
+          if (!byName && docs.length >= limitN) break;
+        }
+        if (byName) {
+          docs.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+          if (afterId !== null) docs = docs.filter((d) => d.id > afterId);
+          docs = docs.slice(0, limitN);
         }
         return { empty: docs.length === 0, size: docs.length, docs };
       },
@@ -129,6 +138,10 @@ function makeMockFirestore(initial) {
     const staged = [];
     const tx = {
       get: async (ref) => {
+        // The real Admin SDK refuses a read that comes after a write in the same transaction, with
+        // exactly this message, and the whole transaction fails. A stand-in that allowed it would let
+        // code pass here that can never run against a real database.
+        if (staged.length) throw new Error('Firestore transactions require all reads to be executed before all writes.');
         if (!snapshot) snapshot = { versions: new Map(versions), data: new Map(store) };
         readPaths.add(ref.__path);
         const result = { exists: snapshot.data.has(ref.__path), data: () => snapshot.data.get(ref.__path) };
