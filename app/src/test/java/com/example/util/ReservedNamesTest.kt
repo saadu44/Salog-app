@@ -52,6 +52,22 @@ class ReservedNamesTest {
     }
 
     @Test
+    fun `an invisible character put inside a reserved word does not hide it`() {
+        // Characters that take up no room on a screen, or look like a plain space: the name still
+        // DISPLAYS as the reserved word. Each is built from its Unicode number - typed as itself it
+        // could not be seen in this file either.
+        val zeroWidthSpace = Char(0x200B)
+        val zeroWidthJoiner = Char(0x200D)
+        val softHyphen = Char(0x00AD)
+        val noBreakSpace = Char(0x00A0)
+        refused("Sa" + zeroWidthSpace + "log")
+        refused("Sa" + zeroWidthSpace + "log Help")
+        refused("Sal" + zeroWidthJoiner + "og Team")
+        refused("Sup" + softHyphen + "port Help")
+        refused("Sa" + noBreakSpace + "log Help")
+    }
+
+    @Test
     fun `words that only overlap a reserved word are not joined into one`() {
         // The reserved word has to begin where one word begins and end where another ends.
         for (name in listOf(

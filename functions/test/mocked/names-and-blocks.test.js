@@ -149,6 +149,25 @@ describe('hasReservedWord() - a name is read word by word', () => {
     });
   }
 
+  // Characters that take up no room on a screen (or look like a plain space). Put inside a reserved
+  // word, the name still DISPLAYS as that word - "Salog Help" - while to a program it is two words
+  // with something between them. Reading word by word alone accepted every one of these whenever
+  // another word followed; the joined-words rule is what refuses them. Each is written by its
+  // Unicode number: typed as itself it could not be seen in this file either.
+  const ch = (codePoint) => String.fromCodePoint(codePoint);
+  for (const [what, name] of [
+    ['a zero-width space (and nothing else in the name)', 'Sa' + ch(0x200B) + 'log'],
+    ['a zero-width space', 'Sa' + ch(0x200B) + 'log Help'], ['a zero-width joiner', 'Sal' + ch(0x200D) + 'og Team'],
+    ['a zero-width non-joiner', 'Ad' + ch(0x200C) + 'min Care'], ['a soft hyphen', 'Sup' + ch(0x00AD) + 'port Help'],
+    ['a word joiner', 'Sa' + ch(0x2060) + 'log Desk'], ['a byte-order mark', 'Sa' + ch(0xFEFF) + 'log Help'],
+    ['a right-to-left mark', 'Sa' + ch(0x200F) + 'log Help'], ['a no-break space', 'Sa' + ch(0x00A0) + 'log Help'],
+    ['a thin space', 'Sa' + ch(0x2009) + 'log Help'], ['an emoji', 'Sa' + ch(0x1F642) + 'log Help'],
+  ]) {
+    it(`RW-5b: ${what} put inside a reserved word does not hide it`, () => {
+      assert.strictEqual(hasReservedWord(name), true);
+    });
+  }
+
   // The joined-words rule counts WHOLE words only: the reserved word has to start where one word
   // starts and end where another ends. These all have a reserved word lying ACROSS their words
   // without being made of them.
@@ -235,7 +254,7 @@ describe('pageNameReserved() / nameOkForPage() - what a Page may be called', () 
     });
   }
 
-  for (const bad of ['Sa Log Official', 'Sa-Log Support', 'Sa log Store', 'S A Log Deals', 'The Sal Og Shop']) {
+  for (const bad of ['Sa Log Official', 'Sa-Log Support', 'Sa log Store', 'S A Log Deals', 'The Sal Og Shop', 'Sa' + String.fromCodePoint(0x200B) + 'log Official', 'Sa' + String.fromCodePoint(0x00AD) + 'log Deals']) {
     it(`PN-1b: "salog" typed as words next to each other is refused too - ${JSON.stringify(bad)}`, () => {
       assert.strictEqual(pageNameReserved(bad), true);
       assert.strictEqual(nameOkForPage(bad, false), false);
