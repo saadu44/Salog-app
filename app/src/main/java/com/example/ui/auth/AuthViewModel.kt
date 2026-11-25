@@ -345,15 +345,31 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
                     // Verified on another phone (or the first save failed): there is no profile on the server yet. Create it now,
                     // but ONLY when the server really says it does not exist (a failed read must never overwrite a real profile).
                     if (profileDocReallyMissing(firebaseUser.uid)) {
-                        val clean = profile.username.lowercase().replace(Regex("[^a-z0-9_.]"), "").take(20).padEnd(3, '0')
-                        profile = profile.copy(username = clean)
+                        val wanted = profile.username.lowercase().replace(Regex("[^a-z0-9_.]"), "").take(20).padEnd(3, '0')
+                        // Reserve the name on the server FIRST: a profile must never be created with a
+                        // username nobody has actually claimed for this uid - firestore.rules now
+                        // enforces this too (see ownsUsername()). auto=true adds digits if someone else
+                        // took it a moment ago, so this practically never fails outright. Security audit
+                        // (2026-11-25): username ownership & duplicate-username fix.
+                        val claim = try {
+                            repository.claimUsername(wanted, auto = true)
+                        } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { Result.failure(e) }
+                        val confirmedUsername = claim.getOrNull()
+                        profile = profile.copy(username = confirmedUsername.orEmpty())
                         try {
+                            val fields = mutableMapOf<String, Any>(
+                                "userId" to firebaseUser.uid, "fullName" to profile.fullName, "displayName" to profile.fullName,
+                                "createdAt" to System.currentTimeMillis()
+                            )
+                            // Only ever write the EXACT username the server just confirmed we own - never
+                            // the raw, unclaimed candidate. A failed claim still creates the profile (so
+                            // the person is not locked out of their own account), just without a username
+                            // yet; ensureUsernameClaimed() retries it on a later login, or the person can
+                            // set one from Edit Profile.
+                            if (!confirmedUsername.isNullOrBlank()) fields["username"] = confirmedUsername
                             getFirebaseFirestore()?.collection(USERS_COLLECTION)?.document(firebaseUser.uid)?.set(
-                                mapOf("userId" to firebaseUser.uid, "fullName" to profile.fullName, "displayName" to profile.fullName,
-                                    "username" to clean, "createdAt" to System.currentTimeMillis()),
-                                SetOptions.merge()
+                                fields, SetOptions.merge()
                             )?.await()
-                            repository.claimUsername(clean, auto = true)
                         } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { Log.w(TAG, "Profile create notice: ${e.message}") }
                     }
                 }
@@ -440,22 +456,36 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
                 return
             }
 
+            // Reserve the @name on the server FIRST (adds digits if someone took it a moment ago) - a
+            // profile must never be created with a username nobody has actually claimed for this uid;
+            // firestore.rules now enforces this too (see ownsUsername()). Security audit (2026-11-25):
+            // username ownership & duplicate-username fix.
+            val claim = try {
+                repository.claimUsername(uname, auto = true)
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { Result.failure(e) }
+            val confirmedUsername = claim.getOrNull()
+            val fields = mutableMapOf<String, Any>(
+                "userId" to uid,
+                "fullName" to name,
+                "displayName" to name,
+                "createdAt" to System.currentTimeMillis()
+            )
+            // Only ever write the EXACT username the server just confirmed we own - never the raw
+            // candidate pulled from pending_profiles/local prefs. A failed claim still creates the
+            // profile (never blocks login), just without a username yet.
+            if (!confirmedUsername.isNullOrBlank()) fields["username"] = confirmedUsername
             val ok = withTimeoutOrNull(FIRESTORE_TIMEOUT_MS) {
-                fs.collection(USERS_COLLECTION).document(uid).set(
-                    mapOf(
-                        "userId" to uid,
-                        "fullName" to name,
-                        "displayName" to name,
-                        "username" to uname,
-                        "createdAt" to System.currentTimeMillis()
-                    ),
-                    SetOptions.merge()
-                ).await()
+                fs.collection(USERS_COLLECTION).document(uid).set(fields, SetOptions.merge()).await()
                 true
             }
-            if (ok == true) {
-                // Reserve the @name on the server (adds digits if someone took it a moment ago).
-                repository.claimUsername(uname, auto = true)
+            if (ok == true && !confirmedUsername.isNullOrBlank()) {
+                // Marked "claimed", and the pending-profile data cleared, only once the CLAIM itself
+                // actually succeeded - not just because the profile-document write succeeded (that used
+                // to let a genuinely failed claim get permanently marked "done", so it would never be
+                // retried and the chosen name would be lost for good). When the claim fails, everything
+                // here is deliberately left in place so the NEXT login's writePendingProfileIfAny() call
+                // retries the exact same desired username again. Found by a security audit (2026-11-25):
+                // username ownership & duplicate-username fix.
                 prefs.edit().putBoolean("username_claimed_$uid", true)
                     .remove("pending_profile_uid").remove("pending_profile_name").remove("pending_profile_username").apply()
                 try { fs.collection(PENDING_PROFILES_COLLECTION).document(uid).delete().await() }
