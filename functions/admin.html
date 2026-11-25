@@ -937,14 +937,18 @@ function settingSmallPrint(k,limits,defaults,adminOnly){
   return adminOnly.has(k)?range+' · charged exactly as saved here; there is no default':range+', default '+defaults[k];
 }
 // What is stopped while some of those are not set, in plain words. notSet: the setting names the server sent.
-function feesNotSetText(notSet){
+// onFeesPage: the boxes are right below the text (the Fees page); otherwise (Home) it says where they are.
+function feesNotSetText(notSet,onFeesPage){
   const has=p=>notSet.some(k=>k.indexOf(p)===0);
   const stopped=[];
   if(has('escrow'))stopped.push('buyers cannot pay for anything');
   if(has('payoutFee'))stopped.push('sellers cannot withdraw');
   if(has('verifyPrice'))stopped.push('nobody can pay for a blue tick');
   const list=stopped.length>1?stopped.slice(0,-1).join(', ')+' and '+stopped[stopped.length-1]:stopped.join('');
-  return 'Until you set '+(notSet.length===1?'it':'them')+', '+list+'. Type a value in '+(notSet.length===1?'its box':'each of these boxes')+' below (0 is allowed) and press Save changes.';
+  const one=notSet.length===1;
+  return 'Until you set '+(one?'it':'them')+', '+list+'. '+(onFeesPage
+    ?'Type a value in '+(one?'its box':'each of these boxes')+' below (0 is allowed) and press Save changes.'
+    :'Set '+(one?'it':'them')+' in Fees and limits (0 is allowed).');
 }
 // What Paystack charges Salog, from Paystack's own published prices for Nigeria (support.paystack.com,
 // "Paystack pricing" and "Transfer fees", read 25 November 2026). These are PAYSTACK'S prices - what
@@ -1057,7 +1061,7 @@ async function viewSettings(){
     const LABELS=Object.fromEntries(GROUPS.flatMap(([,fields])=>fields.map(([k,label])=>[k,label])));
     const notSetCard=notSet.length?el('div',{class:'card'},el('h2',null,'Not set yet'),
       ...notSet.map(k=>el('div',{class:'outcome bad'},LABELS[k]||k)),
-      el('div',{class:'k',style:'margin-top:8px'},feesNotSetText(notSet))):'';
+      el('div',{class:'k',style:'margin-top:8px'},feesNotSetText(notSet,true))):'';
     // Profit check: what is left of the fee above after what Paystack charges Salog for that same order.
     const test=el('input',{type:'number',step:'any',value:'5000',inputMode:'decimal',id:'pc_price'});
     const testDelivery=el('input',{type:'number',step:'any',value:'0',inputMode:'decimal',id:'pc_delivery'});

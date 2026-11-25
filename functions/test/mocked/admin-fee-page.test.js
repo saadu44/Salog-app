@@ -46,6 +46,16 @@ describe('admin.html - Fees and limits', () => {
     it('FEEPAGE-2c: a blue tick price -> nobody can pay for a blue tick', () => {
       assert.match(feesNotSetText(['verifyPricePageNgn']), /nobody can pay for a blue tick/);
     });
+    it('FEEPAGE-2e: on Home the text says where to set it; on the Fees page, where the boxes are, it says to type in them', () => {
+      // The Home card used to carry the Fees page's own ending - "type a value in each of these boxes
+      // below" - above a button, with no boxes anywhere on that page.
+      const home = feesNotSetText(['escrowPercent']);
+      assert.match(home, /Set it in Fees and limits \(0 is allowed\)\.$/);
+      assert.doesNotMatch(home, /below|Save changes/);
+      assert.match(feesNotSetText(['escrowPercent', 'verifyPricePageNgn']), /Set them in Fees and limits \(0 is allowed\)\.$/);
+      assert.match(feesNotSetText(['escrowPercent'], true), /Type a value in its box below \(0 is allowed\) and press Save changes\.$/);
+      assert.match(feesNotSetText(['escrowPercent', 'verifyPricePageNgn'], true), /Type a value in each of these boxes below \(0 is allowed\) and press Save changes\.$/);
+    });
     it('FEEPAGE-2d: several at once -> each thing that is stopped is named, as one readable sentence', () => {
       const t = feesNotSetText(['escrowFlatNgn', 'payoutFeeSmallNgn', 'verifyPriceUserNgn']);
       assert.match(t, /buyers cannot pay for anything, sellers cannot withdraw and nobody can pay for a blue tick\./);
