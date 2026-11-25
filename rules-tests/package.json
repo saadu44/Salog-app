@@ -1,0 +1,13 @@
+{
+  "name": "salog-firestore-rules-tests",
+  "private": true,
+  "description": "Runs firestore.rules against the real Firestore emulator. Nothing here ever talks to the live project: the project ids used all start with demo-, which the emulator never connects to anything.",
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  },
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "^4.0.1",
+    "firebase": "^11.0.0",
+    "firebase-tools": "^14.0.0"
+  }
+}

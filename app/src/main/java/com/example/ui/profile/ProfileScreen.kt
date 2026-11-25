@@ -1397,6 +1397,18 @@ private fun ProfileEditDialogs(
     var pendingBankAccountSave by remember { mutableStateOf<User?>(null) }
 
     suspend fun performProfileSave(saved: User) {
+        // A NEW name may not be a reserved one ("Salog Support", "Admin" - in any spelling
+        // ReservedNames can read: look-alike letters, an invisible character inside the word, the
+        // word typed as separate words). SalogRepository.updateCurrentUser() below already leaves
+        // such a name out of its own sync, but the second, direct write further down never looked at
+        // the name at all, and firestore.rules can only see a reserved word when it is in one piece
+        // and in plain Latin letters - so a look-alike spelling typed into Edit Profile went straight
+        // through to the person's public profile. Checked before anything is saved, so the person is
+        // told why instead of the name quietly changing on this phone only. Security audit 2026-11-25.
+        if (!profileNameAllowed(currentUser.displayName, saved.displayName)) {
+            snackbarHostState.showSnackbar("This name is reserved. Please choose another one.")
+            return
+        }
         var updated = saved
         // A changed @username must be reserved on the server first: one name per person.
         if (saved.username.isNotBlank() && !saved.username.equals(currentUser.username, ignoreCase = true)) {
@@ -1421,25 +1433,7 @@ private fun ProfileEditDialogs(
         if (updated.id.isNotBlank()) {
             try {
                 val fs = com.google.firebase.firestore.FirebaseFirestore.getInstance()
-                val profileMap = mutableMapOf<String, Any>(
-                    "fullName" to updated.displayName,
-                    "displayName" to updated.displayName,
-                    "username" to updated.username,
-                    "bio" to updated.bio,
-                    // users/{uid} is world-readable: bank details live ONLY in users/{uid}/private/profile
-                    // (written by repository.updateCurrentUser). Scrub any legacy public copy.
-                    "accountNumber" to com.google.firebase.firestore.FieldValue.delete(),
-                    "bankName" to com.google.firebase.firestore.FieldValue.delete(),
-                    "accountName" to com.google.firebase.firestore.FieldValue.delete()
-                )
-                // Firestore documents are limited to ~1 MB: never push huge base64 images.
-                if (!(updated.avatarUrl.startsWith("data:") && updated.avatarUrl.length > 500_000)) {
-                    profileMap["profilePicUrl"] = updated.avatarUrl
-                    profileMap["avatarUrl"] = updated.avatarUrl
-                }
-                if (!(updated.coverUrl.startsWith("data:") && updated.coverUrl.length > 500_000)) {
-                    profileMap["coverUrl"] = updated.coverUrl
-                }
+                val profileMap = buildProfileSyncMap(updated, com.google.firebase.firestore.FieldValue.delete())
                 val done = withTimeoutOrNull(8000L) {
                     fs.collection("users").document(updated.id)
                         .set(profileMap, com.google.firebase.firestore.SetOptions.merge())
@@ -2360,3 +2354,50 @@ fun formatProfileTime(timestamp: Long): String {
         else -> "${days / 7}w"
     }
 }
+
+// --- Pure helper (security/correctness audit, 2026-11-25) ---
+/** The fields performProfileSave() syncs to users/{uid} in Firestore - deliberately never
+ *  "username". The claim transaction (claimUsername(), called just above in performProfileSave
+ *  whenever the username actually changed) is the only place allowed to set that field in
+ *  Firestore, exactly like SalogRepository.updateCurrentUser() already treats it. Before this fix,
+ *  this second, separate write re-sent whatever username was already sitting in [updated] -
+ *  including a leftover "member" placeholder from a failed claim that was never the person's own
+ *  doing (see SalogRepository.kt's resolveSyncedUsername()/resolveFallbackUsername()) - straight
+ *  back to Firestore on every ordinary profile edit (bio, photo, name). firestore.rules'
+ *  ownsUsername() check (from the earlier username-ownership fix) already refuses that specific
+ *  write, since nobody has actually claimed "member" - but because it shared ONE Firestore call
+ *  with every other field here, that refusal silently failed the person's entire save, including
+ *  edits that had nothing to do with their username.
+ *  [deleteSentinel] is passed in (rather than this function calling FieldValue.delete() itself) so
+ *  a plain unit test can call it with an ordinary placeholder value instead of needing a working
+ *  Firebase SDK/Robolectric environment just to check which keys come out of a Map.
+ */
+fun buildProfileSyncMap(updated: User, deleteSentinel: Any): MutableMap<String, Any> {
+    val profileMap = mutableMapOf<String, Any>(
+        "fullName" to updated.displayName,
+        "displayName" to updated.displayName,
+        "bio" to updated.bio,
+        // users/{uid} is world-readable: bank details live ONLY in users/{uid}/private/profile
+        // (written by repository.updateCurrentUser). Scrub any legacy public copy.
+        "accountNumber" to deleteSentinel,
+        "bankName" to deleteSentinel,
+        "accountName" to deleteSentinel
+    )
+    // Firestore documents are limited to ~1 MB: never push huge base64 images.
+    if (!(updated.avatarUrl.startsWith("data:") && updated.avatarUrl.length > 500_000)) {
+        profileMap["profilePicUrl"] = updated.avatarUrl
+        profileMap["avatarUrl"] = updated.avatarUrl
+    }
+    if (!(updated.coverUrl.startsWith("data:") && updated.coverUrl.length > 500_000)) {
+        profileMap["coverUrl"] = updated.coverUrl
+    }
+    return profileMap
+}
+
+/** Whether Edit Profile may save [newName] as the person's name: not when it is a reserved name
+ *  (see ReservedNames) - unless it is the name they already have. An account whose name was accepted
+ *  before these checks existed must still be able to edit its bio and photo, and firestore.rules
+ *  treats an unchanged name the same way. Pure, so that it can be unit-tested (see
+ *  ProfileScreenSyncMapTest) - performProfileSave() itself cannot be. */
+fun profileNameAllowed(currentName: String, newName: String): Boolean =
+    newName.trim() == currentName.trim() || !com.example.util.ReservedNames.hasReservedWord(newName)

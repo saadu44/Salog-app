@@ -15,6 +15,12 @@ service cloud.firestore {
     function isUser(uid) {
       return isSignedIn() && request.auth.uid == uid;
     }
+    // A real sign-in (password entered, or the app's own re-authentication) within the last 10
+    // minutes - not merely a token that is still valid. auth_time is in seconds.
+    function recentSignIn() {
+      return request.auth.token.auth_time is number
+        && (request.time.toMillis() / 1000 - request.auth.token.auth_time) < 600;
+    }
     // Admin = Firebase custom claim { admin: true } (set only from the server, see functions/index.js).
     // Deliberately NOT based on an email address or on a field in users/{uid}.
     function isAdmin() {
@@ -264,9 +270,17 @@ service cloud.firestore {
     // already skips sending a reserved name client-side, but that is only the official app's own
     // good behaviour - a modified client or a direct Firestore SDK/REST call bypassed it
     // completely. Found by a security audit.
+    // Every kind of white space (a line break included) is turned into a plain space first, and the
+    // ends trimmed. matches() tests the WHOLE string and its "." never matches a line break, so
+    // before this "Salog\nSupport" - or just "Admin\n" - matched nothing and went straight through,
+    // while still showing as "Salog Support" on every screen that puts a name on one line. Security
+    // audit 2026-11-25. (functions/index.js's hasReservedWord also reads look-alike letters from
+    // other alphabets as the letter they look like; rules have no way to do that, which is one
+    // reason the server never shows a name it has not checked itself - see shownName() there.)
     function hasReservedWordIn(s) {
-      return s.lower() in ['help', 'mod', 'root', 'team', 'null', 'undefined']
-        || s.lower().matches('.*(admin|administrator|salog|support|official|moderator|system|security|billing|payments|staff).*');
+      let flat = s.lower().replace('[\\s]+', ' ').trim();
+      return flat in ['help', 'mod', 'root', 'team', 'null', 'undefined']
+        || flat.matches('.*(admin|administrator|salog|support|official|moderator|system|security|billing|payments|staff).*');
     }
     // One @name belongs to one person: usernames/{name} = { uid }, claimed only through the server's
     // /api/username/claim transaction (functions/index.js). True only when that reservation document
@@ -297,6 +311,11 @@ service cloud.firestore {
         && request.resource.data.get('role', 'user') != 'admin'
         && request.resource.data.get('isAdmin', false) != true
         && !hasReservedWordIn(request.resource.data.get('displayName', ''))
+        // fullName too. It was the one name never checked here, and it is shown to other people just
+        // like displayName is (a profile with no displayName shows it; the Members list of a group
+        // falls back to it) - so "Salog Support" could simply be put in fullName instead. Security
+        // audit 2026-11-25.
+        && !hasReservedWordIn(request.resource.data.get('fullName', ''))
         && !hasReservedWordIn(request.resource.data.get('username', ''))
         // A profile can only ever be CREATED with a username the caller has already reserved on the
         // server (claimUsername() first, then create the profile) - never blank-to-anything by direct
@@ -315,6 +334,14 @@ service cloud.firestore {
           // name from before this check existed is left alone on an otherwise-unrelated edit (bio,
           // avatar, ...), exactly like the app's own silent-skip behaviour above.
           && (!changedKeys().hasAny(['displayName']) || !hasReservedWordIn(request.resource.data.get('displayName', '')))
+          // The same for fullName (see the create rule above). One more case is let through: fullName
+          // being set to exactly the displayName the profile ALREADY has - the app's own Edit Profile
+          // always saves the two as the same value, so without this an account whose displayName was
+          // accepted before these checks existed could no longer save anything at all (its bio, its
+          // photo) once the two differed. That gives nobody a name they did not already show.
+          && (!changedKeys().hasAny(['fullName'])
+              || !hasReservedWordIn(request.resource.data.get('fullName', ''))
+              || request.resource.data.get('fullName', '') == resource.data.get('displayName', ''))
           // Changing to a DIFFERENT username - which, per changedKeys()'s definition above, also
           // covers a username being ADDED where none existed, or REMOVED entirely, not only an
           // existing value being replaced - is only allowed once the server has already reserved
@@ -339,9 +366,28 @@ service cloud.firestore {
         // write (bio, avatar, GIGL address, ...), and by a write that resends the SAME bank details
         // unchanged - only an actual change to one of these three fields is gated. Found by an
         // account-takeover audit.
-        allow write: if isUser(userId) && (
-          !changedKeys().hasAny(['bankName', 'accountNumber', 'accountName']) ||
-          (request.auth.token.auth_time is number && (request.time.toMillis() / 1000 - request.auth.token.auth_time) < 600)
+        //
+        // Create, update and delete are three separate rules on purpose (security audit 2026-11-25).
+        // This used to be ONE "allow write" built on changedKeys() - which compares the document
+        // being written with the document already there. On a CREATE there is none yet, and on a
+        // DELETE there is nothing being written, so on both that comparison could not be worked out
+        // at all, and the only thing left that could still say yes was the "signed in within the
+        // last 10 minutes" half. The result: the first time anyone blocked a person
+        // (private/blocks), saved a delivery address (private/address_...) or had their private
+        // profile saved for the first time, the write was refused unless they had only just logged
+        // in - blocking someone simply did not work for most people, most of the time - and a saved
+        // address could not be deleted either. Each case now asks the one question it can answer:
+        //   create - does the NEW document carry bank details?        (then a recent sign-in is needed)
+        //   update - does this write CHANGE the bank details?          (unchanged from before)
+        //   delete - does the document being removed carry bank details? (then a recent sign-in is needed)
+        allow create: if isUser(userId) && (
+          !request.resource.data.keys().hasAny(['bankName', 'accountNumber', 'accountName']) || recentSignIn()
+        );
+        allow update: if isUser(userId) && (
+          !changedKeys().hasAny(['bankName', 'accountNumber', 'accountName']) || recentSignIn()
+        );
+        allow delete: if isUser(userId) && (
+          resource == null || !resource.data.keys().hasAny(['bankName', 'accountNumber', 'accountName']) || recentSignIn()
         );
       }
       // Interest profile used for feed ranking (owner only)
@@ -350,7 +396,12 @@ service cloud.firestore {
       }
       match /followers/{followerUid} {
         allow read: if isSignedIn();
-        allow create, delete: if isUser(followerUid) && userId != followerUid;
+        // Not across a block: someone {userId} has blocked cannot put themselves (back) into
+        // {userId}'s followers list. The server's own follow route refuses this too (applyFollow in
+        // functions/index.js); this closes the same door for a write made straight to Firestore.
+        // Unfollowing (delete) is always allowed. Security audit 2026-11-25.
+        allow create: if isUser(followerUid) && userId != followerUid && !blockedBy(userId);
+        allow delete: if isUser(followerUid) && userId != followerUid;
         allow update: if false;
       }
       match /notifications/{notificationId} {
@@ -361,11 +412,15 @@ service cloud.firestore {
       }
     }
 
-    // A private holding spot for the name/username chosen at sign-up, saved right after the Auth
-    // account is made and BEFORE the e-mail is verified - deliberately no isVerified() check, same as
-    // users/{uid}'s own create rule above, since the point is to survive until the first verified
-    // login, which may happen on a different phone than the one that signed up. Never readable by
-    // anyone but the account itself, and the app deletes its own doc once the real profile is written.
+    // A private holding spot for the name/username chosen at sign-up, kept until the first VERIFIED
+    // login - which may happen on a different phone than the one that signed up. It is written by the
+    // SERVER, at sign-up (POST /api/auth/signup in functions/index.js, with the Admin SDK, which these
+    // rules do not apply to). The rule below does NOT let a brand-new, not-yet-verified account write
+    // it, whatever an earlier version of this comment said: isUser() needs a verified e-mail, like
+    // every other write in this file. The app still tries that write straight after sign-up and it is
+    // refused - harmlessly, now that the server has already saved the same values. What this rule is
+    // for is the other end: once verified, the account reads its own document and deletes it when the
+    // real profile has been written. Never readable by anyone but the account itself.
     match /pending_profiles/{uid} {
       allow read, delete: if isUser(uid);
       allow create, update: if isUser(uid)
@@ -454,6 +509,7 @@ service cloud.firestore {
         && request.resource.data.get('rating', 0) == 0
         && request.resource.data.get('reviewsCount', 0) == 0
         && request.resource.data.get('soldCount', 0) == 0      // the number sold is counted by the server only
+        && request.resource.data.get('activeOrderCount', 0) == 0   // ...and so are the orders still in progress (see update/delete below)
         && (
           (noPageId(request.resource.data)
             && request.resource.data.sellerId == request.auth.uid
@@ -465,7 +521,14 @@ service cloud.firestore {
         );
       allow update: if isSignedIn()
         && request.resource.data.sellerId == resource.data.sellerId   // sellerId itself can never change after creation
-        && !changedKeys().hasAny(['rating', 'reviewsCount', 'soldCount'])
+        // activeOrderCount joined this list with the 2026-11-25 security audit. It is the server's
+        // own count of orders that are paid for and not finished yet, and the delete rule below
+        // refuses to remove a listing while it is above zero - but nothing stopped the seller simply
+        // writing it back to 0 first (or leaving it out of a full rewrite of the document) and then
+        // deleting a listing that buyers had already paid for. The app never touches this field (it
+        // saves a listing with merge, and the field is not in what it sends), so nothing it does is
+        // affected.
+        && !changedKeys().hasAny(['rating', 'reviewsCount', 'soldCount', 'activeOrderCount'])
         // A suspended seller cannot restock/reprice their OWN personal listing either (a Page's
         // listing is a separate, unaffected case - that one lives in isPageSellingAllowed above).
         && (!noPageId(resource.data) || !isSellingDisabled(request.auth.uid))
@@ -897,11 +960,34 @@ service cloud.firestore {
         (kind in ['GROUP_POST', 'GROUP_MESSAGE', 'GROUP_COMMENT', 'GROUP_MEMBER', 'GROUP'] && d.get('groupId', '') != ''
           && exists(/databases/$(database)/documents/groups/$(d.groupId)));
     }
+    // Size and shape of a report (security audit 2026-11-25). Nothing limited either before: a report
+    // could carry any number of extra fields of any size (up to Firestore's 1 MB per document), all
+    // of it stored and then loaded by the admin's Reports screen. Only the fields the app's five
+    // report functions actually write are accepted, each with generous room over what the app sends
+    // (it cuts reason to 60 and contentPreview to 200 characters itself).
+    function reportShapeOk() {
+      let d = request.resource.data;
+      return d.keys().hasOnly(['postId', 'postAuthorId', 'reporterId', 'reason', 'contentPreview', 'createdAt',
+                               'kind', 'chatId', 'targetId', 'productId', 'pageId', 'groupId', 'parentId'])
+        && d.postId.size() <= 500
+        && d.get('postAuthorId', '') is string && d.get('postAuthorId', '').size() <= 300
+        && d.get('reason', '') is string && d.get('reason', '').size() <= 300
+        && d.get('contentPreview', '') is string && d.get('contentPreview', '').size() <= 1000
+        && d.get('kind', '') is string && d.get('kind', '').size() <= 40
+        && d.get('chatId', '') is string && d.get('chatId', '').size() <= 300
+        && d.get('targetId', '') is string && d.get('targetId', '').size() <= 300
+        && d.get('productId', '') is string && d.get('productId', '').size() <= 300
+        && d.get('pageId', '') is string && d.get('pageId', '').size() <= 300
+        && d.get('groupId', '') is string && d.get('groupId', '').size() <= 300
+        && d.get('parentId', '') is string && d.get('parentId', '').size() <= 300
+        && d.get('createdAt', 0) is number;
+    }
     match /reports/{reportId} {
       allow create: if isSignedIn()
         && request.resource.data.reporterId == request.auth.uid
         && request.resource.data.postId is string
         && reportId == request.resource.data.postId + '_' + request.auth.uid
+        && reportShapeOk()
         && reportTargetOk();
       allow read, update, delete: if false;
     }
@@ -963,6 +1049,32 @@ service cloud.firestore {
         && request.resource.data.get('bannedIds', []) is list
         && request.resource.data.keys().hasOnly(['memberIds', 'adminIds', 'bannedIds']);
     }
+    // ---- helpers added with the 2026-11-25 security audit; each is explained where it is used ----
+    // The roster as it will be once this write, and every other write in the same batch or
+    // transaction, has landed.
+    function rosterExistsAfter(groupId) {
+      return existsAfter(/databases/$(database)/documents/groups/$(groupId)/private/roster);
+    }
+    function rosterDataAfter(groupId) {
+      return getAfter(/databases/$(database)/documents/groups/$(groupId)/private/roster).data;
+    }
+    // Is [uid] a member of the group once this batch/transaction has landed?
+    function inRosterAfter(groupId, uid) {
+      return rosterExistsAfter(groupId) && uid in rosterDataAfter(groupId).memberIds;
+    }
+    // Who a group's creator or admin may ADD to its roster: nobody, or exactly one person - placed
+    // last in the list, which is how the app adds them - who has a join request waiting for this
+    // group (or is the one doing the adding).
+    function rosterAddedOk(groupId) {
+      let after = request.resource.data.memberIds;
+      let added = after.toSet().difference(resource.data.memberIds.toSet());
+      let last = after.size() > 0 ? after[after.size() - 1] : '';
+      return added.size() == 0
+        || (added.size() == 1
+            && added.hasOnly([last])
+            && (last == request.auth.uid
+                || exists(/databases/$(database)/documents/groups/$(groupId)/requests/$(last))));
+    }
     match /groups/{groupId} {
       // allow read: if true is safe here ONLY because memberIds/adminIds/bannedIds live in the
       // private/roster document below instead, never as fields on this one - a private group's
@@ -973,6 +1085,34 @@ service cloud.firestore {
       // list to anyone, member or not. Fixed by moving those three fields to private/roster (member-
       // only read) and leaving only non-sensitive fields here.
       allow read: if true;
+      // Four things were added to this file's group rules with the 2026-11-25 security audit. They
+      // are listed here once, because they only work together:
+      //
+      //  (1) A group is always born WITH its roster, and only where no roster exists yet. The create
+      //      rule below needs the roster to be absent before this batch and present after it. The
+      //      first half means a deleted group's id can never be used again: a phone is not allowed to
+      //      delete a roster (so the app's own "delete group" leaves it behind), and the admin's
+      //      delete leaves an empty one on purpose. Before, anybody could make a new group under a
+      //      deleted group's id - and every former member still had that id in their own "groups I am
+      //      in" list, so the new group, and its posts in their Home feed, simply appeared for them.
+      //      The second half means there is never a group without a roster, which is the state the
+      //      next point is about.
+      //  (2) The three member lists can never be put on (or changed on, or taken off) THIS document.
+      //      They live in private/roster. But this document's creator could still ADD a memberIds
+      //      field here with an ordinary update, and the server used to believe one found here
+      //      whenever a group had no roster: enough to make it push a message of the creator's
+      //      choosing to any list of people who had never joined anything.
+      //  (3) membersCount is always the real size of the roster's member list. It used to be any
+      //      number at all, from anybody signed in (see the old comment kept below) - and the
+      //      Discover list is sorted by it, so one write put any group first for everyone.
+      //  (4) A creator or admin can add to the roster only a person who asked to join (see
+      //      rosterAddedOk above, and private/roster below). Before, a creator could put anyone's uid
+      //      into their own group - people who then had that group, its posts and its pushes arrive
+      //      on their phone without ever having chosen it.
+      //
+      // None of this changes anything the app itself does: creating a group, joining, leaving,
+      // approving a request, removing or banning a member and editing a group all already write
+      // exactly what these rules now require (see GroupService.kt).
       allow create: if isSignedIn()
         && !groupsCreationPaused()
         && request.resource.data.creatorId == request.auth.uid
@@ -980,23 +1120,35 @@ service cloud.firestore {
         && request.resource.data.keys().hasOnly(['name', 'description', 'category', 'avatarUrl', 'coverUrl', 'isPrivate', 'creatorId', 'membersCount', 'createdAt'])
         && groupFieldsOk()
         && groupMediaOk(request.resource.data.get('avatarUrl', ''))
-        && notFuture(request.resource.data.get('createdAt', 0));
+        // coverUrl was accepted as anything at all, of any size. The app always creates a group with
+        // an empty one; like avatarUrl, it may only ever be empty or a file in the creator's own
+        // upload folder.
+        && groupMediaOk(request.resource.data.get('coverUrl', ''))
+        && notFuture(request.resource.data.get('createdAt', 0))
+        && !groupRosterExists(groupId)      // (1)
+        && rosterExistsAfter(groupId);      // (1)
       allow update: if isSignedIn() && groupFieldsOk()
         && (request.resource.data.get('avatarUrl', '') == resource.data.get('avatarUrl', '')
             || groupMediaOk(request.resource.data.get('avatarUrl', '')))
+        && (request.resource.data.get('coverUrl', '') == resource.data.get('coverUrl', '')
+            || groupMediaOk(request.resource.data.get('coverUrl', '')))
         && request.resource.data.creatorId == resource.data.creatorId
+        && !changedKeys().hasAny(['memberIds', 'adminIds', 'bannedIds'])      // (2)
+        && (!changedKeys().hasAny(['membersCount'])                           // (3)
+            || (request.resource.data.membersCount is int
+                && rosterExistsAfter(groupId)
+                && request.resource.data.membersCount == rosterDataAfter(groupId).memberIds.size()))
         && (
         // the creator or an admin edits the group's own public profile fields
         (resource.data.creatorId == request.auth.uid || isGroupAdmin(groupId))
         ||
         // anyone changes ONLY membersCount - always alongside a matching write to private/roster's
         // memberIds in the SAME batch (see GroupService.kt), which is what actually enforces who may
-        // join/leave/be removed; rules cannot cross-check two documents' new values against each
-        // other atomically, so this half just checks the shape of the number, not who moved it - the
-        // worst a bad actor could do with only this is cosmetically misreport one group's member
-        // count, never read or change who is actually in it.
-        (changedKeys().hasOnly(['membersCount'])
-          && request.resource.data.membersCount is int && request.resource.data.membersCount >= 0)
+        // join/leave/be removed. (An older version of this comment said rules "cannot cross-check two
+        // documents' new values against each other", and so let the number be anything - they can:
+        // getAfter() reads the roster as it will be after this same batch, which is what (3) above
+        // now does.)
+        changedKeys().hasOnly(['membersCount'])
       );
       allow delete: if isSignedIn() && resource.data.creatorId == request.auth.uid;
 
@@ -1016,15 +1168,24 @@ service cloud.firestore {
         allow read: if groupExists(groupId) &&
           (groupData(groupId).get('isPrivate', false) != true
            || (isSignedIn() && request.auth.uid in resource.data.memberIds));
+        // Only the group's own creator can create its roster - checked against the group document as
+        // it will be once this batch has landed, since the app creates the two together. Before the
+        // 2026-11-25 security audit this rule never looked at the group at all: anybody could create
+        // the roster of any group that did not have one yet and name themselves its only member and
+        // admin - which is all it takes to run somebody else's group.
         allow create: if isSignedIn()
           && request.resource.data.memberIds == [request.auth.uid]
           && request.resource.data.get('adminIds', []).hasOnly([request.auth.uid])
           && request.resource.data.get('bannedIds', []) == []
-          && rosterFieldsOk();
+          && rosterFieldsOk()
+          && existsAfter(/databases/$(database)/documents/groups/$(groupId))
+          && getAfter(/databases/$(database)/documents/groups/$(groupId)).data.creatorId == request.auth.uid;
         allow update: if isSignedIn() && rosterFieldsOk()
           && (
-          // the creator can change the roster however they like
-          groupData(groupId).creatorId == request.auth.uid
+          // the creator can change the roster however they like - remove, ban, unban, name admins -
+          // except ADD someone who has not asked to join (rosterAddedOk; point (4) in the comment on
+          // the group document above)
+          (groupData(groupId).creatorId == request.auth.uid && rosterAddedOk(groupId))
           ||
           // admins (who are still members) can add / remove members, but never change the admin
           // list (only the creator, above, may do that) and never remove a fellow admin that way -
@@ -1033,9 +1194,11 @@ service cloud.firestore {
           // the app's own UI already hides from anyone but the creator. Also never ADD someone who
           // is currently banned: the join-request flow below already refuses a banned person's own
           // request, but this branch had no matching check of its own, so an admin could re-add a
-          // banned uid straight into memberIds and skip that refusal entirely - only the creator (the
-          // unrestricted branch above) may knowingly override a ban this way. (Ported unchanged from
-          // this same security-audit fix, before memberIds/adminIds/bannedIds lived here.)
+          // banned uid straight into memberIds and skip that refusal entirely. (Ported unchanged from
+          // this same security-audit fix, before memberIds/adminIds/bannedIds lived here. Since
+          // rosterAddedOk was added, nobody - the creator included - adds a person without a join
+          // request, and a banned person cannot make one: a ban is lifted by unbanning, not by
+          // re-adding.)
           (request.auth.uid in resource.data.get('adminIds', [])
             && request.auth.uid in resource.data.memberIds
             && request.resource.data.get('adminIds', []) == resource.data.get('adminIds', [])
@@ -1043,7 +1206,8 @@ service cloud.firestore {
             && resource.data.memberIds.toSet().difference(request.resource.data.memberIds.toSet())
                  .intersection(resource.data.get('adminIds', []).toSet()).size() == 0
             && request.resource.data.memberIds.toSet().difference(resource.data.memberIds.toSet())
-                 .intersection(resource.data.get('bannedIds', []).toSet()).size() == 0)
+                 .intersection(resource.data.get('bannedIds', []).toSet()).size() == 0
+            && rosterAddedOk(groupId))
           ||
           // anyone can join a public group or leave a group (only themselves) - membersCount changes
           // alongside this, on the group document itself, in the same batch (see above).
@@ -1174,9 +1338,22 @@ service cloud.firestore {
     // remove/ban), the same two cases private/roster's own update rule allows, just checked here
     // against the one specific groupId this document's own path already names. Only {uid} can read
     // their own list; nobody else - this never reveals anyone's membership but their own.
+    //
+    // What may be written here was tightened with the 2026-11-25 security audit. It used to be
+    // "{uid} or any admin of that group may write anything": so the admin of ANY group - which
+    // anyone becomes by creating one - could write their group into ANY person's list. That person
+    // then saw the group among their own, and its newest posts in their Home feed, without ever
+    // having joined it. An entry can now only be created (or rewritten) while {uid} really is in that
+    // group's roster once the write has landed, and only as the one field the app writes; an admin
+    // can remove somebody else's entry only when that person is no longer in the roster. {uid} may
+    // always remove their own entry.
     match /users/{uid}/groupMemberships/{groupId} {
       allow read: if isUser(uid);
-      allow write: if isUser(uid) || isGroupAdmin(groupId);
+      allow create, update: if (isUser(uid) || isGroupAdmin(groupId))
+        && request.resource.data.keys().hasOnly(['joinedAt'])
+        && request.resource.data.get('joinedAt', 0) is number
+        && inRosterAfter(groupId, uid);
+      allow delete: if isUser(uid) || (isGroupAdmin(groupId) && !inRosterAfter(groupId, uid));
     }
 
     // ===== PAGES =====

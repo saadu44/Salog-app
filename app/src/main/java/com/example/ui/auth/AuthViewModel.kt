@@ -320,6 +320,14 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
                 writePendingProfileIfAny(firebaseUser.uid)
 
                 var profile = fetchProfileFromFirestore(firebaseUser.uid)
+                // A profile that is already there but still has no @username (the one automatic claim
+                // at an earlier first login failed): try again now. Only for a profile that already
+                // existed - the "create it" branch just below makes its own claim attempt.
+                val existingProfile = profile
+                if (existingProfile != null && existingProfile.username.isBlank()) {
+                    val claimed = claimMissingUsername(firebaseUser.uid, trimmedEmail, existingProfile.fullName)
+                    if (claimed.isNotBlank()) profile = existingProfile.copy(username = claimed)
+                }
                 if (profile == null) {
                     val currentRoomUser = repository.currentUser.firstOrNull()
                     // firebaseUser.displayName is a Firebase Auth user-record field, settable by
@@ -364,8 +372,10 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
                             // Only ever write the EXACT username the server just confirmed we own - never
                             // the raw, unclaimed candidate. A failed claim still creates the profile (so
                             // the person is not locked out of their own account), just without a username
-                            // yet; ensureUsernameClaimed() retries it on a later login, or the person can
-                            // set one from Edit Profile.
+                            // yet; claimMissingUsername() tries again the next time the app opens or the
+                            // person logs in, or the person can set one from Edit Profile. (This comment
+                            // used to name ensureUsernameClaimed() as the retry - but that function
+                            // returns at once when the username is blank, so in fact nothing ever retried.)
                             if (!confirmedUsername.isNullOrBlank()) fields["username"] = confirmedUsername
                             getFirebaseFirestore()?.collection(USERS_COLLECTION)?.document(firebaseUser.uid)?.set(
                                 fields, SetOptions.merge()
@@ -456,6 +466,10 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
                 return
             }
 
+            // Looked up BEFORE the claim below, which itself creates users/{uid} (holding only the
+            // username) when it does not exist yet. null = no profile, or it could not be read.
+            val alreadyNamed = fetchProfileFromFirestore(uid)?.fullName?.isNotBlank() == true
+
             // Reserve the @name on the server FIRST (adds digits if someone took it a moment ago) - a
             // profile must never be created with a username nobody has actually claimed for this uid;
             // firestore.rules now enforces this too (see ownsUsername()). Security audit (2026-11-25):
@@ -464,12 +478,17 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
                 repository.claimUsername(uname, auto = true)
             } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { Result.failure(e) }
             val confirmedUsername = claim.getOrNull()
-            val fields = mutableMapOf<String, Any>(
-                "userId" to uid,
-                "fullName" to name,
-                "displayName" to name,
-                "createdAt" to System.currentTimeMillis()
-            )
+            val fields = mutableMapOf<String, Any>("userId" to uid)
+            // The sign-up name (and "created now") only go onto a profile that has no name yet. The
+            // sign-up details now really do wait on the server until a claim succeeds (the server
+            // saves them itself at sign-up - see /api/auth/signup), so this function can run again at
+            // a LATER login, for an account whose first claim failed; by then the person may have
+            // changed their name, and that must not be put back to what they typed at sign-up.
+            if (!alreadyNamed) {
+                fields["fullName"] = name
+                fields["displayName"] = name
+                fields["createdAt"] = System.currentTimeMillis()
+            }
             // Only ever write the EXACT username the server just confirmed we own - never the raw
             // candidate pulled from pending_profiles/local prefs. A failed claim still creates the
             // profile (never blocks login), just without a username yet.
@@ -605,8 +624,13 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
 
             ensureUsernameClaimed(uid, profile.username)
             val email = fbUser?.email.orEmpty().ifBlank { profile.email }
+            // No @username on the profile yet: try to get one now (see claimMissingUsername). This runs
+            // every time the app opens with a signed-in account, so a claim that failed once - no
+            // network at that moment, the server still waking up - is no longer lost for good.
+            val username = if (profile.username.isBlank()) claimMissingUsername(uid, email, profile.fullName) else profile.username
             val resolved = profile.copy(
                 fullName = profile.fullName.ifBlank { fbUser?.displayName.orEmpty() },
+                username = username,
                 email = email
             )
             _userProfile.value = resolved
@@ -641,6 +665,61 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
                 prefs.edit().putBoolean("username_claimed_$uid", true).apply()
             }
         } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Throwable) { }
+    }
+
+    /**
+     * Gets an @username for an account whose profile exists but has none, and returns it ("" when it
+     * could not be done this time - it is simply tried again the next time the app opens).
+     *
+     * What is asked for, in order (UsernameCandidates.forAccount): the name the person chose at
+     * sign-up if it is still on record - on the server (pending_profiles/{uid}, which the server now
+     * writes itself at sign-up) or, failing that, on this phone - then one made from their e-mail
+     * address, as first login has always done. The claim goes through the server
+     * (repository.claimUsername -> /api/username/claim), which is the ONLY thing that ever writes
+     * users/{uid}.username; nothing here writes the profile document, so a name, photo or bio the
+     * person has since changed is never touched. auto = true: if the name is taken the server adds
+     * digits instead of failing.
+     *
+     * Which candidate is asked for next, and when to stop, is UsernameCandidates.claimFirstGranted():
+     * every candidate in the list is asked for if the server refuses the ones before it - including
+     * the last, always-valid "user_<number>" one, which a ".take(3)" here used to drop - and a
+     * failure that is not a refusal (no network, server waking up) stops the run instead of moving
+     * the person on to a worse name. At most four requests per run, and only when the server has
+     * said no three times.
+     */
+    private suspend fun claimMissingUsername(uid: String, email: String, fullName: String): String {
+        return try {
+            val prefs = getApplication<Application>().getSharedPreferences("salog_auth_prefs", android.content.Context.MODE_PRIVATE)
+            val fs = getFirebaseFirestore()
+            val pendingSnap = try {
+                withTimeoutOrNull(FIRESTORE_TIMEOUT_MS) { fs?.collection(PENDING_PROFILES_COLLECTION)?.document(uid)?.get()?.await() }
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null }
+            val cloudChosen = if (pendingSnap != null && pendingSnap.exists()) pendingSnap.getString("username") else null
+            val localChosen = if (prefs.getString("pending_profile_uid", null) == uid) prefs.getString("pending_profile_username", null) else null
+            val chosen = cloudChosen?.ifBlank { null } ?: localChosen
+
+            val claimed = com.example.util.UsernameCandidates.claimFirstGranted(
+                candidates = com.example.util.UsernameCandidates.forAccount(chosen, email, fullName, uid),
+                // The server's own "no" to one name: 400 (not valid, or reserved) or 409 (taken).
+                refused = { e -> (e as? com.example.data.repository.BackendHttpException)?.isRefusal == true }
+            ) { candidate ->
+                try {
+                    repository.claimUsername(candidate, auto = true)
+                } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { Result.failure(e) }
+            }
+            if (claimed.isNotBlank()) {
+                prefs.edit().putBoolean("username_claimed_$uid", true)
+                    .remove("pending_profile_uid").remove("pending_profile_name").remove("pending_profile_username").apply()
+                try { fs?.collection(PENDING_PROFILES_COLLECTION)?.document(uid)?.delete()?.await() }
+                catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) {}
+            }
+            claimed
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            Log.w(TAG, "Username retry notice: ${e.message}")
+            ""
+        }
     }
 
     /** True only when the server answered and there is no profile document (not when the network failed). */

@@ -7,8 +7,20 @@ on:
         description: "Email of the Firebase user who becomes admin"
         required: true
 
+permissions:
+  contents: read
+
 jobs:
   set-admin:
+    # Only ever from main. "Run workflow" lets whoever presses it choose ANY branch, and the job then
+    # runs THAT branch's copy of tools/set-admin.js with the live service account - so a branch nobody
+    # reviewed could make anyone an admin, or do anything else with that key. With this line only the
+    # copy that is on main can run here.
+    # What this line does NOT do: limit who may press the button. Anybody with write access to this
+    # repository can still run this on main with any e-mail address - so write access to the
+    # repository has to be treated as admin access to Salog. The second lock is ADMIN_EMAILS on the
+    # server (functions/index.js): when it is set, the claim alone does not open the admin routes.
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

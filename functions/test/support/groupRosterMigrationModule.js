@@ -23,17 +23,37 @@ const FieldValue = { delete: () => DELETE_SENTINEL };
 
 /** A fake groups/{id} document snapshot, same shape db.collection('groups').get() really returns:
  *  .id, .data(), and a .ref whose .collection('private').doc('roster') gives the roster document's
- *  fake ref - everything the code under test actually calls. Only .path is needed on any ref: every
- *  write goes through batch.set(ref, data)/batch.update(ref, data), never a direct ref.set() call. */
-function fakeGroupDoc(id, data) {
+ *  fake ref - everything the code under test actually calls. Every write goes through
+ *  batch.set(ref, data)/batch.update(ref, data), never a direct ref.set() call; the roster ref also
+ *  answers .get(), since the migration now reads the roster first and never overwrites one that is
+ *  already there (security audit 2026-11-25). [existingRoster], when given, is a roster document
+ *  that already exists before the migration runs - a group the old admin "remove member" left with
+ *  stale lists on its public document, or one whose roster was already emptied. Without it the
+ *  roster does not exist until the migration itself commits one.
+ *  [createdMs] stands in for the snapshot's real createTime - when Firestore itself first saw the
+ *  document, which nobody writing the document can choose. The migration only believes the lists on
+ *  a public document for a group older than the roster split; the default here (2026-11-10) is such a
+ *  group, which is what every test of the original migration is about. Pass AFTER_SPLIT_MS for a
+ *  group made since, or null for a snapshot with no createTime at all. */
+const BEFORE_SPLIT_MS = Date.UTC(2026, 10, 10);
+const AFTER_SPLIT_MS = Date.UTC(2026, 10, 24);
+function fakeGroupDoc(id, data, existingRoster, createdMs) {
+  const rosterPath = `groups/${id}/private/roster`;
   const ref = {
     path: `groups/${id}`,
+    _rosterGet: null,   // wired up by makeDb() below, so a read sees what that db has committed so far
     collection(name) {
       if (name !== 'private') throw new Error(`fakeGroupDoc: unexpected subcollection ${name}`);
-      return { doc(docId) { if (docId !== 'roster') throw new Error(`fakeGroupDoc: unexpected doc ${docId}`); return { path: `groups/${id}/private/roster` }; } };
+      return { doc(docId) {
+        if (docId !== 'roster') throw new Error(`fakeGroupDoc: unexpected doc ${docId}`);
+        return { path: rosterPath, get: async () => (ref._rosterGet ? ref._rosterGet(rosterPath) : { exists: false, data: () => undefined }) };
+      } };
     },
   };
-  return { id, data: () => data, ref };
+  const ms = createdMs === undefined ? BEFORE_SPLIT_MS : createdMs;
+  const snap = { id, data: () => data, ref, _seedRoster: existingRoster || null };
+  if (ms !== null) snap.createTime = { toMillis: () => ms };
+  return snap;
 }
 
 // Which group (if any) a batch's writes belong to - every write the migration ever makes has a path
@@ -60,6 +80,12 @@ function makeDb(groupDocs, failSpecs) {
   const writes = [];           // every write from every batch that actually committed, in commit order
   const commits = [];          // one entry per attempted batch.commit() (successful or not), that batch's own writes
   const commitCounts = {};     // groupId -> how many of ITS commits have been attempted so far
+  const rosters = new Map();   // roster path -> its current data: seeded ones, then whatever a commit set
+  const reads = [];            // every roster path the code under test read, in order
+  for (const g of groupDocs) {
+    if (g._seedRoster) rosters.set(`groups/${g.id}/private/roster`, g._seedRoster);
+    g.ref._rosterGet = (p) => { reads.push(p); return { exists: rosters.has(p), data: () => rosters.get(p) }; };
+  }
   function makeBatch() {
     const batchWrites = [];
     return {
@@ -76,6 +102,7 @@ function makeDb(groupDocs, failSpecs) {
           }
         }
         writes.push(...batchWrites);
+        for (const w of batchWrites) if (w.kind === 'set' && w.path.endsWith('/private/roster')) rosters.set(w.path, w.data);
       },
     };
   }
@@ -93,6 +120,8 @@ function makeDb(groupDocs, failSpecs) {
     batch: makeBatch,
     _writes: writes,
     _commits: commits,
+    _rosterReads: reads,
+    _rosters: rosters,
     _commitCountFor(gid) { return commitCounts[gid] || 0; },
   };
 }
@@ -103,4 +132,4 @@ function buildMigrationModule(groupDocs, failSpecs) {
   return { migrate: mod.migrateGroupRostersOnce, db };
 }
 
-module.exports = { buildMigrationModule, fakeGroupDoc, DELETE_SENTINEL };
+module.exports = { buildMigrationModule, fakeGroupDoc, DELETE_SENTINEL, BEFORE_SPLIT_MS, AFTER_SPLIT_MS };

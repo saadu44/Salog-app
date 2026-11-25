@@ -74,7 +74,9 @@ function buildOrderRefundModule(db, paystackImpl) {
   const notifications = [];
   const globals = {
     db, paystack: paystackImpl,
-    FieldValue: { increment: (n) => ({ __increment: n }) },
+    // delete(): resolve-dispute now clears resolvedBy off the dispute document (the admin's own uid
+    // must not sit where the buyer and seller can read it) - the shared mock removes the field.
+    FieldValue: { increment: (n) => ({ __increment: n }), delete: () => ({ __delete: true }) },
     notifyUser: async (uid, payload) => { notifications.push({ uid, payload }); },
     // sellerPayoutNgn/releaseActiveOrderCount used to be faked out here (resolve-dispute's
     // releaseToSeller:true branch was reached by no test in this module) - both are now extracted for

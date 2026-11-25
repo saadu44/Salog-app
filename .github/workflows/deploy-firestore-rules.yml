@@ -5,8 +5,46 @@ on:
     branches: [ main ]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
+  # The rules are run against the real Firestore emulator first (the same tests as the "rules" job
+  # in backend-tests.yml - keep the two in step). If any of them fails, the deploy job below does not
+  # run and the rules that are already live simply stay live. This job is given no secret and uses
+  # only "demo-" project ids, which the emulator never connects to anything.
+  test:
+    name: Firestore rules (real emulator)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Full history, for the "before" rules file read out of it below (a commit on main itself).
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install the emulator and the test libraries
+        working-directory: rules-tests
+        run: npm install --no-audit --no-fund
+      - name: Write out the rules as they were before the 2026-11-25 fixes
+        run: git show 07eda1f92ed1274ced1e54b848cb74029f3106b5:firestore.rules > "$RUNNER_TEMP/firestore.rules.before"
+      - name: Run firestore.rules against the Firestore emulator
+        env:
+          OLD_RULES_FILE: ${{ runner.temp }}/firestore.rules.before
+        run: ./rules-tests/node_modules/.bin/firebase emulators:exec --only firestore --project demo-salog "npm --prefix rules-tests test"
+
   deploy:
+    needs: test
+    # Only ever from main. This workflow can also be started by hand ("Run workflow"), and that
+    # button lets whoever presses it pick ANY branch - which used to publish that branch's rules file
+    # straight to the live database, reviewed or not.
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

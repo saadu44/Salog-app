@@ -91,10 +91,20 @@ jobs:
           # diagnostic budget: debug's worker may have finished cleanly, then release's fresh
           # worker was just starting up (its jstack showed 1s-old JVM bootstrap frames, not a
           # hang) when time ran out. Scope to the debug variant only.
+          #
+          # How long to wait before calling it a hang. This used to be 5.5 minutes (60+90+90+90 s),
+          # which was only ever about a minute more than a healthy run needs: from a clean checkout
+          # Gradle has to download every dependency and compile the whole app before the first test
+          # can start, and this command took 4m23s and 5m21s from start to finish in two runs that
+          # passed. On 2026-11-25 GitHub's cache service was failing ("Cache service responded with
+          # 400"), nothing was restored, and two runs in a row were killed here while Gradle was
+          # still DOWNLOADING from Maven Central - no test had started, nothing was hung, nothing was
+          # wrong with the code. Now 11.5 minutes (eight checks). A real hang is still caught, with a
+          # thread dump at every check, inside this step's 15-minute limit.
           ./gradlew testDebugUnitTest --no-daemon --stacktrace --console=plain --info > test.log 2>&1 &
           GRADLE_PID=$!
           FINISHED=0
-          for WAIT in 60 90 90 90; do
+          for WAIT in 60 90 90 90 90 90 90 90; do
             sleep "$WAIT"
             if ! kill -0 "$GRADLE_PID" 2>/dev/null; then
               FINISHED=1
@@ -119,7 +129,7 @@ jobs:
             echo "gradlew finished on its own (exit $EXIT_CODE) -- no hang this time" >> test.log
             exit "$EXIT_CODE"
           else
-            echo "=== Collected thread dumps for ~5.5 minutes, still hung -- killing now instead of waiting out a full timeout ===" >> test.log
+            echo "=== Collected thread dumps for ~11.5 minutes, still not finished -- killing now instead of waiting out a full timeout ===" >> test.log
             kill -9 "$GRADLE_PID" 2>/dev/null || true
             pkill -9 -f GradleWorkerMain 2>/dev/null || true
             exit 1
@@ -182,6 +192,33 @@ jobs:
           else
             echo "::warning title=testlog-tail::test.log does not exist -- gradlew likely never started printing"
           fi
+
+      # Gradle prints nothing per test when every test passes, so "BUILD SUCCESSFUL" alone never said
+      # WHICH test classes ran or how many tests each one held - and the HTML report uploaded below is
+      # an artifact, which cannot always be downloaded and read afterwards. This prints one plain line
+      # per test class into the job log itself, read straight from the XML results Gradle has just
+      # written (tests / skipped / failures / errors), and a total. Diagnostics only: nothing here
+      # can fail the job.
+      - name: Show per-class unit test counts in the job log
+        if: always()
+        continue-on-error: true
+        shell: bash
+        run: |
+          DIR=app/build/test-results/testDebugUnitTest
+          if ! ls "$DIR"/TEST-*.xml >/dev/null 2>&1; then
+            echo "unit-test-counts: no XML results in $DIR (the test task did not get as far as running tests)"
+            exit 0
+          fi
+          attr() { printf '%s' "$1" | sed -n -E "s/.*[[:space:]]$2=\"([^\"]*)\".*/\1/p"; }
+          num() { local v="${1//[^0-9]/}"; echo "${v:-0}"; }
+          T=0; S=0; F=0; E=0; C=0
+          for f in "$DIR"/TEST-*.xml; do
+            HEAD=$(grep -m1 -o '<testsuite[^>]*>' "$f" || true)
+            n=$(attr "$HEAD" name); t=$(attr "$HEAD" tests); s=$(attr "$HEAD" skipped); x=$(attr "$HEAD" failures); e=$(attr "$HEAD" errors)
+            echo "unit-test-counts: ${n:-$f} tests=${t:-?} skipped=${s:-?} failures=${x:-?} errors=${e:-?}"
+            T=$((T + $(num "$t"))); S=$((S + $(num "$s"))); F=$((F + $(num "$x"))); E=$((E + $(num "$e"))); C=$((C + 1))
+          done
+          echo "unit-test-counts: TOTAL classes=$C tests=$T skipped=$S failures=$F errors=$E"
 
       # This is pure diagnostics (the human-readable HTML test report), not the deliverable - the
       # Decode keystore / Build APK / Upload APK steps below are. continue-on-error here means a

@@ -1,0 +1,611 @@
+'use strict';
+// firestore.rules, run for real against the Firestore emulator (see helpers.js and ../README.md).
+//
+// Two kinds of test, for every rule the 2026-11-25 security audit changed:
+//   - "still works": the exact writes the Android app makes (same documents, same fields, same batch
+//     or transaction - copied from GroupService.kt, BlockList.kt, SalogRepository.kt). These are what
+//     protect the people already using the app: a rules change that breaks one of them breaks the app
+//     on every phone the moment it is deployed, with no app update to fix it.
+//   - "is refused": the write an attacker would make instead.
+const { describe, it, before, after, beforeEach } = require('node:test');
+const { assertSucceeds, assertFails } = require('@firebase/rules-unit-testing');
+const {
+  doc, getDoc, setDoc, updateDoc, deleteDoc, writeBatch, arrayUnion, arrayRemove, deleteField,
+} = require('firebase/firestore');
+const assert = require('node:assert/strict');
+const h = require('./helpers');
+
+let env;
+before(async () => { env = await h.makeEnv('demo-salog-rules', h.CURRENT_RULES_PATH); });
+after(async () => { if (env) await env.cleanup(); });
+beforeEach(async () => { await env.clearFirestore(); });
+
+const profile = (uid, extra) => Object.assign({ userId: uid, fullName: 'Amina Yusuf', displayName: 'Amina Yusuf', createdAt: Date.now() }, extra || {});
+
+describe('users/{uid} - a reserved name cannot be put in ANY of the three name fields', () => {
+  it('U-1 still works: a new profile with an ordinary name (exactly what the app writes on first login)', async () => {
+    await assertSucceeds(setDoc(doc(h.stale(env, 'amina'), 'users/amina'), profile('amina'), { merge: true }));
+  });
+
+  for (const name of ['Modupe Adeyemi', 'Helpful Hands', 'Teamwork Stores', 'Rooted Farms', "Sa'adu Abubakar", 'Isa Musa']) {
+    it(`U-2 still works: the ordinary name ${JSON.stringify(name)} is accepted in fullName and displayName`, async () => {
+      await assertSucceeds(setDoc(doc(h.stale(env, 'amina'), 'users/amina'), profile('amina', { fullName: name, displayName: name })));
+    });
+  }
+
+  for (const bad of ['Salog Support', 'Admin', 'the real ADMIN', 'Customer Support', 'help', 'Official', 'Billing Dept']) {
+    it(`U-3 is refused: creating a profile with fullName ${JSON.stringify(bad)} (fullName was never checked before)`, async () => {
+      await assertFails(setDoc(doc(h.stale(env, 'amina'), 'users/amina'), profile('amina', { fullName: bad })));
+    });
+    it(`U-4 is refused: creating a profile with displayName ${JSON.stringify(bad)}`, async () => {
+      await assertFails(setDoc(doc(h.stale(env, 'amina'), 'users/amina'), profile('amina', { displayName: bad })));
+    });
+  }
+
+  for (const bad of ['Salog\nSupport', 'Admin\n', '\nAdmin', 'help\n', ' help ', 'Salog\tSupport', 'Salog\r\nSupport', 'Good name\nSalog Support']) {
+    it(`U-5 is refused: a line break or other white space no longer hides the word - ${JSON.stringify(bad)}`, async () => {
+      await assertFails(setDoc(doc(h.stale(env, 'amina'), 'users/amina'), profile('amina', { displayName: bad })));
+      await assertFails(setDoc(doc(h.stale(env, 'amina'), 'users/amina'), profile('amina', { fullName: bad })));
+    });
+  }
+
+  it('U-6 still works: a name that is on two lines but holds no reserved word is not refused for that', async () => {
+    await assertSucceeds(setDoc(doc(h.stale(env, 'amina'), 'users/amina'), profile('amina', { displayName: 'Amina\nYusuf', fullName: 'Amina\nYusuf' })));
+  });
+
+  it('U-7 is refused: changing fullName to a reserved name on an existing profile', async () => {
+    await h.seed(env, { 'users/amina': profile('amina') });
+    await assertFails(updateDoc(doc(h.stale(env, 'amina'), 'users/amina'), { fullName: 'Salog Support' }));
+    await assertFails(updateDoc(doc(h.stale(env, 'amina'), 'users/amina'), { fullName: 'Salog\nSupport' }));
+  });
+
+  it('U-8 still works: Edit Profile - the app saves fullName and displayName as the same new, ordinary value, with bio', async () => {
+    await h.seed(env, { 'users/amina': profile('amina') });
+    await assertSucceeds(setDoc(doc(h.stale(env, 'amina'), 'users/amina'), { fullName: 'Amina Y. Bello', displayName: 'Amina Y. Bello', bio: 'Trader' }, { merge: true }));
+  });
+
+  it('U-9 still works: an account whose displayName was accepted BEFORE these checks existed can still save its profile', async () => {
+    // Edit Profile always writes fullName = displayName. With the old name kept, fullName changes
+    // to a reserved value here - allowed only because it equals the displayName already on file.
+    await h.seed(env, { 'users/old': { userId: 'old', displayName: 'Kano Security Services', fullName: 'Musa Ibrahim', bio: '' } });
+    await assertSucceeds(setDoc(doc(h.stale(env, 'old'), 'users/old'), { fullName: 'Kano Security Services', displayName: 'Kano Security Services', bio: 'Guards for hire' }, { merge: true }));
+  });
+
+  it('U-10 is refused: that allowance is only for the name ALREADY shown - any other reserved fullName is still refused for the same account', async () => {
+    await h.seed(env, { 'users/old': { userId: 'old', displayName: 'Kano Security Services', fullName: 'Musa Ibrahim' } });
+    await assertFails(updateDoc(doc(h.stale(env, 'old'), 'users/old'), { fullName: 'Salog Support' }));
+  });
+
+  it('U-11 still works: a profile holding a reserved fullName from before can still change its bio and photo (the name is simply left alone)', async () => {
+    await h.seed(env, { 'users/old': { userId: 'old', displayName: 'Musa', fullName: 'Salog Support' } });
+    await assertSucceeds(updateDoc(doc(h.stale(env, 'old'), 'users/old'), { bio: 'hello', avatarUrl: 'https://example.com/a.jpg' }));
+  });
+
+  it('U-12 is refused: nobody writes another person\'s profile, and nobody gives themselves the blue tick', async () => {
+    await h.seed(env, { 'users/amina': profile('amina') });
+    await assertFails(updateDoc(doc(h.stale(env, 'mallory'), 'users/amina'), { bio: 'hacked' }));
+    await assertFails(updateDoc(doc(h.stale(env, 'amina'), 'users/amina'), { isVerified: true }));
+  });
+
+  it('U-13 still works: anyone, signed in or not, can read a public profile', async () => {
+    await h.seed(env, { 'users/amina': profile('amina') });
+    await assertSucceeds(getDoc(doc(h.anonymous(env), 'users/amina')));
+  });
+});
+
+describe('users/{uid}/private/{doc} - blocking, addresses and the private profile work without a fresh sign-in', () => {
+  it('P-1 still works: blocking someone for the FIRST time, an hour after signing in (BlockList.block - set + merge + arrayUnion)', async () => {
+    await assertSucceeds(setDoc(doc(h.stale(env, 'amina'), 'users/amina/private/blocks'), { ids: arrayUnion('mallory') }, { merge: true }));
+    assert.deepStrictEqual((await h.peek(env, 'users/amina/private/blocks')).ids, ['mallory']);
+  });
+
+  it('P-2 still works: blocking a second person, and unblocking', async () => {
+    await h.seed(env, { 'users/amina/private/blocks': { ids: ['mallory'] } });
+    const ref = doc(h.stale(env, 'amina'), 'users/amina/private/blocks');
+    await assertSucceeds(setDoc(ref, { ids: arrayUnion('trudy') }, { merge: true }));
+    await assertSucceeds(setDoc(ref, { ids: arrayRemove('mallory') }, { merge: true }));
+    assert.deepStrictEqual((await h.peek(env, 'users/amina/private/blocks')).ids, ['trudy']);
+  });
+
+  const address = { id: 'a1', recipientName: 'Amina', phone: '0800', street: '1 Zoo Rd', city: 'Kano', state: 'Kano', postalCode: '', country: 'Nigeria', isDefault: true };
+
+  it('P-3 still works: saving a delivery address for the first time, changing it, and deleting it - all with an hour-old sign-in', async () => {
+    const ref = doc(h.stale(env, 'amina'), 'users/amina/private/address_a1');
+    await assertSucceeds(setDoc(ref, address));
+    await assertSucceeds(setDoc(ref, Object.assign({}, address, { street: '2 Zoo Rd' })));
+    await assertSucceeds(deleteDoc(ref));
+    assert.strictEqual(await h.peek(env, 'users/amina/private/address_a1'), undefined);
+  });
+
+  it('P-4 still works: deleting an address that was never backed up at all is not an error', async () => {
+    await assertSucceeds(deleteDoc(doc(h.stale(env, 'amina'), 'users/amina/private/address_never')));
+  });
+
+  it('P-5 still works: the private profile is saved for the first time WITHOUT bank details, an hour after signing in', async () => {
+    await assertSucceeds(setDoc(doc(h.stale(env, 'amina'), 'users/amina/private/profile'), { email: 'a@example.com', giglStationId: 's1', giglStateName: 'Kano' }, { merge: true }));
+  });
+
+  const bank = { bankName: 'GTBank', accountNumber: '0123456789', accountName: 'Amina Yusuf' };
+
+  it('P-6 is refused: a private profile CREATED with bank details by a sign-in that is not recent (a stolen, unlocked phone)', async () => {
+    await assertFails(setDoc(doc(h.stale(env, 'amina'), 'users/amina/private/profile'), Object.assign({ email: 'a@example.com' }, bank), { merge: true }));
+  });
+
+  it('P-7 still works: the same write right after re-entering the password', async () => {
+    await assertSucceeds(setDoc(doc(h.fresh(env, 'amina'), 'users/amina/private/profile'), Object.assign({ email: 'a@example.com' }, bank), { merge: true }));
+  });
+
+  it('P-8 is refused: CHANGING the bank details without a recent sign-in - one field, all of them, or removing them', async () => {
+    await h.seed(env, { 'users/amina/private/profile': Object.assign({ email: 'a@example.com' }, bank) });
+    const ref = doc(h.stale(env, 'amina'), 'users/amina/private/profile');
+    await assertFails(setDoc(ref, { accountNumber: '9999999999' }, { merge: true }));
+    await assertFails(setDoc(ref, { bankName: 'X', accountNumber: '9', accountName: 'Thief' }, { merge: true }));
+    await assertFails(updateDoc(ref, { accountNumber: deleteField() }));
+  });
+
+  it('P-9 still works: every other save of the private profile - other fields, or the SAME bank details sent again - needs no fresh sign-in', async () => {
+    await h.seed(env, { 'users/amina/private/profile': Object.assign({ email: 'a@example.com' }, bank) });
+    const ref = doc(h.stale(env, 'amina'), 'users/amina/private/profile');
+    await assertSucceeds(setDoc(ref, { giglStationId: 's2' }, { merge: true }));
+    await assertSucceeds(setDoc(ref, Object.assign({ email: 'new@example.com' }, bank), { merge: true }));
+  });
+
+  it('P-10 still works: changing the bank details right after re-entering the password', async () => {
+    await h.seed(env, { 'users/amina/private/profile': bank });
+    await assertSucceeds(setDoc(doc(h.fresh(env, 'amina'), 'users/amina/private/profile'), { accountNumber: '1111111111' }, { merge: true }));
+  });
+
+  it('P-11 is refused: DELETING the document that holds the bank details without a recent sign-in (then writing a new one would otherwise be a "first save")', async () => {
+    await h.seed(env, { 'users/amina/private/profile': bank });
+    await assertFails(deleteDoc(doc(h.stale(env, 'amina'), 'users/amina/private/profile')));
+    await assertSucceeds(deleteDoc(doc(h.fresh(env, 'amina'), 'users/amina/private/profile')));
+  });
+
+  it('P-12 is refused: anybody else - reading or writing - and an unverified account', async () => {
+    await h.seed(env, { 'users/amina/private/blocks': { ids: ['x'] } });
+    await assertFails(getDoc(doc(h.fresh(env, 'mallory'), 'users/amina/private/blocks')));
+    await assertFails(setDoc(doc(h.fresh(env, 'mallory'), 'users/amina/private/blocks'), { ids: [] }));
+    await assertFails(deleteDoc(doc(h.fresh(env, 'mallory'), 'users/amina/private/blocks')));
+    await assertFails(setDoc(doc(h.unverified(env, 'amina'), 'users/amina/private/blocks'), { ids: ['y'] }, { merge: true }));
+    await assertFails(getDoc(doc(h.anonymous(env), 'users/amina/private/blocks')));
+  });
+
+  it('P-13 still works: the owner reads their own private documents', async () => {
+    await h.seed(env, { 'users/amina/private/blocks': { ids: ['x'] } });
+    await assertSucceeds(getDoc(doc(h.stale(env, 'amina'), 'users/amina/private/blocks')));
+  });
+});
+
+describe('users/{uid}/followers - not across a block', () => {
+  it('F-1 still works: following someone who has not blocked you, and unfollowing', async () => {
+    const ref = doc(h.stale(env, 'amina'), 'users/owner/followers/amina');
+    await assertSucceeds(setDoc(ref, { at: Date.now() }));
+    await assertSucceeds(deleteDoc(ref));
+  });
+
+  it('F-2 still works: the owner has a block list, but you are not on it', async () => {
+    await h.seed(env, { 'users/owner/private/blocks': { ids: ['someone_else'] } });
+    await assertSucceeds(setDoc(doc(h.stale(env, 'amina'), 'users/owner/followers/amina'), { at: Date.now() }));
+  });
+
+  it('F-3 is refused: putting yourself into the followers of someone who blocked you', async () => {
+    await h.seed(env, { 'users/owner/private/blocks': { ids: ['amina'] } });
+    await assertFails(setDoc(doc(h.stale(env, 'amina'), 'users/owner/followers/amina'), { at: Date.now() }));
+  });
+
+  it('F-4 still works: UNfollowing is always allowed, block or no block', async () => {
+    await h.seed(env, { 'users/owner/private/blocks': { ids: ['amina'] }, 'users/owner/followers/amina': { at: 1 } });
+    await assertSucceeds(deleteDoc(doc(h.stale(env, 'amina'), 'users/owner/followers/amina')));
+  });
+
+  it('F-5 is refused: adding somebody ELSE as a follower, or following yourself', async () => {
+    await assertFails(setDoc(doc(h.stale(env, 'mallory'), 'users/owner/followers/amina'), { at: 1 }));
+    await assertFails(setDoc(doc(h.stale(env, 'amina'), 'users/amina/followers/amina'), { at: 1 }));
+  });
+});
+
+describe('products - the count of orders in progress belongs to the server', () => {
+  const listing = (extra) => Object.assign({ sellerId: 'seller', title: 'Phone', priceNgn: 50000, stock: 3 }, extra || {});
+
+  it('PR-1 still works: listing a product, then editing it (the app saves with merge and never sends activeOrderCount)', async () => {
+    const ref = doc(h.stale(env, 'seller'), 'products/prod_1');
+    await assertSucceeds(setDoc(ref, listing(), { merge: true }));
+    await assertSucceeds(setDoc(ref, listing({ priceNgn: 45000, title: 'Phone (clean)' }), { merge: true }));
+  });
+
+  it('PR-2 still works: editing a listing that HAS orders in progress leaves the server\'s count exactly as it was', async () => {
+    await h.seed(env, { 'products/prod_1': listing({ activeOrderCount: 2, soldCount: 5 }) });
+    await assertSucceeds(setDoc(doc(h.stale(env, 'seller'), 'products/prod_1'), { sellerId: 'seller', title: 'Phone', priceNgn: 40000, stock: 1 }, { merge: true }));
+    assert.strictEqual((await h.peek(env, 'products/prod_1')).activeOrderCount, 2);
+  });
+
+  it('PR-3 is refused: the seller setting activeOrderCount to 0 themselves', async () => {
+    await h.seed(env, { 'products/prod_1': listing({ activeOrderCount: 2 }) });
+    await assertFails(updateDoc(doc(h.stale(env, 'seller'), 'products/prod_1'), { activeOrderCount: 0 }));
+  });
+
+  it('PR-4 is refused: ...or dropping the field by rewriting the whole document without it', async () => {
+    await h.seed(env, { 'products/prod_1': listing({ activeOrderCount: 2 }) });
+    await assertFails(setDoc(doc(h.stale(env, 'seller'), 'products/prod_1'), listing()));
+    await assertFails(updateDoc(doc(h.stale(env, 'seller'), 'products/prod_1'), { activeOrderCount: deleteField() }));
+  });
+
+  it('PR-5 is refused: deleting a listing that buyers have paid for and not yet received', async () => {
+    await h.seed(env, { 'products/prod_1': listing({ activeOrderCount: 2 }) });
+    await assertFails(deleteDoc(doc(h.stale(env, 'seller'), 'products/prod_1')));
+  });
+
+  it('PR-6 still works: deleting a listing with nothing in progress', async () => {
+    await h.seed(env, { 'products/prod_1': listing({ activeOrderCount: 0 }), 'products/prod_2': listing() });
+    await assertSucceeds(deleteDoc(doc(h.stale(env, 'seller'), 'products/prod_1')));
+    await assertSucceeds(deleteDoc(doc(h.stale(env, 'seller'), 'products/prod_2')));
+  });
+
+  it('PR-7 is refused: creating a listing that already claims a count', async () => {
+    await assertFails(setDoc(doc(h.stale(env, 'seller'), 'products/prod_9'), listing({ activeOrderCount: -5 })));
+    await assertFails(setDoc(doc(h.stale(env, 'seller'), 'products/prod_9'), listing({ activeOrderCount: 3 })));
+  });
+});
+
+describe('reports - only what the app sends, and not any size', () => {
+  const targets = {
+    'posts/post_1': { authorId: 'owner', content: 'x' },
+    'products/prod_1': { sellerId: 'owner', title: 'Phone' },
+    'pages/page_1': { ownerId: 'owner', name: 'Shop' },
+    'conversations/conv_a_b': { participantIds: ['amina', 'owner'] },
+    'pageConversations/pgconv_page_1_amina': { pageId: 'page_1', visitorId: 'amina' },
+    'groups/g1': h.groupData('owner'),
+  };
+  const base = (key, extra) => Object.assign({ postId: key, postAuthorId: 'owner', reporterId: 'amina', reason: 'Spam', contentPreview: 'buy now', createdAt: Date.now() }, extra || {});
+  const send = (db, key, data) => setDoc(doc(db, 'reports', `${key}_amina`), data);
+
+  it('R-1 still works: all five reports the app can send, exactly as it sends them', async () => {
+    await h.seed(env, targets);
+    const db = h.stale(env, 'amina');
+    await assertSucceeds(send(db, 'post_1', base('post_1', { reason: 'inappropriate' })));                                                             // reportPost
+    await assertSucceeds(send(db, 'product_prod_1', base('product_prod_1', { productId: 'prod_1', reason: 'inappropriate' })));                         // reportProduct
+    await assertSucceeds(send(db, 'page_page_1', base('page_page_1', { pageId: 'page_1', reason: 'Pretending to be someone else', contentPreview: 'Shop (@shop)' })));   // reportPage
+    await assertSucceeds(send(db, 'dm_conv_a_b_m1', base('dm_conv_a_b_m1', { kind: 'DM_MESSAGE', chatId: 'conv_a_b', targetId: 'm1', reason: 'Harassment or hate' })));   // reportChatMessage
+    await assertSucceeds(send(db, 'pgchat_pgconv_page_1_amina_m2', base('pgchat_pgconv_page_1_amina_m2', { kind: 'PAGE_CHAT_MESSAGE', chatId: 'pgconv_page_1_amina', targetId: 'm2' })));
+    for (const kind of ['GROUP_POST', 'GROUP_MESSAGE', 'GROUP_COMMENT', 'GROUP_MEMBER', 'GROUP']) {                                                     // GroupService.report
+      const key = `grp_g1_${kind}_t1`;
+      await assertSucceeds(send(db, key, base(key, { groupId: 'g1', kind, targetId: 't1', parentId: kind === 'GROUP_COMMENT' ? 'p1' : '' })));
+    }
+  });
+
+  it('R-2 still works: the longest text the app ever sends (it cuts the preview at 200 characters and the reason at 60)', async () => {
+    await h.seed(env, targets);
+    await assertSucceeds(send(h.stale(env, 'amina'), 'post_1', base('post_1', { contentPreview: '\u{1F600}'.repeat(100), reason: 'R'.repeat(60) })));
+  });
+
+  it('R-3 is refused: a report carrying a field the app never sends', async () => {
+    await h.seed(env, targets);
+    await assertFails(send(h.stale(env, 'amina'), 'post_1', base('post_1', { payload: 'x' })));
+    await assertFails(send(h.stale(env, 'amina'), 'post_1', base('post_1', { isResolved: true })));
+  });
+
+  it('R-4 is refused: a huge report (it used to be accepted up to Firestore\'s own 1 MB limit, and the admin\'s Reports screen loaded it)', async () => {
+    await h.seed(env, targets);
+    await assertFails(send(h.stale(env, 'amina'), 'post_1', base('post_1', { contentPreview: 'x'.repeat(200000) })));
+    await assertFails(send(h.stale(env, 'amina'), 'post_1', base('post_1', { reason: 'x'.repeat(5000) })));
+    await assertFails(send(h.stale(env, 'amina'), 'post_1', base('post_1', { postAuthorId: 'x'.repeat(5000) })));
+  });
+
+  it('R-5 is refused: fields of the wrong kind (a list or a map where text belongs)', async () => {
+    await h.seed(env, targets);
+    await assertFails(send(h.stale(env, 'amina'), 'post_1', base('post_1', { reason: ['a', 'b'] })));
+    await assertFails(send(h.stale(env, 'amina'), 'post_1', base('post_1', { contentPreview: { big: 'x' } })));
+    await assertFails(send(h.stale(env, 'amina'), 'post_1', base('post_1', { createdAt: 'yesterday' })));
+  });
+
+  it('R-6 is refused (as before): a report in somebody else\'s name, about something that does not exist, or read back by anyone', async () => {
+    await h.seed(env, targets);
+    await assertFails(setDoc(doc(h.stale(env, 'mallory'), 'reports/post_1_amina'), base('post_1')));
+    await assertFails(send(h.stale(env, 'amina'), 'post_gone', base('post_gone')));
+    await h.seed(env, { 'reports/post_1_amina': base('post_1') });
+    await assertFails(getDoc(doc(h.stale(env, 'amina'), 'reports/post_1_amina')));
+  });
+});
+
+describe('groups - everything the app does still works', () => {
+  it('G-1 still works: creating a group (group + roster + the creator\'s own list entry, one batch)', async () => {
+    await assertSucceeds(h.appCreateGroup(h.stale(env, 'creator'), 'creator', 'g_new'));
+    assert.deepStrictEqual((await h.peek(env, 'groups/g_new/private/roster')).memberIds, ['creator']);
+  });
+
+  it('G-2 still works: creating a PRIVATE group with a photo from the creator\'s own upload folder', async () => {
+    const avatarUrl = 'https://pub-81475201ec2d4af0a23ab93e7baa6dd4.r2.dev/images/creator/202611/0123456789abcdef0123456789abcdef.jpg';
+    await assertSucceeds(h.appCreateGroup(h.stale(env, 'creator'), 'creator', 'g_new', { isPrivate: true, avatarUrl }));
+  });
+
+  it('G-3 still works: joining a public group, then leaving it (roster + count + own list entry, one transaction each)', async () => {
+    await h.seed(env, h.seededGroup('g1', 'creator', ['bello']));
+    const db = h.stale(env, 'amina');
+    await assertSucceeds(h.appJoin(db, 'g1', 'amina'));
+    assert.deepStrictEqual((await h.peek(env, 'groups/g1/private/roster')).memberIds, ['creator', 'bello', 'amina']);
+    assert.strictEqual((await h.peek(env, 'groups/g1')).membersCount, 3);
+    assert.ok(await h.peek(env, 'users/amina/groupMemberships/g1'));
+    await assertSucceeds(h.appLeave(db, 'g1', 'amina'));
+    assert.deepStrictEqual((await h.peek(env, 'groups/g1/private/roster')).memberIds, ['creator', 'bello']);
+    assert.strictEqual((await h.peek(env, 'groups/g1')).membersCount, 2);
+    assert.strictEqual(await h.peek(env, 'users/amina/groupMemberships/g1'), undefined);
+  });
+
+  it('G-4 still works: joining a group whose stored count had drifted - the join puts it right', async () => {
+    await h.seed(env, h.seededGroup('g1', 'creator', ['bello'], { group: { membersCount: 40 } }));
+    await assertSucceeds(h.appJoin(h.stale(env, 'amina'), 'g1', 'amina'));
+    assert.strictEqual((await h.peek(env, 'groups/g1')).membersCount, 3);
+  });
+
+  it('G-5 still works: asking to join a private group, and the creator approving (roster + count + the NEW member\'s list entry)', async () => {
+    await h.seed(env, h.seededGroup('g1', 'creator', ['bello'], { group: { isPrivate: true } }));
+    await assertSucceeds(setDoc(doc(h.stale(env, 'amina'), 'groups/g1/requests/amina'), { userId: 'amina', name: 'Amina Yusuf', avatarUrl: '', createdAt: Date.now() }));
+    const creatorDb = h.stale(env, 'creator');
+    await assertSucceeds(h.appApprove(creatorDb, 'g1', 'amina'));
+    await assertSucceeds(deleteDoc(doc(creatorDb, 'groups/g1/requests/amina')));
+    assert.deepStrictEqual((await h.peek(env, 'groups/g1/private/roster')).memberIds, ['creator', 'bello', 'amina']);
+    assert.strictEqual((await h.peek(env, 'groups/g1')).membersCount, 3);
+    assert.ok(await h.peek(env, 'users/amina/groupMemberships/g1'));
+  });
+
+  it('G-6 still works: an ADMIN (not the creator) approving a request', async () => {
+    await h.seed(env, Object.assign(h.seededGroup('g1', 'creator', ['bello'], { group: { isPrivate: true }, roster: { adminIds: ['creator', 'bello'] } }),
+      { 'groups/g1/requests/amina': { userId: 'amina', name: 'Amina', avatarUrl: '', createdAt: 1 } }));
+    await assertSucceeds(h.appApprove(h.stale(env, 'bello'), 'g1', 'amina'));
+    assert.deepStrictEqual((await h.peek(env, 'groups/g1/private/roster')).memberIds, ['creator', 'bello', 'amina']);
+  });
+
+  it('G-7 still works: the creator removing a member, and removing-and-banning another (roster + count + THEIR list entry)', async () => {
+    await h.seed(env, h.seededGroup('g1', 'creator', ['bello', 'amina']));
+    const db = h.stale(env, 'creator');
+    await assertSucceeds(h.appRemoveMember(db, 'g1', 'bello', false));
+    await assertSucceeds(h.appRemoveMember(db, 'g1', 'amina', true));
+    const roster = await h.peek(env, 'groups/g1/private/roster');
+    assert.deepStrictEqual([roster.memberIds, roster.bannedIds], [['creator'], ['amina']]);
+    assert.strictEqual((await h.peek(env, 'groups/g1')).membersCount, 1);
+    assert.strictEqual(await h.peek(env, 'users/bello/groupMemberships/g1'), undefined);
+    assert.strictEqual(await h.peek(env, 'users/amina/groupMemberships/g1'), undefined);
+  });
+
+  it('G-8 still works: an admin removing an ordinary member', async () => {
+    await h.seed(env, h.seededGroup('g1', 'creator', ['bello', 'amina'], { roster: { adminIds: ['creator', 'bello'] } }));
+    await assertSucceeds(h.appRemoveMember(h.stale(env, 'bello'), 'g1', 'amina', true));
+    assert.deepStrictEqual((await h.peek(env, 'groups/g1/private/roster')).memberIds, ['creator', 'bello']);
+  });
+
+  it('G-9 still works: naming and un-naming an admin, and unbanning (creator)', async () => {
+    await h.seed(env, h.seededGroup('g1', 'creator', ['bello'], { roster: { bannedIds: ['trudy'] } }));
+    const roster = doc(h.stale(env, 'creator'), 'groups/g1/private/roster');
+    await assertSucceeds(updateDoc(roster, { adminIds: ['creator', 'bello'] }));
+    await assertSucceeds(updateDoc(roster, { adminIds: ['creator'] }));
+    await assertSucceeds(updateDoc(roster, { bannedIds: [] }));
+  });
+
+  it('G-10 still works: the creator editing the group\'s name, description, category and privacy (GroupService.updateInfo)', async () => {
+    await h.seed(env, h.seededGroup('g1', 'creator', ['bello']));
+    await assertSucceeds(updateDoc(doc(h.stale(env, 'creator'), 'groups/g1'), { name: 'Kano Traders Union', description: 'New', category: 'Business', isPrivate: true }));
+  });
+
+  it('G-11 still works: a group whose stored count is wrong can still have its details edited (the count is only checked when it is the thing being changed)', async () => {
+    await h.seed(env, h.seededGroup('g1', 'creator', ['bello'], { group: { membersCount: 0 } }));
+    await assertSucceeds(updateDoc(doc(h.stale(env, 'creator'), 'groups/g1'), { description: 'Still editable' }));
+  });
+
+  it('G-12 still works: deleting your own group; and a member posting in the group chat', async () => {
+    await h.seed(env, h.seededGroup('g1', 'creator', ['bello']));
+    await assertSucceeds(setDoc(doc(h.stale(env, 'bello'), 'groups/g1/messages/m1'), {
+      senderId: 'bello', senderName: 'Bello', senderAvatar: '', text: 'Sannu', mediaUrl: '', createdAt: Date.now(), senderPageId: '', senderPageName: '', senderPageAvatar: '',
+    }));
+    await assertSucceeds(deleteDoc(doc(h.stale(env, 'creator'), 'groups/g1')));
+  });
+
+  it('G-13 still works: a member of a private group reads its roster; in a public group anyone can', async () => {
+    await h.seed(env, Object.assign(h.seededGroup('g1', 'creator', ['bello'], { group: { isPrivate: true } }), h.seededGroup('g2', 'creator', [])));
+    await assertSucceeds(getDoc(doc(h.stale(env, 'bello'), 'groups/g1/private/roster')));
+    await assertSucceeds(getDoc(doc(h.stale(env, 'amina'), 'groups/g2/private/roster')));
+    await assertSucceeds(getDoc(doc(h.stale(env, 'bello'), 'users/bello/groupMemberships/g1')));
+  });
+});
+
+describe('groups - what is now refused', () => {
+  it('GX-1 is refused: a group made WITHOUT its roster (the state the server\'s old fallback, and the migration, could be fed through)', async () => {
+    await assertFails(setDoc(doc(h.stale(env, 'mallory'), 'groups/g_bare'), h.groupData('mallory')));
+  });
+
+  it('GX-2 is refused: making a group again under the id of a deleted one (its roster is still there - a phone cannot delete a roster)', async () => {
+    await h.seed(env, h.seededGroup('g_old', 'creator', ['bello', 'amina']));
+    await assertSucceeds(deleteDoc(doc(h.stale(env, 'creator'), 'groups/g_old')));          // the app's own "delete group"
+    await assertFails(deleteDoc(doc(h.stale(env, 'creator'), 'groups/g_old/private/roster')));   // ...which cannot take the roster with it
+    await assertFails(h.appCreateGroup(h.stale(env, 'mallory'), 'mallory', 'g_old'));
+    await assertFails(setDoc(doc(h.stale(env, 'mallory'), 'groups/g_old'), h.groupData('mallory')));
+    // not even by its original creator
+    await assertFails(h.appCreateGroup(h.stale(env, 'creator'), 'creator', 'g_old'));
+  });
+
+  it('GX-3 is refused: ...and likewise after an ADMIN deleted the group (the server leaves an empty roster behind as the marker)', async () => {
+    await h.seed(env, { 'groups/g_admin_deleted/private/roster': { memberIds: [], adminIds: [], bannedIds: [] } });
+    await assertFails(h.appCreateGroup(h.stale(env, 'mallory'), 'mallory', 'g_admin_deleted'));
+  });
+
+  it('GX-4 is refused: nobody can read a roster left behind by a deleted group', async () => {
+    await h.seed(env, { 'groups/g_gone/private/roster': { memberIds: ['amina', 'bello'], adminIds: ['amina'], bannedIds: [] } });
+    await assertFails(getDoc(doc(h.stale(env, 'amina'), 'groups/g_gone/private/roster')));
+    await assertFails(getDoc(doc(h.stale(env, 'mallory'), 'groups/g_gone/private/roster')));
+  });
+
+  it('GX-5 is refused: the creator putting member lists on the PUBLIC group document', async () => {
+    await h.seed(env, h.seededGroup('g1', 'mallory', []));
+    const ref = doc(h.stale(env, 'mallory'), 'groups/g1');
+    await assertFails(updateDoc(ref, { memberIds: ['mallory', 'victim1', 'victim2'] }));
+    await assertFails(updateDoc(ref, { adminIds: ['victim1'] }));
+    await assertFails(updateDoc(ref, { bannedIds: ['victim1'] }));
+  });
+
+  it('GX-6 is refused: an old-layout group still carrying those lists cannot have them changed or removed from a phone either', async () => {
+    await h.seed(env, Object.assign(h.seededGroup('g1', 'creator', []), { 'groups/g1': h.groupData('creator', { memberIds: ['creator', 'x'] }) }));
+    await assertFails(updateDoc(doc(h.stale(env, 'creator'), 'groups/g1'), { memberIds: ['creator', 'x', 'victim'] }));
+    await assertFails(updateDoc(doc(h.stale(env, 'creator'), 'groups/g1'), { memberIds: deleteField() }));
+    await assertSucceeds(updateDoc(doc(h.stale(env, 'creator'), 'groups/g1'), { description: 'everything else still editable' }));
+  });
+
+  it('GX-7 is refused: setting membersCount to anything but the real number of members - by a stranger, a member, or the creator', async () => {
+    await h.seed(env, h.seededGroup('g1', 'creator', ['bello']));
+    await assertFails(updateDoc(doc(h.stale(env, 'mallory'), 'groups/g1'), { membersCount: 999999 }));
+    await assertFails(updateDoc(doc(h.stale(env, 'mallory'), 'groups/g1'), { membersCount: 0 }));
+    await assertFails(updateDoc(doc(h.stale(env, 'bello'), 'groups/g1'), { membersCount: 500 }));
+    await assertFails(updateDoc(doc(h.stale(env, 'creator'), 'groups/g1'), { membersCount: 1000000 }));
+    await assertFails(updateDoc(doc(h.stale(env, 'creator'), 'groups/g1'), { membersCount: 'many' }));
+  });
+
+  it('GX-8 is refused: a join that reports the wrong count', async () => {
+    await h.seed(env, h.seededGroup('g1', 'creator', ['bello']));
+    const db = h.stale(env, 'amina');
+    const b = writeBatch(db);
+    b.update(doc(db, 'groups/g1/private/roster'), { memberIds: ['creator', 'bello', 'amina'] });
+    b.update(doc(db, 'groups/g1'), { membersCount: 5000 });
+    b.set(doc(db, 'users/amina/groupMemberships/g1'), { joinedAt: Date.now() });
+    await assertFails(b.commit());
+  });
+
+  it('GX-9 is refused: the creator adding people who never asked to join - one, or several at once', async () => {
+    await h.seed(env, h.seededGroup('g1', 'mallory', []));
+    const db = h.stale(env, 'mallory');
+    await assertFails(h.appApprove(db, 'g1', 'victim1'));
+    const b = writeBatch(db);
+    b.update(doc(db, 'groups/g1/private/roster'), { memberIds: ['mallory', 'victim1', 'victim2', 'victim3'] });
+    b.update(doc(db, 'groups/g1'), { membersCount: 4 });
+    await assertFails(b.commit());
+    await assertFails(updateDoc(doc(db, 'groups/g1/private/roster'), { memberIds: ['mallory', 'victim1'] }));
+  });
+
+  it('GX-10 is refused: an admin doing the same', async () => {
+    await h.seed(env, h.seededGroup('g1', 'creator', ['bello'], { roster: { adminIds: ['creator', 'bello'] } }));
+    await assertFails(h.appApprove(h.stale(env, 'bello'), 'g1', 'victim1'));
+  });
+
+  it('GX-11 is refused: slipping an extra person in alongside one who DID ask', async () => {
+    await h.seed(env, Object.assign(h.seededGroup('g1', 'mallory', [], { group: { isPrivate: true } }),
+      { 'groups/g1/requests/amina': { userId: 'amina', name: 'Amina', avatarUrl: '', createdAt: 1 } }));
+    const db = h.stale(env, 'mallory');
+    const b = writeBatch(db);
+    b.update(doc(db, 'groups/g1/private/roster'), { memberIds: ['mallory', 'victim1', 'amina'] });
+    b.update(doc(db, 'groups/g1'), { membersCount: 3 });
+    await assertFails(b.commit());
+  });
+
+  it('GX-12 is refused: a banned person cannot be put back by re-adding them (a ban is lifted by unbanning)', async () => {
+    await h.seed(env, h.seededGroup('g1', 'creator', ['bello'], { group: { isPrivate: true }, roster: { bannedIds: ['trudy'] } }));
+    await assertFails(setDoc(doc(h.stale(env, 'trudy'), 'groups/g1/requests/trudy'), { userId: 'trudy', name: 'T', avatarUrl: '', createdAt: Date.now() }));
+    await assertFails(h.appApprove(h.stale(env, 'creator'), 'g1', 'trudy'));
+  });
+
+  it('GX-13 is refused: creating the roster of somebody else\'s group that has none (and naming yourself its only member and admin)', async () => {
+    await h.seed(env, { 'groups/g_bare': h.groupData('creator') });
+    await assertFails(setDoc(doc(h.stale(env, 'mallory'), 'groups/g_bare/private/roster'), { memberIds: ['mallory'], adminIds: ['mallory'], bannedIds: [] }));
+  });
+
+  it('GX-14 is refused: ...or a roster for a group that does not exist', async () => {
+    await assertFails(setDoc(doc(h.stale(env, 'mallory'), 'groups/g_nowhere/private/roster'), { memberIds: ['mallory'], adminIds: ['mallory'], bannedIds: [] }));
+  });
+
+  it('GX-15 still works: the creator of a roster-less group can give it one - holding themselves only', async () => {
+    await h.seed(env, { 'groups/g_bare': h.groupData('creator') });
+    await assertFails(setDoc(doc(h.stale(env, 'creator'), 'groups/g_bare/private/roster'), { memberIds: ['creator', 'victim'], adminIds: ['creator'], bannedIds: [] }));
+    await assertSucceeds(setDoc(doc(h.stale(env, 'creator'), 'groups/g_bare/private/roster'), { memberIds: ['creator'], adminIds: ['creator'], bannedIds: [] }));
+  });
+
+  it('GX-16 is refused: a group with a cover image from anywhere but the creator\'s own upload folder, at creation or later', async () => {
+    await assertFails(h.appCreateGroup(h.stale(env, 'mallory'), 'mallory', 'g_new', { coverUrl: 'https://evil.example/track.png' }));
+    await assertFails(h.appCreateGroup(h.stale(env, 'mallory'), 'mallory', 'g_new2', { coverUrl: 'x'.repeat(100000) }));
+    await h.seed(env, h.seededGroup('g1', 'mallory', []));
+    await assertFails(updateDoc(doc(h.stale(env, 'mallory'), 'groups/g1'), { coverUrl: 'https://evil.example/track.png' }));
+  });
+
+  it('GX-17 is refused (as before): joining a private group without being let in, and a stranger editing a group', async () => {
+    await h.seed(env, h.seededGroup('g1', 'creator', ['bello'], { group: { isPrivate: true } }));
+    await assertFails(h.appJoin(h.stale(env, 'mallory'), 'g1', 'mallory'));
+    await assertFails(updateDoc(doc(h.stale(env, 'mallory'), 'groups/g1'), { name: 'Hacked group' }));
+    await assertFails(getDoc(doc(h.stale(env, 'mallory'), 'groups/g1/private/roster')));
+  });
+});
+
+describe('users/{uid}/groupMemberships - "the groups I am in" can only say what the roster says', () => {
+  it('GM-1 is refused: the admin of ANY group writing their group into somebody else\'s list', async () => {
+    await h.seed(env, h.seededGroup('g_evil', 'mallory', []));
+    await assertFails(setDoc(doc(h.stale(env, 'mallory'), 'users/victim/groupMemberships/g_evil'), { joinedAt: Date.now() }));
+  });
+
+  it('GM-2 is refused: ...including in the same batch as a roster change that is itself refused', async () => {
+    await h.seed(env, h.seededGroup('g_evil', 'mallory', []));
+    const db = h.stale(env, 'mallory');
+    const b = writeBatch(db);
+    b.update(doc(db, 'groups/g_evil/private/roster'), { memberIds: ['mallory', 'victim'] });
+    b.update(doc(db, 'groups/g_evil'), { membersCount: 2 });
+    b.set(doc(db, 'users/victim/groupMemberships/g_evil'), { joinedAt: Date.now() });
+    await assertFails(b.commit());
+    assert.strictEqual(await h.peek(env, 'users/victim/groupMemberships/g_evil'), undefined);
+  });
+
+  it('GM-3 is refused: an entry for a group you are not in, or with anything in it but joinedAt', async () => {
+    await h.seed(env, h.seededGroup('g1', 'creator', ['bello']));
+    await assertFails(setDoc(doc(h.stale(env, 'amina'), 'users/amina/groupMemberships/g1'), { joinedAt: Date.now() }));
+    await assertFails(setDoc(doc(h.stale(env, 'bello'), 'users/bello/groupMemberships/g1'), { joinedAt: Date.now(), note: 'x'.repeat(50000) }));
+    await assertFails(setDoc(doc(h.stale(env, 'bello'), 'users/bello/groupMemberships/g1'), { joinedAt: 'now' }));
+  });
+
+  it('GM-4 still works: a real member re-writing their own entry, and removing it', async () => {
+    await h.seed(env, h.seededGroup('g1', 'creator', ['bello']));
+    await assertSucceeds(setDoc(doc(h.stale(env, 'bello'), 'users/bello/groupMemberships/g1'), { joinedAt: Date.now() }));
+    await assertSucceeds(deleteDoc(doc(h.stale(env, 'bello'), 'users/bello/groupMemberships/g1')));
+  });
+
+  it('GM-5 is refused: an admin removing the entry of someone who is still a member; and anyone reading another person\'s list', async () => {
+    await h.seed(env, h.seededGroup('g1', 'creator', ['bello']));
+    await assertFails(deleteDoc(doc(h.stale(env, 'creator'), 'users/bello/groupMemberships/g1')));
+    await assertFails(getDoc(doc(h.stale(env, 'creator'), 'users/bello/groupMemberships/g1')));
+  });
+
+  it('GM-6 still works: an admin clearing the leftover entry of someone who is no longer in the roster', async () => {
+    await h.seed(env, Object.assign(h.seededGroup('g1', 'creator', ['bello']), { 'users/gone/groupMemberships/g1': { joinedAt: 1 } }));
+    await assertSucceeds(deleteDoc(doc(h.stale(env, 'creator'), 'users/gone/groupMemberships/g1')));
+  });
+});
+
+describe('pending_profiles - written by the server; the account only reads and clears its own', () => {
+  it('PP-1 is refused: a brand-new account whose e-mail is not verified yet cannot write it (this is why the server now does)', async () => {
+    await assertFails(setDoc(doc(h.unverified(env, 'newbie'), 'pending_profiles/newbie'), { fullName: 'New Person', username: 'newbie', createdAt: Date.now() }));
+  });
+
+  it('PP-2 still works: once verified, the account reads the document the server saved, and deletes it', async () => {
+    await h.seed(env, { 'pending_profiles/newbie': { fullName: 'New Person', username: 'newbie', createdAt: 1 } });
+    await assertSucceeds(getDoc(doc(h.stale(env, 'newbie'), 'pending_profiles/newbie')));
+    await assertSucceeds(deleteDoc(doc(h.stale(env, 'newbie'), 'pending_profiles/newbie')));
+  });
+
+  it('PP-3 is refused: anyone else reading or deleting it', async () => {
+    await h.seed(env, { 'pending_profiles/newbie': { fullName: 'New Person', username: 'newbie', createdAt: 1 } });
+    await assertFails(getDoc(doc(h.stale(env, 'mallory'), 'pending_profiles/newbie')));
+    await assertFails(deleteDoc(doc(h.stale(env, 'mallory'), 'pending_profiles/newbie')));
+    await assertFails(getDoc(doc(h.anonymous(env), 'pending_profiles/newbie')));
+  });
+});
+
+describe('the server-only places stay closed to every client', () => {
+  it('SO-1 is refused: user_moderation and admin_private (where the admin-only details now live) - read or write, by anyone, an admin\'s own phone included', async () => {
+    await h.seed(env, { 'user_moderation/bello': { bannedReason: 'private', bannedBy: 'admin1' }, 'admin_private/app_controls': { blocked_ips_text: '203.0.113.9' } });
+    for (const db of [h.anonymous(env), h.stale(env, 'bello'), h.fresh(env, 'boss', { admin: true })]) {
+      await assertFails(getDoc(doc(db, 'user_moderation/bello')));
+      await assertFails(getDoc(doc(db, 'admin_private/app_controls')));
+      await assertFails(setDoc(doc(db, 'user_moderation/bello'), { bannedReason: '' }));
+      await assertFails(setDoc(doc(db, 'admin_private/app_controls'), { blocked_ips_text: '' }));
+    }
+  });
+
+  it('SO-2 is refused (as before): usernames, verifications, payout secrets and support tickets', async () => {
+    const db = h.fresh(env, 'mallory');
+    await assertFails(setDoc(doc(db, 'usernames/salog'), { uid: 'mallory' }));
+    await assertFails(getDoc(doc(db, 'verifications/u_mallory')));
+    await assertFails(getDoc(doc(db, 'payout_secrets/x')));
+    await assertFails(getDoc(doc(db, 'support_tickets/x')));
+  });
+});

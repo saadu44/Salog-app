@@ -17,14 +17,21 @@ const { makeReq, makeRes } = require('../support/httpHarness');
 const dmReq = (uid, chatId, messageId) => makeReq(uid, {}, { query: { chatId, messageId, kind: 'dm' } });
 const pgReq = (uid, chatId, messageId) => makeReq(uid, {}, { query: { chatId, messageId, kind: 'pgchat' } });
 
+// The exact key shape /api/audio/upload-url hands out: audio/{uploader's uid}/{yyyymm}/{32 hex}.m4a
+// (crypto.randomBytes(16).toString('hex')). The endpoint now signs ONLY that shape, and only when
+// the uid in it is the message's own sender - see the KEY-* tests at the bottom of this file.
+const ALICE_KEY = 'audio/alice/202611/0123456789abcdef0123456789abcdef.m4a';
+const CAROL_KEY = 'audio/carol/202611/fedcba9876543210fedcba9876543210.m4a';
+const BOB_KEY = 'audio/bob/202611/00112233445566778899aabbccddeeff.m4a';
+
 const baseDocs = () => ({
   'conversations/conv_alice_bob': { participantIds: ['alice', 'bob'] },
-  'conversations/conv_alice_bob/messages/m1': { messageType: 'VOICE', senderId: 'alice', mediaUrl: 'r2key:audio/alice/202611/abc123.m4a' },
+  'conversations/conv_alice_bob/messages/m1': { messageType: 'VOICE', senderId: 'alice', mediaUrl: `r2key:${ALICE_KEY}` },
   'conversations/conv_alice_bob/messages/m2': { messageType: 'VOICE', senderId: 'bob', mediaUrl: 'https://old-public.example.com/audio/bob/202601/legacy.m4a' },
   'conversations/conv_alice_bob/messages/m3': { messageType: 'TEXT', senderId: 'alice', messageText: 'hello' },
   'conversations/conv_alice_bob/messages/m4': { messageType: 'VOICE', senderId: 'alice', deleted: true, mediaUrl: '' },
   'pageConversations/pgconv_page1_carol': { pageId: 'page1', visitorId: 'carol' },
-  'pageConversations/pgconv_page1_carol/messages/p1': { messageType: 'VOICE', senderId: 'carol', mediaUrl: 'r2key:audio/carol/202611/def456.m4a' },
+  'pageConversations/pgconv_page1_carol/messages/p1': { messageType: 'VOICE', senderId: 'carol', mediaUrl: `r2key:${CAROL_KEY}` },
   'pages/page1': { ownerId: 'dave' },
   'pages/page1/team/roster': { editorIds: ['erin'], adminIds: [] },
 });
@@ -35,7 +42,7 @@ describe('GET /api/audio/playback-url', () => {
     const res = makeRes();
     await handler(dmReq('alice', 'conv_alice_bob', 'm1'), res);
     assert.strictEqual(res._status, 200, JSON.stringify(res._body));
-    assert.ok(res._body.playbackUrl.includes('audio/alice/202611/abc123.m4a'), res._body.playbackUrl);
+    assert.ok(res._body.playbackUrl.includes(ALICE_KEY), res._body.playbackUrl);
     assert.ok(res._body.playbackUrl.includes('X-Amz-Method=GET'), res._body.playbackUrl);
     assert.strictEqual(res._body.expiresInSec, 300);
   });
@@ -120,7 +127,7 @@ describe('GET /api/audio/playback-url', () => {
     const res = makeRes();
     await handler(pgReq('carol', 'pgconv_page1_carol', 'p1'), res);
     assert.strictEqual(res._status, 200, JSON.stringify(res._body));
-    assert.ok(res._body.playbackUrl.includes('audio/carol/202611/def456.m4a'));
+    assert.ok(res._body.playbackUrl.includes(CAROL_KEY));
   });
 
   it('PG-2: a real team member of the Page (owner or editor) can also get it', async () => {
@@ -138,5 +145,110 @@ describe('GET /api/audio/playback-url', () => {
     const res = makeRes();
     await handler(pgReq('mallory', 'pgconv_page1_carol', 'p1'), res);
     assert.strictEqual(res._status, 403, JSON.stringify(res._body));
+  });
+});
+
+// Security audit 2026-11-25. A message's mediaUrl is written by the sender's own phone, and
+// firestore.rules does not look at what is in it. Before this fix the endpoint signed WHATEVER key a
+// VOICE message carried, as long as the caller was in that chat - so two accounts of the same person
+// (or one person and a chat they opened with anyone) were enough to be handed a working download
+// link for any object in the private bucket: somebody else's voice note from a chat they were never
+// in, or anything else that is, or is ever later, kept in that bucket. The endpoint now signs only
+// a key of the exact shape /api/audio/upload-url gives out, and only when the uid inside the key is
+// the message's own sender - the one account that could have uploaded it.
+describe('GET /api/audio/playback-url - only the sender\'s own uploaded voice key is ever signed', () => {
+  // A chat mallory is genuinely in (so the membership check passes), with a VOICE message of her own
+  // that points wherever the test says.
+  const docsWith = (mediaUrl) => Object.assign(baseDocs(), {
+    'conversations/conv_mallory_mallory2': { participantIds: ['mallory', 'mallory2'] },
+    'conversations/conv_mallory_mallory2/messages/x1': { messageType: 'VOICE', senderId: 'mallory', mediaUrl },
+  });
+  // presign is what actually mints a working link - a refused key must never even reach it.
+  const build = (mediaUrl) => {
+    const signed = [];
+    const { handler } = buildAudioPlaybackModule(docsWith(mediaUrl), {
+      presign: (cfg, o) => { signed.push(o.key); return `https://signed.example/${o.key}`; },
+    });
+    return { handler, signed };
+  };
+
+  it('KEY-1 (THE BUG this closes): a message pointing at ANOTHER person\'s voice note is refused and nothing is signed', async () => {
+    const { handler, signed } = build(`r2key:${ALICE_KEY}`);   // alice's private voice note, from a chat mallory is not in
+    const res = makeRes();
+    await handler(dmReq('mallory', 'conv_mallory_mallory2', 'x1'), res);
+    assert.strictEqual(res._status, 404, JSON.stringify(res._body));
+    assert.ok(!res._body.playbackUrl, JSON.stringify(res._body));
+    assert.deepStrictEqual(signed, [], 'presign must never be called for a key the sender did not upload');
+  });
+
+  it('KEY-1b: the other member of that chat is refused the same way - who asks makes no difference', async () => {
+    const { handler, signed } = build(`r2key:${ALICE_KEY}`);
+    const res = makeRes();
+    await handler(dmReq('mallory2', 'conv_mallory_mallory2', 'x1'), res);
+    assert.strictEqual(res._status, 404, JSON.stringify(res._body));
+    assert.deepStrictEqual(signed, []);
+  });
+
+  for (const [label, key] of [
+    ['a key outside audio/ altogether', 'backups/firestore-export-2026-11-01.json'],
+    ['another kind of file under some other prefix', 'verification/alice/passport.jpg'],
+    ['a path-traversal-shaped key', 'audio/mallory/../alice/202611/0123456789abcdef0123456789abcdef.m4a'],
+    ['her own folder, but not the file-name shape the upload endpoint gives out', 'audio/mallory/202611/notes.m4a'],
+    ['her own folder, but another file type', 'audio/mallory/202611/0123456789abcdef0123456789abcdef.json'],
+    ['her own real key with something appended', 'audio/mallory/202611/0123456789abcdef0123456789abcdef.m4a/../../../x'],
+    ['her own real key with a query string appended', 'audio/mallory/202611/0123456789abcdef0123456789abcdef.m4a?x=1'],
+    ['a second line smuggled after a real key', 'audio/mallory/202611/0123456789abcdef0123456789abcdef.m4a\naudio/alice/202611/0123456789abcdef0123456789abcdef.m4a'],
+    ['her own real key followed by a line break', 'audio/mallory/202611/0123456789abcdef0123456789abcdef.m4a\n'],
+    ['an empty key', ''],
+  ]) {
+    it(`KEY-2: ${label} is refused and nothing is signed`, async () => {
+      const { handler, signed } = build(`r2key:${key}`);
+      const res = makeRes();
+      await handler(dmReq('mallory', 'conv_mallory_mallory2', 'x1'), res);
+      assert.strictEqual(res._status, 404, JSON.stringify(res._body));
+      assert.ok(!res._body.playbackUrl, JSON.stringify(res._body));
+      assert.deepStrictEqual(signed, []);
+    });
+  }
+
+  it('KEY-3: her OWN real uploaded key still plays, for both people in the chat (the fix breaks nothing genuine)', async () => {
+    const own = 'audio/mallory/202611/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.m4a';
+    for (const uid of ['mallory', 'mallory2']) {
+      const { handler, signed } = build(`r2key:${own}`);
+      const res = makeRes();
+      await handler(dmReq(uid, 'conv_mallory_mallory2', 'x1'), res);
+      assert.strictEqual(res._status, 200, JSON.stringify(res._body));
+      assert.deepStrictEqual(signed, [own]);
+    }
+  });
+
+  it('KEY-4: a message with no senderId at all never matches any key (missing is not a wildcard)', async () => {
+    const docs = Object.assign(baseDocs(), {
+      'conversations/conv_mallory_mallory2': { participantIds: ['mallory', 'mallory2'] },
+      'conversations/conv_mallory_mallory2/messages/x1': { messageType: 'VOICE', mediaUrl: `r2key:${BOB_KEY}` },
+    });
+    const signed = [];
+    const { handler } = buildAudioPlaybackModule(docs, { presign: (cfg, o) => { signed.push(o.key); return 'https://signed.example/x'; } });
+    const res = makeRes();
+    await handler(dmReq('mallory', 'conv_mallory_mallory2', 'x1'), res);
+    assert.strictEqual(res._status, 404, JSON.stringify(res._body));
+    assert.deepStrictEqual(signed, []);
+  });
+
+  it('KEY-5: the same rule holds in a Page chat - a team member replying as the Page still sends under their own uid, so their own key plays and anyone else\'s does not', async () => {
+    const erinKey = 'audio/erin/202611/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.m4a';
+    const docs = Object.assign(baseDocs(), {
+      'pageConversations/pgconv_page1_carol/messages/p2': { messageType: 'VOICE', senderId: 'erin', senderIsPage: true, mediaUrl: `r2key:${erinKey}` },
+      'pageConversations/pgconv_page1_carol/messages/p3': { messageType: 'VOICE', senderId: 'erin', senderIsPage: true, mediaUrl: `r2key:${ALICE_KEY}` },
+    });
+    const signed = [];
+    const { handler } = buildAudioPlaybackModule(docs, { presign: (cfg, o) => { signed.push(o.key); return `https://signed.example/${o.key}`; } });
+    const ok = makeRes();
+    await handler(pgReq('carol', 'pgconv_page1_carol', 'p2'), ok);
+    assert.strictEqual(ok._status, 200, JSON.stringify(ok._body));
+    const bad = makeRes();
+    await handler(pgReq('carol', 'pgconv_page1_carol', 'p3'), bad);
+    assert.strictEqual(bad._status, 404, JSON.stringify(bad._body));
+    assert.deepStrictEqual(signed, [erinKey]);
   });
 });
