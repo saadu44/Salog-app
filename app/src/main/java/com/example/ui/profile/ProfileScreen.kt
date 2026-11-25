@@ -1397,6 +1397,18 @@ private fun ProfileEditDialogs(
     var pendingBankAccountSave by remember { mutableStateOf<User?>(null) }
 
     suspend fun performProfileSave(saved: User) {
+        // A NEW name may not be a reserved one ("Salog Support", "Admin" - in any spelling
+        // ReservedNames can read: look-alike letters, an invisible character inside the word, the
+        // word typed as separate words). SalogRepository.updateCurrentUser() below already leaves
+        // such a name out of its own sync, but the second, direct write further down never looked at
+        // the name at all, and firestore.rules can only see a reserved word when it is in one piece
+        // and in plain Latin letters - so a look-alike spelling typed into Edit Profile went straight
+        // through to the person's public profile. Checked before anything is saved, so the person is
+        // told why instead of the name quietly changing on this phone only. Security audit 2026-11-25.
+        if (!profileNameAllowed(currentUser.displayName, saved.displayName)) {
+            snackbarHostState.showSnackbar("This name is reserved. Please choose another one.")
+            return
+        }
         var updated = saved
         // A changed @username must be reserved on the server first: one name per person.
         if (saved.username.isNotBlank() && !saved.username.equals(currentUser.username, ignoreCase = true)) {
@@ -2381,3 +2393,11 @@ fun buildProfileSyncMap(updated: User, deleteSentinel: Any): MutableMap<String, 
     }
     return profileMap
 }
+
+/** Whether Edit Profile may save [newName] as the person's name: not when it is a reserved name
+ *  (see ReservedNames) - unless it is the name they already have. An account whose name was accepted
+ *  before these checks existed must still be able to edit its bio and photo, and firestore.rules
+ *  treats an unchanged name the same way. Pure, so that it can be unit-tested (see
+ *  ProfileScreenSyncMapTest) - performProfileSave() itself cannot be. */
+fun profileNameAllowed(currentName: String, newName: String): Boolean =
+    newName.trim() == currentName.trim() || !com.example.util.ReservedNames.hasReservedWord(newName)

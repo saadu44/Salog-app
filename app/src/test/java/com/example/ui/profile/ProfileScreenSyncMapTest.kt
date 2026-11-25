@@ -80,4 +80,33 @@ class ProfileScreenSyncMapTest {
         val user = User(id = "u1", avatarUrl = small)
         assertTrue(buildProfileSyncMap(user, deleteSentinel).containsKey("avatarUrl"))
     }
+
+    // --- profileNameAllowed(): the check performProfileSave() makes before saving anything ---
+
+    @Test
+    fun `a new name that is a reserved one is not allowed, however it is spelt`() {
+        assertFalse(profileNameAllowed("Amina Yusuf", "Salog Support"))
+        assertFalse(profileNameAllowed("Amina Yusuf", "Admin"))
+        assertFalse(profileNameAllowed("", "The Real Admin"))
+        // A Cyrillic letter that looks exactly like an "a", and a zero-width space: both built from
+        // their Unicode numbers, because typed as themselves they could not be told apart or seen.
+        assertFalse(profileNameAllowed("Amina Yusuf", "S" + Char(0x0430) + "log Support"))
+        assertFalse(profileNameAllowed("Amina Yusuf", "Sa" + Char(0x200B) + "log Help"))
+        assertFalse(profileNameAllowed("Amina Yusuf", "Sa Log Help"))
+    }
+
+    @Test
+    fun `an ordinary new name is allowed`() {
+        assertTrue(profileNameAllowed("Amina Yusuf", "Amina Bello"))
+        assertTrue(profileNameAllowed("Amina Yusuf", "Muhammad Minjibir"))
+        assertTrue(profileNameAllowed("", "Isa Logistics"))
+    }
+
+    @Test
+    fun `the name a person already has can always be saved again`() {
+        // An account whose name was accepted before these checks existed must still be able to edit
+        // its bio and photo.
+        assertTrue(profileNameAllowed("Kano Support Centre", "Kano Support Centre"))
+        assertTrue(profileNameAllowed("Kano Support Centre ", " Kano Support Centre"))
+    }
 }
