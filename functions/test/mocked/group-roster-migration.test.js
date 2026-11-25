@@ -9,7 +9,7 @@
 // live database on every deploy.
 const { describe, it } = require('node:test');
 const assert = require('node:assert/strict');
-const { buildMigrationModule, fakeGroupDoc, DELETE_SENTINEL } = require('../support/groupRosterMigrationModule');
+const { buildMigrationModule, fakeGroupDoc, DELETE_SENTINEL, BEFORE_SPLIT_MS, AFTER_SPLIT_MS } = require('../support/groupRosterMigrationModule');
 
 describe('migrateGroupRostersOnce', () => {
   it('MIGRATE-1: a never-migrated group gets a private/roster document holding exactly its old memberIds/adminIds/bannedIds', async () => {
@@ -196,5 +196,166 @@ describe('migrateGroupRostersOnce', () => {
     for (const commitWrites of db._commits) {
       assert.ok(commitWrites.length <= 500, 'every commit across both restarts must still respect the 500-write cap');
     }
+  });
+
+  // ---- Security audit 2026-11-25: a roster that already exists is never overwritten ----
+  // The admin panel's old "remove member" wrote memberIds: [] (plus bannedIds) onto the PUBLIC group
+  // document of an already-migrated group. This function then took that for an unmigrated group and
+  // replaced the real roster with the empty list - every member gone at the next server start.
+
+  it('MIGRATE-17: stale lists on the public document never replace a roster that already exists - the roster is kept exactly as it is', async () => {
+    const realRoster = { memberIds: ['creator', 'alice', 'bob'], adminIds: ['creator'], bannedIds: [] };
+    // exactly what the old admin route left behind on the public document
+    const g = fakeGroupDoc('g1', { name: 'Kasuwa', creatorId: 'creator', membersCount: 0, memberIds: [], bannedIds: ['bob'], createdAt: 7 }, realRoster);
+    const { migrate, db } = buildMigrationModule([g]);
+    await migrate();
+    assert.ok(!db._writes.some((w) => w.path === 'groups/g1/private/roster'), 'the existing roster must not be written at all');
+    assert.deepEqual(db._rosters.get('groups/g1/private/roster'), realRoster);
+  });
+
+  it('MIGRATE-18: in that same case the stale fields are removed from the public document and its member count is put back in step with the real roster', async () => {
+    const g = fakeGroupDoc('g1', { creatorId: 'creator', membersCount: 0, memberIds: [], bannedIds: ['bob'], createdAt: 7 },
+      { memberIds: ['creator', 'alice', 'bob'], adminIds: ['creator'], bannedIds: [] });
+    const { migrate, db } = buildMigrationModule([g]);
+    await migrate();
+    const publicUpdate = db._writes.find((w) => w.kind === 'update' && w.path === 'groups/g1');
+    assert.ok(publicUpdate, 'expected an update on groups/g1 itself');
+    assert.deepEqual(publicUpdate.data, { memberIds: DELETE_SENTINEL, adminIds: DELETE_SENTINEL, bannedIds: DELETE_SENTINEL, membersCount: 3 });
+    // and each real member's reverse-index entry is (re)written from the roster, not from the stale list
+    const indexed = db._writes.filter((w) => w.path.endsWith('/groupMemberships/g1')).map((w) => w.path).sort();
+    assert.deepEqual(indexed, ['users/alice/groupMemberships/g1', 'users/bob/groupMemberships/g1', 'users/creator/groupMemberships/g1']);
+  });
+
+  it('MIGRATE-19: a roster that was ALREADY emptied before this fix gets its creator put back (member + admin), and nobody else', async () => {
+    // no memberIds on the public document any more (the old step 3 deleted it) - only the count of 0 gives it away
+    const g = fakeGroupDoc('g2', { name: 'Emptied', creatorId: 'creator', membersCount: 0, createdAt: 9 },
+      { memberIds: [], adminIds: [], bannedIds: ['bob'] });
+    const { migrate, db } = buildMigrationModule([g]);
+    await migrate();
+    assert.deepEqual(db._rosters.get('groups/g2/private/roster'), { memberIds: ['creator'], adminIds: ['creator'], bannedIds: ['bob'] });
+    const idx = db._writes.find((w) => w.path === 'users/creator/groupMemberships/g2');
+    assert.ok(idx && idx.kind === 'set', 'the creator gets their "groups I am in" entry back');
+    assert.deepEqual(idx.data, { joinedAt: 9 });
+    const pub = db._writes.find((w) => w.kind === 'update' && w.path === 'groups/g2');
+    assert.deepEqual(pub.data, { membersCount: 1 });
+    assert.strictEqual(db._commits.length, 1, 'roster, index entry and count land together or not at all');
+    assert.ok(!db._writes.some((w) => w.path.startsWith('users/') && !w.path.startsWith('users/creator/')), 'no other person is ever added back from their own, self-writable index entry');
+  });
+
+  it('MIGRATE-20: a count of 0 with no roster document at all is left completely alone - there is nothing safe to rebuild from', async () => {
+    const g = fakeGroupDoc('g3', { name: 'No roster', creatorId: 'creator', membersCount: 0, createdAt: 1 });
+    const { migrate, db } = buildMigrationModule([g]);
+    await migrate();
+    assert.deepEqual(db._writes, []);
+    assert.deepEqual(db._commits, []);
+  });
+
+  it('MIGRATE-21: a healthy, already-migrated group costs nothing on every later restart - its roster is not even read', async () => {
+    const g = fakeGroupDoc('g4', { name: 'Healthy', creatorId: 'creator', membersCount: 3, createdAt: 1 },
+      { memberIds: ['creator', 'alice', 'bob'], adminIds: ['creator'], bannedIds: [] });
+    const { migrate, db } = buildMigrationModule([g]);
+    await migrate();
+    assert.deepEqual(db._rosterReads, []);
+    assert.deepEqual(db._writes, []);
+  });
+
+  it('MIGRATE-22: running it again after a repair changes nothing more (the repair removes its own trigger)', async () => {
+    const pubData = { creatorId: 'creator', membersCount: 0, memberIds: [], bannedIds: ['bob'], createdAt: 7 };
+    const g = fakeGroupDoc('g1', pubData, { memberIds: ['creator', 'alice'], adminIds: ['creator'], bannedIds: [] });
+    const { migrate, db } = buildMigrationModule([g]);
+    await migrate();
+    const writesAfterFirst = db._writes.length;
+    // what the public document looks like once that first run's cleanup has been applied
+    delete pubData.memberIds; delete pubData.bannedIds; pubData.membersCount = 2;
+    await migrate();
+    assert.strictEqual(db._writes.length, writesAfterFirst, 'a second start must not write anything further for this group');
+  });
+
+  // ---- Security audit 2026-11-25: lists on a public document are only believed for an OLD group ----
+  // Until firestore.rules stopped it, a group's creator could add memberIds to their own public group
+  // document with an ordinary update. On a group they had made WITHOUT a roster, this function then
+  // turned that list into a real roster and wrote the group into every named person's own "groups I
+  // am in" list - people who never joined anything, who would then see that group, its posts in their
+  // Home feed, and its pushes. Firestore's own createTime for the document (never the creator's to
+  // choose) says whether a group can really be from the old layout.
+
+  it('MIGRATE-23 (THE BUG this closes): a group made AFTER the roster moved, with no roster, never has the lists on its public document believed', async () => {
+    const g = fakeGroupDoc('evil', { name: 'Free airtime', creatorId: 'mallory', membersCount: 1, memberIds: ['mallory', 'victim1', 'victim2', 'victim3'], adminIds: ['mallory'], createdAt: 5 },
+      null, AFTER_SPLIT_MS);
+    const { migrate, db } = buildMigrationModule([g]);
+    await migrate();
+    assert.deepEqual(db._rosters.get('groups/evil/private/roster'), { memberIds: ['mallory'], adminIds: ['mallory'], bannedIds: [] });
+    const indexed = db._writes.filter((w) => w.path.includes('/groupMemberships/')).map((w) => w.path);
+    assert.deepEqual(indexed, ['users/mallory/groupMemberships/evil'], 'nobody but the creator gets this group written into their own list');
+    assert.ok(!db._writes.some((w) => /victim/.test(w.path)), 'no document of any named person is touched at all');
+  });
+
+  it('MIGRATE-24: ...and the lists are taken off its public document, with the count set to the one real member', async () => {
+    const g = fakeGroupDoc('evil', { creatorId: 'mallory', membersCount: 4000, memberIds: ['mallory', 'victim1'], bannedIds: [], createdAt: 5 }, null, AFTER_SPLIT_MS);
+    const { migrate, db } = buildMigrationModule([g]);
+    await migrate();
+    const pub = db._writes.find((w) => w.kind === 'update' && w.path === 'groups/evil');
+    assert.deepEqual(pub.data, { memberIds: DELETE_SENTINEL, adminIds: DELETE_SENTINEL, bannedIds: DELETE_SENTINEL, membersCount: 1 });
+  });
+
+  it('MIGRATE-25: backdating the createdAt FIELD (which the phone writes) changes nothing - only Firestore\'s own createTime counts', async () => {
+    const g = fakeGroupDoc('evil', { creatorId: 'mallory', memberIds: ['mallory', 'victim1'], createdAt: Date.UTC(2020, 0, 1) }, null, AFTER_SPLIT_MS);
+    const { migrate, db } = buildMigrationModule([g]);
+    await migrate();
+    assert.deepEqual(db._rosters.get('groups/evil/private/roster').memberIds, ['mallory']);
+  });
+
+  it('MIGRATE-26: a snapshot with no createTime at all is treated as NOT old - never believed by default', async () => {
+    const g = fakeGroupDoc('odd', { creatorId: 'mallory', memberIds: ['mallory', 'victim1'], createdAt: 5 }, null, null);
+    const { migrate, db } = buildMigrationModule([g]);
+    await migrate();
+    assert.deepEqual(db._rosters.get('groups/odd/private/roster').memberIds, ['mallory']);
+    assert.ok(!db._writes.some((w) => /victim/.test(w.path)));
+  });
+
+  it('MIGRATE-27: such a group with no creator to fall back on is left completely alone (no roster is invented for nobody)', async () => {
+    const g = fakeGroupDoc('nocreator', { memberIds: ['victim1', 'victim2'], createdAt: 5 }, null, AFTER_SPLIT_MS);
+    const { migrate, db } = buildMigrationModule([g]);
+    await migrate();
+    assert.deepEqual(db._writes, []);
+    assert.strictEqual(db._rosters.has('groups/nocreator/private/roster'), false);
+  });
+
+  it('MIGRATE-28: a genuinely OLD group in exactly the same state is still migrated in full, as before (the cut-off costs real groups nothing)', async () => {
+    const g = fakeGroupDoc('old', { creatorId: 'creator', memberIds: ['creator', 'alice', 'bob'], adminIds: ['creator'], bannedIds: [], createdAt: 5 }, null, BEFORE_SPLIT_MS);
+    const { migrate, db } = buildMigrationModule([g]);
+    await migrate();
+    assert.deepEqual(db._rosters.get('groups/old/private/roster'), { memberIds: ['creator', 'alice', 'bob'], adminIds: ['creator'], bannedIds: [] });
+    const indexed = db._writes.filter((w) => w.path.includes('/groupMemberships/')).map((w) => w.path).sort();
+    assert.deepEqual(indexed, ['users/alice/groupMemberships/old', 'users/bob/groupMemberships/old', 'users/creator/groupMemberships/old']);
+  });
+
+  it('MIGRATE-29: a newer group whose roster ALREADY exists keeps that roster whatever was added to its public document', async () => {
+    const real = { memberIds: ['creator', 'alice'], adminIds: ['creator'], bannedIds: [] };
+    const g = fakeGroupDoc('g9', { creatorId: 'creator', membersCount: 2, memberIds: ['creator', 'alice', 'victim1'], adminIds: ['victim1'], createdAt: 5 }, real, AFTER_SPLIT_MS);
+    const { migrate, db } = buildMigrationModule([g]);
+    await migrate();
+    assert.deepEqual(db._rosters.get('groups/g9/private/roster'), real);
+    assert.ok(!db._writes.some((w) => /victim/.test(w.path)), 'the added name gets nothing written anywhere');
+    const pub = db._writes.find((w) => w.kind === 'update' && w.path === 'groups/g9');
+    assert.deepEqual(pub.data, { memberIds: DELETE_SENTINEL, adminIds: DELETE_SENTINEL, bannedIds: DELETE_SENTINEL, membersCount: 2 });
+  });
+
+  it('MIGRATE-30: if the clean-up of such a group is interrupted, the next start finishes it from the roster it already made - still creator only', async () => {
+    const pubData = { creatorId: 'mallory', memberIds: ['mallory', 'victim1'], createdAt: 5 };
+    const g = fakeGroupDoc('evil', pubData, null, AFTER_SPLIT_MS);
+    // its commits, in order: 1 = the creator-only roster, 2 = the creator's index entry, 3 = stripping the public document
+    const first = buildMigrationModule([g], { evil: 3 });
+    await first.migrate();
+    assert.deepEqual(first.db._rosters.get('groups/evil/private/roster').memberIds, ['mallory']);
+    assert.ok(!first.db._writes.some((w) => w.kind === 'update' && w.path === 'groups/evil'), 'the strip did not land the first time');
+    // second start: the roster now exists
+    const g2 = fakeGroupDoc('evil', pubData, first.db._rosters.get('groups/evil/private/roster'), AFTER_SPLIT_MS);
+    const second = buildMigrationModule([g2]);
+    await second.migrate();
+    assert.deepEqual(second.db._rosters.get('groups/evil/private/roster').memberIds, ['mallory']);
+    const pub = second.db._writes.find((w) => w.kind === 'update' && w.path === 'groups/evil');
+    assert.deepEqual(pub.data, { memberIds: DELETE_SENTINEL, adminIds: DELETE_SENTINEL, bannedIds: DELETE_SENTINEL, membersCount: 1 });
+    assert.ok(!second.db._writes.some((w) => /victim/.test(w.path)));
   });
 });

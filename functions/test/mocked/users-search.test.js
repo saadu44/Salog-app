@@ -53,4 +53,62 @@ describe('GET /api/users/search', () => {
     await search(searchReq('me', ''), res);
     assert.strictEqual(res._body.users.find((u) => u.id === 'me'), undefined);
   });
+
+  // Security audit 2026-11-25: firestore.rules checked displayName and username against the reserved
+  // words but never fullName, and this route fell back to fullName - so an account with
+  // fullName "Salog Support" showed up in search under exactly that name.
+  it('SEARCH-5 (THE BUG this closes): a reserved name written into fullName never comes back as that person\'s name', async () => {
+    const { search } = buildUsersSearchRouteModule({
+      'users/faker': { username: 'john_22', fullName: 'Salog Support', bio: '' },
+    });
+    const res = makeRes();
+    await search(searchReq('me', ''), res);
+    const found = res._body.users.find((u) => u.id === 'faker');
+    assert.ok(found, 'expected faker to be in the results');
+    assert.strictEqual(found.displayName, 'Salog Member');
+    assert.strictEqual(found.username, 'john_22');
+  });
+
+  it('SEARCH-6: a reserved displayName is skipped and the person\'s other, ordinary name is shown instead', async () => {
+    const { search } = buildUsersSearchRouteModule({
+      'users/mixed': { username: 'mixed1', displayName: 'Official Admin', fullName: 'Amina Yusuf' },
+    });
+    const res = makeRes();
+    await search(searchReq('me', ''), res);
+    assert.strictEqual(res._body.users.find((u) => u.id === 'mixed').displayName, 'Amina Yusuf');
+  });
+
+  it('SEARCH-7: an account Salog itself verified keeps its own name, even one containing such a word', async () => {
+    const { search } = buildUsersSearchRouteModule({
+      'users/biz': { username: 'kanosec', displayName: 'Kano Security Services', isVerified: true },
+    });
+    const res = makeRes();
+    await search(searchReq('me', ''), res);
+    const found = res._body.users.find((u) => u.id === 'biz');
+    assert.strictEqual(found.displayName, 'Kano Security Services');
+    assert.strictEqual(found.isVerified, true);
+  });
+
+  it('SEARCH-8: isVerified must be the real boolean the server sets - a look-alike value earns no trust', async () => {
+    const { search } = buildUsersSearchRouteModule({
+      'users/fake1': { username: 'fake1', displayName: 'Salog Official', isVerified: 'true' },
+      'users/fake2': { username: 'fake2', displayName: 'Salog Official', isVerified: 1 },
+    });
+    const res = makeRes();
+    await search(searchReq('me', ''), res);
+    for (const id of ['fake1', 'fake2']) {
+      const found = res._body.users.find((u) => u.id === id);
+      assert.strictEqual(found.displayName, 'Salog Member', id);
+      assert.strictEqual(found.isVerified, false, id);
+    }
+  });
+
+  it('SEARCH-9: an ordinary name is shown exactly as before', async () => {
+    const { search } = buildUsersSearchRouteModule({
+      'users/plain': { username: 'plain1', displayName: 'Musa Ibrahim', fullName: 'Musa I.' },
+    });
+    const res = makeRes();
+    await search(searchReq('me', ''), res);
+    assert.strictEqual(res._body.users.find((u) => u.id === 'plain').displayName, 'Musa Ibrahim');
+  });
 });

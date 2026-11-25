@@ -20,6 +20,7 @@ function makeMockFirestore(initial) {
   const store = new Map(Object.entries(initial || {}));
   const versions = new Map();
   for (const k of store.keys()) versions.set(k, 0);
+  let autoIdCounter = 0;   // see collection().doc() below
 
   function applyPatch(current, patch) {
     const out = Object.assign({}, current);
@@ -34,6 +35,9 @@ function makeMockFirestore(initial) {
       } else if (v && typeof v === 'object' && '__arrayRemove' in v) {
         const base = Array.isArray(current && current[k]) ? current[k] : [];
         out[k] = base.filter((x) => !v.__arrayRemove.includes(x));
+      } else if (v && typeof v === 'object' && v.__delete === true) {
+        // Real Firestore FieldValue.delete(): the field is removed from the document altogether.
+        delete out[k];
       } else {
         out[k] = v;
       }
@@ -44,10 +48,13 @@ function makeMockFirestore(initial) {
   function doc(p) {
     return {
       __path: p,
+      // The document's own id (its last path segment), same as a real DocumentReference's .id - a
+      // route that creates a document with an auto-generated id reads it back from here.
+      id: p.slice(p.lastIndexOf('/') + 1),
       get: async () => ({ exists: store.has(p), data: () => store.get(p) }),
-      set: async (data, opts) => { store.set(p, (opts && opts.merge) ? applyPatch(store.get(p), data) : data); versions.set(p, (versions.get(p) || 0) + 1); },
-      update: async (patch) => { store.set(p, applyPatch(store.get(p), patch)); versions.set(p, (versions.get(p) || 0) + 1); },
-      delete: async () => { store.delete(p); versions.set(p, (versions.get(p) || 0) + 1); },
+      set: async (data, opts) => { if (onWriteHook) await onWriteHook(p, 'set'); store.set(p, (opts && opts.merge) ? applyPatch(store.get(p), data) : data); versions.set(p, (versions.get(p) || 0) + 1); },
+      update: async (patch) => { if (onWriteHook) await onWriteHook(p, 'update'); store.set(p, applyPatch(store.get(p), patch)); versions.set(p, (versions.get(p) || 0) + 1); },
+      delete: async () => { if (onWriteHook) await onWriteHook(p, 'delete'); store.delete(p); versions.set(p, (versions.get(p) || 0) + 1); },
       // Subcollection access, e.g. db.doc('pages/p1').collection('team').doc('roster') -- scopes the
       // SAME collection() below at the nested path, so it gets real doc()/get() behaviour for free.
       collection: (name) => collection(`${p}/${name}`),
@@ -61,12 +68,16 @@ function makeMockFirestore(initial) {
   // actually uses against this mock (==, >, >=, <, <=, in, array-contains); chained .where() calls
   // combine with AND, same as real Firestore. Only matches DIRECT children of [name] - a doc under a
   // nested subcollection path never matches a shallower collection() query, same as real Firestore.
+  // A range filter only ever matches a stored value of the SAME type as the one asked for, like real
+  // Firestore (where('n', '>', 5) never matches a string, where('s', '>', '') never matches a number
+  // or a missing field). Numbers and strings are the two types index.js actually ranges over.
+  const comparable = (v, value) => (typeof v === 'number' || typeof v === 'string') && typeof v === typeof value;
   function matchesOp(v, op, value) {
     if (op === '==') return v === value;
-    if (op === '>') return typeof v === 'number' && v > value;
-    if (op === '>=') return typeof v === 'number' && v >= value;
-    if (op === '<') return typeof v === 'number' && v < value;
-    if (op === '<=') return typeof v === 'number' && v <= value;
+    if (op === '>') return comparable(v, value) && v > value;
+    if (op === '>=') return comparable(v, value) && v >= value;
+    if (op === '<') return comparable(v, value) && v < value;
+    if (op === '<=') return comparable(v, value) && v <= value;
     if (op === 'in') return Array.isArray(value) && value.includes(v);
     if (op === 'array-contains') return Array.isArray(v) && v.includes(value);
     throw new Error(`mockFirestore: unsupported where() operator ${op}`);
@@ -88,13 +99,22 @@ function makeMockFirestore(initial) {
           docs.push({ id: p.slice(prefix.length), data: () => data, ref: doc(p) });
           if (docs.length >= limitN) break;
         }
-        return { empty: docs.length === 0, docs };
+        return { empty: docs.length === 0, size: docs.length, docs };
       },
     };
-    return Object.assign({ add: async (data) => { store.set(name + '/_log_' + Math.random().toString(36).slice(2), data); return {}; }, doc: (id) => doc(`${name}/${id}`) }, chain);
+    // .doc() with no id at all asks for a brand-new document with an auto-generated id, exactly like
+    // real Firestore - without this the path would end in the literal text "undefined", so two
+    // "new" documents in one test would silently be the same one.
+    const autoId = () => 'auto_' + (++autoIdCounter).toString().padStart(4, '0');
+    return Object.assign({ add: async (data) => { store.set(name + '/_log_' + Math.random().toString(36).slice(2), data); return {}; }, doc: (id) => doc(`${name}/${id === undefined ? autoId() : id}`) }, chain);
   }
 
   let onReadHook = null;
+  // db.onWrite can be set by a test to make one specific plain (non-transactional) write fail: it is
+  // awaited with (path, 'set' | 'update' | 'delete') just before the write is applied, and a throw
+  // from it means that write never lands - on whichever reference the code under test reached the
+  // document through (db.doc(...), a query result's .ref, a batch), since they all end up here.
+  let onWriteHook = null;
 
   async function runTransaction(fn, attempt = 0) {
     let snapshot = null;
@@ -138,8 +158,29 @@ function makeMockFirestore(initial) {
     return refs.map((ref) => ({ exists: store.has(ref.__path), data: () => store.get(ref.__path) }));
   }
 
-  const dbObj = { doc, collection, runTransaction, getAll, _store: store };
+  // db.batch(): writes are only staged until commit(), then applied together in the order they were
+  // added - a real WriteBatch never reads anything, so there is no conflict/retry to model here.
+  function batch() {
+    const staged = [];
+    const b = {
+      set: (ref, data, opts) => { staged.push(() => ref.set(data, opts)); return b; },
+      update: (ref, patch) => { staged.push(() => ref.update(patch)); return b; },
+      delete: (ref) => { staged.push(() => ref.delete()); return b; },
+      commit: async () => { for (const w of staged) await w(); },
+    };
+    return b;
+  }
+
+  // db.recursiveDelete(ref): the document itself and everything stored anywhere underneath it.
+  async function recursiveDelete(ref) {
+    for (const k of [...store.keys()]) {
+      if (k === ref.__path || k.startsWith(ref.__path + '/')) { store.delete(k); versions.set(k, (versions.get(k) || 0) + 1); }
+    }
+  }
+
+  const dbObj = { doc, collection, runTransaction, getAll, batch, recursiveDelete, _store: store };
   Object.defineProperty(dbObj, 'onRead', { get: () => onReadHook, set: (v) => { onReadHook = v; } });
+  Object.defineProperty(dbObj, 'onWrite', { get: () => onWriteHook, set: (v) => { onWriteHook = v; } });
   return dbObj;
 }
 

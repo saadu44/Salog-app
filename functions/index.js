@@ -1021,7 +1021,8 @@ app.post('/api/chat/notify', chatPushLimit, auth, async (req, res) => {
   if (!m || m.senderId !== req.uid || m.deleted === true || m.pushed === true || nowMs() - Number(m.timestamp || 0) > 120000) return res.json({ ok: true });
   await last.docs[0].ref.update({ pushed: true }).catch(() => {});      // one alert per message, however often this is called
   const me = await db.doc(`users/${req.uid}`).get();
-  const name = clip((me.exists && (me.data().displayName || me.data().username)) || 'Salog member', 60);
+  const md = me.exists ? (me.data() || {}) : {};
+  const name = shownName([md.displayName], req.isAdmin || md.isVerified === true) || clip(md.username, 60) || 'Salog member';
   let body;
   if (m.messageType === 'PRICE_OFFER') body = '💰 Price offer ' + naira0(m.offerPricePi);
   else if (m.messageType === 'IMAGE' || (m.mediaUrl && !m.messageText)) body = '📷 Photo';
@@ -1035,16 +1036,24 @@ const groupPushLimit = rateLimit({ windowMs: 60_000, limit: dynLimit(60), standa
 app.post('/api/group/notify', groupPushLimit, auth, async (req, res) => {
   const gid = clip(req.body.groupId, 200);
   if (!gid || gid.includes('/')) return fail(res, 400, 'bad group');
-  const gs = await db.doc(`groups/${gid}`).get();
+  // Membership comes from groups/{id}/private/roster (see groupRosterRef/groupLists below), never
+  // from the public group document - reading it off the public document, as this used to, answered
+  // "forbidden" to every real member of every group once the roster moved. Security audit 2026-11-25.
+  const [gs, rosterSnap] = await Promise.all([db.doc(`groups/${gid}`).get(), groupRosterRef(gid).get()]);
   if (!gs.exists) return fail(res, 404, 'not found');
   const g = gs.data();
-  const members = Array.isArray(g.memberIds) ? g.memberIds : [];
+  const members = groupLists(rosterSnap.exists ? rosterSnap.data() : null).memberIds;
   if (!members.includes(req.uid)) return fail(res, 403, 'forbidden');
   const last = await db.collection(`groups/${gid}/messages`).orderBy('createdAt', 'desc').limit(1).get();
   const m = last.empty ? null : last.docs[0].data();
   if (!m || m.senderId !== req.uid || m.pushed === true || nowMs() - Number(m.createdAt || 0) > 120000) return res.json({ ok: true });
   await last.docs[0].ref.update({ pushed: true }).catch(() => {});      // one alert per message
-  const sender = clip(m.senderName, 40) || 'Someone';
+  // The sender's name comes from their own profile, like /api/chat/notify above - never from the
+  // message's senderName, which the phone writes itself and nothing checks beyond its length, so it
+  // could say "Salog Support" in a push to every member. Security audit 2026-11-25.
+  const meSnap = await db.doc(`users/${req.uid}`).get();
+  const me = meSnap.exists ? (meSnap.data() || {}) : {};
+  const sender = clip(shownName([me.displayName, me.fullName], req.isAdmin || me.isVerified === true) || me.username, 40) || 'Someone';
   const what = m.text ? clip(m.text, 120) : (m.mediaUrl ? '📷 Photo' : 'New message');
   // Cap the fan-out so one message can never cost more than a bounded number of reads.
   const targets = members.filter((u) => u !== req.uid).slice(0, 150);
@@ -1084,7 +1093,11 @@ app.post('/api/pageconversation/notify', pageChatPushLimit, auth, async (req, re
     // the visitor just wrote - alert the team. Title is the visitor's CURRENT name (never the
     // conversation's cached visitorName, which can go stale if they change it later).
     const visitorDoc = await db.doc(`users/${req.uid}`).get();
-    const title = clip((visitorDoc.exists && (visitorDoc.data().displayName || visitorDoc.data().username)) || c.visitorName, 60) || 'Someone';
+    const vd = visitorDoc.exists ? (visitorDoc.data() || {}) : {};
+    const vTrusted = req.isAdmin || vd.isVerified === true;
+    // c.visitorName is written by the visitor's own phone when the thread is opened (firestore.rules
+    // only limits its length), so it goes through the same reserved-name check as the profile's own.
+    const title = shownName([vd.displayName], vTrusted) || clip(vd.username, 60) || shownName([c.visitorName], vTrusted) || 'Someone';
     const targets = teamIds.filter((u) => u !== req.uid).slice(0, 150);
     for (let i = 0; i < targets.length; i += 10) {
       await Promise.all(targets.slice(i, i + 10).map((uid) => notifyUser(uid, { title, body, extra: { type: 'chat', conversation_id: pgConvId, sender_id: req.uid } })));
@@ -1462,7 +1475,10 @@ async function releaseActiveOrderCount(tx, o) {
 app.post('/api/orders/initialize', strictLimit, blockDuringMaintenance, auth, async (req, res) => {
   const { productId } = req.body;
   const qty = Number(req.body.quantity);
-  if (typeof productId !== 'string' || !productId || !Number.isInteger(qty) || qty < 1 || qty > 100)
+  // okId: the id goes straight into a document path below, so it must be one plain id - never
+  // something with a "/" in it, which would point this at some other document entirely (a review
+  // under a product, say) and read that as if it were the listing. Security audit 2026-11-25.
+  if (!okId(productId) || !Number.isInteger(qty) || qty < 1 || qty > 100)
     return fail(res, 400, 'bad input');
   const variant = clip(req.body.variant, 300);
 
@@ -1636,7 +1652,7 @@ app.post('/api/orders/cart-initialize', strictLimit, blockDuringMaintenance, aut
     const productId = it && it.productId;
     const qty = Number(it && it.quantity);
     const variant = clip(it && it.variant, 300);
-    if (typeof productId !== 'string' || !productId || !Number.isInteger(qty) || qty < 1 || qty > 100) return fail(res, 400, 'bad item in cart');
+    if (!okId(productId) || !Number.isInteger(qty) || qty < 1 || qty > 100) return fail(res, 400, 'bad item in cart');   // okId: see /api/orders/initialize above
     // Keyed by product+variant, not just product: "Blue, M" and "Red, L" of the SAME product are
     // two legitimate separate lines, only the exact same product+variant twice is a real duplicate.
     const dedupKey = productId + '|' + variant;
@@ -1946,6 +1962,7 @@ app.post('/api/orders/:id/dispute', strictLimit, auth, async (req, res) => {
 });
 
 // Dispute chat: buyer, seller and Salog support write in one thread (disputes/{id}/messages) until support decides.
+const DISPUTE_ADMIN_SENDER = 'salog_support';
 async function addDisputeMessage(orderId, { uid, role, name, text, urls }) {
   const dRef = db.doc(`disputes/${orderId}`);
   const d = (await dRef.get()).data();
@@ -1954,7 +1971,11 @@ async function addDisputeMessage(orderId, { uid, role, name, text, urls }) {
   if (role === 'SELLER' && d.sellerId !== uid) throw new Error('forbidden');
   const id = crypto.randomUUID();
   const t = nowMs();
-  await dRef.collection('messages').doc(id).set({ id, senderId: uid, senderRole: role, senderName: clip(name, 80), text, urls, at: t });
+  // An admin's message is stored under a fixed label, never the admin's own uid: the buyer and the
+  // seller can both read this document, and nothing they are shown ever used that uid (the app goes
+  // by senderRole/senderName) - it only told them which account holds admin power. Who really wrote
+  // it is in admin_logs. Security audit 2026-11-25.
+  await dRef.collection('messages').doc(id).set({ id, senderId: role === 'ADMIN' ? DISPUTE_ADMIN_SENDER : uid, senderRole: role, senderName: clip(name, 80), text, urls, at: t });
   await dRef.set({ lastMessageAt: t, lastMessageRole: role, lastMessageText: clip(text, 140) }, { merge: true });
   const others = role === 'ADMIN' ? [d.buyerId, d.sellerId] : [role === 'BUYER' ? d.sellerId : d.buyerId];
   const who = role === 'ADMIN' ? 'Salog support' : (role === 'BUYER' ? 'The buyer' : 'The seller');
@@ -2041,12 +2062,83 @@ app.post('/api/signals', signalLimit, auth, async (req, res) => {
 // "Modupe" is never wrongly blocked from using their own name.
 const RESERVED_WORDS = ['admin', 'administrator', 'salog', 'support', 'official', 'moderator', 'system', 'security', 'billing', 'payments', 'staff'];
 const RESERVED_EXACT = new Set(['help', 'mod', 'root', 'team', 'null', 'undefined']);
+// Letters that are NOT a-z but look like one on a phone screen: Cyrillic and Greek twins ("Sаlog"
+// with a Cyrillic а), the small capitals that "fancy text" keyboards produce ("ꜱᴀʟᴏɢ ꜱᴜᴘᴘᴏʀᴛ"), and
+// a few hooked/stroked Latin letters. Everything non-Latin used to be simply dropped before the
+// check, so swapping in a single look-alike letter was enough to get any reserved word through.
+// Styled letters that Unicode itself defines as a form of a plain one (fullwidth, bold, circled,
+// accented) need no entry here - normalize('NFKD') below already unfolds those. Security audit
+// 2026-11-25. Best effort by nature (there are thousands of look-alikes); it raises the cost of the
+// trick, it cannot end it - reports and the admin's own rename/ban tools remain the real backstop.
+const LOOKALIKE = {
+  'а': 'a', 'ɑ': 'a', 'α': 'a', 'ᴀ': 'a', 'в': 'b', 'β': 'b', 'ʙ': 'b', 'ɓ': 'b', 'с': 'c', 'ϲ': 'c', 'ᴄ': 'c',
+  'ԁ': 'd', 'ɗ': 'd', 'đ': 'd', 'ᴅ': 'd', 'е': 'e', 'є': 'e', 'ε': 'e', 'ᴇ': 'e', 'ꜰ': 'f', 'ɡ': 'g', 'ɢ': 'g',
+  'һ': 'h', 'н': 'h', 'ʜ': 'h', 'і': 'i', 'ı': 'i', 'ɩ': 'i', 'ι': 'i', 'ɪ': 'i', 'ј': 'j', 'ϳ': 'j', 'ᴊ': 'j',
+  'к': 'k', 'κ': 'k', 'ƙ': 'k', 'ᴋ': 'k', 'ӏ': 'l', 'ł': 'l', 'ʟ': 'l', 'м': 'm', 'ᴍ': 'm', 'η': 'n', 'ɴ': 'n',
+  'о': 'o', 'ο': 'o', 'ø': 'o', 'ᴏ': 'o', 'р': 'p', 'ρ': 'p', 'ᴘ': 'p', 'ԛ': 'q', 'ʀ': 'r', 'ѕ': 's', 'ς': 's', 'ꜱ': 's',
+  'т': 't', 'τ': 't', 'ᴛ': 't', 'υ': 'u', 'ᴜ': 'u', 'ν': 'v', 'ᴠ': 'v', 'ԝ': 'w', 'ω': 'w', 'ᴡ': 'w',
+  'х': 'x', 'χ': 'x', 'у': 'y', 'γ': 'y', 'ƴ': 'y', 'ʏ': 'y', 'ᴢ': 'z',
+  // Greek CAPITALS whose twin is a different letter from their own small form's (capital Η is an H,
+  // small η an n; capital Ν an N, small ν a v) - so these are matched before anything is lower-cased.
+  'Η': 'h', 'Μ': 'm', 'Ν': 'n', 'Υ': 'y', 'Ζ': 'z',
+};
+const foldLookalikes = (str) => { let out = ''; for (const ch of str) out += LOOKALIKE[ch] || ch; return out; };
+// The WORDS of [s]: each run of letters, read as the a-z they are or look like. Anything that is not
+// a letter (a space, a dot, a digit, an emoji) only marks where one word ends and the next begins -
+// except an apostrophe or an accent, which belongs to the word it is in ("Sa'ad", "Hauwa'u").
+// One more step: three or more SINGLE letters in a row are read as one word, so that "S a l o g"
+// and "A.D.M.I.N" are still seen for what they spell, while the initials in "A. D. Minjibir" or
+// "S. A. Logistics" are left as the initials they are.
+const IN_WORD_MARKS = /['’ʼ`\p{M}]+/gu;
+const foldedWords = (s) => {
+  // Folded three times, on purpose: on the raw text (for the capitals above), again once it is
+  // lower-cased, and again after normalize() - a few look-alikes are themselves rewritten by NFKD
+  // into a different letter (the "c"-shaped Greek lunate sigma becomes an ordinary sigma), and others
+  // only appear once NFKD has unfolded them (an accented Cyrillic or Greek letter).
+  const lowered = foldLookalikes(foldLookalikes(String(s || '')).toLowerCase());
+  const raw = foldLookalikes(lowered.normalize('NFKD').toLowerCase()).replace(IN_WORD_MARKS, '').split(/[^a-z]+/).filter(Boolean);
+  const words = [];
+  for (let i = 0; i < raw.length;) {
+    let j = i;
+    while (j < raw.length && raw[j].length === 1) j++;
+    if (j - i >= 3) { words.push(raw.slice(i, j).join('')); i = j; } else { words.push(raw[i]); i++; }
+  }
+  return words;
+};
+// A name is reserved when one of its words CONTAINS a reserved word ("SalogSupport", "the_real_admin"),
+// or when all of its letters together ARE one ("Sup port", "Ad-min", "help").
+// It used to be judged with every separator stripped out first - one long run of letters - so a
+// reserved word was also "found" across two perfectly ordinary words: "Muhammad Minjibir" (..ad
+// min..), "Isa Logistics" (..sa log..), "Sa'ad Minna". Real people with those names were refused at
+// sign-up, and - once the server started checking the names it shows (shownName below) - would
+// have been shown by their @username instead of their name. Reading the name word by word keeps
+// every real impersonation spelling refused without refusing them. Security audit 2026-11-25.
 const hasReservedWord = (s) => {
-  const norm = String(s || '').toLowerCase().replace(/[^a-z]/g, '');
-  return RESERVED_EXACT.has(norm) || RESERVED_WORDS.some((w) => norm.includes(w));
+  const words = foldedWords(s);
+  const all = words.join('');
+  return RESERVED_EXACT.has(all) || RESERVED_WORDS.includes(all) || words.some((t) => RESERVED_WORDS.some((w) => t.includes(w)));
 };
 const cleanUsername = (u) => String(u || '').trim().replace(/^@/, '').toLowerCase();
 const usernameOk = (u) => /^[a-z0-9_.]{3,20}$/.test(u) && !hasReservedWord(u) && !/^[._]|[._]$/.test(u);
+// The name the SERVER stamps on anything one person does that other people then see - the author of
+// a comment, who liked something, the title of a push, a search result, a review. firestore.rules
+// only ever checked displayName and username against the reserved words above when a profile is
+// saved; fullName was never checked at all, and most places below preferred fullName - so
+// fullName: "Salog Support", written straight to Firestore, came back out as the author of a
+// server-written comment and as the title of the push it sent to the post's owner (security audit
+// 2026-11-25). [candidates] are that person's stored names in the order the caller prefers them; the
+// first one that is not a reserved name wins, and '' means none was usable - every caller then falls
+// back to the person's @username (only ever claimed through usernameOk above, which already refuses
+// reserved words). [trusted] is true for an admin and for anyone Salog itself verified (the blue tick
+// is set by the server only, never by the person): those names were already looked at by a human,
+// and a real verified business may well be called "... Security" or "... Systems".
+function shownName(candidates, trusted) {
+  for (const v of candidates) {
+    const s = clip(v, 60);
+    if (s && (trusted || !hasReservedWord(s))) return s;
+  }
+  return '';
+}
 const usernameCheckLimit = rateLimit({ windowMs: 60_000, limit: dynLimit(20), standardHeaders: true, legacyHeaders: false, keyGenerator: userKey });
 app.get('/api/username/available', usernameCheckLimit, async (req, res) => {
   const u = cleanUsername(req.query.u);
@@ -2107,6 +2199,19 @@ app.post('/api/auth/signup', signupLimit, async (req, res) => {
     if ((await db.doc(`usernames/${username}`).get()).exists) return fail(res, 409, 'The username @' + username + ' is already taken. Please choose another.');
     try {
       const user = await getAuth().createUser({ email, password, displayName: fullName });
+      // Keep the name and @username the person just chose where their FIRST verified login can find
+      // them from any phone (pending_profiles/{uid} - AuthViewModel.writePendingProfileIfAny reads it,
+      // claims the username, then deletes it). The app has always tried to save this itself straight
+      // after signing up, but firestore.rules only lets a VERIFIED account write there (isUser ->
+      // isSignedIn requires email_verified), and nobody is verified yet at that moment - so that write
+      // was refused every time, silently, and the only copy that ever existed was the one inside the
+      // phone that signed up. Verifying and logging in on a different phone (or after a reinstall)
+      // then lost the chosen username and fell back to one made from the e-mail address. Written here
+      // instead, with the Admin SDK, it does not depend on the rules or on the app at all. A failure
+      // is logged, never thrown: the account already exists, and the phone still has its own copy.
+      // Security audit 2026-11-25.
+      await db.doc(`pending_profiles/${user.uid}`).set({ fullName: clip(fullName, 80), username, createdAt: nowMs() })
+        .catch((e2) => console.warn('signup: could not keep the chosen name/username:', e2 && e2.message));
       res.json({ ok: true, uid: user.uid });
     } catch (e) {
       const code = e && e.code;
@@ -2426,6 +2531,17 @@ app.get('/api/trending', feedLimit, auth, async (req, res) => {
     res.json({ items });
   } catch (e) { console.error('trending', e.message); fail(res, 500, 'failed'); }
 });
+// The real person behind a post: its author, or - for a Page's post, whose authorId is the PAGE's id
+// and never a uid (see createPost) - that Page's owner, the same anchor firestore.rules already uses
+// for a Page's inbox (blockedBy(...ownerId)). '' when there is nobody to check a block against.
+async function postOwnerUid(post) {
+  if (!post) return '';
+  if (post.isPagePost && post.pageId && okId(String(post.pageId))) {
+    const pg = await db.doc(`pages/${post.pageId}`).get();
+    return pg.exists ? String(pg.data().ownerId || '') : '';
+  }
+  return String(post.authorId || '');
+}
 // ---------------------------------------------------------------
 // COMMENTS and REPLIES: written by the server, so they are checked, counted once, and the people being answered are told.
 // posts/{postId}/comments/{id}: { authorId, authorName, authorAvatar, content, timestamp, parentId (the top comment of the thread, '' for a top
@@ -2443,7 +2559,7 @@ app.post('/api/comments', commentLimit, auth, async (req, res) => {
     if ((text.match(/https?:\/\//gi) || []).length > 2) return fail(res, 400, 'too many links in one comment');
     const meSnap = await db.doc(`users/${req.uid}`).get(); const me = meSnap.data() || {};
     if (me.banned === true) return fail(res, 403, 'this account cannot comment');
-    const name = clip(me.fullName || me.displayName || me.username || 'Salog Member', 60);
+    const name = shownName([me.fullName, me.displayName], req.isAdmin || me.isVerified === true) || clip(me.username, 60) || 'Salog Member';
     const av = String(me.profilePicUrl || me.avatarUrl || ''), avatar = av.length > 2000 || av.startsWith('data:') ? '' : av;
 
     // Commenting "as" a Page: only trusted once we confirm the real signed-in person (req.uid) is on
@@ -2461,6 +2577,15 @@ app.post('/api/comments', commentLimit, auth, async (req, res) => {
     const displayName = pageAttr.authorPageName || name;
 
     const postRef = db.doc(`posts/${postId}`), cRef = postRef.collection('comments').doc(id);
+    // A block counts here too, in either direction, exactly as it already does for chat and for
+    // buying (isBlockedPair). Before this, someone a post's owner had blocked could still comment on
+    // that post, and the words of the comment were pushed straight to the owner's phone - a social
+    // push carries no sender id, so the app's own "hide what blocked people send" check had nothing
+    // to go on. Security audit 2026-11-25.
+    const preSnap = await postRef.get();
+    if (!preSnap.exists) return fail(res, 404, 'this post is no longer there');
+    const ownerUid = await postOwnerUid(preSnap.data());
+    if (ownerUid && ownerUid !== req.uid && await isBlockedPair(req.uid, ownerUid)) return fail(res, 403, 'You cannot comment on this post.');
     const out = await db.runTransaction(async (tx) => {
       const pRef = parentId ? postRef.collection('comments').doc(parentId) : null;
       const [post, existing, parent] = await Promise.all([tx.get(postRef), tx.get(cRef), pRef ? tx.get(pRef) : null]);   // all reads first
@@ -2484,7 +2609,8 @@ app.post('/api/comments', commentLimit, auth, async (req, res) => {
     if (!out.dup) {
       countMetric({ commentsCreated: 1, repliesCreated: out.comment.parentId ? 1 : 0 });
       const body = clip(text, 120);
-      if (out.replyToId && out.replyToId !== req.uid) notifyUser(out.replyToId, { title: `${displayName} replied to you`, body, extra: { type: 'social', kind: 'REPLY', post_id: postId } });
+      // The person being answered may be someone else in the thread, not the post's owner checked above.
+      if (out.replyToId && out.replyToId !== req.uid && !(await isBlockedPair(req.uid, out.replyToId))) notifyUser(out.replyToId, { title: `${displayName} replied to you`, body, extra: { type: 'social', kind: 'REPLY', post_id: postId } });
       if (out.postAuthor && out.postAuthor !== req.uid && out.postAuthor !== out.replyToId) notifyUser(out.postAuthor, { title: `${displayName} commented on your post`, body, extra: { type: 'social', kind: 'COMMENT', post_id: postId } });
     }
     res.json({ ok: true, comment: out.comment });
@@ -2563,7 +2689,7 @@ app.post('/api/comments/like', commentLikeLimit, auth, async (req, res) => {
         isPage = true; pageId = pid; name = clip(pg.name || '', 80); avatar = String(pg.avatarUrl || '');
       } else {
         const meSnap = await db.doc(`users/${req.uid}`).get(); const me = meSnap.data() || {};
-        name = clip(me.fullName || me.displayName || me.username || 'Salog Member', 60);
+        name = shownName([me.fullName, me.displayName], req.isAdmin || me.isVerified === true) || clip(me.username, 60) || 'Salog Member';
         const av = String(me.profilePicUrl || me.avatarUrl || ''); avatar = av.length > 2000 || av.startsWith('data:') ? '' : av;
       }
     }
@@ -2603,6 +2729,7 @@ app.post('/api/posts/like-notify', postLikeNotifyLimit, auth, async (req, res) =
     const post = postSnap.data();
     const authorId = String(post.authorId || '');
     if (!authorId || authorId === req.uid) return res.json({ ok: true });     // no self-notify
+    if (await isBlockedPair(req.uid, authorId)) return res.json({ ok: true });   // never a push across a block, in either direction
 
     const pid = b.pageId ? String(b.pageId) : '';
     let displayName = '';
@@ -2613,7 +2740,7 @@ app.post('/api/posts/like-notify', postLikeNotifyLimit, auth, async (req, res) =
       displayName = clip(pgSnap.data().name || '', 80) || 'A Salog Page';
     } else {
       const meSnap = await db.doc(`users/${req.uid}`).get(); const me = meSnap.data() || {};
-      displayName = clip(me.fullName || me.displayName || me.username || 'Salog Member', 60);
+      displayName = shownName([me.fullName, me.displayName], req.isAdmin || me.isVerified === true) || clip(me.username, 60) || 'Salog Member';
     }
     notifyUser(authorId, {
       title: `${displayName} liked your post`,
@@ -2633,10 +2760,33 @@ app.post('/api/posts/like-notify', postLikeNotifyLimit, auth, async (req, res) =
 // just as easily leave it stuck too high or too low forever. Both now happen only here, atomically
 // with the real comment write, and the sender's name/avatar come from their own profile (never the
 // client's say-so) exactly like /api/comments does for the main feed.
-function groupMemberRole(g, uid) {
-  if (!g || !Array.isArray(g.memberIds) || !g.memberIds.includes(uid)) return '';
-  const isAdmin = g.creatorId === uid || (Array.isArray(g.adminIds) && g.adminIds.includes(uid));
-  return isAdmin ? 'ADMIN' : 'MEMBER';
+// Who is actually in a group (memberIds / adminIds / bannedIds) lives in groups/{id}/private/roster,
+// NOT on the public groups/{id} document - firestore.rules refuses those three fields on the public
+// document for every group the app creates, and migrateGroupRostersOnce() (bottom of this file) moved
+// them off every older one. Every server check of "is this person in this group" must therefore read
+// the roster. A security audit (2026-11-25) found three places still reading the public document
+// instead - this function, /api/group/notify and the admin's "remove member" - so each one saw an
+// empty member list for every group: nobody could comment on or like a group post, no group message
+// ever sent a push, and the admin's removal did nothing (and, worse, set up the roster to be emptied
+// at the next restart - see migrateGroupRostersOnce's own comment).
+function groupRosterRef(groupId) { return db.doc(`groups/${groupId}`).collection('private').doc('roster'); }
+// [roster] is the roster document's data, or null when that document does not exist - and then
+// nobody is in the group, exactly as firestore.rules' own isGroupMember() answers. The lists are
+// NEVER read off the public group document, not even as a fallback for a group with no roster: its
+// creator can add any field to that document with an ordinary update, so believing a memberIds
+// found there would let them name anyone at all a "member" - enough, through /api/group/notify, to
+// push a message of their choosing to people who never joined anything.
+function groupLists(roster) {
+  const src = roster || {};
+  const list = (v) => (Array.isArray(v) ? v.filter((x) => typeof x === 'string') : []);
+  return { memberIds: list(src.memberIds), adminIds: list(src.adminIds), bannedIds: list(src.bannedIds) };
+}
+// [g] is the public group document's data (only its creatorId is used), [roster] as above.
+function groupMemberRole(g, roster, uid) {
+  if (!g) return '';
+  const { memberIds, adminIds } = groupLists(roster);
+  if (!memberIds.includes(uid)) return '';
+  return (g.creatorId === uid || adminIds.includes(uid)) ? 'ADMIN' : 'MEMBER';
 }
 
 app.post('/api/groups/:groupId/posts/:postId/comments', commentLimit, auth, async (req, res) => {
@@ -2647,12 +2797,12 @@ app.post('/api/groups/:groupId/posts/:postId/comments', commentLimit, auth, asyn
     if (!okId(groupId) || !okId(postId) || !text) return fail(res, 400, 'write something first');
     if (parentId && !okId(parentId)) return fail(res, 400, 'that reply is not valid');
 
-    const gSnap = await db.doc(`groups/${groupId}`).get();
+    const [gSnap, rosterSnap] = await Promise.all([db.doc(`groups/${groupId}`).get(), groupRosterRef(groupId).get()]);
     if (!gSnap.exists) return fail(res, 404, 'this group is no longer there');
-    if (!groupMemberRole(gSnap.data(), req.uid)) return fail(res, 403, 'you are not a member of this group');
+    if (!groupMemberRole(gSnap.data(), rosterSnap.exists ? rosterSnap.data() : null, req.uid)) return fail(res, 403, 'you are not a member of this group');
 
     const meSnap = await db.doc(`users/${req.uid}`).get(); const me = meSnap.data() || {};
-    const name = clip(me.fullName || me.displayName || me.username || 'Salog Member', 60);
+    const name = shownName([me.fullName, me.displayName], req.isAdmin || me.isVerified === true) || clip(me.username, 60) || 'Salog Member';
     const av = String(me.profilePicUrl || me.avatarUrl || ''), avatar = av.length > 2000 || av.startsWith('data:') ? '' : av;
 
     // Commenting "as" a Page: only trusted once pageRole() confirms req.uid really runs it (mirrors /api/comments).
@@ -2716,10 +2866,10 @@ app.post('/api/groups/:groupId/posts/:postId/comments/:commentId/delete', commen
       : (await postRef.collection('comments').where('parentId', '==', commentId).limit(500).get()).docs.map((d) => d.ref);
 
     const out = await db.runTransaction(async (tx) => {
-      const [g, post, comment] = await Promise.all([tx.get(db.doc(`groups/${groupId}`)), tx.get(postRef), tx.get(cRef)]);
+      const [g, roster, post, comment] = await Promise.all([tx.get(db.doc(`groups/${groupId}`)), tx.get(groupRosterRef(groupId)), tx.get(postRef), tx.get(cRef)]);
       if (!comment.exists) return { already: true };
       const c = comment.data();
-      const allowed = c.senderId === req.uid || groupMemberRole(g.exists ? g.data() : null, req.uid) === 'ADMIN';
+      const allowed = c.senderId === req.uid || groupMemberRole(g.exists ? g.data() : null, roster.exists ? roster.data() : null, req.uid) === 'ADMIN';
       if (!allowed) return { err: 'you cannot delete this comment' };
       const rootRef = c.parentId ? postRef.collection('comments').doc(c.parentId) : null;
       const rootExists = rootRef ? (await tx.get(rootRef)).exists : false;
@@ -2743,9 +2893,9 @@ app.post('/api/groups/:groupId/posts/:postId/comments/:commentId/like', commentL
     const like = (req.body || {}).like !== false;
     if (!okId(groupId) || !okId(postId) || !okId(commentId)) return fail(res, 400, 'bad comment');
 
-    const gSnap = await db.doc(`groups/${groupId}`).get();
+    const [gSnap, rosterSnap] = await Promise.all([db.doc(`groups/${groupId}`).get(), groupRosterRef(groupId).get()]);
     if (!gSnap.exists) return fail(res, 404, 'this group is no longer there');
-    if (!groupMemberRole(gSnap.data(), req.uid)) return fail(res, 403, 'you are not a member of this group');
+    if (!groupMemberRole(gSnap.data(), rosterSnap.exists ? rosterSnap.data() : null, req.uid)) return fail(res, 403, 'you are not a member of this group');
 
     const cRef = db.doc(`groups/${groupId}/posts/${postId}/comments/${commentId}`), lRef = cRef.collection('likes').doc(req.uid);
 
@@ -2763,7 +2913,7 @@ app.post('/api/groups/:groupId/posts/:postId/comments/:commentId/like', commentL
         isPage = true; pageId = pid; name = clip(pg.name || '', 80); avatar = String(pg.avatarUrl || '');
       } else {
         const meSnap = await db.doc(`users/${req.uid}`).get(); const me = meSnap.data() || {};
-        name = clip(me.fullName || me.displayName || me.username || 'Salog Member', 60);
+        name = shownName([me.fullName, me.displayName], req.isAdmin || me.isVerified === true) || clip(me.username, 60) || 'Salog Member';
         const av = String(me.profilePicUrl || me.avatarUrl || ''); avatar = av.length > 2000 || av.startsWith('data:') ? '' : av;
       }
     }
@@ -2795,6 +2945,10 @@ async function applyFollow(uid, target, follow) {
     if (!(await db.doc(`pages/${target}`).get()).exists) return false;
     coll = 'pages';
   }
+  // No NEW follow across a block, in either direction (unfollowing is always allowed): the follow
+  // itself would put this person back in the other's followers list, and "X started following you"
+  // is pushed with no sender id for the app to hide it by. Security audit 2026-11-25.
+  if (follow && coll === 'users' && await isBlockedPair(uid, target)) return false;
   const fRef = db.doc(`users/${uid}/following/${target}`), tRef = db.doc(`${coll}/${target}`), meRef = db.doc(`users/${uid}`);
   const fwRef = coll === 'users' ? db.doc(`users/${target}/followers/${uid}`) : null;
   let changed = false, me = null;
@@ -2811,7 +2965,7 @@ async function applyFollow(uid, target, follow) {
   // Only a real person has a device to push to (a page is run by its team, not signed into itself), and
   // only a genuine new follow should say anything - never on unfollow, never when already following.
   if (changed && follow && coll === 'users') {
-    const name = clip((me && (me.fullName || me.displayName || me.username)) || 'Someone', 60);
+    const name = shownName(me ? [me.fullName, me.displayName] : [], !!(me && me.isVerified === true)) || clip(me && me.username, 60) || 'Someone';
     notifyUser(target, { title: `${name} started following you`, body: 'Tap to see their profile.', extra: { type: 'social', kind: 'FOLLOW', post_id: uid } });
   }
   return true;
@@ -2873,7 +3027,7 @@ app.get('/api/users/search', userSearchLimit, auth, async (req, res) => {
     }
     const users = [...out.entries()].map(([uid, v]) => ({
       id: uid,
-      displayName: v.displayName || v.fullName || 'Salog Member',
+      displayName: shownName([v.displayName, v.fullName], v.isVerified === true) || 'Salog Member',
       username: v.username || '',
       avatarUrl: v.avatarUrl || v.profilePicUrl || '',
       bio: v.bio || '',
@@ -2953,7 +3107,7 @@ app.get('/api/feed/people', feedLimit, auth, async (req, res) => {
       const u = byId[a.id]; if (!u || u.banned === true) continue;
       const avatar = String(u.profilePicUrl || u.avatarUrl || '');
       const why = a.topRel >= 10 ? `Posts about ${String(a.topCat).replace(/_/g, ' ')}` : (a.eng >= 10 ? 'Popular this week' : 'Active this week');
-      items.push({ id: a.id, name: clip(u.fullName || u.displayName || 'Salog Member', 60), username: clip(u.username || '', 30), avatar: avatar.length > 2000 || avatar.startsWith('data:') ? '' : avatar,
+      items.push({ id: a.id, name: shownName([u.fullName, u.displayName], u.isVerified === true) || 'Salog Member', username: clip(u.username || '', 30), avatar: avatar.length > 2000 || avatar.startsWith('data:') ? '' : avatar,
         bio: clip(u.bio, 160), verified: u.isVerified === true, followers: Math.max(0, Number(u.followersCount) || 0), why, score: Math.round(a.score * 10) / 10 });
       if (items.length >= 20) break;
     }
@@ -4639,6 +4793,13 @@ app.get('/api/audio/playback-url', audioPlaybackLimit, auth, async (req, res) =>
     const cfg = r2PrivateConfig();
     if (!cfg) return fail(res, 503, 'Voice playback is not available right now');
     const key = mediaUrl.slice('r2key:'.length);
+    // Sign ONLY a voice note that this message's own sender uploaded: audio/{senderId}/{yyyymm}/{id}.m4a,
+    // the exact key /api/audio/upload-url hands out. mediaUrl is written by the sender's phone and
+    // firestore.rules does not check it, so without this anyone could post a VOICE message in a chat
+    // of their own pointing at any other key and be handed a signed download link for it - whatever
+    // else is, or is ever later, kept in the private bucket. Security audit 2026-11-25.
+    const km = /^audio\/([A-Za-z0-9_\-:.]{1,128})\/\d{6}\/[a-f0-9]{32}\.m4a$/.exec(key);
+    if (!km || km[1] !== String(msg.senderId || '')) return fail(res, 404, 'Voice message not found');
     const playbackUrl = presign(cfg, { method: 'GET', key, expires: 300 });
     res.json({ playbackUrl, expiresInSec: 300 });
   } catch (e) { console.error('audio playback-url', e.message); fail(res, 500, 'Could not get the voice message'); }
@@ -4943,8 +5104,10 @@ app.post('/api/admin/orders/:id/resolve-dispute', adminLimit, adminAuth, adminAu
         tx.update(oRef, { status: 'CANCELLED', escrowStatus: 'REFUND_PENDING', cancelledAt: t, updatedAt: t, refundAttempts: 1, refundReference });
         o.refundReference = refundReference;
       }
+      // No resolvedBy: the buyer and the seller can read this document, and it used to hand them the
+      // deciding admin's own uid. adminAudit (on this route) already records who resolved which order.
       tx.set(dRef, { status: release ? 'RESOLVED_RELEASED' : 'RESOLVED_REFUNDED',
-        resolutionNote: note, resolvedBy: req.uid, resolvedAt: t }, { merge: true });
+        resolutionNote: note, resolvedBy: FieldValue.delete(), resolvedAt: t }, { merge: true });
       timelineEntry(tx, req.params.id, {
         status: release ? 'COMPLETED' : 'CANCELLED', escrowStatus: release ? 'RELEASED' : 'REFUND_PENDING',
         title: release ? 'Dispute resolved: released to seller' : 'Dispute resolved: refunded to buyer',
@@ -5268,7 +5431,9 @@ app.post('/api/admin/settings', adminLimit, adminAuth, adminAudit, async (req, r
   const next = { ...cur, ...change };
   if (next.minPayoutNgn > next.maxPayoutNgn) return fail(res, 400, 'minimum withdrawal cannot be bigger than the maximum');
   if (next.minOrderNgn > next.maxOrderNgn) return fail(res, 400, 'minimum order cannot be bigger than the maximum order');
-  await db.doc('app_settings/fees').set({ ...change, updatedAt: nowMs(), updatedBy: req.uid }, { merge: true });
+  // No updatedBy: app_settings/* is readable by anyone, and that field put an admin's own uid there.
+  // Who changed what is in admin_logs (the next line), which only an admin can read. Security audit 2026-11-25.
+  await db.doc('app_settings/fees').set({ ...change, updatedAt: nowMs(), updatedBy: FieldValue.delete() }, { merge: true });
   await db.collection('admin_logs').add({ uid: req.uid, method: 'SETTINGS', path: '/api/admin/settings', orderId: null, target: null,
     note: clip(JSON.stringify({ from: Object.fromEntries(Object.keys(change).map((k) => [k, cur[k]])), to: change }), 300), at: nowMs(), ip: req.ip || null });
   settingsCache.at = 0;
@@ -5299,7 +5464,7 @@ app.post('/api/admin/paystack-settings', adminLimit, adminAuth, adminAudit, asyn
     change.publicKey = publicKey;
   }
   if (!Object.keys(change).length) return fail(res, 400, 'nothing to change');
-  await db.doc('app_settings/paystack').set({ ...change, updatedAt: nowMs(), updatedBy: req.uid }, { merge: true });
+  await db.doc('app_settings/paystack').set({ ...change, updatedAt: nowMs(), updatedBy: FieldValue.delete() }, { merge: true });   // no updatedBy on a public document - see /api/admin/settings
   await db.collection('admin_logs').add({ uid: req.uid, method: 'PAYSTACK_KEYS', path: '/api/admin/paystack-settings', orderId: null, target: null,
     note: clip('changed: ' + Object.keys(change).join(', '), 300), at: nowMs(), ip: req.ip || null });
   paystackCache.at = 0;
@@ -5313,7 +5478,7 @@ app.get('/api/admin/links', adminReadLimit, adminAuth, async (req, res) => {
 app.post('/api/admin/links', adminLimit, adminAuth, adminAudit, async (req, res) => {
   const raw = clip(req.body.playStoreUrl, 300);
   if (raw && !/^https:\/\/play\.google\.com\//i.test(raw)) return fail(res, 400, 'Rubuta ingantaccen link na Play Store (ya fara da https://play.google.com/)');
-  await db.doc(linksDocPath).set({ playStoreUrl: raw, updatedAt: nowMs(), updatedBy: req.uid }, { merge: true });
+  await db.doc(linksDocPath).set({ playStoreUrl: raw, updatedAt: nowMs(), updatedBy: FieldValue.delete() }, { merge: true });   // no updatedBy on a public document - see /api/admin/settings (adminAudit records who did this)
   linksCache.at = 0;
   res.json({ ok: true, links: await getLinks(true) });
 });
@@ -5337,10 +5502,26 @@ const readControls = (d) => {
   out.blocked_ips_text = typeof d.blocked_ips_text === 'string' ? d.blocked_ips_text : '';
   return out;
 };
+// The blocked-IP list is the one app control that is NOT for the phones: app_settings/home_config
+// is readable by anyone at all (every phone follows it live, signed in or not), so keeping the list
+// there published it - which addresses Salog has blocked, each of them somebody's own IP address -
+// to the whole internet, and told anyone blocked exactly which address to stop using. It lives in
+// admin_private/app_controls instead, which firestore.rules gives no client any access to (the final
+// "deny everything else" rule); only this server reads or writes it. The copy on the public document
+// is still honoured until the startup clean-up (migratePrivateAdminDataOnce, bottom of this file)
+// has moved it, so the block list is never empty in between. Security audit 2026-11-25.
+const privateControlsRef = () => db.doc('admin_private/app_controls');
+// The list as it stands right now: the private copy when there is one, else the old public one.
+const blockedIpsTextOf = (privSnap, pub) => {
+  const priv = privSnap && privSnap.exists ? (privSnap.data() || {}) : null;
+  const v = priv && typeof priv.blocked_ips_text === 'string' ? priv.blocked_ips_text : (pub || {}).blocked_ips_text;
+  return typeof v === 'string' ? v : '';
+};
 app.get('/api/admin/app-controls', adminReadLimit, adminAuth, async (req, res) => {
   try {
-    const d = (await db.doc('app_settings/home_config').get()).data() || {};
-    res.json({ controls: readControls(d), limits: CONTROL_NUMS, updatedAt: d.updatedAt || null });
+    const [pubSnap, privSnap] = await Promise.all([db.doc('app_settings/home_config').get(), privateControlsRef().get()]);
+    const d = pubSnap.data() || {};
+    res.json({ controls: readControls({ ...d, blocked_ips_text: blockedIpsTextOf(privSnap, d) }), limits: CONTROL_NUMS, updatedAt: d.updatedAt || null });
   } catch (e) { console.error('app-controls', e.message); fail(res, 500, 'failed'); }
 });
 app.post('/api/admin/app-controls', adminLimit, adminAuth, adminAudit, async (req, res) => {
@@ -5362,8 +5543,16 @@ app.post('/api/admin/app-controls', adminLimit, adminAuth, adminAudit, async (re
     if (body.blocked_ips_text !== undefined) change.blocked_ips_text = clip(body.blocked_ips_text, 4000);
     if (!Object.keys(change).length) return fail(res, 400, 'nothing to change');
     const ref = db.doc('app_settings/home_config');
-    const cur = readControls((await ref.get()).data() || {});
-    await ref.set({ ...change, updatedAt: nowMs(), updatedBy: req.uid }, { merge: true });
+    const [pubBefore, privBefore] = await Promise.all([ref.get(), privateControlsRef().get()]);
+    const cur = readControls({ ...(pubBefore.data() || {}), blocked_ips_text: blockedIpsTextOf(privBefore, pubBefore.data()) });
+    // What goes on the PUBLIC document: everything except the blocked-IP list (see privateControlsRef
+    // above) - and never who changed it. That used to be written here as updatedBy, an admin's own
+    // uid on a document anyone can read; admin_logs (below, admin-only) already records who did what.
+    const pubChange = { ...change };
+    delete pubChange.blocked_ips_text;
+    if (change.blocked_ips_text !== undefined) await privateControlsRef().set({ blocked_ips_text: change.blocked_ips_text, updatedAt: nowMs() }, { merge: true });
+    await ref.set({ ...pubChange, updatedAt: nowMs(), updatedBy: FieldValue.delete(),
+      ...(change.blocked_ips_text !== undefined ? { blocked_ips_text: FieldValue.delete() } : {}) }, { merge: true });
     await db.collection('admin_logs').add({ uid: req.uid, method: 'APP_CONTROLS', path: '/api/admin/app-controls', orderId: null, target: null,
       note: clip(JSON.stringify({ from: Object.fromEntries(Object.keys(change).map((k) => [k, cur[k]])), to: change }), 300), at: nowMs(), ip: req.ip || null });
     if (change.maintenance_mode !== undefined) maintCache.at = 0;   // next checkout/payout call re-reads instead of trusting the 15s-old cache
@@ -5373,7 +5562,8 @@ app.post('/api/admin/app-controls', adminLimit, adminAuth, adminAudit, async (re
     if (change.new_signups_paused !== undefined) newSignupsPausedCache.at = 0;   // next signup re-reads instead of trusting the 15s-old cache
     if (change.strict_rate_limits !== undefined) strictLimitsCache.at = 0;   // next request re-reads instead of trusting the 15s-old cache
     if (change.blocked_ips_text !== undefined) blockedIpsCache.at = 0;   // next request re-reads instead of trusting the 15s-old cache
-    res.json({ ok: true, controls: readControls({ ...(await ref.get()).data() }) });
+    const [pubAfter, privAfter] = await Promise.all([ref.get(), privateControlsRef().get()]);
+    res.json({ ok: true, controls: readControls({ ...(pubAfter.data() || {}), blocked_ips_text: blockedIpsTextOf(privAfter, pubAfter.data()) }) });
   } catch (e) { console.error('app-controls save', e.message); fail(res, 500, 'failed'); }
 });
 
@@ -5491,8 +5681,10 @@ let blockedIpsCache = { at: 0, v: new Set() };
 async function refreshBlockedIps() {
   if (Date.now() - blockedIpsCache.at < 15_000) return;
   try {
-    const d = (await db.doc('app_settings/home_config').get()).data() || {};
-    const text = typeof d.blocked_ips_text === 'string' ? d.blocked_ips_text : '';
+    // admin_private/app_controls is where the list lives (see privateControlsRef); the old copy on
+    // the public document only counts until the startup clean-up has moved it across.
+    const [privSnap, pubSnap] = await Promise.all([privateControlsRef().get(), db.doc('app_settings/home_config').get()]);
+    const text = blockedIpsTextOf(privSnap, pubSnap.data() || {});
     blockedIpsCache = { at: Date.now(), v: new Set(text.split(/[\n,]/).map((s) => s.trim()).filter(Boolean)) };
   } catch (e) { console.warn('blocked-ips check failed, using last known list:', e.message); blockedIpsCache.at = Date.now() - 10_000; }
 }
@@ -5785,7 +5977,7 @@ app.get('/api/gigl/package-types', feedLimit, auth, async (req, res) => {
 app.post('/api/gigl/quote', feedLimit, auth, async (req, res) => {
   const productId = req.body.productId;
   const qty = Math.max(1, Math.min(100, Number(req.body.quantity) || 1));
-  if (typeof productId !== 'string' || !productId) return fail(res, 400, 'bad input');
+  if (!okId(productId)) return fail(res, 400, 'bad input');   // one plain id - it is put into a document path below
   const buyerGiglStationId = clip(req.body.buyerGiglStationId, 40);
   const buyerGiglStationName = clip(req.body.buyerGiglStationName, 100);
   const buyerGiglStateName = clip(req.body.buyerGiglStateName, 60);
@@ -5842,7 +6034,7 @@ app.post('/api/gigl/cart-quote', feedLimit, auth, async (req, res) => {
   for (const it of raw) {
     const productId = it && it.productId;
     const qty = Math.max(1, Math.min(100, Number(it && it.quantity) || 1));
-    if (typeof productId !== 'string' || !productId) return fail(res, 400, 'bad item in cart');
+    if (!okId(productId)) return fail(res, 400, 'bad item in cart');   // one plain id - it is put into a document path below
     const pSnap = await db.doc(`products/${productId}`).get();
     if (!pSnap.exists) return fail(res, 404, 'An item in your cart is no longer available.');
     const p = pSnap.data();
@@ -6226,14 +6418,57 @@ app.post('/api/admin/group-content/delete', adminLimit, adminAuth, adminAudit, a
       const c = post.collection('comments').doc(b.targetId);
       if ((await c.get()).exists) { await c.delete(); await post.update({ commentsCount: FieldValue.increment(-1) }).catch(() => {}); }
     } else if (kind === 'GROUP_MEMBER') {
-      const gs = await g.get();
-      if (!gs.exists) return fail(res, 404, 'group not found');
-      if (gs.data().creatorId === b.targetId) return fail(res, 400, 'cannot remove the group creator');
-      const ids = (gs.data().memberIds || []).filter((x) => x !== b.targetId);
-      const banned = Array.from(new Set([...(gs.data().bannedIds || []), b.targetId]));
-      await g.update({ memberIds: ids, membersCount: ids.length, bannedIds: banned });
+      // Removes AND bans in the group's real roster (groups/{id}/private/roster), in one transaction
+      // with the public member count and the person's own "groups I am in" index entry - the same
+      // three documents GroupService.removeMember(ban = true) changes together in the app.
+      // This used to read and write memberIds/bannedIds on the PUBLIC group document, where they have
+      // not lived since the roster moved: the person stayed in the group (the panel still said
+      // "Removed"), the public document was left carrying an EMPTY memberIds, and the next server
+      // start's migrateGroupRostersOnce() then took that empty list for an unmigrated group and
+      // overwrote the real roster with it - every member gone. Security audit 2026-11-25.
+      const rosterRef = groupRosterRef(b.groupId);
+      const out = await db.runTransaction(async (tx) => {
+        const [gs, rs] = await Promise.all([tx.get(g), tx.get(rosterRef)]);   // all reads before any write
+        if (!gs.exists) return { err: [404, 'group not found'] };
+        const gd = gs.data();
+        if (gd.creatorId === b.targetId) return { err: [400, 'cannot remove the group creator'] };
+        if (!rs.exists) return { err: [409, 'This group is still being prepared. Try again in a minute.'] };
+        const lists = groupLists(rs.data());
+        const memberIds = lists.memberIds.filter((x) => x !== b.targetId);
+        const adminIds = lists.adminIds.filter((x) => x !== b.targetId);
+        const bannedIds = Array.from(new Set([...lists.bannedIds, b.targetId]));
+        tx.set(rosterRef, { memberIds, adminIds, bannedIds });
+        // The public document only ever gets the count. Any of the three lists still sitting on it (left
+        // there by the old version of this very branch) is taken off in the same write, so nothing is
+        // ever left for the startup migration to mistake for real data.
+        const pub = { membersCount: memberIds.length };
+        for (const k of ['memberIds', 'adminIds', 'bannedIds']) if (k in gd) pub[k] = FieldValue.delete();
+        tx.update(g, pub);
+        tx.delete(db.doc(`users/${b.targetId}/groupMemberships/${b.groupId}`));
+        return {};
+      });
+      if (out.err) return fail(res, out.err[0], out.err[1]);
     } else if (kind === 'GROUP') {
+      // First take the group out of every member's own "groups I am in" list
+      // (users/{uid}/groupMemberships/{groupId}), read from the roster while it is still there. Those
+      // entries used to be left behind, still pointing at this group's id - and nothing stopped a
+      // group being made again under the very same id, so whoever did that had their posts shown in
+      // every former member's Home feed and their group in every former member's list.
+      const rosterRef = groupRosterRef(b.groupId);
+      const rs = await rosterRef.get();
+      const members = rs.exists ? groupLists(rs.data()).memberIds.filter(okId) : [];
+      for (let i = 0; i < members.length; i += 400) {
+        const batch = db.batch();
+        members.slice(i, i + 400).forEach((uid) => batch.delete(db.doc(`users/${uid}/groupMemberships/${b.groupId}`)));
+        await batch.commit();
+      }
       await db.recursiveDelete(g);
+      // ...and leave an empty roster behind as a marker that this id has been used. firestore.rules
+      // only lets a group be created where no roster exists yet, so a deleted group's id can never
+      // be taken again (the app's own "delete group" already leaves its roster behind - a phone is
+      // not allowed to delete one). Nobody can read it: every read rule needs the group to exist.
+      // Security audit 2026-11-25.
+      await rosterRef.set({ memberIds: [], adminIds: [], bannedIds: [] });
     } else {
       return fail(res, 400, 'bad kind');
     }
@@ -6293,7 +6528,11 @@ app.get('/api/admin/users/search', adminReadLimit, adminAuth, async (req, res) =
   try {
     const u = await findAuthUser(req.query.q);
     if (!u) return res.json({ user: null });
-    const prof = (await db.doc(`users/${u.uid}`).get()).data() || {};
+    const [profSnap, modSnap] = await Promise.all([db.doc(`users/${u.uid}`).get(), moderationRef(u.uid).get()]);
+    const prof = profSnap.data() || {};
+    // The reasons now live in user_moderation/{uid} (see moderationRef); the public document is
+    // only still looked at for an account the startup clean-up has not reached yet.
+    const mod = modSnap.exists ? (modSnap.data() || {}) : {};
     const [posts, bought, sold] = await Promise.all([
       countOf(db.collection('posts').where('authorId', '==', u.uid)),
       countOf(db.collection('orders').where('buyerId', '==', u.uid)),
@@ -6303,8 +6542,8 @@ app.get('/api/admin/users/search', adminReadLimit, adminAuth, async (req, res) =
       uid: u.uid, email: u.email || '', disabled: u.disabled === true, isAdmin: !!(u.customClaims && u.customClaims.admin),
       createdAt: u.metadata.creationTime, lastSignIn: u.metadata.lastSignInTime,
       name: prof.displayName || prof.name || u.displayName || '', username: prof.username || '', isVerified: prof.isVerified === true,
-      banned: prof.banned === true, bannedReason: prof.bannedReason || '',
-      sellingDisabled: prof.sellingDisabled === true, sellingDisabledReason: prof.sellingDisabledReason || '', posts, bought, sold } });
+      banned: prof.banned === true, bannedReason: mod.bannedReason || prof.bannedReason || '',
+      sellingDisabled: prof.sellingDisabled === true, sellingDisabledReason: mod.sellingDisabledReason || prof.sellingDisabledReason || '', posts, bought, sold } });
   } catch (e) { console.error('user search', e.message); fail(res, 500, 'search failed'); }
 });
 
@@ -6335,12 +6574,29 @@ app.post('/api/admin/users/:uid/selling', adminLimit, adminAuth, adminAudit, asy
   try {
     const u = await db.doc(`users/${uid}`).get();
     if (!u.exists) return fail(res, 404, 'user not found');
-    await db.doc(`users/${uid}`).set(disabled
-      ? { sellingDisabled: true, sellingDisabledAt: nowMs(), sellingDisabledReason: note, sellingDisabledBy: req.uid }
-      : { sellingDisabled: false, sellingDisabledReason: '', sellingEnabledAt: nowMs() }, { merge: true });
+    // The note first (so a reason is never lost), then the switch itself. See moderationRef below
+    // for why the reason and the admin's own id are kept off the public profile.
+    await moderationRef(uid).set(disabled
+      ? { sellingDisabledReason: note, sellingDisabledBy: req.uid, sellingDisabledAt: nowMs() }
+      : { sellingDisabledReason: '', sellingEnabledBy: req.uid, sellingEnabledAt: nowMs() }, { merge: true });
+    await db.doc(`users/${uid}`).set(Object.assign(disabled
+      ? { sellingDisabled: true, sellingDisabledAt: nowMs() }
+      : { sellingDisabled: false, sellingEnabledAt: nowMs() },
+      { sellingDisabledReason: FieldValue.delete(), sellingDisabledBy: FieldValue.delete() }), { merge: true });
     res.json({ ok: true });
   } catch (e) { console.error('selling toggle', e.message); fail(res, 500, 'failed'); }
 });
+
+// WHY an account was banned or stopped from selling, and WHICH admin did it, are kept here -
+// user_moderation/{uid}, which firestore.rules gives no client any access to at all (it falls under
+// the final "deny everything else" rule; only this server, through the Admin SDK, reads or writes
+// it). They used to be written onto users/{uid} itself, next to the banned/sellingDisabled switches
+// - and that document is readable by anyone, signed in or not. So anyone could read an admin's
+// private note about another person ("fraud - reported by ..."), and could collect the uid of every
+// account that holds admin power just by looking at who had ever banned somebody. The two switches
+// themselves stay on the public document, where firestore.rules and the app read them. Security
+// audit 2026-11-25; migrateModerationNotesOnce() (bottom of this file) moves the old ones across.
+const moderationRef = (uid) => db.doc(`user_moderation/${uid}`);
 
 // Marks (or clears) ownerBanned on every page this person owns, so firestore.rules can refuse new/
 // changed listings from that page's own (still-unbanned) team the instant the owner is banned -
@@ -6368,9 +6624,15 @@ async function setBan(req, res, ban) {
     if (u.customClaims && u.customClaims.admin) return fail(res, 400, 'cannot ban an admin');
     await getAuth().updateUser(uid, { disabled: ban });
     if (ban) await getAuth().revokeRefreshTokens(uid);
-    await db.doc(`users/${uid}`).set(ban
-      ? { banned: true, bannedAt: nowMs(), bannedReason: note, bannedBy: req.uid }
-      : { banned: false, bannedReason: '', unbannedAt: nowMs() }, { merge: true });
+    // The reason and the admin's id go to user_moderation/{uid}, never onto the public profile (see
+    // moderationRef above); the profile only carries the switch, and loses any old copy of the two.
+    await moderationRef(uid).set(ban
+      ? { bannedReason: note, bannedBy: req.uid, bannedAt: nowMs() }
+      : { bannedReason: '', unbannedBy: req.uid, unbannedAt: nowMs() }, { merge: true });
+    await db.doc(`users/${uid}`).set(Object.assign(ban
+      ? { banned: true, bannedAt: nowMs() }
+      : { banned: false, unbannedAt: nowMs() },
+      { bannedReason: FieldValue.delete(), bannedBy: FieldValue.delete() }), { merge: true });
     await syncPageOwnerBan(uid, ban);
     res.json({ ok: true });
   } catch (e) { console.error('ban', e.message); fail(res, 400, 'user not found or update failed'); }
@@ -6502,19 +6764,34 @@ app.post('/api/verification/pay', strictLimit, blockDuringMaintenance, auth, asy
   } catch (e) { fail(res, 400, e.message); }
 });
 
-// Gives (or extends) the tick. Safe to call twice for the same payment: the payment document is the guard.
-async function activateVerification(kind, id, ownerId, cfg, how, payRef) {
+// Gives (or extends) the tick. [payDocRef], when given, is the verification_payments document this
+// activation is being paid for: it is read, checked to still be INITIATED, and marked PAID inside the
+// SAME transaction that extends the tick - so one payment can extend it exactly once, however many
+// times and however closely together this is called for it. Returns false when that payment had
+// already been used (nothing is changed then).
+// Before this, onVerificationPaid() read the payment, and only afterwards - in separate, unguarded
+// writes - marked it PAID and extended the tick. Paystack delivers the same charge.success more than
+// once as a matter of course, and reconcileVerifications() re-checks the same payments on a timer,
+// so two of those running at the same moment both saw INITIATED and both added a full period: one
+// payment, two (or more) periods of blue tick. Security audit 2026-11-25.
+async function activateVerification(kind, id, ownerId, cfg, how, payRef, payDocRef) {
   const ref = db.doc(`verifications/${verKey(kind, id)}`);
-  let notifyTo = null, until = 0;
+  let notifyTo = null, until = 0, done = false;
   await db.runTransaction(async (tx) => {
-    const cur = (await tx.get(ref)).data() || {};
+    done = false;   // a transaction can be re-run from the top; only its last run counts
+    const [curSnap, paySnap] = await Promise.all([tx.get(ref), payDocRef ? tx.get(payDocRef) : null]);   // all reads before any write
+    if (payDocRef && (!paySnap.exists || paySnap.data().status !== 'INITIATED')) return;                  // this payment was already used
+    const cur = curSnap.data() || {};
     const base = cur.status === 'ACTIVE' && cur.expiresAt > nowMs() ? cur.expiresAt : nowMs();
     until = cur.expiresAt === 0 && cur.status === 'ACTIVE' ? 0 : base + cfg.verifyDays * DAY_MS;
     tx.set(ref, { kind, subjectId: id, ownerId, status: 'ACTIVE', expiresAt: until, lastPaymentAt: nowMs(), lastPaymentRef: payRef || how, reminded: false }, { merge: true });
-    notifyTo = ownerId;
+    if (payDocRef) tx.update(payDocRef, { status: 'PAID', paidAt: nowMs() });
+    notifyTo = ownerId; done = true;
   });
+  if (!done) return false;
   await setTick(kind, id, true);
   notifySocial(notifyTo, 'You are verified', until ? `Your blue tick is active until ${new Date(until).toLocaleDateString('en-GB')}.` : 'Your blue tick is active.');
+  return true;
 }
 
 async function onVerificationPaid(data) {
@@ -6525,13 +6802,19 @@ async function onVerificationPaid(data) {
   const p = snap.data();
   if (p.status !== 'INITIATED') return;                       // already handled
   if (data.currency !== 'NGN' || data.amount !== p.amountKobo) {
-    await pRef.update({ status: 'REFUND_NEEDED', paidKobo: data.amount || 0 });
-    await paystack('POST', '/refund', { transaction: ref }).catch(() => {});
+    // Claimed in a transaction for the same reason as above: only the one delivery that actually
+    // moves the payment out of INITIATED asks Paystack for the refund.
+    const mine = await db.runTransaction(async (tx) => {
+      const s = await tx.get(pRef);
+      if (!s.exists || s.data().status !== 'INITIATED') return false;
+      tx.update(pRef, { status: 'REFUND_NEEDED', paidKobo: data.amount || 0 });
+      return true;
+    });
+    if (mine) await paystack('POST', '/refund', { transaction: ref }).catch(() => {});
     return;
   }
   const cfg = await getSettings();
-  await pRef.update({ status: 'PAID', paidAt: nowMs() });
-  await activateVerification(p.kind, p.subjectId, p.ownerId, cfg, 'PAID', ref);
+  await activateVerification(p.kind, p.subjectId, p.ownerId, cfg, 'PAID', ref, pRef);
 }
 
 // Safety net: a payment whose webhook was lost; ticks that ran out; a reminder 3 days before the end.
@@ -6626,10 +6909,13 @@ app.post('/api/pages/create', strictLimit, blockDuringPagesCreationPaused, auth,
     const name = clip(b.name, 60), handle = clip(b.handle, 40).toLowerCase().replace(/^@/, '');
     if (name.length < 2) return fail(res, 400, 'Write the page name (at least 2 letters).');
     if (!/^[a-z0-9_.]{3,30}$/.test(handle)) return fail(res, 400, 'The handle must be 3 to 30 letters, numbers, dots or underscores, with no spaces.');
-    const isAdminUser = !!(req.claims && req.claims.admin);
-    if (!isAdminUser && (RESERVED_HANDLES.has(handle) || /salog/.test(handle) || /salog/i.test(name))) return fail(res, 400, 'This name is reserved. Please choose another one.');
+    // req.isAdmin, not the bare admin claim: the claim alone is not what makes someone an admin
+    // anywhere else on this server (see auth() - the ADMIN_EMAILS allow-list also has to agree).
+    const isAdminUser = req.isAdmin === true;
+    if (!isAdminUser && (RESERVED_HANDLES.has(handle) || pageNameReserved(handle) || pageNameReserved(name))) return fail(res, 400, 'This name is reserved. Please choose another one.');
     const u = await db.doc(`users/${req.uid}`).get();
-    const ownerName = clip(u.exists ? (u.data().displayName || u.data().username) : '', 80);
+    const ownerData = u.exists ? (u.data() || {}) : {};
+    const ownerName = shownName([ownerData.displayName], isAdminUser || ownerData.isVerified === true) || clip(ownerData.username, 80);
     const pageRef = db.collection('pages').doc();
     const hRef = db.doc(`page_handles/${handle}`);
     const myPagesQuery = db.collection('pages').where('ownerId', '==', req.uid).limit(10);
@@ -6668,7 +6954,19 @@ const pageRole = (pg, team, uid) => pg.ownerId === uid ? 'OWNER' : (Array.isArra
 const pageTeamRef = (pageId) => db.doc(`pages/${pageId}`).collection('team').doc('roster');
 // A record of who changed what on a page (written by the server only). The owner and admins can read it.
 const pageAudit = (pageId, actorId, action, detail) => db.collection('page_audit').add({ pageId, actorId, action, detail: clip(detail, 300), at: nowMs() }).catch(() => {});
-const nameOkForPage = (name, isAdminUser) => isAdminUser || !/salog/i.test(name);
+// A Page's name is shown wherever the Page acts - as the author of a comment, in a push, in search.
+// None of its words may contain "salog", read through look-alike letters and spelt-out letters the
+// same way a person's name is (a plain /salog/i test was all there was: "Sаlog Support" with a
+// Cyrillic а, or "S.a.l.o.g", went straight through), and it may not be NOTHING BUT one reserved
+// word ("Support", "Admin", "Official"...). Deliberately not the whole person-name rule: a real
+// business is very often called "... Security", "... Payments" or "... Systems". The same test is
+// applied to a new Page's @handle. Security audit 2026-11-25.
+const pageNameReserved = (name) => {
+  const words = foldedWords(name);
+  const all = words.join('');
+  return words.some((t) => t.includes('salog')) || RESERVED_EXACT.has(all) || RESERVED_WORDS.includes(all);
+};
+const nameOkForPage = (name, isAdminUser) => isAdminUser || !pageNameReserved(name);
 // A page's photo must be a file the acting person uploaded to OUR storage, in their own folder -
 // never an arbitrary external URL - same rule already applied to a group's avatar (groupMediaOk
 // in firestore.rules). A mismatch is silently dropped to '' rather than failing the whole
@@ -6781,11 +7079,13 @@ app.post('/api/pages/:id/update', pageLimit, auth, async (req, res) => {
     const p = await loadPage(req, res); if (!p) return;
     if (p.role !== 'OWNER' && p.role !== 'ADMIN') return fail(res, 403, 'Only the owner or an admin can change the page.');
     const b = req.body || {}, pg = p.pg, upd = {}, changed = [];
-    const isAdminUser = !!(req.claims && req.claims.admin);
+    const isAdminUser = req.isAdmin === true;   // see /api/pages/create
     if (b.name !== undefined) {
       const name = clip(b.name, 60);
       if (name.length < 2) return fail(res, 400, 'Write the page name (at least 2 letters).');
-      if (!nameOkForPage(name, isAdminUser)) return fail(res, 400, 'This name is reserved. Please choose another one.');
+      // Only a name that is actually being CHANGED is checked: a page keeps the name it already has
+      // when it is sent back unchanged alongside some other edit.
+      if (name !== pg.name && !nameOkForPage(name, isAdminUser)) return fail(res, 400, 'This name is reserved. Please choose another one.');
       if (name !== pg.name) { upd.name = name; changed.push(`name "${clip(pg.name, 40)}" -> "${clip(name, 40)}"`); }
     }
     if (b.category !== undefined) { const v = clip(b.category, 40) || 'Other'; if (v !== pg.category) { upd.category = v; changed.push('category'); } }
@@ -6873,8 +7173,8 @@ app.post('/api/pages/:id/transfer', strictLimit, auth, async (req, res) => {
     const meSnap = await db.doc(`users/${req.uid}`).get(); const me = meSnap.data() || {};
     await db.doc(`page_transfers/${req.params.id}`).set({
       pageId: req.params.id, pageName: clip(p.pg.name, 80), pageHandle: String(p.pg.handle || ''),
-      fromUid: req.uid, fromName: clip(me.fullName || me.displayName || me.username || 'Someone', 60),
-      toUid: newOwner, toUsername: name, toName: clip(nud.fullName || nud.displayName || nud.username || name, 60),
+      fromUid: req.uid, fromName: shownName([me.fullName, me.displayName], req.isAdmin || me.isVerified === true) || clip(me.username, 60) || 'Someone',
+      toUid: newOwner, toUsername: name, toName: shownName([nud.fullName, nud.displayName], nud.isVerified === true) || clip(nud.username || name, 60),
       createdAt: nowMs(),
     });
     await pageAudit(req.params.id, req.uid, 'TRANSFER_REQUEST', `to @${name}`);
@@ -6949,7 +7249,7 @@ app.post('/api/page-transfers/:pageId/accept', strictLimit, auth, async (req, re
     const formerTeam = [...(Array.isArray(oldTeam.adminIds) ? oldTeam.adminIds : []), ...(Array.isArray(oldTeam.editorIds) ? oldTeam.editorIds : [])];
     const handle = String(pg.handle || '').toLowerCase();
     const batch = db.batch();
-    batch.update(pRef, { ownerId: req.uid, ownerName: clip(nud.fullName || nud.displayName || nud.username || '', 80) });
+    batch.update(pRef, { ownerId: req.uid, ownerName: shownName([nud.fullName, nud.displayName], req.isAdmin || nud.isVerified === true) || clip(nud.username, 80) });
     batch.delete(teamRef);   // a page changes hands with a clean slate - the old team never carries over to a new owner
     if (/^[a-z0-9_.]{3,30}$/.test(handle)) batch.set(db.doc(`page_handles/${handle}`), { pageId: t.pageId, ownerId: req.uid });
     batch.delete(tRef);
@@ -7202,7 +7502,7 @@ app.post('/api/reviews', reviewLimit, auth, async (req, res) => {
     }
     const uSnap = await db.doc(`users/${req.uid}`).get();
     const ud = uSnap.exists ? uSnap.data() : {};
-    const buyerName = clip(ud.displayName || ud.username || 'Buyer', 100);
+    const buyerName = shownName([ud.displayName], req.isAdmin || ud.isVerified === true) || clip(ud.username, 60) || 'Buyer';
     const buyerAvatar = typeof ud.avatarUrl === 'string' ? ud.avatarUrl.slice(0, 400) : '';
     const oRef = db.doc(`orders/${orderId}`);
     const rRefOf = (pid) => db.doc(`products/${pid}/reviews/${orderId}`);
@@ -7334,6 +7634,40 @@ app.post('/api/account/delete', deleteAccountLimit, auth, async (req, res) => {
       const nref = db.doc(`usernames/${uname}`);
       if (((await nref.get()).data() || {}).uid === uid) await nref.delete().catch(() => {});
     }
+    // Three things the steps above and below never reached (security audit 2026-11-25). Each is best
+    // effort on its own - a failure in one is logged and must not stop the account being deleted.
+    // (a) ANY other @name still reserved for this account - only the one on the profile document was
+    //     freed above, so a reservation the profile did not (or no longer) point at stayed taken for
+    //     good, by an account that no longer exists.
+    try { await deleteWhere(db.collection('usernames').where('uid', '==', uid)); }
+    catch (e) { console.warn('account delete: username reservations', e.message); }
+    // (b) the name/@username chosen at sign-up, if the first verified login never consumed it.
+    await db.doc(`pending_profiles/${uid}`).delete().catch((e) => console.warn('account delete: pending profile', e.message));
+    // (c) the groups this person had joined: their uid stayed in each group's member (and admin) list
+    //     and in its member count for ever. Found through their own "groups I am in" list, which is
+    //     about to be deleted with the rest of users/{uid} - so it has to happen before that. That
+    //     list is the person's own to write, so each group's real roster is what decides: a group they
+    //     are not actually in is left untouched. A group they CREATED is left as it is too: taking its
+    //     creator out would leave a group that firestore.rules lets nobody manage, and deleting other
+    //     people's group is not this route's decision to make.
+    try {
+      const mine = await db.collection(`users/${uid}/groupMemberships`).limit(300).get();
+      for (const m of mine.docs) {
+        if (!okId(m.id)) continue;
+        try {
+          await db.runTransaction(async (tx) => {
+            const gRef = db.doc(`groups/${m.id}`), rRef = groupRosterRef(m.id);
+            const [g, r] = await Promise.all([tx.get(gRef), tx.get(rRef)]);   // all reads before any write
+            if (!g.exists || !r.exists || g.data().creatorId === uid) return;
+            const lists = groupLists(r.data());
+            if (!lists.memberIds.includes(uid) && !lists.adminIds.includes(uid)) return;
+            const memberIds = lists.memberIds.filter((x) => x !== uid);
+            tx.set(rRef, { memberIds, adminIds: lists.adminIds.filter((x) => x !== uid), bannedIds: lists.bannedIds });
+            tx.update(gRef, { membersCount: memberIds.length });
+          });
+        } catch (e) { console.warn('account delete: leaving group', m.id, e.message); }
+      }
+    } catch (e) { console.warn('account delete: groups', e.message); }
     await db.recursiveDelete(db.doc(`users/${uid}`));                  // the profile AND its private data, followers, notifications, interests
 
     // 3. Finally remove the sign-in account itself.
@@ -7386,21 +7720,116 @@ app.post('/api/account/delete', deleteAccountLimit, auth, async (req, res) => {
 // for anyone) - self-resolving within however long this one scan takes, and never a window where the
 // OLD exposure (anyone can read any private group's roster) is still open, which is the trade-off
 // actually worth making for a privacy fix.
+//
+// A ROSTER THAT ALREADY EXISTS IS NEVER OVERWRITTEN (security audit 2026-11-25). Step 1 used to be an
+// unconditional set() from whatever the public document carried. That was only safe while the public
+// document was the ONLY place those lists could come from - but the admin panel's "remove member"
+// (POST /api/admin/group-content/delete, GROUP_MEMBER) still wrote memberIds/bannedIds onto the public
+// document long after the roster had moved, and wrote memberIds as an EMPTY list (it read the list
+// from the public document too, where it no longer was). The next server start then found a
+// memberIds field, took the group for an unmigrated one, and replaced its real roster with that empty
+// list: every member, and every admin, gone. That route no longer writes those fields at all, and
+// here a roster document that already exists now always wins: its own lists are what the reverse
+// index is (re)built from, the stale fields are simply taken off the public document, and the public
+// member count is put back in step with the real roster.
+// One more, separate, repair for a group that was ALREADY emptied that way before this fix shipped
+// (its stale public fields long since deleted by the old step 3, so nothing marks it as unmigrated
+// any more): a group can never legitimately have fewer than one member, because its creator cannot
+// leave (see firestore.rules), so a public membersCount below 1 is the one cheap sign that something
+// emptied the roster. For those groups only, the roster is read, and if the creator is missing from
+// it the creator is put back (as a member and an admin) so the group can be run again. The other
+// people who were in it are NOT restored: the only surviving record of them is each person's own
+// users/{uid}/groupMemberships/{groupId} entry, which that person can write themselves, so rebuilding
+// a private group's member list from it would let anyone add themselves to it. They have to be let
+// back in by the creator. Every such repair is logged with the group's id.
+// And the lists on a public document are only ever BELIEVED for a group that Firestore itself says
+// was first written before the roster moved. Until firestore.rules stopped it (same audit), a
+// group's creator could add a memberIds field to their own public document with a plain update, on a
+// group they had made without any roster - and this function would then have turned that list into
+// a real roster and written the group into the "groups I am in" list of every uid named in it,
+// people who had never joined anything. A newer group found in that state gets a roster with its
+// creator only.
 async function migrateGroupRostersOnce() {
   const GROUP_MIGRATION_INDEX_CHUNK = 400;   // comfortably under Firestore's 500-writes-per-batch cap
-  let scanned = 0, migrated = 0, failed = 0;
+  // The roster moved off the public document on 2026-11-21 (the app, firestore.rules and this
+  // migration all shipped together). A day's margin; nothing made after it was ever in the old layout.
+  const GROUP_ROSTER_SPLIT_MS = Date.UTC(2026, 10, 22);
+  const strings = (v) => (Array.isArray(v) ? v.filter((x) => typeof x === 'string') : []);
+  let scanned = 0, migrated = 0, repaired = 0, failed = 0;
   try {
     const snap = await db.collection('groups').get();
     scanned = snap.size;
     for (const doc of snap.docs) {
       const data = doc.data();
-      if (!('memberIds' in data)) continue;   // already fully migrated, or created after this fix shipped (never has the field at all)
-      const memberIds = Array.isArray(data.memberIds) ? data.memberIds.filter((x) => typeof x === 'string') : [];
-      const adminIds = Array.isArray(data.adminIds) ? data.adminIds.filter((x) => typeof x === 'string') : [];
-      const bannedIds = Array.isArray(data.bannedIds) ? data.bannedIds.filter((x) => typeof x === 'string') : [];
+      const hasOldFields = 'memberIds' in data;
+      const looksEmptied = !hasOldFields && !(Number(data.membersCount) >= 1);
+      if (!hasOldFields && !looksEmptied) continue;   // already fully migrated, or created after this fix shipped (never has the field at all)
+      const rosterRef = doc.ref.collection('private').doc('roster');
+      const creatorId = typeof data.creatorId === 'string' ? data.creatorId : '';
+      const indexRef = (uid) => db.collection('users').doc(uid).collection('groupMemberships').doc(doc.id);
+      // When Firestore itself says this document was first written - set by the database, never by
+      // whoever wrote the document (unlike its own createdAt field, which the phone fills in). Only a
+      // group from before the roster moved can still be carrying the old layout's lists for real.
+      const createdMs = doc.createTime && typeof doc.createTime.toMillis === 'function' ? doc.createTime.toMillis() : NaN;
+      const createdBeforeSplit = createdMs < GROUP_ROSTER_SPLIT_MS;   // an unknown time (NaN) is never "before"
       try {
-        // Step 1: the private roster copy, alone - independent of group size.
-        await db.batch().set(doc.ref.collection('private').doc('roster'), { memberIds, adminIds, bannedIds }).commit();
+        const existing = await rosterRef.get();
+
+        if (!hasOldFields) {
+          // Emptied-roster repair (see the comment above). No roster at all = nothing to go on.
+          if (!existing.exists) continue;
+          const cur = existing.data() || {};
+          const curMembers = strings(cur.memberIds);
+          if (creatorId && !curMembers.includes(creatorId)) {
+            const memberIds = [creatorId, ...curMembers];
+            const adminIds = Array.from(new Set([creatorId, ...strings(cur.adminIds)]));
+            const bannedIds = strings(cur.bannedIds).filter((x) => x !== creatorId);
+            await db.batch()
+              .set(rosterRef, { memberIds, adminIds, bannedIds })
+              .set(indexRef(creatorId), { joinedAt: data.createdAt || Date.now() })
+              .update(doc.ref, { membersCount: memberIds.length })
+              .commit();
+            repaired++;
+            console.error('migrateGroupRostersOnce: group', doc.id, 'had an emptied roster - its creator was put back as a member; everyone else has to be let back in by the creator');
+          } else if (curMembers.length >= 1) {
+            await db.batch().update(doc.ref, { membersCount: curMembers.length }).commit();   // only the public count was wrong
+            repaired++;
+          }
+          continue;
+        }
+
+        let memberIds, adminIds, bannedIds;
+        // true = the public document disagreed with a roster that already existed (the stale-fields
+        // case above), as opposed to an ordinary migration that was simply interrupted and is resuming.
+        let disagreed = false;
+        if (existing.exists) {
+          // The roster is already the truth - never overwrite it from the public document.
+          const cur = existing.data() || {};
+          memberIds = strings(cur.memberIds); adminIds = strings(cur.adminIds); bannedIds = strings(cur.bannedIds);
+          disagreed = JSON.stringify([memberIds, adminIds, bannedIds]) !== JSON.stringify([strings(data.memberIds), strings(data.adminIds), strings(data.bannedIds)]);
+          if (creatorId && !memberIds.includes(creatorId)) {
+            memberIds = [creatorId, ...memberIds];
+            adminIds = Array.from(new Set([creatorId, ...adminIds]));
+            bannedIds = bannedIds.filter((x) => x !== creatorId);
+            await db.batch().set(rosterRef, { memberIds, adminIds, bannedIds }).commit();
+            disagreed = true;   // the public count needs putting right below as well
+            console.error('migrateGroupRostersOnce: group', doc.id, 'had a roster without its own creator - the creator was put back as a member');
+          }
+        } else if (createdBeforeSplit) {
+          memberIds = strings(data.memberIds); adminIds = strings(data.adminIds); bannedIds = strings(data.bannedIds);
+          // Step 1: the private roster copy, alone - independent of group size.
+          await db.batch().set(rosterRef, { memberIds, adminIds, bannedIds }).commit();
+        } else {
+          // Not a group from before the roster moved (see createdBeforeSplit above), so the lists on
+          // its public document are not a leftover of the old layout - somebody added them afterwards.
+          // They are not believed: the group gets a roster holding its creator alone, and the fields
+          // are taken off below like any other stale ones.
+          if (!creatorId) { console.error('migrateGroupRostersOnce: group', doc.id, 'has member lists on its public document, no roster and no creator - left alone'); continue; }
+          memberIds = [creatorId]; adminIds = [creatorId]; bannedIds = [];
+          await db.batch().set(rosterRef, { memberIds, adminIds, bannedIds }).commit();
+          disagreed = true;
+          console.error('migrateGroupRostersOnce: group', doc.id, 'was made after the roster moved but carried member lists on its public document and had no roster - those lists were NOT used; it was given a roster with its creator only');
+        }
 
         // Step 2: the reverse index, chunked well under the 500-writes-per-batch cap.
         const validUids = memberIds.filter((uid) => !!uid);
@@ -7408,21 +7837,27 @@ async function migrateGroupRostersOnce() {
           const chunk = validUids.slice(i, i + GROUP_MIGRATION_INDEX_CHUNK);
           const indexBatch = db.batch();
           for (const uid of chunk) {
-            indexBatch.set(db.collection('users').doc(uid).collection('groupMemberships').doc(doc.id), { joinedAt: data.createdAt || Date.now() });
+            indexBatch.set(indexRef(uid), { joinedAt: data.createdAt || Date.now() });
           }
           await indexBatch.commit();
         }
 
         // Step 3: only now delete the old exposed fields - see the big comment above for why this
-        // must stay last.
-        await db.batch().update(doc.ref, { memberIds: FieldValue.delete(), adminIds: FieldValue.delete(), bannedIds: FieldValue.delete() }).commit();
-        migrated++;
+        // must stay last. When the roster was already there, the public count is also put back in
+        // step with it (the old admin "remove member" left it at 0).
+        const cleanup = { memberIds: FieldValue.delete(), adminIds: FieldValue.delete(), bannedIds: FieldValue.delete() };
+        if (disagreed && memberIds.length >= 1) cleanup.membersCount = memberIds.length;
+        await db.batch().update(doc.ref, cleanup).commit();
+        if (disagreed) {
+          repaired++;
+          console.error('migrateGroupRostersOnce: group', doc.id, 'had member lists on its public document that were not its real roster - the roster is what counts, and those fields were removed');
+        } else migrated++;
       } catch (e) {
         failed++;
         console.error('migrateGroupRostersOnce: group', doc.id, 'failed:', e.message);
       }
     }
-    console.log(`migrateGroupRostersOnce: scanned ${scanned} group(s), migrated ${migrated}, failed ${failed}${failed ? ' (will retry on next restart)' : ''}`);
+    console.log(`migrateGroupRostersOnce: scanned ${scanned} group(s), migrated ${migrated}, repaired ${repaired}, failed ${failed}${failed ? ' (will retry on next restart)' : ''}`);
   } catch (e) {
     console.error('migrateGroupRostersOnce: could not list groups:', e.message);
   }
@@ -7585,6 +8020,97 @@ async function migratePageTeamsOnce() {
   }
 }
 
+// ---- ONE-TIME CLEAN-UP: admin-only details that sat where other people could read them ----
+// (security audit 2026-11-25). The routes that used to write these no longer do; this takes the
+// ones already written out of reach. Four things, each skipped at almost no cost once done, so -
+// like the migrations above - it simply runs on every start and needs no manual step:
+//   1. users/{uid} is readable by anyone. It carried bannedReason / sellingDisabledReason (an
+//      admin's private note about that person) and bannedBy / sellingDisabledBy (the uid of the
+//      admin who did it). They are moved to user_moderation/{uid} (see moderationRef) - copied
+//      first, removed second, and never copied over a newer note already kept there.
+//   2. app_settings/{fees,paystack,links,home_config} are readable by anyone. Each carried
+//      updatedBy, again an admin's uid; it is removed (admin_logs has always recorded who changed
+//      what).
+//   3. app_settings/home_config also carried blocked_ips_text, the admin's IP block list. It is
+//      moved to admin_private/app_controls (see privateControlsRef) - copied first, removed second;
+//      refreshBlockedIps() reads either place, so the list is in force the whole way through.
+//   4. disputes/{id} is readable by that order's buyer and seller. It carried resolvedBy, and each
+//      admin message in its chat carried the admin's uid as senderId. Both are removed/replaced.
+//      Finding the messages means looking inside every dispute, so that part alone records
+//      admin_private/migrations.disputeAdminIdsCleared once a full pass has succeeded.
+// Nothing here changes who is banned, who may sell, what is blocked or how any dispute ended.
+async function migratePrivateAdminDataOnce() {
+  let cleaned = 0, failed = 0;
+  try {
+    const FIELDS = ['bannedReason', 'bannedBy', 'sellingDisabledReason', 'sellingDisabledBy'];
+    const found = new Map();
+    for (const f of FIELDS) {
+      const snap = await db.collection('users').where(f, '>', '').limit(500).get();   // any non-empty text
+      snap.docs.forEach((d) => found.set(d.id, d));
+    }
+    for (const d of found.values()) {
+      try {
+        const data = d.data() || {};
+        const kept = (await moderationRef(d.id).get()).data() || {};
+        const add = {}, strip = {};
+        for (const f of FIELDS) {
+          if (!(f in data)) continue;
+          strip[f] = FieldValue.delete();
+          if (typeof data[f] === 'string' && data[f] && !kept[f]) add[f] = data[f];
+        }
+        if (Object.keys(add).length) await moderationRef(d.id).set(add, { merge: true });
+        await d.ref.update(strip);
+        cleaned++;
+      } catch (e) { failed++; console.error('migratePrivateAdminDataOnce: user', d.id, 'failed:', e.message); }
+    }
+  } catch (e) { failed++; console.error('migratePrivateAdminDataOnce: could not look for moderation notes:', e.message); }
+
+  try {
+    for (const path of ['app_settings/fees', 'app_settings/paystack', linksDocPath, 'app_settings/home_config']) {
+      const ref = db.doc(path);
+      const snap = await ref.get();
+      if (!snap.exists) continue;
+      const data = snap.data() || {};
+      const strip = {};
+      if ('updatedBy' in data) strip.updatedBy = FieldValue.delete();
+      if (path === 'app_settings/home_config' && 'blocked_ips_text' in data) {
+        const priv = await privateControlsRef().get();
+        const alreadyKept = priv.exists && typeof (priv.data() || {}).blocked_ips_text === 'string';
+        if (!alreadyKept) await privateControlsRef().set({ blocked_ips_text: typeof data.blocked_ips_text === 'string' ? data.blocked_ips_text : '', updatedAt: nowMs() }, { merge: true });
+        strip.blocked_ips_text = FieldValue.delete();
+      }
+      if (Object.keys(strip).length) { await ref.update(strip); cleaned++; }
+    }
+  } catch (e) { failed++; console.error('migratePrivateAdminDataOnce: could not clean app_settings:', e.message); }
+
+  try {
+    const resolved = await db.collection('disputes').where('resolvedBy', '>', '').limit(500).get();
+    for (const d of resolved.docs) {
+      try { await d.ref.update({ resolvedBy: FieldValue.delete() }); cleaned++; }
+      catch (e) { failed++; console.error('migratePrivateAdminDataOnce: dispute', d.id, 'failed:', e.message); }
+    }
+    const markerRef = db.doc('admin_private/migrations');
+    const marker = await markerRef.get();
+    if (!(marker.exists && marker.data().disputeAdminIdsCleared === true)) {
+      let messageFailures = 0;
+      const all = await db.collection('disputes').select().get();
+      for (const d of all.docs) {
+        try {
+          const ms = await d.ref.collection('messages').where('senderRole', '==', 'ADMIN').get();
+          for (const m of ms.docs) {
+            if ((m.data() || {}).senderId === DISPUTE_ADMIN_SENDER) continue;
+            await m.ref.update({ senderId: DISPUTE_ADMIN_SENDER });
+            cleaned++;
+          }
+        } catch (e) { messageFailures++; failed++; console.error('migratePrivateAdminDataOnce: messages of dispute', d.id, 'failed:', e.message); }
+      }
+      if (messageFailures === 0) await markerRef.set({ disputeAdminIdsCleared: true, at: nowMs() }, { merge: true });
+    }
+  } catch (e) { failed++; console.error('migratePrivateAdminDataOnce: could not clean disputes:', e.message); }
+
+  console.log(`migratePrivateAdminDataOnce: cleaned ${cleaned} document(s), failed ${failed}${failed ? ' (will retry on next restart)' : ''}`);
+}
+
 // Host is explicit (not left to Node's default) so the socket binds to every IPv4
 // address, not just an IPv6-only wildcard some container networks pick when no host
 // is given - Render's deploy scanner checks IPv4, so an IPv6-only bind can leave the
@@ -7596,4 +8122,5 @@ app.listen(process.env.PORT || 3000, '0.0.0.0', () => {
   migrateGroupRostersOnce().catch((e) => console.error('migrateGroupRostersOnce: unexpected error:', e.message));
   migrateLegacyVoiceMessagesOnce().catch((e) => console.error('migrateLegacyVoiceMessagesOnce: unexpected error:', e.message));
   migratePageTeamsOnce().catch((e) => console.error('migratePageTeamsOnce: unexpected error:', e.message));
+  migratePrivateAdminDataOnce().catch((e) => console.error('migratePrivateAdminDataOnce: unexpected error:', e.message));
 });

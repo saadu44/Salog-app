@@ -15,13 +15,23 @@
 // fix. Every case below passes q='', which skips straight to the second, broader name/bio-matching
 // branch (plain .limit(60).get(), fully supported by the mock) - that second branch is what builds the
 // final response map, which is exactly the code this fix changed.
-const { readIndexSource, extractBetween, INDEX_JS_PATH } = require('./extractSource');
+const { readIndexSource, extractBetween, extractLine, INDEX_JS_PATH } = require('./extractSource');
 const { loadFreshModule, makeReq, makeRes } = require('./httpHarness');
 const { makeMockFirestore } = require('./mockFirestore');
 
 function extractSearchRouteSource() {
   const source = readIndexSource();
   return extractBetween(source, "app.get('/api/users/search'", '\n// Searches posts by their text', INDEX_JS_PATH);
+}
+// The route now builds each result's displayName through shownName() (security audit 2026-11-25: a
+// reserved name like "Salog Support" typed into fullName must never come back out of a search as that
+// person's name) - so the real shownName(), the real reserved-word list it checks against, and the
+// real clip() it trims with are extracted from the CURRENT index.js too, never re-typed here.
+function extractNameHelpersSource() {
+  const source = readIndexSource();
+  const clipSrc = extractLine(source, "const clip = (v, n) => String(v == null ? '' : v).trim().slice(0, n);", INDEX_JS_PATH);
+  const names = extractBetween(source, "const RESERVED_WORDS = ['admin',", '\nconst usernameCheckLimit = rateLimit(', INDEX_JS_PATH);
+  return [clipSrc, names];
 }
 
 const fail = (res, code, msg) => res.status(code).json({ error: msg, message: msg });
@@ -37,7 +47,7 @@ function buildUsersSearchRouteModule(seed) {
     userSearchLimit: (req, res, next) => next(),
     auth: (req, res, next) => next(),
   };
-  const mod = loadFreshModule([extractSearchRouteSource()], globals, []);
+  const mod = loadFreshModule([...extractNameHelpersSource(), extractSearchRouteSource()], globals, []);
   return { search: mod.routeFor('/api/users/search'), db };
 }
 
