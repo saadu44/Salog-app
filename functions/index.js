@@ -2874,7 +2874,7 @@ app.get('/api/users/search', userSearchLimit, auth, async (req, res) => {
     const users = [...out.entries()].map(([uid, v]) => ({
       id: uid,
       displayName: v.displayName || v.fullName || 'Salog Member',
-      username: v.username || 'member',
+      username: v.username || '',
       avatarUrl: v.avatarUrl || v.profilePicUrl || '',
       bio: v.bio || '',
       coverUrl: v.coverUrl || '',

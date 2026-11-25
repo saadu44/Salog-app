@@ -1008,10 +1008,7 @@ try {
                 val dispName = data["displayName"]?.toString()?.ifBlank { null }
                     ?: data["name"]?.toString()?.ifBlank { null }
                     ?: "Salog Member"
-                val uName = data["username"]?.toString()?.ifBlank { null }
-                    ?: data["userName"]?.toString()?.ifBlank { null }
-                    ?: data["handle"]?.toString()?.ifBlank { null }
-                    ?: "member"
+                val uName = resolveSyncedUsername(data)
                 val mail = (priv["email"] ?: if (isSelf) data["email"] else null)?.toString().orEmpty()
                 val avatar = data["avatarUrl"]?.toString()?.ifBlank { null }
                     ?: data["avatar"]?.toString()?.ifBlank { null }
@@ -1094,7 +1091,7 @@ try {
         }
 
         if (roomUser != null && roomUser.id == resolvedUid && resolvedUid.isNotBlank() &&
-            roomUser.username != "member" && roomUser.displayName != "Salog Member") {
+            roomUser.username.isNotBlank() && roomUser.displayName != "Salog Member") {
             return roomUser
         }
 
@@ -1109,9 +1106,10 @@ try {
             ?: prefs?.getString("authenticated_display_name", null)?.ifBlank { null }
             ?: roomUser?.displayName?.takeIf { it != "Salog Member" }
             ?: "Salog Member"
-        val username = prefs?.getString("authenticated_username", null)?.ifBlank { null }
-            ?: roomUser?.username?.takeIf { it != "member" }
-            ?: "member"
+        val username = resolveFallbackUsername(
+            prefs?.getString("authenticated_username", null),
+            roomUser?.username
+        )
         val email = authUser?.email
             ?: prefs?.getString("authenticated_email", null)
             ?: roomUser?.email.orEmpty()
@@ -3956,4 +3954,43 @@ try {
             FirebaseAuth.getInstance().addAuthStateListener(listener)
         } catch (_: Throwable) { }
     }
+}
+
+// --- Pure username-fallback helpers (security/correctness audit, 2026-11-25) ---
+// Extracted out of syncUserProfileFromFirestore()/getActiveUser() so they can actually be
+// unit-tested, the same way PageServiceTest covers PageService's resolveRole(): every call site in
+// this file that touches FirebaseFirestore.getInstance() is shadowed out in Robolectric tests (see
+// ShadowFirebaseFirestore's own doc comment, app/src/test/.../shadows), so only logic pulled out
+// like this is ever actually exercised by a real, executed test in this repo - everything still
+// inside syncUserProfileFromFirestore()/getActiveUser() themselves can only be verified by manual
+// code trace, never by a test that actually runs.
+//
+// Both return "" (never a word that could pass for a real handle, like "member") when nothing
+// usable was found. A username is only ever truly assigned by the server's claim transaction
+// (claimUsername() -> /api/username/claim); everywhere else in this app already treats "" as "no
+// username yet" (firestore.rules' create/update rules, DiscoverUsersSheet's own "@" + ifBlank{},
+// ProfileScreen's "viewing someone else" fallback). "member" never had that status - it was just a
+// word that happened to look like a real one, with nothing stopping it from later being offered as
+// a genuine, claimable candidate (see AuthViewModel.login()'s own "keep the existing username"
+// logic) or a person missing that it was never actually theirs. Found because it was being written
+// into Room/SharedPreferences as if it were a real claimed value, every single time the app
+// started, for any account whose first claim attempt had failed and was never retried.
+
+/** The username to cache for a profile whose Firestore users/{uid} document exists, given its raw
+ *  field map. Used by syncUserProfileFromFirestore(). */
+fun resolveSyncedUsername(data: Map<String, Any?>): String {
+    return data["username"]?.toString()?.ifBlank { null }
+        ?: data["userName"]?.toString()?.ifBlank { null }
+        ?: data["handle"]?.toString()?.ifBlank { null }
+        ?: ""
+}
+
+/** The username getActiveUser() falls back to when no definitely-fresh Room cache is available.
+ *  [roomUsername] is also excluded when it is the literal old "member" placeholder, so a device
+ *  that already has that word cached locally from before this fix stops showing it immediately,
+ *  rather than waiting for the next successful Firestore re-sync to clear it. */
+fun resolveFallbackUsername(prefsUsername: String?, roomUsername: String?): String {
+    return prefsUsername?.ifBlank { null }
+        ?: roomUsername?.takeIf { it.isNotBlank() && it != "member" }
+        ?: ""
 }
