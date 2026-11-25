@@ -28,7 +28,7 @@ You need Node.js 20 or newer and Java 21 or newer.
 cd rules-tests
 npm install
 cd ..
-git show 8c96db3d3c782976bab93804371264e707484455:firestore.rules > /tmp/firestore.rules.before
+git show 07eda1f92ed1274ced1e54b848cb74029f3106b5:firestore.rules > /tmp/firestore.rules.before
 OLD_RULES_FILE=/tmp/firestore.rules.before ./rules-tests/node_modules/.bin/firebase emulators:exec --only firestore --project demo-salog "npm --prefix rules-tests test"
 ```
 

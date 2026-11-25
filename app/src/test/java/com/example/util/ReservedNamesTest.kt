@@ -13,10 +13,12 @@ import org.junit.Test
  * by its Unicode number on purpose: typed as the letter itself it could not be told apart, on
  * screen, from the plain letter it imitates.
  *
- * Two things changed with the security audit of 2026-11-25, both tested here:
+ * Three things changed with the security audit of 2026-11-25, all tested here:
  *  - a look-alike letter from another alphabet no longer hides a reserved word;
  *  - a name is read word by word, so real names that only contain a reserved word ACROSS two
- *    ordinary words ("Muhammad Minjibir", "Isa Logistics") are no longer refused.
+ *    ordinary words ("Muhammad Minjibir", "Isa Logistics") are no longer refused;
+ *  - words standing next to each other are also read joined together, so a reserved word typed as
+ *    separate words is still refused wherever it stands in the name ("Sa Log Help", "ad_min_ng").
  */
 class ReservedNamesTest {
 
@@ -39,6 +41,23 @@ class ReservedNamesTest {
     @Test
     fun `a reserved word split in two is refused when it is the whole name`() {
         for (name in listOf("Ad min", "Sup-port", "Sa log", "ad.min", "Sa1log", "Sal-og")) refused(name)
+    }
+
+    @Test
+    fun `a reserved word split into words next to each other is refused wherever it stands in the name`() {
+        for (name in listOf(
+            "Sa Log Help", "Sa log Nigeria", "Sal og team", "Kano Sup Port", "Ad min Kano", "Real Ad-Min Here",
+            "S A Log Deals", "Of fi cial Store"
+        )) refused(name)
+    }
+
+    @Test
+    fun `words that only overlap a reserved word are not joined into one`() {
+        // The reserved word has to begin where one word begins and end where another ends.
+        for (name in listOf(
+            "Sa Logan Ibrahim", "Sa Logistics Ltd", "Ad Minna Stores", "Isa Log Cabins", "Lisa Log Homes",
+            "Bill Ingram Motors", "A D Minjibir", "Musa Sup Porter"
+        )) accepted(name)
     }
 
     @Test
@@ -113,8 +132,11 @@ class ReservedNamesTest {
 
     @Test
     fun `usernames go through the same check`() {
-        for (u in listOf("isa_logistics", "muhammad.minjibir", "amina_y", "helpful", "musa.logo")) accepted(u)
-        for (u in listOf("salog_fan", "the_real_admin", "ad.min", "sa_log", "s_a_l_o_g", "support", "help", "x_official_x")) refused(u)
+        for (u in listOf("isa_logistics", "muhammad.minjibir", "amina_y", "helpful", "musa.logo", "sa_logan_ng", "bill_ingram", "ad_minna")) accepted(u)
+        for (u in listOf(
+            "salog_fan", "the_real_admin", "ad.min", "sa_log", "s_a_l_o_g", "support", "help", "x_official_x",
+            "sa_log_ng", "sa.log.help", "ad_min_ng", "sup.port.ng"
+        )) refused(u)
     }
 
     @Test

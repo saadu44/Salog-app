@@ -17,10 +17,13 @@ import java.text.Normalizer
  *    letter that looks exactly like an a) was enough to get any word through.
  *  - WORD BY WORD. Anything that is not a letter separates two words (an apostrophe or accent does
  *    not: "Sa'ad" is one word). A name is reserved when one of its words CONTAINS a reserved word,
- *    or when all its letters together ARE one ("Ad min", "Sup-port", "help"). Before, the name was
- *    judged as one long run of letters with every separator removed - which also "found" a reserved
- *    word across two ordinary words, and refused real names: "Muhammad Minjibir" (..ad min..),
- *    "Isa Logistics" (..sa log..), "Sa'ad Minna".
+ *    when two or more words standing next to each other, joined, ARE one ("Ad min", "Sup-port",
+ *    "Sa Log Help", "ad_min_ng"), or when all its letters together are one of the short words
+ *    ("help"). Before, the name was judged as one long run of letters with every separator removed -
+ *    which also "found" a reserved word across two ordinary words, and refused real names:
+ *    "Muhammad Minjibir" (..ad min..), "Isa Logistics" (..sa log..), "Sa'ad Minna". The joined-words
+ *    rule counts WHOLE words only, so those stay accepted: "Sa" + "Log" is "salog", "Isa" +
+ *    "Logistics" is not.
  *  - three or more single letters in a row are read as one word, so "S a l o g" and "A.D.M.I.N" are
  *    still seen for what they spell while the initials in "A. D. Minjibir" stay initials.
  *
@@ -33,6 +36,9 @@ object ReservedNames {
         "system", "security", "billing", "payments", "staff"
     )
     private val RESERVED_EXACT = setOf("help", "mod", "root", "team", "null", "undefined")
+
+    // The longest reserved word: no run of joined words longer than this can be one.
+    private val RESERVED_MAX_LEN = RESERVED_WORDS.maxOf { it.length }
 
     // Letters that are not a-z but look like one on a phone screen. The same table, entry for
     // entry, as LOOKALIKE in functions/index.js - a test on the server side compares the two files
@@ -104,9 +110,28 @@ object ReservedNames {
         return out
     }
 
+    /**
+     * Every run of two or more words standing next to each other in [w], joined together, as long as
+     * the result is no longer than [maxLen] letters. Same as joinedRuns() in functions/index.js.
+     */
+    private fun joinedRuns(w: List<String>, maxLen: Int): List<String> {
+        val out = ArrayList<String>()
+        for (i in w.indices) {
+            val joined = StringBuilder(w[i])
+            for (j in i + 1 until w.size) {
+                joined.append(w[j])
+                if (joined.length > maxLen) break
+                out.add(joined.toString())
+            }
+        }
+        return out
+    }
+
     fun hasReservedWord(s: String?): Boolean {
         val w = words(s)
         val all = w.joinToString("")
-        return all in RESERVED_EXACT || all in RESERVED_WORDS || w.any { word -> RESERVED_WORDS.any { word.contains(it) } }
+        return all in RESERVED_EXACT || all in RESERVED_WORDS ||
+            w.any { word -> RESERVED_WORDS.any { word.contains(it) } } ||
+            joinedRuns(w, RESERVED_MAX_LEN).any { it in RESERVED_WORDS }
     }
 }

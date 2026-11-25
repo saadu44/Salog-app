@@ -2106,17 +2106,40 @@ const foldedWords = (s) => {
   return words;
 };
 // A name is reserved when one of its words CONTAINS a reserved word ("SalogSupport", "the_real_admin"),
-// or when all of its letters together ARE one ("Sup port", "Ad-min", "help").
+// when two or more of its words that stand next to each other, joined, ARE one ("Sa Log Help",
+// "ad_min_ng", "Kano Sup Port"), or when all of its letters together are one of the short words
+// ("help", "M. O. D.").
 // It used to be judged with every separator stripped out first - one long run of letters - so a
 // reserved word was also "found" across two perfectly ordinary words: "Muhammad Minjibir" (..ad
 // min..), "Isa Logistics" (..sa log..), "Sa'ad Minna". Real people with those names were refused at
 // sign-up, and - once the server started checking the names it shows (shownName below) - would
 // have been shown by their @username instead of their name. Reading the name word by word keeps
 // every real impersonation spelling refused without refusing them. Security audit 2026-11-25.
+// The joined-words rule only counts WHOLE words: "Sa" + "Log" is "salog", but "Isa" + "Logistics" is
+// not, and neither is "A." + "D." + "Minjibir" - the reserved word has to begin where one word
+// begins and end where another ends. (For a name typed in plain a-z, anything this rule refuses the
+// old stripped check refused too - so it cannot turn away a plain name that was accepted before.)
+const RESERVED_MAX_LEN = Math.max(...RESERVED_WORDS.map((w) => w.length));
+// Every run of two or more words standing next to each other in [words], joined together - as long
+// as the result is no longer than [maxLen] letters (a longer one cannot be a reserved word).
+const joinedRuns = (words, maxLen) => {
+  const out = [];
+  for (let i = 0; i < words.length; i++) {
+    let joined = words[i];
+    for (let j = i + 1; j < words.length; j++) {
+      joined += words[j];
+      if (joined.length > maxLen) break;
+      out.push(joined);
+    }
+  }
+  return out;
+};
 const hasReservedWord = (s) => {
   const words = foldedWords(s);
   const all = words.join('');
-  return RESERVED_EXACT.has(all) || RESERVED_WORDS.includes(all) || words.some((t) => RESERVED_WORDS.some((w) => t.includes(w)));
+  return RESERVED_EXACT.has(all) || RESERVED_WORDS.includes(all)
+    || words.some((t) => RESERVED_WORDS.some((w) => t.includes(w)))
+    || joinedRuns(words, RESERVED_MAX_LEN).some((r) => RESERVED_WORDS.includes(r));
 };
 const cleanUsername = (u) => String(u || '').trim().replace(/^@/, '').toLowerCase();
 const usernameOk = (u) => /^[a-z0-9_.]{3,20}$/.test(u) && !hasReservedWord(u) && !/^[._]|[._]$/.test(u);
@@ -6955,7 +6978,8 @@ const pageTeamRef = (pageId) => db.doc(`pages/${pageId}`).collection('team').doc
 // A record of who changed what on a page (written by the server only). The owner and admins can read it.
 const pageAudit = (pageId, actorId, action, detail) => db.collection('page_audit').add({ pageId, actorId, action, detail: clip(detail, 300), at: nowMs() }).catch(() => {});
 // A Page's name is shown wherever the Page acts - as the author of a comment, in a push, in search.
-// None of its words may contain "salog", read through look-alike letters and spelt-out letters the
+// None of its words may contain "salog" - nor may words next to each other spell it ("Sa Log
+// Official", "Sa-Log Support") - read through look-alike letters and spelt-out letters the
 // same way a person's name is (a plain /salog/i test was all there was: "Sаlog Support" with a
 // Cyrillic а, or "S.a.l.o.g", went straight through), and it may not be NOTHING BUT one reserved
 // word ("Support", "Admin", "Official"...). Deliberately not the whole person-name rule: a real
@@ -6964,7 +6988,8 @@ const pageAudit = (pageId, actorId, action, detail) => db.collection('page_audit
 const pageNameReserved = (name) => {
   const words = foldedWords(name);
   const all = words.join('');
-  return words.some((t) => t.includes('salog')) || RESERVED_EXACT.has(all) || RESERVED_WORDS.includes(all);
+  return words.some((t) => t.includes('salog')) || joinedRuns(words, 5).includes('salog')
+    || RESERVED_EXACT.has(all) || RESERVED_WORDS.includes(all);
 };
 const nameOkForPage = (name, isAdminUser) => isAdminUser || !pageNameReserved(name);
 // A page's photo must be a file the acting person uploaded to OUR storage, in their own folder -

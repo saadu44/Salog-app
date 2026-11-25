@@ -7,7 +7,9 @@
 // the proof that it is closed.
 //
 // The old file is not kept in the repository as a second copy - the CI job writes it out of git
-// history (commit 8c96db3, the last one before these fixes) and passes its path in OLD_RULES_FILE.
+// history and passes its path in OLD_RULES_FILE. The commit it is read from is 07eda1f: main as it
+// stood when these fixes were written, which is the rules file that was live at the time. (A commit
+// on main itself, so it stays reachable however later pull requests are merged.)
 // Without it the "before" half is skipped, loudly, and only the "after" half runs.
 const { describe, it, before, after, beforeEach } = require('node:test');
 const { assertSucceeds, assertFails } = require('@firebase/rules-unit-testing');
@@ -174,10 +176,10 @@ function runHalf(label, projectId, rulesPath, pick) {
 }
 
 if (h.OLD_RULES_PATH && fs.existsSync(h.OLD_RULES_PATH)) {
-  runHalf('BEFORE - the rules as they were (commit 8c96db3)', 'demo-salog-before', h.OLD_RULES_PATH, (c) => c.was);
+  runHalf('BEFORE - the rules as they were (main at commit 07eda1f)', 'demo-salog-before', h.OLD_RULES_PATH, (c) => c.was);
 } else {
   describe('BEFORE - the rules as they were', () => {
-    it('SKIPPED: OLD_RULES_FILE is not set, so the old rules file is not available here', { skip: 'set OLD_RULES_FILE to a copy of firestore.rules from commit 8c96db3 to run this half' }, () => {});
+    it('SKIPPED: OLD_RULES_FILE is not set, so the old rules file is not available here', { skip: 'set OLD_RULES_FILE to a copy of firestore.rules from commit 07eda1f to run this half' }, () => {});
   });
 }
 runHalf('AFTER - the rules as they are now', 'demo-salog-after', h.CURRENT_RULES_PATH, (c) => c.now);

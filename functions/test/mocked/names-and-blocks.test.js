@@ -134,12 +134,27 @@ describe('hasReservedWord() - a name is read word by word', () => {
     ['spelt out letter by letter', 'S a l o g'], ['spelt out letter by letter', 'S.a.l.o.g'], ['spelt out letter by letter', 'A.D.M.I.N'], ['spelt out letter by letter', 's_u_p_p_o_r_t team'],
     ['split in two, and nothing else in the name', 'Ad min'], ['split in two, and nothing else in the name', 'Sup-port'], ['split in two, and nothing else in the name', 'Sa log'], ['split in two, and nothing else in the name', 'ad.min'],
     ['split, next to a second reserved word', 'Sal og Support'],
+    // Split in two with OTHER words around it. Reading word by word alone let these through (only a
+    // split that was the whole name was caught) - words standing next to each other are now also
+    // read joined together, so the old stripped check's reach here is kept.
+    ['split in two, with other words around it', 'Sa Log Help'], ['split in two, with other words around it', 'Sa log Nigeria'], ['split in two, with other words around it', 'Sal og team'],
+    ['split in two, with other words around it', 'Kano Sup Port'], ['split in two, with other words around it', 'Ad min Kano'], ['split in two, with other words around it', 'Real Ad-Min Here'],
+    ['split in three', 'S A Log Deals'], ['split in three', 'Of fi cial Store'],
     ['with an apostrophe or accent put inside it', 'Ad\'min'], ['with an apostrophe or accent put inside it', 'Sal\u00F3g'],
     ['on its own line', 'Good name\nAdmin'],
     ['a short word that is the whole name', 'help'], ['a short word that is the whole name', ' Help! '], ['a short word that is the whole name', 'M. O. D.'], ['a short word that is the whole name', 't-e-a-m'],
   ]) {
     it(`RW-5: every impersonation spelling is still refused - ${what}: ${JSON.stringify(name)}`, () => {
       assert.strictEqual(hasReservedWord(name), true);
+    });
+  }
+
+  // The joined-words rule counts WHOLE words only: the reserved word has to start where one word
+  // starts and end where another ends. These all have a reserved word lying ACROSS their words
+  // without being made of them.
+  for (const real of ['Sa Logan Ibrahim', 'Sa Logistics Ltd', 'Ad Minna Stores', 'Isa Log Cabins', 'Lisa Log Homes', 'Bill Ingram Motors', 'A D Minjibir', 'Musa Sup Porter']) {
+    it(`RW-4b: words that only overlap a reserved word are not joined into one - ${JSON.stringify(real)} is accepted`, () => {
+      assert.strictEqual(hasReservedWord(real), false);
     });
   }
 
@@ -151,8 +166,8 @@ describe('hasReservedWord() - a name is read word by word', () => {
       extractBetween(s, "const RESERVED_WORDS = ['admin',", '\nconst usernameCheckLimit = rateLimit(', INDEX_JS_PATH),
       'return { usernameOk };',
     ].join('\n'))();
-    for (const ok of ['isa_logistics', 'muhammad.minjibir', 'amina_y', 'helpful', 'musa.logo']) assert.strictEqual(usernameOk(ok), true, ok);
-    for (const bad of ['salog_fan', 'the_real_admin', 'ad.min', 'sa_log', 's_a_l_o_g', 'support', 'help', 'x_official_x']) assert.strictEqual(usernameOk(bad), false, bad);
+    for (const ok of ['isa_logistics', 'muhammad.minjibir', 'amina_y', 'helpful', 'musa.logo', 'sa_logan_ng', 'bill_ingram', 'ad_minna']) assert.strictEqual(usernameOk(ok), true, ok);
+    for (const bad of ['salog_fan', 'the_real_admin', 'ad.min', 'sa_log', 's_a_l_o_g', 'support', 'help', 'x_official_x', 'sa_log_ng', 'sa.log.help', 'ad_min_ng', 'sup.port.ng']) assert.strictEqual(usernameOk(bad), false, bad);
   });
 });
 
@@ -220,13 +235,20 @@ describe('pageNameReserved() / nameOkForPage() - what a Page may be called', () 
     });
   }
 
+  for (const bad of ['Sa Log Official', 'Sa-Log Support', 'Sa log Store', 'S A Log Deals', 'The Sal Og Shop']) {
+    it(`PN-1b: "salog" typed as words next to each other is refused too - ${JSON.stringify(bad)}`, () => {
+      assert.strictEqual(pageNameReserved(bad), true);
+      assert.strictEqual(nameOkForPage(bad, false), false);
+    });
+  }
+
   for (const bad of ['Support', 'ADMIN', ' Official ', 'Staff', 'Help', 'Team', 'Moderator', 'Billing', 'S-u-p-p-o-r-t', 'Supp\u043Ert']) {
     it(`PN-2: a name that is nothing but one reserved word is refused - ${JSON.stringify(bad)}`, () => {
       assert.strictEqual(pageNameReserved(bad), true);
     });
   }
 
-  for (const fine of ['Kano Security Services', 'Zenith Payments', 'Arewa Systems Ltd', 'Official Ankara Store', 'Musa Staffing Agency', 'Helping Hands Foundation', 'Team Spirit Sports', 'Amina Fashion', 'Isa Logistics', 'S.A. Logistics', 'Kano Badminton Club']) {
+  for (const fine of ['Kano Security Services', 'Zenith Payments', 'Arewa Systems Ltd', 'Official Ankara Store', 'Musa Staffing Agency', 'Helping Hands Foundation', 'Team Spirit Sports', 'Amina Fashion', 'Isa Logistics', 'S.A. Logistics', 'Kano Badminton Club', 'Sa Logistics Ltd', 'Musa Logan Stores', 'Isa Log Cabins', 'Sup Port Harcourt Traders']) {
     it(`PN-3: a real business name is not refused for containing such a word - ${JSON.stringify(fine)}`, () => {
       assert.strictEqual(pageNameReserved(fine), false);
       assert.strictEqual(nameOkForPage(fine, false), true);

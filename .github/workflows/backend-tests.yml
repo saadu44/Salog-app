@@ -48,7 +48,9 @@ jobs:
       - uses: actions/checkout@v4
         with:
           # Full history: the "before" half of rules-tests/test/before-after.test.js runs the rules
-          # as they were before the 2026-11-25 fixes, read out of git history just below.
+          # as they were before the 2026-11-25 fixes, read out of git history just below. The commit
+          # named there (07eda1f) is one that is on main itself, so it stays reachable however a
+          # later pull request is merged and whichever branches are deleted afterwards.
           fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
@@ -61,7 +63,7 @@ jobs:
         working-directory: rules-tests
         run: npm install --no-audit --no-fund
       - name: Write out the rules as they were before the 2026-11-25 fixes
-        run: git show 8c96db3d3c782976bab93804371264e707484455:firestore.rules > "$RUNNER_TEMP/firestore.rules.before"
+        run: git show 07eda1f92ed1274ced1e54b848cb74029f3106b5:firestore.rules > "$RUNNER_TEMP/firestore.rules.before"
       - name: Run firestore.rules against the Firestore emulator
         env:
           OLD_RULES_FILE: ${{ runner.temp }}/firestore.rules.before
