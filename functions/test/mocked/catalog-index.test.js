@@ -391,7 +391,7 @@ describe('Catalog index: a cursor belongs to the request it came from', () => {
     const without = Object.assign({}, o); delete without.f;
     assert.deepStrictEqual(c.browse({ now: NOW, cursor: encodeCursor(without) }), bad);
     assert.ok(!c.browse({ now: NOW, cursor: encodeCursor(Object.assign({}, o, { pad: 'x'.repeat(600) })) }).error, 'a little longer is still read');
-    assert.deepStrictEqual(c.browse({ now: NOW, cursor: encodeCursor(Object.assign({}, o, { pad: 'x'.repeat(1500) })) }), bad);
+    assert.deepStrictEqual(c.browse({ now: NOW, cursor: encodeCursor(Object.assign({}, o, { pad: 'x'.repeat(3000) })) }), bad);
     assert.ok(next.length < 250, 'ours are short: ' + next.length);
   });
   it('CURSOR-5: changing a cursor by hand shows nobody anything they would not be shown: who may not sell is left out of every page', () => {
@@ -403,13 +403,16 @@ describe('Catalog index: a cursor belongs to the request it came from', () => {
     assert.strictEqual(all.length, 40);
     assert.ok(all.every((id) => c.get(id).sellerId === 'ada'));
   });
-  it('CURSOR-6: the longest cursor this index can make - ten long category names, ten long shop ids, a long seed, a listing id as long as an id may be - is still one it accepts', () => {
+  it('CURSOR-6: the longest cursor this index can make - ten long category names, ten long shop ids, twelve long words, six prices, a long state, eight long "bought together" ids, a long seed, a listing id as long as an id may be - is still one it accepts', () => {
     const longId = (n) => 'L'.repeat(196) + String(n).padStart(4, '0'), list = [];
     for (let i = 0; i < 40; i++) list.push(listing({ id: longId(i), sellerId: 's' + i }));
-    const c = catalogOf(list), cats = {}, sellers = {};
-    for (let i = 0; i < 12; i++) { cats['c'.repeat(38) + String(i).padStart(2, '0')] = 80; sellers['s'.repeat(38) + String(i).padStart(2, '0')] = 100; }
-    const first = c.browse({ now: NOW, seed: 'z'.repeat(40), interests: { cats, sellers }, limit: 10 });
-    assert.ok(first.next.length > 1500 && first.next.length <= 2000, 'its length: ' + first.next.length);
+    const c = catalogOf(list), cats = {}, sellers = {}, words = {}, prices = {}, co = {};
+    for (let i = 0; i < 12; i++) {
+      const n = String(i).padStart(2, '0');
+      cats['c'.repeat(38) + n] = 80; sellers['s'.repeat(38) + n] = 100; words['w'.repeat(38) + n] = 60; prices['p'.repeat(38) + n] = { m: 8.999, w: 5 }; co['k'.repeat(78) + n] = 50;
+    }
+    const first = c.browse({ now: NOW, seed: 'z'.repeat(40), interests: { cats, sellers, words, prices, co, state: 'x'.repeat(40) }, limit: 10 });
+    assert.ok(first.next.length > 3000 && first.next.length <= 4000, 'its length: ' + first.next.length);
     assert.strictEqual(walk((cursor) => c.browse({ now: NOW, cursor: cursor || first.next, limit: 10 })).ids.length, 30);
   });
 });

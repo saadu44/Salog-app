@@ -14,6 +14,7 @@ const { readIndexSource, extractLine, extractBetween, INDEX_JS_PATH } = require(
 const { loadFreshModule } = require('./httpHarness');
 const { buildCatalogModule } = require('./catalogModule');
 const { makeCatalog, keepFilled } = require('../../catalog');
+const { extractInterestSource, interestGlobals } = require('./interestModule');
 
 const WAIT_IN_SERVER = 'const MARKET_WAIT_MS = 8000;';
 function extractMarketSource() {
@@ -30,8 +31,12 @@ function extractMarketSource() {
     extractLine(s, 'const pageRole = (pg, team, uid) =>', INDEX_JS_PATH),
     extractLine(s, 'const pageTeamRef = (pageId) =>', INDEX_JS_PATH),
     extractBetween(s, 'async function blockedAuthorsAgainst(uid, authorIds) {', '\n\n// ---------------------------------------------------------------\n// Negotiated prices', INDEX_JS_PATH),
+    // the REAL interest profile: what the order is built from, "bought together", productFacts
+    ...extractInterestSource(),
     block.replace(WAIT_IN_SERVER, 'const MARKET_WAIT_MS = 300;'),
     extractBetween(s, '// How the marketplace index is doing (see MARKETPLACE CATALOG)', "\n// The admin's list of listings: the NEWEST first", INDEX_JS_PATH),
+    // a listing's "similar" (the index's answer; its older fallback, feedCandidates, is not reached here)
+    extractBetween(s, "app.get('/api/products/:id/similar'", '\n\n// ---------------------------------------------------------------\n// MARKETPLACE CATALOG', INDEX_JS_PATH),
   ];
 }
 
@@ -43,12 +48,12 @@ function buildMarketModule(db) {
   const real = buildCatalogModule(db);   // the real per-record look-ups, on the same database
   const metrics = [];
   const mod = loadFreshModule(extractMarketSource(), {
-    db, FieldValue, makeCatalog, keepFilled,
+    ...interestGlobals, db, FieldValue, makeCatalog, keepFilled,
     productThumb: (p) => (p && p.photo) || '',
     sellersNotSelling: real.sellersNotSelling, pagesNotSelling: real.pagesNotSelling,
     countMetric: (m) => metrics.push(m),
     feedLimit: pass, auth: pass, adminReadLimit: pass, adminAuth: pass,
-  }, ['marketFeed', 'marketIndex', 'marketStandingChanged', 'CATALOG_MOST', 'CATALOG_FILLS_PER_DAY']);
+  }, ['marketFeed', 'marketIndex', 'marketStandingChanged', 'CATALOG_MOST', 'CATALOG_FILLS_PER_DAY', 'applySignals', 'noteBoughtTogether']);
   return Object.assign(mod, {
     metrics,
     browse: mod.routeFor('/api/market/browse'),
@@ -56,6 +61,7 @@ function buildMarketModule(db) {
     categories: mod.routeFor('/api/market/categories'),
     seller: mod.routeFor('/api/market/seller/:id'),
     listing: mod.routeFor('/api/market/listing/:id'),
+    similar: mod.routeFor('/api/products/:id/similar'),
     page: mod.routeFor('/api/market/page/:id'),
     mine: mod.routeFor('/api/market/mine'),
     adminMarket: mod.routeFor('/api/admin/market'),

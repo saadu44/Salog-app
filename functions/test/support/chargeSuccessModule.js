@@ -53,7 +53,8 @@ function buildChargeSuccessModule(db, paystackImpl, settings) {
     FieldValue: { increment: (n) => ({ __increment: n }) },
     notifyUser: (uid, payload) => { notifications.push({ uid, payload }); },
     // A blue-tick payment and the feed's interest signals are other subjects entirely.
-    onVerificationPaid: async () => {}, applySignals: async () => {},
+    onVerificationPaid: async () => {}, applySignals: async () => [],
+    productFacts: () => null, noteBoughtTogether: async () => {},
   };
   const mod = loadFreshModule(extractChargeSuccessSource(), globals, [
     'onChargeSuccess', 'reconcileCheckouts', 'settleCheckoutRefund', 'askForRefund', 'workCheckoutRefund',

@@ -66,7 +66,9 @@ function encodeCursor(o) { return Buffer.from(JSON.stringify(o)).toString('base6
 // one for this request (`belongs`, when given, must be the mark it was made with).
 function decodeCursor(text, kind, belongs) {
   if (text == null || text === '') return null;
-  if (typeof text !== 'string' || text.length > 2000) return false;
+  // (4000: the longest one browse can make, with every part of a person's interests at its fullest -
+  // CURSOR-6 - is about 3,500; it travels in a POST body, never in an address)
+  if (typeof text !== 'string' || text.length > 4000) return false;
   try {
     const o = JSON.parse(Buffer.from(text, 'base64url').toString('utf8'));
     if (!o || typeof o !== 'object' || o.k !== kind || typeof o.id !== 'string' || !Number.isFinite(o.s)) return false;
@@ -130,11 +132,78 @@ function heaviest(weights, cap, most) {
   }
   return [...by].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).slice(0, most);
 }
-const snapshotOf = (interests) => ({ c: heaviest(interests && interests.cats, CAT_CAP, CATS_MOST), s: heaviest(interests && interests.sellers, SHOP_CAP, SHOPS_MOST) });
+// Beyond categories and shops (26 November 2026), what makes the order feel like it knows the person:
+//   w   the words of what they look at, save, buy and search for ("samsung", "sneakers", "ankara")
+//   p   the price they look at in a category: log10(naira) x 100 of their usual price there
+//   st  the state they have things delivered to (their last purchase), '' if not known
+//   co  listings bought together with what they looked at or bought lately (other buyers' purchases)
+// Each is optional in a cursor, so a cursor made before these existed still works.
+const WORDS_MOST = 12, WORD_CAP = 60, PRICES_MOST = 6, CO_MOST = 8, CO_CAP = 50;
+function pricesOf(prices) {
+  const out = [];
+  for (const k of Object.keys(prices && typeof prices === 'object' && !Array.isArray(prices) ? prices : {})) {
+    const r = prices[k], m = r && num(r.m, NaN), w = r && num(r.w, 0);
+    if (key(k) && Number.isFinite(m) && m >= 0 && m <= 9 && w > 0) out.push([key(k), Math.round(m * 100), w]);
+  }
+  return out.sort((a, b) => b[2] - a[2] || (a[0] < b[0] ? -1 : 1)).slice(0, PRICES_MOST).map((x) => [x[0], x[1]]);
+}
+function coOf(co) {
+  const out = [];
+  for (const k of Object.keys(co && typeof co === 'object' && !Array.isArray(co) ? co : {})) {
+    const w = Math.min(CO_CAP, Math.round(num(co[k])));
+    if (okId(k) && k.length <= 80 && w >= 1) out.push([k, w]);
+  }
+  return out.sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).slice(0, CO_MOST);
+}
+const snapshotOf = (interests) => {
+  const i = interests || {};
+  const o = { c: heaviest(i.cats, CAT_CAP, CATS_MOST), s: heaviest(i.sellers, SHOP_CAP, SHOPS_MOST) };
+  const w = heaviest(i.words, WORD_CAP, WORDS_MOST), p = pricesOf(i.prices), co = coOf(i.co), st = key(i.state);
+  if (w.length) o.w = w;
+  if (p.length) o.p = p;
+  if (st) o.st = st;
+  if (co.length) o.co = co;
+  return o;
+};
 // ...as it comes back in a cursor: exactly that shape, or it is not a cursor of ours
 const weightsOk = (list, cap, most) => Array.isArray(list) && list.length <= most
   && list.every((x) => Array.isArray(x) && x.length === 2 && typeof x[0] === 'string' && x[0] !== '' && x[0].length <= 40 && Number.isInteger(x[1]) && x[1] >= 1 && x[1] <= cap);
-const snapshotOk = (i) => !!i && typeof i === 'object' && weightsOk(i.c, CAT_CAP, CATS_MOST) && weightsOk(i.s, SHOP_CAP, SHOPS_MOST);
+const pricesOk = (list) => Array.isArray(list) && list.length <= PRICES_MOST
+  && list.every((x) => Array.isArray(x) && x.length === 2 && typeof x[0] === 'string' && x[0] !== '' && x[0].length <= 40 && Number.isInteger(x[1]) && x[1] >= 0 && x[1] <= 900);
+const coOk = (list) => Array.isArray(list) && list.length <= CO_MOST
+  && list.every((x) => Array.isArray(x) && x.length === 2 && okId(x[0]) && x[0].length <= 80 && Number.isInteger(x[1]) && x[1] >= 1 && x[1] <= CO_CAP);
+const snapshotOk = (i) => !!i && typeof i === 'object' && weightsOk(i.c, CAT_CAP, CATS_MOST) && weightsOk(i.s, SHOP_CAP, SHOPS_MOST)
+  && (i.w === undefined || weightsOk(i.w, WORD_CAP, WORDS_MOST)) && (i.p === undefined || pricesOk(i.p))
+  && (i.st === undefined || (typeof i.st === 'string' && i.st !== '' && i.st.length <= 40)) && (i.co === undefined || coOk(i.co));
+
+// The words of a listing's title that say what a person is after - for their interests: no short
+// words, no bare numbers, none of the words every second listing has.
+const PLAIN_WORDS = new Set(['and', 'the', 'for', 'with', 'new', 'brand', 'original', 'quality', 'best', 'set', 'pcs', 'piece', 'pieces', 'pack', 'size', 'sizes',
+  'color', 'colour', 'colors', 'available', 'sale', 'free', 'delivery', 'good', 'nice', 'very', 'all', 'from', 'men', 'women', 'unisex', 'high', 'top', 'cheap']);
+// How much a listing matches what a person is after, beyond its category and shop (see `like` above):
+//   words   +0.4 for each point of weight its title's words carry with them, at most +24 - a few words
+//           they keep looking at count about as much as the category they look at most
+//   price   up to +8 when it costs about what they usually look at in its category (within ~1.6x
+//           gets most of it; 3x and more, almost nothing) - someone who looks at N15,000 phones is not
+//           shown N900,000 ones first, nor N3,000 cases
+//   state   +4 when its seller delivers to their state by name, -15 when it is not delivered there at all
+//   co      + what other buyers bought together with what they looked at or bought, at most +20
+// Returns 0 for a person nothing is known of, so their order is the plain one.
+function tasteOf(like) {
+  const ws = new Map(like.w || []), ps = new Map(like.p || []), st = like.st || '', co = new Map(like.co || []);
+  if (!ws.size && !ps.size && !st && !co.size) return () => 0;
+  return (e) => {
+    const it = e.item;
+    let t = 0;
+    if (ws.size) { let x = 0; for (const w of new Set(e.titleWords)) x += ws.get(w) || 0; t += Math.min(x * 0.4, 24); }
+    const pc = ps.get(e.cat);
+    if (pc !== undefined && it.priceNgn > 0) { const d = Math.log10(it.priceNgn) - pc / 100; t += 8 * Math.exp(-(d * d) / 0.08); }
+    if (st) { if (it.deliversTo.includes(st)) t += 4; else if (!it.deliversEverywhere) t -= 15; }
+    if (co.size) t += Math.min(co.get(it.id) || 0, 20);
+    return t;
+  };
+}
+const interestWords = (text, most = 6) => [...new Set(words(text, 30).filter((w) => w.length >= 3 && !/^\d+$/.test(w) && !PLAIN_WORDS.has(w)))].slice(0, most);
 
 // A listing's delivery zones ({"Kano":1500,"*":4000}; '' = one fee everywhere) -> where it goes.
 function zonesOf(raw) {
@@ -313,7 +382,8 @@ function makeCatalog({ thumbOf = () => '' } = {}) {
   // held (see below) - so whatever the size of the marketplace, and of any one shop in it, no more
   // than the page being filled and those ten are held at any moment.
   //   sort      'best' (the above, the default) | 'newest' | 'price_asc' | 'price_desc' | 'rating'
-  function browse({ now, seed = '', interests = {}, filter = {}, sort = 'best', blocked, viewer = '', cursor = null, limit } = {}) {
+  //   hidden    listings this person said "not for me" about: in none of their lists
+  function browse({ now, seed = '', interests = {}, filter = {}, sort = 'best', blocked, hidden, viewer = '', cursor = null, limit } = {}) {
     const w = filterOf(filter), order = SORTS.includes(sort) ? sort : 'best';
     const f = mark('b|' + filterMark(w) + '|' + order + '|' + viewer);
     const c = decodeCursor(cursor, 'b', f);
@@ -322,10 +392,12 @@ function makeCatalog({ thumbOf = () => '' } = {}) {
     // from the cursor once there is one: the moment, the seed and the interests the first page was ordered by
     const at = c ? c.t : now, sd = c ? c.seed : String(seed).slice(0, 40), like = c ? c.i : snapshotOf(interests);
     const cats = new Map(like.c), shops = new Map(like.s);
+    const taste = tasteOf(like);
+    const shut = (e) => !open(e, blocked) || (hidden && hidden.has(e.item.id));
     const pg = pager(c, limit); let scanned = 0, mostHeld = 0;
     if (order !== 'best') {
       // a plain order the person chose: no spacing of shops, no interests
-      for (const e of byId.values()) { scanned++; if (open(e, blocked) && wanted(e, w)) pg.offer({ id: e.item.id, s: sortScore(e.item, order), item: e.item }); }
+      for (const e of byId.values()) { scanned++; if (!shut(e) && wanted(e, w)) pg.offer({ id: e.item.id, s: sortScore(e.item, order), item: e.item }); }
       lastWork = { scanned, mostHeld: pg.held };
       return pg.page({ k: 'b', f, t: at, seed: sd, i: like }, shownItem);
     }
@@ -343,9 +415,9 @@ function makeCatalog({ thumbOf = () => '' } = {}) {
       const top = [];
       for (const id of ids) {
         const e = byId.get(id); scanned++;
-        if (!open(e, blocked) || !wanted(e, w)) continue;
+        if (shut(e) || !wanted(e, w)) continue;
         const it = e.item;
-        let row = { id, s: (cats.get(e.cat) || 0) + forShop + quality(it) + recency(it, at) + hash01(sd + '|' + id) * 6 + (it.stock > 0 ? 0 : SOLD_OUT), item: it };
+        let row = { id, s: (cats.get(e.cat) || 0) + forShop + taste(e) + quality(it) + recency(it, at) + hash01(sd + '|' + id) * 6 + (it.stock > 0 ? 0 : SOLD_OUT), item: it };
         if (top.length + pg.held + 1 > mostHeld) mostHeld = top.length + pg.held + 1;   // + 1: the one in hand
         if (top.length < SHOP_STEPS || inOrder(row, top[SHOP_STEPS - 1]) < 0) {
           let lo = 0, hi = top.length;
@@ -367,7 +439,7 @@ function makeCatalog({ thumbOf = () => '' } = {}) {
   // category or the description - as a whole word or as the beginning of one ("sams" finds
   // "Samsung"). A word found in the title counts for more than one found elsewhere, a whole word
   // for more than a beginning. No spelling correction.
-  function search({ q, now, filter = {}, sort = 'best', blocked, cursor = null, limit } = {}) {
+  function search({ q, now, filter = {}, sort = 'best', blocked, hidden, cursor = null, limit } = {}) {
     const asked = [...new Set(words(q, 8))];
     if (!asked.length) return { items: [], next: '', words: [] };
     const w = filterOf(filter), order = SORTS.includes(sort) ? sort : 'best';
@@ -378,7 +450,7 @@ function makeCatalog({ thumbOf = () => '' } = {}) {
     const at = c ? c.t : now, pg = pager(c, limit);
     const best = (list, w, whole, start) => { let s = 0; for (const x of list) { if (x === w) return whole; if (x.startsWith(w)) s = start; } return s; };
     for (const e of byId.values()) {
-      if (!open(e, blocked) || !wanted(e, w)) continue;
+      if (!open(e, blocked) || !wanted(e, w) || (hidden && hidden.has(e.item.id))) continue;
       let text = 0, all = true;
       for (const w of asked) {
         const s = Math.max(best(e.titleWords, w, 3, 2), best(e.moreWords, w, 1.5, 1));
@@ -432,17 +504,21 @@ function makeCatalog({ thumbOf = () => '' } = {}) {
       .sort((a, b) => b.count - a.count || (a.name < b.name ? -1 : 1)).slice(0, CATS_SHOWN);
   }
 
-  // SIMILAR to one listing: the same category, the nearer in price the better, then how well it
-  // is rated and sells; the same shop's count for a little more. In stock only.
-  function similar(id, { blocked, limit = 12 } = {}) {
+  // SIMILAR to one listing: first what other buyers BOUGHT TOGETHER with it (together: {id: how many
+  // times}), whatever its category; then the same category - the more of its title's words it shares
+  // ("samsung", "a14") and the nearer in price the better, then how well it is rated and sells; the
+  // same shop's count for a little more. In stock only, and none this person said "not for me" about.
+  function similar(id, { blocked, hidden, together, limit = 12 } = {}) {
     const me = byId.get(id);
     if (!me) return [];
     const pg = pager(null, Math.floor(num(limit, 12)) || 12);
+    const co = new Map(coOf(together)), mine = new Set(interestWords(me.item.title, 12));
     for (const e of byId.values()) {
-      const it = e.item;
-      if (it.id === id || e.cat !== me.cat || it.stock <= 0 || !open(e, blocked)) continue;
+      const it = e.item, n = co.get(it.id) || 0;
+      if (it.id === id || (e.cat !== me.cat && !n) || it.stock <= 0 || !open(e, blocked) || (hidden && hidden.has(it.id))) continue;
       const ratio = me.item.priceNgn > 0 && it.priceNgn > 0 ? Math.max(it.priceNgn, me.item.priceNgn) / Math.min(it.priceNgn, me.item.priceNgn) : 3;
-      pg.offer({ id: it.id, s: round(30 - Math.min(ratio, 6) * 5 + Math.min(it.rating, 5) * 3 + Math.min(Math.log2(1 + it.soldCount) * 3, 12) + (it.sellerId === me.item.sellerId ? 6 : 0)), item: it });
+      let shared = 0; for (const w of new Set(e.titleWords)) if (mine.has(w)) shared++;
+      pg.offer({ id: it.id, s: round((n ? 100 + Math.min(n, CO_CAP) : 0) + 30 - Math.min(ratio, 6) * 5 + Math.min(shared, 4) * 4 + Math.min(it.rating, 5) * 3 + Math.min(Math.log2(1 + it.soldCount) * 3, 12) + (it.sellerId === me.item.sellerId ? 6 : 0)), item: it });
     }
     lastWork = { scanned: byId.size, mostHeld: pg.held };
     return pg.page({}, shownItem).items;
@@ -659,4 +735,4 @@ function keepFilled(catalog, { listen, lookup, version, mayFill, counted } = {},
     recheck: (kind, id) => { catalog.standing.unset(kind, id); if (state.ready) check(false); } };
 }
 
-module.exports = { makeCatalog, keepFilled, words, fold, hash01, encodeCursor, decodeCursor, snapshotOf, okId, key, OK_ID, PAGE_MOST };
+module.exports = { makeCatalog, keepFilled, words, interestWords, fold, hash01, encodeCursor, decodeCursor, snapshotOf, okId, key, OK_ID, PAGE_MOST };
