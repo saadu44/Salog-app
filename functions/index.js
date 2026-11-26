@@ -3872,6 +3872,12 @@ function listingFromBody(b, before, uid, storage) {
   for (const u of photos) if (!had.has(u) && !mine(u, 'images')) return err('a photo must be one you uploaded to Salog');
   if (value.videoUrl && !had.has(value.videoUrl) && !mine(value.videoUrl, 'videos')) return err('the video must be one you uploaded to Salog');
   if (value.thumbUrl && !(before && before.thumbUrl === value.thumbUrl) && !mine(value.thumbUrl, 'images')) return err('the small photo must be one you uploaded to Salog');
+  // No small photo sent (an app build that does not make them, or an edit that left the photos
+  // alone): the listing keeps the one it has - unless its first photo changed, which it was of.
+  if (b.thumbUrl === undefined && before && before.thumbUrl) {
+    const first = (j) => allMediaUrls(j)[0] || '';
+    value.thumbUrl = first(value.imageUrlsJson) === first(before.imageUrlsJson) ? before.thumbUrl : '';
+  }
   // the category: one of the list - or, on a listing saved before the list, the one it already has
   const listed = MARKET_CATEGORIES.find((c) => c.toLowerCase() === value.category.toLowerCase());
   if (listed) value.category = listed;

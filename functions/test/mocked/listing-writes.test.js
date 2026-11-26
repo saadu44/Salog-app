@@ -138,6 +138,20 @@ describe('Listings: categories, reviews of new sellers, delete, wish-lists', () 
     assert.strictEqual((await save(mod, 'ada', body({ thumbUrl: 'https://elsewhere.example/t.jpg' })))._status, 400);
     assert.strictEqual((await save(mod, 'ada', body({ thumbUrl: photo('ada', 7) })))._status, 200);
   });
+  it('THUMB-2: a save that sends no small photo keeps the one the listing has - unless the first photo changed; one sent as empty clears it', async () => {
+    const db = makeMockFirestore(people()), mod = buildListingsModule(db);
+    const get = () => db._store.get('products/' + ID).thumbUrl;
+    assert.strictEqual((await save(mod, 'ada', body({ thumbUrl: photo('ada', 7) })))._status, 200);
+    assert.strictEqual((await save(mod, 'ada', body({ priceNgn: 6000 })))._status, 200);
+    assert.strictEqual(get(), photo('ada', 7), 'a price change keeps it');
+    assert.strictEqual((await save(mod, 'ada', body({ imageUrlsJson: JSON.stringify([photo('ada'), photo('ada', 2)]) })))._status, 200);
+    assert.strictEqual(get(), photo('ada', 7), 'a second photo added - the first is the same');
+    assert.strictEqual((await save(mod, 'ada', body({ imageUrlsJson: photo('ada', 3) })))._status, 200);
+    assert.strictEqual(get(), '', 'a new first photo - the small one was of the old');
+    assert.strictEqual((await save(mod, 'ada', body({ thumbUrl: photo('ada', 8) })))._status, 200);
+    assert.strictEqual((await save(mod, 'ada', body({ thumbUrl: '' })))._status, 200);
+    assert.strictEqual(get(), '', 'sent as empty');
+  });
   it('DELETE-1: only who may change it; never while buyers wait for it; its wish-lists and its files in our storage go with it', async () => {
     const files = `${STORAGE.publicUrl}/images/ada/202611/${'b'.repeat(32)}.jpg`;
     const db = makeMockFirestore(Object.assign(people(), { ['products/' + ID]: { sellerId: 'ada', imageUrlsJson: files, activeOrderCount: 1 }, [`wishlists/${ID}_bola`]: { uid: 'bola', productId: ID } }));
