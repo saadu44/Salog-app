@@ -615,6 +615,11 @@ fun MainApp(
                                     // just works, the same as it would if you were already in Personal.
                                     if (activeIdentityPage != null) repository.setActiveIdentity(null)
                                     navigateTo(SalogScreen.ORDER_CENTER)
+                                },
+                                // "price dropped / back in stock" and "your listing was approved" open the listing
+                                onOpenProduct = { prodId ->
+                                    selectedProductId = prodId
+                                    navigateTo(SalogScreen.PRODUCT_DETAIL)
                                 }
                             )
                         }

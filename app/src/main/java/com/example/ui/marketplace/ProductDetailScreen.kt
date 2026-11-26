@@ -125,6 +125,12 @@ fun ProductDetailScreen(
         agreedPrice = if (r != null && r.optBoolean("agreed", false)) r.optDouble("unitPriceNgn").takeIf { !it.isNaN() && it > 0.0 && it <= prod.priceNgn } else null
     }
     
+    // May buyers see this listing now (its seller banned or not allowed to sell, waiting for the
+    // admin, turned down)? The server's marketplace list knows; the phone's copy of the listing does
+    // not. "hidden" = say it is not available instead of offering what checkout would refuse.
+    // null (could not ask, or the server does not know it): the page as before.
+    val listingState by produceState<String?>(null, prod.id) { value = repository.listingStatus(prod.id) }
+
     // Strict ownership verification through OwnershipUtils
     val isSeller = remember(prod.sellerId, currentUser) {
         OwnershipUtils.isProductOwner(prod, currentUser)
@@ -940,6 +946,15 @@ horizontalArrangement = Arrangement.spacedBy(10.dp)
 ) {
 Icon(imageVector = Icons.Default.VisibilityOff, contentDescription = null, tint = SalogTextSecondary, modifier = Modifier.size(18.dp))
 Text("This listing is currently unavailable. The seller has paused it.", color = SalogTextSecondary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+}
+} else if (listingState == "hidden") {
+Row(
+modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 16.dp).testTag("listing_not_available"),
+verticalAlignment = Alignment.CenterVertically,
+horizontalArrangement = Arrangement.spacedBy(10.dp)
+) {
+Icon(imageVector = Icons.Default.VisibilityOff, contentDescription = null, tint = SalogTextSecondary, modifier = Modifier.size(18.dp))
+Text("This listing is not available right now.", color = SalogTextSecondary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
 }
 } else {
 Row(

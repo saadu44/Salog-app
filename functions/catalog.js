@@ -449,7 +449,17 @@ function makeCatalog({ thumbOf = () => '' } = {}) {
   }
 
   // get(): the summary whatever its seller's standing - for the server's own use, not for a list.
-  return { upsert, remove, clear, standing, browse, search, shop, mine, categories, similar, get: (id) => (byId.has(id) ? byId.get(id).item : null),
+  // Whether buyers are shown one listing now (a product page opened from a link, a saved listing, an
+  // old notification): 'shown'; 'hidden' - switched off, waiting for the admin or turned down, its
+  // seller may not sell, or blocked; 'unknown' - not in the list at all (deleted, or not read yet).
+  function status(id, blocked) {
+    const e = byId.get(id);
+    if (!e) return { state: 'unknown' };
+    const shown = open(e, blocked);
+    return { state: shown ? 'shown' : 'hidden', sellerTrusted: shown ? trusted(e.item.sellerId) : false };
+  }
+
+  return { upsert, remove, clear, standing, browse, search, shop, mine, categories, similar, status, get: (id) => (byId.has(id) ? byId.get(id).item : null),
     get size() { return byId.size; }, get lastWork() { return lastWork; } };
 }
 

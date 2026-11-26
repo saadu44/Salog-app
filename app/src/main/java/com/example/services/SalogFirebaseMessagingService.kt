@@ -51,7 +51,8 @@ class SalogFirebaseMessagingService : FirebaseMessagingService() {
         if (data["type"] == "social") {
             val title = data["title"].orEmpty()
             val body = data["body"].orEmpty()
-            val postId = data["post_id"].orEmpty()
+            // a listing's notifications (WISHLIST, LISTING_REVIEW) name the listing instead of a post
+            val postId = data["post_id"].orEmpty().ifBlank { data["productId"].orEmpty() }
             val notifId = data["notif_id"].orEmpty()
             // These three used to all collapse to COMMENT no matter what the server actually sent (a real
             // bug, not a simplification) - a reply, a like and a follow were indistinguishable here.
@@ -59,6 +60,8 @@ class SalogFirebaseMessagingService : FirebaseMessagingService() {
                 "REPLY" -> com.example.data.model.NotificationType.REPLY
                 "LIKE" -> com.example.data.model.NotificationType.LIKE
                 "FOLLOW" -> com.example.data.model.NotificationType.FOLLOW
+                "WISHLIST" -> com.example.data.model.NotificationType.WISHLIST
+                "LISTING_REVIEW" -> com.example.data.model.NotificationType.LISTING_REVIEW
                 else -> com.example.data.model.NotificationType.COMMENT
             }
             serviceScope.launch {

@@ -26,15 +26,8 @@ service cloud.firestore {
     function isAdmin() {
       return isSignedIn() && request.auth.token.get('admin', false) == true;
     }
-    // A lighter tier than a full ban (setBan() in functions/index.js, which disables sign-in
-    // entirely): the person keeps the whole app - messaging, buying, browsing - they just cannot
-    // start new personal selling while this is on. Set and cleared only by the server (see
-    // POST /api/admin/users/:uid/selling in functions/index.js); never a Page's own selling, which
-    // goes through isPageSellingAllowed/ownerBanned instead.
-    function isSellingDisabled(uid) {
-      return exists(/databases/$(database)/documents/users/$(uid))
-        && get(/databases/$(database)/documents/users/$(uid)).data.get('sellingDisabled', false) == true;
-    }
+    // (sellingDisabled - "this person may not sell", lighter than a full ban - and a Page's
+    // ownerBanned are read by the server, which alone writes listings: POST /api/products/save.)
     function isConversationMember(convId) {
       return isSignedIn() &&
         exists(/databases/$(database)/documents/conversations/$(convId)) &&
@@ -90,12 +83,9 @@ service cloud.firestore {
       return exists(/databases/$(database)/documents/app_settings/home_config)
         && get(/databases/$(database)/documents/app_settings/home_config).data.get('nuna_chat', true) == false;
     }
-    // Standalone brakes (own switches, not reusing a show/hide toggle): only new listings / new
-    // accounts are refused; existing products, orders and accounts are untouched.
-    function productsCreationPaused() {
-      return exists(/databases/$(database)/documents/app_settings/home_config)
-        && get(/databases/$(database)/documents/app_settings/home_config).data.get('products_creation_paused', false) == true;
-    }
+    // Standalone brake (its own switch, not reusing a show/hide toggle): only new accounts are
+    // refused; existing accounts are untouched. (The brake on new listings is the server's now -
+    // POST /api/products/save reads products_creation_paused itself.)
     function newSignupsPaused() {
       return exists(/databases/$(database)/documents/app_settings/home_config)
         && get(/databases/$(database)/documents/app_settings/home_config).data.get('new_signups_paused', false) == true;
@@ -150,27 +140,10 @@ service cloud.firestore {
         && (get(/databases/$(database)/documents/pages/$(pageId)).data.ownerId == request.auth.uid
             || (pageTeamExists(pageId) && request.auth.uid in pageTeamData(pageId).get('adminIds', [])));
     }
-    // Same as isPageOwnerOrAdmin, but also false once the page's owner has been banned (setBan() in
-    // functions/index.js sets ownerBanned on every page that person owns, and clears it on unban) -
-    // stops a banned owner's own, still-unbanned team from creating or changing this page's product
-    // listings. Reads the SAME page document isPageOwnerOrAdmin already fetches, so this costs no
-    // extra get(). Deliberately only used below for product create/update, never for delete (the
-    // team may still take a listing down) and never for orders (an order already paid for must
-    // still be shippable, so a buyer who paid before the ban is never left stranded in escrow).
-    // Also checks sellingDisabled (the LIGHTER tier, not a full ban) on both the page's owner and
-    // the acting team member themselves. Before this, "stop this person selling" did nothing for
-    // anyone who also ran a Page: a disabled owner's page could still be restocked by their own
-    // still-enabled team (only ownerBanned was checked here, never the owner's own sellingDisabled),
-    // and a disabled team member could list through ANY Page they admin even when their own personal
-    // listing was correctly blocked - the comments below at product update already assumed this
-    // function covered that second case ("that one lives in isPageSellingAllowed above"); it never
-    // actually did until now.
-    function isPageSellingAllowed(pageId) {
-      return isPageOwnerOrAdmin(pageId)
-        && get(/databases/$(database)/documents/pages/$(pageId)).data.get('ownerBanned', false) != true
-        && !isSellingDisabled(get(/databases/$(database)/documents/pages/$(pageId)).data.ownerId)
-        && !isSellingDisabled(request.auth.uid);
-    }
+    // (Who may list for a Page - its owner or an admin, never while the owner is banned or anyone
+    // involved has selling switched off - is now decided by the server alone: listings are written
+    // only through POST /api/products/save. The rule that used to check it here is gone with the
+    // last client write it guarded.)
     // get(key, default) on a data map only falls back to `default` when the key is ABSENT - if
     // the key is present with value null (which the Firestore client SDK writes verbatim for a
     // Kotlin/JS null in a map, it does not omit the key), get('pageId', '') returns null, not ''.
@@ -689,7 +662,7 @@ service cloud.firestore {
         // Mirrors blockedBy() on conversations/{conversationId} above - without this, a visitor the
         // Page's owner specifically blocked could still reach them by opening a conversation with
         // their Page instead of messaging them directly. Anchored on the owner (not any one team
-        // member) since the whole team shares one inbox, same anchor as isPageSellingAllowed.
+        // member) since the whole team shares one inbox.
         && !blockedBy(get(/databases/$(database)/documents/pages/$(request.resource.data.pageId)).data.ownerId)
         && pgConvId == 'pgconv_' + request.resource.data.pageId + '_' + request.auth.uid
         && request.resource.data.get('unreadForPage', 0) == 0

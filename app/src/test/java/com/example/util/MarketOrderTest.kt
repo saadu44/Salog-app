@@ -44,6 +44,15 @@ class MarketOrderTest {
     }
 
     @Test
+    fun `the newer-than-the-list rule can be kept to some listings only - the app keeps it to my own`() {
+        val order = MarketOrder(listOf("a"), t)
+        val items = listOf(L("a", t - 50_000_000), L("mine-new", t + 5_000), L("theirs-new", t + 6_000))
+        val mine = { l: L -> l.id.startsWith("mine") }
+        assertEquals(listOf("mine-new", "a"), MarketOrder.arrange(items, order, { it.id }, { it.createdAt }, mine).map { it.id })
+        assertEquals(listOf("a", "mine-new"), MarketOrder.allowed(items, order, { it.id }, { it.createdAt }, mine).map { it.id })
+    }
+
+    @Test
     fun `an empty list from the server means nothing older than it is shown`() {
         assertEquals(emptyList<String>(), arrange(phone, MarketOrder(emptyList(), t)))
     }

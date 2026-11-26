@@ -1501,7 +1501,8 @@ private fun ProfileEditDialogs(
                     val ok = repository.addProduct(newProduct)
                     if (ok) {
                         onDismissProductUpload()
-                        snackbarHostState.showSnackbar("Product '${newProduct.title}' published to Shop!")
+                        snackbarHostState.showSnackbar(if (repository.lastSaveReviewState == "pending") "Product '${newProduct.title}' saved. Salog will look at it before buyers can see it."
+                            else "Product '${newProduct.title}' published to Shop!")
                     } else {
                         snackbarHostState.showSnackbar("Could not publish the product. " + repository.lastActionError.ifBlank { "Check your connection and try again." })
                     }

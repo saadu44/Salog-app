@@ -54,6 +54,20 @@ describe('The marketplace routes: what is handed out', () => {
     const found = ids(await call(m.search, post('buyer', { q: 'kettle' })));
     assert.deepStrictEqual(found.sort(), shown.slice().sort(), 'search hides the same');
   });
+  it('LISTING-1: one listing: shown; hidden when its seller may not sell, its Page\'s owner is banned, it is paused, waiting for the admin, or its seller is blocked; unknown when it is not there; a bad id is refused', async () => {
+    const db = world(6, (i) => (i === 1 ? { sellerId: 'banned1' } : i === 2 ? { sellerId: 'pgowner', isPageShop: true, pageId: 'pg1' } : i === 3 ? { isActive: false }
+      : i === 4 ? { reviewState: 'pending' } : i === 5 ? { sellerId: 'blocker' } : { sellerId: 'good' }), {
+      'users/banned1': { banned: true }, 'pages/pg1': { ownerId: 'pgowner', ownerBanned: true }, 'users/blocker/private/blocks': { ids: ['buyer'] },
+      'users/buyer2/private/blocks': { ids: ['good'] } });
+    const m = buildMarketModule(db);
+    const one = async (n, id, who = 'buyer') => (await call(m.listing, get(who, {}, { id: id || pid(n) })));
+    assert.deepStrictEqual((await one(0))._body, { state: 'shown', sellerTrusted: false });
+    for (const n of [1, 2, 3, 4, 5]) assert.strictEqual((await one(n))._body.state, 'hidden', 'listing ' + n);
+    assert.strictEqual((await one(5, null, 'someone'))._body.state, 'shown', 'the seller blocked the buyer only');
+    assert.strictEqual((await one(0, null, 'buyer2'))._body.state, 'hidden', 'a seller I blocked');
+    assert.strictEqual((await one(0, 'prod_' + (T0 + 999000)))._body.state, 'unknown');
+    assert.strictEqual((await one(0, 'bad/id'))._status, 400);
+  });
   it('MARKET-3: the people I blocked, and the people who blocked me, are left out - for me only', async () => {
     const db = world(14, () => ({}), { 'users/me/private/blocks': { ids: ['s1'] }, 'users/s2/private/blocks': { ids: ['me'] } });
     const m = buildMarketModule(db);

@@ -486,6 +486,10 @@ object NotificationType {
     const val SYSTEM_ALERT = "SYSTEM_ALERT"
     const val PI_GIFT = "PI_GIFT"
     const val PRICE_OFFER = "PRICE_OFFER"
+    /** A listing I keep got cheaper or came back in stock; relatedId = the listing. */
+    const val WISHLIST = "WISHLIST"
+    /** The admin approved or turned down my listing; relatedId = the listing. */
+    const val LISTING_REVIEW = "LISTING_REVIEW"
 }
 
 @Entity(tableName = "notifications")

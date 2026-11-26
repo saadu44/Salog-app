@@ -76,6 +76,7 @@ fun MarketplaceScreen(
     modifier: Modifier = Modifier
 ) {
     val coroutineScope = rememberCoroutineScope()
+    val context = LocalContext.current
     // A first page of products (see SalogRepository.productsFeed); MarketplaceGridTab below asks
     // for more as the person scrolls near the bottom of the grid.
     val allProducts by repository.productsFeed.collectAsState(initial = emptyList())
@@ -129,15 +130,57 @@ fun MarketplaceScreen(
     // Asked for each time the marketplace is opened; until it arrives - or if it cannot be had - the
     // screen works exactly as before.
     val marketOrder by repository.marketOrder.collectAsState()
-    LaunchedEffect(Unit) { repository.refreshMarketOrder() }
+    // What the grid asks the server for: the words (once typing pauses), the order, the filters.
+    // The server searches, filters and orders EVERY listing, and sends the list a page at a time
+    // (SalogRepository.loadMarket); the grid shows each page as it comes.
+    var sortBy by remember { mutableStateOf("best") }
+    var priceMin by remember { mutableStateOf<Long?>(null) }
+    var priceMax by remember { mutableStateOf<Long?>(null) }
+    var deliverState by remember { mutableStateOf("") }
+    var showSaved by remember { mutableStateOf(false) }
+    var searchWords by remember { mutableStateOf("") }
+    LaunchedEffect(searchQuery) {
+        if (searchQuery.isNotBlank()) kotlinx.coroutines.delay(450)
+        searchWords = searchQuery.trim()
+    }
+    val marketQuery = com.example.util.MarketQuery(
+        q = searchWords, sort = sortBy, category = if (selectedCategory == "All") "" else selectedCategory,
+        shop = when (selectedShopFilter) { "Personal Shops" -> "personal"; "Page Brands" -> "pages"; else -> "" },
+        priceMin = priceMin, priceMax = priceMax, state = deliverState
+    )
+    LaunchedEffect(marketQuery) { repository.loadMarket(marketQuery) }
+    val marketView by repository.marketView.collectAsState()
+    val itemInfo by repository.marketItemInfo.collectAsState()
+    val savedIds by repository.savedListings.collectAsState()
+    val savedOrder by repository.savedOrder.collectAsState()
+    LaunchedEffect(myUid) { if (myUid.isNotBlank()) repository.loadSavedListings() }
+    // The server's list for what is asked now. For the marketplace's own list, a refresh still on
+    // its way does not shrink the grid: the last whole list stays until the new one is whole.
+    val serverList = marketView?.takeIf { it.tag == marketQuery.tag }?.let { v ->
+        if (marketQuery.isDefault && !v.complete && marketOrder != null) marketOrder else v
+    } ?: marketOrder?.takeIf { marketQuery.isDefault }
 
-    val filteredProducts = remember(allProducts, everyProduct, searchQuery, selectedCategory, selectedShopFilter, serverScores, userInterests, blockedPeople, marketOrder) {
+    val filteredProducts = remember(allProducts, everyProduct, searchQuery, selectedCategory, selectedShopFilter, serverScores, userInterests, blockedPeople, marketOrder, serverList, showSaved, savedOrder, myUid, sortBy, priceMin, priceMax, deliverState, searchWords) {
+        val mine = { p: Product -> myUid.isNotBlank() && p.sellerId == myUid }
+        if (showSaved) {
+            // what I keep, newest kept first - less whatever the server's list leaves out (a banned seller's)
+            val byId = everyProduct.associateBy { it.id }
+            val kept = savedOrder.mapNotNull { byId[it] }.filter { it.sellerId !in blockedPeople }
+            return@remember com.example.util.MarketOrder.allowed(kept, marketOrder, { it.id }, { it.createdAt }, mine)
+        }
+        if (serverList != null) {
+            // the server searched, filtered and ordered; my own listing made since is shown ahead on the plain list only
+            return@remember com.example.util.MarketOrder.arrange(everyProduct, serverList, { it.id }, { it.createdAt }, { marketQuery.isDefault && mine(it) })
+                .filter { it.sellerId !in blockedPeople }
+        }
+        // No list from the server for this (offline, or its first page still on the way): the phone
+        // narrows what it holds itself.
         // Searching or filtering to one category is explicit intent to find something specific, so
         // it looks across everything synced to the phone, not just the paginated browse window —
         // otherwise picking a category pill for something not yet paginated in would show nothing.
-        // With the server's list the server decides what is shown, so it looks at everything too.
-        val source0 = if (searchQuery.isNotBlank() || selectedCategory != "All" || marketOrder != null) everyProduct else allProducts
-        val source = com.example.util.MarketOrder.allowed(source0, marketOrder, { it.id }, { it.createdAt })
+        val narrowed = searchQuery.isNotBlank() || selectedCategory != "All" || priceMin != null || priceMax != null || deliverState.isNotBlank() || sortBy != "best"
+        val source0 = if (narrowed || marketOrder != null) everyProduct else allProducts
+        val source = com.example.util.MarketOrder.allowed(source0, marketOrder, { it.id }, { it.createdAt }, mine)
         val matching = source.filter { product ->
             if (product.sellerId in blockedPeople) return@filter false   // people I blocked do not show up
             val matchesSearch = searchQuery.isBlank() ||
@@ -153,11 +196,20 @@ fun MarketplaceScreen(
                 "Page Brands" -> product.isPageShop
                 else -> true
             }
+            val matchesPrice = (priceMin == null || product.priceNgn >= priceMin!!) && (priceMax == null || product.priceNgn <= priceMax!!)
+            val matchesState = deliverState.isBlank() || com.example.util.DeliveryZones.feeFor(product, deliverState) != null
 
-            matchesSearch && matchesCategory && matchesShopFilter
+            matchesSearch && matchesCategory && matchesShopFilter && matchesPrice && matchesState
         }
 
-        if (searchQuery.isNotBlank()) {
+        if (sortBy != "best") {
+            when (sortBy) {
+                "newest" -> matching.sortedByDescending { it.createdAt }
+                "price_asc" -> matching.sortedBy { it.priceNgn }
+                "price_desc" -> matching.sortedByDescending { it.priceNgn }
+                else -> matching.sortedByDescending { it.rating }
+            }
+        } else if (searchQuery.isNotBlank()) {
             matching   // searching for something specific: stay relevance/recency-ordered, not reshuffled
         } else if (marketOrder != null) {
             // the server's order: by interests, quality and how new, one shop never filling the screen
@@ -202,8 +254,26 @@ fun MarketplaceScreen(
                 myPageIds = myPageIds,
                 activeTab = activeTab,
                 onTabChange = { activeTab = it },
-                canLoadMore = canLoadMoreProducts,
-                onLoadMore = { coroutineScope.launch { repository.loadMoreProducts() } }
+                // with the server's list, every listing it names is already read in; the next pages come by themselves
+                canLoadMore = canLoadMoreProducts && serverList == null && !showSaved,
+                onLoadMore = { coroutineScope.launch { repository.loadMoreProducts() } },
+                moreOnTheWay = serverList?.complete == false && !showSaved,
+                sortBy = sortBy,
+                onSortChange = { sortBy = it },
+                priceMin = priceMin,
+                priceMax = priceMax,
+                deliverState = deliverState,
+                onFiltersChange = { lo, hi, st -> priceMin = lo; priceMax = hi; deliverState = st },
+                showSaved = showSaved,
+                onShowSavedChange = { showSaved = it },
+                itemInfo = itemInfo,
+                savedIds = savedIds,
+                onToggleSaved = { p ->
+                    coroutineScope.launch {
+                        if (!repository.setListingSaved(p.id, p.id !in savedIds))
+                            android.widget.Toast.makeText(context, repository.lastActionError.ifBlank { "Could not save this." }, android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                }
             )
         }
 
@@ -261,7 +331,19 @@ private fun MarketplaceGridTab(
     activeTab: Int,
     onTabChange: (Int) -> Unit,
     canLoadMore: Boolean = false,
-    onLoadMore: () -> Unit = {}
+    onLoadMore: () -> Unit = {},
+    moreOnTheWay: Boolean = false,
+    sortBy: String = "best",
+    onSortChange: (String) -> Unit = {},
+    priceMin: Long? = null,
+    priceMax: Long? = null,
+    deliverState: String = "",
+    onFiltersChange: (Long?, Long?, String) -> Unit = { _, _, _ -> },
+    showSaved: Boolean = false,
+    onShowSavedChange: (Boolean) -> Unit = {},
+    itemInfo: Map<String, SalogRepository.MarketItemInfo> = emptyMap(),
+    savedIds: Set<String> = emptySet(),
+    onToggleSaved: (Product) -> Unit = {}
 ) {
     var showSupport by remember { mutableStateOf(false) }
     if (showSupport) com.example.ui.support.SupportCenterDialog(repository = repository, onDismiss = { showSupport = false })
@@ -330,26 +412,53 @@ private fun MarketplaceGridTab(
                     onShopFilterChange = onShopFilterChange
                 )
 
+                Spacer(modifier = Modifier.height(8.dp))
+
+                // ── Order, filters, saved ─────────────────────────────
+                MarketSortFilterRow(
+                    sortBy = sortBy,
+                    onSortChange = onSortChange,
+                    priceMin = priceMin,
+                    priceMax = priceMax,
+                    deliverState = deliverState,
+                    onFiltersChange = onFiltersChange,
+                    showSaved = showSaved,
+                    onShowSavedChange = onShowSavedChange,
+                    savedCount = savedIds.size
+                )
+
                 Spacer(modifier = Modifier.height(4.dp))
             }
         }
 
         // ── Product Grid ──────────────────────────────────────────
-        if (filteredProducts.isEmpty()) {
+        if (filteredProducts.isEmpty() && moreOnTheWay) {
             item(span = { GridItemSpan(2) }) {
-                EmptyMarketplaceState(searchQuery = searchQuery)
+                Box(modifier = Modifier.fillMaxWidth().padding(vertical = 40.dp), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(modifier = Modifier.size(26.dp), strokeWidth = 2.dp, color = SalogPurple)
+                }
+            }
+        } else if (filteredProducts.isEmpty()) {
+            item(span = { GridItemSpan(2) }) {
+                if (showSaved) EmptySavedState() else EmptyMarketplaceState(searchQuery = searchQuery)
             }
         } else {
             gridItems(filteredProducts.distinctBy { it.id }, key = { it.id }) { product ->
+                val info = itemInfo[product.id]
+                val isMine = myUid.isNotBlank() && (product.sellerId == myUid ||
+                        (product.isPageShop && product.pageId != null && myPageIds.contains(product.pageId)))
                 ModernProductCard(
                     product = product,
                     onClick = { onProductClick(product.id) },
                     onBuyNow = { onBuyNow(product) },
-                    isMine = myUid.isNotBlank() && (product.sellerId == myUid ||
-                            (product.isPageShop && product.pageId != null && myPageIds.contains(product.pageId)))
+                    isMine = isMine,
+                    smallPhotoUrl = info?.thumb?.takeIf { it.isNotBlank() },
+                    sellerTrusted = info?.sellerTrusted == true,
+                    saved = product.id in savedIds,
+                    onToggleSaved = if (isMine) null else ({ onToggleSaved(product) })
                 )
             }
-            if (canLoadMore) {
+            if (canLoadMore || moreOnTheWay) {
                 item(span = { GridItemSpan(2) }) {
                     Box(modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp), contentAlignment = Alignment.Center) {
                         CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp, color = SalogPurple)
@@ -689,6 +798,130 @@ private fun MarketplaceHeader(
 }
 
 // ============================================================================
+// ORDER, FILTERS (PRICE, DELIVERED TO A STATE) AND SAVED LISTINGS
+// ============================================================================
+
+@Composable
+private fun MarketSortFilterRow(
+    sortBy: String,
+    onSortChange: (String) -> Unit,
+    priceMin: Long?,
+    priceMax: Long?,
+    deliverState: String,
+    onFiltersChange: (Long?, Long?, String) -> Unit,
+    showSaved: Boolean,
+    onShowSavedChange: (Boolean) -> Unit,
+    savedCount: Int
+) {
+    var sortOpen by remember { mutableStateOf(false) }
+    var filtersOpen by remember { mutableStateOf(false) }
+    val filtersOn = listOf(priceMin != null || priceMax != null, deliverState.isNotBlank()).count { it }
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box {
+            Pill(com.example.util.MarketQuery.SORTS.firstOrNull { it.first == sortBy }?.second ?: "Recommended", sortBy != "best",
+                Icons.Default.SwapVert, "market_sort") { sortOpen = true }
+            DropdownMenu(expanded = sortOpen, onDismissRequest = { sortOpen = false }) {
+                com.example.util.MarketQuery.SORTS.forEach { (key, label) ->
+                    DropdownMenuItem(
+                        text = { Text(label, fontWeight = if (key == sortBy) FontWeight.Bold else FontWeight.Normal) },
+                        onClick = { sortOpen = false; onSortChange(key) }
+                    )
+                }
+            }
+        }
+        Pill(if (filtersOn == 0) "Filters" else "Filters ($filtersOn)", filtersOn > 0, Icons.Default.Tune, "market_filters") { filtersOpen = true }
+        Pill(if (savedCount == 0) "Saved" else "Saved ($savedCount)", showSaved,
+            if (showSaved) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder, "market_saved") { onShowSavedChange(!showSaved) }
+    }
+    if (filtersOpen) MarketFiltersDialog(priceMin, priceMax, deliverState, onDismiss = { filtersOpen = false },
+        onApply = { lo, hi, st -> filtersOpen = false; onFiltersChange(lo, hi, st) })
+}
+
+@Composable
+private fun Pill(text: String, on: Boolean, icon: androidx.compose.ui.graphics.vector.ImageVector, tag: String, onClick: () -> Unit) {
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = if (on) SalogPurple else CardBg,
+        border = BorderStroke(1.dp, if (on) SalogPurple else CardBorderColor),
+        modifier = Modifier.clickable(onClick = onClick).testTag(tag)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp),
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
+            Icon(icon, null, tint = if (on) Color.White else Slate600, modifier = Modifier.size(15.dp))
+            Text(text, color = if (on) Color.White else Slate900, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        }
+    }
+}
+
+@Composable
+private fun MarketFiltersDialog(
+    priceMin: Long?,
+    priceMax: Long?,
+    deliverState: String,
+    onDismiss: () -> Unit,
+    onApply: (Long?, Long?, String) -> Unit
+) {
+    var lo by remember { mutableStateOf(priceMin?.toString() ?: "") }
+    var hi by remember { mutableStateOf(priceMax?.toString() ?: "") }
+    var st by remember { mutableStateOf(deliverState) }
+    var stateOpen by remember { mutableStateOf(false) }
+    val loN = lo.filter(Char::isDigit).toLongOrNull()
+    val hiN = hi.filter(Char::isDigit).toLongOrNull()
+    val wrong = loN != null && hiN != null && loN > hiN
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Filters", fontWeight = FontWeight.Bold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("Price (₦)", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = Slate900)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(value = lo, onValueChange = { lo = it.filter(Char::isDigit).take(9) }, label = { Text("From") }, singleLine = true,
+                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
+                        modifier = Modifier.weight(1f).testTag("filter_price_min"))
+                    OutlinedTextField(value = hi, onValueChange = { hi = it.filter(Char::isDigit).take(9) }, label = { Text("To") }, singleLine = true,
+                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
+                        modifier = Modifier.weight(1f).testTag("filter_price_max"))
+                }
+                if (wrong) Text("\"From\" must not be more than \"To\".", color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
+                Text("Delivered to", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = Slate900)
+                Box {
+                    OutlinedButton(onClick = { stateOpen = true }, modifier = Modifier.fillMaxWidth().testTag("filter_state")) {
+                        Text(st.ifBlank { "Any state" }, modifier = Modifier.weight(1f))
+                        Icon(Icons.Default.ArrowDropDown, null)
+                    }
+                    DropdownMenu(expanded = stateOpen, onDismissRequest = { stateOpen = false }, modifier = Modifier.heightIn(max = 360.dp)) {
+                        DropdownMenuItem(text = { Text("Any state") }, onClick = { st = ""; stateOpen = false })
+                        com.example.util.DeliveryZones.STATES.forEach { s ->
+                            DropdownMenuItem(text = { Text(s, fontWeight = if (s == st) FontWeight.Bold else FontWeight.Normal) }, onClick = { st = s; stateOpen = false })
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(onClick = { onApply(loN, hiN, st) }, enabled = !wrong, modifier = Modifier.testTag("filter_apply")) { Text("Show results") }
+        },
+        dismissButton = {
+            TextButton(onClick = { onApply(null, null, "") }) { Text("Clear") }
+        }
+    )
+}
+
+@Composable
+private fun EmptySavedState() {
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 60.dp, horizontal = 24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Icon(Icons.Outlined.FavoriteBorder, null, tint = SalogPurple, modifier = Modifier.size(40.dp))
+        Text("Nothing saved yet", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Slate900)
+        Text("Tap the heart on a listing to keep it here. We will tell you when it gets cheaper or is back in stock.",
+            fontSize = 13.sp, color = Slate600, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+    }
+}
+
+// ============================================================================
 // EMPTY STATE
 // ============================================================================
 
@@ -741,12 +974,17 @@ fun ModernProductCard(
     product: Product,
     onClick: () -> Unit,
     onBuyNow: () -> Unit,
-    isMine: Boolean = false
+    isMine: Boolean = false,
+    // from the server's marketplace list: a small copy of the first photo, and whether the seller is trusted
+    smallPhotoUrl: String? = null,
+    sellerTrusted: Boolean = false,
+    saved: Boolean = false,
+    onToggleSaved: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
 
-    val firstImageUrl = remember(product.imageUrlsJson) {
-        com.example.util.Base64ImageHelper.parseMediaUrls(product.imageUrlsJson).firstOrNull() ?: ""
+    val firstImageUrl = remember(product.imageUrlsJson, smallPhotoUrl) {
+        smallPhotoUrl?.takeIf { it.isNotBlank() } ?: com.example.util.Base64ImageHelper.parseMediaUrls(product.imageUrlsJson).firstOrNull() ?: ""
     }
 
     val imageModel = remember(firstImageUrl) {
@@ -792,6 +1030,25 @@ fun ModernProductCard(
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()
                 )
+                if (sellerTrusted) Surface(
+                    color = EmeraldGreen, shape = RoundedCornerShape(6.dp),
+                    // bottom right: the Page badge takes the top left, the heart the top right, "Video" the bottom left
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp).testTag("trusted_seller_${product.id}")
+                ) {
+                    Text("Trusted seller", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
+                }
+                if (onToggleSaved != null && !isMine) Surface(
+                    color = Color.White.copy(alpha = 0.9f), shape = CircleShape,
+                    modifier = Modifier.align(Alignment.TopEnd).padding(6.dp).size(30.dp).clickable(onClick = onToggleSaved).testTag("save_${product.id}")
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            if (saved) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+                            contentDescription = if (saved) "Remove from saved" else "Save",
+                            tint = if (saved) Color(0xFFE11D48) else Slate600, modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
                 if (product.stock <= 0) Box(
                     modifier = Modifier.fillMaxSize().background(Color.White.copy(alpha = 0.6f)),
                     contentAlignment = Alignment.Center
