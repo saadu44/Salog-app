@@ -878,15 +878,29 @@ async function viewContent(){
             el('button',{class:'bad',onclick:async()=>{ if(!await ask({title:'Delete this page?',text:'The page and its followers list are removed for everyone. This cannot be undone.',word:'DELETE',ok:'Delete',danger:true}))return;
               act(()=>call('/api/admin/pages/'+encodeURIComponent(p.id)+'/delete',{note:'admin clean-up'}),'Page deleted',viewContent);}},'Delete page')))):[empty('No pages yet')]));
     }else{
-      const j=await get('/api/admin/products');
-      list.replaceChildren(...(j.products.length?j.products.map(p=>el('div',{class:'card'},
-          el('div',{class:'split'},el('b',null,p.title||'(no title)'),el('b',null,naira(p.priceNgn))),
-          p.image?el('img',{src:p.image,alt:'Product photo',style:'max-width:100%;max-height:180px;border-radius:10px;margin:6px 0;object-fit:cover',onerror:function(){this.style.display='none';}}):'',
-          el('div',{class:'k'},'Stock '+(p.stock==null?'—':p.stock)+' · '+(p.sellerName||short(p.sellerId))),
-          el('div',{class:'row'},el('button',{class:'bad',onclick:async()=>{ if(!await ask({title:'Delete this product?',text:'This cannot be undone.',word:'DELETE',ok:'Delete',danger:true}))return;
-            act(()=>call('/api/admin/products/'+encodeURIComponent(p.id)+'/delete',{note:'admin clean-up'}),'Product deleted',viewContent);}},'Delete product')))):[empty('No products')]));
+      await productsList(list,'','',[]);
     }
   }catch(e){ list.replaceChildren(el('div',{class:'card'},el('b',null,'Could not load'),el('div',{class:'k'},e.message))); }
+}
+// Listings, the newest first, a page at a time. q narrows them to a title, a seller or a listing id;
+// after is the last listing already shown (the server's own cursor); shown are the cards already on screen.
+async function productsList(list,q,after,shown){
+  const j=await get('/api/admin/products?q='+encodeURIComponent(q)+(after?'&after='+encodeURIComponent(after):''));
+  const cards=shown.concat(j.products.map(p=>el('div',{class:'card'},
+      el('div',{class:'split'},el('b',{style:'min-width:0;overflow-wrap:anywhere'},p.title||'(no title)'),el('b',null,naira(p.priceNgn))),
+      p.image?el('img',{src:p.image,alt:'Product photo',style:'max-width:100%;max-height:180px;border-radius:10px;margin:6px 0;object-fit:cover',onerror:function(){this.style.display='none';}}):'',
+      el('div',{class:'k',style:'overflow-wrap:anywhere'},productLine(p,ago(p.createdAt))),
+      el('div',{class:'row'},el('button',{class:'bad',onclick:async()=>{ if(!await ask({title:'Delete this product?',text:'This cannot be undone.',word:'DELETE',ok:'Delete',danger:true}))return;
+        act(()=>call('/api/admin/products/'+encodeURIComponent(p.id)+'/delete',{note:'admin clean-up'}),'Product deleted',viewContent);}},'Delete product')))));
+  const box=el('input',{type:'search',placeholder:'Title, seller or listing id',value:q,style:'flex:1;min-width:0'});
+  const again=(nq,nafter,keep)=>productsList(list,nq,nafter,keep).catch(e=>list.replaceChildren(el('div',{class:'card'},el('b',null,'Could not load'),el('div',{class:'k'},e.message))));
+  box.onkeydown=e=>{ if(e.key==='Enter')again(box.value.trim(),'',[]); };
+  const note=productsListNote(j,q,cards.length);
+  list.replaceChildren(
+    el('div',{class:'row',style:'margin-bottom:10px'},box,el('button',{onclick:()=>again(box.value.trim(),'',[])},'Search'),q?el('button',{class:'ghost',onclick:()=>again('','',[])},'Show all'):''),
+    ...(cards.length?cards:[empty(q?'No listing matches':'No products')]),
+    note?el('div',{class:'k',style:'margin:10px 0'},note):'',
+    j.next?el('div',{class:'row'},el('button',{class:'ghost',onclick:()=>again(q,j.next,cards)},q?'Search older listings':'Older listings')):'');
 }
 
 // ---------- Money check: what needs a person about money, and what is owed in all ----------
@@ -1167,6 +1181,19 @@ function escrowCheckReport(r){
   if(c.paidUnderOlderGigRule>0)w.notes.push(many(c.paidUnderOlderGigRule,'GIG Logistics order','GIG Logistics orders')+' released before 13 November 2026 '+(c.paidUnderOlderGigRule===1?'was':'were')+' paid with the delivery fee included - the rule of that day. Not counted as a difference.');
   w.notSeen='This puts Salog\'s own records beside each other - orders against sellers\' ledgers - for '+daysText(r)+'. It asks Paystack nothing and is not a check of whether Salog has enough money. Wallet balances against their ledgers are checked by "Run reconciliation report" on the Home page. Nothing was changed.';
   return w;
+}
+// ---- The admin's list of listings (GET /api/admin/products): the newest first, a page at a time.
+// One listing's small print. age: how long ago it was listed, already in words.
+function productLine(p,age){
+  return (p.isActive===false?'Paused by its seller · ':'')+'Stock '+(p.stock==null?'—':p.stock)+' · '+(p.sellerName||p.sellerId||'(no seller)')+(age?' · listed '+age:'')+' · '+p.id;
+}
+// What is said under the list. j: the server's answer; q: what was searched for ('' = everything);
+// count: how many listings are on screen. A search that stopped before the oldest listing says so -
+// "nothing found" must never be read as "there is none" when not everything was looked at.
+function productsListNote(j,q,count){
+  if(!q)return j.next||!count?'':'That is every listing.';
+  if(j.searchedAll)return count?'That is every listing that matches.':'Every listing was looked at.';
+  return 'Not every listing has been looked at yet: this search read '+(j.read||0)+' and stopped. "Search older listings" carries on from there.';
 }
 const GROUPS=[
   ['Fees',[

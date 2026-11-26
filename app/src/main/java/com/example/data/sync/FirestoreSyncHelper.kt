@@ -786,9 +786,12 @@ try {
     /**
      * Uploads or updates a marketplace Product listing to Firestore with ownership verification.
      */
-    suspend fun syncProductToFirestore(product: Product, callerUserId: String? = null): Result<Unit> = withContext(Dispatchers.IO) {
+    suspend fun syncProductToFirestore(product: Product, callerUserId: String? = null, callerRunsPage: Boolean = false): Result<Unit> = withContext(Dispatchers.IO) {
         val fs = firestore ?: return@withContext Result.failure(IllegalStateException("Could not reach the server. Check your internet and try again."))
-        if (callerUserId != null && !OwnershipUtils.isStrictOwner(callerUserId, product.sellerId)) {
+        // [callerRunsPage]: the repository has established that the caller is the owner or an admin
+        // of this listing's Page. Without it a Page admin was always refused here - a Page's listing
+        // carries the OWNER's uid as sellerId (see ListingRules.mayWrite).
+        if (callerUserId != null && !com.example.util.ListingRules.mayWrite(callerUserId, product.sellerId, product.pageId, callerRunsPage, OwnershipUtils.INSECURE_PLACEHOLDER_IDS)) {
             val err = "Ownership Violation: Caller '$callerUserId' is not authorized to modify product ${product.id} (sellerId='${product.sellerId}')"
             Log.e(TAG, err)
             return@withContext Result.failure(SecurityException(err))
@@ -811,13 +814,14 @@ try {
     /**
      * Deletes a marketplace Product from Firestore with ownership verification.
      */
-    suspend fun deleteProductFromFirestore(productId: String, callerUserId: String? = null): Result<Unit> = withContext(Dispatchers.IO) {
+    suspend fun deleteProductFromFirestore(productId: String, callerUserId: String? = null, callerRunsPage: Boolean = false): Result<Unit> = withContext(Dispatchers.IO) {
         val fs = firestore ?: return@withContext Result.failure(IllegalStateException("Could not reach the server. Check your internet and try again."))
         try {
             if (callerUserId != null) {
                 val doc = fs.collection(COLLECTION_PRODUCTS).document(productId).get().await()
                 val sellerId = doc.getString("sellerId")
-                if (!OwnershipUtils.isStrictOwner(callerUserId, sellerId)) {
+                // The Page is read from the server's copy of the listing, not from what this phone holds.
+                if (!com.example.util.ListingRules.mayWrite(callerUserId, sellerId, doc.getString("pageId"), callerRunsPage, OwnershipUtils.INSECURE_PLACEHOLDER_IDS)) {
                     val err = "Ownership Violation: Caller '$callerUserId' is not authorized to delete product $productId (sellerId='$sellerId')"
                     Log.e(TAG, err)
                     return@withContext Result.failure(SecurityException(err))
@@ -836,22 +840,9 @@ try {
         }
     }
 
-    /**
-     * Fetches all marketplace products directly from Cloud Firestore.
-     */
-    suspend fun fetchProductsFromFirestore(): Result<List<Product>> = withContext(Dispatchers.IO) {
-        val fs = firestore ?: return@withContext Result.failure(IllegalStateException("Could not reach the server. Check your internet and try again."))
-        try {
-            val snapshot = fs.collection(COLLECTION_PRODUCTS).get().await()
-            val products = snapshot.documents.mapNotNull { it.toProduct() }
-            _lastSyncTimestamp.value = System.currentTimeMillis()
-            Log.d(TAG, "Fetched ${products.size} products directly from Firestore")
-            Result.success(products)
-        } catch (e: Exception) {
-            Log.w(TAG, "Failed to fetch products from Firestore: ${e.message}")
-            Result.failure(e)
-        }
-    }
+    // (A function that read the WHOLE products collection in one go, and one further down that wrote
+    // every listing held on this phone back to Firestore, stood here. Nothing called either; both were
+    // removed on 26 November 2026 so that nothing ever does - see design/marketplace-catalog.md.)
 
     /**
      * Pushes all local Room posts to Firestore in a batch/parallel write.
@@ -885,33 +876,6 @@ try {
     suspend fun pushAllLocalOrdersToFirestore(): Result<Int> = withContext(Dispatchers.IO) {
         // Orders are server-managed: pull instead of push.
         Result.success(0)
-    }
-
-    /**
-     * Pushes all local Room products to Firestore.
-     */
-    suspend fun pushAllLocalProductsToFirestore(): Result<Int> = withContext(Dispatchers.IO) {
-        val fs = firestore ?: return@withContext Result.failure(IllegalStateException("Could not reach the server. Check your internet and try again."))
-        val pDao = productDao ?: return@withContext Result.failure(IllegalStateException("ProductDao not configured"))
-        _syncStatus.value = FirestoreSyncStatus.Syncing
-        try {
-            val localProducts = pDao.getAllProductsSnapshot()
-            var count = 0
-            for (product in localProducts) {
-                fs.collection(COLLECTION_PRODUCTS)
-                    .document(product.id)
-                    .set(product.toFirestoreMap(), SetOptions.merge())
-                    .await()
-                count++
-            }
-            _lastSyncTimestamp.value = System.currentTimeMillis()
-            _syncStatus.value = FirestoreSyncStatus.Success("Synced $count products")
-            Result.success(count)
-        } catch (e: Exception) {
-            Log.w(TAG, "Error pushing local products to Firestore", e)
-            _syncStatus.value = FirestoreSyncStatus.Error("Failed to push products: ${e.message}")
-            Result.failure(e)
-        }
     }
 
     /** Whether THIS phone liked a post is private; a fresh copy from the server must not wipe it. */

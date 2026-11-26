@@ -1965,7 +1965,8 @@ try {
         // "check your connection" message for every possible failure made a real, reproducible
         // rules bug (see noPageId() in firestore.rules) look like a flaky network for a long time.
         val syncResult = try {
-            firestoreSyncHelper.syncProductToFirestore(productToSave, currentUserId)
+            // A Page's listing: owner-or-admin was established just above (roleAndOwner). A personal one: false.
+            firestoreSyncHelper.syncProductToFirestore(productToSave, currentUserId, callerRunsPage = !pageId.isNullOrBlank())
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -2044,8 +2045,8 @@ try {
         // match this used to require, which silently blocked every admin from ever editing a page
         // listing they didn't personally create.
         val pageId = existing.pageId
-        val allowed = OwnershipUtils.isStrictOwner(currentUserId, existing.sellerId) ||
-            (!pageId.isNullOrBlank() && com.example.data.pages.PageService.canManageBusiness(com.example.data.pages.PageService.roleOf(pageId, currentUserId)))
+        val runsPage = !pageId.isNullOrBlank() && com.example.data.pages.PageService.canManageBusiness(com.example.data.pages.PageService.roleOf(pageId, currentUserId))
+        val allowed = OwnershipUtils.isStrictOwner(currentUserId, existing.sellerId) || runsPage
         if (!allowed) {
             lastActionError = "You do not have permission to edit this listing."
             return false
@@ -2061,7 +2062,9 @@ try {
         // real Result (not a collapsed Boolean) is kept - the same "every failure looks like a
         // network problem" trap applied here too.
         val syncResult = try {
-            firestoreSyncHelper.syncProductToFirestore(safeProduct, currentUserId)
+            // (an admin of the Page was allowed just above, and then refused inside this call - it compared
+            // the caller with sellerId alone, which on a Page's listing is the owner. See ListingRules.mayWrite.)
+            firestoreSyncHelper.syncProductToFirestore(safeProduct, currentUserId, callerRunsPage = runsPage)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -2082,14 +2085,14 @@ try {
         // Same owner-or-page-admin allowance as updateProduct above (matches firestore.rules'
         // /products delete rule, which also accepts isPageOwnerOrAdmin).
         val pageId = product.pageId
-        val allowed = OwnershipUtils.isStrictOwner(currentUserId, product.sellerId) ||
-            (!pageId.isNullOrBlank() && com.example.data.pages.PageService.canManageBusiness(com.example.data.pages.PageService.roleOf(pageId, currentUserId)))
+        val runsPage = !pageId.isNullOrBlank() && com.example.data.pages.PageService.canManageBusiness(com.example.data.pages.PageService.roleOf(pageId, currentUserId))
+        val allowed = OwnershipUtils.isStrictOwner(currentUserId, product.sellerId) || runsPage
         if (!allowed) return false
         if (orderDao.getActiveOrdersCountForProduct(productId) > 0) return false
         // Server copy first: if Firestore refuses, the listing must NOT disappear from this
         // device while staying live and purchasable for everyone else.
         val synced = try {
-            firestoreSyncHelper.deleteProductFromFirestore(productId, currentUserId).isSuccess
+            firestoreSyncHelper.deleteProductFromFirestore(productId, currentUserId, callerRunsPage = runsPage).isSuccess
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

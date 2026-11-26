@@ -51,7 +51,7 @@ function makeMockFirestore(initial) {
       // The document's own id (its last path segment), same as a real DocumentReference's .id - a
       // route that creates a document with an auto-generated id reads it back from here.
       id: p.slice(p.lastIndexOf('/') + 1),
-      get: async () => { if (onGetHook) await onGetHook(p); return { exists: store.has(p), data: () => store.get(p) }; },
+      get: async () => { if (onGetHook) await onGetHook(p); return { id: p.slice(p.lastIndexOf('/') + 1), exists: store.has(p), data: () => store.get(p) }; },
       set: async (data, opts) => { if (onWriteHook) await onWriteHook(p, 'set'); store.set(p, (opts && opts.merge) ? applyPatch(store.get(p), data) : data); versions.set(p, (versions.get(p) || 0) + 1); },
       // Real DocumentReference.create(): writes the document only if there is none at this path yet;
       // if there is one it rejects with gRPC status 6 (ALREADY_EXISTS) and changes nothing.
@@ -91,22 +91,50 @@ function makeMockFirestore(initial) {
   }
   function collection(name) {
     const filters = [];
-    let limitN = Infinity, byName = false, afterId = null;
+    let limitN = Infinity, byName = false, afterId = null, orderField = null, orderDesc = false, selected = null;
     const chain = {
       where: (field, op, value) => { filters.push([field, op, value]); return chain; },
       limit: (n) => { limitN = n; return chain; },
       // orderBy('__name__') + startAfter(lastDoc) is how index.js's allDocs() reads a whole query a page
       // at a time: documents come back in document-id order, and the next page starts after the last
-      // one already seen. Any other orderBy() is still accepted and ignored (insertion order), as before.
-      orderBy: (field) => { if (field === '__name__') byName = true; return chain; },
+      // one already seen. Any other orderBy() is still accepted and ignored (insertion order), as before
+      // - unless the test has switched db.realOrder on (see below).
+      orderBy: (field, dir) => { if (field === '__name__') byName = true; else { orderField = field; orderDesc = dir === 'desc'; } return chain; },
       startAfter: (last) => { afterId = last && last.id !== undefined ? last.id : last; return chain; },
-      select: () => chain,
+      // select(...fields): accepted and ignored (the whole document comes back), as before - unless the
+      // test has switched db.realOrder on, when each document comes back with only the fields that
+      // were asked for, as real Firestore returns it. Code that reads a field it forgot to select
+      // then gets nothing for it here too, instead of passing here and failing only for real.
+      select: (...fields) => { selected = fields; return chain; },
       // q.count().get() - the aggregate the admin overview uses: how many documents match, without
       // returning them.
       count: () => ({ get: async () => { const n = (await chain.get()).size; return { data: () => ({ count: n }) }; } }),
       get: async () => {
         const prefix = name + '/';
         let docs = [];
+        if (realOrder) {
+          // db.realOrder = true: the order real Firestore gives. With no orderBy(), by document id
+          // ("By default, a query retrieves all documents that satisfy the query in ascending order by
+          // document ID" - Firebase, "Order and limit data"). With orderBy(field, dir), by that field,
+          // equal values by id in the same direction, and a document that does not have the field is
+          // not returned at all. startAfter(doc) carries on after that document in the same order.
+          for (const [p, data] of store.entries()) {
+            if (!p.startsWith(prefix) || p.slice(prefix.length).includes('/')) continue;
+            if (!filters.every(([field, op, value]) => matchesOp(data ? data[field] : undefined, op, value))) continue;
+            if (orderField && (!data || data[orderField] === undefined || data[orderField] === null)) continue;
+            docs.push({ id: p.slice(prefix.length), data: () => data, ref: doc(p) });
+          }
+          const key = (d) => (orderField ? d.data()[orderField] : d.id);
+          const up = (a, b) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+          docs.sort(orderField && orderDesc ? (a, b) => up(b, a) : up);
+          if (afterId !== null) { const at = docs.findIndex((d) => d.id === afterId); docs = at < 0 ? docs : docs.slice(at + 1); }
+          docs = docs.slice(0, limitN);
+          if (selected) {
+            const only = (data) => { const out = {}; for (const f of selected) if (data && f in data) out[f] = data[f]; return out; };
+            docs = docs.map((d) => ({ id: d.id, data: () => only(d.data()), ref: d.ref }));
+          }
+          return { empty: docs.length === 0, size: docs.length, docs };
+        }
         for (const [p, data] of store.entries()) {
           if (!p.startsWith(prefix) || p.slice(prefix.length).includes('/')) continue;   // direct children only
           if (!filters.every(([field, op, value]) => matchesOp(data ? data[field] : undefined, op, value))) continue;
@@ -139,6 +167,10 @@ function makeMockFirestore(initial) {
   // the way a real one does when Firestore cannot be reached. (A read inside a transaction goes through
   // onRead above instead.)
   let onGetHook = null;
+  // db.realOrder = true makes queries come back in the order real Firestore returns them, and with
+  // only the fields a select() asked for (see collection().get above). Off by default: the tests
+  // written before it existed seed their documents in the order they expect to read them back.
+  let realOrder = false;
 
   async function runTransaction(fn, attempt = 0) {
     let snapshot = null;
@@ -177,13 +209,18 @@ function makeMockFirestore(initial) {
   }
 
   // db.getAll(ref1, ref2, ..., [{fieldMask: [...]}]) - every real call site in index.js spreads refs
-  // first and then, optionally, one trailing plain options object (never itself a ref) - a field mask
-  // is a real-Firestore bandwidth optimization with nothing to simulate here, so it's simply ignored.
+  // first and then, optionally, one trailing plain options object (never itself a ref). With a
+  // fieldMask in it, each document comes back with only those (top-level) fields, as real Firestore
+  // returns it - so code that reads a field it left out of its own mask, or misspelt in it, gets
+  // nothing for that field here too. Each answer carries the document's own id, as a real
+  // DocumentSnapshot does.
   async function getAll(...args) {
     const last = args[args.length - 1];
     const hasOpts = args.length > 0 && last && typeof last === 'object' && typeof last.__path === 'undefined';
     const refs = hasOpts ? args.slice(0, -1) : args;
-    return refs.map((ref) => ({ exists: store.has(ref.__path), data: () => store.get(ref.__path) }));
+    const mask = hasOpts && Array.isArray(last.fieldMask) ? last.fieldMask : null;
+    const only = (data) => { if (!mask || !data) return data; const out = {}; for (const f of mask) if (f in data) out[f] = data[f]; return out; };
+    return refs.map((ref) => ({ id: ref.__path.slice(ref.__path.lastIndexOf('/') + 1), exists: store.has(ref.__path), data: () => only(store.get(ref.__path)) }));
   }
 
   // db.batch(): writes are only staged until commit(), then applied together in the order they were
@@ -210,6 +247,7 @@ function makeMockFirestore(initial) {
   Object.defineProperty(dbObj, 'onRead', { get: () => onReadHook, set: (v) => { onReadHook = v; } });
   Object.defineProperty(dbObj, 'onWrite', { get: () => onWriteHook, set: (v) => { onWriteHook = v; } });
   Object.defineProperty(dbObj, 'onGet', { get: () => onGetHook, set: (v) => { onGetHook = v; } });
+  Object.defineProperty(dbObj, 'realOrder', { get: () => realOrder, set: (v) => { realOrder = v === true; } });
   return dbObj;
 }
 
