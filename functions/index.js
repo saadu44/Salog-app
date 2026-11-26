@@ -5723,9 +5723,25 @@ app.get('/browse', shareLimit, async (req, res) => {
     // where the field is simply absent" in one where() clause, so this reads a little past one
     // page and filters in memory with the exact same rule the /p/:id route itself already uses -
     // a product that shows up here is always one that will actually open correctly.
-    const snap = await db.collection('products').orderBy('createdAt', 'desc').offset((page - 1) * BROWSE_PAGE_SIZE).limit(BROWSE_PAGE_SIZE + 25).get();
-    const items = snap.docs.map((d) => ({ ...d.data(), id: d.id })).filter((p) => p.isActive !== false).slice(0, BROWSE_PAGE_SIZE);
-    const hasNext = items.length === BROWSE_PAGE_SIZE;
+    // From the marketplace index (memory, no read): only what buyers may see - not a banned seller's
+    // listings, nor ones waiting for the admin. It used to read Firestore with offset(), which bills
+    // every listing skipped: page 400 cost ~9,600 reads, for anyone (or any crawler) who asked.
+    let items, hasNext;
+    marketFeed.start();
+    if (await marketFeed.whenReady(MARKET_WAIT_MS)) {
+      const r = marketIndex.newest({ offset: (page - 1) * BROWSE_PAGE_SIZE, limit: BROWSE_PAGE_SIZE });
+      items = r.items.map((it) => ({ id: it.id, title: it.title, priceNgn: it.priceNgn, imageUrlsJson: it.thumb }));
+      hasNext = page * BROWSE_PAGE_SIZE < r.total;
+    } else {
+      // the index cannot answer: the first pages only, from Firestore, with the same tests
+      if (page > 5) return res.status(503).set('Retry-After', '60').type('text/plain').send('Please try again in a minute.');
+      const snap = await db.collection('products').orderBy('createdAt', 'desc').limit(page * BROWSE_PAGE_SIZE + 25).get();
+      const rows = snap.docs.map((d) => ({ ...d.data(), id: d.id })).filter((p) => !listingOffSale(p));
+      const [offSellers, offPages] = await Promise.all([sellersNotSelling(rows.map((p) => p.sellerId)), pagesNotSelling(rows.filter((p) => p.isPageShop && p.pageId).map((p) => p.pageId))]);
+      const shown = rows.filter((p) => !offSellers.has(p.sellerId) && !(p.isPageShop && p.pageId && offPages.has(p.pageId)));
+      items = shown.slice((page - 1) * BROWSE_PAGE_SIZE, page * BROWSE_PAGE_SIZE);
+      hasNext = shown.length > page * BROWSE_PAGE_SIZE;
+    }
     res.set('Cache-Control', 'public, max-age=120');
     res.type('html').send(browsePageHtml({ items, page, hasNext, pageUrl, storeUrl: links.playStoreUrl }));
   } catch (e) { console.error('browse', e.message); res.status(500).type('text/plain').send('Something went wrong loading this page. Please try again.'); }
@@ -5751,6 +5767,7 @@ function sitemapXml(urls) {
   return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.map((u) => `  <url>\n    <loc>${escHtml(u.loc)}</loc>\n${u.lastmod ? `    <lastmod>${u.lastmod}</lastmod>\n` : ''}    <changefreq>${u.changefreq}</changefreq>\n    <priority>${u.priority}</priority>\n  </url>`).join('\n')}\n</urlset>\n`;
 }
 
+const sitemapCache = { xml: '', base: '', at: 0 };
 app.get('/sitemap.xml', shareLimit, async (req, res) => {
   try {
     const base = `${req.protocol}://${req.get('host')}`;
@@ -5763,22 +5780,25 @@ app.get('/sitemap.xml', shareLimit, async (req, res) => {
     // Capped well under the sitemap protocol's own 50,000-URL limit, newest first, so a growing
     // catalog degrades gracefully (freshest listings stay included) rather than the file simply
     // failing once the store outgrows this number.
-    const [productsSnap, pagesSnap] = await Promise.all([
-      db.collection('products').orderBy('createdAt', 'desc').limit(5000).get(),
-      db.collection('pages').orderBy('createdAt', 'desc').limit(2000).get(),
-    ]);
-    productsSnap.docs.forEach((d) => {
-      const p = d.data();
-      if (listingOffSale(p)) return;
-      urls.push({ loc: `${base}/p/${d.id}`, lastmod: iso(p.createdAt), changefreq: 'daily', priority: '0.6' });
-    });
+    // Built at most once an hour (sitemapCache): it used to read up to 7,000 documents every time any
+    // crawler asked. The listings come from the marketplace index (memory) - only what buyers may see.
+    if (sitemapCache.xml && sitemapCache.base === base && nowMs() - sitemapCache.at < 3600000) {
+      res.set('Cache-Control', 'public, max-age=3600');
+      return res.type('application/xml').send(sitemapCache.xml);
+    }
+    marketFeed.start();
+    if (!(await marketFeed.whenReady(MARKET_WAIT_MS))) return res.status(503).set('Retry-After', '120').type('text/plain').send('Please try again shortly.');
+    const pagesSnap = await db.collection('pages').orderBy('createdAt', 'desc').limit(2000).get();
+    for (const p of marketIndex.newest({ limit: 5000 }).items) urls.push({ loc: `${base}/p/${p.id}`, lastmod: iso(p.createdAt), changefreq: 'daily', priority: '0.6' });
     pagesSnap.docs.forEach((d) => {
       const pg = d.data();
       if (pg.isHidden === true) return;
       urls.push({ loc: `${base}/pg/${d.id}`, lastmod: iso(pg.createdAt), changefreq: 'weekly', priority: '0.5' });
     });
+    const xml = sitemapXml(urls);
+    sitemapCache.xml = xml; sitemapCache.base = base; sitemapCache.at = nowMs();
     res.set('Cache-Control', 'public, max-age=3600');
-    res.type('application/xml').send(sitemapXml(urls));
+    res.type('application/xml').send(xml);
   } catch (e) { console.error('sitemap', e.message); res.status(500).type('text/plain').send('Could not build the sitemap right now.'); }
 });
 

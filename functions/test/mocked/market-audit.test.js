@@ -126,6 +126,53 @@ describe('SEARCH: a word asked for in the plural finds the singular', () => {
   });
 });
 
+describe('WEB: the public /browse pages and the sitemap', () => {
+  const { buildMarketModule } = require('../support/marketModule');
+  function web(db) {
+    const m = buildMarketModule(db), s = readIndexSource();
+    const src = extractBetween(s, 'const BROWSE_PAGE_SIZE = 24;', "\n// Public (no login): the app reads the current fee", INDEX_JS_PATH);
+    const mod = loadFreshModule([
+      extractLine(s, 'const nowMs = () => Date.now();', INDEX_JS_PATH),
+      extractLine(s, 'const clip = (v, n) =>', INDEX_JS_PATH),
+      extractLine(s, 'const listingOffSale = (p) =>', INDEX_JS_PATH),
+      src,
+    ], { db, marketFeed: m.marketFeed, marketIndex: m.marketIndex, MARKET_WAIT_MS: 300, shareLimit: (q, r, n) => n(), getLinks: async () => ({ playStoreUrl: '' }),
+      escHtml: (x) => String(x), fmtNgn: (n) => 'N' + n, firstMediaUrl: (x) => x || '', firstStoredDataPhoto: () => '', SHARE_IMG_PLACEHOLDER: '',
+      sellersNotSelling: async () => new Set(), pagesNotSelling: async () => new Set() }, []);
+    return { browse: mod.routeFor('/browse'), sitemap: mod.routeFor('/sitemap.xml'), reads: () => db.readCount || 0 };
+  }
+  const res = () => { const r = { _status: 200, _body: '', _headers: {} }; r.status = (c) => { r._status = c; return r; }; r.set = (k, v) => { if (typeof k === 'string') r._headers[k] = v; return r; }; r.type = () => r; r.send = (b) => { r._body = b; return r; }; return r; };
+  const ask = async (route, query) => { const r = res(); await route({ query: query || {}, protocol: 'https', get: () => 'salogapp.com' }, r); return r; };
+  const world = () => {
+    const docs = { 'users/banned': { banned: true }, 'pages/pg1': { name: 'P', createdAt: 1 } };
+    for (let i = 0; i < 60; i++) docs[`products/prod_${1764000000000 + i}`] = { title: 'Item ' + i, priceNgn: 100 + i, stock: 1, isActive: true, sellerId: i === 59 ? 'banned' : 's' + i, createdAt: 1764000000000 + i,
+      reviewState: i === 58 ? 'pending' : undefined };
+    const db = makeMockFirestore(docs); db.realOrder = true;
+    return db;
+  };
+  it('WEB-1: /browse lists what buyers may see, newest first, a page of 24 - not a banned seller\'s listing, nor one waiting for the admin (from the marketplace index, not Firestore)', async () => {
+    const db = world(), w = web(db);
+    const p1 = await ask(w.browse, {});
+    assert.strictEqual(p1._status, 200);
+    assert.ok(!p1._body.includes('Item 59') && !p1._body.includes('Item 58'));
+    assert.ok(p1._body.indexOf('Item 57') < p1._body.indexOf('Item 56'), 'newest first');
+    assert.ok(p1._body.includes('?page=2'));
+    const p3 = await ask(w.browse, { page: '3' });
+    assert.ok(p3._body.includes('Item 0') && !p3._body.includes('?page=4'), 'the last page');
+  });
+  it('WEB-2: the sitemap leaves out what buyers may not see, and is built at most once an hour', async () => {
+    const db = world(), w = web(db);
+    const a = await ask(w.sitemap);
+    assert.strictEqual(a._status, 200);
+    assert.ok(a._body.includes('/p/prod_1764000000057') && !a._body.includes('/p/prod_1764000000059') && !a._body.includes('/p/prod_1764000000058'));
+    let pageReads = 0; const was = db.collection.bind(db);
+    db.collection = (name) => { if (name === 'pages') pageReads++; return was(name); };
+    const b = await ask(w.sitemap);
+    assert.strictEqual(b._body, a._body);
+    assert.strictEqual(pageReads, 0, 'the second one is the first, kept');
+  });
+});
+
 describe('REVIEW: every item of a cart order can be reviewed, once', () => {
   function reviews(db) {
     const s = readIndexSource();

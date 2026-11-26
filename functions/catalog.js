@@ -548,7 +548,20 @@ function makeCatalog({ thumbOf = () => '' } = {}) {
     return { state: shown ? 'shown' : 'hidden', sellerTrusted: shown ? trusted(e.item.sellerId) : false };
   }
 
-  return { upsert, remove, clear, standing, browse, search, shop, mine, categories, similar, status, get: (id) => (byId.has(id) ? byId.get(id).item : null),
+  // NEWEST, for the public web pages (the /browse list, the sitemap): what anyone may be shown, newest
+  // first, from `offset`. From memory - those pages used to read Firestore with an offset, which bills
+  // every listing skipped (page 400 of /browse was ~9,600 reads), and showed banned sellers' listings
+  // and ones waiting for the admin.
+  function newest({ offset = 0, limit = 24 } = {}) {
+    const all = [];
+    for (const e of byId.values()) if (open(e)) all.push(e.item);
+    all.sort((a, b) => b.createdAt - a.createdAt || (a.id < b.id ? -1 : 1));
+    const from = Math.max(0, Math.floor(num(offset))), n = Math.max(0, Math.floor(num(limit, 24)));
+    lastWork = { scanned: byId.size, mostHeld: all.length };
+    return { items: all.slice(from, from + n), total: all.length };
+  }
+
+  return { upsert, remove, clear, standing, browse, search, shop, mine, categories, similar, status, newest, get: (id) => (byId.has(id) ? byId.get(id).item : null),
     get size() { return byId.size; }, get lastWork() { return lastWork; } };
 }
 

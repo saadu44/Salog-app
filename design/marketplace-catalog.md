@@ -195,6 +195,14 @@ listings read in when a screen needs them (D1).
 - A cart order's items after the first could never be reviewed (server and app looked at the order's
   first `productId` only).
 - Search: a word asked for in the plural finds the singular ("phones" -> "Phone").
+- The public web pages: `/browse` read Firestore with `offset()` (billed for every listing skipped: page
+  400 was ~9,600 reads, for any crawler) and showed banned sellers' and unapproved listings; the sitemap
+  read up to 7,000 documents on every request. Both now come from the index (`catalog.newest`), and
+  the sitemap is built at most once an hour.
+- Not done, on purpose: the index holds the newest `CATALOG_MOST` (5,000) listings. The plan spoke of
+  "a hundred thousand"; past a few thousand, filling it on every restart (Render free spins down after
+  15 minutes) costs that many reads each time. Raising it is a decision of cost (an always-on server,
+  or a search service - section 3), not code.
 - App: the category pills come from the server (every listing buyers may see); the other screens hide
   what the server's list leaves out only when that list is whole (it stops at 20 pages); coming back
   to the marketplace within a minute does not ask for the whole list again.
