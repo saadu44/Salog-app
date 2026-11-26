@@ -1986,12 +1986,13 @@ try {
     /**
      * Saves a listing through the server (POST /api/products/save), which checks every field and
      * sets what the phone must not: the time it was made, the seller, their name and picture.
-     * Answers the server's result - including a refusal, which is final: the listing is not then
-     * written some other way. Answers null only when the server could not be asked at all (no
-     * connection, a server error, a server without this route yet): the caller then writes the
-     * listing directly, as before, which firestore.rules still allows until every phone is on a
-     * build with this (Phase C in design/marketplace-catalog.md).
+     * Answers the server's result - including a refusal, which is final. Answers null when the
+     * server could not be asked at all (no connection, a server error): the caller then says so.
+     * There is no other way to write a listing: firestore.rules lets only the server write them
+     * (Phase C in design/marketplace-catalog.md).
      */
+    private val LISTING_SERVER_UNREACHABLE = "Could not reach Salog to save this listing. Check your internet and try again."
+
     private suspend fun saveListing(product: Product): Result<Unit>? {
         val body = JSONObject()
         for ((k, v) in product.toFirestoreMap()) if (v != null) body.put(k, v)
@@ -2036,7 +2037,7 @@ try {
         // rules bug (see noPageId() in firestore.rules) look like a flaky network for a long time.
         val syncResult = try {
             // A Page's listing: owner-or-admin was established just above (roleAndOwner). A personal one: false.
-            saveListing(productToSave) ?: firestoreSyncHelper.syncProductToFirestore(productToSave, currentUserId, callerRunsPage = !pageId.isNullOrBlank())
+            saveListing(productToSave) ?: Result.failure(IllegalStateException(LISTING_SERVER_UNREACHABLE))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -2134,7 +2135,7 @@ try {
         val syncResult = try {
             // (an admin of the Page was allowed just above, and then refused inside this call - it compared
             // the caller with sellerId alone, which on a Page's listing is the owner. See ListingRules.mayWrite.)
-            saveListing(safeProduct) ?: firestoreSyncHelper.syncProductToFirestore(safeProduct, currentUserId, callerRunsPage = runsPage)
+            saveListing(safeProduct) ?: Result.failure(IllegalStateException(LISTING_SERVER_UNREACHABLE))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

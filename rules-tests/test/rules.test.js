@@ -207,15 +207,20 @@ describe('users/{uid}/followers - not across a block', () => {
 describe('products - the count of orders in progress belongs to the server', () => {
   const listing = (extra) => Object.assign({ sellerId: 'seller', title: 'Phone', priceNgn: 50000, stock: 3 }, extra || {});
 
-  it('PR-1 still works: listing a product, then editing it (the app saves with merge and never sends activeOrderCount)', async () => {
+  // Since 26 November 2026 listings are written by the server only (POST /api/products/save, which
+  // checks every field - functions/test/mocked/listing-writes.test.js). A phone can no longer create
+  // or change one directly - not even its own, not even as the app used to save it.
+  it('PR-1 is refused now: a phone listing a product directly, or editing its own listing directly', async () => {
     const ref = doc(h.stale(env, 'seller'), 'products/prod_1');
-    await assertSucceeds(setDoc(ref, listing(), { merge: true }));
-    await assertSucceeds(setDoc(ref, listing({ priceNgn: 45000, title: 'Phone (clean)' }), { merge: true }));
+    await assertFails(setDoc(ref, listing(), { merge: true }));
+    await h.seed(env, { 'products/prod_2': listing() });
+    await assertFails(setDoc(doc(h.stale(env, 'seller'), 'products/prod_2'), listing({ priceNgn: 45000, title: 'Phone (clean)' }), { merge: true }));
+    await assertFails(updateDoc(doc(h.stale(env, 'seller'), 'products/prod_2'), { createdAt: 9999999999999 }));
   });
 
-  it('PR-2 still works: editing a listing that HAS orders in progress leaves the server\'s count exactly as it was', async () => {
+  it('PR-2 still works: the server\'s count of orders in progress is left exactly as it was (nobody but the server writes a listing)', async () => {
     await h.seed(env, { 'products/prod_1': listing({ activeOrderCount: 2, soldCount: 5 }) });
-    await assertSucceeds(setDoc(doc(h.stale(env, 'seller'), 'products/prod_1'), { sellerId: 'seller', title: 'Phone', priceNgn: 40000, stock: 1 }, { merge: true }));
+    await assertFails(setDoc(doc(h.stale(env, 'seller'), 'products/prod_1'), { sellerId: 'seller', title: 'Phone', priceNgn: 40000, stock: 1 }, { merge: true }));
     assert.strictEqual((await h.peek(env, 'products/prod_1')).activeOrderCount, 2);
   });
 
