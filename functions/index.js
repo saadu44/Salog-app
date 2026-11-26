@@ -2689,10 +2689,35 @@ async function feedCandidates(kind) {
       list.push({ id: d.id, authorId: p.authorId || '', ts: p.timestamp || 0, likes: p.likesCount || 0, comments: p.commentsCount || 0, cat: feedCategory(p), tags: (Array.isArray(p.tags) ? p.tags : []).slice(0, 8).map(interestKey), penalty: q.penalty, hashtags: [...new Set((String(p.content || '').match(/#[\p{L}0-9_]{2,30}/gu) || []).slice(0, 5).map(interestKey))], isVideo: p.mediaType === 'VIDEO', isPage: p.isPagePost === true, pageId: p.pageId || '', content: String(p.content || ''), authorName: p.authorName || '', authorUsername: p.authorUsername || '', authorAvatar: p.authorAvatar || '' });
     }
   } else {
-    const snap = await db.collection('products').select('category', 'priceNgn', 'stock', 'sellerId', 'rating', 'soldCount', 'createdAt', 'isActive').limit(300).get();
-    list = snap.docs.map((d) => { const p = d.data(); return { id: d.id, cat: interestKey(p.category), price: Number(p.priceNgn) || 0, stock: p.stock == null ? 1 : Number(p.stock), sellerId: p.sellerId || '', rating: Number(p.rating) || 0, sold: Number(p.soldCount) || 0, ts: p.createdAt || 0, isActive: p.isActive !== false }; });
+    // The NEWEST listings, by the time they were made. This used to be a bare limit(300) with no
+    // order - and with no order Firestore returns documents by their id ("in ascending order by
+    // document ID", Firebase's "Order and limit data"). A listing's id is prod_<the time it was
+    // made>, so that was the OLDEST 300: past 300 listings, nothing newer was ever picked for anyone
+    // or offered as a similar item, while every phone holds the newest ones (it listens to the same
+    // order as this, up to PRODUCT_FEED_WINDOW of them).
+    const [snap, off] = await Promise.all([
+      db.collection('products').orderBy('createdAt', 'desc').select('category', 'priceNgn', 'stock', 'sellerId', 'rating', 'soldCount', 'createdAt', 'isActive').limit(PRODUCT_FEED_WINDOW).get(),
+      sellersNotSelling(),
+    ]);
+    list = [];
+    for (const d of snap.docs) {
+      const p = d.data();
+      if (off.has(p.sellerId)) continue;   // banned, or selling switched off by the admin: not picked for anyone
+      list.push({ id: d.id, cat: interestKey(p.category), price: Number(p.priceNgn) || 0, stock: p.stock == null ? 1 : Number(p.stock), sellerId: p.sellerId || '', rating: Number(p.rating) || 0, sold: Number(p.soldCount) || 0, ts: p.createdAt || 0, isActive: p.isActive !== false });
+    }
   }
   c.at = t; c.list = list; return list;
+}
+// As many listings as a phone can hold (the admin's "Products kept live on each phone", 20 to 500).
+const PRODUCT_FEED_WINDOW = 500;
+// The people whose listings are not offered to anyone: banned, or with selling switched off by the
+// admin (the rules already stop a seller whose selling is off from listing or restocking, and
+// checkout refuses to open an order with one). If the list cannot be read the feed goes on without
+// it - it must not stop working over this.
+async function sellersNotSelling() {
+  const one = (field) => db.collection('users').where(field, '==', true).select().limit(300).get().then((s) => s.docs.map((d) => d.id)).catch(() => []);
+  const [banned, disabled] = await Promise.all([one('banned'), one('sellingDisabled')]);
+  return new Set([...banned, ...disabled]);
 }
 // Simple daily counters (metrics/YYYY-MM-DD) so the owner can see whether the feed is working.
 const dayKey = (t = nowMs()) => new Date(t).toISOString().slice(0, 10);
@@ -8463,11 +8488,44 @@ app.post('/api/admin/pages/:id/delete', adminLimit, adminAuth, adminAudit, async
   } catch (e) { console.error('delete page', e.message); fail(res, 500, 'delete failed'); }
 });
 
+// The admin's list of listings: the NEWEST first, a page at a time.
+//   ?after=<id of the last listing already shown>  the next page (a cursor, as Firestore's best
+//                                                  practices ask for, not an offset)
+//   ?q=<words>                                     only listings whose title, seller name, seller id
+//                                                  or own id has these words; the search reads back
+//                                                  through at most ADMIN_PRODUCT_SEARCH_DEPTH listings
+//                                                  and says so when it stopped there
+// It used to be the first 100 with no order - by document id, which is the OLDEST 100 (see
+// feedCandidates): past 100 listings the admin could not see, or remove, anything newer.
+const ADMIN_PRODUCT_PAGE = 50, ADMIN_PRODUCT_SEARCH_DEPTH = 2000;
 app.get('/api/admin/products', adminReadLimit, adminAuth, async (req, res) => {
   try {
-    const snap = await db.collection('products').select('title', 'sellerId', 'sellerName', 'priceNgn', 'stock', 'imageUrlsJson', 'variantsJson').limit(100).get();
-    res.json({ products: snap.docs.map((d) => { const p = d.data(); return { id: d.id, title: clip(p.title, 100),
-      sellerId: p.sellerId || '', sellerName: p.sellerName || '', priceNgn: p.priceNgn || 0, stock: p.stock, image: productThumb(p) }; }) });
+    const after = String(req.query.after || ''), words = clip(req.query.q, 80).toLowerCase().split(/\s+/).filter(Boolean);
+    if (after && !okId(after)) return fail(res, 400, 'bad id');
+    const view = (d) => { const p = d.data(); return { id: d.id, title: clip(p.title, 100), sellerId: p.sellerId || '', sellerName: p.sellerName || '',
+      priceNgn: p.priceNgn || 0, stock: p.stock, isActive: p.isActive !== false, createdAt: p.createdAt || 0, image: productThumb(p) }; };
+    const has = (d) => { const p = d.data(), text = [p.title, p.sellerName, p.sellerId, d.id].map((x) => String(x || '').toLowerCase()).join(' '); return words.every((w) => text.includes(w)); };
+    let last = after ? await db.doc(`products/${after}`).get() : null;
+    if (last && !last.exists) return fail(res, 400, 'that listing is no longer there - start the list again');
+    const products = []; let read = 0, more = false, searchedAll = true;
+    for (;;) {
+      let q = db.collection('products').orderBy('createdAt', 'desc').select('title', 'sellerId', 'sellerName', 'priceNgn', 'stock', 'isActive', 'createdAt', 'imageUrlsJson', 'variantsJson');
+      if (last) q = q.startAfter(last);
+      const snap = await q.limit(ADMIN_PRODUCT_PAGE + 1).get();
+      const page = snap.docs.slice(0, ADMIN_PRODUCT_PAGE);
+      read += page.length;
+      for (const d of page) { if (!words.length || has(d)) products.push(view(d)); }
+      const ended = snap.docs.length <= ADMIN_PRODUCT_PAGE;   // nothing older than this page
+      if (page.length) last = page[page.length - 1];
+      // Without a search one read is one page. With one, keep reading older listings until a page's
+      // worth has been found, the list ends, or the depth is reached.
+      if (!words.length || ended || products.length >= ADMIN_PRODUCT_PAGE || read >= ADMIN_PRODUCT_SEARCH_DEPTH) {
+        more = !ended;
+        searchedAll = ended || !words.length;
+        break;
+      }
+    }
+    res.json({ products, next: more && last ? last.id : '', searchedAll, read });
   } catch (e) { console.error('products list', e.message); fail(res, 500, 'failed'); }
 });
 

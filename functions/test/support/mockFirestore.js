@@ -51,7 +51,7 @@ function makeMockFirestore(initial) {
       // The document's own id (its last path segment), same as a real DocumentReference's .id - a
       // route that creates a document with an auto-generated id reads it back from here.
       id: p.slice(p.lastIndexOf('/') + 1),
-      get: async () => { if (onGetHook) await onGetHook(p); return { exists: store.has(p), data: () => store.get(p) }; },
+      get: async () => { if (onGetHook) await onGetHook(p); return { id: p.slice(p.lastIndexOf('/') + 1), exists: store.has(p), data: () => store.get(p) }; },
       set: async (data, opts) => { if (onWriteHook) await onWriteHook(p, 'set'); store.set(p, (opts && opts.merge) ? applyPatch(store.get(p), data) : data); versions.set(p, (versions.get(p) || 0) + 1); },
       // Real DocumentReference.create(): writes the document only if there is none at this path yet;
       // if there is one it rejects with gRPC status 6 (ALREADY_EXISTS) and changes nothing.
@@ -91,14 +91,15 @@ function makeMockFirestore(initial) {
   }
   function collection(name) {
     const filters = [];
-    let limitN = Infinity, byName = false, afterId = null;
+    let limitN = Infinity, byName = false, afterId = null, orderField = null, orderDesc = false;
     const chain = {
       where: (field, op, value) => { filters.push([field, op, value]); return chain; },
       limit: (n) => { limitN = n; return chain; },
       // orderBy('__name__') + startAfter(lastDoc) is how index.js's allDocs() reads a whole query a page
       // at a time: documents come back in document-id order, and the next page starts after the last
-      // one already seen. Any other orderBy() is still accepted and ignored (insertion order), as before.
-      orderBy: (field) => { if (field === '__name__') byName = true; return chain; },
+      // one already seen. Any other orderBy() is still accepted and ignored (insertion order), as before
+      // - unless the test has switched db.realOrder on (see below).
+      orderBy: (field, dir) => { if (field === '__name__') byName = true; else { orderField = field; orderDesc = dir === 'desc'; } return chain; },
       startAfter: (last) => { afterId = last && last.id !== undefined ? last.id : last; return chain; },
       select: () => chain,
       // q.count().get() - the aggregate the admin overview uses: how many documents match, without
@@ -107,6 +108,25 @@ function makeMockFirestore(initial) {
       get: async () => {
         const prefix = name + '/';
         let docs = [];
+        if (realOrder) {
+          // db.realOrder = true: the order real Firestore gives. With no orderBy(), by document id
+          // ("By default, a query retrieves all documents that satisfy the query in ascending order by
+          // document ID" - Firebase, "Order and limit data"). With orderBy(field, dir), by that field,
+          // equal values by id in the same direction, and a document that does not have the field is
+          // not returned at all. startAfter(doc) carries on after that document in the same order.
+          for (const [p, data] of store.entries()) {
+            if (!p.startsWith(prefix) || p.slice(prefix.length).includes('/')) continue;
+            if (!filters.every(([field, op, value]) => matchesOp(data ? data[field] : undefined, op, value))) continue;
+            if (orderField && (!data || data[orderField] === undefined || data[orderField] === null)) continue;
+            docs.push({ id: p.slice(prefix.length), data: () => data, ref: doc(p) });
+          }
+          const key = (d) => (orderField ? d.data()[orderField] : d.id);
+          const up = (a, b) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+          docs.sort(orderField && orderDesc ? (a, b) => up(b, a) : up);
+          if (afterId !== null) { const at = docs.findIndex((d) => d.id === afterId); docs = at < 0 ? docs : docs.slice(at + 1); }
+          docs = docs.slice(0, limitN);
+          return { empty: docs.length === 0, size: docs.length, docs };
+        }
         for (const [p, data] of store.entries()) {
           if (!p.startsWith(prefix) || p.slice(prefix.length).includes('/')) continue;   // direct children only
           if (!filters.every(([field, op, value]) => matchesOp(data ? data[field] : undefined, op, value))) continue;
@@ -139,6 +159,10 @@ function makeMockFirestore(initial) {
   // the way a real one does when Firestore cannot be reached. (A read inside a transaction goes through
   // onRead above instead.)
   let onGetHook = null;
+  // db.realOrder = true makes queries come back in the order real Firestore returns them (see
+  // collection().get above). Off by default: the tests written before it existed seed their documents
+  // in the order they expect to read them back.
+  let realOrder = false;
 
   async function runTransaction(fn, attempt = 0) {
     let snapshot = null;
@@ -210,6 +234,7 @@ function makeMockFirestore(initial) {
   Object.defineProperty(dbObj, 'onRead', { get: () => onReadHook, set: (v) => { onReadHook = v; } });
   Object.defineProperty(dbObj, 'onWrite', { get: () => onWriteHook, set: (v) => { onWriteHook = v; } });
   Object.defineProperty(dbObj, 'onGet', { get: () => onGetHook, set: (v) => { onGetHook = v; } });
+  Object.defineProperty(dbObj, 'realOrder', { get: () => realOrder, set: (v) => { realOrder = v === true; } });
   return dbObj;
 }
 

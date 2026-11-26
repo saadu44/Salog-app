@@ -17,7 +17,7 @@ function loadAdminFeePage() {
   // retryRefundsMessage(), moneyOwedReport(), attentionMoreText(), refundCheckReport() and
   // escrowCheckReport() (the Home page's refund button and the "Money check" page) sit in the same
   // stretch of the file and are just as plain.
-  fs.writeFileSync(tmpFile, src + '\nmodule.exports = { settingSmallPrint, feesNotSetText, PAYSTACK_PRICES, profitCheck, retryRefundsMessage, moneyOwedReport, attentionMoreText, MONEY_NOT_SEEN, refundCheckReport, escrowCheckReport, CHECK_SHOWN };\n');
+  fs.writeFileSync(tmpFile, src + '\nmodule.exports = { settingSmallPrint, feesNotSetText, PAYSTACK_PRICES, profitCheck, retryRefundsMessage, moneyOwedReport, attentionMoreText, MONEY_NOT_SEEN, refundCheckReport, escrowCheckReport, CHECK_SHOWN, productLine, productsListNote };\n');
   return require(tmpFile);
 }
 
