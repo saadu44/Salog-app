@@ -30,7 +30,8 @@
 //
 // What it costs to answer: every list is one pass over the listings it concerns (all of them for
 // the marketplace's order and for a search; one shop's for that shop's page), and never holds more
-// than the page being filled - plus, for the marketplace's order, the one shop being worked on.
+// than the page being filled - plus, for the marketplace's order, the best ten listings of the shop
+// being worked on. That holds whatever the number of listings, and however many one shop has.
 
 // ---- ids, words --------------------------------------------------------------------------------
 // The test index.js applies to every id it is handed (okId there). A listing, a seller or a Page
@@ -232,6 +233,12 @@ function makeCatalog({ thumbOf = () => '' } = {}) {
   const recency = (it, now) => 20 * Math.exp(-Math.max(0, (now - it.createdAt) / 86400000) / 14);
   const SOLD_OUT = -1000;   // nothing left to sell: after everything that has
   const round = (x) => Math.round(x * 1000) / 1000;
+  // One shop's listings are spaced out: its best listing stands where its own merits put it, its 2nd
+  // one step lower, its 3rd two steps ... and from the 11th on, all of them the full ten steps lower.
+  // (12 points a step is about what separates a well-rated, well-selling listing from a new one with
+  // no sales yet; it stops after ten steps so that nothing in stock ever falls below what is sold out.)
+  const SHOP_STEP = 12, SHOP_STEPS = 10;
+  const CATS_SHOWN = 60;
 
   // BROWSE: the marketplace's own order for one person.
   //   interests { cats: {key: 0..}, sellers: {key: 0..} }  what this person looks at (may be empty)
@@ -240,8 +247,9 @@ function makeCatalog({ thumbOf = () => '' } = {}) {
   // Score = how close to their interests + how well it sells and is rated + how new + a small
   // nudge fixed by `seed`. A seller's 2nd, 3rd ... listing is put a little lower each time, so one
   // shop with fifty listings does not fill the first screens.
-  // It is worked out one shop at a time: at any moment only the shop in hand and the page being
-  // filled are held - not a list of everything that could be shown.
+  // It is worked out one shop at a time, and of the shop in hand only its best ten listings so far are
+  // held (see below) - so whatever the size of the marketplace, and of any one shop in it, no more
+  // than the page being filled and those ten are held at any moment.
   function browse({ now, seed = '', interests = {}, filter = {}, blocked, viewer = '', cursor = null, limit } = {}) {
     const cat = key(filter.category), kind = shopKind(filter), f = mark('b|' + cat + '|' + kind + '|' + viewer);
     const c = decodeCursor(cursor, 'b', f);
@@ -255,18 +263,31 @@ function makeCatalog({ thumbOf = () => '' } = {}) {
       // a whole shop that nobody - or not this person - is shown is passed over in one step
       if (off.sellers.get(sellerId) !== false || (blocked && blocked.has(sellerId))) continue;
       const forShop = (shops.get(key(sellerId)) || 0) * 0.3 - (sellerId === viewer ? 25 : 0);
-      const rows = [];
+      // The shop's best SHOP_STEPS listings so far, in order. Only those end up with a place of their
+      // own; every other listing of the shop is set back by the same, full amount - so a listing that
+      // does not make it among them, or is pushed out of them by a better one, already has its final
+      // place and goes straight to the page. Nothing else of the shop is held, however many listings
+      // it has. (Review, 26 November 2026: the first version of this collected and sorted all of the
+      // shop's listings, so one shop with 5,000 listings meant 5,000 rows held. The places it gives
+      // are exactly the ones sorting all of them gave.)
+      const top = [];
       for (const id of ids) {
         const e = byId.get(id); scanned++;
         if (!open(e, blocked) || !wanted(e, cat, kind)) continue;
         const it = e.item;
-        rows.push({ id, s: (cats.get(e.cat) || 0) + forShop + quality(it) + recency(it, at) + hash01(sd + '|' + id) * 6 + (it.stock > 0 ? 0 : SOLD_OUT), item: it });
+        let row = { id, s: (cats.get(e.cat) || 0) + forShop + quality(it) + recency(it, at) + hash01(sd + '|' + id) * 6 + (it.stock > 0 ? 0 : SOLD_OUT), item: it };
+        if (top.length + pg.held + 1 > mostHeld) mostHeld = top.length + pg.held + 1;   // + 1: the one in hand
+        if (top.length < SHOP_STEPS || inOrder(row, top[SHOP_STEPS - 1]) < 0) {
+          let lo = 0, hi = top.length;
+          while (lo < hi) { const mid = (lo + hi) >> 1; if (inOrder(top[mid], row) <= 0) lo = mid + 1; else hi = mid; }
+          top.splice(lo, 0, row);
+          if (top.length <= SHOP_STEPS) continue;
+          row = top.pop();   // the one it pushed out of the best ten
+        }
+        row.s = round(row.s - SHOP_STEPS * SHOP_STEP);
+        pg.offer(row);
       }
-      // (12 points a step is about what separates a well-rated, well-selling listing from a new one with
-      // no sales yet; it stops after ten steps so that nothing in stock ever falls below what is sold out.)
-      rows.sort(inOrder);
-      for (let i = 0; i < rows.length; i++) { rows[i].s = round(rows[i].s - Math.min(i, 10) * 12); pg.offer(rows[i]); }
-      if (rows.length + pg.held > mostHeld) mostHeld = rows.length + pg.held;
+      for (let i = 0; i < top.length; i++) { top[i].s = round(top[i].s - i * SHOP_STEP); pg.offer(top[i]); }
     }
     lastWork = { scanned, mostHeld };
     return pg.page({ k: 'b', f, t: at, seed: sd, i: like });
@@ -333,8 +354,11 @@ function makeCatalog({ thumbOf = () => '' } = {}) {
       if (!by.has(e.cat)) by.set(e.cat, { count: 0, names: new Map() });
       const g = by.get(e.cat); g.count++; g.names.set(e.item.category, (g.names.get(e.item.category) || 0) + 1);
     }
+    lastWork = { scanned: byId.size, mostHeld: by.size };
+    // A category is whatever a listing says it is, so there is no end to how many there could be:
+    // only the fullest CATS_SHOWN are handed out. (Counting them does take one entry per category.)
     return [...by.values()].map((g) => ({ name: [...g.names].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))[0][0], count: g.count }))
-      .sort((a, b) => b.count - a.count || (a.name < b.name ? -1 : 1));
+      .sort((a, b) => b.count - a.count || (a.name < b.name ? -1 : 1)).slice(0, CATS_SHOWN);
   }
 
   // SIMILAR to one listing: the same category, the nearer in price the better, then how well it

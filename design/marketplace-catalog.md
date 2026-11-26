@@ -128,11 +128,18 @@ until they update. So:
   each list hands its rows over one at a time (the marketplace's order one shop at a time), and what a call looked at
   and held can be read back and is tested; (6) the order took the person's interests afresh on every page - now fixed
   on the first page and carried in the cursor.
+  Third review, same day: (7) working through one shop at a time still meant collecting and sorting ALL of that shop's
+  listings - 5,000 rows held for a shop of 5,000. Only a shop's best ten have a place of their own (every other
+  listing of it is set back by the same full amount), so only those ten are kept in order and every other listing
+  goes straight to the page: 42 rows held at most (the page and one more, the ten, the one in hand) whatever the size
+  of the marketplace or of any shop in it. No shop is capped and the places are exactly the same - checked page by
+  page, cursor by cursor, against the previous code (2,936 pages) and, in the tests, against the rule written the
+  plain way.
 - What one page costs to answer, measured on the development machine (a free Render instance is slower): 5,000
-  listings - about 2 ms for the marketplace's order or a search; 50,000 - about 30 ms and 14 ms; a shop's own page
+  listings - 2 to 3 ms for the marketplace's order or a search; 50,000 - about 30 ms and 15 ms; a shop's own page
   0.02 ms at either size. The work for the marketplace's order and for a search still grows with the number of
   listings (every listing of a shop that may sell is scored once per page asked for); past some tens of thousands
-  that order should be worked out ahead of time rather than per request.
+  that order should be worked out ahead of time rather than per request. What is HELD while doing it does not grow.
 - B3 Write API: `POST /api/products`, `PATCH /api/products/:id`, `POST /api/products/:id/active`, delete stays as is.
   Server validation; server time; seller name/picture from the server's records; photo addresses must be under
   `<our storage>/images/<seller uid>/`; random id; daily limit per seller.

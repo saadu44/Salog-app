@@ -20,10 +20,15 @@ const allGood = (c) => { const u = c.standing.all(); c.standing.replace({ seller
 const bare = (list) => { const c = makeCatalog({ thumbOf: (p) => p.photo || '' }); list.forEach((p, i) => c.upsert(p.id || 'p' + i, p)); return c; };   // nobody looked up yet
 const catalogOf = (list) => allGood(bare(list));
 const idsOf = (r) => r.items.map((x) => x.id);
-// every page of a list, one after another
+// every page of a list, one after another; a listing that comes a second time stops it at once
 function walk(ask) {
-  const ids = []; let cursor = null, pages = 0;
-  for (;;) { const r = ask(cursor); assert.ok(!r.error, r.error); pages++; ids.push(...r.items.map((x) => x.id)); if (!r.next) break; cursor = r.next; assert.ok(pages < 2000, 'the list never ended'); }
+  const ids = [], seen = new Set(); let cursor = null, pages = 0;
+  for (;;) {
+    const r = ask(cursor); assert.ok(!r.error, r.error); pages++;
+    for (const x of r.items) { assert.ok(!seen.has(x.id), 'shown a second time: ' + x.id + ' (on page ' + pages + ')'); seen.add(x.id); ids.push(x.id); }
+    if (!r.next) break;
+    cursor = r.next; assert.ok(pages < 6000, 'the list never ended');
+  }
   return { ids, pages };
 }
 
@@ -455,13 +460,86 @@ describe('Catalog index: what a list costs to answer', () => {
     return c;
   };
 
-  it('WORK-1: the marketplace\'s order over 5,000 listings: never more is held than the shop in hand and the page being filled; a shop that may not sell is passed over whole, its listings not looked at', () => {
+  // The rule for the marketplace's order, written the plain way: everything in memory, each shop's
+  // listings sorted and stepped down, then all of it sorted. What the index hands out a page at a time
+  // must be exactly this, in exactly this order - however it goes about it.
+  function plainRows(list, { now, seed = '', interests = {}, viewer = '', category = '', notShown = [] }) {
+    const like = snapshotOf(interests), cats = new Map(like.c), shops = new Map(like.s), byShop = new Map(), all = [];
+    const order = (a, b) => (b.s - a.s) || (a.id < b.id ? -1 : 1);
+    for (const p of list) {
+      if (p.isActive === false || notShown.includes(p.sellerId) || (category && key(p.category) !== key(category))) continue;
+      const quality = Math.min(p.rating, 5) * 4 + Math.min(Math.log2(1 + p.soldCount) * 4, 20), recency = 20 * Math.exp(-Math.max(0, (now - p.createdAt) / 86400000) / 14);
+      const forShop = (shops.get(key(p.sellerId)) || 0) * 0.3 - (p.sellerId === viewer ? 25 : 0);
+      if (!byShop.has(p.sellerId)) byShop.set(p.sellerId, []);
+      byShop.get(p.sellerId).push({ id: p.id, s: (cats.get(key(p.category)) || 0) + forShop + quality + recency + hash01(seed + '|' + p.id) * 6 + (p.stock > 0 ? 0 : -1000) });
+    }
+    for (const rows of byShop.values()) rows.sort(order).forEach((r, i) => all.push({ id: r.id, s: Math.round((r.s - Math.min(i, 10) * 12) * 1000) / 1000 }));
+    return all.sort(order);
+  }
+  const plainOrder = (list, ask) => plainRows(list, ask).map((r) => r.id);
+  // shops[k] listings for shop k, with everything that decides a place chosen at random - but the same every run
+  function uneven(shops, seedNumber) {
+    let x = seedNumber; const rnd = () => { x = (Math.imul(x, 1664525) + 1013904223) >>> 0; return x / 4294967296; };
+    const cats = ['Home', 'Garden', 'Fashion', 'Phones & Tablets', 'Toys', 'Books', 'Cars', 'Food'], list = [];
+    shops.forEach((n, s) => { for (let i = 0; i < n; i++) list.push(listing({ id: 'p' + String(s).padStart(2, '0') + '_' + String(i).padStart(4, '0'), sellerId: 's' + s, category: cats[Math.floor(rnd() * 8)],
+      stock: rnd() < 0.15 ? 0 : 1 + Math.floor(rnd() * 9), isActive: rnd() > 0.1, rating: [0, 0, 3, 4, 4.5, 5][Math.floor(rnd() * 6)], soldCount: Math.floor(rnd() * rnd() * 400), createdAt: NOW - Math.floor(rnd() * 12) * DAY })); });
+    for (let i = list.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [list[i], list[j]] = [list[j], list[i]]; }   // they do not arrive in the order they are ranked in
+    return list;
+  }
+  // every page of one request, and the most rows held while answering any one of them
+  function walkWatching(c, ask) { let most = 0; const all = walk((cursor) => { const r = c.browse(Object.assign({}, ask, { cursor })); most = Math.max(most, c.lastWork.mostHeld); return r; }); return Object.assign(all, { most }); }
+
+  it('WORK-1: the marketplace\'s order over 5,000 listings: never more is held than the page being filled and the ten best of the shop in hand; a shop that may not sell is passed over whole, its listings not looked at', () => {
     const c = big(), first = c.browse({ now: NOW, seed: 'x' });
     assert.strictEqual(first.items.length, 30);
-    assert.deepStrictEqual(c.lastWork, { scanned: 160 * 25, mostHeld: 25 + 30 + 1 });
-    let most = 0;
-    const all = walk((cursor) => { const r = c.browse({ now: NOW, seed: 'x', cursor }); most = Math.max(most, c.lastWork.mostHeld); return r; });
-    assert.deepStrictEqual([all.ids.length, new Set(all.ids).size, most], [4000, 4000, 56], 'on every one of the 134 pages');
+    assert.deepStrictEqual(c.lastWork, { scanned: 160 * 25, mostHeld: 30 + 1 + 10 + 1 }, 'the page and one more, the shop\'s ten, the listing in hand');
+    const all = walkWatching(c, { now: NOW, seed: 'x' });
+    assert.deepStrictEqual([all.ids.length, new Set(all.ids).size, all.pages, all.most], [4000, 4000, 134, 42]);
+  });
+  // The second version worked through one shop at a time but still collected and sorted ALL of that
+  // shop's listings - fine with 25 a shop, which is all its test tried (review, 26 November 2026).
+  it('WORK-4: ONE shop with 5,000 listings among small ones: every listing that may be shown is reached exactly once, in exactly the order the rule gives - and never more than 42 rows are held, on any of the pages', () => {
+    const list = uneven([5000, 3, 1, 40, 12], 11), c = catalogOf(list);
+    const ask = { now: NOW, seed: 'monday', interests: { cats: { fashion: 70, toys: 30 }, sellers: { s0: 90, s3: 100 } } };
+    const expected = plainOrder(list, ask), got = walkWatching(c, ask);
+    assert.ok(expected.length > 4400 && expected.filter((id) => id.startsWith('p00_')).length > 4400, 'the big shop has thousands that may be shown: ' + expected.length);
+    assert.strictEqual(new Set(got.ids).size, got.ids.length, 'none twice');
+    assert.deepStrictEqual(got.ids.slice().sort(), expected.slice().sort(), 'none missing, none that should not be there');
+    assert.deepStrictEqual(got.ids, expected, 'in the order the rule gives');
+    assert.deepStrictEqual([got.pages, got.most], [Math.ceil(expected.length / 30), 42]);
+    assert.strictEqual(c.lastWork.scanned, list.length, 'each page looks at every listing once - that part does grow with the marketplace');
+  });
+  it('WORK-5: shops of 1, 2, 3, 9, 10, 11, 12, 40, 300 and 1,500 listings; interests, the person\'s own shop, a shop that may not sell, a blocked one, a category, two page sizes: always the order the rule gives, never more held than the page and twelve rows', () => {
+    const list = uneven([1, 2, 3, 9, 10, 11, 12, 40, 300, 1500], 22), c = catalogOf(list);
+    c.standing.set('sellers', 's7', true);
+    const requests = [
+      [{ seed: 'tuesday', interests: { cats: { 'phones & tablets': 55, books: 80 }, sellers: { s9: 100, s8: 40, s3: 7 } } }, ['s7']],
+      [{ seed: 'own', viewer: 's9' }, ['s7']],
+      [{ seed: 'blocked', blocked: new Set(['s9', 's4']) }, ['s7', 's9', 's4']],
+      [{ seed: 'cat', filter: { category: 'home' }, interests: { cats: { home: 80 }, sellers: { s8: 100 } } }, ['s7']],
+    ];
+    for (const limit of [30, 7]) for (const [ask, notShown] of requests) {
+      const expected = plainOrder(list, { now: NOW, seed: ask.seed, interests: ask.interests, viewer: ask.viewer, category: ask.filter && ask.filter.category, notShown });
+      const got = walkWatching(c, Object.assign({ now: NOW, limit }, ask));
+      assert.deepStrictEqual(got.ids, expected, ask.seed + ', ' + limit + ' a page');
+      assert.strictEqual(new Set(got.ids).size, got.ids.length);
+      assert.ok(got.most <= limit + 12, ask.seed + ', ' + limit + ' a page: ' + got.most + ' rows held');
+    }
+  });
+  it('WORK-6: the places themselves, one shop of 1, 2, 9, 10, 11, 12 or 25 listings: each of the first ten one step below the one before, all the others on the tenth step - to the thousandth of a point', () => {
+    for (const n of [1, 2, 9, 10, 11, 12, 25]) {
+      const list = []; for (let i = 0; i < n; i++) list.push(listing({ id: 'p' + String(i).padStart(2, '0'), createdAt: NOW - i * DAY, rating: i % 6, soldCount: i * 3 }));
+      const c = catalogOf(list), expected = plainRows(list, { now: NOW }), got = [];
+      // a page of ONE listing hands out a cursor that says that listing's place: read every one of them
+      for (let cursor = null; ;) {
+        const r = c.browse({ now: NOW, limit: 1, cursor }); if (!r.next) break;
+        const o = JSON.parse(Buffer.from(r.next, 'base64url').toString('utf8')); got.push({ id: o.id, s: o.s }); cursor = r.next;
+        assert.ok(got.length <= n, n + ' listings: the list never ended');
+      }
+      assert.deepStrictEqual(got, expected.slice(0, n - 1), n + ' listings');   // (the last listing hands out no cursor)
+      // and, readable without the rule's arithmetic: with the steps put back, the shop's listings stand in their own order of merit
+      expected.map((r, i) => r.s + Math.min(i, 10) * 12).forEach((merit, i, all) => { if (i) assert.ok(merit <= all[i - 1] + 0.002, n + ' listings, place ' + (i + 1)); });
+    }
   });
   it('WORK-2: a search over the same 5,000: each listing is looked at once and never more than the page (and one row more) is held', () => {
     const c = big(), r = c.search({ q: 'kettle', now: NOW });
@@ -583,6 +661,12 @@ describe('Catalog index: one shop, categories, similar listings', () => {
       listing({ id: 'e', category: 'Toys', isActive: false }), listing({ id: 'f', category: 'Cars', sellerId: 'bad' }), listing({ id: 'g', category: '' })]);
     c.standing.set('sellers', 'bad', true);
     assert.deepStrictEqual(c.categories(), [{ name: 'Fashion', count: 3 }, { name: 'Home', count: 1 }]);
+  });
+  it('CATS-2: a category is whatever a listing says it is, so there could be any number of them: only the sixty fullest are handed out', () => {
+    const list = []; for (let k = 0; k < 150; k++) for (let i = 0; i <= k % 5; i++) list.push(listing({ id: 'c' + k + '_' + i, sellerId: 's' + k, category: 'Category ' + String(k).padStart(3, '0') }));
+    const c = catalogOf(list), cats = c.categories();
+    assert.deepStrictEqual([cats.length, cats[0].count, cats[29].count, cats[30].count, cats[59].count], [60, 5, 5, 4, 4], 'the thirty with five listings, then the thirty with four');
+    assert.strictEqual(c.lastWork.mostHeld, 150, 'counting them does take one entry for each');
   });
   it('SIMILAR-1: the same category, the nearest in price first, in stock only, never the listing itself', () => {
     const c = catalogOf([listing({ id: 'me', priceNgn: 10000 }), listing({ id: 'near', priceNgn: 11000, sellerId: 'b' }), listing({ id: 'far', priceNgn: 90000, sellerId: 'c' }),
