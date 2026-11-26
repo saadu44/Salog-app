@@ -806,8 +806,11 @@ try {
      * [MARKET_PAGES_MOST] pages. Any failure - offline, a 503, a server without the route - leaves
      * [marketOrder] at null: the screen then shows what it always did, and nothing is hidden on a guess.
      */
-    suspend fun refreshMarketOrder() {
+    suspend fun refreshMarketOrder(force: Boolean = true) {
         val fetchedAt = System.currentTimeMillis()
+        // Screens other than the marketplace ask without force: a list fetched in the last two
+        // minutes is still good enough for them, and asking again costs the server a page per 30 listings.
+        if (!force && _marketOrder.value != null && fetchedAt - (_marketOrder.value?.fetchedAtMs ?: 0L) < 120_000L) return
         val ids = ArrayList<String>()
         var cursor = ""
         try {
@@ -1756,6 +1759,18 @@ try {
     val allProducts: Flow<List<Product>> = combine(productDao.getAllProducts().safeFlow(), com.example.data.groups.BlockList.ids) { products, blocked ->
         if (blocked.isEmpty()) products else products.filter { it.sellerId !in blocked }
     }
+
+    /**
+     * [flow] as buyers may see it: without the listings the server's marketplace list left out -
+     * sellers who are banned or have selling switched off, Pages whose owner is banned (see
+     * com.example.util.MarketOrder). While that list is not known, [flow] as it is.
+     * Not for the views a shop's own people use to manage their listings.
+     */
+    fun forBuyers(flow: Flow<List<Product>>): Flow<List<Product>> =
+        combine(flow, marketOrder) { products, order -> com.example.util.MarketOrder.allowed(products, order, { it.id }, { it.createdAt }) }
+
+    /** [allProducts] as buyers may see it - Home's shop strip, product videos. */
+    val productsForBuyers: Flow<List<Product>> = forBuyers(allProducts)
 
     // Paginated view of the same products table, for the Marketplace browsing grid specifically
     // (other screens — related products, the Home marketplace strip, product videos — keep using

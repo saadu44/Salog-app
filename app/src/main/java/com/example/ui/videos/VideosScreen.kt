@@ -156,7 +156,9 @@ fun VideosScreen(
     onProductClick: (String) -> Unit = {}
 ) {
     val coroutineScope = rememberCoroutineScope()
-    val allProducts by repository.allProducts.collectAsState(initial = emptyList())
+    // A video's "buy" button only for a listing buyers may see (see SalogRepository.forBuyers).
+    val allProducts by repository.productsForBuyers.collectAsState(initial = emptyList())
+    LaunchedEffect(Unit) { repository.refreshMarketOrder(force = false) }
     val allPosts by repository.allPosts.collectAsState(initial = emptyList())
     val snackbarHostState = remember { SnackbarHostState() }
 

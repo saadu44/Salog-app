@@ -135,7 +135,10 @@ fun PageDetailScreen(
     // restart on every unrelated recomposition of this screen (e.g. the cart +/- buttons below,
     // which read `cart` in this same function) - same bug class as the Page-chat listener fix
     // earlier, and the same fix.
-    val products by remember(live.id) { repository.getProductsByPageShop(live.id) }.collectAsState(initial = emptyList())
+    // As buyers may see them: a Page whose owner is banned shows none (its team manages its listings
+    // from the seller dashboard, which shows them all).
+    val products by remember(live.id) { repository.forBuyers(repository.getProductsByPageShop(live.id)) }.collectAsState(initial = emptyList())
+    LaunchedEffect(live.id) { repository.refreshMarketOrder(force = false) }
     val posts by remember(live.id) { repository.postDao.getPostsByPage(live.id) }.collectAsState(initial = emptyList())
     var tab by remember { mutableStateOf("Posts") }
     var busyFollow by remember { mutableStateOf(false) }

@@ -259,7 +259,12 @@ fun ProfileScreen(
 
     // FIX: remember the flows so they are not re-created on every recomposition
     val postsFlow = remember(repository, effectiveUid) { repository.postDao.getPostsByAuthor(effectiveUid).safeFlow() }
-    val shopFlow = remember(repository, effectiveUid) { repository.getProductsByPersonalShop(effectiveUid) }
+    // Someone else's shop is shown as buyers may see it (not at all, if they may not sell); my own,
+    // whole - it is where I manage my listings.
+    val shopFlow = remember(repository, effectiveUid, isViewingOther) {
+        repository.getProductsByPersonalShop(effectiveUid).let { if (isViewingOther) repository.forBuyers(it) else it }
+    }
+    LaunchedEffect(isViewingOther) { if (isViewingOther) repository.refreshMarketOrder(force = false) }
     val userPosts by postsFlow.collectAsState(initial = emptyList())
     val shopProducts by shopFlow.collectAsState(initial = emptyList())
 
