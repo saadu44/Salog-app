@@ -353,7 +353,8 @@ fun PageDetailScreen(
                                                     }
                                                     Text("$inCart in cart", color = ColorTheme.primary, fontWeight = FontWeight.Bold, fontSize = 11.5.sp)
                                                     IconButton(
-                                                        onClick = { val max = prod.stock.takeIf { it > 0 } ?: 99; if (inCart < max) cart[cartKey] = inCart + 1 },
+                                                        // (100 at most in one order line: the server refuses more)
+                                                    onClick = { val max = (prod.stock.takeIf { it > 0 } ?: 99).coerceAtMost(100); if (inCart < max) cart[cartKey] = inCart + 1 },
                                                         modifier = Modifier.size(26.dp)
                                                     ) { Icon(Icons.Default.Add, contentDescription = "More", modifier = Modifier.size(15.dp)) }
                                                 }

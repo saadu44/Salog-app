@@ -126,8 +126,11 @@ fun PageCartSheet(
     val address = selectedAddress
     // A GIGL cart ignores every line's own flat/zone fee entirely - its delivery fee is the one
     // live quote above instead (see quoteGiglCartDelivery/giglDeliveryFee), same as CheckoutSheet.
+    // Otherwise ONE delivery for the whole cart (one seller, one parcel, one address): the dearest of
+    // the lines' fees, once - as /api/orders/cart-initialize prices it (until 27 November 2026 every
+    // line paid its own).
     val deliveryFee = if (needsGigl) (giglDeliveryFee ?: 0.0)
-        else lines.sumOf { (com.example.util.DeliveryZones.feeFor(it.product, address?.state) ?: it.product.deliveryFeeNgn) }
+        else lines.maxOfOrNull { (com.example.util.DeliveryZones.feeFor(it.product, address?.state) ?: it.product.deliveryFeeNgn) } ?: 0.0
     val notDelivered = !needsGigl && address != null && lines.any { com.example.util.DeliveryZones.feeFor(it.product, address.state) == null && com.example.util.DeliveryZones.parse(it.product.deliveryZonesJson).isNotEmpty() }
     val escrowFee = com.example.data.payment.FeeConfig.escrowFee(subtotal)
     val totalNgn = subtotal + deliveryFee + escrowFee
@@ -184,7 +187,8 @@ fun PageCartSheet(
                             }
                             Text("${line.quantity}", color = ColorTheme.textPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 4.dp))
                             IconButton(
-                                onClick = { val max = p.stockFor(line.variant).takeIf { it > 0 } ?: 99; if (line.quantity < max) onQtyChange(line.key, line.quantity + 1) },
+                                // (100 at most in one order line: the server refuses more)
+                                onClick = { val max = (p.stockFor(line.variant).takeIf { it > 0 } ?: 99).coerceAtMost(100); if (line.quantity < max) onQtyChange(line.key, line.quantity + 1) },
                                 modifier = Modifier.size(28.dp)
                             ) { Icon(Icons.Default.Add, contentDescription = "More", modifier = Modifier.size(16.dp)) }
                         }

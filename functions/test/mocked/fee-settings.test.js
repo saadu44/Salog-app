@@ -397,7 +397,9 @@ describe('What Salog earns comes from the admin panel and nowhere else', () => {
       assert.strictEqual(c.subtotalKobo, 1600000);
       assert.strictEqual(c.escrowKobo, 45000);
       assert.strictEqual(c.items.reduce((sum, l) => sum + l.escrowKobo, 0), 45000, 'the lines share the one fee exactly');
-      assert.strictEqual(c.totalKobo, 1600000 + 150000 + 45000);
+      // one parcel, one delivery: the dearest line's fee (1,000), not 1,000 + 500 (27 November 2026)
+      assert.strictEqual(c.deliveryKobo, 100000);
+      assert.strictEqual(c.totalKobo, 1600000 + 100000 + 45000);
     });
   });
 

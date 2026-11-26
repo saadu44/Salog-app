@@ -35,6 +35,8 @@ function extractMarketSource() {
     ...extractInterestSource(),
     block.replace(WAIT_IN_SERVER, 'const MARKET_WAIT_MS = 300;'),
     extractBetween(s, '// How the marketplace index is doing (see MARKETPLACE CATALOG)', "\n// The admin's list of listings: the NEWEST first", INDEX_JS_PATH),
+    // checkout's own reading of a listing's delivery fees - the index is given it (deliveryZones)
+    extractBetween(s, 'function parseDeliveryZones(raw) {', '\n\n// ---- GIG Logistics delivery pricing', INDEX_JS_PATH),
     // a listing's "similar" (the index's answer; its older fallback, feedCandidates, is not reached here)
     extractBetween(s, "app.get('/api/products/:id/similar'", '\n\n// ---------------------------------------------------------------\n// MARKETPLACE CATALOG', INDEX_JS_PATH),
   ];

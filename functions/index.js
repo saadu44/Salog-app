@@ -617,10 +617,14 @@ async function onChargeSuccess(data) {
       await Promise.all(productIds.map(async (id) => { pSnaps[id] = await tx.get(pRefs[id]); }));
       const offerRefs = items.map((l) => (l.offerPath ? db.doc(l.offerPath) : null));
       const offerSnaps = await Promise.all(offerRefs.map((r) => (r ? tx.get(r) : null)));
+      const offerOnce = new Set();
       for (let i = 0; i < items.length; i++) {
         const l = items[i], pSnap = pSnaps[l.productId];
         if (!pSnap.exists || listingOffSale(pSnap.data())) { needRefund('product_unavailable'); return; }
         if (offerSnaps[i] && offerSnaps[i].exists && offerSnaps[i].data().offerUsed === true) { needRefund('offer_already_used'); return; }
+        // one agreed price on two lines of one checkout (see cart-initialize): it is for one item only
+        if (l.offerPath && offerOnce.has(l.offerPath)) { needRefund('offer_already_used'); return; }
+        if (l.offerPath) offerOnce.add(l.offerPath);
         const avail = stockFor(pSnap.data(), l.variant || '');
         if (avail !== null && avail < l.quantity) { needRefund('out_of_stock'); return; }
       }
@@ -641,6 +645,8 @@ async function onChargeSuccess(data) {
           unitPriceNgn: l.unitPriceKobo / 100, subtotalNgn: l.subtotalKobo / 100,
           deliveryFeeNgn: l.deliveryKobo / 100, escrowFeeNgn: l.escrowKobo / 100, totalNgn: l.totalKobo / 100,
           offerPath: l.offerPath || null,
+          // (a cart that pays one delivery: this line's own fee - see cart-initialize)
+          ...(typeof l.ownDeliveryKobo === 'number' ? { ownDeliveryFeeNgn: l.ownDeliveryKobo / 100 } : {}),
         });
       });
       productIds.forEach((id) => {
@@ -1912,7 +1918,7 @@ app.post('/api/orders/cart-initialize', strictLimit, blockDuringMaintenance, aut
   const uSnap = await db.doc(`users/${req.uid}`).get();
   const buyerName = clip((uSnap.exists && (uSnap.data().displayName || uSnap.data().username)) || 'Buyer', 100);
 
-  const seen = new Set(), lines = [];
+  const seen = new Set(), lines = [], offersUsed = new Set();
   for (const it of raw) {
     const productId = it && it.productId;
     const qty = Number(it && it.quantity);
@@ -1948,7 +1954,10 @@ app.post('/api/orders/cart-initialize', strictLimit, blockDuringMaintenance, aut
     if (typeof p.priceNgn !== 'number' || !(p.priceNgn > 0) || p.priceNgn > 50_000_000) return fail(res, 400, `${name} has no valid price.`);
     let unitPriceKobo = Math.round(p.priceNgn * 100), offerPath = null;
     const offer = qty === 1 ? await findAcceptedOffer(req.uid, productId, p) : null;
-    if (offer) { unitPriceKobo = Math.round(offer.price * 100); offerPath = offer.path; }
+    // One agreed price is for ONE item: two options of the same listing (say Size S and Size M, one
+    // of each) are two lines, and the second pays the list price. Until 27 November 2026 both lines
+    // found the same agreement and both got its price - and paying marked it used only once.
+    if (offer && !offersUsed.has(offer.path)) { unitPriceKobo = Math.round(offer.price * 100); offerPath = offer.path; offersUsed.add(offer.path); }
     const subtotalKobo = unitPriceKobo * qty;
     // Delivery pricing happens in a second pass below, once we know whether the WHOLE cart ships
     // as one GIGL parcel (see needsGigl below) - a line's own deliveryFeeNgn/deliveryZonesJson
@@ -2045,6 +2054,12 @@ app.post('/api/orders/cart-initialize', strictLimit, blockDuringMaintenance, aut
       left -= l.deliveryKobo;
     });
   } else {
+    // ONE delivery for the whole cart: it is one seller sending one parcel to one address, so the buyer
+    // pays the dearest of the lines' delivery fees once - the same as buying several of one listing
+    // (one fee, whatever the quantity). Until 27 November 2026 every line paid its own fee: three
+    // items from one shop at N1,500 delivery each cost N4,500 to deliver one parcel. Split across
+    // the lines like the GIGL fee above (bookkeeping, for a partial refund).
+    let dearestKobo = 0;
     for (const l of lines) {
       let deliveryFeeNgn = l._rawDeliveryFeeNgn;
       const zones = parseDeliveryZones(l._rawDeliveryZonesJson);
@@ -2054,8 +2069,16 @@ app.post('/api/orders/cart-initialize', strictLimit, blockDuringMaintenance, aut
         if (zoneFee === undefined) return fail(res, 400, `${l._rawName} does not deliver to ${deliveryState}.`);
         deliveryFeeNgn = zoneFee;
       }
-      l.deliveryKobo = Math.min(Math.max(0, Math.round(deliveryFeeNgn * 100)), 500_000_00);
+      // the line's own fee is kept with it: if the seller later removes the dearest line, the parcel
+      // that is left costs what ITS dearest line says (see /api/orders/:id/accept)
+      l.ownDeliveryKobo = Math.min(Math.max(0, Math.round(deliveryFeeNgn * 100)), 500_000_00);
+      dearestKobo = Math.max(dearestKobo, l.ownDeliveryKobo);
     }
+    let left = dearestKobo;
+    lines.forEach((l, i) => {
+      l.deliveryKobo = i === lines.length - 1 ? left : (subtotalKobo > 0 ? Math.round(dearestKobo * l.subtotalKobo / subtotalKobo) : 0);
+      left -= l.deliveryKobo;
+    });
   }
   // giglBoxLengthCm/HeightCm/WidthCm were only ever scratch state to compute useBoxDims above -
   // the three top-level packageLengthCm/HeightCm/WidthCm constants already carry whatever matters
@@ -3767,7 +3790,8 @@ const CATALOG_MOST = 5000;            // listings held in the index: the newest 
 const CATALOG_FILLS_PER_DAY = 48;     // full reads of the listings in one day, across restarts
 const MARKET_WAIT_MS = 8000;          // how long a request waits for the index to become usable
 const marketStandingRef = () => db.doc('market_state/standing');
-const marketIndex = makeCatalog({ thumbOf: productThumb });
+// deliveryZones: checkout's own reading of a listing's fees, so "delivered to my state" agrees with it
+const marketIndex = makeCatalog({ thumbOf: productThumb, deliveryZones: parseDeliveryZones });
 // what a signal about a listing learns from it (INTEREST PROFILE): from memory, no read
 productFacts = (id) => { const it = okId(id) ? marketIndex.get(id) : null; return it ? { category: it.category, priceNgn: it.priceNgn, sellerId: it.sellerId, title: it.title } : null; };
 const marketFeed = keepFilled(marketIndex, {
@@ -4001,6 +4025,11 @@ function listingFromBody(b, before, uid, storage) {
     let z; try { z = JSON.parse(value.deliveryZonesJson); } catch (_) { return err('deliveryZonesJson is not a list of delivery fees'); }
     if (!z || typeof z !== 'object' || Array.isArray(z) || Object.keys(z).length > 60
       || Object.entries(z).some(([k, n]) => !k || k.length > 40 || typeof n !== 'number' || !Number.isFinite(n) || n < 0 || n > 1_000_000)) return err('deliveryZonesJson is not a list of delivery fees');
+    // ...and every name one checkout knows (a state, as NG_STATES spells it, or "*" for the rest):
+    // checkout leaves out a name it does not know, so a fee written for "Kano State" was never charged
+    // and the listing went everywhere at its one fee - while the seller thought it went to Kano only.
+    const unknown = Object.keys(z).find((k) => k !== '*' && !NG_STATES.includes(k));
+    if (unknown) return err(`"${clip(unknown, 40)}" is not a Nigerian state as the app lists them`);
   }
   // Photos and the video: every address that was not already on this listing must be a file this
   // person uploaded to our own storage. Anything that is not an address (a photo written into the
@@ -4085,8 +4114,13 @@ app.post('/api/products/save', strictLimit, blockDuringMaintenance, auth, async 
       return res.json({ ok: true, id, createdAt: before.createdAt || 0, reviewState: doc.reviewState || before.reviewState || 'approved' });
     }
     // new: a seller's first LISTINGS_REVIEWED_FIRST listings wait for the admin
-    const theirs = await db.collection('products').where('sellerId', '==', who.sellerId).select('reviewState').limit(LISTINGS_REVIEWED_FIRST * 4).get();
-    const approved = theirs.docs.filter((d) => { const s = d.data().reviewState; return s !== 'pending' && s !== 'rejected'; }).length;
+    // Counted over ALL their listings (two counts, a read per thousand): the ones that are not waiting
+    // and not turned down are approved (a listing from before reviews has no reviewState). Until 27
+    // November 2026 this looked at any 12 of them only, so a seller with many listings waiting could
+    // be asked to wait again though they had approved ones beyond those 12.
+    const theirs = db.collection('products').where('sellerId', '==', who.sellerId);
+    const [all, waiting] = await Promise.all([theirs.count().get(), theirs.where('reviewState', 'in', ['pending', 'rejected']).count().get()]);
+    const approved = all.data().count - waiting.data().count;
     doc.reviewState = approved >= LISTINGS_REVIEWED_FIRST ? 'approved' : 'pending';
     // the time it was made is the server's; at most LISTINGS_PER_DAY a day for one writer
     const countRef = db.doc(`listing_counts/${req.uid}_${dayKey(t)}`);
@@ -4158,13 +4192,17 @@ app.post('/api/wishlist', feedLimit, auth, async (req, res) => {
   try {
     const ref = db.doc(`wishlists/${productId}_${req.uid}`);
     if (!on) { await ref.delete(); return res.json({ ok: true, on: false }); }
-    const [p, mineNow] = await Promise.all([db.doc(`products/${productId}`).get(), db.collection('wishlists').where('uid', '==', req.uid).select().limit(WISHLIST_MOST).get()]);
+    const [p, had] = await Promise.all([db.doc(`products/${productId}`).get(), ref.get()]);
     if (!p.exists) return fail(res, 404, 'This listing is no longer there.');
-    if (mineNow.size >= WISHLIST_MOST && !mineNow.docs.some((d) => d.id === ref.id)) return fail(res, 400, `You can keep at most ${WISHLIST_MOST} listings.`);
+    // Kept already: nothing to count, nothing to learn - and when it was first kept stays as it was.
+    if (had.exists) return res.json({ ok: true, on: true });
+    // How many this person keeps: a count (one read per thousand), not the documents themselves -
+    // until 27 November 2026 every heart tapped read all of them, up to 300 reads.
+    if ((await db.collection('wishlists').where('uid', '==', req.uid).count().get()).data().count >= WISHLIST_MOST) return fail(res, 400, `You can keep at most ${WISHLIST_MOST} listings.`);
     const d = p.data();
     await ref.set({ uid: req.uid, productId, at: nowMs(), priceAtSave: Number(d.priceNgn) || 0 }, { merge: true });
     // keeping a listing says a lot about what they are after (in the background; never fails the save)
-    if (!mineNow.docs.some((x) => x.id === ref.id)) applySignals(req.uid, [{ type: 'SAVE', targetType: 'PRODUCT', targetId: productId, category: d.category || '', authorId: d.sellerId || '' }]).catch((e) => console.warn('save signal', e.message));
+    applySignals(req.uid, [{ type: 'SAVE', targetType: 'PRODUCT', targetId: productId, category: d.category || '', authorId: d.sellerId || '' }]).catch((e) => console.warn('save signal', e.message));
     res.json({ ok: true, on: true });
   } catch (e) { console.error('wishlist', e.message); fail(res, 500, 'failed'); }
 });
@@ -4706,7 +4744,27 @@ app.post('/api/orders/:id/accept', strictLimit, auth, async (req, res) => {
 
       // Give back the removed items' stock (each by its own productId/quantity/variant).
       await restoreOrderStock(tx, { itemsJson: JSON.stringify(removed) });
-      const refundKobo = Math.round(removed.reduce((s, it) => s + it.subtotalNgn + it.deliveryFeeNgn + it.escrowFeeNgn, 0) * 100);
+      // A cart that pays ONE delivery (each line knows its own fee - ownDeliveryFeeNgn, see
+      // cart-initialize): the parcel that is left costs the dearest fee of the lines kept, so that
+      // is what the order keeps of the delivery it was paid, and the rest goes back with the removed
+      // items. (Shared out on the kept lines by their price, as cart-initialize does.) An older cart,
+      // whose every line paid its own delivery, gives back exactly the removed lines' fees.
+      const ko = (n) => Math.round((Number(n) || 0) * 100);
+      let deliveryBackKobo = removed.reduce((s, it) => s + ko(it.deliveryFeeNgn), 0);
+      if (keep.length && items.every((it) => typeof it.ownDeliveryFeeNgn === 'number')) {
+        const paidKobo = items.reduce((s, it) => s + ko(it.deliveryFeeNgn), 0);
+        const keepKobo = Math.min(paidKobo, Math.max(...keep.map((it) => ko(it.ownDeliveryFeeNgn))));
+        const keepSubtotal = keep.reduce((s, it) => s + ko(it.subtotalNgn), 0);
+        let left = keepKobo;
+        keep.forEach((it, i) => {
+          const share = i === keep.length - 1 ? left : (keepSubtotal > 0 ? Math.round(keepKobo * ko(it.subtotalNgn) / keepSubtotal) : 0);
+          left -= share;
+          it.deliveryFeeNgn = share / 100;
+          it.totalNgn = (ko(it.subtotalNgn) + share + ko(it.escrowFeeNgn)) / 100;
+        });
+        deliveryBackKobo = paidKobo - keepKobo;
+      }
+      const refundKobo = removed.reduce((s, it) => s + ko(it.subtotalNgn) + ko(it.escrowFeeNgn), 0) + deliveryBackKobo;
       // This partial refund's own durable Paystack idempotency key (see claimItemRefundAttempt()
       // below) - minted here, the one time this obligation is ever newly created, so that even the
       // very FIRST Paystack call for it (made right after this transaction commits, below) is
@@ -9272,13 +9330,23 @@ app.post('/api/admin/products/:id/delete', adminLimit, adminAuth, adminAudit, as
   if (!okId(req.params.id)) return fail(res, 400, 'bad id');
   try {
     // never delete a product that still has money in play
-    const os = await db.collection('orders').where('productId', '==', req.params.id).limit(200).get();
+    const ref = db.doc(`products/${req.params.id}`);
+    const [snap, os] = await Promise.all([ref.get(), db.collection('orders').where('productId', '==', req.params.id).limit(200).get()]);
     const live = os.docs.some((d) => ['LOCKED', 'REFUND_PENDING', 'DISPUTED'].includes(d.data().escrowStatus));
-    if (live) return fail(res, 400, 'product has orders in progress');
+    const p = snap.exists ? snap.data() : null;
+    // activeOrderCount counts EVERY order it is in - an order names only its first item in productId,
+    // so the query above alone missed a listing that was a cart's second item (27 November 2026)
+    if (live || (p && (Number(p.activeOrderCount) || 0) > 0)) return fail(res, 400, 'product has orders in progress');
     // recursiveDelete, not a plain .delete(): a product carries a products/{id}/reviews subcollection that a
     // plain document delete leaves behind forever, orphaned in Firestore (unreachable through the app, but
     // never actually removed).
-    await db.recursiveDelete(db.doc(`products/${req.params.id}`));
+    await db.recursiveDelete(ref);
+    // ...and, as the seller's own delete does: the wish-lists that kept it, and its stored photos
+    if (p) {
+      const wl = await db.collection('wishlists').where('productId', '==', req.params.id).select().limit(500).get().catch(() => ({ docs: [] }));
+      if (wl.docs.length) { const batch = db.batch(); wl.docs.forEach((d) => batch.delete(d.ref)); await batch.commit().catch(() => {}); }
+      removeListingFiles(p);
+    }
     res.json({ ok: true });
   } catch (e) { console.error('delete product', e.message); fail(res, 500, 'delete failed'); }
 });

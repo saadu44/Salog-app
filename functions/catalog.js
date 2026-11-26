@@ -206,23 +206,35 @@ function tasteOf(like) {
 const interestWords = (text, most = 6) => [...new Set(words(text, 30).filter((w) => w.length >= 3 && !/^\d+$/.test(w) && !PLAIN_WORDS.has(w)))].slice(0, most);
 
 // A listing's delivery zones ({"Kano":1500,"*":4000}; '' = one fee everywhere) -> where it goes.
-function zonesOf(raw) {
-  if (typeof raw !== 'string' || !raw.trim()) return { everywhere: true, states: [] };
-  let z; try { z = JSON.parse(raw); } catch (_) { return { everywhere: true, states: [] }; }
-  if (!z || typeof z !== 'object' || Array.isArray(z)) return { everywhere: true, states: [] };
-  const names = Object.keys(z).slice(0, 60);
-  return { everywhere: names.includes('*') || !names.length, states: names.filter((k) => k !== '*').map((k) => key(k)) };
+// The fees as stored, with no list of states to check the names against (makeCatalog's default; the
+// server passes checkout's own parseDeliveryZones): only names with a fee of 0 or more count.
+function zonesAsWritten(raw) {
+  if (typeof raw !== 'string' || !raw.trim()) return null;
+  let z; try { z = JSON.parse(raw); } catch (_) { return null; }
+  if (!z || typeof z !== 'object' || Array.isArray(z)) return null;
+  const out = {};
+  for (const k of Object.keys(z).slice(0, 60)) if (typeof z[k] === 'number' && Number.isFinite(z[k]) && z[k] >= 0) out[k] = z[k];
+  return Object.keys(out).length ? out : null;
 }
-// A seller is shown as trusted once their listings have sold TRUSTED_SOLD_MOST times between them
-// and, where buyers have rated them, at TRUSTED_RATING or better on average.
-const TRUSTED_SOLD_MOST = 10, TRUSTED_RATING = 4.5;
+// fees ({ name: fee } or null) -> where it is delivered: everywhere (no fees: one fee for all; or a
+// fee for "*"), or only to the states named
+function zonesFrom(fees) {
+  if (!fees || typeof fees !== 'object') return { everywhere: true, states: [] };
+  const names = Object.keys(fees);
+  return { everywhere: names.includes('*') || !names.length, states: names.filter((k) => k !== '*').map((k) => key(k)).filter(Boolean) };
+}
+// A seller is shown as trusted once their listings have sold TRUSTED_SOLD_MOST times between them,
+// and buyers have rated them TRUSTED_REVIEWS_LEAST times or more, at TRUSTED_RATING or better on average.
+const TRUSTED_SOLD_MOST = 10, TRUSTED_REVIEWS_LEAST = 3, TRUSTED_RATING = 4.5;
 // The orders a list can be put in besides the marketplace's own ('best').
 const SORTS = ['best', 'newest', 'price_asc', 'price_desc', 'rating'];
 
 // ---- the index ---------------------------------------------------------------------------------
 // thumbOf(listing document) -> the address of its first photo ('' if none). Given from outside,
 // because how photos are stored on a listing is index.js's business.
-function makeCatalog({ thumbOf = () => '' } = {}) {
+// deliveryZones(raw deliveryZonesJson) -> { stateName: fee, '*': fee } or null (one fee, everywhere):
+// checkout's own reading of a listing's fees, given from outside so the two can never differ.
+function makeCatalog({ thumbOf = () => '', deliveryZones = zonesAsWritten } = {}) {
   const byId = new Map();
   // The same listings, by whose they are: the marketplace's order is worked out one shop at a time,
   // and a shop's own page looks only at that shop's listings, not at all of them.
@@ -238,7 +250,12 @@ function makeCatalog({ thumbOf = () => '' } = {}) {
     // a small copy of the first photo, when the listing has one (thumbUrl), before the full photo
     const small = typeof p.thumbUrl === 'string' && /^https?:\/\//i.test(p.thumbUrl) && p.thumbUrl.length <= 600 ? p.thumbUrl : '';
     const photo = small || String(thumbOf(p) || '');
-    const zones = zonesOf(p.deliveryZonesJson);
+    // A listing GIG Logistics carries goes to any state (checkout prices it with GIGL and never reads
+    // the seller's own fees). Otherwise the fees as checkout reads them (deliveryZones, given from
+    // outside: index.js passes parseDeliveryZones) - until 27 November 2026 this read every name in
+    // the list, so a name checkout does not know ("Kano State") made "delivered to Kano" say no to a
+    // listing that checkout delivers everywhere at its one fee.
+    const zones = p.shipViaGigLogistics === true ? { everywhere: true, states: [] } : zonesFrom(deliveryZones(p.deliveryZonesJson));
     return {
       // 'approved' unless the admin has yet to look at it ('pending') or turned it down ('rejected');
       // a listing from before reviews existed is approved
@@ -283,7 +300,11 @@ function makeCatalog({ thumbOf = () => '' } = {}) {
       sold += it.soldCount;
       if (it.reviewsCount > 0) { rated += it.reviewsCount; stars += it.rating * it.reviewsCount; }
     }
-    const yes = sold >= TRUSTED_SOLD_MOST && (rated === 0 || stars / rated >= TRUSTED_RATING);
+    // ...and at least TRUSTED_REVIEWS_LEAST reviews from buyers: a review needs an order delivered and
+    // confirmed, which a sale paid for and then cancelled (or bought from oneself through a second
+    // account and never sent) does not give. Until 27 November 2026 a seller nobody had ever rated
+    // was trusted on sales alone.
+    const yes = sold >= TRUSTED_SOLD_MOST && rated >= TRUSTED_REVIEWS_LEAST && stars / rated >= TRUSTED_RATING;
     trust.set(sellerId, yes);
     return yes;
   }

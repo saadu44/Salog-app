@@ -57,7 +57,8 @@ fun ReviewOrderBeforeAcceptDialog(
     var isSubmitting by remember { mutableStateOf(false) }
     var zoomImageUrl by remember { mutableStateOf<String?>(null) }
     val keptCount = lineItems.count { removed[it.lineKey] != true }
-    val keptTotal = lineItems.filter { removed[it.lineKey] != true }.sumOf { it.totalNgn }
+    // (a cart that paid one delivery keeps the dearest fee of the lines left - see keptOrderTotalNgn)
+    val keptTotal = com.example.data.model.keptOrderTotalNgn(lineItems, lineItems.filter { removed[it.lineKey] != true })
 
     // A Compose Dialog opens its own separate Android window, which - unlike MainActivity's window
     // (see Theme.kt) - does not reliably report the real navigation-bar inset to plain
