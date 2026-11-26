@@ -1,8 +1,8 @@
 'use strict';
 // Builds real instances of the parts of functions/index.js that decide which listings people are
 // shown: feedCandidates('products') (the pool the ranked feed and "similar items" pick from),
-// sellersNotSelling(), the two routes that use them, and the admin's list of listings. Extracted
-// byte-for-byte from the CURRENT index.js.
+// sellersNotSelling() and pagesNotSelling(), the two routes that use them, and the admin's list of
+// listings. Extracted byte-for-byte from the CURRENT index.js.
 //
 // MOCKED: Firestore is the stand-in in ./mockFirestore.js, with db.realOrder switched on by the
 // tests - so that a query with no orderBy() comes back by document id and one with orderBy() by that
@@ -21,7 +21,7 @@ function extractCatalogSource() {
     extractLine(s, 'const interestKey = (k) =>', INDEX_JS_PATH),
     extractLine(s, 'const feedMeta = {', INDEX_JS_PATH),
     extractLine(s, 'const feedCache = {', INDEX_JS_PATH),
-    extractBetween(s, 'async function feedCandidates(kind) {', '\n// Simple daily counters', INDEX_JS_PATH),   // + PRODUCT_FEED_WINDOW, sellersNotSelling()
+    extractBetween(s, 'async function feedCandidates(kind) {', '\n// Simple daily counters', INDEX_JS_PATH),   // + PRODUCT_FEED_WINDOW, sellersNotSelling(), pagesNotSelling()
     extractLine(s, 'const parseExclude = (q) =>', INDEX_JS_PATH),
     extractBetween(s, 'function pickDiverse(scored, n, per, keyOf) {', '\n// The price the seller agreed to in chat', INDEX_JS_PATH),
     extractBetween(s, "app.get('/api/feed/products', feedLimit, auth, async (req, res) => {", '\n// ---------------------------------------------------------------\n// CUSTOMER SUPPORT', INDEX_JS_PATH),
@@ -38,7 +38,7 @@ function buildCatalogModule(db, { profile, settings } = {}) {
     loadProfile: async () => Object.assign({ productCats: {}, authors: {} }, profile || {}),
     countMetric: () => {}, productThumb: () => '',
     feedLimit: pass, auth: pass, adminReadLimit: pass, adminAuth: pass,
-  }, ['feedCandidates', 'sellersNotSelling', 'PRODUCT_FEED_WINDOW', 'ADMIN_PRODUCT_PAGE', 'ADMIN_PRODUCT_SEARCH_DEPTH']);
+  }, ['feedCandidates', 'sellersNotSelling', 'pagesNotSelling', 'PRODUCT_FEED_WINDOW', 'PRODUCT_CHECK_RETRY_MS', 'ADMIN_PRODUCT_PAGE', 'ADMIN_PRODUCT_SEARCH_DEPTH']);
   return Object.assign(mod, {
     productFeed: mod.routeFor('/api/feed/products'),
     similar: mod.routeFor('/api/products/:id/similar'),

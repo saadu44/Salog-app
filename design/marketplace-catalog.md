@@ -27,6 +27,7 @@ A listing is one Firestore document, `products/prod_<phone clock in ms>`.
 | D5 | The phone decides everything in the document. `createdAt` is the phone's clock (a wrong clock hides a new listing; a modified client can date a listing into the future and stay on top for everyone). Nothing limits sizes or types, and `sellerName` / `sellerAvatar` / `pageName` / image addresses are whatever the client sends. Payment is not affected (the server reads price and stock itself, and `sellerId` cannot be changed). | `firestore.rules` `match /products` |
 | D6 | Ids: two listings made in the same millisecond collide (the second is refused by the rules). Sequential ids are also what Firestore's best practices say not to use. | `ProductUploadDialog.kt` 1036; `SellerDashboardScreen.kt` 2100 |
 | D7 | Dead code that reads, and that rewrites, the whole collection (`fetchProductsFromFirestore`, `pushAllLocalProductsToFirestore`) - no callers. | `FirestoreSyncHelper.kt` 842, 893 |
+| D8 | A banned or selling-disabled seller's listings stay in every phone's grid and search. The phone reads `products` itself and nothing there looks at the seller's standing; banning a person does not touch their listings. Checkout does refuse to open the order, so nothing can be bought - but the listings are still shown. (Found 26 November 2026 while checking a review finding on Phase A.) | `ProductDao.getAllProducts` (`isActive = 1` only); `setBan` in `functions/index.js` |
 
 ## 2. What the platform's own documentation says (read 26 November 2026)
 
@@ -75,8 +76,14 @@ until they update. So:
 ## 4. Phases
 
 ### Phase A - defects with a small, safe fix (server + app, no rules change)
-- A1 `feedCandidates('products')`: newest first (`orderBy('createdAt','desc')`), window from settings; leave out
-  listings of banned / selling-disabled sellers. "Similar" uses the same pool.
+- A1 `feedCandidates('products')`: newest first (`orderBy('createdAt','desc')`), the newest 500. "Similar" uses the
+  same pool. Left out of it: the listings checkout would refuse because of who is selling - the seller is banned or
+  has selling switched off, or it is a Page's listing and the Page's owner is banned. Every candidate's seller and
+  Page is looked up by its own record, so the check is complete however many restricted accounts there are (the
+  first version read two lists of at most 300 and treated a failed read as "nobody" - found in review). If the
+  records cannot be read the request fails: nothing unchecked is offered and no older list is brought back.
+  This filters what the SERVER picks ("picked for you", "similar"). It does not close D8 - the phone's own grid -
+  which needs browse and search to come from the server (Phase B).
 - A2 `GET /api/admin/products`: newest first, cursor paging (`?after=`), `?q=` (title / id / seller), shows active and stock.
 - A3 App: a Page owner OR admin may write a Page's listing (the ownership check takes the Page into account).
 - A4 App: new ids are `prod_<ms>_<8 random>` (still sorts by time for old readers; no collisions).
@@ -85,7 +92,9 @@ until they update. So:
 
 ### Phase B - the catalog
 - B1 Server catalog index: load on start, refresh incrementally (documents changed since the last look, plus a full
-  reconcile on a slow timer for deletions and for writes by old phones); summaries only.
+  reconcile on a slow timer for deletions and for writes by old phones); summaries only. It also holds who may not
+  sell (restricted sellers, Pages of banned owners) - complete, never a capped list, and an answer is refused rather
+  than given unfiltered when that cannot be known. Browse, search and a shop's page leave them out: this closes D8.
 - B2 Read API (all `auth`, rate-limited, cursor-paged, never more than 30 a page):
   `GET /api/market/browse?cursor&category&shop`, `GET /api/market/search?q&cursor`,
   `GET /api/market/categories`, `GET /api/market/seller/:id?cursor`, `GET /api/market/mine?page=` (own, paused included).

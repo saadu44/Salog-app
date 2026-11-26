@@ -2695,29 +2695,85 @@ async function feedCandidates(kind) {
     // made>, so that was the OLDEST 300: past 300 listings, nothing newer was ever picked for anyone
     // or offered as a similar item, while every phone holds the newest ones (it listens to the same
     // order as this, up to PRODUCT_FEED_WINDOW of them).
-    const [snap, off] = await Promise.all([
-      db.collection('products').orderBy('createdAt', 'desc').select('category', 'priceNgn', 'stock', 'sellerId', 'rating', 'soldCount', 'createdAt', 'isActive').limit(PRODUCT_FEED_WINDOW).get(),
-      sellersNotSelling(),
-    ]);
+    //
+    // Who may sell could not be checked a moment ago (see the catch below): this request fails as
+    // well, at once - the listings are not read all over again for every request while Firestore is
+    // struggling.
+    if (t < (c.failedUntil || 0)) throw new Error('who may sell could not be checked a moment ago - not asked again yet');
+    const snap = await db.collection('products').orderBy('createdAt', 'desc').select('category', 'priceNgn', 'stock', 'sellerId', 'rating', 'soldCount', 'createdAt', 'isActive', 'isPageShop', 'pageId').limit(PRODUCT_FEED_WINDOW).get();
+    const rows = snap.docs.map((d) => ({ id: d.id, p: d.data() }));
+    const ofPage = (p) => !!(p.isPageShop && p.pageId);   // what checkout takes to be a Page's listing
+    let offSellers, offPages;
+    try {
+      [offSellers, offPages] = await Promise.all([
+        sellersNotSelling(rows.map((r) => r.p.sellerId)),
+        pagesNotSelling(rows.filter((r) => ofPage(r.p)).map((r) => r.p.pageId)),
+      ]);
+    } catch (e) {
+      // Who may sell could not be read. These listings are NOT offered unchecked - that could put a
+      // banned seller's in front of people - and the list from before is not brought back either: its
+      // time is up, and someone restricted since it was made would still be in it. The request fails.
+      // (The phone carries on with what it already has, as it does whenever it cannot reach this
+      // server: the marketplace keeps its own list, and "More like this" is simply not shown.)
+      // It is tried again after PRODUCT_CHECK_RETRY_MS, not on every request.
+      c.failedUntil = t + PRODUCT_CHECK_RETRY_MS;
+      throw new Error('who may sell could not be checked - ' + e.message);
+    }
     list = [];
-    for (const d of snap.docs) {
-      const p = d.data();
-      if (off.has(p.sellerId)) continue;   // banned, or selling switched off by the admin: not picked for anyone
-      list.push({ id: d.id, cat: interestKey(p.category), price: Number(p.priceNgn) || 0, stock: p.stock == null ? 1 : Number(p.stock), sellerId: p.sellerId || '', rating: Number(p.rating) || 0, sold: Number(p.soldCount) || 0, ts: p.createdAt || 0, isActive: p.isActive !== false });
+    for (const { id, p } of rows) {
+      // Not offered to anyone - the listings checkout refuses to open an order for because of who is
+      // selling: the seller is banned or has selling switched off by the admin, or it is a Page's
+      // listing and the Page's owner is banned. And a listing with no usable seller (or Page) on it:
+      // there is nobody whose standing could be checked.
+      if (!okId(p.sellerId) || offSellers.has(p.sellerId)) continue;
+      if (ofPage(p) && (!okId(p.pageId) || offPages.has(p.pageId))) continue;
+      list.push({ id, cat: interestKey(p.category), price: Number(p.priceNgn) || 0, stock: p.stock == null ? 1 : Number(p.stock), sellerId: p.sellerId || '', rating: Number(p.rating) || 0, sold: Number(p.soldCount) || 0, ts: p.createdAt || 0, isActive: p.isActive !== false });
     }
   }
   c.at = t; c.list = list; return list;
 }
 // As many listings as a phone can hold (the admin's "Products kept live on each phone", 20 to 500).
 const PRODUCT_FEED_WINDOW = 500;
-// The people whose listings are not offered to anyone: banned, or with selling switched off by the
+// After a check of who may sell has failed, how long until it is tried again (see feedCandidates).
+const PRODUCT_CHECK_RETRY_MS = 15000;
+// Which of THESE sellers are not to be offered to anyone: banned, or with selling switched off by the
 // admin (the rules already stop a seller whose selling is off from listing or restocking, and
-// checkout refuses to open an order with one). If the list cannot be read the feed goes on without
-// it - it must not stop working over this.
-async function sellersNotSelling() {
-  const one = (field) => db.collection('users').where(field, '==', true).select().limit(300).get().then((s) => s.docs.map((d) => d.id)).catch(() => []);
-  const [banned, disabled] = await Promise.all([one('banned'), one('sellingDisabled')]);
-  return new Set([...banned, ...disabled]);
+// checkout refuses to open an order with one)...
+async function sellersNotSelling(sellerIds) {
+  return restrictedAmong('users', sellerIds, ['banned', 'sellingDisabled'], (u) => u.banned === true || u.sellingDisabled === true);
+}
+// ...and which of these Pages: the ones whose owner is banned. setBan() marks every Page a banned
+// person owns (syncPageOwnerBan), and checkout refuses to open an order with such a Page. For most
+// Pages the seller check above already catches this, since a Page's listing carries its owner as
+// the seller - but a Page that changed hands keeps the earlier owner on its older listings.
+async function pagesNotSelling(pageIds) {
+  return restrictedAmong('pages', pageIds, ['ownerBanned'], (p) => p.ownerBanned === true);
+}
+// Looks up each of `ids` by its own record in `collection` and returns the ones `isRestricted` says
+// yes to.
+//
+// The first version of this read "the people who are banned" and "the people whose selling is off"
+// as two lists of at most 300 and took whoever was not on them to be in good standing: with more
+// than 300 of either, the rest were offered like anyone else - and when a list could not be read at
+// all it was taken to be empty, so nobody was filtered (both found in review, 26 November 2026).
+// Asked this way round there is no list to run out: however many restricted people there are, every
+// one asked about is checked, and what it costs depends on how many are asked about (at most the
+// PRODUCT_FEED_WINDOW listings' sellers), not on how many restricted people the years add up to.
+// And a failure is a failure: it is thrown, never read as "nobody is restricted" - and so is an
+// answer that leaves out anyone who was asked about.
+// (A seller or Page with no record at all is not restricted - the reading checkout makes, and for a
+// seller the rules too.)
+async function restrictedAmong(collection, ids, fields, isRestricted) {
+  const asked = [...new Set((ids || []).filter((id) => okId(id)))];
+  const off = new Set();
+  for (let i = 0; i < asked.length; i += 100) {
+    const part = asked.slice(i, i + 100);
+    const snaps = await db.getAll(...part.map((id) => db.doc(`${collection}/${id}`)), { fieldMask: fields });
+    const answered = new Set(snaps.map((s) => s.id));
+    if (snaps.length !== part.length || part.some((id) => !answered.has(id))) throw new Error(`${collection}: ${part.length} asked about, ${part.filter((id) => answered.has(id)).length} of them answered`);
+    for (const s of snaps) if (s.exists && isRestricted(s.data() || {})) off.add(s.id);
+  }
+  return off;
 }
 // Simple daily counters (metrics/YYYY-MM-DD) so the owner can see whether the feed is working.
 const dayKey = (t = nowMs()) => new Date(t).toISOString().slice(0, 10);
