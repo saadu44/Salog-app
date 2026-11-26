@@ -91,13 +91,35 @@ until they update. So:
 - Tests: server (ordering, banned sellers, admin paging/search); app unit tests for the ownership decision and ids.
 
 ### Phase B - the catalog
-- B1 Server catalog index: load on start, refresh incrementally (documents changed since the last look, plus a full
-  reconcile on a slow timer for deletions and for writes by old phones); summaries only. It also holds who may not
-  sell (restricted sellers, Pages of banned owners) - complete, never a capped list, and an answer is refused rather
-  than given unfiltered when that cannot be known. Browse, search and a shop's page leave them out: this closes D8.
+- B1 Server catalog index (`functions/catalog.js` - no Firestore in it; what Firestore is asked is handed in):
+  - Listings: one live query held by the server (`products`, newest first, capped), summaries only. Nothing is read
+    until the first marketplace request; the first snapshot fills the index, later ones carry only what changed.
+  - Who may sell is decided INSIDE the index, so no route can forget it: a listing is in a list only if its seller's
+    own record - and, for a Page's listing, the Page's - has been looked up and says "in good standing". Not looked
+    up yet, or the look-up failed: not shown. The look-ups are per record, for the sellers and Pages that actually
+    have listings - not a list of "everyone restricted", which only grows. Browse, search and a shop's page leave
+    restricted sellers out: this closes D8.
+  - Keeping that current: an admin's ban / restore / selling switch tells the index at once (same server); a version
+    value those actions bump is read once a minute (one read) and when it has moved everyone is looked up again;
+    everyone is looked up again every six hours regardless. No success for ten minutes: what is held is forgotten
+    and the API answers 503 - never an unfiltered list.
+  - `usable()` is asked before every answer; `whenReady(ms)` waits for it but never longer than `ms`.
+  - Cost limits: every full read of the listings is counted - in memory, and in the database (`mayFill`) so that
+    restarts cannot reset the count - and past the day's limit no new one is started (503; phones fall back). See 6.
 - B2 Read API (all `auth`, rate-limited, cursor-paged, never more than 30 a page):
-  `GET /api/market/browse?cursor&category&shop`, `GET /api/market/search?q&cursor`,
-  `GET /api/market/categories`, `GET /api/market/seller/:id?cursor`, `GET /api/market/mine?page=` (own, paused included).
+  `GET /api/market/browse?cursor&category&shop`, `GET /api/market/search?q&cursor`, `GET /api/market/categories`,
+  `GET /api/market/seller/:id?cursor`, `GET /api/market/page/:id?cursor`, `GET /api/market/mine?cursor[&page=]`.
+  - `mine` (paused and sold-out listings included) is the only route over `catalog.mine()`. The seller is the signed-in
+    person, never a value from the request; for a Page the server checks that the caller is its owner or an admin.
+  - 503 with `Retry-After` whenever `usable()` says no; the app keeps what it has.
+  - A cursor belongs to the request it came from (category, words, shop, person) and is refused anywhere else.
+  - A person's interests are held still for the length of one scroll, so the order cannot shift between two pages
+    because they opened a listing in between.
+  - The people a person has blocked, or is blocked by, are left out per request.
+- Review of the first part (26 November), each point confirmed in the code and closed in `catalog.js`: (1) lists only
+  left out whoever a caller put on a "hidden" list - now standing lives in the index and "not looked up" is "not
+  shown"; (2) `shop()` had an "everything" switch - now `mine()` is a separate function; (3) a promise that never
+  settled if the first snapshot never came - now `whenReady(ms)`; (4) a cursor was accepted by any request - now bound.
 - B3 Write API: `POST /api/products`, `PATCH /api/products/:id`, `POST /api/products/:id/active`, delete stays as is.
   Server validation; server time; seller name/picture from the server's records; photo addresses must be under
   `<our storage>/images/<seller uid>/`; random id; daily limit per seller.
@@ -121,3 +143,28 @@ until they update. So:
 - Tightened rules are the one change here that can break released apps; that is why B4 is separate and tested
   against both rule sets, and why Phase C waits for `min_version_code`.
 - Search quality of a simple word index is basic (no spelling correction). It is behind an endpoint so it can be replaced.
+
+## 6. What the catalog costs in Firestore reads (documentation read 26 November 2026)
+
+Firebase's billing page says of listeners: "you are charged for a read each time a document in the result set is added
+or updated"; and where offline persistence is disabled - a server has none - the documents are charged "as if you had
+issued a brand-new query whenever the listener disconnects and reconnects."
+https://firebase.google.com/docs/firestore/pricing (the page was read through a tool that returns short excerpts).
+Render's page on free services: "Render spins down a Free web service that goes 15 minutes without receiving any
+inbound traffic" and "Render might restart a Free web service at any time." https://render.com/docs/free
+
+So, with N listings, and D sellers and G Pages among them:
+
+- each full read - the first marketplace request after the server starts, a re-attach after a failure and, by the
+  billing page, any reconnect of the listener - costs N reads, then D + G for the look-ups;
+- each listing that changes: 1 read; each minute the server is awake with the catalog in use: 1 read (the version);
+- every six hours awake: D + G.
+
+The number that matters is N x (full reads in a day). N is on the admin panel's home page ("Products"). Examples:
+500 listings x 40 full reads = 20,000 reads a day; 20,000 listings x 40 = 800,000 a day. At that size the index
+should be built from a few summary documents the server keeps up to date instead (a start then costs about N/500
+reads) - possible once the server is the only writer of listings (Phase C). Until then the day's limit on full reads
+is what stops a server that keeps restarting from running up a bill.
+
+Not known from here: how often Firestore really drops and re-establishes a server's listener, and how many listings
+there are. Both are counted once this runs (`counted`), and shown to the admin.

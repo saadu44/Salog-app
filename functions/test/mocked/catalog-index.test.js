@@ -1,24 +1,33 @@
 'use strict';
 // functions/catalog.js: the server's one index of listings - what is browsed, ranked and searched,
-// and how a long list is handed out a page at a time. See design/marketplace-catalog.md.
+// who is left out because they may not sell, and how a long list is handed out a page at a time.
+// See design/marketplace-catalog.md.
 //
-// Nothing is mocked here because nothing needs to be: the index is given listings and the time, and
-// answers. (How it is filled from Firestore, and the routes over it, are tested where they live.)
+// Nothing of the index itself is mocked here because nothing needs to be: it is given listings, who
+// may sell and the time, and answers. For the part that keeps it filled (keepFilled) the test plays
+// Firestore: it sends the snapshots, the failures and the answers to look-ups, and it turns the clock.
+// The routes over the index are tested where they live.
 const { describe, it } = require('node:test');
 const assert = require('node:assert/strict');
-const { makeCatalog, keepFilled, words, hash01, decodeCursor, PAGE_MOST } = require('../../catalog');
+const { makeCatalog, keepFilled, words, hash01, decodeCursor, encodeCursor, okId, key, OK_ID, PAGE_MOST } = require('../../catalog');
+const { readIndexSource, extractLine, INDEX_JS_PATH } = require('../support/extractSource');
 
 const NOW = 1764000000000, DAY = 86400000;
 const listing = (over) => Object.assign({ title: 'Blue kettle', description: '', category: 'Home', priceNgn: 5000, stock: 3, isActive: true, sellerId: 'ada', sellerName: 'Ada Stores', rating: 0, soldCount: 0, createdAt: NOW - DAY }, over);
-function catalogOf(list) { const c = makeCatalog({ thumbOf: (p) => p.photo || '' }); list.forEach((p, i) => c.upsert(p.id || 'p' + i, p)); return c; }
+// Every seller and Page that has a listing in `c` has been looked up and is in good standing - what
+// the server arrives at once it has read their records.
+const allGood = (c) => { const u = c.standing.all(); c.standing.replace({ sellers: new Map(u.sellers.map((id) => [id, false])), pages: new Map(u.pages.map((id) => [id, false])) }); return c; };
+const bare = (list) => { const c = makeCatalog({ thumbOf: (p) => p.photo || '' }); list.forEach((p, i) => c.upsert(p.id || 'p' + i, p)); return c; };   // nobody looked up yet
+const catalogOf = (list) => allGood(bare(list));
+const idsOf = (r) => r.items.map((x) => x.id);
 // every page of a list, one after another
 function walk(ask) {
   const ids = []; let cursor = null, pages = 0;
-  for (;;) { const r = ask(cursor); assert.ok(!r.error, r.error); pages++; ids.push(...r.items.map((x) => x.id)); if (!r.next) break; cursor = r.next; assert.ok(pages < 500, 'the list never ended'); }
+  for (;;) { const r = ask(cursor); assert.ok(!r.error, r.error); pages++; ids.push(...r.items.map((x) => x.id)); if (!r.next) break; cursor = r.next; assert.ok(pages < 2000, 'the list never ended'); }
   return { ids, pages };
 }
 
-describe('Catalog index: words', () => {
+describe('Catalog index: words and ids', () => {
   it('WORDS-1: letter case, accents and punctuation do not matter; digits are kept', () => {
     assert.deepStrictEqual(words('Samsung Galaxy-A14 (8GB), Café!'), ['samsung', 'galaxy', 'a14', '8gb', 'cafe']);
     assert.deepStrictEqual(words('  '), []);
@@ -31,6 +40,18 @@ describe('Catalog index: words', () => {
     assert.strictEqual(hash01('seed|p1'), hash01('seed|p1'));
     assert.notStrictEqual(hash01('seed|p1'), hash01('other|p1'));
     for (let i = 0; i < 200; i++) { const h = hash01('s' + i); assert.ok(h >= 0 && h < 1); }
+  });
+  it('MIRROR-1: an id is tested here exactly as index.js tests it (okId) - the two must never drift apart', () => {
+    const line = extractLine(readIndexSource(), 'const okId = (s) =>', INDEX_JS_PATH);
+    const inIndex = line.match(/&& \/(.+)\/\.test\(s\);$/);
+    assert.ok(inIndex, 'the okId line of index.js no longer has the shape this test reads');
+    assert.strictEqual(OK_ID.source, inIndex[1]);
+    assert.deepStrictEqual(['prod_1764000000000_3f2504e0', 'a.b:c-d', '', 'a/b', 'a b', 5, null, 'x'.repeat(201)].map(okId), [true, true, false, false, false, false, false, false]);
+  });
+  it('MIRROR-2: a category is filed under the same key index.js files a person\'s interests under (interestKey)', () => {
+    const line = extractLine(readIndexSource(), 'const interestKey = (k) =>', INDEX_JS_PATH);
+    const interestKey = new Function(line + '\nreturn interestKey;')();
+    for (const s of ['Phones & Tablets', '#Fashion', ' Home ', 'a.b/c\\d*e[f]g~h`i', '', null, undefined, 'x'.repeat(60), 'ÉLECTRONIQUE', 5]) assert.strictEqual(key(s), interestKey(s), JSON.stringify(s));
   });
 });
 
@@ -46,27 +67,133 @@ describe('Catalog index: what is kept of a listing', () => {
     c.upsert('p1', listing({ title: 'Red kettle' }));
     assert.strictEqual(c.size, 1);
     assert.strictEqual(c.get('p1').title, 'Red kettle');
+    assert.deepStrictEqual(idsOf(c.browse({ now: NOW })), ['p1']);
     c.remove('p1');
     assert.strictEqual(c.get('p1'), null);
     assert.deepStrictEqual(c.browse({ now: NOW }).items, []);
   });
-  it('KEEP-3: a listing with no stock recorded is taken to have one (as the rest of the server does); odd input is ignored', () => {
+  it('KEEP-3: a listing with no stock recorded is taken to have one (as the rest of the server does); odd input is ignored - also an id the API could never be asked about', () => {
     const c = makeCatalog();
     c.upsert('p1', listing({ stock: undefined }));
-    c.upsert('', listing({})); c.upsert('p2', null); c.upsert(5, listing({}));
+    c.upsert('', listing({})); c.upsert('p2', null); c.upsert(5, listing({})); c.upsert('a/b', listing({})); c.upsert('x'.repeat(201), listing({}));
     assert.strictEqual(c.get('p1').stock, 1);
     assert.strictEqual(c.size, 1);
+  });
+  it('KEEP-4: the photo kept is a web address, and a short one - a photo stored inside the listing itself is not copied into the index', () => {
+    const c = catalogOf([listing({ id: 'web', photo: 'HTTPS://cdn.example/a.jpg' }), listing({ id: 'inline', photo: 'data:image/jpeg;base64,' + 'A'.repeat(5000) }), listing({ id: 'long', photo: 'https://x/' + 'a'.repeat(600) }), listing({ id: 'none' })]);
+    assert.deepStrictEqual(['web', 'inline', 'long', 'none'].map((id) => c.get(id).thumb), ['HTTPS://cdn.example/a.jpg', '', '', '']);
+  });
+});
+
+// Who may sell is decided inside the index, so that no route over it can forget to ask. An independent
+// review (26 November 2026) pointed out that the first version only left out whoever a caller put on
+// a "hidden" list - and showed everyone if the caller passed none.
+describe('Catalog index: who may sell', () => {
+  const everyList = (c) => ({ browse: idsOf(c.browse({ now: NOW })), search: idsOf(c.search({ q: 'kettle', now: NOW })), shop: idsOf(c.shop({ sellerId: 'ada' })), categories: c.categories(), similar: c.similar('p0').map((x) => x.id) });
+
+  it('STANDING-1: listings whose seller nobody has looked up are in no list at all - "not looked up" is not "in good standing"', () => {
+    const c = bare([listing({}), listing({ priceNgn: 5200 })]);
+    assert.deepStrictEqual(everyList(c), { browse: [], search: [], shop: [], categories: [], similar: [] });
+    assert.deepStrictEqual(c.standing.unchecked(), { sellers: ['ada'], pages: [] });
+    allGood(c);
+    assert.deepStrictEqual(everyList(c), { browse: ['p0', 'p1'], search: ['p0', 'p1'], shop: ['p0', 'p1'], categories: [{ name: 'Home', count: 2 }], similar: ['p1'] });
+    assert.deepStrictEqual(c.standing.unchecked(), { sellers: [], pages: [] });
+  });
+  it('STANDING-2: a seller who may not sell is in no list; the same seller\'s own view still has everything', () => {
+    const c = catalogOf([listing({}), listing({ priceNgn: 5200 }), listing({ id: 'other', sellerId: 'bola', priceNgn: 5100 })]);
+    c.standing.set('sellers', 'ada', true);
+    assert.deepStrictEqual(everyList(c), { browse: ['other'], search: ['other'], shop: [], categories: [{ name: 'Home', count: 1 }], similar: ['other'] });
+    assert.deepStrictEqual(idsOf(c.mine({ sellerId: 'ada' })).sort(), ['p0', 'p1']);
+    c.standing.set('sellers', 'ada', false);
+    assert.strictEqual(c.browse({ now: NOW }).items.length, 3, 'restored: back at once');
+  });
+  it('STANDING-3: a Page whose owner is banned: its listings are in no list - also the one that carries an earlier owner who is in good standing', () => {
+    const c = catalogOf([
+      listing({ id: 'page-now', sellerId: 'owner_now', isPageShop: true, pageId: 'pg_a' }),
+      listing({ id: 'page-before', sellerId: 'owner_before', isPageShop: true, pageId: 'pg_a' }),
+      listing({ id: 'own', sellerId: 'owner_before' }),
+      listing({ id: 'other-page', sellerId: 's4', isPageShop: true, pageId: 'pg_b' }),
+    ]);
+    c.standing.set('pages', 'pg_a', true);
+    assert.deepStrictEqual(idsOf(c.browse({ now: NOW })).sort(), ['other-page', 'own']);
+    assert.deepStrictEqual(idsOf(c.shop({ pageId: 'pg_a' })), []);
+    assert.deepStrictEqual(idsOf(c.mine({ pageId: 'pg_a' })).sort(), ['page-before', 'page-now']);
+  });
+  it('STANDING-4: a Page\'s listing needs the Page looked up as well as the seller; a listing not marked as a Page\'s is judged by its seller alone - the line checkout draws', () => {
+    const c = bare([listing({ id: 'pagey', isPageShop: true, pageId: 'pg1' }), listing({ id: 'tagged', isPageShop: false, pageId: 'pg1' }), listing({ id: 'badpage', isPageShop: true, pageId: 'a/b' }), listing({ id: 'nobody', sellerId: '' }), listing({ id: 'badseller', sellerId: 'x y' }),
+      listing({ id: 'loose', isPageShop: 1, pageId: 'pg2' })]);   // not a clean true/false: checkout would still treat it as a Page's
+    assert.deepStrictEqual(c.standing.all(), { sellers: ['ada'], pages: ['pg1', 'pg2'] }, 'only ids that can be looked up are asked about');
+    c.standing.note({ sellers: new Map([['ada', false]]), pages: new Map() });
+    assert.deepStrictEqual(idsOf(c.browse({ now: NOW })), ['tagged'], 'the Pages have not been looked up yet');
+    c.standing.note({ sellers: new Map(), pages: new Map([['pg1', false]]) });
+    assert.deepStrictEqual(idsOf(c.browse({ now: NOW })).sort(), ['pagey', 'tagged']);
+    c.standing.note({ sellers: new Map(), pages: new Map([['pg2', false]]) });
+    assert.deepStrictEqual(idsOf(c.browse({ now: NOW })).sort(), ['loose', 'pagey', 'tagged'], 'no usable Page id, no seller, no usable seller id: never');
+  });
+  it('STANDING-5: only a plain yes or no is an answer about someone - anything else leaves them not looked up', () => {
+    const c = bare([listing({ id: 'a', sellerId: 'a' }), listing({ id: 'b', sellerId: 'b' }), listing({ id: 'c', sellerId: 'c' }), listing({ id: 'd', sellerId: 'd' }), listing({ id: 'e', sellerId: 'e' })]);
+    c.standing.note({ sellers: new Map([['a', false], ['b', undefined], ['c', null], ['d', 'false'], ['e', 0]]), pages: new Map() });
+    assert.deepStrictEqual(idsOf(c.browse({ now: NOW })), ['a']);
+    c.standing.set('sellers', 'b', 'no'); c.standing.set('sellers', 'a/b', false); c.standing.set('people', 'c', false);
+    assert.deepStrictEqual(idsOf(c.browse({ now: NOW })), ['a']);
+    c.standing.note({ sellers: { b: false }, pages: [] });   // not Maps: nothing is taken from it
+    assert.deepStrictEqual(idsOf(c.browse({ now: NOW })), ['a']);
+  });
+  it('STANDING-6: an answer about everyone replaces what was held: whoever is not in it is "not looked up" again', () => {
+    const c = catalogOf([listing({ id: 'a', sellerId: 'a' }), listing({ id: 'b', sellerId: 'b' })]);
+    c.standing.replace({ sellers: new Map([['a', false]]), pages: new Map() });
+    assert.deepStrictEqual(idsOf(c.browse({ now: NOW })), ['a']);
+    assert.deepStrictEqual(c.standing.unchecked().sellers, ['b']);
+    c.standing.replace(null);
+    assert.deepStrictEqual(c.browse({ now: NOW }).items, [], 'an answer that is no answer leaves nobody looked up');
+  });
+  it('STANDING-7: what an admin changes while a look-up is on its way is not undone by that look-up\'s older answer; the next look-up is believed again', () => {
+    const c = catalogOf([listing({ id: 'a', sellerId: 'a' }), listing({ id: 'b', sellerId: 'b' })]);
+    const since = c.standing.begin();                                   // a look-up of everyone starts: it reads a and b as in good standing
+    c.standing.set('sellers', 'a', true);                               // ...an admin bans a
+    c.standing.replace({ sellers: new Map([['a', false], ['b', false]]), pages: new Map() }, since);
+    assert.deepStrictEqual(idsOf(c.browse({ now: NOW })), ['b'], 'a stays out');
+    assert.strictEqual(c.standing.of('sellers', 'a'), true, 'and is still known to be banned - not dropped back to "not looked up"');
+    // the other way round: restored by the admin while a look-up that still read "banned" is on its way
+    const s1 = c.standing.begin(); c.standing.set('sellers', 'a', false);
+    c.standing.replace({ sellers: new Map([['a', true], ['b', false]]), pages: new Map() }, s1);
+    assert.deepStrictEqual(idsOf(c.browse({ now: NOW })).sort(), ['a', 'b'], 'the restoring is not undone either');
+    c.standing.set('sellers', 'a', true);
+    const later = c.standing.begin();                                   // a look-up that starts AFTER the ban reads the record as it is now
+    c.standing.replace({ sellers: new Map([['a', true], ['b', false]]), pages: new Map() }, later);
+    assert.strictEqual(c.standing.of('sellers', 'a'), true);
+    const afterRestore = c.standing.begin();                            // ...and, once the admin has restored a, one that says so is believed
+    c.standing.replace({ sellers: new Map([['a', false], ['b', false]]), pages: new Map() }, afterRestore);
+    assert.deepStrictEqual(idsOf(c.browse({ now: NOW })).sort(), ['a', 'b']);
+    // the same holds for an answer about a few (note)
+    const s2 = c.standing.begin(); c.standing.set('sellers', 'b', true);
+    c.standing.note({ sellers: new Map([['b', false]]), pages: new Map() }, s2);
+    assert.deepStrictEqual(idsOf(c.browse({ now: NOW })), ['a']);
+  });
+  it('STANDING-8: forgetting what is held hides everything; the people one person has blocked are left out for that person only', () => {
+    const c = catalogOf([listing({ id: 'a', sellerId: 'a' }), listing({ id: 'b', sellerId: 'b' })]);
+    assert.deepStrictEqual(idsOf(c.browse({ now: NOW, blocked: new Set(['a']) })), ['b']);
+    assert.deepStrictEqual(idsOf(c.search({ q: 'kettle', now: NOW, blocked: new Set(['a']) })), ['b']);
+    assert.deepStrictEqual(idsOf(c.shop({ sellerId: 'a', blocked: new Set(['a']) })), []);
+    assert.deepStrictEqual(c.categories({ blocked: new Set(['a', 'b']) }), []);
+    assert.deepStrictEqual(c.similar('a', { blocked: new Set(['b']) }), []);
+    assert.strictEqual(c.browse({ now: NOW }).items.length, 2, 'nobody else is affected');
+    assert.strictEqual(c.mine({ sellerId: 'a', blocked: new Set(['a']) }).total, 1, 'a shop\'s own view has no such list');
+    c.standing.forget();
+    assert.deepStrictEqual(c.browse({ now: NOW }).items, []);
+    assert.deepStrictEqual(c.standing.unchecked().sellers.sort(), ['a', 'b']);
   });
 });
 
 describe('Catalog index: browsing', () => {
-  it('BROWSE-1: what nobody is shown: paused by its seller, a seller on the hidden list, a listing with no seller', () => {
+  it('BROWSE-1: what nobody is shown: paused by its seller, a seller who may not sell, a listing with no seller', () => {
     const c = catalogOf([listing({ id: 'ok' }), listing({ id: 'paused', isActive: false }), listing({ id: 'banned', sellerId: 'bad' }), listing({ id: 'nobody', sellerId: '' })]);
-    assert.deepStrictEqual(c.browse({ now: NOW, hidden: new Set(['bad']) }).items.map((x) => x.id), ['ok']);
+    c.standing.set('sellers', 'bad', true);
+    assert.deepStrictEqual(idsOf(c.browse({ now: NOW })), ['ok']);
   });
   it('BROWSE-2: everything in stock comes before anything sold out', () => {
     const c = catalogOf([listing({ id: 'gone', stock: 0, rating: 5, soldCount: 900, createdAt: NOW }), listing({ id: 'old', sellerId: 'b', createdAt: NOW - 300 * DAY })]);
-    assert.deepStrictEqual(c.browse({ now: NOW }).items.map((x) => x.id), ['old', 'gone']);
+    assert.deepStrictEqual(idsOf(c.browse({ now: NOW })), ['old', 'gone']);
   });
   it('BROWSE-3: what a person looks at comes first for them: their categories, and the shops they return to', () => {
     const c = catalogOf([listing({ id: 'home', sellerId: 'a' }), listing({ id: 'phone', category: 'Phones & Tablets', sellerId: 'b' }), listing({ id: 'dress', category: 'Fashion', sellerId: 'c' })]);
@@ -76,12 +203,12 @@ describe('Catalog index: browsing', () => {
   });
   it('BROWSE-4: better rated, better selling and newer listings come earlier', () => {
     const c = catalogOf([listing({ id: 'plain', sellerId: 'a', createdAt: NOW - 200 * DAY }), listing({ id: 'loved', sellerId: 'b', rating: 5, soldCount: 100, createdAt: NOW - 200 * DAY }), listing({ id: 'new', sellerId: 'c', createdAt: NOW })]);
-    assert.deepStrictEqual(c.browse({ now: NOW }).items.map((x) => x.id), ['loved', 'new', 'plain']);
+    assert.deepStrictEqual(idsOf(c.browse({ now: NOW })), ['loved', 'new', 'plain']);
   });
   it('BROWSE-5: the person\'s own listings are not hidden from them - they come later', () => {
     const c = catalogOf([listing({ id: 'mine', sellerId: 'me', rating: 5 }), listing({ id: 'theirs', sellerId: 'x' })]);
-    assert.deepStrictEqual(c.browse({ now: NOW, viewer: 'me' }).items.map((x) => x.id), ['theirs', 'mine']);
-    assert.deepStrictEqual(c.browse({ now: NOW, viewer: 'someone' }).items.map((x) => x.id), ['mine', 'theirs']);
+    assert.deepStrictEqual(idsOf(c.browse({ now: NOW, viewer: 'me' })), ['theirs', 'mine']);
+    assert.deepStrictEqual(idsOf(c.browse({ now: NOW, viewer: 'someone' })), ['mine', 'theirs']);
   });
   it('BROWSE-6: one shop with fifty listings does not fill the first screen', () => {
     const list = [];
@@ -103,15 +230,16 @@ describe('Catalog index: browsing', () => {
   });
   it('BROWSE-7: by category (whatever the letter case), and by kind of shop', () => {
     const c = catalogOf([listing({ id: 'a', category: 'Phones & Tablets' }), listing({ id: 'b', category: 'phones & tablets', isPageShop: true, pageId: 'pg' }), listing({ id: 'c', category: 'Fashion' })]);
-    const ids = (filter) => c.browse({ now: NOW, filter }).items.map((x) => x.id).sort();
+    const ids = (filter) => idsOf(c.browse({ now: NOW, filter })).sort();
     assert.deepStrictEqual(ids({ category: 'PHONES & TABLETS' }), ['a', 'b']);
     assert.deepStrictEqual(ids({ shop: 'personal' }), ['a', 'c']);
     assert.deepStrictEqual(ids({ shop: 'pages' }), ['b']);
     assert.deepStrictEqual(ids({ category: 'Fashion', shop: 'pages' }), []);
+    assert.deepStrictEqual(ids({ shop: 'anything else' }), ['a', 'b', 'c'], 'a kind of shop that is not one of the two is no filter');
   });
   it('BROWSE-8: the same seed gives the same order; another seed mixes it differently', () => {
     const list = []; for (let i = 0; i < 40; i++) list.push(listing({ id: 'p' + i, sellerId: 's' + i }));
-    const c = catalogOf(list), order = (seed) => c.browse({ now: NOW, seed }).items.map((x) => x.id).join(',');
+    const c = catalogOf(list), order = (seed) => idsOf(c.browse({ now: NOW, seed })).join(',');
     assert.strictEqual(order('monday'), order('monday'));
     assert.notStrictEqual(order('monday'), order('tuesday'));
   });
@@ -128,6 +256,8 @@ describe('Catalog index: a long list, a page at a time', () => {
     assert.strictEqual(pages, 7);
     assert.strictEqual(c.browse({ now: NOW, limit: 1000 }).items.length, PAGE_MOST);
     assert.strictEqual(c.browse({ now: NOW, limit: 5 }).items.length, 5);
+    assert.strictEqual(c.browse({ now: NOW, limit: -3 }).items.length, 1);
+    assert.strictEqual(c.browse({ now: NOW, limit: 'many' }).items.length, PAGE_MOST);
   });
   it('PAGES-2: the last page says it is the last; exactly one page has nothing after it', () => {
     assert.strictEqual(catalogOf(many(30)).browse({ now: NOW }).next, '');
@@ -139,7 +269,7 @@ describe('Catalog index: a long list, a page at a time', () => {
     const whole = walk((cursor) => c.browse({ now: NOW, seed: 'x', cursor })).ids;
     const p1 = c.browse({ now: NOW, seed: 'x' });
     const p2 = c.browse({ now: NOW + 3600000, seed: 'a different one, ignored once there is a cursor', cursor: p1.next });
-    assert.deepStrictEqual(p2.items.map((x) => x.id), whole.slice(30, 60));
+    assert.deepStrictEqual(idsOf(p2), whole.slice(30, 60));
   });
   it('PAGES-4: a listing added, and one removed, between two pages does not shift the list: every other shop\'s listings come exactly as they were going to', () => {
     const c = catalogOf(many(90));
@@ -147,6 +277,8 @@ describe('Catalog index: a long list, a page at a time', () => {
     const p1 = c.browse({ now: NOW, seed: 'x' });
     const removed = before[10], itsShop = c.get(removed).sellerId;                                            // was on page 1
     c.upsert('brand-new', listing({ sellerId: 'newcomer', rating: 5, soldCount: 5000, createdAt: NOW }));   // would be first of all
+    c.standing.set('sellers', 'newcomer', false);
+    assert.strictEqual(c.browse({ now: NOW, seed: 'x' }).items[0].id, 'brand-new');
     c.remove(removed);
     const rest = walk((cursor) => c.browse({ now: NOW, seed: 'x', cursor: cursor || p1.next })).ids;
     assert.strictEqual(new Set(rest).size, rest.length, 'nothing is shown twice');
@@ -163,11 +295,78 @@ describe('Catalog index: a long list, a page at a time', () => {
     const c = catalogOf(many(40));
     assert.deepStrictEqual(c.browse({ now: NOW, cursor: 'not-a-cursor' }), { error: 'bad cursor' });
     assert.deepStrictEqual(c.browse({ now: NOW, cursor: Buffer.from('{"k":"b","id":5,"s":1}').toString('base64url') }), { error: 'bad cursor' });
+    assert.deepStrictEqual(c.browse({ now: NOW, cursor: { k: 'b' } }), { error: 'bad cursor' }, 'not text at all');
     const searchCursor = c.search({ q: 'kettle', now: NOW }).next;
     assert.notStrictEqual(searchCursor, '');
     assert.deepStrictEqual(c.browse({ now: NOW, cursor: searchCursor }), { error: 'bad cursor' }, 'a search\'s cursor is not a browse cursor');
     assert.strictEqual(decodeCursor('', 'b'), null);
     assert.strictEqual(decodeCursor(null, 'b'), null);
+  });
+  it('PAGES-6: cutting a page out of a long list gives exactly what sorting all of it would - ties, every page size, to the very end', () => {
+    // 613 listings of one shop, made at only 40 different moments, so that most of them tie and the id decides
+    let x = 12345; const rnd = () => { x = (Math.imul(x, 1103515245) + 12345) >>> 0; return x / 4294967296; };
+    const list = []; for (let i = 0; i < 613; i++) list.push(listing({ id: 'p' + String(Math.floor(rnd() * 1e6)).padStart(6, '0') + i, createdAt: NOW - Math.floor(rnd() * 40) * 3600000, isActive: rnd() > 0.2, stock: Math.floor(rnd() * 3) }));
+    const c = catalogOf(list);
+    const expected = list.slice().sort((a, b) => (b.createdAt - a.createdAt) || (a.id < b.id ? -1 : 1)).map((p) => p.id);
+    for (const limit of [1, 7, 29, 30]) {
+      const got = walk((cursor) => c.mine({ sellerId: 'ada', cursor, limit }));
+      assert.deepStrictEqual(got.ids, expected, 'page size ' + limit);
+      assert.strictEqual(got.pages, Math.ceil(613 / limit));
+    }
+    const open = list.filter((p) => p.isActive).sort((a, b) => (b.createdAt - a.createdAt) || (a.id < b.id ? -1 : 1)).map((p) => p.id);
+    assert.deepStrictEqual(walk((cursor) => c.shop({ sellerId: 'ada', cursor, limit: 13 })).ids, open);
+  });
+});
+
+// A cursor says where one list had got to. Carried into another list it would cut that one at a
+// place that means nothing there (review, 26 November 2026) - so each cursor carries a mark of the
+// request it was made for, and is refused anywhere else.
+describe('Catalog index: a cursor belongs to the request it came from', () => {
+  const stock = () => { const list = []; for (let i = 0; i < 80; i++) list.push(listing({ id: 'k' + String(i).padStart(3, '0'), title: i % 2 ? 'Blue kettle' : 'Blue lamp', sellerId: i < 40 ? 'ada' : 'bola', category: i % 4 < 2 ? 'Home' : 'Garden', isPageShop: i >= 70, pageId: i >= 70 ? 'pg1' : null })); return catalogOf(list); };
+  const bad = { error: 'bad cursor' };
+
+  it('CURSOR-1: browsing: another category, another kind of shop or another person -> refused; the same request -> the next page', () => {
+    const c = stock(), ask = (more) => c.browse(Object.assign({ now: NOW, seed: 's', viewer: 'u1', filter: { category: 'Home' }, limit: 10 }, more));
+    const next = ask().next;
+    assert.strictEqual(ask({ cursor: next }).items.length, 10);
+    assert.strictEqual(ask({ cursor: next, filter: { category: 'HOME' } }).items.length, 10, 'the same category, spelt differently');
+    assert.deepStrictEqual(ask({ cursor: next, filter: { category: 'Garden' } }), bad);
+    assert.deepStrictEqual(ask({ cursor: next, filter: {} }), bad);
+    assert.deepStrictEqual(ask({ cursor: next, filter: { category: 'Home', shop: 'pages' } }), bad);
+    assert.deepStrictEqual(ask({ cursor: next, viewer: 'u2' }), bad);
+  });
+  it('CURSOR-2: searching: other words or another category -> refused; the same words in another order or letter case are the same search', () => {
+    const c = stock(), first = c.search({ q: 'blue kettle', now: NOW, limit: 10 });
+    assert.strictEqual(c.search({ q: 'blue kettle', now: NOW, limit: 10, cursor: first.next }).items.length, 10);
+    assert.strictEqual(c.search({ q: 'BLUE  Kettle', now: NOW, limit: 10, cursor: first.next }).items.length, 10);
+    assert.deepStrictEqual(c.search({ q: 'blue lamp', now: NOW, cursor: first.next }), bad);
+    assert.deepStrictEqual(c.search({ q: 'blue', now: NOW, cursor: first.next }), bad);
+    assert.deepStrictEqual(c.search({ q: 'blue kettle', now: NOW, filter: { category: 'Garden' }, cursor: first.next }), bad);
+  });
+  it('CURSOR-3: a shop: another seller, a Page instead of a person, or the owners\' view instead of the visitors\' -> refused', () => {
+    const c = stock(), next = c.shop({ sellerId: 'ada', limit: 10 }).next;
+    assert.strictEqual(c.shop({ sellerId: 'ada', limit: 10, cursor: next }).items.length, 10);
+    assert.deepStrictEqual(c.shop({ sellerId: 'bola', cursor: next }), bad);
+    assert.deepStrictEqual(c.shop({ pageId: 'pg1', cursor: next }), bad);
+    assert.deepStrictEqual(c.mine({ sellerId: 'ada', cursor: next }), bad);
+    assert.deepStrictEqual(c.shop({ sellerId: 'ada', cursor: c.mine({ sellerId: 'ada', limit: 10 }).next }), bad);
+  });
+  it('CURSOR-4: a cursor with its mark taken off, or made longer than any of ours, is refused', () => {
+    const c = stock(), next = c.browse({ now: NOW, limit: 10 }).next;
+    const o = JSON.parse(Buffer.from(next, 'base64url').toString('utf8'));
+    assert.match(o.f, /^[0-9a-f]{8}$/);
+    const without = Object.assign({}, o); delete without.f;
+    assert.deepStrictEqual(c.browse({ now: NOW, cursor: encodeCursor(without) }), bad);
+    assert.deepStrictEqual(c.browse({ now: NOW, cursor: encodeCursor(Object.assign({}, o, { pad: 'x'.repeat(600) })) }), bad);
+    assert.ok(next.length < 200, 'ours are short: ' + next.length);
+  });
+  it('CURSOR-5: changing a cursor by hand shows nobody anything they would not be shown: who may not sell is left out of every page', () => {
+    const c = stock(); c.standing.set('sellers', 'bola', true);
+    const o = JSON.parse(Buffer.from(c.browse({ now: NOW, limit: 10 }).next, 'base64url').toString('utf8'));
+    const forged = encodeCursor(Object.assign({}, o, { s: 1e9, id: '' }));   // "before everything"
+    const all = walk((cursor) => c.browse({ now: NOW, limit: 30, cursor: cursor || forged })).ids;
+    assert.strictEqual(all.length, 40);
+    assert.ok(all.every((id) => c.get(id).sellerId === 'ada'));
   });
 });
 
@@ -178,7 +377,7 @@ describe('Catalog index: search', () => {
     listing({ id: 'case', title: 'Phone case', description: 'Fits Samsung Galaxy phones', category: 'Phones & Tablets', sellerId: 'c' }),
     listing({ id: 'dress', title: 'Ankara dress', sellerName: 'Kano Fabrics', category: 'Fashion', sellerId: 'd' }),
   ]);
-  const ids = (c, q, more) => c.search(Object.assign({ q, now: NOW }, more)).items.map((x) => x.id);
+  const ids = (c, q, more) => idsOf(c.search(Object.assign({ q, now: NOW }, more)));
 
   it('SEARCH-1: a word of the title, of the description, of the seller\'s name or of the category finds a listing', () => {
     const c = shopful();
@@ -209,7 +408,8 @@ describe('Catalog index: search', () => {
   });
   it('SEARCH-6: what browsing hides, search hides too; sold-out matches come after the ones in stock', () => {
     const c = catalogOf([listing({ id: 'gone', stock: 0, rating: 5 }), listing({ id: 'here', sellerId: 'b' }), listing({ id: 'paused', isActive: false }), listing({ id: 'banned', sellerId: 'bad' })]);
-    assert.deepStrictEqual(ids(c, 'kettle', { hidden: new Set(['bad']) }), ['here', 'gone']);
+    c.standing.set('sellers', 'bad', true);
+    assert.deepStrictEqual(ids(c, 'kettle'), ['here', 'gone']);
   });
   it('SEARCH-7: nothing to search for is nothing found - never "everything"', () => {
     assert.deepStrictEqual(shopful().search({ q: '  ...  ', now: NOW }), { items: [], next: '', words: [] });
@@ -229,84 +429,322 @@ describe('Catalog index: one shop, categories, similar listings', () => {
   it('SHOP-1: a person\'s shop is their own listings, newest first - not the listings of a Page they own', () => {
     const c = catalogOf([listing({ id: 'old', createdAt: NOW - 5 * DAY }), listing({ id: 'new', createdAt: NOW }), listing({ id: 'pagey', isPageShop: true, pageId: 'pg1' }), listing({ id: 'other', sellerId: 'bola' })]);
     const r = c.shop({ sellerId: 'ada' });
-    assert.deepStrictEqual([r.items.map((x) => x.id), r.total, r.next], [['new', 'old'], 2, '']);
-    assert.deepStrictEqual(c.shop({ pageId: 'pg1' }).items.map((x) => x.id), ['pagey']);
+    assert.deepStrictEqual([idsOf(r), r.total, r.next], [['new', 'old'], 2, '']);
+    assert.deepStrictEqual(idsOf(c.shop({ pageId: 'pg1' })), ['pagey']);
   });
-  it('SHOP-2: visitors do not see paused listings; the people who run the shop see everything, sold out and paused included', () => {
+  // The first version had ONE function with an "everything" switch; a route that passed the switch on
+  // from the request would have shown any visitor a shop's paused listings (review, 26 November 2026).
+  it('SHOP-2: visitors and the shop\'s own people are asked about with two different functions - there is no switch a request could flip', () => {
     const c = catalogOf([listing({ id: 'live' }), listing({ id: 'paused', isActive: false }), listing({ id: 'gone', stock: 0 })]);
-    assert.deepStrictEqual(c.shop({ sellerId: 'ada' }).items.map((x) => x.id).sort(), ['gone', 'live']);
-    assert.deepStrictEqual(c.shop({ sellerId: 'ada', everything: true }).items.map((x) => x.id).sort(), ['gone', 'live', 'paused']);
-    assert.deepStrictEqual(c.shop({ sellerId: 'ada', hidden: new Set(['ada']) }).items, [], 'a shop nobody is shown is empty to visitors');
-    assert.strictEqual(c.shop({ sellerId: 'ada', everything: true, hidden: new Set(['ada']) }).total, 3, 'but its owner still sees it');
+    assert.deepStrictEqual(idsOf(c.shop({ sellerId: 'ada' })).sort(), ['gone', 'live']);
+    assert.deepStrictEqual(idsOf(c.shop({ sellerId: 'ada', everything: true, mine: true, all: true })).sort(), ['gone', 'live'], 'whatever else a caller passes');
+    assert.deepStrictEqual(idsOf(c.mine({ sellerId: 'ada' })).sort(), ['gone', 'live', 'paused']);
+    c.standing.set('sellers', 'ada', true);
+    assert.deepStrictEqual(c.shop({ sellerId: 'ada' }).items, [], 'a shop nobody is shown is empty to visitors');
+    assert.strictEqual(c.mine({ sellerId: 'ada' }).total, 3, 'but its owner still sees it');
   });
   it('SHOP-3: a seller with 70 listings: every one is reachable, in pages', () => {
     const list = []; for (let i = 0; i < 70; i++) list.push(listing({ id: 'p' + i, createdAt: NOW - i * 1000 }));
-    const c = catalogOf(list), all = walk((cursor) => c.shop({ sellerId: 'ada', everything: true, cursor }));
+    const c = catalogOf(list), all = walk((cursor) => c.mine({ sellerId: 'ada', cursor }));
     assert.deepStrictEqual([all.ids.length, new Set(all.ids).size, all.pages, all.ids[0], all.ids[69]], [70, 70, 3, 'p0', 'p69']);
   });
   it('CATS-1: the categories that have something to show, the fullest first, under the spelling most listings use', () => {
     const c = catalogOf([listing({ id: 'a', category: 'Fashion' }), listing({ id: 'b', category: 'fashion' }), listing({ id: 'c', category: 'Fashion' }), listing({ id: 'd', category: 'Home' }),
       listing({ id: 'e', category: 'Toys', isActive: false }), listing({ id: 'f', category: 'Cars', sellerId: 'bad' }), listing({ id: 'g', category: '' })]);
-    assert.deepStrictEqual(c.categories({ hidden: new Set(['bad']) }), [{ name: 'Fashion', count: 3 }, { name: 'Home', count: 1 }]);
+    c.standing.set('sellers', 'bad', true);
+    assert.deepStrictEqual(c.categories(), [{ name: 'Fashion', count: 3 }, { name: 'Home', count: 1 }]);
   });
   it('SIMILAR-1: the same category, the nearest in price first, in stock only, never the listing itself', () => {
     const c = catalogOf([listing({ id: 'me', priceNgn: 10000 }), listing({ id: 'near', priceNgn: 11000, sellerId: 'b' }), listing({ id: 'far', priceNgn: 90000, sellerId: 'c' }),
       listing({ id: 'gone', priceNgn: 10000, stock: 0, sellerId: 'd' }), listing({ id: 'other', category: 'Fashion', priceNgn: 10000, sellerId: 'e' })]);
     assert.deepStrictEqual(c.similar('me').map((x) => x.id), ['near', 'far']);
+    assert.deepStrictEqual(c.similar('me', { limit: 1 }).map((x) => x.id), ['near']);
     assert.deepStrictEqual(c.similar('no-such-listing'), []);
   });
 });
 
-describe('Catalog index: kept filled from one live query', () => {
-  // A stand-in for the live query: the test plays Firestore's part - it sends snapshots and failures.
-  function liveQuery() {
-    const q = { attached: 0, next: null, fail: null, waits: [] };
-    q.listen = (onNext, onError) => { q.attached++; q.next = onNext; q.fail = onError; };
-    q.wait = (fn, ms) => { q.waits.push(ms); q.resume = fn; };
-    q.all = (docs) => q.next({ docs: Object.entries(docs).map(([id, d]) => ({ id, data: () => d })), docChanges: () => [] });
-    q.changes = (list) => q.next({ docs: [], docChanges: () => list.map(([type, id, d]) => ({ type, doc: { id, data: () => d } })) });
-    return q;
+describe('Catalog index: kept filled, with who-may-sell kept current', () => {
+  // A stand-in for Firestore: the test plays its part.
+  function firestore({ restricted = {}, version } = {}) {
+    const fs = { attached: 0, stops: 0, next: null, fail: null, timers: [], lookups: [], failLookups: 0, clock: NOW, version, versionReads: 0, failVersion: false, answer: null,
+      restricted: { sellers: new Set(restricted.sellers || []), pages: new Set(restricted.pages || []) } };
+    fs.listen = (onNext, onError) => { fs.attached++; fs.next = onNext; fs.fail = onError; return () => { fs.stops++; }; };
+    fs.wait = (fn, ms) => { fs.timers.push({ fn, ms }); };
+    fs.now = () => fs.clock;
+    // each one's own record, as it stands at the moment the look-up is made
+    fs.records = (ask) => ({ sellers: new Map(ask.sellers.map((id) => [id, fs.restricted.sellers.has(id)])), pages: new Map(ask.pages.map((id) => [id, fs.restricted.pages.has(id)])) });
+    fs.lookup = async (ask) => {
+      fs.lookups.push({ sellers: [...ask.sellers].sort(), pages: [...ask.pages].sort() });
+      if (fs.failLookups > 0) { fs.failLookups--; throw new Error('UNAVAILABLE'); }
+      return fs.answer ? fs.answer(ask) : fs.records(ask);
+    };
+    fs.readVersion = async () => { fs.versionReads++; if (fs.failVersion) throw new Error('UNAVAILABLE'); return fs.version; };
+    fs.all = (docs) => fs.next({ docs: Object.entries(docs).map(([id, d]) => ({ id, data: () => d })), docChanges: () => [] });
+    fs.changes = (list) => fs.next({ docs: [], docChanges: () => list.map(([type, id, d]) => ({ type, doc: { id, data: () => d } })) });
+    // the oldest timer that was set for `ms` goes off (the clock is the test's to move)
+    fs.fire = (ms) => { const i = fs.timers.findIndex((t) => t.ms === ms); assert.ok(i >= 0, 'no timer of ' + ms + ' ms is waiting - waiting: ' + fs.timers.map((t) => t.ms).join(', ')); fs.timers.splice(i, 1)[0].fn(); };
+    fs.waiting = (ms) => fs.timers.filter((t) => t.ms === ms).length;
+    return fs;
   }
   const quiet = { error: () => {} };
+  const idle = () => new Promise((r) => setImmediate(r));   // lets the look-ups that have been started finish
+  const feedOf = (c, fs, { withVersion = false, opts } = {}) => keepFilled(c, { listen: fs.listen, lookup: fs.lookup, version: withVersion ? fs.readVersion : undefined }, Object.assign({ wait: fs.wait, now: fs.now, log: quiet }, opts));
+  const shownIn = (c) => idsOf(c.browse({ now: NOW })).sort();
+  const MIN = 60000;
 
-  it('FILL-1: nothing is ready until the first snapshot; that snapshot fills the index', async () => {
-    const c = makeCatalog(), q = liveQuery(), feed = keepFilled(c, q.listen, { wait: q.wait, log: quiet });
-    assert.strictEqual(feed.state.ready, false);
-    assert.strictEqual(await Promise.race([feed.ready, Promise.resolve('not yet')]), 'not yet');
-    q.all({ p1: listing({}), p2: listing({ sellerId: 'b' }) });
-    assert.strictEqual(await feed.ready, true);
-    assert.deepStrictEqual([c.size, feed.state.ready, feed.state.attaches], [2, true, 1]);
+  it('FILL-1: nothing is read until start(); then nothing is usable until the listings AND everyone\'s standing are in', async () => {
+    const c = makeCatalog(), fs = firestore(), feed = feedOf(c, fs);
+    assert.deepStrictEqual([fs.attached, fs.timers.length, feed.state.started, feed.usable()], [0, 0, false, { ok: false, why: 'starting' }]);
+    feed.start(); feed.start();
+    assert.strictEqual(fs.attached, 1, 'started once, however often it is asked');
+    fs.all({ p1: listing({}), p2: listing({ sellerId: 'b' }) });
+    assert.deepStrictEqual([c.size, feed.state.ready, feed.usable()], [2, true, { ok: false, why: 'who may sell is not known' }]);
+    assert.deepStrictEqual(shownIn(c), [], 'held, but nobody has been looked up yet: not shown');
+    await idle();
+    assert.deepStrictEqual(fs.lookups, [{ sellers: ['ada', 'b'], pages: [] }]);
+    assert.deepStrictEqual(feed.usable(), { ok: true, why: '' });
+    assert.deepStrictEqual(shownIn(c), ['p1', 'p2']);
+    assert.deepStrictEqual([feed.state.docsSeen, feed.state.fills.length, feed.state.idsLookedUp], [2, 1, 2]);
   });
-  it('FILL-2: after that, only what changed is sent: added, changed and removed listings each land', () => {
-    const c = makeCatalog(), q = liveQuery(); keepFilled(c, q.listen, { wait: q.wait, log: quiet });
-    q.all({ p1: listing({}), p2: listing({}) });
-    q.changes([['added', 'p3', listing({ title: 'New lamp' })], ['modified', 'p1', listing({ title: 'Red kettle', stock: 0 })], ['removed', 'p2', listing({})]]);
-    assert.strictEqual(c.size, 2);
-    assert.deepStrictEqual([c.get('p1').title, c.get('p1').stock, c.get('p2'), c.get('p3').title], ['Red kettle', 0, null, 'New lamp']);
+  it('FILL-2: after that only what changed is sent: added, changed and removed listings land; a listing from someone not looked up yet waits until they have been', async () => {
+    const c = makeCatalog(), fs = firestore({ restricted: { sellers: ['crook'] } }), feed = feedOf(c, fs); feed.start();
+    fs.all({ p1: listing({}), p2: listing({}) }); await idle();
+    fs.changes([['added', 'p3', listing({ title: 'New lamp', sellerId: 'newcomer' })], ['added', 'p4', listing({ sellerId: 'crook' })], ['modified', 'p1', listing({ title: 'Red kettle', stock: 0 })], ['removed', 'p2', listing({})]]);
+    assert.deepStrictEqual([c.size, c.get('p1').title, c.get('p1').stock, c.get('p2'), c.get('p3').title], [3, 'Red kettle', 0, null, 'New lamp']);
+    assert.deepStrictEqual(shownIn(c), ['p1'], 'the two newcomers are not shown yet');
+    await idle();
+    assert.deepStrictEqual(fs.lookups[1], { sellers: ['crook', 'newcomer'], pages: [] }, 'only the ones not looked up before');
+    assert.deepStrictEqual(shownIn(c), ['p1', 'p3'], 'the one in good standing is in; the banned one never was');
+    assert.strictEqual(feed.state.docsSeen, 6);
   });
-  it('FILL-3: the query fails -> it is attached again after 5 s, then 15 s, then every minute; meanwhile the index keeps what it has', () => {
-    const c = makeCatalog(), q = liveQuery(), feed = keepFilled(c, q.listen, { wait: q.wait, log: quiet });
-    q.all({ p1: listing({}) });
-    q.fail(new Error('UNAVAILABLE'));
-    assert.deepStrictEqual([q.waits, q.attached, c.size, feed.state.lastError], [[5000], 1, 1, 'UNAVAILABLE']);
-    q.resume(); q.fail(new Error('again')); q.resume(); q.fail(new Error('again')); q.resume(); q.fail(new Error('again'));
-    assert.deepStrictEqual(q.waits, [5000, 15000, 60000, 60000]);
-    assert.strictEqual(c.size, 1, 'still answering with what it had');
+  it('FILL-3: a Page\'s listing: the Page is looked up as well as the seller', async () => {
+    const c = makeCatalog(), fs = firestore({ restricted: { pages: ['pg_bad'] } }), feed = feedOf(c, fs); feed.start();
+    fs.all({ a: listing({ sellerId: 'owner1', isPageShop: true, pageId: 'pg_ok' }), b: listing({ sellerId: 'owner2', isPageShop: true, pageId: 'pg_bad' }), c: listing({ sellerId: 'solo' }) }); await idle();
+    assert.deepStrictEqual(fs.lookups, [{ sellers: ['owner1', 'owner2', 'solo'], pages: ['pg_bad', 'pg_ok'] }]);
+    assert.deepStrictEqual(shownIn(c), ['a', 'c']);
   });
-  it('FILL-4: on attaching again the whole list comes afresh: a listing deleted while nobody was listening is gone, and the waits start over', () => {
-    const c = makeCatalog(), q = liveQuery(), feed = keepFilled(c, q.listen, { wait: q.wait, log: quiet });
-    q.all({ p1: listing({}), p2: listing({}) });
-    q.fail(new Error('UNAVAILABLE')); q.resume();
-    q.all({ p2: listing({}), p9: listing({}) });   // p1 was deleted in the meantime
-    assert.deepStrictEqual([c.get('p1'), c.size, feed.state.failures], [null, 2, 0]);
-    q.fail(new Error('later')); assert.strictEqual(q.waits[q.waits.length - 1], 5000);
+  it('FILL-4: the live query fails -> the old one is stopped and it is attached again after 5 s, then 15 s, then every minute; for five minutes the index goes on answering with what it has, then it says it is out of date', async () => {
+    const c = makeCatalog(), fs = firestore(), feed = feedOf(c, fs); feed.start();
+    fs.all({ p1: listing({}) }); await idle();
+    fs.fail(new Error('UNAVAILABLE'));
+    assert.deepStrictEqual([fs.stops, fs.attached, c.size, feed.state.live, feed.state.lastError, fs.waiting(5000)], [1, 1, 1, false, 'UNAVAILABLE', 1]);
+    fs.clock += 5 * MIN;
+    assert.deepStrictEqual(feed.usable(), { ok: true, why: '' });
+    fs.clock += 1;
+    assert.deepStrictEqual(feed.usable(), { ok: false, why: 'the listings are out of date' });
+    fs.fire(5000); fs.fail(new Error('again'));
+    assert.deepStrictEqual([fs.attached, fs.waiting(15000)], [2, 1]);
+    fs.fire(15000); fs.fail(new Error('again')); fs.fire(60000); fs.fail(new Error('again'));
+    assert.deepStrictEqual([fs.attached, fs.waiting(60000)], [4, 1]);
+    assert.strictEqual(c.size, 1);
   });
-  it('FILL-5: a failure reported twice for one attachment starts one new attachment, not two; a listen() that throws is a failure like any other', () => {
-    const c = makeCatalog(), q = liveQuery(); keepFilled(c, q.listen, { wait: q.wait, log: quiet });
-    q.fail(new Error('a')); q.fail(new Error('b'));
-    assert.strictEqual(q.waits.length, 1);
+  it('FILL-5: on attaching again the whole list comes afresh: a listing deleted while nobody was listening is gone, everyone is looked up again, and the waits start over', async () => {
+    const c = makeCatalog(), fs = firestore(), feed = feedOf(c, fs); feed.start();
+    fs.all({ p1: listing({}), p2: listing({}) }); await idle();
+    fs.fail(new Error('UNAVAILABLE')); fs.fire(5000);
+    fs.all({ p2: listing({}), p9: listing({ sellerId: 'z' }) }); await idle();   // p1 was deleted in the meantime
+    assert.deepStrictEqual([c.get('p1'), c.size, feed.state.failures, feed.state.live, feed.state.fills.length], [null, 2, 0, true, 2]);
+    assert.deepStrictEqual(fs.lookups[fs.lookups.length - 1], { sellers: ['ada', 'z'], pages: [] });
+    assert.deepStrictEqual(feed.usable(), { ok: true, why: '' });
+    fs.fail(new Error('later'));
+    assert.strictEqual(fs.waiting(5000), 1);
+  });
+  it('FILL-6: a failure reported twice for one attachment starts one new attachment, not two; nothing that comes from an attachment that is over counts; a listen() that throws is a failure like any other', () => {
+    const c = makeCatalog(), fs = firestore(), feed = feedOf(c, fs); feed.start();
+    const deadNext = fs.next, deadFail = fs.fail;
+    deadFail(new Error('a')); deadFail(new Error('b'));
+    assert.strictEqual(fs.waiting(5000), 1);
+    fs.fire(5000);
+    deadNext({ docs: [{ id: 'ghost', data: () => listing({}) }], docChanges: () => [] });
+    assert.deepStrictEqual([c.size, feed.state.ready], [0, false], 'the dead attachment\'s snapshot is not taken');
+    deadFail(new Error('c'));
+    assert.deepStrictEqual([fs.attached, fs.waiting(15000)], [2, 0], 'and its failure starts nothing');
     const waits = []; let tries = 0;
-    keepFilled(makeCatalog(), () => { tries++; throw new Error('no connection'); }, { wait: (fn, ms) => { waits.push(ms); }, log: quiet });
-    assert.deepStrictEqual([tries, waits], [1, [5000]]);
+    keepFilled(makeCatalog(), { listen: () => { tries++; throw new Error('no connection'); }, lookup: async () => null }, { wait: (fn, ms) => { waits.push(ms); }, log: quiet }).start();
+    assert.deepStrictEqual([tries, waits.includes(5000)], [1, true]);
+  });
+  // The first version handed out a promise that settled on the first snapshot - and never, if the
+  // query failed before one came: a route waiting on it would have hung (review, 26 November 2026).
+  it('FILL-7: waiting to be usable never lasts longer than it was told to: no snapshot ever comes -> "no" after that time, not a wait for ever', async () => {
+    const c = makeCatalog(), fs = firestore(), feed = feedOf(c, fs); feed.start();
+    const asked = feed.whenReady(8000);
+    assert.strictEqual(await Promise.race([asked, idle().then(() => 'still waiting')]), 'still waiting');
+    fs.fail(new Error('PERMISSION_DENIED'));                 // it fails before any snapshot at all
+    assert.strictEqual(await Promise.race([asked, idle().then(() => 'still waiting')]), 'still waiting');
+    fs.fire(8000);
+    assert.strictEqual(await asked, false);
+    assert.deepStrictEqual(feed.usable(), { ok: false, why: 'starting' });
+    // ...and "yes" as soon as it is, when that comes in time
+    fs.fire(5000);
+    const again = feed.whenReady(8000);
+    fs.all({ p1: listing({}) });
+    assert.strictEqual(await again, true);
+    assert.strictEqual(await feed.whenReady(8000), true, 'at once when it already is');
+    fs.fire(8000);                                           // the timer of a wait that ended well goes off: nothing happens
+    assert.deepStrictEqual(feed.usable(), { ok: true, why: '' });
+  });
+  it('FILL-8: who-may-sell cannot be read -> the listings are held but nothing is usable or shown; it is tried again after 5 s, then 15 s - and a change that arrives meanwhile waits its turn', async () => {
+    const c = makeCatalog(), fs = firestore(), feed = feedOf(c, fs); feed.start();
+    fs.failLookups = 2;
+    fs.all({ p1: listing({}) }); await idle();
+    assert.deepStrictEqual([fs.lookups.length, feed.usable(), feed.state.standingError], [1, { ok: false, why: 'who may sell is not known' }, 'UNAVAILABLE']);
+    assert.deepStrictEqual(shownIn(c), []);
+    fs.changes([['added', 'p2', listing({ sellerId: 'b' })]]); await idle();
+    assert.deepStrictEqual([fs.lookups.length, fs.waiting(5000)], [1, 1], 'not asked again before its time');
+    fs.fire(5000); await idle();
+    assert.deepStrictEqual([fs.lookups.length, fs.waiting(15000), feed.usable().ok], [2, 1, false]);
+    fs.fire(15000); await idle();
+    assert.deepStrictEqual([fs.lookups.length, fs.lookups[2], feed.usable(), feed.state.standingError], [3, { sellers: ['ada', 'b'], pages: [] }, { ok: true, why: '' }, '']);
+    assert.deepStrictEqual(shownIn(c), ['p1', 'p2']);
+  });
+  it('FILL-9: an answer that leaves out anyone asked about, or says something other than yes or no, is a failed look-up - nobody is taken to be in good standing', async () => {
+    const answers = {
+      'one left out': (ask) => ({ sellers: new Map(ask.sellers.slice(1).map((id) => [id, false])), pages: new Map() }),
+      'not a yes or a no': (ask) => ({ sellers: new Map(ask.sellers.map((id) => [id, undefined])), pages: new Map() }),
+      'no lists in it': () => ({}),
+      'nothing at all': () => null,
+    };
+    for (const [what, answer] of Object.entries(answers)) {
+      const c = makeCatalog(), fs = firestore(), feed = feedOf(c, fs); feed.start();
+      fs.answer = answer;
+      fs.all({ p1: listing({}), p2: listing({ sellerId: 'b' }) }); await idle();
+      assert.strictEqual(feed.usable().ok, false, what);
+      assert.match(feed.state.standingError, /^sellers: [12] of the 2 asked about were not answered$/, what);
+      assert.deepStrictEqual(shownIn(c), [], what);
+    }
+  });
+  it('FILL-10: with a version to ask: unchanged -> one read, nobody looked up again, what is held stays current; changed -> everyone is looked up again; and everyone again anyway after six hours', async () => {
+    const c = makeCatalog(), fs = firestore({ version: 7 }), feed = feedOf(c, fs, { withVersion: true }); feed.start();
+    fs.all({ p1: listing({}), p2: listing({ sellerId: 'b' }) }); await idle();
+    assert.deepStrictEqual([fs.lookups.length, fs.versionReads, fs.waiting(MIN)], [1, 1, 1]);
+    const firstAt = feed.state.standingAt;
+    fs.clock += MIN; fs.fire(MIN); await idle();
+    assert.deepStrictEqual([fs.lookups.length, fs.versionReads, feed.state.standingAt], [1, 2, firstAt + MIN]);
+    fs.restricted.sellers.add('b'); fs.version = 8;          // someone was banned through another server
+    fs.clock += MIN; fs.fire(MIN); await idle();
+    assert.deepStrictEqual([fs.lookups.length, fs.lookups[1]], [2, { sellers: ['ada', 'b'], pages: [] }]);
+    assert.deepStrictEqual(shownIn(c), ['p1']);
+    fs.clock += MIN; fs.fire(MIN); await idle();
+    assert.strictEqual(fs.lookups.length, 2, 'the new version is the one held now');
+    // minute after minute the version is the same: nobody is looked up - until six hours have gone by since everyone was
+    for (let i = 0; i < 359; i++) { fs.clock += MIN; fs.fire(MIN); await idle(); }
+    assert.deepStrictEqual([fs.lookups.length, feed.usable().ok], [2, true], 'six hours to the minute: not yet');
+    fs.clock += MIN; fs.fire(MIN); await idle();
+    assert.strictEqual(fs.lookups.length, 3, 'past six hours: everyone again, although the version has not moved');
+  });
+  it('FILL-11: the version cannot be read: what is held is used for ten more minutes, then forgotten - nothing is shown and it says so; once it can be read everyone is looked up and it is usable again', async () => {
+    const c = makeCatalog(), fs = firestore({ version: 1 }), feed = feedOf(c, fs, { withVersion: true }); feed.start();
+    fs.all({ p1: listing({}) }); await idle();
+    fs.failVersion = true;
+    for (let i = 0; i < 10; i++) { fs.clock += MIN; fs.fire(MIN); await idle(); }
+    assert.deepStrictEqual([feed.usable(), feed.state.standingError, shownIn(c)], [{ ok: true, why: '' }, 'UNAVAILABLE', ['p1']]);
+    fs.clock += 1;
+    assert.deepStrictEqual(feed.usable(), { ok: false, why: 'who may sell is not known' });
+    assert.deepStrictEqual(shownIn(c), [], 'forgotten: nothing is shown, even to a caller that did not ask whether it is usable');
+    fs.clock += MIN; fs.fire(MIN); await idle();             // the next tick wants everyone looked up; the version still cannot be read
+    assert.deepStrictEqual([fs.lookups.length, fs.waiting(5000)], [1, 1]);
+    fs.failVersion = false; fs.fire(5000); await idle();
+    assert.deepStrictEqual([fs.lookups.length, feed.usable(), shownIn(c)], [2, { ok: true, why: '' }, ['p1']]);
+  });
+  it('FILL-12: with no version to ask, everyone is looked up again every five minutes - and forgotten after fifteen without a look-up that worked', async () => {
+    const c = makeCatalog(), fs = firestore(), feed = feedOf(c, fs); feed.start();
+    fs.all({ p1: listing({}), p2: listing({ sellerId: 'b' }) }); await idle();
+    fs.restricted.sellers.add('ada');
+    fs.clock += 5 * MIN; fs.fire(5 * MIN); await idle();
+    assert.deepStrictEqual([fs.lookups.length, shownIn(c)], [2, ['p2']]);
+    fs.failLookups = 99;
+    fs.clock += 5 * MIN; fs.fire(5 * MIN); await idle();
+    fs.clock += 5 * MIN; fs.fire(5 * MIN); await idle();
+    fs.clock += 5 * MIN;
+    assert.deepStrictEqual([feed.usable().ok, shownIn(c)], [true, ['p2']], 'fifteen minutes: still what the last look-up that worked said');
+    fs.clock += 1;
+    assert.deepStrictEqual([feed.usable(), shownIn(c)], [{ ok: false, why: 'who may sell is not known' }, []]);
+  });
+  it('FILL-13: an admin on this server bans someone: at once - and a look-up that had read the records before the ban does not undo it', async () => {
+    const c = makeCatalog(), fs = firestore(), feed = feedOf(c, fs); feed.start();
+    fs.all({ p1: listing({}), p2: listing({ sellerId: 'b' }) }); await idle();
+    fs.restricted.sellers.add('b'); feed.noteStanding('sellers', 'b', true);   // the record is written, then the index is told
+    assert.deepStrictEqual(shownIn(c), ['p1'], 'at once');
+    // the five-minute look-up of everyone goes out: it reads the records as they are at this moment...
+    let arrive; fs.answer = (ask) => { const asRead = fs.records(ask); return new Promise((resolve) => { arrive = () => resolve(asRead); }); };
+    fs.clock += 5 * MIN; fs.fire(5 * MIN); await idle();
+    fs.restricted.sellers.add('ada'); feed.noteStanding('sellers', 'ada', true);   // ...and before its answer is back, ada is banned too
+    assert.deepStrictEqual(shownIn(c), []);
+    arrive(); await idle();
+    assert.deepStrictEqual(shownIn(c), [], 'the answer still says ada is fine - it is older than the ban, and does not undo it');
+    // restored through another server: the next look-up, which starts after everything above, is believed
+    fs.answer = null; fs.restricted.sellers.delete('ada');
+    fs.clock += 5 * MIN; fs.fire(5 * MIN); await idle();
+    assert.deepStrictEqual(shownIn(c), ['p1']);
+  });
+  it('FILL-14: every full read of the listings is counted: past the most allowed in 24 hours no new one is started - it says "paused" instead of running up a bill - and it starts again when the count has dropped', async () => {
+    const c = makeCatalog(), fs = firestore(), feed = feedOf(c, fs, { opts: { fillsPerDayMost: 3 } }); feed.start();
+    const t0 = fs.clock;
+    for (let i = 0; i < 3; i++) {
+      fs.all({ p1: listing({}), p2: listing({}) }); await idle();
+      fs.fail(new Error('gone')); fs.clock += 60 * MIN;
+      if (i < 2) fs.fire(5000);
+    }
+    assert.deepStrictEqual([fs.attached, feed.state.fills.length, feed.state.docsSeen], [3, 3, 6]);
+    fs.fire(5000);                                           // time to attach again: it would be the fourth full read in three hours
+    assert.deepStrictEqual([fs.attached, feed.state.paused, fs.waiting(10 * MIN)], [3, 'too many full reads since this server started', 1]);
+    assert.deepStrictEqual(feed.usable(), { ok: false, why: 'paused: too many full reads since this server started' });
+    fs.clock += 10 * MIN; fs.fire(10 * MIN);
+    assert.deepStrictEqual([fs.attached, feed.state.paused], [3, 'too many full reads since this server started'], 'asked again ten minutes later: still too many');
+    fs.clock = t0 + 24 * 60 * MIN + 1; fs.fire(10 * MIN);    // the first of the three is now more than a day old
+    assert.deepStrictEqual([fs.attached, feed.state.paused], [4, '']);
+    fs.all({ p1: listing({}) }); await idle();
+    assert.deepStrictEqual(feed.usable(), { ok: true, why: '' });
+  });
+  // The count above lives in memory: a server that keeps starting again - which is what would run up
+  // a bill - starts it from nothing each time. So the limit for a day is ALSO asked from outside
+  // (index.js keeps it in the database), before every full read.
+  it('FILL-16: the day\'s limit is asked before every full read: "no" -> paused, and asked again every ten minutes; it cannot be read -> tried again after the growing waits; what is read is reported for the books', async () => {
+    const c = makeCatalog(), fs = firestore(), books = []; let allowed = false, limitDown = false, asks = 0;
+    const mayFill = async () => { asks++; if (limitDown) throw new Error('UNAVAILABLE'); return allowed; };
+    const feed = keepFilled(c, { listen: fs.listen, lookup: fs.lookup, mayFill, counted: (what) => books.push(what) }, { wait: fs.wait, now: fs.now, log: quiet });
+    feed.start(); await idle();
+    assert.deepStrictEqual([asks, fs.attached, feed.state.paused, fs.waiting(10 * MIN)], [1, 0, 'the limit on full reads in a day is reached', 1]);
+    assert.deepStrictEqual(feed.usable(), { ok: false, why: 'paused: the limit on full reads in a day is reached' });
+    limitDown = true; fs.fire(10 * MIN); await idle();
+    assert.deepStrictEqual([asks, fs.attached, fs.waiting(5000), feed.state.lastError], [2, 0, 1, 'UNAVAILABLE'], 'not knowing the limit is not a yes');
+    limitDown = false; allowed = true; fs.fire(5000); await idle();
+    assert.deepStrictEqual([asks, fs.attached, feed.state.paused], [3, 1, '']);
+    fs.all({ p1: listing({}), p2: listing({ sellerId: 'b' }) }); await idle();
+    fs.changes([['modified', 'p1', listing({ stock: 1 })]]); await idle();
+    assert.deepStrictEqual(books, [{ fills: 1, docs: 2 }, { lookups: 1, records: 2 }, { docs: 1 }]);
+    assert.deepStrictEqual(feed.usable(), { ok: true, why: '' });
+    // counting that fails stops nothing
+    const c2 = makeCatalog(), fs2 = firestore(), feed2 = keepFilled(c2, { listen: fs2.listen, lookup: fs2.lookup, counted: () => { throw new Error('the books are down'); } }, { wait: fs2.wait, now: fs2.now, log: quiet });
+    feed2.start(); fs2.all({ p1: listing({}) }); await idle();
+    assert.deepStrictEqual(feed2.usable(), { ok: true, why: '' });
+  });
+  it('FILL-15: stop(): the live query is stopped, anyone waiting is told no, it is not usable any more, and no timer that goes off afterwards starts anything', async () => {
+    const c = makeCatalog(), fs = firestore(), feed = feedOf(c, fs); feed.start();
+    fs.all({ p0: listing({}) }); await idle();
+    assert.deepStrictEqual(feed.usable(), { ok: true, why: '' });
+    fs.fail(new Error('UNAVAILABLE'));                       // so that somebody is waiting for it to come back...
+    fs.clock += 6 * MIN;
+    const asked = feed.whenReady(8000);
+    feed.stop();
+    assert.strictEqual(await asked, false);
+    assert.deepStrictEqual(feed.usable(), { ok: false, why: 'stopped' });
+    assert.strictEqual(await feed.whenReady(8000), false);
+    fs.timers.splice(0).forEach((t) => t.fn());
+    assert.strictEqual(fs.attached, 1, 'the attachment that was waiting to be made is not made');
+  });
+  it('FILL-17: stop() before anything has arrived: the live query is stopped and nothing that comes afterwards is taken', async () => {
+    const c = makeCatalog(), fs = firestore(), feed = feedOf(c, fs); feed.start();
+    const asked = feed.whenReady(8000);
+    feed.stop();
+    assert.strictEqual(await asked, false);
+    assert.strictEqual(fs.stops, 1);
+    const before = fs.attached;
+    fs.timers.splice(0).forEach((t) => t.fn());
+    fs.next({ docs: [{ id: 'late', data: () => listing({}) }], docChanges: () => [] });
+    await idle();
+    assert.deepStrictEqual([fs.attached, c.size, fs.lookups.length, fs.timers.length], [before, 0, 0, 0]);
+    feed.start();
+    assert.strictEqual(fs.attached, before, 'and it does not start again');
   });
 });
