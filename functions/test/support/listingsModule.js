@@ -21,6 +21,8 @@ function extractListingsSource() {
     extractLine(s, 'function unescapeJsonSlashes(raw) {', INDEX_JS_PATH),
     extractLine(s, 'const MEDIA_URL_RE = ', INDEX_JS_PATH),
     extractLine(s, 'function allMediaUrls(raw) {', INDEX_JS_PATH),
+    extractLine(s, 'const listingOffSale = (p) =>', INDEX_JS_PATH),
+    extractLine(s, 'let listingBackInStock = ', INDEX_JS_PATH),
     extractBetween(s, '// LISTING WRITES: a listing is created or changed through the server', '\n// ---------------------------------------------------------------\n// CUSTOMER SUPPORT', INDEX_JS_PATH),
     extractBetween(s, '// Listings waiting for the admin (a new seller', '\n// How the marketplace index is doing', INDEX_JS_PATH),
   ].concat(extractInterestSource(),   // the REAL applySignals: saving a listing and "not for me" teach the profile
