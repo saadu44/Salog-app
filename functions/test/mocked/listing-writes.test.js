@@ -11,7 +11,7 @@ const { makeReq, makeRes } = require('../support/httpHarness');
 
 const ID = 'prod_1764000000000_ab12cd34';
 const photo = (uid, n = 1) => `${STORAGE.publicUrl}/images/${uid}/202611/${String(n).padStart(32, 'a')}.jpg`;
-const body = (over) => Object.assign({ id: ID, title: 'Blue kettle', description: 'Boils fast', category: 'Home', priceNgn: 5000, stock: 3, isActive: true,
+const body = (over) => Object.assign({ id: ID, title: 'Blue kettle', description: 'Boils fast', category: 'Home & Living', priceNgn: 5000, stock: 3, isActive: true,
   imageUrlsJson: photo('ada'), deliveryFeeNgn: 1500, deliveryDays: '2-4 days', deliveryZonesJson: '', shipViaGigLogistics: false, weightKg: 1, videoUrl: '', variantsJson: '' }, over);
 const people = () => ({
   'users/ada': { displayName: 'Ada Stores', profilePicUrl: 'https://x/ada.jpg' },
@@ -97,5 +97,93 @@ describe('Saving a listing through the server', () => {
     const over = await save(mod, 'ada', body({ id: 'prod_1764000099999_ab12cd34' }));
     assert.strictEqual(over._status, 429);
     assert.strictEqual(db._store.has('products/prod_1764000099999_ab12cd34'), false);
+  });
+});
+
+describe('Listings: categories, reviews of new sellers, delete, wish-lists', () => {
+  const approvedThree = (uid) => Object.fromEntries([1, 2, 3].map((n) => [`products/prod_17000000000${n}0`, { sellerId: uid, reviewState: 'approved', createdAt: n }]));
+  const call = async (route, uid, b, extra) => { const res = makeRes(); await route(makeReq(uid, b, extra), res); return res; };
+
+  it('CAT-1: a category is one of the list (any letter case, stored as the list spells it); a listing saved before the list keeps its own until it is changed', async () => {
+    const db = makeMockFirestore(Object.assign(people(), approvedThree('ada'))), mod = buildListingsModule(db);
+    assert.strictEqual((await save(mod, 'ada', body({ category: 'Toys I made up' })))._status, 400);
+    assert.strictEqual((await save(mod, 'ada', body({ category: 'home & living' })))._status, 200);
+    assert.strictEqual(db._store.get('products/' + ID).category, 'Home & Living');
+    db._store.set('products/' + ID, Object.assign(db._store.get('products/' + ID), { category: 'Old Category' }));
+    assert.strictEqual((await save(mod, 'ada', body({ category: 'Old Category' })))._status, 200, 'unchanged: kept');
+    assert.strictEqual((await save(mod, 'ada', body({ category: 'Another Old One' })))._status, 400, 'changed: must be on the list');
+  });
+  it('REVIEW-1: a seller\'s first three listings wait for the admin; after three approved ones, new ones are live at once; the phone cannot set the state', async () => {
+    const db = makeMockFirestore(people()), mod = buildListingsModule(db);
+    const r = await save(mod, 'ada', body({ reviewState: 'approved' }));
+    assert.deepStrictEqual([r._status, r._body.reviewState, db._store.get('products/' + ID).reviewState], [200, 'pending', 'pending']);
+    const db2 = makeMockFirestore(Object.assign(people(), approvedThree('ada'))), mod2 = buildListingsModule(db2);
+    assert.strictEqual((await save(mod2, 'ada', body()))._body.reviewState, 'approved');
+  });
+  it('REVIEW-2: the admin approves or turns down (with a reason); the seller is told; a listing turned down goes back to wait once it is changed', async () => {
+    const db = makeMockFirestore(people()), mod = buildListingsModule(db);
+    await save(mod, 'ada', body());
+    assert.deepStrictEqual((await call(mod.pending, 'admin', {}))._body.items.map((x) => x.id), [ID]);
+    assert.strictEqual((await call(mod.review, 'admin', { approve: false }, { params: { id: ID } }))._status, 400, 'no reason');
+    assert.strictEqual((await call(mod.review, 'admin', { approve: false, note: 'Photo is blurry' }, { params: { id: ID } }))._status, 200);
+    assert.deepStrictEqual([db._store.get('products/' + ID).reviewState, mod.told.pop()[0]], ['rejected', 'ada']);
+    await save(mod, 'ada', body({ title: 'Blue kettle, new photo' }));
+    assert.strictEqual(db._store.get('products/' + ID).reviewState, 'pending');
+    await call(mod.review, 'admin', { approve: true }, { params: { id: ID } });
+    assert.strictEqual(db._store.get('products/' + ID).reviewState, 'approved');
+    assert.deepStrictEqual((await call(mod.pending, 'admin', {}))._body.items, []);
+  });
+  it('THUMB-1: the small photo must be this person\'s upload too', async () => {
+    const db = makeMockFirestore(people()), mod = buildListingsModule(db);
+    assert.strictEqual((await save(mod, 'ada', body({ thumbUrl: 'https://elsewhere.example/t.jpg' })))._status, 400);
+    assert.strictEqual((await save(mod, 'ada', body({ thumbUrl: photo('ada', 7) })))._status, 200);
+  });
+  it('THUMB-2: a save that sends no small photo keeps the one the listing has - unless the first photo changed; one sent as empty clears it', async () => {
+    const db = makeMockFirestore(people()), mod = buildListingsModule(db);
+    const get = () => db._store.get('products/' + ID).thumbUrl;
+    assert.strictEqual((await save(mod, 'ada', body({ thumbUrl: photo('ada', 7) })))._status, 200);
+    assert.strictEqual((await save(mod, 'ada', body({ priceNgn: 6000 })))._status, 200);
+    assert.strictEqual(get(), photo('ada', 7), 'a price change keeps it');
+    assert.strictEqual((await save(mod, 'ada', body({ imageUrlsJson: JSON.stringify([photo('ada'), photo('ada', 2)]) })))._status, 200);
+    assert.strictEqual(get(), photo('ada', 7), 'a second photo added - the first is the same');
+    assert.strictEqual((await save(mod, 'ada', body({ imageUrlsJson: photo('ada', 3) })))._status, 200);
+    assert.strictEqual(get(), '', 'a new first photo - the small one was of the old');
+    assert.strictEqual((await save(mod, 'ada', body({ thumbUrl: photo('ada', 8) })))._status, 200);
+    assert.strictEqual((await save(mod, 'ada', body({ thumbUrl: '' })))._status, 200);
+    assert.strictEqual(get(), '', 'sent as empty');
+  });
+  it('DELETE-1: only who may change it; never while buyers wait for it; its wish-lists and its files in our storage go with it', async () => {
+    const files = `${STORAGE.publicUrl}/images/ada/202611/${'b'.repeat(32)}.jpg`;
+    const db = makeMockFirestore(Object.assign(people(), { ['products/' + ID]: { sellerId: 'ada', imageUrlsJson: files, activeOrderCount: 1 }, [`wishlists/${ID}_bola`]: { uid: 'bola', productId: ID } }));
+    const mod = buildListingsModule(db), del = (uid) => call(mod.del, uid, {}, { params: { id: ID } });
+    assert.strictEqual((await del('bola'))._status, 403);
+    assert.strictEqual((await del('ada'))._status, 400, 'an order in progress');
+    db._store.set('products/' + ID, Object.assign(db._store.get('products/' + ID), { activeOrderCount: 0 }));
+    assert.strictEqual((await del('ada'))._status, 200);
+    assert.deepStrictEqual([db._store.has('products/' + ID), db._store.has(`wishlists/${ID}_bola`)], [false, false]);
+    await new Promise((r) => setImmediate(r));
+    assert.deepStrictEqual(mod.removed, [`presigned:DELETE:images/ada/202611/${'b'.repeat(32)}.jpg`]);
+    assert.deepStrictEqual((await del('ada'))._body, { ok: true, gone: true });
+  });
+  it('WISH-1: keeping and letting go of a listing; the list is one\'s own; at most 300; a listing that is gone cannot be kept', async () => {
+    const db = makeMockFirestore(Object.assign(people(), { ['products/' + ID]: { sellerId: 'ada', priceNgn: 5000, stock: 3 } })), mod = buildListingsModule(db);
+    assert.deepStrictEqual((await call(mod.wish, 'bola', { productId: ID }))._body, { ok: true, on: true });
+    assert.deepStrictEqual((await call(mod.wishes, 'bola', {}))._body.items, [ID]);
+    assert.deepStrictEqual((await call(mod.wishes, 'ada', {}))._body.items, []);
+    await call(mod.wish, 'bola', { productId: ID, on: false });
+    assert.deepStrictEqual((await call(mod.wishes, 'bola', {}))._body.items, []);
+    assert.strictEqual((await call(mod.wish, 'bola', { productId: 'prod_9' }))._status, 404);
+  });
+  it('WISH-2: the people who keep a listing are told when it gets cheaper or comes back in stock - and not for any other change', async () => {
+    const db = makeMockFirestore(Object.assign(people(), approvedThree('ada'))), mod = buildListingsModule(db);
+    await save(mod, 'ada', body({ stock: 0 }));
+    await call(mod.wish, 'bola', { productId: ID });
+    const settle = () => new Promise((r) => setTimeout(r, 10));
+    await save(mod, 'ada', body({ stock: 0, title: 'Renamed' })); await settle();
+    assert.strictEqual(mod.told.length, 0);
+    await save(mod, 'ada', body({ stock: 4 })); await settle();
+    assert.deepStrictEqual(mod.told.map(([uid, m]) => [uid, m.title]), [['bola', 'Back in stock']]);
+    await save(mod, 'ada', body({ stock: 4, priceNgn: 4000 })); await settle();
+    assert.deepStrictEqual(mod.told.map(([uid, m]) => m.title), ['Back in stock', 'Price dropped']);
   });
 });
