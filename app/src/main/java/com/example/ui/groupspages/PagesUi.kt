@@ -138,7 +138,7 @@ fun PageDetailScreen(
     // As buyers may see them: a Page whose owner is banned shows none (its team manages its listings
     // from the seller dashboard, which shows them all).
     val products by remember(live.id) { repository.forBuyers(repository.getProductsByPageShop(live.id)) }.collectAsState(initial = emptyList())
-    LaunchedEffect(live.id) { repository.refreshMarketOrder(force = false) }
+    LaunchedEffect(live.id) { repository.refreshMarketOrder(force = false); repository.refreshShopListings(null, live.id) }
     val posts by remember(live.id) { repository.postDao.getPostsByPage(live.id) }.collectAsState(initial = emptyList())
     var tab by remember { mutableStateOf("Posts") }
     var busyFollow by remember { mutableStateOf(false) }

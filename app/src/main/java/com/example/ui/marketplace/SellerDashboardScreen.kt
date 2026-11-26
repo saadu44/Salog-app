@@ -115,6 +115,11 @@ fun SellerDashboardScreen(
     val sellerProducts by remember(activePageId, authUid) {
         if (activePageId.isNullOrBlank()) repository.getProductsByPersonalShop(authUid) else repository.getProductsByPageShop(activePageId)
     }.collectAsState(initial = emptyList())
+    // Every listing of this shop, however old (the phone otherwise holds only the newest few hundred).
+    LaunchedEffect(activePageId, authUid) {
+        if (!activePageId.isNullOrBlank()) repository.refreshShopListings(null, activePageId)
+        else if (authUid.isNotBlank()) repository.refreshShopListings(authUid, null)
+    }
     val sellerOrders by repository.sellerOrders.collectAsState(initial = emptyList())
     // Only for the Orders TAB's own list/count (below) - kept separate from sellerOrders above so
     // the Wallet numbers (pendingBalance/activeOrdersCount, right after this) stay the owner's full,

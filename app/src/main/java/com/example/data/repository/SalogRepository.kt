@@ -824,6 +824,9 @@ try {
                 cursor = j.optString("next", "")
                 if (cursor.isEmpty()) break
             }
+            // listings the server names that the phone does not hold (older than its newest few hundred): read them in
+            val missing = ids.distinct().filter { productDao.getProductSnapshot(it) == null }
+            if (missing.isNotEmpty()) firestoreSyncHelper.fetchProductsIntoRoom(missing)
             _marketOrder.value = com.example.util.MarketOrder(ids, fetchedAt)
         } catch (e: CancellationException) {
             throw e
@@ -831,6 +834,10 @@ try {
             _marketOrder.value = null
         }
     }
+
+    /** Every listing of one shop (a person's own, or a Page's), however old - see FirestoreSyncHelper.refreshShopListings. */
+    suspend fun refreshShopListings(sellerId: String?, pageId: String?): Boolean =
+        try { firestoreSyncHelper.refreshShopListings(sellerId, pageId) } catch (e: CancellationException) { throw e } catch (_: Throwable) { false }
 
     /** Ids of products that look like [productId] (same category, similar price), best first. */
     suspend fun fetchSimilarProductIds(productId: String): List<String> =
