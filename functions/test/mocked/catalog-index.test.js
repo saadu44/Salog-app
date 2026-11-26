@@ -6,7 +6,7 @@
 // answers. (How it is filled from Firestore, and the routes over it, are tested where they live.)
 const { describe, it } = require('node:test');
 const assert = require('node:assert/strict');
-const { makeCatalog, words, hash01, decodeCursor, PAGE_MOST } = require('../../catalog');
+const { makeCatalog, keepFilled, words, hash01, decodeCursor, PAGE_MOST } = require('../../catalog');
 
 const NOW = 1764000000000, DAY = 86400000;
 const listing = (over) => Object.assign({ title: 'Blue kettle', description: '', category: 'Home', priceNgn: 5000, stock: 3, isActive: true, sellerId: 'ada', sellerName: 'Ada Stores', rating: 0, soldCount: 0, createdAt: NOW - DAY }, over);
@@ -254,5 +254,59 @@ describe('Catalog index: one shop, categories, similar listings', () => {
       listing({ id: 'gone', priceNgn: 10000, stock: 0, sellerId: 'd' }), listing({ id: 'other', category: 'Fashion', priceNgn: 10000, sellerId: 'e' })]);
     assert.deepStrictEqual(c.similar('me').map((x) => x.id), ['near', 'far']);
     assert.deepStrictEqual(c.similar('no-such-listing'), []);
+  });
+});
+
+describe('Catalog index: kept filled from one live query', () => {
+  // A stand-in for the live query: the test plays Firestore's part - it sends snapshots and failures.
+  function liveQuery() {
+    const q = { attached: 0, next: null, fail: null, waits: [] };
+    q.listen = (onNext, onError) => { q.attached++; q.next = onNext; q.fail = onError; };
+    q.wait = (fn, ms) => { q.waits.push(ms); q.resume = fn; };
+    q.all = (docs) => q.next({ docs: Object.entries(docs).map(([id, d]) => ({ id, data: () => d })), docChanges: () => [] });
+    q.changes = (list) => q.next({ docs: [], docChanges: () => list.map(([type, id, d]) => ({ type, doc: { id, data: () => d } })) });
+    return q;
+  }
+  const quiet = { error: () => {} };
+
+  it('FILL-1: nothing is ready until the first snapshot; that snapshot fills the index', async () => {
+    const c = makeCatalog(), q = liveQuery(), feed = keepFilled(c, q.listen, { wait: q.wait, log: quiet });
+    assert.strictEqual(feed.state.ready, false);
+    assert.strictEqual(await Promise.race([feed.ready, Promise.resolve('not yet')]), 'not yet');
+    q.all({ p1: listing({}), p2: listing({ sellerId: 'b' }) });
+    assert.strictEqual(await feed.ready, true);
+    assert.deepStrictEqual([c.size, feed.state.ready, feed.state.attaches], [2, true, 1]);
+  });
+  it('FILL-2: after that, only what changed is sent: added, changed and removed listings each land', () => {
+    const c = makeCatalog(), q = liveQuery(); keepFilled(c, q.listen, { wait: q.wait, log: quiet });
+    q.all({ p1: listing({}), p2: listing({}) });
+    q.changes([['added', 'p3', listing({ title: 'New lamp' })], ['modified', 'p1', listing({ title: 'Red kettle', stock: 0 })], ['removed', 'p2', listing({})]]);
+    assert.strictEqual(c.size, 2);
+    assert.deepStrictEqual([c.get('p1').title, c.get('p1').stock, c.get('p2'), c.get('p3').title], ['Red kettle', 0, null, 'New lamp']);
+  });
+  it('FILL-3: the query fails -> it is attached again after 5 s, then 15 s, then every minute; meanwhile the index keeps what it has', () => {
+    const c = makeCatalog(), q = liveQuery(), feed = keepFilled(c, q.listen, { wait: q.wait, log: quiet });
+    q.all({ p1: listing({}) });
+    q.fail(new Error('UNAVAILABLE'));
+    assert.deepStrictEqual([q.waits, q.attached, c.size, feed.state.lastError], [[5000], 1, 1, 'UNAVAILABLE']);
+    q.resume(); q.fail(new Error('again')); q.resume(); q.fail(new Error('again')); q.resume(); q.fail(new Error('again'));
+    assert.deepStrictEqual(q.waits, [5000, 15000, 60000, 60000]);
+    assert.strictEqual(c.size, 1, 'still answering with what it had');
+  });
+  it('FILL-4: on attaching again the whole list comes afresh: a listing deleted while nobody was listening is gone, and the waits start over', () => {
+    const c = makeCatalog(), q = liveQuery(), feed = keepFilled(c, q.listen, { wait: q.wait, log: quiet });
+    q.all({ p1: listing({}), p2: listing({}) });
+    q.fail(new Error('UNAVAILABLE')); q.resume();
+    q.all({ p2: listing({}), p9: listing({}) });   // p1 was deleted in the meantime
+    assert.deepStrictEqual([c.get('p1'), c.size, feed.state.failures], [null, 2, 0]);
+    q.fail(new Error('later')); assert.strictEqual(q.waits[q.waits.length - 1], 5000);
+  });
+  it('FILL-5: a failure reported twice for one attachment starts one new attachment, not two; a listen() that throws is a failure like any other', () => {
+    const c = makeCatalog(), q = liveQuery(); keepFilled(c, q.listen, { wait: q.wait, log: quiet });
+    q.fail(new Error('a')); q.fail(new Error('b'));
+    assert.strictEqual(q.waits.length, 1);
+    const waits = []; let tries = 0;
+    keepFilled(makeCatalog(), () => { tries++; throw new Error('no connection'); }, { wait: (fn, ms) => { waits.push(ms); }, log: quiet });
+    assert.deepStrictEqual([tries, waits], [1, [5000]]);
   });
 });

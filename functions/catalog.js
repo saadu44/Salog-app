@@ -193,4 +193,47 @@ function makeCatalog({ thumbOf = () => '' } = {}) {
   return { upsert, remove, clear, browse, search, shop, categories, similar, get: (id) => (byId.has(id) ? byId.get(id).item : null), get size() { return byId.size; } };
 }
 
-module.exports = { makeCatalog, words, fold, hash01, encodeCursor, decodeCursor, PAGE_MOST };
+// ---- keeping the index filled ------------------------------------------------------------------
+// One live query, held by the server, in place of one per phone. `listen(onSnapshot, onError)` starts
+// it (in index.js: products, newest first, onSnapshot) - it is handed in so that this can be tested
+// with no Firestore.
+//   - The first snapshot after (re)attaching holds every listing: the index is emptied and filled from
+//     it in one go, so a listing deleted while nobody was listening does not linger.
+//   - Every later snapshot holds only what changed.
+//   - When the query fails it is closed for good by Firestore; it is attached again after a wait that
+//     grows (5 s, 15 s, then every minute). Meanwhile the index keeps answering with what it has.
+// `ready` settles (true) on the first snapshot ever; `state` is for the admin and the logs.
+function keepFilled(catalog, listen, { retryMs = [5000, 15000, 60000], wait = setTimeout, log = console, now = Date.now } = {}) {
+  const state = { ready: false, attaches: 0, failures: 0, lastError: '', filledAt: 0, changedAt: 0 };
+  let settle; const ready = new Promise((resolve) => { settle = resolve; });
+  const attach = () => {
+    let first = true;
+    state.attaches++;
+    try {
+      listen((snap) => {
+        if (first) {
+          first = false;
+          catalog.clear();
+          for (const d of snap.docs) catalog.upsert(d.id, d.data());
+          state.ready = true; state.failures = 0; state.filledAt = state.changedAt = now();
+          settle(true);
+          return;
+        }
+        for (const ch of snap.docChanges()) { if (ch.type === 'removed') catalog.remove(ch.doc.id); else catalog.upsert(ch.doc.id, ch.doc.data()); }
+        state.changedAt = now();
+      }, failed);
+    } catch (e) { failed(e); }
+  };
+  let waiting = false;
+  function failed(err) {
+    if (waiting) return;   // one way or another this attachment is over; only one new one is started
+    state.lastError = String((err && err.message) || err);
+    log.error('catalog: the live query stopped -', state.lastError);
+    waiting = true;
+    wait(() => { waiting = false; attach(); }, retryMs[Math.min(state.failures++, retryMs.length - 1)]);
+  }
+  attach();
+  return { ready, state };
+}
+
+module.exports = { makeCatalog, keepFilled, words, fold, hash01, encodeCursor, decodeCursor, PAGE_MOST };
