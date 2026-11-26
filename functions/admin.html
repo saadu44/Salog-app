@@ -347,12 +347,26 @@ function reconciliationReportMessage(report){
   if(s.noLedgerWalletCount)parts.push(s.noLedgerWalletCount+' wallet(s) have a non-zero balance with NO ledger entries at all - cannot be verified.');
   return{text:parts.join(' '),kind:'err'};
 }
+// The server's list of the marketplace (GET /api/admin/market): whether it can answer the app, how
+// many listings it holds, and how many times today every listing was read afresh (each costs one
+// Firestore read per listing; there is a limit a day). Only "ready" is green.
+function marketCard(m){
+  if(!m) return el('div',{class:'card',style:'margin-top:10px'},el('div',{class:'k'},'Marketplace list: could not be asked about.'));
+  const state=!m.started?'Not started yet - it starts with the first visit to the marketplace.'
+    :m.usable?'Ready':'Not answering the app right now: '+(m.why||'unknown');
+  return el('div',{class:'card',style:'margin-top:10px'},
+    el('h2',null,'Marketplace list'),
+    el('div',{class:'outcome '+(m.usable?'ok':(m.started?'bad':''))},state),
+    el('div',{class:'k',style:'margin-top:6px'},'Listings held: '+m.listings+' of at most '+m.most+'. Full reads today: '+m.fullReadsToday+' of at most '+m.fullReadsPerDayMost+'.'),
+    (m.lastError||m.standingError)?el('div',{class:'k'},'Last problem: '+(m.standingError||m.lastError)):'');
+}
 async function viewHome(){
   loading();
   try{
     const o=await get('/api/admin/overview');
     const fs=await get('/api/admin/feed-stats').catch(()=>null);
     const ac=await get('/api/admin/app-controls').catch(()=>null);
+    const mk=await get('/api/admin/market').catch(()=>null);
     badges={disputes:o.openDisputes||0,reports:o.reports||0,support:o.supportWaiting||0}; drawNav();
     const att=(label,n,to,calm)=>el('button',{class:'attn'+(n>0&&!calm?' hot':''),onclick:()=>go(to)},el('b',null,n),el('span',{class:'k'},label));
     const st=(k,v)=>el('div',{class:'stat'},el('b',null,v),el('span',{class:'k'},k));
@@ -382,6 +396,7 @@ async function viewHome(){
       el('div',{class:'grid2',style:'margin-top:10px'},att('Payments on hold',o.escrowLocked,'orders',true),att('Refunds on their way',onTheWay,'money',true)),
       el('div',{class:'sec'},'Platform'),
       el('div',{class:'grid2'},st('Users',o.users),st('Orders',o.orders),st('Posts',o.posts),st('Products',o.products)),
+      marketCard(mk),
       el('div',{class:'sec'},'Feed health (last 7 days)'),
       feedCard(fs),
       el('div',{class:'sec'},'Maintenance'),

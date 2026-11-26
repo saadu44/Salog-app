@@ -20,6 +20,7 @@ function extractCatalogSource() {
     extractLine(s, 'const clip = (v, n) =>', INDEX_JS_PATH),
     extractLine(s, 'const interestKey = (k) =>', INDEX_JS_PATH),
     extractLine(s, 'const feedMeta = {', INDEX_JS_PATH),
+    extractBetween(s, 'const videoPoolCache = { at: 0, list: [] };', '\nconst feedCache = {', INDEX_JS_PATH),   // videoPool()
     extractLine(s, 'const feedCache = {', INDEX_JS_PATH),
     extractBetween(s, 'async function feedCandidates(kind) {', '\n// Simple daily counters', INDEX_JS_PATH),   // + PRODUCT_FEED_WINDOW, sellersNotSelling(), pagesNotSelling()
     extractLine(s, 'const parseExclude = (q) =>', INDEX_JS_PATH),
@@ -34,11 +35,13 @@ function buildCatalogModule(db, { profile, settings } = {}) {
   const pass = (req, res, next) => next();
   const mod = loadFreshModule(extractCatalogSource(), {
     db,
-    getSettings: async () => Object.assign({ feedCacheSeconds: 0, feedWindowPosts: 300 }, settings || {}),
+    getSettings: async () => Object.assign({ feedCacheSeconds: 0, feedWindowPosts: 300, videoPoolSeconds: 0 }, settings || {}),
+    // the posts feed's own scoring is not what these tests look at: nothing is dropped, nothing marked
+    feedQuality: () => ({ drop: false, penalty: 0 }), feedCategory: () => '',
     loadProfile: async () => Object.assign({ productCats: {}, authors: {} }, profile || {}),
     countMetric: () => {}, productThumb: () => '',
     feedLimit: pass, auth: pass, adminReadLimit: pass, adminAuth: pass,
-  }, ['feedCandidates', 'sellersNotSelling', 'pagesNotSelling', 'PRODUCT_FEED_WINDOW', 'PRODUCT_CHECK_RETRY_MS', 'ADMIN_PRODUCT_PAGE', 'ADMIN_PRODUCT_SEARCH_DEPTH']);
+  }, ['feedCandidates', 'videoPool', 'authorsBanned', 'sellersNotSelling', 'pagesNotSelling', 'PRODUCT_FEED_WINDOW', 'PRODUCT_CHECK_RETRY_MS', 'ADMIN_PRODUCT_PAGE', 'ADMIN_PRODUCT_SEARCH_DEPTH']);
   return Object.assign(mod, {
     productFeed: mod.routeFor('/api/feed/products'),
     similar: mod.routeFor('/api/products/:id/similar'),
