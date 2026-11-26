@@ -891,7 +891,7 @@ async function productsList(list,q,after,shown){
       p.image?el('img',{src:p.image,alt:'Product photo',style:'max-width:100%;max-height:180px;border-radius:10px;margin:6px 0;object-fit:cover',onerror:function(){this.style.display='none';}}):'',
       el('div',{class:'k',style:'overflow-wrap:anywhere'},productLine(p,ago(p.createdAt))),
       el('div',{class:'row'},el('button',{class:'bad',onclick:async()=>{ if(!await ask({title:'Delete this product?',text:'This cannot be undone.',word:'DELETE',ok:'Delete',danger:true}))return;
-        act(()=>call('/api/admin/products/'+encodeURIComponent(p.id)+'/delete',{note:'admin clean-up'}),'Product deleted',viewContent);}},'Delete product'))));
+        act(()=>call('/api/admin/products/'+encodeURIComponent(p.id)+'/delete',{note:'admin clean-up'}),'Product deleted',viewContent);}},'Delete product')))));
   const box=el('input',{type:'search',placeholder:'Title, seller or listing id',value:q,style:'flex:1;min-width:0'});
   const again=(nq,nafter,keep)=>productsList(list,nq,nafter,keep).catch(e=>list.replaceChildren(el('div',{class:'card'},el('b',null,'Could not load'),el('div',{class:'k'},e.message))));
   box.onkeydown=e=>{ if(e.key==='Enter')again(box.value.trim(),'',[]); };
