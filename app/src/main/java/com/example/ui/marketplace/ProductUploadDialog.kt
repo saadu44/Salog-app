@@ -70,16 +70,8 @@ private fun Context.findActivity(): Activity? {
     return null
 }
 
-private val PRODUCT_CATEGORIES = listOf(
-    "Electronics",
-    "Tech Gadgets",
-    "Fashion & Apparel",
-    "Digital Goods",
-    "Home & Living",
-    "Handmade & Crafts",
-    "Audio & Sound",
-    "Gaming"
-)
+// the list the server accepts (MARKET_CATEGORIES in functions/index.js)
+private val PRODUCT_CATEGORIES = com.example.util.MarketCategories.ALL
 
 private val PRESET_PRODUCT_IMAGES = listOf(
     "https://images.unsplash.com/photo-1505740420928-5e560c06d30e?w=600&q=80" to "Headphones",
@@ -255,7 +247,7 @@ fun ProductUploadDialog(
             // Photos go to our own storage (Cloudflare R2); the listing keeps only the short link.
             var failMsg: String? = null
             val data = try {
-                com.example.data.media.ImageUploader.upload(context, repository, uri)
+                com.example.data.media.ImageUploader.upload(context, repository, uri, smallCopy = true)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {

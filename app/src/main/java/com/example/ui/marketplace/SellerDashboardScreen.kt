@@ -120,6 +120,11 @@ fun SellerDashboardScreen(
         if (!activePageId.isNullOrBlank()) repository.refreshShopListings(null, activePageId)
         else if (authUid.isNotBlank()) repository.refreshShopListings(authUid, null)
     }
+    // Which of this shop's listings wait for the admin, or were turned down (a new seller's first
+    // listings are looked at before buyers see them). Asked again whenever the list changes - a save.
+    val reviewStates by produceState(emptyMap<String, String>(), activePageId, authUid, sellerProducts) {
+        value = repository.myListingReviewStates(activePageId) ?: value
+    }
     val sellerOrders by repository.sellerOrders.collectAsState(initial = emptyList())
     // Only for the Orders TAB's own list/count (below) - kept separate from sellerOrders above so
     // the Wallet numbers (pendingBalance/activeOrdersCount, right after this) stay the owner's full,
@@ -307,6 +312,7 @@ fun SellerDashboardScreen(
                 if (selectedTab == "Products") {
                     sellerProductsTab(
                         sellerProducts = sellerProducts,
+                        reviewStates = reviewStates,
                         onEdit = { product ->
                             productToEdit = product
                             showAddProductDialog = true
@@ -374,7 +380,8 @@ fun SellerDashboardScreen(
                         try {
                             val ok = repository.addProduct(prod)
                             if (ok) {
-                                actionMessage = "Product '${prod.title}' listed on Kasuwa!"
+                                actionMessage = if (repository.lastSaveReviewState == "pending") "Product '${prod.title}' saved. Salog will look at it before buyers can see it - usually within a day."
+                                    else "Product '${prod.title}' listed on Kasuwa!"
                                 showAddProductDialog = false
                             } else {
                                 productSubmitError = "Could not publish the product. " + repository.lastActionError.ifBlank { "Please check your connection and try again." }
@@ -407,7 +414,8 @@ fun SellerDashboardScreen(
                     coroutineScope.launch {
                         try {
                             val ok = repository.updateProduct(prod)
-                            actionMessage = if (ok) "Product updated." else "Could not update the product. " + repository.lastActionError.ifBlank { "Please check your connection and try again." }
+                            actionMessage = if (ok && repository.lastSaveReviewState == "pending") "Product updated. Salog will look at it before buyers can see it."
+                                else if (ok) "Product updated." else "Could not update the product. " + repository.lastActionError.ifBlank { "Please check your connection and try again." }
                             if (ok) showAddProductDialog = false
                         } catch (e: kotlinx.coroutines.CancellationException) {
                             throw e
@@ -542,6 +550,7 @@ fun SellerDashboardScreen(
 
 private fun LazyListScope.sellerProductsTab(
     sellerProducts: List<Product>,
+    reviewStates: Map<String, String> = emptyMap(),
     onEdit: (Product) -> Unit,
     onDelete: (Product) -> Unit
 ) {
@@ -560,6 +569,7 @@ private fun LazyListScope.sellerProductsTab(
             SellerProductRow(
                 product = product,
                 isOwner = true,
+                reviewState = reviewStates[product.id].orEmpty(),
                 onEdit = { onEdit(product) },
                 onDelete = { onDelete(product) }
             )
@@ -1454,7 +1464,9 @@ fun SellerProductRow(
     product: Product,
     isOwner: Boolean,
     onEdit: () -> Unit,
-    onDelete: () -> Unit
+    onDelete: () -> Unit,
+    // "pending" (waiting for the admin), "rejected" (turned down), or ""/"approved"
+    reviewState: String = ""
 ) {
     Card(
         shape = RoundedCornerShape(12.dp),
@@ -1493,6 +1505,10 @@ fun SellerProductRow(
                     }
                 }
                 Text(text = "${product.soldCount} sold • ${product.category}", color = SalogTextMuted, fontSize = 11.sp)
+                when (reviewState) {
+                    "pending" -> Text("Waiting for approval - buyers will see it once Salog has looked at it", color = Color(0xFFB45309), fontWeight = FontWeight.SemiBold, fontSize = 11.sp, modifier = Modifier.testTag("review_pending_${product.id}"))
+                    "rejected" -> Text("Not approved - see your notifications, change it and save to send it again", color = SalogRed, fontWeight = FontWeight.SemiBold, fontSize = 11.sp, modifier = Modifier.testTag("review_rejected_${product.id}"))
+                }
             }
 
             if (isOwner) {
@@ -1611,7 +1627,7 @@ fun AddEditProductDialog(
         dialogScope.launch {
             var failMsg: String? = null
             val data = try {
-                com.example.data.media.ImageUploader.upload(dialogContext, repository, uri)
+                com.example.data.media.ImageUploader.upload(dialogContext, repository, uri, smallCopy = true)
             } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { failMsg = com.example.util.friendlyError(e, "Could not upload the photo. Please try again."); null }
             photoBusy = false
             when {
@@ -1732,16 +1748,19 @@ fun AddEditProductDialog(
                     }
                     item { VariantsEditor(state = variantsState, availablePhotos = photos, error = variantError, colors = fieldColors) }
                     item {
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedTextField(
-                                value = category,
-                                onValueChange = { category = it },
-                                label = { Text("Category *") },
-                                placeholder = { Text("e.g. Electronics") },
-                                modifier = Modifier.weight(1f),
-                                singleLine = true,
-                                colors = fieldColors
-                            )
+                        // one of the list the server accepts; a listing saved before the list keeps its own until changed
+                        val choices = remember(product?.category) {
+                            val own = product?.category?.trim().orEmpty()
+                            val list = com.example.util.MarketCategories.ALL
+                            if (own.isNotBlank() && list.none { it.equals(own, ignoreCase = true) }) list + own else list
+                        }
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("Category *", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = SalogTextMuted)
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                choices.forEach { cat ->
+                                    FormChip(text = cat, selected = category.equals(cat, ignoreCase = true)) { category = cat }
+                                }
+                            }
                         }
                     }
                     if (myShopPages.isNotEmpty()) {
@@ -2018,7 +2037,7 @@ fun AddEditProductDialog(
                             return@Button
                         }
                         if (category.isBlank()) {
-                            errorText = "Please enter a category."
+                            errorText = "Please choose a category."
                             return@Button
                         }
                         val weightKg = weightKgText.trim().toDoubleOrNull()

@@ -18,7 +18,11 @@ data class MarketOrder(
     /** The listing ids the server handed out, in its order. */
     val ids: List<String>,
     /** When it was asked for (the phone's clock). */
-    val fetchedAtMs: Long
+    val fetchedAtMs: Long,
+    /** Which request it answers (a search, a sort, filters - see MarketQuery.tag); "" = the marketplace's own list. */
+    val tag: String = "",
+    /** false while more pages of it are still on their way. */
+    val complete: Boolean = true
 ) {
     companion object {
         /** A listing made this long before the list was fetched may simply have been made while it was on its way. */
@@ -31,21 +35,25 @@ data class MarketOrder(
          * cannot list in the first place (firestore.rules). Every other listing is left out.
          * [order] null: [items] as they are.
          */
-        fun <T> arrange(items: List<T>, order: MarketOrder?, idOf: (T) -> String, createdAtOf: (T) -> Long): List<T> {
+        //
+        // [keepNewer]: which listings that rule applies to. Since a new seller's first listings wait
+        // for the admin (and the phone cannot see which are waiting), the app passes "my own" here:
+        // anyone else's new listing appears once the server's list names it.
+        fun <T> arrange(items: List<T>, order: MarketOrder?, idOf: (T) -> String, createdAtOf: (T) -> Long, keepNewer: (T) -> Boolean = { true }): List<T> {
             if (order == null) return items
             val place = HashMap<String, Int>(order.ids.size * 2)
             order.ids.forEachIndexed { i, id -> if (id !in place) place[id] = i }
-            val newer = items.filter { idOf(it) !in place && createdAtOf(it) > order.fetchedAtMs - SLACK_MS }
+            val newer = items.filter { idOf(it) !in place && createdAtOf(it) > order.fetchedAtMs - SLACK_MS && keepNewer(it) }
                 .sortedByDescending(createdAtOf)
             val listed = items.filter { idOf(it) in place }.sortedBy { place.getValue(idOf(it)) }
             return (newer + listed).distinctBy(idOf)
         }
 
         /** The same choice as [arrange], keeping [items] in their own order (a search keeps its own ranking). */
-        fun <T> allowed(items: List<T>, order: MarketOrder?, idOf: (T) -> String, createdAtOf: (T) -> Long): List<T> {
+        fun <T> allowed(items: List<T>, order: MarketOrder?, idOf: (T) -> String, createdAtOf: (T) -> Long, keepNewer: (T) -> Boolean = { true }): List<T> {
             if (order == null) return items
             val ids = order.ids.toHashSet()
-            return items.filter { idOf(it) in ids || createdAtOf(it) > order.fetchedAtMs - SLACK_MS }
+            return items.filter { idOf(it) in ids || (createdAtOf(it) > order.fetchedAtMs - SLACK_MS && keepNewer(it)) }
         }
     }
 }

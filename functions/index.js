@@ -396,7 +396,8 @@ async function notifyUser(uid, { title, body, orderId = '', status = '', orderNu
     const histType = (extra && extra.type === 'social') ? String(extra.kind || 'COMMENT') : (ORDER_NOTIF_TYPE[status] || 'ORDER_NEW');
     db.doc(`users/${uid}/notifications/${notifId}`).set({
       title: clip(title, 120), body: clip(body, 300), type: histType,
-      relatedId: String(orderId || (extra && extra.post_id) || ''), ts: nowMs(),
+      // (a listing's notifications - WISHLIST, LISTING_REVIEW - point at the listing)
+      relatedId: String(orderId || (extra && (extra.post_id || extra.productId)) || ''), ts: nowMs(),
     }).catch((e) => console.warn('notif history', e.message));
     if (await isPushPaused()) return;
     const snap = await db.collection('device_tokens').where('uid', '==', uid).limit(5).get();
@@ -3770,6 +3771,20 @@ async function marketShopRoute(req, res, which) {
     marketPage(res, r, r.error ? undefined : { total: r.total });
   } catch (e) { console.error('market shop', e.message); fail(res, 500, 'failed'); }
 }
+// One listing: may buyers see it now? { state: 'shown' | 'hidden' | 'unknown', sellerTrusted } -
+// see catalog.status. The product page asks, so a listing opened from a link or an old notification
+// says "not available" instead of offering what checkout would refuse.
+app.get('/api/market/listing/:id', feedLimit, auth, async (req, res) => {
+  if (!okId(req.params.id)) return fail(res, 400, 'bad id');
+  try {
+    if (!(await marketReady(res))) return;
+    const r = marketIndex.status(req.params.id, await myBlockList(req.uid));
+    // ...and hidden from me if its seller has blocked me
+    const it = r.state === 'shown' ? marketIndex.get(req.params.id) : null;
+    if (it && !(await withoutBlocked(req.uid, [it])).length) { r.state = 'hidden'; r.sellerTrusted = false; }
+    res.json(r);
+  } catch (e) { console.error('market listing', e.message); fail(res, 500, 'failed'); }
+});
 app.get('/api/market/seller/:id', feedLimit, auth, (req, res) => marketShopRoute(req, res, 'sellerId'));
 app.get('/api/market/page/:id', feedLimit, auth, (req, res) => marketShopRoute(req, res, 'pageId'));
 // Everything of the person's own - paused and sold out too - or, with ?page=<id>, of a Page they own
@@ -8121,9 +8136,9 @@ app.post('/api/admin/users/:uid/verify', adminLimit, adminAuth, adminAudit, asyn
 
 // A lighter tier than ban(): the person keeps the whole app (messaging, buying, browsing, their
 // existing orders) but cannot list a new personal product or receive a new order while this is on
-// - see isSellingDisabled in firestore.rules and the sellerId checks in /api/orders/initialize and
+// - see POST /api/products/save (listingWriter) and the sellerId checks in /api/orders/initialize and
 // /api/orders/cart-initialize. Only their own personal selling - a Page they run is unaffected
-// (that goes through ownerBanned/isPageSellingAllowed instead).
+// (that goes through the Page's ownerBanned instead, which POST /api/products/save reads).
 app.post('/api/admin/users/:uid/selling', adminLimit, adminAuth, adminAudit, async (req, res) => {
   const uid = req.params.uid;
   if (!okId(uid)) return fail(res, 400, 'bad id');

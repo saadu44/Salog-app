@@ -22,9 +22,29 @@ import kotlin.math.min
 object ImageUploader {
     private const val MAX_SIDE = 1280   // enough for any phone screen; keeps each photo small (saves everyone's mobile data)
 
-    suspend fun upload(context: Context, repository: SalogRepository, source: Uri, onStatus: (String) -> Unit = {}): String {
+    private const val SMALL_SIDE = 360  // the marketplace grid's small copy: a card is about half a phone wide
+
+    // photo address -> its small copy, for the photos this app has put up since it started (see smallCopyOf)
+    private val smallCopies = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    /** The small copy made of [photoUrl] when it was uploaded with smallCopy = true; null if none was. */
+    fun smallCopyOf(photoUrl: String): String? = smallCopies[photoUrl] ?: smallCopies[photoUrl.substringBefore('?')]
+
+    // smallCopy: also put up a SMALL_SIDE copy (a listing's photos - the grid shows it instead of the
+    // full photo, which saves buyers' data). Best effort: if it fails, the photo is still uploaded.
+    suspend fun upload(context: Context, repository: SalogRepository, source: Uri, smallCopy: Boolean = false, onStatus: (String) -> Unit = {}): String {
+        val main = uploadSized(context, repository, source, MAX_SIDE, onStatus)
+        if (smallCopy) try {
+            val small = uploadSized(context, repository, source, SMALL_SIDE) {}
+            smallCopies[main] = small
+            smallCopies[main.substringBefore('?')] = small
+        } catch (e: CancellationException) { throw e } catch (_: Throwable) { }
+        return main
+    }
+
+    private suspend fun uploadSized(context: Context, repository: SalogRepository, source: Uri, side: Int, onStatus: (String) -> Unit): String {
         val app = context.applicationContext
-        val prepared = withContext(Dispatchers.IO) { prepare(app, source) }
+        val prepared = withContext(Dispatchers.IO) { prepare(app, source, side) }
             ?: throw VideoUploadException("This photo could not be read.")
         val (file, ratio) = prepared
         try {
@@ -56,14 +76,14 @@ object ImageUploader {
         }
     }
 
-    private fun prepare(context: Context, uri: Uri): Pair<File, Float>? {
+    private fun prepare(context: Context, uri: Uri, side: Int = MAX_SIDE): Pair<File, Float>? {
         return try {
             val cr = context.contentResolver
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             cr.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
             if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
             var sample = 1
-            while (bounds.outWidth / (sample * 2) >= MAX_SIDE && bounds.outHeight / (sample * 2) >= MAX_SIDE) sample *= 2
+            while (bounds.outWidth / (sample * 2) >= side && bounds.outHeight / (sample * 2) >= side) sample *= 2
             val decoded = cr.openInputStream(uri)?.use {
                 BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample })
             } ?: return null
@@ -83,7 +103,7 @@ object ImageUploader {
                 if (r != bmp) bmp.recycle()
                 bmp = r
             }
-            val scale = min(1f, MAX_SIDE.toFloat() / max(bmp.width, bmp.height))
+            val scale = min(1f, side.toFloat() / max(bmp.width, bmp.height))
             if (scale < 1f) {
                 val s = Bitmap.createScaledBitmap(bmp, max(1, (bmp.width * scale).toInt()), max(1, (bmp.height * scale).toInt()), true)
                 if (s != bmp) bmp.recycle()

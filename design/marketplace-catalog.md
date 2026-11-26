@@ -168,6 +168,22 @@ listings read in when a screen needs them (D1).
 - If the catalog outgrows one server's memory (tens of thousands of listings): move the index to Firestore
   Enterprise text search or a search service behind the same endpoints.
 
+### Phase D - buyer and seller features on the catalog (26 November 2026)
+
+- Orders and filters: `sort` (best, newest, price_asc, price_desc, rating), `priceMin`/`priceMax`, `state`
+  (delivered there: everywhere, or a fee for that state) on browse and search. The app asks the server whenever
+  the words (after a pause in typing), the order or a filter change, and shows each page of 30 as it arrives.
+- Categories: one list, `MARKET_CATEGORIES` in index.js and `MarketCategories` in the app; a test reads both.
+  A listing saved before the list keeps its own category until it is changed.
+- Review: a seller's listings wait for the admin (`reviewState: 'pending'`) until three are approved; a listing
+  turned down goes back to wait when it is changed. Only approved listings are in any buyer's list.
+- Trusted seller: 10 sales or more across their listings and, where rated, 4.5 or better.
+- Small photos: a 360 px copy of each listing photo uploaded from the app (`thumbUrl`); the grid uses it.
+- Saved listings (`wishlists/{productId}_{uid}`, server-only): told when one gets cheaper or is back in stock.
+- Delete through the server (`POST /api/products/:id/delete`): not while buyers wait for it; its photos go too.
+- One listing's standing (`GET /api/market/listing/:id`): the product page says "not available" when it is hidden.
+- Rules: the client may no longer create, update or delete a listing; the unused helpers are removed.
+
 ## 5. Risks
 
 - The app's screens cannot be built locally; CI is the only real build. Each phase keeps the old path working so a

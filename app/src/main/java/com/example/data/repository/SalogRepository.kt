@@ -807,32 +807,148 @@ try {
      * [marketOrder] at null: the screen then shows what it always did, and nothing is hidden on a guess.
      */
     suspend fun refreshMarketOrder(force: Boolean = true) {
-        val fetchedAt = System.currentTimeMillis()
         // Screens other than the marketplace ask without force: a list fetched in the last two
         // minutes is still good enough for them, and asking again costs the server a page per 30 listings.
-        if (!force && _marketOrder.value != null && fetchedAt - (_marketOrder.value?.fetchedAtMs ?: 0L) < 120_000L) return
+        if (!force && _marketOrder.value != null && System.currentTimeMillis() - (_marketOrder.value?.fetchedAtMs ?: 0L) < 120_000L) return
+        loadMarket(com.example.util.MarketQuery(), forGrid = false)
+    }
+
+    /**
+     * The marketplace grid's list for [query] - the server's search when there are words, its
+     * browse otherwise, with the order and the filters asked for - published to [marketView] PAGE BY
+     * PAGE as each arrives (complete = false until the last), so the first listings show at once.
+     * The default list (no words, no filter) also becomes [marketOrder] once it is whole.
+     * A failure: [marketView] null for that query (the grid then falls back to what the phone holds);
+     * for the default list [marketOrder] null too, as before.
+     */
+    // forGrid = false: only [marketOrder] is wanted (another screen asking), the grid's view is left alone.
+    suspend fun loadMarket(query: com.example.util.MarketQuery, forGrid: Boolean = true) {
+        val fetchedAt = System.currentTimeMillis()
+        val tag = query.tag
+        if (forGrid) marketWanted = tag
+        val stillWanted = { !forGrid || marketWanted == tag }
         val ids = ArrayList<String>()
+        val info = HashMap<String, MarketItemInfo>()
         var cursor = ""
+        val words = query.q.trim().isNotEmpty()
         try {
-            for (page in 0 until MARKET_PAGES_MOST) {
-                val body = JSONObject().put("seed", marketSeed).put("limit", 30)
+            for (page in 0 until (if (query.isDefault) MARKET_PAGES_MOST else MARKET_QUERY_PAGES_MOST)) {
+                val body = JSONObject().put("limit", 30)
+                if (words) body.put("q", query.q.trim()) else body.put("seed", marketSeed)
+                if (query.sort != "best") body.put("sort", query.sort)
+                if (query.category.isNotBlank()) body.put("category", query.category)
+                if (query.shop.isNotBlank()) body.put("shop", query.shop)
+                query.priceMin?.let { body.put("priceMin", it) }
+                query.priceMax?.let { body.put("priceMax", it) }
+                if (query.state.isNotBlank()) body.put("state", query.state)
                 if (cursor.isNotEmpty()) body.put("cursor", cursor)
-                val j = callRenderBackend("/api/market/browse", method = "POST", bodyJson = body).getOrNull()
-                if (j == null || !j.has("items")) { _marketOrder.value = null; return }
+                val j = callRenderBackend(if (words) "/api/market/search" else "/api/market/browse", method = "POST", bodyJson = body).getOrNull()
+                if (j == null || !j.has("items")) {
+                    if (stillWanted() && forGrid) _marketView.value = null
+                    if (query.isDefault) _marketOrder.value = null
+                    return
+                }
                 val arr = j.optJSONArray("items")
-                if (arr != null) for (i in 0 until arr.length()) arr.optJSONObject(i)?.optString("id")?.takeIf { it.isNotBlank() }?.let { ids.add(it) }
+                val pageIds = ArrayList<String>()
+                if (arr != null) for (i in 0 until arr.length()) {
+                    val it = arr.optJSONObject(i) ?: continue
+                    val id = it.optString("id").takeIf { s -> s.isNotBlank() } ?: continue
+                    pageIds.add(id)
+                    info[id] = MarketItemInfo(it.optString("thumb", ""), it.optBoolean("sellerTrusted", false))
+                }
+                ids.addAll(pageIds)
                 cursor = j.optString("next", "")
+                // listings the server names that the phone does not hold (older than its newest few hundred): read them in
+                val missing = pageIds.distinct().filter { productDao.getProductSnapshot(it) == null }
+                if (missing.isNotEmpty()) firestoreSyncHelper.fetchProductsIntoRoom(missing)
+                if (!stillWanted()) return
+                _marketItemInfo.value = _marketItemInfo.value + info
+                if (forGrid) _marketView.value = com.example.util.MarketOrder(ids.toList(), fetchedAt, tag, complete = cursor.isEmpty())
                 if (cursor.isEmpty()) break
             }
-            // listings the server names that the phone does not hold (older than its newest few hundred): read them in
-            val missing = ids.distinct().filter { productDao.getProductSnapshot(it) == null }
-            if (missing.isNotEmpty()) firestoreSyncHelper.fetchProductsIntoRoom(missing)
-            _marketOrder.value = com.example.util.MarketOrder(ids, fetchedAt)
+            if (forGrid && stillWanted()) _marketView.value = _marketView.value?.copy(complete = true)
+            if (query.isDefault) _marketOrder.value = com.example.util.MarketOrder(ids, fetchedAt)
         } catch (e: CancellationException) {
             throw e
         } catch (_: Throwable) {
-            _marketOrder.value = null
+            if (forGrid && stillWanted()) _marketView.value = null
+            if (query.isDefault) _marketOrder.value = null
         }
+    }
+
+    /**
+     * id -> "pending" / "rejected" for my own shop's listings (or the Page's, [pageId]) that buyers do
+     * not see yet: GET /api/market/mine, every page of it. Approved ones are left out. null = could not ask.
+     */
+    suspend fun myListingReviewStates(pageId: String?): Map<String, String>? = try {
+        val out = HashMap<String, String>()
+        var cursor = ""
+        for (page in 0 until 40) {
+            val q = StringBuilder("/api/market/mine?limit=30")
+            if (!pageId.isNullOrBlank()) q.append("&page=").append(java.net.URLEncoder.encode(pageId, "UTF-8"))
+            if (cursor.isNotEmpty()) q.append("&cursor=").append(java.net.URLEncoder.encode(cursor, "UTF-8"))
+            val j = callRenderBackend(q.toString(), method = "GET").getOrNull() ?: return null
+            val arr = j.optJSONArray("items") ?: return null
+            for (i in 0 until arr.length()) {
+                val it = arr.optJSONObject(i) ?: continue
+                val s = it.optString("reviewState", "")
+                if (s == "pending" || s == "rejected") out[it.optString("id")] = s
+            }
+            cursor = j.optString("next", "")
+            if (cursor.isEmpty()) break
+        }
+        out
+    } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
+
+    /** May buyers see this listing now: "shown", "hidden", "unknown" (GET /api/market/listing/:id); null when it could not be asked. */
+    suspend fun listingStatus(productId: String): String? = try {
+        callRenderBackend("/api/market/listing/" + java.net.URLEncoder.encode(productId, "UTF-8"), method = "GET").getOrNull()
+            ?.optString("state", "")?.takeIf { it == "shown" || it == "hidden" || it == "unknown" }
+    } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
+
+    /** What the server's list said of a listing beyond its id: its small photo, and whether its seller is trusted. */
+    data class MarketItemInfo(val thumb: String, val sellerTrusted: Boolean)
+    private val _marketItemInfo = MutableStateFlow<Map<String, MarketItemInfo>>(emptyMap())
+    val marketItemInfo: StateFlow<Map<String, MarketItemInfo>> = _marketItemInfo.asStateFlow()
+    private val _marketView = MutableStateFlow<com.example.util.MarketOrder?>(null)
+    /** The marketplace grid's list for the query it asked for last (see [loadMarket]); its tag says which query. */
+    val marketView: StateFlow<com.example.util.MarketOrder?> = _marketView.asStateFlow()
+    @Volatile private var marketWanted = ""
+    // a search or a filtered list: 10 pages of 30
+    private val MARKET_QUERY_PAGES_MOST = 10
+
+    // ---- Saved listings (the wish-list): POST/GET /api/wishlist on the server ----
+    private val _savedListings = MutableStateFlow<Set<String>>(emptySet())
+    /** Ids of the listings this person keeps; the server tells them when one gets cheaper or comes back in stock. */
+    val savedListings: StateFlow<Set<String>> = _savedListings.asStateFlow()
+    /** In the order they were kept, newest first. */
+    private val _savedOrder = MutableStateFlow<List<String>>(emptyList())
+    val savedOrder: StateFlow<List<String>> = _savedOrder.asStateFlow()
+
+    suspend fun loadSavedListings() {
+        val j = callRenderBackend("/api/wishlist", method = "GET").getOrNull() ?: return
+        val arr = j.optJSONArray("items") ?: return
+        val ids = (0 until arr.length()).mapNotNull { arr.optString(it).takeIf { s -> s.isNotBlank() } }
+        _savedOrder.value = ids
+        _savedListings.value = ids.toSet()
+        val missing = ids.filter { productDao.getProductSnapshot(it) == null }
+        if (missing.isNotEmpty()) try { firestoreSyncHelper.fetchProductsIntoRoom(missing) } catch (e: CancellationException) { throw e } catch (_: Throwable) { }
+    }
+
+    /** Keeps or lets go of a listing. Shown at once; put back as it was if the server refuses. false = it did not work (see lastActionError). */
+    suspend fun setListingSaved(productId: String, on: Boolean): Boolean {
+        val wasSet = _savedListings.value
+        val wasOrder = _savedOrder.value
+        _savedListings.value = if (on) wasSet + productId else wasSet - productId
+        _savedOrder.value = if (on) listOf(productId) + wasOrder.filter { it != productId } else wasOrder.filter { it != productId }
+        val r = callRenderBackend("/api/wishlist", "POST", JSONObject().put("productId", productId).put("on", on))
+        if (r.isFailure) {
+            _savedListings.value = wasSet
+            _savedOrder.value = wasOrder
+            lastActionError = com.example.util.friendlyError(r.exceptionOrNull(), "Could not save this. Check your internet and try again.")
+            return false
+        }
+        return true
     }
 
     /** Every listing of one shop (a person's own, or a Page's), however old - see FirestoreSyncHelper.refreshShopListings. */
@@ -1270,6 +1386,10 @@ try {
         _serverFeedScores.value = emptyMap()
         _serverProductScores.value = emptyMap()
         _marketOrder.value = null
+        _marketView.value = null
+        _marketItemInfo.value = emptyMap()
+        _savedListings.value = emptySet()
+        _savedOrder.value = emptyList()
         _videoFeedIds.value = emptyList()
         _tabFeedIds.value = emptyMap()
         _savedIds.value = emptySet()
@@ -1773,8 +1893,13 @@ try {
      * com.example.util.MarketOrder). While that list is not known, [flow] as it is.
      * Not for the views a shop's own people use to manage their listings.
      */
+    // A listing newer than the list shows only if it is my own: anyone else's may still be waiting
+    // for the admin (a new seller's first listings), and appears once the server's list names it.
     fun forBuyers(flow: Flow<List<Product>>): Flow<List<Product>> =
-        combine(flow, marketOrder) { products, order -> com.example.util.MarketOrder.allowed(products, order, { it.id }, { it.createdAt }) }
+        combine(flow, marketOrder) { products, order ->
+            val me = firebaseUid()
+            com.example.util.MarketOrder.allowed(products, order, { it.id }, { it.createdAt }, { me.isNotBlank() && it.sellerId == me })
+        }
 
     /** [allProducts] as buyers may see it - Home's shop strip, product videos. */
     val productsForBuyers: Flow<List<Product>> = forBuyers(allProducts)
@@ -1990,6 +2115,9 @@ try {
             if (blocked.isEmpty()) products else products.filter { it.sellerId !in blocked }
         }
 
+    /** After a listing was saved: "pending" when it waits for the admin before buyers see it (a new seller's first listings). */
+    @Volatile var lastSaveReviewState: String = ""
+
     /**
      * Saves a listing through the server (POST /api/products/save), which checks every field and
      * sets what the phone must not: the time it was made, the seller, their name and picture.
@@ -2003,8 +2131,13 @@ try {
     private suspend fun saveListing(product: Product): Result<Unit>? {
         val body = JSONObject()
         for ((k, v) in product.toFirestoreMap()) if (v != null) body.put(k, v)
+        // the small copy of the first photo, when this phone made one as it uploaded it (ImageUploader);
+        // otherwise none is sent and the listing keeps the one it has (unless its first photo changed)
+        com.example.util.Base64ImageHelper.parseMediaUrls(product.imageUrlsJson).firstOrNull()
+            ?.let { com.example.data.media.ImageUploader.smallCopyOf(it) }?.let { body.put("thumbUrl", it) }
+        lastSaveReviewState = ""
         val r = try { callRenderBackend("/api/products/save", method = "POST", bodyJson = body) } catch (e: CancellationException) { throw e } catch (_: Throwable) { return null }
-        if (r.isSuccess) return Result.success(Unit)
+        if (r.isSuccess) { lastSaveReviewState = r.getOrNull()?.optString("reviewState", "").orEmpty(); return Result.success(Unit) }
         val e = r.exceptionOrNull()
         return if (e is BackendHttpException && e.status in 400..499 && e.status != 404) Result.failure(e) else null
     }
@@ -2167,16 +2300,21 @@ try {
         val allowed = OwnershipUtils.isStrictOwner(currentUserId, product.sellerId) || runsPage
         if (!allowed) return false
         if (orderDao.getActiveOrdersCountForProduct(productId) > 0) return false
-        // Server copy first: if Firestore refuses, the listing must NOT disappear from this
-        // device while staying live and purchasable for everyone else.
-        val synced = try {
-            firestoreSyncHelper.deleteProductFromFirestore(productId, currentUserId, callerRunsPage = runsPage).isSuccess
+        // Through the server (firestore.rules lets no phone delete a listing): it makes the same
+        // checks, and also removes the listing's reviews, the wish-lists holding it and its photos
+        // in our storage. Server first: the listing must NOT disappear from this device while it
+        // stays live for everyone else.
+        val r = try {
+            callRenderBackend("/api/products/${java.net.URLEncoder.encode(productId, "UTF-8")}/delete", method = "POST", bodyJson = JSONObject())
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            false
+            Result.failure(e)
         }
-        if (!synced) return false
+        if (r.isFailure) {
+            lastActionError = com.example.util.friendlyError(r.exceptionOrNull(), "Could not delete this listing. Check your internet and try again.")
+            return false
+        }
         productDao.deleteProduct(productId)
         if (product.videoUrl.isNotBlank()) try { deletePost(productVideoPostId(productId)) } catch (e: CancellationException) { throw e } catch (_: Throwable) {}
         return true

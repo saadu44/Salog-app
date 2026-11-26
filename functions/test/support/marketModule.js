@@ -55,6 +55,7 @@ function buildMarketModule(db) {
     search: mod.routeFor('/api/market/search'),
     categories: mod.routeFor('/api/market/categories'),
     seller: mod.routeFor('/api/market/seller/:id'),
+    listing: mod.routeFor('/api/market/listing/:id'),
     page: mod.routeFor('/api/market/page/:id'),
     mine: mod.routeFor('/api/market/mine'),
     adminMarket: mod.routeFor('/api/admin/market'),

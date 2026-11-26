@@ -33,7 +33,8 @@ import kotlinx.coroutines.launch
 fun NotificationsScreen(
     repository: SalogRepository,
     onNavigateToOrder: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onOpenProduct: (String) -> Unit = {}
 ) {
     val coroutineScope = rememberCoroutineScope()
     val allNotifications by repository.allNotifications.collectAsState(initial = emptyList())
@@ -142,6 +143,8 @@ fun NotificationsScreen(
                             val rel = notif.relatedId
                             if (!rel.isNullOrBlank() && (notif.type.startsWith("ORDER") || notif.type == NotificationType.ESCROW_RELEASED)) {
                                 onNavigateToOrder(rel)
+                            } else if (!rel.isNullOrBlank() && (notif.type == NotificationType.WISHLIST || notif.type == NotificationType.LISTING_REVIEW)) {
+                                onOpenProduct(rel)
                             }
                         }
                     )
@@ -166,6 +169,8 @@ fun NotificationCard(
         NotificationType.ORDER_COMPLETED, NotificationType.ESCROW_RELEASED -> Triple(Icons.Default.CheckCircle, SalogGreen.copy(alpha = 0.2f), SalogGreen)
         NotificationType.ORDER_CANCELLED -> Triple(Icons.Default.Cancel, SalogRed.copy(alpha = 0.2f), SalogRed)
         NotificationType.ORDER_DISPUTED -> Triple(Icons.Default.Warning, SalogRed.copy(alpha = 0.2f), SalogRed)
+        NotificationType.WISHLIST -> Triple(Icons.Default.Favorite, SalogPink.copy(alpha = 0.2f), SalogPink)
+        NotificationType.LISTING_REVIEW -> Triple(Icons.Default.Storefront, SalogPurplePrimary.copy(alpha = 0.2f), SalogPurpleLight)
         else -> Triple(Icons.Default.Notifications, SalogSurfaceVariant, SalogTextSecondary)
     }
 
