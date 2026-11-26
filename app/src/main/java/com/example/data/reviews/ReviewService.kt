@@ -89,10 +89,14 @@ object ReviewService {
     suspend fun reviewableOrders(productId: String, buyerId: String): List<ReviewableOrder> {
         if (productId.isBlank() || buyerId.isBlank()) return emptyList()
         return try {
+            // A cart order names only its FIRST item in productId; the others are in itemsJson - so a
+            // buyer's orders are read and the item looked for in both (until 26 November 2026 only a
+            // cart order's first item could be reviewed).
             val orders = db.collection("orders")
-                .whereEqualTo("buyerId", buyerId).whereEqualTo("productId", productId)
+                .whereEqualTo("buyerId", buyerId).limit(300)
                 .get().await().documents
                 .filter { it.getString("status") == "COMPLETED" && it.getString("escrowStatus") == "RELEASED" }
+                .filter { it.getString("productId") == productId || orderHasItem(it.getString("itemsJson").orEmpty(), productId) }
             orders.filter { o ->
                 !db.collection("products").document(productId).collection("reviews").document(o.id).get().await().exists()
             }.map {
@@ -100,6 +104,13 @@ object ReviewService {
             }
         } catch (_: Throwable) { emptyList() }
     }
+
+    private fun orderHasItem(itemsJson: String, productId: String): Boolean = try {
+        if (itemsJson.isBlank()) false else {
+            val arr = JSONArray(itemsJson)
+            (0 until arr.length()).any { arr.optJSONObject(it)?.optString("productId") == productId }
+        }
+    } catch (_: Throwable) { false }
 
     suspend fun hasReview(productId: String, orderId: String): Boolean = try {
         db.collection("products").document(productId).collection("reviews").document(orderId).get().await().exists()
@@ -128,9 +139,11 @@ object ReviewService {
     }
 
     /** Returns null on success, otherwise a message to show the person. */
-    suspend fun submit(repository: SalogRepository, orderId: String, rating: Int, text: String, imageUrls: List<String>): String? {
+    // productId: which item of the order is reviewed (any one of a cart order's items)
+    suspend fun submit(repository: SalogRepository, orderId: String, rating: Int, text: String, imageUrls: List<String>, productId: String = ""): String? {
         val body = JSONObject().put("orderId", orderId).put("rating", rating).put("text", text)
             .put("imageUrls", JSONArray(imageUrls))
+        if (productId.isNotBlank()) body.put("productId", productId)
         val res = repository.callRenderBackend("/api/reviews", "POST", body)
         return if (res.isSuccess) null else (res.exceptionOrNull()?.message?.takeIf { it.isNotBlank() } ?: "Could not save your review. Check your internet and try again.")
     }

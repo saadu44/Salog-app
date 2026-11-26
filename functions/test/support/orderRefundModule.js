@@ -108,12 +108,16 @@ function buildOrderRefundModule(db, paystackImpl) {
     adminLimit: (req, res, next) => next(), adminAuth: (req, res, next) => next(), adminAudit: (req, res, next) => next(),
     strictLimit: (req, res, next) => next(), auth: (req, res, next) => next(),
   };
-  const mod = loadFreshModule(extractOrderRefundSource(), globals, [
+  // the listings a cancelled order brought back from sold out (listingBackInStock, set by LISTING
+  // WRITES in the server - here, the one line of glue that records them)
+  const backInStock = [];
+  globals.TEST_BACK_IN_STOCK = backInStock;
+  const mod = loadFreshModule(extractOrderRefundSource().concat(['listingBackInStock = (id) => TEST_BACK_IN_STOCK.push(id);']), globals, [
     'refundOrder', 'claimRefundAttempt', 'verifyRefundByReference', 'cancelOrder', 'retryPendingRefunds',
     'workOrderRefund', 'settleOrderRefund', 'wholeRefundAmountKobo',
   ]);
   return Object.assign({
-    notifications,
+    notifications, backInStock,
     acceptOrder: mod.routeFor('/api/orders/:id/accept'),
     resolveDispute: mod.routeFor('/api/admin/orders/:id/resolve-dispute'),
     retryRefundsEndpoint: mod.routeFor('/api/admin/jobs/retry-refunds'),

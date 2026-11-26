@@ -93,11 +93,13 @@ fun MarketplaceScreen(
     var checkoutProduct by remember { mutableStateOf<Product?>(null) }
     var confirmedOrder by remember { mutableStateOf<Order?>(null) }
 
-    // Categories come from the products that really exist (most products first), so every pill shows something
-    val categories = remember(everyProduct) {
-        listOf("All") + everyProduct.map { it.category.trim() }.filter { it.isNotBlank() }
+    // Categories that have something to show, most listings first: the server's count over every
+    // listing buyers may see; until it answers (or offline), what this phone holds.
+    val serverCategories by produceState<List<String>?>(null) { value = repository.fetchMarketCategories() }
+    val categories = remember(everyProduct, serverCategories) {
+        listOf("All") + (serverCategories?.takeIf { it.isNotEmpty() } ?: everyProduct.map { it.category.trim() }.filter { it.isNotBlank() }
             .groupingBy { it.lowercase() }.eachCount().entries.sortedByDescending { it.value }
-            .mapNotNull { e -> everyProduct.firstOrNull { it.category.trim().lowercase() == e.key }?.category?.trim() }
+            .mapNotNull { e -> everyProduct.firstOrNull { it.category.trim().lowercase() == e.key }?.category?.trim() })
     }
     var myUid by remember { mutableStateOf("") }
     LaunchedEffect(Unit) { myUid = try { repository.getCurrentUserId() } catch (_: Throwable) { "" } }
@@ -167,7 +169,7 @@ fun MarketplaceScreen(
             // what I keep, newest kept first - less whatever the server's list leaves out (a banned seller's)
             val byId = everyProduct.associateBy { it.id }
             val kept = savedOrder.mapNotNull { byId[it] }.filter { it.sellerId !in blockedPeople }
-            return@remember com.example.util.MarketOrder.allowed(kept, marketOrder, { it.id }, { it.createdAt }, mine)
+            return@remember com.example.util.MarketOrder.allowed(kept, marketOrder?.takeIf { it.complete }, { it.id }, { it.createdAt }, mine)
         }
         if (serverList != null) {
             // the server searched, filtered and ordered; my own listing made since is shown ahead on the plain list only
@@ -181,7 +183,7 @@ fun MarketplaceScreen(
         // otherwise picking a category pill for something not yet paginated in would show nothing.
         val narrowed = searchQuery.isNotBlank() || selectedCategory != "All" || priceMin != null || priceMax != null || deliverState.isNotBlank() || sortBy != "best"
         val source0 = if (narrowed || marketOrder != null) everyProduct else allProducts
-        val source = com.example.util.MarketOrder.allowed(source0, marketOrder, { it.id }, { it.createdAt }, mine)
+        val source = com.example.util.MarketOrder.allowed(source0, marketOrder?.takeIf { it.complete }, { it.id }, { it.createdAt }, mine)
         val matching = source.filter { product ->
             if (product.sellerId in blockedPeople) return@filter false   // people I blocked do not show up
             val matchesSearch = searchQuery.isBlank() ||

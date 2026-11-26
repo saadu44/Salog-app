@@ -184,6 +184,21 @@ listings read in when a screen needs them (D1).
 - One listing's standing (`GET /api/market/listing/:id`): the product page says "not available" when it is hidden.
 - Rules: the client may no longer create, update or delete a listing; the unused helpers are removed.
 
+### Review of 26 November 2026 (evening) - what was found and fixed
+
+- A listing waiting for the admin, or turned down, could be bought by anyone with its link: both
+  checkout routes and the payment handler looked at `isActive` only. Now `listingOffSale()` is the one
+  test (checkout refuses, a payment is refunded, the share page and the sitemap leave it out).
+- "Price dropped" for N1 off, again and again: now at least 3% cheaper, and one person hears each kind
+  of news about one listing at most once a day. A listing back in stock because an order was cancelled
+  before it shipped now tells the people who keep it too. Nothing is said about a listing nobody may buy.
+- A cart order's items after the first could never be reviewed (server and app looked at the order's
+  first `productId` only).
+- Search: a word asked for in the plural finds the singular ("phones" -> "Phone").
+- App: the category pills come from the server (every listing buyers may see); the other screens hide
+  what the server's list leaves out only when that list is whole (it stops at 20 pages); coming back
+  to the marketplace within a minute does not ask for the whole list again.
+
 ### Phase E - an order made for the person (26 November 2026)
 
 What the marketplace's own order ("best") now learns and uses, beyond categories and shops:

@@ -826,6 +826,10 @@ try {
         val fetchedAt = System.currentTimeMillis()
         val tag = query.tag
         if (forGrid) marketWanted = tag
+        // Coming back to the marketplace (another tab and back) within a minute: the list it has is
+        // fresh enough - asking again would cost up to 20 requests for the same answer.
+        val had = _marketView.value
+        if (forGrid && had != null && had.tag == tag && had.complete && fetchedAt - had.fetchedAtMs < 60_000L) return
         val stillWanted = { !forGrid || marketWanted == tag }
         val ids = ArrayList<String>()
         val info = HashMap<String, MarketItemInfo>()
@@ -867,7 +871,10 @@ try {
                 if (cursor.isEmpty()) break
             }
             if (forGrid && stillWanted()) _marketView.value = _marketView.value?.copy(complete = true)
-            if (query.isDefault) _marketOrder.value = com.example.util.MarketOrder(ids, fetchedAt)
+            // complete = false when the list went on beyond the pages asked for: it then does not name
+            // every listing buyers may see, and the other screens must not hide what it leaves out
+            // (see forBuyers) - the grid shows it as it is.
+            if (query.isDefault) _marketOrder.value = com.example.util.MarketOrder(ids, fetchedAt, complete = cursor.isEmpty())
         } catch (e: CancellationException) {
             throw e
         } catch (_: Throwable) {
@@ -898,6 +905,17 @@ try {
             if (cursor.isEmpty()) break
         }
         out
+    } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
+
+    /**
+     * The categories that have something buyers may see, fullest first (GET /api/market/categories) -
+     * across every listing, not only the ones this phone holds, and without those of sellers who may
+     * not sell. null = could not ask.
+     */
+    suspend fun fetchMarketCategories(): List<String>? = try {
+        callRenderBackend("/api/market/categories", method = "GET").getOrNull()?.optJSONArray("categories")?.let { arr ->
+            (0 until arr.length()).mapNotNull { arr.optJSONObject(it)?.optString("name")?.trim()?.takeIf { n -> n.isNotBlank() } }
+        }
     } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
 
     /** May buyers see this listing now: "shown", "hidden", "unknown" (GET /api/market/listing/:id); null when it could not be asked. */
@@ -1917,7 +1935,8 @@ try {
     fun forBuyers(flow: Flow<List<Product>>): Flow<List<Product>> =
         combine(flow, marketOrder) { products, order ->
             val me = firebaseUid()
-            com.example.util.MarketOrder.allowed(products, order, { it.id }, { it.createdAt }, { me.isNotBlank() && it.sellerId == me })
+            // only a list that names EVERY listing buyers may see can say what to leave out
+            com.example.util.MarketOrder.allowed(products, order?.takeIf { it.complete }, { it.id }, { it.createdAt }, { me.isNotBlank() && it.sellerId == me })
         }
 
     /** [allProducts] as buyers may see it - Home's shop strip, product videos. */

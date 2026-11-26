@@ -388,7 +388,7 @@ fun WriteReviewDialog(order: ReviewableOrder, repository: SalogRepository, onDis
                                     urls += ImageUploader.upload(context, repository, u) { }
                                 }
                                 status = "Saving…"
-                                val e = ReviewService.submit(repository, order.orderId, rating, text.trim(), urls)
+                                val e = ReviewService.submit(repository, order.orderId, rating, text.trim(), urls, order.productId)
                                 if (e == null) onDone() else error = e
                             } catch (c: kotlinx.coroutines.CancellationException) {
                                 throw c

@@ -448,7 +448,20 @@ function makeCatalog({ thumbOf = () => '' } = {}) {
     if (c === false) return { error: 'bad cursor' };
     if (!c && !Number.isFinite(now)) return { error: 'the time is needed' };
     const at = c ? c.t : now, pg = pager(c, limit);
-    const best = (list, w, whole, start) => { let s = 0; for (const x of list) { if (x === w) return whole; if (x.startsWith(w)) s = start; } return s; };
+    // A word asked for in the plural finds the singular too ("phones" finds "Phone case", "shoes"
+    // finds "shoe"), a little below an exact match: singularOf("phones") = "phone", ("dresses") =
+    // "dress", ("glasses") = "glass". (Until 26 November 2026 "phones" found no listing titled "phone".)
+    const singularOf = (w) => (w.length > 4 && /(ss|sh|ch|x|z)es$/.test(w) ? w.slice(0, -2) : w.length > 3 && w.endsWith('s') && !w.endsWith('ss') ? w.slice(0, -1) : '');
+    const best = (list, w, whole, start) => {
+      let s = 0;
+      const one = singularOf(w);
+      for (const x of list) {
+        if (x === w) return whole;
+        if (x.startsWith(w)) s = Math.max(s, start);
+        else if (one && (x === one || x.startsWith(one))) s = Math.max(s, x === one ? whole * 0.9 : start * 0.9);
+      }
+      return s;
+    };
     for (const e of byId.values()) {
       if (!open(e, blocked) || !wanted(e, w) || (hidden && hidden.has(e.item.id))) continue;
       let text = 0, all = true;

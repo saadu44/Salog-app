@@ -619,7 +619,7 @@ async function onChargeSuccess(data) {
       const offerSnaps = await Promise.all(offerRefs.map((r) => (r ? tx.get(r) : null)));
       for (let i = 0; i < items.length; i++) {
         const l = items[i], pSnap = pSnaps[l.productId];
-        if (!pSnap.exists || pSnap.data().isActive === false) { needRefund('product_unavailable'); return; }
+        if (!pSnap.exists || listingOffSale(pSnap.data())) { needRefund('product_unavailable'); return; }
         if (offerSnaps[i] && offerSnaps[i].exists && offerSnaps[i].data().offerUsed === true) { needRefund('offer_already_used'); return; }
         const avail = stockFor(pSnap.data(), l.variant || '');
         if (avail !== null && avail < l.quantity) { needRefund('out_of_stock'); return; }
@@ -704,7 +704,7 @@ async function onChargeSuccess(data) {
     const pRef = db.doc(`products/${c.productId}`);
     const pSnap = await tx.get(pRef);
     // Product deleted or switched off between "initialize" and "paid": nothing to sell, so refund at once.
-    if (!pSnap.exists || pSnap.data().isActive === false) {
+    if (!pSnap.exists || listingOffSale(pSnap.data())) {
       needRefund('product_unavailable');
       return;
     }
@@ -1597,6 +1597,11 @@ function stockFor(productData, variantKey) {
   }
   return typeof productData.stock === 'number' ? productData.stock : null;
 }
+// A listing that is not for sale: switched off by its shop, or - a new seller's first listings - still
+// waiting for the admin, or turned down. Checkout refuses it, and a payment for it is refunded.
+// (Until 26 November 2026 only isActive was checked here: a listing the admin had not approved, or
+// had turned down, could still be bought by anyone who had its link.)
+const listingOffSale = (p) => !p || p.isActive === false || p.reviewState === 'pending' || p.reviewState === 'rejected';
 // The Firestore field update to apply for a +delta (restore) or -delta (sell) change to ONE
 // variant's count, keeping the top-level `stock` as the live sum so every existing stock>0 filter
 // and listing elsewhere in this file keeps working unmodified. Returns {} when stock isn't tracked.
@@ -1651,7 +1656,18 @@ function imageForVariant(productData, variantKey) {
 // when present (each line restored by ITS OWN productId/quantity/variant - a multi-item cart order
 // used to only restore its single top-level productId here, silently never crediting the other
 // items back), falling back to the order's own top-level fields for a legacy single-item order.
-async function restoreOrderStock(tx, o) {
+// How many of a listing are left in all (every option together); null = not counted.
+function totalStock(p) {
+  const v = parseVariants(p && p.variantsJson);
+  if (v) return Object.values(v.stock).reduce((s, n) => s + (Number(n) > 0 ? Number(n) : 0), 0);
+  return p && typeof p.stock === 'number' ? p.stock : null;
+}
+// Told (after the transaction) about each listing an order's cancelled stock brought back from sold
+// out - so the people who keep it hear "back in stock" (set by LISTING WRITES: tellWishlisters).
+let listingBackInStock = () => {};
+// cameBack (optional, a Set): the listings that were sold out and are not any more, for the caller to
+// pass to listingBackInStock once its transaction has gone through.
+async function restoreOrderStock(tx, o, cameBack) {
   let lines = null;
   try { const parsed = JSON.parse(o.itemsJson || '[]'); if (Array.isArray(parsed) && parsed.length) lines = parsed; } catch (_) {}
   if (!lines) lines = [{ productId: o.productId, quantity: o.quantity, variant: o.variant || '' }];
@@ -1685,6 +1701,7 @@ async function restoreOrderStock(tx, o) {
     // perfectly real order on the same product once enough of these old orders cycle through.
     upd.activeOrderCount = Math.max(0, (orig.activeOrderCount || 0) - qtyDelta[id]);
     tx.update(pRefs[id], upd);
+    if (cameBack && !(totalStock(orig) > 0) && totalStock(working[id]) > 0) cameBack.add(id);
   });
 }
 
@@ -1731,7 +1748,7 @@ app.post('/api/orders/initialize', strictLimit, blockDuringMaintenance, auth, as
   const pSnap = await db.doc(`products/${productId}`).get();
   if (!pSnap.exists) return fail(res, 404, 'product not found');
   const p = pSnap.data();
-  if (p.isActive === false) return fail(res, 400, 'product unavailable');
+  if (listingOffSale(p)) return fail(res, 400, 'product unavailable');
   if (p.sellerId === req.uid) return fail(res, 400, 'cannot buy own product');
   // sellerId is always the page's OWNER (see the Kotlin "Sell as" dialogs), so the check above
   // alone misses an admin/editor buying from their own page's shop - block that too, mainly so a
@@ -1917,7 +1934,7 @@ app.post('/api/orders/cart-initialize', strictLimit, blockDuringMaintenance, aut
     if (seen.has(dedupKey)) return fail(res, 400, 'The same item is in your cart twice.');
     seen.add(dedupKey);
     const name = clip(p.title, 60) || 'An item';
-    if (p.isActive === false) return fail(res, 400, `${name} is no longer available.`);
+    if (listingOffSale(p)) return fail(res, 400, `${name} is no longer available.`);
     if (p.sellerId === req.uid) return fail(res, 400, 'You cannot buy your own product.');
     if (p.isPageShop && p.pageId) {
       const [pgSnap, teamSnap] = await Promise.all([db.doc(`pages/${p.pageId}`).get(), pageTeamRef(p.pageId).get()]);
@@ -4184,21 +4201,35 @@ app.post('/api/market/not-interested', feedLimit, auth, async (req, res) => {
 });
 // A listing was changed: tell the people who keep it if it got cheaper, or came back in stock.
 // In the background; never slows or fails the save.
+// "Cheaper" means at least WISH_CHEAPER_BY cheaper (a price taken down by N1 again and again must not
+// become a stream of notifications), and one person hears each kind of news about one listing at most
+// once in WISH_TELL_EVERY_MS (toldCheaperAt / toldBackAt on their wishlist document).
+const WISH_CHEAPER_BY = 0.03, WISH_TELL_EVERY_MS = 24 * 3600000;
 function tellWishlisters(productId, before, after) {
-  const cheaper = Number(after.priceNgn) > 0 && Number(after.priceNgn) < Number(before.priceNgn);
+  const cheaper = Number(after.priceNgn) > 0 && Number(after.priceNgn) <= Number(before.priceNgn) * (1 - WISH_CHEAPER_BY);
   const back = !(Number(before.stock) > 0) && Number(after.stock) > 0;
-  if ((!cheaper && !back) || after.isActive === false) return;
-  const title = clip(after.title, 60);
+  // (not for a listing nobody may buy: switched off, waiting for the admin, turned down)
+  if ((!cheaper && !back) || listingOffSale(after)) return;
+  const title = clip(after.title, 60), t = nowMs(), field = cheaper ? 'toldCheaperAt' : 'toldBackAt';
   db.collection('wishlists').where('productId', '==', productId).limit(500).get().then((s) => {
     for (const d of s.docs) {
       const w = d.data();
       if (!okId(w.uid) || w.uid === after.sellerId) continue;
+      if (t - (Number(w[field]) || 0) < WISH_TELL_EVERY_MS) continue;
+      d.ref.set({ [field]: t }, { merge: true }).catch(() => {});
       notifyUser(w.uid, cheaper
         ? { title: 'Price dropped', body: `${title} is now ₦${Number(after.priceNgn).toLocaleString('en-NG')}`, extra: { type: 'social', kind: 'WISHLIST', productId } }
         : { title: 'Back in stock', body: `${title} is available again`, extra: { type: 'social', kind: 'WISHLIST', productId } }).catch(() => {});
     }
   }).catch((e) => console.warn('wishlist notify', e.message));
 }
+// A cancelled order gave a sold-out listing its stock back (restoreOrderStock): the people who keep
+// it hear "back in stock" too, not only when its seller restocks it by hand. In the background.
+listingBackInStock = (productId) => {
+  if (!okId(productId)) return;
+  db.doc(`products/${productId}`).get().then((s) => { if (s.exists) tellWishlisters(productId, Object.assign({}, s.data(), { stock: 0 }), s.data()); })
+    .catch((e) => console.warn('back in stock', e.message));
+};
 
 // ---------------------------------------------------------------
 // CUSTOMER SUPPORT: a person writes to Salog; Salog support answers from the admin page. All access goes through the server.
@@ -4551,6 +4582,7 @@ async function claimCheckoutRefundAttempt(checkoutId, { ignoreCap = false } = {}
 async function cancelOrder(orderId, uid, { unshipped = false } = {}) {
   const oRef = db.doc(`orders/${orderId}`);
   let order;
+  const cameBack = new Set();
   await db.runTransaction(async (tx) => {
     const snap = await tx.get(oRef);
     const o = snap.data();
@@ -4569,7 +4601,7 @@ async function cancelOrder(orderId, uid, { unshipped = false } = {}) {
     }
     const okStatus = o.status === 'PAID_PENDING_ACCEPTANCE' || (unshipped && o.status === 'ACCEPTED');
     if (!okStatus || o.escrowStatus !== 'LOCKED') throw new Error('invalid state');
-    await restoreOrderStock(tx, o);
+    await restoreOrderStock(tx, o, cameBack);
     const t = nowMs();
     // This refund obligation's own durable Paystack idempotency key (see claimRefundAttempt() above)
     // - minted here, the one time this obligation is ever newly created (o.refundReference can only
@@ -4594,6 +4626,7 @@ async function cancelOrder(orderId, uid, { unshipped = false } = {}) {
     });
     order = o; order.refundReference = refundReference;
   });
+  cameBack.forEach((id) => listingBackInStock(id));
   const cancelBody = (who) => who === order.buyerId
     ? `Your order for ${order.productTitle} was cancelled. A full refund has been requested.`
     : `The order for ${order.productTitle} was cancelled.`;
@@ -5565,7 +5598,8 @@ app.get('/p/:id', shareLimit, async (req, res) => {
     const p = snap.exists ? snap.data() : null;
     // Deleted products already 404 via !snap.exists; a seller-deactivated one (isActive === false)
     // should read the same way instead of inviting a tap on an item nobody can actually buy.
-    if (!p || p.isActive === false) return res.status(404).send(shareMissingPage('This item is no longer available on Salog.'));
+    // (likewise a listing still waiting for the admin, or turned down - see listingOffSale)
+    if (listingOffSale(p)) return res.status(404).send(shareMissingPage('This item is no longer available on Salog.'));
     const links = await getLinks();
     const pageUrl = `${req.protocol}://${req.get('host')}/p/${req.params.id}`;
     const title = clip(p.title, 80) || 'A product on Salog';
@@ -5735,7 +5769,7 @@ app.get('/sitemap.xml', shareLimit, async (req, res) => {
     ]);
     productsSnap.docs.forEach((d) => {
       const p = d.data();
-      if (p.isActive === false) return;
+      if (listingOffSale(p)) return;
       urls.push({ loc: `${base}/p/${d.id}`, lastmod: iso(p.createdAt), changefreq: 'daily', priority: '0.6' });
     });
     pagesSnap.docs.forEach((d) => {
@@ -9316,12 +9350,20 @@ app.post('/api/reviews', reviewLimit, auth, async (req, res) => {
       const o = oSnap.data();
       if (o.buyerId !== req.uid) throw new Error('Only the buyer of this order can review it');
       if (o.status !== 'COMPLETED' || o.escrowStatus !== 'RELEASED') throw new Error('You can review after you receive the item and confirm delivery');
-      const pRef = db.doc(`products/${o.productId}`);
-      const rRef = rRefOf(o.productId);
+      // Which item of the order: any one of a cart order's items (productId), each reviewed once -
+      // until 26 November 2026 only a cart order's FIRST item could ever be reviewed.
+      let lines = [];
+      try { const parsed = JSON.parse(o.itemsJson || '[]'); if (Array.isArray(parsed)) lines = parsed; } catch (_) { /* a single-item order */ }
+      const inOrder = new Set([o.productId].concat(lines.map((l) => l && l.productId)).filter((x) => okId(x)));
+      const asked = req.body.productId == null || req.body.productId === '' ? o.productId : String(req.body.productId);
+      if (!inOrder.has(asked)) throw new Error('That item is not in this order');
+      const line = lines.find((l) => l && l.productId === asked);
+      const pRef = db.doc(`products/${asked}`);
+      const rRef = rRefOf(asked);
       const [pSnap, rSnap] = await Promise.all([tx.get(pRef), tx.get(rRef)]);
       if (rSnap.exists) throw new Error('You already reviewed this order');
       const t = nowMs();
-      tx.set(rRef, { productId: o.productId, orderId, buyerId: req.uid, buyerName, buyerAvatar, sellerId: o.sellerId,
+      tx.set(rRef, { productId: asked, orderId, buyerId: req.uid, buyerName, buyerAvatar, sellerId: o.sellerId,
         rating, text, imageUrls, verifiedPurchase: true, sellerReply: '', createdAt: t });
       if (pSnap.exists) {
         const p = pSnap.data();
@@ -9329,7 +9371,7 @@ app.post('/api/reviews', reviewLimit, auth, async (req, res) => {
         const nn = n + 1;
         tx.update(pRef, { reviewsCount: nn, rating: Math.round(((avg * n + rating) / nn) * 100) / 100 });
       }
-      sellerId = o.sellerId; title = o.productTitle || '';
+      sellerId = o.sellerId; title = (line && line.productTitle) || o.productTitle || '';
     });
     if (sellerId) notifyUser(sellerId, { title: `New ${rating}★ review`, body: `${buyerName} reviewed ${title || 'your product'}.`, productTitle: title });
     res.json({ ok: true });
