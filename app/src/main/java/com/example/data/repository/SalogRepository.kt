@@ -793,6 +793,42 @@ try {
         if (scores.isNotEmpty()) _serverProductScores.value = scores
     }
 
+    // The marketplace as the server orders it, without the listings of sellers who may not sell (see
+    // com.example.util.MarketOrder). null until it has been fetched, and whenever it could not be.
+    private val _marketOrder = MutableStateFlow<com.example.util.MarketOrder?>(null)
+    val marketOrder: StateFlow<com.example.util.MarketOrder?> = _marketOrder.asStateFlow()
+    private val marketSeed = java.util.UUID.randomUUID().toString().take(12)
+    // 20 pages of 30 = 600 listings: more than a phone holds (the admin's product limit is at most 500)
+    private val MARKET_PAGES_MOST = 20
+
+    /**
+     * Asks the server for the marketplace's list (POST /api/market/browse), every page of it up to
+     * [MARKET_PAGES_MOST] pages. Any failure - offline, a 503, a server without the route - leaves
+     * [marketOrder] at null: the screen then shows what it always did, and nothing is hidden on a guess.
+     */
+    suspend fun refreshMarketOrder() {
+        val fetchedAt = System.currentTimeMillis()
+        val ids = ArrayList<String>()
+        var cursor = ""
+        try {
+            for (page in 0 until MARKET_PAGES_MOST) {
+                val body = JSONObject().put("seed", marketSeed).put("limit", 30)
+                if (cursor.isNotEmpty()) body.put("cursor", cursor)
+                val j = callRenderBackend("/api/market/browse", method = "POST", bodyJson = body).getOrNull()
+                if (j == null || !j.has("items")) { _marketOrder.value = null; return }
+                val arr = j.optJSONArray("items")
+                if (arr != null) for (i in 0 until arr.length()) arr.optJSONObject(i)?.optString("id")?.takeIf { it.isNotBlank() }?.let { ids.add(it) }
+                cursor = j.optString("next", "")
+                if (cursor.isEmpty()) break
+            }
+            _marketOrder.value = com.example.util.MarketOrder(ids, fetchedAt)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            _marketOrder.value = null
+        }
+    }
+
     /** Ids of products that look like [productId] (same category, similar price), best first. */
     suspend fun fetchSimilarProductIds(productId: String): List<String> =
         callRenderBackend("/api/products/$productId/similar", method = "GET").getOrNull()?.let { parseFeedItems(it).keys.toList() } ?: emptyList()
@@ -1223,6 +1259,7 @@ try {
         authorAffinity.clear()
         _serverFeedScores.value = emptyMap()
         _serverProductScores.value = emptyMap()
+        _marketOrder.value = null
         _videoFeedIds.value = emptyList()
         _tabFeedIds.value = emptyMap()
         _savedIds.value = emptySet()
