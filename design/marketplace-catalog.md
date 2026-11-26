@@ -156,6 +156,13 @@ until they update. So:
   fetched when missing. The newest-N listener is no longer what the marketplace depends on.
 
 ### Phase C - after phones have updated
+
+Done on 26 November 2026, earlier than planned: the app had no users other than its owner, who
+tests it, so no phone in use could be broken by it. firestore.rules now refuses every phone
+create and update of a listing; the app saves only through `POST /api/products/save`. Deleting is
+unchanged. The newest-N listener stays for now (the screens read the phone's store), with older
+listings read in when a screen needs them (D1).
+
 - Rules: listings are written by the server only. Remove the newest-N listener and `product_limit`.
 - Photo sizes (thumbnails), a moderation state for new sellers' first listings, listing analytics.
 - If the catalog outgrows one server's memory (tens of thousands of listings): move the index to Firestore

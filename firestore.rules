@@ -504,78 +504,19 @@ service cloud.firestore {
       // team member instead of the Page's owner. Only owner/admin may create a Page's listing at
       // all (same tier as Sell/Orders in the app, see canManagePageBusiness in MainApp.kt) - a
       // plain editor cannot, for exactly that reason.
-      allow create: if isSignedIn()
-        && !productsCreationPaused()
-        && request.resource.data.get('rating', 0) == 0
-        && request.resource.data.get('reviewsCount', 0) == 0
-        && request.resource.data.get('soldCount', 0) == 0      // the number sold is counted by the server only
-        && request.resource.data.get('activeOrderCount', 0) == 0   // ...and so are the orders still in progress (see update/delete below)
-        && (
-          (noPageId(request.resource.data)
-            && request.resource.data.sellerId == request.auth.uid
-            && !isSellingDisabled(request.auth.uid))
-          ||
-          (!noPageId(request.resource.data)
-            && isPageSellingAllowed(request.resource.data.pageId)
-            && request.resource.data.sellerId == get(/databases/$(database)/documents/pages/$(request.resource.data.pageId)).data.ownerId)
-        );
-      allow update: if isSignedIn()
-        && request.resource.data.sellerId == resource.data.sellerId   // sellerId itself can never change after creation
-        // activeOrderCount joined this list with the 2026-11-25 security audit. It is the server's
-        // own count of orders that are paid for and not finished yet, and the delete rule below
-        // refuses to remove a listing while it is above zero - but nothing stopped the seller simply
-        // writing it back to 0 first (or leaving it out of a full rewrite of the document) and then
-        // deleting a listing that buyers had already paid for. The app never touches this field (it
-        // saves a listing with merge, and the field is not in what it sends), so nothing it does is
-        // affected.
-        && !changedKeys().hasAny(['rating', 'reviewsCount', 'soldCount', 'activeOrderCount'])
-        // A suspended seller cannot restock/reprice their OWN personal listing either (a Page's
-        // listing is a separate, unaffected case - that one lives in isPageSellingAllowed above).
-        && (!noPageId(resource.data) || !isSellingDisabled(request.auth.uid))
-        // Who may touch this listing at all: for a PERSONAL (non-page) listing, its own sellerId is
-        // enough on its own (isSellingDisabled for that case is already checked just above) - but
-        // for a PAGE's listing, sellerId alone must NOT be enough, even though it always equals that
-        // page's owner's own uid (see create above): that uid-match proves nothing about whether the
-        // owner, or the page itself, is currently restricted, so a page listing must always clear
-        // isPageSellingAllowed too - for the owner exactly as for any other admin of that page, so an
-        // admin can still manage listings they did not personally create. Before this required
-        // isPageSellingAllowed for a page's OWNER too, an owner whose own selling had been disabled
-        // (or whose page had been marked ownerBanned) could still freely restock/reprice their page's
-        // existing listings forever, since "sellerId == request.auth.uid" is always true for a page's
-        // own owner and short-circuited straight past isPageSellingAllowed without ever evaluating it.
-        // Found by a security audit.
-        && ((noPageId(resource.data) && resource.data.sellerId == request.auth.uid) || isPageSellingAllowed(resource.data.get('pageId', '')))
-        // Whether it may become/stay a Page's listing: the TARGET pageId must actually belong to
-        // request.resource.data.sellerId (which, per the line at the top of this rule, can never
-        // differ from the listing's existing sellerId) - the same invariant create() already
-        // enforces above - UNLESS pageId simply isn't changing at all, which is every ordinary edit
-        // of an already-established page listing (price, stock, description, ...) and is already
-        // gated by the owner/admin-or-sellerId check above; this clause only needs to fire when
-        // pageId is actually being attached or switched to a DIFFERENT page. Without that escape, a
-        // legitimate page transfer (/api/page-transfers/:id/accept moves pages/{id}.ownerId but, by
-        // design, never rewrites sellerId on that page's own pre-existing listings) would silently
-        // lock the new owner out of editing anything they didn't personally create, since sellerId
-        // (the OLD owner, pinned forever) would no longer match the page's CURRENT owner even though
-        // pageId itself never changed. Found while re-checking this same fix.
-        // Before the ownership-match requirement below existed at all, only isPageTeamMember(targetPageId)
-        // was required: an ordinary EDITOR of any unrelated page they do not own or admin could "move"
-        // their own listing (personal, or from a page they do control) to display under that OTHER
-        // page's storefront - trading on its reputation/verified badge - while the payout (sellerId,
-        // pinned above) silently stayed with the original seller, never the page actually shown as
-        // selling it. The app itself already guards against this client-side (SalogRepository.
-        // updateProduct pins pageId/sellerId/isPageShop to their existing values before every sync),
-        // but that is only the official app's own good behaviour - a modified client or a direct
-        // API/SDK call bypassed it completely, since rules (the one real boundary) never re-checked
-        // it. Found by a security audit.
-        && (noPageId(request.resource.data)
-            // .get() with a default, not direct access - resource.data (a personal, non-page
-            // listing) may never have had a pageId key at all, and comparing against an absent key
-            // directly risks an evaluation error instead of a clean false, which could in turn put
-            // weight on how this engine's || treats an error next to an otherwise-true third branch
-            // below - using .get() here removes that dependency entirely. Found by a security audit.
-            || request.resource.data.pageId == resource.data.get('pageId', null)
-            || (isPageSellingAllowed(request.resource.data.pageId)
-                && request.resource.data.sellerId == get(/databases/$(database)/documents/pages/$(request.resource.data.pageId)).data.ownerId));
+      //
+      // LISTINGS ARE WRITTEN BY THE SERVER ONLY (26 November 2026, design/marketplace-catalog.md
+      // Phase C). A phone creates or changes a listing through POST /api/products/save, which checks
+      // every field and sets what the phone must not: the time it was made, the seller, their name and
+      // picture, whose photos may be used, at most 50 new listings a day. Before this the phone wrote
+      // the document itself and these rules could only check who was writing - a phone could date a
+      // listing into the future, or put anything in its fields.
+      // The rules that let a phone create and update listings directly were removed with this; the
+      // server's route makes the same tests in their place (who may write, selling switched off, the
+      // Page's owner banned, a seller that never changes, the server's own counters) - see git history
+      // for the old text.
+      // Deleting stays with the phone (below), unchanged.
+      allow create, update: if false;
       // activeOrderCount (server-maintained only, like soldCount/reviewsCount above) must also be
       // at/below zero: an order already paid for must still be shippable, so delete alone - not
       // orders or payouts - gets this extra check. This is a BACKSTOP for a modified client, a
