@@ -140,6 +140,12 @@ until they update. So:
   0.02 ms at either size. The work for the marketplace's order and for a search still grows with the number of
   listings (every listing of a shop that may sell is scored once per page asked for); past some tens of thousands
   that order should be worked out ahead of time rather than per request. What is HELD while doing it does not grow.
+- Status of B1 + B2 (26 November): built in `functions/index.js` (MARKETPLACE CATALOG) - the index holds the newest
+  5,000 listings; at most 48 full reads a day (counted in `market_state/fills_<day>`); routes `POST /api/market/browse`,
+  `POST /api/market/search`, `GET /api/market/categories`, `GET /api/market/seller/:id`, `GET /api/market/page/:id`,
+  `GET /api/market/mine`; the admin's `GET /api/admin/market` says how it is doing. The admin's ban / unban / selling
+  switch tell it at once. No app uses these routes yet (B5), so nothing a person sees changes. Not yet shown on the
+  admin page (only through the route).
 - B3 Write API: `POST /api/products`, `PATCH /api/products/:id`, `POST /api/products/:id/active`, delete stays as is.
   Server validation; server time; seller name/picture from the server's records; photo addresses must be under
   `<our storage>/images/<seller uid>/`; random id; daily limit per seller.

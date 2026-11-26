@@ -46,6 +46,7 @@ function buildAdminPrivateModule(seedOrDb, overrides) {
     adminLimit: pass, adminReadLimit: pass, adminAuth: pass, adminAudit: pass,
     notifyUser: async () => {},
     syncPageOwnerBan: async () => {},
+    marketStandingChanged: async () => {},   // the marketplace index: tested in market-routes.test.js
     getAuth: () => ({
       getUser: async (uid) => { if (!authUsers[uid]) throw new Error('no such user'); return authUsers[uid]; },
       updateUser: async (uid, change) => { authCalls.push(['updateUser', uid, change]); },

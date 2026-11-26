@@ -216,6 +216,10 @@ function makeCatalog({ thumbOf = () => '' } = {}) {
     replace(found, since = seq) { take(found, since, true); },     // answers about all: whoever is not in it is "not looked up" again
     // one seller or Page, now - an admin has just banned or restored them
     set(kind, id, restricted) { if (!off[kind] || !okId(id) || (restricted !== true && restricted !== false)) return; off[kind].set(id, restricted); touched[kind].set(id, ++seq); },
+    // one seller or Page is "not looked up" again, now - an admin has just RESTORED them, and whether
+    // they may sell depends on what else their record says (a ban lifted does not undo "selling
+    // switched off"). Not shown until their record has been read; an older answer does not count.
+    unset(kind, id) { if (!off[kind] || !okId(id)) return; off[kind].delete(id); touched[kind].set(id, ++seq); },
     forget() { off.sellers.clear(); off.pages.clear(); touched.sellers.clear(); touched.pages.clear(); },
     of: (kind, id) => (off[kind] ? off[kind].get(id) : undefined),
   };
@@ -415,7 +419,8 @@ function makeCatalog({ thumbOf = () => '' } = {}) {
 //   - with version(): it is asked every `standingEveryMs`. Unchanged = what is held is still right.
 //     Changed, or `standingFullMs` since everyone was last looked up = everyone is looked up again.
 //   - without it: everyone is looked up again every `standingEveryMs`.
-//   - noteStanding(): an admin on THIS server has just banned or restored someone - at once.
+//   - noteStanding(): an admin on THIS server has just restricted someone - out of every list at
+//     once. recheck(): ...or has just restored them - their record is read again before they are shown.
 // If none of that has succeeded for `standingStaleMs`, what is held is forgotten: nothing is shown
 // and usable() says so. A failed lookup is retried after the same growing waits.
 //
@@ -447,7 +452,8 @@ function keepFilled(catalog, { listen, lookup, version, mayFill, counted } = {},
       if (usable().ok) return resolve(true);
       let over = false; const done = (v) => { if (!over) { over = true; resolve(v); } };
       waiters.push(done);
-      later(() => { waiters = waiters.filter((w) => w !== done); done(false); }, ms);
+      // (not `later`: a request is waiting on this, so its timer must keep the process alive)
+      wait(() => { waiters = waiters.filter((w) => w !== done); done(false); }, ms);
     });
   }
 
@@ -569,7 +575,11 @@ function keepFilled(catalog, { listen, lookup, version, mayFill, counted } = {},
     stopListening = null; state.live = false;
     const w = waiters; waiters = []; w.forEach((done) => done(false));
   }
-  return { state, start, stop, usable, whenReady, noteStanding: (kind, id, restricted) => catalog.standing.set(kind, id, restricted) };
+  return { state, start, stop, usable, whenReady,
+    // an admin on this server has just restricted someone (true): out of every list at once
+    noteStanding: (kind, id, restricted) => catalog.standing.set(kind, id, restricted),
+    // ...or has just restored them: their record is read again before they are shown
+    recheck: (kind, id) => { catalog.standing.unset(kind, id); if (state.ready) check(false); } };
 }
 
 module.exports = { makeCatalog, keepFilled, words, fold, hash01, encodeCursor, decodeCursor, snapshotOf, okId, key, OK_ID, PAGE_MOST };

@@ -175,6 +175,21 @@ describe('Catalog index: who may sell', () => {
     c.standing.note({ sellers: new Map([['b', false]]), pages: new Map() }, s2);
     assert.deepStrictEqual(idsOf(c.browse({ now: NOW })), ['a']);
   });
+  it('STANDING-9: someone an admin has just restored is "not looked up" again until their record has been read (a ban lifted does not undo "selling switched off") - and an answer older than the restoring does not count', () => {
+    const c = catalogOf([listing({ id: 'a', sellerId: 'a' }), listing({ id: 'b', sellerId: 'b' })]);
+    c.standing.set('sellers', 'a', true);
+    const since = c.standing.begin();                       // a look-up starts: it reads a as banned...
+    c.standing.unset('sellers', 'a');                       // ...and the admin lifts the ban
+    assert.deepStrictEqual([c.standing.of('sellers', 'a'), c.standing.unchecked().sellers, idsOf(c.browse({ now: NOW }))], [undefined, ['a'], ['b']]);
+    c.standing.replace({ sellers: new Map([['a', true], ['b', false]]), pages: new Map() }, since);
+    assert.strictEqual(c.standing.of('sellers', 'a'), undefined, 'the older answer about everyone is not taken for a');
+    c.standing.note({ sellers: new Map([['a', false]]), pages: new Map() }, since);
+    assert.strictEqual(c.standing.of('sellers', 'a'), undefined, 'nor an older answer about a alone');
+    c.standing.note({ sellers: new Map([['a', false]]), pages: new Map() }, c.standing.begin());
+    assert.deepStrictEqual(idsOf(c.browse({ now: NOW })).sort(), ['a', 'b'], 'a look-up made after the restoring is');
+    c.standing.unset('sellers', 'x y'); c.standing.unset('people', 'a');   // not an id, not a kind: nothing happens
+    assert.strictEqual(c.standing.of('sellers', 'a'), false);
+  });
   it('STANDING-8: forgetting what is held hides everything; the people one person has blocked are left out for that person only', () => {
     const c = catalogOf([listing({ id: 'a', sellerId: 'a' }), listing({ id: 'b', sellerId: 'b' })]);
     assert.deepStrictEqual(idsOf(c.browse({ now: NOW, blocked: new Set(['a']) })), ['b']);
@@ -890,6 +905,22 @@ describe('Catalog index: kept filled, with who-may-sell kept current', () => {
     fs.answer = null; fs.restricted.sellers.delete('ada');
     fs.clock += 5 * MIN; fs.fire(5 * MIN); await idle();
     assert.deepStrictEqual(shownIn(c), ['p1']);
+  });
+  it('FILL-18: an admin on this server restores someone: their record is read again at once, and they are shown only if it says so - a ban lifted with selling still switched off is not shown', async () => {
+    const c = makeCatalog(), fs = firestore({ restricted: { sellers: ['b', 'c'] } }), feed = feedOf(c, fs); feed.start();
+    fs.all({ p1: listing({}), p2: listing({ sellerId: 'b' }), p3: listing({ sellerId: 'c' }) }); await idle();
+    assert.deepStrictEqual(shownIn(c), ['p1']);
+    fs.restricted.sellers.delete('b');                      // b: the ban is lifted and nothing else stands against them
+    feed.recheck('sellers', 'b');
+    feed.recheck('sellers', 'c');                           // c: the ban is lifted too - but the record still says they may not sell
+    assert.deepStrictEqual(shownIn(c), ['p1'], 'neither is shown before their record has been read');
+    await idle();
+    assert.deepStrictEqual(fs.lookups.slice(1), [{ sellers: ['b'], pages: [] }, { sellers: ['c'], pages: [] }], 'only the two of them are looked up');
+    assert.deepStrictEqual(shownIn(c), ['p1', 'p2']);
+    // before anything has been read at all there is nobody to look up
+    const c2 = makeCatalog(), fs2 = firestore(), feed2 = feedOf(c2, fs2);
+    feed2.recheck('sellers', 'b'); await idle();
+    assert.deepStrictEqual([fs2.lookups.length, fs2.attached], [0, 0]);
   });
   it('FILL-14: every full read of the listings is counted: past the most allowed in 24 hours no new one is started - it says "paused" instead of running up a bill - and it starts again when the count has dropped', async () => {
     const c = makeCatalog(), fs = firestore(), feed = feedOf(c, fs, { opts: { fillsPerDayMost: 3 } }); feed.start();
