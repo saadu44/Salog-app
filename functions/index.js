@@ -3788,6 +3788,156 @@ app.get('/api/market/mine', feedLimit, auth, async (req, res) => {
 });
 
 // ---------------------------------------------------------------
+// LISTING WRITES: a listing is created or changed through the server, which checks everything in
+// it and decides what the phone must not (design/marketplace-catalog.md, Phase B3). Before this the
+// phone wrote the document itself, and firestore.rules checked only who was writing: the time it was
+// made came from the phone's clock (a phone set to next year stays on top for everyone), nothing
+// limited sizes or kinds of values, and the seller's name, picture and photo addresses were whatever
+// the phone sent.
+//
+// Here: every field has a kind and a size; the price, stock and delivery are in range; photos and a
+// video must be files THIS person uploaded to our own storage (a listing's photos that are already
+// on it may stay); the time it was made, the seller, the seller's name and picture and the Page's
+// name are the server's; a person may list at most LISTINGS_PER_DAY new listings a day. Who may
+// write is what firestore.rules allows: the person themselves, or the owner or an admin of the
+// Page, and nobody whose selling - or whose Page's owner - is restricted.
+//
+// Phones that do not use this yet keep writing directly, as firestore.rules still allows. Deleting
+// a listing is unchanged.
+// ---------------------------------------------------------------
+const LISTING_ID_RE = /^prod_\d{13}(_[a-z0-9]{8})?$/;
+const LISTINGS_PER_DAY = 50;
+// A listing as the phone sends it -> { value } with the fields it may set, or { error }. `before`:
+// the listing as it is stored (null for a new one). `uid`: who is writing. `storage`: r2Config().
+function listingFromBody(b, before, uid, storage) {
+  const err = (m) => ({ error: m });
+  const str = (k, most, { need = false } = {}) => {
+    const v = b[k] == null ? '' : b[k];
+    if (typeof v !== 'string') return { bad: `${k} must be text` };
+    const t = v.trim();
+    if (need && !t) return { bad: `${k} is needed` };
+    if (t.length > most) return { bad: `${k} is longer than ${most} characters` };
+    return { v: t };
+  };
+  const numIn = (k, lo, hi, { int = false, nullable = false } = {}) => {
+    const v = b[k];
+    if (nullable && (v === null || v === undefined || v === '')) return { v: null };
+    const n = typeof v === 'number' ? v : NaN;
+    if (!Number.isFinite(n) || n < lo || n > hi || (int && !Number.isInteger(n))) return { bad: `${k} must be ${int ? 'a whole number' : 'a number'} from ${lo} to ${hi}` };
+    return { v: n };
+  };
+  const bool = (k, d) => (b[k] === undefined ? { v: d } : typeof b[k] === 'boolean' ? { v: b[k] } : { bad: `${k} must be true or false` });
+  const f = {
+    title: str('title', 140, { need: true }), description: str('description', 5000), category: str('category', 60, { need: true }),
+    priceNgn: numIn('priceNgn', 1, 50_000_000), stock: numIn('stock', 0, 1_000_000, { int: true }),
+    variantsJson: str('variantsJson', 20000), isActive: bool('isActive', true), imageUrlsJson: str('imageUrlsJson', 20000),
+    deliveryFeeNgn: numIn('deliveryFeeNgn', 0, 1_000_000), deliveryDays: str('deliveryDays', 60), deliveryZonesJson: str('deliveryZonesJson', 4000),
+    shipViaGigLogistics: bool('shipViaGigLogistics', false), weightKg: numIn('weightKg', 0.01, 1000),
+    giglBoxDescription: b.giglBoxDescription == null ? { v: null } : str('giglBoxDescription', 120),
+    giglBoxLengthCm: numIn('giglBoxLengthCm', 0.1, 1000, { nullable: true }), giglBoxHeightCm: numIn('giglBoxHeightCm', 0.1, 1000, { nullable: true }), giglBoxWidthCm: numIn('giglBoxWidthCm', 0.1, 1000, { nullable: true }),
+    videoUrl: str('videoUrl', 600),
+  };
+  const value = {};
+  for (const k of Object.keys(f)) { if (f[k].bad) return err(f[k].bad); value[k] = f[k].v; }
+  // options (Size / Color / ...): the stock is the sum of the options' stock, as checkout reads it
+  if (value.variantsJson) {
+    const v = parseVariants(value.variantsJson);
+    if (!v) return err('variantsJson is not a list of options');
+    let sum = 0;
+    for (const n of Object.values(v.stock)) { if (typeof n !== 'number' || !Number.isInteger(n) || n < 0 || n > 1_000_000) return err('every option\'s stock must be a whole number from 0 to 1000000'); sum += n; }
+    value.stock = sum;
+  }
+  if (value.deliveryZonesJson) {
+    let z; try { z = JSON.parse(value.deliveryZonesJson); } catch (_) { return err('deliveryZonesJson is not a list of delivery fees'); }
+    if (!z || typeof z !== 'object' || Array.isArray(z) || Object.keys(z).length > 60
+      || Object.entries(z).some(([k, n]) => !k || k.length > 40 || typeof n !== 'number' || !Number.isFinite(n) || n < 0 || n > 1_000_000)) return err('deliveryZonesJson is not a list of delivery fees');
+  }
+  // Photos and the video: every address that was not already on this listing must be a file this
+  // person uploaded to our own storage. Anything that is not an address (a photo written into the
+  // listing itself, as very old app builds did) may only stay, never be added.
+  const had = new Set(before ? allMediaUrls(before.imageUrlsJson).concat(allMediaUrls(before.variantsJson), before.videoUrl ? [before.videoUrl] : []) : []);
+  const photos = allMediaUrls(value.imageUrlsJson).concat(allMediaUrls(value.variantsJson));
+  if (photos.length > 40) return err('too many photos');
+  const mine = (url, folder) => !!storage && url.startsWith(`${storage.publicUrl}/${folder}/${uid}/`);
+  for (const u of photos) if (!had.has(u) && !mine(u, 'images')) return err('a photo must be one you uploaded to Salog');
+  if (value.videoUrl && !had.has(value.videoUrl) && !mine(value.videoUrl, 'videos')) return err('the video must be one you uploaded to Salog');
+  const leftover = (s) => s.replace(MEDIA_URL_RE, '').replace(/[\s"[\],|\\/]/g, '');
+  if (leftover(unescapeJsonSlashes(value.imageUrlsJson)) && !(before && value.imageUrlsJson === before.imageUrlsJson)) return err('imageUrlsJson must hold photo addresses only');
+  return { value };
+}
+// Who the listing is written as, if `uid` may write it: { sellerId, sellerName, sellerAvatar,
+// pageName } or { status, message }. The same tests firestore.rules makes.
+async function listingWriter(uid, pageId) {
+  const no = (status, message) => ({ status, message });
+  const meSnap = await db.doc(`users/${uid}`).get();
+  const me = meSnap.exists ? meSnap.data() : {};
+  if (me.banned === true || me.sellingDisabled === true) return no(403, 'Selling is switched off for this account.');
+  const nameOf = (u) => clip(u.displayName || u.fullName || u.username || '', 80);
+  const pictureOf = (u) => String(u.profilePicUrl || u.avatarUrl || '').slice(0, 600);
+  if (!pageId) return { sellerId: uid, sellerName: nameOf(me), sellerAvatar: pictureOf(me), pageName: '' };
+  const [pg, team] = await Promise.all([db.doc(`pages/${pageId}`).get(), pageTeamRef(pageId).get()]);
+  if (!pg.exists) return no(404, 'This Page no longer exists.');
+  const page = pg.data(), role = pageRole(page, team.exists ? team.data() : {}, uid);
+  if (role !== 'OWNER' && role !== 'ADMIN') return no(403, 'Only the owner and the admins of this Page can list for it.');
+  if (page.ownerBanned === true) return no(403, 'This Page cannot sell right now.');
+  const ownerSnap = role === 'OWNER' ? meSnap : await db.doc(`users/${page.ownerId}`).get();
+  const owner = ownerSnap.exists ? ownerSnap.data() : {};
+  if (owner.banned === true || owner.sellingDisabled === true) return no(403, 'This Page cannot sell right now.');
+  return { sellerId: page.ownerId, sellerName: nameOf(owner), sellerAvatar: pictureOf(owner), pageName: clip(page.name || '', 100) };
+}
+// Create or change one listing. body: the listing's fields, with its id (prod_<ms>[_<8 random>])
+// and, for a new listing of a Page, pageId. Answers { ok, id, createdAt }.
+app.post('/api/products/save', strictLimit, blockDuringMaintenance, auth, async (req, res) => {
+  const b = req.body && typeof req.body === 'object' ? req.body : {};
+  const id = String(b.id || '');
+  if (!LISTING_ID_RE.test(id)) return fail(res, 400, 'bad listing id');
+  try {
+    const ref = db.doc(`products/${id}`);
+    const beforeSnap = await ref.get();
+    const before = beforeSnap.exists ? beforeSnap.data() : null;
+    const askedPage = b.pageId == null ? '' : String(b.pageId);
+    const pageId = before ? (before.isPageShop && before.pageId ? String(before.pageId) : '') : askedPage;
+    if (before && askedPage !== String(before.pageId || '')) return fail(res, 400, 'A listing cannot move to another shop.');
+    if (pageId && !okId(pageId)) return fail(res, 400, 'bad page id');
+    if (!before) {
+      const hc = await db.doc('app_settings/home_config').get();
+      if (hc.exists && hc.data().products_creation_paused === true) return fail(res, 403, 'New listings are paused right now. Please try again later.');
+    }
+    const who = await listingWriter(req.uid, pageId);
+    if (who.status) return fail(res, who.status, who.message);
+    // A person's own listing: theirs only. A Page's: whoever may manage the Page (checked above) - and
+    // its seller never changes, also when the Page has changed hands since (as firestore.rules has it:
+    // the listing keeps the owner it was made under).
+    if (before && !pageId && before.sellerId !== req.uid) return fail(res, 403, 'This listing is not yours to change.');
+    const v = listingFromBody(b, before, req.uid, r2Config());
+    if (v.error) return fail(res, 400, v.error);
+    const t = nowMs();
+    const keepSeller = before && pageId && before.sellerId !== who.sellerId;
+    const doc = Object.assign(v.value, { pricePi: v.value.priceNgn, deliveryFeePi: v.value.deliveryFeeNgn,
+      sellerId: keepSeller ? before.sellerId : who.sellerId, sellerName: keepSeller ? clip(before.sellerName, 80) : who.sellerName, sellerAvatar: keepSeller ? String(before.sellerAvatar || '').slice(0, 600) : who.sellerAvatar,
+      isPageShop: !!pageId, pageId, pageName: who.pageName, updatedAt: t, updatedBy: req.uid });
+    if (before) {
+      await ref.set(doc, { merge: true });
+      return res.json({ ok: true, id, createdAt: before.createdAt || 0 });
+    }
+    // new: the time it was made is the server's; at most LISTINGS_PER_DAY a day for one writer
+    const countRef = db.doc(`listing_counts/${req.uid}_${dayKey(t)}`);
+    const made = await db.runTransaction(async (tx) => {
+      const [c, again] = await Promise.all([tx.get(countRef), tx.get(ref)]);
+      if (again.exists) return 'exists';
+      const n = c.exists ? Number(c.data().n) || 0 : 0;
+      if (n >= LISTINGS_PER_DAY) return 'limit';
+      tx.set(ref, Object.assign({ id, createdAt: t, rating: 0, reviewsCount: 0, soldCount: 0, activeOrderCount: 0 }, doc));
+      tx.set(countRef, { uid: req.uid, day: dayKey(t), n: n + 1 }, { merge: true });
+      return 'made';
+    });
+    if (made === 'exists') return fail(res, 409, 'A listing with this id already exists.');
+    if (made === 'limit') return fail(res, 429, `You can add at most ${LISTINGS_PER_DAY} new listings a day.`);
+    res.json({ ok: true, id, createdAt: t });
+  } catch (e) { console.error('products save', e.message); fail(res, 500, 'failed'); }
+});
+
+// ---------------------------------------------------------------
 // CUSTOMER SUPPORT: a person writes to Salog; Salog support answers from the admin page. All access goes through the server.
 // support_tickets/{id} + support_tickets/{id}/messages/{id}
 // ---------------------------------------------------------------

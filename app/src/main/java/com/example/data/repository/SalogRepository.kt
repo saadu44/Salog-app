@@ -1983,6 +1983,24 @@ try {
             if (blocked.isEmpty()) products else products.filter { it.sellerId !in blocked }
         }
 
+    /**
+     * Saves a listing through the server (POST /api/products/save), which checks every field and
+     * sets what the phone must not: the time it was made, the seller, their name and picture.
+     * Answers the server's result - including a refusal, which is final: the listing is not then
+     * written some other way. Answers null only when the server could not be asked at all (no
+     * connection, a server error, a server without this route yet): the caller then writes the
+     * listing directly, as before, which firestore.rules still allows until every phone is on a
+     * build with this (Phase C in design/marketplace-catalog.md).
+     */
+    private suspend fun saveListing(product: Product): Result<Unit>? {
+        val body = JSONObject()
+        for ((k, v) in product.toFirestoreMap()) if (v != null) body.put(k, v)
+        val r = try { callRenderBackend("/api/products/save", method = "POST", bodyJson = body) } catch (e: CancellationException) { throw e } catch (_: Throwable) { return null }
+        if (r.isSuccess) return Result.success(Unit)
+        val e = r.exceptionOrNull()
+        return if (e is BackendHttpException && e.status in 400..499 && e.status != 404) Result.failure(e) else null
+    }
+
     suspend fun addProduct(product: Product): Boolean {
         val currentUserId = getCurrentUserId()
         if (currentUserId.isBlank() || currentUserId.lowercase() in OwnershipUtils.INSECURE_PLACEHOLDER_IDS) {
@@ -2018,7 +2036,7 @@ try {
         // rules bug (see noPageId() in firestore.rules) look like a flaky network for a long time.
         val syncResult = try {
             // A Page's listing: owner-or-admin was established just above (roleAndOwner). A personal one: false.
-            firestoreSyncHelper.syncProductToFirestore(productToSave, currentUserId, callerRunsPage = !pageId.isNullOrBlank())
+            saveListing(productToSave) ?: firestoreSyncHelper.syncProductToFirestore(productToSave, currentUserId, callerRunsPage = !pageId.isNullOrBlank())
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -2116,7 +2134,7 @@ try {
         val syncResult = try {
             // (an admin of the Page was allowed just above, and then refused inside this call - it compared
             // the caller with sellerId alone, which on a Page's listing is the owner. See ListingRules.mayWrite.)
-            firestoreSyncHelper.syncProductToFirestore(safeProduct, currentUserId, callerRunsPage = runsPage)
+            saveListing(safeProduct) ?: firestoreSyncHelper.syncProductToFirestore(safeProduct, currentUserId, callerRunsPage = runsPage)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

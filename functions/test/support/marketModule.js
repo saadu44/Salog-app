@@ -18,7 +18,7 @@ const { makeCatalog, keepFilled } = require('../../catalog');
 const WAIT_IN_SERVER = 'const MARKET_WAIT_MS = 8000;';
 function extractMarketSource() {
   const s = readIndexSource();
-  const block = extractBetween(s, '// MARKETPLACE CATALOG: one index of listings', '\n// ---------------------------------------------------------------\n// CUSTOMER SUPPORT', INDEX_JS_PATH);
+  const block = extractBetween(s, '// MARKETPLACE CATALOG: one index of listings', '\n// ---------------------------------------------------------------\n// LISTING WRITES', INDEX_JS_PATH);
   if (!block.includes(WAIT_IN_SERVER)) throw new Error('marketModule: ' + WAIT_IN_SERVER + ' is no longer in index.js - update this module');
   return [
     extractLine(s, 'const nowMs = () => Date.now();', INDEX_JS_PATH),
