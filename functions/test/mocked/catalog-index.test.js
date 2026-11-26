@@ -63,7 +63,7 @@ describe('Catalog index: words and ids', () => {
 describe('Catalog index: what is kept of a listing', () => {
   it('KEEP-1: a listing is kept as its summary - the grid\'s fields, tidied; the description is not sent to phones', () => {
     const c = catalogOf([listing({ id: 'p1', title: '  Blue kettle  ', description: 'Boils fast', stock: '4', priceNgn: '5000', rating: 9, soldCount: -2, photo: 'https://x/1.jpg', videoUrl: 'https://x/v.mp4', pageId: 'pg1', isPageShop: true })]);
-    assert.deepStrictEqual(c.get('p1'), { id: 'p1', title: 'Blue kettle', category: 'Home', priceNgn: 5000, stock: 4, isActive: true, sellerId: 'ada', sellerName: 'Ada Stores',
+    assert.deepStrictEqual(c.get('p1'), { reviewState: 'approved', deliversEverywhere: true, deliversTo: [], id: 'p1', title: 'Blue kettle', category: 'Home', priceNgn: 5000, stock: 4, isActive: true, sellerId: 'ada', sellerName: 'Ada Stores',
       isPageShop: true, pageId: 'pg1', rating: 5, reviewsCount: 0, soldCount: 0, createdAt: NOW - DAY, thumb: 'https://x/1.jpg', shipViaGigLogistics: false, deliveryFeeNgn: 0, hasVideo: true });
     assert.strictEqual(c.size, 1);
   });
@@ -991,5 +991,83 @@ describe('Catalog index: kept filled, with who-may-sell kept current', () => {
     assert.deepStrictEqual([fs.attached, c.size, fs.lookups.length, fs.timers.length], [before, 0, 0, 0]);
     feed.start();
     assert.strictEqual(fs.attached, before, 'and it does not start again');
+  });
+});
+
+// Added with the marketplace's sorting, filters, reviews of new sellers' listings and the trusted-seller mark.
+describe('Catalog index: sorting, filters, reviews, trusted sellers', () => {
+  const shop = () => catalogOf([
+    listing({ id: 'cheap', priceNgn: 1000, createdAt: NOW - 5 * DAY, sellerId: 'a', rating: 3, reviewsCount: 2 }),
+    listing({ id: 'mid', priceNgn: 5000, createdAt: NOW - 1 * DAY, sellerId: 'b', rating: 5, reviewsCount: 9 }),
+    listing({ id: 'dear', priceNgn: 90000, createdAt: NOW - 3 * DAY, sellerId: 'c', rating: 4, reviewsCount: 1 }),
+    listing({ id: 'gone', priceNgn: 10, createdAt: NOW, sellerId: 'd', stock: 0 }),
+  ]);
+  const order = (c, sort, more) => idsOf(c.browse(Object.assign({ now: NOW, sort }, more)));
+
+  it('SORT-1: newest, price low to high, high to low, best rated - and whatever is sold out comes last in each', () => {
+    const c = shop();
+    assert.deepStrictEqual(order(c, 'newest'), ['mid', 'dear', 'cheap', 'gone']);
+    assert.deepStrictEqual(order(c, 'price_asc'), ['cheap', 'mid', 'dear', 'gone']);
+    assert.deepStrictEqual(order(c, 'price_desc'), ['dear', 'mid', 'cheap', 'gone']);
+    assert.deepStrictEqual(order(c, 'rating'), ['mid', 'dear', 'cheap', 'gone']);
+    assert.deepStrictEqual(idsOf(c.search({ q: 'kettle', now: NOW, sort: 'price_asc' })), ['cheap', 'mid', 'dear', 'gone']);
+    assert.strictEqual(order(c, 'nonsense').length, 4, 'an order that is not one of these is the marketplace\'s own');
+  });
+  it('SORT-2: every page of a sorted list, in pages; a cursor of one order is refused in another', () => {
+    const list = []; for (let i = 0; i < 75; i++) list.push(listing({ id: 'p' + String(i).padStart(3, '0'), priceNgn: 100 + (i * 37) % 75, sellerId: 's' + i }));
+    const c = catalogOf(list);
+    const all = walk((cursor) => c.browse({ now: NOW, sort: 'price_asc', cursor }));
+    const prices = all.ids.map((id) => c.get(id).priceNgn);
+    assert.deepStrictEqual(prices, prices.slice().sort((x, y) => x - y));
+    assert.strictEqual(all.ids.length, 75);
+    const next = c.browse({ now: NOW, sort: 'price_asc' }).next;
+    assert.deepStrictEqual(c.browse({ now: NOW, sort: 'newest', cursor: next }), { error: 'bad cursor' });
+  });
+  it('FILTER-PRICE-1: a price range, either end alone or both; nonsense in it is no filter; a cursor of one range is refused in another', () => {
+    const c = shop();
+    assert.deepStrictEqual(order(c, 'price_asc', { filter: { priceMin: 1000, priceMax: 5000 } }), ['cheap', 'mid']);
+    assert.deepStrictEqual(order(c, 'price_asc', { filter: { priceMin: 5000 } }), ['mid', 'dear']);
+    assert.deepStrictEqual(order(c, 'price_asc', { filter: { priceMax: 1000 } }), ['cheap', 'gone']);
+    assert.strictEqual(order(c, 'price_asc', { filter: { priceMin: 'x', priceMax: -5 } }).length, 4);
+    const list = []; for (let i = 0; i < 40; i++) list.push(listing({ id: 'q' + i, sellerId: 's' + i, priceNgn: 1000 + i }));
+    const c2 = catalogOf(list), next = c2.browse({ now: NOW, filter: { priceMax: 2000 }, limit: 10 }).next;
+    assert.deepStrictEqual(c2.browse({ now: NOW, filter: { priceMax: 3000 }, cursor: next }), { error: 'bad cursor' });
+  });
+  it('FILTER-STATE-1: "delivered to my state": a listing with one fee for everywhere, or a fee for "*", or a fee for that state', () => {
+    const c = catalogOf([
+      listing({ id: 'everywhere', sellerId: 'a' }),
+      listing({ id: 'star', sellerId: 'b', deliveryZonesJson: '{"Lagos":2000,"*":5000}' }),
+      listing({ id: 'kano-only', sellerId: 'c', deliveryZonesJson: '{"Kano":1500}' }),
+      listing({ id: 'lagos-only', sellerId: 'd', deliveryZonesJson: '{"Lagos":1500,"Ogun":2000}' }),
+      listing({ id: 'broken', sellerId: 'e', deliveryZonesJson: '{not json' }),
+    ]);
+    assert.deepStrictEqual(idsOf(c.browse({ now: NOW, filter: { state: 'KANO' } })).sort(), ['broken', 'everywhere', 'kano-only', 'star']);
+    assert.deepStrictEqual(idsOf(c.browse({ now: NOW, filter: { state: 'lagos' } })).sort(), ['broken', 'everywhere', 'lagos-only', 'star']);
+    assert.strictEqual(idsOf(c.browse({ now: NOW })).length, 5);
+  });
+  it('REVIEW-1: a listing waiting for the admin, or turned down, is in no list - only in its own shop\'s view', () => {
+    const c = catalogOf([listing({ id: 'ok' }), listing({ id: 'waiting', reviewState: 'pending' }), listing({ id: 'no', reviewState: 'rejected' }), listing({ id: 'odd', reviewState: 'whatever' })]);
+    assert.deepStrictEqual(idsOf(c.browse({ now: NOW })).sort(), ['odd', 'ok'], 'an unknown state is taken as approved (listings from before reviews)');
+    assert.deepStrictEqual(idsOf(c.search({ q: 'kettle', now: NOW })).sort(), ['odd', 'ok']);
+    assert.deepStrictEqual(idsOf(c.shop({ sellerId: 'ada' })).sort(), ['odd', 'ok']);
+    assert.deepStrictEqual(idsOf(c.mine({ sellerId: 'ada' })).sort(), ['no', 'odd', 'ok', 'waiting']);
+    assert.deepStrictEqual(c.mine({ sellerId: 'ada' }).items.find((x) => x.id === 'waiting').reviewState, 'pending');
+  });
+  it('TRUST-1: a seller is marked trusted once their listings have sold 10 times between them and buyers rate them 4.5 or better (or have not rated them); it follows every change', () => {
+    const c = catalogOf([listing({ id: 'a1', sellerId: 'a', soldCount: 6, rating: 5, reviewsCount: 4 }), listing({ id: 'a2', sellerId: 'a', soldCount: 3 }),
+      listing({ id: 'b1', sellerId: 'b', soldCount: 30, rating: 3, reviewsCount: 10 }), listing({ id: 'c1', sellerId: 'c', soldCount: 12 })]);
+    const marks = () => Object.fromEntries(c.browse({ now: NOW }).items.map((x) => [x.id, x.sellerTrusted]));
+    assert.deepStrictEqual(marks(), { a1: false, a2: false, b1: false, c1: true });
+    c.upsert('a3', listing({ sellerId: 'a', soldCount: 1 }));
+    assert.deepStrictEqual([marks().a1, marks().a3], [true, true], '10 sold now');
+    c.remove('a3');
+    assert.strictEqual(marks().a1, false);
+    assert.strictEqual(c.get('a1').sellerTrusted, undefined, 'the stored summary is not changed by it');
+    assert.strictEqual(c.shop({ sellerId: 'c' }).items[0].sellerTrusted, true);
+    assert.strictEqual(c.similar('a1')[0].sellerTrusted !== undefined, true);
+  });
+  it('THUMB-1: a listing\'s small photo (thumbUrl) is used before its full one - if it is a short web address', () => {
+    const c = catalogOf([listing({ id: 'p1', photo: 'https://x/big.jpg', thumbUrl: 'https://x/small.jpg' }), listing({ id: 'p2', photo: 'https://x/big.jpg', thumbUrl: 'data:x' }), listing({ id: 'p3', photo: 'https://x/big.jpg' })]);
+    assert.deepStrictEqual(['p1', 'p2', 'p3'].map((id) => c.get(id).thumb), ['https://x/small.jpg', 'https://x/big.jpg', 'https://x/big.jpg']);
   });
 });

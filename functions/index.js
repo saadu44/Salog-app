@@ -3717,6 +3717,8 @@ async function withoutBlocked(uid, items) {
 }
 const marketCursor = (v) => (typeof v === 'string' ? v : '');
 const marketShop = (v) => (v === 'personal' || v === 'pages' ? v : '');
+// The filters a marketplace list can be narrowed by (functions/catalog.js filterOf reads them).
+const marketFilter = (b) => ({ category: clip(b.category, 60), shop: marketShop(b.shop), priceMin: b.priceMin, priceMax: b.priceMax, state: clip(b.state, 40) });
 function marketPage(res, r, extra) {
   if (r.error === 'bad cursor') return fail(res, 400, 'This list has changed. Please start again from the top.');
   if (r.error) return fail(res, 400, r.error);
@@ -3724,7 +3726,8 @@ function marketPage(res, r, extra) {
 }
 // The marketplace's own order for the person asking. POST, because the cursor carries what the order
 // was built from and can be longer than an address should be.
-//   body: { cursor?, category?, shop?: 'personal' | 'pages', seed?, limit? (at most 30) }
+//   body: { cursor?, category?, shop?: 'personal' | 'pages', priceMin?, priceMax?, state? (delivered there),
+//           sort?: 'best' | 'newest' | 'price_asc' | 'price_desc' | 'rating', seed?, limit? (at most 30) }
 app.post('/api/market/browse', feedLimit, auth, async (req, res) => {
   try {
     if (!(await marketReady(res))) return;
@@ -3732,19 +3735,19 @@ app.post('/api/market/browse', feedLimit, auth, async (req, res) => {
     // what the person looks at counts on the first page only: later pages carry it in their cursor
     const [blocked, prof] = await Promise.all([myBlockList(req.uid), cursor ? null : loadProfile(req.uid)]);
     const r = marketIndex.browse({ now: nowMs(), seed: clip(b.seed, 40), interests: prof ? { cats: prof.productCats, sellers: prof.authors } : undefined,
-      filter: { category: clip(b.category, 60), shop: marketShop(b.shop) }, blocked, viewer: req.uid, cursor, limit: b.limit });
+      filter: marketFilter(b), sort: clip(b.sort, 20), blocked, viewer: req.uid, cursor, limit: b.limit });
     if (!r.error) r.items = await withoutBlocked(req.uid, r.items);
     countMetric({ marketBrowse: 1 });
     marketPage(res, r);
   } catch (e) { console.error('market browse', e.message); fail(res, 500, 'failed'); }
 });
-//   body: { q, cursor?, category?, shop?, limit? }
+//   body: { q, cursor?, the same filters and sort as browse, limit? }
 app.post('/api/market/search', feedLimit, auth, async (req, res) => {
   try {
     if (!(await marketReady(res))) return;
     const b = req.body || {};
     const blocked = await myBlockList(req.uid);
-    const r = marketIndex.search({ q: clip(b.q, 120), now: nowMs(), filter: { category: clip(b.category, 60), shop: marketShop(b.shop) }, blocked, cursor: marketCursor(b.cursor), limit: b.limit });
+    const r = marketIndex.search({ q: clip(b.q, 120), now: nowMs(), filter: marketFilter(b), sort: clip(b.sort, 20), blocked, cursor: marketCursor(b.cursor), limit: b.limit });
     if (!r.error) r.items = await withoutBlocked(req.uid, r.items);
     countMetric({ marketSearch: 1 });
     marketPage(res, r, r.error ? undefined : { words: r.words });
@@ -3807,6 +3810,13 @@ app.get('/api/market/mine', feedLimit, auth, async (req, res) => {
 // ---------------------------------------------------------------
 const LISTING_ID_RE = /^prod_\d{13}(_[a-z0-9]{8})?$/;
 const LISTINGS_PER_DAY = 50;
+// The categories a listing can be in - the app offers exactly these (com.example.util.MarketCategories).
+// A listing saved before this list existed keeps its own until its category is changed.
+const MARKET_CATEGORIES = ['Electronics', 'Tech Gadgets', 'Phones & Tablets', 'Fashion & Apparel', 'Beauty & Health', 'Home & Living', 'Food & Groceries',
+  'Handmade & Crafts', 'Audio & Sound', 'Gaming', 'Books & Stationery', 'Baby & Kids', 'Sports & Outdoors', 'Vehicles & Parts', 'Digital Goods', 'Other'];
+// A new seller's first listings wait for the admin before anyone sees them: until a seller has this
+// many approved listings, each new one is 'pending'.
+const LISTINGS_REVIEWED_FIRST = 3;
 // A listing as the phone sends it -> { value } with the fields it may set, or { error }. `before`:
 // the listing as it is stored (null for a new one). `uid`: who is writing. `storage`: r2Config().
 function listingFromBody(b, before, uid, storage) {
@@ -3835,7 +3845,7 @@ function listingFromBody(b, before, uid, storage) {
     shipViaGigLogistics: bool('shipViaGigLogistics', false), weightKg: numIn('weightKg', 0.01, 1000),
     giglBoxDescription: b.giglBoxDescription == null ? { v: null } : str('giglBoxDescription', 120),
     giglBoxLengthCm: numIn('giglBoxLengthCm', 0.1, 1000, { nullable: true }), giglBoxHeightCm: numIn('giglBoxHeightCm', 0.1, 1000, { nullable: true }), giglBoxWidthCm: numIn('giglBoxWidthCm', 0.1, 1000, { nullable: true }),
-    videoUrl: str('videoUrl', 600),
+    videoUrl: str('videoUrl', 600), thumbUrl: str('thumbUrl', 600),
   };
   const value = {};
   for (const k of Object.keys(f)) { if (f[k].bad) return err(f[k].bad); value[k] = f[k].v; }
@@ -3861,6 +3871,11 @@ function listingFromBody(b, before, uid, storage) {
   const mine = (url, folder) => !!storage && url.startsWith(`${storage.publicUrl}/${folder}/${uid}/`);
   for (const u of photos) if (!had.has(u) && !mine(u, 'images')) return err('a photo must be one you uploaded to Salog');
   if (value.videoUrl && !had.has(value.videoUrl) && !mine(value.videoUrl, 'videos')) return err('the video must be one you uploaded to Salog');
+  if (value.thumbUrl && !(before && before.thumbUrl === value.thumbUrl) && !mine(value.thumbUrl, 'images')) return err('the small photo must be one you uploaded to Salog');
+  // the category: one of the list - or, on a listing saved before the list, the one it already has
+  const listed = MARKET_CATEGORIES.find((c) => c.toLowerCase() === value.category.toLowerCase());
+  if (listed) value.category = listed;
+  else if (!(before && before.category === value.category)) return err('category must be one of: ' + MARKET_CATEGORIES.join(', '));
   const leftover = (s) => s.replace(MEDIA_URL_RE, '').replace(/[\s"[\],|\\/]/g, '');
   if (leftover(unescapeJsonSlashes(value.imageUrlsJson)) && !(before && value.imageUrlsJson === before.imageUrlsJson)) return err('imageUrlsJson must hold photo addresses only');
   return { value };
@@ -3917,10 +3932,17 @@ app.post('/api/products/save', strictLimit, blockDuringMaintenance, auth, async 
       sellerId: keepSeller ? before.sellerId : who.sellerId, sellerName: keepSeller ? clip(before.sellerName, 80) : who.sellerName, sellerAvatar: keepSeller ? String(before.sellerAvatar || '').slice(0, 600) : who.sellerAvatar,
       isPageShop: !!pageId, pageId, pageName: who.pageName, updatedAt: t, updatedBy: req.uid });
     if (before) {
+      // a listing the admin turned down goes back to wait for the admin once it has been changed
+      if (before.reviewState === 'rejected') doc.reviewState = 'pending';
       await ref.set(doc, { merge: true });
-      return res.json({ ok: true, id, createdAt: before.createdAt || 0 });
+      tellWishlisters(id, before, Object.assign({}, before, doc));
+      return res.json({ ok: true, id, createdAt: before.createdAt || 0, reviewState: doc.reviewState || before.reviewState || 'approved' });
     }
-    // new: the time it was made is the server's; at most LISTINGS_PER_DAY a day for one writer
+    // new: a seller's first LISTINGS_REVIEWED_FIRST listings wait for the admin
+    const theirs = await db.collection('products').where('sellerId', '==', who.sellerId).select('reviewState').limit(LISTINGS_REVIEWED_FIRST * 4).get();
+    const approved = theirs.docs.filter((d) => { const s = d.data().reviewState; return s !== 'pending' && s !== 'rejected'; }).length;
+    doc.reviewState = approved >= LISTINGS_REVIEWED_FIRST ? 'approved' : 'pending';
+    // the time it was made is the server's; at most LISTINGS_PER_DAY a day for one writer
     const countRef = db.doc(`listing_counts/${req.uid}_${dayKey(t)}`);
     const made = await db.runTransaction(async (tx) => {
       const [c, again] = await Promise.all([tx.get(countRef), tx.get(ref)]);
@@ -3933,9 +3955,96 @@ app.post('/api/products/save', strictLimit, blockDuringMaintenance, auth, async 
     });
     if (made === 'exists') return fail(res, 409, 'A listing with this id already exists.');
     if (made === 'limit') return fail(res, 429, `You can add at most ${LISTINGS_PER_DAY} new listings a day.`);
-    res.json({ ok: true, id, createdAt: t });
+    res.json({ ok: true, id, createdAt: t, reviewState: doc.reviewState });
   } catch (e) { console.error('products save', e.message); fail(res, 500, 'failed'); }
 });
+
+// Delete one listing - by the person who may change it (as for saving), never while buyers have paid
+// for it and not received it. Its reviews go with it, the wish-lists that hold it, and the photos
+// and video it carries in our storage (each a file its seller uploaded; one that cannot be removed
+// is left, and noted in the log).
+app.post('/api/products/:id/delete', strictLimit, auth, async (req, res) => {
+  const id = req.params.id;
+  if (!LISTING_ID_RE.test(id) && !okId(id)) return fail(res, 400, 'bad listing id');
+  try {
+    const ref = db.doc(`products/${id}`), snap = await ref.get();
+    if (!snap.exists) return res.json({ ok: true, gone: true });
+    const p = snap.data(), pageId = p.isPageShop && p.pageId ? String(p.pageId) : '';
+    if (pageId) {
+      const [pg, team] = await Promise.all([db.doc(`pages/${pageId}`).get(), pageTeamRef(pageId).get()]);
+      const role = pg.exists ? pageRole(pg.data(), team.exists ? team.data() : {}, req.uid) : '';
+      if (role !== 'OWNER' && role !== 'ADMIN') return fail(res, 403, 'Only the owner and the admins of this Page can delete its listings.');
+    } else if (p.sellerId !== req.uid) return fail(res, 403, 'This listing is not yours to delete.');
+    if ((Number(p.activeOrderCount) || 0) > 0) return fail(res, 400, 'Buyers have paid for this and not received it yet. It can be deleted once those orders are finished.');
+    await db.recursiveDelete(ref);
+    const wl = await db.collection('wishlists').where('productId', '==', id).select().limit(500).get().catch(() => ({ docs: [] }));
+    if (wl.docs.length) { const batch = db.batch(); wl.docs.forEach((d) => batch.delete(d.ref)); await batch.commit().catch(() => {}); }
+    removeListingFiles(p);
+    res.json({ ok: true });
+  } catch (e) { console.error('products delete', e.message); fail(res, 500, 'failed'); }
+});
+// The listing's photos and video in our storage, removed in the background (never slows or fails the request).
+function removeListingFiles(p) {
+  const cfg = r2Config();
+  if (!cfg) return;
+  const urls = [...new Set(allMediaUrls(p.imageUrlsJson).concat(allMediaUrls(p.variantsJson), p.videoUrl ? [p.videoUrl] : [], p.thumbUrl ? [p.thumbUrl] : []))];
+  for (const u of urls) {
+    if (!u.startsWith(cfg.publicUrl + '/')) continue;
+    const k = u.split('?')[0].slice(cfg.publicUrl.length + 1);
+    if (!/^(videos\/[A-Za-z0-9]{1,128}\/\d{6}\/[a-f0-9]{32}\.(mp4|mov|webm|3gp)|images\/[A-Za-z0-9]{1,128}\/\d{6}\/[a-f0-9]{32}\.jpg)$/.test(k)) continue;
+    fetch(presign(cfg, { method: 'DELETE', key: k, expires: 60 }), { method: 'DELETE' })
+      .then((r) => { if (!r.ok && r.status !== 404) console.warn('listing file not removed', k, r.status); })
+      .catch((e) => console.warn('listing file not removed', k, e.message));
+  }
+}
+
+// ---------------------------------------------------------------
+// WISH-LISTS: a person keeps listings they want; they are told when one gets cheaper or is back in
+// stock. wishlists/{productId}_{uid} - written by this server only (firestore.rules lets no phone
+// near it), so it can be looked up by listing without a collection-group index.
+// ---------------------------------------------------------------
+const WISHLIST_MOST = 300;
+// body: { productId, on: true | false }. Answers { ok, on }.
+app.post('/api/wishlist', feedLimit, auth, async (req, res) => {
+  const productId = String((req.body && req.body.productId) || '');
+  if (!okId(productId)) return fail(res, 400, 'bad listing id');
+  const on = !(req.body && req.body.on === false);
+  try {
+    const ref = db.doc(`wishlists/${productId}_${req.uid}`);
+    if (!on) { await ref.delete(); return res.json({ ok: true, on: false }); }
+    const [p, mineNow] = await Promise.all([db.doc(`products/${productId}`).get(), db.collection('wishlists').where('uid', '==', req.uid).select().limit(WISHLIST_MOST).get()]);
+    if (!p.exists) return fail(res, 404, 'This listing is no longer there.');
+    if (mineNow.size >= WISHLIST_MOST && !mineNow.docs.some((d) => d.id === ref.id)) return fail(res, 400, `You can keep at most ${WISHLIST_MOST} listings.`);
+    const d = p.data();
+    await ref.set({ uid: req.uid, productId, at: nowMs(), priceAtSave: Number(d.priceNgn) || 0 }, { merge: true });
+    res.json({ ok: true, on: true });
+  } catch (e) { console.error('wishlist', e.message); fail(res, 500, 'failed'); }
+});
+// The ids of the listings I keep, newest first.
+app.get('/api/wishlist', feedLimit, auth, async (req, res) => {
+  try {
+    const s = await db.collection('wishlists').where('uid', '==', req.uid).limit(WISHLIST_MOST).get();
+    const items = s.docs.map((d) => d.data()).sort((a, b) => (b.at || 0) - (a.at || 0)).map((w) => w.productId);
+    res.json({ items });
+  } catch (e) { console.error('wishlist list', e.message); fail(res, 500, 'failed'); }
+});
+// A listing was changed: tell the people who keep it if it got cheaper, or came back in stock.
+// In the background; never slows or fails the save.
+function tellWishlisters(productId, before, after) {
+  const cheaper = Number(after.priceNgn) > 0 && Number(after.priceNgn) < Number(before.priceNgn);
+  const back = !(Number(before.stock) > 0) && Number(after.stock) > 0;
+  if ((!cheaper && !back) || after.isActive === false) return;
+  const title = clip(after.title, 60);
+  db.collection('wishlists').where('productId', '==', productId).limit(500).get().then((s) => {
+    for (const d of s.docs) {
+      const w = d.data();
+      if (!okId(w.uid) || w.uid === after.sellerId) continue;
+      notifyUser(w.uid, cheaper
+        ? { title: 'Price dropped', body: `${title} is now ₦${Number(after.priceNgn).toLocaleString('en-NG')}`, extra: { type: 'social', kind: 'WISHLIST', productId } }
+        : { title: 'Back in stock', body: `${title} is available again`, extra: { type: 'social', kind: 'WISHLIST', productId } }).catch(() => {});
+    }
+  }).catch((e) => console.warn('wishlist notify', e.message));
+}
 
 // ---------------------------------------------------------------
 // CUSTOMER SUPPORT: a person writes to Salog; Salog support answers from the admin page. All access goes through the server.
@@ -8867,6 +8976,33 @@ app.post('/api/admin/pages/:id/delete', adminLimit, adminAuth, adminAudit, async
     await db.recursiveDelete(ref);
     res.json({ ok: true });
   } catch (e) { console.error('delete page', e.message); fail(res, 500, 'delete failed'); }
+});
+
+// Listings waiting for the admin (a new seller's first ones - see LISTINGS_REVIEWED_FIRST), oldest first.
+app.get('/api/admin/products/pending', adminReadLimit, adminAuth, async (req, res) => {
+  try {
+    const s = await db.collection('products').where('reviewState', '==', 'pending').limit(100).get();
+    const items = s.docs.map((d) => { const p = d.data(); return { id: d.id, title: clip(p.title, 100), sellerId: p.sellerId || '', sellerName: clip(p.sellerName, 80), pageName: clip(p.pageName, 80),
+      priceNgn: Number(p.priceNgn) || 0, category: clip(p.category, 60), description: clip(p.description, 600), createdAt: p.createdAt || 0, image: productThumb(p) }; })
+      .sort((a, b) => a.createdAt - b.createdAt);
+    res.json({ items });
+  } catch (e) { console.error('admin pending products', e.message); fail(res, 500, 'failed'); }
+});
+// body: { approve: true | false, note? }. The seller is told either way.
+app.post('/api/admin/products/:id/review', adminLimit, adminAuth, adminAudit, async (req, res) => {
+  if (!okId(req.params.id)) return fail(res, 400, 'bad id');
+  const approve = req.body && req.body.approve === true, note = clip(req.body && req.body.note, 300);
+  if (!approve && note.length < 3) return fail(res, 400, 'Say why it is turned down - the seller is told.');
+  try {
+    const ref = db.doc(`products/${req.params.id}`), s = await ref.get();
+    if (!s.exists) return fail(res, 404, 'listing not found');
+    await ref.set({ reviewState: approve ? 'approved' : 'rejected', reviewNote: approve ? '' : note, reviewedAt: nowMs(), reviewedBy: req.uid }, { merge: true });
+    const p = s.data();
+    if (okId(p.sellerId)) notifyUser(p.sellerId, approve
+      ? { title: 'Your listing is live', body: `${clip(p.title, 60)} can now be seen in the marketplace.`, extra: { type: 'social', kind: 'LISTING_REVIEW', productId: req.params.id } }
+      : { title: 'Your listing was not approved', body: `${clip(p.title, 60)}: ${note}`, extra: { type: 'social', kind: 'LISTING_REVIEW', productId: req.params.id } }).catch(() => {});
+    res.json({ ok: true });
+  } catch (e) { console.error('admin review product', e.message); fail(res, 500, 'failed'); }
 });
 
 // How the marketplace index is doing (see MARKETPLACE CATALOG): whether it can answer and why not,

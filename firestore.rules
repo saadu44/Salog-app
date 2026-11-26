@@ -525,9 +525,10 @@ service cloud.firestore {
       // than == 0 on purpose: an order from before this counter existed contributed nothing coming
       // IN, so it can only ever push this negative on its way OUT, never positive - a negative
       // value must still mean "safe to delete", not accidentally block one forever.
-      allow delete: if isSignedIn()
-        && (resource.data.sellerId == request.auth.uid || isPageOwnerOrAdmin(resource.data.get('pageId', '')))
-        && resource.data.get('activeOrderCount', 0) <= 0;
+      // Since 26 November 2026 deleting goes through the server too (POST /api/products/:id/delete):
+      // the same tests as here, and it also removes the listing's reviews, the wish-lists that hold it
+      // and its photos in our storage, which a phone's delete left behind.
+      allow delete: if false;
 
       // Reviews: anyone can read; written only by the server after a confirmed purchase
       match /reviews/{orderId} {

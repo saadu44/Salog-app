@@ -894,8 +894,29 @@ async function viewContent(){
               act(()=>call('/api/admin/pages/'+encodeURIComponent(p.id)+'/delete',{note:'admin clean-up'}),'Page deleted',viewContent);}},'Delete page')))):[empty('No pages yet')]));
     }else{
       await productsList(list,'','',[]);
+      list.prepend(await pendingListingsCard());
     }
   }catch(e){ list.replaceChildren(el('div',{class:'card'},el('b',null,'Could not load'),el('div',{class:'k'},e.message))); }
+}
+// A new seller's first listings wait here until the admin approves them; nobody else sees them before.
+// Turning one down needs a reason - the seller is told it.
+async function pendingListingsCard(){
+  let j; try{ j=await get('/api/admin/products/pending'); }catch(e){ return el('div',{class:'card'},el('div',{class:'k'},'Listings waiting for review: could not be loaded ('+e.message+').')); }
+  if(!j.items.length) return el('div',{class:'card'},el('h2',null,'Waiting for review'),el('div',{class:'k'},'Nothing is waiting. A new seller\'s first 3 listings appear here before anyone else sees them.'));
+  return el('div',{class:'card'},el('h2',null,'Waiting for review ('+j.items.length+')'),
+    ...j.items.map(p=>el('div',{class:'card',style:'margin-top:8px'},
+      el('div',{style:'display:flex;gap:10px;align-items:flex-start'},
+        p.image?el('img',{src:p.image,alt:'',style:'width:64px;height:64px;border-radius:8px;object-fit:cover;flex:none',onerror:function(){this.style.display='none';}}):'',
+        el('div',{style:'min-width:0;flex:1 1 0'},el('b',null,p.title||'(no title)'),
+          el('div',{class:'k'},'₦'+Number(p.priceNgn).toLocaleString()+' · '+(p.category||'')+' · '+(p.pageName||p.sellerName||short(p.sellerId))+' · '+ago(p.createdAt)),
+          p.description?el('div',{class:'k',style:'margin-top:4px;overflow-wrap:anywhere'},p.description):'')),
+      el('div',{class:'row'},
+        el('button',{class:'pri',onclick:()=>act(()=>call('/api/admin/products/'+encodeURIComponent(p.id)+'/review',{approve:true}),'Approved - it is live now',viewContent)},'Approve'),
+        el('button',{class:'bad',onclick:async()=>{
+          const a=await ask({title:'Turn this listing down?',text:'The seller is told, with your reason. They can change it and it comes back here.',field:{placeholder:'Reason (the seller sees this)',min:3},ok:'Turn down',danger:true});
+          if(!a)return;
+          act(()=>call('/api/admin/products/'+encodeURIComponent(p.id)+'/review',{approve:false,note:a.value}),'Turned down',viewContent);
+        }},'Turn down')))));
 }
 // Listings, the newest first, a page at a time. q narrows them to a title, a seller or a listing id;
 // after is the last listing already shown (the server's own cursor); shown are the cards already on screen.

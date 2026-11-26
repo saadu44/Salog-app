@@ -105,9 +105,10 @@ function pager(cursor, limit) {
     get held() { return best.length; },
     get offered() { return offered; },   // how long the whole list is, wherever the cursor stands
     // the page, and the cursor for the one after it ('' = this was the last)
-    page(extra) {
+    // show(item): what is handed out for each listing on the page (default: the item itself)
+    page(extra, show) {
       const rows = best.slice(0, n), last = rows[rows.length - 1];
-      return { items: rows.map((x) => x.item), next: best.length > n && last ? encodeCursor(Object.assign({ s: last.s, id: last.id }, extra)) : '' };
+      return { items: rows.map((x) => (show ? show(x.item) : x.item)), next: best.length > n && last ? encodeCursor(Object.assign({ s: last.s, id: last.id }, extra)) : '' };
     },
   };
 }
@@ -135,6 +136,20 @@ const weightsOk = (list, cap, most) => Array.isArray(list) && list.length <= mos
   && list.every((x) => Array.isArray(x) && x.length === 2 && typeof x[0] === 'string' && x[0] !== '' && x[0].length <= 40 && Number.isInteger(x[1]) && x[1] >= 1 && x[1] <= cap);
 const snapshotOk = (i) => !!i && typeof i === 'object' && weightsOk(i.c, CAT_CAP, CATS_MOST) && weightsOk(i.s, SHOP_CAP, SHOPS_MOST);
 
+// A listing's delivery zones ({"Kano":1500,"*":4000}; '' = one fee everywhere) -> where it goes.
+function zonesOf(raw) {
+  if (typeof raw !== 'string' || !raw.trim()) return { everywhere: true, states: [] };
+  let z; try { z = JSON.parse(raw); } catch (_) { return { everywhere: true, states: [] }; }
+  if (!z || typeof z !== 'object' || Array.isArray(z)) return { everywhere: true, states: [] };
+  const names = Object.keys(z).slice(0, 60);
+  return { everywhere: names.includes('*') || !names.length, states: names.filter((k) => k !== '*').map((k) => key(k)) };
+}
+// A seller is shown as trusted once their listings have sold TRUSTED_SOLD_MOST times between them
+// and, where buyers have rated them, at TRUSTED_RATING or better on average.
+const TRUSTED_SOLD_MOST = 10, TRUSTED_RATING = 4.5;
+// The orders a list can be put in besides the marketplace's own ('best').
+const SORTS = ['best', 'newest', 'price_asc', 'price_desc', 'rating'];
+
 // ---- the index ---------------------------------------------------------------------------------
 // thumbOf(listing document) -> the address of its first photo ('' if none). Given from outside,
 // because how photos are stored on a listing is index.js's business.
@@ -151,8 +166,16 @@ function makeCatalog({ thumbOf = () => '' } = {}) {
   // What is kept of one listing, and what a phone is sent for its grid.
   function summaryOf(id, p) {
     const title = clip(p.title, 140), sellerName = clip(p.sellerName, 80), category = clip(p.category, 60);
-    const photo = String(thumbOf(p) || '');
+    // a small copy of the first photo, when the listing has one (thumbUrl), before the full photo
+    const small = typeof p.thumbUrl === 'string' && /^https?:\/\//i.test(p.thumbUrl) && p.thumbUrl.length <= 600 ? p.thumbUrl : '';
+    const photo = small || String(thumbOf(p) || '');
+    const zones = zonesOf(p.deliveryZonesJson);
     return {
+      // 'approved' unless the admin has yet to look at it ('pending') or turned it down ('rejected');
+      // a listing from before reviews existed is approved
+      reviewState: p.reviewState === 'pending' || p.reviewState === 'rejected' ? p.reviewState : 'approved',
+      // where it is delivered: everywhere (one fee, or a fee for "*"), or only to the states named
+      deliversEverywhere: zones.everywhere, deliversTo: zones.states,
       id, title, category, priceNgn: num(p.priceNgn), stock: p.stock == null ? 1 : Math.max(0, Math.floor(num(p.stock))),
       isActive: p.isActive !== false, sellerId: String(p.sellerId || ''), sellerName,
       isPageShop: p.isPageShop === true, pageId: p.pageId ? String(p.pageId) : '',
@@ -170,14 +193,33 @@ function makeCatalog({ thumbOf = () => '' } = {}) {
     // listing's document ("isPageShop && pageId", whatever their types), '' for a listing that is not a Page's.
     byId.set(id, { item, page: p.isPageShop && p.pageId ? String(p.pageId) : '', cat: key(item.category), titleWords: words(item.title), moreWords: words(item.sellerName + ' ' + item.category + ' ' + clip(p.description, 400)) });
     link(bySeller, item.sellerId, id); link(byPage, item.pageId, id);
+    trust.delete(item.sellerId);
   }
   function remove(id) {
     const e = byId.get(id);
     if (!e) return false;
     unlink(bySeller, e.item.sellerId, id); unlink(byPage, e.item.pageId, id);
+    trust.delete(e.item.sellerId);
     return byId.delete(id);
   }
-  const clear = () => { byId.clear(); bySeller.clear(); byPage.clear(); };
+  const clear = () => { byId.clear(); bySeller.clear(); byPage.clear(); trust.clear(); };
+  // Is this seller trusted (see TRUSTED_SOLD_MOST)? Worked out from all of their listings, kept until
+  // one of them changes.
+  const trust = new Map();
+  function trusted(sellerId) {
+    if (trust.has(sellerId)) return trust.get(sellerId);
+    let sold = 0, rated = 0, stars = 0;
+    for (const id of bySeller.get(sellerId) || []) {
+      const it = byId.get(id).item;
+      sold += it.soldCount;
+      if (it.reviewsCount > 0) { rated += it.reviewsCount; stars += it.rating * it.reviewsCount; }
+    }
+    const yes = sold >= TRUSTED_SOLD_MOST && (rated === 0 || stars / rated >= TRUSTED_RATING);
+    trust.set(sellerId, yes);
+    return yes;
+  }
+  // What a list hands out for one listing: its summary, and whether its seller is trusted.
+  const shownItem = (it) => Object.assign({}, it, { sellerTrusted: trusted(it.sellerId) });
 
   // ---- who may sell ----
   // For every seller, and every Page, that has been looked up: true = not to be shown to anyone
@@ -227,12 +269,28 @@ function makeCatalog({ thumbOf = () => '' } = {}) {
   // Shown to buyers at all. blocked: the people THIS person has blocked or is blocked by.
   function open(e, blocked) {
     const it = e.item;
-    if (!it.isActive || !okId(it.sellerId) || off.sellers.get(it.sellerId) !== false) return false;
+    // (a listing the admin has not approved yet, or turned down, is shown to nobody but its shop)
+    if (!it.isActive || it.reviewState !== 'approved' || !okId(it.sellerId) || off.sellers.get(it.sellerId) !== false) return false;
     if (e.page !== '' && (!okId(e.page) || off.pages.get(e.page) !== false)) return false;
     return !(blocked && blocked.has(it.sellerId));
   }
   const shopKind = (f) => (f.shop === 'personal' || f.shop === 'pages' ? f.shop : '');
-  const wanted = (e, cat, kind) => (!cat || e.cat === cat) && (kind !== 'personal' || !e.item.isPageShop) && (kind !== 'pages' || e.item.isPageShop);
+  // The filters a list can be narrowed by, read once into a plain form (and into the cursor's mark):
+  //   category, shop ('personal' | 'pages'), priceMin / priceMax (naira), state (delivered there)
+  function filterOf(f) {
+    f = f || {};
+    const price = (v) => { const n = Number(v); return v === undefined || v === null || v === '' || !Number.isFinite(n) || n < 0 ? null : n; };
+    return { cat: key(f.category), kind: shopKind(f), min: price(f.priceMin), max: price(f.priceMax), state: key(f.state) };
+  }
+  const filterMark = (w) => [w.cat, w.kind, w.min === null ? '' : w.min, w.max === null ? '' : w.max, w.state].join('|');
+  const wanted = (e, w) => (!w.cat || e.cat === w.cat) && (w.kind !== 'personal' || !e.item.isPageShop) && (w.kind !== 'pages' || e.item.isPageShop)
+    && (w.min === null || e.item.priceNgn >= w.min) && (w.max === null || e.item.priceNgn <= w.max)
+    && (!w.state || e.item.deliversEverywhere || e.item.deliversTo.includes(w.state));
+  // The place of a listing in an order other than the marketplace's own: whatever is sold out after
+  // everything that is not.
+  const sortScore = (it, sort) => (it.stock > 0 ? 0 : -1e15) + (sort === 'newest' ? it.createdAt
+    : sort === 'price_asc' ? -it.priceNgn : sort === 'price_desc' ? it.priceNgn
+    : Math.round(it.rating * 100) * 1e6 + Math.min(it.soldCount, 999999));
   const quality = (it) => Math.min(it.rating, 5) * 4 + Math.min(Math.log2(1 + it.soldCount) * 4, 20);
   const recency = (it, now) => 20 * Math.exp(-Math.max(0, (now - it.createdAt) / 86400000) / 14);
   const SOLD_OUT = -1000;   // nothing left to sell: after everything that has
@@ -254,8 +312,10 @@ function makeCatalog({ thumbOf = () => '' } = {}) {
   // It is worked out one shop at a time, and of the shop in hand only its best ten listings so far are
   // held (see below) - so whatever the size of the marketplace, and of any one shop in it, no more
   // than the page being filled and those ten are held at any moment.
-  function browse({ now, seed = '', interests = {}, filter = {}, blocked, viewer = '', cursor = null, limit } = {}) {
-    const cat = key(filter.category), kind = shopKind(filter), f = mark('b|' + cat + '|' + kind + '|' + viewer);
+  //   sort      'best' (the above, the default) | 'newest' | 'price_asc' | 'price_desc' | 'rating'
+  function browse({ now, seed = '', interests = {}, filter = {}, sort = 'best', blocked, viewer = '', cursor = null, limit } = {}) {
+    const w = filterOf(filter), order = SORTS.includes(sort) ? sort : 'best';
+    const f = mark('b|' + filterMark(w) + '|' + order + '|' + viewer);
     const c = decodeCursor(cursor, 'b', f);
     if (c === false) return { error: 'bad cursor' };
     if (!c && !Number.isFinite(now)) return { error: 'the time is needed' };   // how new a listing is counts: no order without it
@@ -263,6 +323,12 @@ function makeCatalog({ thumbOf = () => '' } = {}) {
     const at = c ? c.t : now, sd = c ? c.seed : String(seed).slice(0, 40), like = c ? c.i : snapshotOf(interests);
     const cats = new Map(like.c), shops = new Map(like.s);
     const pg = pager(c, limit); let scanned = 0, mostHeld = 0;
+    if (order !== 'best') {
+      // a plain order the person chose: no spacing of shops, no interests
+      for (const e of byId.values()) { scanned++; if (open(e, blocked) && wanted(e, w)) pg.offer({ id: e.item.id, s: sortScore(e.item, order), item: e.item }); }
+      lastWork = { scanned, mostHeld: pg.held };
+      return pg.page({ k: 'b', f, t: at, seed: sd, i: like }, shownItem);
+    }
     for (const [sellerId, ids] of bySeller) {
       // a whole shop that nobody - or not this person - is shown is passed over in one step
       if (off.sellers.get(sellerId) !== false || (blocked && blocked.has(sellerId))) continue;
@@ -277,7 +343,7 @@ function makeCatalog({ thumbOf = () => '' } = {}) {
       const top = [];
       for (const id of ids) {
         const e = byId.get(id); scanned++;
-        if (!open(e, blocked) || !wanted(e, cat, kind)) continue;
+        if (!open(e, blocked) || !wanted(e, w)) continue;
         const it = e.item;
         let row = { id, s: (cats.get(e.cat) || 0) + forShop + quality(it) + recency(it, at) + hash01(sd + '|' + id) * 6 + (it.stock > 0 ? 0 : SOLD_OUT), item: it };
         if (top.length + pg.held + 1 > mostHeld) mostHeld = top.length + pg.held + 1;   // + 1: the one in hand
@@ -294,24 +360,25 @@ function makeCatalog({ thumbOf = () => '' } = {}) {
       for (let i = 0; i < top.length; i++) { top[i].s = round(top[i].s - i * SHOP_STEP); pg.offer(top[i]); }
     }
     lastWork = { scanned, mostHeld };
-    return pg.page({ k: 'b', f, t: at, seed: sd, i: like });
+    return pg.page({ k: 'b', f, t: at, seed: sd, i: like }, shownItem);
   }
 
   // SEARCH: every word asked for must be found - in the title, or in the seller's name, the
   // category or the description - as a whole word or as the beginning of one ("sams" finds
   // "Samsung"). A word found in the title counts for more than one found elsewhere, a whole word
   // for more than a beginning. No spelling correction.
-  function search({ q, now, filter = {}, blocked, cursor = null, limit } = {}) {
+  function search({ q, now, filter = {}, sort = 'best', blocked, cursor = null, limit } = {}) {
     const asked = [...new Set(words(q, 8))];
     if (!asked.length) return { items: [], next: '', words: [] };
-    const cat = key(filter.category), kind = shopKind(filter), f = mark('s|' + asked.join(' ') + '|' + cat + '|' + kind);
+    const w = filterOf(filter), order = SORTS.includes(sort) ? sort : 'best';
+    const f = mark('s|' + asked.join(' ') + '|' + filterMark(w) + '|' + order);
     const c = decodeCursor(cursor, 's', f);
     if (c === false) return { error: 'bad cursor' };
     if (!c && !Number.isFinite(now)) return { error: 'the time is needed' };
     const at = c ? c.t : now, pg = pager(c, limit);
     const best = (list, w, whole, start) => { let s = 0; for (const x of list) { if (x === w) return whole; if (x.startsWith(w)) s = start; } return s; };
     for (const e of byId.values()) {
-      if (!open(e, blocked) || !wanted(e, cat, kind)) continue;
+      if (!open(e, blocked) || !wanted(e, w)) continue;
       let text = 0, all = true;
       for (const w of asked) {
         const s = Math.max(best(e.titleWords, w, 3, 2), best(e.moreWords, w, 1.5, 1));
@@ -320,10 +387,10 @@ function makeCatalog({ thumbOf = () => '' } = {}) {
       }
       if (!all) continue;
       const it = e.item;
-      pg.offer({ id: it.id, s: round(text * 10 + quality(it) + recency(it, at) * 0.5 + (it.stock > 0 ? 0 : SOLD_OUT)), item: it });
+      pg.offer({ id: it.id, s: order === 'best' ? round(text * 10 + quality(it) + recency(it, at) * 0.5 + (it.stock > 0 ? 0 : SOLD_OUT)) : sortScore(it, order), item: it });
     }
     lastWork = { scanned: byId.size, mostHeld: pg.held };
-    return Object.assign(pg.page({ k: 's', f, t: at }), { words: asked });
+    return Object.assign(pg.page({ k: 's', f, t: at }, shownItem), { words: asked });
   }
 
   // ONE SHOP, newest first: a person's own listings (sellerId - not those of a Page they own) or a
@@ -340,7 +407,7 @@ function makeCatalog({ thumbOf = () => '' } = {}) {
       pg.offer({ id, s: e.item.createdAt, item: e.item });
     }
     lastWork = { scanned, mostHeld: pg.held };
-    return Object.assign(pg.page({ k: kind, f }), { total: pg.offered });
+    return Object.assign(pg.page({ k: kind, f }, shownItem), { total: pg.offered });
   }
   // ...as visitors see it: what is for sale there, from a shop that may sell.
   const shop = (o) => oneShop('p', false, o);
@@ -378,7 +445,7 @@ function makeCatalog({ thumbOf = () => '' } = {}) {
       pg.offer({ id: it.id, s: round(30 - Math.min(ratio, 6) * 5 + Math.min(it.rating, 5) * 3 + Math.min(Math.log2(1 + it.soldCount) * 3, 12) + (it.sellerId === me.item.sellerId ? 6 : 0)), item: it });
     }
     lastWork = { scanned: byId.size, mostHeld: pg.held };
-    return pg.page({}).items;
+    return pg.page({}, shownItem).items;
   }
 
   // get(): the summary whatever its seller's standing - for the server's own use, not for a list.

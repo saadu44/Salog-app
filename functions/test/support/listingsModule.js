@@ -1,6 +1,6 @@
 'use strict';
 // Builds a real instance of the LISTING WRITES part of functions/index.js (POST /api/products/save
-// and what it uses), extracted byte-for-byte from the CURRENT index.js. MOCKED: Firestore is the
+// and what it uses - delete, wish-lists), extracted byte-for-byte from the CURRENT index.js. MOCKED: Firestore is the
 // stand-in in ./mockFirestore.js; our file storage is a fake address (r2Config).
 const { readIndexSource, extractLine, extractBetween, INDEX_JS_PATH } = require('./extractSource');
 const { loadFreshModule } = require('./httpHarness');
@@ -21,13 +21,21 @@ function extractListingsSource() {
     extractLine(s, 'const MEDIA_URL_RE = ', INDEX_JS_PATH),
     extractLine(s, 'function allMediaUrls(raw) {', INDEX_JS_PATH),
     extractBetween(s, '// LISTING WRITES: a listing is created or changed through the server', '\n// ---------------------------------------------------------------\n// CUSTOMER SUPPORT', INDEX_JS_PATH),
+    extractBetween(s, '// Listings waiting for the admin (a new seller', '\n// How the marketplace index is doing', INDEX_JS_PATH),
   ];
 }
 const pass = (req, res, next) => next();
 function buildListingsModule(db, { storage = STORAGE } = {}) {
+  const told = [], removed = [];
   const mod = loadFreshModule(extractListingsSource(), {
-    db, r2Config: () => storage, strictLimit: pass, blockDuringMaintenance: pass, auth: pass,
-  }, ['listingFromBody', 'LISTINGS_PER_DAY']);
-  return Object.assign(mod, { save: mod.routeFor('/api/products/save') });
+    db, r2Config: () => storage, strictLimit: pass, blockDuringMaintenance: pass, auth: pass, feedLimit: pass,
+    adminReadLimit: pass, adminLimit: pass, adminAuth: pass, adminAudit: pass, productThumb: () => '',
+    notifyUser: async (uid, msg) => { told.push([uid, msg]); },
+    presign: (cfg, o) => `presigned:${o.method}:${o.key}`,
+    fetch: async (url, o) => { removed.push(url); return { ok: true, status: 204 }; },
+  }, ['listingFromBody', 'LISTINGS_PER_DAY', 'LISTINGS_REVIEWED_FIRST', 'MARKET_CATEGORIES']);
+  return Object.assign(mod, { told, removed, save: mod.routeFor('/api/products/save'), del: mod.routeFor('/api/products/:id/delete'),
+    wish: mod.routeFor('/api/wishlist', 'POST'), wishes: mod.routeFor('/api/wishlist', 'GET'),
+    pending: mod.routeFor('/api/admin/products/pending'), review: mod.routeFor('/api/admin/products/:id/review') });
 }
 module.exports = { buildListingsModule, STORAGE };

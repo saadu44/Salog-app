@@ -240,10 +240,12 @@ describe('products - the count of orders in progress belongs to the server', () 
     await assertFails(deleteDoc(doc(h.stale(env, 'seller'), 'products/prod_1')));
   });
 
-  it('PR-6 still works: deleting a listing with nothing in progress', async () => {
+  // Deleting goes through the server too since 26 November 2026 (POST /api/products/:id/delete - it
+  // also removes the reviews, wish-lists and stored photos a phone's delete left behind).
+  it('PR-6 is refused now: a phone deleting its own listing directly, even with nothing in progress', async () => {
     await h.seed(env, { 'products/prod_1': listing({ activeOrderCount: 0 }), 'products/prod_2': listing() });
-    await assertSucceeds(deleteDoc(doc(h.stale(env, 'seller'), 'products/prod_1')));
-    await assertSucceeds(deleteDoc(doc(h.stale(env, 'seller'), 'products/prod_2')));
+    await assertFails(deleteDoc(doc(h.stale(env, 'seller'), 'products/prod_1')));
+    await assertFails(deleteDoc(doc(h.stale(env, 'seller'), 'products/prod_2')));
   });
 
   it('PR-7 is refused: creating a listing that already claims a count', async () => {
