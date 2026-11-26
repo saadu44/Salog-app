@@ -106,7 +106,9 @@ fun HomeScreen(
     val followedIds by repository.followedIds.collectAsState()
     val homeConfig by repository.homeConfig.collectAsState()
     // Starts from the last known shop items, so the "From real sellers" strip is there from the first frame and does not push posts down later.
-    val marketplaceProducts by repository.allProducts.collectAsState(initial = HomeShopMemory.products)
+    // Without the listings of sellers who may not sell, once the server's marketplace list is known.
+    val marketplaceProducts by repository.productsForBuyers.collectAsState(initial = HomeShopMemory.products)
+    LaunchedEffect(Unit) { repository.refreshMarketOrder(force = false) }
     LaunchedEffect(marketplaceProducts) { if (marketplaceProducts.isNotEmpty()) HomeShopMemory.products = marketplaceProducts }
 
     var isRefreshing by remember { mutableStateOf(false) }
