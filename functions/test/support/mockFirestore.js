@@ -51,7 +51,7 @@ function makeMockFirestore(initial) {
       // The document's own id (its last path segment), same as a real DocumentReference's .id - a
       // route that creates a document with an auto-generated id reads it back from here.
       id: p.slice(p.lastIndexOf('/') + 1),
-      get: async () => ({ exists: store.has(p), data: () => store.get(p) }),
+      get: async () => { if (onGetHook) await onGetHook(p); return { exists: store.has(p), data: () => store.get(p) }; },
       set: async (data, opts) => { if (onWriteHook) await onWriteHook(p, 'set'); store.set(p, (opts && opts.merge) ? applyPatch(store.get(p), data) : data); versions.set(p, (versions.get(p) || 0) + 1); },
       // Real DocumentReference.create(): writes the document only if there is none at this path yet;
       // if there is one it rejects with gRPC status 6 (ALREADY_EXISTS) and changes nothing.
@@ -134,6 +134,11 @@ function makeMockFirestore(initial) {
   // from it means that write never lands - on whichever reference the code under test reached the
   // document through (db.doc(...), a query result's .ref, a batch), since they all end up here.
   let onWriteHook = null;
+  // db.onGet can be set by a test to make one specific plain (non-transactional) document read fail:
+  // it is awaited with (path) just before the read answers, and a throw from it means the read fails,
+  // the way a real one does when Firestore cannot be reached. (A read inside a transaction goes through
+  // onRead above instead.)
+  let onGetHook = null;
 
   async function runTransaction(fn, attempt = 0) {
     let snapshot = null;
@@ -204,6 +209,7 @@ function makeMockFirestore(initial) {
   const dbObj = { doc, collection, runTransaction, getAll, batch, recursiveDelete, _store: store };
   Object.defineProperty(dbObj, 'onRead', { get: () => onReadHook, set: (v) => { onReadHook = v; } });
   Object.defineProperty(dbObj, 'onWrite', { get: () => onWriteHook, set: (v) => { onWriteHook = v; } });
+  Object.defineProperty(dbObj, 'onGet', { get: () => onGetHook, set: (v) => { onGetHook = v; } });
   return dbObj;
 }
 

@@ -120,6 +120,7 @@ pre{white-space:pre-wrap;word-wrap:break-word;font:inherit}
 @media (min-width:700px){.field-grid{grid-template-columns:1fr 1fr}}
 .verdict{padding:10px 12px;border-radius:10px;font-weight:650;margin-top:8px}
 .verdict.ok{background:var(--ok-soft);color:var(--ok)}.verdict.bad{background:var(--bad-soft);color:var(--bad)}
+.verdict.warn{background:var(--warn-soft);color:var(--warn)}.verdict.plain{background:var(--sunk);color:var(--ink);font-weight:500}
 
 
 .chat.full{max-height:none;overflow:visible;gap:10px;margin:4px 0 12px}
@@ -911,22 +912,51 @@ async function viewMoney(){
       try{
         const m=await get('/api/admin/money-owed'), rep=moneyOwedReport(m);
         owedOut.replaceChildren(
-          ...rep.lines.map(([label,amount])=>el('div',{class:'row',style:'justify-content:space-between'},el('span',{class:'k'},label),el('b',null,amount))),
+          ...rep.lines.map(([label,amount,level])=>el('div',{class:'row',style:'justify-content:space-between'+(level?';padding-left:16px;margin-top:4px':'')},el('span',{class:'k',style:'flex:1 1 0;min-width:0'},label),level?el('span',{class:'k'},amount):el('b',null,amount))),
           el('div',{class:'verdict '+rep.kind},rep.verdict),
+          ...rep.notes.map(t=>el('div',{class:'k',style:'margin-top:8px'},t)),
+          el('div',{class:'verdict plain'},rep.notSeen),
           el('div',{class:'k',style:'margin-top:6px'},'Worked out '+when(m.at)+'. This only reads and adds up; it changes nothing.'));
       }catch(e){ owedOut.replaceChildren(el('div',{class:'outcome bad',style:'margin-top:8px'},'Could not work it out: '+e.message)); }
       owedBtn.disabled=false;
     }},'Work out money owed');
+    const moreText=attentionMoreText(j.more,j.shownAtMost||50);
     box().replaceChildren(
       el('div',{class:'sec'},'Refunds that need you'),
       ...(j.refunds.length?j.refunds.map(refundCard):[empty('None','Every refund is finished or on its way.')]),
+      moreText.refunds?el('div',{class:'outcome warn',style:'margin-bottom:10px'},moreText.refunds):'',
       j.refunds.length?el('div',{class:'k',style:'margin:0 2px 10px'},'When you have dealt with one in the Paystack dashboard, press "Retry pending refunds" on the Home page: it asks Paystack again and clears what is done.'):'',
       el('div',{class:'sec'},'Chargebacks to answer'),
       ...(j.chargebacks.length?j.chargebacks.map(chargebackCard):[empty('None','No buyer has an open dispute with their bank.')]),
+      moreText.chargebacks?el('div',{class:'outcome warn',style:'margin-bottom:10px'},moreText.chargebacks):'',
       el('div',{class:'sec'},'Money owed'),
-      el('div',{class:'card'},el('div',{class:'k'},'Adds up what sellers can withdraw, what is being held for orders that are not finished, and what is on its way back to buyers - and shows it beside what Paystack says it is holding for you.'),
-        el('div',{class:'row'},owedBtn),owedOut));
+      el('div',{class:'card'},el('div',{class:'k'},'Lists what Salog\'s records say is not yours to keep right now - what sellers can withdraw, what is held for orders that are not finished, what is on its way back to buyers - and shows Paystack\'s balance beside it. It is not a check of whether Salog has enough money.'),
+        el('div',{class:'row'},owedBtn),owedOut),
+      el('div',{class:'sec'},'Checks'),
+      checkCard('Check refunds against Paystack','Looks up every refund on Salog\'s records - the ones not finished, and the ones finished in the last 30 days - at Paystack, and puts Paystack\'s status and amount beside Salog\'s. Then goes through Paystack\'s own list of refunds for those days, for any that Salog did not ask for. It only reads: a difference is shown to you, and nothing is changed.','/api/admin/jobs/refund-check',refundCheckReport),
+      checkCard('Check held money against sellers\' ledgers','Goes through every order whose money is held or being refunded, and the orders released or refunded in the last 30 days: no order that is held or refunded may already have been paid to its seller, and each released order must have been paid exactly what the order gives the seller. It only reads Salog\'s own records, and changes nothing.','/api/admin/jobs/escrow-check',escrowCheckReport));
   }catch(e){fail(e);}
+}
+// One card of the "Checks" section: a button that runs a read-only check and shows what it found, in
+// the words `report` (refundCheckReport / escrowCheckReport) gives it.
+function checkCard(title,about,path,report){
+  const out=el('div');
+  const btn=el('button',{onclick:async()=>{
+    btn.disabled=true; out.replaceChildren(el('div',{class:'k',style:'margin-top:8px'},'Checking… this can take a minute.'));
+    try{
+      const j=await call(path), rep=report(j.report);
+      out.replaceChildren(
+        // the label may shrink and wrap (a .row's children do not, by default): on a phone a long one would push the page sideways
+        ...rep.lines.map(([label,value,level])=>el('div',{class:'row',style:'justify-content:space-between'+(level?';padding-left:16px;margin-top:4px':'')},el('span',{class:'k',style:'flex:1 1 0;min-width:0'},label),level?el('span',{class:'k'},value):el('b',null,value))),
+        el('div',{class:'verdict '+rep.kind},rep.verdict),
+        ...rep.findings.map(f=>el('div',{class:f.level==='plain'?'verdict plain':'outcome '+f.level,style:'margin-top:8px;font-weight:500;word-break:break-word'},f.text)),
+        ...rep.notes.map(t=>el('div',{class:'k',style:'margin-top:8px'},t)),
+        el('div',{class:'verdict plain'},rep.notSeen),
+        el('div',{class:'k',style:'margin-top:6px'},'Checked '+when(j.report.generatedAt)+'.'));
+    }catch(e){ out.replaceChildren(el('div',{class:'outcome bad',style:'margin-top:8px'},'Could not run the check: '+e.message)); }
+    btn.disabled=false;
+  }},title);
+  return el('div',{class:'card'},el('div',{class:'k'},about),el('div',{class:'row'},btn),out);
 }
 
 // ---------- Fees & limits (changes apply within about 30 seconds, no app update needed) ----------
@@ -982,23 +1012,161 @@ function retryRefundsMessage(j){
   if(j.skipped)parts.push(j.skipped+' looked at too recently to look again yet');
   return 'Went through '+j.tried+' refund'+(j.tried===1?'':'s')+': '+parts.join(', ')+'.';
 }
-// The "money owed" report as lines to show, plus one sentence saying what the numbers mean. m: the
-// server's answer (GET /api/admin/money-owed). The sentence claims only what the numbers show: a total
-// that was cut off, or a Paystack balance that could not be read, is said to be exactly that.
+// The "money owed" report in the words the page shows. m: the server's answer (GET
+// /api/admin/money-owed). Pure - nothing is read here.
+//   lines   [label, amount, level]: level 0 is a class of money, level 1 a part of the class above it
+//   notes   things worth knowing that are not part of the totals
+//   verdict one sentence about the two numbers that CAN be put side by side (kind: bad / warn / plain)
+//   notSeen what this page cannot see - always shown, whatever the numbers say
+// What it never does is say that Salog has enough money. It compares what is owed with one thing,
+// Paystack's balance; the bank account Paystack pays into, GIG's invoices and Paystack's own charges
+// are out of its sight. Its first version ended "Paystack is holding enough to cover everything that
+// is owed" - a whole answer from a part of the picture - and showed it in green.
+const MONEY_NOT_SEEN='This is not a check of whether Salog has enough money. It cannot see the bank account Paystack pays into, what GIG Logistics has invoiced or been paid, what Paystack keeps as its own charges, or a chargeback that is not decided yet.';
 function moneyOwedReport(m){
   const N=n=>'₦'+Number(n||0).toLocaleString('en-NG',{maximumFractionDigits:2});
+  const count=(n,one,many)=>(n||0)+' '+((n||0)===1?one:many);
+  const h=m.held||{}, r=m.refunds||{}, g=m.gig||{}, t=m.blueTicksNotTracked||{};
+  const cut=m.incomplete||m.partial||[];
   const lines=[
-    ['Sellers can withdraw ('+m.sellersWithMoney+' with money)',N(m.walletsNgn)],
-    ['Held for orders not finished ('+m.ordersHeld+')',N(m.heldForOrdersNgn)],
-    ['On its way back to buyers ('+m.refundsCount+')',N(m.refundsOnTheWayNgn)],
-    ['Withdrawals being sent ('+m.withdrawalsCount+')',N(m.withdrawalsBeingSentNgn)],
-    ['Owed in all',N(m.owedNgn)],
-    ['Paystack says it is holding',m.paystackBalanceNgn===null?'could not be read':N(m.paystackBalanceNgn)],
+    ['Sellers can withdraw now ('+m.sellersWithMoney+' with money)',N(m.walletsNgn),0],
+    ['Withdrawals being sent ('+m.withdrawalsCount+')',N(m.withdrawalsBeingSentNgn),0],
+    ['Held for orders not finished ('+m.ordersHeld+')',N(m.heldForOrdersNgn),0],
+    ['if they finish: to the sellers',N(h.toSellersNgn),1],
+    ['if they finish: to GIG Logistics, for delivery ('+count(h.gigOrders,'order','orders')+')',N(h.toGigNgn),1],
+    ['if they finish: your own fee',N(h.salogFeeNgn),1],
+    ['On its way back to buyers ('+m.refundsCount+')',N(m.refundsOnTheWayNgn),0],
+    ['orders cancelled ('+(r.orders||0)+')',N(r.ordersNgn),1],
+    ['items sellers could not supply ('+(r.removedItems||0)+')',N(r.removedItemsNgn),1],
+    ['payments that never became an order ('+(r.payments||0)+')',N(r.paymentsNgn),1],
+    ['blue-tick payments ('+(r.blueTicks||0)+')',N(r.blueTicksNgn),1],
+    ['Not yours to keep right now, in all',N(m.owedNgn),0],
+    ['Paystack\'s balance',m.paystackBalanceNgn===null?'could not be read':N(m.paystackBalanceNgn),0],
   ];
-  if(m.partial&&m.partial.length)return {lines,kind:'bad',verdict:'Not complete: there are more records than this report adds up in one go ('+m.partial.join(', ')+'). What is owed is at least the total above.'};
-  if(m.paystackBalanceNgn===null)return {lines,kind:'bad',verdict:'Paystack\'s balance could not be read just now, so there is nothing to compare with. Try again.'};
-  if(m.shortNgn>0)return {lines,kind:'bad',verdict:'Paystack is holding '+N(m.shortNgn)+' less than the total above. Withdrawals are sent from that balance, so some will fail unless it is topped up. Two things can make the gap look bigger than it is: refunds Paystack is already working on may already be out of its figure, and takings Paystack has paid out to your bank account are yours to put back.'};
-  return {lines,kind:'ok',verdict:'Paystack is holding enough to cover everything that is owed.'};
+  const notes=[];
+  if(m.withdrawalFeesKeptNgn>0)notes.push('Of the withdrawals being sent, '+N(m.withdrawalFeesKeptNgn)+' more was kept as your withdrawal fee.');
+  if(h.gigBookedNgn>0)notes.push('GIG Logistics has already been booked for '+N(h.gigBookedNgn)+' of the delivery money held above: GIG will charge for those parcels whatever happens to the orders.');
+  if(h.notAddingUp>0)notes.push(count(h.notAddingUp,'order held above has','orders held above have')+' numbers that do not add up (goods + delivery + fee is not the total). '+(h.notAddingUp===1?'It is':'They are')+' counted, but should be looked at.');
+  if(g.completedOrders>0)notes.push('GIG Logistics: on '+count(g.completedOrders,'finished order','finished orders')+' so far Salog kept '+N(g.collectedOnCompletedNgn)+' of delivery fees to pay GIG with (by today\'s rule). What GIG has actually been paid is not recorded in Salog - compare this with GIG\'s invoices.');
+  if(g.refundedAfterBooking>0)notes.push(count(g.refundedAfterBooking,'parcel was','parcels were')+' booked with GIG Logistics for orders that were then refunded. GIG is still owed for '+(g.refundedAfterBooking===1?'that trip':'those trips')+' (about '+N(g.refundedAfterBookingNgn)+' at the price quoted), and the buyers were given their delivery fee back.');
+  if(t.count>0)notes.push(count(t.count,'blue-tick payment','blue-tick payments')+' ('+N(t.ngn)+') '+(t.count===1?'was':'were')+' marked "to give back" before Salog kept track of these refunds. '+(t.count===1?'It is':'They are')+' not in the totals above: check '+(t.count===1?'it':'them')+' in your Paystack dashboard (Refunds).');
+  let kind, verdict;
+  if(cut.length){kind='bad';verdict='Not complete: there are more records than this adds up in one go ('+cut.join(', ')+'). What is owed is at least the totals above.';}
+  else if(m.paystackBalanceNgn===null){kind='bad';verdict='Paystack\'s balance could not be read just now, so the totals above have nothing beside them. Try again.';}
+  else if(m.shortForWithdrawalsNgn>0){kind='bad';verdict='Sellers can withdraw '+N(m.walletsNgn)+' today and Paystack\'s balance is '+N(m.paystackBalanceNgn)+': if they all did, '+N(m.shortForWithdrawalsNgn)+' could not be sent. Withdrawals go out of that balance - top it up in your Paystack dashboard.';}
+  else if(m.shortNgn>0){kind='warn';verdict='Paystack\'s balance ('+N(m.paystackBalanceNgn)+') covers what sellers can withdraw today, and is '+N(m.shortNgn)+' less than everything listed above. That alone does not mean money is missing: what Paystack has already paid into your bank account is not in its balance.';}
+  else{kind='plain';verdict='Paystack\'s balance ('+N(m.paystackBalanceNgn)+') is more than everything listed above ('+N(m.owedNgn)+').';}
+  return {lines,notes,kind,verdict,notSeen:MONEY_NOT_SEEN};
+}
+// The lists on the Money check page show at most `shown` of each kind. When the server says there are
+// more, the page says so - a list that stopped there must not look like the whole list.
+function attentionMoreText(more,shown){
+  const m=more||{};
+  return {refunds:(m.orderRefunds||m.paymentRefunds)?'Only the first '+shown+' of each kind are shown here. There are more - they will appear as these are dealt with.':'',
+    chargebacks:m.chargebacks?'Only the first '+shown+' are shown here. There are more - see Disputes in your Paystack dashboard for all of them.':''};
+}
+// ---- The two checks on the Money check page (POST /api/admin/jobs/refund-check and .../escrow-check).
+// Both functions below turn the server's report into the words the page shows, and are pure: nothing
+// is read here. The rule they keep, and are tested for: the green "no difference" sentence appears
+// only when the report's state is CLEAN - every list read to its end, every refund or order compared,
+// no question left without an answer. Anything less says what was not checked, and is never green.
+const CHECK_SHOWN=50;   // differences written out one by one; the rest are counted
+function moneyCheckWords(r,cleanText,findingText,whyText){
+  const s=r.summary||{}, c=r.coverage||{};
+  const N=n=>(n||0)+' difference'+((n||0)===1?'':'s');
+  let kind, verdict;
+  if(s.state==='CLEAN'){kind='ok';verdict=cleanText;}
+  else if(s.state==='INCOMPLETE'){kind='warn';verdict='No difference was found in what was checked - but not everything could be checked (see below). This is not a clean result.';}
+  else if(s.state==='MISMATCH'){kind=(s.high||s.medium)?'bad':'warn';
+    verdict=N(s.findingCount)+' found'+(s.high?': '+s.high+' that need'+(s.high===1?'s':'')+' you now':s.medium?': '+s.medium+' to look at':': all of them are Salog not having caught up yet')+'.';}
+  else{kind='bad';verdict='This check did not finish: '+(s.errorCount||0)+' question'+((s.errorCount||0)===1?'':'s')+' got no answer ('+[...new Set((r.errors||[]).map(e=>e.stage))].slice(0,4).join('; ')+'). What is below is only what could be checked - run it again.'
+    +(s.findingCount?' So far: '+N(s.findingCount)+'.':'');}
+  const all=r.findings||[];
+  const findings=all.slice(0,CHECK_SHOWN).map(f=>({level:f.severity==='HIGH'?'bad':f.severity==='MEDIUM'?'warn':'plain',text:findingText(f)}));
+  const notes=[];
+  if(all.length>CHECK_SHOWN)notes.push('Only the first '+CHECK_SHOWN+' differences are written out; there are '+(all.length-CHECK_SHOWN)+' more.');
+  if((c.truncated||[]).length)notes.push('Not read to the end (there is more than one run reads): '+c.truncated.join('; ')+'.');
+  const named=r.unverifiable||[], by={};
+  named.forEach(u=>{by[u.why]=(by[u.why]||0)+1;});
+  Object.keys(by).forEach(why=>notes.push(whyText(why,by[why])));
+  if((s.unverifiableCount||0)>named.length)notes.push('And '+(s.unverifiableCount-named.length)+' more that could not be checked.');
+  return {kind,verdict,findings,notes};
+}
+const koboText=k=>k===null||k===undefined?'an amount that is not on record':'₦'+(k/100).toLocaleString('en-NG',{maximumFractionDigits:2});
+const daysText=r=>new Date(r.fromMs).toISOString().slice(0,10)+' to '+new Date(r.toMs).toISOString().slice(0,10);
+// Refund check: Salog's refunds against Paystack's refund records. r: the server's report.
+function refundCheckReport(r){
+  const c=r.coverage||{}, many=(n,one,more)=>(n||0)+' '+((n||0)===1?one:more);
+  const paystackSays=st=>st==='failed'?'it failed':st==='processed'?'it is finished':st==='needs-attention'?'it needs attention (Paystack is waiting for the buyer\'s bank details)':'it is still being worked on';
+  const salogSays=st=>({LOCKED:'still held for the seller',DISPUTED:'in dispute, its money still held',RELEASED:'paid to the seller',REFUND_PENDING:'being refunded',REFUNDED:'refunded',PAID:'paid'})[st]||('"'+st+'"');
+  const findingText=f=>{
+    const it='The refund for '+(f.kind==='order'?'order ':f.kind==='removed item'?'the item removed from order ':f.kind==='blue-tick payment'?'blue-tick payment ':'payment ')+f.id;
+    const listed='Paystack lists '+many(f.paystackRefunds,'refund','refunds')+' ('+koboText(f.paystackKobo)+') of payment '+f.payment;
+    switch(f.what){
+      case 'SALOG_FINISHED_PAYSTACK_HAS_NONE':return it+': Salog shows it as finished, but Paystack has no refund under its reference ('+f.reference+'). The buyer may not have been paid back.';
+      case 'SALOG_WAITING_PAYSTACK_HAS_NONE':return it+': Salog shows Paystack working on it, but Paystack has no refund under its reference ('+f.reference+').';
+      case 'SALOG_FINISHED_PAYSTACK_NOT':return it+': Salog shows it as finished; Paystack says '+paystackSays(f.paystackStatus)+'.'+(f.paystackStatus==='failed'?' The buyer has not been paid back.':'');
+      case 'SALOG_WILL_ASK_AGAIN_PAYSTACK_HAS_IT':return it+': Salog has it down as failed and will ask for it again under a new reference - but Paystack says '+paystackSays(f.paystackStatus)+'. The buyer could be paid back twice: look at this payment\'s refunds in your Paystack dashboard.';
+      case 'PAYSTACK_FINISHED_SALOG_BEHIND':return it+': Paystack has finished it; Salog still shows it as not finished. Press "Retry pending refunds" on the Home page - it asks Paystack again and records the answer.';
+      case 'PAYSTACK_FAILED_SALOG_BEHIND':return it+': Paystack says it failed; Salog has not recorded that yet. It will at its next look, and then asks again under a new reference.';
+      case 'PAYSTACK_WORKING_SALOG_BEHIND':return it+': Paystack is working on it; Salog has not recorded that yet. It will at its next look.';
+      case 'AMOUNT_DIFFERS':return it+': Paystack\'s record says '+koboText(f.paystackKobo)+'; Salog\'s records say '+koboText(f.expectedKobo)+' should go back.';
+      case 'PAYSTACK_REFUND_OF_A_PAYMENT_SALOG_DOES_NOT_KNOW':return listed+', a payment Salog has no record of.';
+      case 'PAYSTACK_REFUND_SALOG_DID_NOT_ASK_FOR':return listed+' that Salog did not ask for. In Salog this '+f.record+' is '+salogSays(f.salogStatus)+'.'
+        +(f.salogStatus==='RELEASED'?' Both the seller and the buyer have this money.':(f.salogStatus==='LOCKED'||f.salogStatus==='DISPUTED')?' Do not let it be released to the seller before you have looked at it.':'');
+      case 'PAYSTACK_GAVE_BACK_MORE':return 'Payment '+f.payment+': Paystack\'s refunds of it in these days come to '+koboText(f.paystackKobo)+'; Salog\'s records say '+koboText(f.expectedKobo)+' should go back.';
+      default:return (f.what||'A difference')+' ('+(f.id||f.payment||'')+')';
+    }
+  };
+  const whyText=(why,n)=>({
+    NO_REFERENCE:many(n,'refund has','refunds have')+' no reference on record, so Paystack could not be asked about '+(n===1?'it':'them')+' ('+(n===1?'it was':'they were')+' made before Salog gave every refund a reference). Look for '+(n===1?'it':'them')+' in your Paystack dashboard (Refunds).',
+    ANSWER_NOT_ABOUT_THIS_REFUND:'For '+many(n,'refund','refunds')+', Paystack\'s answer was about a different refund, so it was not used.',
+    STATUS_NOT_KNOWN:many(n,'refund has','refunds have')+' a status at Paystack that this check does not know.',
+    AMOUNT_NOT_COMPARED:'For '+many(n,'refund','refunds')+' the status was compared but the amount could not be: one side has no amount on record.',
+    PAYMENT_NOT_FOUND:'For '+many(n,'refund','refunds')+' in Paystack\'s list, the payment it belongs to could not be worked out.',
+    EARLIER_AMOUNT_NOT_ON_RECORD:'For '+many(n,'payment','payments')+', an earlier refund for a removed item has no amount on record, so what went back in all could not be compared.',
+  })[why]||(many(n,'thing','things')+' could not be checked ('+why+').');
+  const w=moneyCheckWords(r,'No difference: every refund on Salog\'s records ('+(c.salogRefunds||0)+') is at Paystack with the same status and amount, and every refund Paystack lists for these days ('+(c.paystackRefunds||0)+') is one Salog asked for.',findingText,whyText);
+  w.lines=[
+    ['Refunds on Salog\'s records: not finished, or finished in these days',c.salogRefunds||0,0],
+    ['asked about at Paystack',c.askedAbout||0,1],
+    ['the same on both sides',c.agreed||0,1],
+    ['not accepted by Paystack yet - Salog knows, and keeps asking',c.notYetAtPaystack||0,1],
+    ['Refunds in Paystack\'s own list for these days',(c.paystackRefunds||0)+' (of '+many(c.paystackPayments,'payment','payments')+')',0]];
+  w.notSeen='This puts Salog\'s records beside Paystack\'s, for '+daysText(r)+'. It cannot see whether the money has reached the buyer\'s bank. Nothing was changed: every difference is for you to look at.';
+  return w;
+}
+// Escrow check: orders against sellers' ledgers. r: the server's report.
+function escrowCheckReport(r){
+  const c=r.coverage||{}, h=r.held||{}, many=(n,one,more)=>(n||0)+' '+((n||0)===1?one:more);
+  const findingText=f=>{
+    switch(f.what){
+      case 'HELD_BUT_SELLER_ALREADY_PAID':return 'Order '+f.orderId+' is still held'+(f.escrowStatus==='DISPUTED'?' (in dispute)':'')+', but the seller\'s ledger already shows '+koboText(f.paidKobo)+' paid for it. If it is released, the seller would be paid again.';
+      case 'REFUNDED_AND_SELLER_PAID':return 'Order '+f.orderId+' '+(f.escrowStatus==='REFUNDED'?'was refunded':'is being refunded')+' to the buyer, and the seller\'s ledger shows '+koboText(f.paidKobo)+' paid for it: both sides have the money.';
+      case 'RELEASED_BUT_NOT_IN_THE_LEDGER':return 'Order '+f.orderId+' is marked as paid to the seller ('+koboText(f.sellerKobo)+'), but the seller\'s ledger has no entry for it.';
+      case 'SELLER_PAID_A_DIFFERENT_AMOUNT':return 'Order '+f.orderId+': the seller\'s ledger shows '+koboText(f.paidKobo)+' paid; the order\'s own numbers give the seller '+koboText(f.sellerKobo)+'.';
+      case 'ORDER_NUMBERS_DO_NOT_ADD_UP':return 'Order '+f.orderId+': its goods, delivery and fee do not add up to its total ('+koboText(f.totalKobo)+').';
+      default:return (f.what||'A difference')+' ('+(f.orderId||'')+')';
+    }
+  };
+  const whyText=(why,n)=>({
+    NO_SELLER_ON_THE_ORDER:many(n,'order has','orders have')+' no seller on record, so there is no ledger to look in.',
+    LEDGER_ENTRY_HAS_NO_AMOUNT:'For '+many(n,'order','orders')+', the seller\'s ledger entry has no amount in it.',
+  })[why]||(many(n,'order','orders')+' could not be checked ('+why+').');
+  const looked=(c.held||0)+(c.beingRefunded||0)+(c.refunded||0)+(c.released||0);
+  const w=moneyCheckWords(r,'No difference: of the '+many(looked,'order','orders')+' looked at, none that is held or refunded has been paid to its seller, and every one released in these days was paid exactly what the order gives the seller.',findingText,whyText);
+  w.lines=[
+    ['Orders held now',c.held||0,0],
+    ['if they finish: to the sellers',koboText(h.toSellersKobo||0),1],
+    ['if they finish: to GIG Logistics, for delivery',koboText(h.toGigKobo||0),1],
+    ['if they finish: your own fee',koboText(h.salogFeeKobo||0),1],
+    ['Orders being refunded',c.beingRefunded||0,0],
+    ['Orders refunded in these days',c.refunded||0,0],
+    ['Orders released to sellers in these days',c.released||0,0],
+    ['Orders whose records agree',c.agreed||0,0]];
+  if(c.paidUnderOlderGigRule>0)w.notes.push(many(c.paidUnderOlderGigRule,'GIG Logistics order','GIG Logistics orders')+' released before 13 November 2026 '+(c.paidUnderOlderGigRule===1?'was':'were')+' paid with the delivery fee included - the rule of that day. Not counted as a difference.');
+  w.notSeen='This puts Salog\'s own records beside each other - orders against sellers\' ledgers - for '+daysText(r)+'. It asks Paystack nothing and is not a check of whether Salog has enough money. Wallet balances against their ledgers are checked by "Run reconciliation report" on the Home page. Nothing was changed.';
+  return w;
 }
 const GROUPS=[
   ['Fees',[

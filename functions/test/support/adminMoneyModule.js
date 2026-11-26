@@ -20,6 +20,8 @@ function extractAdminMoneySource() {
     extractLine(s, "const fail = (res, code, msg) => res.status(code).json({ error: msg, message: msg });", INDEX_JS_PATH),
     extractLine(s, 'const countOf = async (q) =>', INDEX_JS_PATH),
     extractLine(s, 'const wholeRefundAmountKobo = (o) =>', INDEX_JS_PATH),
+    // sellerPayoutNgn() + orderMoneySplit(): how one order's money divides
+    extractBetween(s, 'function sellerPayoutNgn', '\nasync function releaseOrder', INDEX_JS_PATH),
     extractBetween(s, 'const checkoutTitleFor = (c) => c.isCart', '\n\nasync function onChargeSuccess', INDEX_JS_PATH),
     extractFeeGuards(s),
     extractRefundShared(s).allDocs,

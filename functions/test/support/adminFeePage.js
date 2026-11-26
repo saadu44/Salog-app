@@ -14,9 +14,10 @@ function loadAdminFeePage() {
   const source = readAdminHtmlSource();
   const src = extractBetween(source, 'function settingSmallPrint(k,limits,defaults,adminOnly){', '\nconst GROUPS=[', ADMIN_HTML_PATH);
   const tmpFile = path.join(os.tmpdir(), `salog-test-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}.js`);
-  // retryRefundsMessage() and moneyOwedReport() (the Home page's refund button and the "Money check"
-  // page) sit in the same stretch of the file and are just as plain.
-  fs.writeFileSync(tmpFile, src + '\nmodule.exports = { settingSmallPrint, feesNotSetText, PAYSTACK_PRICES, profitCheck, retryRefundsMessage, moneyOwedReport };\n');
+  // retryRefundsMessage(), moneyOwedReport(), attentionMoreText(), refundCheckReport() and
+  // escrowCheckReport() (the Home page's refund button and the "Money check" page) sit in the same
+  // stretch of the file and are just as plain.
+  fs.writeFileSync(tmpFile, src + '\nmodule.exports = { settingSmallPrint, feesNotSetText, PAYSTACK_PRICES, profitCheck, retryRefundsMessage, moneyOwedReport, attentionMoreText, MONEY_NOT_SEEN, refundCheckReport, escrowCheckReport, CHECK_SHOWN };\n');
   return require(tmpFile);
 }
 

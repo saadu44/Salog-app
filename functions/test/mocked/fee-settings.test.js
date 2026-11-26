@@ -152,6 +152,210 @@ describe('What Salog earns comes from the admin panel and nowhere else', () => {
     });
   });
 
+  // ------------------------------------------------------------------ the carry-over, case by case
+  // Asked for by an independent review of this change: the carry-over runs once, unattended, on a live
+  // installation, so each state it can find the database in gets a test of its own.
+  describe('FEE-13: every fee already saved by the admin, document not stamped yet -> nothing is changed', () => {
+    const saved = { escrowPercent: 0, escrowFlatNgn: 250, payoutFeeSmallNgn: 10, payoutFeeMediumNgn: 0, payoutFeeLargeNgn: 75.5,
+      verifyPriceUserNgn: 0, verifyPricePageNgn: 9000, minOrderNgn: 500, updatedAt: 123, updatedBy: 'admin1' };
+    let db, s;
+    before(async () => {
+      db = makeMockFirestore({ [FEES]: Object.assign({}, saved) });
+      s = await buildCheckoutModule(db).getSettings(true);
+    });
+    it('FEE-13: all seven are exactly as the admin saved them - the ones saved as 0 included - and so is everything else in the document', () => {
+      const d = db._store.get(FEES);
+      for (const k of Object.keys(saved)) assert.strictEqual(d[k], saved[k], k);
+    });
+    it('FEE-13b: nothing was carried over, and the stamp says so', () => {
+      const d = db._store.get(FEES);
+      assert.deepStrictEqual(d.feesCarriedOver, []);
+      assert.ok(d.feesCarriedOverAt > 0);
+    });
+    it('FEE-13c: what is charged is what was saved', () => {
+      for (const k of SEVEN) assert.strictEqual(s[k], saved[k], k);
+      assert.strictEqual(s.minOrderNgn, 500);
+    });
+    it('FEE-13d: a second server start writes nothing at all', async () => {
+      const before2 = JSON.stringify(db._store.get(FEES));
+      await buildCheckoutModule(db).getSettings(true);
+      assert.strictEqual(JSON.stringify(db._store.get(FEES)), before2);
+    });
+  });
+
+  describe('FEE-14: the carry-over never changes the fee an installation is charging', () => {
+    // Before this change the server read a stored fee with Number(), and Number(null), Number('') and
+    // Number(false) are 0, Number(true) is 1: a field somebody had blanked by hand in the database was
+    // being charged as 0 - not as the built-in 1.5. The "charged before" column below is what the
+    // code on main answered when it was run on each of these values (26 November 2026). The first
+    // version of the carry-over wrote 1.5 over the first five of them, which would have changed the
+    // fee on the day it ran. (The admin page itself can only ever have saved a number in range.)
+    const chargedBefore = [
+      [null, 0], ['', 0], ['   ', 0], [false, 0], [true, 1],      // read as 0 or 1
+      ['abc', 1.5], [15, 1.5], [-1, 1.5], [{}, 1.5],              // not a number in range: the old built-in number
+    ];
+    for (const [stored, charged] of chargedBefore) {
+      it(`FEE-14: stored ${JSON.stringify(stored)} was charged as ${charged}% -> it is carried over as ${charged}, and ${charged}% is still what is charged`, async () => {
+        const db = makeMockFirestore({ [FEES]: { escrowPercent: stored } });
+        const s = await buildCheckoutModule(db).getSettings(true);
+        assert.strictEqual(s.escrowPercent, charged);
+        assert.strictEqual(db._store.get(FEES).escrowPercent, charged);
+        assert.ok(db._store.get(FEES).feesCarriedOver.includes('escrowPercent'));
+      });
+    }
+    const leftAlone = [[0, 0], [3, 3], [10, 10], [0.75, 0.75], ['2.5', 2.5]];
+    for (const [stored, charged] of leftAlone) {
+      it(`FEE-14b: stored ${JSON.stringify(stored)} is a usable fee -> left exactly as stored, charged as ${charged}%`, async () => {
+        const db = makeMockFirestore({ [FEES]: { escrowPercent: stored } });
+        const s = await buildCheckoutModule(db).getSettings(true);
+        assert.strictEqual(s.escrowPercent, charged);
+        assert.strictEqual(db._store.get(FEES).escrowPercent, stored);
+        assert.ok(!db._store.get(FEES).feesCarriedOver.includes('escrowPercent'));
+      });
+    }
+    it('FEE-14c: the same holds for the other kinds of fee - a blanked withdrawal fee and blue-tick price were 0 before and stay 0', async () => {
+      const db = makeMockFirestore({ [FEES]: { payoutFeeMediumNgn: null, verifyPriceUserNgn: '', verifyPricePageNgn: false } });
+      const s = await buildCheckoutModule(db).getSettings(true);
+      assert.strictEqual(s.payoutFeeMediumNgn, 0);
+      assert.strictEqual(s.verifyPriceUserNgn, 0);
+      assert.strictEqual(s.verifyPricePageNgn, 0);
+      assert.strictEqual(s.payoutFeeSmallNgn, 0);       // was not in the document at all: the old built-in 0
+      assert.strictEqual(s.escrowPercent, 1.5);         // was not in the document at all: the old built-in 1.5
+    });
+    it('FEE-14d: a mix - some saved, some blanked, some missing - comes out fee by fee', async () => {
+      const db = makeMockFirestore({ [FEES]: { escrowPercent: 2, escrowFlatNgn: null, payoutFeeLargeNgn: 40, updatedAt: 7 } });
+      const s = await buildCheckoutModule(db).getSettings(true);
+      const d = db._store.get(FEES);
+      assert.deepStrictEqual(SEVEN.map((k) => s[k]), [2, 0, 0, 0, 40, 1500, 3000]);
+      assert.deepStrictEqual([...d.feesCarriedOver].sort(), ['escrowFlatNgn', 'payoutFeeMediumNgn', 'payoutFeeSmallNgn', 'verifyPricePageNgn', 'verifyPriceUserNgn']);
+      assert.strictEqual(d.escrowPercent, 2);
+      assert.strictEqual(d.payoutFeeLargeNgn, 40);
+      assert.strictEqual(d.updatedAt, 7);
+    });
+  });
+
+  describe('FEE-15: two servers start together, and one finishes its whole carry-over while the other is in the middle of its own', () => {
+    // FEE-5 above starts two at once and lets them fall as they may. Here the order is forced, the way
+    // release-order.test.js forces a double release: server A has read the document ("no stamp yet"),
+    // and before it can write, server B runs from start to finish.
+    let db, sA, sB, docAfterB;
+    before(async () => {
+      db = makeMockFirestore({});
+      const a = buildCheckoutModule(db), b = buildCheckoutModule(db);
+      let once = false;
+      db.onRead = async (p) => {
+        if (p !== FEES || once) return;
+        once = true;
+        sB = await b.getSettings(true);
+        docAfterB = JSON.stringify(db._store.get(FEES));
+      };
+      sA = await a.getSettings(true);
+      db.onRead = null;
+    });
+    it('FEE-15: server B carried the fees over and stamped the document', () => {
+      const d = JSON.parse(docAfterB);
+      assert.strictEqual(d.escrowPercent, 1.5);
+      assert.ok(d.feesCarriedOverAt > 0);
+      assert.deepStrictEqual([...d.feesCarriedOver].sort(), [...SEVEN].sort());
+    });
+    it('FEE-15b: server A, whose reading was out of date by then, wrote nothing: the document is exactly as B left it', () => {
+      assert.strictEqual(JSON.stringify(db._store.get(FEES)), docAfterB);
+    });
+    it('FEE-15c: both servers charge the same fees', () => {
+      assert.deepStrictEqual(sA, sB);
+      assert.strictEqual(sA.escrowPercent, 1.5);
+    });
+  });
+
+  describe('FEE-16: the admin saves a fee while a starting server is in the middle of the carry-over', () => {
+    it('FEE-16: a save that lands between the carry-over\'s reading and its writing is not overwritten by the old number', async () => {
+      // As during a deploy: the server being replaced is still answering the admin page (it writes the
+      // validated number straight into the document, no stamp) while the new one is starting.
+      const db = makeMockFirestore({});
+      const a = buildCheckoutModule(db);
+      let once = false;
+      db.onRead = async (p) => {
+        if (p !== FEES || once) return;
+        once = true;
+        await db.doc(FEES).set({ escrowPercent: 4, updatedAt: 999, updatedBy: 'admin1' }, { merge: true });
+      };
+      const s = await a.getSettings(true);
+      db.onRead = null;
+      const d = db._store.get(FEES);
+      assert.strictEqual(d.escrowPercent, 4);
+      assert.strictEqual(s.escrowPercent, 4);
+      assert.strictEqual(d.updatedBy, 'admin1');
+      assert.deepStrictEqual([...d.feesCarriedOver].sort(), SEVEN.filter((k) => k !== 'escrowPercent').sort());
+    });
+    it('FEE-16b: the same through the real save route on a second server: 4% is what both servers charge afterwards', async () => {
+      const db = makeMockFirestore({});
+      const a = buildCheckoutModule(db), b = buildCheckoutModule(db);
+      let once = false, saveStatus = null;
+      db.onRead = async (p) => {
+        if (p !== FEES || once) return;
+        once = true;
+        const res = makeRes();
+        await b.adminSaveSettings(makeReq('admin1', { escrowPercent: 4 }), res);
+        saveStatus = res._status;
+      };
+      const sA = await a.getSettings(true);
+      db.onRead = null;
+      assert.strictEqual(saveStatus, 200);
+      assert.strictEqual(db._store.get(FEES).escrowPercent, 4);
+      assert.strictEqual(sA.escrowPercent, 4);
+      assert.strictEqual((await b.getSettings(true)).escrowPercent, 4);
+    });
+  });
+
+  describe('FEE-17: the database cannot be reached while the server is starting', () => {
+    const down = () => { const e = new Error('14 UNAVAILABLE: the database could not be reached'); e.code = 14; return e; };
+    it('FEE-17: the first read fails -> no fee is made up meanwhile (all "not set", checkout refused, nothing written); the next read carries over as normal', async () => {
+      const db = makeMockFirestore(world());
+      const mod = buildCheckoutModule(db);
+      let fail = true;
+      db.onGet = async (p) => { if (p === FEES && fail) throw down(); };
+      const s = await mod.getSettings(true);
+      for (const k of SEVEN) assert.strictEqual(s[k], null, k);
+      assert.strictEqual(db._store.has(FEES), false);
+      const res = makeRes();
+      await mod.initialize(buyReq(), res);
+      assert.strictEqual(res._status, 503, JSON.stringify(res._body));
+      assert.strictEqual(res._body.code, 'fees_not_set');
+      assert.strictEqual(initCalls(mod).length, 0);
+      fail = false;
+      const s2 = await mod.getSettings(true);
+      assert.strictEqual(s2.escrowPercent, 1.5);
+      assert.deepStrictEqual(mod.settingsNotSet(s2), []);
+      assert.ok(db._store.get(FEES).feesCarriedOverAt > 0);
+    });
+    it('FEE-17b: the carry-over itself fails half-way -> nothing at all is written (no fees, no stamp); the next try does the whole of it', async () => {
+      const db = makeMockFirestore({ [FEES]: { escrowPercent: 3, updatedAt: 5 } });
+      const mod = buildCheckoutModule(db);
+      let fail = true;
+      db.onRead = async (p) => { if (p === FEES && fail) throw down(); };
+      const before2 = JSON.stringify(db._store.get(FEES));
+      const s = await mod.getSettings(true);
+      assert.strictEqual(JSON.stringify(db._store.get(FEES)), before2);
+      for (const k of SEVEN) assert.strictEqual(s[k], null, k);         // not even the saved 3% is trusted from a read that did not finish
+      fail = false;
+      const s2 = await mod.getSettings(true);
+      db.onRead = null;
+      assert.strictEqual(s2.escrowPercent, 3);
+      assert.strictEqual(s2.verifyPriceUserNgn, 1500);
+      assert.deepStrictEqual([...db._store.get(FEES).feesCarriedOver].sort(), SEVEN.filter((k) => k !== 'escrowPercent').sort());
+    });
+    it('FEE-17c: once the fees are known, a later failed read keeps charging the saved fees - it does not fall back to "not set", or to anything else', async () => {
+      const db = makeMockFirestore({ [FEES]: savedFees() });
+      const mod = buildCheckoutModule(db);
+      const good = await mod.getSettings(true);
+      db.onGet = async (p) => { if (p === FEES) throw down(); };
+      const during = await mod.getSettings(true);
+      db.onGet = null;
+      assert.deepStrictEqual(during, good);
+      assert.strictEqual(during.escrowPercent, 2.5);
+    });
+  });
+
   // ------------------------------------------------------------------ what a buyer is charged
   describe('FEE-6: a checkout is charged exactly the fee the admin saved', () => {
     const run = async (fees, body) => {

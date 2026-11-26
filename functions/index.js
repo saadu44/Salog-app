@@ -164,6 +164,17 @@ function feesNotSet(res, cfg, keys, what) {
 // it. This is a record of what WAS charged, not a default; nothing is ever priced from it.
 // ---------------------------------------------------------------
 const FEES_IN_FORCE_BEFORE_ADMIN_ONLY = { escrowPercent: 1.5, escrowFlatNgn: 0, payoutFeeSmallNgn: 0, payoutFeeMediumNgn: 0, payoutFeeLargeNgn: 0, verifyPriceUserNgn: 1500, verifyPricePageNgn: 3000 };
+// The fee this server was actually charging for k, given what was stored for it - the old rule, word
+// for word: Number(stored) when that is a number inside the allowed range, otherwise the number that
+// used to be written in DEFAULT_SETTINGS. The point of copying the rule rather than just the numbers:
+// Number(null), Number('') and Number(false) are 0 and Number(true) is 1, so a field that somebody
+// had blanked by hand in the database was being charged as 0, not as 1.5. Writing 1.5 there would have
+// CHANGED what an installation charges on the day this arrives - the one thing the carry-over exists
+// to prevent. (The admin page itself can only ever have saved a number in range, which is left alone.)
+function feeInForceBefore(k, stored) {
+  const v = Number(stored), [lo, hi] = SETTING_LIMITS[k];
+  return Number.isFinite(v) && v >= lo && v <= hi ? v : FEES_IN_FORCE_BEFORE_ADMIN_ONLY[k];
+}
 async function carryOverFeesOnce() {
   const ref = db.doc('app_settings/fees');
   return db.runTransaction(async (tx) => {
@@ -171,7 +182,7 @@ async function carryOverFeesOnce() {
     const d = snap.exists ? (snap.data() || {}) : {};
     if (d.feesCarriedOverAt) return d;                       // done, by this server or another one a moment ago
     const add = {};
-    for (const k of ADMIN_ONLY_SETTINGS) if (!settingInRange(k, d[k])) add[k] = FEES_IN_FORCE_BEFORE_ADMIN_ONLY[k];
+    for (const k of ADMIN_ONLY_SETTINGS) if (!settingInRange(k, d[k])) add[k] = feeInForceBefore(k, d[k]);
     const stamp = { feesCarriedOverAt: Date.now(), feesCarriedOver: Object.keys(add) };
     tx.set(ref, Object.assign({}, add, stamp), { merge: true });
     console.log(`fees carry-over: ${Object.keys(add).length ? 'saved the fees that were in force for ' + Object.keys(add).join(', ') : 'every fee was already saved by the admin - nothing to carry over'}`);
@@ -2118,6 +2129,27 @@ function sellerPayoutNgn(o) {
   return Math.round(payoutBeforeDelivery * 100) / 100;
 }
 
+// How the money of ONE order divides, in kobo - for the admin's reports only; nothing is ever paid
+// from this. The seller's part is exactly what sellerPayoutNgn() above would credit (the one rule,
+// never a second copy of it). For an order shipped by GIG Logistics the delivery fee is not the
+// seller's: it is what Salog owes GIG. What is left is Salog's own Buyer Protection fee. The three
+// parts always add up to the order's total.
+// An order written before `subtotalNgn` existed has no recorded price of the goods, so for a GIG order
+// like that the seller's part is worked out as total - fee - delivery instead.
+// addsUp is false when the order's own numbers do not agree with each other (goods + delivery + fee
+// is not its total, or a part comes out below zero): such an order is still counted, and named.
+function orderMoneySplit(o) {
+  const k = (ngn) => Math.round((Number(ngn) || 0) * 100);
+  const totalKobo = k(o.totalNgn), feeKobo = k(o.escrowFeeNgn), deliveryKobo = k(o.deliveryFeeNgn);
+  const gig = o.shipViaGigLogistics === true;
+  const pay = sellerPayoutNgn(o);
+  const sellerKobo = Number.isFinite(pay) ? k(pay) : totalKobo - feeKobo - (gig ? deliveryKobo : 0);
+  const gigKobo = gig ? totalKobo - feeKobo - sellerKobo : 0;
+  const addsUp = sellerKobo >= 0 && gigKobo >= 0 && feeKobo >= 0 && sellerKobo + gigKobo + feeKobo === totalKobo
+    && (typeof o.subtotalNgn !== 'number' || k(o.subtotalNgn) + deliveryKobo + feeKobo === totalKobo);
+  return { totalKobo, sellerKobo, gigKobo, feeKobo, gig, addsUp };
+}
+
 async function releaseOrder(orderId, { buyerId = null } = {}) {
   const oRef = db.doc(`orders/${orderId}`);
   let rel = null;
@@ -3696,12 +3728,51 @@ async function claimRefundAttempt(orderId, { ignoreCap = false } = {}) {
 // first used this reference actually achieved. Returns that refund's own record (Paystack's own
 // refund.status is 'pending', 'processed' or 'failed') or null when that cannot be determined right
 // now - every caller must treat null exactly like an uncertain outcome, never as either answer.
+//
+// The answer is only trusted when it can be THE refund that was asked about. Paystack's guide to
+// refunds documents this lookup (List Refunds with a `reference` filter); its API reference page for
+// the same endpoint does not list that filter at all. If the filter were ever ignored, the answer would
+// be the account's latest refunds - some OTHER refund's status - and this function used to take the
+// first of them as its answer: one buyer's refund marked finished, or dead, on another's word. So:
+//   - a record that names its own reference is accepted only if that reference is the one asked for;
+//   - a single record that names none is accepted, as before (there is nothing to check it against);
+//   - several records of which none can be tied to this reference are no answer at all (null).
 async function verifyRefundByReference(reference) {
+  const a = await lookUpRefund(reference);
+  return a.answer === 'found' ? a.row : null;
+}
+// The same lookup, saying WHY when there is no record to return - the admin's refund check (see
+// buildRefundCheck) must tell "Paystack has no such refund" from "Paystack could not be asked":
+//   found       - `row` is this refund's record
+//   none        - Paystack answered, and has no refund under this reference
+//   unclear     - Paystack answered with record(s) that cannot be tied to this reference
+//   unreachable - no usable answer (the request failed, or carried no data)
+async function lookUpRefund(reference) {
   try {
     const v = await paystack('GET', `/refund?reference=${encodeURIComponent(reference)}`);
-    if (!v.ok || !v.json || !v.json.data) return null;
-    return (Array.isArray(v.json.data) ? v.json.data[0] : v.json.data) || null;
-  } catch (e) { return null; }
+    if (!v.ok || !v.json || !v.json.data) return { answer: 'unreachable' };
+    const given = Array.isArray(v.json.data) ? v.json.data : [v.json.data];
+    const rows = given.filter((r) => r && typeof r === 'object');
+    const mine = rows.filter((r) => refundRowIsFor(r, reference) === true);
+    if (mine.length === 1) return { answer: 'found', row: mine[0] };
+    if (!mine.length && rows.length === 1 && refundRowIsFor(rows[0], reference) === null) return { answer: 'found', row: rows[0] };
+    if (!rows.length) return { answer: given.length ? 'unclear' : 'none' };   // an empty list is "none"; a list of things that are not records is no answer
+    console.error('refund lookup: Paystack answered with', rows.length, 'record(s) that cannot be tied to the reference asked for - treated as no answer:', reference);
+    return { answer: 'unclear' };
+  } catch (e) { return { answer: 'unreachable' }; }
+}
+// Is this refund record (from Paystack) the refund known to Salog as `reference`? true / false when the
+// record names a refund reference of its own (Paystack treats references as case-insensitive), null
+// when it names none and so cannot say. Every reference Salog mints is <kind>_<payment reference>_<16
+// hex>; a record whose `reference` is just that payment's own reference is naming the payment, not a
+// refund, and counts as naming none.
+function refundRowIsFor(row, reference) {
+  const ours = String(reference).toLowerCase();
+  const shape = /^[a-z]+_(.+)_[0-9a-f]{16}$/.exec(ours);
+  const payment = shape ? shape[1] : null;
+  const named = [row.reference, row.refund_reference].filter((x) => typeof x === 'string' && x !== '').map((x) => x.toLowerCase()).filter((x) => x !== payment);
+  if (!named.length) return null;
+  return named.includes(ours);
 }
 
 // Every caller below learns a partial-item-refund's outcome ('processed' or 'failed') only after a real
@@ -3725,7 +3796,10 @@ async function settlePartialItemRefundIfStillCurrent(oRef, checkedReference, che
     if (!snap.exists) return;
     const o = snap.data();
     if (o.pendingItemRefundReference !== checkedReference || o.pendingItemRefundKobo !== checkedKobo) return;
-    if (outcome === 'processed') tx.update(oRef, { pendingItemRefundKobo: 0, pendingItemRefundReferenceFailed: false, pendingItemRefundInFlight: false });
+    // itemRefundedKobo/At: what was given back for the removed item(s), kept on the order once the
+    // obligation itself is cleared. Until now the amount simply vanished with pendingItemRefundKobo,
+    // so nothing could later be compared with what Paystack says it refunded (the refund check).
+    if (outcome === 'processed') tx.update(oRef, { pendingItemRefundKobo: 0, pendingItemRefundReferenceFailed: false, pendingItemRefundInFlight: false, itemRefundedKobo: checkedKobo, itemRefundedAt: nowMs() });
     else if (outcome === 'failed') tx.update(oRef, { pendingItemRefundReferenceFailed: true, pendingItemRefundInFlight: false });
     // A third outcome since the rule above was written: Paystack has this refund and is working on it
     // (see REFUND_STATES_IN_FLIGHT). Nothing is cleared and nothing is marked dead - the obligation is
@@ -5683,12 +5757,16 @@ app.post('/api/admin/jobs/retry-refunds', adminLimit, adminAuth, adminAudit, asy
 //   only checks that a matching, advanced checkout record exists, never that the amounts agree).
 // - Refund reconciliation: does a refund Paystack's own records show as paid out match a refund Salog
 //   believes it issued, the way (B) already does for payouts - refunds are a distinct Paystack call
-//   shape (see onRefund()/refundOneOrder()) and are not touched by this function at all.
+//   shape (see onRefund()/refundOneOrder()) and are not touched by this function at all. It now has a
+//   check of its own: buildRefundCheck(), section 8b below.
 // - Escrow liability reconciliation: does the sum of every order currently held in escrow match
 //   whatever Salog's books claim is escrowed platform-wide - this report checks seller WALLETS (C),
-//   never escrow balances.
+//   never escrow balances. Orders against sellers' ledgers are now buildEscrowCheck(), section 8b.
 // - Paystack's own account balance vs Salog's total financial liabilities (wallets + pending payouts +
 //   escrow combined): a platform-wide solvency check, not a per-record comparison like A/B/C above.
+//   Still not done, and it cannot be done from here: GET /api/admin/money-owed lists what is owed,
+//   class by class, beside Paystack's balance - and says in so many words that this is not a check
+//   of whether Salog has enough money (the bank account Paystack settles into is out of its sight).
 //
 // summary.state - CLEAN / INCOMPLETE / MISMATCH / ERROR, in that precedence order (an ERROR outranks a
 // MISMATCH because a lookup that itself failed can make an unrelated "mismatch" found elsewhere
@@ -5872,6 +5950,312 @@ app.post('/api/admin/jobs/reconciliation-report', adminLimit, adminAuth, adminAu
   const id = 'recon_' + nowMs();
   await db.doc(`reconciliation_reports/${id}`).set(Object.assign({ id }, report));
   res.json({ ok: true, id, report });
+});
+
+// ---------------------------------------------------------------
+// 8b. REFUND CHECK and ESCROW CHECK - two more reports for the admin's "Money check" page. The
+//     reconciliation report above names both as things it does not cover.
+//
+// Both only READ - Firestore, and for the refund check Paystack's own refund records - and answer.
+// Neither writes anything, anywhere: no balance, no order and no refund is changed because of what
+// they find, and no report is stored. A difference is shown to a person, who decides what to do.
+// Like the report above, each ends in a state - CLEAN / INCOMPLETE / MISMATCH / ERROR, the same
+// meanings and the same precedence - and is never CLEAN unless everything it set out to check was
+// in fact checked: every list is asked for one more than its cap, and whatever could not be compared
+// is counted and named (`unverifiable`), never passed over.
+// ---------------------------------------------------------------
+const MONEY_CHECK_LIST = 2000;       // of each of Salog's own lists, per run
+const MONEY_CHECK_NAMED = 200;       // how many of the things that could not be checked are named one by one
+const REFUND_CHECK_LOOKUPS = 200;    // refunds asked about one by one at Paystack, per run (as many as the payouts above)
+const REFUND_CHECK_PAGES = 5;        // pages of 100 of Paystack's own list of refunds, per run
+
+// Reads Salog's lists for a check, noting in the report a list that is longer than the cap (one more
+// than the cap is always asked for) or that cannot be read at all.
+function moneyCheckReader(report, fromMs, toMs) {
+  const list = async (label, get) => {
+    try {
+      const docs = await get();
+      if (docs.length <= MONEY_CHECK_LIST) return docs;
+      if (!report.coverage.truncated.includes(label)) report.coverage.truncated.push(label);
+      return docs.slice(0, MONEY_CHECK_LIST);
+    } catch (e) { report.errors.push({ stage: 'read ' + label, message: e.message }); return []; }
+  };
+  return {
+    list,
+    // every document the query matches, whenever it was made
+    all: (label, q) => list(label, () => allDocs(q, MONEY_CHECK_LIST + 1)),
+    // the documents whose `field` (a time) falls in the days asked about - a range on one field, which needs no index of its own
+    inDays: (label, collection, field) => list(label, async () => (await db.collection(collection).where(field, '>=', fromMs).where(field, '<=', toMs).limit(MONEY_CHECK_LIST + 1).get()).docs),
+  };
+}
+// Ends a check: what needs a person soonest comes first, and the state is worked out in one place.
+function moneyCheckDone(report) {
+  const rank = { HIGH: 0, MEDIUM: 1, LOW: 2 };
+  report.findings.sort((a, b) => rank[a.severity] - rank[b.severity]);
+  const n = (severity) => report.findings.filter((f) => f.severity === severity).length;
+  const state = report.errors.length ? 'ERROR' : report.findings.length ? 'MISMATCH'
+    : (report.coverage.truncated.length || report.unverifiableCount) ? 'INCOMPLETE' : 'CLEAN';
+  report.summary = { state, clean: state === 'CLEAN', findingCount: report.findings.length, high: n('HIGH'), medium: n('MEDIUM'), low: n('LOW'),
+    errorCount: report.errors.length, unverifiableCount: report.unverifiableCount };
+  return report;
+}
+
+// REFUND CHECK. Two directions, because each finds what the other cannot:
+//   (1) Salog -> Paystack. Every refund Salog has on record - the ones not finished, whenever they
+//       began, and the ones finished in the days asked about - is looked up at Paystack by the
+//       reference Salog gave it, and Paystack's status and amount are put beside Salog's.
+//   (2) Paystack -> Salog. Every refund Paystack lists for those days is traced to its payment and
+//       to Salog's record of that payment: a refund Salog never asked for (made by hand in the
+//       Paystack dashboard, or after a chargeback), or more going back than Salog's records say.
+// What Salog holds a refund to be:
+//   DONE          finished (an order REFUNDED, a removed item's refund cleared, a payment REFUNDED)
+//   WITH_PAYSTACK asked for, and Paystack is working on it
+//   OWED          not accepted by Paystack yet - or its reference is known dead and a new one is next
+// A finding's severity says what it asks of a person: HIGH - money may have gone, or be about to go,
+// the wrong way; MEDIUM - look at it; LOW - Salog has simply not caught up with Paystack yet (its
+// own next look, or the "Retry pending refunds" button, records it).
+// Its limits, each of them stated in the answer: the days asked about (31 at most);
+// REFUND_CHECK_LOOKUPS lookups and REFUND_CHECK_PAGES pages a run; a refund with no reference on
+// record (made before Salog gave every refund one) cannot be looked up, and is named as not checked.
+// And it compares records with records: whether the money has reached the buyer's bank is not
+// something either side's record shows.
+async function buildRefundCheck({ fromMs, toMs }) {
+  const report = { generatedAt: nowMs(), fromMs, toMs, findings: [], unverifiable: [], unverifiableCount: 0, errors: [],
+    coverage: { truncated: [], salogRefunds: 0, askedAbout: 0, agreed: 0, notYetAtPaystack: 0, paystackPages: 0, paystackRefunds: 0, paystackPayments: 0 } };
+  const kobo = (ngn) => Math.round((Number(ngn) || 0) * 100);
+  const find = (severity, what, x) => report.findings.push(Object.assign({ severity, what }, x));
+  const cannot = (kind, id, why) => { report.unverifiableCount++; if (report.unverifiable.length < MONEY_CHECK_NAMED) report.unverifiable.push({ kind, id, why }); };
+  const read = moneyCheckReader(report, fromMs, toMs);
+  const OPEN = ['REFUND_NEEDED', 'REFUND_FAILED', 'REFUND_GAVE_UP'];
+
+  // ---- (1) Salog's own refunds. The ones not finished are gathered first, so that they are the
+  // ones asked about when there are more than one run can ask about.
+  const refunds = [], seen = new Set();
+  const add = (x) => { const key = x.kind + ' ' + x.id; if (!seen.has(key)) { seen.add(key); refunds.push(x); } };
+  const heldAs = (done, inFlight, dead) => (done ? 'DONE' : inFlight === true && dead !== true ? 'WITH_PAYSTACK' : 'OWED');
+  const wholeOf = (d) => {
+    const o = d.data() || {};
+    if (!o.paystackReference || !['REFUND_PENDING', 'REFUNDED'].includes(o.escrowStatus)) return;
+    // totalNgn is what the whole refund gives back: after an item was removed it is already only what is left (see wholeRefundAmountKobo())
+    add({ kind: 'order', id: d.id, payment: o.paystackReference, reference: o.refundReference || '', expectedKobo: kobo(o.totalNgn),
+      salog: heldAs(o.escrowStatus === 'REFUNDED', o.refundInFlight, o.refundReferenceFailed), dead: o.escrowStatus !== 'REFUNDED' && o.refundReferenceFailed === true });
+  };
+  const itemOf = (d) => {
+    const o = d.data() || {}, open = o.pendingItemRefundKobo > 0;
+    if (!open && !o.pendingItemRefundReference) return;
+    add({ kind: 'removed item', id: d.id, payment: o.paystackReference || d.id, reference: o.pendingItemRefundReference || '', expectedKobo: open ? o.pendingItemRefundKobo : (o.itemRefundedKobo || 0),
+      salog: heldAs(!open, o.pendingItemRefundInFlight, o.pendingItemRefundReferenceFailed), dead: open && o.pendingItemRefundReferenceFailed === true });
+  };
+  const paymentOf = (kind, paid) => (d) => {
+    const c = d.data() || {};
+    if (c.status !== 'REFUNDED' && !OPEN.includes(c.status)) return;
+    add({ kind, id: d.id, payment: d.id, reference: c.refundReference || '', expectedKobo: paid(c),
+      salog: heldAs(c.status === 'REFUNDED', c.refundInFlight, c.refundReferenceFailed), dead: c.status !== 'REFUNDED' && c.refundReferenceFailed === true });
+  };
+  const checkoutOf = paymentOf('payment with no order', (c) => (c.paidKobo > 0 ? c.paidKobo : (c.totalKobo || 0)));
+  const tickOf = paymentOf('blue-tick payment', (p) => (p.paidKobo > 0 ? p.paidKobo : (p.amountKobo || 0)));
+  (await read.all('orders being refunded', db.collection('orders').where('escrowStatus', '==', 'REFUND_PENDING'))).forEach(wholeOf);
+  (await read.list('refunds for removed items', async () => (await db.collection('orders').where('pendingItemRefundKobo', '>', 0).limit(MONEY_CHECK_LIST + 1).get()).docs)).forEach(itemOf);
+  for (const s of OPEN) (await read.all('payments being given back', db.collection('pending_checkouts').where('status', '==', s))).forEach(checkoutOf);
+  for (const s of OPEN) (await read.all('blue-tick payments being given back', db.collection('verification_payments').where('status', '==', s))).forEach(tickOf);
+  (await read.inDays('orders cancelled in these days', 'orders', 'cancelledAt')).forEach(wholeOf);
+  // pendingItemRefundAt is when a removed item's refund was last sent to Paystack (see claimItemRefundAttempt())
+  (await read.inDays('refunds for removed items sent in these days', 'orders', 'pendingItemRefundAt')).forEach(itemOf);
+  (await read.inDays('payments given back in these days', 'pending_checkouts', 'refundedAt')).forEach(checkoutOf);
+  (await read.inDays('blue-tick payments given back in these days', 'verification_payments', 'refundedAt')).forEach(tickOf);
+  report.coverage.salogRefunds = refunds.length;
+
+  for (const x of refunds) if (!x.reference) cannot(x.kind, x.id, 'NO_REFERENCE');
+  const withReference = refunds.filter((x) => x.reference), toAsk = withReference.slice(0, REFUND_CHECK_LOOKUPS);
+  if (toAsk.length < withReference.length) report.coverage.truncated.push(`refunds asked about at Paystack (${toAsk.length} of ${withReference.length})`);
+  for (const x of toAsk) {
+    const a = await lookUpRefund(x.reference);
+    report.coverage.askedAbout++;
+    const about = { kind: x.kind, id: x.id, payment: x.payment, reference: x.reference, salog: x.salog, expectedKobo: x.expectedKobo };
+    if (a.answer === 'unreachable') { report.errors.push({ stage: 'ask Paystack about a refund', reference: x.reference, message: 'no answer from Paystack' }); continue; }
+    if (a.answer === 'unclear') { cannot(x.kind, x.id, 'ANSWER_NOT_ABOUT_THIS_REFUND'); continue; }
+    if (a.answer === 'none') {
+      if (x.salog === 'OWED') report.coverage.notYetAtPaystack++;   // Salog knows Paystack has not taken it yet, and keeps asking
+      else find('HIGH', x.salog === 'DONE' ? 'SALOG_FINISHED_PAYSTACK_HAS_NONE' : 'SALOG_WAITING_PAYSTACK_HAS_NONE', about);
+      continue;
+    }
+    const status = refundRowState(a.row), amount = Number(a.row.amount), working = REFUND_STATES_IN_FLIGHT.includes(status);
+    if (status !== 'processed' && status !== 'failed' && !working) { cannot(x.kind, x.id, 'STATUS_NOT_KNOWN'); continue; }
+    const both = Object.assign({ paystackStatus: status, paystackKobo: Number.isFinite(amount) ? amount : null }, about);
+    let agrees = true;
+    const differs = (severity, what) => { agrees = false; find(severity, what, both); };
+    if (x.salog === 'DONE') { if (status !== 'processed') differs(status === 'failed' ? 'HIGH' : 'MEDIUM', 'SALOG_FINISHED_PAYSTACK_NOT'); }
+    // Salog holds this reference to be dead and will ask again under a new one - but Paystack has
+    // the refund, or has finished it: the buyer could be paid back twice.
+    else if (x.dead) { if (status !== 'failed') differs('HIGH', 'SALOG_WILL_ASK_AGAIN_PAYSTACK_HAS_IT'); }
+    else if (status === 'processed') differs('LOW', 'PAYSTACK_FINISHED_SALOG_BEHIND');
+    else if (status === 'failed') differs('LOW', 'PAYSTACK_FAILED_SALOG_BEHIND');
+    else if (x.salog === 'OWED') differs('LOW', 'PAYSTACK_WORKING_SALOG_BEHIND');
+    if (status !== 'failed') {   // the amount, of a refund that gave (or is giving) money back
+      if (!(x.expectedKobo > 0) || !Number.isFinite(amount)) { agrees = false; cannot(x.kind, x.id, 'AMOUNT_NOT_COMPARED'); }
+      else if (amount !== x.expectedKobo) differs(amount > x.expectedKobo ? 'HIGH' : 'MEDIUM', 'AMOUNT_DIFFERS');
+    }
+    if (agrees) report.coverage.agreed++;
+  }
+
+  // ---- (2) Paystack's own list of refunds for these days.
+  const rows = [], rowIds = new Set();
+  const fromIso = new Date(fromMs).toISOString(), toIso = new Date(toMs).toISOString();
+  for (let page = 1; page <= REFUND_CHECK_PAGES; page++) {
+    let r;
+    try { r = await paystack('GET', `/refund?from=${encodeURIComponent(fromIso)}&to=${encodeURIComponent(toIso)}&perPage=100&page=${page}`); }
+    catch (e) { r = { ok: false, json: { message: e.message } }; }
+    if (!r.ok || !r.json || !Array.isArray(r.json.data)) { report.errors.push({ stage: 'list Paystack\'s refunds', page, message: (r.json && r.json.message) || 'request failed' }); break; }
+    report.coverage.paystackPages = page;
+    for (const row of r.json.data) {
+      if (!row || typeof row !== 'object' || (row.id != null && rowIds.has(row.id))) continue;
+      if (row.id != null) rowIds.add(row.id);
+      rows.push(row);
+    }
+    if (r.json.data.length < 100) break;   // the last page
+    if (page === REFUND_CHECK_PAGES) report.coverage.truncated.push(`Paystack's list of refunds (the first ${REFUND_CHECK_PAGES * 100} read)`);
+  }
+  report.coverage.paystackRefunds = rows.length;
+
+  // Which payment a refund in that list gave money back from. The record's own word for it comes
+  // first; then the reference Salog gave the refund (every one is <kind>_<payment reference>_<16
+  // hex>, and Paystack does not keep the capitals of a reference: Salog's payment references are all
+  // capitals); last, with only Paystack's own number for the payment to go on, Paystack is asked.
+  let paymentLookups = 0;
+  const paymentBehind = async (row) => {
+    const t = row.transaction && typeof row.transaction === 'object' ? row.transaction : null;
+    for (const said of [row.transaction_reference, t && t.reference]) if (typeof said === 'string' && said) return said;
+    for (const name of [row.reference, row.refund_reference]) {
+      const m = typeof name === 'string' ? /^[a-z]+_(.+)_[0-9a-f]{16}$/i.exec(name) : null;
+      if (m) return /^(ord|ver)-\d+-[0-9a-f]+$/i.test(m[1]) ? m[1].toUpperCase() : m[1];
+    }
+    const number = t ? t.id : row.transaction;
+    if (!/^\d+$/.test(String(number)) || paymentLookups >= REFUND_CHECK_LOOKUPS) return '';
+    paymentLookups++;
+    try { const p = await paystack('GET', `/transaction/${number}`); return p.ok && p.json && p.json.data && typeof p.json.data.reference === 'string' ? p.json.data.reference : ''; }
+    catch (e) { return ''; }
+  };
+  const byPayment = new Map();
+  for (const row of rows) {
+    const payment = await paymentBehind(row);
+    // (okId: the reference goes into a document path below, and it came from outside - nothing but an ordinary id is used as one)
+    if (!payment || !okId(payment)) { cannot('refund in Paystack\'s list', String(row.id == null ? '' : row.id), 'PAYMENT_NOT_FOUND'); continue; }
+    if (!byPayment.has(payment)) byPayment.set(payment, []);
+    byPayment.get(payment).push(row);
+  }
+  report.coverage.paystackPayments = byPayment.size;
+  for (const [payment, listed] of byPayment) {
+    const gaveBack = listed.filter((r) => refundRowState(r) !== 'failed');   // a failed refund gave nothing back
+    if (!gaveBack.length) continue;
+    let o, c, v;
+    try { [o, c, v] = (await Promise.all(['orders', 'pending_checkouts', 'verification_payments'].map((col) => db.doc(`${col}/${payment}`).get()))).map((s) => (s.exists ? (s.data() || {}) : null)); }
+    catch (e) { report.errors.push({ stage: 'read Salog\'s record of a payment', payment, message: e.message }); continue; }
+    // What Salog's records say should go back from this payment, in all.
+    let expectedKobo = 0, earlierAmountUnknown = false;
+    if (o) {
+      if (['REFUND_PENDING', 'REFUNDED'].includes(o.escrowStatus)) expectedKobo += kobo(o.totalNgn);
+      if (o.pendingItemRefundKobo > 0) expectedKobo += o.pendingItemRefundKobo;
+      else if (o.itemRefundedKobo > 0) expectedKobo += o.itemRefundedKobo;
+      else if (o.pendingItemRefundReference) earlierAmountUnknown = true;   // a removed item's refund that finished before its amount was kept on the order
+    } else if (c) { if (c.status === 'REFUNDED' || OPEN.includes(c.status)) expectedKobo = c.paidKobo > 0 ? c.paidKobo : (c.totalKobo || 0); }
+    else if (v) { if (v.status === 'REFUNDED' || OPEN.includes(v.status)) expectedKobo = v.paidKobo > 0 ? v.paidKobo : (v.amountKobo || 0); }
+    const record = o ? 'order' : c ? 'payment with no order' : v ? 'blue-tick payment' : '';
+    const amounts = gaveBack.map((r) => Number(r.amount));
+    const about = { payment, record, salogStatus: String((o ? o.escrowStatus : c ? c.status : v ? v.status : '') || ''), expectedKobo,
+      paystackKobo: amounts.every(Number.isFinite) ? amounts.reduce((s, a) => s + a, 0) : null, paystackRefunds: gaveBack.length, paystackStatuses: [...new Set(gaveBack.map(refundRowState))] };
+    if (!record) find('MEDIUM', 'PAYSTACK_REFUND_OF_A_PAYMENT_SALOG_DOES_NOT_KNOW', about);
+    // Money went back (or is going) that Salog never asked for. If Salog is still holding the order's
+    // money for the seller, or has already paid the seller, the same money is owed twice.
+    else if (expectedKobo === 0 && !earlierAmountUnknown) find(o && ['LOCKED', 'DISPUTED', 'RELEASED'].includes(o.escrowStatus) ? 'HIGH' : 'MEDIUM', 'PAYSTACK_REFUND_SALOG_DID_NOT_ASK_FOR', about);
+    else if (about.paystackKobo === null) cannot(record, payment, 'AMOUNT_NOT_COMPARED');
+    else if (about.paystackKobo > expectedKobo) { if (earlierAmountUnknown) cannot(record, payment, 'EARLIER_AMOUNT_NOT_ON_RECORD'); else find('HIGH', 'PAYSTACK_GAVE_BACK_MORE', about); }
+  }
+  return moneyCheckDone(report);
+}
+
+// ESCROW CHECK: Salog's own records against each other - what the ORDERS say about the money held
+// for them, against what the sellers' LEDGERS say was paid out. An order's money leaves escrow one
+// way only: to the seller (a ledger entry under the order's own id - releaseOrder() and the admin's
+// dispute decision write it in the same transaction that marks the order RELEASED), or back to the
+// buyer. So:
+//   - an order still held (LOCKED / DISPUTED) must have no such entry - or its seller has been paid
+//     already, and would be paid again when it is released;
+//   - an order refunded, or being refunded, must have none either - or both sides have the money;
+//   - an order RELEASED in the days asked about must have one, for exactly what the order's own
+//     numbers give the seller (sellerPayoutNgn(), through orderMoneySplit());
+//   - and each order's numbers must add up: goods + delivery + fee = its total.
+// Held and being-refunded orders are all read, whenever they were made; released and refunded ones
+// for the days asked about. What is held is also added up by class - to sellers, to GIG Logistics,
+// Salog's own fee - the same way the "money owed" list does.
+// What it does NOT do: ask Paystack anything, or say whether Salog has the money. Wallet balances
+// against their own ledgers are part (C) of the reconciliation report above, not this.
+// A GIG order released before 13 November 2026 was paid total - fee, delivery included (see
+// sellerPayoutNgn()): a ledger entry for that amount on such an order is the rule of its day, and is
+// counted (paidUnderOlderGigRule), not reported as a difference.
+const GIG_RULE_SINCE_MS = Date.UTC(2026, 10, 13);
+async function buildEscrowCheck({ fromMs, toMs }) {
+  const report = { generatedAt: nowMs(), fromMs, toMs, findings: [], unverifiable: [], unverifiableCount: 0, errors: [],
+    coverage: { truncated: [], held: 0, beingRefunded: 0, refunded: 0, released: 0, agreed: 0, paidUnderOlderGigRule: 0 },
+    held: { totalKobo: 0, toSellersKobo: 0, toGigKobo: 0, salogFeeKobo: 0 } };
+  const find = (severity, what, x) => report.findings.push(Object.assign({ severity, what }, x));
+  const cannot = (id, why) => { report.unverifiableCount++; if (report.unverifiable.length < MONEY_CHECK_NAMED) report.unverifiable.push({ kind: 'order', id, why }); };
+  const read = moneyCheckReader(report, fromMs, toMs);
+  const orders = new Map();   // each order once, whichever list it came from
+  const take = (docs, wanted) => docs.forEach((d) => { const o = d.data() || {}; if (wanted.includes(o.escrowStatus) && !orders.has(d.id)) orders.set(d.id, o); });
+  take(await read.all('orders being held', db.collection('orders').where('escrowStatus', '==', 'LOCKED')), ['LOCKED']);
+  take(await read.all('orders in dispute', db.collection('orders').where('escrowStatus', '==', 'DISPUTED')), ['DISPUTED']);
+  take(await read.all('orders being refunded', db.collection('orders').where('escrowStatus', '==', 'REFUND_PENDING')), ['REFUND_PENDING']);
+  take(await read.inDays('orders cancelled in these days', 'orders', 'cancelledAt'), ['REFUND_PENDING', 'REFUNDED']);
+  take(await read.inDays('orders released in these days', 'orders', 'releasedAt'), ['RELEASED']);
+
+  const checkOne = async ([id, o]) => {
+    const es = o.escrowStatus, heldNow = es === 'LOCKED' || es === 'DISPUTED', split = orderMoneySplit(o);
+    const about = { orderId: id, sellerId: o.sellerId || '', escrowStatus: es, totalKobo: split.totalKobo, sellerKobo: split.sellerKobo };
+    report.coverage[heldNow ? 'held' : es === 'REFUND_PENDING' ? 'beingRefunded' : es === 'REFUNDED' ? 'refunded' : 'released']++;
+    if (heldNow) { report.held.totalKobo += split.totalKobo; report.held.toSellersKobo += split.sellerKobo; report.held.toGigKobo += split.gigKobo; report.held.salogFeeKobo += split.feeKobo; }
+    let agrees = true;
+    if (!split.addsUp) { agrees = false; find('MEDIUM', 'ORDER_NUMBERS_DO_NOT_ADD_UP', about); }
+    if (!okId(o.sellerId)) return cannot(id, 'NO_SELLER_ON_THE_ORDER');   // none, or not something that can name a wallet
+    let entry;
+    try { const s = await db.doc(`vendor_wallets/${o.sellerId}/ledger/${id}`).get(); entry = s.exists ? (s.data() || {}) : null; }
+    catch (e) { report.errors.push({ stage: 'read a seller\'s ledger', orderId: id, message: e.message }); return; }
+    // What the entry says was paid. One written before 22 November 2026 has only amountNgn.
+    const paidKobo = !entry ? null : typeof entry.amountKobo === 'number' ? entry.amountKobo : typeof entry.amountNgn === 'number' ? Math.round(entry.amountNgn * 100) : null;
+    if (es !== 'RELEASED') {
+      if (entry) { agrees = false; find('HIGH', heldNow ? 'HELD_BUT_SELLER_ALREADY_PAID' : 'REFUNDED_AND_SELLER_PAID', Object.assign({ paidKobo }, about)); }
+    } else if (!entry) { agrees = false; find('HIGH', 'RELEASED_BUT_NOT_IN_THE_LEDGER', about); }
+    else if (paidKobo === null) return cannot(id, 'LEDGER_ENTRY_HAS_NO_AMOUNT');
+    else if (paidKobo !== split.sellerKobo) {
+      if (split.gig && paidKobo === split.totalKobo - split.feeKobo && (o.releasedAt || 0) < GIG_RULE_SINCE_MS) report.coverage.paidUnderOlderGigRule++;
+      else { agrees = false; find('HIGH', 'SELLER_PAID_A_DIFFERENT_AMOUNT', Object.assign({ paidKobo }, about)); }
+    }
+    if (agrees) report.coverage.agreed++;
+  };
+  const all = [...orders];
+  for (let i = 0; i < all.length; i += 50) await Promise.all(all.slice(i, i + 50).map(checkOne));   // fifty ledgers at a time
+  return moneyCheckDone(report);
+}
+
+// The days a check is asked about: the last `daysByDefault` unless the request names its own (31 at most).
+function moneyCheckDays(req, daysByDefault) {
+  const body = req.body || {};
+  const toMs = Number(body.toMs) || nowMs();
+  const fromMs = Number(body.fromMs) || (toMs - daysByDefault * 24 * 3600_000);
+  return fromMs < toMs && toMs - fromMs <= 31 * 24 * 3600_000 ? { fromMs, toMs } : null;
+}
+// adminAudit writes its usual line to admin_logs (who ran which check, and when); the checks
+// themselves write nothing.
+app.post('/api/admin/jobs/refund-check', adminLimit, adminAuth, adminAudit, async (req, res) => {
+  const days = moneyCheckDays(req, 30);
+  if (!days) return fail(res, 400, 'bad range (max 31 days)');
+  try { res.json({ ok: true, report: await buildRefundCheck(days) }); }
+  catch (e) { console.error('refund-check', e.message); fail(res, 500, 'could not run the check'); }
+});
+app.post('/api/admin/jobs/escrow-check', adminLimit, adminAuth, adminAudit, async (req, res) => {
+  const days = moneyCheckDays(req, 30);
+  if (!days) return fail(res, 400, 'bad range (max 31 days)');
+  try { res.json({ ok: true, report: await buildEscrowCheck(days) }); }
+  catch (e) { console.error('escrow-check', e.message); fail(res, 500, 'could not run the check'); }
 });
 
 // ---------------------------------------------------------------
@@ -6669,13 +7053,19 @@ app.get('/api/admin/overview', adminReadLimit, adminAuth, async (req, res) => {
 });
 
 // What needs a person, about money: refunds that are stuck, and chargebacks. Read-only.
+// Each list shows at most 50. One more than that is asked for, so that when there ARE more the page
+// is told (`more`) and says so - a list that stopped at 50 used to look exactly like a complete one.
 app.get('/api/admin/money-attention', adminReadLimit, adminAuth, async (req, res) => {
   try {
-    const [oSnap, cSnap, dSnap] = await Promise.all([
-      db.collection('orders').where('refundNeedsAttention', '==', true).limit(50).get(),
-      db.collection('pending_checkouts').where('refundNeedsAttention', '==', true).limit(50).get(),
-      db.collection('paystack_disputes').where('open', '==', true).limit(50).get(),
+    const SHOWN = 50;
+    const more = { orderRefunds: false, paymentRefunds: false, chargebacks: false };
+    const first = (name, snap) => { if (snap.docs.length > SHOWN) more[name] = true; return { docs: snap.docs.slice(0, SHOWN) }; };
+    const [oAll, cAll, dAll] = await Promise.all([
+      db.collection('orders').where('refundNeedsAttention', '==', true).limit(SHOWN + 1).get(),
+      db.collection('pending_checkouts').where('refundNeedsAttention', '==', true).limit(SHOWN + 1).get(),
+      db.collection('paystack_disputes').where('open', '==', true).limit(SHOWN + 1).get(),
     ]);
+    const oSnap = first('orderRefunds', oAll), cSnap = first('paymentRefunds', cAll), dSnap = first('chargebacks', dAll);
     const why = (x) => (x.refundState === 'needs-attention' ? 'Paystack needs the buyer\'s bank details to finish this refund (Paystack dashboard > Refunds)'
       : x.refundInFlight === true ? 'Paystack has had this refund for a long time without finishing it'
         : 'Paystack did not accept the refund request after several tries');
@@ -6691,21 +7081,37 @@ app.get('/api/admin/money-attention', adminReadLimit, adminAuth, async (req, res
       chargebacks: dSnap.docs.map((d) => { const x = d.data(); return { id: d.id, transactionReference: x.transactionReference || '', orderId: x.orderId || '',
         amountNgn: (x.amountKobo || 0) / 100, status: x.status || '', category: x.category || '', dueAt: x.dueAt || '', lastEvent: x.lastEvent || '',
         orderStatusThen: x.orderStatusThen || '', escrowStatusThen: x.escrowStatusThen || '', firstSeenAt: x.firstSeenAt || 0 }; }),
+      shownAtMost: SHOWN, more,
     });
   } catch (e) { console.error('money-attention', e.message); fail(res, 500, 'failed'); }
 });
 
-// Money owed, in one place: what sellers can withdraw, what is being held for orders that are not
-// finished, what is on its way back to buyers - beside what Paystack says it is holding for Salog.
+// Money owed: what Salog's own records say it is holding for other people, class by class - what
+// sellers can withdraw, withdrawals already being sent, what is held for orders that are not finished
+// (and how that would divide: the seller's part, the part owed to GIG Logistics for delivery, Salog's
+// own fee), what is on its way back to buyers - beside the ONE thing this server can see of the money
+// itself: Paystack's balance.
+//
+// What this is NOT: a check that Salog has enough money. It cannot be one. This server cannot see the
+// bank account Paystack settles into, what GIG has invoiced or been paid, what Paystack keeps as its
+// own charges, or a chargeback not yet decided. So it answers no "is Salog solvent" question and its
+// answer carries no such verdict: it lists what is owed (and says when that list itself is not
+// complete), states Paystack's balance, and leaves it there. An earlier version put the two side by
+// side and said Paystack was "holding enough to cover everything that is owed" - a complete-sounding
+// answer from a partial comparison (found by an independent review).
+//
 // A report only: it reads, adds up and answers; it changes nothing. Every list is read to its end
-// (allDocs) up to the cap named in `partial` - a total that stopped at a cap says so, it is never
-// shown as if it were complete.
+// up to CAP, and one more than CAP is always asked for: a list that still has more is named in
+// `incomplete` and the answer's `state` is INCOMPLETE - a total that stopped at a cap is never shown
+// as the whole. (The refunds for removed items used to stop at 500 with nothing to say that it had.)
 app.get('/api/admin/money-owed', adminLimit, adminAuth, async (req, res) => {
   try {
     const CAP = 5000;
-    const partial = [];
-    const read = async (label, q) => { const docs = await allDocs(q, CAP); if (docs.length >= CAP) partial.push(label); return docs; };
+    const incomplete = [];
+    const cut = (label, docs) => { if (docs.length <= CAP) return docs; if (!incomplete.includes(label)) incomplete.push(label); return docs.slice(0, CAP); };
+    const read = async (label, q) => cut(label, await allDocs(q, CAP + 1));
     const kobo = (ngn) => Math.round((Number(ngn) || 0) * 100);
+    const sum = (docs, f) => docs.reduce((s, d) => s + f(d.data() || {}), 0);
     const wallets = await read('seller wallets', db.collection('vendor_wallets'));
     const locked = await read('orders being held', db.collection('orders').where('escrowStatus', '==', 'LOCKED'));
     const disputed = await read('orders in dispute', db.collection('orders').where('escrowStatus', '==', 'DISPUTED'));
@@ -6713,27 +7119,79 @@ app.get('/api/admin/money-owed', adminLimit, adminAuth, async (req, res) => {
     const processing = await read('withdrawals being sent', db.collection('payout_requests').where('status', '==', 'PROCESSING'));
     const checkouts = [];
     for (const s of ['REFUND_NEEDED', 'REFUND_FAILED', 'REFUND_GAVE_UP']) checkouts.push(...await read('payments being given back', db.collection('pending_checkouts').where('status', '==', s)));
-    const itemRefunds = (await db.collection('orders').where('pendingItemRefundKobo', '>', 0).limit(500).get()).docs;
-    const sum = (docs, f) => docs.reduce((s, d) => s + f(d.data() || {}), 0);
+    // A range query cannot be read page by page the way the lists above are, so it is asked for one
+    // more than the cap in a single go: if that one comes back, there are more than are added up here.
+    const itemRefunds = cut('refunds for removed items', (await db.collection('orders').where('pendingItemRefundKobo', '>', 0).limit(CAP + 1).get()).docs);
+    const tickRefunds = [];
+    for (const s of ['REFUND_NEEDED', 'REFUND_FAILED', 'REFUND_GAVE_UP']) tickRefunds.push(...await read('blue-tick payments being given back', db.collection('verification_payments').where('status', '==', s)));
+    const gigOrders = await read('orders shipped by GIG Logistics', db.collection('orders').where('shipViaGigLogistics', '==', true));
+
+    // --- sellers
     const walletsKobo = sum(wallets, (w) => Math.max(0, kobo(w.availableBalance)));
-    const heldKobo = sum(locked, (o) => kobo(o.totalNgn)) + sum(disputed, (o) => kobo(o.totalNgn));
-    const refundsKobo = sum(refunding, (o) => wholeRefundAmountKobo(o) || kobo(o.totalNgn))
-      + sum(checkouts, (c) => (c.paidKobo > 0 ? c.paidKobo : (c.totalKobo || 0)))
-      + sum(itemRefunds, (o) => o.pendingItemRefundKobo || 0);
     const payoutsKobo = sum(processing, (p) => kobo(p.netNgn || p.amountNgn));
+    const payoutFeesKobo = sum(processing, (p) => (p.netNgn ? Math.max(0, kobo(p.amountNgn) - kobo(p.netNgn)) : 0));
+
+    // --- orders that are not finished: the whole of it is held, and this is how it would divide
+    const held = [...locked, ...disputed].map((d) => orderMoneySplit(d.data() || {}));
+    const part = (list, f) => list.reduce((s, x) => s + x[f], 0);
+    const heldKobo = part(held, 'totalKobo');
+    const gigBooked = (o) => o.shipViaGigLogistics === true && !!((o.carrier === 'GIG Logistics' && o.trackingNumber) || o.giglWaybillPending);
+    const heldGigBookedKobo = [...locked, ...disputed].reduce((s, d) => { const o = d.data() || {}; return s + (gigBooked(o) ? orderMoneySplit(o).gigKobo : 0); }, 0);
+
+    // --- buyers: every kind of refund that is not finished
+    const wholeKobo = sum(refunding, (o) => wholeRefundAmountKobo(o) || kobo(o.totalNgn));
+    const itemKobo = sum(itemRefunds, (o) => o.pendingItemRefundKobo || 0);
+    const paymentsKobo = sum(checkouts, (c) => (c.paidKobo > 0 ? c.paidKobo : (c.totalKobo || 0)));
+    // A blue-tick payment marked "to give back" before Salog kept track of such refunds (no refund
+    // reference on it) was asked for once and never followed up: whether it finished is not known
+    // here, so it is shown on its own and NOT added to what is owed.
+    const tickPaid = (p) => (p.paidKobo > 0 ? p.paidKobo : (p.amountKobo || 0));
+    const ticksTracked = tickRefunds.filter((d) => !!(d.data() || {}).refundReference);
+    const ticksUntracked = tickRefunds.filter((d) => !(d.data() || {}).refundReference);
+    const tickKobo = sum(ticksTracked, tickPaid);
+    const refundsKobo = wholeKobo + itemKobo + paymentsKobo + tickKobo;
+
+    // --- GIG Logistics, outside the orders still held. Salog keeps the delivery fee of a GIG order and
+    // pays GIG from it; what GIG has actually invoiced or been paid is recorded nowhere in Salog. So
+    // this is "collected so far, by today's rule", for comparing with GIG's own invoices - not a
+    // balance owed. And a parcel GIG was booked for whose order then went back to the buyer: GIG is
+    // owed for the trip, and the delivery fee that would have paid for it was refunded.
+    const gigAll = gigOrders.map((d) => d.data() || {});
+    const gigDone = gigAll.filter((o) => o.escrowStatus === 'RELEASED');
+    const gigRefundedBooked = gigAll.filter((o) => (o.escrowStatus === 'REFUNDED' || o.escrowStatus === 'REFUND_PENDING') && gigBooked(o));
+
     // Paystack's own figure for what it is holding. null when it cannot be asked: never a guess.
     let paystackKobo = null;
     const bal = await paystack('GET', '/balance');
-    if (bal.ok && Array.isArray(bal.json.data)) { const ngn = bal.json.data.find((b) => b.currency === 'NGN'); if (ngn && Number.isFinite(Number(ngn.balance))) paystackKobo = Number(ngn.balance); }
+    if (bal.ok && Array.isArray(bal.json.data)) { const row = bal.json.data.find((b) => b.currency === 'NGN'); if (row && Number.isFinite(Number(row.balance))) paystackKobo = Number(row.balance); }
+
     const owedKobo = walletsKobo + heldKobo + refundsKobo + payoutsKobo;
-    res.json({ ok: true, at: nowMs(), partial,
-      walletsNgn: walletsKobo / 100, sellersWithMoney: wallets.filter((d) => kobo((d.data() || {}).availableBalance) > 0).length,
-      heldForOrdersNgn: heldKobo / 100, ordersHeld: locked.length + disputed.length,
-      refundsOnTheWayNgn: refundsKobo / 100, refundsCount: refunding.length + checkouts.length + itemRefunds.length,
-      withdrawalsBeingSentNgn: payoutsKobo / 100, withdrawalsCount: processing.length,
-      owedNgn: owedKobo / 100,
-      paystackBalanceNgn: paystackKobo === null ? null : paystackKobo / 100,
-      shortNgn: paystackKobo === null ? null : Math.max(0, owedKobo - paystackKobo) / 100 });
+    const ngn = (k) => k / 100;
+    res.json({ ok: true, at: nowMs(),
+      // Of the LISTS above, not of Salog's finances: COMPLETE = every list was read to its end.
+      state: incomplete.length ? 'INCOMPLETE' : 'COMPLETE', incomplete, partial: incomplete, cap: CAP,
+      // sellers
+      walletsNgn: ngn(walletsKobo), sellersWithMoney: wallets.filter((d) => kobo((d.data() || {}).availableBalance) > 0).length,
+      withdrawalsBeingSentNgn: ngn(payoutsKobo), withdrawalsCount: processing.length, withdrawalFeesKeptNgn: ngn(payoutFeesKobo),
+      // orders that are not finished
+      heldForOrdersNgn: ngn(heldKobo), ordersHeld: held.length,
+      held: { toSellersNgn: ngn(part(held, 'sellerKobo')), toGigNgn: ngn(part(held, 'gigKobo')), salogFeeNgn: ngn(part(held, 'feeKobo')),
+        gigOrders: held.filter((x) => x.gig).length, gigBookedNgn: ngn(heldGigBookedKobo), notAddingUp: held.filter((x) => !x.addsUp).length },
+      // buyers
+      refundsOnTheWayNgn: ngn(refundsKobo), refundsCount: refunding.length + checkouts.length + itemRefunds.length + ticksTracked.length,
+      refunds: { ordersNgn: ngn(wholeKobo), orders: refunding.length, removedItemsNgn: ngn(itemKobo), removedItems: itemRefunds.length,
+        paymentsNgn: ngn(paymentsKobo), payments: checkouts.length, blueTicksNgn: ngn(tickKobo), blueTicks: ticksTracked.length },
+      blueTicksNotTracked: { count: ticksUntracked.length, ngn: ngn(sum(ticksUntracked, tickPaid)) },
+      // GIG Logistics, on orders that are no longer held
+      gig: { completedOrders: gigDone.length, collectedOnCompletedNgn: ngn(gigDone.reduce((s, o) => s + orderMoneySplit(o).gigKobo, 0)),
+        refundedAfterBooking: gigRefundedBooked.length, refundedAfterBookingNgn: ngn(gigRefundedBooked.reduce((s, o) => s + kobo(o.deliveryFeeNgn), 0)) },
+      // totals
+      owedToSellersNgn: ngn(walletsKobo + payoutsKobo + part(held, 'sellerKobo')), owedToBuyersNgn: ngn(refundsKobo),
+      owedNgn: ngn(owedKobo),
+      // the one thing that can be seen of the money itself
+      paystackBalanceNgn: paystackKobo === null ? null : ngn(paystackKobo),
+      shortForWithdrawalsNgn: paystackKobo === null ? null : ngn(Math.max(0, walletsKobo - paystackKobo)),
+      shortNgn: paystackKobo === null ? null : ngn(Math.max(0, owedKobo - paystackKobo)) });
   } catch (e) { console.error('money-owed', e.message); fail(res, 500, 'could not work it out'); }
 });
 
