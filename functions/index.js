@@ -20,6 +20,7 @@ const rateLimit = require('express-rate-limit');
 const { r2Config, r2PrivateConfig, presign } = require('./r2');
 const legal = require('./legal');
 const gigl = require('./gigl');
+const { makeCatalog, keepFilled } = require('./catalog');
 
 if (!process.env.PAYSTACK_SECRET_KEY) {
   console.error('FATAL: PAYSTACK_SECRET_KEY is not set');
@@ -3614,6 +3615,160 @@ app.get('/api/products/:id/similar', feedLimit, auth, async (req, res) => {
       }).sort((a, b) => b.score - a.score).slice(0, 12);
     res.json({ items });
   } catch (e) { console.error('similar', e.message); fail(res, 500, 'failed'); }
+});
+
+// ---------------------------------------------------------------
+// MARKETPLACE CATALOG: one index of listings kept by this server (functions/catalog.js - read its
+// opening comment), and the routes that hand it out a page at a time. design/marketplace-catalog.md,
+// Phase B. Nothing here changes what phones do today: they keep reading listings themselves until an
+// app build that uses these routes is out.
+//
+// What the index needs from Firestore, and nothing else:
+//   - the listings: ONE live query, the newest CATALOG_MOST by the time they were made;
+//   - who may sell: each seller's and each Page's own record (sellersNotSelling / pagesNotSelling,
+//     the same per-record look-ups the ranked feed uses), for the ones that have listings;
+//   - market_state/standing: a number the admin's ban / unban / selling switch raise, read once a
+//     minute, so that a change made on another server is seen within about a minute;
+//   - market_state/fills_<day>: how many times today every listing was read afresh. Each full read
+//     costs one read per listing (Firestore charges a listener that reconnects as a new query), and a
+//     server that keeps restarting would otherwise do it again and again: past CATALOG_FILLS_PER_DAY
+//     no new one is started and these routes answer 503 until the next day. The count lives in the
+//     database because one kept in memory starts from nothing on every restart.
+// market_state is not readable or writable by any phone (it falls under firestore.rules' final
+// "deny everything else").
+//
+// Nothing is read until the first request for the marketplace. Whenever the index cannot answer -
+// still filling, who-may-sell not known, the day's limit reached - the answer is 503 with
+// Retry-After, never a list nobody checked.
+// ---------------------------------------------------------------
+const CATALOG_MOST = 5000;            // listings held in the index: the newest this many
+const CATALOG_FILLS_PER_DAY = 48;     // full reads of the listings in one day, across restarts
+const MARKET_WAIT_MS = 8000;          // how long a request waits for the index to become usable
+const marketStandingRef = () => db.doc('market_state/standing');
+const marketIndex = makeCatalog({ thumbOf: productThumb });
+const marketFeed = keepFilled(marketIndex, {
+  listen: (onNext, onError) => db.collection('products').orderBy('createdAt', 'desc').limit(CATALOG_MOST).onSnapshot(onNext, onError),
+  lookup: async ({ sellers, pages }) => {
+    const [offSellers, offPages] = await Promise.all([sellersNotSelling(sellers), pagesNotSelling(pages)]);
+    return { sellers: new Map(sellers.map((id) => [id, offSellers.has(id)])), pages: new Map(pages.map((id) => [id, offPages.has(id)])) };
+  },
+  version: async () => { const s = await marketStandingRef().get(); return s.exists ? Number(s.data().v) || 0 : 0; },
+  mayFill: () => db.runTransaction(async (tx) => {
+    const day = dayKey(), ref = db.doc(`market_state/fills_${day}`), s = await tx.get(ref);
+    const n = s.exists ? Number(s.data().fills) || 0 : 0;
+    if (n >= CATALOG_FILLS_PER_DAY) return false;
+    tx.set(ref, { day, fills: n + 1, lastAt: nowMs() }, { merge: true });
+    return true;
+  }),
+  counted: (w) => {
+    const m = { catalogFills: w.fills, catalogDocsRead: w.docs, catalogLookups: w.lookups, catalogRecordsRead: w.records }, inc = {};
+    for (const k in m) if (m[k] > 0) inc[k] = m[k];
+    if (Object.keys(inc).length) countMetric(inc);
+  },
+});
+// The admin has just banned, restored or switched someone's selling - the record is already written.
+// Raise the number the other servers watch, then tell this server's index at once: a restriction
+// takes the seller (or Page) out of every list now; a restoring has their record read again first,
+// since what else it says decides (a ban lifted does not undo "selling switched off").
+async function marketStandingChanged(changes) {
+  try { await marketStandingRef().set({ v: FieldValue.increment(1), at: nowMs() }, { merge: true }); }
+  catch (e) { console.error('market: could not mark who-may-sell as changed - other servers see it within six hours -', e.message); }
+  for (const { kind, id, restricted } of changes) {
+    if (restricted) marketFeed.noteStanding(kind, id, true); else marketFeed.recheck(kind, id);
+  }
+}
+// Every route below starts with this: the index is started on the first request, and a request waits
+// at most MARKET_WAIT_MS for it to become usable.
+async function marketReady(res) {
+  marketFeed.start();
+  if (await marketFeed.whenReady(MARKET_WAIT_MS)) return true;
+  console.warn('market: not answering -', marketFeed.usable().why);
+  res.set('Retry-After', '15');
+  fail(res, 503, 'The marketplace list is not available right now. Please try again shortly.');
+  return false;
+}
+// The people I have blocked (one read). The index leaves their listings out for me...
+async function myBlockList(uid) {
+  const s = await db.doc(`users/${uid}/private/blocks`).get();
+  return new Set(s.exists && Array.isArray(s.data().ids) ? s.data().ids.filter((id) => okId(id)) : []);
+}
+// ...and, on the page that comes out, the sellers who have blocked ME are taken off too (each one's
+// list is read once - only for the sellers on this page). The page can then hold fewer than asked;
+// its cursor still carries on from where it got to.
+async function withoutBlocked(uid, items) {
+  const blocked = await blockedAuthorsAgainst(uid, items.map((it) => it.sellerId));
+  return blocked.size ? items.filter((it) => !blocked.has(it.sellerId)) : items;
+}
+const marketCursor = (v) => (typeof v === 'string' ? v : '');
+const marketShop = (v) => (v === 'personal' || v === 'pages' ? v : '');
+function marketPage(res, r, extra) {
+  if (r.error === 'bad cursor') return fail(res, 400, 'This list has changed. Please start again from the top.');
+  if (r.error) return fail(res, 400, r.error);
+  res.json(Object.assign({ items: r.items, next: r.next }, extra || {}));
+}
+// The marketplace's own order for the person asking. POST, because the cursor carries what the order
+// was built from and can be longer than an address should be.
+//   body: { cursor?, category?, shop?: 'personal' | 'pages', seed?, limit? (at most 30) }
+app.post('/api/market/browse', feedLimit, auth, async (req, res) => {
+  try {
+    if (!(await marketReady(res))) return;
+    const b = req.body || {}, cursor = marketCursor(b.cursor);
+    // what the person looks at counts on the first page only: later pages carry it in their cursor
+    const [blocked, prof] = await Promise.all([myBlockList(req.uid), cursor ? null : loadProfile(req.uid)]);
+    const r = marketIndex.browse({ now: nowMs(), seed: clip(b.seed, 40), interests: prof ? { cats: prof.productCats, sellers: prof.authors } : undefined,
+      filter: { category: clip(b.category, 60), shop: marketShop(b.shop) }, blocked, viewer: req.uid, cursor, limit: b.limit });
+    if (!r.error) r.items = await withoutBlocked(req.uid, r.items);
+    countMetric({ marketBrowse: 1 });
+    marketPage(res, r);
+  } catch (e) { console.error('market browse', e.message); fail(res, 500, 'failed'); }
+});
+//   body: { q, cursor?, category?, shop?, limit? }
+app.post('/api/market/search', feedLimit, auth, async (req, res) => {
+  try {
+    if (!(await marketReady(res))) return;
+    const b = req.body || {};
+    const blocked = await myBlockList(req.uid);
+    const r = marketIndex.search({ q: clip(b.q, 120), now: nowMs(), filter: { category: clip(b.category, 60), shop: marketShop(b.shop) }, blocked, cursor: marketCursor(b.cursor), limit: b.limit });
+    if (!r.error) r.items = await withoutBlocked(req.uid, r.items);
+    countMetric({ marketSearch: 1 });
+    marketPage(res, r, r.error ? undefined : { words: r.words });
+  } catch (e) { console.error('market search', e.message); fail(res, 500, 'failed'); }
+});
+app.get('/api/market/categories', feedLimit, auth, async (req, res) => {
+  try {
+    if (!(await marketReady(res))) return;
+    res.json({ categories: marketIndex.categories({ blocked: await myBlockList(req.uid) }) });
+  } catch (e) { console.error('market categories', e.message); fail(res, 500, 'failed'); }
+});
+// A shop as visitors see it: a person's own listings, or a Page's. ?cursor&limit
+async function marketShopRoute(req, res, which) {
+  if (!okId(req.params.id)) return fail(res, 400, 'bad id');
+  try {
+    if (!(await marketReady(res))) return;
+    const blocked = await myBlockList(req.uid);
+    const r = marketIndex.shop({ [which]: req.params.id, blocked, cursor: marketCursor(req.query.cursor), limit: req.query.limit });
+    if (!r.error) r.items = await withoutBlocked(req.uid, r.items);
+    marketPage(res, r, r.error ? undefined : { total: r.total });
+  } catch (e) { console.error('market shop', e.message); fail(res, 500, 'failed'); }
+}
+app.get('/api/market/seller/:id', feedLimit, auth, (req, res) => marketShopRoute(req, res, 'sellerId'));
+app.get('/api/market/page/:id', feedLimit, auth, (req, res) => marketShopRoute(req, res, 'pageId'));
+// Everything of the person's own - paused and sold out too - or, with ?page=<id>, of a Page they own
+// or are an admin of (the people who may manage its listings). The seller is ALWAYS the person signed
+// in: nothing in the request can name someone else. ?page&cursor&limit
+app.get('/api/market/mine', feedLimit, auth, async (req, res) => {
+  const pageId = req.query.page == null || req.query.page === '' ? '' : String(req.query.page);
+  if (pageId && !okId(pageId)) return fail(res, 400, 'bad page id');
+  try {
+    if (pageId) {
+      const [pg, team] = await Promise.all([db.doc(`pages/${pageId}`).get(), pageTeamRef(pageId).get()]);
+      const role = pg.exists ? pageRole(pg.data(), team.exists ? team.data() : {}, req.uid) : '';
+      if (role !== 'OWNER' && role !== 'ADMIN') return fail(res, 403, 'Only the owner and the admins of this Page can see all of its listings.');
+    }
+    if (!(await marketReady(res))) return;
+    const r = marketIndex.mine(Object.assign(pageId ? { pageId } : { sellerId: req.uid }, { cursor: marketCursor(req.query.cursor), limit: req.query.limit }));
+    marketPage(res, r, r.error ? undefined : { total: r.total });
+  } catch (e) { console.error('market mine', e.message); fail(res, 500, 'failed'); }
 });
 
 // ---------------------------------------------------------------
@@ -7706,6 +7861,7 @@ app.post('/api/admin/users/:uid/selling', adminLimit, adminAuth, adminAudit, asy
       ? { sellingDisabled: true, sellingDisabledAt: nowMs() }
       : { sellingDisabled: false, sellingEnabledAt: nowMs() },
       { sellingDisabledReason: FieldValue.delete(), sellingDisabledBy: FieldValue.delete() }), { merge: true });
+    await marketStandingChanged([{ kind: 'sellers', id: uid, restricted: disabled }]);
     res.json({ ok: true });
   } catch (e) { console.error('selling toggle', e.message); fail(res, 500, 'failed'); }
 });
@@ -7726,14 +7882,16 @@ const moderationRef = (uid) => db.doc(`user_moderation/${uid}`);
 // without this, banning the owner never actually stopped their Page from still doing business.
 // The flag lives on the page doc itself (not a cross-collection lookup from the rule) so the rule
 // reads it for free off the same page document it already fetches for ownerId/adminIds.
+// Answers with the ids of the Pages it marked (none if it could not).
 async function syncPageOwnerBan(ownerId, banned) {
   try {
     const snap = await db.collection('pages').where('ownerId', '==', ownerId).select('ownerId').limit(50).get();
-    if (snap.empty) return;
+    if (snap.empty) return [];
     const batch = db.batch();
     snap.docs.forEach((d) => batch.update(d.ref, { ownerBanned: banned }));
     await batch.commit();
-  } catch (e) { console.warn('syncPageOwnerBan', ownerId, e.message); }
+    return snap.docs.map((d) => d.id);
+  } catch (e) { console.warn('syncPageOwnerBan', ownerId, e.message); return []; }
 }
 
 async function setBan(req, res, ban) {
@@ -7756,7 +7914,8 @@ async function setBan(req, res, ban) {
       ? { banned: true, bannedAt: nowMs() }
       : { banned: false, unbannedAt: nowMs() },
       { bannedReason: FieldValue.delete(), bannedBy: FieldValue.delete() }), { merge: true });
-    await syncPageOwnerBan(uid, ban);
+    const pageIds = (await syncPageOwnerBan(uid, ban)) || [];
+    await marketStandingChanged([{ kind: 'sellers', id: uid, restricted: ban }, ...pageIds.map((id) => ({ kind: 'pages', id, restricted: ban }))]);
     res.json({ ok: true });
   } catch (e) { console.error('ban', e.message); fail(res, 400, 'user not found or update failed'); }
 }
@@ -8542,6 +8701,20 @@ app.post('/api/admin/pages/:id/delete', adminLimit, adminAuth, adminAudit, async
     await db.recursiveDelete(ref);
     res.json({ ok: true });
   } catch (e) { console.error('delete page', e.message); fail(res, 500, 'delete failed'); }
+});
+
+// How the marketplace index is doing (see MARKETPLACE CATALOG): whether it can answer and why not,
+// how many listings it holds, and what it has read - today's full reads come from the database.
+// Looking does not start it.
+app.get('/api/admin/market', adminReadLimit, adminAuth, async (req, res) => {
+  try {
+    const st = marketFeed.state, u = marketFeed.usable();
+    const today = await db.doc(`market_state/fills_${dayKey()}`).get();
+    res.json({ started: st.started, usable: u.ok, why: u.why, listings: marketIndex.size, most: CATALOG_MOST, live: st.live, paused: st.paused,
+      fullReadsToday: today.exists ? Number(today.data().fills) || 0 : 0, fullReadsPerDayMost: CATALOG_FILLS_PER_DAY,
+      filledAt: st.filledAt, changedAt: st.changedAt, standingAt: st.standingAt, lastError: st.lastError, standingError: st.standingError,
+      docsRead: st.docsSeen, recordsLookedUp: st.idsLookedUp });
+  } catch (e) { console.error('admin market', e.message); fail(res, 500, 'failed'); }
 });
 
 // The admin's list of listings: the NEWEST first, a page at a time.

@@ -106,6 +106,16 @@ function makeMockFirestore(initial) {
       // were asked for, as real Firestore returns it. Code that reads a field it forgot to select
       // then gets nothing for it here too, instead of passing here and failing only for real.
       select: (...fields) => { selected = fields; return chain; },
+      // q.onSnapshot(onNext, onError) -> unsubscribe: a live query. The first snapshot (every matching
+      // document, as get() would return them) is sent straight after; db.liveQueries lets a test send
+      // later snapshots of changes, or a failure, itself - it plays Firestore's part for those.
+      onSnapshot: (onNext, onError) => {
+        const live = { name, open: true, next: onNext, fail: onError, changes: (list) => onNext({ docs: [], docChanges: () => list.map(([type, id, data]) => ({ type, doc: { id, data: () => data } })) }) };
+        liveQueries.push(live);
+        chain.get().then((s) => { if (live.open) onNext({ docs: s.docs, docChanges: () => s.docs.map((d) => ({ type: 'added', doc: d })) }); },
+          (e) => { if (live.open && onError) onError(e); });
+        return () => { live.open = false; };
+      },
       // q.count().get() - the aggregate the admin overview uses: how many documents match, without
       // returning them.
       count: () => ({ get: async () => { const n = (await chain.get()).size; return { data: () => ({ count: n }) }; } }),
@@ -156,6 +166,7 @@ function makeMockFirestore(initial) {
     return Object.assign({ add: async (data) => { store.set(name + '/_log_' + Math.random().toString(36).slice(2), data); return {}; }, doc: (id) => doc(`${name}/${id === undefined ? autoId() : id}`) }, chain);
   }
 
+  const liveQueries = [];   // every onSnapshot() started on this database, in order
   let onReadHook = null;
   // db.onWrite can be set by a test to make one specific plain (non-transactional) write fail: it is
   // awaited with (path, 'set' | 'update' | 'delete') just before the write is applied, and a throw
@@ -243,7 +254,7 @@ function makeMockFirestore(initial) {
     }
   }
 
-  const dbObj = { doc, collection, runTransaction, getAll, batch, recursiveDelete, _store: store };
+  const dbObj = { doc, collection, runTransaction, getAll, batch, recursiveDelete, _store: store, liveQueries };
   Object.defineProperty(dbObj, 'onRead', { get: () => onReadHook, set: (v) => { onReadHook = v; } });
   Object.defineProperty(dbObj, 'onWrite', { get: () => onWriteHook, set: (v) => { onWriteHook = v; } });
   Object.defineProperty(dbObj, 'onGet', { get: () => onGetHook, set: (v) => { onGetHook = v; } });

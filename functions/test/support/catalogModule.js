@@ -24,7 +24,7 @@ function extractCatalogSource() {
     extractBetween(s, 'async function feedCandidates(kind) {', '\n// Simple daily counters', INDEX_JS_PATH),   // + PRODUCT_FEED_WINDOW, sellersNotSelling(), pagesNotSelling()
     extractLine(s, 'const parseExclude = (q) =>', INDEX_JS_PATH),
     extractBetween(s, 'function pickDiverse(scored, n, per, keyOf) {', '\n// The price the seller agreed to in chat', INDEX_JS_PATH),
-    extractBetween(s, "app.get('/api/feed/products', feedLimit, auth, async (req, res) => {", '\n// ---------------------------------------------------------------\n// CUSTOMER SUPPORT', INDEX_JS_PATH),
+    extractBetween(s, "app.get('/api/feed/products', feedLimit, auth, async (req, res) => {", '\n// ---------------------------------------------------------------\n// MARKETPLACE CATALOG', INDEX_JS_PATH),
     extractBetween(s, "// The admin's list of listings: the NEWEST first", "\napp.post('/api/admin/products/:id/delete'", INDEX_JS_PATH),
   ];
 }
