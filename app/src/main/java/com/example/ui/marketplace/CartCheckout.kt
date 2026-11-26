@@ -114,7 +114,11 @@ fun PageCartSheet(
     LaunchedEffect(addresses) {
         if (selectedAddress == null && addresses.isNotEmpty()) selectedAddress = addresses.firstOrNull { it.isDefault } ?: addresses.first()
     }
-    LaunchedEffect(Unit) { com.example.data.payment.FeeConfig.refresh() }
+    // Same as CheckoutSheet: the Buyer Protection fee is the admin's, read from the server. Until it
+    // is known (feeKnown) no fee and no total are shown here, and Pay stays off.
+    LaunchedEffect(Unit) { com.example.data.payment.FeeConfig.awaitEscrowFee() }
+    val feeKnown = com.example.data.payment.FeeConfig.escrowFeeKnown
+    val feeWaitText = com.example.data.payment.FeeConfig.escrowWaitText()   // shown in place of the fee / total until then
 
     val lines = items.filter { it.quantity > 0 }
     val needsGigl = lines.any { it.product.shipViaGigLogistics }
@@ -302,25 +306,26 @@ fun PageCartSheet(
                 Spacer(Modifier.height(14.dp))
                 HorizontalDivider(color = ColorTheme.border)
                 Spacer(Modifier.height(10.dp))
-                listOf("Subtotal" to subtotal, "Delivery" to deliveryFee, "Salog Buyer Protection" to escrowFee).forEach { (l, v) ->
+                // null = not known yet (only the fee can be: see feeKnown above)
+                listOf<Pair<String, Double?>>("Subtotal" to subtotal, "Delivery" to deliveryFee, "Salog Buyer Protection" to (if (feeKnown) escrowFee else null)).forEach { (l, v) ->
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(l, color = ColorTheme.textSecondary, fontSize = 13.sp); Text(CurrencyUtils.formatNgn(v), color = ColorTheme.textPrimary, fontSize = 13.sp)
+                        Text(l, color = ColorTheme.textSecondary, fontSize = 13.sp); Text(if (v != null) CurrencyUtils.formatNgn(v) else feeWaitText, color = ColorTheme.textPrimary, fontSize = 13.sp)
                     }
                     Spacer(Modifier.height(4.dp))
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text("Total", color = ColorTheme.textPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                    Text(CurrencyUtils.formatNgn(totalNgn), color = ColorTheme.primary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                    Text(if (feeKnown) CurrencyUtils.formatNgn(totalNgn) else feeWaitText, color = ColorTheme.primary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
                 }
                 if (orderLimitMessage != null) Text(orderLimitMessage, color = ColorTheme.error, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
                 Spacer(Modifier.height(16.dp))
                 Button(
-                    enabled = address != null && !notDelivered && orderLimitMessage == null &&
+                    enabled = feeKnown && address != null && !notDelivered && orderLimitMessage == null &&
                         (!needsGigl || (giglDeliveryFee != null && (buyerGiglPickupMode == "HOME" || buyerGiglStation != null))),
                     onClick = { showPay = true },
                     modifier = Modifier.fillMaxWidth().height(50.dp), shape = RoundedCornerShape(12.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = ColorTheme.primary, contentColor = ColorTheme.onPrimary)
-                ) { Text("Pay ${CurrencyUtils.formatNgn(totalNgn)}", fontWeight = FontWeight.Bold) }
+                ) { Text(if (feeKnown) "Pay ${CurrencyUtils.formatNgn(totalNgn)}" else feeWaitText, fontWeight = FontWeight.Bold) }
             }
         }
     }
@@ -454,7 +459,11 @@ fun CartCheckoutModal(
             val totalKobo = r.optLong("totalKobo", -1L)
             if (totalKobo > 0 && abs(totalKobo - amountKobo.toLong()) > 100L) {
                 errorMessage = "The price has changed to ${CurrencyUtils.formatNgn(totalKobo / 100.0)}. Please reopen the cart."
-                isInitializing = false; return@LaunchedEffect
+                isInitializing = false
+                // Same as PaystackInlineCheckoutModal: Salog's fee may have been changed by the admin
+                // while the cart was open - read it again so the total behind this dialog is current.
+                com.example.data.payment.FeeConfig.refresh(force = true)
+                return@LaunchedEffect
             }
             serverReference = r.getString("reference")
             serverAccessCode = r.getString("accessCode")

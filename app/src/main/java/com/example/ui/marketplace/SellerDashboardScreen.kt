@@ -46,6 +46,7 @@ import com.example.ui.components.ReauthPasswordDialog
 import com.example.ui.theme.*
 import com.example.util.CurrencyUtils
 import com.example.util.OwnershipUtils
+import com.example.util.sellerPayoutNgn
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -133,7 +134,9 @@ fun SellerDashboardScreen(
     var productSubmitError by remember { mutableStateOf<String?>(null) }
     var productToEdit by remember { mutableStateOf<Product?>(null) }
     var showInstantPayoutDialog by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { com.example.data.payment.FeeConfig.refresh() }
+    // The fee kept from a withdrawal is the admin's, read from the server; the app has no number of
+    // its own for it. The withdraw dialog below waits for it (FeeConfig.payoutFeesKnown).
+    LaunchedEffect(Unit) { com.example.data.payment.FeeConfig.awaitPayoutFees() }
     var showEditBankDialog by remember { mutableStateOf(false) }
     var showEditGiglStationDialog by remember { mutableStateOf(false) }
     var showEditGiglHomeAddressDialog by remember { mutableStateOf(false) }
@@ -143,7 +146,10 @@ fun SellerDashboardScreen(
     var actionMessage by remember { mutableStateOf<String?>(null) }
 
     // The server never stores a "pending" total, so it is worked out from the orders that are still waiting for delivery.
-    val pendingBalance = sellerOrders.filter { it.status in listOf(OrderStatus.PAID, OrderStatus.PAID_PENDING_ACCEPTANCE, OrderStatus.ACCEPTED, OrderStatus.SHIPPED) }.sumOf { it.totalNgn - it.escrowFeeNgn }
+    // Each order counts for what the server will credit when it is released (Order.sellerPayoutNgn(),
+    // the app's copy of the server's rule): for an order shipped by GIG Logistics that is the price
+    // of the goods only - "total - fee", used here before, also counted its delivery fee, which pays GIG.
+    val pendingBalance = sellerOrders.filter { it.status in listOf(OrderStatus.PAID, OrderStatus.PAID_PENDING_ACCEPTANCE, OrderStatus.ACCEPTED, OrderStatus.SHIPPED) }.sumOf { it.sellerPayoutNgn() }
     // Never guess the withdrawable balance from orders (it ignores past withdrawals and fees): only the server wallet counts.
     val availableBalance = vendorWallet?.availableBalance ?: 0.0
     val activeOrdersCount = remember(sellerOrders) {
@@ -984,9 +990,13 @@ private fun InstantPayoutDialog(
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold
                     )
+                    val payoutFeesKnown = com.example.data.payment.FeeConfig.payoutFeesKnown
                     val shownAmount = amountText.toDoubleOrNull() ?: 0.0
-                    val shownFee = if (shownAmount > 0.0) com.example.data.payment.FeeConfig.payoutFee(shownAmount) else 0.0
-                    if (shownFee > 0.0) {
+                    val shownFee = if (payoutFeesKnown && shownAmount > 0.0) com.example.data.payment.FeeConfig.payoutFee(shownAmount) else 0.0
+                    if (!payoutFeesKnown) {
+                        // Not "no fee": the fee is not known yet, and Withdraw stays off until it is.
+                        Text(text = com.example.data.payment.FeeConfig.payoutWaitText(), color = SalogTextSecondary, fontSize = 12.sp)
+                    } else if (shownFee > 0.0) {
                         Text(
                             text = "Transfer fee: ${CurrencyUtils.formatNgn(shownFee)}  |  Your bank receives: ${CurrencyUtils.formatNgn((shownAmount - shownFee).coerceAtLeast(0.0))}",
                             color = SalogTextSecondary,
@@ -1019,7 +1029,7 @@ private fun InstantPayoutDialog(
                         pendingPayoutAmount = amount
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = SalogGreen),
-                    enabled = !isSubmittingPayout
+                    enabled = !isSubmittingPayout && com.example.data.payment.FeeConfig.payoutFeesKnown
                 ) {
                     if (isSubmittingPayout) {
                         CircularProgressIndicator(color = Color.White, modifier = Modifier.size(18.dp))

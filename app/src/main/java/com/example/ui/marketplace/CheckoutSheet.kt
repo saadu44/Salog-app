@@ -139,7 +139,12 @@ fun CheckoutSheet(
     val zoneFee = com.example.util.DeliveryZones.feeFor(product, selectedAddress?.state)
     val notDelivered = !product.shipViaGigLogistics && selectedAddress != null && zoneFee == null
     val deliveryFee = if (product.shipViaGigLogistics) (giglDeliveryFee ?: 0.0) else (zoneFee ?: product.deliveryFeeNgn)
-    LaunchedEffect(Unit) { com.example.data.payment.FeeConfig.refresh() }
+    // The Buyer Protection fee is whatever the admin set on the server - the app has no number of
+    // its own for it. Until the server has said what it is (feeKnown), this sheet shows no fee and
+    // no total, and Pay stays off: a total worked out without the fee would be a wrong total.
+    LaunchedEffect(Unit) { com.example.data.payment.FeeConfig.awaitEscrowFee() }
+    val feeKnown = com.example.data.payment.FeeConfig.escrowFeeKnown
+    val feeWaitText = com.example.data.payment.FeeConfig.escrowWaitText()   // shown in place of the fee / total until then
     val escrowFee = com.example.data.payment.FeeConfig.escrowFee(subtotal) // set by the admin on the server
     val totalNgn = subtotal + deliveryFee + escrowFee
     val orderLimitMessage = com.example.data.payment.FeeConfig.orderLimitMessage(subtotal)
@@ -519,10 +524,10 @@ fun CheckoutSheet(
                             }
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Text(text = "Salog Buyer Protection Fee (${com.example.data.payment.FeeConfig.label()}):", color = Slate600, fontSize = 12.sp)
+                                    Text(text = if (feeKnown) "Salog Buyer Protection Fee (${com.example.data.payment.FeeConfig.label()}):" else "Salog Buyer Protection Fee:", color = Slate600, fontSize = 12.sp)
                                     Icon(imageVector = Icons.Default.VerifiedUser, contentDescription = null, tint = EmeraldGreen, modifier = Modifier.size(13.dp))
                                 }
-                                Text(text = CurrencyUtils.formatNgn(escrowFee), color = Slate900, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
+                                Text(text = if (feeKnown) CurrencyUtils.formatNgn(escrowFee) else feeWaitText, color = Slate900, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
                             }
                             HorizontalDivider(color = Slate200, modifier = Modifier.padding(vertical = 4.dp))
                             Row(
@@ -532,10 +537,10 @@ fun CheckoutSheet(
                             ) {
                                 Text(text = "Total Amount Due:", color = Slate900, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                                 Text(
-                                    text = CurrencyUtils.formatNgn(totalNgn),
+                                    text = if (feeKnown) CurrencyUtils.formatNgn(totalNgn) else feeWaitText,
                                     color = Slate900,
                                     fontWeight = FontWeight.ExtraBold,
-                                    fontSize = 18.sp
+                                    fontSize = if (feeKnown) 18.sp else 13.sp
                                 )
                             }
                         }
@@ -584,7 +589,7 @@ fun CheckoutSheet(
 
             // Paystack Proceed Button
             GlowingButton(
-                text = "Pay Securely (${CurrencyUtils.formatNgn(totalNgn)})",
+                text = if (feeKnown) "Pay Securely (${CurrencyUtils.formatNgn(totalNgn)})" else feeWaitText,
                 onClick = {
                     val addr = selectedAddress
                     if (addr == null) {
@@ -602,7 +607,7 @@ fun CheckoutSheet(
                     errorMessage = null
                     showPaystackModal = true
                 },
-                enabled = priceChecked && selectedAddress != null && orderLimitMessage == null && !notDelivered &&
+                enabled = feeKnown && priceChecked && selectedAddress != null && orderLimitMessage == null && !notDelivered &&
                     (!product.shipViaGigLogistics || (giglDeliveryFee != null && (buyerGiglPickupMode == "HOME" || buyerGiglStation != null))),
                 icon = Icons.Default.Lock,
                 modifier = Modifier.fillMaxWidth(),

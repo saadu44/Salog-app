@@ -13,6 +13,7 @@
 // itself could not be exercised from this sandbox.
 const { readIndexSource, extractLine, extractBetween, INDEX_JS_PATH } = require('./extractSource');
 const { loadFreshModule } = require('./httpHarness');
+const { extractRefundShared } = require('./refundSharedSource');
 
 function extractOrderRefundSource() {
   const source = readIndexSource();
@@ -63,9 +64,25 @@ function extractOrderRefundSource() {
   const retryPendingRefundsSrc = extractBetween(source, 'async function retryPendingRefunds', '\n// Orders where accept-with-removal', INDEX_JS_PATH);
   const resolveDisputeRouteSrc = extractBetween(source, "app.post('/api/admin/orders/:id/resolve-dispute'", '\n// Retry refunds that failed earlier', INDEX_JS_PATH);
   const retryRefundsRouteSrc = extractBetween(source, "app.post('/api/admin/jobs/retry-refunds'", '\n// 9. ADMIN TOOLS', INDEX_JS_PATH);
+  // What the refund paths above now share (see refundSharedSource.js), plus the pieces refundOrder()
+  // itself leans on since it stopped writing the order with a bare update:
+  // - naira0() and refundOneOrder(): a refund Paystack reports as complete is settled by the same
+  //   transactional function the refund.processed webhook uses, timeline entry included;
+  // - wholeRefundAmountKobo(): the amount to name when part of the payment has already gone back
+  //   (defined just above refundOrder(), outside refundCoreSrc's own span);
+  // - workCheckoutRefund(): the admin's retry button now also works through payments that never
+  //   became an order. (workOrderRefund() comes with retryPendingRefundsSrc, settleOrderRefund() with
+  //   refundCoreSrc.)
+  const shared = extractRefundShared(source);
+  const naira0Src = extractLine(source, "const naira0 = (n) => '₦' + Number(n || 0).toLocaleString('en-NG', { maximumFractionDigits: 2 });", INDEX_JS_PATH);
+  const refundOneOrderSrc = extractBetween(source, 'async function refundOneOrder', '\nasync function onRefund', INDEX_JS_PATH);
+  const wholeRefundAmountSrc = extractLine(source, 'const wholeRefundAmountKobo = (o) =>', INDEX_JS_PATH);
+  const workCheckoutRefundSrc = extractBetween(source, 'async function workCheckoutRefund', '\n// A payout is debited BEFORE the transfer is sent', INDEX_JS_PATH);
   return [
     nowMsSrc, minSrc, clipSrc, failSrc, maxCartItemsSrc, refundProcessedSrc, refundConfirmedFailedSrc,
-    pageRoleSrc, pageTeamRefSrc, timelineSrc, sellerPayoutNgnSrc, releaseActiveOrderCountSrc, stockSrc, refundCoreSrc,
+    shared.states, shared.askAndSettleCheckout, shared.allDocs, naira0Src,
+    pageRoleSrc, pageTeamRefSrc, timelineSrc, sellerPayoutNgnSrc, releaseActiveOrderCountSrc, stockSrc,
+    refundOneOrderSrc, wholeRefundAmountSrc, refundCoreSrc, workCheckoutRefundSrc,
     cancelOrderSrc, acceptRouteSrc, retryPendingRefundsSrc, resolveDisputeRouteSrc, retryRefundsRouteSrc,
   ];
 }
@@ -78,6 +95,9 @@ function buildOrderRefundModule(db, paystackImpl) {
     // must not sit where the buyer and seller can read it) - the shared mock removes the field.
     FieldValue: { increment: (n) => ({ __increment: n }), delete: () => ({ __delete: true }) },
     notifyUser: async (uid, payload) => { notifications.push({ uid, payload }); },
+    // settleCheckoutRefund() (reached through the admin's retry button) words its message to the buyer
+    // with these two; the wording itself is not what this module's tests are about.
+    checkoutTitleFor: () => 'Test checkout', refundReasonText: () => 'a test reason',
     // sellerPayoutNgn/releaseActiveOrderCount used to be faked out here (resolve-dispute's
     // releaseToSeller:true branch was reached by no test in this module) - both are now extracted for
     // real above, so they come from sourceBlocks, not a global.
@@ -90,6 +110,7 @@ function buildOrderRefundModule(db, paystackImpl) {
   };
   const mod = loadFreshModule(extractOrderRefundSource(), globals, [
     'refundOrder', 'claimRefundAttempt', 'verifyRefundByReference', 'cancelOrder', 'retryPendingRefunds',
+    'workOrderRefund', 'settleOrderRefund', 'wholeRefundAmountKobo',
   ]);
   return Object.assign({
     notifications,

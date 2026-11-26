@@ -11,6 +11,7 @@
 // test/integration/README.md for what that means.
 const { readIndexSource, extractLine, extractBetween, INDEX_JS_PATH } = require('./extractSource');
 const { loadFreshModule } = require('./httpHarness');
+const { extractRefundShared } = require('./refundSharedSource');
 
 function extractRefundClaimSource() {
   const source = readIndexSource();
@@ -30,7 +31,11 @@ function extractRefundClaimSource() {
   const reconcile = extractBetween(source, 'async function reconcileCheckouts', '\n// A payout is debited BEFORE the transfer is sent', INDEX_JS_PATH);
   // retryPendingItemRefunds() is Fix #1 (partial item refunds).
   const retryItem = extractBetween(source, 'async function retryPendingItemRefunds', '\n// Read a whole (equality-filtered)', INDEX_JS_PATH);
-  return [nowMsSrc, minSrc, refundProcessedSrc, refundConfirmedFailedSrc, claims, reconcile, retryItem];
+  // The refund-state helpers, askForRefund()/settleCheckoutRefund() and allDocs() - see
+  // refundSharedSource.js. reconcileCheckouts() and retryPendingItemRefunds() both go through them now
+  // (workCheckoutRefund(), which reconcileCheckouts() calls, sits inside `reconcile` above).
+  const shared = extractRefundShared(source);
+  return [nowMsSrc, minSrc, refundProcessedSrc, refundConfirmedFailedSrc, shared.states, shared.askAndSettleCheckout, shared.allDocs, claims, reconcile, retryItem];
 }
 
 function buildRefundClaimModule(db, paystackImpl) {
@@ -53,6 +58,7 @@ function buildRefundClaimModule(db, paystackImpl) {
   };
   const mod = loadFreshModule(extractRefundClaimSource(), globals, [
     'claimItemRefundAttempt', 'claimCheckoutRefundAttempt', 'retryPendingItemRefunds', 'reconcileCheckouts', 'verifyRefundByReference',
+    'workCheckoutRefund', 'settleCheckoutRefund', 'askForRefund',
   ]);
   return Object.assign({ notifications, onChargeSuccessCalls }, mod);
 }

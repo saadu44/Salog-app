@@ -38,6 +38,7 @@ import com.example.data.model.OrderStatus
 import com.example.data.repository.SalogRepository
 import com.example.ui.components.EscrowStatusBadge
 import com.example.ui.theme.*
+import com.example.util.sellerPayoutNgn
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.*
@@ -96,11 +97,17 @@ fun OrderTransactionDetailModal(
     // line's quantity. Multiplying those two together - fine for a real single-item order - produces
     // a meaningless number once there is more than one line, so a cart order's subtotal is instead
     // the sum of each line's own, already-correct subtotalNgn (parsed straight from itemsJson).
-    val unitPrice = currentOrder.unitPriceNgn.takeIf { it > 0 }
-        ?: ((displayTotal * 0.95) / currentOrder.quantity.coerceAtLeast(1))
-    val subtotal = if (currentOrder.isMultiItem) currentOrder.items.sumOf { it.subtotalNgn } else unitPrice * currentOrder.quantity
     val deliveryFee = currentOrder.deliveryFeeNgn.takeIf { it > 0 } ?: 0.0
-    val escrowFee = currentOrder.escrowFeeNgn.takeIf { it > 0 } ?: (displayTotal * 0.015)
+    // The Buyer Protection fee shown for an order is the one recorded ON that order when it was
+    // paid for - whatever the admin's fee was that day, including nothing at all. It used to be
+    // replaced by a percentage of the total, written here, whenever the order's own fee was 0: an
+    // order charged no fee was shown as charged one. The app has no fee number of its own.
+    val escrowFee = currentOrder.escrowFeeNgn.takeIf { it > 0 } ?: 0.0
+    // Same for an old order with no unit price recorded: the goods are the total less this order's
+    // own delivery and fee (see OrderMoney), not an assumed share of the total.
+    val unitPrice = currentOrder.unitPriceNgn.takeIf { it > 0 }
+        ?: com.example.util.OrderMoney.unitPriceFromTotalNgn(displayTotal, escrowFee, deliveryFee, currentOrder.quantity)
+    val subtotal = if (currentOrder.isMultiItem) currentOrder.items.sumOf { it.subtotalNgn } else unitPrice * currentOrder.quantity
 
     fun runAction(progress: String = "", block: suspend () -> Unit) {
         coroutineScope.launch {
@@ -982,12 +989,13 @@ fun OrderTransactionDetailModal(
                     }
                     Spacer(modifier = Modifier.height(10.dp))
                     Text(
-                        // The seller's wallet is only ever credited totalNgn - escrowFeeNgn (see
-                        // releaseOrder() in functions/index.js) - Salog's own Buyer Protection fee,
-                        // shown as its own line in the breakdown above, never reaches their wallet.
-                        // Naming the full displayTotal here told the buyer a bigger number than the
-                        // seller actually receives, the same mismatch "Paid to you" had before.
-                        text = "By confirming delivery, you certify that '${currentOrder.productTitle}' was received in good condition. Salog Buyer Protection will immediately release ₦${String.format("%,.2f", displayTotal - escrowFee)} to seller '${currentOrder.sellerName}' and credit their wallet balance.",
+                        // The amount named here is what the server will really credit the seller's
+                        // wallet (sellerPayoutNgn() in functions/index.js; the app's copy of that
+                        // rule is OrderMoney): never Salog's own Buyer Protection fee, and - for an
+                        // order shipped by GIG Logistics - not the delivery fee either, which pays
+                        // GIG. This line used to say "total - fee" for every order, which for a GIG
+                        // order named more than the seller receives.
+                        text = "By confirming delivery, you certify that '${currentOrder.productTitle}' was received in good condition. Salog Buyer Protection will immediately release ₦${String.format("%,.2f", currentOrder.sellerPayoutNgn())} to seller '${currentOrder.sellerName}' and credit their wallet balance.",
                         color = textSecondaryDark,
                         fontSize = 12.5.sp,
                         lineHeight = 17.sp

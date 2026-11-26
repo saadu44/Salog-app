@@ -1,0 +1,35 @@
+# What the seller is paid for an order when its money is released.
+#
+# ONE table, read by TWO tests, so that the server (which pays) and the app (which shows the seller
+# what they will be paid) cannot quietly come to differ:
+#   - functions/test/mocked/seller-payout-app-agreement.test.js runs the server's own
+#     sellerPayoutNgn() (functions/index.js) over every line;
+#   - app/src/test/java/com/example/util/OrderMoneyTest.kt runs the app's copy of the rule
+#     (app/src/main/java/com/example/util/OrderMoney.kt) over the same lines.
+# They did differ once: on 13 November 2026 the server stopped paying the delivery fee of an order
+# shipped by GIG Logistics to the seller (it pays GIG), and the app's screens went on showing it.
+#
+# If the rule changes: change the last column here first. Both tests then fail until the server AND
+# the app follow.
+#
+# The last column is worked out BY HAND, not by either program:
+#   seller delivers themselves ....... goods + delivery   (everything except Salog's fee)
+#   shipped by GIG Logistics ......... goods only
+# What the buyer paid is always goods + delivery + fee.
+#
+# goods      delivery   fee      shippedByGig   sellerIsPaid
+5000         1000       75       no             6000
+5000         1000       75       yes            5000
+5000         0          75       no             5000
+5000         0          75       yes            5000
+5000         1000       0        no             6000
+5000         1000       0        yes            5000
+5000         1500       250      no             6500
+5000         1500       250      yes            5000
+333.33       250.5      5        no             583.83
+333.33       250.5      5        yes            333.33
+2000         0          30       yes            2000
+199999.99    4500       3000     no             204499.99
+199999.99    4500       3000     yes            199999.99
+0.5          0.25       0.01     no             0.75
+0.5          0.25       0.01     yes            0.5

@@ -51,7 +51,7 @@ function makeMockFirestore(initial) {
       // The document's own id (its last path segment), same as a real DocumentReference's .id - a
       // route that creates a document with an auto-generated id reads it back from here.
       id: p.slice(p.lastIndexOf('/') + 1),
-      get: async () => ({ exists: store.has(p), data: () => store.get(p) }),
+      get: async () => { if (onGetHook) await onGetHook(p); return { exists: store.has(p), data: () => store.get(p) }; },
       set: async (data, opts) => { if (onWriteHook) await onWriteHook(p, 'set'); store.set(p, (opts && opts.merge) ? applyPatch(store.get(p), data) : data); versions.set(p, (versions.get(p) || 0) + 1); },
       // Real DocumentReference.create(): writes the document only if there is none at this path yet;
       // if there is one it rejects with gRPC status 6 (ALREADY_EXISTS) and changes nothing.
@@ -91,20 +91,32 @@ function makeMockFirestore(initial) {
   }
   function collection(name) {
     const filters = [];
-    let limitN = Infinity;
+    let limitN = Infinity, byName = false, afterId = null;
     const chain = {
       where: (field, op, value) => { filters.push([field, op, value]); return chain; },
       limit: (n) => { limitN = n; return chain; },
-      orderBy: () => chain,
+      // orderBy('__name__') + startAfter(lastDoc) is how index.js's allDocs() reads a whole query a page
+      // at a time: documents come back in document-id order, and the next page starts after the last
+      // one already seen. Any other orderBy() is still accepted and ignored (insertion order), as before.
+      orderBy: (field) => { if (field === '__name__') byName = true; return chain; },
+      startAfter: (last) => { afterId = last && last.id !== undefined ? last.id : last; return chain; },
       select: () => chain,
+      // q.count().get() - the aggregate the admin overview uses: how many documents match, without
+      // returning them.
+      count: () => ({ get: async () => { const n = (await chain.get()).size; return { data: () => ({ count: n }) }; } }),
       get: async () => {
         const prefix = name + '/';
-        const docs = [];
+        let docs = [];
         for (const [p, data] of store.entries()) {
           if (!p.startsWith(prefix) || p.slice(prefix.length).includes('/')) continue;   // direct children only
           if (!filters.every(([field, op, value]) => matchesOp(data ? data[field] : undefined, op, value))) continue;
           docs.push({ id: p.slice(prefix.length), data: () => data, ref: doc(p) });
-          if (docs.length >= limitN) break;
+          if (!byName && docs.length >= limitN) break;
+        }
+        if (byName) {
+          docs.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+          if (afterId !== null) docs = docs.filter((d) => d.id > afterId);
+          docs = docs.slice(0, limitN);
         }
         return { empty: docs.length === 0, size: docs.length, docs };
       },
@@ -122,6 +134,11 @@ function makeMockFirestore(initial) {
   // from it means that write never lands - on whichever reference the code under test reached the
   // document through (db.doc(...), a query result's .ref, a batch), since they all end up here.
   let onWriteHook = null;
+  // db.onGet can be set by a test to make one specific plain (non-transactional) document read fail:
+  // it is awaited with (path) just before the read answers, and a throw from it means the read fails,
+  // the way a real one does when Firestore cannot be reached. (A read inside a transaction goes through
+  // onRead above instead.)
+  let onGetHook = null;
 
   async function runTransaction(fn, attempt = 0) {
     let snapshot = null;
@@ -129,6 +146,10 @@ function makeMockFirestore(initial) {
     const staged = [];
     const tx = {
       get: async (ref) => {
+        // The real Admin SDK refuses a read that comes after a write in the same transaction, with
+        // exactly this message, and the whole transaction fails. A stand-in that allowed it would let
+        // code pass here that can never run against a real database.
+        if (staged.length) throw new Error('Firestore transactions require all reads to be executed before all writes.');
         if (!snapshot) snapshot = { versions: new Map(versions), data: new Map(store) };
         readPaths.add(ref.__path);
         const result = { exists: snapshot.data.has(ref.__path), data: () => snapshot.data.get(ref.__path) };
@@ -188,6 +209,7 @@ function makeMockFirestore(initial) {
   const dbObj = { doc, collection, runTransaction, getAll, batch, recursiveDelete, _store: store };
   Object.defineProperty(dbObj, 'onRead', { get: () => onReadHook, set: (v) => { onReadHook = v; } });
   Object.defineProperty(dbObj, 'onWrite', { get: () => onWriteHook, set: (v) => { onWriteHook = v; } });
+  Object.defineProperty(dbObj, 'onGet', { get: () => onGetHook, set: (v) => { onGetHook = v; } });
   return dbObj;
 }
 

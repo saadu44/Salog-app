@@ -52,6 +52,7 @@ import com.example.services.OrderRealtimeManager
 import com.example.ui.components.EscrowStatusBadge
 import com.example.ui.components.OrderStatusBadge
 import com.example.ui.theme.*
+import com.example.util.sellerPayoutNgn
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -176,9 +177,14 @@ fun OrderCenterScreen(
     //   identically-labelled "Pending Release" card, which already gets this right), that must
     //   exclude Salog's escrow fee or it overstates what is really about to be paid out, the same
     //   mismatch "Paid to you" had before being fixed.
+    // What the seller receives is worked out in ONE place - Order.sellerPayoutNgn() (OrderMoney),
+    // the app's copy of the server's own rule - so that an order shipped by GIG Logistics is counted
+    // at the price of its goods only: the delivery fee of such an order pays GIG, not the seller.
+    // "total - fee", which this screen used for every order, counted that delivery fee as the
+    // seller's on both cards below.
     val activeInEscrowNgn = remember(currentList, mainTab) {
         currentList.filter { isHeld(it.escrowStatus) }
-            .sumOf { if (mainTab == "Buyer") it.totalNgn else it.totalNgn - it.escrowFeeNgn }
+            .sumOf { if (mainTab == "Buyer") it.totalNgn else it.sellerPayoutNgn() }
     }
     // "Paid to you" / "Paid to sellers" must mean money that actually reached the seller's wallet -
     // not the buyer's full payment. totalNgn also includes Salog's own escrow fee (the server's
@@ -187,8 +193,11 @@ fun OrderCenterScreen(
     // "payout = totalNgn - escrowFeeNgn" line there and in resolve-dispute). Summing the raw
     // totalNgn here made this card overstate every seller's lifetime earnings by the sum of every
     // escrow fee they were ever charged, with no way to tell from the screen alone.
+    // (The server's rule has since gained a second part - an order shipped by GIG Logistics is
+    // credited the price of its goods only - so the amount now comes from Order.sellerPayoutNgn(),
+    // as above, rather than from "total - fee" written out here.)
     val completedNgn = remember(currentList) {
-        currentList.filter { it.escrowStatus == EscrowStatus.RELEASED }.sumOf { it.totalNgn - it.escrowFeeNgn }
+        currentList.filter { it.escrowStatus == EscrowStatus.RELEASED }.sumOf { it.sellerPayoutNgn() }
     }
     val disputedCount = remember(currentList) {
         currentList.count { it.status == OrderStatus.DISPUTED || it.escrowStatus == EscrowStatus.DISPUTED }

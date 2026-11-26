@@ -29,6 +29,15 @@ const GIGL_SHIPMENT_TYPE = { SPECIAL: 0, REGULAR: 1, ECOMMERCE: 2, STORE: 3, HAU
 const GIGL_PICKUP_OPTIONS = { HOME_DELIVERY: 0, SERVICE_CENTRE: 1 };
 const GIGL_COMPANY_TYPE = { CORPORATE: 0, ECOMMERCE: 1, CLIENT: 2 }; // Salog's own account is Ecommerce (1)
 
+// How long ONE request to GIGL may take (the login, or any call). There used to be no limit, so a
+// request GIGL never answered held its caller for as long as Node allows by default (about five
+// minutes) - longer than the two minutes the /ship route in index.js then waited before letting a
+// second /ship request book the same order again. One call can be up to four requests (log in,
+// call, and once more of each after a surprise 401), so the longest it can take is four times this:
+// index.js keeps SHIPPING_STALE_MS above that. Running out of time comes back like any other
+// network failure (networkError) - "we do not know what GIGL did", never a refusal.
+const GIGL_TIMEOUT_MS = 50 * 1000;
+
 // Reads and validates the three Render env vars. Returns null (never throws) when any of them
 // is missing, so the rest of the server keeps working even before these are set on Render -
 // GIGL is an optional, seller-chosen delivery method, not something the whole app depends on.
@@ -111,6 +120,7 @@ async function giglLogin() {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
       body: JSON.stringify({ email: cfg.email, password: cfg.password }),
+      signal: AbortSignal.timeout(GIGL_TIMEOUT_MS),
     });
     const outer = await res.json().catch(() => ({}));
     const inner = (outer && outer.data) || {};
@@ -158,6 +168,7 @@ async function giglRequest(method, path, body, _retried) {
       method,
       headers: { 'access-token': token, 'Content-Type': 'application/json', Accept: 'application/json' },
       body: body ? JSON.stringify(body) : undefined,
+      signal: AbortSignal.timeout(GIGL_TIMEOUT_MS),
     });
     if (res.status === 401 && !_retried) {
       // The cached token may have just been invalidated on GIGL's side - log in fresh, once, and retry.
@@ -824,4 +835,5 @@ module.exports = {
   GIGL_SHIPMENT_TYPE,
   GIGL_PICKUP_OPTIONS,
   GIGL_COMPANY_TYPE,
+  GIGL_TIMEOUT_MS,
 };

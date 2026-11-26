@@ -26,7 +26,8 @@ const path = require('path');
 const realCrypto = require('crypto');
 
 function makeRes() {
-  return { _status: 200, _body: null, status(c) { this._status = c; return this; }, json(b) { this._body = b; return this; } };
+  // set(): response headers (e.g. Cache-Control) are accepted and not looked at.
+  return { _status: 200, _body: null, status(c) { this._status = c; return this; }, json(b) { this._body = b; return this; }, set() { return this; } };
 }
 function makeReq(uid, body, extra) {
   return Object.assign({ uid, claims: { auth_time: Math.floor(Date.now() / 1000) }, body, ip: '127.0.0.1', query: {} }, extra);
@@ -40,10 +41,12 @@ function makeReq(uid, body, extra) {
 // to call an internal function directly (e.g. onTransferDone, to simulate a webhook delivery separately
 // from a client request).
 function loadFreshModule(sourceBlocks, globals, extraExports) {
+  // Each route is kept under its path (the last one registered wins, as before) and also under
+  // "GET <path>" / "POST <path>", for the few paths that have both - routeFor(path, 'GET').
   const routes = {};
   const app = {
-    get: (p, ...rest) => { routes[p] = rest[rest.length - 1]; },
-    post: (p, ...rest) => { routes[p] = rest[rest.length - 1]; },
+    get: (p, ...rest) => { routes[p] = routes['GET ' + p] = rest[rest.length - 1]; },
+    post: (p, ...rest) => { routes[p] = routes['POST ' + p] = rest[rest.length - 1]; },
   };
   const allParams = Object.assign({ app, crypto: realCrypto }, globals || {});
   const paramNames = Object.keys(allParams);
@@ -54,7 +57,7 @@ function loadFreshModule(sourceBlocks, globals, extraExports) {
   fs.writeFileSync(tmpFile, body);
   const factory = require(tmpFile);
   const mod = factory(...paramNames.map((k) => allParams[k])) || {};
-  return { routeFor: (p) => routes[p], routes, ...mod };
+  return { routeFor: (p, method) => routes[method ? method + ' ' + p : p], routes, ...mod };
 }
 
 module.exports = { makeRes, makeReq, loadFreshModule };

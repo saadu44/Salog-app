@@ -25,6 +25,7 @@
 // MOCKED: the Firestore and Paystack mocks in ../support/, not live services.
 const { readIndexSource, extractLine, extractBetween, INDEX_JS_PATH } = require('./extractSource');
 const { loadFreshModule } = require('./httpHarness');
+const { extractRefundShared } = require('./refundSharedSource');
 
 function extractWebhookRefundSource() {
   const source = readIndexSource();
@@ -39,12 +40,22 @@ function extractWebhookRefundSource() {
   // verifyRefundByReference() - onRefund()'s own partial-refund branch now calls this directly (see
   // above); defined on its own, far below refundOneOrder/onRefund in the real file.
   const verifySrc = extractBetween(source, 'async function verifyRefundByReference', '\n// retryPendingItemRefunds() and reconcileCheckouts()', INDEX_JS_PATH);
-  return [nowMsSrc, naira0Src, timelineEntrySrc, verifySrc, webhookSrc];
+  // The refund-state helpers and settleCheckoutRefund() (see refundSharedSource.js): onRefund() now
+  // also settles the refund of a payment that never became an order, and reads Paystack's own word
+  // for a refund through refundRowState().
+  const shared = extractRefundShared(source);
+  return [nowMsSrc, naira0Src, shared.states, timelineEntrySrc, verifySrc, shared.askAndSettleCheckout, webhookSrc];
 }
 
 function buildWebhookRefundModule(db, paystackImpl) {
-  const mod = loadFreshModule(extractWebhookRefundSource(), { db, paystack: paystackImpl }, ['refundOneOrder', 'onRefund', 'verifyRefundByReference']);
-  return mod;
+  // What settleCheckoutRefund() tells the buyer is recorded here; the two wording helpers are stand-ins.
+  const notifications = [];
+  const mod = loadFreshModule(extractWebhookRefundSource(), {
+    db, paystack: paystackImpl,
+    notifyUser: async (uid, payload) => { notifications.push({ uid, payload }); },
+    checkoutTitleFor: () => 'Test checkout', refundReasonText: () => 'a test reason',
+  }, ['refundOneOrder', 'onRefund', 'verifyRefundByReference', 'settleCheckoutRefund']);
+  return Object.assign({ notifications }, mod);
 }
 
 module.exports = { buildWebhookRefundModule, extractWebhookRefundSource };
