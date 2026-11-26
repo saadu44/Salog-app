@@ -20,10 +20,17 @@
 // shown (its place in the order, and its id), and the next page is what comes after it - so a listing
 // added or removed in between cannot shift everything after it by one, showing one listing twice and
 // another not at all. A cursor belongs to the request it came from (the same category, the same
-// words, the same shop, the same person) and is refused anywhere else. (One thing can still move
-// while a person scrolls: when a shop adds or removes a listing, that same shop's other listings are
-// spaced out afresh - see browse() - so one of them may turn up a second time, or wait for the next
-// visit. The phone keeps one copy of a listing per id.)
+// words, the same shop, the same person) and is refused anywhere else; and it carries what the order
+// was built from - the moment, the seed, and what of the person's interests counted - so every page
+// of one scroll is ordered alike, whatever the person has opened in between. (What can still move
+// while a person scrolls is the listings themselves: one that sells out or gets a new rating takes
+// its new place, and when a shop adds or removes a listing its other listings are spaced out afresh -
+// see browse() - so a listing may turn up a second time, or wait for the next visit. The phone keeps
+// one copy of a listing per id.)
+//
+// What it costs to answer: every list is one pass over the listings it concerns (all of them for
+// the marketplace's order and for a search; one shop's for that shop's page), and never holds more
+// than the page being filled - plus, for the marketplace's order, the one shop being worked on.
 
 // ---- ids, words --------------------------------------------------------------------------------
 // The test index.js applies to every id it is handed (okId there). A listing, a seller or a Page
@@ -58,12 +65,14 @@ function encodeCursor(o) { return Buffer.from(JSON.stringify(o)).toString('base6
 // one for this request (`belongs`, when given, must be the mark it was made with).
 function decodeCursor(text, kind, belongs) {
   if (text == null || text === '') return null;
-  if (typeof text !== 'string' || text.length > 600) return false;
+  if (typeof text !== 'string' || text.length > 2000) return false;
   try {
     const o = JSON.parse(Buffer.from(text, 'base64url').toString('utf8'));
     if (!o || typeof o !== 'object' || o.k !== kind || typeof o.id !== 'string' || !Number.isFinite(o.s)) return false;
-    if (o.t !== undefined && !Number.isFinite(o.t)) return false;
-    if (o.seed !== undefined && typeof o.seed !== 'string') return false;
+    // a ranked list also needs the moment it was ranked at; the marketplace's own, its seed and what
+    // of the person's interests it was ranked by (see snapshotOf below)
+    if ((kind === 'b' || kind === 's') && !Number.isFinite(o.t)) return false;
+    if (kind === 'b' && (typeof o.seed !== 'string' || o.seed.length > 40 || !snapshotOk(o.i))) return false;
     if (belongs !== undefined && o.f !== belongs) return false;
     return o;
   } catch (_) { return false; }
@@ -72,30 +81,71 @@ function decodeCursor(text, kind, belongs) {
 // order, which a cursor needs.
 const inOrder = (a, b) => (b.s - a.s) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 const after = (c) => (x) => x.s < c.s || (x.s === c.s && x.id > c.id);
-// One page out of rows in no particular order: the best `limit` of those that come after the cursor,
-// and the cursor for the page after it ('' = that was the last). Only as many rows as one page needs
-// are ever kept in order, so a long list costs one pass over it, not a sort of all of it.
-function cutPage(rows, cursor, limit, extra) {
+// Takes the rows of a list one at a time, in no particular order, and keeps only what one page
+// needs: the best `limit` of those that come after the cursor, and one more - to know whether there
+// is a page after this one. However long the list, it is passed over once and never more than
+// limit + 1 of its rows are held. (Review, 26 November 2026: the first version did the keeping this
+// way but was still handed the whole list, built in memory first.)
+function pager(cursor, limit) {
   const n = Math.max(1, Math.min(PAGE_MOST, Math.floor(num(limit, PAGE_MOST)) || PAGE_MOST));
   const isAfter = cursor ? after(cursor) : null;
-  const best = [];   // never more than n + 1 rows, in order
-  for (const row of rows) {
-    if (isAfter && !isAfter(row)) continue;
-    if (best.length === n + 1 && inOrder(row, best[n]) >= 0) continue;
-    let lo = 0, hi = best.length;
-    while (lo < hi) { const mid = (lo + hi) >> 1; if (inOrder(best[mid], row) <= 0) lo = mid + 1; else hi = mid; }
-    best.splice(lo, 0, row);
-    if (best.length > n + 1) best.pop();
-  }
-  const page = best.slice(0, n), last = page[page.length - 1];
-  return { items: page.map((x) => x.item), next: best.length > n && last ? encodeCursor(Object.assign({ s: last.s, id: last.id }, extra)) : '' };
+  const best = [];   // in order; never more than n + 1
+  let offered = 0;
+  return {
+    offer(row) {
+      offered++;
+      if (isAfter && !isAfter(row)) return;
+      if (best.length === n + 1 && inOrder(row, best[n]) >= 0) return;
+      let lo = 0, hi = best.length;
+      while (lo < hi) { const mid = (lo + hi) >> 1; if (inOrder(best[mid], row) <= 0) lo = mid + 1; else hi = mid; }
+      best.splice(lo, 0, row);
+      if (best.length > n + 1) best.pop();
+    },
+    get held() { return best.length; },
+    get offered() { return offered; },   // how long the whole list is, wherever the cursor stands
+    // the page, and the cursor for the one after it ('' = this was the last)
+    page(extra) {
+      const rows = best.slice(0, n), last = rows[rows.length - 1];
+      return { items: rows.map((x) => x.item), next: best.length > n && last ? encodeCursor(Object.assign({ s: last.s, id: last.id }, extra)) : '' };
+    },
+  };
 }
+
+// ---- what of a person's interests the order is built from ------------------------------------------
+// The few categories and shops that weigh most with them, as whole numbers. It is worked out once,
+// for the first page, and from then on travels IN the cursor: every later page is ordered by exactly
+// what the first one was, whatever the person has opened since. (Review, 26 November 2026: the
+// order took the person's interests afresh on every page - and they change each time a listing is
+// opened, so the list could shift under someone who looked at one item and went on scrolling.
+// Refusing the cursor when the interests have changed would be worse: that same person would be
+// sent back to the top every time.)
+const CATS_MOST = 10, SHOPS_MOST = 10, CAT_CAP = 80, SHOP_CAP = 100;
+function heaviest(weights, cap, most) {
+  const by = new Map();
+  for (const k of Object.keys(weights && typeof weights === 'object' && !Array.isArray(weights) ? weights : {})) {
+    const name = key(k), w = Math.min(cap, Math.round(num(weights[k])));
+    if (name && w > 0 && !(by.get(name) >= w)) by.set(name, w);
+  }
+  return [...by].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).slice(0, most);
+}
+const snapshotOf = (interests) => ({ c: heaviest(interests && interests.cats, CAT_CAP, CATS_MOST), s: heaviest(interests && interests.sellers, SHOP_CAP, SHOPS_MOST) });
+// ...as it comes back in a cursor: exactly that shape, or it is not a cursor of ours
+const weightsOk = (list, cap, most) => Array.isArray(list) && list.length <= most
+  && list.every((x) => Array.isArray(x) && x.length === 2 && typeof x[0] === 'string' && x[0] !== '' && x[0].length <= 40 && Number.isInteger(x[1]) && x[1] >= 1 && x[1] <= cap);
+const snapshotOk = (i) => !!i && typeof i === 'object' && weightsOk(i.c, CAT_CAP, CATS_MOST) && weightsOk(i.s, SHOP_CAP, SHOPS_MOST);
 
 // ---- the index ---------------------------------------------------------------------------------
 // thumbOf(listing document) -> the address of its first photo ('' if none). Given from outside,
 // because how photos are stored on a listing is index.js's business.
 function makeCatalog({ thumbOf = () => '' } = {}) {
   const byId = new Map();
+  // The same listings, by whose they are: the marketplace's order is worked out one shop at a time,
+  // and a shop's own page looks only at that shop's listings, not at all of them.
+  const bySeller = new Map(), byPage = new Map();   // seller id / Page id -> Set of listing ids
+  const link = (groups, name, id) => { if (name === '') return; let g = groups.get(name); if (!g) groups.set(name, (g = new Set())); g.add(id); };
+  const unlink = (groups, name, id) => { const g = groups.get(name); if (g) { g.delete(id); if (!g.size) groups.delete(name); } };
+  // What the last list cost: how many listings were looked at, and the most rows held at one moment.
+  let lastWork = { scanned: 0, mostHeld: 0 };
 
   // What is kept of one listing, and what a phone is sent for its grid.
   function summaryOf(id, p) {
@@ -113,13 +163,20 @@ function makeCatalog({ thumbOf = () => '' } = {}) {
   }
   function upsert(id, p) {
     if (!okId(id) || !p || typeof p !== 'object') return;
+    remove(id);   // it may have been someone else's until now
     const item = summaryOf(id, p);
     // page: the Page whose standing this listing depends on - by the very test checkout applies to the
     // listing's document ("isPageShop && pageId", whatever their types), '' for a listing that is not a Page's.
     byId.set(id, { item, page: p.isPageShop && p.pageId ? String(p.pageId) : '', cat: key(item.category), titleWords: words(item.title), moreWords: words(item.sellerName + ' ' + item.category + ' ' + clip(p.description, 400)) });
+    link(bySeller, item.sellerId, id); link(byPage, item.pageId, id);
   }
-  const remove = (id) => byId.delete(id);
-  const clear = () => byId.clear();
+  function remove(id) {
+    const e = byId.get(id);
+    if (!e) return false;
+    unlink(bySeller, e.item.sellerId, id); unlink(byPage, e.item.pageId, id);
+    return byId.delete(id);
+  }
+  const clear = () => { byId.clear(); bySeller.clear(); byPage.clear(); };
 
   // ---- who may sell ----
   // For every seller, and every Page, that has been looked up: true = not to be shown to anyone
@@ -183,26 +240,36 @@ function makeCatalog({ thumbOf = () => '' } = {}) {
   // Score = how close to their interests + how well it sells and is rated + how new + a small
   // nudge fixed by `seed`. A seller's 2nd, 3rd ... listing is put a little lower each time, so one
   // shop with fifty listings does not fill the first screens.
+  // It is worked out one shop at a time: at any moment only the shop in hand and the page being
+  // filled are held - not a list of everything that could be shown.
   function browse({ now, seed = '', interests = {}, filter = {}, blocked, viewer = '', cursor = null, limit } = {}) {
     const cat = key(filter.category), kind = shopKind(filter), f = mark('b|' + cat + '|' + kind + '|' + viewer);
     const c = decodeCursor(cursor, 'b', f);
     if (c === false) return { error: 'bad cursor' };
-    const at = c ? c.t : now, sd = c ? (c.seed || '') : String(seed), cats = interests.cats || {}, sellers = interests.sellers || {};
-    const perSeller = new Map(), scored = [];
-    for (const e of byId.values()) {
-      if (!open(e, blocked) || !wanted(e, cat, kind)) continue;
-      const it = e.item;
-      const base = Math.min(num(cats[e.cat]), 80) + Math.min(num(sellers[key(it.sellerId)]), 100) * 0.3 + quality(it) + recency(it, at)
-        + hash01(sd + '|' + it.id) * 6 - (it.sellerId === viewer ? 25 : 0) + (it.stock > 0 ? 0 : SOLD_OUT);
-      const row = { id: it.id, s: base, item: it };
-      scored.push(row);
-      if (!perSeller.has(it.sellerId)) perSeller.set(it.sellerId, []);
-      perSeller.get(it.sellerId).push(row);
+    if (!c && !Number.isFinite(now)) return { error: 'the time is needed' };   // how new a listing is counts: no order without it
+    // from the cursor once there is one: the moment, the seed and the interests the first page was ordered by
+    const at = c ? c.t : now, sd = c ? c.seed : String(seed).slice(0, 40), like = c ? c.i : snapshotOf(interests);
+    const cats = new Map(like.c), shops = new Map(like.s);
+    const pg = pager(c, limit); let scanned = 0, mostHeld = 0;
+    for (const [sellerId, ids] of bySeller) {
+      // a whole shop that nobody - or not this person - is shown is passed over in one step
+      if (off.sellers.get(sellerId) !== false || (blocked && blocked.has(sellerId))) continue;
+      const forShop = (shops.get(key(sellerId)) || 0) * 0.3 - (sellerId === viewer ? 25 : 0);
+      const rows = [];
+      for (const id of ids) {
+        const e = byId.get(id); scanned++;
+        if (!open(e, blocked) || !wanted(e, cat, kind)) continue;
+        const it = e.item;
+        rows.push({ id, s: (cats.get(e.cat) || 0) + forShop + quality(it) + recency(it, at) + hash01(sd + '|' + id) * 6 + (it.stock > 0 ? 0 : SOLD_OUT), item: it });
+      }
+      // (12 points a step is about what separates a well-rated, well-selling listing from a new one with
+      // no sales yet; it stops after ten steps so that nothing in stock ever falls below what is sold out.)
+      rows.sort(inOrder);
+      for (let i = 0; i < rows.length; i++) { rows[i].s = round(rows[i].s - Math.min(i, 10) * 12); pg.offer(rows[i]); }
+      if (rows.length + pg.held > mostHeld) mostHeld = rows.length + pg.held;
     }
-    // (12 points a step is about what separates a well-rated, well-selling listing from a new one with
-    // no sales yet; it stops after ten steps so that nothing in stock ever falls below what is sold out.)
-    for (const rows of perSeller.values()) rows.sort(inOrder).forEach((row, i) => { row.s = round(row.s - Math.min(i, 10) * 12); });
-    return cutPage(scored, c, limit, { k: 'b', f, t: at, seed: sd });
+    lastWork = { scanned, mostHeld };
+    return pg.page({ k: 'b', f, t: at, seed: sd, i: like });
   }
 
   // SEARCH: every word asked for must be found - in the title, or in the seller's name, the
@@ -215,7 +282,8 @@ function makeCatalog({ thumbOf = () => '' } = {}) {
     const cat = key(filter.category), kind = shopKind(filter), f = mark('s|' + asked.join(' ') + '|' + cat + '|' + kind);
     const c = decodeCursor(cursor, 's', f);
     if (c === false) return { error: 'bad cursor' };
-    const at = c ? c.t : now, scored = [];
+    if (!c && !Number.isFinite(now)) return { error: 'the time is needed' };
+    const at = c ? c.t : now, pg = pager(c, limit);
     const best = (list, w, whole, start) => { let s = 0; for (const x of list) { if (x === w) return whole; if (x.startsWith(w)) s = start; } return s; };
     for (const e of byId.values()) {
       if (!open(e, blocked) || !wanted(e, cat, kind)) continue;
@@ -227,24 +295,27 @@ function makeCatalog({ thumbOf = () => '' } = {}) {
       }
       if (!all) continue;
       const it = e.item;
-      scored.push({ id: it.id, s: round(text * 10 + quality(it) + recency(it, at) * 0.5 + (it.stock > 0 ? 0 : SOLD_OUT)), item: it });
+      pg.offer({ id: it.id, s: round(text * 10 + quality(it) + recency(it, at) * 0.5 + (it.stock > 0 ? 0 : SOLD_OUT)), item: it });
     }
-    return Object.assign(cutPage(scored, c, limit, { k: 's', f, t: at }), { words: asked });
+    lastWork = { scanned: byId.size, mostHeld: pg.held };
+    return Object.assign(pg.page({ k: 's', f, t: at }), { words: asked });
   }
 
   // ONE SHOP, newest first: a person's own listings (sellerId - not those of a Page they own) or a
   // Page's (pageId).
-  const ofShop = (it, sellerId, pageId) => (pageId ? it.pageId === pageId : (it.sellerId === sellerId && !it.isPageShop));
+  // Only that shop's listings are looked at.
   function oneShop(kind, everything, { sellerId = '', pageId = '', blocked, cursor = null, limit } = {}) {
     const f = mark(kind + '|' + (pageId ? 'page:' + pageId : 'seller:' + sellerId));
     const c = decodeCursor(cursor, kind, f);
     if (c === false) return { error: 'bad cursor' };
-    const rows = [];
-    for (const e of byId.values()) {
-      if (!ofShop(e.item, sellerId, pageId) || (!everything && !open(e, blocked))) continue;
-      rows.push({ id: e.item.id, s: e.item.createdAt, item: e.item });
+    const pg = pager(c, limit); let scanned = 0;
+    for (const id of (pageId ? byPage.get(pageId) : bySeller.get(sellerId)) || []) {
+      const e = byId.get(id); scanned++;
+      if ((!pageId && e.item.isPageShop) || (!everything && !open(e, blocked))) continue;
+      pg.offer({ id, s: e.item.createdAt, item: e.item });
     }
-    return Object.assign(cutPage(rows, c, limit, { k: kind, f }), { total: rows.length });
+    lastWork = { scanned, mostHeld: pg.held };
+    return Object.assign(pg.page({ k: kind, f }), { total: pg.offered });
   }
   // ...as visitors see it: what is for sale there, from a shop that may sell.
   const shop = (o) => oneShop('p', false, o);
@@ -271,18 +342,20 @@ function makeCatalog({ thumbOf = () => '' } = {}) {
   function similar(id, { blocked, limit = 12 } = {}) {
     const me = byId.get(id);
     if (!me) return [];
-    const out = [];
+    const pg = pager(null, Math.floor(num(limit, 12)) || 12);
     for (const e of byId.values()) {
       const it = e.item;
       if (it.id === id || e.cat !== me.cat || it.stock <= 0 || !open(e, blocked)) continue;
       const ratio = me.item.priceNgn > 0 && it.priceNgn > 0 ? Math.max(it.priceNgn, me.item.priceNgn) / Math.min(it.priceNgn, me.item.priceNgn) : 3;
-      out.push({ id: it.id, s: round(30 - Math.min(ratio, 6) * 5 + Math.min(it.rating, 5) * 3 + Math.min(Math.log2(1 + it.soldCount) * 3, 12) + (it.sellerId === me.item.sellerId ? 6 : 0)), item: it });
+      pg.offer({ id: it.id, s: round(30 - Math.min(ratio, 6) * 5 + Math.min(it.rating, 5) * 3 + Math.min(Math.log2(1 + it.soldCount) * 3, 12) + (it.sellerId === me.item.sellerId ? 6 : 0)), item: it });
     }
-    return out.sort(inOrder).slice(0, Math.max(1, Math.min(PAGE_MOST, Math.floor(num(limit, 12)) || 12))).map((x) => x.item);
+    lastWork = { scanned: byId.size, mostHeld: pg.held };
+    return pg.page({}).items;
   }
 
   // get(): the summary whatever its seller's standing - for the server's own use, not for a list.
-  return { upsert, remove, clear, standing, browse, search, shop, mine, categories, similar, get: (id) => (byId.has(id) ? byId.get(id).item : null), get size() { return byId.size; } };
+  return { upsert, remove, clear, standing, browse, search, shop, mine, categories, similar, get: (id) => (byId.has(id) ? byId.get(id).item : null),
+    get size() { return byId.size; }, get lastWork() { return lastWork; } };
 }
 
 // ---- keeping the index filled, and who-may-sell current -----------------------------------------
@@ -475,4 +548,4 @@ function keepFilled(catalog, { listen, lookup, version, mayFill, counted } = {},
   return { state, start, stop, usable, whenReady, noteStanding: (kind, id, restricted) => catalog.standing.set(kind, id, restricted) };
 }
 
-module.exports = { makeCatalog, keepFilled, words, fold, hash01, encodeCursor, decodeCursor, okId, key, OK_ID, PAGE_MOST };
+module.exports = { makeCatalog, keepFilled, words, fold, hash01, encodeCursor, decodeCursor, snapshotOf, okId, key, OK_ID, PAGE_MOST };

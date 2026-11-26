@@ -113,13 +113,26 @@ until they update. So:
     person, never a value from the request; for a Page the server checks that the caller is its owner or an admin.
   - 503 with `Retry-After` whenever `usable()` says no; the app keeps what it has.
   - A cursor belongs to the request it came from (category, words, shop, person) and is refused anywhere else.
-  - A person's interests are held still for the length of one scroll, so the order cannot shift between two pages
-    because they opened a listing in between.
+  - Every page of one scroll is ordered by what the first was. The order leans towards what a person looks at, and
+    that changes each time they open a listing; so the ten categories and ten shops that weigh most with them are
+    fixed on the first page and travel IN the cursor (decided in `catalog.js`, not left to a route; nothing is kept on
+    the server, so a restart loses nothing). Refusing a cursor whenever the interests have changed was considered and
+    rejected: it would send a person back to the top every time they looked at an item. Because the cursor carries
+    this, the marketplace's pages are asked for with the cursor in the request body, not in the address.
   - The people a person has blocked, or is blocked by, are left out per request.
 - Review of the first part (26 November), each point confirmed in the code and closed in `catalog.js`: (1) lists only
   left out whoever a caller put on a "hidden" list - now standing lives in the index and "not looked up" is "not
   shown"; (2) `shop()` had an "everything" switch - now `mine()` is a separate function; (3) a promise that never
   settled if the first snapshot never came - now `whenReady(ms)`; (4) a cursor was accepted by any request - now bound.
+  Second review, same day: (5) pages were cut holding one page, but out of a list still built whole in memory - now
+  each list hands its rows over one at a time (the marketplace's order one shop at a time), and what a call looked at
+  and held can be read back and is tested; (6) the order took the person's interests afresh on every page - now fixed
+  on the first page and carried in the cursor.
+- What one page costs to answer, measured on the development machine (a free Render instance is slower): 5,000
+  listings - about 2 ms for the marketplace's order or a search; 50,000 - about 30 ms and 14 ms; a shop's own page
+  0.02 ms at either size. The work for the marketplace's order and for a search still grows with the number of
+  listings (every listing of a shop that may sell is scored once per page asked for); past some tens of thousands
+  that order should be worked out ahead of time rather than per request.
 - B3 Write API: `POST /api/products`, `PATCH /api/products/:id`, `POST /api/products/:id/active`, delete stays as is.
   Server validation; server time; seller name/picture from the server's records; photo addresses must be under
   `<our storage>/images/<seller uid>/`; random id; daily limit per seller.

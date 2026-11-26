@@ -9,7 +9,7 @@
 // The routes over the index are tested where they live.
 const { describe, it } = require('node:test');
 const assert = require('node:assert/strict');
-const { makeCatalog, keepFilled, words, hash01, decodeCursor, encodeCursor, okId, key, OK_ID, PAGE_MOST } = require('../../catalog');
+const { makeCatalog, keepFilled, words, hash01, decodeCursor, encodeCursor, snapshotOf, okId, key, OK_ID, PAGE_MOST } = require('../../catalog');
 const { readIndexSource, extractLine, INDEX_JS_PATH } = require('../support/extractSource');
 
 const NOW = 1764000000000, DAY = 86400000;
@@ -242,6 +242,19 @@ describe('Catalog index: browsing', () => {
     const c = catalogOf(list), order = (seed) => idsOf(c.browse({ now: NOW, seed })).join(',');
     assert.strictEqual(order('monday'), order('monday'));
     assert.notStrictEqual(order('monday'), order('tuesday'));
+    // a seed is whatever the phone sends: only its first 40 characters count, and every page of the list can still be reached
+    assert.strictEqual(order('m'.repeat(40) + 'one'), order('m'.repeat(40) + 'two'));
+    assert.strictEqual(walk((cursor) => c.browse({ now: NOW, seed: 'm'.repeat(500), cursor, limit: 15 })).ids.length, 40);
+  });
+  it('BROWSE-9: how new a listing is counts towards its place, so a list asked for without the time is refused - not ordered by nonsense; a later page takes the time from its cursor', () => {
+    const list = []; for (let i = 0; i < 40; i++) list.push(listing({ id: 'p' + i, sellerId: 's' + i }));
+    const c = catalogOf(list);
+    for (const now of [undefined, null, NaN, 'now', Infinity]) {
+      assert.deepStrictEqual(c.browse({ now }), { error: 'the time is needed' }, String(now));
+      assert.deepStrictEqual(c.search({ q: 'kettle', now }), { error: 'the time is needed' }, String(now));
+    }
+    assert.strictEqual(c.browse({ cursor: c.browse({ now: NOW }).next }).items.length, 10);
+    assert.strictEqual(c.search({ q: 'kettle', cursor: c.search({ q: 'kettle', now: NOW }).next }).items.length, 10);
   });
 });
 
@@ -357,16 +370,131 @@ describe('Catalog index: a cursor belongs to the request it came from', () => {
     assert.match(o.f, /^[0-9a-f]{8}$/);
     const without = Object.assign({}, o); delete without.f;
     assert.deepStrictEqual(c.browse({ now: NOW, cursor: encodeCursor(without) }), bad);
-    assert.deepStrictEqual(c.browse({ now: NOW, cursor: encodeCursor(Object.assign({}, o, { pad: 'x'.repeat(600) })) }), bad);
-    assert.ok(next.length < 200, 'ours are short: ' + next.length);
+    assert.ok(!c.browse({ now: NOW, cursor: encodeCursor(Object.assign({}, o, { pad: 'x'.repeat(600) })) }).error, 'a little longer is still read');
+    assert.deepStrictEqual(c.browse({ now: NOW, cursor: encodeCursor(Object.assign({}, o, { pad: 'x'.repeat(1500) })) }), bad);
+    assert.ok(next.length < 250, 'ours are short: ' + next.length);
   });
   it('CURSOR-5: changing a cursor by hand shows nobody anything they would not be shown: who may not sell is left out of every page', () => {
     const c = stock(); c.standing.set('sellers', 'bola', true);
     const o = JSON.parse(Buffer.from(c.browse({ now: NOW, limit: 10 }).next, 'base64url').toString('utf8'));
-    const forged = encodeCursor(Object.assign({}, o, { s: 1e9, id: '' }));   // "before everything"
+    // "before everything", and with interests of the forger's own choosing - in favour of the shop that may not sell
+    const forged = encodeCursor(Object.assign({}, o, { s: 1e9, id: '', i: { c: [['home', 80]], s: [['bola', 100]] } }));
     const all = walk((cursor) => c.browse({ now: NOW, limit: 30, cursor: cursor || forged })).ids;
     assert.strictEqual(all.length, 40);
     assert.ok(all.every((id) => c.get(id).sellerId === 'ada'));
+  });
+  it('CURSOR-6: the longest cursor this index can make - ten long category names, ten long shop ids, a long seed, a listing id as long as an id may be - is still one it accepts', () => {
+    const longId = (n) => 'L'.repeat(196) + String(n).padStart(4, '0'), list = [];
+    for (let i = 0; i < 40; i++) list.push(listing({ id: longId(i), sellerId: 's' + i }));
+    const c = catalogOf(list), cats = {}, sellers = {};
+    for (let i = 0; i < 12; i++) { cats['c'.repeat(38) + String(i).padStart(2, '0')] = 80; sellers['s'.repeat(38) + String(i).padStart(2, '0')] = 100; }
+    const first = c.browse({ now: NOW, seed: 'z'.repeat(40), interests: { cats, sellers }, limit: 10 });
+    assert.ok(first.next.length > 1500 && first.next.length <= 2000, 'its length: ' + first.next.length);
+    assert.strictEqual(walk((cursor) => c.browse({ now: NOW, cursor: cursor || first.next, limit: 10 })).ids.length, 30);
+  });
+});
+
+// The marketplace's order leans towards what a person looks at - and that changes every time they
+// open a listing. An independent review (26 November 2026) pointed out that the order took those
+// interests afresh on each page, so the list could shift under someone who looked at one item and
+// went on scrolling. What the order is built from is now fixed on the first page and travels in the
+// cursor.
+describe('Catalog index: every page of one scroll is ordered by what the first page was ordered by', () => {
+  // 120 listings in 6 categories from 30 shops
+  const stock = () => { const cats = ['Home', 'Garden', 'Fashion', 'Phones', 'Toys', 'Books'], list = []; for (let i = 0; i < 120; i++) list.push(listing({ id: 'k' + String(i).padStart(3, '0'), sellerId: 's' + (i % 30), category: cats[i % 6], createdAt: NOW - (i % 17) * DAY })); return catalogOf(list); };
+  const A = { cats: { fashion: 70, toys: 30 }, sellers: { s3: 90 } }, B = { cats: { books: 80, phones: 60 }, sellers: { s11: 100, s12: 100 } };
+
+  it('INTEREST-1: the person opens a listing between two pages and their interests change: the next page carries on exactly as it was going to; a NEW visit is ordered by the new interests', () => {
+    const c = stock();
+    const whole = walk((cursor) => c.browse({ now: NOW, seed: 'x', interests: A, cursor })).ids;
+    const p1 = c.browse({ now: NOW, seed: 'x', interests: A });
+    const p2 = c.browse({ now: NOW, seed: 'x', interests: B, cursor: p1.next });
+    assert.deepStrictEqual(idsOf(p2), whole.slice(30, 60));
+    const p3 = c.browse({ now: NOW, seed: 'x', cursor: p2.next });
+    assert.deepStrictEqual(idsOf(p3), whole.slice(60, 90), 'and the page after it, with no interests handed in at all');
+    assert.notDeepStrictEqual(idsOf(c.browse({ now: NOW, seed: 'x', interests: B })), idsOf(p1));
+    assert.strictEqual(c.browse({ now: NOW, seed: 'x', interests: B }).items[0].category, 'Books');
+  });
+  it('INTEREST-2: what counts is the ten categories and the ten shops that weigh most, as whole numbers no higher than their cap - and the first page is already ordered by exactly that', () => {
+    const cats = {}, sellers = {};
+    for (let i = 0; i < 25; i++) { cats['cat' + String(i).padStart(2, '0')] = i + 0.4; sellers['s' + i] = 200 - i; }
+    Object.assign(cats, { '#Fashion': 500, fashion: 3, nothing: 0, minus: -5, notANumber: 'x' });
+    const snap = snapshotOf({ cats, sellers });
+    assert.deepStrictEqual(snap.c, [['fashion', 80], ['cat24', 24], ['cat23', 23], ['cat22', 22], ['cat21', 21], ['cat20', 20], ['cat19', 19], ['cat18', 18], ['cat17', 17], ['cat16', 16]]);
+    assert.deepStrictEqual(snap.s, ['s0', 's1', 's10', 's11', 's12', 's13', 's14', 's15', 's16', 's17'].map((id) => [id, 100]), 'equal weights: by name, so that it is always the same ten');
+    assert.deepStrictEqual([snapshotOf(null), snapshotOf({ cats: 'x', sellers: [5, 6] })], [{ c: [], s: [] }, { c: [], s: [] }]);
+    const c = stock(), first = c.browse({ now: NOW, seed: 'x', interests: { cats, sellers } });
+    assert.deepStrictEqual(JSON.parse(Buffer.from(first.next, 'base64url').toString('utf8')).i, snap, 'the cursor carries it');
+    assert.deepStrictEqual(idsOf(first), idsOf(c.browse({ now: NOW, seed: 'x', interests: { cats: Object.fromEntries(snap.c), sellers: Object.fromEntries(snap.s) } })));
+  });
+  it('INTEREST-3: a browse cursor without what it was ordered by - the interests, the moment, the seed - or with something else in their place, is refused', () => {
+    const c = stock(), o = JSON.parse(Buffer.from(c.browse({ now: NOW, seed: 'x', interests: A }).next, 'base64url').toString('utf8'));
+    assert.deepStrictEqual(o.i, { c: [['fashion', 70], ['toys', 30]], s: [['s3', 90]] });
+    const withI = (i) => c.browse({ now: NOW, cursor: encodeCursor(Object.assign({}, o, { i })) });
+    assert.ok(!withI(o.i).error);
+    for (const i of [undefined, null, 'x', {}, { c: [], s: 'x' }, { c: [['fashion', 81]], s: [] }, { c: [['fashion', 0]], s: [] }, { c: [['fashion', 1.5]], s: [] }, { c: [['fashion', '5']], s: [] }, { c: [['', 5]], s: [] },
+      { c: [['x'.repeat(41), 5]], s: [] }, { c: [['fashion', 5, 1]], s: [] }, { c: ['fashion'], s: [] }, { c: [], s: [['s1', 101]] }, { c: Array.from({ length: 11 }, (x, k) => ['c' + k, 5]), s: [] }, { c: [], s: Array.from({ length: 11 }, (x, k) => ['s' + k, 5]) }])
+      assert.deepStrictEqual(withI(i), { error: 'bad cursor' }, JSON.stringify(i));
+    for (const gone of ['t', 'seed']) { const x = Object.assign({}, o); delete x[gone]; assert.deepStrictEqual(c.browse({ now: NOW, cursor: encodeCursor(x) }), { error: 'bad cursor' }, 'without ' + gone); }
+    assert.deepStrictEqual(c.browse({ now: NOW, cursor: encodeCursor(Object.assign({}, o, { seed: 'y'.repeat(41) })) }), { error: 'bad cursor' });
+    const s = JSON.parse(Buffer.from(c.search({ q: 'kettle', now: NOW }).next, 'base64url').toString('utf8')); delete s.t;
+    assert.deepStrictEqual(c.search({ q: 'kettle', now: NOW, cursor: encodeCursor(s) }), { error: 'bad cursor' }, 'a search cursor without its moment');
+  });
+});
+
+// "One pass keeps only the rows a page needs" was true of the cutting, but the list being cut was
+// still built whole in memory first (review, 26 November 2026). Now each list hands its rows over one
+// at a time, and what was looked at and held can be read back - so that it can be tested.
+describe('Catalog index: what a list costs to answer', () => {
+  // 200 shops with 25 listings each = 5,000 listings; 40 of the shops may not sell
+  const big = () => {
+    const list = [];
+    for (let s = 0; s < 200; s++) for (let i = 0; i < 25; i++) list.push(listing({ id: 'p' + String(s).padStart(3, '0') + '_' + String(i).padStart(2, '0'), sellerId: 's' + s, createdAt: NOW - i * 3600000, rating: (s + i) % 6 }));
+    const c = catalogOf(list);
+    for (let s = 0; s < 40; s++) c.standing.set('sellers', 's' + s, true);
+    return c;
+  };
+
+  it('WORK-1: the marketplace\'s order over 5,000 listings: never more is held than the shop in hand and the page being filled; a shop that may not sell is passed over whole, its listings not looked at', () => {
+    const c = big(), first = c.browse({ now: NOW, seed: 'x' });
+    assert.strictEqual(first.items.length, 30);
+    assert.deepStrictEqual(c.lastWork, { scanned: 160 * 25, mostHeld: 25 + 30 + 1 });
+    let most = 0;
+    const all = walk((cursor) => { const r = c.browse({ now: NOW, seed: 'x', cursor }); most = Math.max(most, c.lastWork.mostHeld); return r; });
+    assert.deepStrictEqual([all.ids.length, new Set(all.ids).size, most], [4000, 4000, 56], 'on every one of the 134 pages');
+  });
+  it('WORK-2: a search over the same 5,000: each listing is looked at once and never more than the page (and one row more) is held', () => {
+    const c = big(), r = c.search({ q: 'kettle', now: NOW });
+    assert.strictEqual(r.items.length, 30);
+    assert.deepStrictEqual(c.lastWork, { scanned: 5000, mostHeld: 31 });
+    c.search({ q: 'kettle', now: NOW, limit: 5 });
+    assert.strictEqual(c.lastWork.mostHeld, 6);
+  });
+  it('WORK-3: one shop\'s page looks only at that shop\'s listings - a person\'s or a Page\'s - however many others there are; "similar" holds only the few it returns', () => {
+    const c = big();
+    c.upsert('pg_item_1', listing({ sellerId: 's50', isPageShop: true, pageId: 'pg9' })); c.upsert('pg_item_2', listing({ sellerId: 's51', isPageShop: true, pageId: 'pg9' }));
+    c.standing.set('pages', 'pg9', false);
+    assert.strictEqual(c.shop({ sellerId: 's50' }).total, 25);
+    assert.deepStrictEqual(c.lastWork, { scanned: 26, mostHeld: 25 }, 'its own 25, and the one it listed for a Page - which is passed over');
+    assert.deepStrictEqual([idsOf(c.shop({ pageId: 'pg9' })).sort(), c.lastWork.scanned], [['pg_item_1', 'pg_item_2'], 2]);
+    assert.deepStrictEqual([c.mine({ sellerId: 's3' }).total, c.lastWork.scanned], [25, 25]);
+    assert.deepStrictEqual([c.shop({ sellerId: 'nobody' }).total, c.lastWork.scanned], [0, 0]);
+    assert.strictEqual(c.similar('p050_00').length, 12);
+    assert.deepStrictEqual(c.lastWork, { scanned: 5002, mostHeld: 13 });
+  });
+  it('GROUP-1: a listing rewritten under another seller or another Page, removed, or cleared away is found where it now is - and nowhere it was', () => {
+    const c = catalogOf([listing({ id: 'x', sellerId: 'a' }), listing({ id: 'y', sellerId: 'a' })]);
+    c.upsert('x', listing({ sellerId: 'b' })); c.standing.set('sellers', 'b', false);
+    assert.deepStrictEqual([idsOf(c.shop({ sellerId: 'a' })), idsOf(c.shop({ sellerId: 'b' }))], [['y'], ['x']]);
+    assert.deepStrictEqual(idsOf(c.browse({ now: NOW })).sort(), ['x', 'y']);
+    c.upsert('x', listing({ sellerId: 'b', isPageShop: true, pageId: 'pg1' })); c.standing.set('pages', 'pg1', false);
+    assert.deepStrictEqual([idsOf(c.shop({ sellerId: 'b' })), idsOf(c.shop({ pageId: 'pg1' }))], [[], ['x']]);
+    c.upsert('x', listing({ sellerId: 'b', isPageShop: true, pageId: 'pg2' })); c.standing.set('pages', 'pg2', false);
+    assert.deepStrictEqual([idsOf(c.shop({ pageId: 'pg1' })), idsOf(c.shop({ pageId: 'pg2' }))], [[], ['x']]);
+    assert.deepStrictEqual([c.remove('x'), c.remove('x')], [true, false]);
+    assert.deepStrictEqual([idsOf(c.shop({ pageId: 'pg2' })), idsOf(c.mine({ sellerId: 'b' })), idsOf(c.browse({ now: NOW }))], [[], [], ['y']]);
+    c.clear();
+    assert.deepStrictEqual([c.size, idsOf(c.browse({ now: NOW })), idsOf(c.mine({ sellerId: 'a' })), c.standing.all()], [0, [], [], { sellers: [], pages: [] }]);
   });
 });
 
@@ -447,6 +575,8 @@ describe('Catalog index: one shop, categories, similar listings', () => {
     const list = []; for (let i = 0; i < 70; i++) list.push(listing({ id: 'p' + i, createdAt: NOW - i * 1000 }));
     const c = catalogOf(list), all = walk((cursor) => c.mine({ sellerId: 'ada', cursor }));
     assert.deepStrictEqual([all.ids.length, new Set(all.ids).size, all.pages, all.ids[0], all.ids[69]], [70, 70, 3, 'p0', 'p69']);
+    const p1 = c.mine({ sellerId: 'ada' }), p3 = c.mine({ sellerId: 'ada', cursor: c.mine({ sellerId: 'ada', cursor: p1.next }).next });
+    assert.deepStrictEqual([p1.total, p3.total, p3.items.length], [70, 70, 10], 'every page says how many there are in all');
   });
   it('CATS-1: the categories that have something to show, the fullest first, under the spelling most listings use', () => {
     const c = catalogOf([listing({ id: 'a', category: 'Fashion' }), listing({ id: 'b', category: 'fashion' }), listing({ id: 'c', category: 'Fashion' }), listing({ id: 'd', category: 'Home' }),
