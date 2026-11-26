@@ -125,12 +125,19 @@ fun MarketplaceScreen(
     // feed — now also nudged by SalogRepository.trackProductView whenever someone opens a product.
     val userInterests by repository.userInterestsFlow.collectAsState()
     LaunchedEffect(Unit) { repository.refreshServerProductFeed() }
+    // The server's own list (com.example.util.MarketOrder): it leaves out sellers who may not sell.
+    // Asked for each time the marketplace is opened; until it arrives - or if it cannot be had - the
+    // screen works exactly as before.
+    val marketOrder by repository.marketOrder.collectAsState()
+    LaunchedEffect(Unit) { repository.refreshMarketOrder() }
 
-    val filteredProducts = remember(allProducts, everyProduct, searchQuery, selectedCategory, selectedShopFilter, serverScores, userInterests, blockedPeople) {
+    val filteredProducts = remember(allProducts, everyProduct, searchQuery, selectedCategory, selectedShopFilter, serverScores, userInterests, blockedPeople, marketOrder) {
         // Searching or filtering to one category is explicit intent to find something specific, so
         // it looks across everything synced to the phone, not just the paginated browse window —
         // otherwise picking a category pill for something not yet paginated in would show nothing.
-        val source = if (searchQuery.isNotBlank() || selectedCategory != "All") everyProduct else allProducts
+        // With the server's list the server decides what is shown, so it looks at everything too.
+        val source0 = if (searchQuery.isNotBlank() || selectedCategory != "All" || marketOrder != null) everyProduct else allProducts
+        val source = com.example.util.MarketOrder.allowed(source0, marketOrder, { it.id }, { it.createdAt })
         val matching = source.filter { product ->
             if (product.sellerId in blockedPeople) return@filter false   // people I blocked do not show up
             val matchesSearch = searchQuery.isBlank() ||
@@ -152,6 +159,9 @@ fun MarketplaceScreen(
 
         if (searchQuery.isNotBlank()) {
             matching   // searching for something specific: stay relevance/recency-ordered, not reshuffled
+        } else if (marketOrder != null) {
+            // the server's order: by interests, quality and how new, one shop never filling the screen
+            com.example.util.MarketOrder.arrange(matching, marketOrder, { it.id }, { it.createdAt })
         } else {
             // Products the server has already picked for this person keep leading, in its order
             // (the proven "picked for this person first" behaviour, unchanged). Everything else —
