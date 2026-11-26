@@ -2653,8 +2653,12 @@ async function videoPool() {
         list.push({ id: d.id, authorId: p.authorId || '', ts: p.timestamp || 0, likes: p.likesCount || 0, comments: p.commentsCount || 0, cat: feedCategory(p), tags: (Array.isArray(p.tags) ? p.tags : []).slice(0, 8).map(interestKey), penalty: q.penalty, hashtags: [], isVideo: true, isPage: p.isPagePost === true, pageId: p.pageId || '' });
         if (list.length >= 300) break;
       }
-      videoPoolCache.at = t; videoPoolCache.list = list;
-    } catch (e) { console.error('video pool', e.message); videoPoolCache.at = t - poolMs + 60_000; }   // try again in a minute
+      // These older videos' authors are not all among the recent posts' authors looked up above:
+      // they are looked up here, each by their own record. If that fails, no older video is offered
+      // (the list from before is dropped too) until it can be checked.
+      const offAuthors = await authorsBanned(list.map((p) => p.authorId));
+      videoPoolCache.at = t; videoPoolCache.list = list.filter((p) => okId(p.authorId) && !offAuthors.has(p.authorId));
+    } catch (e) { console.error('video pool', e.message); videoPoolCache.at = t - poolMs + 60_000; videoPoolCache.list = []; }   // try again in a minute
   }
   const have = new Set(recent.map((p) => p.id));
   return recent.concat(videoPoolCache.list.filter((p) => !have.has(p.id)));
@@ -2672,17 +2676,25 @@ async function feedCandidates(kind) {
   if (kind === 'recent') {
     // never select the media columns: old posts can hold large inline photos
     const snap = await db.collection('posts').orderBy('timestamp', 'desc').select('content', 'authorId', 'authorName', 'authorUsername', 'authorAvatar', 'timestamp', 'likesCount', 'commentsCount', 'category', 'tags', 'mediaType', 'pageId', 'isPagePost').limit(cfg.feedWindowPosts).get();
+    // Whose posts are not shown: every author among these posts is looked up by their own record -
+    // as the marketplace does for sellers (restrictedAmong). This used to read "the banned people"
+    // as one list of at most 300 and take a list it could not read to be empty: past 300 banned
+    // accounts the rest were shown like anyone else, and a failed read showed everyone. Now a failed
+    // look-up fails the request (the phone keeps what it has), and is not tried again for
+    // PRODUCT_CHECK_RETRY_MS. (Reports only lower a post's place, so a failed read of those is
+    // still taken as none.)
+    if (t < (c.failedUntil || 0)) throw new Error('who is banned could not be checked a moment ago - not asked again yet');
     const [rep, ban] = await Promise.all([
       db.collection('reports').orderBy('createdAt', 'desc').select('postId').limit(500).get().catch(() => ({ docs: [] })),
-      db.collection('users').where('banned', '==', true).select().limit(300).get().catch(() => ({ docs: [] })),
+      authorsBanned(snap.docs.map((d) => d.data().authorId)).catch((e) => { c.failedUntil = t + PRODUCT_CHECK_RETRY_MS; throw new Error('who is banned could not be checked - ' + e.message); }),
     ]);
     const reported = feedMeta.reported = {}; for (const r of rep.docs) { const k = r.data().postId; if (k) reported[k] = (reported[k] || 0) + 1; }
-    const banned = feedMeta.banned = new Set(ban.docs.map((d) => d.id));
+    const banned = feedMeta.banned = ban;
     const seenText = new Set();
     list = [];
     for (const d of snap.docs) {   // newest first, so only the newest copy of repeated text survives
       const p = d.data();
-      if (banned.has(p.authorId)) continue;
+      if (!okId(p.authorId) || banned.has(p.authorId)) continue;   // no usable author: nobody whose standing could be checked
       const q = feedQuality(p, reported[d.id] || 0);
       if (q.drop) continue;
       const key = `${p.authorId}|${String(p.content || '').trim().toLowerCase().slice(0, 120)}`;
@@ -2747,6 +2759,10 @@ async function sellersNotSelling(sellerIds) {
 // person owns (syncPageOwnerBan), and checkout refuses to open an order with such a Page. For most
 // Pages the seller check above already catches this, since a Page's listing carries its owner as
 // the seller - but a Page that changed hands keeps the earlier owner on its older listings.
+// Which of these people are banned - for the posts feeds and the video pool.
+async function authorsBanned(authorIds) {
+  return restrictedAmong('users', authorIds, ['banned'], (u) => u.banned === true);
+}
 async function pagesNotSelling(pageIds) {
   return restrictedAmong('pages', pageIds, ['ownerBanned'], (p) => p.ownerBanned === true);
 }

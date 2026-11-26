@@ -1,0 +1,70 @@
+'use strict';
+// The posts feeds (For You, the tabs, Videos) leave out the posts of banned people. They used to
+// read "the banned people" as one list of at most 300, and took a list they could not read to be
+// empty - the same two faults found in the marketplace's seller filter on 26 November 2026. Now
+// every author is looked up by their own record, and a failed look-up fails the request.
+//
+// These run the REAL feedCandidates('recent') and videoPool() (../support/catalogModule.js).
+// MOCKED: Firestore is the stand-in (realOrder on); the feed's own scoring is a fake that drops nothing.
+const { describe, it } = require('node:test');
+const assert = require('node:assert/strict');
+const { buildCatalogModule } = require('../support/catalogModule');
+const { makeMockFirestore } = require('../support/mockFirestore');
+
+const T0 = 1764000000000;
+const uid = (i) => 'u' + String(i).padStart(4, '0');
+// one post by each of `banned` banned people, then one by each of `fine` others (theirs are the newest)
+function world(banned, fine, extra = {}) {
+  const docs = {};
+  for (let i = 0; i < banned + fine; i++) {
+    docs[`posts/post${String(i).padStart(4, '0')}`] = { content: 'Post number ' + i, authorId: uid(i), timestamp: T0 + i * 1000, mediaType: i % 3 === 0 ? 'VIDEO' : 'TEXT' };
+    docs[`users/${uid(i)}`] = i < banned ? { banned: true } : { fullName: 'Person ' + i };
+  }
+  const db = makeMockFirestore(Object.assign(docs, extra)); db.realOrder = true;
+  return db;
+}
+const quiet = async (body) => { const e = console.error; console.error = () => {}; try { return await body(); } finally { console.error = e; } };
+
+describe('Posts of banned people are left out completely, and never by guessing', () => {
+  it('POSTBAN-1: 350 banned people (more than the 300 the old list stopped at): not one of their posts is in the feed\'s pool', async () => {
+    const mod = buildCatalogModule(world(350, 40), { settings: { feedWindowPosts: 1000 } });
+    const pool = await mod.feedCandidates('recent');
+    assert.strictEqual(pool.length, 40);
+    assert.ok(pool.every((p) => Number(p.authorId.slice(1)) >= 350));
+  });
+  it('POSTBAN-2: who is banned cannot be read -> the request fails, no unchecked post is offered; nothing is asked again for 15 seconds', async () => {
+    const db = world(2, 5); let tries = 0;
+    db.getAll = async () => { tries++; throw new Error('UNAVAILABLE'); };
+    const mod = buildCatalogModule(db);
+    await assert.rejects(mod.feedCandidates('recent'), /^Error: who is banned could not be checked - UNAVAILABLE$/);
+    await assert.rejects(mod.feedCandidates('recent'), /could not be checked a moment ago/);
+    await assert.rejects(mod.feedCandidates('posts'), /could not be checked a moment ago/);
+    assert.strictEqual(tries, 1);
+  });
+  it('POSTBAN-3: someone banned after the last look is out as soon as the pool is next built; a post with no usable author is offered to nobody', async () => {
+    const db = world(0, 3, { 'posts/noauthor': { content: 'x', authorId: '', timestamp: T0 + 9e6 }, 'posts/oddauthor': { content: 'y', authorId: 'a/b', timestamp: T0 + 9e6 + 1 } });
+    const mod = buildCatalogModule(db);
+    assert.deepStrictEqual((await mod.feedCandidates('recent')).map((p) => p.authorId).sort(), [uid(0), uid(1), uid(2)]);
+    db._store.set('users/' + uid(1), { banned: true });
+    assert.deepStrictEqual((await mod.feedCandidates('recent')).map((p) => p.authorId).sort(), [uid(0), uid(2)]);
+  });
+  it('POSTBAN-4: the Videos pool - older videos than the recent posts are looked up by their authors too; if that fails no older video is offered', async () => {
+    // 30 recent posts in the shared list, 90 more posts older than them; every third is a video
+    const db = world(0, 120), mod = buildCatalogModule(db, { settings: { feedWindowPosts: 30 } });
+    db._store.set('users/' + uid(3), { banned: true });   // an older video's author: not among the recent posts' authors
+    const pool = await mod.videoPool();
+    assert.ok(pool.some((p) => p.authorId === uid(6)), 'older videos are in it');
+    assert.ok(!pool.some((p) => p.authorId === uid(3)), 'but not the banned author\'s');
+    // the look-up of the older videos' authors fails: only the recent (checked) videos are offered
+    const db2 = world(0, 120), mod2 = buildCatalogModule(db2, { settings: { feedWindowPosts: 30 } }), real = db2.getAll;
+    let calls = 0; db2.getAll = async (...a) => { calls++; if (calls > 1) throw new Error('UNAVAILABLE'); return real(...a); };
+    const pool2 = await quiet(() => mod2.videoPool());
+    assert.ok(pool2.length > 0 && pool2.every((p) => Number(p.authorId.slice(1)) >= 90), 'only videos from the 30 recent posts');
+    // ...and an older list that WAS checked is not brought back once its time is up
+    const db3 = world(0, 120), mod3 = buildCatalogModule(db3, { settings: { feedWindowPosts: 30 } }), real3 = db3.getAll;
+    assert.ok((await mod3.videoPool()).some((p) => Number(p.authorId.slice(1)) < 90));
+    db3.getAll = async (...a) => { if (a.some((r) => r && /^users\/u00[0-8]/.test(r.__path || ''))) throw new Error('UNAVAILABLE'); return real3(...a); };
+    const pool3 = await quiet(() => mod3.videoPool());
+    assert.ok(pool3.length > 0 && pool3.every((p) => Number(p.authorId.slice(1)) >= 90), 'the earlier older videos are dropped too');
+  });
+});
