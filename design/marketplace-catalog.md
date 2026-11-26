@@ -184,6 +184,23 @@ listings read in when a screen needs them (D1).
 - One listing's standing (`GET /api/market/listing/:id`): the product page says "not available" when it is hidden.
 - Rules: the client may no longer create, update or delete a listing; the unused helpers are removed.
 
+### Phase E - an order made for the person (26 November 2026)
+
+What the marketplace's own order ("best") now learns and uses, beyond categories and shops:
+
+| Learned from | Kept in the interest profile | Counts in the order |
+|---|---|---|
+| a listing opened (PRODUCT_VIEW), Buy tapped, saved (SAVE, server), bought (PURCHASE, server) | `productWords` (its title's words), `productPrices` (log10 price per category), `recent` | +0.4 per word weight (at most +24); up to +8 near the usual price |
+| a search's first page (SEARCH_HIT, server) | its words; the categories of what it found | as above |
+| a purchase | `bought`, `state` (where it was delivered) | -15 if not delivered to that state, +4 if delivered there by name |
+| purchases one after another (`co_buys/{id}`, server-only) | - | "bought together" with what they looked at / bought lately: up to +20; leads "similar" |
+| "Not interested" on a card (NOT_FOR_ME, server) | `hidden` (300 at most) | in none of their lists; a little against its category, seller, words |
+
+Facts about a listing come from the index in memory (no read), not from what the phone says. A phone
+can no longer send PURCHASE (or SAVE, NOT_FOR_ME, SEARCH_HIT) through POST /api/signals. All of it
+fades with the rest of the profile (half-life 14 days). The cursor carries it, so a scroll keeps one
+order; its limit is 4000 characters (the fullest is about 3,500).
+
 ## 5. Risks
 
 - The app's screens cannot be built locally; CI is the only real build. Each phase keeps the old path working so a

@@ -20,7 +20,7 @@ const rateLimit = require('express-rate-limit');
 const { r2Config, r2PrivateConfig, presign } = require('./r2');
 const legal = require('./legal');
 const gigl = require('./gigl');
-const { makeCatalog, keepFilled } = require('./catalog');
+const { makeCatalog, keepFilled, interestWords } = require('./catalog');
 
 if (!process.env.PAYSTACK_SECRET_KEY) {
   console.error('FATAL: PAYSTACK_SECRET_KEY is not set');
@@ -697,7 +697,7 @@ async function onChargeSuccess(data) {
         actorName: 'Paystack', actorRole: 'PAYMENT_GATEWAY', txHash: ref,
       });
       tx.update(checkoutRef, { status: 'PROCESSED', processedAt: t });
-      paidInfo = { isCart: true, sellerId: first.sellerId, buyerId: c.buyerId, title: multiTitle, total: c.totalKobo / 100, items: itemsOut };
+      paidInfo = { isCart: true, sellerId: first.sellerId, buyerId: c.buyerId, title: multiTitle, total: c.totalKobo / 100, items: itemsOut, deliveryState: c.deliveryState || '' };
       return;
     }
 
@@ -771,7 +771,7 @@ async function onChargeSuccess(data) {
     });
     if (offerRef) tx.update(offerRef, { offerUsed: true, usedByOrder: ref });
     tx.update(checkoutRef, { status: 'PROCESSED', processedAt: t });
-    paidInfo = { sellerId: c.sellerId, buyerId: c.buyerId, title: c.productTitle, total: c.totalKobo / 100, productId: c.productId, offerPath: c.offerPath || null };
+    paidInfo = { sellerId: c.sellerId, buyerId: c.buyerId, title: c.productTitle, total: c.totalKobo / 100, productId: c.productId, offerPath: c.offerPath || null, deliveryState: c.deliveryState || '' };
   });
 
   const closeDealChat = async (buyerId, sellerId, productId, offerPath) => {
@@ -791,15 +791,16 @@ async function onChargeSuccess(data) {
       await db.doc(`conversations/${dealId}`).update({ negotiationStatus: 'CLOSED', negotiatedPricePi: null, closedReason: 'purchased', closedAt: nowMs() });
     } catch (_) { /* no deal chat for this purchase */ }
   };
-  const purchaseSignal = async (buyerId, sellerId, productId) => {
-    try { const p = (await db.doc(`products/${productId}`).get()).data() || {};
-      await applySignals(buyerId, [{ type: 'PURCHASE', targetType: 'PRODUCT', category: p.category || '', authorId: sellerId, tags: [], valueMs: 0 }]); } catch (_) {}
+  const purchaseSignal = async (buyerId, sellerId, productId, deliveryState) => {
+    try { const known = productFacts(productId), p = known || (await db.doc(`products/${productId}`).get()).data() || {};
+      const before = await applySignals(buyerId, [{ type: 'PURCHASE', targetType: 'PRODUCT', targetId: productId, category: p.category || '', authorId: sellerId, tags: [], valueMs: 0, state: deliveryState || '' }]);
+      await noteBoughtTogether(productId, before); } catch (_) {}
   };
 
   if (paidInfo && paidInfo.isCart) {
     for (const it of paidInfo.items) {
       closeDealChat(paidInfo.buyerId, paidInfo.sellerId, it.productId, it.offerPath);
-      purchaseSignal(paidInfo.buyerId, paidInfo.sellerId, it.productId);
+      purchaseSignal(paidInfo.buyerId, it.sellerId || paidInfo.sellerId, it.productId, paidInfo.deliveryState);
     }
     const n = paidInfo.items.length;
     const sellerBody = n === 1
@@ -809,7 +810,7 @@ async function onChargeSuccess(data) {
     notifyUser(paidInfo.buyerId, { title: 'Payment received', body: `Your payment for ${n} item${n === 1 ? '' : 's'} is protected by Salog Buyer Protection until you confirm delivery.`, orderId: ref, status: 'PAID_PENDING_ACCEPTANCE', escrowStatus: 'LOCKED', productTitle: paidInfo.title });
   } else if (paidInfo) {
     closeDealChat(paidInfo.buyerId, paidInfo.sellerId, paidInfo.productId, paidInfo.offerPath);
-    purchaseSignal(paidInfo.buyerId, paidInfo.sellerId, paidInfo.productId);
+    purchaseSignal(paidInfo.buyerId, paidInfo.sellerId, paidInfo.productId, paidInfo.deliveryState);
     notifyUser(paidInfo.sellerId, { title: 'New paid order', body: `${paidInfo.title} was paid (${naira0(paidInfo.total)}). Accept it within the time limit or the buyer is refunded.`, orderId: ref, status: 'PAID_PENDING_ACCEPTANCE', escrowStatus: 'LOCKED', productTitle: paidInfo.title });
     notifyUser(paidInfo.buyerId, { title: 'Payment received', body: `Your payment for ${paidInfo.title} is protected by Salog Buyer Protection until you confirm delivery.`, orderId: ref, status: 'PAID_PENDING_ACCEPTANCE', escrowStatus: 'LOCKED', productTitle: paidInfo.title });
   }
@@ -2263,9 +2264,20 @@ async function addDisputeMessage(orderId, { uid, role, name, text, urls }) {
 
 // ---------------------------------------------------------------
 // INTEREST PROFILE: what each person likes, learned from what they do. Feed ranking reads it.
-// users/{uid}/interest_profile/profile = { scores (categories), tags, authors, productCats }; older habits fade (half-life 14 days).
+// users/{uid}/interest_profile/profile = { scores (categories), tags, authors, productCats,
+//   productWords, productPrices, recent, bought, state, hidden }; older habits fade (half-life 14 days).
+// What the marketplace learns (26 November 2026) - so that the order feels like it knows the person:
+//   productWords   the words of the titles they look at, save and buy, and the words they search for
+//   productPrices  { category: { m: log10 of the naira price they usually look at there, w: how sure } }
+//   recent         the listings they showed interest in lately, newest first (for "bought together")
+//   bought         what they bought lately, newest first; state: where their last order was delivered
+//   hidden         listings they said "not for me" about (POST /api/market/not-interested)
 // ---------------------------------------------------------------
-const SIGNAL_WEIGHTS = { LIKE: 5, DWELL: 2, SKIP: -2, MEDIA_EXPAND: 3, COMMENT: 6, SHARE: 8, FOLLOW: 10, PRODUCT_VIEW: 2, PV_BUY: 8, PURCHASE: 14, NOT_INTERESTED: -15, REPORT: -30, INTEREST_PICK: 15, SEARCH: 1 };
+const SIGNAL_WEIGHTS = { LIKE: 5, DWELL: 2, SKIP: -2, MEDIA_EXPAND: 3, COMMENT: 6, SHARE: 8, FOLLOW: 10, PRODUCT_VIEW: 2, PV_BUY: 8, NOT_INTERESTED: -15, REPORT: -30, INTEREST_PICK: 15, SEARCH: 1 };
+// ...and the ones only the server gives, never taken from a phone (POST /api/signals refuses them): a
+// purchase, a listing saved, "not for me" about one listing, what a search found.
+// (PURCHASE used to be in the list above, so a phone could send itself "purchases".)
+const SERVER_SIGNAL_WEIGHTS = { PURCHASE: 14, SAVE: 6, NOT_FOR_ME: -8, SEARCH_HIT: 4 };
 function signalWeight(e) {
   if (e.type === 'VIDEO_WATCH') {
     const s = (Number(e.valueMs) || 0) / 1000, d = (Number(e.durationMs) || 0) / 1000;
@@ -2273,29 +2285,95 @@ function signalWeight(e) {
     if (d >= 3) { const r = s / d; return r >= 1.8 ? 8 : r >= 0.9 ? 6 : r >= 0.5 ? 3 : r >= 0.2 ? 1 : -1; }   // watched to the end (or again) is a strong "yes"
     return s < 5 ? 0.5 : s < 15 ? 2 : 4;                          // length unknown: judge by seconds
   }
-  return SIGNAL_WEIGHTS[e.type];
+  return SIGNAL_WEIGHTS[e.type] !== undefined ? SIGNAL_WEIGHTS[e.type] : SERVER_SIGNAL_WEIGHTS[e.type];
 }
 const interestKey = (k) => String(k || '').toLowerCase().replace(/^#/, '').replace(/[.\/\\*\[\]~`]/g, '').trim().slice(0, 40);
+// What the marketplace index knows of one listing: { category, priceNgn, sellerId, title }, or null.
+// Set by MARKETPLACE CATALOG below (from memory - no read); until then, and for a listing it does not
+// hold, null, and a signal counts only by the category the phone sent.
+let productFacts = () => null;
+const RECENT_MOST = 20, BOUGHT_MOST = 10, HIDDEN_MOST = 300;
+// Returns what the person had bought before these signals (newest first) - for "bought together".
 async function applySignals(uid, events) {
-  if (!uid || !events.length) return;
+  if (!uid || !events.length) return [];
   const ref = db.doc(`users/${uid}/interest_profile/profile`);
+  let boughtBefore = [];
   await db.runTransaction(async (tx) => {
     const cur = (await tx.get(ref)).data() || {};
     const t = nowMs();
     const f = Math.pow(0.5, Math.max(0, (t - (cur.decayedAt || t)) / 86400000) / 14);
     const decay = (m) => { const o = {}; for (const k in (m || {})) { const v = Number(m[k]) * f; if (v >= 0.3) o[k] = Math.round(v * 100) / 100; } return o; };
-    const scores = decay(cur.scores), tags = decay(cur.tags), authors = decay(cur.authors), productCats = decay(cur.productCats);
+    const scores = decay(cur.scores), tags = decay(cur.tags), authors = decay(cur.authors), productCats = decay(cur.productCats), productWords = decay(cur.productWords);
+    const productPrices = {};
+    for (const k in (cur.productPrices || {})) {
+      const r = cur.productPrices[k], m = Number(r && r.m), w = Number(r && r.w) * f;
+      if (Number.isFinite(m) && w >= 0.3) productPrices[k] = { m, w: Math.round(w * 100) / 100 };
+    }
+    const ids = (a, most) => (Array.isArray(a) ? a.filter((x) => okId(x)) : []).slice(0, most);
+    let recent = ids(cur.recent, RECENT_MOST), bought = ids(cur.bought, BOUGHT_MOST), state = typeof cur.state === 'string' ? cur.state : '';
+    boughtBefore = bought.slice();
     const bump = (m, k, w) => { if (!k) return; const v = Math.max(0, Math.min(200, (m[k] || 0) + w)); if (v < 0.3) delete m[k]; else m[k] = Math.round(v * 100) / 100; };
+    const first = (list, id, most) => [id].concat(list.filter((x) => x !== id)).slice(0, most);
     for (const e of events) {
       const w = signalWeight(e); if (!w) continue;
-      const author = e.authorId && e.authorId !== uid ? interestKey(e.authorId) : '';
-      if (e.targetType === 'PRODUCT') { bump(productCats, interestKey(e.category), w); bump(authors, author, w * 0.6); }
-      else { bump(scores, interestKey(e.category), w); for (const tg of (e.tags || []).slice(0, 8)) bump(tags, interestKey(tg), w * 0.5); bump(authors, author, w * 0.6); }
+      if (e.targetType === 'PRODUCT') {
+        // what the index knows of the listing comes before what the phone said of it
+        const facts = okId(e.targetId) ? productFacts(e.targetId) : null;
+        const sellerId = facts ? facts.sellerId : e.authorId;
+        const author = sellerId && sellerId !== uid ? interestKey(sellerId) : '';
+        const cat = interestKey(facts ? facts.category : e.category);
+        bump(productCats, cat, w); bump(authors, author, w * 0.6);
+        const said = facts ? interestWords(facts.title) : Array.isArray(e.words) ? e.words.filter((x) => typeof x === 'string').slice(0, 8) : [];
+        for (const word of said) bump(productWords, interestKey(word), w * 0.5);
+        const price = facts ? Number(facts.priceNgn) : 0;
+        if (w > 0 && cat && price > 0) {
+          const r = productPrices[cat] || { m: Math.log10(price), w: 0 }, nw = r.w + w;
+          productPrices[cat] = { m: Math.round(((r.m * r.w + Math.log10(price) * w) / nw) * 1000) / 1000, w: Math.min(100, Math.round(nw * 100) / 100) };
+        }
+        if (w > 0 && facts) recent = first(recent, e.targetId, RECENT_MOST);
+        if (e.type === 'PURCHASE' && okId(e.targetId)) bought = first(bought, e.targetId, BOUGHT_MOST);
+        if (e.type === 'PURCHASE' && NG_STATES.includes(e.state)) state = e.state;
+      } else {
+        const author = e.authorId && e.authorId !== uid ? interestKey(e.authorId) : '';
+        bump(scores, interestKey(e.category), w); for (const tg of (e.tags || []).slice(0, 8)) bump(tags, interestKey(tg), w * 0.5); bump(authors, author, w * 0.6);
+      }
     }
     const top = (m, n) => Object.fromEntries(Object.entries(m).sort((a, b) => b[1] - a[1]).slice(0, n));
+    const topPrices = Object.fromEntries(Object.entries(productPrices).sort((a, b) => b[1].w - a[1].w).slice(0, 20));
+    // Everything else on the profile is kept as it was (hidden, written by another route; picked).
     // picked = this person already chose their interests (remembered on the server, so reinstalling the app does not ask again)
-    tx.set(ref, { scores: top(scores, 40), tags: top(tags, 80), authors: top(authors, 80), productCats: top(productCats, 40), decayedAt: t, updatedAt: t, picked: cur.picked === true || events.some((e) => e.type === 'INTEREST_PICK') });
+    tx.set(ref, Object.assign({}, cur, { scores: top(scores, 40), tags: top(tags, 80), authors: top(authors, 80), productCats: top(productCats, 40),
+      productWords: top(productWords, 60), productPrices: topPrices, recent, bought, state,
+      decayedAt: t, updatedAt: t, picked: cur.picked === true || events.some((e) => e.type === 'INTEREST_PICK') }));
   });
+  return boughtBefore;
+}
+// "Bought together": co_buys/{productId} = { with: { otherProductId: how many buyers bought both } }.
+// One purchase counts against the buyer's last five purchases before it, both ways. Written only
+// by the server (no rule lets a phone near it); read for a listing's "similar" and for the
+// marketplace's own order (MARKETPLACE CATALOG).
+const CO_BUYS_WITH_MOST = 5;
+async function noteBoughtTogether(productId, boughtBefore) {
+  if (!okId(productId)) return;
+  const others = (Array.isArray(boughtBefore) ? boughtBefore : []).filter((x) => okId(x) && x !== productId).slice(0, CO_BUYS_WITH_MOST);
+  if (!others.length) return;
+  const b = db.batch(), t = nowMs();
+  b.set(db.doc(`co_buys/${productId}`), { with: Object.fromEntries(others.map((x) => [x, FieldValue.increment(1)])), updatedAt: t }, { merge: true });
+  for (const x of others) b.set(db.doc(`co_buys/${x}`), { with: { [productId]: FieldValue.increment(1) }, updatedAt: t }, { merge: true });
+  await b.commit();
+}
+// The listings most often bought together with these ones ({ id: weight }), the first counting most.
+async function boughtTogetherWith(ids) {
+  const list = [...new Set((ids || []).filter((x) => okId(x)))].slice(0, 6);
+  if (!list.length) return {};
+  const snaps = await db.getAll(...list.map((x) => db.doc(`co_buys/${x}`)));
+  const out = {};
+  snaps.forEach((s, i) => {
+    const w = s.exists && s.data().with && typeof s.data().with === 'object' ? s.data().with : {};
+    const near = 1 / (1 + i * 0.5);   // what was looked at or bought last counts most
+    for (const [id, n] of Object.entries(w)) if (okId(id) && !list.includes(id)) out[id] = (out[id] || 0) + Math.min(Number(n) || 0, 20) * 3 * near;
+  });
+  return out;
 }
 const signalLimit = rateLimit({ windowMs: 60_000, limit: dynLimit(20), standardHeaders: true, legacyHeaders: false, keyGenerator: userKey });
 app.post('/api/signals', signalLimit, auth, async (req, res) => {
@@ -2303,7 +2381,7 @@ app.post('/api/signals', signalLimit, auth, async (req, res) => {
   const events = list.map((e) => ({
     type: String((e && e.type) || '').slice(0, 20), targetType: e && e.targetType === 'PRODUCT' ? 'PRODUCT' : 'POST',
     category: clip(e && e.category, 40), tags: Array.isArray(e && e.tags) ? e.tags.slice(0, 8).map((x) => clip(x, 40)) : [],
-    authorId: clip(e && e.authorId, 80), productId: clip(e && e.productId, 80), valueMs: Math.min(Number(e && e.valueMs) || 0, 600000), durationMs: Math.min(Number(e && e.durationMs) || 0, 3600000),
+    authorId: clip(e && e.authorId, 80), productId: clip(e && e.productId, 80), targetId: clip(e && e.targetId, 80), valueMs: Math.min(Number(e && e.valueMs) || 0, 600000), durationMs: Math.min(Number(e && e.durationMs) || 0, 3600000),
   })).filter((e) => e.type === 'VIDEO_WATCH' || SIGNAL_WEIGHTS[e.type] != null);
   if (events.length) {
     await applySignals(req.uid, events);
@@ -3621,6 +3699,16 @@ app.get('/api/feed/products', feedLimit, auth, async (req, res) => {
 app.get('/api/products/:id/similar', feedLimit, auth, async (req, res) => {
   if (!okId(req.params.id)) return fail(res, 400, 'bad id');
   try {
+    // The marketplace index, when it can answer: what other buyers bought together with this
+    // listing first, then the most alike (catalog.similar) - none this person said "not for me" about.
+    if (typeof marketFeed !== 'undefined') {
+      marketFeed.start();
+      if (marketFeed.usable().ok) {
+        const [blocked, prof, together] = await Promise.all([myBlockList(req.uid), loadProfile(req.uid), boughtTogetherWith([req.params.id]).catch(() => ({}))]);
+        const found = await withoutBlocked(req.uid, marketIndex.similar(req.params.id, { blocked, hidden: hiddenOf(prof), together, limit: 12 }));
+        return res.json({ items: found.map((it, i) => ({ id: it.id, score: 100 - i })) });
+      }
+    }
     const cands = await feedCandidates('products');
     const me = cands.find((p) => p.id === req.params.id);
     if (!me) return res.json({ items: [] });
@@ -3663,6 +3751,8 @@ const CATALOG_FILLS_PER_DAY = 48;     // full reads of the listings in one day, 
 const MARKET_WAIT_MS = 8000;          // how long a request waits for the index to become usable
 const marketStandingRef = () => db.doc('market_state/standing');
 const marketIndex = makeCatalog({ thumbOf: productThumb });
+// what a signal about a listing learns from it (INTEREST PROFILE): from memory, no read
+productFacts = (id) => { const it = okId(id) ? marketIndex.get(id) : null; return it ? { category: it.category, priceNgn: it.priceNgn, sellerId: it.sellerId, title: it.title } : null; };
 const marketFeed = keepFilled(marketIndex, {
   listen: (onNext, onError) => db.collection('products').orderBy('createdAt', 'desc').limit(CATALOG_MOST).onSnapshot(onNext, onError),
   lookup: async ({ sellers, pages }) => {
@@ -3717,6 +3807,8 @@ async function withoutBlocked(uid, items) {
   return blocked.size ? items.filter((it) => !blocked.has(it.sellerId)) : items;
 }
 const marketCursor = (v) => (typeof v === 'string' ? v : '');
+// the listings this person said "not for me" about (their interest profile's `hidden`)
+const hiddenOf = (prof) => new Set(prof && Array.isArray(prof.hidden) ? prof.hidden.filter((id) => okId(id)) : []);
 const marketShop = (v) => (v === 'personal' || v === 'pages' ? v : '');
 // The filters a marketplace list can be narrowed by (functions/catalog.js filterOf reads them).
 const marketFilter = (b) => ({ category: clip(b.category, 60), shop: marketShop(b.shop), priceMin: b.priceMin, priceMax: b.priceMax, state: clip(b.state, 40) });
@@ -3732,11 +3824,20 @@ function marketPage(res, r, extra) {
 app.post('/api/market/browse', feedLimit, auth, async (req, res) => {
   try {
     if (!(await marketReady(res))) return;
-    const b = req.body || {}, cursor = marketCursor(b.cursor);
-    // what the person looks at counts on the first page only: later pages carry it in their cursor
-    const [blocked, prof] = await Promise.all([myBlockList(req.uid), cursor ? null : loadProfile(req.uid)]);
-    const r = marketIndex.browse({ now: nowMs(), seed: clip(b.seed, 40), interests: prof ? { cats: prof.productCats, sellers: prof.authors } : undefined,
-      filter: marketFilter(b), sort: clip(b.sort, 20), blocked, viewer: req.uid, cursor, limit: b.limit });
+    const b = req.body || {}, cursor = marketCursor(b.cursor), sort = clip(b.sort, 20);
+    // What the person is after counts on the first page only: later pages carry it in their cursor.
+    // The listings they said "not for me" about are left out of every page (read each time: one read).
+    const [blocked, prof] = await Promise.all([myBlockList(req.uid), loadProfile(req.uid)]);
+    let interests;
+    if (!cursor) {
+      // bought together with what they looked at or bought lately (other buyers'): only for the
+      // marketplace's own order, and if it cannot be read the order simply goes without it
+      const co = sort && sort !== 'best' ? {} : await boughtTogetherWith([].concat((prof.recent || []).slice(0, 4), (prof.bought || []).slice(0, 2))).catch(() => ({}));
+      for (const id of prof.bought || []) delete co[id];   // not what they have already bought
+      interests = { cats: prof.productCats, sellers: prof.authors, words: prof.productWords, prices: prof.productPrices, state: prof.state, co };
+    }
+    const r = marketIndex.browse({ now: nowMs(), seed: clip(b.seed, 40), interests,
+      filter: marketFilter(b), sort, blocked, hidden: hiddenOf(prof), viewer: req.uid, cursor, limit: b.limit });
     if (!r.error) r.items = await withoutBlocked(req.uid, r.items);
     countMetric({ marketBrowse: 1 });
     marketPage(res, r);
@@ -3746,11 +3847,18 @@ app.post('/api/market/browse', feedLimit, auth, async (req, res) => {
 app.post('/api/market/search', feedLimit, auth, async (req, res) => {
   try {
     if (!(await marketReady(res))) return;
-    const b = req.body || {};
-    const blocked = await myBlockList(req.uid);
-    const r = marketIndex.search({ q: clip(b.q, 120), now: nowMs(), filter: marketFilter(b), sort: clip(b.sort, 20), blocked, cursor: marketCursor(b.cursor), limit: b.limit });
+    const b = req.body || {}, cursor = marketCursor(b.cursor);
+    const [blocked, prof] = await Promise.all([myBlockList(req.uid), loadProfile(req.uid)]);
+    const r = marketIndex.search({ q: clip(b.q, 120), now: nowMs(), filter: marketFilter(b), sort: clip(b.sort, 20), blocked, hidden: hiddenOf(prof), cursor, limit: b.limit });
     if (!r.error) r.items = await withoutBlocked(req.uid, r.items);
     countMetric({ marketSearch: 1 });
+    // What a person searches for is what they are after: the words, and the categories of what it
+    // found, count with their interests - once per search (its first page), in the background.
+    if (!r.error && !cursor && r.words && r.words.length) {
+      const cats = [...new Set(r.items.slice(0, 10).map((it) => it.category).filter(Boolean))].slice(0, 3);
+      const events = (cats.length ? cats : ['']).map((category, i) => ({ type: 'SEARCH_HIT', targetType: 'PRODUCT', category, words: i === 0 ? r.words.filter((w) => w.length >= 3 && !/^\d+$/.test(w)) : [] }));
+      applySignals(req.uid, events).catch((e) => console.warn('search signal', e.message));
+    }
     marketPage(res, r, r.error ? undefined : { words: r.words });
   } catch (e) { console.error('market search', e.message); fail(res, 500, 'failed'); }
 });
@@ -4038,6 +4146,8 @@ app.post('/api/wishlist', feedLimit, auth, async (req, res) => {
     if (mineNow.size >= WISHLIST_MOST && !mineNow.docs.some((d) => d.id === ref.id)) return fail(res, 400, `You can keep at most ${WISHLIST_MOST} listings.`);
     const d = p.data();
     await ref.set({ uid: req.uid, productId, at: nowMs(), priceAtSave: Number(d.priceNgn) || 0 }, { merge: true });
+    // keeping a listing says a lot about what they are after (in the background; never fails the save)
+    if (!mineNow.docs.some((x) => x.id === ref.id)) applySignals(req.uid, [{ type: 'SAVE', targetType: 'PRODUCT', targetId: productId, category: d.category || '', authorId: d.sellerId || '' }]).catch((e) => console.warn('save signal', e.message));
     res.json({ ok: true, on: true });
   } catch (e) { console.error('wishlist', e.message); fail(res, 500, 'failed'); }
 });
@@ -4048,6 +4158,29 @@ app.get('/api/wishlist', feedLimit, auth, async (req, res) => {
     const items = s.docs.map((d) => d.data()).sort((a, b) => (b.at || 0) - (a.at || 0)).map((w) => w.productId);
     res.json({ items });
   } catch (e) { console.error('wishlist list', e.message); fail(res, 500, 'failed'); }
+});
+// "Not for me": this listing is left out of all of this person's lists from now on, and what it is -
+// its category, its seller, its title's words - counts a little against it in their order (a
+// little: one phone case they do not want is not "no more phones"). { productId, undo?: true } -
+// undo shows it again (what it counted against stays, and fades like everything else).
+app.post('/api/market/not-interested', feedLimit, auth, async (req, res) => {
+  const productId = String((req.body && req.body.productId) || '');
+  if (!okId(productId)) return fail(res, 400, 'bad listing id');
+  const undo = !!(req.body && req.body.undo === true);
+  try {
+    const ref = db.doc(`users/${req.uid}/interest_profile/profile`);
+    await db.runTransaction(async (tx) => {
+      const cur = (await tx.get(ref)).data() || {};
+      const was = Array.isArray(cur.hidden) ? cur.hidden.filter((id) => okId(id) && id !== productId) : [];
+      tx.set(ref, { hidden: (undo ? was : [productId].concat(was)).slice(0, HIDDEN_MOST), updatedAt: nowMs() }, { merge: true });
+    });
+    if (!undo) {
+      const facts = productFacts(productId);
+      await applySignals(req.uid, [{ type: 'NOT_FOR_ME', targetType: 'PRODUCT', targetId: productId, category: facts ? facts.category : '', authorId: facts ? facts.sellerId : '' }]);
+    }
+    countMetric({ marketNotForMe: undo ? 0 : 1 });
+    res.json({ ok: true, hidden: !undo });
+  } catch (e) { console.error('not interested', e.message); fail(res, 500, 'failed'); }
 });
 // A listing was changed: tell the people who keep it if it got cheaper, or came back in stock.
 // In the background; never slows or fails the save.

@@ -925,6 +925,24 @@ try {
     private val _savedOrder = MutableStateFlow<List<String>>(emptyList())
     val savedOrder: StateFlow<List<String>> = _savedOrder.asStateFlow()
 
+    // ---- "Not interested": the listing leaves my marketplace (the server leaves it out of every list of mine) ----
+    private val _hiddenListings = MutableStateFlow<Set<String>>(emptySet())
+    /** Listings I said "not interested" about on this phone - hidden at once, before the server's next list. */
+    val hiddenListings: StateFlow<Set<String>> = _hiddenListings.asStateFlow()
+
+    /** POST /api/market/not-interested ([undo] shows it again). false = it did not work (see lastActionError); nothing is hidden then. */
+    suspend fun setNotInterested(productId: String, undo: Boolean = false): Boolean {
+        val was = _hiddenListings.value
+        _hiddenListings.value = if (undo) was - productId else was + productId
+        val r = callRenderBackend("/api/market/not-interested", "POST", JSONObject().put("productId", productId).put("undo", undo))
+        if (r.isFailure) {
+            _hiddenListings.value = was
+            lastActionError = com.example.util.friendlyError(r.exceptionOrNull(), "Could not do that. Check your internet and try again.")
+            return false
+        }
+        return true
+    }
+
     suspend fun loadSavedListings() {
         val j = callRenderBackend("/api/wishlist", method = "GET").getOrNull() ?: return
         val arr = j.optJSONArray("items") ?: return
@@ -1390,6 +1408,7 @@ try {
         _marketItemInfo.value = emptyMap()
         _savedListings.value = emptySet()
         _savedOrder.value = emptyList()
+        _hiddenListings.value = emptySet()
         _videoFeedIds.value = emptyList()
         _tabFeedIds.value = emptyMap()
         _savedIds.value = emptySet()

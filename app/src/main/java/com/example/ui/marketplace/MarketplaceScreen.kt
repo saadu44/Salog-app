@@ -153,6 +153,7 @@ fun MarketplaceScreen(
     val itemInfo by repository.marketItemInfo.collectAsState()
     val savedIds by repository.savedListings.collectAsState()
     val savedOrder by repository.savedOrder.collectAsState()
+    val hiddenIds by repository.hiddenListings.collectAsState()
     LaunchedEffect(myUid) { if (myUid.isNotBlank()) repository.loadSavedListings() }
     // The server's list for what is asked now. For the marketplace's own list, a refresh still on
     // its way does not shrink the grid: the last whole list stays until the new one is whole.
@@ -160,7 +161,7 @@ fun MarketplaceScreen(
         if (marketQuery.isDefault && !v.complete && marketOrder != null) marketOrder else v
     } ?: marketOrder?.takeIf { marketQuery.isDefault }
 
-    val filteredProducts = remember(allProducts, everyProduct, searchQuery, selectedCategory, selectedShopFilter, serverScores, userInterests, blockedPeople, marketOrder, serverList, showSaved, savedOrder, myUid, sortBy, priceMin, priceMax, deliverState, searchWords) {
+    val narrowedProducts = remember(allProducts, everyProduct, searchQuery, selectedCategory, selectedShopFilter, serverScores, userInterests, blockedPeople, marketOrder, serverList, showSaved, savedOrder, myUid, sortBy, priceMin, priceMax, deliverState, searchWords) {
         val mine = { p: Product -> myUid.isNotBlank() && p.sellerId == myUid }
         if (showSaved) {
             // what I keep, newest kept first - less whatever the server's list leaves out (a banned seller's)
@@ -225,6 +226,8 @@ fun MarketplaceScreen(
             rankedScored + interleaveByCategory(unscored, userInterests)
         }
     }
+    // what I said "not interested" about leaves the grid at once (the server's next list leaves it out too)
+    val filteredProducts = remember(narrowedProducts, hiddenIds) { if (hiddenIds.isEmpty()) narrowedProducts else narrowedProducts.filter { it.id !in hiddenIds } }
 
     Box(
         modifier = modifier
@@ -272,6 +275,12 @@ fun MarketplaceScreen(
                     coroutineScope.launch {
                         if (!repository.setListingSaved(p.id, p.id !in savedIds))
                             android.widget.Toast.makeText(context, repository.lastActionError.ifBlank { "Could not save this." }, android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                },
+                onNotInterested = { p ->
+                    coroutineScope.launch {
+                        val ok = repository.setNotInterested(p.id)
+                        android.widget.Toast.makeText(context, if (ok) "Hidden. You will see fewer listings like this." else repository.lastActionError.ifBlank { "Could not do that." }, android.widget.Toast.LENGTH_SHORT).show()
                     }
                 }
             )
@@ -343,7 +352,8 @@ private fun MarketplaceGridTab(
     onShowSavedChange: (Boolean) -> Unit = {},
     itemInfo: Map<String, SalogRepository.MarketItemInfo> = emptyMap(),
     savedIds: Set<String> = emptySet(),
-    onToggleSaved: (Product) -> Unit = {}
+    onToggleSaved: (Product) -> Unit = {},
+    onNotInterested: (Product) -> Unit = {}
 ) {
     var showSupport by remember { mutableStateOf(false) }
     if (showSupport) com.example.ui.support.SupportCenterDialog(repository = repository, onDismiss = { showSupport = false })
@@ -455,7 +465,9 @@ private fun MarketplaceGridTab(
                     smallPhotoUrl = info?.thumb?.takeIf { it.isNotBlank() },
                     sellerTrusted = info?.sellerTrusted == true,
                     saved = product.id in savedIds,
-                    onToggleSaved = if (isMine) null else ({ onToggleSaved(product) })
+                    onToggleSaved = if (isMine) null else ({ onToggleSaved(product) }),
+                    // not in my Saved list: what I keep, I keep
+                    onNotInterested = if (isMine || showSaved) null else ({ onNotInterested(product) })
                 )
             }
             if (canLoadMore || moreOnTheWay) {
@@ -979,9 +991,11 @@ fun ModernProductCard(
     smallPhotoUrl: String? = null,
     sellerTrusted: Boolean = false,
     saved: Boolean = false,
-    onToggleSaved: (() -> Unit)? = null
+    onToggleSaved: (() -> Unit)? = null,
+    onNotInterested: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
+    var menuOpen by remember { mutableStateOf(false) }
 
     val firstImageUrl = remember(product.imageUrlsJson, smallPhotoUrl) {
         smallPhotoUrl?.takeIf { it.isNotBlank() } ?: com.example.util.Base64ImageHelper.parseMediaUrls(product.imageUrlsJson).firstOrNull() ?: ""
@@ -1030,13 +1044,6 @@ fun ModernProductCard(
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()
                 )
-                if (sellerTrusted) Surface(
-                    color = EmeraldGreen, shape = RoundedCornerShape(6.dp),
-                    // bottom right: the Page badge takes the top left, the heart the top right, "Video" the bottom left
-                    modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp).testTag("trusted_seller_${product.id}")
-                ) {
-                    Text("Trusted seller", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
-                }
                 if (onToggleSaved != null && !isMine) Surface(
                     color = Color.White.copy(alpha = 0.9f), shape = CircleShape,
                     modifier = Modifier.align(Alignment.TopEnd).padding(6.dp).size(30.dp).clickable(onClick = onToggleSaved).testTag("save_${product.id}")
@@ -1120,15 +1127,42 @@ fun ModernProductCard(
                     .padding(horizontal = 8.dp, vertical = 6.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
-                Text(
-                    text = product.title,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = Slate900,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    lineHeight = 16.sp
-                )
+                Row(verticalAlignment = Alignment.Top) {
+                    Text(
+                        text = product.title,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Slate900,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        lineHeight = 16.sp,
+                        modifier = Modifier.weight(1f)
+                    )
+                    // "Not for me": this listing goes from my marketplace, and fewer like it come
+                    if (onNotInterested != null && !isMine) Box {
+                        Icon(
+                            Icons.Default.MoreVert, contentDescription = "More",
+                            tint = Slate400,
+                            modifier = Modifier.size(20.dp).clip(CircleShape).clickable { menuOpen = true }.testTag("more_${product.id}")
+                        )
+                        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                            DropdownMenuItem(
+                                text = { Text("Not interested") },
+                                leadingIcon = { Icon(Icons.Outlined.VisibilityOff, null) },
+                                onClick = { menuOpen = false; onNotInterested() },
+                                modifier = Modifier.testTag("not_interested_${product.id}")
+                            )
+                        }
+                    }
+                }
+                if (sellerTrusted) Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    modifier = Modifier.testTag("trusted_seller_${product.id}")
+                ) {
+                    Icon(Icons.Filled.Verified, null, tint = EmeraldGreen, modifier = Modifier.size(13.dp))
+                    Text("Trusted seller", color = EmeraldGreen, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                }
 
                 // Store & Stock Indicators
                 Row(
