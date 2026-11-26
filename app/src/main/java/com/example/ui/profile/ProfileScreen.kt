@@ -265,6 +265,8 @@ fun ProfileScreen(
         repository.getProductsByPersonalShop(effectiveUid).let { if (isViewingOther) repository.forBuyers(it) else it }
     }
     LaunchedEffect(isViewingOther) { if (isViewingOther) repository.refreshMarketOrder(force = false) }
+    // the whole shop, however old its listings (the phone otherwise holds only the newest few hundred)
+    LaunchedEffect(effectiveUid) { if (effectiveUid.isNotBlank()) repository.refreshShopListings(effectiveUid, null) }
     val userPosts by postsFlow.collectAsState(initial = emptyList())
     val shopProducts by shopFlow.collectAsState(initial = emptyList())
 

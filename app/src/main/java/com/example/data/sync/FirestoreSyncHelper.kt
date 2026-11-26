@@ -26,6 +26,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import com.example.util.OwnershipUtils
 import java.util.UUID
@@ -808,6 +809,58 @@ try {
         } catch (e: Exception) {
             Log.w(TAG, "Failed to sync product ${product.id} to Firestore: ${e.message}")
             Result.failure(e)
+        }
+    }
+
+    /**
+     * Reads these listings from Firestore into the phone's store - the ones the server's marketplace
+     * list names that the phone does not hold. The phone's live query holds only the newest few
+     * hundred listings; before this, an older listing could never be shown at all (defect D1 in
+     * design/marketplace-catalog.md). 30 at a time (Firestore's most for one "in" query).
+     * Answers how many were read; a failure leaves the store as it was.
+     */
+    suspend fun fetchProductsIntoRoom(ids: List<String>): Int = withContext(Dispatchers.IO) {
+        val fs = firestore ?: return@withContext 0
+        val pDao = productDao ?: return@withContext 0
+        var n = 0
+        try {
+            for (part in ids.distinct().chunked(30)) {
+                val snap = fs.collection(COLLECTION_PRODUCTS).whereIn(com.google.firebase.firestore.FieldPath.documentId(), part).get().await()
+                val found = snap.documents.mapNotNull { it.toProduct() }
+                if (found.isNotEmpty()) pDao.insertProducts(found)
+                n += found.size
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not read listings by id: ${e.message}")
+        }
+        n
+    }
+
+    /**
+     * Reads EVERY listing of one shop - a person's own ([sellerId], not those of a Page they own) or
+     * a Page's ([pageId]) - into the phone's store, and takes out of the store that shop's listings
+     * Firestore no longer has. So a shop's page, and the seller's own list of their listings, are
+     * complete however old a listing is (defect D1). Answers false if it could not be read.
+     */
+    suspend fun refreshShopListings(sellerId: String?, pageId: String?): Boolean = withContext(Dispatchers.IO) {
+        val fs = firestore ?: return@withContext false
+        val pDao = productDao ?: return@withContext false
+        try {
+            val q = if (!pageId.isNullOrBlank()) fs.collection(COLLECTION_PRODUCTS).whereEqualTo("pageId", pageId)
+                    else if (!sellerId.isNullOrBlank()) fs.collection(COLLECTION_PRODUCTS).whereEqualTo("sellerId", sellerId)
+                    else return@withContext false
+            val docs = q.limit(1000).get().await().documents
+            val found = docs.mapNotNull { it.toProduct() }.filter { if (!pageId.isNullOrBlank()) it.isPageShop else !it.isPageShop }
+            if (found.isNotEmpty()) pDao.insertProducts(found)
+            if (docs.size < 1000) {   // the whole shop was read: what the store holds beyond it is gone from Firestore
+                val have = found.map { it.id }.toHashSet()
+                val held = if (!pageId.isNullOrBlank()) pDao.getProductsByPageShop(pageId).first() else pDao.getProductsByPersonalShop(sellerId!!).first()
+                for (p in held) if (p.id !in have) pDao.deleteProduct(p.id)
+            }
+            true
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not read a shop's listings: ${e.message}")
+            false
         }
     }
 
