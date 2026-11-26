@@ -1033,7 +1033,7 @@ fun ProductUploadDialog(
                                 val shopPage = sellingAsPage
 
                                 val newProduct = Product(
-                                    id = "prod_${System.currentTimeMillis()}",
+                                    id = com.example.util.ListingRules.newId(),
                                     title = title.trim(),
                                     description = description.trim(),
                                     priceNgn = price,

@@ -2097,7 +2097,7 @@ fun AddEditProductDialog(
                             sellerName = shopPage?.name ?: product.sellerName,
                             sellerAvatar = shopPage?.avatarUrl ?: product.sellerAvatar
                         ) ?: Product(
-                            id = "prod_${System.currentTimeMillis()}",
+                            id = com.example.util.ListingRules.newId(),
                             title = title.trim(),
                             description = description.trim(),
                             priceNgn = price,
