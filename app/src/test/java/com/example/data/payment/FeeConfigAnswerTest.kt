@@ -44,6 +44,26 @@ class FeeConfigAnswerTest {
         assertEquals(0.0, FeeAnswer.read(JSONObject(everyFeeNothing), "escrowPercent"), exact)   // 0 is a number
     }
 
+    // --- is it the server's answer at all? ---
+
+    @Test
+    fun `the server's answer is known by what it names - a fee that is not set still makes it an answer`() {
+        assertTrue(FeeAnswer.isConfigAnswer(JSONObject(everyFeeSaved)))
+        assertTrue("null is the server SAYING the fee is not set", FeeAnswer.isConfigAnswer(JSONObject(percentNotSet)))
+        assertTrue(FeeAnswer.isConfigAnswer(JSONObject(everyFeeNothing)))
+        // the server before this change: no "feesSet", the fee as a number
+        assertTrue(FeeAnswer.isConfigAnswer(JSONObject("""{"escrowPercent":1.5,"escrowFlatNgn":0,"minPayoutNgn":100}""")))
+        // a server that would leave an unset fee out instead of sending null
+        assertTrue(FeeAnswer.isConfigAnswer(JSONObject("""{"feesSet":false,"escrowFlatNgn":50}""")))
+    }
+
+    @Test
+    fun `a reply that says nothing about fees is not the server's answer - it must not be read as not set`() {
+        assertFalse(FeeAnswer.isConfigAnswer(JSONObject("{}")))
+        assertFalse(FeeAnswer.isConfigAnswer(JSONObject("""{"error":"server_error","message":"server_error"}""")))
+        assertFalse(FeeAnswer.isConfigAnswer(JSONObject("""{"status":"login required","redirect":"http://10.0.0.1/login"}""")))
+    }
+
     // --- every fee saved by the admin ---
 
     @Test

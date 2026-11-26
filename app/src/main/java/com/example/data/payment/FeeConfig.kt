@@ -109,42 +109,60 @@ object FeeConfig {
     }
 
     /**
-     * Returns once the Buyer Protection fee is known, asking the server again for as long as it
-     * takes (it may be asleep, or the phone offline): after 3 seconds, then 6, 12 ... up to once a
-     * minute. Call it from a LaunchedEffect - leaving the screen cancels it.
+     * Returns once the server has ANSWERED about the Buyer Protection fee. Either the fee is now
+     * known; or the server said the admin has not set it - then [escrowFeeNotSet] is true, the
+     * screen says "Not available right now", and the server is NOT asked again: there is nothing
+     * to wait for. Only when the server cannot be reached, or fails, is it asked again (it may be
+     * asleep, or the phone offline): after 3 seconds, then 6, 12 ... up to once a minute.
+     * Call it from a LaunchedEffect - leaving the screen cancels it. See [FeeAnswer.askUntilAnswered].
      */
-    suspend fun awaitEscrowFee() = awaitKnown { escrowFeeKnown }
+    suspend fun awaitEscrowFee() = awaitAnswer { escrowFeeKnown }
 
     /** The same, for the fees kept from a withdrawal. */
-    suspend fun awaitPayoutFees() = awaitKnown { payoutFeesKnown }
+    suspend fun awaitPayoutFees() = awaitAnswer { payoutFeesKnown }
 
-    private suspend fun awaitKnown(known: () -> Boolean) {
-        refresh(force = !known())   // not known yet: ask now, even if something else asked a moment ago
-        var waitMs = 3000L
-        while (!known()) {
-            kotlinx.coroutines.delay(waitMs)
-            waitMs = FeeAnswer.nextWaitMs(waitMs)
-            refresh(force = true)
+    private suspend fun awaitAnswer(known: () -> Boolean) =
+        FeeAnswer.askUntilAnswered(known, ask = { force -> ask(force) }, pause = { ms -> kotlinx.coroutines.delay(ms) })
+
+    suspend fun refresh(force: Boolean = false) { ask(force) }
+
+    /**
+     * Asks the server for /api/config and takes in its answer. Returns true when the server
+     * answered - now, or within the last 30 seconds when [force] is false - and false when it did
+     * not (see [fetchAnswer]); the last known values are kept then.
+     */
+    private suspend fun ask(force: Boolean): Boolean {
+        if (!force && System.currentTimeMillis() - lastLoad < 30_000L) return true
+        return withContext(Dispatchers.IO) {
+            val answer = fetchAnswer(BackendConfig.BASE_URL + "/api/config") ?: return@withContext false
+            applyAnswer(answer)
+            lastLoad = System.currentTimeMillis()
+            true
         }
     }
 
-    suspend fun refresh(force: Boolean = false) {
-        if (!force && System.currentTimeMillis() - lastLoad < 30_000L) return
-        withContext(Dispatchers.IO) {
-            try {
-                val conn = (URL(BackendConfig.BASE_URL + "/api/config").openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 20000
-                    readTimeout = 30000
-                }
-                if (conn.responseCode in 200..299) {
-                    applyAnswer(JSONObject(conn.inputStream.bufferedReader().use { it.readText() }))
-                    lastLoad = System.currentTimeMillis()
-                }
-                conn.disconnect()
-            } catch (_: Throwable) {
-                // offline / server asleep: keep the last known values
-            }
+    /**
+     * One request for the server's config. Returns its answer - or null when there was none: the
+     * server could not be reached (offline, asleep, too slow), it replied with an error, or it
+     * replied with something that is not the config ([FeeAnswer.isConfigAnswer]). null is the
+     * only case in which the server is asked again; an answer in which a fee is null ("the admin
+     * has not set it") IS an answer. Blocks - call it off the main thread. Tested against a real
+     * local server in FeeConfigFetchTest.
+     */
+    internal fun fetchAnswer(url: String, connectTimeoutMs: Int = 20000, readTimeoutMs: Int = 30000): JSONObject? = try {
+        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+            connectTimeout = connectTimeoutMs
+            readTimeout = readTimeoutMs
         }
+        try {
+            if (conn.responseCode in 200..299)
+                JSONObject(conn.inputStream.bufferedReader().use { it.readText() }).takeIf { FeeAnswer.isConfigAnswer(it) }
+            else null
+        } finally {
+            conn.disconnect()
+        }
+    } catch (_: Throwable) {
+        null   // offline / server asleep / not JSON
     }
 
     /**
