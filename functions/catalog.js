@@ -38,8 +38,11 @@
 // whose id does not pass it cannot be asked about through the API at all, so it is not shown either.
 const OK_ID = /^[A-Za-z0-9_\-:.]{1,200}$/;
 const okId = (s) => typeof s === 'string' && OK_ID.test(s);
-// "Samsung Galaxy-A14 (8GB)" -> samsung, galaxy, a14, 8gb. Letter case and accents do not matter.
-const fold = (s) => String(s == null ? '' : s).normalize('NFKD').replace(/\p{M}+/gu, '').toLowerCase();
+// "Samsung Galaxy-A14 (8GB)" -> samsung, galaxy, a14, 8gb. Letter case and accents do not matter, nor
+// Hausa's hooked letters: ɓ ɗ ƙ ƴ are read as b d k y, as many people type them ("ɗan kunne" and
+// "dan kunne", "ƙwai" and "kwai" are one search). (Hooked letters since 27 November 2026.)
+const HOOKED = { 'ɓ': 'b', 'ɗ': 'd', 'ƙ': 'k', 'ƴ': 'y' };
+const fold = (s) => String(s == null ? '' : s).normalize('NFKD').replace(/\p{M}+/gu, '').toLowerCase().replace(/[ɓɗƙƴ]/g, (c) => HOOKED[c]);
 const words = (s, most = 60) => (fold(s).match(/[\p{L}\p{N}]+/gu) || []).slice(0, most).map((w) => w.slice(0, 40));
 const clip = (v, n) => String(v == null ? '' : v).trim().slice(0, n);
 const num = (v, d = 0) => { const n = Number(v); return Number.isFinite(n) ? n : d; };
@@ -55,6 +58,13 @@ function withinOneEdit(a, b) {
     || (i + 1 < la && a[i] === b[i + 1] && a[i + 1] === b[i] && a.slice(i + 2) === b.slice(i + 2)); // swapped
   return la < lb ? a.slice(i) === b.slice(i + 1) : a.slice(i + 1) === b.slice(i);                  // added / left out
 }
+// A word asked for in the plural finds the singular too ("phones" finds "Phone case", "shoes"
+// finds "shoe"), a little below an exact match: singularOf("phones") = "phone", ("dresses") =
+// "dress", ("glasses") = "glass". (Until 26 November 2026 "phones" found no listing titled "phone".)
+const singularOf = (w) => (w.length > 4 && /(ss|sh|ch|x|z)es$/.test(w) ? w.slice(0, -2) : w.length > 3 && w.endsWith('s') && !w.endsWith('ss') ? w.slice(0, -1) : '');
+// A Hausa word with its linker (-n, -r: "takalmin maza", "rigar mata", "wayar hannu") is, for the
+// words that mean the same (below), the word itself.
+const hausaBase = (w) => (w.length >= 4 && /[nr]$/.test(w) ? w.slice(0, -1) : '');
 // the same key the rest of the server files a person's interests under (interestKey in index.js)
 const key = (k) => String(k || '').toLowerCase().replace(/^#/, '').replace(/[./\\*[\]~`]/g, '').trim().slice(0, 40);
 // A number that depends only on the text (FNV-1a, 32 bits).
@@ -221,6 +231,145 @@ function tasteOf(like) {
 }
 const interestWords = (text, most = 6) => [...new Set(words(text, 30).filter((w) => w.length >= 3 && !/^\d+$/.test(w) && !PLAIN_WORDS.has(w)))].slice(0, most);
 
+// ---- words that mean the same ------------------------------------------------------------------
+// A search for one finds listings that use another: "tv" finds "Smart Television", "takalmi" finds
+// "Leather shoes", "ac" finds "Hisense air conditioner". SAME_WORDS: on each line, words and phrases
+// that all mean the same - any of them finds all the others, in English and in Hausa. ALSO_FINDS: a
+// word that finds more particular things as well, which do not find it back ("shoes" finds "Sneakers";
+// "sneakers" does not bring every shoe). Only words whose meaning in a market is clear: "mai" (oil -
+// and owner), "pants" (underwear in Nigeria), "kofi" (cup - and coffee), "bike" (a bicycle - or a
+// motorcycle) are left out on purpose. A word of the same meaning is looked for in a listing's
+// title only: in a description, where words are many and loose, it would find too much ("perfume"
+// would bring "fragrance-free soap"). The admin adds lines of their own (admin page: Content ->
+// Search words), read in with setSynonyms. (27 November 2026)
+const SAME_WORDS = [
+  // electronics
+  ['tv', 'television', 'telly', 'talabijin', 'talbijin', 'telebijin'],
+  ['fridge', 'refrigerator', 'firiji'],
+  ['deep freezer', 'freezer'],
+  ['generator', 'janareta', 'janareto', 'jenereta'],
+  ['phone', 'cellphone', 'cell phone', 'mobile phone', 'smartphone', 'handset', 'waya', 'wayoyi', 'wayar hannu'],
+  ['computer', 'kwamfuta'],
+  ['charger', 'caja', 'chaja'],
+  ['battery', 'batir', 'batiri'],
+  ['fan', 'fanka'],
+  ['speaker', 'lasifika'],
+  ['radio', 'rediyo'],
+  ['earphones', 'earphone', 'earpiece', 'ear piece', 'earbuds'],
+  ['power bank', 'powerbank'],
+  ['ac', 'aircon', 'air conditioner', 'airconditioner'],
+  ['cooker', 'stove'],
+  ['torch', 'flashlight', 'tocila'],
+  ['lamp', 'fitila'],
+  ['bulb', 'kwan fitila'],
+  ['watch', 'wristwatch', 'agogo'],
+  // clothes, shoes, bags, jewellery
+  ['shoe', 'shoes', 'takalmi', 'takalma'],
+  ['sneakers', 'trainers'],
+  ['bag', 'bags', 'jaka', 'jakunkuna'],
+  ['trouser', 'trousers', 'wando', 'wanduna'],
+  ['cap', 'hula', 'huluna'],
+  ['ankara', 'atamfa'],
+  ['lace', 'leshi'],
+  ['brocade', 'shadda'],
+  ['wrapper', 'zani'],
+  ['shawl', 'gyale'],
+  ['veil', 'mayafi'],
+  ['hijab', 'hijabi'],
+  ['kaftan', 'kaftani'],
+  ['jalabiya', 'jallabiya'],
+  ['agbada', 'babbar riga'],
+  ['ring', 'zobe'],
+  ['necklace', 'sarka'],
+  ['earring', 'earrings', 'dan kunne'],
+  ['spectacles', 'eyeglasses'],
+  ['jewelry', 'jewellery'],
+  ['perfume', 'fragrance', 'turare'],
+  ['soap', 'sabulu'],
+  // who it is for
+  ['men', 'mens', 'maza'],
+  ['women', 'womens', 'ladies', 'mata'],
+  ['children', 'kids', 'yara'],
+  ['baby', 'babies', 'jariri', 'jarirai'],
+  // getting around
+  ['car', 'cars', 'mota', 'motoci'],
+  ['motorcycle', 'motorbike', 'okada', 'babur', 'baburi'],
+  ['tricycle', 'keke napep'],
+  // the home
+  ['bed', 'gado', 'gadaje'],
+  ['chair', 'kujera', 'kujeru'],
+  ['table', 'tebur'],
+  ['mattress', 'katifa'],
+  ['pillow', 'matashi'],
+  ['curtain', 'curtains', 'labule'],
+  ['carpet', 'rug', 'kafet'],
+  ['pot', 'tukunya', 'tukwane'],
+  ['spoon', 'cokali', 'cokula'],
+  ['plate', 'faranti'],
+  ['bucket', 'bokiti'],
+  ['broom', 'tsintsiya'],
+  ['umbrella', 'laima'],
+  ['pen', 'biro', 'alkalami'],
+  ['book', 'books', 'littafi', 'littattafai'],
+  // food
+  ['rice', 'shinkafa'],
+  ['sugar', 'sukari'],
+  ['flour', 'fulawa'],
+  ['spaghetti', 'pasta', 'taliya'],
+  ['milk', 'madara'],
+  ['meat', 'nama'],
+  ['fish', 'kifi'],
+  ['chicken', 'kaza', 'kaji'],
+  ['egg', 'eggs', 'kwai'],
+  ['yam', 'doya'],
+  ['groundnut', 'peanut', 'gyada'],
+  ['salt', 'gishiri'],
+  ['pepper', 'barkono'],
+  ['onion', 'albasa'],
+  ['tomato', 'tomatoes', 'tumatir', 'tumatur'],
+];
+const ALSO_FINDS = [
+  [['shoe', 'shoes', 'takalmi', 'takalma'], ['sneakers', 'sandals', 'slippers', 'boots', 'heels', 'loafers']],
+  [['bag', 'bags', 'jaka', 'jakunkuna'], ['handbag', 'backpack', 'schoolbag']],
+  [['riga', 'riguna'], ['shirt', 'gown', 'blouse', 'kaftan', 'jalabiya', 'agbada']],
+  [['keke'], ['bicycle', 'tricycle']],
+  [['fabric', 'fabrics'], ['ankara', 'lace', 'brocade', 'atamfa', 'leshi', 'shadda']],
+  [['jewelry', 'jewellery'], ['ring', 'necklace', 'earring', 'earrings', 'bracelet']],
+  // a Hausa word that is an English word too finds what it means in Hausa, not the other way: a
+  // search for beans must not bring "Wake-up light", nor one for spectacles "Wine glasses"
+  [['wake'], ['beans']],
+  [['tabarau'], ['spectacles', 'eyeglasses', 'sunglasses', 'glasses']],
+];
+const SAME = 0.9;   // a word found by another of the same meaning counts this much of one found as typed
+// A line of words that mean the same, as search reads words: each word or phrase (at most 4 words).
+const exprsOf = (line) => {
+  const seen = new Set(), out = [];
+  for (const t of (typeof line === 'string' ? line.split(',') : Array.isArray(line) ? line : []).slice(0, 16)) {
+    const e = typeof t === 'string' ? words(t, 5) : [];
+    if (e.length && e.length <= 4 && !seen.has(e.join(' '))) { seen.add(e.join(' ')); out.push(e); }
+  }
+  return out;
+};
+// lines (SAME_WORDS and the admin's) and ALSO_FINDS -> what each word or phrase finds besides itself
+// (alts: 'air conditioner' -> [['ac'], ['aircon'], ...]), and for each first word the lengths of the
+// phrases that start with it, longest first (lengths), to find a phrase among the words asked for.
+function dictionaryOf(lines, alsoFinds) {
+  const alts = new Map(), lengths = new Map();
+  const add = (from, to) => {
+    const k = from.join(' ');
+    if (!alts.has(k)) {
+      alts.set(k, []);
+      const l = lengths.get(from[0]) || [];
+      if (!l.includes(from.length)) { l.push(from.length); l.sort((a, b) => b - a); lengths.set(from[0], l); }
+    }
+    const t = to.join(' '), list = alts.get(k);
+    if (t !== k && !list.some((x) => x.join(' ') === t)) list.push(to);
+  };
+  for (const line of lines.slice(0, 500)) { const es = exprsOf(line); if (es.length >= 2) for (const a of es) for (const b of es) add(a, b); }
+  for (const [from, to] of alsoFinds) { const fs = exprsOf(from), ts = exprsOf(to); for (const a of fs) for (const b of ts) add(a, b); }
+  return { alts, lengths };
+}
+
 // A listing's delivery zones ({"Kano":1500,"*":4000}; '' = one fee everywhere) -> where it goes.
 // The fees as stored, with no list of states to check the names against (makeCatalog's default; the
 // server passes checkout's own parseDeliveryZones): only names with a fee of 0 or more count.
@@ -259,6 +408,10 @@ function makeCatalog({ thumbOf = () => '', deliveryZones = zonesAsWritten } = {}
   const unlink = (groups, name, id) => { const g = groups.get(name); if (g) { g.delete(id); if (!g.size) groups.delete(name); } };
   // What the last list cost: how many listings were looked at, and the most rows held at one moment.
   let lastWork = { scanned: 0, mostHeld: 0 };
+  // The words that mean the same that search goes by: the built-in ones, and the admin's own lines
+  // (each a text of words and phrases separated by commas) once setSynonyms has been given them.
+  let dict = dictionaryOf(SAME_WORDS, ALSO_FINDS);
+  const setSynonyms = (lines) => { dict = dictionaryOf(SAME_WORDS.concat(Array.isArray(lines) ? lines.slice(0, 400) : []), ALSO_FINDS); return dict.alts.size; };
 
   // What is kept of one listing, and what a phone is sent for its grid.
   function summaryOf(id, p) {
@@ -480,16 +633,25 @@ function makeCatalog({ thumbOf = () => '', deliveryZones = zonesAsWritten } = {}
   // SEARCH: every word asked for must be found - in the title, or in the shop's name (see upsert), the
   // category or the description - as a whole word or as the beginning of one ("sams" finds
   // "Samsung"). A word found in the title counts for more than one found elsewhere, a whole word
-  // for more than a beginning.
-  // Only when that finds nothing at all is the search made a second time, taking a word of 5 letters
+  // for more than a beginning. A word of one or two letters ("tv", "ac", "lg") is found as a whole
+  // word only, or its plural: "ac" does not find "Accessories" (since 27 November 2026).
+  // A word - or a phrase the dictionary has, "air conditioner" - is found as well by another of the
+  // same meaning (SAME_WORDS, ALSO_FINDS and the admin's own lines, above): "tv" finds "Television",
+  // "takalmin maza" finds "Men's leather shoes" - in the title, as a whole word (or its plural), at
+  // SAME of one found as typed, so that what was typed comes first when all else is equal.
+  // (27 November 2026)
+  // Only when all that finds nothing at all is the search made a second time, taking a word of 5 letters
   // or more (with no digit in it) that may be mistyped - one letter changed, added or left out, or two
   // side by side swapped - to mean the word it is one slip from: "samsong" finds "Samsung", "iphnoe"
-  // "iPhone". Only then, so that guesses are never mixed in with what was typed right ("shirt" never
+  // "iPhone"; or a word of the dictionary it is one slip from ("talabijn" is "talabijin", which finds
+  // "Smart TV"). Only then, so that guesses are never mixed in with what was typed right ("shirt" never
   // brings "short"); and never for a word with a digit in it, which names a model or a size ("a15" is
-  // not "a14"). Such an answer says so: near: true, and `meant` - word for word, what each word asked
-  // for was taken to mean, the word most of the listings found had - for the phone to show it
-  // ("Showing results for samsung"). Every later page of it is that same kind of search: its cursor
-  // says so (z: 1). (27 November 2026. Until then one wrong letter found nothing.)
+  // not "a14"). Such an answer says so: near: true, and `meant` - term for term (a word, or a phrase
+  // the dictionary has), what each was taken to mean, as most of the listings found had it - for the
+  // phone to show it ("Showing results for samsung"). Every later page of it is that same kind of
+  // search: its cursor says so (z: 1). (27 November 2026. Until then one wrong letter found nothing.)
+  // `learn`: term for term, the word most of the listings found had (as typed, or of the same
+  // meaning, or one slip away) - what the person's interests learn from the search, as listings word it.
   // In its own order ('best'), what the person is known by counts a little, as in browse: +4 for a
   // listing delivered to their state by name, -15 for one not delivered there at all, up to +8 for one
   // near the price they usually look at in its category (tasteOf). Not the words they like: those
@@ -498,6 +660,38 @@ function makeCatalog({ thumbOf = () => '', deliveryZones = zonesAsWritten } = {}
   // was, listings that are never delivered to Kano.)
   const NEAR = 0.6;   // a word found one slip away counts this much of one found as typed
   const mistypable = (w) => w.length >= 5 && !/\d/.test(w);
+  // what else a word or phrase finds (the dictionary's list for it) -> { one: Set of single words, many: phrases }
+  const othersOf = (list) => ({ one: new Set(list.filter((x) => x.length === 1).map((x) => x[0])), many: list.filter((x) => x.length > 1) });
+  // The words asked for, as terms: a phrase the dictionary has ("air conditioner", "wayar hannu") is
+  // one term, every other word a term of its own. A word with no line of its own may have one in the
+  // singular ("fridges") or, in Hausa, without its linker ("takalmin"). Each term: label (what was
+  // typed), typed (its words), other (what else finds it, or null), slips (a word that may be
+  // mistyped: see NEAR) and fix (for such a word not in the dictionary: the dictionary's word it is
+  // one slip from, and what that finds - for the second look).
+  function termsOf(asked) {
+    const out = [];
+    for (let i = 0; i < asked.length;) {
+      let n = 1;
+      for (const len of dict.lengths.get(asked[i]) || []) if (len > 1 && i + len <= asked.length && dict.alts.has(asked.slice(i, i + len).join(' '))) { n = len; break; }
+      const typed = asked.slice(i, i + n), label = typed.join(' ');
+      let alts = dict.alts.get(label) || null;
+      if (!alts && n === 1) {
+        const base = [singularOf(label), hausaBase(label)].find((b) => b && dict.alts.has(b));
+        if (base) alts = [[base]].concat(dict.alts.get(base));
+      }
+      const slips = n === 1 && mistypable(label);
+      let fix = null;
+      if (slips && !alts) {
+        for (const [k, list] of dict.alts) if (!k.includes(' ') && withinOneEdit(k, label)) { if (!fix || k < fix.key) fix = { key: k, other: othersOf([[k]].concat(list)) }; }
+      }
+      out.push({ label, typed, other: alts && alts.length ? othersOf(alts) : null, slips, fix });
+      i += n;
+    }
+    return out;
+  }
+  const count = (m, k) => m.set(k, (m.get(k) || 0) + 1);
+  // the most counted (on a tie, the first in alphabetical order); `none` when nothing was counted
+  const topOf = (m, none) => { let top = none, most = 0; for (const [x, n] of m) if (n > most || (n === most && x < top)) { top = x; most = n; } return top; };
   function search({ q, now, interests, filter = {}, sort = 'best', blocked, hidden, cursor = null, limit } = {}) {
     const asked = [...new Set(words(q, 8))];
     if (!asked.length) return { items: [], next: '', words: [] };
@@ -511,58 +705,78 @@ function makeCatalog({ thumbOf = () => '', deliveryZones = zonesAsWritten } = {}
     const like = c ? c.i || null : snapshotOf({ prices: interests && interests.prices, state: interests && interests.state });
     const known = order === 'best' && like && (like.p || like.st) ? { c: [], s: [], ...(like.p ? { p: like.p } : {}), ...(like.st ? { st: like.st } : {}) } : null;
     const taste = known ? tasteOf(known) : () => 0;
-    // A word asked for in the plural finds the singular too ("phones" finds "Phone case", "shoes"
-    // finds "shoe"), a little below an exact match: singularOf("phones") = "phone", ("dresses") =
-    // "dress", ("glasses") = "glass". (Until 26 November 2026 "phones" found no listing titled "phone".)
-    const singularOf = (w) => (w.length > 4 && /(ss|sh|ch|x|z)es$/.test(w) ? w.slice(0, -2) : w.length > 3 && w.endsWith('s') && !w.endsWith('ss') ? w.slice(0, -1) : '');
+    const terms = termsOf(asked);
     const best = (list, w, whole, start) => {
       let s = 0;
-      const one = singularOf(w);
+      const one = singularOf(w), short = w.length < 3;
       for (const x of list) {
         if (x === w) return whole;
-        if (x.startsWith(w)) s = Math.max(s, start);
+        if (short) { if (x === w + 's') s = Math.max(s, whole * 0.9); }   // "tv": "TVs", never "tvbox"
+        else if (x.startsWith(w)) s = Math.max(s, start);
         else if (one && (x === one || x.startsWith(one))) s = Math.max(s, x === one ? whole * 0.9 : start * 0.9);
       }
       return s;
     };
+    // a word or a phrase, as typed: every word of it found (as `best` says) - what they count, on average
+    const typedIn = (e, ws) => { let t = 0; for (const x of ws) { const s = Math.max(best(e.titleWords, x, 3, 2), best(e.moreWords, x, 1.5, 1)); if (!s) return 0; t += s; } return t / ws.length; };
+    // the word of `set` that `list` has, as a whole word or its plural ("tvs", "boxes"); '' for none
+    const oneIn = (list, set) => {
+      for (const x of list) {
+        if (set.has(x)) return x;
+        if (x.endsWith('s')) { const y = x.slice(0, -1); if (set.has(y)) return y; if (x.endsWith('es') && set.has(x.slice(0, -2))) return x.slice(0, -2); }
+      }
+      return '';
+    };
+    // what of the same meaning a listing's title has (see SAME_WORDS: the title only): [what it counts,
+    // as found as typed would; which word or phrase]. A phrase: every word of it in the title.
+    const otherIn = (e, o) => {
+      let s = 0, w = '';
+      if (o.one.size && (w = oneIn(e.titleWords, o.one))) s = 3;
+      for (const ph of o.many) {
+        let t = 0;
+        for (const x of ph) { const b = best(e.titleWords, x, 3, 2); if (!b) { t = 0; break; } t += b / ph.length; }
+        if (t > s) { s = t; w = ph.join(' '); }
+      }
+      return [s, w || ''];
+    };
     const slipOf = (list, w) => { for (const x of list) if (withinOneEdit(x, w)) return x; return ''; };
-    // near: the second kind of search. took[i]: for asked[i], how many of the listings found had each
-    // word (what was typed, or the word one slip from it) - for `meant`.
+    // near: the second kind of search. learnt[i] / meant[i]: for terms[i], how many of the listings
+    // found had each word or phrase / took it to mean each (for `learn` and `meant`)
     const pass = (near) => {
-      const pg = pager(c, limit), took = near ? asked.map(() => new Map()) : null;
+      const pg = pager(c, limit), learnt = terms.map(() => new Map()), meant = near ? terms.map(() => new Map()) : null;
       for (const e of byId.values()) {
         if (!open(e, blocked) || !wanted(e, w) || (hidden && hidden.has(e.item.id))) continue;
         let text = 0, all = true;
-        const had = near ? [] : null;
-        for (const a of asked) {
-          let s = Math.max(best(e.titleWords, a, 3, 2), best(e.moreWords, a, 1.5, 1)), x = a;
-          if (!s && near && mistypable(a)) {
-            if ((x = slipOf(e.titleWords, a))) s = 3 * NEAR;
-            else if ((x = slipOf(e.moreWords, a))) s = 1.5 * NEAR;
+        const got = [];   // for each term: what it was taken to mean, and the word or phrase the listing has
+        for (const t of terms) {
+          let s = typedIn(e, t.typed), m = t.label, l = t.label;
+          if (s < 3 * SAME && t.other) { const [o, x] = otherIn(e, t.other); if (o * SAME > s) { s = o * SAME; l = x; } }
+          if (!s && near && t.slips) {
+            let x = slipOf(e.titleWords, t.label), o = 0;
+            if (x) s = 3 * NEAR; else if ((x = slipOf(e.moreWords, t.label))) s = 1.5 * NEAR;
+            if (x) { m = l = x; }
+            if (t.fix) { const [f2, y] = otherIn(e, t.fix.other); o = f2 * NEAR; if (o > s) { s = o; m = t.fix.key; l = y; } }
           }
           if (!s) { all = false; break; }
-          text += s;
-          if (had) had.push(x);
+          text += s; got.push(m, l);
         }
         if (!all) continue;
-        if (had) had.forEach((x, i) => took[i].set(x, (took[i].get(x) || 0) + 1));
+        for (let i = 0; i < terms.length; i++) { count(learnt[i], got[2 * i + 1]); if (meant) count(meant[i], got[2 * i]); }
         const it = e.item;
         pg.offer({ id: it.id, s: order === 'best' ? round(text * 10 + quality(it) + recency(it, at) * 0.5 + taste(e) + (it.stock > 0 ? 0 : SOLD_OUT)) : sortScore(it, order), item: it });
       }
-      return { pg, took };
+      return { pg, learnt, meant };
     };
     // A later page is the kind of search its first page was; a first page is first made as typed.
     let near = !!(c && c.z === 1), r = pass(near), passes = 1;
-    if (!c && !r.pg.offered && asked.some(mistypable)) {
+    if (!c && !r.pg.offered && terms.some((t) => t.slips)) {
       const again = pass(true); passes++;
       if (again.pg.offered) { near = true; r = again; }
     }
     lastWork = { scanned: byId.size * passes, mostHeld: r.pg.held };
     const out = Object.assign(r.pg.page(Object.assign({ k: 's', f, t: at }, near ? { z: 1 } : {}, known ? { i: known } : {}), shownItem), { words: asked });
-    if (near) {
-      out.near = true;
-      out.meant = asked.map((a, i) => { let top = a, most = 0; for (const [x, n] of r.took[i]) if (n > most || (n === most && x < top)) { top = x; most = n; } return top; });
-    }
+    if (near) { out.near = true; out.meant = terms.map((t, i) => topOf(r.meant[i], t.label)); }
+    if (r.pg.offered) out.learn = terms.map((t, i) => topOf(r.learnt[i], t.label));
     return out;
   }
 
@@ -649,7 +863,7 @@ function makeCatalog({ thumbOf = () => '', deliveryZones = zonesAsWritten } = {}
     return { items: all.slice(from, from + n), total: all.length };
   }
 
-  return { upsert, remove, clear, standing, browse, search, shop, mine, categories, similar, status, newest, get: (id) => (byId.has(id) ? byId.get(id).item : null),
+  return { upsert, remove, clear, standing, browse, search, setSynonyms, shop, mine, categories, similar, status, newest, get: (id) => (byId.has(id) ? byId.get(id).item : null),
     get size() { return byId.size; }, get lastWork() { return lastWork; } };
 }
 
@@ -849,4 +1063,4 @@ function keepFilled(catalog, { listen, lookup, version, mayFill, counted } = {},
     recheck: (kind, id) => { catalog.standing.unset(kind, id); if (state.ready) check(false); } };
 }
 
-module.exports = { makeCatalog, keepFilled, words, interestWords, fold, hash01, withinOneEdit, encodeCursor, decodeCursor, snapshotOf, okId, key, OK_ID, PAGE_MOST };
+module.exports = { makeCatalog, keepFilled, words, interestWords, fold, hash01, withinOneEdit, SAME_WORDS, ALSO_FINDS, encodeCursor, decodeCursor, snapshotOf, okId, key, OK_ID, PAGE_MOST };

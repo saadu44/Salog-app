@@ -13,7 +13,7 @@
 const { readIndexSource, extractLine, extractBetween, INDEX_JS_PATH } = require('./extractSource');
 const { loadFreshModule } = require('./httpHarness');
 const { buildCatalogModule } = require('./catalogModule');
-const { makeCatalog, keepFilled } = require('../../catalog');
+const { makeCatalog, keepFilled, SAME_WORDS, ALSO_FINDS } = require('../../catalog');
 const { extractInterestSource, interestGlobals } = require('./interestModule');
 
 const WAIT_IN_SERVER = 'const MARKET_WAIT_MS = 8000;';
@@ -50,16 +50,17 @@ function buildMarketModule(db) {
   const real = buildCatalogModule(db);   // the real per-record look-ups, on the same database
   const metrics = [];
   const mod = loadFreshModule(extractMarketSource(), {
-    ...interestGlobals, db, FieldValue, makeCatalog, keepFilled,
+    ...interestGlobals, db, FieldValue, makeCatalog, keepFilled, SAME_WORDS, ALSO_FINDS,
     productThumb: (p) => (p && p.photo) || '',
     sellersNotSelling: real.sellersNotSelling, pagesNotSelling: real.pagesNotSelling,
     countMetric: (m) => metrics.push(m),
-    feedLimit: pass, auth: pass, adminReadLimit: pass, adminAuth: pass,
-  }, ['marketFeed', 'marketIndex', 'marketStandingChanged', 'CATALOG_MOST', 'CATALOG_FILLS_PER_DAY', 'applySignals', 'noteBoughtTogether']);
+    feedLimit: pass, auth: pass, adminReadLimit: pass, adminAuth: pass, adminLimit: pass, adminAudit: pass,
+  }, ['marketFeed', 'marketIndex', 'marketStandingChanged', 'CATALOG_MOST', 'CATALOG_FILLS_PER_DAY', 'applySignals', 'noteBoughtTogether', 'searchLinesOf']);
   return Object.assign(mod, {
     metrics,
     browse: mod.routeFor('/api/market/browse'),
     search: mod.routeFor('/api/market/search'),
+    searchWords: mod.routeFor('/api/admin/search-words', 'GET'), saveSearchWords: mod.routeFor('/api/admin/search-words', 'POST'),
     categories: mod.routeFor('/api/market/categories'),
     seller: mod.routeFor('/api/market/seller/:id'),
     listing: mod.routeFor('/api/market/listing/:id'),

@@ -196,6 +196,19 @@ listings read in when a screen needs them (D1).
   ...", and the person's interests learn the word meant, not the typo. A later page is the same kind of
   search (its cursor carries `z: 1`). Cost: a second pass over the index, only for a search that found
   nothing (about 15-20 ms for 5,000 listings of 60 words each, measured).
+- Search: words that mean the same. A word, or a phrase the dictionary has, is found by another of the same
+  meaning, in English and in Hausa: "tv" finds "Television", "takalmin maza" finds "Men's leather shoes",
+  "ac" finds "Hisense air conditioner" (`SAME_WORDS` in catalog.js), at 0.9 of a match as typed. Some words
+  find more particular things too, which do not find them back: "shoes" finds "Sneakers" (`ALSO_FINDS`).
+  A Hausa word with its linker (-n, -r) is the word itself; Hausa's hooked letters (ɓ ɗ ƙ ƴ) are read as
+  b d k y; a word of one or two letters is found as a whole word only ("ac" no longer finds
+  "Accessories"); a typo of a dictionary word finds what that word finds ("talabijn"). The admin adds
+  lines of their own on the admin page (Content -> Search words): `admin_private/search_words`, read
+  by the server on the first search and at most every 5 minutes, at once on saving. Words whose meaning
+  in a market is not clear are left out on purpose ("mai", "pants", "kofi", "bike").
+- `functions/test/mocked/server-loads.test.js`: loads index.js whole, as the server starts, with every
+  package stood in for. It caught two admin routes registered above the line that makes their request
+  limit - a mistake no other test could see, which would have stopped the server from starting.
 - Search order ('best'): the person's state (+4 delivered there by name, -15 never delivered there) and
   usual price in the category (up to +8) count, as in browse - not the words they like, which would
   outweigh the words typed. Carried in the cursor (`i`, prices and state only).
@@ -282,9 +295,9 @@ order; its limit is 4000 characters (the fullest is about 3,500).
 - The in-memory index costs reads when the server starts (one per listing) and memory (about 0.3 KB a listing).
 - Tightened rules are the one change here that can break released apps; that is why B4 is separate and tested
   against both rule sets, and why Phase C waits for `min_version_code`.
-- Search is a simple word index: whole words and beginnings of words, plurals, and since 27 November 2026 one
-  typing slip when nothing else is found - no synonyms ("tv" does not find "television"). It is behind an
-  endpoint so it can be replaced.
+- Search is a simple word index: whole words and beginnings of words, plurals, and since 27 November 2026
+  words of the same meaning from a list (built in, and the admin's) and one typing slip when nothing else is
+  found. It knows no meaning beyond its list. It is behind an endpoint so it can be replaced.
 
 ## 6. What the catalog costs in Firestore reads (documentation read 26 November 2026)
 

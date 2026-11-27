@@ -5,6 +5,9 @@
 //          digit in it) to mean the word one typing slip from it - never mixed in with what was typed
 //          right - and the answer says so (near, meant) for the phone to show "Showing results for
 //          ...". What a person's interests learn from such a search is the word meant, not the typo.
+//   SAME   "tv" did not find "Television", nor "takalmi" "Shoes": a search knew no word of the same
+//          meaning, in English or in Hausa. Now a built-in list, and the admin's own lines (admin page:
+//          Content -> Search words), each word finding the others.
 //   SHOPNAME  a Page's listings were found by its owner's own name - which buyers are not shown - and
 //          never by the Page's name, which they are.
 //   RENAME a renamed Page's listings kept its old name, which orders, their notifications and the
@@ -19,7 +22,7 @@
 // The REAL functions/catalog.js and the REAL search route of functions/index.js.
 const { describe, it } = require('node:test');
 const assert = require('node:assert/strict');
-const { makeCatalog, withinOneEdit, encodeCursor } = require('../../catalog');
+const { makeCatalog, withinOneEdit, encodeCursor, words, SAME_WORDS, ALSO_FINDS } = require('../../catalog');
 const { buildMarketModule } = require('../support/marketModule');
 const { makeMockFirestore } = require('../support/mockFirestore');
 const { makeReq, makeRes, loadFreshModule } = require('../support/httpHarness');
@@ -120,6 +123,92 @@ describe('NEAR: a word mistyped by one letter', () => {
     const c = catalogOf([tv({ id: 'paused', isActive: false }), tv({ id: 'banned', sellerId: 'bad' }), tv({ id: 'blocked', sellerId: 'blk' }), tv({ id: 'hid' }), tv({ id: 'home', category: 'Home' }), tv({ id: 'ok' })]);
     c.standing.set('sellers', 'bad', true);
     assert.deepStrictEqual(ids(c, 'samsong', { hidden: new Set(['hid']), blocked: new Set(['blk']), filter: { category: 'Electronics' } }), ['ok']);
+  });
+});
+
+describe('SAME: words that mean the same', () => {
+  it('SAME-0: the built-in lines are words as search reads them, and leave out on purpose those whose meaning in a market is not clear', () => {
+    for (const line of SAME_WORDS) { assert.ok(line.length >= 2, line.join()); for (const e of line) assert.strictEqual(words(e).join(' '), e, e); }
+    for (const [a, b] of ALSO_FINDS) for (const e of a.concat(b)) assert.strictEqual(words(e).join(' '), e, e);
+    const all = new Set(SAME_WORDS.flat().concat(ALSO_FINDS.flatMap(([a, b]) => a.concat(b))));
+    for (const unclear of ['mai', 'pants', 'kofi', 'bike', 'mobile']) assert.ok(!all.has(unclear), unclear);
+  });
+
+  it('SAME-1: "tv" finds "Smart Television", "television" finds "LG TV", Hausa finds both - what was typed comes first, all else equal', () => {
+    const c = catalogOf([listing({ id: 'a_tele', title: 'Samsung Smart Television 43 inch' }), listing({ id: 'b_tv', title: 'LG 32 inch TV' }), listing({ id: 'kettle' })]);
+    assert.deepStrictEqual(ids(c, 'tv'), ['b_tv', 'a_tele']);
+    assert.deepStrictEqual(ids(c, 'television'), ['a_tele', 'b_tv']);
+    assert.deepStrictEqual(ids(c, 'talabijin').sort(), ['a_tele', 'b_tv']);
+    assert.ok(!('near' in c.search({ q: 'talabijin', now: NOW })), 'a search, not a guess: the phone says nothing of it');
+  });
+
+  it('SAME-2: Hausa finds English and English finds Hausa - with the linker too: "takalmin maza" finds "Men\'s leather shoes" only', () => {
+    const c = catalogOf([listing({ id: 'men', title: "Men's leather shoes" }), listing({ id: 'women', title: "Women's leather shoes" }), listing({ id: 'hausa', title: 'Takalmi na fata' })]);
+    assert.deepStrictEqual(ids(c, 'takalmin maza'), ['men']);
+    // with its linker the word is the word itself, found as such - not taken for a slip (near)
+    const linked = c.search({ q: 'takalmin', now: NOW });
+    assert.deepStrictEqual([idsOf(linked).sort(), 'near' in linked], [['hausa', 'men', 'women'], false]);
+    assert.ok(!('near' in c.search({ q: 'takalmin maza', now: NOW })));
+    assert.deepStrictEqual(ids(c, 'takalmi').sort(), ['hausa', 'men', 'women']);
+    assert.deepStrictEqual(ids(c, 'shoes').sort(), ['hausa', 'men', 'women']);
+    assert.deepStrictEqual(ids(c, 'rigar mata'), [], 'no women\'s dress here');
+  });
+
+  it('SAME-3: a word finds more particular things too, which do not find it back - "shoes" finds sneakers, "sneakers" does not bring every shoe', () => {
+    const c = catalogOf([listing({ id: 'nike', title: 'Nike Air Force sneakers' }), listing({ id: 'oxford', title: 'Leather shoes' })]);
+    assert.deepStrictEqual(ids(c, 'shoes').sort(), ['nike', 'oxford']);
+    assert.deepStrictEqual(ids(c, 'sneakers'), ['nike']);
+    assert.deepStrictEqual(ids(c, 'trainers'), ['nike'], 'another word for sneakers does find them');
+  });
+
+  it('SAME-4: a phrase is one term - "air conditioner" finds "LG AC", "ac" finds "Hisense air conditioner" and "ACs" - and "ac" is not the start of "Accessories"', () => {
+    const c = catalogOf([listing({ id: 'lg', title: 'LG AC 1.5HP inverter' }), listing({ id: 'hisense', title: 'Hisense air conditioner' }), listing({ id: 'acs', title: 'Two split ACs' }),
+      listing({ id: 'acc', title: 'Phone accessories' })]);
+    assert.deepStrictEqual(ids(c, 'air conditioner').sort(), ['acs', 'hisense', 'lg']);
+    assert.deepStrictEqual(ids(c, 'ac').sort(), ['acs', 'hisense', 'lg']);
+    assert.deepStrictEqual(ids(c, 'acc'), ['acc'], 'three letters are the start of a word, as before');
+  });
+
+  it('SAME-5: Hausa\'s hooked letters are the plain ones - "ɗan kunne" and "dan kunne" find earrings, "ƙwai" and "kwai" find eggs', () => {
+    const c = catalogOf([listing({ id: 'ear', title: 'Gold earrings' }), listing({ id: 'egg', title: 'Crate of eggs' }), listing({ id: 'hausa', title: 'Ƙwai na gida' })]);
+    assert.deepStrictEqual(ids(c, 'ɗan kunne'), ['ear']);
+    assert.deepStrictEqual(ids(c, 'dan kunne'), ['ear']);
+    assert.deepStrictEqual(ids(c, 'ƙwai').sort(), ['egg', 'hausa']);
+    assert.deepStrictEqual(ids(c, 'kwai').sort(), ['egg', 'hausa']);
+  });
+
+  it('SAME-6: the admin\'s own lines count on top of the built-in ones - and only while they are there', () => {
+    const c = catalogOf([listing({ id: 'drink', title: 'Zobo drink, 1 litre' }), listing({ id: 'tv', title: 'LG TV' })]);
+    assert.deepStrictEqual(ids(c, 'sobo'), []);
+    c.setSynonyms(['sobo, zobo', 'alone', 42]);
+    assert.deepStrictEqual(ids(c, 'sobo'), ['drink']);
+    assert.deepStrictEqual(ids(c, 'television'), ['tv'], 'the built-in ones still count');
+    c.setSynonyms([]);
+    assert.deepStrictEqual(ids(c, 'sobo'), []);
+  });
+
+  it('SAME-7: a word one slip from one of the dictionary\'s finds what that one finds - "talabijn" is talabijin, which finds "LG TV"', () => {
+    const c = catalogOf([listing({ id: 'tv', title: 'LG 32 inch TV' })]);
+    const r = c.search({ q: 'talabijn', now: NOW });
+    assert.deepStrictEqual([idsOf(r), r.near, r.meant, r.learn], [['tv'], true, ['talabijin'], ['tv']]);
+  });
+
+  it('SAME-12: a word of the same meaning counts in the title only; a Hausa word that is an English word too works one way', () => {
+    const c = catalogOf([listing({ id: 'soap', title: 'Black soap', description: 'Gentle, fragrance-free' }), listing({ id: 'oud', title: 'Oud fragrance 50ml' }),
+      listing({ id: 'lamp', title: 'Wake-up light alarm clock' }), listing({ id: 'beans', title: 'Honey beans, 5kg' }),
+      listing({ id: 'cups', title: 'Wine glasses, set of 6' }), listing({ id: 'specs', title: 'Reading spectacles' })]);
+    assert.deepStrictEqual(ids(c, 'perfume'), ['oud'], 'not the soap whose description says "fragrance-free"');
+    assert.deepStrictEqual(ids(c, 'fragrance'), ['oud', 'soap'], 'a word as typed counts in the description, as it always did');
+    assert.deepStrictEqual(ids(c, 'beans'), ['beans'], 'not "Wake-up light"');
+    assert.deepStrictEqual(ids(c, 'wake').sort(), ['beans', 'lamp'], '"wake" (beans, in Hausa) finds the beans');
+    assert.deepStrictEqual(ids(c, 'spectacles'), ['specs'], 'not wine glasses');
+    assert.deepStrictEqual(ids(c, 'tabarau').sort(), ['cups', 'specs']);
+  });
+
+  it('SAME-8: a word in the plural has the singular\'s line - "fridges" finds "Hisense refrigerator"', () => {
+    const c = catalogOf([listing({ id: 'r', title: 'Hisense refrigerator 200L' })]);
+    const r = c.search({ q: 'fridges', now: NOW });
+    assert.deepStrictEqual([idsOf(r), 'near' in r], [['r'], false], 'found as asked - not taken for a slip');
   });
 });
 
@@ -281,6 +370,66 @@ describe('The search route', () => {
     assert.ok(p.productCats.phones > 0);
     const plain = await call(m.search, makeReq('me', { q: 'kettle' }));
     assert.deepStrictEqual([plain._body.items.length, 'near' in plain._body, 'meant' in plain._body], [1, false, false]);
+  });
+
+  it('SAME-9: what a search teaches is the words the listings it found have - "takalmi" teaches "shoes" - and that is not sent to the phone', async () => {
+    const db = world([{ title: 'Leather shoes', category: 'Fashion' }, { title: 'Canvas shoes', category: 'Fashion' }]);
+    const m = buildMarketModule(db);
+    const r = await call(m.search, makeReq('me', { q: 'takalmi' }));
+    assert.deepStrictEqual([r._body.items.length, 'near' in r._body, 'learn' in r._body], [2, false, false]);
+    await until(() => profile(db, 'me').productWords);
+    assert.deepStrictEqual(Object.keys(profile(db, 'me').productWords), ['shoes']);
+  });
+
+  it('SAME-10: the admin saves lines of their own - checked line by line, nothing saved from a wrong text - and searches use them at once', async () => {
+    const db = world([{ title: 'Zobo drink, 1 litre' }]);
+    const m = buildMarketModule(db);
+    const found = async (q) => (await call(m.search, makeReq('me', { q })))._body.items.length;
+    assert.strictEqual(await found('sobo'), 0);
+    for (const [text, why] of [['sobo', /at least two/], ['a, ' + 'b'.repeat(41), /longer than 40/], ['one two three four five, x', /at most 4 words/],
+      [Array.from({ length: 13 }, (_, i) => 'w' + i).join(', '), /at most 12/], [null, /Write the words/], ['ok, fine\n!!!, ???', /Line 2/],
+      [Array.from({ length: 301 }, (_, i) => 'a' + i + ', b' + i).join('\n'), /At most 300 lines/]]) {
+      const r = await call(m.saveSearchWords, makeReq('admin', { text }));
+      assert.strictEqual(r._status, 400, JSON.stringify(text).slice(0, 60));
+      assert.match(r._body.error, why);
+    }
+    assert.strictEqual(db._store.get('admin_private/search_words'), undefined, 'nothing saved from a wrong text');
+    const ok = await call(m.saveSearchWords, makeReq('admin', { text: '  Sobo ,  ZOBO \n\n zobo drink, hibiscus  ' }));
+    assert.deepStrictEqual(ok._body, { ok: true, lines: ['sobo, zobo', 'zobo drink, hibiscus'] });
+    assert.deepStrictEqual(db._store.get('admin_private/search_words').lines, ['sobo, zobo', 'zobo drink, hibiscus']);
+    assert.strictEqual(await found('sobo'), 1, 'at once, not in 5 minutes');
+    assert.strictEqual(await found('hibiscus'), 1, 'a phrase too');
+    const g = await call(m.searchWords, makeReq('admin', {}));
+    assert.deepStrictEqual([g._body.lines, g._body.most, g._body.perLine], [['sobo, zobo', 'zobo drink, hibiscus'], 300, 12]);
+    assert.ok(g._body.builtIn.same.includes('tv, television, telly, talabijin, talbijin, telebijin'));
+    assert.ok(g._body.builtIn.alsoFinds.some((l) => l.startsWith('shoe, shoes, takalmi, takalma -> sneakers')));
+    assert.ok([...db._store.entries()].some(([k, v]) => k.startsWith('admin_logs/') && v.method === 'SEARCH_WORDS' && v.note === 'lines: 0 -> 2'));
+  });
+
+  it('SAME-11: lines that were being read when the admin saved do not put the old ones back', async () => {
+    const db = world([{ title: 'Zobo drink, 1 litre' }], { 'admin_private/search_words': { lines: ['sobo, zobo'] } });
+    const m = buildMarketModule(db);
+    // the first read of the lines answers with what was there when it was made - but only once let go
+    let reading = false, release;
+    const held = new Promise((r) => { release = r; });
+    const realDoc = db.doc;
+    db.doc = (p) => {
+      const ref = realDoc.call(db, p);
+      if (p === 'admin_private/search_words' && !reading) {
+        reading = true;
+        const get = ref.get;
+        ref.get = async () => { const s = await get(); const d = s.data(); await held; return { id: s.id, exists: s.exists, data: () => d }; };
+      }
+      return ref;
+    };
+    const searching = call(m.search, makeReq('me', { q: 'kunu' }));
+    await until(() => reading);
+    assert.strictEqual((await call(m.saveSearchWords, makeReq('admin', { text: 'kunu, zobo' })))._status, 200);
+    release();
+    await searching;
+    const found = async (q) => (await call(m.search, makeReq('me', { q })))._body.items.length;
+    assert.strictEqual(await found('kunu'), 1, 'the saved line');
+    assert.strictEqual(await found('sobo'), 0, 'the old line did not come back');
   });
 
   it('TASTE-6: the route orders a search by the state the person\'s things go to, as their interest profile has it', async () => {

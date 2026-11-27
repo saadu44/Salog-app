@@ -832,7 +832,7 @@ async function viewPageTeam(p){
 // ---------- Content (posts + products clean-up) ----------
 let cfilter='posts';
 async function viewContent(){
-  const chips=el('div',{class:'chips'},...[['ticks','Tick requests'],['posts','Posts'],['products','Products'],['pages','Pages']].map(([k,l])=>el('button',{class:k===cfilter?'on':'',onclick:()=>{cfilter=k;viewContent();}},l)));
+  const chips=el('div',{class:'chips'},...[['ticks','Tick requests'],['posts','Posts'],['products','Products'],['pages','Pages'],['words','Search words']].map(([k,l])=>el('button',{class:k===cfilter?'on':'',onclick:()=>{cfilter=k;viewContent();}},l)));
   const list=el('div',null,el('div',{class:'empty'},'Loading…'));
   box().replaceChildren(chips,list);
   try{
@@ -892,6 +892,20 @@ async function viewContent(){
             el('button',{class:'ghost',onclick:()=>viewPageTeam(p)},'Team'),
             el('button',{class:'bad',onclick:async()=>{ if(!await ask({title:'Delete this page?',text:'The page and its followers list are removed for everyone. This cannot be undone.',word:'DELETE',ok:'Delete',danger:true}))return;
               act(()=>call('/api/admin/pages/'+encodeURIComponent(p.id)+'/delete',{note:'admin clean-up'}),'Page deleted',viewContent);}},'Delete page')))):[empty('No pages yet')]));
+    }else if(cfilter==='words'){
+      // Words with the same meaning for the marketplace's search (GET/POST /api/admin/search-words)
+      const j=await get('/api/admin/search-words');
+      const ta=el('textarea',{id:'searchWords',rows:10,spellcheck:false,placeholder:'sobo, zobo\nkunu, kunun zaki'}); ta.value=(j.lines||[]).join('\n');
+      const save=el('button',{class:'pri',onclick:()=>act(async()=>{ const r=await call('/api/admin/search-words',{text:ta.value}); ta.value=(r.lines||[]).join('\n'); },'Saved. Searches use these words now.')},'Save words');
+      const lines=(arr)=>arr.map(l=>el('div',{class:'k',style:'margin-top:4px;overflow-wrap:anywhere'},l));
+      list.replaceChildren(
+        el('div',{class:'card'},el('h2',null,'Words with the same meaning'),
+          el('div',{class:'k'},'A search for any word on a line also finds listings that use the other words on that line. With the line "sobo, zobo", a search for sobo finds "Zobo drink". Write one line for each meaning, with words or short phrases (up to 4 words) separated by commas. Your lines are added to the ones built into Salog.'),
+          el('label',{class:'f',htmlFor:'searchWords'},'Your lines',el('small',null,'At most '+j.most+' lines, and '+j.perLine+' words on a line.'+(j.updatedAt?' Last changed '+when(j.updatedAt)+'.':''))),
+          ta,el('div',{class:'row'},save)),
+        el('div',{class:'card'},el('details',null,el('summary',null,el('b',null,'Built into Salog ('+j.builtIn.same.length+' lines)')),
+          el('div',{class:'k',style:'margin-top:8px'},'Always on. On each line, every word finds the others.'),...lines(j.builtIn.same),
+          el('div',{class:'k',style:'margin-top:12px'},'These also find more particular things, which do not find them back. A search for shoes finds sneakers, but a search for sneakers does not show every shoe.'),...lines(j.builtIn.alsoFinds))));
     }else{
       await productsList(list,'','',[]);
       list.prepend(await pendingListingsCard());

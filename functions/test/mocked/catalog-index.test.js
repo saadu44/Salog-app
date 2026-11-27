@@ -38,8 +38,11 @@ describe('Catalog index: words and ids', () => {
     assert.deepStrictEqual(words('  '), []);
     assert.deepStrictEqual(words(null), []);
   });
-  it('WORDS-2: Hausa letters are letters', () => {
-    assert.deepStrictEqual(words('Ɗan Kwali da Ƙaramar riga'), ['ɗan', 'kwali', 'da', 'ƙaramar', 'riga']);
+  // (Since 27 November 2026 the hooked letters are read as the plain ones: many people type "dan
+  // kunne" for "ɗan kunne", "kwai" for "ƙwai" - one search either way.)
+  it('WORDS-2: Hausa letters are letters - the hooked ones read as the plain ones, as many people type them', () => {
+    assert.deepStrictEqual(words('Ɗan Kwali da Ƙaramar riga'), ['dan', 'kwali', 'da', 'karamar', 'riga']);
+    assert.deepStrictEqual(words('ɓera ƴaƴa ƘWAI'), ['bera', 'yaya', 'kwai']);
   });
   it('WORDS-3: the nudge that mixes the order depends only on the text it is given, and stays between 0 and 1', () => {
     assert.strictEqual(hash01('seed|p1'), hash01('seed|p1'));
