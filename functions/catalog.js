@@ -43,6 +43,18 @@ const fold = (s) => String(s == null ? '' : s).normalize('NFKD').replace(/\p{M}+
 const words = (s, most = 60) => (fold(s).match(/[\p{L}\p{N}]+/gu) || []).slice(0, most).map((w) => w.slice(0, 40));
 const clip = (v, n) => String(v == null ? '' : v).trim().slice(0, n);
 const num = (v, d = 0) => { const n = Number(v); return Number.isFinite(n) ? n : d; };
+// Whether two words are one typing slip apart: one letter changed, added or left out, or two letters
+// side by side swapped ("samsong"/"samsung", "iphnoe"/"iphone", "samsng"/"samsung"). Linear time.
+function withinOneEdit(a, b) {
+  if (a === b) return true;
+  const la = a.length, lb = b.length;
+  if (Math.abs(la - lb) > 1) return false;
+  let i = 0;
+  while (i < la && i < lb && a[i] === b[i]) i++;
+  if (la === lb) return a.slice(i + 1) === b.slice(i + 1)                                          // changed
+    || (i + 1 < la && a[i] === b[i + 1] && a[i + 1] === b[i] && a.slice(i + 2) === b.slice(i + 2)); // swapped
+  return la < lb ? a.slice(i) === b.slice(i + 1) : a.slice(i + 1) === b.slice(i);                  // added / left out
+}
 // the same key the rest of the server files a person's interests under (interestKey in index.js)
 const key = (k) => String(k || '').toLowerCase().replace(/^#/, '').replace(/[./\\*[\]~`]/g, '').trim().slice(0, 40);
 // A number that depends only on the text (FNV-1a, 32 bits).
@@ -76,6 +88,10 @@ function decodeCursor(text, kind, belongs) {
     // of the person's interests it was ranked by (see snapshotOf below)
     if ((kind === 'b' || kind === 's') && !Number.isFinite(o.t)) return false;
     if (kind === 'b' && (typeof o.seed !== 'string' || o.seed.length > 40 || !snapshotOk(o.i))) return false;
+    // a search's later pages: z is 1 when its first page found only what was one slip from the words (see search)
+    if (kind === 's' && o.z !== undefined && o.z !== 1) return false;
+    // ...and what of the person counted in its order: their usual prices and their state only
+    if (kind === 's' && o.i !== undefined && (!snapshotOk(o.i) || o.i.w !== undefined || o.i.co !== undefined || o.i.c.length || o.i.s.length)) return false;
     if (belongs !== undefined && o.f !== belongs) return false;
     return o;
   } catch (_) { return false; }
@@ -277,7 +293,12 @@ function makeCatalog({ thumbOf = () => '', deliveryZones = zonesAsWritten } = {}
     const item = summaryOf(id, p);
     // page: the Page whose standing this listing depends on - by the very test checkout applies to the
     // listing's document ("isPageShop && pageId", whatever their types), '' for a listing that is not a Page's.
-    byId.set(id, { item, page: p.isPageShop && p.pageId ? String(p.pageId) : '', cat: key(item.category), titleWords: words(item.title), moreWords: words(item.sellerName + ' ' + item.category + ' ' + clip(p.description, 400)) });
+    // A search finds a listing by the shop name buyers see on it: a Page's own name for a Page's
+    // listing (its owner's name only if it has none), the seller's for anyone else's. (Until 27
+    // November 2026 a Page's listings were found by its owner's own name - which buyers are not shown -
+    // and never by the Page's.)
+    const shopName = (item.isPageShop && clip(p.pageName, 100)) || item.sellerName;
+    byId.set(id, { item, page: p.isPageShop && p.pageId ? String(p.pageId) : '', cat: key(item.category), titleWords: words(item.title), moreWords: words(shopName + ' ' + item.category + ' ' + clip(p.description, 400)) });
     link(bySeller, item.sellerId, id); link(byPage, item.pageId, id);
     trust.delete(item.sellerId);
   }
@@ -456,11 +477,28 @@ function makeCatalog({ thumbOf = () => '', deliveryZones = zonesAsWritten } = {}
     return pg.page({ k: 'b', f, t: at, seed: sd, i: like }, shownItem);
   }
 
-  // SEARCH: every word asked for must be found - in the title, or in the seller's name, the
+  // SEARCH: every word asked for must be found - in the title, or in the shop's name (see upsert), the
   // category or the description - as a whole word or as the beginning of one ("sams" finds
   // "Samsung"). A word found in the title counts for more than one found elsewhere, a whole word
-  // for more than a beginning. No spelling correction.
-  function search({ q, now, filter = {}, sort = 'best', blocked, hidden, cursor = null, limit } = {}) {
+  // for more than a beginning.
+  // Only when that finds nothing at all is the search made a second time, taking a word of 5 letters
+  // or more (with no digit in it) that may be mistyped - one letter changed, added or left out, or two
+  // side by side swapped - to mean the word it is one slip from: "samsong" finds "Samsung", "iphnoe"
+  // "iPhone". Only then, so that guesses are never mixed in with what was typed right ("shirt" never
+  // brings "short"); and never for a word with a digit in it, which names a model or a size ("a15" is
+  // not "a14"). Such an answer says so: near: true, and `meant` - word for word, what each word asked
+  // for was taken to mean, the word most of the listings found had - for the phone to show it
+  // ("Showing results for samsung"). Every later page of it is that same kind of search: its cursor
+  // says so (z: 1). (27 November 2026. Until then one wrong letter found nothing.)
+  // In its own order ('best'), what the person is known by counts a little, as in browse: +4 for a
+  // listing delivered to their state by name, -15 for one not delivered there at all, up to +8 for one
+  // near the price they usually look at in its category (tasteOf). Not the words they like: those
+  // would outweigh the words they typed. Worked out for the first page, carried in the cursor (i).
+  // (27 November 2026. Until then a buyer in Kano searching "generator" was shown first, as anyone
+  // was, listings that are never delivered to Kano.)
+  const NEAR = 0.6;   // a word found one slip away counts this much of one found as typed
+  const mistypable = (w) => w.length >= 5 && !/\d/.test(w);
+  function search({ q, now, interests, filter = {}, sort = 'best', blocked, hidden, cursor = null, limit } = {}) {
     const asked = [...new Set(words(q, 8))];
     if (!asked.length) return { items: [], next: '', words: [] };
     const w = filterOf(filter), order = SORTS.includes(sort) ? sort : 'best';
@@ -468,7 +506,11 @@ function makeCatalog({ thumbOf = () => '', deliveryZones = zonesAsWritten } = {}
     const c = decodeCursor(cursor, 's', f);
     if (c === false) return { error: 'bad cursor' };
     if (!c && !Number.isFinite(now)) return { error: 'the time is needed' };
-    const at = c ? c.t : now, pg = pager(c, limit);
+    const at = c ? c.t : now;
+    // what counts of the person: their usual prices (p) and their state (st), in the search's own order only
+    const like = c ? c.i || null : snapshotOf({ prices: interests && interests.prices, state: interests && interests.state });
+    const known = order === 'best' && like && (like.p || like.st) ? { c: [], s: [], ...(like.p ? { p: like.p } : {}), ...(like.st ? { st: like.st } : {}) } : null;
+    const taste = known ? tasteOf(known) : () => 0;
     // A word asked for in the plural finds the singular too ("phones" finds "Phone case", "shoes"
     // finds "shoe"), a little below an exact match: singularOf("phones") = "phone", ("dresses") =
     // "dress", ("glasses") = "glass". (Until 26 November 2026 "phones" found no listing titled "phone".)
@@ -483,20 +525,45 @@ function makeCatalog({ thumbOf = () => '', deliveryZones = zonesAsWritten } = {}
       }
       return s;
     };
-    for (const e of byId.values()) {
-      if (!open(e, blocked) || !wanted(e, w) || (hidden && hidden.has(e.item.id))) continue;
-      let text = 0, all = true;
-      for (const w of asked) {
-        const s = Math.max(best(e.titleWords, w, 3, 2), best(e.moreWords, w, 1.5, 1));
-        if (!s) { all = false; break; }
-        text += s;
+    const slipOf = (list, w) => { for (const x of list) if (withinOneEdit(x, w)) return x; return ''; };
+    // near: the second kind of search. took[i]: for asked[i], how many of the listings found had each
+    // word (what was typed, or the word one slip from it) - for `meant`.
+    const pass = (near) => {
+      const pg = pager(c, limit), took = near ? asked.map(() => new Map()) : null;
+      for (const e of byId.values()) {
+        if (!open(e, blocked) || !wanted(e, w) || (hidden && hidden.has(e.item.id))) continue;
+        let text = 0, all = true;
+        const had = near ? [] : null;
+        for (const a of asked) {
+          let s = Math.max(best(e.titleWords, a, 3, 2), best(e.moreWords, a, 1.5, 1)), x = a;
+          if (!s && near && mistypable(a)) {
+            if ((x = slipOf(e.titleWords, a))) s = 3 * NEAR;
+            else if ((x = slipOf(e.moreWords, a))) s = 1.5 * NEAR;
+          }
+          if (!s) { all = false; break; }
+          text += s;
+          if (had) had.push(x);
+        }
+        if (!all) continue;
+        if (had) had.forEach((x, i) => took[i].set(x, (took[i].get(x) || 0) + 1));
+        const it = e.item;
+        pg.offer({ id: it.id, s: order === 'best' ? round(text * 10 + quality(it) + recency(it, at) * 0.5 + taste(e) + (it.stock > 0 ? 0 : SOLD_OUT)) : sortScore(it, order), item: it });
       }
-      if (!all) continue;
-      const it = e.item;
-      pg.offer({ id: it.id, s: order === 'best' ? round(text * 10 + quality(it) + recency(it, at) * 0.5 + (it.stock > 0 ? 0 : SOLD_OUT)) : sortScore(it, order), item: it });
+      return { pg, took };
+    };
+    // A later page is the kind of search its first page was; a first page is first made as typed.
+    let near = !!(c && c.z === 1), r = pass(near), passes = 1;
+    if (!c && !r.pg.offered && asked.some(mistypable)) {
+      const again = pass(true); passes++;
+      if (again.pg.offered) { near = true; r = again; }
     }
-    lastWork = { scanned: byId.size, mostHeld: pg.held };
-    return Object.assign(pg.page({ k: 's', f, t: at }, shownItem), { words: asked });
+    lastWork = { scanned: byId.size * passes, mostHeld: r.pg.held };
+    const out = Object.assign(r.pg.page(Object.assign({ k: 's', f, t: at }, near ? { z: 1 } : {}, known ? { i: known } : {}), shownItem), { words: asked });
+    if (near) {
+      out.near = true;
+      out.meant = asked.map((a, i) => { let top = a, most = 0; for (const [x, n] of r.took[i]) if (n > most || (n === most && x < top)) { top = x; most = n; } return top; });
+    }
+    return out;
   }
 
   // ONE SHOP, newest first: a person's own listings (sellerId - not those of a Page they own) or a
@@ -782,4 +849,4 @@ function keepFilled(catalog, { listen, lookup, version, mayFill, counted } = {},
     recheck: (kind, id) => { catalog.standing.unset(kind, id); if (state.ready) check(false); } };
 }
 
-module.exports = { makeCatalog, keepFilled, words, interestWords, fold, hash01, encodeCursor, decodeCursor, snapshotOf, okId, key, OK_ID, PAGE_MOST };
+module.exports = { makeCatalog, keepFilled, words, interestWords, fold, hash01, withinOneEdit, encodeCursor, decodeCursor, snapshotOf, okId, key, OK_ID, PAGE_MOST };

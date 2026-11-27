@@ -150,7 +150,12 @@ fun MarketplaceScreen(
         shop = when (selectedShopFilter) { "Personal Shops" -> "personal"; "Page Brands" -> "pages"; else -> "" },
         priceMin = priceMin, priceMax = priceMax, state = deliverState
     )
-    LaunchedEffect(marketQuery) { repository.loadMarket(marketQuery) }
+    // Which list is being asked for right now - until it returns (its pages, or a failure).
+    var loadingTag by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(marketQuery) {
+        loadingTag = marketQuery.tag
+        try { repository.loadMarket(marketQuery) } finally { if (loadingTag == marketQuery.tag) loadingTag = null }
+    }
     val marketView by repository.marketView.collectAsState()
     val itemInfo by repository.marketItemInfo.collectAsState()
     val savedIds by repository.savedListings.collectAsState()
@@ -162,6 +167,15 @@ fun MarketplaceScreen(
     val serverList = marketView?.takeIf { it.tag == marketQuery.tag }?.let { v ->
         if (marketQuery.isDefault && !v.complete && marketOrder != null) marketOrder else v
     } ?: marketOrder?.takeIf { marketQuery.isDefault }
+    // A search that found nothing as typed and was answered with close matches ("samsong" ->
+    // Samsung): the grid says what the words were taken to mean - for the words that list answers.
+    val closeMatchesNote = serverList?.takeIf { it.near && it.meant.isNotBlank() && marketQuery.q.isNotBlank() && !showSaved }
+        ?.let { "Showing results for \"${it.meant}\". Nothing matched \"${marketQuery.q}\" exactly." }.orEmpty()
+    // Still finding out: the words typed are not searched yet, or the server's first page for them is
+    // on its way. "No results" is not said then - what the phone holds may simply not have it (or
+    // have it spelled differently) while the server does. (27 November 2026: it was said for a moment
+    // before every search the phone could not answer by itself.)
+    val stillSearching = searchQuery.trim() != searchWords || (loadingTag == marketQuery.tag && serverList == null)
 
     val narrowedProducts = remember(allProducts, everyProduct, searchQuery, selectedCategory, selectedShopFilter, serverScores, userInterests, blockedPeople, marketOrder, serverList, showSaved, savedOrder, myUid, sortBy, priceMin, priceMax, deliverState, searchWords) {
         val mine = { p: Product -> myUid.isNotBlank() && p.sellerId == myUid }
@@ -184,12 +198,18 @@ fun MarketplaceScreen(
         val narrowed = searchQuery.isNotBlank() || selectedCategory != "All" || priceMin != null || priceMax != null || deliverState.isNotBlank() || sortBy != "best"
         val source0 = if (narrowed || marketOrder != null) everyProduct else allProducts
         val source = com.example.util.MarketOrder.allowed(source0, marketOrder?.takeIf { it.complete }, { it.id }, { it.createdAt }, mine)
+        // Every word typed, found somewhere in the listing - as the server's search asks: "samsung
+        // phone" finds "Samsung Galaxy phone". (Until 27 November 2026 the phone looked for the whole
+        // text as typed, in one piece, so it found nothing for most searches of two words.)
+        val typedWords = searchQuery.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
         val matching = source.filter { product ->
             if (product.sellerId in blockedPeople) return@filter false   // people I blocked do not show up
-            val matchesSearch = searchQuery.isBlank() ||
-                    product.title.contains(searchQuery, ignoreCase = true) ||
-                    (product.description?.contains(searchQuery, ignoreCase = true) ?: false) ||
-                    (product.sellerName?.contains(searchQuery, ignoreCase = true) ?: false)
+            // (the shop's name as buyers see it on the card: a Page's own name for a Page's listing)
+            val shopName = if (product.isPageShop) product.pageName?.takeIf { it.isNotBlank() } ?: product.sellerName else product.sellerName
+            val matchesSearch = typedWords.all { w ->
+                product.title.contains(w, ignoreCase = true) || product.description.contains(w, ignoreCase = true) ||
+                    shopName.contains(w, ignoreCase = true) || product.category.contains(w, ignoreCase = true)
+            }
 
             val matchesCategory = selectedCategory == "All" ||
                     product.category.equals(selectedCategory, ignoreCase = true)
@@ -263,7 +283,7 @@ fun MarketplaceScreen(
                 // with the server's list, every listing it names is already read in; the next pages come by themselves
                 canLoadMore = canLoadMoreProducts && serverList == null && !showSaved,
                 onLoadMore = { coroutineScope.launch { repository.loadMoreProducts() } },
-                moreOnTheWay = serverList?.complete == false && !showSaved,
+                moreOnTheWay = (serverList?.complete == false || stillSearching) && !showSaved,
                 sortBy = sortBy,
                 onSortChange = { sortBy = it },
                 priceMin = priceMin,
@@ -273,6 +293,7 @@ fun MarketplaceScreen(
                 showSaved = showSaved,
                 onShowSavedChange = { showSaved = it },
                 itemInfo = itemInfo,
+                closeMatchesNote = closeMatchesNote,
                 savedIds = savedIds,
                 onToggleSaved = { p ->
                     coroutineScope.launch {
@@ -354,6 +375,7 @@ private fun MarketplaceGridTab(
     showSaved: Boolean = false,
     onShowSavedChange: (Boolean) -> Unit = {},
     itemInfo: Map<String, SalogRepository.MarketItemInfo> = emptyMap(),
+    closeMatchesNote: String = "",
     savedIds: Set<String> = emptySet(),
     onToggleSaved: (Product) -> Unit = {},
     onNotInterested: (Product) -> Unit = {}
@@ -441,6 +463,16 @@ private fun MarketplaceGridTab(
                 )
 
                 Spacer(modifier = Modifier.height(4.dp))
+
+                // ── Close matches: what the words were taken to mean ──
+                if (closeMatchesNote.isNotBlank() && filteredProducts.isNotEmpty()) {
+                    Text(
+                        text = closeMatchesNote,
+                        fontSize = 12.sp,
+                        color = Slate600,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                    )
+                }
             }
         }
 

@@ -22,7 +22,14 @@ data class MarketOrder(
     /** Which request it answers (a search, a sort, filters - see MarketQuery.tag); "" = the marketplace's own list. */
     val tag: String = "",
     /** false while more pages of it are still on their way. */
-    val complete: Boolean = true
+    val complete: Boolean = true,
+    /**
+     * A search that found nothing as typed and answers with listings one typing slip away (the
+     * server's near: true); [meant] is what it took the words to mean ("samsung galaxy"), for the
+     * grid to say so.
+     */
+    val near: Boolean = false,
+    val meant: String = ""
 ) {
     companion object {
         /** A listing made this long before the list was fetched may simply have been made while it was on its way. */

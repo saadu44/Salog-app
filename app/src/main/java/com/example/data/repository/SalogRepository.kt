@@ -835,6 +835,9 @@ try {
         val info = HashMap<String, MarketItemInfo>()
         var cursor = ""
         val words = query.q.trim().isNotEmpty()
+        // a search answered with close matches (see MarketOrder.near): said by its first page
+        var near = false
+        var meant = ""
         try {
             for (page in 0 until (if (query.isDefault) MARKET_PAGES_MOST else MARKET_QUERY_PAGES_MOST)) {
                 val body = JSONObject().put("limit", 30)
@@ -852,6 +855,11 @@ try {
                     if (query.isDefault) _marketOrder.value = null
                     return
                 }
+                if (page == 0 && words && j.optBoolean("near", false)) {
+                    near = true
+                    val m = j.optJSONArray("meant")
+                    if (m != null) meant = (0 until m.length()).map { m.optString(it).trim() }.filter { it.isNotEmpty() }.distinct().joinToString(" ").take(120)
+                }
                 val arr = j.optJSONArray("items")
                 val pageIds = ArrayList<String>()
                 if (arr != null) for (i in 0 until arr.length()) {
@@ -867,7 +875,7 @@ try {
                 if (missing.isNotEmpty()) firestoreSyncHelper.fetchProductsIntoRoom(missing)
                 if (!stillWanted()) return
                 _marketItemInfo.value = _marketItemInfo.value + info
-                if (forGrid) _marketView.value = com.example.util.MarketOrder(ids.toList(), fetchedAt, tag, complete = cursor.isEmpty())
+                if (forGrid) _marketView.value = com.example.util.MarketOrder(ids.toList(), fetchedAt, tag, complete = cursor.isEmpty(), near = near, meant = meant)
                 if (cursor.isEmpty()) break
             }
             if (forGrid && stillWanted()) _marketView.value = _marketView.value?.copy(complete = true)
@@ -1980,6 +1988,21 @@ try {
         _productFeedLimit.value = 20
         _canLoadMoreProducts.value = true
     }
+
+    /**
+     * After the person changed their name or picture: has the server write them onto their listings
+     * (POST /api/products/restamp-seller) - orders, their notifications and the marketplace's search
+     * take the seller's name from the listing. In the background; if it fails the listings keep the
+     * old name until the next change, or until a listing is saved.
+     */
+    fun restampMyListingsLater() {
+        ioScope.launch {
+            try { callRenderBackend("/api/products/restamp-seller", method = "POST", bodyJson = JSONObject()) } catch (e: CancellationException) { throw e } catch (_: Throwable) {}
+        }
+    }
+
+    /** The listing as Firestore has it now (see FirestoreSyncHelper.refreshProduct): true there, false gone, null unknown. */
+    suspend fun refreshProduct(id: String): Boolean? = try { firestoreSyncHelper.refreshProduct(id) } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
 
     fun getProductById(id: String): Flow<Product?> =
         combine(productDao.getProductById(id).safeFlow(), com.example.data.groups.BlockList.ids) { product, blocked ->

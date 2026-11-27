@@ -837,6 +837,26 @@ try {
     }
 
     /**
+     * Reads ONE listing as Firestore has it now into the phone's store - a product page opened from
+     * a notification, a link or a saved list, whose listing the phone does not hold (it keeps the
+     * newest few hundred live), or holds an old copy of (a price changed since). true = it is there
+     * now; false = Firestore no longer has it (and neither does the store, from now); null = could
+     * not be read (offline): the store is left as it was.
+     */
+    suspend fun refreshProduct(id: String): Boolean? = withContext(Dispatchers.IO) {
+        val fs = firestore ?: return@withContext null
+        val pDao = productDao ?: return@withContext null
+        try {
+            val doc = fs.collection(COLLECTION_PRODUCTS).document(id).get().await()
+            val p = if (doc.exists()) doc.toProduct() else null
+            if (p != null) { pDao.insertProducts(listOf(p)); true } else { pDao.deleteProduct(id); false }
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not read listing $id: ${e.message}")
+            null
+        }
+    }
+
+    /**
      * Reads EVERY listing of one shop - a person's own ([sellerId], not those of a Page they own) or
      * a Page's ([pageId]) - into the phone's store, and takes out of the store that shop's listings
      * Firestore no longer has. So a shop's page, and the seller's own list of their listings, are

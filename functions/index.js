@@ -3890,17 +3890,23 @@ app.post('/api/market/search', feedLimit, auth, async (req, res) => {
     if (!(await marketReady(res))) return;
     const b = req.body || {}, cursor = marketCursor(b.cursor);
     const [blocked, prof] = await Promise.all([myBlockList(req.uid), loadProfile(req.uid)]);
-    const r = marketIndex.search({ q: clip(b.q, 120), now: nowMs(), filter: marketFilter(b), sort: clip(b.sort, 20), blocked, hidden: hiddenOf(prof), cursor, limit: b.limit });
+    // what of the person counts in a search's own order (their usual prices, their state): the first
+    // page only - later pages carry it in their cursor (catalog.js search)
+    const interests = cursor ? undefined : { prices: prof.productPrices, state: prof.state };
+    const r = marketIndex.search({ q: clip(b.q, 120), now: nowMs(), interests, filter: marketFilter(b), sort: clip(b.sort, 20), blocked, hidden: hiddenOf(prof), cursor, limit: b.limit });
     if (!r.error) r.items = await withoutBlocked(req.uid, r.items);
     countMetric({ marketSearch: 1 });
     // What a person searches for is what they are after: the words, and the categories of what it
-    // found, count with their interests - once per search (its first page), in the background.
+    // found, count with their interests - once per search (its first page), in the background. A word
+    // that was mistyped counts as the word it was taken to mean (r.meant), never as typed.
     if (!r.error && !cursor && r.words && r.words.length) {
       const cats = [...new Set(r.items.slice(0, 10).map((it) => it.category).filter(Boolean))].slice(0, 3);
-      const events = (cats.length ? cats : ['']).map((category, i) => ({ type: 'SEARCH_HIT', targetType: 'PRODUCT', category, words: i === 0 ? r.words.filter((w) => w.length >= 3 && !/^\d+$/.test(w)) : [] }));
+      const said = [...new Set(r.near ? r.meant : r.words)].filter((w) => w.length >= 3 && !/^\d+$/.test(w));
+      const events = (cats.length ? cats : ['']).map((category, i) => ({ type: 'SEARCH_HIT', targetType: 'PRODUCT', category, words: i === 0 ? said : [] }));
       applySignals(req.uid, events).catch((e) => console.warn('search signal', e.message));
     }
-    marketPage(res, r, r.error ? undefined : { words: r.words });
+    // near/meant: nothing matched the words as typed; these are listings one typing slip away (see catalog.js)
+    marketPage(res, r, r.error ? undefined : Object.assign({ words: r.words }, r.near ? { near: true, meant: r.meant } : {}));
   } catch (e) { console.error('market search', e.message); fail(res, 500, 'failed'); }
 });
 app.get('/api/market/categories', feedLimit, auth, async (req, res) => {
@@ -4137,6 +4143,27 @@ app.post('/api/products/save', strictLimit, blockDuringMaintenance, auth, async 
     if (made === 'limit') return fail(res, 429, `You can add at most ${LISTINGS_PER_DAY} new listings a day.`);
     res.json({ ok: true, id, createdAt: t, reviewState: doc.reviewState });
   } catch (e) { console.error('products save', e.message); fail(res, 500, 'failed'); }
+});
+
+// A person's own name and picture, onto their listings, after they changed them (the app asks right
+// after saving their profile, which it writes to Firestore itself). A listing carries the name and
+// picture it was saved with (sellerName, sellerAvatar), and orders, their notifications and the
+// marketplace's search take the seller's name from the listing - so until 27 November 2026 a seller
+// who changed their name kept the old one on all of those. The name is what saving a listing would
+// write (listingWriter). One write per listing whose name or picture is not the person's now.
+app.post('/api/products/restamp-seller', strictLimit, auth, async (req, res) => {
+  try {
+    const who = await listingWriter(req.uid, '');
+    if (who.status) return res.json({ ok: true, changed: 0 });   // may not sell: nobody is shown their listings anyway
+    const docs = await allDocs(db.collection('products').where('sellerId', '==', req.uid), 5000);
+    const stale = docs.filter((d) => { const p = d.data(); return p.sellerName !== who.sellerName || String(p.sellerAvatar || '') !== who.sellerAvatar; });
+    for (let i = 0; i < stale.length; i += 400) {
+      const batch = db.batch();
+      stale.slice(i, i + 400).forEach((d) => batch.update(d.ref, { sellerName: who.sellerName, sellerAvatar: who.sellerAvatar }));
+      await batch.commit();
+    }
+    res.json({ ok: true, changed: stale.length });
+  } catch (e) { console.error('restamp seller', e.message); fail(res, 500, 'failed'); }
 });
 
 // Delete one listing - by the person who may change it (as for saving), never while buyers have paid
@@ -8914,6 +8941,19 @@ app.post('/api/pages/:id/team', pageLimit, auth, async (req, res) => {
   } catch (e) { console.error('page team change', e.message); fail(res, 500, 'failed'); }
 });
 
+// A Page's new name, onto every listing of it. A listing carries the name of the Page it was saved
+// under (pageName), and orders, their notifications and the marketplace's search take the name from
+// the listing - so until 27 November 2026 a renamed Page's listings kept its old name everywhere but
+// on the phone's own cards (which look the name up). One write per listing; a rename is rare.
+async function renamePageListings(pageId, name) {
+  const docs = await allDocs(db.collection('products').where('pageId', '==', pageId), 5000);
+  for (let i = 0; i < docs.length; i += 400) {
+    const batch = db.batch();
+    docs.slice(i, i + 400).forEach((d) => batch.update(d.ref, { pageName: name }));
+    await batch.commit();
+  }
+  return docs.length;
+}
 // Owner or admin: change the page. Every change is recorded. A verified page that changes its name loses the tick until Salog checks it again.
 app.post('/api/pages/:id/update', pageLimit, auth, async (req, res) => {
   try {
@@ -8956,6 +8996,8 @@ app.post('/api/pages/:id/update', pageLimit, auth, async (req, res) => {
         restoreOnApprove: true, paidUntil: v && v.status === 'ACTIVE' ? (v.expiresAt || 0) : 0 }, { merge: true });
     }
     await p.ref.update(upd);
+    // (a listing that keeps the old name for now is put right by the next rename, or by saving it)
+    if (upd.name) await renamePageListings(req.params.id, clip(upd.name, 100)).catch((e) => console.warn('page rename: its listings keep the old name', req.params.id, e.message));
     await pageAudit(req.params.id, req.uid, 'UPDATE', changed.join(', ') + (lostTick ? ' (tick removed until Salog checks the new name)' : ''));
     res.json({ ok: true, lostTick });
   } catch (e) { console.error('page update', e.message); fail(res, 500, 'The change could not be saved. Try again.'); }

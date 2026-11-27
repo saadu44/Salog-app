@@ -56,4 +56,14 @@ class MarketOrderTest {
     fun `an empty list from the server means nothing older than it is shown`() {
         assertEquals(emptyList<String>(), arrange(phone, MarketOrder(emptyList(), t)))
     }
+
+    @Test
+    fun `a search answered with close matches stays one when its last page arrives, and a plain list is not one`() {
+        val first = MarketOrder(listOf("a"), t, "samsong", complete = false, near = true, meant = "samsung")
+        val whole = first.copy(ids = listOf("a", "b"), complete = true)   // as loadMarket finishes a list
+        assertEquals(listOf(true, true), listOf(whole.near, whole.complete))
+        assertEquals("samsung", whole.meant)
+        val plain = MarketOrder(listOf("a"), t)
+        assertEquals(listOf(false, true), listOf(plain.near, plain.meant.isEmpty()))
+    }
 }
