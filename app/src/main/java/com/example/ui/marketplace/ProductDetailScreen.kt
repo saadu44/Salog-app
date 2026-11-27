@@ -74,9 +74,15 @@ fun ProductDetailScreen(
     var showOptionsMenu by remember { mutableStateOf(false) }
     var actionNotification by remember { mutableStateOf<String?>(null) }
 
+    // The listing as it is NOW, read once on opening: the phone keeps only the newest few hundred
+    // live, so one opened from a notification, a link or the Saved list may not be held at all (it
+    // used to say "no longer available" after 8 seconds though it was there), or held with an old
+    // price. false = it really is gone. (One read per product opened.)
+    var gone by remember(productId) { mutableStateOf(false) }
+    LaunchedEffect(productId) { if (repository.refreshProduct(productId) == false) gone = true }
     var waitedForProduct by remember { mutableStateOf(false) }
     LaunchedEffect(productId) { kotlinx.coroutines.delay(8_000L); waitedForProduct = true }
-    if (product == null && waitedForProduct) {
+    if (product == null && (waitedForProduct || gone)) {
         Column(
             modifier = Modifier.fillMaxSize().background(SalogBackground).padding(32.dp),
             horizontalAlignment = Alignment.CenterHorizontally,

@@ -25,6 +25,8 @@ function extractListingsSource() {
     extractLine(s, 'let listingBackInStock = ', INDEX_JS_PATH),
     extractBetween(s, '// LISTING WRITES: a listing is created or changed through the server', '\n// ---------------------------------------------------------------\n// CUSTOMER SUPPORT', INDEX_JS_PATH),
     extractBetween(s, '// Listings waiting for the admin (a new seller', '\n// How the marketplace index is doing', INDEX_JS_PATH),
+    // reads a whole query a page at a time (a seller's listings, for /api/products/restamp-seller)
+    extractBetween(s, 'async function allDocs(q, max = 1000) {', '\n\n// POST /api/orders/:id/ship', INDEX_JS_PATH),
   ].concat(extractInterestSource(),   // the REAL applySignals: saving a listing and "not for me" teach the profile
     // (the one line of glue: what the marketplace index would know of a listing - here, the test's `facts`)
     ['productFacts = (id) => (TEST_FACTS[id] || null);']);
@@ -42,6 +44,7 @@ function buildListingsModule(db, { storage = STORAGE, facts = {} } = {}) {
     fetch: async (url, o) => { removed.push(url); return { ok: true, status: 204 }; },
   }, ['listingFromBody', 'LISTINGS_PER_DAY', 'LISTINGS_REVIEWED_FIRST', 'MARKET_CATEGORIES', 'applySignals', 'noteBoughtTogether', 'boughtTogetherWith']);
   return Object.assign(mod, { told, removed, save: mod.routeFor('/api/products/save'), del: mod.routeFor('/api/products/:id/delete'),
+    restamp: mod.routeFor('/api/products/restamp-seller'),
     notForMe: mod.routeFor('/api/market/not-interested'),
     wish: mod.routeFor('/api/wishlist', 'POST'), wishes: mod.routeFor('/api/wishlist', 'GET'),
     pending: mod.routeFor('/api/admin/products/pending'), review: mod.routeFor('/api/admin/products/:id/review') });

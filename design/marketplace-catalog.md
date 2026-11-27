@@ -185,6 +185,46 @@ listings read in when a screen needs them (D1).
 - One listing's standing (`GET /api/market/listing/:id`): the product page says "not available" when it is hidden.
 - Rules: the client may no longer create, update or delete a listing; the unused helpers are removed.
 
+### Third review, 27 November 2026 - what was found and fixed (tests: market-audit-3)
+
+- Search: one wrong letter ("samsong", "iphnoe") found nothing. Now, when nothing is found as typed, the
+  search is made a second time taking each word of 5 letters or more, with no digit in it, to mean the
+  word one typing slip from it (one letter changed, added or left out, or two side by side swapped), at
+  0.6 of a match as typed. Only then: what was typed right is never mixed with guesses ("shirt" never
+  brings "short"), and a word with a digit names a model or a size ("a15" is not "a14"). The answer
+  says `near: true` and `meant` (what each word was taken to mean); the app shows "Showing results for
+  ...", and the person's interests learn the word meant, not the typo. A later page is the same kind of
+  search (its cursor carries `z: 1`). Cost: a second pass over the index, only for a search that found
+  nothing (about 15-20 ms for 5,000 listings of 60 words each, measured).
+- Search: words that mean the same. A word, or a phrase the dictionary has, is found by another of the same
+  meaning, in English and in Hausa: "tv" finds "Television", "takalmin maza" finds "Men's leather shoes",
+  "ac" finds "Hisense air conditioner" (`SAME_WORDS` in catalog.js), at 0.9 of a match as typed. Some words
+  find more particular things too, which do not find them back: "shoes" finds "Sneakers" (`ALSO_FINDS`).
+  A Hausa word with its linker (-n, -r) is the word itself; Hausa's hooked letters (ɓ ɗ ƙ ƴ) are read as
+  b d k y; a word of one or two letters is found as a whole word only ("ac" no longer finds
+  "Accessories"); a typo of a dictionary word finds what that word finds ("talabijn"). The admin adds
+  lines of their own on the admin page (Content -> Search words): `admin_private/search_words`, read
+  by the server on the first search and at most every 5 minutes, at once on saving. Words whose meaning
+  in a market is not clear are left out on purpose ("mai", "pants", "kofi", "bike").
+- `functions/test/mocked/server-loads.test.js`: loads index.js whole, as the server starts, with every
+  package stood in for. It caught two admin routes registered above the line that makes their request
+  limit - a mistake no other test could see, which would have stopped the server from starting.
+- Search order ('best'): the person's state (+4 delivered there by name, -15 never delivered there) and
+  usual price in the category (up to +8) count, as in browse - not the words they like, which would
+  outweigh the words typed. Carried in the cursor (`i`, prices and state only).
+- Search by shop: a Page's listings were found by its owner's own name (which buyers are not shown) and
+  never by the Page's name; now by the name buyers see on the listing - the Page's, or the seller's.
+- A renamed Page's listings kept its old name (`pageName`), which orders, their notifications and the
+  search take from the listing. Renaming a Page now writes the new name onto its listings; a seller who
+  changes their own name or picture has the app ask `POST /api/products/restamp-seller` afterwards, which
+  writes them onto that seller's listings (the profile itself is written by the phone).
+- App: a product page showed only the phone's own copy of a listing - none for one opened from a
+  notification, a link or the Saved list (it said "no longer available" after 8 seconds), and an old
+  price for one held from before. It now reads the listing once as Firestore has it on opening.
+- App: the phone's own search (offline, or while the server's answer is on its way) looked for the
+  whole text in one piece, so most searches of two words found nothing; now every word, anywhere in the
+  listing, as the server does. "No results" is no longer said while the server's answer is on its way.
+
 ### Second review, 27 November 2026 - what was found and fixed (tests: market-audit-2)
 
 - One price agreed in chat (for ONE item) was given to two lines of one cart - two sizes of a listing,
@@ -255,7 +295,9 @@ order; its limit is 4000 characters (the fullest is about 3,500).
 - The in-memory index costs reads when the server starts (one per listing) and memory (about 0.3 KB a listing).
 - Tightened rules are the one change here that can break released apps; that is why B4 is separate and tested
   against both rule sets, and why Phase C waits for `min_version_code`.
-- Search quality of a simple word index is basic (no spelling correction). It is behind an endpoint so it can be replaced.
+- Search is a simple word index: whole words and beginnings of words, plurals, and since 27 November 2026
+  words of the same meaning from a list (built in, and the admin's) and one typing slip when nothing else is
+  found. It knows no meaning beyond its list. It is behind an endpoint so it can be replaced.
 
 ## 6. What the catalog costs in Firestore reads (documentation read 26 November 2026)
 

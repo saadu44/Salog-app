@@ -20,7 +20,7 @@ const rateLimit = require('express-rate-limit');
 const { r2Config, r2PrivateConfig, presign } = require('./r2');
 const legal = require('./legal');
 const gigl = require('./gigl');
-const { makeCatalog, keepFilled, interestWords } = require('./catalog');
+const { makeCatalog, keepFilled, interestWords, SAME_WORDS, ALSO_FINDS } = require('./catalog');
 
 if (!process.env.PAYSTACK_SECRET_KEY) {
   console.error('FATAL: PAYSTACK_SECRET_KEY is not set');
@@ -3884,23 +3884,78 @@ app.post('/api/market/browse', feedLimit, auth, async (req, res) => {
     marketPage(res, r);
   } catch (e) { console.error('market browse', e.message); fail(res, 500, 'failed'); }
 });
+// SEARCH WORDS: the admin's own lines of words that mean the same - on top of the ones built into
+// catalog.js (SAME_WORDS, ALSO_FINDS) - so that a word people use can be added without a new
+// version of the server. admin_private/search_words { lines: ['kunu, drink', ...] }: no phone reads
+// it (firestore.rules lets no client near admin_private). Read on the first search, again at most
+// every 5 minutes, and at once when the admin saves. (27 November 2026)
+const SEARCH_LINES_MOST = 300, SEARCH_LINE_WORDS_MOST = 12;
+const searchWordsRef = () => db.doc('admin_private/search_words');
+const searchWordsCache = { at: 0, busy: null, savedAt: 0 };
+function searchWordsFresh() {
+  if (nowMs() - searchWordsCache.at < 5 * 60 * 1000) return Promise.resolve();
+  if (!searchWordsCache.busy) {
+    const started = nowMs();
+    searchWordsCache.busy = searchWordsRef().get()
+      .then((s) => {
+        if (searchWordsCache.savedAt >= started) return;   // the admin saved while this was being read: theirs are in already
+        const d = s.exists ? s.data() || {} : {};
+        marketIndex.setSynonyms(Array.isArray(d.lines) ? d.lines.filter((l) => typeof l === 'string') : []);
+        searchWordsCache.at = nowMs();
+      })
+      // could not be read: the built-in words still work; asked again in a minute, not on every search
+      .catch((e) => { console.warn('search words', e.message); searchWordsCache.at = nowMs() - 4 * 60 * 1000; })
+      .finally(() => { searchWordsCache.busy = null; });
+  }
+  return searchWordsCache.busy;
+}
+// The admin's text -> { lines } (each line tidied: lower case, its words and phrases separated by
+// ", ") or { error } saying which line is wrong and why.
+function searchLinesOf(text) {
+  if (typeof text !== 'string') return { error: 'Write the words, one line for each meaning.' };
+  if (text.length > 40000) return { error: 'That is too long.' };
+  const raw = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  if (raw.length > SEARCH_LINES_MOST) return { error: `At most ${SEARCH_LINES_MOST} lines.` };
+  const lines = [];
+  for (let i = 0; i < raw.length; i++) {
+    const parts = [...new Set(raw[i].split(',').map((p) => p.trim().replace(/\s+/g, ' ').toLowerCase()).filter(Boolean))];
+    if (parts.length < 2) return { error: `Line ${i + 1}: write at least two words that mean the same, with a comma between them.` };
+    if (parts.length > SEARCH_LINE_WORDS_MOST) return { error: `Line ${i + 1}: at most ${SEARCH_LINE_WORDS_MOST} words on one line.` };
+    for (const p of parts) {
+      if (p.length > 40) return { error: `Line ${i + 1}: "${clip(p, 40)}..." is longer than 40 letters.` };
+      if (p.split(' ').length > 4) return { error: `Line ${i + 1}: "${p}" - at most 4 words in one phrase.` };
+      if (!/[\p{L}\p{N}]/u.test(p)) return { error: `Line ${i + 1}: "${p}" has no letters in it.` };
+    }
+    lines.push(parts.join(', '));
+  }
+  return { lines };
+}
+// (The admin's routes for them - GET / POST /api/admin/search-words - are with the admin's other
+// marketplace routes, further down: the admin's request limits are made there.)
 //   body: { q, cursor?, the same filters and sort as browse, limit? }
 app.post('/api/market/search', feedLimit, auth, async (req, res) => {
   try {
     if (!(await marketReady(res))) return;
     const b = req.body || {}, cursor = marketCursor(b.cursor);
-    const [blocked, prof] = await Promise.all([myBlockList(req.uid), loadProfile(req.uid)]);
-    const r = marketIndex.search({ q: clip(b.q, 120), now: nowMs(), filter: marketFilter(b), sort: clip(b.sort, 20), blocked, hidden: hiddenOf(prof), cursor, limit: b.limit });
+    const [blocked, prof] = await Promise.all([myBlockList(req.uid), loadProfile(req.uid), searchWordsFresh()]);
+    // what of the person counts in a search's own order (their usual prices, their state): the first
+    // page only - later pages carry it in their cursor (catalog.js search)
+    const interests = cursor ? undefined : { prices: prof.productPrices, state: prof.state };
+    const r = marketIndex.search({ q: clip(b.q, 120), now: nowMs(), interests, filter: marketFilter(b), sort: clip(b.sort, 20), blocked, hidden: hiddenOf(prof), cursor, limit: b.limit });
     if (!r.error) r.items = await withoutBlocked(req.uid, r.items);
     countMetric({ marketSearch: 1 });
     // What a person searches for is what they are after: the words, and the categories of what it
-    // found, count with their interests - once per search (its first page), in the background.
+    // found, count with their interests - once per search (its first page), in the background. The
+    // words as the listings found have them (r.learn): a word that was mistyped counts as the word it
+    // was taken to mean, never as typed, and "takalmi" as the "shoes" it found.
     if (!r.error && !cursor && r.words && r.words.length) {
       const cats = [...new Set(r.items.slice(0, 10).map((it) => it.category).filter(Boolean))].slice(0, 3);
-      const events = (cats.length ? cats : ['']).map((category, i) => ({ type: 'SEARCH_HIT', targetType: 'PRODUCT', category, words: i === 0 ? r.words.filter((w) => w.length >= 3 && !/^\d+$/.test(w)) : [] }));
+      const said = [...new Set((r.learn || r.words).flatMap((t) => String(t).split(' ')))].filter((w) => w.length >= 3 && !/^\d+$/.test(w));
+      const events = (cats.length ? cats : ['']).map((category, i) => ({ type: 'SEARCH_HIT', targetType: 'PRODUCT', category, words: i === 0 ? said : [] }));
       applySignals(req.uid, events).catch((e) => console.warn('search signal', e.message));
     }
-    marketPage(res, r, r.error ? undefined : { words: r.words });
+    // near/meant: nothing matched the words as typed; these are listings one typing slip away (see catalog.js)
+    marketPage(res, r, r.error ? undefined : Object.assign({ words: r.words }, r.near ? { near: true, meant: r.meant } : {}));
   } catch (e) { console.error('market search', e.message); fail(res, 500, 'failed'); }
 });
 app.get('/api/market/categories', feedLimit, auth, async (req, res) => {
@@ -4137,6 +4192,27 @@ app.post('/api/products/save', strictLimit, blockDuringMaintenance, auth, async 
     if (made === 'limit') return fail(res, 429, `You can add at most ${LISTINGS_PER_DAY} new listings a day.`);
     res.json({ ok: true, id, createdAt: t, reviewState: doc.reviewState });
   } catch (e) { console.error('products save', e.message); fail(res, 500, 'failed'); }
+});
+
+// A person's own name and picture, onto their listings, after they changed them (the app asks right
+// after saving their profile, which it writes to Firestore itself). A listing carries the name and
+// picture it was saved with (sellerName, sellerAvatar), and orders, their notifications and the
+// marketplace's search take the seller's name from the listing - so until 27 November 2026 a seller
+// who changed their name kept the old one on all of those. The name is what saving a listing would
+// write (listingWriter). One write per listing whose name or picture is not the person's now.
+app.post('/api/products/restamp-seller', strictLimit, auth, async (req, res) => {
+  try {
+    const who = await listingWriter(req.uid, '');
+    if (who.status) return res.json({ ok: true, changed: 0 });   // may not sell: nobody is shown their listings anyway
+    const docs = await allDocs(db.collection('products').where('sellerId', '==', req.uid), 5000);
+    const stale = docs.filter((d) => { const p = d.data(); return p.sellerName !== who.sellerName || String(p.sellerAvatar || '') !== who.sellerAvatar; });
+    for (let i = 0; i < stale.length; i += 400) {
+      const batch = db.batch();
+      stale.slice(i, i + 400).forEach((d) => batch.update(d.ref, { sellerName: who.sellerName, sellerAvatar: who.sellerAvatar }));
+      await batch.commit();
+    }
+    res.json({ ok: true, changed: stale.length });
+  } catch (e) { console.error('restamp seller', e.message); fail(res, 500, 'failed'); }
 });
 
 // Delete one listing - by the person who may change it (as for saving), never while buyers have paid
@@ -8914,6 +8990,19 @@ app.post('/api/pages/:id/team', pageLimit, auth, async (req, res) => {
   } catch (e) { console.error('page team change', e.message); fail(res, 500, 'failed'); }
 });
 
+// A Page's new name, onto every listing of it. A listing carries the name of the Page it was saved
+// under (pageName), and orders, their notifications and the marketplace's search take the name from
+// the listing - so until 27 November 2026 a renamed Page's listings kept its old name everywhere but
+// on the phone's own cards (which look the name up). One write per listing; a rename is rare.
+async function renamePageListings(pageId, name) {
+  const docs = await allDocs(db.collection('products').where('pageId', '==', pageId), 5000);
+  for (let i = 0; i < docs.length; i += 400) {
+    const batch = db.batch();
+    docs.slice(i, i + 400).forEach((d) => batch.update(d.ref, { pageName: name }));
+    await batch.commit();
+  }
+  return docs.length;
+}
 // Owner or admin: change the page. Every change is recorded. A verified page that changes its name loses the tick until Salog checks it again.
 app.post('/api/pages/:id/update', pageLimit, auth, async (req, res) => {
   try {
@@ -8956,6 +9045,8 @@ app.post('/api/pages/:id/update', pageLimit, auth, async (req, res) => {
         restoreOnApprove: true, paidUntil: v && v.status === 'ACTIVE' ? (v.expiresAt || 0) : 0 }, { merge: true });
     }
     await p.ref.update(upd);
+    // (a listing that keeps the old name for now is put right by the next rename, or by saving it)
+    if (upd.name) await renamePageListings(req.params.id, clip(upd.name, 100)).catch((e) => console.warn('page rename: its listings keep the old name', req.params.id, e.message));
     await pageAudit(req.params.id, req.uid, 'UPDATE', changed.join(', ') + (lostTick ? ' (tick removed until Salog checks the new name)' : ''));
     res.json({ ok: true, lostTick });
   } catch (e) { console.error('page update', e.message); fail(res, 500, 'The change could not be saved. Try again.'); }
@@ -9283,6 +9374,31 @@ app.get('/api/admin/market', adminReadLimit, adminAuth, async (req, res) => {
       filledAt: st.filledAt, changedAt: st.changedAt, standingAt: st.standingAt, lastError: st.lastError, standingError: st.standingError,
       docsRead: st.docsSeen, recordsLookedUp: st.idsLookedUp });
   } catch (e) { console.error('admin market', e.message); fail(res, 500, 'failed'); }
+});
+// Search words (see SEARCH WORDS, with MARKETPLACE CATALOG): the admin's own lines of words that mean
+// the same, and the built-in ones - to show; those are changed in catalog.js only.
+app.get('/api/admin/search-words', adminReadLimit, adminAuth, async (req, res) => {
+  try {
+    const s = await searchWordsRef().get(), d = s.exists ? s.data() || {} : {};
+    res.json({ lines: Array.isArray(d.lines) ? d.lines : [], updatedAt: d.updatedAt || null, most: SEARCH_LINES_MOST, perLine: SEARCH_LINE_WORDS_MOST,
+      builtIn: { same: SAME_WORDS.map((l) => l.join(', ')), alsoFinds: ALSO_FINDS.map(([a, b]) => a.join(', ') + ' -> ' + b.join(', ')) } });
+  } catch (e) { console.error('search words', e.message); fail(res, 500, 'failed'); }
+});
+//   body: { text }: one line for each meaning, its words and phrases separated by commas
+app.post('/api/admin/search-words', adminLimit, adminAuth, adminAudit, async (req, res) => {
+  const r = searchLinesOf(req.body && req.body.text);
+  if (r.error) return fail(res, 400, r.error);
+  try {
+    const before = await searchWordsRef().get();
+    const had = before.exists && Array.isArray((before.data() || {}).lines) ? before.data().lines.length : 0;
+    await searchWordsRef().set({ lines: r.lines, updatedAt: nowMs() });
+    await db.collection('admin_logs').add({ uid: req.uid, method: 'SEARCH_WORDS', path: '/api/admin/search-words', orderId: null, target: null,
+      note: clip(`lines: ${had} -> ${r.lines.length}`, 300), at: nowMs(), ip: req.ip || null });
+    // searches use them from now on (on this server; another one reads them within 5 minutes)
+    marketIndex.setSynonyms(r.lines);
+    searchWordsCache.savedAt = searchWordsCache.at = nowMs();
+    res.json({ ok: true, lines: r.lines });
+  } catch (e) { console.error('search words save', e.message); fail(res, 500, 'failed'); }
 });
 
 // The admin's list of listings: the NEWEST first, a page at a time.

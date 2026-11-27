@@ -1448,6 +1448,9 @@ private fun ProfileEditDialogs(
                     true
                 }
                 if (done == null) message = "Profile saved. It will sync when you are back online."
+                // A new name or picture goes onto my listings too: the seller's name on orders and in
+                // the marketplace's search is read from them.
+                if (done == true && (updated.displayName != currentUser.displayName || updated.avatarUrl != currentUser.avatarUrl)) repository.restampMyListingsLater()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
