@@ -1056,15 +1056,18 @@ describe('Catalog index: sorting, filters, reviews, trusted sellers', () => {
     assert.deepStrictEqual(idsOf(c.mine({ sellerId: 'ada' })).sort(), ['no', 'odd', 'ok', 'waiting']);
     assert.deepStrictEqual(c.mine({ sellerId: 'ada' }).items.find((x) => x.id === 'waiting').reviewState, 'pending');
   });
-  it('TRUST-1: a seller is marked trusted once their listings have sold 10 times between them and buyers rate them 4.5 or better (or have not rated them); it follows every change', () => {
+  it('TRUST-1: a seller is marked trusted once their listings have sold 10 times between them, and at least 3 buyers\' reviews rate them 4.5 or better; it follows every change', () => {
     const c = catalogOf([listing({ id: 'a1', sellerId: 'a', soldCount: 6, rating: 5, reviewsCount: 4 }), listing({ id: 'a2', sellerId: 'a', soldCount: 3 }),
-      listing({ id: 'b1', sellerId: 'b', soldCount: 30, rating: 3, reviewsCount: 10 }), listing({ id: 'c1', sellerId: 'c', soldCount: 12 })]);
+      listing({ id: 'b1', sellerId: 'b', soldCount: 30, rating: 3, reviewsCount: 10 }), listing({ id: 'c1', sellerId: 'c', soldCount: 12, rating: 4.6, reviewsCount: 3 }),
+      listing({ id: 'd1', sellerId: 'd', soldCount: 40 }), listing({ id: 'e1', sellerId: 'e', soldCount: 40, rating: 5, reviewsCount: 2 })]);
     const marks = () => Object.fromEntries(c.browse({ now: NOW }).items.map((x) => [x.id, x.sellerTrusted]));
-    assert.deepStrictEqual(marks(), { a1: false, a2: false, b1: false, c1: true });
+    assert.deepStrictEqual(marks(), { a1: false, a2: false, b1: false, c1: true, d1: false, e1: false }, 'd: sales but nobody ever rated them; e: two reviews only');
     c.upsert('a3', listing({ sellerId: 'a', soldCount: 1 }));
     assert.deepStrictEqual([marks().a1, marks().a3], [true, true], '10 sold now');
     c.remove('a3');
     assert.strictEqual(marks().a1, false);
+    c.upsert('e2', listing({ sellerId: 'e', soldCount: 1, rating: 4, reviewsCount: 1 }));
+    assert.strictEqual(marks().e1, true, 'a third review: (5x2 + 4) / 3 = 4.67');
     assert.strictEqual(c.get('a1').sellerTrusted, undefined, 'the stored summary is not changed by it');
     assert.strictEqual(c.shop({ sellerId: 'c' }).items[0].sellerTrusted, true);
     assert.strictEqual(c.similar('a1')[0].sellerTrusted !== undefined, true);

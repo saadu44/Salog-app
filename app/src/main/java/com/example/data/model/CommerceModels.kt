@@ -19,6 +19,9 @@ data class OrderLineItem(
     val deliveryFeeNgn: Double,
     val escrowFeeNgn: Double,
     val totalNgn: Double,
+    // A cart that paid ONE delivery (the dearest line's fee, since 27 November 2026): this line's own
+    // fee, and deliveryFeeNgn above is its share of the one delivery. null on older orders.
+    val ownDeliveryFeeNgn: Double? = null,
 ) {
     /** Unique per line even when two lines share a productId (two different variants of one product)
      * - use this, not productId alone, as a LazyColumn/map key for a list of these. */
@@ -43,9 +46,25 @@ fun parseOrderItems(itemsJson: String?): List<OrderLineItem> {
                 deliveryFeeNgn = o.optDouble("deliveryFeeNgn", 0.0),
                 escrowFeeNgn = o.optDouble("escrowFeeNgn", 0.0),
                 totalNgn = o.optDouble("totalNgn", 0.0),
+                ownDeliveryFeeNgn = if (o.has("ownDeliveryFeeNgn")) o.optDouble("ownDeliveryFeeNgn", 0.0) else null,
             )
         }
     } catch (_: Exception) { emptyList() }
+}
+
+/**
+ * What a seller keeps of an order if they remove some lines before accepting it - the same rule as
+ * POST /api/orders/:id/accept: the lines kept, and of a cart that paid ONE delivery, the dearest
+ * delivery fee of the lines kept (never more than was paid); of an older cart, the kept lines' own fees.
+ */
+fun keptOrderTotalNgn(items: List<OrderLineItem>, kept: List<OrderLineItem>): Double {
+    if (kept.isEmpty()) return 0.0
+    val goods = kept.sumOf { it.subtotalNgn + it.escrowFeeNgn }
+    if (items.all { it.ownDeliveryFeeNgn != null }) {
+        val paid = items.sumOf { it.deliveryFeeNgn }
+        return goods + minOf(paid, kept.maxOf { it.ownDeliveryFeeNgn ?: 0.0 })
+    }
+    return goods + kept.sumOf { it.deliveryFeeNgn }
 }
 
 // ---------------------------------------------------------------

@@ -117,7 +117,10 @@ fun ProductDetailScreen(
         selectedVariantKey == null -> 0
         else -> productVariants.stock[selectedVariantKey] ?: 0
     }
-    LaunchedEffect(availableStock) { if (selectedQuantity > availableStock) selectedQuantity = availableStock.coerceAtLeast(1) }
+    // How many one order may hold: what is in stock, and never more than 100 - the server refuses more
+    // (POST /api/orders/initialize), so the picker stops there instead of leading to a checkout that fails.
+    val mostInOneOrder = availableStock.coerceAtMost(100)
+    LaunchedEffect(mostInOneOrder) { if (selectedQuantity > mostInOneOrder) selectedQuantity = mostInOneOrder.coerceAtLeast(1) }
     // The price the seller agreed to in chat for this buyer (the server decides; one item only)
     var agreedPrice by remember(prod.id) { mutableStateOf<Double?>(null) }
     LaunchedEffect(prod.id) {
@@ -667,8 +670,8 @@ fontWeight = FontWeight.Bold,
 fontSize = 16.sp
 )
 IconButton(
-onClick = { if (selectedQuantity < availableStock) selectedQuantity++ },
-enabled = selectedQuantity < availableStock,
+onClick = { if (selectedQuantity < mostInOneOrder) selectedQuantity++ },
+enabled = selectedQuantity < mostInOneOrder,
 modifier = Modifier
 .size(36.dp)
 .clip(CircleShape)

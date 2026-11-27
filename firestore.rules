@@ -363,9 +363,15 @@ service cloud.firestore {
           resource == null || !resource.data.keys().hasAny(['bankName', 'accountNumber', 'accountName']) || recentSignIn()
         );
       }
-      // Interest profile used for feed ranking (owner only)
+      // Interest profile used for feed and marketplace ranking: the owner reads it; only the server
+      // writes it (applySignals, "not interested" - functions/index.js). It holds what the server
+      // learned of their purchases (bought, the state they are delivered to), which feeds the
+      // "bought together" counts every buyer sees - so a phone may not write it (until 27 November
+      // 2026 it could: listing anything as "bought" before a real purchase tied those listings
+      // to it). The app only ever read it.
       match /interest_profile/{docId} {
-        allow read, write: if isUser(userId);
+        allow read: if isUser(userId);
+        allow write: if false;
       }
       match /followers/{followerUid} {
         allow read: if isSignedIn();

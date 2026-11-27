@@ -200,7 +200,8 @@ fun MarketplaceScreen(
                 else -> true
             }
             val matchesPrice = (priceMin == null || product.priceNgn >= priceMin!!) && (priceMax == null || product.priceNgn <= priceMax!!)
-            val matchesState = deliverState.isBlank() || com.example.util.DeliveryZones.feeFor(product, deliverState) != null
+            // (GIG Logistics takes a listing to any state; its seller's own fees are not used then)
+            val matchesState = deliverState.isBlank() || product.shipViaGigLogistics || com.example.util.DeliveryZones.feeFor(product, deliverState) != null
 
             matchesSearch && matchesCategory && matchesShopFilter && matchesPrice && matchesState
         }
@@ -452,7 +453,11 @@ private fun MarketplaceGridTab(
             }
         } else if (filteredProducts.isEmpty()) {
             item(span = { GridItemSpan(2) }) {
-                if (showSaved) EmptySavedState() else EmptyMarketplaceState(searchQuery = searchQuery)
+                if (showSaved) EmptySavedState() else EmptyMarketplaceState(
+                    searchQuery = searchQuery,
+                    // a category, a kind of shop, a price or a state chosen: "nothing matches", not "no products yet"
+                    narrowed = selectedCategory != "All" || selectedShopFilter != "All Shops" || priceMin != null || priceMax != null || deliverState.isNotBlank()
+                )
             }
         } else {
             gridItems(filteredProducts.distinctBy { it.id }, key = { it.id }) { product ->
@@ -940,7 +945,8 @@ private fun EmptySavedState() {
 // ============================================================================
 
 @Composable
-private fun EmptyMarketplaceState(searchQuery: String) {
+private fun EmptyMarketplaceState(searchQuery: String, narrowed: Boolean = false) {
+    val looking = searchQuery.isNotBlank() || narrowed
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -963,13 +969,13 @@ private fun EmptyMarketplaceState(searchQuery: String) {
             }
         }
         Text(
-            text = if (searchQuery.isBlank()) "No Products Yet" else "No Results Found",
+            text = if (!looking) "No Products Yet" else "No Results Found",
             fontSize = 17.sp,
             fontWeight = FontWeight.Bold,
             color = Slate900
         )
         Text(
-            text = if (searchQuery.isBlank())
+            text = if (!looking)
                 "Products will appear here once sellers list them."
             else
                 "Try adjusting your search query or filters.",

@@ -254,6 +254,25 @@ describe('products - the count of orders in progress belongs to the server', () 
   });
 });
 
+describe('users/{uid}/interest_profile - read by its owner, written by the server only', () => {
+  const ip = { productCats: { phones: 12 }, bought: ['prod_1'], hidden: [], state: 'Kano' };
+  it('IP-1 still works: the owner reads their profile (SalogRepository reads it for the feed)', async () => {
+    await h.seed(env, { 'users/amina/interest_profile/profile': ip });
+    await assertSucceeds(getDoc(doc(h.stale(env, 'amina'), 'users/amina/interest_profile/profile')));
+  });
+  it('IP-2 is refused: the owner writing it - "bought" listings feed the "bought together" counts every buyer sees', async () => {
+    await h.seed(env, { 'users/amina/interest_profile/profile': ip });
+    await assertFails(setDoc(doc(h.stale(env, 'amina'), 'users/amina/interest_profile/profile'), Object.assign({}, ip, { bought: ['prod_rival_1', 'prod_rival_2'] })));
+    await assertFails(updateDoc(doc(h.stale(env, 'amina'), 'users/amina/interest_profile/profile'), { hidden: [] }));
+    await assertFails(setDoc(doc(h.stale(env, 'bola'), 'users/bola/interest_profile/profile'), ip));
+    await assertFails(deleteDoc(doc(h.stale(env, 'amina'), 'users/amina/interest_profile/profile')));
+  });
+  it('IP-3 is refused: anyone else reading it', async () => {
+    await h.seed(env, { 'users/amina/interest_profile/profile': ip });
+    await assertFails(getDoc(doc(h.stale(env, 'bola'), 'users/amina/interest_profile/profile')));
+  });
+});
+
 describe('reports - only what the app sends, and not any size', () => {
   const targets = {
     'posts/post_1': { authorId: 'owner', content: 'x' },

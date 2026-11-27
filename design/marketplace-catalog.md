@@ -177,12 +177,36 @@ listings read in when a screen needs them (D1).
   A listing saved before the list keeps its own category until it is changed.
 - Review: a seller's listings wait for the admin (`reviewState: 'pending'`) until three are approved; a listing
   turned down goes back to wait when it is changed. Only approved listings are in any buyer's list.
-- Trusted seller: 10 sales or more across their listings and, where rated, 4.5 or better.
+- Trusted seller: 10 sales or more across their listings, and at least 3 buyers' reviews averaging 4.5 or
+  better (since 27 November 2026; before, a seller nobody had rated was trusted on sales alone).
 - Small photos: a 360 px copy of each listing photo uploaded from the app (`thumbUrl`); the grid uses it.
 - Saved listings (`wishlists/{productId}_{uid}`, server-only): told when one gets cheaper or is back in stock.
 - Delete through the server (`POST /api/products/:id/delete`): not while buyers wait for it; its photos go too.
 - One listing's standing (`GET /api/market/listing/:id`): the product page says "not available" when it is hidden.
 - Rules: the client may no longer create, update or delete a listing; the unused helpers are removed.
+
+### Second review, 27 November 2026 - what was found and fixed (tests: market-audit-2)
+
+- One price agreed in chat (for ONE item) was given to two lines of one cart - two sizes of a listing,
+  one of each - and paying marked it used once. Now the second line pays the list price, and a paid
+  cart that still has one agreement on two lines is refunded.
+- A cart (one seller, one parcel, one address) paid every line's delivery fee. Now the dearest line's
+  fee, once - as buying several of one listing always did - shared across the lines by price. Each line
+  keeps its own fee (`ownDeliveryFeeNgn` on the order), so when the seller removes lines before
+  accepting, the parcel left costs its own dearest fee and the rest of the delivery goes back. The app's
+  cart and "Review order" use the same rule (`keptOrderTotalNgn`).
+- Delivery fees: a name checkout does not know ("Kano State") is refused when a listing is saved (it was
+  never charged; the listing went everywhere at its one fee). The index reads fees with checkout's own
+  `parseDeliveryZones`, and a GIG Logistics listing counts as delivered everywhere.
+- `users/{uid}/interest_profile`: written by the server only (the app only read it). Its `bought` list
+  feeds the "bought together" counts every buyer sees.
+- Trusted seller needs 3 reviews or more (above).
+- The admin's delete: refused while any order holds the listing (`activeOrderCount`; an order names only
+  its first item), and it removes the wish-lists and stored photos too.
+- Keeping a listing (heart): one read for "already kept?" and a count, not every wish-list document.
+- A new listing's review: approved listings are counted over all of a seller's listings, not any 12.
+- App: the quantity picker stops at 100 (the most one order line may hold); an empty grid with filters on
+  says "No results", not "No products yet"; "delivered to my state" on the phone counts GIGL listings.
 
 ### Review of 26 November 2026 (evening) - what was found and fixed
 
