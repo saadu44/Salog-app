@@ -119,6 +119,8 @@ fun PostCard(
             // 2. Expandable Post Text Content (Highly readable 16.sp with generous 24.sp line height)
             if (post.content.isNotBlank()) {
                 val textInteraction = remember { MutableInteractionSource() }
+                // web addresses written in the post open with a tap
+                val linked = remember(post.content) { com.example.ui.components.linkedText(post.content, SalogPurplePrimary) }
 
                 Column(
                     modifier = Modifier
@@ -136,7 +138,7 @@ fun PostCard(
                 ) {
                     if (!isExpanded) {
                         Text(
-                            text = post.content,
+                            text = linked,
                             style = MaterialTheme.typography.bodyLarge.copy(
                                 fontSize = 15.5.sp,
                                 lineHeight = 22.sp,
@@ -169,7 +171,7 @@ fun PostCard(
                         }
                     } else {
                         Text(
-                            text = post.content,
+                            text = linked,
                             style = MaterialTheme.typography.bodyLarge.copy(
                                 fontSize = 15.5.sp,
                                 lineHeight = 22.sp,

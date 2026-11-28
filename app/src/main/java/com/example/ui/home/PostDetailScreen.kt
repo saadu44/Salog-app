@@ -329,7 +329,7 @@ fun PostDetailScreen(
 
                     // Content
                     Text(
-                        text = currentPost.content,
+                        text = remember(currentPost.content) { com.example.ui.components.linkedText(currentPost.content, SalogPurplePrimary) },
                         fontSize = 16.sp,
                         lineHeight = 24.sp,
                         color = MaterialTheme.colorScheme.onSurface
@@ -468,14 +468,14 @@ fun PostDetailScreen(
 
     // Author-Only Edit Dialog
     if (showEditDialog && isAuthor) {
-        var editContent by remember(currentPost.id) { mutableStateOf(currentPost.content) }
+        var editContent by remember(currentPost.id) { mutableStateOf(currentPost.content) }   // (at most 10,000 letters: see its field below)
         AlertDialog(
             onDismissRequest = { showEditDialog = false },
             title = { Text("Edit Post") },
             text = {
                 OutlinedTextField(
                     value = editContent,
-                    onValueChange = { editContent = it },
+                    onValueChange = { editContent = it.take(10_000) },
                     label = { Text("Content") },
                     modifier = Modifier.fillMaxWidth().heightIn(min = 100.dp)
                 )

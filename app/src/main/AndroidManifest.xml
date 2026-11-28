@@ -45,6 +45,7 @@
                 <data android:scheme="salog" android:host="product" />
                 <data android:scheme="salog" android:host="page" />
                 <data android:scheme="salog" android:host="video" />
+                <data android:scheme="salog" android:host="post" />
             </intent-filter>
         </activity>
 

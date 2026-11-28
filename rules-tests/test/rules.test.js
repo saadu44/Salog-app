@@ -311,6 +311,14 @@ describe('posts - a VIDEO post points at its poster\'s own video, and may name t
     await assertSucceeds(updateDoc(doc(db, 'posts/post_2'), { content: 'Better words' }));
     await assertFails(updateDoc(doc(db, 'posts/post_2'), { mediaUrlsJson: V + '?r=0.5625&p=https://evil.example/x.jpg' }));
   });
+
+  it('VP-6: an edit is held to the size a new post is - 10,000 letters still works, one more is refused, and so is text that is not text', async () => {
+    await h.seed(env, { 'posts/post_1': { authorId: 'amina', content: 'Short', mediaType: 'TEXT', likesCount: 2, commentsCount: 1, viewsCount: 9, timestamp: Date.now() } });
+    const db = h.stale(env, 'amina');
+    await assertSucceeds(updateDoc(doc(db, 'posts/post_1'), { content: 'x'.repeat(10000) }));
+    await assertFails(updateDoc(doc(db, 'posts/post_1'), { content: 'x'.repeat(10001) }));
+    await assertFails(updateDoc(doc(db, 'posts/post_1'), { content: 12345 }));
+  });
 });
 
 describe('reports - only what the app sends, and not any size', () => {

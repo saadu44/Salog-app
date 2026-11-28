@@ -158,7 +158,10 @@ class MainActivity : ComponentActivity() {
             val data = intent?.data
             if (data != null && data.scheme == "salog") {
                 val id = data.lastPathSegment?.takeIf { it.isNotBlank() }
-                if (id != null && data.host == "video") {
+                if (id != null && data.host == "post") {
+                    com.example.ui.videos.VideoLaunch.pendingPostLink.value = id    // MainApp fetches the post and opens it
+                    return
+                } else if (id != null && data.host == "video") {
                     com.example.ui.videos.VideoLaunch.pendingLink.value = id    // MainApp fetches the video and opens the Videos tab on it
                     return
                 } else if (id != null && data.host == "product") {

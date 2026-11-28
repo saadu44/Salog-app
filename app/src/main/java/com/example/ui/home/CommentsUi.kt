@@ -131,7 +131,8 @@ fun CommentItem(
                             if (showMention && comment.replyToName.isNotBlank()) {
                                 withStyle(SpanStyle(color = SalogPurplePrimary, fontWeight = FontWeight.SemiBold)) { append("@${comment.replyToName} ") }
                             }
-                            append(comment.content)
+                            // web addresses written in the comment open with a tap, as in a post
+                            append(com.example.ui.components.linkedText(comment.content, SalogPurplePrimary))
                         },
                         fontSize = 14.5.sp,
                         lineHeight = 20.sp,
