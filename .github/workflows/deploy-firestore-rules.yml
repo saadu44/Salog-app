@@ -57,3 +57,9 @@ jobs:
         env:
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
         run: node tools/deploy-firestore-rules.js
+      # After the rules, so that a failure here cannot keep a rules fix from going live. It only adds
+      # the indexes of firestore.indexes.json that the project does not have yet; it deletes nothing.
+      - name: Create missing Firestore indexes
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: node tools/deploy-firestore-indexes.js
