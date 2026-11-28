@@ -32,7 +32,35 @@ function problemsOf(file) {
     if (seen.has(key)) out.push(`${at}: listed twice`);
     seen.add(key);
   });
+  (file.fieldOverrides || []).forEach((o, i) => {
+    const at = `field ${i + 1}`;
+    if (!o || typeof o.collectionGroup !== 'string' || !/^[A-Za-z0-9_]+$/.test(o.collectionGroup)) { out.push(`${at}: collectionGroup must be one plain collection name`); return; }
+    if (typeof o.fieldPath !== 'string' || !/^[A-Za-z0-9_]+$/.test(o.fieldPath)) { out.push(`${at}: fieldPath must be one plain field name`); return; }
+    if (!Array.isArray(o.indexes) || !o.indexes.length) { out.push(`${at}: needs its list of indexes`); return; }
+    for (const x of o.indexes) {
+      if (!x || (x.queryScope !== 'COLLECTION' && x.queryScope !== 'COLLECTION_GROUP') || (!ORDERS.includes(x.order) && x.arrayConfig !== 'CONTAINS')) out.push(`${at}: each index needs a queryScope and an order or arrayConfig CONTAINS`);
+    }
+    const key = `${o.collectionGroup}.${o.fieldPath}`;
+    if (seen.has(key)) out.push(`${at}: listed twice`);
+    seen.add(key);
+  });
   return out;
+}
+
+// One index of ONE field ("adminIds, for a query across every collection called team") as a string -
+// again the same for the file's way of writing it ({queryScope, order}) and for Firestore's
+// ({queryScope, fields: [{fieldPath, order}]}).
+const fieldKeyOf = (x) => { const f = (x.fields && x.fields[0]) || x; return `${x.queryScope}:${f.order || f.arrayConfig}`; };
+
+// What one field needs, given how Firestore has it now: the indexes to ask for, which are those it
+// has together with the wanted ones it lacks - so that nothing it has is taken away - or null when
+// it lacks none.
+function fieldPlan(override, current) {
+  const have = new Map((current || []).map((x) => [fieldKeyOf(x), x]));
+  const lacking = override.indexes.filter((x) => !have.has(fieldKeyOf(x)));
+  if (!lacking.length) return null;
+  const asApi = (x) => { const f = (x.fields && x.fields[0]) || x; return { queryScope: x.queryScope, fields: [Object.assign({ fieldPath: override.fieldPath }, f.order ? { order: f.order } : { arrayConfig: f.arrayConfig })] }; };
+  return { lacking: lacking.map(fieldKeyOf), indexes: (current || []).map(asApi).concat(lacking.map(asApi)) };
 }
 
 // One index as one string, the same for the file's way of writing it and for Firestore's
@@ -85,10 +113,25 @@ async function run({ projectId, token, file, fetch, log }) {
     else if (r.status === 409) log(`there already: ${keyOf(ix)}`);
     else { failed++; log(`FAILED (${r.status}) ${keyOf(ix)}: ${(r.body.error && r.body.error.message) || 'no reason given'}`); }
   }
-  return { created: todo.create.length - failed, present: todo.present.length, notInFile: todo.notInFile.length, failed };
+  const created = todo.create.length - failed;
+  // The indexes of single fields. Firestore makes these itself for a query inside one collection; a
+  // query across every collection of one name (collectionGroup) needs its own, and without it that
+  // query is refused. Each field is read as it is and only what it lacks is added to what it has.
+  let fieldsAsked = 0, fieldsPresent = 0;
+  for (const o of file.fieldOverrides || []) {
+    const name = `${o.collectionGroup}.${o.fieldPath}`, url = `${base}/${o.collectionGroup}/fields/${encodeURIComponent(o.fieldPath)}`;
+    const now = await call(url);
+    if (now.status !== 200) { failed++; log(`FAILED (${now.status}) field ${name} could not be read: ${(now.body.error && now.body.error.message) || 'no reason given'}`); continue; }
+    const todoField = fieldPlan(o, (now.body.indexConfig && now.body.indexConfig.indexes) || []);
+    if (!todoField) { fieldsPresent++; log(`there already: field ${name}`); continue; }
+    const r = await call(`${url}?updateMask=indexConfig`, { method: 'PATCH', body: JSON.stringify({ indexConfig: { indexes: todoField.indexes } }) });
+    if (r.status === 200) { fieldsAsked++; log(`asked for (Firestore is building it): field ${name} + ${todoField.lacking.join(', ')}`); }
+    else { failed++; log(`FAILED (${r.status}) field ${name}: ${(r.body.error && r.body.error.message) || 'no reason given'}`); }
+  }
+  return { created, present: todo.present.length, notInFile: todo.notInFile.length, fieldsAsked, fieldsPresent, failed };
 }
 
-module.exports = { problemsOf, keyOf, plan, run };
+module.exports = { problemsOf, keyOf, plan, fieldPlan, run };
 
 if (require.main === module) {
   (async () => {
@@ -102,7 +145,7 @@ if (require.main === module) {
       console.error(`FAILED: ${done.failed} index(es) could not be asked for. If the reason above is a missing permission, the service account needs the role "Cloud Datastore Index Admin" in the Google Cloud console.`);
       process.exit(1);
     }
-    console.log(`OK: firestore indexes - ${done.created} asked for, ${done.present} there already, ${done.notInFile} in the project only`);
+    console.log(`OK: firestore indexes - ${done.created} asked for, ${done.present} there already, ${done.notInFile} in the project only; single fields - ${done.fieldsAsked} asked for, ${done.fieldsPresent} there already`);
   })().catch((e) => {
     console.error('FAILED:', e.message);
     console.error('If this is a missing permission, the service account needs the role "Cloud Datastore Index Admin" in the Google Cloud console.');

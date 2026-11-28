@@ -92,9 +92,13 @@ object ReviewService {
             // A cart order names only its FIRST item in productId; the others are in itemsJson - so a
             // buyer's orders are read and the item looked for in both (until 26 November 2026 only a
             // cart order's first item could be reviewed).
-            val orders = db.collection("orders")
-                .whereEqualTo("buyerId", buyerId).limit(300)
-                .get().await().documents
+            // The buyer's 300 newest orders (index orders: buyerId, createdAt). It was any 300 of them,
+            // so someone with more could find a recent purchase missing here and be unable to review
+            // it. Without the index the query is refused, and any 300 are read as before.
+            val mine = db.collection("orders").whereEqualTo("buyerId", buyerId)
+            val orders = (try { mine.orderBy("createdAt", Query.Direction.DESCENDING).limit(300).get().await().documents }
+                          catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                          catch (_: Throwable) { mine.limit(300).get().await().documents })
                 .filter { it.getString("status") == "COMPLETED" && it.getString("escrowStatus") == "RELEASED" }
                 .filter { it.getString("productId") == productId || orderHasItem(it.getString("itemsJson").orEmpty(), productId) }
             orders.filter { o ->

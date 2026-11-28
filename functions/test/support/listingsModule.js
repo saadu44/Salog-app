@@ -25,6 +25,8 @@ function extractListingsSource() {
     extractLine(s, 'let listingBackInStock = ', INDEX_JS_PATH),
     extractBetween(s, '// LISTING WRITES: a listing is created or changed through the server', '\n// ---------------------------------------------------------------\n// CUSTOMER SUPPORT', INDEX_JS_PATH),
     extractBetween(s, '// Listings waiting for the admin (a new seller', '\n// How the marketplace index is doing', INDEX_JS_PATH),
+    // "the 100 waiting longest": the listings waiting for the admin are asked for in order
+    extractBetween(s, 'async function listInOrder(col, field, value, by, dir, limit, unordered) {', '\n// The same for a Page: its newest posts', INDEX_JS_PATH),
     // reads a whole query a page at a time (a seller's listings, for /api/products/restamp-seller)
     extractBetween(s, 'async function allDocs(q, max = 1000) {', '\n\n// POST /api/orders/:id/ship', INDEX_JS_PATH),
   ].concat(extractInterestSource(),   // the REAL applySignals: saving a listing and "not for me" teach the profile

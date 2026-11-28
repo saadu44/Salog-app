@@ -4116,7 +4116,12 @@ try {
         } catch (e: CancellationException) { throw e } catch (_: Throwable) {}
         try {
             val docs = withContext(Dispatchers.IO) {
-                FirebaseFirestore.getInstance().collection("posts").whereEqualTo("pageId", pageId).limit(40).get().await().documents
+                // The server could not be asked: the page's 40 newest, straight from Firestore (index posts:
+                // pageId, timestamp). Without the index the query is refused, and any 40 are taken as before.
+                val ofPage = FirebaseFirestore.getInstance().collection("posts").whereEqualTo("pageId", pageId)
+                try { ofPage.orderBy("timestamp", com.google.firebase.firestore.Query.Direction.DESCENDING).limit(40).get().await().documents }
+                catch (e: CancellationException) { throw e }
+                catch (_: Throwable) { ofPage.limit(40).get().await().documents }
             }
             val existing = postDao.getPostsByPage(pageId).firstOrNull().orEmpty().associateBy { it.id }
             docs.mapNotNull { it.toPost() }.forEach { p ->

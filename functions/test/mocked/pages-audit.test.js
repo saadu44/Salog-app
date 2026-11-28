@@ -75,7 +75,8 @@ describe('editing a page', () => {
 
 describe('GET /api/pages/:id/posts', () => {
   const route = (db) => loadFreshModule([HELPERS, BLOCKS, extractBetween(s, 'const userPostsLimit = rateLimit(', '\n// Searches posts by their text', INDEX_JS_PATH)], base(db)).routeFor('/api/pages/:id/posts');
-  const get = async (db, me, id) => (await call(route(db), makeReq(me, {}, { params: { id } })))._body;
+  // the posts are asked for in order: the stand-in answers in order, as Firestore does
+  const get = async (db, me, id) => { db.realOrder = true; return (await call(route(db), makeReq(me, {}, { params: { id } })))._body; };
 
   it('PGA-3: the newest posts and the count; nothing of a paused page, a banned owner\'s, or across a block - except to the team', async () => {
     const docs = { 'pages/pg1': { ownerId: 'owner', name: 'Shop' }, 'pages/pg1/team/roster': { adminIds: [], editorIds: ['ed'] }, 'posts/other': { pageId: 'pg2', authorId: 'pg2', timestamp: 999 } };
