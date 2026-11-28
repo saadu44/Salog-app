@@ -30,6 +30,25 @@ suspend fun loadVideoThumbnail(context: android.content.Context, url: String, ma
             } catch (_: Throwable) { null }
         }
         if (fromDisk != null) { thumbCache.put(url, fromDisk); return fromDisk }
+        // A video posted since 28 November 2026 names its poster - one small picture, put up by the phone
+        // that posted it (com.example.util.VideoPoster): that is fetched (a few tens of KB) instead of
+        // reading the video itself for a frame (256 KB and more, and slow on a weak network). A poster
+        // that cannot be had falls back to reading the video, as before.
+        com.example.util.VideoPoster.urlOf(url)?.let { posterUrl ->
+            val pic = withContext(Dispatchers.IO) {
+                try {
+                    val c = java.net.URL(posterUrl).openConnection() as java.net.HttpURLConnection
+                    try {
+                        c.connectTimeout = 6000; c.readTimeout = 8000
+                        if (c.responseCode != 200 || c.contentLengthLong > 2L * 1024 * 1024) null
+                        else c.inputStream.use { android.graphics.BitmapFactory.decodeStream(it) }?.also { b ->
+                            try { diskFile.outputStream().use { o -> b.compress(Bitmap.CompressFormat.JPEG, 85, o) } } catch (_: Throwable) {}
+                        }
+                    } finally { c.disconnect() }
+                } catch (_: Throwable) { null }
+            }
+            if (pic != null) { thumbCache.put(url, pic); return pic }
+        }
         val loaded = withContext(Dispatchers.IO) {
             thumbGate.acquire()
             val r = MediaMetadataRetriever()

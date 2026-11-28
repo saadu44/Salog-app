@@ -55,6 +55,10 @@ object VideoUploader {
         context: Context,
         repository: SalogRepository,
         source: Uri,
+        // A post's video: one small picture of it is put up too and named in the address (see
+        // com.example.util.VideoPoster), so nobody has to download part of the video to show what it
+        // looks like. Only where the rules for the address allow the tag - a post of the public feed.
+        withPoster: Boolean = false,
         onStatus: (String) -> Unit
     ): String {
         val app = context.applicationContext
@@ -113,23 +117,64 @@ object VideoUploader {
             val (uploadUrl, publicUrl) = requestUploadUrl(repository, contentType, size)
 
             // 4. Upload to R2
-            putFile(uploadUrl, ready, contentType) { pct -> onStatus("Uploading… $pct%") }
+            try {
+                putFile(uploadUrl, ready, contentType) { pct -> onStatus("Uploading… $pct%") }
+            } catch (e: VideoUploadException) {
+                // A weak signal often drops an upload partway. Putting the same file to the same address again is
+                // safe, so it is tried once more by itself (as a photo's is) before the person is asked to.
+                if (e.message?.contains("interrupted") != true) throw e
+                onStatus("Connection dropped. Trying again…")
+                putFile(uploadUrl, ready, contentType) { pct -> onStatus("Uploading… $pct%") }
+            }
             // 5. Make the server check the real bytes match (catches a disguised/mislabeled file)
             confirmUpload(repository, publicUrl)
             // The video's real shape travels with the address (?r=width/height) so the feed can size the card BEFORE anything loads.
-            return if (info.width > 0 && info.height > 0)
-                publicUrl + "?r=" + String.format(java.util.Locale.US, "%.4f", info.width.toFloat() / info.height)
-            else publicUrl
+            if (info.width <= 0 || info.height <= 0) return publicUrl
+            val shaped = publicUrl + "?r=" + String.format(java.util.Locale.US, "%.4f", info.width.toFloat() / info.height)
+            if (!withPoster) return shaped
+            // 6. Its poster. Best effort: a video without one is shown as videos always were.
+            val tag = try { uploadPoster(app, repository, source) } catch (e: CancellationException) {
+                ImageUploader.deleteQuietly(repository, publicUrl)   // the post is not going to be made: do not leave the video behind
+                throw e
+            } catch (e: Throwable) { Log.w(TAG, "no poster: ${e.message}"); null }
+            return shaped + (tag ?: "")
         } finally {
             try { file?.delete() } catch (_: Throwable) {}
         }
     }
 
-    /** Best effort: remove a video from R2 when its post is deleted. Never throws. */
-    suspend fun deleteRemote(repository: SalogRepository, publicUrl: String) {
+    /** One frame of the video (0.3 s in, at most 720 px wide) put up as the uploader's own photo; returns its tag for the video's address. */
+    private suspend fun uploadPoster(context: Context, repository: SalogRepository, source: Uri): String? {
+        val file = withContext(Dispatchers.IO) {
+            val r = MediaMetadataRetriever()
+            try {
+                r.setDataSource(context, source)
+                val frame = r.getFrameAtTime(300_000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                    ?: r.getFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC) ?: return@withContext null
+                val scaled = if (frame.width > 720)
+                    android.graphics.Bitmap.createScaledBitmap(frame, 720, (frame.height * 720f / frame.width).toInt().coerceAtLeast(1), true) else frame
+                val out = File(context.cacheDir, "poster_${System.currentTimeMillis()}.jpg")
+                out.outputStream().use { scaled.compress(android.graphics.Bitmap.CompressFormat.JPEG, 80, it) }
+                if (scaled !== frame) scaled.recycle()
+                frame.recycle()
+                out.takeIf { it.length() > 0 }
+            } finally { try { r.release() } catch (_: Throwable) {} }
+        } ?: return null
         try {
-            repository.callRenderBackend("/api/video/delete", "POST", JSONObject().put("url", publicUrl))
-        } catch (e: CancellationException) { throw e } catch (_: Throwable) {}
+            val (uploadUrl, publicUrl) = requestUploadUrl(repository, "image/jpeg", file.length(), "/api/image/upload-url")
+            putFile(uploadUrl, file, "image/jpeg") { }
+            confirmUpload(repository, publicUrl)
+            return com.example.util.VideoPoster.tagOf(publicUrl)
+        } finally { try { file.delete() } catch (_: Throwable) {} }
+    }
+
+    /** Best effort: remove a video from R2 when its post is deleted - and its poster, if its address names one. Never throws. */
+    suspend fun deleteRemote(repository: SalogRepository, publicUrl: String) {
+        for (url in listOfNotNull(publicUrl, com.example.util.VideoPoster.urlOf(publicUrl))) {
+            try {
+                repository.callRenderBackend("/api/video/delete", "POST", JSONObject().put("url", url))
+            } catch (e: CancellationException) { throw e } catch (_: Throwable) {}
+        }
     }
 
     /** Asks the server to check the first real bytes of the object just PUT to R2 against what its

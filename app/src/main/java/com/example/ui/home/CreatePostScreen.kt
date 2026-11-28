@@ -1146,6 +1146,7 @@ private suspend fun publishPost(
     onStatus: (String) -> Unit,
     onPublished: () -> Unit
 ) {
+    var uploadedVideo: String? = null   // put up in cloud storage, and not yet part of a post
     try {
         val authUid = OwnershipUtils.resolveCurrentUid(currentUser)
         require(authUid.isNotBlank()) { "User must be authenticated to create posts" }
@@ -1166,9 +1167,11 @@ private suspend fun publishPost(
                 context = context,
                 repository = repository,
                 source = picked,
+                withPoster = true,
                 onStatus = onStatus
             )
         }
+        uploadedVideo = videoPublicUrl
         onStatus("Publishing...")
 
         val mediaUrlsString = when {
@@ -1198,7 +1201,7 @@ private suspend fun publishPost(
         val detected = com.example.util.ContentCategoryDetector.detect(finalContent)
         val combinedTags = (selectedTags.toList() + detected.tags).distinct()
 
-        repository.createPost(
+        val made = repository.createPost(
             content = finalContent,
             mediaUrls = mediaUrlsString,
             mediaType = finalMediaType,
@@ -1209,11 +1212,17 @@ private suspend fun publishPost(
             category = detected.category,
             tags = combinedTags
         )
+        if (!made) throw IllegalStateException("Could not publish the post. Please try again.")
+        uploadedVideo = null   // it belongs to the post now
         Toast.makeText(context, "Post published successfully!", Toast.LENGTH_SHORT).show()
         onPublished()
     } catch (e: kotlinx.coroutines.CancellationException) {
+        uploadedVideo?.let { com.example.data.media.ImageUploader.deleteQuietly(repository, it) }   // and its poster (deleteRemote)
         throw e
     } catch (e: Exception) {
+        // The video was put up but the post was not made: it is taken down again (with its poster), not left
+        // in cloud storage for good with nothing pointing at it. (Until 28 November 2026 it was left.)
+        uploadedVideo?.let { com.example.data.media.ImageUploader.deleteQuietly(repository, it) }   // and its poster (deleteRemote)
         Toast.makeText(context, com.example.util.friendlyError(e, "Could not publish the post. Please try again."), Toast.LENGTH_LONG).show()
     }
 }

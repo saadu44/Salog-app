@@ -572,6 +572,8 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
             com.example.ui.chat.ChatReadStore.clearAll()
             com.example.ui.chat.clearChatListMemory()
             com.example.ui.home.clearHomeMemory()
+            // (the videos this person watched were kept for whoever signed in next, who was then not shown them)
+            com.example.ui.videos.VideoSeenStore.clearAll(getApplication())
             // Hidden/reported post ids now live in the repository (see hiddenPostIds there) and are
             // cleared by repository.clearUserSession() below, same as followed/saved/liked ids.
             // The next person on this phone must start on THEIR OWN Personal identity, never
