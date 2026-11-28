@@ -441,10 +441,18 @@ service cloud.firestore {
         && request.resource.data.get('commentsCount', 0) == 0
         && request.resource.data.get('viewsCount', 0) == 0
         && request.resource.data.get('content', '') is string
-        && request.resource.data.get('content', '').size() <= 10000;
+        && request.resource.data.get('content', '').size() <= 10000
+        // The time a post carries is not in the future (an hour's grace for a clock that runs fast).
+        // It is written by the phone and the newest post stands first: until 28 November 2026 nothing
+        // checked it, so a post from a phone set a year ahead - or one given such a time on purpose -
+        // stood on top of the newest posts for everybody until the real date caught up with it. The app
+        // now writes the server's time (ServerClock), so a phone with a wrong clock still posts.
+        && notFuture(request.resource.data.get('timestamp', 0));
       allow update: if isSignedIn() && (
         (isPostOwnerData(resource.data)
           && !touchesPostCounters()
+          // (the same for a time that is changed; one that is left as it is, is left alone)
+          && (!changedKeys().hasAny(['timestamp']) || notFuture(request.resource.data.get('timestamp', 0)))
           // an edit is held to the size a new post is (28 November 2026: it was not, so a post could be
           // edited to any length a document can hold - and every phone that loaded the feed downloaded it)
           && request.resource.data.get('content', '') is string

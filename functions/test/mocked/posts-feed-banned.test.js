@@ -48,6 +48,25 @@ describe('Posts of banned people are left out completely, and never by guessing'
     db._store.set('users/' + uid(1), { banned: true });
     assert.deepStrictEqual((await mod.feedCandidates('recent')).map((p) => p.authorId).sort(), [uid(0), uid(2)]);
   });
+  // 28 November 2026. A post carries the time its phone's clock had, and a phone's clock can be set wrong.
+  it('POSTTIME-1: a post dated in the future does not rank as the newest of all - it counts from when it arrived; an honest time is left as it is', async () => {
+    const now = Date.now();
+    const db = world(0, 3, {
+      'posts/nextyear': { content: 'Written on a phone set a year ahead', authorId: uid(0), timestamp: now + 365 * 86400000 },
+      'posts/nextyearvideo': { content: 'A video from the same phone', authorId: uid(0), timestamp: now + 365 * 86400000, mediaType: 'VIDEO', mediaUrlsJson: 'https://pub-x.r2.dev/videos/u0000/202611/0123456789abcdef0123456789abcdef.mp4' },
+      'posts/minuteahead': { content: 'A clock one minute fast', authorId: uid(1), timestamp: now + 60000 },
+      'posts/justnow': { content: 'Written just now', authorId: uid(2), timestamp: now - 1000 },
+    });
+    const mod = buildCatalogModule(db);
+    const byId = Object.fromEntries((await mod.feedCandidates('recent')).map((p) => [p.id, p.ts]));
+    assert.ok(byId.nextyear <= now + 5000, `ranked at ${new Date(byId.nextyear).toISOString()}`);
+    assert.strictEqual(byId.minuteahead, now + 60000);
+    assert.strictEqual(byId.justnow, now - 1000);
+    assert.strictEqual(byId.post0002, T0 + 2000);
+    const video = (await mod.videoPool()).find((p) => p.id === 'nextyearvideo');
+    assert.ok(video && video.ts <= now + 5000, 'the Videos pool the same');
+  });
+
   it('POSTBAN-4: the Videos pool - older videos than the recent posts are looked up by their authors too; if that fails no older video is offered', async () => {
     // 30 recent posts in the shared list, 90 more posts older than them; every third is a video
     const db = world(0, 120), mod = buildCatalogModule(db, { settings: { feedWindowPosts: 30 } });

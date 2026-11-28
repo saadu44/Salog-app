@@ -497,7 +497,8 @@ try {
             originalPricePi = originalPricePi,
             offerStatus = offerStatus,
             relatedOrderId = relatedOrderId,
-            timestamp = System.currentTimeMillis(),
+            // the server's time (see ServerClock), so messages from two phones stand in the order they were sent
+            timestamp = com.example.util.ServerClock.now(),
             isRead = true,
             replyToId = replyToId.take(80),
             replyToName = replyToName.take(80),

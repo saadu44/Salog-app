@@ -331,6 +331,25 @@ describe('posts - a VIDEO post points at its poster\'s own video, and may name t
     await assertFails(updateDoc(doc(db, 'posts/post_2'), { mediaUrlsJson: V + '?r=0.5625&p=https://evil.example/x.jpg' }));
   });
 
+  // 28 November 2026: the newest post stands first, and the time a post carries is written by the phone.
+  it('PT-1: a post cannot be dated in the future (an hour\'s grace) - when it is made, or by changing its time later', async () => {
+    const db = h.stale(env, 'amina');
+    const text = (extra) => Object.assign({ authorId: 'amina', authorName: 'Amina', content: 'Sannu', mediaType: 'TEXT', mediaUrlsJson: '', likesCount: 0, commentsCount: 0, viewsCount: 0, timestamp: Date.now() }, extra || {});
+    await assertSucceeds(post(db, 'pt_now', text()));
+    await assertSucceeds(post(db, 'pt_fast', text({ timestamp: Date.now() + 30 * 60 * 1000 })));
+    await assertFails(post(db, 'pt_2h', text({ timestamp: Date.now() + 2 * 3600 * 1000 })));
+    await assertFails(post(db, 'pt_year', text({ timestamp: Date.now() + 365 * 86400 * 1000 })));
+    await assertFails(post(db, 'pt_words', text({ timestamp: 'tomorrow' })));
+    await assertFails(setDoc(doc(db, 'posts', 'pt_none'), { authorId: 'amina', content: 'no time at all', mediaType: 'TEXT', likesCount: 0, commentsCount: 0, viewsCount: 0 }));
+    // an edit that leaves the time alone works, also on a post that was dated ahead before this rule
+    await h.seed(env, { 'posts/pt_old': text({ timestamp: Date.now() + 365 * 86400 * 1000 }) });
+    await assertSucceeds(updateDoc(doc(db, 'posts/pt_old'), { content: 'Better words' }));
+    await assertSucceeds(updateDoc(doc(db, 'posts/pt_now'), { content: 'Better words' }));
+    // the time itself: not to the future
+    await assertFails(updateDoc(doc(db, 'posts/pt_now'), { timestamp: Date.now() + 365 * 86400 * 1000 }));
+    await assertSucceeds(updateDoc(doc(db, 'posts/pt_old'), { timestamp: Date.now() }));
+  });
+
   it('VP-6: an edit is held to the size a new post is - 10,000 letters still works, one more is refused, and so is text that is not text', async () => {
     await h.seed(env, { 'posts/post_1': { authorId: 'amina', content: 'Short', mediaType: 'TEXT', likesCount: 2, commentsCount: 1, viewsCount: 9, timestamp: Date.now() } });
     const db = h.stale(env, 'amina');

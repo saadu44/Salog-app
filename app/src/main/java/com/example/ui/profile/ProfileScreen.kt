@@ -582,9 +582,10 @@ fun ProfileScreen(
                                 ),
                             contentAlignment = Alignment.Center
                         ) {
-                            // No picture: a plain figure. (Until 28 November 2026 it was a stock photograph of a
-                            // stranger, fetched from another company's server: everyone without a picture of
-                            // their own was shown with that one woman's face.)
+                            // No picture: a plain figure, drawn here. (This used to hand the image loader the
+                            // address of a stock photograph as the "no picture" value. The loader swaps that one
+                            // address for the default silhouette - see newImageLoader in SalogApplication - so
+                            // what was shown was a silhouette too; it just depended on that swap staying in place.)
                             if (effectiveUser.avatarUrl.isBlank()) {
                                 Icon(Icons.Default.Person, contentDescription = effectiveUser.displayName, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(48.dp))
                             }

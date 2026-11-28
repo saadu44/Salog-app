@@ -1204,7 +1204,15 @@ const userKey = (req) => {
   const uid = uidFromToken(a.replace(/^Bearer\s+/i, ''));
   return 'u:' + crypto.createHash('sha1').update(uid || a).digest('hex').slice(0, 24);
 };
-app.use('/api', rateLimit({ windowMs: 60_000, limit: dynLimit(300), standardHeaders: true, legacyHeaders: false }));
+// The general limit on /api: 300 requests a minute for each PERSON (by the token they send; by their
+// network address when they send none), and a wider one for each network address behind it.
+// Until 28 November 2026 the 300 were counted by network address alone. Mobile networks put a great
+// many phones behind one address, and opening the app makes about ten requests - so some thirty people
+// of one network using Salog in the same minute were enough for the rest of them to be refused. The
+// limit by address stays, ten times wider, as the bound on what one address can ask for whatever
+// tokens it sends (see uidFromToken above on forged ones).
+app.use('/api', rateLimit({ windowMs: 60_000, limit: dynLimit(300), standardHeaders: true, legacyHeaders: false, keyGenerator: userKey }));
+app.use('/api', rateLimit({ windowMs: 60_000, limit: dynLimit(3000), standardHeaders: true, legacyHeaders: false }));
 const strictLimit = rateLimit({ windowMs: 60_000, limit: dynLimit(10), standardHeaders: true, legacyHeaders: false, keyGenerator: userKey });
 
 async function auth(req, res, next) {
@@ -2766,6 +2774,15 @@ function feedQuality(p, reports) {
 }
 const feedMeta = { reported: {}, banned: new Set() };
 const videoPoolCache = { at: 0, list: [] };
+// When a post was written, for ranking. It is the time the phone put into it - unless that time is in
+// the future (more than an hour ahead of this server): a phone's clock can be set wrong, and such a
+// post used to rank as the newest of all, in every feed, until the real date caught up with it
+// (28 November 2026). Then it is the moment the post actually arrived, which Firestore recorded.
+const postTime = (d, p) => {
+  const ts = Number(p.timestamp) || 0;
+  if (ts <= nowMs() + 3600000) return ts;
+  return d.createTime && typeof d.createTime.toMillis === 'function' ? d.createTime.toMillis() : nowMs() - 3600000;
+};
 // Videos: the newest ones from the shared list PLUS older videos found directly (so the Videos tab does not run dry
 // when the videos are older than the latest 400 posts). Older ones are kept for 10 minutes to save reads.
 async function videoPool() {
@@ -2792,7 +2809,7 @@ async function videoPool() {
         if (feedMeta.banned.has(p.authorId)) continue;
         const q = feedQuality(p, feedMeta.reported[d.id] || 0);
         if (q.drop) continue;
-        list.push({ id: d.id, authorId: p.authorId || '', ts: p.timestamp || 0, likes: p.likesCount || 0, comments: p.commentsCount || 0, cat: feedCategory(p), tags: (Array.isArray(p.tags) ? p.tags : []).slice(0, 8).map(interestKey), penalty: q.penalty, hashtags: [], isVideo: true, isPage: p.isPagePost === true, pageId: p.pageId || '' });
+        list.push({ id: d.id, authorId: p.authorId || '', ts: postTime(d, p), likes: p.likesCount || 0, comments: p.commentsCount || 0, cat: feedCategory(p), tags: (Array.isArray(p.tags) ? p.tags : []).slice(0, 8).map(interestKey), penalty: q.penalty, hashtags: [], isVideo: true, isPage: p.isPagePost === true, pageId: p.pageId || '' });
         if (list.length >= 300) break;
       }
       // These older videos' authors are not all among the recent posts' authors looked up above:
@@ -2841,7 +2858,7 @@ async function feedCandidates(kind) {
       if (q.drop) continue;
       const key = `${p.authorId}|${String(p.content || '').trim().toLowerCase().slice(0, 120)}`;
       if (String(p.content || '').trim().length > 10) { if (seenText.has(key)) continue; seenText.add(key); }
-      list.push({ id: d.id, authorId: p.authorId || '', ts: p.timestamp || 0, likes: p.likesCount || 0, comments: p.commentsCount || 0, cat: feedCategory(p), tags: (Array.isArray(p.tags) ? p.tags : []).slice(0, 8).map(interestKey), penalty: q.penalty, hashtags: [...new Set((String(p.content || '').match(/#[\p{L}0-9_]{2,30}/gu) || []).slice(0, 5).map(interestKey))], isVideo: p.mediaType === 'VIDEO', isPage: p.isPagePost === true, pageId: p.pageId || '', content: String(p.content || ''), authorName: p.authorName || '', authorUsername: p.authorUsername || '', authorAvatar: p.authorAvatar || '' });
+      list.push({ id: d.id, authorId: p.authorId || '', ts: postTime(d, p), likes: p.likesCount || 0, comments: p.commentsCount || 0, cat: feedCategory(p), tags: (Array.isArray(p.tags) ? p.tags : []).slice(0, 8).map(interestKey), penalty: q.penalty, hashtags: [...new Set((String(p.content || '').match(/#[\p{L}0-9_]{2,30}/gu) || []).slice(0, 5).map(interestKey))], isVideo: p.mediaType === 'VIDEO', isPage: p.isPagePost === true, pageId: p.pageId || '', content: String(p.content || ''), authorName: p.authorName || '', authorUsername: p.authorUsername || '', authorAvatar: p.authorAvatar || '' });
     }
   } else {
     // The NEWEST listings, by the time they were made. This used to be a bare limit(300) with no
@@ -9714,11 +9731,9 @@ app.get('/api/admin/logs', adminReadLimit, adminAuth, async (req, res) => {
   } catch (e) { fail(res, 500, 'failed'); }
 });
 
-app.use((err, req, res, next) => {
-  console.error('unhandled route error:', req.method, req.path, err && err.message);
-  if (res.headersSent) return next(err);
-  res.status(500).json({ error: 'server error', message: 'server error' });
-});
+// (The handler for errors no route caught used to stand here. It is at the very end of the file now,
+// just before the server starts: Express gives an error to the next error handler AFTER the route it
+// came from, and five routes are registered below this point - see routeErrorHandler.)
 
 // ---------------------------------------------------------------
 // PRODUCT REVIEWS: only a buyer whose order is COMPLETED (delivery confirmed, money released) can review it.
@@ -10365,7 +10380,25 @@ async function migratePrivateAdminDataOnce() {
 // address, not just an IPv6-only wildcard some container networks pick when no host
 // is given - Render's deploy scanner checks IPv4, so an IPv6-only bind can leave the
 // process reportedly "up" in its own logs while the platform still sees no open port.
-app.listen(process.env.PORT || 3000, '0.0.0.0', () => {
+// An error no route caught. LAST of everything registered on the app, because Express hands an error to
+// the next error handler after the route it came from: this stood in the middle of the file, with the
+// routes for reviews, the two legal pages and deleting an account registered after it (28 November
+// 2026). An error there had no handler of ours, and Express's own answered instead - a web page, not
+// the JSON the app reads, and with the server's stack trace in it (NODE_ENV is not set to production
+// on the host).
+// What the phone sent could not be read (broken JSON) or was too big: that is the sender's mistake, and
+// it is answered as one (400 / 413) instead of as a fault of the server (500).
+function routeErrorHandler(err, req, res, next) {
+  const kind = err && err.type;
+  const status = kind === 'entity.too.large' ? 413 : (kind === 'entity.parse.failed' || kind === 'encoding.unsupported' || kind === 'charset.unsupported' || kind === 'request.aborted') ? 400 : 500;
+  if (status === 500) console.error('unhandled route error:', req.method, req.path, err && err.message);
+  if (res.headersSent) return next(err);
+  const msg = status === 413 ? 'That is too large to send.' : status === 400 ? 'The request could not be read.' : 'server error';
+  res.status(status).json({ error: msg, message: msg });
+}
+app.use(routeErrorHandler);
+
+const server = app.listen(process.env.PORT || 3000, '0.0.0.0', () => {
   console.log('Salog escrow server up');
   // Fire-and-forget, after the port is already bound, so a slow or large first-run migration
   // never delays Render's own health check - see migrateGroupRostersOnce's own comment above.
@@ -10373,4 +10406,17 @@ app.listen(process.env.PORT || 3000, '0.0.0.0', () => {
   migrateLegacyVoiceMessagesOnce().catch((e) => console.error('migrateLegacyVoiceMessagesOnce: unexpected error:', e.message));
   migratePageTeamsOnce().catch((e) => console.error('migratePageTeamsOnce: unexpected error:', e.message));
   migratePrivateAdminDataOnce().catch((e) => console.error('migratePrivateAdminDataOnce: unexpected error:', e.message));
+});
+
+// A new version being deployed (or the host moving the service) stops this copy with SIGTERM. With no
+// handler Node ends the process at that instant, in the middle of whatever was being answered - a
+// checkout being recorded, a payout being sent. So: take no new connections, let the requests already
+// here finish, then go; and go anyway after 25 seconds (the host waits 30 before it kills the process).
+let shuttingDown = false;
+process.on('SIGTERM', () => {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  console.log('SIGTERM: finishing the requests in flight, then stopping');
+  try { server.close(() => process.exit(0)); } catch (e) { process.exit(0); }
+  setTimeout(() => process.exit(0), 25000).unref();
 });

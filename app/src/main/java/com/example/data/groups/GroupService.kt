@@ -342,7 +342,7 @@ object GroupService {
             "isPrivate" to isPrivate,
             "creatorId" to author.id,
             "membersCount" to 1,
-            "createdAt" to System.currentTimeMillis()
+            "createdAt" to com.example.util.ServerClock.now()
         )
         // The public document above never carries memberIds/adminIds/bannedIds (see firestore.rules) -
         // those live in this group's own private/roster document instead, and the creator's
@@ -392,7 +392,7 @@ object GroupService {
         groups().document(groupId).collection("requests").document(author.id).set(
             hashMapOf(
                 "userId" to author.id, "name" to author.name, "avatarUrl" to author.avatarUrl,
-                "createdAt" to System.currentTimeMillis()
+                "createdAt" to com.example.util.ServerClock.now()
             )
         ).await()
     }
@@ -471,7 +471,7 @@ object GroupService {
         db.collection("reports").document("${key}_$reporterId").set(
             hashMapOf(
                 "postId" to key, "postAuthorId" to ownerId, "reporterId" to reporterId, "reason" to reason.take(60),
-                "contentPreview" to preview.take(200), "createdAt" to System.currentTimeMillis(),
+                "contentPreview" to preview.take(200), "createdAt" to com.example.util.ServerClock.now(),
                 "groupId" to groupId, "kind" to kind, "targetId" to targetId, "parentId" to parentId
             )
         ).await()
@@ -567,7 +567,7 @@ object GroupService {
         groups().document(groupId).collection("messages").add(
             hashMapOf(
                 "senderId" to author.id, "senderName" to author.name, "senderAvatar" to author.avatarUrl,
-                "text" to t, "mediaUrl" to mediaUrl, "createdAt" to System.currentTimeMillis(),
+                "text" to t, "mediaUrl" to mediaUrl, "createdAt" to com.example.util.ServerClock.now(),
                 "senderPageId" to author.pageId, "senderPageName" to author.pageName, "senderPageAvatar" to author.pageAvatar
             )
         ).await()
@@ -587,7 +587,7 @@ object GroupService {
             hashMapOf(
                 "senderId" to author.id, "senderName" to author.name, "senderAvatar" to author.avatarUrl,
                 "text" to t, "mediaUrl" to mediaUrl, "mediaType" to mediaType,
-                "createdAt" to System.currentTimeMillis(),
+                "createdAt" to com.example.util.ServerClock.now(),
                 "likedBy" to emptyList<String>(), "likesCount" to 0, "commentsCount" to 0,
                 "senderPageId" to author.pageId, "senderPageName" to author.pageName, "senderPageAvatar" to author.pageAvatar
             )

@@ -227,10 +227,11 @@ class SalogRepository(context: Context) {
         method: String = "POST",
         bodyJson: JSONObject? = null
     ): Result<JSONObject> = withContext(Dispatchers.IO) {
-        val token = try { getFirebaseIdToken() } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
+        var token = try { getFirebaseIdToken() } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
         if (token.isNullOrBlank()) {
             return@withContext Result.failure(IllegalStateException("Session expired. Please sign in again."))
         }
+        var tokenRenewed = false
         val fullUrl = if (path.startsWith("http")) path else "$backendBaseUrl$path"
         val hasBody = bodyJson != null && (method == "POST" || method == "PUT")
         // A sleeping server needs up to ~40s to wake. Reading is safe to repeat; a write is repeated only when the connection
@@ -250,10 +251,13 @@ class SalogRepository(context: Context) {
                 }
                 try {
                     neverConnected = true
+                    val askedAt = System.currentTimeMillis()
                     conn.connect()
                     neverConnected = false
                     if (hasBody) conn.outputStream.use { os -> os.write(bodyJson.toString().toByteArray(Charsets.UTF_8)) }
                     val code = conn.responseCode
+                    // every reply says what time the server has: see ServerClock
+                    try { com.example.util.ServerClock.learn(conn.getHeaderFieldDate("Date", 0L), askedAt, System.currentTimeMillis()) } catch (_: Throwable) {}
                     return@withContext if (code in 200..299) {
                         backendAwake = true
                         val respText = conn.inputStream.bufferedReader().use(BufferedReader::readText)
@@ -261,6 +265,19 @@ class SalogRepository(context: Context) {
                     } else {
                         val errText = conn.errorStream?.bufferedReader()?.use(BufferedReader::readText)
                         val errJson = errText?.let { runCatching { JSONObject(it) }.getOrNull() }
+                        // The server did not accept who I am: the token this phone holds is out of date (it is
+                        // kept for up to an hour - and still says "e-mail not verified" for that long after the
+                        // address was verified, or belongs to a sign-in that has since been ended elsewhere).
+                        // Nothing was done with the request, so it is asked once more with a token fetched now.
+                        // Until 28 November 2026 every call simply failed until the hour ran out.
+                        val staleToken = code == 401 || (code == 403 && errJson?.optString("error") == "email_not_verified")
+                        if (staleToken && !tokenRenewed) {
+                            tokenRenewed = true
+                            val fresh = withTimeoutOrNull(10_000L) {
+                                try { FirebaseAuth.getInstance().currentUser?.getIdToken(true)?.await()?.token } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
+                            }
+                            if (!fresh.isNullOrBlank() && fresh != token) { token = fresh; attempt = 0; continue }
+                        }
                         val errorMsg = errJson?.optString("error") ?: errJson?.optString("message") ?: "Something went wrong (error $code). Please try again."
                         // Still an IllegalStateException with the same message; it now also carries
                         // the HTTP status (see BackendHttpException for who needs it and why).
@@ -1699,7 +1716,9 @@ try {
             commentsCount = 0,
             viewsCount = 0,
             piTipsTotal = 0.0,
-            timestamp = System.currentTimeMillis(),
+            // the server's time, not this phone's clock (see ServerClock): a post written on a phone set
+            // ahead stood on top of the newest posts, for everybody, until the real date caught up with it
+            timestamp = com.example.util.ServerClock.now(),
             isLiked = false,
             isPagePost = isPagePost,
             pageId = pageId,
@@ -2335,7 +2354,7 @@ try {
                     authorUsername = if (pageId != null) "page" else user.username,
                     authorAvatar = page?.avatarUrl ?: user.avatarUrl,
                     content = caption, mediaUrlsJson = url, mediaType = "VIDEO",
-                    timestamp = System.currentTimeMillis(), category = "marketplace",
+                    timestamp = com.example.util.ServerClock.now(), category = "marketplace",
                     tags = listOf("#" + product.category.lowercase().replace(Regex("[^a-z0-9]"), "")).filter { it.length > 1 },
                     productId = product.id,
                     isPagePost = pageId != null, pageId = pageId, pageName = page?.name
@@ -3949,7 +3968,7 @@ try {
         if (sender.id.isBlank()) throw IllegalStateException("Please sign in first.")
         val fs = FirebaseFirestore.getInstance()
         val msgId = UUID.randomUUID().toString()
-        val timestamp = System.currentTimeMillis()
+        val timestamp = com.example.util.ServerClock.now()   // the server's time, so messages from two phones stand in the order they were sent
         // When the team replies "as" the Page, the message must show the PAGE's name/photo, never
         // whichever real person typed it - that's the whole point of a shared Page inbox (same as
         // Instagram/Facebook). senderId below still stays the real uid (needed for permissions and
