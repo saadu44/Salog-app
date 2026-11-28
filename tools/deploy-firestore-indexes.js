@@ -63,11 +63,13 @@ async function run({ projectId, token, file, fetch, log }) {
     let body = {}; try { body = await r.json(); } catch (e) { /* an empty reply */ }
     return { status: r.status, body };
   };
-  // every index of the project, whatever its collection ("-" stands for all of them)
+  // every index of the project, whatever its collection ("-" stands for all of them).
+  // No pageSize: asked for all collections at once, Firestore refuses any ("Invalid page size. Only 0
+  // is supported" - the first run on main, 28 November 2026, stopped here before asking for anything).
   const existing = [];
   let pageToken = '';
   do {
-    const r = await call(`${base}/-/indexes?pageSize=300${pageToken ? '&pageToken=' + encodeURIComponent(pageToken) : ''}`);
+    const r = await call(`${base}/-/indexes${pageToken ? '?pageToken=' + encodeURIComponent(pageToken) : ''}`);
     if (r.status !== 200) throw new Error(`the project's indexes could not be listed (${r.status}): ${(r.body.error && r.body.error.message) || 'no reason given'}`);
     existing.push(...(r.body.indexes || []));
     pageToken = r.body.nextPageToken || '';
