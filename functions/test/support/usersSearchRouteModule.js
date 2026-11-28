@@ -21,7 +21,7 @@ const { makeMockFirestore } = require('./mockFirestore');
 
 function extractSearchRouteSource() {
   const source = readIndexSource();
-  return extractBetween(source, "app.get('/api/users/search'", '\n// Searches posts by their text', INDEX_JS_PATH);
+  return extractBetween(source, "app.get('/api/users/search'", '\n// The posts of ONE person, newest first', INDEX_JS_PATH);
 }
 // The route now builds each result's displayName through shownName() (security audit 2026-11-25: a
 // reserved name like "Salog Support" typed into fullName must never come back out of a search as that

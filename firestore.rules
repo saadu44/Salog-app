@@ -278,6 +278,16 @@ service cloud.firestore {
       allow write: if false;
     }
     // ===== USERS =====
+    // A profile's name and bio are words of a sensible size. This document is read by everyone who meets
+    // the person - their profile, a search, a list of members - and until 28 November 2026 nothing held
+    // these fields to any size, so a bio could be as long as a document may be (a megabyte), downloaded by
+    // every one of those readers. The app itself stops a name at 50 letters and a bio at 200.
+    function textSizeOk(field, most) {
+      return request.resource.data.get(field, '') is string && request.resource.data.get(field, '').size() <= most;
+    }
+    function profileTextOk() {
+      return textSizeOk('displayName', 100) && textSizeOk('fullName', 100) && textSizeOk('bio', 1000);
+    }
     match /users/{userId} {
       allow read: if true;
       allow create: if isUser(userId)
@@ -294,6 +304,7 @@ service cloud.firestore {
         // audit 2026-11-25.
         && !hasReservedWordIn(request.resource.data.get('fullName', ''))
         && !hasReservedWordIn(request.resource.data.get('username', ''))
+        && profileTextOk()
         // A profile can only ever be CREATED with a username the caller has already reserved on the
         // server (claimUsername() first, then create the profile) - never blank-to-anything by direct
         // write. A blank username at create time is still fine (the app fills it in once a claim
@@ -307,6 +318,12 @@ service cloud.firestore {
         (isUser(userId) && !changedKeys().hasAny(['isVerified', 'followersCount', 'role', 'isAdmin', 'banned', 'bannedAt', 'bannedReason', 'bannedBy',
                                                     'sellingDisabled', 'sellingDisabledAt', 'sellingDisabledReason', 'sellingDisabledBy', 'sellingEnabledAt'])
           && !request.resource.data.keys().hasAny(['email', 'bankName', 'accountNumber', 'accountName'])
+          // A name or a bio that is CHANGED is held to a size (see profileTextOk). One that is only
+          // carried along by an edit of something else is left alone, like the reserved names below.
+          // (each on its own: an older, longer name does not stop its owner changing their bio)
+          && (!changedKeys().hasAny(['displayName']) || textSizeOk('displayName', 100))
+          && (!changedKeys().hasAny(['fullName']) || textSizeOk('fullName', 100))
+          && (!changedKeys().hasAny(['bio']) || textSizeOk('bio', 1000))
           // Only actually CHANGING one of these to a reserved value is blocked - an already-reserved
           // name from before this check existed is left alone on an otherwise-unrelated edit (bio,
           // avatar, ...), exactly like the app's own silent-skip behaviour above.

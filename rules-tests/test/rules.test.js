@@ -59,6 +59,25 @@ describe('users/{uid} - a reserved name cannot be put in ANY of the three name f
     await assertFails(updateDoc(doc(h.stale(env, 'amina'), 'users/amina'), { fullName: 'Salog\nSupport' }));
   });
 
+  // 28 November 2026: nothing held a profile's name or bio to any size, in a document everybody reads.
+  it('U-9: a name or a bio that is changed is held to a size - and an older, longer one does not stop other edits', async () => {
+    await h.seed(env, { 'users/amina': profile('amina'), 'users/bello': profile('bello', { fullName: 'B'.repeat(300), displayName: 'B'.repeat(300), bio: 'x'.repeat(5000) }) });
+    const db = h.stale(env, 'amina');
+    await assertSucceeds(updateDoc(doc(db, 'users/amina'), { bio: 'x'.repeat(1000) }));
+    await assertFails(updateDoc(doc(db, 'users/amina'), { bio: 'x'.repeat(1001) }));
+    await assertFails(updateDoc(doc(db, 'users/amina'), { bio: ['not', 'words'] }));
+    await assertSucceeds(updateDoc(doc(db, 'users/amina'), { displayName: 'A'.repeat(100), fullName: 'A'.repeat(100) }));
+    await assertFails(updateDoc(doc(db, 'users/amina'), { displayName: 'A'.repeat(101) }));
+    await assertFails(updateDoc(doc(db, 'users/amina'), { fullName: 'A'.repeat(101) }));
+    // an account from before: its long name and bio stay, and it can still change its picture, or shorten its bio
+    const old = h.stale(env, 'bello');
+    await assertSucceeds(updateDoc(doc(old, 'users/bello'), { avatarUrl: 'https://pub-81475201ec2d4af0a23ab93e7baa6dd4.r2.dev/images/bello/202611/0123456789abcdef0123456789abcdef.jpg' }));
+    await assertSucceeds(updateDoc(doc(old, 'users/bello'), { bio: 'Trader' }));
+    // and a new profile cannot be created with more
+    await assertFails(setDoc(doc(h.stale(env, 'chidi'), 'users/chidi'), profile('chidi', { fullName: 'Chidi Okeke', displayName: 'Chidi Okeke', bio: 'x'.repeat(1001) })));
+    await assertSucceeds(setDoc(doc(h.stale(env, 'chidi'), 'users/chidi'), profile('chidi', { fullName: 'Chidi Okeke', displayName: 'Chidi Okeke', bio: 'Tailor in Aba' })));
+  });
+
   it('U-8 still works: Edit Profile - the app saves fullName and displayName as the same new, ordinary value, with bio', async () => {
     await h.seed(env, { 'users/amina': profile('amina') });
     await assertSucceeds(setDoc(doc(h.stale(env, 'amina'), 'users/amina'), { fullName: 'Amina Y. Bello', displayName: 'Amina Y. Bello', bio: 'Trader' }, { merge: true }));

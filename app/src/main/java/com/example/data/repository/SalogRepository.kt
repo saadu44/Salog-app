@@ -686,6 +686,24 @@ try {
         } catch (e: CancellationException) { throw e } catch (_: Throwable) { false }
     }
 
+    /**
+     * Brings one person's newest posts onto this phone (GET /api/users/<id>/posts) for their profile, and
+     * says how many posts they have in all; null when it could not be asked. A profile reads its posts
+     * from what the phone holds, and the phone keeps only the newest few posts of everybody together -
+     * so until 28 November 2026 a profile, one's own included, showed a handful of posts or none.
+     */
+    suspend fun refreshAuthorPosts(authorId: String): Int? {
+        if (authorId.isBlank() || authorId in OwnershipUtils.INSECURE_PLACEHOLDER_IDS) return null
+        return try {
+            val j = callRenderBackend("/api/users/${java.net.URLEncoder.encode(authorId, "UTF-8")}/posts", method = "GET").getOrNull() ?: return null
+            val ids = parseFeedItems(j).keys.toList()
+            val have = if (ids.isEmpty()) emptySet() else postDao.getExistingPostIds(ids).toSet()
+            val missing = ids.filter { it !in have }
+            if (missing.isNotEmpty()) firestoreSyncHelper.fetchPostsByIds(missing)
+            j.optInt("total", ids.size)
+        } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
+    }
+
     // --- Trending now ---
     private val _trending = MutableStateFlow<List<com.example.data.model.TrendingTopic>>(emptyList())
     val trending: StateFlow<List<com.example.data.model.TrendingTopic>> = _trending.asStateFlow()

@@ -3631,7 +3631,7 @@ app.get('/api/users/search', userSearchLimit, auth, async (req, res) => {
       displayName: shownName([v.displayName, v.fullName], v.isVerified === true) || 'Salog Member',
       username: v.username || '',
       avatarUrl: v.avatarUrl || v.profilePicUrl || '',
-      bio: v.bio || '',
+      bio: clip(v.bio, 300),   // a line under a name in a list, whatever the profile itself holds
       // (a cover saved inside the profile itself, as old ones were, can be half a megabyte; the list
       // shows no cover, and a profile that is opened loads its own)
       coverUrl: String(v.coverUrl || '').startsWith('data:') ? '' : (v.coverUrl || ''),
@@ -3639,6 +3639,27 @@ app.get('/api/users/search', userSearchLimit, auth, async (req, res) => {
     }));
     res.json({ users });
   } catch (e) { console.error('user search', e.message); fail(res, 500, 'search failed'); }
+});
+// The posts of ONE person, newest first: what their profile shows (28 November 2026). The profile used
+// to show whichever of their posts the phone happened to hold - and a phone keeps only the newest 60
+// posts of everybody together - so most profiles, the person's own included, showed a few posts or
+// none, and "Posts: 2" for someone who had written two hundred.
+// Only ids and times are read here (never a post's pictures: old posts hold theirs inline); the phone
+// then fetches the posts it does not hold. A Page's posts carry the Page's id as authorId, so this is
+// the person's own posts only. Nothing for a banned account, nor across a block.
+const userPostsLimit = rateLimit({ windowMs: 60_000, limit: dynLimit(30), standardHeaders: true, legacyHeaders: false, keyGenerator: userKey });
+app.get('/api/users/:id/posts', userPostsLimit, auth, async (req, res) => {
+  try {
+    const id = String(req.params.id || '');
+    if (!okId(id)) return fail(res, 400, 'bad user');
+    if (id !== req.uid) {
+      const [who, blocked] = await Promise.all([db.doc(`users/${id}`).get(), isBlockedPair(req.uid, id)]);
+      if (blocked || (who.exists && (who.data() || {}).banned === true)) return res.json({ items: [], total: 0 });
+    }
+    const snap = await db.collection('posts').where('authorId', '==', id).select('timestamp').limit(1000).get();
+    const all = snap.docs.map((d) => ({ id: d.id, score: Number((d.data() || {}).timestamp) || 0 })).sort((a, b) => b.score - a.score);
+    res.json({ items: all.slice(0, 60), total: all.length });
+  } catch (e) { console.error('user posts', e.message); fail(res, 500, 'failed'); }
 });
 // Searches posts by their text, author name/username, hashtags, category or tags - built on the
 // same shared "recent posts" cache the For You/tab feeds already use (feedCandidates('recent')),
