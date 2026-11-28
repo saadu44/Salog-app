@@ -11,6 +11,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.VerticalPager
@@ -18,6 +19,8 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.*
@@ -124,7 +127,12 @@ object VideoLaunch {
     var navigate: ((String) -> Unit)? = null
     var group: GroupVideoSource? = null
     var opened: Post? = null          // the video tapped in Home
+    /** A shared video link that was tapped (salog://video/<id>, see MainActivity): MainApp opens it once the person is signed in. */
+    val pendingLink = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
 }
+
+/** "1:05" - a place in a video. */
+private fun formatVideoTime(ms: Long): String { val s = (ms / 1000).coerceAtLeast(0); return "${s / 60}:${(s % 60).toString().padStart(2, '0')}" }
 
 /** Remembers the list and the video being watched while the person visits other tabs, so coming back shows the same video. */
 object VideoSession {
@@ -133,6 +141,8 @@ object VideoSession {
     var leftAt = 0L
     var tab = "For You"
     var currentId: String? = null
+    /** Sound off, chosen with the button on a video: stays off for the next videos too, until turned on again. */
+    var muted by mutableStateOf(false)
     const val KEEP_MS = 3 * 60_000L
     fun canResume(): Boolean = leftAt > 0L && currentId != null && System.currentTimeMillis() - leftAt < KEEP_MS
 }
@@ -462,13 +472,26 @@ fun VideosScreen(
                     if (groupSrc != null) groupCommentsFor = groupSrc else activeCommentPostId = item.post.id
                 },
                 onShareClick = {
-                    // Copies the caption (we have no public web page to link to yet) and says exactly that.
-                    try {
-                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                        cm.setPrimaryClip(android.content.ClipData.newPlainText("Video", item.post.content.ifBlank { "Video on Salog" }))
-                    } catch (_: Throwable) {}
-                    repository.recordEngagementSignal(postId = item.post.id, category = item.post.category, signalType = "SHARE", score = 6.0)
-                    coroutineScope.launch { snackbarHostState.showSnackbar("Caption copied") }
+                    if (groupSrc != null) {
+                        // A group's video is for the group: there is no page for it outside the app. The caption is copied, and it says so.
+                        try {
+                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                            cm.setPrimaryClip(android.content.ClipData.newPlainText("Video", item.post.content.ifBlank { "Video on Salog" }))
+                        } catch (_: Throwable) {}
+                        coroutineScope.launch { snackbarHostState.showSnackbar("Caption copied") }
+                    } else {
+                        // The video's own link (GET /v/<id> on the server): it plays in a browser and opens here in the app.
+                        // (Until 28 November 2026 this copied the caption only - there was nothing to send anyone.)
+                        val link = "${com.example.data.network.BackendConfig.BASE_URL}/v/${item.post.id}"
+                        val text = (item.post.content.trim().take(200).takeIf { it.isNotEmpty() }?.let { "$it\n\n" } ?: "") + link
+                        try {
+                            context.startActivity(android.content.Intent.createChooser(
+                                android.content.Intent(android.content.Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(android.content.Intent.EXTRA_TEXT, text) }, "Share video"))
+                            repository.recordEngagementSignal(postId = item.post.id, category = item.post.category, signalType = "SHARE", score = 6.0)
+                        } catch (_: Throwable) {
+                            coroutineScope.launch { snackbarHostState.showSnackbar("Could not open sharing on this phone") }
+                        }
+                    }
                 }
             )
         }
@@ -659,7 +682,13 @@ fun SingleShortVideoPlayer(
     DisposableEffect(Unit) {
         onDispose { if (watchedMs > 0L) { latestOnWatched(watchedMs, durationMs); watchedMs = 0L } }
     }
-    var isMuted by remember { mutableStateOf(false) }
+    val isMuted = VideoSession.muted
+    var captionOpen by remember { mutableStateOf(false) }
+    // Dragging along the bottom line moves through the video: where the finger is (0..1) while it is
+    // down, and each finished drag as a new request for the player (seekTick counts them).
+    var dragTo by remember { mutableStateOf<Float?>(null) }
+    var seekFraction by remember { mutableStateOf(0f) }
+    var seekTick by remember { mutableStateOf(0) }
     var showHeartAnimation by remember { mutableStateOf(false) }
 
     // Real playback position, reported by the player
@@ -754,7 +783,7 @@ fun SingleShortVideoPlayer(
             )
         }
         if (isActive) {
-            ShortVideoSurface(url = item.videoUrl, playing = isPlaying, muted = isMuted, fillScreen = fillScreen, retryTick = retryTick, onDuration = { durationMs = it },
+            ShortVideoSurface(url = item.videoUrl, playing = isPlaying, muted = isMuted, fillScreen = fillScreen, retryTick = retryTick, seekTick = seekTick, seekFraction = seekFraction, onDuration = { durationMs = it },
                 onProgress = { playbackProgress = it }, onBuffering = { buffering = it }, onFailed = { failed = it }, modifier = Modifier.fillMaxSize())
         }
 
@@ -990,6 +1019,19 @@ fun SingleShortVideoPlayer(
                 }
             }
 
+            // Sound on / off (kept for the next videos too)
+            Box(
+                modifier = Modifier.size(44.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.35f)).clickable { VideoSession.muted = !VideoSession.muted },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = if (isMuted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
+                    contentDescription = if (isMuted) "Turn sound on" else "Turn sound off",
+                    tint = Color.White,
+                    modifier = Modifier.size(24.dp)
+                )
+            }
+
             // Spinning Music Disc
             Box(
                 modifier = Modifier
@@ -1102,8 +1144,10 @@ fun SingleShortVideoPlayer(
                 color = Color.White.copy(alpha = 0.95f),
                 fontSize = 13.5.sp,
                 lineHeight = 18.sp,
-                maxLines = 3,
-                overflow = TextOverflow.Ellipsis
+                // a long caption opens with a tap (it was cut at 3 lines with no way to read the rest)
+                maxLines = if (captionOpen) 14 else 3,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.clickable { captionOpen = !captionOpen }
             )
 
             if (item.tagList.isNotEmpty()) {
@@ -1150,20 +1194,38 @@ fun SingleShortVideoPlayer(
             }
         }
 
-        // 5. Bottom Playback Progress Bar (Continuous horizontal scrubber)
+        // 5. Bottom playback line. Dragging a finger along it moves through the video (it only showed
+        // the place before, and a long video could not be moved through at all).
+        dragTo?.let { f ->
+            if (durationMs > 0L) Text(
+                text = "${formatVideoTime((f * durationMs).toLong())} / ${formatVideoTime(durationMs)}",
+                style = videoTextShadow, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 18.sp,
+                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 34.dp)
+            )
+        }
         Box(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .height(2.5.dp)
-                .background(Color.White.copy(alpha = 0.25f))
+                .height(22.dp)                       // a finger's worth to touch; the line itself stays thin
+                .pointerInput(Unit) {
+                    detectHorizontalDragGestures(
+                        onDragStart = { o -> dragTo = (o.x / size.width).coerceIn(0f, 1f) },
+                        onDragEnd = { dragTo?.let { seekFraction = it; seekTick++; playbackProgress = it }; dragTo = null },
+                        onDragCancel = { dragTo = null },
+                        onHorizontalDrag = { change, _ -> change.consume(); dragTo = (change.position.x / size.width).coerceIn(0f, 1f) }
+                    )
+                },
+            contentAlignment = Alignment.BottomStart
         ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxHeight()
-                    .fillMaxWidth(playbackProgress)
-                    .background(SalogPurple)
-            )
+            Box(modifier = Modifier.fillMaxWidth().height(if (dragTo != null) 5.dp else 2.5.dp).background(Color.White.copy(alpha = 0.25f))) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxHeight()
+                        .fillMaxWidth(dragTo ?: playbackProgress)
+                        .background(SalogPurple)
+                )
+            }
         }
     }
 }
@@ -1171,8 +1233,9 @@ fun SingleShortVideoPlayer(
 
 /** Plays the real video (looping). Only the visible page creates one, so the phone never holds many players. */
 @Composable
-private fun ShortVideoSurface(url: String, playing: Boolean, muted: Boolean, fillScreen: Boolean = false, retryTick: Int = 0, onDuration: (Long) -> Unit = {}, onProgress: (Float) -> Unit = {}, onBuffering: (Boolean) -> Unit = {}, onFailed: (Boolean) -> Unit = {}, modifier: Modifier = Modifier) {
+private fun ShortVideoSurface(url: String, playing: Boolean, muted: Boolean, fillScreen: Boolean = false, retryTick: Int = 0, seekTick: Int = 0, seekFraction: Float = 0f, onDuration: (Long) -> Unit = {}, onProgress: (Float) -> Unit = {}, onBuffering: (Boolean) -> Unit = {}, onFailed: (Boolean) -> Unit = {}, modifier: Modifier = Modifier) {
     val lastRetry = remember(url) { intArrayOf(retryTick) }
+    val lastSeek = remember(url) { intArrayOf(seekTick) }
     androidx.compose.runtime.key(url) { AndroidView(
         factory = { ctx ->
             com.example.ui.components.CachedVideoView(ctx).also {
@@ -1187,6 +1250,7 @@ private fun ShortVideoSurface(url: String, playing: Boolean, muted: Boolean, fil
         update = { v ->
             v.fillScreen = fillScreen
             if (lastRetry[0] != retryTick) { lastRetry[0] = retryTick; v.retry() }
+            if (lastSeek[0] != seekTick) { lastSeek[0] = seekTick; v.seekToFraction(seekFraction) }
             v.setPlaying(playing)
             v.setMuted(muted)
         },

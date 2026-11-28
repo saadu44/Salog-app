@@ -78,8 +78,14 @@ object VideoCache {
      */
     fun preloadNext(context: Context, urls: List<String>) {
         val app = context.applicationContext
+        // Data Saver switched on, on a network that is paid for by the megabyte: only the very next
+        // video is fetched ahead, not the next four (each is up to 2 MB the person may never watch).
+        val saving = try {
+            val cm = app.getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
+            cm.isActiveNetworkMetered && cm.restrictBackgroundStatus == android.net.ConnectivityManager.RESTRICT_BACKGROUND_STATUS_ENABLED
+        } catch (_: Throwable) { false }
         synchronized(queueLock) {
-            pending = urls.filter { it.startsWith("http", ignoreCase = true) && it.substringBefore('?') !in preloaded }
+            pending = (if (saving) urls.take(1) else urls).filter { it.startsWith("http", ignoreCase = true) && it.substringBefore('?') !in preloaded }
             if (worker || pending.isEmpty()) return
             worker = true
         }

@@ -5601,7 +5601,7 @@ function allStoredDataPhotos(raw) {
 }
 function firstStoredDataPhoto(raw) { return allStoredDataPhotos(raw)[0] || ''; }
 
-function shareLandingPage({ title, description, images, displayImages, intentPath, storeUrl, pageUrl, jsonLd }) {
+function shareLandingPage({ title, description, images, displayImages, intentPath, storeUrl, pageUrl, jsonLd, video }) {
   const t = escHtml(title), d = escHtml(description), url = escHtml(pageUrl);
   // "images": real https:// URLs only - what a crawler can fetch for og:image/twitter:image/JSON-LD.
   // "displayImages": whatever this page's own <img> tags can show (same real URLs, or - only when
@@ -5619,7 +5619,11 @@ function shareLandingPage({ title, description, images, displayImages, intentPat
   // One photo (the common case): the original single big image, unchanged. Several: a swipeable
   // full-width strip showing every photo, with a small "1 / N" badge so it's clear there's more to
   // see. None: the placeholder icon.
-  const mediaHtml = shown.length === 0
+  // A shared video (see /v/:id): the video itself, played here, in its own shape - never cropped square.
+  const videoUrl = video ? escHtml(video) : '';
+  const mediaHtml = videoUrl
+    ? `<video class="vid" src="${videoUrl}" controls playsinline preload="metadata"></video>`
+    : shown.length === 0
     ? `<div class="img">${SHARE_IMG_PLACEHOLDER}</div>`
     : !multi
       ? `<img class="img" src="${shown[0]}" alt="${t}">`
@@ -5634,7 +5638,8 @@ function shareLandingPage({ title, description, images, displayImages, intentPat
 <meta name="theme-color" content="#6C4EF2">
 <title>${t} · Salog</title>
 <link rel="canonical" href="${url}">
-<meta property="og:type" content="website">
+<meta property="og:type" content="${videoUrl ? 'video.other' : 'website'}">
+${videoUrl ? `<meta property="og:video" content="${videoUrl}">\n<meta property="og:video:secure_url" content="${videoUrl}">\n<meta property="og:video:type" content="video/mp4">` : ''}
 <meta property="og:site_name" content="Salog">
 <meta property="og:url" content="${url}">
 <meta property="og:title" content="${t}">
@@ -5649,6 +5654,7 @@ ${jsonLd ? jsonLdScript(jsonLd) : ''}
 body{margin:0;background:#F6F5FB;font-family:-apple-system,Roboto,Segoe UI,sans-serif;color:#17132B}
 .wrap{max-width:420px;margin:0 auto;min-height:100vh;background:#fff}
 .img{width:100%;aspect-ratio:1/1;object-fit:cover;background:#EDEAF8;display:flex;align-items:center;justify-content:center}
+.vid{display:block;width:100%;max-height:72vh;background:#000}
 .imgwrap{position:relative}
 .gallery{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;-webkit-overflow-scrolling:touch;scrollbar-width:none}
 .gallery::-webkit-scrollbar{display:none}
@@ -5764,6 +5770,42 @@ app.get('/p/:id', shareLimit, async (req, res) => {
       },
     }));
   } catch (e) { console.error('share product', e.message); res.status(500).send(shareMissingPage('Something went wrong loading this page. Please try again.')); }
+});
+
+// A video shared outside the app (the Share button on a video): the video itself, playable in the
+// browser, and a button that opens it inside Salog (salog://video/<id>). Only a video post of the
+// public feed (posts/{id}) - a group's videos are not in that collection and have no such page - and
+// only while the feed itself would show it: not one whose author is banned, nor one the feed drops
+// (feedQuality). If who is banned cannot be read, the page is not shown. (28 November 2026: until
+// then "Share" on a video copied its caption and nothing else - there was nothing to open.)
+const VIDEO_FILE_RE = /\.(mp4|webm|mov|m3u8|3gp|mkv)$/i;
+const firstVideoUrl = (raw) => allMediaUrls(raw).find((u) => VIDEO_FILE_RE.test(u.split(/[?#]/)[0])) || '';
+app.get('/v/:id', shareLimit, async (req, res) => {
+  try {
+    if (!okId(req.params.id)) return res.status(404).send('Not found');
+    const gone = () => res.status(404).send(shareMissingPage('This video is no longer available on Salog.'));
+    const snap = await db.doc(`posts/${req.params.id}`).get();
+    const p = snap.exists ? snap.data() : null;
+    const video = p ? firstVideoUrl(p.mediaUrlsJson) : '';
+    if (!p || !video || !okId(p.authorId)) return gone();
+    // as the feed counts them: 3 reports and it is shown to nobody until the admin has looked
+    const reports = (await db.collection('reports').where('postId', '==', req.params.id).count().get()).data().count;
+    if (feedQuality(p, reports).drop) return gone();
+    // a Page's video carries the Page's id as its author: it is the Page's owner who may be banned
+    const off = p.isPagePost === true ? await pagesNotSelling([p.pageId || p.authorId]) : await authorsBanned([p.authorId]);
+    if (off.size) return gone();
+    const links = await getLinks();
+    const pageUrl = `${req.protocol}://${req.get('host')}/v/${req.params.id}`;
+    const who = clip(p.authorName, 60) || (p.authorUsername ? '@' + clip(p.authorUsername, 30) : '');
+    res.set('Cache-Control', 'no-store');
+    res.send(shareLandingPage({
+      title: who ? `${who} on Salog` : 'A video on Salog',
+      description: clip(p.content, 200),
+      images: [], displayImages: [], video,
+      intentPath: `video/${req.params.id}`,
+      storeUrl: links.playStoreUrl, pageUrl,
+    }));
+  } catch (e) { console.error('share video', e.message); res.status(500).send(shareMissingPage('Something went wrong loading this page. Please try again.')); }
 });
 
 // A page shared outside the app: real preview + opens straight to it inside Salog.
