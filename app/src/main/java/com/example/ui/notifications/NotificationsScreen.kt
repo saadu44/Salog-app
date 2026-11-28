@@ -34,7 +34,11 @@ fun NotificationsScreen(
     repository: SalogRepository,
     onNavigateToOrder: (String) -> Unit,
     modifier: Modifier = Modifier,
-    onOpenProduct: (String) -> Unit = {}
+    onOpenProduct: (String) -> Unit = {},
+    /** A like, a comment, a reply, or a Page's new post: relatedId is the post. */
+    onOpenPost: (String) -> Unit = {},
+    /** "Started following you": relatedId is that person. */
+    onOpenProfile: (String) -> Unit = {}
 ) {
     val coroutineScope = rememberCoroutineScope()
     val allNotifications by repository.allNotifications.collectAsState(initial = emptyList())
@@ -145,6 +149,10 @@ fun NotificationsScreen(
                                 onNavigateToOrder(rel)
                             } else if (!rel.isNullOrBlank() && (notif.type == NotificationType.WISHLIST || notif.type == NotificationType.LISTING_REVIEW)) {
                                 onOpenProduct(rel)
+                            } else if (!rel.isNullOrBlank() && notif.type == NotificationType.FOLLOW) {
+                                onOpenProfile(rel)
+                            } else if (!rel.isNullOrBlank() && notif.type in POST_NOTIFICATIONS) {
+                                onOpenPost(rel)
                             }
                         }
                     )
@@ -153,6 +161,9 @@ fun NotificationsScreen(
         }
     }
 }
+
+/** The kinds whose relatedId is a post (INFO carries one only for "a Page you follow posted"; the rest of INFO has none). */
+private val POST_NOTIFICATIONS = setOf(NotificationType.LIKE, NotificationType.COMMENT, NotificationType.REPLY, NotificationType.INFO)
 
 @Composable
 fun NotificationCard(
@@ -233,6 +244,11 @@ fun NotificationCard(
                     fontSize = 12.5.sp,
                     lineHeight = 17.sp
                 )
+                val whenText = com.example.ui.groupspages.timeAgo(notification.timestamp)
+                if (whenText.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(3.dp))
+                    Text(text = whenText, color = ColorTheme.textSecondary, fontSize = 11.sp)
+                }
             }
         }
     }

@@ -555,6 +555,30 @@ describe('POST /api/chat/notify - the name in a chat push', () => {
     assert.deepStrictEqual(m.pushes.map((p) => [p.uid, p.title, p.body]), [['bello', 'Amina Yusuf', 'Sannu']]);
   });
 
+  // 28 November 2026: a voice message and a video are sent with no words and an address, as a photo
+  // is, and all three were announced as "Photo".
+  it('CN-4: a message with no words is called what it is - a voice message, a video, a photo', async () => {
+    const said = async (msg) => {
+      const m = buildSocialModule(Object.assign(chat({ displayName: 'Amina Yusuf' }), { 'conversations/c1/messages/m1': Object.assign({ senderId: 'amina', messageText: '', timestamp: Date.now() }, msg) }));
+      await m.chatNotify(makeReq('amina', { conversationId: 'c1' }), makeRes());
+      return m.pushes[0].body;
+    };
+    assert.strictEqual(await said({ messageType: 'VOICE', mediaUrl: 'https://pub-x.r2.dev/voice/amina/a.m4a' }), '🎤 Voice message');
+    assert.strictEqual(await said({ messageType: 'VIDEO', mediaUrl: 'https://pub-x.r2.dev/videos/amina/a.mp4' }), '🎬 Video');
+    assert.strictEqual(await said({ messageType: 'IMAGE', mediaUrl: 'https://pub-x.r2.dev/images/amina/a.jpg' }), '📷 Photo');
+    assert.strictEqual(await said({ messageType: 'TEXT', messageText: 'Sannu' }), 'Sannu');
+    // a group message names no kind: its address says it
+    const grp = (mediaUrl) => ({
+      'groups/g1': { name: 'Kano Traders' }, 'groups/g1/private/roster': { memberIds: ['amina', 'bello'], adminIds: ['amina'] },
+      'groups/g1/messages/m1': { senderId: 'amina', text: '', mediaUrl, createdAt: Date.now() }, 'users/amina': { displayName: 'Amina Yusuf' },
+    });
+    for (const [url, word] of [['https://pub-x.r2.dev/videos/amina/a.mp4?r=0.56', '🎬 Video'], ['https://pub-x.r2.dev/images/amina/a.jpg', '📷 Photo']]) {
+      const m = buildSocialModule(grp(url));
+      await m.groupNotify(makeReq('amina', { groupId: 'g1' }), makeRes());
+      assert.strictEqual(m.pushes[0].body, `Amina Yusuf: ${word}`);
+    }
+  });
+
   it('CN-2: a reserved display name (one saved before the rules checked for them) is not used - the @username is', async () => {
     const m = buildSocialModule(chat({ displayName: 'Salog Support', username: 'amina_y' }));
     await m.chatNotify(makeReq('amina', { conversationId: 'c1' }), makeRes());

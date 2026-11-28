@@ -154,7 +154,10 @@ fun PostSearchScreen(
                                             likesCount = (post.likesCount + if (liked) 1 else -1).coerceAtLeast(0)
                                         )
                                         results = results.map { if (it.id == post.id) updated else it }
-                                        coroutineScope.launch { repository.toggleLikePost(updated) }
+                                        // the post as it WAS: toggleLikePost does the flip itself. Handing it the
+                                        // already-flipped copy (as this did until 28 November 2026) flipped it back,
+                                        // so a like made here showed as liked and was sent as an unlike.
+                                        coroutineScope.launch { repository.toggleLikePost(post) }
                                     },
                                     onCommentClick = { onOpenPost(post.id) },
                                     onAuthorClick = { onOpenPost(post.id) },

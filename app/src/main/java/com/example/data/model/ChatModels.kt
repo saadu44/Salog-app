@@ -484,6 +484,8 @@ object NotificationType {
     const val ORDER_DISPUTED = "ORDER_DISPUTED"
     const val ESCROW_RELEASED = "ESCROW_RELEASED"
     const val SYSTEM_ALERT = "SYSTEM_ALERT"
+    /** A plain message from Salog (blue tick, page team, a Page you follow posted); relatedId = a post, or nothing. */
+    const val INFO = "INFO"
     const val PI_GIFT = "PI_GIFT"
     const val PRICE_OFFER = "PRICE_OFFER"
     /** A listing I keep got cheaper or came back in stock; relatedId = the listing. */

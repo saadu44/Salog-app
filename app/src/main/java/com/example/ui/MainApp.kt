@@ -645,6 +645,11 @@ fun MainApp(
                                 onOpenProduct = { prodId ->
                                     selectedProductId = prodId
                                     navigateTo(SalogScreen.PRODUCT_DETAIL)
+                                },
+                                // a like, comment or reply opens its post (fetched if this phone does not hold it)
+                                onOpenPost = { postId -> com.example.ui.videos.VideoLaunch.pendingPostLink.value = postId },
+                                onOpenProfile = { userId ->
+                                    if (homeConfig.nunaProfile) { selectedProfileUserId = userId; navigateTo(SalogScreen.PROFILE) }
                                 }
                             )
                         }

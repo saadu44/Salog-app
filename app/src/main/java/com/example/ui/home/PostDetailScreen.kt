@@ -102,6 +102,14 @@ fun PostDetailScreen(
     var fullscreenMediaUrl by remember { mutableStateOf<String?>(null) }
     var galleryStartIndex by remember { mutableStateOf<Int?>(null) }
 
+    // A post this phone does not hold (a search result, a notification about an older post) is fetched;
+    // one that cannot be had (deleted, also while this screen is open) says so. Until 28 November 2026
+    // neither happened: the screen showed a spinner for good, with no way back on it.
+    var postMissing by remember(postId) { mutableStateOf(false) }
+    val hasPost = post != null
+    LaunchedEffect(postId, hasPost) {
+        postMissing = if (hasPost) false else postId.isBlank() || repository.fetchPost(postId) == null
+    }
     if (post == null) {
         Box(
             modifier = Modifier
@@ -109,7 +117,17 @@ fun PostDetailScreen(
                 .background(SalogBackground),
             contentAlignment = Alignment.Center
         ) {
-            CircularProgressIndicator(color = SalogPurplePrimary)
+            if (postMissing) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(32.dp)) {
+                    Text("This post is not available", color = ColorTheme.textPrimary, fontWeight = FontWeight.SemiBold)
+                    Spacer(Modifier.height(4.dp))
+                    Text("It may have been deleted.", color = ColorTheme.textSecondary)
+                    Spacer(Modifier.height(12.dp))
+                    TextButton(onClick = onBack) { Text("Go back", color = ColorTheme.brand) }
+                }
+            } else {
+                CircularProgressIndicator(color = SalogPurplePrimary)
+            }
         }
         return
     }

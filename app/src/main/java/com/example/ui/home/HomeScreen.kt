@@ -1924,6 +1924,13 @@ object FeedSeenStore {
     @Synchronized
     fun snapshot(ctx: android.content.Context): Set<String> { load(ctx); return HashSet(mem) }
 
+    /** On signing out: the next person on this phone has seen none of them (they were kept, and that person was then not shown those posts). */
+    @Synchronized
+    fun clearAll(ctx: android.content.Context) {
+        mem.clear(); loaded = true
+        try { ctx.getSharedPreferences(PREF, android.content.Context.MODE_PRIVATE).edit().remove(KEY).apply() } catch (_: Throwable) {}
+    }
+
     @Synchronized
     fun add(ctx: android.content.Context, ids: List<String>) {
         load(ctx)

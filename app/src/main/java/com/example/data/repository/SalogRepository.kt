@@ -3355,7 +3355,11 @@ try {
                 val authorId = o.optString("authorId")
                 if (id.isBlank() || authorId in OwnershipUtils.INSECURE_PLACEHOLDER_IDS) return@mapNotNull null
                 val tagsArr = o.optJSONArray("tags")
-                Post(
+                // A post this phone already holds is shown as held: with its photos, and with whether I liked
+                // it. The server's copy below has neither (no media, never liked) - and a like made on that
+                // bare copy was then SAVED over the held post, taking its photos off this phone.
+                val held = try { postDao.getPostById(id).firstOrNull() } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
+                held ?: Post(
                     id = id,
                     authorId = authorId,
                     authorName = o.optString("authorName").ifBlank { "Salog Member" },
