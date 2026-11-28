@@ -288,7 +288,7 @@ fun PageConversationDetailScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     OutlinedTextField(
-                        value = text, onValueChange = { text = it },
+                        value = text, onValueChange = { text = it.take(2000) },   // as in a personal chat (the rules refuse more than 5,000)
                         modifier = Modifier.weight(1f),
                         placeholder = { Text("Message...") },
                         shape = RoundedCornerShape(22.dp),
@@ -309,8 +309,8 @@ fun PageConversationDetailScreen(
                                         asPageTeam = amPageTeam,
                                         text = toSend,
                                         replyToId = sentReply?.id.orEmpty(),
-                                        replyToName = replyFromName.orEmpty(),
-                                        replyToText = sentReply?.messageText.orEmpty()
+                                        replyToName = replyFromName.orEmpty().take(80),
+                                        replyToText = sentReply?.messageText.orEmpty().take(160)   // a line of what is answered, not all of it again
                                     )
                                 } catch (e: CancellationException) {
                                     throw e

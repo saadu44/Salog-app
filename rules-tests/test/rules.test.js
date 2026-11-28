@@ -321,6 +321,85 @@ describe('posts - a VIDEO post points at its poster\'s own video, and may name t
   });
 });
 
+// 28 November 2026. The app shows what a conversation document holds in "messages" / "messagesList"
+// as messages of the chat (old chats keep theirs there), and nothing checks who sent what in that list.
+// Changing it has long been refused; a NEW conversation could be created already holding one.
+describe('conversations - a chat cannot be created with messages already inside it', () => {
+  const conv = (other, extra) => Object.assign({
+    id: `conv_amina_${other}`, participantIds: ['amina', other], participants: ['amina', other], participantIdsJson: `amina,${other}`,
+    participantDetails: { amina: { displayName: 'Amina Yusuf', avatarUrl: '', username: 'amina_y' } },
+    lastMessage: 'Sannu', lastMessageTimestamp: Date.now(), lastSenderId: 'amina', isGroup: false, isSellerInquiry: false,
+  }, extra || {});
+
+  it('CV-1 still works: a chat as the app creates it, and its first message', async () => {
+    const db = h.stale(env, 'amina');
+    await assertSucceeds(setDoc(doc(db, 'conversations/conv_amina_bello'), conv('bello')));
+    await assertSucceeds(setDoc(doc(db, 'conversations/conv_amina_bello/messages/m1'),
+      { id: 'm1', conversationId: 'conv_amina_bello', senderId: 'amina', messageText: 'Sannu', messageType: 'TEXT', timestamp: Date.now(), isRead: false }));
+  });
+
+  it('CV-2 is refused: a new chat that already holds messages - words put in the other person\'s mouth', async () => {
+    const db = h.stale(env, 'amina');
+    const forged = [{ id: 'f1', senderId: 'chidi', messageText: 'I agree to sell it for 100', messageType: 'TEXT', timestamp: Date.now() }];
+    await assertFails(setDoc(doc(db, 'conversations/conv_amina_chidi'), conv('chidi', { messages: forged })));
+    await assertFails(setDoc(doc(db, 'conversations/conv_amina_chidi'), conv('chidi', { messagesList: forged })));
+    await assertFails(setDoc(doc(db, 'conversations/conv_amina_chidi'), conv('chidi', { messages: [] })));
+    // and, as before, such a list cannot be added afterwards either
+    await assertSucceeds(setDoc(doc(db, 'conversations/conv_amina_chidi'), conv('chidi')));
+    await assertFails(updateDoc(doc(db, 'conversations/conv_amina_chidi'), { messages: forged }));
+  });
+});
+
+// 28 November 2026. A message of a personal chat or a Page chat could carry ANY address as its photo,
+// video or voice message; the app loads a message's picture as soon as the chat is opened.
+describe('chat messages - a photo, video or voice message is the sender\'s own file in our storage, or nothing', () => {
+  const R2 = 'https://pub-81475201ec2d4af0a23ab93e7baa6dd4.r2.dev';
+  const HEX = '0123456789abcdef0123456789abcdef';
+  const seedChats = () => h.seed(env, {
+    'conversations/conv_amina_bello': { participantIds: ['amina', 'bello'] },
+    'pages/page_1': { ownerId: 'owner', name: 'Shop' },
+    'pageConversations/pgconv_page_1_amina': { pageId: 'page_1', visitorId: 'amina' },
+  });
+  const msg = (id, extra) => Object.assign({ id, senderId: 'amina', messageText: '', messageType: 'TEXT', timestamp: Date.now(), isRead: false }, extra || {});
+  const dm = (db, id, extra) => setDoc(doc(db, `conversations/conv_amina_bello/messages/${id}`), msg(id, extra));
+  const pg = (db, id, extra) => setDoc(doc(db, `pageConversations/pgconv_page_1_amina/messages/${id}`), msg(id, extra));
+
+  it('CM-1 still works: every kind of message the app sends, with the addresses its uploads return', async () => {
+    await seedChats();
+    const db = h.stale(env, 'amina');
+    await assertSucceeds(dm(db, 'm1', { messageText: 'Sannu', mediaUrl: '' }));
+    await assertSucceeds(setDoc(doc(db, 'conversations/conv_amina_bello/messages/m2'), { id: 'm2', senderId: 'amina', messageText: 'no media field at all', timestamp: Date.now(), isRead: false }));
+    await assertSucceeds(dm(db, 'm3', { messageType: 'IMAGE', mediaUrl: `${R2}/images/amina/202611/${HEX}.jpg?r=0.7500` }));
+    await assertSucceeds(dm(db, 'm4', { messageType: 'VIDEO', mediaUrl: `${R2}/videos/amina/202611/${HEX}.mp4?r=0.5625` }));
+    await assertSucceeds(dm(db, 'm5', { messageType: 'VIDEO', mediaUrl: `${R2}/videos/amina/202611/${HEX}.mp4` }));
+    await assertSucceeds(dm(db, 'm6', { messageType: 'VOICE', mediaUrl: `r2key:audio/amina/202611/${HEX}.m4a`, voiceDurationSec: 7 }));
+    await assertSucceeds(dm(db, 'm7', { messageType: 'VOICE', mediaUrl: `${R2}/audio/amina/202611/${HEX}.m4a`, voiceDurationSec: 7 }));
+    await assertSucceeds(dm(db, 'm8', { messageType: 'PRICE_OFFER', messageText: 'Offered 100', offerPricePi: 100, originalPricePi: 150, offerStatus: 'PENDING', mediaUrl: '' }));
+    // a Page chat (the app sends words only there)
+    await assertSucceeds(pg(db, 'p1', { messageText: 'Do you have size 42?', mediaUrl: '' }));
+    await assertSucceeds(pg(db, 'p2', { messageType: 'IMAGE', mediaUrl: `${R2}/images/amina/202611/${HEX}.jpg?r=1.3333` }));
+    // and a message is still taken back the same way
+    await assertSucceeds(updateDoc(doc(db, 'conversations/conv_amina_bello/messages/m3'), { deleted: true, messageText: '', mediaUrl: '' }));
+  });
+
+  it('CM-2 is refused: an address on another server, somebody else\'s file, a picture inside the message', async () => {
+    await seedChats();
+    const db = h.stale(env, 'amina');
+    const bad = [
+      'https://evil.example/track.png', 'http://evil.example/a.jpg',
+      `${R2}/images/bello/202611/${HEX}.jpg`, `${R2}/videos/bello/202611/${HEX}.mp4`,
+      `r2key:audio/bello/202611/${HEX}.m4a`, `${R2}/audio/bello/202611/${HEX}.m4a`,
+      `${R2}/images/amina/202611/${HEX}.jpg?r=0.75&x=https://evil.example`, `r2key:audio/amina/202611/${HEX}.m4a/../../x`,
+      `https://evil.example/${R2}/images/amina/202611/${HEX}.jpg`, 'data:image/png;base64,AAAA', `r2key:videos/amina/202611/${HEX}.mp4`,
+    ];
+    for (let i = 0; i < bad.length; i++) {
+      await assertFails(dm(db, `x${i}`, { messageType: 'IMAGE', mediaUrl: bad[i] }));
+      await assertFails(pg(db, `y${i}`, { messageType: 'IMAGE', mediaUrl: bad[i] }));
+    }
+    await assertFails(dm(db, 'x_num', { mediaUrl: 12345 }));
+  });
+});
+
 describe('reports - only what the app sends, and not any size', () => {
   const targets = {
     'posts/post_1': { authorId: 'owner', content: 'x' },

@@ -52,6 +52,8 @@ class FirestoreChatManager(
         // reads from Firestore.
         const val RECENT_MESSAGES_WINDOW = 15L
         const val OLDER_MESSAGES_PAGE_SIZE = 30L
+        /** How many of the newest messages are read when a chat is opened (see syncConversationMessagesFromFirestore). */
+        const val OPEN_SYNC_WINDOW = 60L
     }
 
     private val firestore: FirebaseFirestore?
@@ -137,20 +139,35 @@ class FirestoreChatManager(
             }
 
             // 2. Also sync from subcollection messages
-            val messagesSnapshot = withTimeoutOrNull(8000L) {
-                fs.collection(COLLECTION_CONVERSATIONS)
-                    .document(cleanConvId)
-                    .collection(SUBCOLLECTION_MESSAGES)
-                    .get()
-                    .await()
+            //    Only the newest ones. This ran on EVERY opening of a chat and read the chat's whole history
+            //    each time - every message ever sent in it, downloaded again - although the screen itself
+            //    keeps only the newest live and fetches older ones as the person scrolls up (see
+            //    RECENT_MESSAGES_WINDOW above). The whole history is read once more per chat, to put back
+            //    any message the old duplicate check removed from this phone (ChatPrefsStore.wasFullyRead).
+            val messagesCol = fs.collection(COLLECTION_CONVERSATIONS).document(cleanConvId).collection(SUBCOLLECTION_MESSAGES)
+            val wholeHistory = !com.example.ui.chat.ChatPrefsStore.wasFullyRead(cleanConvId)
+            //    Afterwards two small reads: everything newer than the newest message this phone holds
+            //    (so nothing that arrived while the chat was closed is skipped, however much it was), and
+            //    the newest few again (so one that was read or taken back since shows as that).
+            val newestHeld = if (wholeHistory) 0L else (try { chatDao.newestMessageTimestamp(cleanConvId) } catch (_: Throwable) { null }) ?: 0L
+            val queries = when {
+                wholeHistory || newestHeld <= 0L -> listOf(messagesCol)
+                else -> listOf(
+                    messagesCol.whereGreaterThan("timestamp", newestHeld),
+                    messagesCol.orderBy("timestamp", Query.Direction.DESCENDING).limit(OPEN_SYNC_WINDOW)
+                )
             }
-            if (messagesSnapshot != null && !messagesSnapshot.isEmpty) {
-                for (doc in messagesSnapshot.documents) {
-                    val data = doc.data ?: continue
-                    val msg = ChatMessage.fromMap(data, fallbackId = doc.id, fallbackConvId = cleanConvId)
-                    chatDao.insertMessage(msg)
+            val docs = withTimeoutOrNull(if (queries.size == 1) 20_000L else 8000L) {
+                queries.flatMap { it.get().await().documents }
+            }
+            if (docs != null) {
+                val restored = docs.distinctBy { it.id }.mapNotNull { doc ->
+                    val data = doc.data ?: return@mapNotNull null
+                    ChatMessage.fromMap(data, fallbackId = doc.id, fallbackConvId = cleanConvId)
                 }
-                Log.d(TAG, "Restored ${messagesSnapshot.size()} subcollection messages for $cleanConvId from Firestore into Room")
+                if (restored.isNotEmpty()) chatDao.insertMessagesBatch(cleanConvId, restored)
+                if (wholeHistory) com.example.ui.chat.ChatPrefsStore.markFullyRead(cleanConvId)
+                Log.d(TAG, "Restored ${restored.size} subcollection messages for $cleanConvId from Firestore into Room")
             }
         } catch (e: Exception) {
             Log.w(TAG, "One-shot message sync notice for $cleanConvId: ${e.message}")
@@ -467,7 +484,7 @@ try {
             // leaving them as the real identity here (and only swapping in senderPageName/Avatar for
             // the UI to prefer) still let a direct read deanonymize whichever team member sent this.
             senderName = asPage?.name?.takeIf { it.isNotBlank() } ?: sender.displayName,
-            senderAvatar = asPage?.avatarUrl ?: sender.avatarUrl,
+            senderAvatar = com.example.data.model.messageAvatar(asPage?.avatarUrl ?: sender.avatarUrl),
             senderPageId = asPage?.id.orEmpty(),
             senderPageName = asPage?.name.orEmpty(),
             senderPageAvatar = asPage?.avatarUrl.orEmpty(),
@@ -509,7 +526,7 @@ try {
             MessageType.VIDEO -> "🎬 Video clip"
             MessageType.VOICE -> "🎤 Voice message (${voiceDurationSec}s)"
             MessageType.PI_TRANSFER -> "💸 Transfer: ₦${"%.2f".format(piAmount)}"
-            else -> text
+            else -> text.take(200)   // one line of the chat list, not the whole message a second time
         }
 
         // Build valid participant IDs list with strictly distinct non-empty UIDs
@@ -566,7 +583,7 @@ try {
         if (sender.id.isNotBlank()) {
             participantDetails[sender.id] = mapOf(
                 "displayName" to sender.displayName.ifBlank { "Salog Member" },
-                "avatarUrl" to sender.avatarUrl,
+                "avatarUrl" to com.example.data.model.messageAvatar(sender.avatarUrl),
                 "username" to sender.username
             )
         }
@@ -627,14 +644,11 @@ try {
                     }
                 }
 
-                // 3. Only if that failed: fall back to the old embedded list so the message is never lost.
-                //    (The list lives inside one document, which Firestore limits to 1 MB, so it is a last resort.)
-                if (!delivered) {
-                    convRef.set(
-                        mapOf("messages" to com.google.firebase.firestore.FieldValue.arrayUnion(messageMap)),
-                        SetOptions.merge()
-                    ).await()
-                }
+                // 3. Not delivered: say so (handled just below). There used to be a "last resort" here that
+                //    put the message into a list inside the conversation document. The security rules have
+                //    refused that write for a long time (a message may only arrive through the messages
+                //    subcollection, where who sent it is checked), so it never saved anything.
+                if (!delivered) throw IllegalStateException("The server did not accept the message.")
 
                 Log.d(TAG, "Successfully committed message $msgId and conversation $conversationId to Cloud Firestore")
             } catch (e: kotlinx.coroutines.CancellationException) {
@@ -642,8 +656,18 @@ try {
             } catch (e: Exception) {
                 Log.e(TAG, "CRITICAL: Firestore message dispatch error: ${e.message}", e)
                 // The server refused it: do NOT leave it looking sent on this phone while the other person never gets it.
-                if (messageType == MessageType.TEXT || messageType == MessageType.IMAGE || messageType == MessageType.VIDEO || messageType == MessageType.VOICE) {
+                // (A price offer too, since 28 November 2026. It stayed on the phone as "waiting for an answer"
+                // while the seller never received it, and the older offers were then retired as if it had gone.)
+                if (messageType == MessageType.TEXT || messageType == MessageType.IMAGE || messageType == MessageType.VIDEO || messageType == MessageType.VOICE || messageType == MessageType.PRICE_OFFER) {
                     try { chatDao.deleteMessageById(msgId) } catch (_: Throwable) {}
+                    // the chat list goes back to what it said before this message
+                    // (only if nothing newer has arrived in the meantime)
+                    if (existingConv != null) try {
+                        val nowConv = chatDao.getConversationById(conversationId)
+                        if (nowConv != null && nowConv.lastMessageTimestamp == message.timestamp && nowConv.lastSenderId == sender.id) {
+                            chatDao.updateConversation(nowConv.copy(lastMessage = existingConv.lastMessage, lastMessageTimestamp = existingConv.lastMessageTimestamp, lastSenderId = existingConv.lastSenderId))
+                        }
+                    } catch (_: Throwable) {}
                     throw IllegalStateException("Message not sent. Please check your connection and try again.")
                 }
             }
@@ -1023,16 +1047,39 @@ try {
             }
         }
 
-        val sentOffer = sendMessage(
-            conversationId = conversationId,
-            sender = buyer,
-            text = text,
-            messageType = MessageType.PRICE_OFFER,
-            offerPricePi = offerPricePi,
-            originalPricePi = originalPricePi,
-            offerStatus = "PENDING",
-            asPage = asPage
-        )
+        val sentOffer = try {
+            sendMessage(
+                conversationId = conversationId,
+                sender = buyer,
+                text = text,
+                messageType = MessageType.PRICE_OFFER,
+                offerPricePi = offerPricePi,
+                originalPricePi = originalPricePi,
+                offerStatus = "PENDING",
+                asPage = asPage
+            )
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // The offer did not go: the chat is not "waiting for an answer" to it. What it said about the
+            // price before is put back, on this phone and (best effort) on the server.
+            if (conv != null) {
+                try {
+                    chatDao.getConversationById(conversationId)?.let {
+                        chatDao.updateConversation(it.copy(negotiatedPricePi = conv.negotiatedPricePi, negotiationStatus = conv.negotiationStatus))
+                    }
+                } catch (_: Throwable) {}
+                firestore?.let { fs ->
+                    try {
+                        fs.collection(COLLECTION_CONVERSATIONS).document(conversationId).set(
+                            mapOf("negotiatedPricePi" to conv.negotiatedPricePi, "negotiationStatus" to conv.negotiationStatus),
+                            SetOptions.merge()
+                        ).await()
+                    } catch (_: Exception) {}
+                }
+            }
+            throw e
+        }
         // The new offer is out: only now do the older waiting offers retire (mine are withdrawn, theirs are countered),
         // so an old offer can never be accepted later by mistake, and a failed send leaves the old offers untouched.
         try {
