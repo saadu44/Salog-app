@@ -31,7 +31,9 @@ function extractNameHelpersSource() {
   const source = readIndexSource();
   const clipSrc = extractLine(source, "const clip = (v, n) => String(v == null ? '' : v).trim().slice(0, n);", INDEX_JS_PATH);
   const names = extractBetween(source, "const RESERVED_WORDS = ['admin',", '\nconst usernameCheckLimit = rateLimit(', INDEX_JS_PATH);
-  return [clipSrc, names];
+  // (28 November 2026) the route leaves out anyone on either side of a block: the real helper it asks.
+  const blocks = extractBetween(source, 'async function blockedAuthorsAgainst(uid, authorIds) {', '\n\n// ---------------------------------------------------------------\n// Negotiated prices', INDEX_JS_PATH);
+  return [clipSrc, names, blocks];
 }
 
 const fail = (res, code, msg) => res.status(code).json({ error: msg, message: msg });

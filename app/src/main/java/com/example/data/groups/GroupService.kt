@@ -658,6 +658,13 @@ object GroupService {
     val likedCommentIds: kotlinx.coroutines.flow.StateFlow<Set<String>> get() = _likedCommentIds
     private val commentLikeTogglesInFlight = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
+    /** On signing out: which group comments were liked belongs to the person leaving. Kept, the next
+     *  person on this phone saw those comments as liked by them - and a tap to like one sent an unlike. */
+    fun clearLikedComments(context: android.content.Context) {
+        _likedCommentIds.value = emptySet()
+        try { context.applicationContext.getSharedPreferences("salog_group_comment_likes", android.content.Context.MODE_PRIVATE).edit().clear().apply() } catch (_: Throwable) {}
+    }
+
     private fun ensureLikedCommentPrefsLoaded(context: android.content.Context) {
         if (likedCommentPrefs != null) return
         val prefs = context.applicationContext.getSharedPreferences("salog_group_comment_likes", android.content.Context.MODE_PRIVATE)

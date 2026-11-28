@@ -20,7 +20,7 @@ const rateLimit = require('express-rate-limit');
 const { r2Config, r2PrivateConfig, presign } = require('./r2');
 const legal = require('./legal');
 const gigl = require('./gigl');
-const { makeCatalog, keepFilled, interestWords, SAME_WORDS, ALSO_FINDS } = require('./catalog');
+const { makeCatalog, keepFilled, interestWords, SAME_WORDS, ALSO_FINDS, fold: searchFold } = require('./catalog');
 
 if (!process.env.PAYSTACK_SECRET_KEY) {
   console.error('FATAL: PAYSTACK_SECRET_KEY is not set');
@@ -1246,6 +1246,9 @@ app.post('/api/push/register', pushLimit, auth, async (req, res) => {
 // ---- Push for chat: after a message is sent, the phone asks the server to alert the other person ----
 // The server reads the message itself (the text is never taken from the request), so nobody can push made-up words.
 const chatPushLimit = rateLimit({ windowMs: 60_000, limit: dynLimit(90), standardHeaders: true, legacyHeaders: false, keyGenerator: userKey });
+// What a message with no words is called in its alert. A group message names no kind, so its address says it.
+const chatMediaWord = (type, url) => (type === 'VOICE' ? '🎤 Voice message'
+  : (type === 'VIDEO' || /\/videos\/|\.mp4(\?|$)/i.test(String(url || ''))) ? '🎬 Video' : '📷 Photo');
 app.post('/api/chat/notify', chatPushLimit, auth, async (req, res) => {
   const convId = clip(req.body.conversationId, 200);
   if (!convId || convId.includes('/')) return fail(res, 400, 'bad conversation');
@@ -1264,7 +1267,9 @@ app.post('/api/chat/notify', chatPushLimit, auth, async (req, res) => {
   const name = shownName([md.displayName], req.isAdmin || md.isVerified === true) || clip(md.username, 60) || 'Salog member';
   let body;
   if (m.messageType === 'PRICE_OFFER') body = '💰 Price offer ' + naira0(m.offerPricePi);
-  else if (m.messageType === 'IMAGE' || (m.mediaUrl && !m.messageText)) body = '📷 Photo';
+  // (a voice message and a video are sent with no words and an address, as a photo is: until
+  // 28 November 2026 all three were announced as "Photo")
+  else if (m.messageType === 'IMAGE' || m.messageType === 'VOICE' || m.messageType === 'VIDEO' || (m.mediaUrl && !m.messageText)) body = chatMediaWord(m.messageType, m.mediaUrl);
   else body = clip(m.messageText, 140) || 'New message';
   await notifyUser(toUid, { title: name, body, extra: { type: 'chat', conversation_id: convId, sender_id: req.uid } });
   res.json({ ok: true });
@@ -1293,7 +1298,7 @@ app.post('/api/group/notify', groupPushLimit, auth, async (req, res) => {
   const meSnap = await db.doc(`users/${req.uid}`).get();
   const me = meSnap.exists ? (meSnap.data() || {}) : {};
   const sender = clip(shownName([me.displayName, me.fullName], req.isAdmin || me.isVerified === true) || me.username, 40) || 'Someone';
-  const what = m.text ? clip(m.text, 120) : (m.mediaUrl ? '📷 Photo' : 'New message');
+  const what = m.text ? clip(m.text, 120) : (m.mediaUrl ? chatMediaWord('', m.mediaUrl) : 'New message');
   // Cap the fan-out so one message can never cost more than a bounded number of reads.
   const targets = members.filter((u) => u !== req.uid).slice(0, 150);
   for (let i = 0; i < targets.length; i += 10) {
@@ -3578,6 +3583,15 @@ app.get('/api/users/search', userSearchLimit, auth, async (req, res) => {
     if (q) {
       const snap = await db.collection('users').where('username', '>=', q).where('username', '<', q + '').limit(20).get();
       for (const d of snap.docs) if (d.id !== req.uid) out.set(d.id, d.data() || {});
+      // By NAME too, among everybody: names that begin with what was typed - as typed, and with each
+      // word's first letter made a capital, which is how nearly every name is written ("musa ib" finds
+      // "Musa Ibrahim"). Until 28 November 2026 a name was looked for only among the 60 accounts read
+      // below, whoever those happened to be, so most real people could not be found by their name.
+      const typed = qRaw.replace(/^@/, '').slice(0, 40);
+      const forms = [...new Set([typed, typed.toLowerCase().replace(/(^|\s)\p{L}/gu, (m) => m.toUpperCase())])];
+      const END = String.fromCharCode(0xf8ff);
+      const byName = await Promise.all(forms.map((f) => db.collection('users').where('displayName', '>=', f).where('displayName', '<', f + END).limit(15).get()));
+      for (const sn of byName) for (const d of sn.docs) if (d.id !== req.uid && !out.has(d.id)) out.set(d.id, d.data() || {});
     }
     if (out.size < 20) {
       const snap2 = await db.collection('users').limit(60).get();
@@ -3590,13 +3604,19 @@ app.get('/api/users/search', userSearchLimit, auth, async (req, res) => {
         if (out.size >= 50) break;
       }
     }
-    const users = [...out.entries()].map(([uid, v]) => ({
+    // Not found here: an account Salog banned, and anyone on either side of a block with the person
+    // searching (until 28 November 2026 both were, and could be followed or written to from the list).
+    const found = [...out.entries()].filter(([, v]) => v.banned !== true).slice(0, 40);
+    const blockedIds = await blockedAuthorsAgainst(req.uid, found.map(([uid]) => uid));
+    const users = found.filter(([uid]) => !blockedIds.has(uid)).map(([uid, v]) => ({
       id: uid,
       displayName: shownName([v.displayName, v.fullName], v.isVerified === true) || 'Salog Member',
       username: v.username || '',
       avatarUrl: v.avatarUrl || v.profilePicUrl || '',
       bio: v.bio || '',
-      coverUrl: v.coverUrl || '',
+      // (a cover saved inside the profile itself, as old ones were, can be half a megabyte; the list
+      // shows no cover, and a profile that is opened loads its own)
+      coverUrl: String(v.coverUrl || '').startsWith('data:') ? '' : (v.coverUrl || ''),
       isVerified: v.isVerified === true,
     }));
     res.json({ users });
@@ -3612,18 +3632,16 @@ app.get('/api/users/search', userSearchLimit, auth, async (req, res) => {
 const postSearchLimit = rateLimit({ windowMs: 60_000, limit: dynLimit(30), standardHeaders: true, legacyHeaders: false, keyGenerator: userKey });
 app.get('/api/posts/search', postSearchLimit, auth, async (req, res) => {
   try {
-    const q = String(req.query.q || '').trim().toLowerCase().slice(0, 60);
-    if (!q) return res.json({ posts: [] });
-    const qTag = q.replace(/^#/, '');
+    // Every word typed has to be found, anywhere in the post (its text, who wrote it, its tags) and in
+    // any order - and letters are compared the way the marketplace compares them: "dan" finds "ɗan",
+    // "cafe" finds "café". Until 28 November 2026 the whole line typed had to appear as one unbroken
+    // piece, so "shoes red" did not find "red shoes", and a hooked letter had to be typed exactly.
+    const terms = [...new Set(searchFold(String(req.query.q || '').slice(0, 60)).split(/\s+/).map((w) => w.replace(/^[#@]+/, '')).filter(Boolean))].slice(0, 6);
+    if (!terms.length) return res.json({ posts: [] });
     const cands = await feedCandidates('recent');
-    let matched = cands.filter((p) =>
-      p.content.toLowerCase().includes(q) ||
-      p.authorName.toLowerCase().includes(q) ||
-      p.authorUsername.toLowerCase().includes(q) ||
-      p.hashtags.some((h) => h.includes(qTag)) ||
-      p.tags.includes(qTag) ||
-      p.cat.includes(qTag)
-    );
+    // (kept on the candidate, which lives as long as the feed's own cache: folded once, not once a search)
+    const hay = (p) => p._hay || (p._hay = searchFold(`${p.content || ''}\n${p.authorName || ''}\n${p.authorUsername || ''}\n${(p.hashtags || []).join(' ')}\n${(p.tags || []).join(' ')}\n${p.cat || ''}`));
+    let matched = cands.filter((p) => { const h = hay(p); return terms.every((w) => h.includes(w)); });
     matched.sort((a, b) => b.ts - a.ts);
     matched = matched.slice(0, 60);   // bound how many block-pair checks run below
     const authorIds = [...new Set(matched.map((p) => p.authorId))];

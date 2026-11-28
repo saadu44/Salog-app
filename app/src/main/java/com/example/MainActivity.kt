@@ -182,6 +182,8 @@ class MainActivity : ComponentActivity() {
             } else if (dest == OrderNotificationHelper.DESTINATION_ORDER_CENTER) {
                 initialDestination = SalogScreen.ORDER_CENTER
                 initialOrderId = orderId
+            } else if (dest == com.example.services.SocialNotifier.DESTINATION_NOTIFICATIONS) {
+                initialDestination = SalogScreen.NOTIFICATIONS
             }
         } catch (e: Throwable) {
             Log.w("MainActivity", "handleIntent parse notice: ${e.message}")

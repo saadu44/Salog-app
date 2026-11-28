@@ -16,7 +16,10 @@ import com.example.R
 object SocialNotifier {
     private const val CHANNEL_ID = "salog_social"
 
-    fun show(context: Context, key: String, title: String, body: String) {
+    const val DESTINATION_NOTIFICATIONS = "NOTIFICATIONS"
+
+    /** link: salog://post/<id> or salog://product/<id> to open on a tap; none opens the app's notification list. */
+    fun show(context: Context, key: String, title: String, body: String, link: String? = null) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) return
@@ -30,6 +33,8 @@ object SocialNotifier {
         }
         val intent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            if (link != null) { action = Intent.ACTION_VIEW; data = android.net.Uri.parse(link) }
+            else putExtra(OrderNotificationHelper.EXTRA_DESTINATION, DESTINATION_NOTIFICATIONS)
         }
         val pending = PendingIntent.getActivity(context, key.hashCode(), intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val n = NotificationCompat.Builder(context, CHANNEL_ID)

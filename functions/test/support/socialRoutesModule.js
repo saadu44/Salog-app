@@ -28,7 +28,8 @@ function sources() {
     // groupRosterRef, groupLists, groupMemberRole and the three group-comment routes
     groups: between('function groupRosterRef(groupId) {', '\n// ---------------------------------------------------------------\n// FOLLOWS:'),
     groupNotify: between("app.post('/api/group/notify'", "\n// ---- Push for a Page's own DM thread"),
-    chatNotify: between("app.post('/api/chat/notify'", '\n// ---- Push for GROUP chat'),
+    // (with chatMediaWord, which the group route above uses too)
+    chatNotify: between('const chatMediaWord = (type, url) =>', '\n// ---- Push for GROUP chat'),
     adminGroupDelete: between("app.post('/api/admin/group-content/delete'", "\napp.get('/api/admin/groups'"),
     // postOwnerUid, the two comment rate limiters and POST /api/comments
     comments: between('async function postOwnerUid(post) {', '\n// Delete one of my own comments, or (if I own the post)'),

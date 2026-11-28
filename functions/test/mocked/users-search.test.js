@@ -103,6 +103,53 @@ describe('GET /api/users/search', () => {
     }
   });
 
+  // 28 November 2026. A name was looked for only among the 60 accounts the second read happens to
+  // return; with more people than that, most could not be found by name at all.
+  it('SEARCH-10: a person is found by the start of their name among everybody, however it was typed - also when 60 other accounts come first', async () => {
+    const seed = {};
+    for (let i = 0; i < 70; i++) seed[`users/a${String(i).padStart(3, '0')}`] = { username: `filler${i}`, displayName: `Filler ${i}` };
+    seed['users/zmusa'] = { username: 'mi_2001', displayName: 'Musa Ibrahim' };
+    seed['users/zlow'] = { username: 'low_1', displayName: 'musa lowercase' };
+    const { search } = buildUsersSearchRouteModule(seed);
+    const ids = async (q) => { const res = makeRes(); await search(searchReq('me', q), res); return res._body.users.map((u) => u.id); };
+    assert.ok((await ids('musa ib')).includes('zmusa'), 'typed small, the name is written with capitals');
+    assert.ok((await ids('MUSA IB')).includes('zmusa'));
+    assert.ok((await ids('musa')).includes('zlow'), 'a name written small is found as typed');
+    assert.ok(!(await ids('zainab')).includes('zmusa'));
+  });
+
+  it('SEARCH-11: a banned account is not found, nor anyone on either side of a block with the person searching', async () => {
+    const { search } = buildUsersSearchRouteModule({
+      'users/ok': { username: 'ok1', displayName: 'Good Person' },
+      'users/ban': { username: 'ban1', displayName: 'Banned Person', banned: true },
+      'users/iblocked': { username: 'ib1', displayName: 'I Blocked' },
+      'users/blockedme': { username: 'bm1', displayName: 'Blocked Me' },
+      'users/me/private/blocks': { ids: ['iblocked'] },
+      'users/blockedme/private/blocks': { ids: ['me'] },
+    });
+    for (const q of ['', 'person', 'ban1', 'ib1', 'bm1', 'Blocked']) {
+      const res = makeRes();
+      await search(searchReq('me', q), res);
+      const ids = res._body.users.map((u) => u.id);
+      for (const hidden of ['ban', 'iblocked', 'blockedme']) assert.ok(!ids.includes(hidden), `${hidden} for "${q}"`);
+      if (q === '' || q === 'person') assert.ok(ids.includes('ok'), q);
+    }
+    // a look-alike of the mark does not hide anybody
+    const odd = buildUsersSearchRouteModule({ 'users/x': { username: 'x1', displayName: 'X', banned: 'true' } });
+    const res = makeRes(); await odd.search(searchReq('me', ''), res);
+    assert.ok(res._body.users.some((u) => u.id === 'x'));
+  });
+
+  it('SEARCH-12: a cover saved inside the profile is not sent with the list; one that is an address is', async () => {
+    const { search } = buildUsersSearchRouteModule({
+      'users/big': { username: 'big1', displayName: 'Big', coverUrl: 'data:image/jpeg;base64,' + 'A'.repeat(5000) },
+      'users/web': { username: 'web1', displayName: 'Web', coverUrl: 'https://pub-x.r2.dev/images/web/202611/aa.jpg' },
+    });
+    const res = makeRes(); await search(searchReq('me', ''), res);
+    assert.strictEqual(res._body.users.find((u) => u.id === 'big').coverUrl, '');
+    assert.strictEqual(res._body.users.find((u) => u.id === 'web').coverUrl, 'https://pub-x.r2.dev/images/web/202611/aa.jpg');
+  });
+
   it('SEARCH-9: an ordinary name is shown exactly as before', async () => {
     const { search } = buildUsersSearchRouteModule({
       'users/plain': { username: 'plain1', displayName: 'Musa Ibrahim', fullName: 'Musa I.' },

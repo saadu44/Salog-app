@@ -62,7 +62,16 @@ class SalogFirebaseMessagingService : FirebaseMessagingService() {
                 "FOLLOW" -> com.example.data.model.NotificationType.FOLLOW
                 "WISHLIST" -> com.example.data.model.NotificationType.WISHLIST
                 "LISTING_REVIEW" -> com.example.data.model.NotificationType.LISTING_REVIEW
+                // a plain message from Salog: kept as what it is, the same as the copy the server hands back on a new phone
+                "INFO" -> com.example.data.model.NotificationType.INFO
                 else -> com.example.data.model.NotificationType.COMMENT
+            }
+            // Where a tap on the phone's notification goes: the post, the listing, or (a follow, a plain message) the list.
+            val link = when {
+                postId.isBlank() || !Regex("^[A-Za-z0-9_\\-:.]{1,128}$").matches(postId) -> null
+                kind == com.example.data.model.NotificationType.FOLLOW -> null
+                kind == com.example.data.model.NotificationType.WISHLIST || kind == com.example.data.model.NotificationType.LISTING_REVIEW -> "salog://product/$postId"
+                else -> "salog://post/$postId"
             }
             serviceScope.launch {
                 try {
@@ -75,7 +84,7 @@ class SalogFirebaseMessagingService : FirebaseMessagingService() {
                     )
                 } catch (_: Throwable) {}
             }
-            SocialNotifier.show(applicationContext, "social_$postId", title, body)
+            SocialNotifier.show(applicationContext, "social_$postId", title, body, link)
             return
         }
 
