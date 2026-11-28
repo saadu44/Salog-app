@@ -147,6 +147,11 @@ describe('GET /api/users/search', () => {
     });
     const res = makeRes(); await search(searchReq('me', ''), res);
     assert.strictEqual(res._body.users.find((u) => u.id === 'big').coverUrl, '');
+    // nor a whole bio, however long the profile's own is: a line of it
+    const long = buildUsersSearchRouteModule({ 'users/wordy': { username: 'wordy1', displayName: 'Wordy', bio: 'b'.repeat(5000) }, 'users/short': { username: 'short1', displayName: 'Short', bio: 'Tailor in Aba' } });
+    const r2 = makeRes(); await long.search(searchReq('me', ''), r2);
+    assert.strictEqual(r2._body.users.find((u) => u.id === 'wordy').bio.length, 300);
+    assert.strictEqual(r2._body.users.find((u) => u.id === 'short').bio, 'Tailor in Aba');
     assert.strictEqual(res._body.users.find((u) => u.id === 'web').coverUrl, 'https://pub-x.r2.dev/images/web/202611/aa.jpg');
   });
 

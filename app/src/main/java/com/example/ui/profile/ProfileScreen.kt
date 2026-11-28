@@ -220,6 +220,9 @@ fun ProfileScreen(
     }
 
     var otherUser by remember(targetUserId) { mutableStateOf<User?>(null) }
+    var otherBanned by remember(targetUserId) { mutableStateOf(false) }
+    // Was I following this person when their numbers were read? (the Followers number shown follows my own tap from there)
+    var followedWhenLoaded by remember(targetUserId) { mutableStateOf(false) }
     val isViewingOther = !targetUserId.isNullOrBlank() && targetUserId != activeUid
 
     LaunchedEffect(targetUserId, activeUid) {
@@ -228,20 +231,32 @@ fun ProfileScreen(
                 run {
                     val fs = com.google.firebase.firestore.FirebaseFirestore.getInstance()
                     val doc = fs.collection("users").document(targetUserId).get().await()
-                    otherUser = if (doc.exists()) {
+                    // An account Salog banned is not shown: not its name, its picture, its posts or its shop.
+                    otherBanned = doc.exists() && doc.get("banned") == true
+                    otherUser = if (doc.exists() && !otherBanned) {
+                        val verified = doc.get("isVerified") == true
+                        // The name the person shows everywhere else (displayName first, as search, chat and
+                        // notifications read it), and never a reserved one ("Salog Support") on an account
+                        // Salog did not verify - this screen read fullName first and checked nothing.
+                        val shown = listOf(doc.getString("displayName"), doc.getString("fullName"))
+                            .firstOrNull { !it.isNullOrBlank() && (verified || !com.example.util.ReservedNames.hasReservedWord(it)) }
                         User(
                             id = targetUserId,
-                            displayName = doc.getString("fullName") ?: doc.getString("displayName") ?: "Salog Member",
-                            username = doc.getString("username") ?: "member",
+                            displayName = shown ?: "Salog Member",
+                            username = doc.getString("username").orEmpty(),   // none yet: nothing is shown, not "@member"
                             avatarUrl = doc.getString("avatarUrl")?.takeIf { it.isNotBlank() } ?: doc.getString("profilePicUrl") ?: "",
-                            bio = doc.getString("bio") ?: "",
+                            bio = (doc.getString("bio") ?: "").take(500),
                             coverUrl = doc.getString("coverUrl") ?: "",
-                            isVerified = doc.getBoolean("isVerified") ?: false,
-                            isSeller = doc.getBoolean("isSeller") ?: false
+                            isVerified = verified,
+                            isSeller = doc.getBoolean("isSeller") ?: false,
+                            // (both were left out, so every other person's profile said "0 Followers, 0 Following")
+                            followersCount = ((doc.get("followersCount") as? Number)?.toInt() ?: 0).coerceAtLeast(0),
+                            followingCount = ((doc.get("followingCount") as? Number)?.toInt() ?: 0).coerceAtLeast(0)
                         )
                     } else {
-                        User(id = targetUserId, displayName = "Member #$targetUserId")
+                        User(id = targetUserId, displayName = if (otherBanned) "Account not available" else "Salog Member")
                     }
+                    followedWhenLoaded = targetUserId in repository.followedIds.value
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -267,8 +282,22 @@ fun ProfileScreen(
     LaunchedEffect(isViewingOther) { if (isViewingOther) repository.refreshMarketOrder(force = false) }
     // the whole shop, however old its listings (the phone otherwise holds only the newest few hundred)
     LaunchedEffect(effectiveUid) { if (effectiveUid.isNotBlank()) repository.refreshShopListings(effectiveUid, null) }
-    val userPosts by postsFlow.collectAsState(initial = emptyList())
-    val shopProducts by shopFlow.collectAsState(initial = emptyList())
+    val heldPosts by postsFlow.collectAsState(initial = emptyList())
+    val heldShop by shopFlow.collectAsState(initial = emptyList())
+    // Nothing of a banned account, nor of someone I blocked, is listed.
+    val blockedByMe by com.example.data.groups.BlockList.ids.collectAsState()
+    LaunchedEffect(activeUid) { if (activeUid.isNotBlank()) com.example.data.groups.BlockList.load(activeUid) }
+    val iBlockedThem = isViewingOther && effectiveUid in blockedByMe
+    val hideContent = isViewingOther && (otherBanned || iBlockedThem)
+    val userPosts = if (hideContent) emptyList() else heldPosts
+    val shopProducts = if (hideContent) emptyList() else heldShop
+    // This person's posts are brought onto the phone (it otherwise holds only the newest few of everybody
+    // together), and the number shown is how many they have, not how many happen to be held.
+    var postsTotal by remember(effectiveUid) { mutableStateOf<Int?>(null) }
+    LaunchedEffect(effectiveUid, hideContent) {
+        if (effectiveUid.isNotBlank() && !hideContent) postsTotal = repository.refreshAuthorPosts(effectiveUid)
+    }
+    var confirmBlock by remember { mutableStateOf(false) }
 
     // Seller's reputation across their WHOLE shop (not just whichever products happen to be
     // cached on this phone), so it is reliable whether this is my own profile or someone else's.
@@ -354,6 +383,26 @@ fun ProfileScreen(
     var showVerification by remember { mutableStateOf(false) }
     var showDeleteAccountDialog by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
+
+    if (confirmBlock) AlertDialog(
+        onDismissRequest = { confirmBlock = false },
+        title = { Text("Block ${effectiveUser.displayName.ifBlank { "this person" }}?", fontWeight = FontWeight.Bold) },
+        text = { Text("They will not be able to message you, follow you or comment on your posts, and you will not see their posts. They are not told. You can unblock them from your profile.") },
+        confirmButton = {
+            TextButton(onClick = {
+                confirmBlock = false
+                coroutineScope.launch {
+                    try {
+                        com.example.data.groups.BlockList.block(activeUid, effectiveUid)
+                        // (and I stop following them: a block that left their posts in my Following tab was half a block)
+                        if (isFollowingOther) try { repository.toggleFollowUser(effectiveUid, false) } catch (e: CancellationException) { throw e } catch (_: Throwable) {}
+                    } catch (e: CancellationException) { throw e }
+                    catch (_: Throwable) { snackbarHostState.showSnackbar("Could not block. Check your connection.") }
+                }
+            }) { Text("Block", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold) }
+        },
+        dismissButton = { TextButton(onClick = { confirmBlock = false }) { Text("Cancel") } }
+    )
 
     Box(
         modifier = modifier
@@ -469,14 +518,27 @@ fun ProfileScreen(
                                         }
                                     }
                                 }
-                            } else {
+                            } else Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                // Block this person, from their profile. (It could only be done from inside a chat
+                                // with them - so someone who had never written to me could not be blocked at all.)
+                                if (otherUser != null && !otherBanned && !iBlockedThem && activeUid.isNotBlank()) Surface(
+                                    onClick = { confirmBlock = true },
+                                    shape = CircleShape,
+                                    color = Color.Black.copy(alpha = 0.45f),
+                                    modifier = Modifier.size(34.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(imageVector = Icons.Default.Block, contentDescription = "Block this person", tint = Color.White, modifier = Modifier.size(17.dp))
+                                    }
+                                }
                                 Surface(
                                     onClick = {
                                         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                                         clipboard.setPrimaryClip(
                                             ClipData.newPlainText(
                                                 "Salog Profile",
-                                                "Find @${effectiveUser.username} on Salog"
+                                                // (by name when there is no username: it read "Find @ on Salog")
+                                                if (effectiveUser.username.isNotBlank()) "Find @${effectiveUser.username.removePrefix("@")} on Salog" else "Find ${effectiveUser.displayName} on Salog"
                                             )
                                         )
                                         Toast.makeText(context, "Profile copied", Toast.LENGTH_SHORT).show()
@@ -520,13 +582,14 @@ fun ProfileScreen(
                                 ),
                             contentAlignment = Alignment.Center
                         ) {
-                            val avatarModel = rememberProfileMediaModel(
-                                effectiveUser.avatarUrl.ifEmpty {
-                                    "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=400&q=85"
-                                },
-                                400
-                            )
-                            AsyncImage(
+                            // No picture: a plain figure. (Until 28 November 2026 it was a stock photograph of a
+                            // stranger, fetched from another company's server: everyone without a picture of
+                            // their own was shown with that one woman's face.)
+                            if (effectiveUser.avatarUrl.isBlank()) {
+                                Icon(Icons.Default.Person, contentDescription = effectiveUser.displayName, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(48.dp))
+                            }
+                            val avatarModel = rememberProfileMediaModel(effectiveUser.avatarUrl, 400)
+                            if (effectiveUser.avatarUrl.isNotBlank()) AsyncImage(
                                 model = avatarModel,
                                 contentDescription = effectiveUser.displayName,
                                 contentScale = ContentScale.Crop,
@@ -540,7 +603,15 @@ fun ProfileScreen(
                             )
                         }
 
-                        Box(
+                        // The green dot means "here now". It was drawn on every profile, always - also on one
+                        // of a person who last opened the app a year ago. On somebody else's profile it now
+                        // follows the same "last seen" a chat with them shows; on my own I am here.
+                        val seenAt by remember(effectiveUid, isViewingOther) {
+                            if (isViewingOther && effectiveUid.isNotBlank()) com.example.data.sync.ChatPresence.lastSeenFlow(effectiveUid) else kotlinx.coroutines.flow.flowOf(0L)
+                        }.collectAsState(initial = 0L)
+                        val nowTick by produceState(System.currentTimeMillis()) { while (true) { kotlinx.coroutines.delay(30_000L); value = System.currentTimeMillis() } }
+                        val hereNow = !isViewingOther || (!hideContent && seenAt > 0L && nowTick - seenAt < 120_000L)
+                        if (hereNow) Box(
                             modifier = Modifier
                                 .size(15.dp)
                                 .clip(CircleShape)
@@ -580,8 +651,10 @@ fun ProfileScreen(
                         }
                     }
 
-                    Text(
-                        text = "@${effectiveUser.username.removePrefix("@")}",
+                    // (someone with no username yet shows none - not a bare "@", nor "@member")
+                    val handle = effectiveUser.username.removePrefix("@").takeIf { it.isNotBlank() && !(isViewingOther && it == "...") }
+                    if (handle != null) Text(
+                        text = "@$handle",
                         color = SalogPurplePrimary,
                         fontSize = 13.5.sp,
                         fontWeight = FontWeight.SemiBold
@@ -627,10 +700,11 @@ fun ProfileScreen(
                         }
                     }
 
-                    if (effectiveUser.bio.isNotBlank()) {
+                    if (effectiveUser.bio.isNotBlank() && !hideContent) {
                         Spacer(modifier = Modifier.height(8.dp))
                         Text(
-                            text = effectiveUser.bio,
+                            // a web address in a bio opens with a tap
+                            text = com.example.ui.components.linkedText(effectiveUser.bio, SalogPurplePrimary),
                             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.9f),
                             fontSize = 13.5.sp,
                             lineHeight = 19.sp
@@ -657,9 +731,12 @@ fun ProfileScreen(
                         horizontalArrangement = Arrangement.SpaceEvenly,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        ProfileStatItem(count = "${userPosts.size}", label = "Posts")
+                        ProfileStatItem(count = "${if (hideContent) 0 else maxOf(postsTotal ?: 0, userPosts.size)}", label = "Posts")
                         StatDivider()
-                        ProfileStatItem(count = "${effectiveUser.followersCount}", label = "Followers")
+                        // (on someone else's profile the number moves with my own Follow / Unfollow tap)
+                        val followersShown = if (!isViewingOther) effectiveUser.followersCount
+                            else (effectiveUser.followersCount + (if (isFollowingOther) 1 else 0) - (if (followedWhenLoaded) 1 else 0)).coerceAtLeast(0)
+                        ProfileStatItem(count = "$followersShown", label = "Followers")
                         StatDivider()
                         ProfileStatItem(count = "${effectiveUser.followingCount}", label = "Following")
                     }
@@ -710,7 +787,22 @@ fun ProfileScreen(
                         .padding(horizontal = 20.dp, vertical = 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    if (isViewingOther) {
+                    if (isViewingOther && otherBanned) {
+                        Text("This account is not available.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp, modifier = Modifier.padding(vertical = 10.dp))
+                    } else if (iBlockedThem) {
+                        // Someone I blocked: nothing of theirs is listed, and the one thing to do here is to undo it.
+                        OutlinedButton(
+                            onClick = {
+                                coroutineScope.launch {
+                                    try { com.example.data.groups.BlockList.unblock(activeUid, effectiveUid) }
+                                    catch (e: CancellationException) { throw e }
+                                    catch (_: Throwable) { snackbarHostState.showSnackbar("Could not unblock. Check your connection.") }
+                                }
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.weight(1f).height(44.dp)
+                        ) { Text("You blocked this person  ·  Unblock", fontWeight = FontWeight.Bold, fontSize = 13.sp) }
+                    } else if (isViewingOther) {
                         OutlinedButton(
                             onClick = {
                                 if (otherUser == null) return@OutlinedButton

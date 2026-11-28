@@ -197,7 +197,7 @@ fun SignUpScreen(
                     OutlinedTextField(
                         value = fullName,
                         onValueChange = {
-                            fullName = it
+                            fullName = it.take(80)   // a name: the server keeps 80 letters of it, and the rules refuse a profile with more than 100
                             localValidationError = null
                         },
                         label = { Text("Full Name") },
