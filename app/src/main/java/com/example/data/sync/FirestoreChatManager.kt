@@ -627,14 +627,11 @@ try {
                     }
                 }
 
-                // 3. Only if that failed: fall back to the old embedded list so the message is never lost.
-                //    (The list lives inside one document, which Firestore limits to 1 MB, so it is a last resort.)
-                if (!delivered) {
-                    convRef.set(
-                        mapOf("messages" to com.google.firebase.firestore.FieldValue.arrayUnion(messageMap)),
-                        SetOptions.merge()
-                    ).await()
-                }
+                // 3. Not delivered: say so (handled just below). There used to be a "last resort" here that
+                //    put the message into a list inside the conversation document. The security rules have
+                //    refused that write for a long time (a message may only arrive through the messages
+                //    subcollection, where who sent it is checked), so it never saved anything.
+                if (!delivered) throw IllegalStateException("The server did not accept the message.")
 
                 Log.d(TAG, "Successfully committed message $msgId and conversation $conversationId to Cloud Firestore")
             } catch (e: kotlinx.coroutines.CancellationException) {
@@ -642,8 +639,18 @@ try {
             } catch (e: Exception) {
                 Log.e(TAG, "CRITICAL: Firestore message dispatch error: ${e.message}", e)
                 // The server refused it: do NOT leave it looking sent on this phone while the other person never gets it.
-                if (messageType == MessageType.TEXT || messageType == MessageType.IMAGE || messageType == MessageType.VIDEO || messageType == MessageType.VOICE) {
+                // (A price offer too, since 28 November 2026. It stayed on the phone as "waiting for an answer"
+                // while the seller never received it, and the older offers were then retired as if it had gone.)
+                if (messageType == MessageType.TEXT || messageType == MessageType.IMAGE || messageType == MessageType.VIDEO || messageType == MessageType.VOICE || messageType == MessageType.PRICE_OFFER) {
                     try { chatDao.deleteMessageById(msgId) } catch (_: Throwable) {}
+                    // the chat list goes back to what it said before this message
+                    // (only if nothing newer has arrived in the meantime)
+                    if (existingConv != null) try {
+                        val nowConv = chatDao.getConversationById(conversationId)
+                        if (nowConv != null && nowConv.lastMessageTimestamp == message.timestamp && nowConv.lastSenderId == sender.id) {
+                            chatDao.updateConversation(nowConv.copy(lastMessage = existingConv.lastMessage, lastMessageTimestamp = existingConv.lastMessageTimestamp, lastSenderId = existingConv.lastSenderId))
+                        }
+                    } catch (_: Throwable) {}
                     throw IllegalStateException("Message not sent. Please check your connection and try again.")
                 }
             }
@@ -1023,16 +1030,39 @@ try {
             }
         }
 
-        val sentOffer = sendMessage(
-            conversationId = conversationId,
-            sender = buyer,
-            text = text,
-            messageType = MessageType.PRICE_OFFER,
-            offerPricePi = offerPricePi,
-            originalPricePi = originalPricePi,
-            offerStatus = "PENDING",
-            asPage = asPage
-        )
+        val sentOffer = try {
+            sendMessage(
+                conversationId = conversationId,
+                sender = buyer,
+                text = text,
+                messageType = MessageType.PRICE_OFFER,
+                offerPricePi = offerPricePi,
+                originalPricePi = originalPricePi,
+                offerStatus = "PENDING",
+                asPage = asPage
+            )
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // The offer did not go: the chat is not "waiting for an answer" to it. What it said about the
+            // price before is put back, on this phone and (best effort) on the server.
+            if (conv != null) {
+                try {
+                    chatDao.getConversationById(conversationId)?.let {
+                        chatDao.updateConversation(it.copy(negotiatedPricePi = conv.negotiatedPricePi, negotiationStatus = conv.negotiationStatus))
+                    }
+                } catch (_: Throwable) {}
+                firestore?.let { fs ->
+                    try {
+                        fs.collection(COLLECTION_CONVERSATIONS).document(conversationId).set(
+                            mapOf("negotiatedPricePi" to conv.negotiatedPricePi, "negotiationStatus" to conv.negotiationStatus),
+                            SetOptions.merge()
+                        ).await()
+                    } catch (_: Exception) {}
+                }
+            }
+            throw e
+        }
         // The new offer is out: only now do the older waiting offers retire (mine are withdrawn, theirs are countered),
         // so an old offer can never be accepted later by mistake, and a failed send leaves the old offers untouched.
         try {

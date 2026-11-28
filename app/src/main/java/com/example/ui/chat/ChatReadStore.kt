@@ -33,17 +33,35 @@ object ChatReadStore {
         version.intValue++
     }
 
-    fun markOpened(convId: String) {
+    /**
+     * [lastTs]: the time on the chat's last message as it was when opened (0 when not known - group chats).
+     *
+     * That time is written by the SENDER's phone, and this phone's own clock says when the chat was
+     * opened. Comparing the two (as this did alone until 28 November 2026) went wrong whenever the two
+     * clocks disagreed: a message from a phone running behind arrived looking older than the moment
+     * the chat was last opened, so it never showed as new; one from a phone running ahead kept the chat
+     * "unread" however often it was opened. With [lastTs] kept, the question becomes "is the last
+     * message still the one I saw?", which needs no clock at all.
+     */
+    fun markOpened(convId: String, lastTs: Long = 0L) {
         val p = prefs ?: return
-        p.edit().putLong(convId.trim(), System.currentTimeMillis()).apply()
+        val key = convId.trim()
+        val e = p.edit().putLong(key, maxOf(System.currentTimeMillis(), lastTs))
+        if (lastTs > 0L) e.putLong(SEEN + key, lastTs)
+        e.apply()
         version.intValue++
     }
+    private const val SEEN = "seen_"
 
     fun isUnread(conv: Conversation, myUid: String): Boolean {
         @Suppress("UNUSED_VARIABLE") val v = version.intValue
         val p = prefs ?: return false
         if (conv.lastSenderId.isBlank() || conv.lastSenderId == myUid) return false
-        return conv.lastMessageTimestamp > p.getLong(conv.id.trim(), baseline)
+        val key = conv.id.trim()
+        val seen = p.getLong(SEEN + key, 0L)
+        if (seen > 0L) return conv.lastMessageTimestamp != seen
+        // (a chat not opened since this was added: by the clocks, as before)
+        return conv.lastMessageTimestamp > p.getLong(key, baseline)
     }
 
     /** For things that are not a Conversation (group chats): key such as "grp_<id>". */

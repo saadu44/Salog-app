@@ -65,7 +65,7 @@ function buildSocialModule(seed, overrides) {
   // here, so they are passed in as plain pass-through middleware.
   const g = loadFreshModule(
     [...helpers, src.groups, src.groupNotify, src.chatNotify, src.adminGroupDelete],
-    Object.assign({ commentLimit: pass, commentLikeLimit: pass }, shared), ['groupLists', 'groupMemberRole', 'shownName']);
+    Object.assign({ commentLimit: pass, commentLikeLimit: pass }, shared), ['groupLists', 'groupMemberRole', 'shownName', 'messageToAnnounce']);
 
   // Feed comments: this block declares commentLimit/commentLikeLimit itself, with the real
   // rateLimit(...) call - so rateLimit (and what it is configured with) is what gets faked instead.
@@ -81,7 +81,7 @@ function buildSocialModule(seed, overrides) {
     groupNotify: g.routeFor('/api/group/notify'),
     chatNotify: g.routeFor('/api/chat/notify'),
     adminGroupDelete: g.routeFor('/api/admin/group-content/delete'),
-    groupLists: g.groupLists, groupMemberRole: g.groupMemberRole,
+    groupLists: g.groupLists, groupMemberRole: g.groupMemberRole, messageToAnnounce: g.messageToAnnounce,
     comment: c.routeFor('/api/comments'),
     likeNotify: c.routeFor('/api/posts/like-notify'),
     applyFollow: c.applyFollow, postOwnerUid: c.postOwnerUid,

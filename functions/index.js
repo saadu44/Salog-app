@@ -1249,6 +1249,24 @@ const chatPushLimit = rateLimit({ windowMs: 60_000, limit: dynLimit(90), standar
 // What a message with no words is called in its alert. A group message names no kind, so its address says it.
 const chatMediaWord = (type, url) => (type === 'VOICE' ? '🎤 Voice message'
   : (type === 'VIDEO' || /\/videos\/|\.mp4(\?|$)/i.test(String(url || ''))) ? '🎬 Video' : '📷 Photo');
+// The message a "notify" call may announce: the caller's own newest one, if it has not been announced
+// yet and was written in the last two minutes. Both used to be judged by the time the PHONE wrote into
+// the message (28 November 2026):
+//  - "newest" was whatever message of the chat carried the latest time, so one message from a phone
+//    whose clock runs ahead stayed "the newest" - and for as long as it did, nothing the other person
+//    wrote in that chat was announced to anyone;
+//  - "in the last two minutes" was that same time against this server's clock, so nothing sent from a
+//    phone whose clock runs two minutes slow was ever announced.
+// Now: the caller's newest among the ten latest, and the time Firestore itself recorded for the write.
+async function messageToAnnounce(col, timeField, uid) {
+  const snap = await col.orderBy(timeField, 'desc').limit(10).get();
+  const d = snap.docs.find((x) => (x.data() || {}).senderId === uid);
+  if (!d) return null;
+  const m = d.data();
+  if (m.deleted === true || m.pushed === true) return null;
+  const writtenAt = d.createTime && typeof d.createTime.toMillis === 'function' ? d.createTime.toMillis() : Number(m[timeField] || 0);
+  return nowMs() - writtenAt > 120000 ? null : d;
+}
 app.post('/api/chat/notify', chatPushLimit, auth, async (req, res) => {
   const convId = clip(req.body.conversationId, 200);
   if (!convId || convId.includes('/')) return fail(res, 400, 'bad conversation');
@@ -1258,10 +1276,10 @@ app.post('/api/chat/notify', chatPushLimit, auth, async (req, res) => {
   if (!parts.includes(req.uid)) return fail(res, 403, 'forbidden');
   const toUid = parts.find((u) => u !== req.uid);
   if (!toUid) return res.json({ ok: true });
-  const last = await db.collection(`conversations/${convId}/messages`).orderBy('timestamp', 'desc').limit(1).get();
-  const m = last.empty ? null : last.docs[0].data();
-  if (!m || m.senderId !== req.uid || m.deleted === true || m.pushed === true || nowMs() - Number(m.timestamp || 0) > 120000) return res.json({ ok: true });
-  await last.docs[0].ref.update({ pushed: true }).catch(() => {});      // one alert per message, however often this is called
+  const mine = await messageToAnnounce(db.collection(`conversations/${convId}/messages`), 'timestamp', req.uid);
+  if (!mine) return res.json({ ok: true });
+  const m = mine.data();
+  await mine.ref.update({ pushed: true }).catch(() => {});      // one alert per message, however often this is called
   const me = await db.doc(`users/${req.uid}`).get();
   const md = me.exists ? (me.data() || {}) : {};
   const name = shownName([md.displayName], req.isAdmin || md.isVerified === true) || clip(md.username, 60) || 'Salog member';
@@ -1288,10 +1306,10 @@ app.post('/api/group/notify', groupPushLimit, auth, async (req, res) => {
   const g = gs.data();
   const members = groupLists(rosterSnap.exists ? rosterSnap.data() : null).memberIds;
   if (!members.includes(req.uid)) return fail(res, 403, 'forbidden');
-  const last = await db.collection(`groups/${gid}/messages`).orderBy('createdAt', 'desc').limit(1).get();
-  const m = last.empty ? null : last.docs[0].data();
-  if (!m || m.senderId !== req.uid || m.pushed === true || nowMs() - Number(m.createdAt || 0) > 120000) return res.json({ ok: true });
-  await last.docs[0].ref.update({ pushed: true }).catch(() => {});      // one alert per message
+  const mine = await messageToAnnounce(db.collection(`groups/${gid}/messages`), 'createdAt', req.uid);
+  if (!mine) return res.json({ ok: true });
+  const m = mine.data();
+  await mine.ref.update({ pushed: true }).catch(() => {});      // one alert per message
   // The sender's name comes from their own profile, like /api/chat/notify above - never from the
   // message's senderName, which the phone writes itself and nothing checks beyond its length, so it
   // could say "Salog Support" in a push to every member. Security audit 2026-11-25.
@@ -1325,11 +1343,11 @@ app.post('/api/pageconversation/notify', pageChatPushLimit, auth, async (req, re
   const pg = pgSnap.data(), team = teamSnap.exists ? teamSnap.data() : {};
   const teamIds = [pg.ownerId, ...(Array.isArray(team.adminIds) ? team.adminIds : []), ...(Array.isArray(team.editorIds) ? team.editorIds : [])].filter(Boolean);
   if (!teamIds.includes(req.uid) && c.visitorId !== req.uid) return fail(res, 403, 'forbidden');
-  const last = await db.collection(`pageConversations/${pgConvId}/messages`).orderBy('timestamp', 'desc').limit(1).get();
-  const m = last.empty ? null : last.docs[0].data();
-  if (!m || m.senderId !== req.uid || m.deleted === true || m.pushed === true || nowMs() - Number(m.timestamp || 0) > 120000) return res.json({ ok: true });
-  await last.docs[0].ref.update({ pushed: true }).catch(() => {});   // one alert per message, however often this is called
-  const body = m.messageType === 'VOICE' ? '🎤 Voice message' : m.messageType === 'VIDEO' ? '🎬 Video' : (m.mediaUrl && !m.messageText) ? '📷 Photo' : (clip(m.messageText, 140) || 'New message');
+  const mine = await messageToAnnounce(db.collection(`pageConversations/${pgConvId}/messages`), 'timestamp', req.uid);
+  if (!mine) return res.json({ ok: true });
+  const m = mine.data();
+  await mine.ref.update({ pushed: true }).catch(() => {});   // one alert per message, however often this is called
+  const body = (m.mediaUrl && !m.messageText) ? chatMediaWord(m.messageType, m.mediaUrl) : (clip(m.messageText, 140) || 'New message');
   if (m.senderIsPage) {
     // the page's team just wrote - alert the visitor, titled with the PAGE's name (that is the point of acting as it)
     if (c.visitorId) await notifyUser(c.visitorId, { title: clip(c.pageName, 60) || 'Page', body, extra: { type: 'chat', conversation_id: pgConvId, sender_id: req.uid } });
@@ -6157,14 +6175,29 @@ app.post('/api/audio/upload-url', audioLimit, blockDuringUploadsPaused, auth, as
 // Remove a video you uploaded (called when a post is deleted or an upload is abandoned).
 app.post('/api/video/delete', videoLimit, auth, async (req, res) => {
   try {
+    // A voice message of mine too (28 November 2026): one taken back in a chat, or uploaded and then
+    // not sent, had no way to be removed, so the recording stayed in storage for good. A newer one is
+    // named by its key in the private bucket ('r2key:audio/<me>/...'), an older one by a public address.
+    const rawUrl = String(req.body.url || '');
+    if (rawUrl.startsWith('r2key:')) {
+      const akey = rawUrl.slice(6);
+      if (!/^audio\/[A-Za-z0-9]{1,128}\/\d{6}\/[a-f0-9]{32}\.m4a$/.test(akey)) return fail(res, 400, 'bad file address');
+      if (akey.split('/')[1] !== req.uid) return fail(res, 403, 'You can only delete your own files');
+      const pcfg = r2PrivateConfig();
+      if (!pcfg) return fail(res, 503, 'Voice storage is not available');
+      const ar = await fetch(presign(pcfg, { method: 'DELETE', key: akey, expires: 60 }), { method: 'DELETE' });
+      if (!ar.ok && ar.status !== 404) { console.error('r2 delete', ar.status); return fail(res, 502, 'Could not delete the voice message'); }
+      return res.json({ ok: true });
+    }
     const cfg = r2Config();
     if (!cfg) return fail(res, 503, 'Video storage is not available');
-    const url = String(req.body.url || '').split('?')[0];
+    const url = rawUrl.split('?')[0];
     const prefix = `${cfg.publicUrl}/videos/${req.uid}/`;
     const iprefix = `${cfg.publicUrl}/images/${req.uid}/`;
-    if (!url.startsWith(prefix) && !url.startsWith(iprefix)) return fail(res, 403, 'You can only delete your own files');
+    const aprefix = `${cfg.publicUrl}/audio/${req.uid}/`;
+    if (!url.startsWith(prefix) && !url.startsWith(iprefix) && !url.startsWith(aprefix)) return fail(res, 403, 'You can only delete your own files');
     const key = url.slice(cfg.publicUrl.length + 1);
-    if (!/^(videos\/[A-Za-z0-9]{1,128}\/\d{6}\/[a-f0-9]{32}\.(mp4|mov|webm|3gp)|images\/[A-Za-z0-9]{1,128}\/\d{6}\/[a-f0-9]{32}\.jpg)$/.test(key)) return fail(res, 400, 'bad file address');
+    if (!/^(videos\/[A-Za-z0-9]{1,128}\/\d{6}\/[a-f0-9]{32}\.(mp4|mov|webm|3gp)|images\/[A-Za-z0-9]{1,128}\/\d{6}\/[a-f0-9]{32}\.jpg|audio\/[A-Za-z0-9]{1,128}\/\d{6}\/[a-f0-9]{32}\.m4a)$/.test(key)) return fail(res, 400, 'bad file address');
     const r = await fetch(presign(cfg, { method: 'DELETE', key, expires: 60 }), { method: 'DELETE' });
     if (!r.ok && r.status !== 404) { console.error('r2 delete', r.status); return fail(res, 502, 'Could not delete the video'); }
     res.json({ ok: true });

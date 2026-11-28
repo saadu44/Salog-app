@@ -533,6 +533,13 @@ service cloud.firestore {
         && request.resource.data.participantIds.size() == 2
         && request.auth.uid in request.resource.data.participantIds
         && request.resource.data.participantIds[0] != request.resource.data.participantIds[1]
+        // No messages inside the conversation document itself. The app still READS such a list (chats
+        // from before messages had their own subcollection keep theirs there) and shows what it holds as
+        // messages - so a chat created with one could open, on both phones, with messages "from" the
+        // other person that they never wrote: nothing checks who sent what in that list, unlike the
+        // subcollection below. The update rule has long refused the list; creating one did not
+        // (28 November 2026). The app never creates a conversation with it.
+        && !request.resource.data.keys().hasAny(['messages', 'messagesList'])
         && !blockedBy(request.resource.data.participantIds[0] == request.auth.uid ? request.resource.data.participantIds[1] : request.resource.data.participantIds[0])
         // The id MUST be built from the two participants (conv_<uidA>_<uidB>), so nobody can
         // pre-create ("squat") the conversation between two OTHER people.

@@ -174,7 +174,7 @@ fun ChatScreen(
                 }
             },
             confirmButton = {
-                TextButton(onClick = { ChatPrefsStore.deleteChat(c.id); rowMenuFor = null }) {
+                TextButton(onClick = { ChatPrefsStore.deleteChat(c.id, c.lastMessageTimestamp); rowMenuFor = null }) {
                     Text("Delete chat", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold)
                 }
             },
@@ -457,7 +457,7 @@ fun ChatScreen(
                                     myUid = myAuthUid,
                                     unread = ChatReadStore.isUnread(entry.c, myAuthUid),
                                     onClick = {
-                                        ChatReadStore.markOpened(entry.c.id)
+                                        ChatReadStore.markOpened(entry.c.id, entry.c.lastMessageTimestamp)
                                         activeConversation = entry.c
                                     },
                                     onLongClick = { rowMenuFor = entry.c }
@@ -873,7 +873,7 @@ fun ConversationDetailScreen(
     // Opened or something new arrived while open: remember it, and let the other person see the double tick
     val incomingUnread = messages.count { it.senderId != myUserId && !it.isRead && !it.id.startsWith("preview_") }
     LaunchedEffect(cleanConvId, incomingUnread, currentConv.lastMessageTimestamp) {
-        ChatReadStore.markOpened(cleanConvId)
+        ChatReadStore.markOpened(cleanConvId, currentConv.lastMessageTimestamp)
         if (myUserId.isNotBlank() && incomingUnread > 0) repository.markChatRead(cleanConvId, myUserId)
     }
 
@@ -932,12 +932,18 @@ fun ConversationDetailScreen(
         if (uri != null) {
             uploadStatus = "Uploading photo…"
             coroutineScope.launch {
+                // What was put up and then could not be sent (the other person blocked me, the server said no)
+                // is taken down again - it was left in storage, belonging to no message. The same below for a
+                // video and a voice message. (Not when the screen is left mid-send: it may still have gone.)
+                var uploaded = ""
                 try {
                     val url = ImageUploader.upload(context, repository, uri) { uploadStatus = it }
+                    uploaded = url
                     repository.sendChatMessage(conversationId = cleanConvId, text = "", mediaUrl = url, messageType = MessageType.IMAGE)
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
                 } catch (e: Throwable) {
+                    ImageUploader.deleteQuietly(repository, uploaded)
                     Toast.makeText(context, (e.message ?: "Could not send the photo.").take(120), Toast.LENGTH_LONG).show()
                 } finally {
                     uploadStatus = ""
@@ -950,12 +956,15 @@ fun ConversationDetailScreen(
         if (uri != null) {
             uploadStatus = "Preparing video…"
             coroutineScope.launch {
+                var uploaded = ""
                 try {
                     val url = VideoUploader.upload(context, repository, uri) { uploadStatus = it }
+                    uploaded = url
                     repository.sendChatMessage(conversationId = cleanConvId, text = "", mediaUrl = url, messageType = MessageType.VIDEO)
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
                 } catch (e: Throwable) {
+                    ImageUploader.deleteQuietly(repository, uploaded)
                     Toast.makeText(context, (e.message ?: "Could not send the video.").take(140), Toast.LENGTH_LONG).show()
                 } finally {
                     uploadStatus = ""
@@ -985,8 +994,10 @@ fun ConversationDetailScreen(
         replyingTo = null
         uploadStatus = "Sending voice…"
         coroutineScope.launch {
+            var uploaded = ""
             try {
                 val url = AudioUploader.upload(repository, file) { uploadStatus = it }
+                uploaded = url
                 repository.sendChatMessage(
                     conversationId = cleanConvId, text = "", mediaUrl = url, messageType = MessageType.VOICE, voiceDurationSec = secs,
                     replyToId = quoted?.id.orEmpty(),
@@ -996,6 +1007,7 @@ fun ConversationDetailScreen(
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Throwable) {
+                ImageUploader.deleteQuietly(repository, uploaded)
                 Toast.makeText(context, (e.message ?: "Could not send the voice message.").take(140), Toast.LENGTH_LONG).show()
             } finally {
                 uploadStatus = ""

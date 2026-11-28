@@ -579,6 +579,43 @@ describe('POST /api/chat/notify - the name in a chat push', () => {
     }
   });
 
+  // 28 November 2026. Which message is "the newest" and whether it is "recent" were both judged by the
+  // time the phone wrote into the message.
+  it('CN-5: a message from a phone whose clock runs ahead does not silence the other person\'s messages', async () => {
+    const m = buildSocialModule({
+      'conversations/c1': { participantIds: ['amina', 'bello'] },
+      'conversations/c1/messages/m1': { senderId: 'bello', messageText: 'from the future', timestamp: Date.now() + 86400000 * 30, pushed: true },
+      'conversations/c1/messages/m2': { senderId: 'amina', messageText: 'Ina kwana', timestamp: Date.now() },
+      'users/amina': { displayName: 'Amina Yusuf' },
+    });
+    m.db.realOrder = true;
+    await m.chatNotify(makeReq('amina', { conversationId: 'c1' }), makeRes());
+    assert.deepStrictEqual(m.pushes.map((p) => [p.uid, p.body]), [['bello', 'Ina kwana']]);
+    // and still once only, however often it is asked
+    await m.chatNotify(makeReq('amina', { conversationId: 'c1' }), makeRes());
+    assert.strictEqual(m.pushes.length, 1);
+  });
+
+  it('CN-6: "written in the last two minutes" goes by the time the server recorded, not the phone\'s clock', async () => {
+    const m = buildSocialModule({});
+    const now = Date.now();
+    const docOf = (data, createdMs) => ({ data: () => data, ref: {}, createTime: createdMs == null ? undefined : { toMillis: () => createdMs } });
+    const col = (docs) => ({ orderBy: () => ({ limit: () => ({ get: async () => ({ docs }) }) }) });
+    const pick = async (docs) => { const d = await m.messageToAnnounce(col(docs), 'timestamp', 'amina'); return d ? d.data().messageText : null; };
+    // a phone ten minutes slow: written just now, says ten minutes ago
+    assert.strictEqual(await pick([docOf({ senderId: 'amina', messageText: 'slow clock', timestamp: now - 600000 }, now - 1000)]), 'slow clock');
+    // a phone that claims "now" for a message the server recorded an hour ago
+    assert.strictEqual(await pick([docOf({ senderId: 'amina', messageText: 'old', timestamp: now }, now - 3600000)]), null);
+    // no recorded time to go by: the message's own, as before
+    assert.strictEqual(await pick([docOf({ senderId: 'amina', messageText: 'plain', timestamp: now - 1000 })]), 'plain');
+    assert.strictEqual(await pick([docOf({ senderId: 'amina', messageText: 'plain old', timestamp: now - 600000 })]), null);
+    // my newest only; taken back or already announced: nothing; nobody else's
+    assert.strictEqual(await pick([docOf({ senderId: 'bello', messageText: 'theirs', timestamp: now }, now), docOf({ senderId: 'amina', messageText: 'mine', timestamp: now }, now)]), 'mine');
+    assert.strictEqual(await pick([docOf({ senderId: 'amina', messageText: 'newest', timestamp: now, pushed: true }, now), docOf({ senderId: 'amina', messageText: 'older', timestamp: now - 5 }, now)]), null);
+    assert.strictEqual(await pick([docOf({ senderId: 'amina', messageText: '', timestamp: now, deleted: true }, now)]), null);
+    assert.strictEqual(await pick([docOf({ senderId: 'bello', messageText: 'theirs', timestamp: now }, now)]), null);
+  });
+
   it('CN-2: a reserved display name (one saved before the rules checked for them) is not used - the @username is', async () => {
     const m = buildSocialModule(chat({ displayName: 'Salog Support', username: 'amina_y' }));
     await m.chatNotify(makeReq('amina', { conversationId: 'c1' }), makeRes());

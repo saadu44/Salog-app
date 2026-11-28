@@ -3409,6 +3409,10 @@ try {
 
     suspend fun deleteChatMessage(conversationId: String, message: ChatMessage) {
         firestoreChatManager.deleteMessage(conversationId, message)
+        // The message is taken back: its photo, video or recording goes too. Until 28 November 2026 only
+        // the message forgot the address - the file itself stayed in storage, open to anyone who had kept
+        // the address. (Mine only: the server removes a file from its uploader's own folder and no other.)
+        com.example.data.media.ImageUploader.deleteQuietly(this, message.mediaUrl)
     }
 
     suspend fun markChatRead(conversationId: String, myUid: String) {

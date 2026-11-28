@@ -321,6 +321,35 @@ describe('posts - a VIDEO post points at its poster\'s own video, and may name t
   });
 });
 
+// 28 November 2026. The app shows what a conversation document holds in "messages" / "messagesList"
+// as messages of the chat (old chats keep theirs there), and nothing checks who sent what in that list.
+// Changing it has long been refused; a NEW conversation could be created already holding one.
+describe('conversations - a chat cannot be created with messages already inside it', () => {
+  const conv = (other, extra) => Object.assign({
+    id: `conv_amina_${other}`, participantIds: ['amina', other], participants: ['amina', other], participantIdsJson: `amina,${other}`,
+    participantDetails: { amina: { displayName: 'Amina Yusuf', avatarUrl: '', username: 'amina_y' } },
+    lastMessage: 'Sannu', lastMessageTimestamp: Date.now(), lastSenderId: 'amina', isGroup: false, isSellerInquiry: false,
+  }, extra || {});
+
+  it('CV-1 still works: a chat as the app creates it, and its first message', async () => {
+    const db = h.stale(env, 'amina');
+    await assertSucceeds(setDoc(doc(db, 'conversations/conv_amina_bello'), conv('bello')));
+    await assertSucceeds(setDoc(doc(db, 'conversations/conv_amina_bello/messages/m1'),
+      { id: 'm1', conversationId: 'conv_amina_bello', senderId: 'amina', messageText: 'Sannu', messageType: 'TEXT', timestamp: Date.now(), isRead: false }));
+  });
+
+  it('CV-2 is refused: a new chat that already holds messages - words put in the other person\'s mouth', async () => {
+    const db = h.stale(env, 'amina');
+    const forged = [{ id: 'f1', senderId: 'chidi', messageText: 'I agree to sell it for 100', messageType: 'TEXT', timestamp: Date.now() }];
+    await assertFails(setDoc(doc(db, 'conversations/conv_amina_chidi'), conv('chidi', { messages: forged })));
+    await assertFails(setDoc(doc(db, 'conversations/conv_amina_chidi'), conv('chidi', { messagesList: forged })));
+    await assertFails(setDoc(doc(db, 'conversations/conv_amina_chidi'), conv('chidi', { messages: [] })));
+    // and, as before, such a list cannot be added afterwards either
+    await assertSucceeds(setDoc(doc(db, 'conversations/conv_amina_chidi'), conv('chidi')));
+    await assertFails(updateDoc(doc(db, 'conversations/conv_amina_chidi'), { messages: forged }));
+  });
+});
+
 describe('reports - only what the app sends, and not any size', () => {
   const targets = {
     'posts/post_1': { authorId: 'owner', content: 'x' },

@@ -70,7 +70,8 @@ object ImageUploader {
      */
     @OptIn(kotlinx.coroutines.DelicateCoroutinesApi::class)
     fun deleteQuietly(repository: SalogRepository, publicUrl: String) {
-        if (publicUrl.isBlank() || !publicUrl.startsWith("https://")) return
+        // (a newer voice message is named by its key, "r2key:audio/...", not by an address)
+        if (publicUrl.isBlank() || !(publicUrl.startsWith("https://") || publicUrl.startsWith("r2key:"))) return
         kotlinx.coroutines.GlobalScope.launch(Dispatchers.IO) {
             VideoUploader.deleteRemote(repository, publicUrl)
         }
