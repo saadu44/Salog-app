@@ -118,7 +118,15 @@ fun PageDetailScreen(
     val pages by repository.allPages.collectAsState(initial = emptyList())
     val live = pages.firstOrNull { it.id == page.id } ?: page
     val gone = pages.isNotEmpty() && pages.none { it.id == page.id }
-    LaunchedEffect(gone) { if (gone) { delay(1500); if (repository.allPages.firstOrNull()?.none { it.id == page.id } == true) onBack() } }
+    // Left only when the page is really gone (deleted). "Not among the pages this phone holds" is not
+    // that: the phone holds the newest pages, and an older one that was open was closed after a second
+    // and a half, every time.
+    LaunchedEffect(gone) {
+        if (gone) {
+            delay(1500)
+            if (repository.allPages.firstOrNull()?.none { it.id == page.id } == true && PageService.existsOnline(page.id) == false) onBack()
+        }
+    }
 
     val myUid by produceState("") { value = try { repository.getCurrentUserId() } catch (e: CancellationException) { throw e } catch (_: Throwable) { "" } }
     val isOwner = myUid.isNotBlank() && myUid == live.ownerId
@@ -128,7 +136,8 @@ fun PageDetailScreen(
     var followers by remember { mutableIntStateOf(-1) }
     var recount by remember { mutableIntStateOf(0) }
     LaunchedEffect(live.id, recount) { followers = PageService.followersCount(live.id) }
-    LaunchedEffect(live.id) { repository.loadPagePosts(live.id) }
+    var postsTotal by remember(live.id) { mutableStateOf<Int?>(null) }
+    LaunchedEffect(live.id) { postsTotal = repository.loadPagePosts(live.id) }
 
     // remember-keyed on live.id: both of these open a fresh Flow on every call (a Firestore-backed
     // one for products, a Room query for posts), so calling them inline here would tear down and
@@ -166,6 +175,7 @@ fun PageDetailScreen(
     var openPageConvId by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(live.id, showManage, contactTick) { if (!showManage) contact = PageService.contact(live.id) }
     var myRole by remember { mutableStateOf("") }
+    var confirmLeave by remember { mutableStateOf(false) }
     // A direct Firestore read (PageService.roleOf), not the Render server's team API - this is
     // just "which tier am I" for gating this screen's own buttons, so it should resolve quickly
     // and correctly even on a weak connection or while the escrow server is asleep; the full team
@@ -186,6 +196,27 @@ fun PageDetailScreen(
         }
         return
     }
+
+    if (confirmLeave) AlertDialog(
+        onDismissRequest = { confirmLeave = false },
+        title = { Text("Leave ${live.name}'s team?", fontWeight = FontWeight.Bold) },
+        text = { Text("You will no longer be able to post as this page, answer its messages or manage it. Its owner can add you again.") },
+        confirmButton = {
+            TextButton(onClick = {
+                confirmLeave = false
+                scope.launch {
+                    val res = repository.pageTeamRemove(live.id, myUid)
+                    if (res.isSuccess) {
+                        // (and this phone stops "acting as" the page it has just left)
+                        if (com.example.data.identity.ActiveIdentityStore.activePageId() == live.id) repository.setActiveIdentity(null)
+                        myRole = ""
+                        Toast.makeText(context, "You left the team.", Toast.LENGTH_SHORT).show()
+                    } else Toast.makeText(context, friendlyError(res.exceptionOrNull(), "Could not leave the team. Try again."), Toast.LENGTH_SHORT).show()
+                }
+            }) { Text("Leave", color = ColorTheme.error, fontWeight = FontWeight.Bold) }
+        },
+        dismissButton = { TextButton(onClick = { confirmLeave = false }) { Text("Cancel") } }
+    )
 
     val myPageConv = openPageConvId
     if (myPageConv != null) {
@@ -231,7 +262,8 @@ fun PageDetailScreen(
                     }
                     if (live.bio.isNotBlank()) {
                         Spacer(Modifier.height(10.dp))
-                        Text(live.bio, color = ColorTheme.textSecondary, fontSize = 13.5.sp, lineHeight = 19.sp)
+                        // a web address in a page's bio opens with a tap
+                        Text(com.example.ui.components.linkedText(live.bio, ColorTheme.primary), color = ColorTheme.textSecondary, fontSize = 13.5.sp, lineHeight = 19.sp)
                     }
                     val c = contact
                     if (c != null && !c.isEmpty) {
@@ -262,6 +294,11 @@ fun PageDetailScreen(
                             if (canManage) OutlinedButton(onClick = { showManage = true }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp)) { Text("Manage page") }
                         }
                         Text("In the post screen, choose \"Or post as your Page\" to post as this page.", color = ColorTheme.textMuted, fontSize = 11.5.sp, modifier = Modifier.padding(top = 6.dp))
+                        // Someone on the team who is not the owner may leave it. (They are added by their
+                        // @username without being asked, and there was no way out but to ask the owner.)
+                        if (!isOwner && PageService.isOnTeamRole(myRole)) TextButton(onClick = { confirmLeave = true }) {
+                            Text("Leave this page's team", color = ColorTheme.textMuted, fontSize = 12.sp)
+                        }
                     } else {
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             Button(
@@ -305,7 +342,8 @@ fun PageDetailScreen(
                     tabs.forEach { t ->
                         Tab(selected = tab == t, onClick = { tab = t }, text = {
                             Text(
-                                if (t == "Posts") "Posts (${posts.size})" else "Shop (${products.size})",
+                                // (how many the page has, not how many of them the phone holds)
+                                if (t == "Posts") "Posts (${maxOf(postsTotal ?: 0, posts.size)})" else "Shop (${products.size})",
                                 color = if (tab == t) ColorTheme.primary else ColorTheme.textSecondary,
                                 fontWeight = if (tab == t) FontWeight.Bold else FontWeight.Medium, fontSize = 13.5.sp
                             )

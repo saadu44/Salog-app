@@ -84,7 +84,8 @@ fun GroupsPagesScreen(
 
     LaunchedEffect(selectedPageIdToOpen, allPages) {
         if (selectedPageIdToOpen != null && activePage == null) {
-            activePage = allPages.find { it.id == selectedPageIdToOpen }
+            // (a page that is not among the newest the phone holds is fetched: a shared link to it opened nothing)
+            activePage = allPages.find { it.id == selectedPageIdToOpen } ?: repository.pageById(selectedPageIdToOpen)
         }
     }
 

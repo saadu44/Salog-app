@@ -56,7 +56,9 @@ function buildPageTeamRouteModule(seed, overrides) {
   };
   const globals = Object.assign({}, defaults, overrides || {});
   const getMod = loadFreshModule([extractHelpersSource(), extractGetRouteSource()], globals, []);
-  const postMod = loadFreshModule([extractHelpersSource(), extractPostRouteSource()], globals, []);
+  // (the real block check too: since 28 November 2026 nobody is added to a team across a block)
+  const blockSrc = extractBetween(readIndexSource(), 'async function isBlockedPair(uidA, uidB) {', '\n// Batch version of isBlockedPair', INDEX_JS_PATH);
+  const postMod = loadFreshModule([extractHelpersSource(), blockSrc, extractPostRouteSource()], globals, []);
   return {
     get: getMod.routeFor('/api/pages/:id/team'),
     post: postMod.routeFor('/api/pages/:id/team'),

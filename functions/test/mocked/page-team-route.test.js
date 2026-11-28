@@ -331,3 +331,45 @@ describe('POST /api/pages/:id/team - the cap under a real race', () => {
     assert.strictEqual(roster.adminIds.length, 3, 'the cap must hold exactly at 3, never 4, even under a genuine race');
   });
 });
+
+// 28 November 2026. A person is put on a team by their @username, without being asked - and only the
+// owner (or, for an editor, an admin) could take them off again.
+describe('POST /api/pages/:id/team - leaving, and blocks', () => {
+  it('TEAM-30: an editor takes themselves off the team; the owner is told, and it is recorded as leaving', async () => {
+    const { post, db, notifications, audits } = buildPageTeamRouteModule(baseSeed());
+    const res = makeRes();
+    await post(teamReq('erin', 'p1', { action: 'remove', uid: 'erin' }), res);
+    assert.strictEqual(res._status, 200, JSON.stringify(res._body));
+    assert.deepEqual((await db.doc('pages/p1/team/roster').get()).data(), { adminIds: ['alice'], editorIds: [] });
+    assert.deepEqual(notifications.map((n) => [n.uid, n.title]), [['dave', 'Someone left your page team']]);
+    assert.deepEqual(audits().map((a) => [a.action, a.detail]), [['TEAM_LEAVE', 'erin']]);
+  });
+
+  it('TEAM-31: an admin can leave too - and still cannot remove ANOTHER admin, nor can an editor remove anyone else', async () => {
+    const seed = baseSeed(); seed['pages/p1/team/roster'] = { adminIds: ['alice', 'bob'], editorIds: ['erin'] };
+    const { post, db } = buildPageTeamRouteModule(seed);
+    const other = makeRes(); await post(teamReq('alice', 'p1', { action: 'remove', uid: 'bob' }), other);
+    assert.strictEqual(other._status, 403, JSON.stringify(other._body));
+    const ed = makeRes(); await post(teamReq('erin', 'p1', { action: 'remove', uid: 'alice' }), ed);
+    assert.strictEqual(ed._status, 403, JSON.stringify(ed._body));
+    const edRole = makeRes(); await post(teamReq('erin', 'p1', { action: 'setrole', uid: 'erin', role: 'ADMIN' }), edRole);
+    assert.strictEqual(edRole._status, 403, 'leaving is the one thing a member may do to themselves');
+    const self = makeRes(); await post(teamReq('alice', 'p1', { action: 'remove', uid: 'alice' }), self);
+    assert.strictEqual(self._status, 200, JSON.stringify(self._body));
+    assert.deepEqual((await db.doc('pages/p1/team/roster').get()).data(), { adminIds: ['bob'], editorIds: ['erin'] });
+    // someone not on the team "leaving" changes nothing
+    const stranger = makeRes(); await post(teamReq('mallory', 'p1', { action: 'remove', uid: 'mallory' }), stranger);
+    assert.strictEqual(stranger._status, 403);
+  });
+
+  it('TEAM-32: nobody is added to a team across a block, in either direction - and the answer does not say which', async () => {
+    for (const blocks of [{ 'users/newguy/private/blocks': { ids: ['dave'] } }, { 'users/dave/private/blocks': { ids: ['newguy'] } }]) {
+      const { post, db } = buildPageTeamRouteModule(Object.assign(baseSeed(), blocks));
+      const res = makeRes();
+      await post(teamReq('dave', 'p1', { action: 'add', username: 'newguy', role: 'EDITOR' }), res);
+      assert.strictEqual(res._status, 400, JSON.stringify(res._body));
+      assert.strictEqual(res._body.error, 'This person cannot be added to the team.');
+      assert.deepEqual((await db.doc('pages/p1/team/roster').get()).data().editorIds, ['erin']);
+    }
+  });
+});

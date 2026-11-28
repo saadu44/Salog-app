@@ -1495,6 +1495,7 @@ try {
         // fired from several screens' LaunchedEffect(Unit) (Marketplace, Profile, Groups&Pages,
         // Create Post), so it happens again very soon after any sign-in - starts a fresh one.
         pagesSyncJob?.cancel(); pagesSyncJob = null
+        keptPageIds.clear()   // (the pages kept for the person leaving are not the next person's)
         try { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { db.clearAllTables() } } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Throwable) { userDao.clearUsers() }
         replaceFollowedIds(emptySet())
         _likedCommentIds.value = emptySet()
@@ -3629,13 +3630,17 @@ try {
         if (pagesSyncJob?.isActive == true) return
         pagesSyncJob = ioScope.launch {
             try {
+                var mineLooked = false
                 com.example.data.pages.PageService.pagesFlow().collect { list ->
                     val ids = list.map { it.id }
                     if (ids.isEmpty()) communityDao.deleteAllPages() else {
                         val known = communityDao.getAllPages().firstOrNull().orEmpty().associateBy { it.id }
                         communityDao.insertPages(list.map { p -> known[p.id]?.let { p.copy(followersCount = it.followersCount) } ?: p })
-                        communityDao.deletePagesNotIn(ids)
+                        // (what is kept on purpose stays: see keptPageIds)
+                        communityDao.deletePagesNotIn(ids + keptPageIds)
                     }
+                    // once per start of this list: my own pages that are not among the newest
+                    if (!mineLooked) { mineLooked = true; try { keepMyPages(ids.toSet()) } catch (e: CancellationException) { throw e } catch (_: Throwable) {} }
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -4072,7 +4077,24 @@ try {
     }
 
     /** Downloads the newest posts of one page so its Posts tab shows what everybody sees. */
-    suspend fun loadPagePosts(pageId: String) {
+    /**
+     * Brings a page's newest posts onto this phone and says how many it has in all (null: not known).
+     * The server names the newest (GET /api/pages/<id>/posts) and the phone fetches the ones it lacks.
+     * Until 28 November 2026 this asked Firestore for "40 posts of this page" with no order - the 40
+     * whose ids sort first, not the newest - so a page with more did not show its latest posts. That
+     * older read is still what happens when the server cannot be reached.
+     */
+    suspend fun loadPagePosts(pageId: String): Int? {
+        try {
+            val j = callRenderBackend("/api/pages/${java.net.URLEncoder.encode(pageId, "UTF-8")}/posts", method = "GET").getOrNull()
+            if (j != null) {
+                val ids = parseFeedItems(j).keys.toList()
+                val have = if (ids.isEmpty()) emptySet() else postDao.getExistingPostIds(ids).toSet()
+                val missing = ids.filter { it !in have }
+                if (missing.isNotEmpty()) firestoreSyncHelper.fetchPostsByIds(missing)
+                return j.optInt("total", ids.size)
+            }
+        } catch (e: CancellationException) { throw e } catch (_: Throwable) {}
         try {
             val docs = withContext(Dispatchers.IO) {
                 FirebaseFirestore.getInstance().collection("posts").whereEqualTo("pageId", pageId).limit(40).get().await().documents
@@ -4086,6 +4108,32 @@ try {
             throw e
         } catch (e: Throwable) {
             android.util.Log.w("SalogRepository", "loadPagePosts: ${e.message}")
+        }
+        return null
+    }
+
+    // Pages kept on this phone although they are not among the newest pages the live list holds: the
+    // ones I own or help run, and any page opened by its id (a shared link, a post's author). The live
+    // list is the newest 200 pages and everything else was removed from the phone on each update of it -
+    // so once there are more pages than that, an older page could not be opened at all, and its own
+    // owner did not find it under "My pages" or in the account switcher (28 November 2026).
+    private val keptPageIds = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+    /** A page by its id: the phone's copy, or fetched now (and then kept). null: there is no such page, or it could not be had. */
+    suspend fun pageById(pageId: String): SalogPage? {
+        if (pageId.isBlank()) return null
+        return try {
+            communityDao.getAllPages().firstOrNull().orEmpty().firstOrNull { it.id == pageId }
+                ?: com.example.data.pages.PageService.fetch(pageId)?.also { keptPageIds.add(it.id); communityDao.insertPage(it) }
+        } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
+    }
+
+    private suspend fun keepMyPages(heldIds: Set<String>) {
+        val uid = getCurrentUserId()
+        if (uid.isBlank()) return
+        for (id in com.example.data.pages.PageService.managedPageIds(uid)) {
+            if (id in heldIds || id in keptPageIds) continue
+            com.example.data.pages.PageService.fetch(id)?.let { keptPageIds.add(it.id); communityDao.insertPage(it) }
         }
     }
 

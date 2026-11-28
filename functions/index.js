@@ -3656,10 +3656,31 @@ app.get('/api/users/:id/posts', userPostsLimit, auth, async (req, res) => {
       const [who, blocked] = await Promise.all([db.doc(`users/${id}`).get(), isBlockedPair(req.uid, id)]);
       if (blocked || (who.exists && (who.data() || {}).banned === true)) return res.json({ items: [], total: 0 });
     }
-    const snap = await db.collection('posts').where('authorId', '==', id).select('timestamp').limit(1000).get();
-    const all = snap.docs.map((d) => ({ id: d.id, score: Number((d.data() || {}).timestamp) || 0 })).sort((a, b) => b.score - a.score);
-    res.json({ items: all.slice(0, 60), total: all.length });
+    res.json(await newestPostIds('authorId', id));
   } catch (e) { console.error('user posts', e.message); fail(res, 500, 'failed'); }
+});
+async function newestPostIds(field, id) {
+  const snap = await db.collection('posts').where(field, '==', id).select('timestamp').limit(1000).get();
+  const all = snap.docs.map((d) => ({ id: d.id, score: Number((d.data() || {}).timestamp) || 0 })).sort((a, b) => b.score - a.score);
+  return { items: all.slice(0, 60), total: all.length };
+}
+// The same for a Page: its newest posts, and how many it has. The page's screen asked Firestore for
+// "40 posts of this page" with no order, which gives the 40 whose ids sort first - not the newest - so
+// a page with more than 40 posts did not show its latest ones, and counted 40 (28 November 2026).
+// Nothing for a paused page or one whose owner is banned (except to its own team), nor across a block
+// with its owner.
+app.get('/api/pages/:id/posts', userPostsLimit, auth, async (req, res) => {
+  try {
+    const id = String(req.params.id || '');
+    if (!okId(id)) return fail(res, 400, 'bad page');
+    const [pgSnap, teamSnap] = await Promise.all([db.doc(`pages/${id}`).get(), pageTeamRef(id).get()]);
+    if (!pgSnap.exists) return res.json({ items: [], total: 0 });
+    const pg = pgSnap.data() || {};
+    if (!pageRole(pg, teamSnap.exists ? teamSnap.data() : {}, req.uid)) {
+      if (pg.isHidden === true || pg.ownerBanned === true || (pg.ownerId && await isBlockedPair(req.uid, pg.ownerId))) return res.json({ items: [], total: 0 });
+    }
+    res.json(await newestPostIds('pageId', id));
+  } catch (e) { console.error('page posts', e.message); fail(res, 500, 'failed'); }
 });
 // Searches posts by their text, author name/username, hashtags, category or tags - built on the
 // same shared "recent posts" cache the For You/tab feeds already use (feedCandidates('recent')),
@@ -5887,7 +5908,9 @@ app.get('/pg/:id', shareLimit, async (req, res) => {
     if (!okId(req.params.id)) return res.status(404).send('Not found');
     const snap = await db.doc(`pages/${req.params.id}`).get();
     const pg = snap.exists ? snap.data() : null;
-    if (!pg || pg.isHidden === true) return res.status(404).send(shareMissingPage('This page is no longer available on Salog.'));
+    // (nor the page of someone Salog banned: the app shows none of its posts or listings, and its
+    // public web page went on showing its name, its words and its picture)
+    if (!pg || pg.isHidden === true || pg.ownerBanned === true) return res.status(404).send(shareMissingPage('This page is no longer available on Salog.'));
     const links = await getLinks();
     const pageUrl = `${req.protocol}://${req.get('host')}/pg/${req.params.id}`;
     // This page reflects live data (price, stock, every current photo) - never let a shared cache
@@ -8360,16 +8383,31 @@ async function deleteVideoOfPost(post) {
     const cfg = r2Config();
     if (!cfg || !post) return;
     // Only files in the AUTHOR's own folder: a post can name anybody's file, so a name inside a post is never enough.
-    const owner = String(post.authorId || post.senderId || '');
-    if (!owner) return;
+    // A Page's post has the PAGE as its author, and no folder is the Page's: its pictures sit in the folder
+    // of whoever on the team posted it. So for a Page's post it is the folders of the people who run that
+    // Page now. (Until 28 November 2026 the Page's id was looked for as a folder, none ever matched, and
+    // no file of any Page post was ever removed - by an admin, by a clean-up, or with the Page itself.)
+    const owners = new Set();
+    if (post.isPagePost === true && post.pageId && okId(String(post.pageId))) {
+      const [pgSnap, teamSnap] = await Promise.all([db.doc(`pages/${post.pageId}`).get(), pageTeamRef(String(post.pageId)).get()]);
+      const team = teamSnap.exists ? (teamSnap.data() || {}) : {};
+      [pgSnap.exists ? pgSnap.data().ownerId : '', ...(Array.isArray(team.adminIds) ? team.adminIds : []), ...(Array.isArray(team.editorIds) ? team.editorIds : [])]
+        .forEach((u) => { if (u) owners.add(String(u)); });
+    } else if (post.authorId || post.senderId) owners.add(String(post.authorId || post.senderId));
+    if (!owners.size) return;
     const urls = String(post.mediaUrlsJson || '').match(/https?:\/\/[^\s",\[\]]+/g) || [];
     const keyRe = /^(videos\/[A-Za-z0-9]{1,128}\/\d{6}\/[a-f0-9]{32}\.(mp4|mov|webm|3gp)|images\/[A-Za-z0-9]{1,128}\/\d{6}\/[a-f0-9]{32}\.jpg)$/;
     for (const raw of urls.slice(0, 20)) {
       const url = raw.split('?')[0];
       if (!url.startsWith(cfg.publicUrl + '/')) continue;
       const key = url.slice(cfg.publicUrl.length + 1);
-      if (!keyRe.test(key) || key.split('/')[1] !== owner) continue;
+      if (!keyRe.test(key) || !owners.has(key.split('/')[1])) continue;
       await fetch(presign(cfg, { method: 'DELETE', key, expires: 60 }), { method: 'DELETE' }).catch(() => {});
+      // a video's poster goes with it: the picture named in its address, in the same person's folder
+      const poster = /[?&]p=(\d{6})-([a-f0-9]{32})(?:&|$)/.exec(raw);
+      if (poster && key.startsWith('videos/')) {
+        await fetch(presign(cfg, { method: 'DELETE', key: `images/${key.split('/')[1]}/${poster[1]}/${poster[2]}.jpg`, expires: 60 }), { method: 'DELETE' }).catch(() => {});
+      }
     }
   } catch (e) { console.warn('r2 cleanup failed:', e.message); }
 }
@@ -9059,19 +9097,25 @@ app.get('/api/pages/:id/team', pageLimit, auth, async (req, res) => {
 app.post('/api/pages/:id/team', pageLimit, auth, async (req, res) => {
   try {
     const p = await loadPage(req, res); if (!p) return;
-    if (p.role !== 'OWNER' && p.role !== 'ADMIN') return fail(res, 403, 'Only the owner or an admin can change the team.');
     const action = req.body.action;
+    // Anyone on the team may take THEMSELVES off it (28 November 2026). A person is put on a team by
+    // their @username, without being asked - and until now only the owner (or, for an editor, an admin)
+    // could take them off again, so somebody added to a page they wanted nothing to do with could not leave.
+    const leaving = action === 'remove' && clip(req.body.uid, 128) === req.uid && (p.role === 'ADMIN' || p.role === 'EDITOR');
+    if (p.role !== 'OWNER' && p.role !== 'ADMIN' && !leaving) return fail(res, 403, 'Only the owner or an admin can change the team.');
     const pg = p.pg, admins = Array.isArray(p.team.adminIds) ? p.team.adminIds : [], editors = Array.isArray(p.team.editorIds) ? p.team.editorIds : [];
     if (action === 'remove' || action === 'setrole') {
       const uid = clip(req.body.uid, 128);
       if (!okId(uid)) return fail(res, 400, 'bad person');
       const current = admins.includes(uid) ? 'ADMIN' : editors.includes(uid) ? 'EDITOR' : '';
       if (!current) return fail(res, 404, 'This person is not in the team.');
-      if (p.role === 'ADMIN' && current !== 'EDITOR') return fail(res, 403, 'Only the owner can change an admin.');
+      if (p.role === 'ADMIN' && current !== 'EDITOR' && !leaving) return fail(res, 403, 'Only the owner can change an admin.');
       if (action === 'remove') {
         await p.teamRef.set({ adminIds: FieldValue.arrayRemove(uid), editorIds: FieldValue.arrayRemove(uid) }, { merge: true });
-        await pageAudit(req.params.id, req.uid, 'TEAM_REMOVE', uid);
-        notifySocial(uid, 'Removed from a page team', `${clip(pg.name, 60)} removed you from its team.`);
+        await pageAudit(req.params.id, req.uid, leaving ? 'TEAM_LEAVE' : 'TEAM_REMOVE', uid);
+        // (whoever left tells the owner; whoever was removed is told)
+        if (leaving) notifySocial(pg.ownerId, 'Someone left your page team', `A member of ${clip(pg.name, 60)}'s team left it. Open the page to see who is on the team now.`);
+        else notifySocial(uid, 'Removed from a page team', `${clip(pg.name, 60)} removed you from its team.`);
       } else {
         if (p.role !== 'OWNER') return fail(res, 403, 'Only the owner can change roles.');
         const role = req.body.role === 'ADMIN' ? 'ADMIN' : 'EDITOR';
@@ -9102,6 +9146,9 @@ app.post('/api/pages/:id/team', pageLimit, auth, async (req, res) => {
     if (!u.exists) return fail(res, 404, 'No one has the username @' + name);
     const uid = u.data().uid;
     if (uid === pg.ownerId) return fail(res, 400, 'This is the owner of the page.');
+    // Not across a block, in either direction: someone who blocked the person adding them (or was blocked
+    // by them) is not put on their team. The answer does not say which of the two it is.
+    if (await isBlockedPair(req.uid, uid)) return fail(res, 400, 'This person cannot be added to the team.');
     // Same re-check-and-write-in-one-transaction guard as promoting above, so two fast taps on
     // "add" (even adding two different people at once) can't both slip in under the cap.
     try {
@@ -9150,8 +9197,14 @@ app.post('/api/pages/:id/update', pageLimit, auth, async (req, res) => {
     }
     if (b.category !== undefined) { const v = clip(b.category, 40) || 'Other'; if (v !== pg.category) { upd.category = v; changed.push('category'); } }
     if (b.bio !== undefined) { const v = clip(b.bio, 500); if (v !== (pg.bio || '')) { upd.bio = v; changed.push('bio'); } }
-    if (b.avatarUrl !== undefined) { const v = ownPageImageOrEmpty(b.avatarUrl, req.uid); if (v !== (pg.avatarUrl || '')) { upd.avatarUrl = v; changed.push('photo'); } }
-    if (b.coverUrl !== undefined) { const v = ownPageImageOrEmpty(b.coverUrl, req.uid); if (v !== (pg.coverUrl || '')) { upd.coverUrl = v; changed.push('cover'); } }
+    // A picture sent back as it already is stays: the app sends both with every edit. Only a NEW one has
+    // to be a file the person changing it put up themselves. Until 28 November 2026 the one already there
+    // was tested as if it were new - against the folder of whoever was editing - so the first time an
+    // admin (or a new owner, after the page changed hands) saved any change at all, the photo and the
+    // cover the owner had put up were both wiped.
+    const samePicture = (sent, has) => typeof sent === 'string' && sent === (has || '');
+    if (b.avatarUrl !== undefined && !samePicture(b.avatarUrl, pg.avatarUrl)) { const v = ownPageImageOrEmpty(b.avatarUrl, req.uid); if (v !== (pg.avatarUrl || '')) { upd.avatarUrl = v; changed.push('photo'); } }
+    if (b.coverUrl !== undefined && !samePicture(b.coverUrl, pg.coverUrl)) { const v = ownPageImageOrEmpty(b.coverUrl, req.uid); if (v !== (pg.coverUrl || '')) { upd.coverUrl = v; changed.push('cover'); } }
     if (b.whatsapp !== undefined) { const v = String(b.whatsapp || '').replace(/\D/g, '').slice(0, 15); if (v !== (pg.whatsapp || '')) { upd.whatsapp = v; changed.push('contact'); } }
     if (b.city !== undefined) { const v = clip(b.city, 60); if (v !== (pg.city || '')) { upd.city = v; changed.push('city'); } }
     if (b.hours !== undefined) { const v = clip(b.hours, 80); if (v !== (pg.hours || '')) { upd.hours = v; changed.push('hours'); } }
@@ -9190,27 +9243,50 @@ app.post('/api/pages/:id/delete', pageLimit, auth, async (req, res) => {
     if (clip(req.body.confirmHandle, 40).toLowerCase() !== String(p.pg.handle || '').toLowerCase()) return fail(res, 400, 'Write the page handle to confirm.');
     const handle = String(p.pg.handle || '').toLowerCase();
     if (/^[a-z0-9_.]{3,30}$/.test(handle)) await db.doc(`page_handles/${handle}`).delete().catch(() => {});
-    const prods = await db.collection('products').where('pageId', '==', req.params.id).limit(400).get();
-    for (let i = 0; i < prods.docs.length; i += 400) {
-      const batch = db.batch();
-      prods.docs.slice(i, i + 400).forEach((d) => batch.update(d.ref, { isPageShop: false, pageId: null, pageName: null }));
-      await batch.commit();
-    }
+    await detachPageListings(req.params.id);
     // Posts and conversations only point AT this page (a pageId field), they don't sit under it
     // in Firestore, so recursiveDelete(p.ref) below would never reach them - without this, a
     // deleted page's posts kept showing in the feed forever, and a visitor could keep messaging a
     // thread nobody on the page's side could ever read or reply to again. recursiveDelete on each
     // post also correctly takes its own comments subcollection with it.
-    const orphanPosts = await db.collection('posts').where('pageId', '==', req.params.id).limit(400).get();
-    for (const d of orphanPosts.docs) await db.recursiveDelete(d.ref);
-    const orphanConvs = await db.collection('pageConversations').where('pageId', '==', req.params.id).limit(400).get();
-    for (const d of orphanConvs.docs) await db.recursiveDelete(d.ref);
+    await removePagePostsAndThreads(req.params.id);
     await db.doc(`verifications/${verKey('PAGE', req.params.id)}`).delete().catch(() => {});
     await db.recursiveDelete(p.ref);
     await pageAudit(req.params.id, req.uid, 'DELETE', clip(p.pg.name, 60));
     res.json({ ok: true });
   } catch (e) { console.error('page delete', e.message); fail(res, 500, 'The page could not be deleted. Try again.'); }
 });
+
+// What a deleted page leaves behind, for the owner's delete above and the admin's below - however much
+// of it there is. Each read used to take 400 and stop (28 November 2026): of a page with more, the rest
+// stayed - listings still marked as the shop of a page that no longer existed, posts still in the
+// feed, threads nobody could answer. Each step now repeats until a read comes back empty (what was
+// handled no longer matches the read), up to a bound.
+async function detachPageListings(pageId) {
+  for (let round = 0; round < 25; round++) {
+    const prods = await db.collection('products').where('pageId', '==', pageId).limit(400).get();
+    if (prods.empty) return;
+    const batch = db.batch();
+    prods.docs.forEach((d) => batch.update(d.ref, { isPageShop: false, pageId: null, pageName: null }));
+    await batch.commit();
+  }
+}
+async function removePagePostsAndThreads(pageId) {
+  for (let round = 0; round < 25; round++) {
+    const posts = await db.collection('posts').where('pageId', '==', pageId).limit(400).get();
+    if (posts.empty) break;
+    // (their pictures and videos too - while the page and its team can still be read: see deleteVideoOfPost)
+    for (const d of posts.docs) { await deleteVideoOfPost(d.data()); await db.recursiveDelete(d.ref); }
+  }
+  for (let round = 0; round < 25; round++) {
+    const convs = await db.collection('pageConversations').where('pageId', '==', pageId).limit(400).get();
+    if (convs.empty) break;
+    for (const d of convs.docs) await db.recursiveDelete(d.ref);
+  }
+  // A request to give the page to someone, still unanswered, goes with the page: it stayed, and showed
+  // in that person's list as a page they could still accept.
+  await db.doc(`page_transfers/${pageId}`).delete().catch(() => {});
+}
 
 // Owner: ASK another person (by @username) to take the page over - nothing changes until they accept
 // it (see /api/page-transfers/:pageId/accept below). This used to move the page and wipe its team
@@ -9301,6 +9377,9 @@ app.post('/api/page-transfers/:pageId/accept', strictLimit, auth, async (req, re
     const pSnap = await pRef.get();
     if (!pSnap.exists) { await tRef.delete(); return fail(res, 404, 'This page no longer exists.'); }
     const pg = pSnap.data();
+    // Only from the person who owns the page NOW. A request is kept until it is answered; if the page
+    // has since come to belong to someone else, the one who asked has nothing left to give.
+    if (pg.ownerId !== t.fromUid) { await tRef.delete(); return fail(res, 404, 'This request is no longer there.'); }
     const teamRef = pageTeamRef(t.pageId);
     const teamSnap = await teamRef.get();
     const nu = await db.doc(`users/${req.uid}`).get(); const nud = nu.exists ? nu.data() : {};
@@ -9449,16 +9528,8 @@ app.post('/api/admin/pages/:id/delete', adminLimit, adminAuth, adminAudit, async
     // removed with them, the verification record cleared) - this admin path used to skip all of
     // it, leaving products still marked as this now-gone page's shop on top of the orphaned posts
     // and dead chat threads the owner-facing path also had.
-    const prods = await db.collection('products').where('pageId', '==', req.params.id).limit(400).get();
-    for (let i = 0; i < prods.docs.length; i += 400) {
-      const batch = db.batch();
-      prods.docs.slice(i, i + 400).forEach((d) => batch.update(d.ref, { isPageShop: false, pageId: null, pageName: null }));
-      await batch.commit();
-    }
-    const orphanPosts = await db.collection('posts').where('pageId', '==', req.params.id).limit(400).get();
-    for (const d of orphanPosts.docs) await db.recursiveDelete(d.ref);
-    const orphanConvs = await db.collection('pageConversations').where('pageId', '==', req.params.id).limit(400).get();
-    for (const d of orphanConvs.docs) await db.recursiveDelete(d.ref);
+    await detachPageListings(req.params.id);
+    await removePagePostsAndThreads(req.params.id);
     await db.doc(`verifications/${verKey('PAGE', req.params.id)}`).delete().catch(() => {});
     await db.recursiveDelete(ref);
     res.json({ ok: true });
