@@ -66,6 +66,8 @@ class FirestoreSyncHelper(
         const val COLLECTION_COMMENTS = "comments"
         const val SUBCOLLECTION_COMMENTS = "comments"
         const val SUBCOLLECTION_ORDER_TIMELINE = "timeline"
+        /** How many of a person's newest orders, in each role, the live listener follows. */
+        const val LIVE_ORDERS = 100L
     }
 
     private val firestore: FirebaseFirestore? by lazy {
@@ -261,8 +263,26 @@ try {
         if (ordersListenerUid == uid && ordersListenerRegistration != null) return
         stopOrdersRealtimeSync()
         ordersListenerUid = uid
-        ordersListenerRegistration = listenToOrders(fs.collection(COLLECTION_ORDERS).whereEqualTo("buyerId", uid), scope)
-        sellerOrdersListenerRegistration = listenToOrders(fs.collection(COLLECTION_ORDERS).whereEqualTo("sellerId", uid), scope)
+        ordersListenerRegistration = listenToRecentOrders(fs, "buyerId", uid, scope) { ordersListenerRegistration = it }
+        sellerOrdersListenerRegistration = listenToRecentOrders(fs, "sellerId", uid, scope) { sellerOrdersListenerRegistration = it }
+    }
+
+    /**
+     * The live listener follows the newest [LIVE_ORDERS] orders of [uid] in one role, not every order
+     * the person ever had: it used to read all of them each time it started, which for a busy seller
+     * is thousands of documents on every launch (28 November 2026). Older orders are still downloaded
+     * by SalogRepository.syncOrdersFromFirestore, which reads them all.
+     * "Newest" needs an index (orders: buyerId / sellerId, createdAt - firestore.indexes.json). If
+     * Firestore refuses the query for want of it, the old listener on every order takes its place.
+     */
+    private fun listenToRecentOrders(fs: FirebaseFirestore, field: String, uid: String, scope: CoroutineScope, replaceWith: (ListenerRegistration) -> Unit): ListenerRegistration {
+        val all = fs.collection(COLLECTION_ORDERS).whereEqualTo(field, uid)
+        return listenToOrders(all.orderBy("createdAt", Query.Direction.DESCENDING).limit(LIVE_ORDERS), scope) { error ->
+            if (error.code == com.google.firebase.firestore.FirebaseFirestoreException.Code.FAILED_PRECONDITION && ordersListenerUid == uid) {
+                Log.w(TAG, "Orders ($field): the newest-first query was refused, listening to all of them instead")
+                replaceWith(listenToOrders(all, scope))
+            }
+        }
     }
 
     fun stopOrdersRealtimeSync() {
@@ -273,11 +293,12 @@ try {
         ordersListenerUid = null
     }
 
-    private fun listenToOrders(query: Query, scope: CoroutineScope): ListenerRegistration =
+    private fun listenToOrders(query: Query, scope: CoroutineScope, onRefused: ((com.google.firebase.firestore.FirebaseFirestoreException) -> Unit)? = null): ListenerRegistration =
         query.addSnapshotListener { snapshot, error ->
 try {
             if (error != null) {
                 Log.i(TAG, "Orders real-time listener notice: ${error.message}")
+                onRefused?.invoke(error)
                 return@addSnapshotListener
             }
             if (snapshot == null) return@addSnapshotListener

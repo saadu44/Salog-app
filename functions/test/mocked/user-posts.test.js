@@ -14,7 +14,7 @@ const { readIndexSource, extractBetween, INDEX_JS_PATH } = require('../support/e
 
 const s = readIndexSource();
 function build(docs) {
-  const db = makeMockFirestore(docs);
+  const db = makeMockFirestore(docs); db.realOrder = true;   // the posts are asked for in order: answer in order, as Firestore does
   const pass = (req, res, next) => next();
   const mod = loadFreshModule([
     extractBetween(s, 'async function isBlockedPair(uidA, uidB) {', '\n// Batch version of isBlockedPair', INDEX_JS_PATH),

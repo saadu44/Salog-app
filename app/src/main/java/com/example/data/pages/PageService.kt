@@ -210,6 +210,9 @@ object PageService {
         }
     } catch (e: Exception) {
         if (e is kotlinx.coroutines.CancellationException) throw e
+        // Not silently: until 29 November 2026 this query was refused every time (no rule matched a
+        // query across collections, and it has an index of its own to need) and nothing said so.
+        android.util.Log.w("PageService", "teamPageIds: ${e.message}")
         emptyList()
     }
 
@@ -223,6 +226,7 @@ object PageService {
         db.collectionGroup("team").whereArrayContains("adminIds", uid).limit(200).get().await().documents.mapNotNull { it.reference.parent.parent?.id }
     } catch (e: Exception) {
         if (e is kotlinx.coroutines.CancellationException) throw e
+        android.util.Log.w("PageService", "adminPageIds: ${e.message}")
         emptyList()
     }
 

@@ -11,6 +11,7 @@ const { describe, it, before, after, beforeEach } = require('node:test');
 const { assertSucceeds, assertFails } = require('@firebase/rules-unit-testing');
 const {
   doc, getDoc, setDoc, updateDoc, deleteDoc, writeBatch, arrayUnion, arrayRemove, deleteField,
+  getDocs, query, collectionGroup, where, limit,
 } = require('firebase/firestore');
 const assert = require('node:assert/strict');
 const h = require('./helpers');
@@ -778,6 +779,44 @@ describe('pending_profiles - written by the server; the account only reads and c
     await assertFails(getDoc(doc(h.stale(env, 'mallory'), 'pending_profiles/newbie')));
     await assertFails(deleteDoc(doc(h.stale(env, 'mallory'), 'pending_profiles/newbie')));
     await assertFails(getDoc(doc(h.anonymous(env), 'pending_profiles/newbie')));
+  });
+});
+
+// 29 November 2026. The queries are PageService.teamPageIds / adminPageIds, as the app makes them.
+describe('pages/{id}/team/roster - "which pages am I on the team of?" (a query across every page)', () => {
+  const rosters = {
+    'pages/pg1': { ownerId: 'owner', name: 'Shop' }, 'pages/pg1/team/roster': { adminIds: ['amina'], editorIds: ['bello'] },
+    'pages/pg2': { ownerId: 'owner2', name: 'Cafe' }, 'pages/pg2/team/roster': { adminIds: ['chidi'], editorIds: ['amina'] },
+    'pages/pg3': { ownerId: 'owner3', name: 'Farm' }, 'pages/pg3/team/roster': { adminIds: ['chidi'], editorIds: [] },
+  };
+  const ask = (db, field, uid) => getDocs(query(collectionGroup(db, 'team'), where(field, 'array-contains', uid), limit(200)));
+  const pagesOf = (snap) => snap.docs.map((d) => d.ref.parent.parent.id).sort();
+
+  it('TQ-1 still works: an admin and an editor each find the pages they are on - and only those', async () => {
+    await h.seed(env, rosters);
+    const amina = h.stale(env, 'amina');
+    assert.deepStrictEqual(pagesOf(await assertSucceeds(ask(amina, 'adminIds', 'amina'))), ['pg1']);
+    assert.deepStrictEqual(pagesOf(await assertSucceeds(ask(amina, 'editorIds', 'amina'))), ['pg2']);
+    assert.deepStrictEqual(pagesOf(await assertSucceeds(ask(h.stale(env, 'bello'), 'editorIds', 'bello'))), ['pg1']);
+    // someone on no team: allowed to ask, and told none
+    assert.deepStrictEqual(pagesOf(await assertSucceeds(ask(h.stale(env, 'dayo'), 'adminIds', 'dayo'))), []);
+    // one roster by its path, as before
+    await assertSucceeds(getDoc(doc(amina, 'pages/pg1/team/roster')));
+  });
+
+  it('TQ-2 is refused: asking about someone else, asking for every roster, not signed in, an unverified e-mail', async () => {
+    await h.seed(env, rosters);
+    const mallory = h.stale(env, 'mallory');
+    await assertFails(ask(mallory, 'adminIds', 'amina'));
+    await assertFails(ask(mallory, 'editorIds', 'bello'));
+    await assertFails(getDocs(query(collectionGroup(mallory, 'team'), limit(200))));
+    await assertFails(getDocs(query(collectionGroup(h.stale(env, 'amina'), 'team'), limit(200))), 'not even someone on a team may list them all');
+    await assertFails(ask(h.anonymous(env), 'adminIds', 'amina'));
+    await assertFails(ask(h.unverified(env, 'amina'), 'adminIds', 'amina'));
+    await assertFails(getDoc(doc(mallory, 'pages/pg1/team/roster')));
+    // and nothing may be written there through it
+    await assertFails(setDoc(doc(h.stale(env, 'amina'), 'pages/pg1/team/roster'), { adminIds: ['amina', 'mallory'], editorIds: [] }));
+    await assertFails(setDoc(doc(mallory, 'pages/pg9/team/roster'), { adminIds: ['mallory'], editorIds: [] }));
   });
 });
 

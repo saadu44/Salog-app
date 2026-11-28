@@ -13,7 +13,7 @@
 // Without it the "before" half is skipped, loudly, and only the "after" half runs.
 const { describe, it, before, after, beforeEach } = require('node:test');
 const { assertSucceeds, assertFails } = require('@firebase/rules-unit-testing');
-const { doc, setDoc, updateDoc, deleteDoc, writeBatch, arrayUnion } = require('firebase/firestore');
+const { doc, setDoc, updateDoc, deleteDoc, writeBatch, arrayUnion, getDocs, query, collectionGroup, where, limit } = require('firebase/firestore');
 const fs = require('node:fs');
 const h = require('./helpers');
 
@@ -155,6 +155,26 @@ const CASES = [
     what: 'changing bank details without a recent sign-in',
     seed: { 'users/amina/private/profile': { bankName: 'GTBank', accountNumber: '0123456789', accountName: 'Amina' } },
     attempt: (env) => setDoc(doc(h.stale(env, 'amina'), 'users/amina/private/profile'), { accountNumber: '9999999999' }, { merge: true }),
+  },
+  // 29 November 2026. The query the app makes to learn which pages a person helps run
+  // (PageService.adminPageIds / teamPageIds), copied from it. Found while the indexes were being set out.
+  {
+    id: 'BA-23', kind: 'bug', was: REFUSED, now: ALLOWED,
+    what: 'a Page\'s admin asking which pages they are an admin of',
+    seed: { 'pages/pg1': { ownerId: 'owner', name: 'Shop' }, 'pages/pg1/team/roster': { adminIds: ['amina'], editorIds: ['bello'] } },
+    attempt: (env) => getDocs(query(collectionGroup(h.stale(env, 'amina'), 'team'), where('adminIds', 'array-contains', 'amina'), limit(200))),
+  },
+  {
+    id: 'BA-24', kind: 'bug', was: REFUSED, now: ALLOWED,
+    what: 'a Page\'s editor asking which pages they are an editor of',
+    seed: { 'pages/pg1': { ownerId: 'owner', name: 'Shop' }, 'pages/pg1/team/roster': { adminIds: ['amina'], editorIds: ['bello'] } },
+    attempt: (env) => getDocs(query(collectionGroup(h.stale(env, 'bello'), 'team'), where('editorIds', 'array-contains', 'bello'), limit(200))),
+  },
+  {
+    id: 'BA-25', kind: 'same', was: REFUSED, now: REFUSED,
+    what: 'anybody asking which pages SOMEONE ELSE is an admin of',
+    seed: { 'pages/pg1': { ownerId: 'owner', name: 'Shop' }, 'pages/pg1/team/roster': { adminIds: ['amina'], editorIds: ['bello'] } },
+    attempt: (env) => getDocs(query(collectionGroup(h.stale(env, 'mallory'), 'team'), where('adminIds', 'array-contains', 'amina'), limit(200))),
   },
 ];
 

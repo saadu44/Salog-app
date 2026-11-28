@@ -2791,17 +2791,21 @@ async function videoPool() {
   const poolMs = (await getSettings()).videoPoolSeconds * 1000;
   if (t - videoPoolCache.at > poolMs || !videoPoolCache.list.length) {
     try {
-      // Deliberately not a where('mediaType','==','VIDEO') query: paired with an orderBy on a different
-      // field, that needs its own composite index, and this project has no way to deploy a Firestore index
-      // automatically (unlike firestore.rules, which does deploy on every push) - it would need someone to
-      // create it by hand in the Firebase console. Scanning the normal newest-first order instead reuses the
-      // same always-available index 'recent' already relies on below, and reliably returns the NEXT most
-      // recent videos. The old query had no orderBy at all, so Firestore could hand back any 300 video
-      // documents in no particular order - a genuinely recent video could be left out of that 300 while far
-      // older ones filled it instead, which is exactly backwards from the comment's intent above.
-      const snap = await db.collection('posts').orderBy('timestamp', 'desc')
-        .select('content', 'authorId', 'timestamp', 'likesCount', 'commentsCount', 'category', 'tags', 'mediaType', 'pageId', 'isPagePost')
-        .limit(1500).get();
+      // The videos alone, newest first: where('mediaType','==','VIDEO') with an orderBy on another field
+      // needs its own index (posts: mediaType, timestamp - firestore.indexes.json, created in the project
+      // on 28 November 2026). Until then this read the newest 1500 posts of every kind and kept the
+      // videos among them: up to 1500 documents read to find what is now at most 400, and no video
+      // older than the 1500th newest post was ever found.
+      // If that query fails (the index gone, or still being built in a new project), the old way is
+      // used, so the Videos tab does not depend on the index being there.
+      const fields = ['content', 'authorId', 'timestamp', 'likesCount', 'commentsCount', 'category', 'tags', 'mediaType', 'pageId', 'isPagePost'];
+      let snap;
+      try {
+        snap = await db.collection('posts').where('mediaType', '==', 'VIDEO').orderBy('timestamp', 'desc').select(...fields).limit(400).get();
+      } catch (e) {
+        console.error('video pool: the videos-only query failed, reading the newest posts instead -', e.message);
+        snap = await db.collection('posts').orderBy('timestamp', 'desc').select(...fields).limit(1500).get();
+      }
       const list = [];
       for (const d of snap.docs) {
         const p = d.data();
@@ -3019,7 +3023,8 @@ app.post('/api/deals/withdraw', strictLimit, auth, async (req, res) => {
 // data as if it were measured.
 app.get('/api/seller/ad-results', feedLimit, auth, async (req, res) => {
   try {
-    const ps = await db.collection('products').where('sellerId', '==', req.uid).limit(60).get();
+    // the seller's 60 newest listings (it was any 60 of them)
+    const ps = { docs: await listInOrder('products', 'sellerId', req.uid, 'createdAt', 'desc', 60) };
     const withVideo = ps.docs.filter((d) => String(d.data().videoUrl || '').trim());
     const refs = withVideo.map((d) => db.doc(`product_stats/${d.id}`));
     const docs = refs.length ? await db.getAll(...refs) : [];
@@ -3676,10 +3681,42 @@ app.get('/api/users/:id/posts', userPostsLimit, auth, async (req, res) => {
     res.json(await newestPostIds('authorId', id));
   } catch (e) { console.error('user posts', e.message); fail(res, 500, 'failed'); }
 });
+// The newest 60 are asked for as such, and the total is counted by Firestore (indexes posts: authorId /
+// pageId, timestamp - firestore.indexes.json). Until 29 November 2026 up to 1000 posts were read to
+// find the newest 60, and past 1000 the ones read were not the newest but those whose ids sort first.
+// The old way is still what happens if the ordered query fails, or if it misses posts that the count
+// says are there (a post with no timestamp is in no ordered answer).
 async function newestPostIds(field, id) {
-  const snap = await db.collection('posts').where(field, '==', id).select('timestamp').limit(1000).get();
+  const base = () => db.collection('posts').where(field, '==', id);
+  try {
+    const [snap, count] = await Promise.all([base().orderBy('timestamp', 'desc').select('timestamp').limit(60).get(), base().count().get()]);
+    const total = count.data().count;
+    if (snap.size >= Math.min(60, total)) return { items: snap.docs.map((d) => ({ id: d.id, score: Number((d.data() || {}).timestamp) || 0 })), total };
+    console.error(`posts by ${field}: ${total} counted but ${snap.size} came back in order - reading without order`);
+  } catch (e) { console.error(`posts by ${field}: the ordered query failed, reading without order -`, e.message); }
+  const snap = await base().select('timestamp').limit(1000).get();
   const all = snap.docs.map((d) => ({ id: d.id, score: Number((d.data() || {}).timestamp) || 0 })).sort((a, b) => b.score - a.score);
   return { items: all.slice(0, 60), total: all.length };
+}
+// The documents of `col` whose `field` is `value` (one of them, when `value` is a list), in order of
+// the number in `by` - at most `limit` of them. This is what "the newest 50" or "the 100 waiting
+// longest" means; asking Firestore for it needs an index of the two fields together (see
+// firestore.indexes.json), and before the project could create one (29 November 2026) these lists
+// took any `limit` documents - those whose ids sort first - and put only those in order.
+// Two things send it back to that old way, with at most `unordered` documents, so that a list is
+// never emptier for the change: the ordered query failing (no index), and the ordered query bringing
+// fewer documents than Firestore counts (one with no `by` at all is in no ordered answer).
+async function listInOrder(col, field, value, by, dir, limit, unordered) {
+  const base = () => db.collection(col).where(field, Array.isArray(value) ? 'in' : '==', value);
+  try {
+    const snap = await base().orderBy(by, dir).limit(limit).get();
+    if (snap.size >= limit) return snap.docs;
+    const total = (await base().count().get()).data().count;
+    if (total <= snap.size) return snap.docs;
+    console.error(`${col} by ${field}: ${total} counted but ${snap.size} came back in order of ${by} - reading without order`);
+  } catch (e) { console.error(`${col} by ${field}: the ordered query failed, reading without order -`, e.message); }
+  const num = (d) => Number((d.data() || {})[by]) || 0;
+  return (await base().limit(unordered || limit).get()).docs.slice().sort((a, b) => (dir === 'desc' ? num(b) - num(a) : num(a) - num(b))).slice(0, limit);
 }
 // The same for a Page: its newest posts, and how many it has. The page's screen asked Firestore for
 // "40 posts of this page" with no order, which gives the 40 whose ids sort first - not the newest - so
@@ -4481,8 +4518,11 @@ app.post('/api/support/tickets', strictLimit, auth, async (req, res) => {
 });
 
 app.get('/api/support/tickets', supportReadLimit, auth, async (req, res) => {
-  const snap = await db.collection('support_tickets').where('userId', '==', req.uid).limit(50).get();
-  res.json({ tickets: snap.docs.map((x) => ticketView(x.data())).sort((a, b) => b.lastMessageAt - a.lastMessageAt) });
+  // my 50 most recently active tickets (it was any 50 of mine, put in order)
+  try {
+    const docs = await listInOrder('support_tickets', 'userId', req.uid, 'lastMessageAt', 'desc', 50);
+    res.json({ tickets: docs.map((x) => ticketView(x.data())).sort((a, b) => b.lastMessageAt - a.lastMessageAt) });
+  } catch (e) { console.error('support tickets', e.message); fail(res, 500, 'failed'); }
 });
 
 app.get('/api/support/tickets/:id', supportReadLimit, auth, async (req, res) => {
@@ -7972,10 +8012,13 @@ const disputeView = (d) => ({
 });
 app.get('/api/admin/disputes', adminReadLimit, adminAuth, async (req, res) => {
   const open = req.query.f !== 'DONE';
-  const q = open ? db.collection('disputes').where('status', '==', 'OPEN')
-                 : db.collection('disputes').where('status', 'in', ['RESOLVED_RELEASED', 'RESOLVED_REFUNDED']);
-  const snap = await q.limit(100).get();
-  res.json({ disputes: snap.docs.map((x) => disputeView(x.data())) });
+  // Open: the 100 that have waited longest, the oldest first. Done: the 100 most recently resolved.
+  // (Both were any 100, in the order of their ids - past 100, which ones was a matter of chance.)
+  try {
+    const docs = open ? await listInOrder('disputes', 'status', 'OPEN', 'createdAt', 'asc', 100)
+                      : await listInOrder('disputes', 'status', ['RESOLVED_RELEASED', 'RESOLVED_REFUNDED'], 'resolvedAt', 'desc', 100);
+    res.json({ disputes: docs.map((x) => disputeView(x.data())) });
+  } catch (e) { console.error('admin disputes', e.message); fail(res, 500, 'failed'); }
 });
 app.get('/api/admin/disputes/:id', adminReadLimit, adminAuth, async (req, res) => {
   const dRef = db.doc(`disputes/${req.params.id}`);
@@ -8001,9 +8044,11 @@ app.get('/api/admin/disputes/:id', adminReadLimit, adminAuth, async (req, res) =
 });
 
 app.get('/api/admin/support', adminReadLimit, adminAuth, async (req, res) => {
-  const q = db.collection('support_tickets').where('status', '==', req.query.f === 'CLOSED' ? 'CLOSED' : 'OPEN');
-  const snap = await q.limit(100).get();
-  res.json({ tickets: snap.docs.map((x) => ticketView(x.data())) });
+  // the 100 with the most recent message (it was any 100)
+  try {
+    const docs = await listInOrder('support_tickets', 'status', req.query.f === 'CLOSED' ? 'CLOSED' : 'OPEN', 'lastMessageAt', 'desc', 100);
+    res.json({ tickets: docs.map((x) => ticketView(x.data())) });
+  } catch (e) { console.error('admin support', e.message); fail(res, 500, 'failed'); }
 });
 app.get('/api/admin/support/:id', adminReadLimit, adminAuth, async (req, res) => {
   const t = (await db.doc(`support_tickets/${req.params.id}`).get()).data();
@@ -8224,12 +8269,12 @@ app.get('/api/admin/money-owed', adminLimit, adminAuth, async (req, res) => {
 app.get('/api/admin/payouts', adminReadLimit, adminAuth, async (req, res) => {
   try {
     const f = String(req.query.f || 'PROCESSING').toUpperCase();
-    // Not a where('status',..).orderBy('requestedAt',..) query: that combination needs its own composite
-    // index, which this project has no automatic way to deploy (see the videoPool() fix earlier for the same
-    // reasoning) - sorting first on the always-available single-field index and filtering status in memory
-    // avoids ever needing one.
-    const snap = await db.collection('payout_requests').orderBy('requestedAt', 'desc').limit(200).get();
-    const rows = snap.docs.map((d) => d.data()).filter((p) => f === 'ALL' || (p.status || '') === f).slice(0, 60);
+    // One status: its 60 newest, asked for as such (index payout_requests: status, requestedAt). Until
+    // 29 November 2026 the newest 200 requests of every status were read and the wanted ones picked out
+    // of them - so a request still PROCESSING, once 200 newer ones existed, was no longer on this list.
+    const rows = f === 'ALL'
+      ? (await db.collection('payout_requests').orderBy('requestedAt', 'desc').limit(60).get()).docs.map((d) => d.data())
+      : (await listInOrder('payout_requests', 'status', clip(f, 30), 'requestedAt', 'desc', 60, 200)).map((d) => d.data());
     // otpPending now comes from whether payout_secrets/{id} exists, never from a field on payout_requests
     // itself - transferCode no longer lives on this seller-readable document at all (see payout_secrets
     // in firestore.rules). Only a PROCESSING row can possibly have a pending secret; anything else has
@@ -8742,10 +8787,10 @@ app.post('/api/admin/users/:uid/test-notify', adminLimit, adminAuth, adminAudit,
 app.get('/api/admin/orders', adminReadLimit, adminAuth, async (req, res) => {
   const f = clip(req.query.f, 20);
   try {
-    let q = db.collection('orders');
-    q = ['LOCKED', 'REFUND_PENDING', 'DISPUTED', 'RELEASED', 'REFUNDED'].includes(f)
-      ? q.where('escrowStatus', '==', f).limit(100) : q.orderBy('createdAt', 'desc').limit(60);
-    const snap = await q.get();
+    // with a filter: the 100 newest orders in that state (it was any 100 of them)
+    const snap = ['LOCKED', 'REFUND_PENDING', 'DISPUTED', 'RELEASED', 'REFUNDED'].includes(f)
+      ? { docs: await listInOrder('orders', 'escrowStatus', f, 'createdAt', 'desc', 100) }
+      : await db.collection('orders').orderBy('createdAt', 'desc').limit(60).get();
     const rows = snap.docs.map((d) => { const o = d.data(); return { id: d.id, productTitle: o.productTitle || '', productImage: o.productImage || '',
       buyerName: o.buyerName || '', sellerName: o.sellerName || '', totalNgn: o.totalNgn || 0,
       status: o.status || '', escrowStatus: o.escrowStatus || '', createdAt: o.createdAt || 0,
@@ -8949,7 +8994,9 @@ let lastTickExpiryRunAt = 0;   // when reconcileVerifications() last went throug
 app.get('/api/admin/verifications', adminReadLimit, adminAuth, async (req, res) => {
   try {
     const want = ['PENDING', 'APPROVED', 'ACTIVE', 'EXPIRED'].includes(req.query.status) ? req.query.status : 'PENDING';
-    const snap = await db.collection('verifications').where('status', '==', want).limit(100).get();
+    // waiting applications: the 100 that have waited longest, the oldest first (it was any 100)
+    const snap = want === 'PENDING' ? { docs: await listInOrder('verifications', 'status', want, 'appliedAt', 'asc', 100) }
+      : await db.collection('verifications').where('status', '==', want).limit(100).get();
     res.json({ items: snap.docs.map((d) => { const v = d.data(); return { key: d.id, kind: v.kind, subjectId: v.subjectId, ownerId: v.ownerId, name: clip(v.subjectName, 100),
       details: clip(v.details, 700), appliedAt: v.appliedAt || 0, expiresAt: v.expiresAt || 0, status: v.status }; }) });
   } catch (e) { console.error('verifications list', e.message); fail(res, 500, 'failed'); }
@@ -9441,8 +9488,8 @@ app.get('/api/pages/:id/activity', pageLimit, auth, async (req, res) => {
   try {
     const p = await loadPage(req, res); if (!p) return;
     if (p.role !== 'OWNER' && p.role !== 'ADMIN') return fail(res, 403, 'not allowed');
-    const snap = await db.collection('page_audit').where('pageId', '==', req.params.id).limit(100).get();
-    const rows = snap.docs.map((d) => d.data()).sort((a, b) => b.at - a.at).slice(0, 30);
+    // the 30 latest things done (it was the latest 30 among any 100 - on a busy page, not the latest)
+    const rows = (await listInOrder('page_audit', 'pageId', req.params.id, 'at', 'desc', 30, 100)).map((d) => d.data());
     const ids = [...new Set(rows.map((r) => r.actorId))].slice(0, 20);
     const snaps = ids.length ? await db.getAll(...ids.map((i) => db.doc(`users/${i}`)), { fieldMask: ['displayName', 'fullName', 'username'] }) : [];
     const names = {}; snaps.forEach((d) => { const x = d.data() || {}; names[d.id] = clip(x.displayName || x.fullName || x.username, 60); });
@@ -9556,7 +9603,7 @@ app.post('/api/admin/pages/:id/delete', adminLimit, adminAuth, adminAudit, async
 // Listings waiting for the admin (a new seller's first ones - see LISTINGS_REVIEWED_FIRST), oldest first.
 app.get('/api/admin/products/pending', adminReadLimit, adminAuth, async (req, res) => {
   try {
-    const s = await db.collection('products').where('reviewState', '==', 'pending').limit(100).get();
+    const s = { docs: await listInOrder('products', 'reviewState', 'pending', 'createdAt', 'asc', 100) };
     const items = s.docs.map((d) => { const p = d.data(); return { id: d.id, title: clip(p.title, 100), sellerId: p.sellerId || '', sellerName: clip(p.sellerName, 80), pageName: clip(p.pageName, 80),
       priceNgn: Number(p.priceNgn) || 0, category: clip(p.category, 60), description: clip(p.description, 600), createdAt: p.createdAt || 0, image: productThumb(p) }; })
       .sort((a, b) => a.createdAt - b.createdAt);

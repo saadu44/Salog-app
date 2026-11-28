@@ -1398,6 +1398,22 @@ service cloud.firestore {
       allow write: if isAdmin();
     }
 
+    // ===== "WHICH PAGES AM I ON THE TEAM OF?" =====
+    // The app asks this as one query across every page's team document
+    // (collectionGroup("team") where adminIds / editorIds contains my uid - PageService.teamPageIds,
+    // adminPageIds). A query across collections is only ever matched by a rule written like this
+    // one, with {path=**}; the rule for pages/{pageId}/team/roster above covers reading ONE page's
+    // roster by its path and nothing else, so until 29 November 2026 that query was refused for
+    // everybody - and the app, which takes a refusal as "none", showed an admin or editor none of the
+    // pages they help run (the account switcher, "post as", "sell as").
+    // It opens exactly what the rule above opens: a roster to someone who is on it. A query is
+    // allowed only if every document it could return passes, so it has to ask for my own uid.
+    match /{path=**}/team/{docId} {
+      allow read: if isSignedIn()
+        && (request.auth.uid in resource.data.get('adminIds', [])
+            || request.auth.uid in resource.data.get('editorIds', []));
+    }
+
     // Deny everything else
     match /{document=**} {
       allow read, write: if false;
