@@ -55,6 +55,18 @@ class CachedVideoView(context: Context) : FrameLayout(context) {
         try { onFailed?.invoke(false); player.prepare(); player.playWhenReady = wantPlay && windowVisibility == VISIBLE } catch (_: Throwable) {}
     }
 
+    /** Moves to a place in the video (0 = the start, 1 = the end); nothing happens until its length is known. */
+    fun seekToFraction(fraction: Float) {
+        if (released) return
+        try {
+            val d = player.duration
+            if (d <= 0L) return
+            val f = fraction.coerceIn(0f, 1f)
+            player.seekTo((d * f).toLong().coerceIn(0L, (d - 1).coerceAtLeast(0L)))
+            onProgress?.invoke(f)          // shown at once, also while paused (the ticker only runs while playing)
+        } catch (_: Throwable) {}
+    }
+
     var fillScreen: Boolean = false
         set(value) { if (field != value) { field = value; relayout() } }
 

@@ -741,6 +741,15 @@ try {
 
     fun clearVideoFeed() { _videoFeedIds.value = emptyList() }
 
+    /** A video post by its id - the phone's own copy, or fetched now if it holds none (a shared link). null: no such video, or it could not be had. */
+    suspend fun fetchVideoPost(id: String): Post? = try {
+        val isVideo = { p: Post -> p.mediaType.equals("VIDEO", ignoreCase = true) && p.mediaUrlsJson.isNotEmpty() }
+        postDao.getPostById(id).firstOrNull()?.takeIf(isVideo) ?: run {
+            firestoreSyncHelper.fetchPostsByIds(listOf(id))
+            postDao.getPostById(id).firstOrNull()?.takeIf(isVideo)
+        }
+    } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
+
     fun postsByIds(ids: List<String>): Flow<List<Post>> = postDao.getPostsByIds(ids).safeFlow()
 
     /**

@@ -154,11 +154,14 @@ class MainActivity : ComponentActivity() {
 
     private fun handleIntent(intent: Intent?) {
         try {
-            // A shared product or page link (salog://product/<id>, salog://page/<id>) opens straight to it.
+            // A shared product, page or video link (salog://product/<id>, salog://page/<id>, salog://video/<id>) opens straight to it.
             val data = intent?.data
             if (data != null && data.scheme == "salog") {
                 val id = data.lastPathSegment?.takeIf { it.isNotBlank() }
-                if (id != null && data.host == "product") {
+                if (id != null && data.host == "video") {
+                    com.example.ui.videos.VideoLaunch.pendingLink.value = id    // MainApp fetches the video and opens the Videos tab on it
+                    return
+                } else if (id != null && data.host == "product") {
                     initialDestination = SalogScreen.PRODUCT_DETAIL
                     initialProductId = id
                     return

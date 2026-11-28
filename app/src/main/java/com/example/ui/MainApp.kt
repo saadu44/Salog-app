@@ -250,6 +250,21 @@ fun MainApp(
         }
     }
 
+    // A shared video link that was tapped (salog://video/<id>): the video is fetched if the phone does
+    // not hold it, then shown first in the Videos tab - as a video tapped in Home is. One that cannot
+    // be had (deleted, or no network) opens the Videos tab as usual and says so.
+    val videoLinkContext = androidx.compose.ui.platform.LocalContext.current
+    LaunchedEffect(Unit) {
+        com.example.ui.videos.VideoLaunch.pendingLink.collect { id ->
+            if (id == null) return@collect
+            com.example.ui.videos.VideoLaunch.pendingLink.value = null
+            val post = repository.fetchVideoPost(id)
+            if (post != null) { com.example.ui.videos.VideoLaunch.opened = post; videosStartPostId = id }
+            else android.widget.Toast.makeText(videoLinkContext, "That video is not available", android.widget.Toast.LENGTH_SHORT).show()
+            navigateTo(SalogScreen.VIDEOS)
+        }
+    }
+
     DisposableEffect(Unit) {
         // lets other screens (for example group posts) open a video in the Videos tab
         com.example.ui.videos.VideoLaunch.navigate = { postId -> videosStartPostId = postId; navigateTo(SalogScreen.VIDEOS) }
