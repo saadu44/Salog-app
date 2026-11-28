@@ -2791,17 +2791,21 @@ async function videoPool() {
   const poolMs = (await getSettings()).videoPoolSeconds * 1000;
   if (t - videoPoolCache.at > poolMs || !videoPoolCache.list.length) {
     try {
-      // Deliberately not a where('mediaType','==','VIDEO') query: paired with an orderBy on a different
-      // field, that needs its own composite index, and this project has no way to deploy a Firestore index
-      // automatically (unlike firestore.rules, which does deploy on every push) - it would need someone to
-      // create it by hand in the Firebase console. Scanning the normal newest-first order instead reuses the
-      // same always-available index 'recent' already relies on below, and reliably returns the NEXT most
-      // recent videos. The old query had no orderBy at all, so Firestore could hand back any 300 video
-      // documents in no particular order - a genuinely recent video could be left out of that 300 while far
-      // older ones filled it instead, which is exactly backwards from the comment's intent above.
-      const snap = await db.collection('posts').orderBy('timestamp', 'desc')
-        .select('content', 'authorId', 'timestamp', 'likesCount', 'commentsCount', 'category', 'tags', 'mediaType', 'pageId', 'isPagePost')
-        .limit(1500).get();
+      // The videos alone, newest first: where('mediaType','==','VIDEO') with an orderBy on another field
+      // needs its own index (posts: mediaType, timestamp - firestore.indexes.json, created in the project
+      // on 28 November 2026). Until then this read the newest 1500 posts of every kind and kept the
+      // videos among them: up to 1500 documents read to find what is now at most 400, and no video
+      // older than the 1500th newest post was ever found.
+      // If that query fails (the index gone, or still being built in a new project), the old way is
+      // used, so the Videos tab does not depend on the index being there.
+      const fields = ['content', 'authorId', 'timestamp', 'likesCount', 'commentsCount', 'category', 'tags', 'mediaType', 'pageId', 'isPagePost'];
+      let snap;
+      try {
+        snap = await db.collection('posts').where('mediaType', '==', 'VIDEO').orderBy('timestamp', 'desc').select(...fields).limit(400).get();
+      } catch (e) {
+        console.error('video pool: the videos-only query failed, reading the newest posts instead -', e.message);
+        snap = await db.collection('posts').orderBy('timestamp', 'desc').select(...fields).limit(1500).get();
+      }
       const list = [];
       for (const d of snap.docs) {
         const p = d.data();

@@ -90,4 +90,39 @@ describe('Posts of banned people are left out completely, and never by guessing'
     const pool3 = await quiet(() => mod3.videoPool());
     assert.ok(pool3.length > 0 && pool3.every((p) => Number(p.authorId.slice(1)) >= 90), 'the earlier older videos are dropped too');
   });
+
+  // 28 November 2026: the Videos pool asks for the videos alone (index posts: mediaType, timestamp).
+  it('VPOOL-1: a video older than the newest 1500 posts is found; if the videos-only query fails, the newest posts are read instead as before', async () => {
+    // 5 old videos, then 1600 newer posts that are not videos
+    const many = () => {
+      const docs = {};
+      for (let i = 0; i < 1605; i++) {
+        docs[`posts/p${String(i).padStart(5, '0')}`] = { content: 'Post ' + i, authorId: uid(i % 50), timestamp: T0 + i * 1000, mediaType: i < 5 ? 'VIDEO' : 'TEXT' };
+      }
+      for (let i = 0; i < 50; i++) docs[`users/${uid(i)}`] = { fullName: 'Person ' + i };
+      const db = makeMockFirestore(docs); db.realOrder = true; return db;
+    };
+    const db = many(), mod = buildCatalogModule(db, { settings: { feedWindowPosts: 30 } });
+    assert.deepStrictEqual((await mod.videoPool()).map((p) => p.id), ['p00004', 'p00003', 'p00002', 'p00001', 'p00000'], 'all five, newest first');
+
+    // the same world, but the videos-only query is refused as Firestore refuses a query whose index is missing
+    const db2 = many(), mod2 = buildCatalogModule(db2, { settings: { feedWindowPosts: 30 } }), realCollection = db2.collection;
+    let refused = 0;
+    db2.collection = (name) => {
+      const c = realCollection(name), realWhere = c.where;
+      c.where = (field, ...rest) => {
+        if (name !== 'posts' || field !== 'mediaType') return realWhere(field, ...rest);
+        const failing = { orderBy: () => failing, select: () => failing, limit: () => failing, get: async () => { refused++; throw new Error('9 FAILED_PRECONDITION: The query requires an index.'); } };
+        return failing;
+      };
+      return c;
+    };
+    const pool2 = await quiet(() => mod2.videoPool());
+    assert.strictEqual(refused, 1);
+    assert.deepStrictEqual(pool2, [], 'the old way reaches only the newest 1500 posts: none of the five - and nothing fails');
+    // ...and with videos inside the newest 1500, the old way still finds them
+    db2._store.set('posts/p01000', Object.assign({}, db2._store.get('posts/p01000'), { mediaType: 'VIDEO' }));
+    const mod2b = buildCatalogModule(db2, { settings: { feedWindowPosts: 30 } });
+    assert.deepStrictEqual((await quiet(() => mod2b.videoPool())).map((p) => p.id), ['p01000']);
+  });
 });
