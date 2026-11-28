@@ -77,7 +77,7 @@ describe('GET /v/:id - a shared video', () => {
       assert.ok(!r.html.includes('<video') && !r.html.includes(VIDEO), 'nothing of the video is given away');
     };
     await gone({});
-    await gone({ 'posts/v1': post({ mediaType: 'IMAGE', mediaUrlsJson: 'https://pub-x.r2.dev/images/ada/202611/aa.jpg' }) });
+    await gone({ 'posts/v1': post({ mediaType: 'TEXT', mediaUrlsJson: '', content: '   ' }) });
     await gone({ 'posts/v1': post() }, { banned: ['ada'] });
     await gone({ 'posts/v1': post({ authorId: 'pg1', pageId: 'pg1', isPagePost: true }) }, { pagesOff: ['pg1'] });
     await gone({ 'posts/v1': post(), 'reports/r1': { postId: 'v1' }, 'reports/r2': { postId: 'v1' }, 'reports/r3': { postId: 'v1' } });
@@ -87,6 +87,21 @@ describe('GET /v/:id - a shared video', () => {
     // two reports, and a report of another post, do not hide it; nor does a Page in good standing
     assert.strictEqual((await open(build({ 'posts/v1': post(), 'reports/r1': { postId: 'v1' }, 'reports/r2': { postId: 'v1' }, 'reports/r3': { postId: 'other' } }), 'v1')).status, 200);
     assert.strictEqual((await open(build({ 'posts/v1': post({ authorId: 'pg1', pageId: 'pg1', isPagePost: true }) }, { banned: ['pg1'] }), 'v1')).status, 200, 'a Page is not looked up as a person');
+  });
+
+  it('VSHARE-6: a post of words or photos is shown as a post - its words, its photos, and the way into the app at that post - by either address', async () => {
+    const PHOTO = 'https://pub-x.r2.dev/images/ada/202611/0123456789abcdef0123456789abcdef.jpg';
+    const docs = { 'posts/p1': post({ mediaType: 'COLLAGE', mediaUrlsJson: JSON.stringify([PHOTO + '?r=1.3', PHOTO.replace('0123', '9999')]) }), 'posts/p2': post({ mediaType: 'TEXT', mediaUrlsJson: '', content: 'Good morning Kano' }) };
+    for (const kind of ['post', 'v']) {
+      const mod = build(docs);
+      const r = await open(mod, 'p1');
+      assert.strictEqual(r.status, 200);
+      assert.ok(r.html.includes(`<meta property="og:image" content="${PHOTO}?r=1.3">`) && r.html.includes('9999456789abcdef'), 'both photos');
+      assert.ok(r.html.includes('intent://post/p1#Intent;scheme=salog;') && !r.html.includes('<video'));
+      assert.ok(r.html.includes('<link rel="canonical" href="https://api.salogapp.com/post/p1">'), kind);
+    }
+    const words = await open(build(docs), 'p2');
+    assert.ok(words.status === 200 && words.html.includes('Good morning Kano') && words.html.includes('intent://post/p2#'));
   });
 
   it('VSHARE-3: what the author wrote cannot become HTML of the page', async () => {

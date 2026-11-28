@@ -83,6 +83,8 @@ import java.nio.ByteBuffer
 // tabs. Used only to convert a position within feedEntries into a real LazyColumn index when snapping
 // back to a remembered scroll anchor (see anchorKey below); keep this in sync with that item(...) list.
 private const val FEED_ITEMS_PREFIX_COUNT = 6
+// the keys of the feed's rows that are not posts (see the LazyColumn below)
+private val NOT_POST_KEYS = setOf("announcement_banner", "feed_filter_tabs", "browse_hub_row", "trending_topics", "quick_post_composer", "marketplace_feed_highlight", "empty_feed_view", "feed_end_card", "feed_pagination_loader")
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -446,7 +448,9 @@ fun HomeScreen(
     // Mark posts the viewer has scrolled past, so the next refresh shows different ones first
     LaunchedEffect(feedListState) {
         snapshotFlow { feedListState.layoutInfo.visibleItemsInfo.mapNotNull { it.key as? String } }
-            .collect { keys -> FeedSeenStore.add(feedContext, keys) }
+            // posts only: the rows above them (the banner, the tabs, ...) and group posts have keys too, and
+            // were being remembered as "seen posts" - and sent to the server in place of real ones.
+            .collect { keys -> FeedSeenStore.add(feedContext, keys.filter { it !in NOT_POST_KEYS && !it.startsWith("grp_") }) }
     }
     // LOOK-AHEAD: while the person reads one post, quietly prepare the next few (video first frame, start of the video,
     // photo) so they are already there when scrolled to. Waits until scrolling stops and only the next few are touched (saves data).
@@ -464,7 +468,9 @@ fun HomeScreen(
                 if (scrolling) return@collect
                 kotlinx.coroutines.delay(150)
                 var videosWarmed = 0
-                val upcoming = latestFeedEntriesForPrefetch.value.drop(first + 1).take(6)
+                // `first` counts the rows above the posts too (the banner, the tabs, ... FEED_ITEMS_PREFIX_COUNT of
+                // them): without taking them off, the posts made ready were the ones 6 further down, never the next ones.
+                val upcoming = latestFeedEntriesForPrefetch.value.drop((first - FEED_ITEMS_PREFIX_COUNT + 1).coerceAtLeast(0)).take(6)
                 for (entry in upcoming) {
                     val post = entry.post ?: continue
                     val urls = try { com.example.util.Base64ImageHelper.parseMediaUrls(post.mediaUrlsJson) } catch (_: Throwable) { emptyList() }
@@ -1121,7 +1127,8 @@ private fun HomeScreenOverlays(
                 Column(modifier = Modifier.fillMaxWidth()) {
                     OutlinedTextField(
                         value = editContent,
-                        onValueChange = { editContent = it },
+                        // a post is at most 10,000 letters - what a new post may be, and what the rules allow an edit
+                        onValueChange = { editContent = it.take(10_000) },
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 120.dp),
@@ -1478,13 +1485,19 @@ private fun copyTextToClipboard(context: Context, label: String, text: String) {
     cm.setPrimaryClip(ClipData.newPlainText(label, text))
 }
 
+/** The address a post is shared by: a page that shows it in a browser and opens it in the app (GET /post/<id>, /v/<id> for a video, on the server). */
+fun postShareLink(post: Post): String =
+    com.example.data.network.BackendConfig.BASE_URL + (if (post.mediaType.equals("VIDEO", ignoreCase = true)) "/v/" else "/post/") + post.id
+
 fun sharePost(context: Context, post: Post) {
+    // The post's own link goes with its words. (Until 28 November 2026 only the words were sent, with
+    // "Shared from Salog": whoever received them had nothing to open.)
     val body = buildString {
         if (post.content.isNotBlank()) {
             append(post.content.take(280))
             append("\n\n")
         }
-        append("Shared from Salog")
+        append(postShareLink(post))
     }
     val send = Intent(Intent.ACTION_SEND).apply {
         type = "text/plain"

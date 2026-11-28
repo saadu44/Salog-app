@@ -129,6 +129,8 @@ object VideoLaunch {
     var opened: Post? = null          // the video tapped in Home
     /** A shared video link that was tapped (salog://video/<id>, see MainActivity): MainApp opens it once the person is signed in. */
     val pendingLink = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
+    /** The same for a shared post that is not a video (salog://post/<id>): MainApp opens the post itself. */
+    val pendingPostLink = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
 }
 
 /** "1:05" - a place in a video. */

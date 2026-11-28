@@ -265,6 +265,16 @@ fun MainApp(
         }
     }
 
+    // A shared post link (salog://post/<id>): the post is fetched if the phone does not hold it, then opened.
+    LaunchedEffect(Unit) {
+        com.example.ui.videos.VideoLaunch.pendingPostLink.collect { id ->
+            if (id == null) return@collect
+            com.example.ui.videos.VideoLaunch.pendingPostLink.value = null
+            if (repository.fetchPost(id) != null) { selectedPostId = id; navigateTo(SalogScreen.POST_DETAIL) }
+            else android.widget.Toast.makeText(videoLinkContext, "That post is not available", android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
+
     DisposableEffect(Unit) {
         // lets other screens (for example group posts) open a video in the Videos tab
         com.example.ui.videos.VideoLaunch.navigate = { postId -> videosStartPostId = postId; navigateTo(SalogScreen.VIDEOS) }

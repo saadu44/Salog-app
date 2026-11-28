@@ -5785,34 +5785,44 @@ const firstVideoUrl = (raw) => allMediaUrls(raw).find((u) => VIDEO_FILE_RE.test(
 // can be nothing else (the app's com.example.util.VideoPoster, and firestore.rules videoUrlOk). '' if none.
 const VIDEO_POSTER_RE = /^(https:\/\/[^/?#]+)\/videos\/([A-Za-z0-9_-]+)\/[0-9]{6}\/[a-f0-9]{32}\.[a-z0-9]{2,4}\?(?:[^#]*&)?p=([0-9]{6})-([a-f0-9]{32})(?:&|#|$)/;
 const videoPosterUrl = (videoUrl) => { const m = VIDEO_POSTER_RE.exec(String(videoUrl || '')); return m ? `${m[1]}/images/${m[2]}/${m[3]}/${m[4]}.jpg` : ''; };
-app.get('/v/:id', shareLimit, async (req, res) => {
+// GET /post/:id is the same for a post of words or photos (the Share button on a post in Home; 28
+// November 2026 - until then it sent the post's words and "Shared from Salog", with nothing to open):
+// its words, its photos, and a button that opens it inside Salog (salog://post/<id>). A post that is
+// a video is shown as /v/:id shows it, whichever of the two addresses was asked for.
+const IMAGE_FILE_RE = /\.(jpe?g|png|webp|gif)$/i;
+async function sharedPostPage(req, res) {
   try {
     if (!okId(req.params.id)) return res.status(404).send('Not found');
-    const gone = () => res.status(404).send(shareMissingPage('This video is no longer available on Salog.'));
+    const gone = () => res.status(404).send(shareMissingPage('This post is no longer available on Salog.'));
     const snap = await db.doc(`posts/${req.params.id}`).get();
     const p = snap.exists ? snap.data() : null;
-    const video = p ? firstVideoUrl(p.mediaUrlsJson) : '';
-    if (!p || !video || !okId(p.authorId)) return gone();
+    if (!p || !okId(p.authorId)) return gone();
+    const video = firstVideoUrl(p.mediaUrlsJson);
+    const photos = video ? [] : allMediaUrls(p.mediaUrlsJson).filter((u) => IMAGE_FILE_RE.test(u.split(/[?#]/)[0])).slice(0, 10);
+    if (!video && !photos.length && !clip(p.content, 10).trim()) return gone();   // nothing to show
     // as the feed counts them: 3 reports and it is shown to nobody until the admin has looked
     const reports = (await db.collection('reports').where('postId', '==', req.params.id).count().get()).data().count;
     if (feedQuality(p, reports).drop) return gone();
-    // a Page's video carries the Page's id as its author: it is the Page's owner who may be banned
+    // a Page's post carries the Page's id as its author: it is the Page's owner who may be banned
     const off = p.isPagePost === true ? await pagesNotSelling([p.pageId || p.authorId]) : await authorsBanned([p.authorId]);
     if (off.size) return gone();
     const links = await getLinks();
-    const pageUrl = `${req.protocol}://${req.get('host')}/v/${req.params.id}`;
+    const kind = video ? 'v' : 'post';
+    const pageUrl = `${req.protocol}://${req.get('host')}/${kind}/${req.params.id}`;
     const who = clip(p.authorName, 60) || (p.authorUsername ? '@' + clip(p.authorUsername, 30) : '');
     res.set('Cache-Control', 'no-store');
     res.send(shareLandingPage({
-      title: who ? `${who} on Salog` : 'A video on Salog',
-      description: clip(p.content, 200),
-      // its poster, if it has one: the picture a chat app shows for the link, and what the page shows until the video plays
-      images: [videoPosterUrl(video)].filter(Boolean), displayImages: [], video,
-      intentPath: `video/${req.params.id}`,
+      title: who ? `${who} on Salog` : (video ? 'A video on Salog' : 'A post on Salog'),
+      description: clip(p.content, video ? 200 : 600),
+      // a video's poster, if it has one: the picture a chat app shows for the link, and what the page shows until the video plays
+      images: video ? [videoPosterUrl(video)].filter(Boolean) : photos, displayImages: [], video,
+      intentPath: video ? `video/${req.params.id}` : `post/${req.params.id}`,
       storeUrl: links.playStoreUrl, pageUrl,
     }));
-  } catch (e) { console.error('share video', e.message); res.status(500).send(shareMissingPage('Something went wrong loading this page. Please try again.')); }
-});
+  } catch (e) { console.error('share post', e.message); res.status(500).send(shareMissingPage('Something went wrong loading this page. Please try again.')); }
+}
+app.get('/v/:id', shareLimit, sharedPostPage);
+app.get('/post/:id', shareLimit, sharedPostPage);
 
 // A page shared outside the app: real preview + opens straight to it inside Salog.
 app.get('/pg/:id', shareLimit, async (req, res) => {
