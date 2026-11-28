@@ -273,6 +273,46 @@ describe('users/{uid}/interest_profile - read by its owner, written by the serve
   });
 });
 
+describe('posts - a VIDEO post points at its poster\'s own video, and may name that video\'s poster', () => {
+  const V = 'https://pub-81475201ec2d4af0a23ab93e7baa6dd4.r2.dev/videos/amina/202611/0123456789abcdef0123456789abcdef.mp4';
+  const PIC = 'fedcba9876543210fedcba9876543210';
+  const video = (url, extra) => Object.assign({ authorId: 'amina', authorName: 'Amina', content: 'My video', mediaType: 'VIDEO', mediaUrlsJson: url, likesCount: 0, commentsCount: 0, viewsCount: 0, timestamp: Date.now() }, extra || {});
+  const post = (db, id, data) => setDoc(doc(db, 'posts', id), data, { merge: true });
+
+  it('VP-1 still works: a video post as the app has always written it - with its shape, and with none', async () => {
+    const db = h.stale(env, 'amina');
+    await assertSucceeds(post(db, 'post_1', video(V + '?r=0.5625')));
+    await assertSucceeds(post(db, 'post_2', video(V)));
+    await assertSucceeds(post(db, 'post_3', video(V + '?r=1.7778')));
+  });
+
+  it('VP-2 works now: the same post naming its poster (a month and a file name, after the shape)', async () => {
+    await assertSucceeds(post(h.stale(env, 'amina'), 'post_1', video(`${V}?r=0.5625&p=202611-${PIC}`)));
+  });
+
+  it('VP-3 is refused: a poster tag that is anything but a month and a name - an address, a path, another folder, no shape before it, more after it', async () => {
+    const db = h.stale(env, 'amina');
+    for (const tail of ['?r=0.5625&p=https://evil.example/x.jpg', `?r=0.5625&p=202611-${PIC}/../../bola/x`, `?r=0.5625&p=bola/202611-${PIC}`, `?p=202611-${PIC}`,
+      `?r=0.5625&p=202611-${PIC}&next=1`, '?r=0.5625&p=202611-SHORT', `?r=0.5625&p=202611-${PIC.toUpperCase()}`, `?r=0.5625&q=202611-${PIC}`])
+      await assertFails(post(db, 'post_1', video(V + tail)));
+  });
+
+  it('VP-4 is refused, as before: somebody else\'s video, a file on the phone, another site', async () => {
+    const db = h.stale(env, 'amina');
+    await assertFails(post(db, 'post_1', video(V.replace('/videos/amina/', '/videos/bola/') + '?r=0.5625')));
+    await assertFails(post(db, 'post_1', video('content://media/external/video/1')));
+    await assertFails(post(db, 'post_1', video('https://evil.example/videos/amina/202611/0123456789abcdef0123456789abcdef.mp4')));
+  });
+
+  it('VP-5 still works: editing the text of a video post leaves its address alone - with a poster or without', async () => {
+    await h.seed(env, { 'posts/post_1': video(`${V}?r=0.5625&p=202611-${PIC}`), 'posts/post_2': video(V + '?r=0.5625') });
+    const db = h.stale(env, 'amina');
+    await assertSucceeds(updateDoc(doc(db, 'posts/post_1'), { content: 'Better words' }));
+    await assertSucceeds(updateDoc(doc(db, 'posts/post_2'), { content: 'Better words' }));
+    await assertFails(updateDoc(doc(db, 'posts/post_2'), { mediaUrlsJson: V + '?r=0.5625&p=https://evil.example/x.jpg' }));
+  });
+});
+
 describe('reports - only what the app sends, and not any size', () => {
   const targets = {
     'posts/post_1': { authorId: 'owner', content: 'x' },

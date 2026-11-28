@@ -1632,24 +1632,28 @@ try {
         authorUid: String? = null,
         category: String? = null,
         tags: List<String>? = null
-    ) {
-        if (content.isBlank() && mediaUrls.isBlank()) return
+    ): Boolean {
+        // true: the post is saved on this phone and on its way to everyone. false: it was not made at
+        // all (nobody signed in, or a Page the person may not post as) - the caller says so, and takes
+        // down what it had put up for it. (Until 28 November 2026 nothing was returned, and the
+        // screen said "published" either way.)
+        if (content.isBlank() && mediaUrls.isBlank()) return false
         val user = getActiveUser()
         val currentUserId = getCurrentUserId().ifBlank { OwnershipUtils.resolveCurrentUid(user) }
-        if (currentUserId.isBlank()) return
+        if (currentUserId.isBlank()) return false
         if (!authorUid.isNullOrBlank() && !OwnershipUtils.isStrictOwner(currentUserId, authorUid)) {
             android.util.Log.w("SalogRepository", "createPost: authorUid does not match signed-in user; ignoring it")
         }
 
         var pageAvatar = ""
         if (isPagePost) {
-            if (pageId.isNullOrBlank()) return
-            val page = communityDao.getAllPages().firstOrNull()?.firstOrNull { it.id == pageId } ?: return
+            if (pageId.isNullOrBlank()) return false
+            val page = communityDao.getAllPages().firstOrNull()?.firstOrNull { it.id == pageId } ?: return false
             // One fresh read instead of comparing against this cached copy's ownerId - the page
             // picker that got us here already requires this page to be in that same cache, so this
             // isn't about a sync timing gap; it's that "owner, admin, or editor" is PageService's
             // call to make in one place, not re-derived here from a locally-held ownerId.
-            if (!com.example.data.pages.PageService.isOnTeam(pageId, currentUserId)) return
+            if (!com.example.data.pages.PageService.isOnTeam(pageId, currentUserId)) return false
             pageAvatar = page.avatarUrl
         }
         val authorId = if (isPagePost && pageId != null) pageId else currentUserId
@@ -1687,6 +1691,7 @@ try {
                 callRenderBackend("/api/pages/${java.net.URLEncoder.encode(pageId, "UTF-8")}/notify-post", "POST", JSONObject().put("postId", post.id))
             }
         }
+        return true
     }
 
     // A post's like write (below) is a direct Firestore batch with no existence check of its own -

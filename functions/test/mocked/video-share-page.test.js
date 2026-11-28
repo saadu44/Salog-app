@@ -55,6 +55,21 @@ describe('GET /v/:id - a shared video', () => {
     assert.ok(mixed.html.includes(`<video class="vid" src="${VIDEO}"`));
   });
 
+  it('VSHARE-5: a video that names its poster: the picture a chat app shows for the link, and what the page shows until the video plays - only ever the uploader\'s own picture', async () => {
+    const pic = 'fedcba9876543210fedcba9876543210', poster = `https://pub-x.r2.dev/images/ada/202612/${pic}.jpg`;
+    const r = await open(build({ 'posts/v1': post({ mediaUrlsJson: `${VIDEO}?r=0.5625&p=202612-${pic}` }) }), 'v1');
+    assert.ok(r.html.includes(`<meta property="og:image" content="${poster}">`));
+    assert.ok(r.html.includes(` poster="${poster}" controls`));
+    // no poster named: no picture, and no empty poster either
+    const none = await open(build({ 'posts/v1': post() }), 'v1');
+    assert.ok(!none.html.includes('og:image') && !none.html.includes(' poster='));
+    // a tag that is not a month and a name of ours names nothing
+    for (const tag of ['p=https://evil.example/x.jpg', `p=202612-${pic}/../../../videos/bola/x`, 'p=202612-SHORT']) {
+      const odd = await open(build({ 'posts/v1': post({ mediaUrlsJson: `${VIDEO}?r=0.5625&${tag}` }) }), 'v1');
+      assert.ok(!odd.html.includes('og:image') && !odd.html.includes(' poster='), tag);
+    }
+  });
+
   it('VSHARE-2: not shown - no such post, no video in it, a banned author, a Page whose owner is banned, a post the feed drops', async () => {
     const gone = async (docs, opts, id = 'v1') => {
       const r = await open(build(docs, opts), id);

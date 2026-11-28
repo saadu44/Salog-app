@@ -5622,7 +5622,7 @@ function shareLandingPage({ title, description, images, displayImages, intentPat
   // A shared video (see /v/:id): the video itself, played here, in its own shape - never cropped square.
   const videoUrl = video ? escHtml(video) : '';
   const mediaHtml = videoUrl
-    ? `<video class="vid" src="${videoUrl}" controls playsinline preload="metadata"></video>`
+    ? `<video class="vid" src="${videoUrl}"${realImgs[0] ? ` poster="${escHtml(realImgs[0])}"` : ''} controls playsinline preload="metadata"></video>`
     : shown.length === 0
     ? `<div class="img">${SHARE_IMG_PLACEHOLDER}</div>`
     : !multi
@@ -5780,6 +5780,11 @@ app.get('/p/:id', shareLimit, async (req, res) => {
 // then "Share" on a video copied its caption and nothing else - there was nothing to open.)
 const VIDEO_FILE_RE = /\.(mp4|webm|mov|m3u8|3gp|mkv)$/i;
 const firstVideoUrl = (raw) => allMediaUrls(raw).find((u) => VIDEO_FILE_RE.test(u.split(/[?#]/)[0])) || '';
+// A video's poster, from the tag its address carries ("...mp4?r=0.5625&p=202611-<name>"): the uploader's
+// own picture, in their own folder of the same storage - worked out from the video's own address, so it
+// can be nothing else (the app's com.example.util.VideoPoster, and firestore.rules videoUrlOk). '' if none.
+const VIDEO_POSTER_RE = /^(https:\/\/[^/?#]+)\/videos\/([A-Za-z0-9_-]+)\/[0-9]{6}\/[a-f0-9]{32}\.[a-z0-9]{2,4}\?(?:[^#]*&)?p=([0-9]{6})-([a-f0-9]{32})(?:&|#|$)/;
+const videoPosterUrl = (videoUrl) => { const m = VIDEO_POSTER_RE.exec(String(videoUrl || '')); return m ? `${m[1]}/images/${m[2]}/${m[3]}/${m[4]}.jpg` : ''; };
 app.get('/v/:id', shareLimit, async (req, res) => {
   try {
     if (!okId(req.params.id)) return res.status(404).send('Not found');
@@ -5801,7 +5806,8 @@ app.get('/v/:id', shareLimit, async (req, res) => {
     res.send(shareLandingPage({
       title: who ? `${who} on Salog` : 'A video on Salog',
       description: clip(p.content, 200),
-      images: [], displayImages: [], video,
+      // its poster, if it has one: the picture a chat app shows for the link, and what the page shows until the video plays
+      images: [videoPosterUrl(video)].filter(Boolean), displayImages: [], video,
       intentPath: `video/${req.params.id}`,
       storeUrl: links.playStoreUrl, pageUrl,
     }));

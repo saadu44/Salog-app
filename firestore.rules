@@ -182,9 +182,13 @@ service cloud.firestore {
     }
     // Videos live on our Cloudflare R2 bucket, in the uploader's own folder. A post may not point a VIDEO at anything else
     // (a file path inside the poster's phone, or someone else's video).
+    // The address may name the video's poster (&p=<month>-<name>, since 28 November 2026): one picture the
+    // same phone put up in the uploader's own images folder. Only a month and a file name fit here - the
+    // folder and the storage are taken from the video's own address by whoever shows it (the app's
+    // VideoPoster, the server's videoPosterUrl) - so a poster can be nothing but its uploader's own picture.
     function videoUrlOk(url) {
       return url is string
-        && url.matches('https://pub-81475201ec2d4af0a23ab93e7baa6dd4\\.r2\\.dev/videos/' + request.auth.uid + '/[0-9]{6}/[a-f0-9]{32}\\.(mp4|mov|webm|3gp)(\\?r=[0-9]{1,2}\\.[0-9]{1,4})?');
+        && url.matches('https://pub-81475201ec2d4af0a23ab93e7baa6dd4\\.r2\\.dev/videos/' + request.auth.uid + '/[0-9]{6}/[a-f0-9]{32}\\.(mp4|mov|webm|3gp)(\\?r=[0-9]{1,2}\\.[0-9]{1,4}(&p=[0-9]{6}-[a-f0-9]{32})?)?');
     }
     function newVideoPostOk() {
       return request.resource.data.get('mediaType', 'TEXT') != 'VIDEO'
