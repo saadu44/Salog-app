@@ -3804,10 +3804,11 @@ try {
             id = pgConvId,
             pageId = page.id,
             pageName = page.name,
-            pageAvatar = page.avatarUrl,
+            // (the rules hold both pictures to 600 letters: an inline one made the whole conversation refused)
+            pageAvatar = com.example.data.model.messageAvatar(page.avatarUrl),
             visitorId = uid,
-            visitorName = visitor.displayName.ifBlank { "Salog Member" },
-            visitorAvatar = visitor.avatarUrl
+            visitorName = visitor.displayName.ifBlank { "Salog Member" }.take(120),
+            visitorAvatar = com.example.data.model.messageAvatar(visitor.avatarUrl)
         )
         try {
             doc.set(conv.toMap()).await()
@@ -3934,7 +3935,7 @@ try {
         // in the UI (as before) still left it sitting in the data itself. On any lookup failure this
         // falls back to a generic "Page" label - never to the real sender's name/photo.
         var displayName = sender.displayName
-        var displayAvatar = sender.avatarUrl
+        var displayAvatar = com.example.data.model.messageAvatar(sender.avatarUrl)
         if (asPageTeam) {
             displayName = "Page"
             displayAvatar = ""
@@ -3975,7 +3976,7 @@ try {
             messageType == MessageType.VOICE && mediaUrl.isNotBlank() -> "🎤 Voice message"
             messageType == MessageType.VIDEO && mediaUrl.isNotBlank() -> "🎬 Video"
             mediaUrl.isNotBlank() -> "📷 Photo"
-            else -> text
+            else -> text.take(200)   // one line of the inbox: not the whole message again, in a document every row reads
         }
         val updates = mutableMapOf<String, Any?>(
             "lastMessage" to preview,

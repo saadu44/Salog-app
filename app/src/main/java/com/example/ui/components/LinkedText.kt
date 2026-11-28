@@ -13,7 +13,9 @@ import com.example.util.TextLinks
  * (a tap anywhere else on the text still does what the text itself does). Until 28 November 2026 an
  * address written in a post was plain letters: it could not be opened, only copied out by hand.
  */
-fun linkedText(text: String, linkColor: Color): AnnotatedString = buildAnnotatedString {
+fun linkedText(text: String, linkColor: Color, underline: Boolean = false): AnnotatedString = buildAnnotatedString {
     append(text)
-    for (l in TextLinks.find(text)) addLink(LinkAnnotation.Url(l.url, TextLinkStyles(style = SpanStyle(color = linkColor))), l.start, l.end)
+    // (underlined where colour alone cannot mark a link: white words on a chat bubble of the brand colour)
+    val style = SpanStyle(color = linkColor, textDecoration = if (underline) androidx.compose.ui.text.style.TextDecoration.Underline else null)
+    for (l in TextLinks.find(text)) addLink(LinkAnnotation.Url(l.url, TextLinkStyles(style = style)), l.start, l.end)
 }

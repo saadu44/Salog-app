@@ -655,6 +655,9 @@ fun ModernConversationRow(
 private fun replyPreview(m: ChatMessage): String = when {
     m.isDeleted -> "🚫 Message deleted"
     m.messageText.isNotBlank() && m.messageText != "📷 Photo" -> m.messageText.take(120)
+    // (a voice message and a video are quoted as what they are: both were quoted as "Photo")
+    m.messageType == MessageType.VOICE -> "🎤 Voice message"
+    m.messageType == MessageType.VIDEO -> "🎬 Video"
     m.mediaUrl.isNotBlank() -> "📷 Photo"
     m.messageType == MessageType.PRICE_OFFER -> "💰 Price offer"
     else -> "Message"
@@ -680,9 +683,12 @@ private fun dayLabel(ms: Long): String = try {
     val then = java.util.Calendar.getInstance().apply { timeInMillis = ms }
     val sameYear = now.get(java.util.Calendar.YEAR) == then.get(java.util.Calendar.YEAR)
     val diff = now.get(java.util.Calendar.DAY_OF_YEAR) - then.get(java.util.Calendar.DAY_OF_YEAR)
+    // (31 December seen on 1 January is yesterday too: it was shown as a full date, the years differing)
+    val dayBefore = (now.clone() as java.util.Calendar).apply { add(java.util.Calendar.DAY_OF_YEAR, -1) }
+    val wasYesterday = dayBefore.get(java.util.Calendar.YEAR) == then.get(java.util.Calendar.YEAR) && dayBefore.get(java.util.Calendar.DAY_OF_YEAR) == then.get(java.util.Calendar.DAY_OF_YEAR)
     when {
         sameYear && diff == 0 -> "Today"
-        sameYear && diff == 1 -> "Yesterday"
+        wasYesterday -> "Yesterday"
         sameYear -> SimpleDateFormat("EEEE, d MMMM", Locale.getDefault()).format(Date(ms))
         else -> SimpleDateFormat("d MMMM yyyy", Locale.getDefault()).format(Date(ms))
     }
@@ -784,7 +790,9 @@ fun ConversationDetailScreen(
                     existing.senderId == msg.senderId &&
                     existing.messageText.trim() == text &&
                     existing.messageType == msg.messageType &&
-                    kotlin.math.abs(existing.timestamp - msg.timestamp) < 20000L
+                    // the SAME moment, not "within 20 seconds" (see ChatDao.deleteSemanticDuplicates): that
+                    // hid the second of two photos, voice messages or equal texts sent close together
+                    existing.timestamp == msg.timestamp
                 )
             }
             if (!isSemanticDuplicate) {
@@ -1939,7 +1947,8 @@ fun MessageBubble(
                             if (bodyText.isNotBlank()) Spacer(modifier = Modifier.height(5.dp))
                         }
                         if (bodyText.isNotBlank()) {
-                            Text(text = bodyText, color = textColor, fontSize = 15.sp, lineHeight = 20.sp)
+                            // a web address in a message can be opened with a tap (it was plain letters, to copy out by hand)
+                            Text(text = com.example.ui.components.linkedText(bodyText, if (mineStyle) textColor else ChatBrand, underline = true), color = textColor, fontSize = 15.sp, lineHeight = 20.sp)
                         }
                     }
 

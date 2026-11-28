@@ -25,6 +25,15 @@ object NegotiationStatus {
 
 
 /**
+ * A profile picture as it may be copied into a message or a conversation: a normal web address, or
+ * nothing. An older account's picture can be the picture itself, stored inline ("data:...", up to half a
+ * megabyte). Copied into every message that person sent, it was downloaded again with each one by
+ * whoever opened the chat; and a Page conversation (whose rules hold a picture to 600 letters) could not
+ * be opened by such an account at all. The screens look the real picture up by who the person is.
+ */
+fun messageAvatar(url: String?): String = url?.takeIf { it.startsWith("https://") && it.length <= 600 } ?: ""
+
+/**
  * Generates a deterministic conversation ID for 1-on-1 chats between two users.
  * E.g. conv_${min(userA, userB)}_${max(userA, userB)}
  */

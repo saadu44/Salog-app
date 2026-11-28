@@ -52,6 +52,8 @@ class FirestoreChatManager(
         // reads from Firestore.
         const val RECENT_MESSAGES_WINDOW = 15L
         const val OLDER_MESSAGES_PAGE_SIZE = 30L
+        /** How many of the newest messages are read when a chat is opened (see syncConversationMessagesFromFirestore). */
+        const val OPEN_SYNC_WINDOW = 60L
     }
 
     private val firestore: FirebaseFirestore?
@@ -137,20 +139,35 @@ class FirestoreChatManager(
             }
 
             // 2. Also sync from subcollection messages
-            val messagesSnapshot = withTimeoutOrNull(8000L) {
-                fs.collection(COLLECTION_CONVERSATIONS)
-                    .document(cleanConvId)
-                    .collection(SUBCOLLECTION_MESSAGES)
-                    .get()
-                    .await()
+            //    Only the newest ones. This ran on EVERY opening of a chat and read the chat's whole history
+            //    each time - every message ever sent in it, downloaded again - although the screen itself
+            //    keeps only the newest live and fetches older ones as the person scrolls up (see
+            //    RECENT_MESSAGES_WINDOW above). The whole history is read once more per chat, to put back
+            //    any message the old duplicate check removed from this phone (ChatPrefsStore.wasFullyRead).
+            val messagesCol = fs.collection(COLLECTION_CONVERSATIONS).document(cleanConvId).collection(SUBCOLLECTION_MESSAGES)
+            val wholeHistory = !com.example.ui.chat.ChatPrefsStore.wasFullyRead(cleanConvId)
+            //    Afterwards two small reads: everything newer than the newest message this phone holds
+            //    (so nothing that arrived while the chat was closed is skipped, however much it was), and
+            //    the newest few again (so one that was read or taken back since shows as that).
+            val newestHeld = if (wholeHistory) 0L else (try { chatDao.newestMessageTimestamp(cleanConvId) } catch (_: Throwable) { null }) ?: 0L
+            val queries = when {
+                wholeHistory || newestHeld <= 0L -> listOf(messagesCol)
+                else -> listOf(
+                    messagesCol.whereGreaterThan("timestamp", newestHeld),
+                    messagesCol.orderBy("timestamp", Query.Direction.DESCENDING).limit(OPEN_SYNC_WINDOW)
+                )
             }
-            if (messagesSnapshot != null && !messagesSnapshot.isEmpty) {
-                for (doc in messagesSnapshot.documents) {
-                    val data = doc.data ?: continue
-                    val msg = ChatMessage.fromMap(data, fallbackId = doc.id, fallbackConvId = cleanConvId)
-                    chatDao.insertMessage(msg)
+            val docs = withTimeoutOrNull(if (queries.size == 1) 20_000L else 8000L) {
+                queries.flatMap { it.get().await().documents }
+            }
+            if (docs != null) {
+                val restored = docs.distinctBy { it.id }.mapNotNull { doc ->
+                    val data = doc.data ?: return@mapNotNull null
+                    ChatMessage.fromMap(data, fallbackId = doc.id, fallbackConvId = cleanConvId)
                 }
-                Log.d(TAG, "Restored ${messagesSnapshot.size()} subcollection messages for $cleanConvId from Firestore into Room")
+                if (restored.isNotEmpty()) chatDao.insertMessagesBatch(cleanConvId, restored)
+                if (wholeHistory) com.example.ui.chat.ChatPrefsStore.markFullyRead(cleanConvId)
+                Log.d(TAG, "Restored ${restored.size} subcollection messages for $cleanConvId from Firestore into Room")
             }
         } catch (e: Exception) {
             Log.w(TAG, "One-shot message sync notice for $cleanConvId: ${e.message}")
@@ -467,7 +484,7 @@ try {
             // leaving them as the real identity here (and only swapping in senderPageName/Avatar for
             // the UI to prefer) still let a direct read deanonymize whichever team member sent this.
             senderName = asPage?.name?.takeIf { it.isNotBlank() } ?: sender.displayName,
-            senderAvatar = asPage?.avatarUrl ?: sender.avatarUrl,
+            senderAvatar = com.example.data.model.messageAvatar(asPage?.avatarUrl ?: sender.avatarUrl),
             senderPageId = asPage?.id.orEmpty(),
             senderPageName = asPage?.name.orEmpty(),
             senderPageAvatar = asPage?.avatarUrl.orEmpty(),
@@ -509,7 +526,7 @@ try {
             MessageType.VIDEO -> "🎬 Video clip"
             MessageType.VOICE -> "🎤 Voice message (${voiceDurationSec}s)"
             MessageType.PI_TRANSFER -> "💸 Transfer: ₦${"%.2f".format(piAmount)}"
-            else -> text
+            else -> text.take(200)   // one line of the chat list, not the whole message a second time
         }
 
         // Build valid participant IDs list with strictly distinct non-empty UIDs
@@ -566,7 +583,7 @@ try {
         if (sender.id.isNotBlank()) {
             participantDetails[sender.id] = mapOf(
                 "displayName" to sender.displayName.ifBlank { "Salog Member" },
-                "avatarUrl" to sender.avatarUrl,
+                "avatarUrl" to com.example.data.model.messageAvatar(sender.avatarUrl),
                 "username" to sender.username
             )
         }

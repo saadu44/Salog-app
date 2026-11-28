@@ -26,6 +26,14 @@ object ChatPrefsStore {
         version.intValue++
     }
 
+    /**
+     * Has this chat's whole history been read once since 28 November 2026? Until then a message could
+     * be wrongly removed from the phone (see ChatDao.deleteSemanticDuplicates); one full read puts those
+     * back, and after it a chat that is opened reads only its newest messages.
+     */
+    fun wasFullyRead(convId: String): Boolean = prefs?.getBoolean("full1_${convId.trim()}", false) ?: false
+    fun markFullyRead(convId: String) { prefs?.edit()?.putBoolean("full1_${convId.trim()}", true)?.apply() }
+
     /** [lastTs]: the time on the chat's last message when it was deleted (see isDeleted). */
     fun deleteChat(convId: String, lastTs: Long = 0L) {
         val key = convId.trim()

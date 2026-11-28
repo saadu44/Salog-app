@@ -247,13 +247,24 @@ interface ChatDao {
     @Query("SELECT * FROM chat_messages WHERE (conversationId = :conversationId OR TRIM(conversationId) = TRIM(:conversationId)) AND id NOT LIKE 'last\\_%' ESCAPE '\\' ORDER BY timestamp ASC")
     fun getMessages(conversationId: String): Flow<List<ChatMessage>>
 
+    /** The time on the newest real message of this chat held on the phone; null when it holds none. */
+    @Query("SELECT MAX(timestamp) FROM chat_messages WHERE conversationId = :conversationId AND id NOT LIKE 'last\\_%' ESCAPE '\\' AND id NOT LIKE 'preview\\_%' ESCAPE '\\'")
+    suspend fun newestMessageTimestamp(conversationId: String): Long?
+
     @Query("DELETE FROM chat_messages WHERE id LIKE 'last\\_%' ESCAPE '\\'")
     suspend fun purgeSyntheticMessages()
 
     @Query("DELETE FROM chat_messages WHERE id LIKE 'preview\\_%' ESCAPE '\\'")
     suspend fun purgePreviewMessages()
 
-    @Query("DELETE FROM chat_messages WHERE id != :canonicalId AND (conversationId = :convId OR TRIM(conversationId) = TRIM(:convId)) AND senderId = :senderId AND messageText = :text AND messageType = :type AND ABS(timestamp - :timestamp) < 20000")
+    // The same message kept under two ids (a chat from before messages had ids of their own: the copy
+    // read out of the conversation document is given a made-up id, the copy in the messages collection
+    // has its real one). "The same" is: same sender, same words, same kind, and the SAME time to the
+    // millisecond - both copies carry the one time the message was written with.
+    // Until 28 November 2026 it was "within 20 seconds", and that removed real messages: of two photos
+    // (or two voice messages, or two videos, or "ok" and "ok") sent within 20 seconds of each other,
+    // the earlier one was deleted from the phone the moment the later one arrived - on both phones.
+    @Query("DELETE FROM chat_messages WHERE id != :canonicalId AND (conversationId = :convId OR TRIM(conversationId) = TRIM(:convId)) AND senderId = :senderId AND messageText = :text AND messageType = :type AND timestamp = :timestamp")
     suspend fun deleteSemanticDuplicates(canonicalId: String, convId: String, senderId: String, text: String, type: String, timestamp: Long)
 
     @Query("SELECT * FROM conversations WHERE id = :id LIMIT 1")
