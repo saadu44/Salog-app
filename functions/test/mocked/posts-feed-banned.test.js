@@ -82,6 +82,10 @@ describe('Posts of banned people are left out completely, and never by guessing'
     // ...and an older list that WAS checked is not brought back once its time is up
     const db3 = world(0, 120), mod3 = buildCatalogModule(db3, { settings: { feedWindowPosts: 30 } }), real3 = db3.getAll;
     assert.ok((await mod3.videoPool()).some((p) => Number(p.authorId.slice(1)) < 90));
+    // "its time is up" means the clock has moved on since the list was built (the list is kept for 0
+    // seconds here). On a fast machine both calls can fall in the same millisecond, and then the list is
+    // rightly still in use - which failed this test once on main, 28 November 2026. So: wait for the clock.
+    const builtAt = Date.now(); while (Date.now() === builtAt) await new Promise((r) => setTimeout(r, 1));
     db3.getAll = async (...a) => { if (a.some((r) => r && /^users\/u00[0-8]/.test(r.__path || ''))) throw new Error('UNAVAILABLE'); return real3(...a); };
     const pool3 = await quiet(() => mod3.videoPool());
     assert.ok(pool3.length > 0 && pool3.every((p) => Number(p.authorId.slice(1)) >= 90), 'the earlier older videos are dropped too');
