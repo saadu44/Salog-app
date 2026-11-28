@@ -26,6 +26,8 @@ function fakeFirestore({ existing = [], listStatus = 200, createStatus = 200 } =
   const fetch = async (url, init = {}) => {
     const method = init.method || 'GET';
     calls.push({ method, url, body: init.body ? JSON.parse(init.body) : null, auth: init.headers.Authorization });
+    // as the real API answered on main: any page size is refused when all collections are asked for at once
+    if (method === 'GET' && /pageSize=/.test(url)) return { status: 400, json: async () => ({ error: { message: 'Invalid page size. Only 0 is supported.' } }) };
     if (method === 'GET') return { status: listStatus, json: async () => (listStatus === 200 ? { indexes: existing } : { error: { message: 'Permission denied on resource project p' } }) };
     return { status: createStatus, json: async () => (createStatus === 200 ? { name: 'operations/x' } : { error: { message: 'The caller does not have permission' } }) };
   };
