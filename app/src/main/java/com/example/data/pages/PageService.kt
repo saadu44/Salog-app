@@ -82,6 +82,22 @@ object PageService {
         awaitClose { reg.remove() }
     }
 
+    /** One page, read now. null: no such page (or it could not be read). */
+    suspend fun fetch(pageId: String): SalogPage? = try {
+        if (pageId.isBlank()) null else pages().document(pageId).get().await().toPage()
+    } catch (e: Exception) {
+        if (e is kotlinx.coroutines.CancellationException) throw e
+        null
+    }
+
+    /** Is there such a page? null when that could not be found out (no connection). */
+    suspend fun existsOnline(pageId: String): Boolean? = try {
+        pages().document(pageId).get().await().exists()
+    } catch (e: Exception) {
+        if (e is kotlinx.coroutines.CancellationException) throw e
+        null
+    }
+
     /** Digits only (a leading + is dropped); at most 15 digits. */
     fun cleanPhone(raw: String): String = raw.filter { it.isDigit() }.take(15)
 
