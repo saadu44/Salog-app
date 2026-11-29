@@ -3090,6 +3090,8 @@ try {
 
     // --- Automatic Order Restoration from Firestore ---
     private val ordersSyncAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    /** When this phone last read ALL of a person's orders (see OrderSync). */
+    private val orderSyncPrefs by lazy { context.getSharedPreferences("salog_order_sync", Context.MODE_PRIVATE) }
 
     /**
      * Downloads my orders. The live order listeners already keep them current, so this is only a safety net:
@@ -3118,10 +3120,26 @@ try {
             // are fired off together (coroutineScope + async) instead of one after another - waiting
             // for the whole buyer query to finish before even starting the seller query used to
             // double (or with a Page, triple) how long "my orders" took to show up.
+            // Everything, or only the newest and what is unfinished: see OrderSync. Everything is read
+            // the first time on this phone and then once a day; it was read every time.
+            val fullKey = "full_${targetUid}_${targetPageId.orEmpty()}"
+            // ...and whenever this phone holds none of the person's orders (a new sign-in on a phone whose
+            // orders were cleared at sign-out: the day has not passed, but there is nothing here).
+            val holdsSome = orderDao.getAllOrdersSnapshot().any { it.buyerId == targetUid || it.sellerId == targetUid || (targetPageId != null && it.pageId == targetPageId) }
+            val full = !holdsSome || com.example.util.OrderSync.needsFull(orderSyncPrefs.getLong(fullKey, 0L), nowMs)
+            // One role's orders. The newest need an index (orders: buyerId / sellerId / pageId,
+            // createdAt); if Firestore refuses that query, all of them are read, as before.
+            suspend fun ordersWhere(field: String, value: String): com.google.firebase.firestore.QuerySnapshot? = withTimeoutOrNull(25_000L) {
+                val all = fs.collection("orders").whereEqualTo(field, value)
+                if (full) all.get().await()
+                else try {
+                    all.orderBy("createdAt", com.google.firebase.firestore.Query.Direction.DESCENDING).limit(com.example.util.OrderSync.RECENT).get().await()
+                } catch (e: CancellationException) { throw e } catch (_: Throwable) { all.get().await() }
+            }
             val (buyerSnapshot, sellerSnapshot, pageSnapshot) = coroutineScope {
-                val buyerDeferred = async { withTimeoutOrNull(25_000L) { fs.collection("orders").whereEqualTo("buyerId", targetUid).get().await() } }
-                val sellerDeferred = async { withTimeoutOrNull(25_000L) { fs.collection("orders").whereEqualTo("sellerId", targetUid).get().await() } }
-                val pageDeferred = if (targetPageId != null) async { withTimeoutOrNull(25_000L) { fs.collection("orders").whereEqualTo("pageId", targetPageId).get().await() } } else null
+                val buyerDeferred = async { ordersWhere("buyerId", targetUid) }
+                val sellerDeferred = async { ordersWhere("sellerId", targetUid) }
+                val pageDeferred = if (targetPageId != null) async { ordersWhere("pageId", targetPageId) } else null
                 Triple(buyerDeferred.await(), sellerDeferred.await(), pageDeferred?.await())
             }
 
@@ -3135,10 +3153,27 @@ try {
                     restoredCount++
                 }
             }
-            if (buyerSnapshot == null || sellerSnapshot == null || (targetPageId != null && pageSnapshot == null)) {
+            val timedOut = buyerSnapshot == null || sellerSnapshot == null || (targetPageId != null && pageSnapshot == null)
+            if (!full && !timedOut) {
+                // Older orders this phone holds that are not finished: each is read by itself, so a
+                // change to one of them (shipped, refunded, a dispute decided) is not missed for
+                // having fallen out of the newest.
+                val mine = orderDao.getAllOrdersSnapshot().filter { it.buyerId == targetUid || it.sellerId == targetUid || (targetPageId != null && it.pageId == targetPageId) }
+                val oneByOne = com.example.util.OrderSync.toReadOneByOne(mine.map { it.id to it.escrowStatus }, docs.map { it.id }.toSet())
+                for (id in oneByOne) {
+                    val doc = try { withTimeoutOrNull(10_000L) { fs.collection("orders").document(id).get().await() } }
+                              catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
+                    val data = doc?.data ?: continue
+                    parseOrderFromFirestore(doc.id, data)?.let { orderDao.insertOrder(it); restoredCount++ }
+                }
+            }
+            if (timedOut) {
                 ordersSyncAt.remove(targetUid)   // so the next try is not skipped
                 Result.failure(java.io.IOException("Orders request timed out"))
-            } else Result.success(restoredCount)
+            } else {
+                if (full) orderSyncPrefs.edit().putLong(fullKey, nowMs).apply()
+                Result.success(restoredCount)
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
@@ -3890,18 +3925,45 @@ try {
             close()
             return@callbackFlow
         }
-        val fs = FirebaseFirestore.getInstance()
-        val listener = fs.collection("pageConversations")
-            .whereEqualTo("pageId", pageId)
-            .addSnapshotListener { snapshot, error ->
+        val listener = listenToPageThreads("pageId", pageId, "observePageInbox") { trySend(it) }
+        awaitClose { listener.remove() }
+    }
+
+    /** How many of the most recently active Page threads a live list follows. */
+    private val pageThreadsLimit = 500L
+
+    /** The registration of a listener that may be replaced by another while it is in use. */
+    private class Replaceable(@Volatile var current: com.google.firebase.firestore.ListenerRegistration? = null) {
+        fun remove() { current?.remove(); current = null }
+    }
+
+    /**
+     * The Page threads whose [field] is [value] - a Page's inbox, or one person's threads with Pages -
+     * the [pageThreadsLimit] most recently active of them, live. Every thread used to be listened to,
+     * however many a Page had (29 November 2026). A thread that gets a new message becomes one of the
+     * most recent, so an unanswered one is never out of sight; one older than those is back in the
+     * list when either side writes in it.
+     * "Most recent" needs an index (pageConversations: pageId / visitorId, lastMessageTimestamp); if
+     * Firestore refuses the query for want of it, all of them are listened to, as before.
+     */
+    private fun listenToPageThreads(field: String, value: String, name: String, onList: (List<PageConversation>) -> Unit): Replaceable {
+        val all = FirebaseFirestore.getInstance().collection("pageConversations").whereEqualTo(field, value)
+        val held = Replaceable()
+        fun listenTo(query: com.google.firebase.firestore.Query, newestOnly: Boolean): com.google.firebase.firestore.ListenerRegistration =
+            query.addSnapshotListener { snapshot, error ->
                 try {
-                    if (error != null) { android.util.Log.w("SalogListener", "observePageInbox($pageId): ${error.message}"); PageChatDiagnostics.report("observePageInbox", error.message); return@addSnapshotListener }
+                    if (error != null) {
+                        android.util.Log.w("SalogListener", "$name($value): ${error.message}")
+                        if (newestOnly && error.code == com.google.firebase.firestore.FirebaseFirestoreException.Code.FAILED_PRECONDITION) { held.current = listenTo(all, false); return@addSnapshotListener }
+                        PageChatDiagnostics.report(name, error.message); return@addSnapshotListener
+                    }
                     PageChatDiagnostics.clear()
                     val list = snapshot?.documents?.mapNotNull { d -> d.data?.let { PageConversation.fromMap(d.id, it) } } ?: emptyList()
-                    trySend(list.sortedByDescending { it.lastMessageTimestamp })
+                    onList(list.sortedByDescending { it.lastMessageTimestamp })
                 } catch (e: Throwable) { android.util.Log.w("SalogListener", "snapshot handling notice: ${e.message}") }
             }
-        awaitClose { listener.remove() }
+        held.current = listenTo(all.orderBy("lastMessageTimestamp", com.google.firebase.firestore.Query.Direction.DESCENDING).limit(pageThreadsLimit), true)
+        return held
     }
 
     /** Live list of every Page thread I (the signed-in person) am the VISITOR on, across every Page
@@ -3914,17 +3976,7 @@ try {
             close()
             return@callbackFlow
         }
-        val fs = FirebaseFirestore.getInstance()
-        val listener = fs.collection("pageConversations")
-            .whereEqualTo("visitorId", visitorUid)
-            .addSnapshotListener { snapshot, error ->
-                try {
-                    if (error != null) { android.util.Log.w("SalogListener", "observeMyPageConversations($visitorUid): ${error.message}"); PageChatDiagnostics.report("observeMyPageConversations", error.message); return@addSnapshotListener }
-                    PageChatDiagnostics.clear()
-                    val list = snapshot?.documents?.mapNotNull { d -> d.data?.let { PageConversation.fromMap(d.id, it) } } ?: emptyList()
-                    trySend(list.sortedByDescending { it.lastMessageTimestamp })
-                } catch (e: Throwable) { android.util.Log.w("SalogListener", "snapshot handling notice: ${e.message}") }
-            }
+        val listener = listenToPageThreads("visitorId", visitorUid, "observeMyPageConversations") { trySend(it) }
         awaitClose { listener.remove() }
     }
 

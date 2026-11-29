@@ -9335,6 +9335,28 @@ async function detachPageListings(pageId) {
     await batch.commit();
   }
 }
+// A page that changes hands: every listing under it that is not sold by `keepSellerId` (the new owner)
+// stops being the page's - see the accept route. Unlike the delete above, some may rightly stay, so
+// the listings are gone through once, in the order of their ids. Answers how many were taken off.
+async function detachListingsNotOf(pageId, keepSellerId) {
+  let last = null, moved = 0;
+  for (let round = 0; round < 50; round++) {
+    let q = db.collection('products').where('pageId', '==', pageId).orderBy('__name__').limit(400);
+    if (last) q = q.startAfter(last);
+    const snap = await q.get();
+    if (snap.empty) break;
+    const theirs = snap.docs.filter((d) => (d.data() || {}).sellerId !== keepSellerId);
+    if (theirs.length) {
+      const batch = db.batch();
+      theirs.forEach((d) => batch.update(d.ref, { isPageShop: false, pageId: null, pageName: null }));
+      await batch.commit();
+      moved += theirs.length;
+    }
+    last = snap.docs[snap.docs.length - 1];
+    if (snap.size < 400) break;
+  }
+  return moved;
+}
 async function removePagePostsAndThreads(pageId) {
   for (let round = 0; round < 25; round++) {
     const posts = await db.collection('posts').where('pageId', '==', pageId).limit(400).get();
@@ -9461,8 +9483,18 @@ app.post('/api/page-transfers/:pageId/accept', strictLimit, auth, async (req, re
     await batch.commit();
     const vRef = db.doc(`verifications/${verKey('PAGE', t.pageId)}`);
     if ((await vRef.get()).exists) await vRef.update({ ownerId: req.uid });
-    await pageAudit(t.pageId, req.uid, 'TRANSFER_ACCEPT', `from ${clip(t.fromName, 40)}`);
-    notifySocial(t.fromUid, 'Your page was accepted', `${clip(pg.name, 60)} is now with its new owner.`);
+    // The listings stay with the person who sells them. A listing under a Page is sold by the Page's
+    // owner (sellerId; the money of its orders is theirs), so every listing here is the old owner's:
+    // left as it was, the new owner's Page would go on showing a shop whose goods, orders and money
+    // are someone else's, under the Page's name. They become the old owner's own listings.
+    // The Page has already changed hands above; if this fails it is tried once more, and then
+    // recorded, rather than undoing a transfer that happened.
+    let moved = -1;
+    for (let attempt = 0; attempt < 2 && moved < 0; attempt++) {
+      try { moved = await detachListingsNotOf(t.pageId, req.uid); } catch (e) { console.error('page transfer: listings', e.message); }
+    }
+    await pageAudit(t.pageId, req.uid, 'TRANSFER_ACCEPT', `from ${clip(t.fromName, 40)}` + (moved < 0 ? ' - the old owner\'s listings could not be taken off the page' : moved > 0 ? ` - ${moved} listing(s) stayed with the old owner` : ''));
+    notifySocial(t.fromUid, 'Your page was accepted', `${clip(pg.name, 60)} is now with its new owner.` + (moved > 0 ? ' Your listings there are still yours: they are now in your own shop.' : ''));
     formerTeam.forEach((uid) => notifySocial(uid, 'This page changed owners', `${clip(pg.name, 60)} now has a new owner, and its old team (including you) was cleared.`));
     res.json({ ok: true });
   } catch (e) { console.error('page transfer accept', e.message); fail(res, 500, 'Could not accept the page. Try again.'); }

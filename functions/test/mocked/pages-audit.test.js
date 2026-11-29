@@ -165,7 +165,47 @@ describe('GET /pg/:id - a page\'s public web page', () => {
 });
 
 describe('POST /api/page-transfers/:pageId/accept', () => {
-  const route = (db) => loadFreshModule([HELPERS, extractBetween(s, "app.post('/api/page-transfers/:pageId/accept'", '\n// Recipient declines', INDEX_JS_PATH)], base(db)).routeFor('/api/page-transfers/:pageId/accept');
+  const DETACH = extractBetween(s, 'async function detachListingsNotOf(pageId, keepSellerId) {', '\nasync function removePagePostsAndThreads', INDEX_JS_PATH);
+  const route = (db, extra) => loadFreshModule([HELPERS, DETACH, extractBetween(s, "app.post('/api/page-transfers/:pageId/accept'", '\n// Recipient declines', INDEX_JS_PATH)], base(db, extra)).routeFor('/api/page-transfers/:pageId/accept');
+
+  // 29 November 2026. A listing under a Page is sold by the Page's owner: the goods, the orders and
+  // the money are theirs. They stayed under the Page when it was given to someone else.
+  it('PGA-8: the old owner\'s listings do not go with the page - they become the old owner\'s own; other pages\' and the new owner\'s are untouched', async () => {
+    const docs = { 'pages/pg1': { ownerId: 'owner', name: 'Shop', handle: 'shop1' }, 'page_transfers/pg1': { pageId: 'pg1', fromUid: 'owner', fromName: 'Owner', toUid: 'bola' }, 'users/bola': { displayName: 'Bola' } };
+    // 450 listings of the old owner under the page: more than one read of 400
+    for (let i = 0; i < 450; i++) docs[`products/prod_${String(i).padStart(4, '0')}`] = { sellerId: 'owner', sellerName: 'Owner', isPageShop: true, pageId: 'pg1', pageName: 'Shop', title: 'Item ' + i };
+    docs['products/prod_bolas'] = { sellerId: 'bola', isPageShop: true, pageId: 'pg1', pageName: 'Shop', title: 'Already Bola\'s' };
+    docs['products/prod_other'] = { sellerId: 'owner', isPageShop: true, pageId: 'pg2', pageName: 'Other page', title: 'Under another page' };
+    docs['products/prod_own'] = { sellerId: 'owner', isPageShop: false, pageId: null, pageName: null, title: 'Owner\'s own shop' };
+    const db = makeMockFirestore(docs), told = [];
+    const r = await call(route(db, { notifySocial: (uid, title, body) => told.push([uid, body]) }), makeReq('bola', {}, { params: { pageId: 'pg1' } }));
+    assert.strictEqual(r._status, 200, JSON.stringify(r._body));
+    assert.strictEqual(db._store.get('pages/pg1').ownerId, 'bola');
+    const left = [...db._store.entries()].filter(([k, v]) => k.startsWith('products/') && v.pageId === 'pg1').map(([k]) => k);
+    assert.deepStrictEqual(left, ['products/prod_bolas'], 'only the new owner\'s own listing is still the page\'s');
+    assert.deepStrictEqual(db._store.get('products/prod_0449'), { sellerId: 'owner', sellerName: 'Owner', isPageShop: false, pageId: null, pageName: null, title: 'Item 449' }, 'still the old owner\'s, with nothing else changed');
+    assert.strictEqual(db._store.get('products/prod_other').pageId, 'pg2');
+    assert.deepStrictEqual(told.find(([uid]) => uid === 'owner'), ['owner', 'Shop is now with its new owner. Your listings there are still yours: they are now in your own shop.']);
+    const audit = [...db._store.entries()].filter(([k]) => k.startsWith('page_audit/')).map(([, v]) => v.detail);
+    assert.deepStrictEqual(audit, ['from Owner - 450 listing(s) stayed with the old owner']);
+  });
+
+  it('PGA-9: a page with no listings changes hands as before; if the listings cannot be read, the transfer still stands and the record says so', async () => {
+    const seed = () => ({ 'pages/pg1': { ownerId: 'owner', name: 'Shop', handle: 'shop1' }, 'page_transfers/pg1': { pageId: 'pg1', fromUid: 'owner', fromName: 'Owner', toUid: 'bola' }, 'users/bola': { displayName: 'Bola' } });
+    const plain = makeMockFirestore(seed()), told = [];
+    assert.strictEqual((await call(route(plain, { notifySocial: (uid, title, body) => told.push(body) }), makeReq('bola', {}, { params: { pageId: 'pg1' } })))._status, 200);
+    assert.deepStrictEqual(told, ['Shop is now with its new owner.']);
+    assert.deepStrictEqual([...plain._store.entries()].filter(([k]) => k.startsWith('page_audit/')).map(([, v]) => v.detail), ['from Owner']);
+
+    const broken = makeMockFirestore(Object.assign(seed(), { 'products/prod_1': { sellerId: 'owner', isPageShop: true, pageId: 'pg1', pageName: 'Shop' } }));
+    const realCollection = broken.collection; let tries = 0;
+    broken.collection = (name) => { if (name === 'products') { tries++; throw new Error('UNAVAILABLE'); } return realCollection(name); };
+    const r = await call(route(broken), makeReq('bola', {}, { params: { pageId: 'pg1' } }));
+    assert.strictEqual(r._status, 200, 'the page has changed hands: that is not undone');
+    assert.strictEqual(broken._store.get('pages/pg1').ownerId, 'bola');
+    assert.strictEqual(tries, 2, 'tried twice');
+    assert.deepStrictEqual([...broken._store.entries()].filter(([k]) => k.startsWith('page_audit/')).map(([, v]) => v.detail), ['from Owner - the old owner\'s listings could not be taken off the page']);
+  });
 
   it('PGA-6: honoured while the one who asked still owns the page - not once it belongs to someone else', async () => {
     const seed = (ownerId) => ({ 'pages/pg1': { ownerId, name: 'Shop', handle: 'shop1' }, 'page_transfers/pg1': { pageId: 'pg1', fromUid: 'owner', fromName: 'Owner', toUid: 'bola' }, 'users/bola': { displayName: 'Bola' } });
