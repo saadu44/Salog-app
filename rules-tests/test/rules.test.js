@@ -11,7 +11,7 @@ const { describe, it, before, after, beforeEach } = require('node:test');
 const { assertSucceeds, assertFails } = require('@firebase/rules-unit-testing');
 const {
   doc, getDoc, setDoc, updateDoc, deleteDoc, writeBatch, arrayUnion, arrayRemove, deleteField,
-  getDocs, query, collectionGroup, where, limit,
+  getDocs, query, collection, collectionGroup, where, orderBy, limit,
 } = require('firebase/firestore');
 const assert = require('node:assert/strict');
 const h = require('./helpers');
@@ -817,6 +817,39 @@ describe('pages/{id}/team/roster - "which pages am I on the team of?" (a query a
     // and nothing may be written there through it
     await assertFails(setDoc(doc(h.stale(env, 'amina'), 'pages/pg1/team/roster'), { adminIds: ['amina', 'mallory'], editorIds: [] }));
     await assertFails(setDoc(doc(mallory, 'pages/pg9/team/roster'), { adminIds: ['mallory'], editorIds: [] }));
+  });
+});
+
+// 29 November 2026. The app's live lists ask for the most recently active chats, not all of them
+// (FirestoreChatManager.startListeningToConversations, SalogRepository.listenToPageThreads). The
+// queries are copied from there; the rules were not changed for them - this is that they still pass.
+describe('the chat lists - the most recently active ones', () => {
+  const chats = {
+    'conversations/c1': { participantIds: ['amina', 'bello'], lastMessageTimestamp: 100 },
+    'conversations/c2': { participantIds: ['amina', 'chidi'], lastMessageTimestamp: 300 },
+    'conversations/c3': { participantIds: ['bello', 'chidi'], lastMessageTimestamp: 200 },
+    'pages/page_1': { ownerId: 'owner', name: 'Shop' },
+    'pageConversations/pgconv_page_1_amina': { pageId: 'page_1', visitorId: 'amina', lastMessageTimestamp: 50 },
+    'pageConversations/pgconv_page_1_bello': { pageId: 'page_1', visitorId: 'bello', lastMessageTimestamp: 70 },
+  };
+  const newest = (db, col, field, op, value) => getDocs(query(collection(db, col), where(field, op, value), orderBy('lastMessageTimestamp', 'desc'), limit(300)));
+  const idsOf = (snap) => snap.docs.map((d) => d.id);
+
+  it('CL-1 still works: my chats, newest first; a Page\'s inbox for its owner; my own threads with Pages', async () => {
+    await h.seed(env, chats);
+    const amina = h.stale(env, 'amina');
+    assert.deepStrictEqual(idsOf(await assertSucceeds(newest(amina, 'conversations', 'participantIds', 'array-contains', 'amina'))), ['c2', 'c1']);
+    assert.deepStrictEqual(idsOf(await assertSucceeds(newest(h.stale(env, 'owner'), 'pageConversations', 'pageId', '==', 'page_1'))), ['pgconv_page_1_bello', 'pgconv_page_1_amina']);
+    assert.deepStrictEqual(idsOf(await assertSucceeds(newest(amina, 'pageConversations', 'visitorId', '==', 'amina'))), ['pgconv_page_1_amina']);
+  });
+
+  it('CL-2 is refused: someone else\'s chats, a Page\'s inbox for a stranger, someone else\'s threads with Pages', async () => {
+    await h.seed(env, chats);
+    const mallory = h.stale(env, 'mallory');
+    await assertFails(newest(mallory, 'conversations', 'participantIds', 'array-contains', 'amina'));
+    await assertFails(newest(mallory, 'pageConversations', 'pageId', '==', 'page_1'));
+    await assertFails(newest(mallory, 'pageConversations', 'visitorId', '==', 'amina'));
+    await assertFails(newest(h.anonymous(env), 'conversations', 'participantIds', 'array-contains', 'amina'));
   });
 });
 

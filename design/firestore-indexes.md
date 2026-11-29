@@ -39,6 +39,12 @@ are more than N.
 | disputes | status, resolvedAt desc | admin: resolved disputes |
 | verifications | status, appliedAt asc | admin: waiting applications |
 | page_audit | pageId, at desc | a Page's activity |
+| conversations | participantIds (contains), lastMessageTimestamp desc | app: live list of my chats (newest 300) |
+| pageConversations | pageId, lastMessageTimestamp desc | app: a Page's inbox (newest 500) |
+| pageConversations | visitorId, lastMessageTimestamp desc | app: my threads with Pages (newest 500) |
+
+The three `orders` indexes by buyer, seller and Page are also what an ordinary download of "my
+orders" asks for (the newest 100 in each role - `OrderSync`).
 
 Single fields, for queries across collections:
 
@@ -67,10 +73,18 @@ in order has no index in the file.
    run `there already (READY)`.
 3. Only then merge code that depends on it - or write the code with a fallback, as above.
 
-## Not done
+## What the app's bounded lists leave to something else
 
-- `syncOrdersFromFirestore` (app) still reads every order of the person each time. Reading only what
-  changed needs an index on `updatedAt` and every change to an order to set `updatedAt`; that has
-  not been checked.
-- The app's listeners on a person's conversations and on a Page's inbox follow all of them, with no
-  limit.
+A live list that follows "the newest N" does not show the rest by itself. Each has its way:
+
+- Orders: `syncOrdersFromFirestore` reads everything the first time on a phone and once a day; in
+  between, the newest 100 in each role and, one by one, the older orders the phone holds that are
+  not finished (`OrderSync`). A finished order (money released or returned) is not read again until
+  the daily read.
+- Chats: all of a person's chats are read once on a phone (`restoreChatList`) and kept in its store;
+  the listener then follows the 300 most recently active.
+- Page threads are not kept on the phone: a thread older than the 500 most recently active is not in
+  the list until one side writes in it again. There is no "load older threads" yet.
+
+In each, if Firestore refuses the "newest" query, the app falls back to listening to (or reading)
+all of them.

@@ -41,6 +41,8 @@ class FirestoreChatManager(
         private const val TAG = "FirestoreChatManager"
         const val COLLECTION_CONVERSATIONS = "conversations"
         const val SUBCOLLECTION_MESSAGES = "messages"
+        /** How many of a person's most recently active chats the live listener follows. */
+        const val LIVE_CONVERSATIONS = 300L
         const val COLLECTION_USERS = "users"
 
         // How many of the newest messages the live listener keeps synced, and how many older
@@ -193,12 +195,23 @@ class FirestoreChatManager(
             currentListeningUserId = currentUserId
 
             Log.d(TAG, "Listening to conversations for participant: $currentUserId")
-            userConversationsListener = fs.collection(COLLECTION_CONVERSATIONS)
-                .whereArrayContains("participantIds", currentUserId)
-                .addSnapshotListener { snapshots, error ->
+            // The live listener follows the person's LIVE_CONVERSATIONS most recently active chats, not
+            // every chat they ever had: it read all of them each time the app started (29 November
+            // 2026). A chat that gets a new message becomes one of the most recent, so nothing that
+            // happens is missed. The older ones are read ONCE on this phone (restoreChatList, below)
+            // and are kept in the phone's own store from then on.
+            // "Most recent" needs an index (conversations: participantIds, lastMessageTimestamp); if
+            // Firestore refuses the query for want of it, every chat is listened to, as before.
+            val allChats = fs.collection(COLLECTION_CONVERSATIONS).whereArrayContains("participantIds", currentUserId)
+            restoreChatList(allChats, currentUserId)
+            fun listenTo(query: Query, newestOnly: Boolean): ListenerRegistration = query.addSnapshotListener { snapshots, error ->
 try {
                     if (error != null) {
                         Log.w(TAG, "Conversations listener error: ${error.message}")
+                        if (newestOnly && error.code == com.google.firebase.firestore.FirebaseFirestoreException.Code.FAILED_PRECONDITION && currentListeningUserId == currentUserId) {
+                            userConversationsListener = listenTo(allChats, false)
+                            return@addSnapshotListener
+                        }
                         _isRealtimeActive.value = false
                         return@addSnapshotListener
                     }
@@ -261,8 +274,37 @@ try {
                 
 } catch (e: Throwable) { android.util.Log.w("SalogListener", "snapshot handling notice: ${e.message}") }
 }
+            userConversationsListener = listenTo(allChats.orderBy("lastMessageTimestamp", Query.Direction.DESCENDING).limit(LIVE_CONVERSATIONS), true)
         } catch (e: Exception) {
             Log.w(TAG, "Error attaching conversations listener: ${e.message}")
+        }
+    }
+
+    /**
+     * Once on this phone for each person (and again after a sign-out, which clears the mark): every
+     * chat they have is read and kept, so that the chats older than the ones the live listener follows
+     * are in the list too. Only the chats themselves - the messages of one are read when it is opened.
+     * If it fails it is simply tried again the next time the app starts.
+     */
+    private fun restoreChatList(allChats: Query, uid: String) {
+        if (com.example.ui.chat.ChatPrefsStore.wasListRead(uid)) return
+        externalScope.launch {
+            try {
+                val snap = withTimeoutOrNull(60_000L) { allChats.get().await() } ?: return@launch
+                for (doc in snap.documents) {
+                    // the person signed out (or another signed in) while this was being read: none of it
+                    // belongs on the phone now, and nothing is marked as done
+                    if (currentListeningUserId != uid) return@launch
+                    val data = doc.data ?: continue
+                    val conv = Conversation.fromMap(data, uid, fallbackId = doc.id)
+                    if (conv.participantIdsJson.split(",").map { it.trim() }.contains(uid)) chatDao.insertConversation(conv)
+                }
+                com.example.ui.chat.ChatPrefsStore.markListRead(uid)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "restoreChatList notice: ${e.message}")
+            }
         }
     }
 

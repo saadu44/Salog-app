@@ -34,6 +34,14 @@ object ChatPrefsStore {
     fun wasFullyRead(convId: String): Boolean = prefs?.getBoolean("full1_${convId.trim()}", false) ?: false
     fun markFullyRead(convId: String) { prefs?.edit()?.putBoolean("full1_${convId.trim()}", true)?.apply() }
 
+    /**
+     * Has the whole list of this person's chats been read once on this phone? The live listener
+     * follows only the most recently active ones (FirestoreChatManager.LIVE_CONVERSATIONS); the rest
+     * are read once and kept. Sign-out clears this with everything else here, as it clears the chats.
+     */
+    fun wasListRead(uid: String): Boolean = prefs?.getBoolean("list1_${uid.trim()}", false) ?: false
+    fun markListRead(uid: String) { prefs?.edit()?.putBoolean("list1_${uid.trim()}", true)?.apply() }
+
     /** [lastTs]: the time on the chat's last message when it was deleted (see isDeleted). */
     fun deleteChat(convId: String, lastTs: Long = 0L) {
         val key = convId.trim()
