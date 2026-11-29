@@ -674,10 +674,20 @@ try {
         return ok
     }
 
-    suspend fun refreshServerTab(tab: String, followedIds: Set<String>): Boolean {
+    /** Whether the tab's list CHANGED. A list that could not be fetched has not changed - see [loadServerTab]. */
+    suspend fun refreshServerTab(tab: String, followedIds: Set<String>): Boolean = fetchServerTab(tab, followedIds) == true
+
+    /**
+     * Whether the tab's list could be HAD from the server, changed or not - what a screen needs to tell
+     * "nothing here" from "could not load" (29 November 2026: Home called a tab it could not load empty).
+     */
+    suspend fun loadServerTab(tab: String, followedIds: Set<String>): Boolean = fetchServerTab(tab, followedIds) != null
+
+    /** true: fetched and different; false: fetched (or nothing to ask) and the same; null: could not be fetched. */
+    private suspend fun fetchServerTab(tab: String, followedIds: Set<String>): Boolean? {
         val key = tab.lowercase()
         if (key == "saved") {
-            val ids = loadSavedIds() ?: return false
+            val ids = loadSavedIds() ?: return null
             val have = if (ids.isEmpty()) emptySet() else postDao.getExistingPostIds(ids).toSet()
             val missing = ids.filter { it !in have }
             if (missing.isNotEmpty()) firestoreSyncHelper.fetchPostsByIds(missing)
@@ -692,7 +702,7 @@ try {
                 if (followedIds.isEmpty()) { _tabFeedIds.value = _tabFeedIds.value + (tab to emptyList()); return false }
                 path.append("&authors=").append(java.net.URLEncoder.encode(followedIds.take(150).joinToString(","), "UTF-8"))
             }
-            val j = callRenderBackend(path.toString(), method = "GET").getOrNull() ?: return false
+            val j = callRenderBackend(path.toString(), method = "GET").getOrNull() ?: return null
             val ids = parseFeedItems(j).keys.toList()
             val have = if (ids.isEmpty()) emptySet() else postDao.getExistingPostIds(ids).toSet()
             val missing = ids.filter { it !in have }
@@ -700,7 +710,7 @@ try {
             val changed = _tabFeedIds.value[tab] != ids
             _tabFeedIds.value = _tabFeedIds.value + (tab to ids)
             changed
-        } catch (e: CancellationException) { throw e } catch (_: Throwable) { false }
+        } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
     }
 
     /**
@@ -740,10 +750,15 @@ try {
     }
 
     /** Opens one trending topic: the server finds its posts, the phone downloads the missing ones. */
-    suspend fun refreshServerTopic(topic: com.example.data.model.TrendingTopic): Boolean = try {
+    suspend fun refreshServerTopic(topic: com.example.data.model.TrendingTopic): Boolean = fetchServerTopic(topic) == true
+
+    /** Whether the topic's posts could be had from the server - as [loadServerTab]. */
+    suspend fun loadServerTopic(topic: com.example.data.model.TrendingTopic): Boolean = fetchServerTopic(topic) != null
+
+    private suspend fun fetchServerTopic(topic: com.example.data.model.TrendingTopic): Boolean? = try {
         val path = "/api/feed/tab?tab=topic&kind=${topic.kind}&t=" + java.net.URLEncoder.encode(topic.key, "UTF-8")
         val j = callRenderBackend(path, method = "GET").getOrNull()
-        if (j == null) false else {
+        if (j == null) null else {
             val ids = parseFeedItems(j).keys.toList()
             val have = if (ids.isEmpty()) emptySet() else postDao.getExistingPostIds(ids).toSet()
             val missing = ids.filter { it !in have }
@@ -752,7 +767,7 @@ try {
             _tabFeedIds.value = _tabFeedIds.value + (topic.tabName to ids)
             changed
         }
-    } catch (e: CancellationException) { throw e } catch (_: Throwable) { false }
+    } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
 
     // --- Videos tab: the server picks and orders the videos for this person ---
     private val _videoFeedIds = MutableStateFlow<List<String>>(emptyList())

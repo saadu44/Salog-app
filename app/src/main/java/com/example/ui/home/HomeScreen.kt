@@ -25,6 +25,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.selection.selectable
 import com.example.util.ContentCategoryDetector
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -68,6 +69,7 @@ import com.example.ui.components.*
 import com.example.ui.discovery.CommunityHubSheet
 import com.example.ui.discovery.DiscoverUsersSheet
 import com.example.ui.theme.*
+import com.example.util.HomeFeedState
 import com.example.util.OwnershipUtils
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -122,7 +124,22 @@ fun HomeScreen(
     var selectedTab by rememberSaveable { mutableStateOf("For You") }
     val trendingTopics by repository.trending.collectAsState()
     LaunchedEffect(Unit) { repository.refreshTrending() }
-    LaunchedEffect(openTopic) { openTopic?.let { repository.refreshServerTopic(it) } }
+    // Which tab's own list is being asked for from the server right now, and which one could not be
+    // had. While a tab is being asked for it shows placeholder cards, not "nothing here yet" (which it
+    // showed at once, and replaced with posts a moment later); one that failed says so and offers to
+    // try again, instead of calling itself empty. See HomeFeedState.
+    var loadingTab by remember { mutableStateOf<String?>(null) }
+    var failedTab by remember { mutableStateOf<String?>(null) }
+    var tabRetry by remember { mutableStateOf(0) }
+    suspend fun loadTab(name: String, load: suspend () -> Boolean) {
+        loadingTab = name
+        if (failedTab == name) failedTab = null
+        try {
+            val ok = try { load() } catch (e: CancellationException) { throw e } catch (_: Throwable) { false }
+            failedTab = if (ok) null else name
+        } finally { if (loadingTab == name) loadingTab = null }
+    }
+    LaunchedEffect(openTopic, tabRetry) { openTopic?.let { topic -> loadTab(topic.tabName) { repository.loadServerTopic(topic) } } }
     // After the app was closed and reopened the extra "#topic" tab no longer exists: go back to For You
     LaunchedEffect(selectedTab, openTopic) { if (selectedTab.startsWith("#") && openTopic == null) selectedTab = "For You" }
 
@@ -191,9 +208,10 @@ fun HomeScreen(
     val savedPostIds by repository.savedIds.collectAsState()
     LaunchedEffect(Unit) { repository.loadSavedIds(); repository.purgeDeletedPosts() }
     val tabPosts by remember(tabFeedIds[selectedTab]) { repository.postsByIds(tabFeedIds[selectedTab].orEmpty()) }.collectAsState(initial = emptyList())
-    LaunchedEffect(selectedTab, followedIds) {
+    LaunchedEffect(selectedTab, followedIds, tabRetry) {
         if (selectedTab == "Following" || selectedTab == "Popular" || selectedTab == "Pages" || selectedTab == "Saved") {
-            repository.refreshServerTab(selectedTab, followedIds)
+            val tab = selectedTab
+            loadTab(tab) { repository.loadServerTab(tab, followedIds) }
         }
     }
 
@@ -355,9 +373,17 @@ fun HomeScreen(
             groupAuthor = try { repository.groupAuthor() } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
         }
     }
-    LaunchedEffect(joinedGroupIds, rankSeed, groupRefresh) {
-        groupFeed = if (joinedGroupIds.isEmpty()) emptyList()
-        else try { com.example.data.groups.GroupService.latestPosts(joinedGroupIds.toList(), perGroup = repository.homeConfig.value.groupFeedPerGroup) } catch (e: CancellationException) { throw e } catch (_: Throwable) { groupFeed }
+    // The Groups tab is filled from here, so it is "loading" while this runs (and "could not load" if it fails)
+    var groupFeedLoading by remember { mutableStateOf(false) }
+    var groupFeedFailed by remember { mutableStateOf(false) }
+    LaunchedEffect(joinedGroupIds, rankSeed, groupRefresh, tabRetry) {
+        if (joinedGroupIds.isEmpty()) { groupFeed = emptyList(); groupFeedFailed = false; return@LaunchedEffect }
+        groupFeedLoading = true
+        try {
+            groupFeed = com.example.data.groups.GroupService.latestPosts(joinedGroupIds.toList(), perGroup = repository.homeConfig.value.groupFeedPerGroup)
+            groupFeedFailed = false
+        } catch (e: CancellationException) { throw e } catch (_: Throwable) { groupFeedFailed = true }
+        finally { groupFeedLoading = false }
     }
     var removedGroupPostIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     val groupInfoById = remember(groups) {
@@ -428,9 +454,17 @@ fun HomeScreen(
             lifecycleOwner.lifecycle.removeObserver(observer)
         }
     }
+    // Has the first asking of the server since this screen opened ended? Until it has, a phone that
+    // holds no post shows placeholder cards; once it has, it says what is so (nothing yet, or could not
+    // load) - the placeholders used to stay for ever. `firstLoadWorked` is what the feed itself answered.
+    var firstLoadDone by rememberSaveable { mutableStateOf(false) }
+    var firstLoadWorked by rememberSaveable { mutableStateOf(true) }
     LaunchedEffect(Unit) {
-        repository.syncFreshPostsSinceLastSession()
-        repository.refreshServerFeed(FeedSeenStore.snapshot(feedContext))
+        try {
+            repository.syncFreshPostsSinceLastSession()
+            firstLoadWorked = repository.refreshServerFeed(FeedSeenStore.snapshot(feedContext))
+            delay(400)   // what was fetched reaches this screen through the phone's own store a moment later
+        } finally { firstLoadDone = true }
         // Opened the app: new posts are added at the top by the rule above. The order the person already sees is
         // NOT shuffled again (it made the first post change right after opening). Build it only if nothing is shown yet.
         if (rankedPostIds.isEmpty() && feedListState.firstVisibleItemIndex <= 1) rankSeed++
@@ -591,9 +625,12 @@ fun HomeScreen(
         if (isSyncing) return
         isRefreshing = true
         groupRefresh++
+        // the tab in front of the person is refreshed too: pulling down on Following, Pages, Popular,
+        // Saved or a topic used to refresh For You behind it and leave the list being looked at as it was
+        tabRetry++
         coroutineScope.launch {
             val result = try {
-                repository.syncFeed().also { repository.refreshServerFeed(FeedSeenStore.snapshot(feedContext)) }
+                repository.syncFeed().also { firstLoadWorked = repository.refreshServerFeed(FeedSeenStore.snapshot(feedContext)) }
             } catch (e: CancellationException) {
                 isRefreshing = false
                 throw e
@@ -601,18 +638,25 @@ fun HomeScreen(
                 null
             }
             isRefreshing = false
-            if (result != null && result.isSuccess) {
-                val count = result.getOrDefault(0)
-                snackbarHostState.showSnackbar(
-                    message = if (count > 0) "Feed updated: $count new posts fetched" else "Feed is up to date",
-                    duration = SnackbarDuration.Short
-                )
-            } else {
-                snackbarHostState.showSnackbar(
-                    message = "Showing offline cached posts",
-                    duration = SnackbarDuration.Short
-                )
+            firstLoadDone = true
+            val worked = result != null && result.isSuccess
+            HomeFeedState.refreshMessage(worked, if (worked) result?.getOrDefault(0) ?: 0 else 0)?.let {
+                snackbarHostState.showSnackbar(message = it, duration = SnackbarDuration.Short)
             }
+        }
+    }
+
+    // Tapping Home in the bottom bar while already on Home goes back to the top of the feed - and, at
+    // the top already, refreshes it. (It did nothing: deep in the feed, the only way back to the tabs
+    // and the composer was to scroll all the way up by hand.)
+    LaunchedEffect(Unit) {
+        HomeSignals.reselected.collect {
+            if (feedListState.firstVisibleItemIndex == 0 && feedListState.firstVisibleItemScrollOffset < 8) triggerRefresh()
+            else try {
+                // from far down, jump most of the way and glide the rest: animating past hundreds of posts takes seconds
+                if (feedListState.firstVisibleItemIndex > 10) feedListState.scrollToItem(6)
+                feedListState.animateScrollToItem(0)
+            } catch (e: CancellationException) { throw e } catch (_: Throwable) {}
         }
     }
 
@@ -677,6 +721,7 @@ fun HomeScreen(
                                     communityHubInitialTab = selectedTab
                                     showCommunityHubSheet = true
                                 }
+                                .heightIn(min = 48.dp)
                                 .padding(horizontal = 16.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
@@ -736,14 +781,27 @@ fun HomeScreen(
 
                 // 4. Feed Post Cards (Edge-to-Edge flat posts)
                 if (feedEntries.isEmpty()) {
-                    if (allPosts.isEmpty()) {
+                    val thisTabLoading = loadingTab == selectedTab || (selectedTab == "Groups" && groupFeedLoading)
+                    if (HomeFeedState.body(hasEntries = false, phoneHoldsPosts = allPosts.isNotEmpty(), firstLoadDone = firstLoadDone, tabLoading = thisTabLoading) == HomeFeedState.Body.LOADING) {
                         items(3) { PostCardShimmer() }
                     } else {
                         item(key = "empty_feed_view") {
+                            // "could not load" only where that is what happened: this tab's own list failed, or
+                            // (For You) the phone holds nothing and the server could not be asked
+                            val failed = failedTab == selectedTab || (selectedTab == "Groups" && groupFeedFailed) ||
+                                (selectedTab == "For You" && allPosts.isEmpty() && !firstLoadWorked)
                             ModernEmptyFeedPlaceholder(
-                                selectedTab = selectedTab,
-                                onCreatePostClick = onNavigateToCreatePost,
-                                showCreatePost = homeConfig.nunaCreatePost
+                                empty = HomeFeedState.empty(selectedTab, failed = failed, canCreatePost = homeConfig.nunaCreatePost),
+                                onAction = { action ->
+                                    when (action) {
+                                        HomeFeedState.Action.CREATE_POST -> onNavigateToCreatePost()
+                                        HomeFeedState.Action.DISCOVER_PEOPLE -> showDiscoverUsersSheet = true
+                                        HomeFeedState.Action.BROWSE_GROUPS -> { communityHubInitialTab = "Groups"; showCommunityHubSheet = true }
+                                        HomeFeedState.Action.BROWSE_PAGES -> { communityHubInitialTab = "Pages"; showCommunityHubSheet = true }
+                                        HomeFeedState.Action.TRY_AGAIN -> triggerRefresh()
+                                        HomeFeedState.Action.NONE -> Unit
+                                    }
+                                }
                             )
                         }
                     }
@@ -820,7 +878,7 @@ fun HomeScreen(
                                     postToEdit = post
                                 } else {
                                     coroutineScope.launch {
-                                        snackbarHostState.showSnackbar("Security Alert: You cannot edit another member's post.")
+                                        snackbarHostState.showSnackbar("You can only edit your own posts.")
                                     }
                                 }
                             },
@@ -829,7 +887,7 @@ fun HomeScreen(
                                     postToDelete = post
                                 } else {
                                     coroutineScope.launch {
-                                        snackbarHostState.showSnackbar("Security Alert: You cannot delete another member's post.")
+                                        snackbarHostState.showSnackbar("You can only delete your own posts.")
                                     }
                                 }
                             },
@@ -957,7 +1015,9 @@ fun HomeScreen(
             hostState = snackbarHostState,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(bottom = 76.dp, start = 16.dp, end = 16.dp)
+                // beside the "new post" button, not under it: they sat at the same height, and the button
+                // (drawn on top) covered the end of every message
+                .padding(bottom = 76.dp, start = 16.dp, end = if (homeConfig.nunaCreatePost) 84.dp else 16.dp)
                 .testTag("feed_refresh_snackbar")
         )
     }
@@ -1083,8 +1143,8 @@ private fun HomeScreenOverlays(
     postToDelete?.let { post ->
         AlertDialog(
             onDismissRequest = onDismissPostToDelete,
-            title = { Text("Delete Post?") },
-            text = { Text("Are you sure you want to permanently delete this post? This cannot be undone.") },
+            title = { Text("Delete this post?") },
+            text = { Text("It will be removed for everyone. This cannot be undone.") },
             confirmButton = {
                 Button(
                     onClick = {
@@ -1092,16 +1152,16 @@ private fun HomeScreenOverlays(
                         onDismissPostToDelete()
                         if (!OwnershipUtils.isPostOwner(post, currentUser, managedPageIds)) {
                             coroutineScope.launch {
-                                snackbarHostState.showSnackbar("Security Alert: Unauthorized to delete another member's post.")
+                                snackbarHostState.showSnackbar("You can only delete your own posts.")
                             }
                             return@Button
                         }
                         coroutineScope.launch {
                             val success = repository.deletePost(id)
                             if (success) {
-                                snackbarHostState.showSnackbar("Post deleted successfully.")
+                                snackbarHostState.showSnackbar("Post deleted.")
                             } else {
-                                snackbarHostState.showSnackbar("Unauthorized action.")
+                                snackbarHostState.showSnackbar("This post could not be deleted.")
                             }
                         }
                     },
@@ -1143,7 +1203,7 @@ private fun HomeScreenOverlays(
                         if (!OwnershipUtils.isPostOwner(post, currentUser, managedPageIds)) {
                             onDismissPostToEdit()
                             coroutineScope.launch {
-                                snackbarHostState.showSnackbar("Security Alert: Unauthorized to edit another member's post.")
+                                snackbarHostState.showSnackbar("You can only edit your own posts.")
                             }
                             return@Button
                         }
@@ -1152,9 +1212,9 @@ private fun HomeScreenOverlays(
                         coroutineScope.launch {
                             val success = repository.updatePost(updated)
                             if (success) {
-                                snackbarHostState.showSnackbar("Post updated successfully")
+                                snackbarHostState.showSnackbar("Post updated.")
                             } else {
-                                snackbarHostState.showSnackbar("Unauthorized to update post.")
+                                snackbarHostState.showSnackbar("This post could not be updated.")
                             }
                         }
                     },
@@ -1553,12 +1613,12 @@ fun ModernFilterChipsRow(
             IconButton(
                 onClick = { showMore = true },
                 modifier = Modifier
-                    .size(44.dp)
+                    .size(48.dp)
                     .testTag("feed_more_filters")
             ) {
                 Icon(
                     Icons.Default.FilterList,
-                    contentDescription = if (isOverflowActive) "Filter: $selectedTab" else "More feeds",
+                    contentDescription = if (isOverflowActive) "More feeds. Showing $selectedTab" else "More feeds",
                     tint = if (isOverflowActive) SalogPurplePrimary else MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(20.dp)
                 )
@@ -1625,7 +1685,8 @@ private fun FeedSwitcherTab(
     )
     Column(
         modifier = modifier
-            .clickable { onClick() }
+            // a tab, and whether it is the chosen one - a screen reader was told only "For You", "Following"
+            .selectable(selected = isSelected, role = androidx.compose.ui.semantics.Role.Tab, onClick = onClick)
             .padding(vertical = 11.dp)
             .testTag("feed_tab_${label.lowercase().replace(" ", "_")}"),
         horizontalAlignment = Alignment.CenterHorizontally
@@ -1695,7 +1756,7 @@ fun ModernSocialPostComposer(
                     val avatarModel: Any? = rememberMediaModel(userAvatar, 400).let { if (userAvatar.isBlank()) com.example.R.drawable.default_avatar else it }
                     AsyncImage(
                         model = avatarModel,
-                        contentDescription = "Avatar",
+                        contentDescription = null,   // my own picture beside "What's on your mind?": nothing to announce
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize()
                     )
@@ -1717,8 +1778,10 @@ fun ModernSocialPostComposer(
                     ) {
                         Text(
                             text = "What's on your mind?",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                            fontSize = 12.5.sp,
+                            // full strength and a readable size: at 70% and 12.5sp the grey on grey was about
+                            // 2.6:1, well under the 4.5:1 that small text needs
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 14.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -1826,9 +1889,8 @@ fun FullscreenVideoPlayerDialog(
 // ==============================================================================
 @Composable
 fun ModernEmptyFeedPlaceholder(
-    selectedTab: String,
-    onCreatePostClick: () -> Unit,
-    showCreatePost: Boolean = true
+    empty: HomeFeedState.Empty,
+    onAction: (HomeFeedState.Action) -> Unit
 ) {
     Surface(
         shape = RoundedCornerShape(16.dp),
@@ -1845,41 +1907,33 @@ fun ModernEmptyFeedPlaceholder(
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Icon(
-                imageVector = Icons.Outlined.DynamicFeed,
+                imageVector = if (empty.action == HomeFeedState.Action.TRY_AGAIN) Icons.Outlined.CloudOff else Icons.Outlined.DynamicFeed,
                 contentDescription = null,
                 tint = SalogPurplePrimary.copy(alpha = 0.6f),
                 modifier = Modifier.size(46.dp)
             )
             Text(
-                text = when (selectedTab) {
-                    "Following" -> "No posts from people you follow yet"
-                    "Groups" -> "No posts from your groups yet"
-                    "Saved" -> "Nothing saved yet"
-                    else -> "No posts in $selectedTab yet"
-                },
-                fontSize = 15.sp,
+                text = empty.title,
+                fontSize = 16.sp,
                 fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface
+                color = MaterialTheme.colorScheme.onSurface,
+                textAlign = TextAlign.Center
             )
             Text(
-                text = when (selectedTab) {
-                    "Following" -> "Follow Members or Pages from Discover and their posts will show up here."
-                    "Groups" -> "Join a group from the Groups button and its posts will show up here."
-                    "Saved" -> "Tap the bookmark icon under any post to keep it here."
-                    else -> "Be the first Member to share updates, products, or insights with the community!"
-                },
-                fontSize = 12.5.sp,
+                text = empty.text,
+                fontSize = 14.sp,
+                lineHeight = 20.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center
             )
-            if (showCreatePost) {
+            if (empty.action != HomeFeedState.Action.NONE) {
                 Button(
-                    onClick = onCreatePostClick,
+                    onClick = { onAction(empty.action) },
                     shape = RoundedCornerShape(10.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = com.example.ui.theme.ColorTheme.primary, contentColor = com.example.ui.theme.ColorTheme.onPrimary),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp)
+                    modifier = Modifier.heightIn(min = 48.dp).testTag("empty_feed_action")
                 ) {
-                    Text("Create a Post", fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+                    Text(empty.actionLabel, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -2006,8 +2060,13 @@ fun TrendingRow(topics: List<com.example.data.model.TrendingTopic>, onTopicClick
     }
 }
 
-/** Last shop items seen on Home (kept while the app is open). */
-/** Sign-out: forget the last shop items. */
+/** What the rest of the app tells the Home screen. */
+object HomeSignals {
+    /** Home was tapped in the bottom bar while Home was already showing (MainApp.selectTab). */
+    val reselected = kotlinx.coroutines.flow.MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+}
+
+/** Sign-out: forget the last shop items seen on Home (they are kept while the app is open). */
 fun clearHomeMemory() { HomeShopMemory.products = emptyList() }
 
 private object HomeShopMemory {

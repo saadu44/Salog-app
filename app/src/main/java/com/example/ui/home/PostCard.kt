@@ -40,7 +40,6 @@ import com.example.ui.components.AdaptiveMediaCollage
 import com.example.ui.components.FullscreenGalleryDialog
 import com.example.ui.theme.*
 import com.example.util.OwnershipUtils
-import java.text.SimpleDateFormat
 import java.util.*
 
 @Composable
@@ -98,7 +97,9 @@ fun PostCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(top = 8.dp)
+                // 5 + 3 (the header is 48dp tall now, for its options button; the picture in it is 42dp and
+                // centred): the picture and everything under it sit exactly where they did
+                .padding(top = 5.dp)
         ) {
             // 1. Author Header
             PostHeader(
@@ -114,7 +115,7 @@ fun PostCard(
                 onBlockClick = onBlockClick
             )
 
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(3.dp))
 
             // 2. Expandable Post Text Content (Highly readable 16.sp with generous 24.sp line height)
             if (post.content.isNotBlank()) {
@@ -291,16 +292,7 @@ private fun PostHeader(
     // The clock on the post ('5m', '2h') refreshes itself every minute.
     var minuteTick by remember { mutableLongStateOf(System.currentTimeMillis() / 60_000L) }
     LaunchedEffect(Unit) { while (true) { kotlinx.coroutines.delay(60_000L); minuteTick = System.currentTimeMillis() / 60_000L } }
-    val formattedTime = remember(post.timestamp, minuteTick) {
-        val diff = System.currentTimeMillis() - post.timestamp
-        when {
-            diff < 60_000L -> "Just now"
-            diff < 3600_000L -> "${diff / 60_000L}m"
-            diff < 86400_000L -> "${diff / 3600_000L}h"
-            diff < 604800_000L -> "${diff / 86400_000L}d"
-            else -> SimpleDateFormat("MMM d", Locale.getDefault()).format(Date(post.timestamp))
-        }
-    }
+    val formattedTime = remember(post.timestamp, minuteTick) { com.example.util.HomeFeedState.age(post.timestamp, System.currentTimeMillis()) }
 
     Row(
         modifier = Modifier
@@ -311,7 +303,7 @@ private fun PostHeader(
         Row(
             modifier = Modifier
                 .weight(1f)
-                .clickable(onClick = onAuthorClick),
+                .clickable(onClickLabel = if (post.isPagePost) "open page" else "open profile", onClick = onAuthorClick),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
@@ -326,7 +318,7 @@ private fun PostHeader(
                         .data(avatarModel)
                         .crossfade(true)
                         .build(),
-                    contentDescription = "Avatar",
+                    contentDescription = null,   // the name is read right after it: "Avatar" before every name said nothing
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()
                 )
@@ -345,7 +337,10 @@ private fun PostHeader(
                         fontSize = 15.sp,
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
+                        // a long name is the part that gives way: without this it took the whole row and
+                        // pushed the verified tick and the PAGE label off the edge
+                        modifier = Modifier.weight(1f, fill = false)
                     )
                     if (com.example.ui.components.rememberAuthorVerified(post.authorId, post.isPagePost)) {
                         Spacer(modifier = Modifier.width(4.dp))
@@ -378,20 +373,28 @@ private fun PostHeader(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Text(
-                        text = "@${post.authorUsername}",
-                        fontSize = 13.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Text(
-                        text = "•",
-                        fontSize = 11.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    // no username: no lone "@" (and no dot after it)
+                    if (post.authorUsername.isNotBlank()) {
+                        Text(
+                            text = "@${post.authorUsername}",
+                            fontSize = 13.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            // a long one is cut short, so that the time after it is always shown, on one line
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        Text(
+                            text = "•",
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                     Text(
                         text = formattedTime,
                         fontSize = 13.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1
                     )
                     Text(
                         text = "•",
@@ -409,9 +412,11 @@ private fun PostHeader(
         }
 
         Box {
+            // 48dp to touch (it was 32dp: the smallest thing on the card, and beside the author's name,
+            // which opens a profile). Moved outwards so that the three dots are where they were.
             IconButton(
                 onClick = { showMenu = true },
-                modifier = Modifier.size(32.dp)
+                modifier = Modifier.offset(x = 8.dp).size(48.dp)
             ) {
                 Icon(
                     imageVector = Icons.Default.MoreHoriz,
@@ -756,7 +761,9 @@ private fun PostActionRow(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .clip(RoundedCornerShape(8.dp))
-                .clickable {
+                // a button, and what pressing it does now: it was announced as "Like" whether or not the
+                // post was already liked, so there was no telling which a press would do
+                .clickable(role = androidx.compose.ui.semantics.Role.Button, onClickLabel = if (post.isLiked) "unlike" else "like") {
                     likeScale = 1.35f
                     onLikeClick()
                 }
@@ -766,7 +773,7 @@ private fun PostActionRow(
         ) {
             Icon(
                 imageVector = if (post.isLiked) Icons.Default.Favorite else Icons.Outlined.FavoriteBorder,
-                contentDescription = "Like",
+                contentDescription = if (post.isLiked) "Liked" else "Not liked",
                 tint = if (post.isLiked) Color(0xFFE11D48) else MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier
                     .size(20.dp)
@@ -790,7 +797,7 @@ private fun PostActionRow(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .clip(RoundedCornerShape(8.dp))
-                .clickable(onClick = onCommentClick)
+                .clickable(role = androidx.compose.ui.semantics.Role.Button, onClickLabel = "open comments", onClick = onCommentClick)
                 .minimumInteractiveComponentSize()
                 .padding(vertical = 6.dp, horizontal = 8.dp)
                 .testTag("btn_comment_${post.id}")
@@ -814,7 +821,7 @@ private fun PostActionRow(
         IconButton(
             onClick = onShareClick,
             modifier = Modifier
-                .size(40.dp)
+                .size(48.dp)   // the row is 48dp tall already (Like and Comment are): these two were 40dp inside it
                 .testTag("btn_share_${post.id}")
         ) {
             Icon(
@@ -829,7 +836,7 @@ private fun PostActionRow(
         IconButton(
             onClick = onBookmarkClick,
             modifier = Modifier
-                .size(40.dp)
+                .size(48.dp)
                 .testTag("btn_save_${post.id}")
         ) {
             Icon(
