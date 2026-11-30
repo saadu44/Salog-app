@@ -239,6 +239,8 @@ fun MainApp(
     // by SalogBottomBar's onSelectTab and by PageHomeScreen's "open inbox" quick action, so both
     // land on the Chat tab the same way a real tab tap would.
     fun selectTab(tab: SalogScreen) {
+        // Home tapped while Home is showing: the feed goes back to its top (see HomeSignals)
+        if (tab == SalogScreen.HOME && currentScreen == SalogScreen.HOME) com.example.ui.home.HomeSignals.reselected.tryEmit(Unit)
         screenStack.clear()
         screenStack.add(tab)
         currentScreen = tab
