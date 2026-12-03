@@ -107,7 +107,12 @@ android {
   buildTypes {
     release {
       isCrunchPngs = false
-      isMinifyEnabled = false
+      // R8 on (3 December 2026): the code that is never reached is left out and the names in what
+      // remains are shortened - a smaller app, and one that is not laid open to whoever unpacks it.
+      // The app's own code looks nothing up by name (no reflection, no JSON-to-class mapping), and the
+      // libraries bring their own keep rules; app/proguard-rules.pro adds what crash reports need.
+      // Resources are not shrunk: that is a separate step, with risks of its own.
+      isMinifyEnabled = true
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
       signingConfig = signingConfigs.getByName("release")
     }
