@@ -2077,7 +2077,13 @@ fun MakeOfferDialog(
     onDismiss: () -> Unit,
     onSubmitOffer: (Double, String) -> Unit
 ) {
-    var offerPriceText by remember { mutableStateOf(initialOffer?.let { "%.2f".format(it) } ?: "%.2f".format(originalPricePi * 0.9)) }
+    // Written the way it is read back (toDoubleOrNull below): digits and a point, whatever the phone's
+    // language. Formatted for the phone's language, the suggested offer came out as "4500,00" on a phone
+    // set to French (and in other digits on one set to Arabic) - which is not a number to the check
+    // under this field, so the dialog opened already in error and Send did nothing until the price was
+    // typed again by hand (3 December 2026).
+    val asTyped = { v: Double -> String.format(java.util.Locale.US, "%.2f", v) }
+    var offerPriceText by remember { mutableStateOf(initialOffer?.let { asTyped(it) } ?: asTyped(originalPricePi * 0.9)) }
 
     Dialog(onDismissRequest = onDismiss) {
         Card(
