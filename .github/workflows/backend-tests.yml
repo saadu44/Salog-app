@@ -56,7 +56,8 @@ jobs:
         run: npm ci --no-audit --no-fund
       - name: The packages load
         working-directory: functions
-        run: node -e "require('express'); require('express-rate-limit'); require('firebase-admin'); require('@google-cloud/firestore'); console.log('loaded: express', require('express/package.json').version, 'and firebase-admin, express-rate-limit, @google-cloud/firestore')"
+        run: |
+          node -e "require('express'); require('express-rate-limit'); require('firebase-admin'); require('@google-cloud/firestore'); console.log('loaded - express', require('express/package.json').version, 'and firebase-admin, express-rate-limit, @google-cloud/firestore')"
       - name: A route that fails still answers - on the real Express
         working-directory: functions
         run: node test/real/express-real.js
@@ -64,7 +65,8 @@ jobs:
       # otherwise fail every pull request, whatever it changed. What it prints is to be read.
       - name: What npm knows to be wrong with them (npm audit)
         working-directory: functions
-        run: npm audit --omit=dev || echo "::warning::npm audit reports advisories for the server's packages - see this step's log"
+        run: |
+          npm audit --omit=dev || echo "::warning::npm audit reports advisories for the server's packages - see this step's log"
 
   # firestore.rules run for real, against the Firestore emulator (rules-tests/). Until this job
   # existed nothing ever executed the rules file before it went live: deploy-firestore-rules.yml
