@@ -39,6 +39,33 @@ jobs:
         working-directory: functions
         run: npm test
 
+  # The server's packages installed for real, exactly as the lockfile names them (3 December 2026).
+  # The job above never installs them - its tests stand in for every package - so until this one
+  # nothing showed that the lockfile installs at all, that the packages load, how the real Express
+  # behaves, or what npm knows to be wrong with any of them.
+  real-packages:
+    name: Real packages (npm ci, audit, Express)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install what the lockfile names
+        working-directory: functions
+        run: npm ci --no-audit --no-fund
+      - name: The packages load
+        working-directory: functions
+        run: node -e "require('express'); require('express-rate-limit'); require('firebase-admin'); require('@google-cloud/firestore'); console.log('loaded: express', require('express/package.json').version, 'and firebase-admin, express-rate-limit, @google-cloud/firestore')"
+      - name: A route that fails still answers - on the real Express
+        working-directory: functions
+        run: node test/real/express-real.js
+      # Printed, not a gate: an advisory published tomorrow against a package nobody touched would
+      # otherwise fail every pull request, whatever it changed. What it prints is to be read.
+      - name: What npm knows to be wrong with them (npm audit)
+        working-directory: functions
+        run: npm audit --omit=dev || echo "::warning::npm audit reports advisories for the server's packages - see this step's log"
+
   # firestore.rules run for real, against the Firestore emulator (rules-tests/). Until this job
   # existed nothing ever executed the rules file before it went live: deploy-firestore-rules.yml
   # publishes it on every push to main, and a mistake in it reaches every phone at once, with no app
