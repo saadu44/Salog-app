@@ -100,7 +100,19 @@ fun CreatePostScreen(
     val teamPageIds by produceState(emptyList<String>(), myPageUid) { value = if (myPageUid.isBlank()) emptyList() else com.example.data.pages.PageService.teamPageIds(myPageUid) }
     val pages = remember(allPagesList, myPageUid, teamPageIds) { allPagesList.filter { myPageUid.isNotBlank() && (it.ownerId == myPageUid || it.id in teamPageIds) } }
 
-    var postContent by remember { mutableStateOf("") }
+    // The words being written are kept on the phone until the post is published (PostDraftStore): the
+    // box opens with what was there when the screen was last left, however it was left.
+    val draftUid = remember { try { com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid.orEmpty() } catch (_: Throwable) { "" } }
+    var postContent by remember { mutableStateOf(PostDraftStore.load(context, draftUid)) }
+    val postPublished = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
+    val latestPostContent by rememberUpdatedState(postContent)
+    // a moment after the typing stops...
+    LaunchedEffect(postContent) {
+        kotlinx.coroutines.delay(400)
+        if (!postPublished.get()) PostDraftStore.save(context, draftUid, postContent)
+    }
+    // ...and on the way out, for what was typed in that last moment
+    DisposableEffect(Unit) { onDispose { if (!postPublished.get()) PostDraftStore.save(context, draftUid, latestPostContent) } }
 
     // Multi-Image State (up to 10 photos)
     val attachedPhotos = remember { mutableStateListOf<AttachedPhoto>() }
@@ -407,7 +419,12 @@ fun CreatePostScreen(
                                             isPostingAsPage = isPostingAsPage,
                                             selectedPage = selectedPage,
                                             onStatus = { uploadStatus = it },
-                                            onPublished = onPostPublished
+                                            onPublished = {
+                                                // published: there is no draft any more
+                                                postPublished.set(true)
+                                                PostDraftStore.clear(context, draftUid)
+                                                onPostPublished()
+                                            }
                                         )
                                     } finally {
                                         isPublishing = false
