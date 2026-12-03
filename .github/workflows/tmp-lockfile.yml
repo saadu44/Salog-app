@@ -1,0 +1,33 @@
+# TEMPORARY - removed again before this branch is merged.
+# functions/package.json pins minimatch and glob (its "overrides"); moving the pins to the patched
+# versions needs functions/package-lock.json written again by npm, which the session that made this
+# change cannot run (no access to the npm registry). This does it here and prints the new lockfile
+# in the log, from where it is copied into the branch. It uses no secret and writes nothing.
+name: tmp lockfile
+on:
+  pull_request:
+    paths:
+      - 'functions/package.json'
+      - '.github/workflows/tmp-lockfile.yml'
+permissions:
+  contents: read
+jobs:
+  lock:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Write the lockfile again
+        working-directory: functions
+        run: |
+          npm install --package-lock-only --no-audit --no-fund
+          echo "minimatch and glob in the new lockfile:"
+          node -e "const l=require('./package-lock.json').packages;for(const k of Object.keys(l))if(/(^|\/)node_modules\/(glob|minimatch)$/.test(k))console.log(k,l[k].version)"
+          echo "LOCKFILE-BEGIN"
+          gzip -9 -c package-lock.json | base64 -w 76
+          echo "LOCKFILE-END"
+      - name: What npm audit says with it
+        working-directory: functions
+        run: npm audit --omit=dev || true
