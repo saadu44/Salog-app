@@ -69,6 +69,9 @@ const DEFAULT_SETTINGS = {
   company: { enabled: false, fees: [], otherStatesKobo: null, note: '' },   // fees: [{ state, feeKobo }]
   gigl: { enabled: false, sellerUid: '' },   // sellerUid: the Salog account whose GIGL pickup details the parcels leave from
   credit: { enabled: false },    // true: traders may ask to buy on credit (each one still has to be allowed)
+  // true: the Salog app shows a row of the shop's goods in its marketplace, each opening the Salog
+  // Store app (or its page on Google Play). Off until that app is there to be opened.
+  salog: { showShelf: false },
 };
 
 function createStore(deps) {
@@ -102,6 +105,7 @@ function createStore(deps) {
       company: { enabled: company.enabled === true, fees, otherStatesKobo: other !== null && other >= 0 && other <= MAX_PRICE_KOBO ? other : null, note: clip(company.note, 300) },
       gigl: { enabled: gigl.enabled === true, sellerUid: idOk(gigl.sellerUid) ? gigl.sellerUid : '' },
       credit: { enabled: obj(r.credit).enabled === true },
+      salog: { showShelf: obj(r.salog).showShelf === true },
     };
   }
   async function getStoreSettings(force) {
@@ -565,6 +569,19 @@ function createStore(deps) {
         if (!snap.exists || snap.data().active === false) return fail(res, 404, 'This product is not available');
         res.json({ product: productView(Object.assign({ id: snap.id }, snap.data())) });
       } catch (e) { oops(res, 'product', e); }
+    });
+
+    // For the SALOG app's marketplace: a few of the shop's goods to show in a row there - the newest
+    // twelve that can be bought right now. Nothing at all unless the company has switched the row on
+    // (and the shop is open): the row leads to the Salog Store app, which has to exist first.
+    app.get('/api/store/shelf', readLimit, auth, async (req, res) => {
+      try {
+        const settings = await getStoreSettings();
+        if (!settings.salog.showShelf || !settings.open) return res.json({ show: false, storeName: settings.storeName, products: [] });
+        const list = (await allProducts()).filter((p) => p.active !== false && (Number(p.stock) || 0) >= minQtyOf(p) && wholeKobo(p.priceKobo) > 0)
+          .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)).slice(0, 12);
+        res.json({ show: list.length > 0, storeName: settings.storeName, products: list.map(productView) });
+      } catch (e) { oops(res, 'shelf', e); }
     });
 
     // What this basket costs, delivered that way. Changes nothing.

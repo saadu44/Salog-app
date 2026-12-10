@@ -410,7 +410,7 @@ describe('The company\'s own shop', () => {
   it('STORE-13: every route for buyers needs a signed-in person, every admin route an admin; every change by an admin is logged', async () => {
     const { guards } = build();
     const names = Object.keys(guards);
-    assert.strictEqual(names.length, 30, names.join(' | '));
+    assert.strictEqual(names.length, 31, names.join(' | '));
     for (const n of names) {
       const admin = n.includes('/api/admin/');
       assert.ok(guards[n].includes(admin ? 'adminAuth' : 'auth'), n);
@@ -701,6 +701,22 @@ describe('The company\'s own shop', () => {
     assert.deepStrictEqual([s.creditRequests, s.returns], [2, 1]);
     assert.deepStrictEqual(s.products, { onSale: 3, soldOut: 1, low: 1 }, 'goods taken off sale are not counted as running out');
     assert.deepStrictEqual(b.guards['GET /api/admin/store/summary'], ['adminLimit', 'adminAuth']);
+  });
+
+  it('STORE-21: the row of goods the Salog app shows - nothing until the company switches it on; then the newest twelve that can be bought now', async () => {
+    const docs = { 'store_products/off': product({ title: 'Withdrawn', active: false, createdAt: 9999 }), 'store_products/out': product({ title: 'Sold out', stock: 0, createdAt: 9998 }),
+      'store_products/short': product({ title: 'Fewer than its least', stock: 1, minQty: 2, createdAt: 9997 }) };
+    for (let i = 0; i < 15; i++) docs[`store_products/p${String(i).padStart(2, '0')}`] = product({ title: 'Rice ' + i, createdAt: 1000 + i, unit: 'carton', unitSize: 24, minQty: 2 });
+    const shelf = async (settings) => (await build(docs, { settings }).call('GET /api/store/shelf', 'amina')).body;
+    assert.deepStrictEqual(await shelf(SETTINGS), { show: false, storeName: 'Salog Store', products: [] }, 'off unless switched on');
+    const on = await shelf(Object.assign({}, SETTINGS, { salog: { showShelf: true } }));
+    assert.deepStrictEqual([on.show, on.products.length, on.products[0].id, on.products[11].id], [true, 12, 'p14', 'p03']);
+    assert.deepStrictEqual([on.products[0].unit, on.products[0].unitSize, on.products[0].minQty], ['carton', 24, 2]);
+    assert.deepStrictEqual(await shelf(Object.assign({}, SETTINGS, { salog: { showShelf: true }, open: false })), { show: false, storeName: 'Salog Store', products: [] }, 'not while the shop takes no orders');
+    assert.strictEqual((await build({ 'store_products/out': docs['store_products/out'] }, { settings: Object.assign({}, SETTINGS, { salog: { showShelf: true } }) }).call('GET /api/store/shelf', 'amina')).body.show, false, 'nothing to show: no row');
+    const b = build();
+    assert.deepStrictEqual(b.guards['GET /api/store/shelf'], ['readLimit', 'auth']);
+    assert.strictEqual(b.store._.cleanSettings({ salog: { showShelf: 'yes' } }).salog.showShelf, false, 'only a plain true switches it on');
   });
 
   it('STORE-14: the admin page: its script is sound, it writes text and never HTML, and every address it calls is a route of the shop', () => {
