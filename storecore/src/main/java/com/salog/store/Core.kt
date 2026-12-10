@@ -13,20 +13,33 @@ import java.util.Locale
 /**
  * The app's two languages. Every sentence on a screen is written where it is used, once in each:
  * T.t("Basket", "Kwando"). [hausa] is Compose state, so changing it redraws whatever is showing.
+ *
+ * WHICH language: the phone's, as other apps do - Hausa on a phone set to Hausa, English on any
+ * other - unless the person has chosen one here themselves ("Me" > Language), which is then kept.
+ * They can also go back to following the phone.
  */
 object T {
-    var hausa by mutableStateOf(true)
+    var hausa by mutableStateOf(false)
+    /** True while no language has been chosen in the app: the phone's is being followed. */
+    var followsPhone by mutableStateOf(true)
     fun t(english: String, hausaText: String): String = if (hausa) hausaText else english
 
     private const val PREFS = "salog_store"
+    /** Whether a phone set to [language] (as Locale gives it: "ha", "en", "fr"...) is a Hausa one. */
+    fun phoneIsHausa(language: String?): Boolean = language == "ha"
+
     fun load(context: Context) {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        // first run: Hausa, unless the phone itself is set to English
-        hausa = if (prefs.contains("hausa")) prefs.getBoolean("hausa", true) else Locale.getDefault().language != "en"
+        followsPhone = !prefs.contains("hausa")
+        hausa = if (followsPhone) phoneIsHausa(Locale.getDefault().language) else prefs.getBoolean("hausa", false)
     }
-    fun choose(context: Context, useHausa: Boolean) {
-        hausa = useHausa
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("hausa", useHausa).apply()
+    /** [useHausa] true or false: that language from now on. null: whatever the phone is set to. */
+    fun choose(context: Context, useHausa: Boolean?) {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+        if (useHausa == null) prefs.remove("hausa") else prefs.putBoolean("hausa", useHausa)
+        prefs.apply()
+        followsPhone = useHausa == null
+        hausa = useHausa ?: phoneIsHausa(Locale.getDefault().language)
     }
 }
 

@@ -214,8 +214,10 @@ const auth=firebase.auth();
 const $=id=>document.getElementById(id);
 
 // ---------------- two languages: every sentence is written once in each, where it is used
-let HAUSA=true;
-try{ HAUSA=localStorage.getItem('store_admin_lang')!=='en'; }catch(e){}
+// Which one: the browser's own language (Hausa on a device set to Hausa, English otherwise), as
+// other sites do - unless one was chosen here with the button, which is then remembered.
+let HAUSA=String(navigator.language||'').toLowerCase().startsWith('ha');
+try{ const chosen=localStorage.getItem('store_admin_lang'); if(chosen==='ha'||chosen==='en')HAUSA=chosen==='ha'; }catch(e){}
 const t=(en,ha)=>HAUSA?ha:en;
 function setLang(ha){ HAUSA=ha; try{ localStorage.setItem('store_admin_lang',ha?'ha':'en'); }catch(e){} document.documentElement.lang=ha?'ha':'en'; drawLogin(); if(auth.currentUser&&!$('app').classList.contains('hide')){ drawChrome(); show(tab); } }
 

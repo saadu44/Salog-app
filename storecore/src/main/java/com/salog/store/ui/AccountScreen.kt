@@ -48,7 +48,7 @@ import kotlinx.coroutines.launch
 
 /** The trader's own page: their shop, their credit, the language, signing out. */
 @Composable
-fun AccountScreen(state: AppState, onSignOut: () -> Unit, onLanguage: (Boolean) -> Unit) {
+fun AccountScreen(state: AppState, onSignOut: () -> Unit, onLanguage: (Boolean?) -> Unit) {
     val scope = rememberCoroutineScope()
     var me by remember { mutableStateOf<Me?>(null) }
     var error by remember { mutableStateOf("") }
@@ -135,10 +135,13 @@ fun AccountScreen(state: AppState, onSignOut: () -> Unit, onLanguage: (Boolean) 
             HorizontalDivider()
             Spacer(Modifier.height(14.dp))
             Text(T.t("Language", "Harshe"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            // the phone's language unless one is chosen here - and a way back to following the phone
             Row {
-                FilterChip(selected = T.hausa, onClick = { onLanguage(true) }, label = { Text("Hausa") })
+                FilterChip(selected = T.followsPhone, onClick = { onLanguage(null) }, label = { Text(T.t("Phone's language", "Yaren waya")) })
                 Spacer(Modifier.width(8.dp))
-                FilterChip(selected = !T.hausa, onClick = { onLanguage(false) }, label = { Text("English") })
+                FilterChip(selected = !T.followsPhone && T.hausa, onClick = { onLanguage(true) }, label = { Text("Hausa") })
+                Spacer(Modifier.width(8.dp))
+                FilterChip(selected = !T.followsPhone && !T.hausa, onClick = { onLanguage(false) }, label = { Text("English") })
             }
 
             Spacer(Modifier.height(20.dp))
