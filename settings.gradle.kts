@@ -25,3 +25,5 @@ dependencyResolutionManagement {
 rootProject.name = "Salog"
 
 include(":app")
+// Salog Store: the company's own wholesale shop, a second app (see store/build.gradle.kts)
+include(":store")

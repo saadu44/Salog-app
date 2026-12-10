@@ -1,0 +1,98 @@
+package com.salog.store
+
+import java.text.NumberFormat
+import java.util.Locale
+
+// What the server sends, as plain values. Money is always whole kobo (Long); a quantity, a price
+// and stock are always counted in what the product is sold by (a carton, a dozen...), never pieces.
+
+data class Tier(val minQty: Int, val priceKobo: Long)
+
+data class Product(
+    val id: String, val title: String, val description: String, val category: String,
+    val priceKobo: Long, val compareAtKobo: Long, val images: List<String>, val stock: Int,
+    val unit: String, val unitSize: Int, val minQty: Int, val tiers: List<Tier>,
+)
+
+/** One product in the basket, with enough of the product kept to show the basket without the network. */
+data class BasketLine(
+    val productId: String, val title: String, val image: String, val qty: Int,
+    val priceKobo: Long, val unit: String, val unitSize: Int, val minQty: Int, val stock: Int, val tiers: List<Tier>,
+)
+
+data class QuoteLine(val productId: String, val title: String, val qty: Int, val unitPriceKobo: Long, val lineKobo: Long, val unit: String, val gone: Boolean)
+data class Quote(val lines: List<QuoteLine>, val subtotalKobo: Long, val deliveryKobo: Long, val totalKobo: Long, val problems: List<String>)
+
+data class StateFee(val state: String, val feeKobo: Long)
+data class ShopConfig(
+    val storeName: String, val open: Boolean, val closedNote: String, val categories: List<String>, val methods: List<String>, val credit: Boolean,
+    val pickupAddress: String, val pickupNote: String, val companyFees: List<StateFee>, val companyOtherKobo: Long?, val companyNote: String,
+)
+
+data class Profile(val shopName: String, val market: String, val state: String, val phone: String)
+data class Credit(val state: String, val limitKobo: Long, val termDays: Int, val owedKobo: Long, val availableKobo: Long, val note: String)
+data class Me(val profile: Profile, val credit: Credit, val creditOffered: Boolean, val overdue: Int)
+
+data class OrderItem(val title: String, val image: String, val qty: Int, val unitPriceKobo: Long, val lineKobo: Long, val unit: String)
+data class Step(val status: String, val text: String, val at: Long)
+data class Payment(val amountKobo: Long, val by: String, val at: Long)
+data class Order(
+    val id: String, val status: String, val createdAt: Long, val items: List<OrderItem>,
+    val subtotalKobo: Long, val deliveryKobo: Long, val totalKobo: Long,
+    val deliveryMethod: String, val deliveryText: String, val tracking: String, val timeline: List<Step>, val payBy: Long,
+    val onCredit: Boolean, val creditState: String, val creditDueAt: Long, val creditPaidKobo: Long, val creditRemainingKobo: Long, val minPartKobo: Long,
+    val payments: List<Payment>,
+)
+
+data class Station(val id: String, val name: String, val stateName: String)
+
+/** What the buyer chose for receiving the order, as the server wants it. */
+data class Delivery(
+    val method: String = "", val state: String = "", val city: String = "", val address: String = "",
+    val giglStationId: String = "", val giglStationName: String = "", val giglHome: Boolean = false,
+)
+
+// ---------------------------------------------------------------- prices (the server decides; this is only to show)
+
+object Pricing {
+    /** The price of ONE unit when [qty] are bought: the last tier reached, or the plain price. Same rule as the server's. */
+    fun unitPrice(priceKobo: Long, tiers: List<Tier>, qty: Int): Long {
+        var price = priceKobo
+        for (t in tiers.sortedBy { it.minQty }) if (qty >= t.minQty && t.priceKobo < price) price = t.priceKobo
+        return price
+    }
+
+    /** The next lower price this quantity has not reached yet, if there is one. */
+    fun nextTier(priceKobo: Long, tiers: List<Tier>, qty: Int): Tier? {
+        val now = unitPrice(priceKobo, tiers, qty)
+        return tiers.sortedBy { it.minQty }.firstOrNull { it.minQty > qty && it.priceKobo < now }
+    }
+
+    fun lineTotal(line: BasketLine): Long = unitPrice(line.priceKobo, line.tiers, line.qty) * line.qty
+
+    fun subtotal(lines: List<BasketLine>): Long = lines.sumOf { lineTotal(it) }
+
+    /** A quantity the product can actually be ordered in: not below its least, not above what is in stock. */
+    fun clampQty(wanted: Int, minQty: Int, stock: Int): Int {
+        val least = if (minQty < 1) 1 else minQty
+        if (stock < least) return least          // sold out or nearly: the screen says so; the number stays a valid order size
+        return wanted.coerceIn(least, stock)
+    }
+
+    /** "₦12,000" or "₦12,000.50": kobo shown only when there are some. */
+    fun naira(kobo: Long): String {
+        val f = NumberFormat.getNumberInstance(Locale.US)
+        f.minimumFractionDigits = if (kobo % 100L == 0L) 0 else 2
+        f.maximumFractionDigits = 2
+        return "₦" + f.format(kobo / 100.0)
+    }
+
+    /** What the buyer typed as naira, in kobo; null if it is not an amount. */
+    fun parseNaira(text: String): Long? {
+        val clean = text.replace(",", "").trim()
+        if (clean.isEmpty() || !Regex("^\\d{1,12}(\\.\\d{1,2})?$").matches(clean)) return null
+        val parts = clean.split(".")
+        val kobo = if (parts.size == 2) parts[1].padEnd(2, '0').toLong() else 0L
+        return parts[0].toLong() * 100L + kobo
+    }
+}

@@ -1,0 +1,69 @@
+package com.salog.store
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+// What the app shows about prices before the server is asked. The server's own rule (unitPriceFor in
+// functions/store.js, test STORE-15) is the one that counts; these keep the screen from saying
+// something else.
+class PricingTest {
+    private val tiers = listOf(Tier(50, 1_100_000), Tier(10, 1_150_000))   // given out of order on purpose
+
+    @Test fun `the price of one falls at each quantity the product names`() {
+        assertEquals(1_200_000L,Pricing.unitPrice(1_200_000, tiers, 2))
+        assertEquals(1_200_000L,Pricing.unitPrice(1_200_000, tiers, 9))
+        assertEquals(1_150_000L,Pricing.unitPrice(1_200_000, tiers, 10))
+        assertEquals(1_150_000L,Pricing.unitPrice(1_200_000, tiers, 49))
+        assertEquals(1_100_000L,Pricing.unitPrice(1_200_000, tiers, 50))
+        assertEquals(1_100_000L,Pricing.unitPrice(1_200_000, tiers, 5000))
+        assertEquals(1_200_000L,Pricing.unitPrice(1_200_000, emptyList(), 5000))
+    }
+
+    @Test fun `a tier that is not cheaper never raises the price`() {
+        assertEquals(1_000L, Pricing.unitPrice(1_000, listOf(Tier(5, 2_000)), 10))
+    }
+
+    @Test fun `the next lower price is the first one not reached yet`() {
+        assertEquals(Tier(10, 1_150_000), Pricing.nextTier(1_200_000, tiers, 2))
+        assertEquals(Tier(50, 1_100_000), Pricing.nextTier(1_200_000, tiers, 10))
+        assertNull(Pricing.nextTier(1_200_000, tiers, 50))
+        assertNull(Pricing.nextTier(1_200_000, emptyList(), 1))
+    }
+
+    @Test fun `a basket adds up each line at the price of its own quantity`() {
+        val rice = BasketLine("p1", "Rice", "", 10, 1_200_000, "carton", 24, 2, 500, tiers)
+        val salt = BasketLine("p2", "Salt", "", 3, 50_000, "bag", 1, 1, 9, emptyList())
+        assertEquals(11_500_000L, Pricing.lineTotal(rice))
+        assertEquals(11_650_000L, Pricing.subtotal(listOf(rice, salt)))
+        assertEquals(0L, Pricing.subtotal(emptyList()))
+    }
+
+    @Test fun `a quantity stays between the least that can be ordered and what is in stock`() {
+        assertEquals(2, Pricing.clampQty(1, 2, 500))
+        assertEquals(2, Pricing.clampQty(0, 2, 500))
+        assertEquals(7, Pricing.clampQty(7, 2, 500))
+        assertEquals(500, Pricing.clampQty(501, 2, 500))
+        assertEquals(1, Pricing.clampQty(-3, 0, 5))
+        assertEquals(2, Pricing.clampQty(9, 2, 1))   // fewer in stock than the least: the number stays an order size; the screen says "sold out"
+    }
+
+    @Test fun `money is written with a naira sign, commas, and kobo only when there are some`() {
+        assertEquals("₦12,000", Pricing.naira(1_200_000))
+        assertEquals("₦0", Pricing.naira(0))
+        assertEquals("₦1,234,567.50", Pricing.naira(123_456_750))
+        assertEquals("₦0.05", Pricing.naira(5))
+    }
+
+    @Test fun `what is typed as an amount becomes whole kobo, or nothing`() {
+        assertEquals(500_000L, Pricing.parseNaira("5000"))
+        assertEquals(500_000L, Pricing.parseNaira(" 5,000 "))
+        assertEquals(500_050L, Pricing.parseNaira("5000.5"))
+        assertEquals(500_005L, Pricing.parseNaira("5000.05"))
+        assertNull(Pricing.parseNaira(""))
+        assertNull(Pricing.parseNaira("abc"))
+        assertNull(Pricing.parseNaira("-5"))
+        assertNull(Pricing.parseNaira("5.123"))
+        assertNull(Pricing.parseNaira("1e9"))
+    }
+}

@@ -430,3 +430,22 @@ jobs:
           path: app/build/outputs/bundle/release/*.aab
           if-no-files-found: error
           retention-days: 14
+
+      # SALOG STORE (com.salog.store, the :store module): built by the same Gradle commands above,
+      # signed with the same upload key. Its files are separate downloads, so that one app is never
+      # mistaken for the other.
+      - name: Upload Salog Store Release APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: salog-store-release
+          path: store/build/outputs/apk/release/*.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload Salog Store Release AAB (for Play Store)
+        uses: actions/upload-artifact@v4
+        with:
+          name: salog-store-release-aab
+          path: store/build/outputs/bundle/release/*.aab
+          if-no-files-found: error
+          retention-days: 14
