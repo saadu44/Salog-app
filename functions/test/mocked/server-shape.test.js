@@ -50,6 +50,48 @@ describe('the server as a whole', () => {
     assert.ok(!/^app\.use\(\(err, req, res, next\)/m.test(s), 'no second, earlier error handler');
   });
 
+  // 3 December 2026. Express 4 does not wait for an async handler: one that throws outside a try block
+  // sends nothing, and the phone waits for its own timeout. 45 routes had awaited calls outside any try.
+  it('SHAPE-4: a handler that throws - at once, or later from an await - hands the error on, so the request is answered', async () => {
+    const registered = [];
+    const fakeApp = {};
+    for (const m of ['get', 'post', 'put', 'delete', 'patch']) fakeApp[m] = function (path, ...handlers) { if (!handlers.length) return 'the setting ' + path; registered.push({ m, path, handlers }); return this; };
+    const src = extractBetween(s, 'function answersWhenItFails(handler) {', "\napp.set('trust proxy', 1);", INDEX_JS_PATH);
+    const mod = loadFreshModule([src], { app: fakeApp }, ['answersWhenItFails']);
+    const run = async (handler) => {
+      let passed = 'nothing'; let answered = false;
+      mod.answersWhenItFails(handler)({}, { json: () => { answered = true; } }, (e) => { passed = e === undefined ? 'next()' : e; });
+      await new Promise((r) => setImmediate(r));
+      return { passed, answered };
+    };
+    const late = new Error('UNAVAILABLE: the database did not answer');
+    assert.strictEqual((await run(async () => { await null; throw late; })).passed, late, 'thrown after an await');
+    const early = new Error('Cannot read properties of undefined');
+    assert.strictEqual((await run(() => { throw early; })).passed, early, 'thrown at once');
+    // a handler that works is not disturbed: it answers, and nothing is passed on
+    assert.deepStrictEqual(await run(async (req, res) => { await null; res.json({ ok: true }); }), { passed: 'nothing', answered: true });
+    // a middleware that calls next() still does, once
+    assert.strictEqual((await run((req, res, next) => next())).passed, 'next()');
+    // an error handler (four arguments) and anything that is not a function are registered as they are
+    const errorHandler = (err, req, res, next) => {};
+    assert.strictEqual(mod.answersWhenItFails(errorHandler), errorHandler);
+    assert.strictEqual(mod.answersWhenItFails('not a function'), 'not a function');
+
+    // every handler given to app.get / post / put / delete / patch goes through it - and reading a setting still works
+    const calls = [];
+    fakeApp.post('/api/x', (req, res, next) => { calls.push('limit'); next(); }, async () => { calls.push('route'); throw late; });
+    assert.strictEqual(registered.length, 1);
+    let got = null;
+    registered[0].handlers[0]({}, {}, () => {});
+    registered[0].handlers[1]({}, {}, (e) => { got = e; });
+    await new Promise((r) => setImmediate(r));
+    assert.deepStrictEqual(calls, ['limit', 'route']);
+    assert.strictEqual(got, late);
+    assert.strictEqual(fakeApp.get('trust proxy'), 'the setting trust proxy');
+    // ...and it is in place before the first route is registered
+    assert.ok(s.indexOf('function answersWhenItFails(handler) {') < s.search(/^app\.(get|post|put|delete|patch)\(/m));
+  });
+
   it('SHAPE-3: /api is limited for each person, and more widely for each network address', () => {
     const lines = s.split('\n').filter((l) => l.startsWith("app.use('/api', rateLimit("));
     assert.strictEqual(lines.length, 2);

@@ -72,12 +72,15 @@ val permanentVersionCode = gitCommitCount()
 
 android {
   namespace = "com.example"
-  compileSdk = 35
+  compileSdk = 36
 
   defaultConfig {
     applicationId = "com.salog.app"
     minSdk = 24
-    targetSdk = 35
+    // Android 16. Since 31 August 2026 Google Play accepts a new app or an update only if it targets
+    // API level 36 (the extension ran out on 1 November 2026); with 35 here, no update of this app
+    // could be published any more. https://developer.android.com/google/play/requirements/target-sdk
+    targetSdk = 36
     // Permanent, account/repo-independent build number - see gitCommitCount() above.
     versionCode = permanentVersionCode
     versionName = "1.0.$permanentVersionCode"

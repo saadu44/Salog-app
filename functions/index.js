@@ -424,6 +424,27 @@ const notifySocial = (uid, title, body, postId = '') => notifyUser(uid, { title,
 const naira0 = (n) => '₦' + Number(n || 0).toLocaleString('en-NG', { maximumFractionDigits: 2 });
 
 const app = express();
+// A route that fails must still ANSWER. This Express (4) does not wait for an async handler: when
+// something awaited in one throws outside a try block, Express never hears of it - nothing is sent,
+// and the phone waits until its own timeout gives up. 45 routes had awaited calls outside any try
+// (3 December 2026: among them both checkouts, accepting and shipping an order, the seller's payout,
+// the chat notifications, the GIGL quotes). From here on every handler registered on `app` passes
+// what it throws - at once or later - to routeErrorHandler at the bottom of this file, which answers
+// 500 in the JSON the app reads. A handler that had already answered is left alone by it.
+function answersWhenItFails(handler) {
+  if (typeof handler !== 'function' || handler.length >= 4) return handler;   // not a handler, or an error handler: as it is
+  return function (req, res, next) {
+    try {
+      const out = handler(req, res, next);
+      if (out && typeof out.catch === 'function') out.catch(next);
+    } catch (e) { next(e); }
+  };
+}
+for (const method of ['get', 'post', 'put', 'delete', 'patch']) {
+  const register = app[method].bind(app);
+  // (app.get('trust proxy') with one argument reads a setting: nothing to wrap, and it must return the value)
+  app[method] = (path, ...handlers) => (handlers.length ? register(path, ...handlers.map(answersWhenItFails)) : register(path));
+}
 app.set('trust proxy', 1);                   // Render sits behind a proxy
 app.use(blockBlockedIps);                     // admin-managed IP blocklist, refused before anything else runs (see definition below)
 // Shrinks JSON replies over 1 KB (brotli, else gzip) when the app asks for it, so users spend less mobile data.

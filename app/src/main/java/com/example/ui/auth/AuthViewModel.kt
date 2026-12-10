@@ -576,6 +576,7 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
             com.example.ui.videos.VideoSeenStore.clearAll(getApplication())
             // (the same for the posts this person scrolled past on Home, and the group comments they liked)
             com.example.ui.home.FeedSeenStore.clearAll(getApplication())
+            com.example.ui.home.PostDraftStore.clearAll(getApplication())   // and a post they had begun to write
             com.example.data.groups.GroupService.clearLikedComments(getApplication())
             // Hidden/reported post ids now live in the repository (see hiddenPostIds there) and are
             // cleared by repository.clearUserSession() below, same as followed/saved/liked ids.

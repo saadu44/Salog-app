@@ -24,10 +24,18 @@
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:theme="@style/Theme.MyApplication">
+        <!-- configChanges: turning the phone (or changing the font size, the dark setting, folding a
+             foldable, plugging in a keyboard) used to make Android throw this screen away and build it
+             again. The app keeps where the person is - which screen, the post being written, the
+             checkout that is open - in memory only, so each of those sent them back to the start
+             with what they were doing gone (3 December 2026). The whole app is drawn by Compose,
+             which redraws itself for the new shape without being rebuilt; listing the changes here
+             tells Android to let it. -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
             android:launchMode="singleTop"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|fontScale|density"
             android:windowSoftInputMode="adjustResize"
             android:label="@string/app_name"
             android:theme="@style/Theme.MyApplication">
