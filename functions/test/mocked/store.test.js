@@ -410,7 +410,7 @@ describe('The company\'s own shop', () => {
   it('STORE-13: every route for buyers needs a signed-in person, every admin route an admin; every change by an admin is logged', async () => {
     const { guards } = build();
     const names = Object.keys(guards);
-    assert.strictEqual(names.length, 29, names.join(' | '));
+    assert.strictEqual(names.length, 30, names.join(' | '));
     for (const n of names) {
       const admin = n.includes('/api/admin/');
       assert.ok(guards[n].includes(admin ? 'adminAuth' : 'auth'), n);
@@ -680,6 +680,27 @@ describe('The company\'s own shop', () => {
     ({ b, id } = await make());
     for (const status of ['PROCESSING', 'READY_FOR_PICKUP', 'DELIVERED']) assert.strictEqual((await b.call('POST /api/admin/store/orders/:id/status', 'admin', { status }, { params: { id } })).status, 200);
     assert.deepStrictEqual([b.order(id).status, b.order(id).creditState, owed(b)], ['DELIVERED', 'OWED', 10000000], 'delivered, and still owed');
+  });
+
+  it('STORE-20: what is waiting for the company, as numbers - orders by state, what is owed and overdue, who is asking for credit, goods running out', async () => {
+    const now = 1765000000000, DAY = 86400000;
+    const o = (status, more) => Object.assign({ buyerId: 'amina', status, totalKobo: 1000000, createdAt: now - DAY }, more);
+    const b = build({
+      'store_orders/a': o('PAID'), 'store_orders/b': o('PAID'), 'store_orders/c': o('PROCESSING'), 'store_orders/d': o('SHIPPED'), 'store_orders/e': o('AWAITING_PAYMENT'), 'store_orders/f': o('CANCELLED'),
+      // owed: 10,000 with 4,000 paid and its day passed; 10,000 with nothing paid and time left; one settled (not owed)
+      'store_orders/g': o('DELIVERED', { pay: 'CREDIT', creditState: 'OWED', creditPaidKobo: 400000, creditDueAt: now - 1 }),
+      'store_orders/h': o('PAID', { pay: 'CREDIT', creditState: 'OWED', creditDueAt: now + DAY }),
+      'store_orders/i': o('DELIVERED', { pay: 'CREDIT', creditState: 'SETTLED', creditPaidKobo: 1000000 }),
+      'store_buyers/x': trader({ creditState: 'REQUESTED' }), 'store_buyers/y': trader({ creditState: 'REQUESTED' }), 'store_buyers/z': trader(),
+      'store_payments/STO-A-0123456789-Rabcdef12': { orderId: 'STO-A-0123456789', by: 'PAYSTACK', open: true, returnKobo: 5 }, 'store_payments/HAND-1': { by: 'ADMIN', open: false },
+      'store_products/plenty': product({ stock: 500, minQty: 2 }), 'store_products/low': product({ stock: 5, minQty: 2 }), 'store_products/out': product({ stock: 1, minQty: 2 }), 'store_products/off': product({ stock: 0, active: false }),
+    }, { now });
+    const s = (await b.call('GET /api/admin/store/summary', 'admin')).body;
+    assert.deepStrictEqual(s.orders, { PAID: 3, PROCESSING: 1, SHIPPED: 1, READY_FOR_PICKUP: 0, REFUND_PENDING: 0, AWAITING_PAYMENT: 1 });
+    assert.deepStrictEqual(s.owed, { count: 2, kobo: 1600000, overdue: 1 }, 'what is LEFT to pay, not what was ordered');
+    assert.deepStrictEqual([s.creditRequests, s.returns], [2, 1]);
+    assert.deepStrictEqual(s.products, { onSale: 3, soldOut: 1, low: 1 }, 'goods taken off sale are not counted as running out');
+    assert.deepStrictEqual(b.guards['GET /api/admin/store/summary'], ['adminLimit', 'adminAuth']);
   });
 
   it('STORE-14: the admin page: its script is sound, it writes text and never HTML, and every address it calls is a route of the shop', () => {
