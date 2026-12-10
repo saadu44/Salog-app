@@ -495,7 +495,11 @@ app.get('/health', (req, res) => res.json({ ok: true }));
 // shop is made (createStore); until then, and for anything that is not the shop's, both answer false.
 // accountBlock / accountErase: what the shop has to say when an account is being deleted (the
 // account is the same one in Salog and in Salog Store) - see POST /api/account/delete.
-const storeHooks = { paid: async () => false, refund: async () => false, accountBlock: async () => '', accountErase: async () => {} };
+// knowsPayment / moneyBack: the shop's payments arrive in the SAME Paystack account as the
+// marketplace's, so the marketplace's money pages (the reconciliation report, "money owed") ask the
+// shop which of what they see is its own - see those two places.
+const storeHooks = { paid: async () => false, refund: async () => false, accountBlock: async () => '', accountErase: async () => {},
+  knowsPayment: async () => null, moneyBack: async () => ({ kobo: 0, count: 0 }) };
 
 // 1. PAYSTACK WEBHOOK (RAW body, registered BEFORE express.json, NOT rate limited)
 // ---------------------------------------------------------------
@@ -6921,6 +6925,15 @@ async function buildReconciliationReport({ fromMs, toMs }) {
     for (const txn of r.json.data) {
       const ref = txn.reference;
       if (!ref) continue;
+      // A payment of the company's own shop (Salog Store, functions/store.js) arrives in this same
+      // Paystack account and is on record THERE, not among the marketplace's checkouts. Without this,
+      // every sale the shop made would be listed below as money that arrived and was never counted.
+      // One the shop does not know either is exactly that, and is listed - marked as the shop's.
+      let shopKnows = null;
+      try { shopKnows = await storeHooks.knowsPayment(ref); }
+      catch (e) { report.errors.push({ stage: 'lookup-shop-payment', reference: ref, message: e.message }); continue; }
+      if (shopKnows === true) continue;
+      if (shopKnows === false) { report.paystackUnreflected.push({ reference: ref, amountKobo: txn.amount, paidAt: txn.paid_at || txn.paidAt || null, salogStatus: 'SHOP_NO_RECORD' }); continue; }
       let checkout = null;
       try { const snap = await db.doc(`pending_checkouts/${ref}`).get(); checkout = snap.exists ? snap.data() : null; }
       catch (e) { report.errors.push({ stage: 'lookup-checkout', reference: ref, message: e.message }); continue; }
@@ -8271,7 +8284,13 @@ app.get('/api/admin/money-owed', adminLimit, adminAuth, async (req, res) => {
     const bal = await paystack('GET', '/balance');
     if (bal.ok && Array.isArray(bal.json.data)) { const row = bal.json.data.find((b) => b.currency === 'NGN'); if (row && Number.isFinite(Number(row.balance))) paystackKobo = Number(row.balance); }
 
-    const owedKobo = walletsKobo + heldKobo + refundsKobo + payoutsKobo;
+    // The company's own shop (Salog Store) is paid into this same Paystack account. Its sales are the
+    // company's to keep, so they are no part of what is owed - but what the shop is in the middle of
+    // GIVING BACK (refunds, returned payments) is in the account now and is leaving it. It is counted
+    // here, or this page would call that money available for sellers' withdrawals.
+    let shopBack = { kobo: 0, count: 0 };
+    try { shopBack = await storeHooks.moneyBack(); } catch (e) { console.error('money-owed: shop refunds', e.message); incomplete.push('shop refunds'); }
+    const owedKobo = walletsKobo + heldKobo + refundsKobo + payoutsKobo + shopBack.kobo;
     const ngn = (k) => k / 100;
     res.json({ ok: true, at: nowMs(),
       // Of the LISTS above, not of Salog's finances: COMPLETE = every list was read to its end.
@@ -8287,6 +8306,8 @@ app.get('/api/admin/money-owed', adminLimit, adminAuth, async (req, res) => {
       refundsOnTheWayNgn: ngn(refundsKobo), refundsCount: refunding.length + checkouts.length + itemRefunds.length + ticksTracked.length,
       refunds: { ordersNgn: ngn(wholeKobo), orders: refunding.length, removedItemsNgn: ngn(itemKobo), removedItems: itemRefunds.length,
         paymentsNgn: ngn(paymentsKobo), payments: checkouts.length, blueTicksNgn: ngn(tickKobo), blueTicks: ticksTracked.length },
+      // Salog Store: on its way back to the shop's buyers (see shopBack above)
+      shopRefundsOnTheWayNgn: ngn(shopBack.kobo), shopRefundsCount: shopBack.count,
       blueTicksNotTracked: { count: ticksUntracked.length, ngn: ngn(sum(ticksUntracked, tickPaid)) },
       // GIG Logistics, on orders that are no longer held
       gig: { completedOrders: gigDone.length, collectedOnCompletedNgn: ngn(gigDone.reduce((s, o) => s + orderMoneySplit(o).gigKobo, 0)),
@@ -10514,6 +10535,8 @@ storeHooks.paid = store.onPaid;
 storeHooks.refund = store.onRefundEvent;
 storeHooks.accountBlock = store.accountBlock;
 storeHooks.accountErase = store.accountErase;
+storeHooks.knowsPayment = store.knowsPayment;
+storeHooks.moneyBack = store.moneyOnItsWayBack;
 store.register(app, {
   auth, adminAuth, adminAudit, adminLimit,
   readLimit: rateLimit({ windowMs: 60_000, limit: dynLimit(120), standardHeaders: true, legacyHeaders: false, keyGenerator: userKey }),

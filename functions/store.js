@@ -494,6 +494,34 @@ function createStore(deps) {
     return true;
   }
 
+  // ONE PAYSTACK ACCOUNT, TWO BUSINESSES. The marketplace's payments (held for sellers) and the
+  // shop's (the company's own) arrive in the same Paystack account. The marketplace's money pages in
+  // index.js look at that one account, so they have to be told which of what they see is the shop's.
+  //
+  // Is this payment one the shop has on record? null: not the shop's at all (not an "STO-" name).
+  // true: yes. false: it is named as the shop's, and the shop knows nothing of it - money that arrived
+  // and was not counted, which the reconciliation report must show.
+  async function knowsPayment(reference) {
+    const ref = String(reference || '');
+    if (!ref.startsWith('STO-') || !idOk(ref)) return null;
+    if (REPAY.test(ref)) return (await db.doc(`store_payments/${ref}`).get()).exists;
+    const snap = await db.doc(`store_orders/${ref}`).get();
+    return snap.exists && Number(snap.data().paidAt) > 0;
+  }
+  // Money of the shop's that is in the Paystack account now and is not staying: what is being
+  // refunded on orders, and what is being returned of payments towards credit. The marketplace's
+  // "is the account short?" sum has to count it, or it would call money available that is leaving.
+  async function moneyOnItsWayBack() {
+    const [orders, payments] = await Promise.all([
+      db.collection('store_orders').where('status', '==', 'REFUND_PENDING').limit(500).get(),
+      db.collection('store_payments').where('open', '==', true).limit(500).get(),
+    ]);
+    let kobo = 0;
+    orders.docs.forEach((d) => { const o = d.data(); kobo += Math.max(0, wholeKobo(o.paidKobo) || wholeKobo(o.totalKobo) || 0); });
+    payments.docs.forEach((d) => { const p = d.data(); kobo += Math.max(0, wholeKobo(p.returnKobo) || 0) + Math.max(0, wholeKobo(p.laterKobo) || 0); });
+    return { kobo, count: orders.docs.length + payments.docs.length };
+  }
+
   // DELETING AN ACCOUNT (POST /api/account/delete in index.js - the account is one and the same in
   // Salog and in Salog Store, so deleting it is one act). Two questions are asked of the shop.
   //
@@ -1132,7 +1160,7 @@ function createStore(deps) {
     });
   }
 
-  return { register, onPaid, onRefundEvent, sweep, accountBlock, accountErase, _: { cleanSettings, publicSettings, cleanProduct, priceBasket, requestRefund, settleRefund, imageKind, uploadImage, getStoreSettings, forgetProducts, unitPriceFor, returnPayment, buyerView } };
+  return { register, onPaid, onRefundEvent, sweep, accountBlock, accountErase, knowsPayment, moneyOnItsWayBack, _: { cleanSettings, publicSettings, cleanProduct, priceBasket, requestRefund, settleRefund, imageKind, uploadImage, getStoreSettings, forgetProducts, unitPriceFor, returnPayment, buyerView } };
 }
 
 module.exports = { createStore, STATUSES, NEXT, DEFAULT_SETTINGS, UNITS, CREDIT_STATES, REPAY };

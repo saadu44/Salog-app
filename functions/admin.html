@@ -1104,6 +1104,7 @@ function moneyOwedReport(m){
     ['items sellers could not supply ('+(r.removedItems||0)+')',N(r.removedItemsNgn),1],
     ['payments that never became an order ('+(r.payments||0)+')',N(r.paymentsNgn),1],
     ['blue-tick payments ('+(r.blueTicks||0)+')',N(r.blueTicksNgn),1],
+    ['Salog Store: on its way back to its buyers ('+(m.shopRefundsCount||0)+')',N(m.shopRefundsOnTheWayNgn||0),0],
     ['Not yours to keep right now, in all',N(m.owedNgn),0],
     ['Paystack\'s balance',m.paystackBalanceNgn===null?'could not be read':N(m.paystackBalanceNgn),0],
   ];
