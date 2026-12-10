@@ -69,6 +69,9 @@ const DEFAULT_SETTINGS = {
   company: { enabled: false, fees: [], otherStatesKobo: null, note: '' },   // fees: [{ state, feeKobo }]
   gigl: { enabled: false, sellerUid: '' },   // sellerUid: the Salog account whose GIGL pickup details the parcels leave from
   credit: { enabled: false },    // true: traders may ask to buy on credit (each one still has to be allowed)
+  // true: the Salog app shows a row of the shop's goods in its marketplace, each opening the Salog
+  // Store app (or its page on Google Play). Off until that app is there to be opened.
+  salog: { showShelf: false },
 };
 
 function createStore(deps) {
@@ -102,6 +105,7 @@ function createStore(deps) {
       company: { enabled: company.enabled === true, fees, otherStatesKobo: other !== null && other >= 0 && other <= MAX_PRICE_KOBO ? other : null, note: clip(company.note, 300) },
       gigl: { enabled: gigl.enabled === true, sellerUid: idOk(gigl.sellerUid) ? gigl.sellerUid : '' },
       credit: { enabled: obj(r.credit).enabled === true },
+      salog: { showShelf: obj(r.salog).showShelf === true },
     };
   }
   async function getStoreSettings(force) {
@@ -567,6 +571,19 @@ function createStore(deps) {
       } catch (e) { oops(res, 'product', e); }
     });
 
+    // For the SALOG app's marketplace: a few of the shop's goods to show in a row there - the newest
+    // twelve that can be bought right now. Nothing at all unless the company has switched the row on
+    // (and the shop is open): the row leads to the Salog Store app, which has to exist first.
+    app.get('/api/store/shelf', readLimit, auth, async (req, res) => {
+      try {
+        const settings = await getStoreSettings();
+        if (!settings.salog.showShelf || !settings.open) return res.json({ show: false, storeName: settings.storeName, products: [] });
+        const list = (await allProducts()).filter((p) => p.active !== false && (Number(p.stock) || 0) >= minQtyOf(p) && wholeKobo(p.priceKobo) > 0)
+          .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)).slice(0, 12);
+        res.json({ show: list.length > 0, storeName: settings.storeName, products: list.map(productView) });
+      } catch (e) { oops(res, 'shelf', e); }
+    });
+
     // What this basket costs, delivered that way. Changes nothing.
     app.post('/api/store/quote', readLimit, auth, async (req, res) => {
       try {
@@ -840,6 +857,34 @@ function createStore(deps) {
         if (r.error) return fail(res, r.status, r.error);
         res.json({ url: r.url });
       } catch (e) { oops(res, 'admin image', e); }
+    });
+
+    // What is waiting for the company right now, as numbers: the admin page opens on this, and shows
+    // them beside each list's name. Counting only - nothing is read but what is counted or summed.
+    app.get('/api/admin/store/summary', adminLimit, adminAuth, async (req, res) => {
+      try {
+        const orders = { where: (...a) => db.collection('store_orders').where(...a) };   // each question asked of the collection afresh
+        const counted = ['PAID', 'PROCESSING', 'SHIPPED', 'READY_FOR_PICKUP', 'REFUND_PENDING', 'AWAITING_PAYMENT'];
+        const howMany = async (q) => (await q.count().get()).data().count;
+        const [byState, owedDocs, asking, returning, goods] = await Promise.all([
+          Promise.all(counted.map((s) => howMany(orders.where('status', '==', s)))),
+          orders.where('creditState', '==', 'OWED').limit(500).get(),
+          howMany(db.collection('store_buyers').where('creditState', '==', 'REQUESTED')),
+          howMany(db.collection('store_payments').where('open', '==', true)),
+          allProducts(),
+        ]);
+        const states = {};
+        counted.forEach((s, i) => { states[s] = byState[i]; });
+        let owedKobo = 0, overdue = 0;
+        owedDocs.docs.forEach((d) => { const o = d.data(); owedKobo += remainingOf(o); if ((o.creditDueAt || 0) < nowMs()) overdue += 1; });
+        const onSale = goods.filter((p) => p.active !== false);
+        res.json({
+          orders: states, owed: { count: owedDocs.docs.length, kobo: owedKobo, overdue }, creditRequests: asking, returns: returning,
+          // "low": fewer left than three times the least that can be ordered - time to restock
+          products: { onSale: onSale.length, soldOut: onSale.filter((p) => (Number(p.stock) || 0) < minQtyOf(p)).length,
+            low: onSale.filter((p) => { const s = Number(p.stock) || 0; return s >= minQtyOf(p) && s < minQtyOf(p) * 3; }).length },
+        });
+      } catch (e) { oops(res, 'admin summary', e); }
     });
 
     // ?status=PAID (or ALL): the 100 newest

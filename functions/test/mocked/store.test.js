@@ -410,7 +410,7 @@ describe('The company\'s own shop', () => {
   it('STORE-13: every route for buyers needs a signed-in person, every admin route an admin; every change by an admin is logged', async () => {
     const { guards } = build();
     const names = Object.keys(guards);
-    assert.strictEqual(names.length, 29, names.join(' | '));
+    assert.strictEqual(names.length, 31, names.join(' | '));
     for (const n of names) {
       const admin = n.includes('/api/admin/');
       assert.ok(guards[n].includes(admin ? 'adminAuth' : 'auth'), n);
@@ -682,12 +682,57 @@ describe('The company\'s own shop', () => {
     assert.deepStrictEqual([b.order(id).status, b.order(id).creditState, owed(b)], ['DELIVERED', 'OWED', 10000000], 'delivered, and still owed');
   });
 
+  it('STORE-20: what is waiting for the company, as numbers - orders by state, what is owed and overdue, who is asking for credit, goods running out', async () => {
+    const now = 1765000000000, DAY = 86400000;
+    const o = (status, more) => Object.assign({ buyerId: 'amina', status, totalKobo: 1000000, createdAt: now - DAY }, more);
+    const b = build({
+      'store_orders/a': o('PAID'), 'store_orders/b': o('PAID'), 'store_orders/c': o('PROCESSING'), 'store_orders/d': o('SHIPPED'), 'store_orders/e': o('AWAITING_PAYMENT'), 'store_orders/f': o('CANCELLED'),
+      // owed: 10,000 with 4,000 paid and its day passed; 10,000 with nothing paid and time left; one settled (not owed)
+      'store_orders/g': o('DELIVERED', { pay: 'CREDIT', creditState: 'OWED', creditPaidKobo: 400000, creditDueAt: now - 1 }),
+      'store_orders/h': o('PAID', { pay: 'CREDIT', creditState: 'OWED', creditDueAt: now + DAY }),
+      'store_orders/i': o('DELIVERED', { pay: 'CREDIT', creditState: 'SETTLED', creditPaidKobo: 1000000 }),
+      'store_buyers/x': trader({ creditState: 'REQUESTED' }), 'store_buyers/y': trader({ creditState: 'REQUESTED' }), 'store_buyers/z': trader(),
+      'store_payments/STO-A-0123456789-Rabcdef12': { orderId: 'STO-A-0123456789', by: 'PAYSTACK', open: true, returnKobo: 5 }, 'store_payments/HAND-1': { by: 'ADMIN', open: false },
+      'store_products/plenty': product({ stock: 500, minQty: 2 }), 'store_products/low': product({ stock: 5, minQty: 2 }), 'store_products/out': product({ stock: 1, minQty: 2 }), 'store_products/off': product({ stock: 0, active: false }),
+    }, { now });
+    const s = (await b.call('GET /api/admin/store/summary', 'admin')).body;
+    assert.deepStrictEqual(s.orders, { PAID: 3, PROCESSING: 1, SHIPPED: 1, READY_FOR_PICKUP: 0, REFUND_PENDING: 0, AWAITING_PAYMENT: 1 });
+    assert.deepStrictEqual(s.owed, { count: 2, kobo: 1600000, overdue: 1 }, 'what is LEFT to pay, not what was ordered');
+    assert.deepStrictEqual([s.creditRequests, s.returns], [2, 1]);
+    assert.deepStrictEqual(s.products, { onSale: 3, soldOut: 1, low: 1 }, 'goods taken off sale are not counted as running out');
+    assert.deepStrictEqual(b.guards['GET /api/admin/store/summary'], ['adminLimit', 'adminAuth']);
+  });
+
+  it('STORE-21: the row of goods the Salog app shows - nothing until the company switches it on; then the newest twelve that can be bought now', async () => {
+    const docs = { 'store_products/off': product({ title: 'Withdrawn', active: false, createdAt: 9999 }), 'store_products/out': product({ title: 'Sold out', stock: 0, createdAt: 9998 }),
+      'store_products/short': product({ title: 'Fewer than its least', stock: 1, minQty: 2, createdAt: 9997 }) };
+    for (let i = 0; i < 15; i++) docs[`store_products/p${String(i).padStart(2, '0')}`] = product({ title: 'Rice ' + i, createdAt: 1000 + i, unit: 'carton', unitSize: 24, minQty: 2 });
+    const shelf = async (settings) => (await build(docs, { settings }).call('GET /api/store/shelf', 'amina')).body;
+    assert.deepStrictEqual(await shelf(SETTINGS), { show: false, storeName: 'Salog Store', products: [] }, 'off unless switched on');
+    const on = await shelf(Object.assign({}, SETTINGS, { salog: { showShelf: true } }));
+    assert.deepStrictEqual([on.show, on.products.length, on.products[0].id, on.products[11].id], [true, 12, 'p14', 'p03']);
+    assert.deepStrictEqual([on.products[0].unit, on.products[0].unitSize, on.products[0].minQty], ['carton', 24, 2]);
+    assert.deepStrictEqual(await shelf(Object.assign({}, SETTINGS, { salog: { showShelf: true }, open: false })), { show: false, storeName: 'Salog Store', products: [] }, 'not while the shop takes no orders');
+    assert.strictEqual((await build({ 'store_products/out': docs['store_products/out'] }, { settings: Object.assign({}, SETTINGS, { salog: { showShelf: true } }) }).call('GET /api/store/shelf', 'amina')).body.show, false, 'nothing to show: no row');
+    const b = build();
+    assert.deepStrictEqual(b.guards['GET /api/store/shelf'], ['readLimit', 'auth']);
+    assert.strictEqual(b.store._.cleanSettings({ salog: { showShelf: 'yes' } }).salog.showShelf, false, 'only a plain true switches it on');
+  });
+
   it('STORE-14: the admin page: its script is sound, it writes text and never HTML, and every address it calls is a route of the shop', () => {
     const fs = require('fs'), path = require('path'), vm = require('vm');
     const html = fs.readFileSync(path.join(__dirname, '..', '..', 'store-admin.html'), 'utf8');
     const script = html.slice(html.lastIndexOf('<script>') + 8, html.lastIndexOf('</script>'));
     assert.ok(script.length > 5000);
     assert.doesNotThrow(() => new vm.Script(script), 'the page script parses');
+    // 10 December 2026: no picture could be added to a product. The page opened the chosen photo
+    // through a "blob:" address, and the page's own rules (img-src, below) refuse blob: - so every
+    // photo "could not be read". It must not come back, from either side: the page opens no blob:
+    // address, and the rules it is served under are the ones it was checked against.
+    assert.ok(!html.includes('createObjectURL'), 'a chosen picture is not opened through a blob: address');
+    const served = fs.readFileSync(path.join(__dirname, '..', '..', 'index.js'), 'utf8');
+    assert.match(served, /let imgSrc = "'self' data:";/, 'pictures: this server, data:, and (added below it) the photo store - nothing else');
+    assert.ok(!/img-src[^;"]*blob:/.test(served));
     for (const banned of ['innerHTML', 'outerHTML', 'insertAdjacentHTML', 'document.write', 'eval(']) assert.ok(!html.includes(banned), banned + ' is not used');
     const { guards } = build();
     // every '/api/...' the page names, with what follows a product or order id put back as :id

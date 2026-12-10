@@ -430,6 +430,13 @@ private fun MarketplaceGridTab(
 
                 Spacer(modifier = Modifier.height(12.dp))
 
+                // ── Salog Store: the company's own wholesale shop (another app) ──
+                // A doorway only - see SalogStoreShelf.kt. It takes no room unless the company has
+                // switched it on, and it stays out of the way of a search and of the saved list.
+                if (searchQuery.isBlank() && !showSaved) {
+                    SalogStoreShelf(modifier = Modifier.padding(start = 6.dp, end = 6.dp, bottom = 12.dp))
+                }
+
                 // ── Category Pills ────────────────────────────────────
                 CategoryPills(
                     categories = categories,
