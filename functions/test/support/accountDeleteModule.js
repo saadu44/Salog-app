@@ -66,6 +66,8 @@ function buildAccountDeleteModule(db, overrides) {
     deleteVideoOfPost: async () => {},
     usernameOk: () => true,
     getAuth: () => ({ deleteUser: async () => {} }),
+    // the company's own shop (functions/store.js) has nothing against it and nothing to erase, unless a test says so
+    storeHooks: { accountBlock: async () => '', accountErase: async () => {} },
   };
   const globals = Object.assign({ db }, defaults, overrides || {});
   const mod = loadFreshModule(extractAccountDeleteSource(), globals, []);

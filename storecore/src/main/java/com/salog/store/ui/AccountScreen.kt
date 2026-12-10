@@ -12,7 +12,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import com.google.firebase.auth.EmailAuthProvider
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -56,6 +61,10 @@ fun AccountScreen(state: AppState, onSignOut: () -> Unit, onLanguage: (Boolean) 
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
     var good by remember { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    // how to reach the shop; if it cannot be fetched the buttons are simply not shown
+    LaunchedEffect(Unit) { try { state.shop() } catch (e: ApiError) { } }
 
     LaunchedEffect(attempt, state.resumes) {
         error = ""
@@ -131,9 +140,62 @@ fun AccountScreen(state: AppState, onSignOut: () -> Unit, onLanguage: (Boolean) 
                 Spacer(Modifier.width(8.dp))
                 FilterChip(selected = !T.hausa, onClick = { onLanguage(false) }, label = { Text("English") })
             }
+
             Spacer(Modifier.height(20.dp))
+            HorizontalDivider()
+            Spacer(Modifier.height(14.dp))
+            Text(T.t("Reach the shop", "Tuntuɓi shago"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            ContactShop(state.config, Modifier.padding(top = 8.dp))
+            TextButton(onClick = { openLink(context, Api.BASE_URL + "/privacy") }, modifier = Modifier.fillMaxWidth()) { Text(T.t("Privacy policy", "Manufar sirri")) }
+
+            Spacer(Modifier.height(12.dp))
             OutlinedButton(onClick = onSignOut, modifier = Modifier.fillMaxWidth()) { Text(T.t("Sign out", "Fita")) }
+            TextButton(onClick = { deleting = true }, modifier = Modifier.fillMaxWidth()) { Text(T.t("Delete my account", "Share asusuna"), color = MaterialTheme.colorScheme.error) }
             Spacer(Modifier.height(24.dp))
         }
     }
+
+    if (deleting) DeleteAccountDialog(onClose = { deleting = false })
+}
+
+/**
+ * Deleting the account, from inside the app. It is the person's one account - the same in Salog -
+ * and that is said before anything else. The password is asked for again (Firebase checks it; it
+ * is never sent to our server), because the server deletes only for a sign-in made moments ago.
+ * The server refuses while a debt, an order or a refund is outstanding, and its reason is shown.
+ */
+@Composable
+private fun DeleteAccountDialog(onClose: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var password by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var wrong by remember { mutableStateOf("") }
+    AlertDialog(onDismissRequest = { if (!busy) onClose() }, title = { Text(T.t("Delete your account?", "A share asusunka?")) },
+        text = {
+            Column {
+                Text(T.t("This deletes your account for good - in Salog Store and in Salog, which use the same account. Your shop details, posts and listings go with it. It cannot be undone.",
+                    "Wannan zai share asusunka har abada - a Salog Store da a Salog, waɗanda suke amfani da asusu ɗaya. Bayanan shagonka, posts da tallace-tallacenka za su tafi tare da shi. Ba za a iya dawo da shi ba."))
+                OutlinedTextField(password, { password = it; wrong = "" }, label = { Text(T.t("Your password, to confirm", "Kalmar sirrinka, don tabbatarwa")) }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
+                    visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
+                if (wrong.isNotEmpty()) Text(wrong, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 6.dp))
+            }
+        },
+        confirmButton = { TextButton(enabled = !busy, onClick = {
+            val auth = FirebaseAuth.getInstance()
+            val user = auth.currentUser
+            val email = user?.email
+            if (user == null || email.isNullOrEmpty()) { wrong = T.t("Sign in again first.", "Ka fara sake shiga."); return@TextButton }
+            if (password.isEmpty()) { wrong = T.t("Write your password.", "Rubuta kalmar sirrinka."); return@TextButton }
+            busy = true; wrong = ""
+            scope.launch {
+                val failed = user.reauthenticate(EmailAuthProvider.getCredential(email, password)).failure()
+                if (failed != null) wrong = T.t("That password is not right.", "Kalmar sirrin ba daidai ba ce.")
+                else {
+                    user.getIdToken(true).failure()   // the server looks at WHEN the sign-in was made: it must see this one
+                    try { Api.deleteAccount(); auth.signOut(); onClose() } catch (e: ApiError) { wrong = e.message }
+                }
+                busy = false
+            }
+        }) { Text(if (busy) T.t("One moment...", "Jira kaɗan...") else T.t("Delete for good", "Share har abada"), color = MaterialTheme.colorScheme.error) } },
+        dismissButton = { TextButton(enabled = !busy, onClick = onClose) { Text(T.t("Keep my account", "A bar asusuna")) } })
 }

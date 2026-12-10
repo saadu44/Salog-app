@@ -27,13 +27,15 @@ data class StateFee(val state: String, val feeKobo: Long)
 data class ShopConfig(
     val storeName: String, val open: Boolean, val closedNote: String, val categories: List<String>, val methods: List<String>, val credit: Boolean,
     val pickupAddress: String, val pickupNote: String, val companyFees: List<StateFee>, val companyOtherKobo: Long?, val companyNote: String,
+    /** How the shop is reached about an order: a number to call, and one for WhatsApp (digits only). Either may be empty. */
+    val contactPhone: String = "", val contactWhatsapp: String = "",
 )
 
 data class Profile(val shopName: String, val market: String, val state: String, val phone: String)
 data class Credit(val state: String, val limitKobo: Long, val termDays: Int, val owedKobo: Long, val availableKobo: Long, val note: String)
 data class Me(val profile: Profile, val credit: Credit, val creditOffered: Boolean, val overdue: Int)
 
-data class OrderItem(val title: String, val image: String, val qty: Int, val unitPriceKobo: Long, val lineKobo: Long, val unit: String)
+data class OrderItem(val title: String, val image: String, val qty: Int, val unitPriceKobo: Long, val lineKobo: Long, val unit: String, val productId: String = "")
 data class Step(val status: String, val text: String, val at: Long)
 data class Payment(val amountKobo: Long, val by: String, val at: Long)
 data class Order(

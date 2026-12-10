@@ -493,7 +493,9 @@ app.get('/health', (req, res) => res.json({ ok: true }));
 // ---------------------------------------------------------------
 // What the webhook hands to the company's own shop. Filled in at the bottom of this file, where the
 // shop is made (createStore); until then, and for anything that is not the shop's, both answer false.
-const storeHooks = { paid: async () => false, refund: async () => false };
+// accountBlock / accountErase: what the shop has to say when an account is being deleted (the
+// account is the same one in Salog and in Salog Store) - see POST /api/account/delete.
+const storeHooks = { paid: async () => false, refund: async () => false, accountBlock: async () => '', accountErase: async () => {} };
 
 // 1. PAYSTACK WEBHOOK (RAW body, registered BEFORE express.json, NOT rate limited)
 // ---------------------------------------------------------------
@@ -9994,6 +9996,11 @@ app.post('/api/account/delete', deleteAccountLimit, auth, async (req, res) => {
     // with nothing to replace them, and the Page itself would stay up with a dead ownerId forever).
     const ownedPages = await db.collection('pages').where('ownerId', '==', uid).limit(1).get();
     if (!ownedPages.empty) return fail(res, 409, 'You still own a Page. Give it to someone else (Page settings > Transfer ownership) or delete it first, then delete your account.');
+    // The company's own shop (Salog Store) is on this same account: a debt to the shop, an order of
+    // the shop's on its way, or money the shop is returning must be finished first. Until 10 December
+    // 2026 this route knew nothing of the shop, and an account that owed it money could simply be deleted.
+    const shopSays = await storeHooks.accountBlock(uid);
+    if (shopSays) return fail(res, 409, shopSays);
 
     // 2. Remove the person's own content (order/payment records are kept for the law and dispute handling).
     // Paginated the same way deleteWhere() below is, rather than one single .limit(2000) - a prolific
@@ -10007,6 +10014,8 @@ app.post('/api/account/delete', deleteAccountLimit, auth, async (req, res) => {
     }
     await deleteWhere(db.collection('products').where('sellerId', '==', uid));
     await deleteWhere(db.collection('device_tokens').where('uid', '==', uid));
+    // the person's record at the shop (shop name, market, phone), and their unpaid shop orders closed
+    try { await storeHooks.accountErase(uid); } catch (e) { console.warn('account delete: shop record', e.message); }
     await deleteWhere(db.collection('payout_destinations').where('uid', '==', uid));
     const uDoc = (await db.doc(`users/${uid}`).get()).data() || {};
     const uname = String(uDoc.username || '').toLowerCase();
@@ -10503,6 +10512,8 @@ const store = require('./store').createStore({
 });
 storeHooks.paid = store.onPaid;
 storeHooks.refund = store.onRefundEvent;
+storeHooks.accountBlock = store.accountBlock;
+storeHooks.accountErase = store.accountErase;
 store.register(app, {
   auth, adminAuth, adminAudit, adminLimit,
   readLimit: rateLimit({ windowMs: 60_000, limit: dynLimit(120), standardHeaders: true, legacyHeaders: false, keyGenerator: userKey }),

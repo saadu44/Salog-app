@@ -93,7 +93,7 @@ object Api {
     }
     private fun order(o: JSONObject) = Order(
         id = o.optString("id"), status = o.optString("status"), createdAt = o.long("createdAt"),
-        items = o.optJSONArray("items").objects().map { OrderItem(it.optString("title"), it.optString("image"), it.optInt("qty"), it.long("unitPriceKobo"), it.long("lineKobo"), it.optString("unit").ifEmpty { "piece" }) },
+        items = o.optJSONArray("items").objects().map { OrderItem(it.optString("title"), it.optString("image"), it.optInt("qty"), it.long("unitPriceKobo"), it.long("lineKobo"), it.optString("unit").ifEmpty { "piece" }, it.optString("productId")) },
         subtotalKobo = o.long("subtotalKobo"), deliveryKobo = o.long("deliveryKobo"), totalKobo = o.long("totalKobo"),
         deliveryMethod = o.optJSONObject("delivery")?.optString("method") ?: "", deliveryText = deliveryText(o.optJSONObject("delivery")), tracking = o.optString("tracking"),
         timeline = o.optJSONArray("timeline").objects().map { Step(it.optString("status"), it.optString("text"), it.long("at")) }, payBy = o.long("payBy"),
@@ -128,6 +128,7 @@ object Api {
             companyFees = company?.optJSONArray("fees").objects().map { StateFee(it.optString("state"), it.long("feeKobo")) },
             companyOtherKobo = if (company == null || company.isNull("otherStatesKobo")) null else company.long("otherStatesKobo"),
             companyNote = company?.optString("note") ?: "",
+            contactPhone = o.optJSONObject("contact")?.optString("phone") ?: "", contactWhatsapp = o.optJSONObject("contact")?.optString("whatsapp") ?: "",
         )
     }
 
@@ -166,6 +167,13 @@ object Api {
     suspend fun me(): Me = me(call("GET", "/api/store/me"))
     suspend fun saveProfile(p: Profile) { call("PUT", "/api/store/me", JSONObject().put("shopName", p.shopName).put("market", p.market).put("state", p.state).put("phone", p.phone)) }
     suspend fun askForCredit(message: String) { call("POST", "/api/store/credit/request", JSONObject().put("message", message)) }
+
+    /**
+     * Deletes the account - the one account the person has in Salog and in Salog Store alike. The
+     * server does it only for a sign-in made in the last few minutes (the screen asks for the
+     * password again first), and refuses while money or an order is still outstanding.
+     */
+    suspend fun deleteAccount() { call("POST", "/api/account/delete") }
 
     suspend fun stations(): List<Station> = call("GET", "/api/gigl/stations").optJSONArray("stations").objects()
         .map { Station(it.opt("id")?.toString() ?: "", it.optString("name"), it.optString("stateName")) }.filter { it.id.isNotEmpty() && it.name.isNotEmpty() }

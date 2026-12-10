@@ -42,7 +42,7 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
 
 /** Waits for a Firebase task; answers the reason it failed, or null if it did not. */
-private suspend fun <R> Task<R>.failure(): Exception? = suspendCancellableCoroutine { cont ->
+internal suspend fun <R> Task<R>.failure(): Exception? = suspendCancellableCoroutine { cont ->
     addOnCompleteListener { task -> cont.resume(if (task.isSuccessful) null else (task.exception ?: Exception("failed"))) }
 }
 

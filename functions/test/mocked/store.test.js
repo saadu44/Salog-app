@@ -717,6 +717,11 @@ describe('The company\'s own shop', () => {
     const b = build();
     assert.deepStrictEqual(b.guards['GET /api/store/shelf'], ['readLimit', 'auth']);
     assert.strictEqual(b.store._.cleanSettings({ salog: { showShelf: 'yes' } }).salog.showShelf, false, 'only a plain true switches it on');
+    // how the shop is reached: only what a phone number is made of is kept (these become tel: and wa.me links), and the app is told
+    assert.deepStrictEqual(b.store._.cleanSettings({ contact: { phone: '+234 803-123 4567<script>', whatsapp: '+234 (803) 123 4567?text=x' } }).contact, { phone: '+2348031234567', whatsapp: '2348031234567' });
+    assert.deepStrictEqual(b.store._.cleanSettings({}).contact, { phone: '', whatsapp: '' });
+    const told = build({}, { settings: Object.assign({}, SETTINGS, { contact: { phone: '08031234567', whatsapp: '2348031234567' } }) });
+    assert.deepStrictEqual((await told.call('GET /api/store/config', 'amina')).body.contact, { phone: '08031234567', whatsapp: '2348031234567' });
   });
 
   it('STORE-14: the admin page: its script is sound, it writes text and never HTML, and every address it calls is a route of the shop', () => {

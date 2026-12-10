@@ -38,6 +38,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.ui.platform.LocalContext
+import com.salog.store.ShopConfig
 import com.salog.store.T
 
 // The shop's colours: the green of a market awning, and the yellow of a carton. Prices are the
@@ -123,6 +128,25 @@ fun Tag(text: String, warn: Boolean = false) {
     val bg = if (warn) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.secondaryContainer
     val fg = if (warn) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSecondaryContainer
     Text(text, color = fg, style = MaterialTheme.typography.labelMedium, modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(bg).padding(horizontal = 8.dp, vertical = 3.dp))
+}
+
+/** Hands an address to whatever on the phone opens it (the dialler, WhatsApp, the browser). Answers whether something did. */
+fun openLink(context: Context, link: String): Boolean = try {
+    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); true
+} catch (e: Exception) { false }
+
+/**
+ * How to reach the shop: call, or WhatsApp. Shown wherever the app says "contact us", so that the
+ * words are never a dead end. Shows nothing if the shop has given no number.
+ */
+@Composable
+fun ContactShop(config: ShopConfig?, modifier: Modifier = Modifier) {
+    if (config == null || (config.contactPhone.isEmpty() && config.contactWhatsapp.isEmpty())) return
+    val context = LocalContext.current
+    Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (config.contactPhone.isNotEmpty()) OutlinedButton(onClick = { openLink(context, "tel:" + config.contactPhone) }, modifier = Modifier.weight(1f)) { Text(T.t("Call the shop", "Kira shago")) }
+        if (config.contactWhatsapp.isNotEmpty()) OutlinedButton(onClick = { openLink(context, "https://wa.me/" + config.contactWhatsapp) }, modifier = Modifier.weight(1f)) { Text("WhatsApp") }
+    }
 }
 
 /** A line of a bill: what, and how much. */

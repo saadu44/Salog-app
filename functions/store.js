@@ -73,6 +73,8 @@ const DEFAULT_SETTINGS = {
   // inside Salog (the same screens as the Salog Store app, without credit). Off until the company
   // is ready to take orders from there.
   salog: { showShelf: false },
+  // how a buyer reaches the shop about an order: a number to call, and one for WhatsApp (digits, with the country code)
+  contact: { phone: '', whatsapp: '' },
 };
 
 function createStore(deps) {
@@ -107,6 +109,8 @@ function createStore(deps) {
       gigl: { enabled: gigl.enabled === true, sellerUid: idOk(gigl.sellerUid) ? gigl.sellerUid : '' },
       credit: { enabled: obj(r.credit).enabled === true },
       salog: { showShelf: obj(r.salog).showShelf === true },
+      // only what a phone number is made of is kept: these become "tel:" and "wa.me/" links in the app
+      contact: { phone: clip(obj(r.contact).phone, 20).replace(/[^0-9+]/g, ''), whatsapp: clip(obj(r.contact).whatsapp, 20).replace(/[^0-9]/g, '') },
     };
   }
   async function getStoreSettings(force) {
@@ -123,7 +127,7 @@ function createStore(deps) {
     if (s.company.enabled && (s.company.fees.length || s.company.otherStatesKobo !== null)) methods.push('COMPANY');
     if (s.pickup.enabled && s.pickup.address) methods.push('PICKUP');
     return {
-      storeName: s.storeName, open: s.open, closedNote: s.closedNote, categories: s.categories, methods, credit: s.credit.enabled, units: UNITS,
+      storeName: s.storeName, open: s.open, closedNote: s.closedNote, categories: s.categories, methods, credit: s.credit.enabled, units: UNITS, contact: s.contact,
       pickup: methods.includes('PICKUP') ? { address: s.pickup.address, note: s.pickup.note } : null,
       company: methods.includes('COMPANY') ? { fees: s.company.fees, otherStatesKobo: s.company.otherStatesKobo, note: s.company.note } : null,
     };
@@ -488,6 +492,38 @@ function createStore(deps) {
     // the event is only the cue to ask about the refund this order is tracking; what Paystack says about THAT is written
     if (r && r.reference && snap.data().status === 'REFUND_PENDING') await settleRefund(orderId, r.reference, refundRowState(await verifyRefundByReference(r.reference)));
     return true;
+  }
+
+  // DELETING AN ACCOUNT (POST /api/account/delete in index.js - the account is one and the same in
+  // Salog and in Salog Store, so deleting it is one act). Two questions are asked of the shop.
+  //
+  // May it go? Not while the person owes the shop money, has an order on its way to them, or has
+  // money on its way back to them: each of those needs the account to finish. Answers '' for yes,
+  // or the sentence to show.
+  async function accountBlock(uid) {
+    const docs = await listInOrder('store_orders', 'buyerId', uid, 'createdAt', 'desc', 300, 400);
+    const orders = docs.map((d) => d.data());
+    if (orders.some((o) => o.creditState === 'OWED')) return 'You still owe money on a Salog Store order. Pay it first, then delete your account.';
+    if (orders.some((o) => ['PAID', 'PROCESSING', 'SHIPPED', 'READY_FOR_PICKUP'].includes(o.status))) return 'You still have a Salog Store order on its way. Wait until it is delivered or cancelled, then delete your account.';
+    if (orders.some((o) => o.status === 'REFUND_PENDING')) return 'A Salog Store refund is still on its way to you. Try again once it has arrived.';
+    const paying = await db.collection('store_payments').where('buyerId', '==', uid).limit(200).get();
+    if (paying.docs.some((d) => d.data().open === true)) return 'A Salog Store payment is still being returned to you. Try again once it has arrived.';
+    return '';
+  }
+  // What goes with it: the trader's own record (shop name, market, phone, credit) is deleted, and
+  // orders never paid for are closed so that nothing can be paid into them afterwards. Finished
+  // orders are kept, as the marketplace's are: they are the company's sales records.
+  async function accountErase(uid) {
+    const waiting = await listInOrder('store_orders', 'buyerId', uid, 'createdAt', 'desc', 300, 400);
+    for (const d of waiting) {
+      if (d.data().status !== 'AWAITING_PAYMENT') continue;
+      const ref = db.doc(`store_orders/${d.id}`);
+      await db.runTransaction(async (tx) => {
+        const s = await tx.get(ref);
+        if (s.exists && s.data().status === 'AWAITING_PAYMENT') tx.update(ref, { status: 'CANCELLED', updatedAt: nowMs(), timeline: step(s.data(), 'CANCELLED', 'Account deleted') });
+      });
+    }
+    await buyerRef(uid).delete();
   }
 
   // Every ten minutes (index.js): orders nobody paid for are closed, and refunds still open are followed up.
@@ -1096,7 +1132,7 @@ function createStore(deps) {
     });
   }
 
-  return { register, onPaid, onRefundEvent, sweep, _: { cleanSettings, publicSettings, cleanProduct, priceBasket, requestRefund, settleRefund, imageKind, uploadImage, getStoreSettings, forgetProducts, unitPriceFor, returnPayment, buyerView } };
+  return { register, onPaid, onRefundEvent, sweep, accountBlock, accountErase, _: { cleanSettings, publicSettings, cleanProduct, priceBasket, requestRefund, settleRefund, imageKind, uploadImage, getStoreSettings, forgetProducts, unitPriceFor, returnPayment, buyerView } };
 }
 
 module.exports = { createStore, STATUSES, NEXT, DEFAULT_SETTINGS, UNITS, CREDIT_STATES, REPAY };

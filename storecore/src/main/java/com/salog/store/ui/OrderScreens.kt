@@ -1,5 +1,6 @@
 package com.salog.store.ui
 
+import android.content.Intent
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -50,6 +51,19 @@ import com.salog.store.openPayment
 import com.salog.store.statusWord
 import com.salog.store.unitWord
 import kotlinx.coroutines.launch
+
+/** An order as words, to send to someone (a partner, the shop's book-keeper, oneself on WhatsApp). */
+private fun receiptText(o: Order): String = buildString {
+    append("Salog Store\n").append(T.t("Order ", "Oda ")).append(o.id).append("\n").append(dayTimeText(o.createdAt)).append("\n\n")
+    o.items.forEach { append(it.qty).append(' ').append(unitWord(it.unit, it.qty)).append(" x ").append(it.title).append(" = ").append(Pricing.naira(it.lineKobo)).append("\n") }
+    append(T.t("Delivery: ", "Kawowa: ")).append(Pricing.naira(o.deliveryKobo)).append("\n")
+    append(T.t("Total: ", "Jimilla: ")).append(Pricing.naira(o.totalKobo)).append("\n")
+    if (o.onCredit) {
+        append(T.t("Paid: ", "An biya: ")).append(Pricing.naira(o.creditPaidKobo)).append("\n")
+        if (o.creditRemainingKobo > 0) append(T.t("Left to pay: ", "Saura: ")).append(Pricing.naira(o.creditRemainingKobo)).append(T.t(", by ", ", kafin ")).append(dayText(o.creditDueAt)).append("\n")
+    }
+    append(statusWord(o.status, o.onCredit))
+}
 
 /** An order on credit that still has something to pay, and whether its day to pay has passed. */
 private fun owes(o: Order) = o.onCredit && o.creditState == "OWED" && o.creditRemainingKobo > 0
@@ -120,6 +134,8 @@ fun OrderScreen(state: AppState, id: String) {
             busy = false
         }
     }
+    // how to reach the shop, for the buttons under the bill; if it cannot be fetched they are simply not shown
+    LaunchedEffect(Unit) { try { state.shop() } catch (e: ApiError) { } }
     fun startPayment(amountKobo: Long?) = act {
         val started = Api.repay(id, amountKobo)
         lastReference = started.reference
@@ -170,6 +186,28 @@ fun OrderScreen(state: AppState, id: String) {
             Spacer(Modifier.height(10.dp))
             Text(o.deliveryText)
             if (o.tracking.isNotEmpty()) Text(T.t("Tracking number: ", "Lambar bin sawu: ") + o.tracking, fontWeight = FontWeight.Bold)
+
+            Spacer(Modifier.height(14.dp))
+            // a trader buys the same things again and again: one press puts this order back in the basket
+            // (as many of each as the shop still has; what it no longer sells is left out and said so)
+            OutlinedButton(enabled = !busy, modifier = Modifier.fillMaxWidth(), onClick = {
+                act {
+                    var missing = 0
+                    for (i in o.items) {
+                        if (i.productId.isEmpty()) { missing++; continue }
+                        try { val p = Api.product(i.productId); if (p.stock >= p.minQty) state.basket.put(p, i.qty) else missing++ } catch (e: ApiError) { missing++ }
+                    }
+                    if (missing == o.items.size) message = T.t("None of these goods can be bought right now.", "Babu ɗaya daga cikin waɗannan kayan da ake iya saya yanzu.")
+                    else state.tab(Screen.Basket)
+                }
+            }) { Text(T.t("Order these again", "Sake wannan oda")) }
+            OutlinedButton(modifier = Modifier.fillMaxWidth().padding(top = 8.dp), onClick = {
+                val text = receiptText(o)
+                try { context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (e: Exception) { }
+            }) { Text(T.t("Share receipt", "Tura rasit")) }
+            Spacer(Modifier.height(10.dp))
+            Text(T.t("A question about this order?", "Kana da tambaya game da wannan oda?"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            ContactShop(state.config, Modifier.padding(top = 6.dp))
 
             Spacer(Modifier.height(14.dp))
             Text(T.t("What has happened", "Abin da ya faru"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)

@@ -96,6 +96,10 @@ class AppState(context: Context, val options: StoreOptions = StoreOptions()) {
      * the one tapped in Salog's marketplace. It waits here because the person may have to sign in first.
      */
     var linkedProduct by mutableStateOf<String?>(null)
+
+    /** What the shop says about itself (its name, how it delivers, how to reach it), once any screen has asked for it. */
+    var config by mutableStateOf<ShopConfig?>(null)
+    suspend fun shop(): ShopConfig = config ?: Api.config().also { config = it }
 }
 
 /** Opens Paystack's payment page in the phone's browser; the app asks the server about the payment when the person comes back. */

@@ -82,7 +82,7 @@ fun HomeScreen(state: AppState) {
     LaunchedEffect(query, category, attempt) {
         loading = true; error = ""
         try {
-            if (config == null) config = Api.config()
+            if (config == null) config = state.shop()
             val (list, hasMore) = Api.products(category, query, 0)
             products = list; more = hasMore; page = 0
         } catch (e: ApiError) { error = e.message }
