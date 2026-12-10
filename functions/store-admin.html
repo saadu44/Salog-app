@@ -444,10 +444,25 @@ function goodCard(p){
       el('div',null,!p.active?el('span',{class:'pill'},t('Not on sale','Ba a sayarwa')):isOut(p)?el('span',{class:'pill bad'},t('Sold out','Ya ƙare')):el('span',{class:'pill '+(isLow(p)?'wait':'ok')},p.stock+' '+unitWord(p.unit,p.stock)))));
 }
 // A phone's photo is far bigger than a shop needs: it is made at most 1600 pixels wide and saved as JPEG here, before it is sent.
-function shrink(file){return new Promise((resolve,reject)=>{const img=new Image(); const url=URL.createObjectURL(file); const bad=()=>reject(new Error(t('Could not read that picture.','Ba a iya karanta wannan hoton ba.')));
-  img.onload=()=>{const s=Math.min(1,1600/Math.max(img.width,img.height)); const c=document.createElement('canvas'); c.width=Math.round(img.width*s); c.height=Math.round(img.height*s);
-    c.getContext('2d').drawImage(img,0,0,c.width,c.height); URL.revokeObjectURL(url); c.toBlob(b=>b?resolve(b):bad(),'image/jpeg',0.86);};
-  img.onerror=()=>{URL.revokeObjectURL(url);bad();}; img.src=url;});}
+//
+// The picture is opened WITHOUT a "blob:" address. This page's rules (the Content-Security-Policy
+// index.js sends with it) allow pictures only from this server, from the photo store, and as
+// "data:" - so an <img> pointed at a blob: address of the chosen file is refused by the browser, and
+// until 10 December 2026 that is exactly what this did: every picture chosen was "could not be read".
+// createImageBitmap reads the file itself and is not a picture load at all; where a browser lacks
+// it, the file is read into a data: address, which the rules do allow.
+async function shrink(file){
+  const bad=()=>new Error(t('Could not read that picture. Choose a JPEG or PNG photo.','Ba a iya karanta wannan hoton ba. Zaɓi hoton JPEG ko PNG.'));
+  let pic=null;
+  if(window.createImageBitmap){ try{ pic=await createImageBitmap(file); }catch(e){ pic=null; } }
+  if(!pic){ pic=await new Promise((resolve,reject)=>{ const reader=new FileReader();
+    reader.onerror=()=>reject(bad());
+    reader.onload=()=>{ const img=new Image(); img.onload=()=>resolve(img); img.onerror=()=>reject(bad()); img.src=reader.result; };
+    reader.readAsDataURL(file); }); }
+  const s=Math.min(1,1600/Math.max(pic.width,pic.height,1)); const c=document.createElement('canvas'); c.width=Math.max(1,Math.round(pic.width*s)); c.height=Math.max(1,Math.round(pic.height*s));
+  c.getContext('2d').drawImage(pic,0,0,c.width,c.height); if(pic.close)pic.close();
+  return new Promise((resolve,reject)=>c.toBlob(b=>b?resolve(b):reject(bad()),'image/jpeg',0.86));
+}
 async function upload(file){ const blob=await shrink(file); const tok=await auth.currentUser.getIdToken();
   const r=await fetch('/api/admin/store/image',{method:'POST',headers:{'Authorization':'Bearer '+tok,'Content-Type':'image/jpeg'},body:blob});
   const j=await r.json().catch(()=>({})); if(!r.ok) throw new Error(j.error||('HTTP '+r.status)); return j.url; }
