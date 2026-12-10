@@ -65,6 +65,18 @@ object StoreLinks {
         if (scheme != "salogstore" || host != "product" || lastSegment == null) return null
         return if (ID.matches(lastSegment)) lastSegment else null
     }
+
+    private val HTTPS_PAGE = Regex("^https://([a-z0-9.-]+)(/.*)?$")
+
+    /**
+     * Whether [url] is a page of Paystack's (https, on paystack.com or a name under it) - the only
+     * kind of address the app opens for paying. "paystack.com.evil.example", "evil.example/paystack.com"
+     * and "paystack.com@evil.example" are not.
+     */
+    fun isPaymentPage(url: String): Boolean {
+        val host = HTTPS_PAGE.find(url)?.groupValues?.get(1) ?: return false
+        return host == "paystack.com" || host.endsWith(".paystack.com")
+    }
 }
 
 // ---------------------------------------------------------------- prices (the server decides; this is only to show)

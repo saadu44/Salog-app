@@ -104,6 +104,9 @@ class AppState(context: Context, val options: StoreOptions = StoreOptions()) {
 
 /** Opens Paystack's payment page in the phone's browser; the app asks the server about the payment when the person comes back. */
 fun openPayment(context: Context, url: String) {
+    // only Paystack's own pages: the address comes from our server, and if anything ever put another
+    // one there, the app must not walk the person to a page that asks for their card
+    if (!StoreLinks.isPaymentPage(url)) return
     try { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (e: Exception) { /* no browser: the order screen still offers "Pay" again */ }
 }
 

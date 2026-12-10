@@ -77,4 +77,17 @@ class PricingTest {
         assertNull(StoreLinks.productId("salogstore", "product", "x".repeat(81)))
         assertNull(StoreLinks.productId(null, null, null))
     }
+
+    @Test fun `only a page of Paystack's is opened for paying`() {
+        assertEquals(true, StoreLinks.isPaymentPage("https://checkout.paystack.com/abc123xyz"))
+        assertEquals(true, StoreLinks.isPaymentPage("https://paystack.com/pay/x"))
+        for (other in listOf(
+            "http://checkout.paystack.com/abc",                 // not encrypted
+            "https://paystack.com.evil.example/abc",            // Paystack's name at the front of someone else's
+            "https://evil.example/checkout.paystack.com",       // ...or in the path
+            "https://checkout.paystack.com@evil.example/abc",   // ...or as a "user name"
+            "https://notpaystack.com/abc", "https://evil.example/?next=https://checkout.paystack.com/abc",
+            "intent://checkout.paystack.com/#Intent;end", "javascript:alert(1)", "", "checkout.paystack.com/abc",
+        )) assertEquals(other, false, StoreLinks.isPaymentPage(other))
+    }
 }

@@ -49,7 +49,8 @@ internal suspend fun <R> Task<R>.failure(): Exception? = suspendCancellableCorou
 private fun why(e: Exception): String = when (e) {
     is FirebaseAuthWeakPasswordException -> T.t("Choose a password of at least 6 characters.", "Zaɓi kalmar sirri mai haruffa 6 ko fiye.")
     is FirebaseAuthInvalidCredentialsException -> T.t("The e-mail address or password is not right.", "Imel ko kalmar sirri ba daidai ba ne.")
-    is FirebaseAuthInvalidUserException -> T.t("There is no account with that e-mail address.", "Babu asusu mai wannan imel.")
+    // the same words as for a wrong password: this screen does not tell a stranger which addresses have an account
+    is FirebaseAuthInvalidUserException -> T.t("The e-mail address or password is not right.", "Imel ko kalmar sirri ba daidai ba ne.")
     is FirebaseAuthUserCollisionException -> T.t("There is already an account with that e-mail address. Sign in instead.", "Akwai asusu mai wannan imel tuni. Ka shiga kawai.")
     else -> T.t("That did not work. Check your internet and try again.", "Bai yi aiki ba. Duba intanet ɗinka ka sake gwadawa.")
 }
