@@ -237,7 +237,21 @@ describe('The company\'s own shop', () => {
     const id = await checkout(b);
     await b.store.onPaid(paid(id, 1));
     const nameOnRecordWhenAsked = b.calls.refunds[0].onRecord;
-    assert.match(nameOnRecordWhenAsked, new RegExp(`^storerefund_${id}_[0-9a-f]{12}$`));
+    assert.match(nameOnRecordWhenAsked, new RegExp(`^storerefund_${id}_[0-9a-f]{16}$`));
+    // The name's shape is what the SHARED lookup in index.js recognises a refund by (10 December 2026:
+    // with 12 hex digits it did not, and a refund Paystack had paid out would have stayed "on its way"
+    // for ever). So the real function is asked, with records as Paystack sends them:
+    const { readIndexSource, extractBetween, INDEX_JS_PATH } = require('../support/extractSource');
+    const refundRowIsFor = new Function(extractBetween(readIndexSource(), 'function refundRowIsFor(row, reference) {', '\n\n// Every caller below learns a partial-item-refund', INDEX_JS_PATH) + '\nreturn refundRowIsFor;')();
+    assert.strictEqual(refundRowIsFor({ reference: id, transaction_reference: id }, nameOnRecordWhenAsked), null, 'a record that names only the PAYMENT is not taken for some other refund');
+    assert.strictEqual(refundRowIsFor({ refund_reference: nameOnRecordWhenAsked.toUpperCase() }, nameOnRecordWhenAsked), true);
+    assert.strictEqual(refundRowIsFor({ refund_reference: `storerefund_${id}_0000000000000000` }, nameOnRecordWhenAsked), false, 'another attempt\'s refund is not this one');
+    // ...and the same for what is given back of a payment towards credit, whose own name has a tail
+    const credit = build({ 'store_payments/STO-X-0123456789-Rabcdef12': { orderId: 'STO-X-0123456789', by: 'PAYSTACK', amountKobo: 500, appliedKobo: 0, returnKobo: 500, laterKobo: 0, open: true, state: '', refundRef: '', attempts: 0, askedAt: 0 } });
+    await credit.store._.returnPayment('STO-X-0123456789-Rabcdef12');
+    const creditName = credit.calls.refunds[0].reference;
+    assert.match(creditName, /^storerefund_STO-X-0123456789-Rabcdef12_[0-9a-f]{16}$/);
+    assert.strictEqual(refundRowIsFor({ reference: 'STO-X-0123456789-Rabcdef12' }, creditName), null);
     assert.strictEqual(b.calls.refunds[0].reference, nameOnRecordWhenAsked, 'Paystack was asked under the name already written down');
     assert.strictEqual(b.order(id).refund.reference, nameOnRecordWhenAsked);
     assert.deepStrictEqual([b.order(id).status, b.order(id).refund.state, b.order(id).refund.attempts], ['REFUND_PENDING', '', 1], 'no answer: nothing is known, nothing is claimed');

@@ -17,6 +17,28 @@ which lives in `functions/store.js`; the app is a separate Gradle project in thi
 The two never share an order. A Paystack event whose reference begins `STO-`, or a refund named
 `storerefund_...`, goes to the shop (`storeHooks` in `index.js`) and not to the marketplace.
 
+## The shop's own Paystack account (optional)
+
+The marketplace's Paystack account holds money that belongs to sellers until an order is delivered.
+What the shop sells is the company's own. In one account the two are one balance, so a refund of the
+shop's could be paid out of what is being held for a seller.
+
+Set the Render environment variable `STORE_PAYSTACK_SECRET_KEY` to the secret key of a second
+Paystack business and the shop uses that account for everything: starting a payment, checking one,
+refunding. In that account's dashboard the webhook address is
+`https://api.salogapp.com/api/paystack/store-webhook`; notices there are checked against that
+account's key. The key is read from the server's environment only - no admin page, Firestore
+record or file in git holds it. The apps hold no Paystack key at all, so nothing changes in them.
+
+- Not set, malformed, or the same key as the marketplace's: the shop stays on the marketplace's
+  account and the second address answers 404. The server's log says at start which account is in use
+  (never the key).
+- With its own account, the marketplace's "money owed" page no longer counts the shop's refunds
+  (they leave a different balance), and a payment named `STO-...` that turns up in the marketplace's
+  account is left alone and shown by the reconciliation report.
+- Switch accounts while no shop order is open. A payment is refunded by the account that received
+  it: an order paid into the old account cannot be refunded from the new one.
+
 ## Data (all three closed to every client by `firestore.rules`; only the server reads or writes)
 
 - `store_settings/main`: name, open or not, categories, hours allowed to pay, and the three ways to

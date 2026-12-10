@@ -293,8 +293,39 @@ function createStore(deps) {
     return { lines, subtotalKobo, deliveryKobo, totalKobo: subtotalKobo + deliveryKobo, delivery, problems: [...new Set(problems)] };
   }
 
+  // The name a refund is asked for under: "storerefund_<the payment's own name>_<16 hex>". The SHAPE
+  // is not free. The lookup that later asks Paystack "what became of this refund?" (lookUpRefund and
+  // refundRowIsFor in index.js, shared with the marketplace) recognises a refund's name by exactly
+  // this shape - <kind>_<payment>_<16 hex> - and uses it to tell a record that names the REFUND from
+  // one that only names the PAYMENT. Until 10 December 2026 the shop made names with 12 hex digits:
+  // such a record would have been taken for some other refund's, the lookup would have answered
+  // "unclear" every time, and a refund Paystack had long paid out would have stayed "on its way" here
+  // for ever.
+  const refundName = (paymentReference) => `storerefund_${paymentReference}_${crypto.randomBytes(8).toString('hex')}`;
+
+  // THE SHOP'S OWN PAYSTACK ACCOUNT. When the company gives the shop an account of its own (index.js:
+  // STORE_PAYSTACK_SECRET_KEY), that account's notices come to their own address, and this is what
+  // receives them: `rawBody` exactly as it arrived, Paystack's signature of it, and that account's
+  // secret key. Answers the HTTP status to give. A notice is believed only if the signature is the
+  // one that key makes of that body - with no key there is nothing to check against, and nothing is
+  // believed. Only what concerns the shop is acted on; anything else is acknowledged and left.
+  async function webhook(rawBody, signature, secretKey) {
+    if (!secretKey) return 503;
+    if (!Buffer.isBuffer(rawBody)) return 400;
+    const expected = crypto.createHmac('sha512', secretKey).update(rawBody).digest('hex');
+    const a = Buffer.from(String(signature || ''), 'utf8'), b = Buffer.from(expected, 'utf8');
+    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return 401;
+    let event;
+    try { event = JSON.parse(rawBody.toString('utf8')); } catch (e) { return 400; }
+    try {
+      if (event && event.event === 'charge.success') await onPaid(event.data);
+      else if (event && (event.event === 'refund.processed' || event.event === 'refund.failed')) await onRefundEvent(event.data);
+      return 200;
+    } catch (e) { log.error('store: webhook', event && event.event, e.message); return 500; }   // Paystack sends it again; every handler is safe to repeat
+  }
+
   // ---------------------------------------------------------------- orders
-  const newOrderId = () => `STO-${nowMs().toString(36).toUpperCase()}-${crypto.randomBytes(5).toString('hex').toUpperCase()}`;
+  const newOrderId =() => `STO-${nowMs().toString(36).toUpperCase()}-${crypto.randomBytes(5).toString('hex').toUpperCase()}`;
   const orderView = (id, o) => ({
     id, status: o.status, createdAt: o.createdAt || 0, updatedAt: o.updatedAt || 0, paidAt: o.paidAt || 0,
     items: Array.isArray(o.items) ? o.items : [], subtotalKobo: o.subtotalKobo || 0, deliveryKobo: o.deliveryKobo || 0, totalKobo: o.totalKobo || 0,
@@ -383,7 +414,7 @@ function createStore(deps) {
       if (r.refundRef && r.state !== 'failed') return { reference: r.refundRef, known: true };
       if (!(r.returnKobo > 0)) { tx.update(pRef, { open: false }); return null; }
       if ((r.attempts || 0) >= MAX_REFUND_ATTEMPTS) return null;   // left for a person: the admin page lists it
-      const reference = `storerefund_${payRef}_${crypto.randomBytes(6).toString('hex')}`;
+      const reference = refundName(payRef);
       tx.update(pRef, { refundRef: reference, state: '', attempts: (r.attempts || 0) + 1, askedAt: nowMs() });
       return { reference, known: false, amountKobo: r.returnKobo };
     });
@@ -457,7 +488,7 @@ function createStore(deps) {
       if (o.status !== 'REFUND_PENDING') return null;
       if (r.reference && r.state !== 'failed') return { reference: r.reference, known: true };
       if ((r.attempts || 0) >= MAX_REFUND_ATTEMPTS) return null;   // left for a person: the admin sees it as REFUND_PENDING
-      const reference = `storerefund_${id}_${crypto.randomBytes(6).toString('hex')}`;
+      const reference = refundName(id);
       tx.update(oRef, { refund: Object.assign({}, r, { reference, state: '', attempts: (r.attempts || 0) + 1, askedAt: nowMs() }), updatedAt: nowMs() });
       return { reference, known: false, amountKobo: o.paidKobo || 0 };
     });
@@ -1160,7 +1191,7 @@ function createStore(deps) {
     });
   }
 
-  return { register, onPaid, onRefundEvent, sweep, accountBlock, accountErase, knowsPayment, moneyOnItsWayBack, _: { cleanSettings, publicSettings, cleanProduct, priceBasket, requestRefund, settleRefund, imageKind, uploadImage, getStoreSettings, forgetProducts, unitPriceFor, returnPayment, buyerView } };
+  return { register, onPaid, onRefundEvent, webhook, sweep, accountBlock, accountErase, knowsPayment, moneyOnItsWayBack, _: { cleanSettings, publicSettings, cleanProduct, priceBasket, requestRefund, settleRefund, imageKind, uploadImage, getStoreSettings, forgetProducts, unitPriceFor, returnPayment, buyerView } };
 }
 
 module.exports = { createStore, STATUSES, NEXT, DEFAULT_SETTINGS, UNITS, CREDIT_STATES, REPAY };
