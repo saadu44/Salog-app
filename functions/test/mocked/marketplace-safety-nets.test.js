@@ -52,6 +52,19 @@ describe('HOOK: the Paystack webhook', () => {
     for (const e of ['transfer.success', 'transfer.failed', 'transfer.reversed', 'refund.processed', 'refund.failed']) await mod.deliver({ event: e, data: { reference: 'x' } }, 'sk_test_secret');
     assert.deepStrictEqual(mod.handled.map((h) => [h.handler, h.success]), [['onTransferDone', true], ['onTransferDone', false], ['onTransferDone', false], ['onRefund', true], ['onRefund', false]]);
   });
+  // 10 December 2026: the company's own shop (functions/store.js) is offered each payment and refund first.
+  it('HOOK-7: a payment or refund of the company\'s shop goes to the shop and NOT to the marketplace; everything else goes on as before; a forged one reaches neither', async () => {
+    const shops = (data) => String(data.reference || data.transaction_reference || '').startsWith('STO-');
+    const mod = buildWebhookRouteModule(makeMockFirestore({}), { storeTakes: shops });
+    assert.strictEqual(await mod.deliver({ event: 'charge.success', data: { reference: 'STO-ABC-0123456789' } }, 'sk_test_secret'), 200);
+    assert.strictEqual(await mod.deliver({ event: 'charge.success', data: { reference: 'T123' } }, 'sk_test_secret'), 200);
+    assert.strictEqual(await mod.deliver({ event: 'refund.processed', data: { transaction_reference: 'STO-ABC-0123456789' } }, 'sk_test_secret'), 200);
+    assert.strictEqual(await mod.deliver({ event: 'refund.failed', data: { transaction_reference: 'STO-ABC-0123456789' } }, 'sk_test_secret'), 200);
+    assert.strictEqual(await mod.deliver({ event: 'refund.processed', data: { transaction_reference: 'T123' } }, 'sk_test_secret'), 200);
+    assert.deepStrictEqual(mod.handled.map((h) => h.handler), ['store.paid', 'onChargeSuccess', 'store.refund', 'store.refund', 'onRefund']);
+    assert.strictEqual(await mod.deliver({ event: 'charge.success', data: { reference: 'STO-FORGED-0000000000' } }, 'not-the-key'), 401);
+    assert.strictEqual(mod.handled.length, 5);
+  });
   it('HOOK-6: an event the server has no use for is acknowledged (200) and reaches nothing', async () => {
     const mod = buildWebhookRouteModule(makeMockFirestore({}));
     assert.strictEqual(await mod.deliver({ event: 'subscription.create', data: {} }, 'sk_test_secret'), 200);

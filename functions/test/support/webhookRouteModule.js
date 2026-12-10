@@ -27,12 +27,16 @@ function extractWebhookRouteSource() {
 }
 
 // secretKey: what getPaystackKeys() says the server's Paystack secret key is ('' = not set).
-function buildWebhookRouteModule(db, { secretKey = 'sk_test_secret' } = {}) {
+function buildWebhookRouteModule(db, { secretKey = 'sk_test_secret', storeTakes = () => false } = {}) {
   const handled = [], notifications = [];
   const globals = {
     db,
     express: { raw: () => (req, res, next) => next() },
     getPaystackKeys: async () => ({ secretKey, publicKey: 'pk_test_x' }),
+    // the company's own shop (functions/store.js) is offered each payment and refund first, and takes
+    // only its own ("STO-..."); here it takes whatever `storeTakes` says, and nothing by default
+    storeHooks: { paid: async (data) => { if (storeTakes(data)) { handled.push({ handler: 'store.paid', data }); return true; } return false; },
+      refund: async (data) => { if (storeTakes(data)) { handled.push({ handler: 'store.refund', data }); return true; } return false; } },
     onChargeSuccess: async (data) => { handled.push({ handler: 'onChargeSuccess', data }); },
     onTransferDone: async (data, success, eventName) => { handled.push({ handler: 'onTransferDone', data, success, eventName }); },
     onRefund: async (data, success) => { handled.push({ handler: 'onRefund', data, success }); },

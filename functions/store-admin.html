@@ -1,0 +1,227 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<meta name="color-scheme" content="light dark">
+<title>Salog Store Admin</title>
+<style>
+:root{--bg:#F5F4F9;--surface:#fff;--sunk:#EFEDF5;--line:#E4E1EE;--ink:#17151F;--mut:#6A6780;--brand:#6D28D9;--brand-ink:#fff;--brand-soft:#EFE8FC;
+  --ok:#15803D;--ok-soft:#E4F4EA;--bad:#B91C1C;--bad-soft:#FBE9E9;--warn:#B45309;--warn-soft:#FCF1DD}
+@media (prefers-color-scheme:dark){:root{--bg:#0E0D13;--surface:#17151F;--sunk:#1F1C29;--line:#2B2838;--ink:#ECEAF4;--mut:#9A97AD;--brand:#A78BFA;--brand-ink:#14101F;--brand-soft:#2A2145;
+  --ok:#4ADE80;--ok-soft:#12261A;--bad:#F87171;--bad-soft:#2D1618;--warn:#FBBF24;--warn-soft:#2B2110}}
+*{box-sizing:border-box;margin:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-variant-numeric:tabular-nums}
+.hide{display:none!important}
+:focus-visible{outline:2px solid var(--brand);outline-offset:2px;border-radius:6px}
+#login{min-height:100vh;display:grid;place-items:center;padding:24px 16px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:16px}
+.login-card{width:100%;max-width:380px;padding:28px 22px}
+h1{font-size:21px;letter-spacing:-.02em}h2{font-size:16px;margin-bottom:8px}
+.mut{color:var(--mut);font-size:13.5px}
+.wrap{max-width:820px;margin:0 auto;padding:14px 16px 60px}
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}
+.tabs{display:flex;gap:6px;margin-bottom:14px;flex-wrap:wrap}
+button{font:inherit;font-weight:600;border-radius:10px;border:1px solid var(--line);background:var(--surface);color:var(--ink);padding:10px 14px;min-height:44px;cursor:pointer}
+button.pri{background:var(--brand);color:var(--brand-ink);border-color:var(--brand)}
+button.bad{background:var(--bad-soft);color:var(--bad);border-color:transparent}
+button.on{background:var(--brand-soft);color:var(--brand);border-color:transparent}
+button:disabled{opacity:.55;cursor:default}
+input,textarea,select{font:inherit;width:100%;padding:10px 12px;min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--surface);color:var(--ink)}
+label{display:block;font-size:13px;font-weight:600;color:var(--mut);margin:10px 0 4px}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}.row>*{flex:1;min-width:140px}.row.tight>*{flex:0 0 auto;min-width:0}
+.list{display:grid;gap:10px}
+.item{display:flex;gap:12px;align-items:flex-start}
+.thumb{width:64px;height:64px;border-radius:10px;background:var(--sunk);object-fit:cover;flex:0 0 auto}
+.pill{display:inline-block;font-size:12px;font-weight:700;padding:2px 9px;border-radius:99px;background:var(--sunk);color:var(--mut)}
+.pill.ok{background:var(--ok-soft);color:var(--ok)}.pill.bad{background:var(--bad-soft);color:var(--bad)}.pill.warn{background:var(--warn-soft);color:var(--warn)}
+.grow{flex:1;min-width:0}.title{font-weight:700;overflow-wrap:anywhere}
+.pics{display:flex;gap:8px;flex-wrap:wrap;margin-top:6px}.pics div{position:relative}.pics button{position:absolute;top:-6px;right:-6px;min-height:0;padding:0;width:24px;height:24px;border-radius:12px}
+#toasts{position:fixed;left:0;right:0;bottom:16px;display:grid;justify-items:center;gap:6px;pointer-events:none;z-index:50}
+.toast{background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;font-weight:600;max-width:90vw}.toast.err{background:var(--bad);color:#fff}
+.scrim{position:fixed;inset:0;background:rgba(0,0,0,.45);display:grid;place-items:end center;z-index:40;overflow:auto}
+.sheet{background:var(--surface);width:100%;max-width:560px;border-radius:18px 18px 0 0;padding:18px 16px 24px;max-height:92vh;overflow:auto}
+@media (min-width:700px){.scrim{place-items:center}.sheet{border-radius:18px}}
+table{width:100%;border-collapse:collapse}td{padding:4px 0;vertical-align:top}td:last-child{text-align:right;white-space:nowrap}
+</style></head>
+<body>
+<div id="login"><div class="card login-card">
+  <h1>Salog Store</h1><p class="mut" style="margin:6px 0 16px">Sign in with an admin account.</p>
+  <label for="em">Email</label><input id="em" type="email" autocomplete="username">
+  <label for="pw">Password</label><input id="pw" type="password" autocomplete="current-password">
+  <div style="margin-top:14px"><button id="go" class="pri" style="width:100%">Sign in</button></div>
+  <p id="lmsg" class="mut" style="min-height:20px;margin-top:8px"></p>
+</div></div>
+<div id="app" class="hide"><div class="wrap">
+  <div class="top"><h1>Salog Store</h1><div class="row tight"><span id="who" class="mut"></span><button id="out">Sign out</button></div></div>
+  <div class="tabs" id="tabs"></div>
+  <div id="view"></div>
+</div></div>
+<div id="toasts"></div>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script>
+// The company shop's admin page. Everything it shows is put on the page as TEXT (el() below), never as
+// HTML, so nothing a buyer typed - a name, an address - can run here. Every change goes through the
+// server's /api/admin/store routes, which check the admin claim themselves; this page decides nothing.
+firebase.initializeApp({apiKey:"AIzaSyC7c9LTcTnRVWJV0nLyye7rLg-zT8tN0qw",authDomain:"salog-app.firebaseapp.com",projectId:"salog-app"});
+const auth=firebase.auth();
+const $=id=>document.getElementById(id);
+function el(tag,props,...kids){const e=document.createElement(tag);
+  for(const k in (props||{})){const v=props[k]; if(k==='class')e.className=v; else if(k.startsWith('aria-')||k.startsWith('data-'))e.setAttribute(k,v); else e[k]=v;}
+  kids.flat().forEach(c=>{if(c==null||c===false)return; e.append(c instanceof Node?c:document.createTextNode(String(c)));});return e;}
+const naira=k=>'₦'+(Number(k||0)/100).toLocaleString('en-NG',{maximumFractionDigits:2});
+const toKobo=v=>{const n=Number(String(v).replace(/,/g,'').trim()); return Number.isFinite(n)&&String(v).trim()!==''?Math.round(n*100):NaN;};
+const when=t=>t?new Date(t).toLocaleString([], {day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}):'';
+function toast(msg,kind){const t=el('div',{class:'toast '+(kind||'')},msg);$('toasts').append(t);setTimeout(()=>t.remove(),kind==='err'?6000:2600);}
+async function call(path,body,method){
+  const t=await auth.currentUser.getIdToken(); const m=method||'POST';
+  const r=await fetch(path,{method:m,headers:Object.assign({'Authorization':'Bearer '+t},m==='GET'?{}:{'Content-Type':'application/json'}),body:m==='GET'?undefined:JSON.stringify(body||{})});
+  const j=await r.json().catch(()=>({})); if(!r.ok) throw new Error(j.error||('HTTP '+r.status)); return j;
+}
+const get=p=>call(p,null,'GET');
+async function act(btn,fn,okMsg){ if(btn)btn.disabled=true; try{ await fn(); if(okMsg)toast(okMsg); }catch(e){ toast(e.message,'err'); } if(btn)btn.disabled=false; }
+function sheet(title,...kids){const s=el('div',{class:'scrim',onclick:e=>{if(e.target===s)s.remove();}},el('div',{class:'sheet',role:'dialog','aria-modal':'true'},el('h2',null,title),kids));document.body.append(s);return s;}
+
+let idle=null; const resetIdle=()=>{clearTimeout(idle);idle=setTimeout(()=>auth.signOut(),10*60*1000);};
+['click','keydown','touchstart'].forEach(e=>addEventListener(e,()=>{if(auth.currentUser)resetIdle();}));
+$('go').onclick=async()=>{ $('go').disabled=true; $('lmsg').textContent='Signing in…';
+  try{ await auth.signInWithEmailAndPassword($('em').value.trim(),$('pw').value); $('pw').value=''; $('lmsg').textContent=''; }
+  catch(e){ $('lmsg').textContent='Sign-in failed. Check your email and password.'; } $('go').disabled=false; };
+$('pw').onkeydown=e=>{if(e.key==='Enter')$('go').click();};
+$('out').onclick=()=>auth.signOut();
+auth.onAuthStateChanged(async u=>{
+  if(!u){ $('app').classList.add('hide'); $('login').classList.remove('hide'); return; }
+  const tok=await u.getIdTokenResult(true);
+  if(tok.claims.admin!==true){ await auth.signOut(); $('lmsg').textContent='This account is not an admin.'; return; }
+  $('login').classList.add('hide'); $('app').classList.remove('hide'); $('who').textContent=u.email; resetIdle(); show('orders');
+});
+
+const TABS=[['orders','Orders'],['products','Products'],['settings','Settings']];
+let tab='orders';
+function show(t){ tab=t; $('tabs').replaceChildren(...TABS.map(([k,n])=>el('button',{class:k===t?'on':'',onclick:()=>show(k)},n))); ({orders:drawOrders,products:drawProducts,settings:drawSettings})[t](); }
+const loading=()=>$('view').replaceChildren(el('p',{class:'mut'},'Loading…'));
+const failed=e=>$('view').replaceChildren(el('div',{class:'card'},el('p',null,'Could not load: '+e.message),el('div',{style:'margin-top:10px'},el('button',{onclick:()=>show(tab)},'Try again'))));
+
+// ---------------- orders
+const STATES=[['PAID','To prepare'],['PROCESSING','Preparing'],['SHIPPED','On the way'],['READY_FOR_PICKUP','Ready to collect'],['REFUND_PENDING','Refunds waiting'],['DELIVERED','Done'],['AWAITING_PAYMENT','Not paid'],['ALL','All']];
+const STATE_WORD={AWAITING_PAYMENT:'Not paid',PAID:'Paid',PROCESSING:'Preparing',SHIPPED:'On the way',READY_FOR_PICKUP:'Ready to collect',DELIVERED:'Done',CANCELLED:'Cancelled',EXPIRED:'Expired',REFUND_PENDING:'Refund waiting',REFUNDED:'Refunded'};
+const STATE_CLASS={PAID:'warn',PROCESSING:'warn',SHIPPED:'ok',READY_FOR_PICKUP:'ok',DELIVERED:'ok',REFUND_PENDING:'bad',CANCELLED:'',EXPIRED:''};
+let orderState='PAID';
+async function drawOrders(){
+  loading();
+  try{
+    const {orders}=await get('/api/admin/store/orders?status='+orderState);
+    const picker=el('div',{class:'tabs'},STATES.map(([k,n])=>el('button',{class:k===orderState?'on':'',onclick:()=>{orderState=k;drawOrders();}},n)));
+    $('view').replaceChildren(picker, orders.length?el('div',{class:'list'},orders.map(orderCard)):el('p',{class:'mut'},'No orders here.'));
+  }catch(e){failed(e);}
+}
+function deliveryText(d){ if(!d)return ''; if(d.method==='PICKUP')return 'Collects from the shop';
+  if(d.method==='COMPANY')return 'Our delivery to '+[d.address,d.city,d.state].filter(Boolean).join(', ');
+  return 'GIG Logistics - '+(d.giglPickupMode==='HOME'?('to '+d.address+', '+d.state):('branch: '+d.giglStationName+', '+d.state)); }
+function orderCard(o){
+  const next=[];
+  const move=(status,label,needsTracking)=>el('button',{class:'pri',onclick:async e=>{
+    let tracking=''; if(needsTracking){ tracking=prompt('Tracking or waybill number (optional)')||''; }
+    await act(e.target,async()=>{await call('/api/admin/store/orders/'+o.id+'/status',{status,tracking});drawOrders();},'Updated');}},label);
+  if(o.status==='PAID')next.push(move('PROCESSING','Start preparing'));
+  if(o.status==='PROCESSING')next.push(o.delivery&&o.delivery.method==='PICKUP'?move('READY_FOR_PICKUP','Ready to collect'):move('SHIPPED','Sent out',true));
+  if(o.status==='SHIPPED'||o.status==='READY_FOR_PICKUP')next.push(move('DELIVERED',o.delivery&&o.delivery.method==='PICKUP'?'Collected':'Delivered'));
+  if(['AWAITING_PAYMENT','PAID','PROCESSING','READY_FOR_PICKUP'].includes(o.status))next.push(el('button',{class:'bad',onclick:async e=>{
+    const note=prompt(o.status==='AWAITING_PAYMENT'?'Why is this order being cancelled?':'Why is this order being cancelled? The buyer will be refunded '+naira(o.totalKobo)+'.'); if(!note)return;
+    await act(e.target,async()=>{await call('/api/admin/store/orders/'+o.id+'/cancel',{note});drawOrders();},'Cancelled');}},o.status==='AWAITING_PAYMENT'?'Cancel':'Cancel and refund'));
+  if(o.status==='REFUND_PENDING')next.push(el('button',{onclick:async e=>{await act(e.target,async()=>{const r=await call('/api/admin/store/orders/'+o.id+'/refund-retry',{});toast('Paystack says: '+(r.refundState||'no answer yet'));drawOrders();});}},'Ask Paystack again'));
+  return el('div',{class:'card'},
+    el('div',{class:'row tight',style:'justify-content:space-between'},el('span',{class:'title'},o.id),el('span',{class:'pill '+(STATE_CLASS[o.status]||'')},STATE_WORD[o.status]||o.status)),
+    el('p',{class:'mut'},when(o.createdAt)+' · '+o.buyerName+' · '+o.buyerPhone+(o.buyerEmail?' · '+o.buyerEmail:'')),
+    el('table',{style:'margin:8px 0'},o.items.map(i=>el('tr',null,el('td',null,i.qty+' × '+i.title),el('td',null,naira(i.lineKobo)))),
+      el('tr',null,el('td',{class:'mut'},'Delivery'),el('td',null,naira(o.deliveryKobo))),el('tr',null,el('td',null,el('b',null,'Total')),el('td',null,el('b',null,naira(o.totalKobo))))),
+    el('p',null,deliveryText(o.delivery)),
+    o.tracking?el('p',{class:'mut'},'Tracking: '+o.tracking):null,
+    o.note?el('p',{class:'mut'},'Note: '+o.note):null,
+    o.refund&&o.status==='REFUND_PENDING'?el('p',{class:'mut'},'Refund: '+(o.refund.state||'no answer yet')+' · tried '+(o.refund.attempts||0)+' time(s)'):null,
+    next.length?el('div',{class:'row tight',style:'margin-top:10px'},next):null);
+}
+
+// ---------------- products
+let categories=[];
+async function drawProducts(){
+  loading();
+  try{
+    const [{products},{settings}]=await Promise.all([get('/api/admin/store/products'),get('/api/admin/store/settings')]);
+    categories=settings.categories||[];
+    $('view').replaceChildren(el('div',{style:'margin-bottom:12px'},el('button',{class:'pri',onclick:()=>editProduct(null)},'Add a product')),
+      products.length?el('div',{class:'list'},products.map(p=>el('div',{class:'card item'},
+        p.images[0]?el('img',{class:'thumb',src:p.images[0],alt:''}):el('div',{class:'thumb'}),
+        el('div',{class:'grow'},el('div',{class:'title'},p.title),el('div',null,naira(p.priceKobo)+(p.compareAtKobo?'  (was '+naira(p.compareAtKobo)+')':'')),
+          el('div',{class:'row tight',style:'margin-top:4px'},el('span',{class:'pill '+(p.stock>0?'ok':'bad')},p.stock>0?p.stock+' in stock':'Sold out'),p.active?null:el('span',{class:'pill'},'Not on sale'),p.category?el('span',{class:'pill'},p.category):null)),
+        el('button',{onclick:()=>editProduct(p)},'Edit')))):el('p',{class:'mut'},'No products yet. Add the first one.'));
+  }catch(e){failed(e);}
+}
+// A phone's photo is far bigger than a shop needs: it is made at most 1600 pixels wide and saved as JPEG here, before it is sent.
+function shrink(file){return new Promise((resolve,reject)=>{const img=new Image(); const url=URL.createObjectURL(file);
+  img.onload=()=>{const s=Math.min(1,1600/Math.max(img.width,img.height)); const c=document.createElement('canvas'); c.width=Math.round(img.width*s); c.height=Math.round(img.height*s);
+    c.getContext('2d').drawImage(img,0,0,c.width,c.height); URL.revokeObjectURL(url); c.toBlob(b=>b?resolve(b):reject(new Error('Could not read that picture')),'image/jpeg',0.86);};
+  img.onerror=()=>{URL.revokeObjectURL(url);reject(new Error('Could not read that picture'));}; img.src=url;});}
+async function upload(file){ const blob=await shrink(file); const t=await auth.currentUser.getIdToken();
+  const r=await fetch('/api/admin/store/image',{method:'POST',headers:{'Authorization':'Bearer '+t,'Content-Type':'image/jpeg'},body:blob});
+  const j=await r.json().catch(()=>({})); if(!r.ok) throw new Error(j.error||('HTTP '+r.status)); return j.url; }
+function editProduct(p){
+  const isNew=!p; let images=p?p.images.slice():[];
+  const f={title:el('input',{value:p?p.title:'',maxLength:140}),description:el('textarea',{rows:4,value:p?p.description:'',maxLength:4000}),
+    category:el('select',null,el('option',{value:''},'No category'),categories.map(c=>el('option',{value:c,selected:p&&p.category===c},c))),
+    price:el('input',{inputMode:'decimal',value:p?(p.priceKobo/100):''}),was:el('input',{inputMode:'decimal',value:p&&p.compareAtKobo?(p.compareAtKobo/100):''}),
+    stock:el('input',{inputMode:'numeric',value:isNew?'':'0'}),weight:el('input',{inputMode:'decimal',value:p&&p.weightKg?p.weightKg:''}),active:el('input',{type:'checkbox',checked:p?p.active:true,style:'width:auto;min-height:0'})};
+  const pics=el('div',{class:'pics'});
+  const drawPics=()=>pics.replaceChildren(...images.map((u,i)=>el('div',null,el('img',{class:'thumb',src:u,alt:''}),el('button',{class:'bad','aria-label':'Remove picture',onclick:()=>{images.splice(i,1);drawPics();}},'×'))));
+  drawPics();
+  const picker=el('input',{type:'file',accept:'image/*',multiple:true,onchange:async e=>{
+    for(const file of [...e.target.files].slice(0,8-images.length)){ try{ images.push(await upload(file)); drawPics(); }catch(err){ toast(err.message,'err'); } } e.target.value=''; }});
+  const save=el('button',{class:'pri',onclick:()=>act(save,async()=>{
+    const body={title:f.title.value,description:f.description.value,category:f.category.value,priceKobo:toKobo(f.price.value),compareAtKobo:f.was.value.trim()?toKobo(f.was.value):0,
+      weightKg:f.weight.value.trim()?Number(f.weight.value):0,images,active:f.active.checked};
+    const n=Number(f.stock.value.trim()||'0'); if(!Number.isInteger(n))throw new Error('The stock must be a whole number');
+    // a new product says how many there are; an existing one says how many to ADD or take away, so that a sale made while this form is open is not undone
+    if(isNew){ body.stock=n; await call('/api/admin/store/products',body); } else { body.stock=p.stock; body.stockDelta=n; await call('/api/admin/store/products/'+p.id,body,'PUT'); }
+    s.remove(); drawProducts(); },'Saved')},'Save');
+  const s=sheet(isNew?'Add a product':'Edit product',
+    el('label',null,'Name'),f.title, el('label',null,'Description'),f.description, el('label',null,'Category'),f.category,
+    el('div',{class:'row'},el('div',null,el('label',null,'Price (₦)'),f.price),el('div',null,el('label',null,'Old price (₦), if on sale'),f.was)),
+    el('div',{class:'row'},el('div',null,el('label',null,isNew?'How many in stock':'Add to stock (now '+p.stock+'; use a minus to take away)'),f.stock),el('div',null,el('label',null,'Weight (kg), for delivery'),f.weight)),
+    el('label',null,'Pictures (up to 8; the first is the main one)'),picker,pics,
+    el('label',{style:'display:flex;gap:8px;align-items:center;margin-top:14px'},f.active,'On sale'),
+    el('div',{class:'row',style:'margin-top:16px'},el('button',{onclick:()=>s.remove()},'Cancel'),save));
+}
+
+// ---------------- settings
+async function drawSettings(){
+  loading();
+  try{
+    const {settings:s}=await get('/api/admin/store/settings');
+    const f={name:el('input',{value:s.storeName,maxLength:60}),open:el('input',{type:'checkbox',checked:s.open,style:'width:auto;min-height:0'}),closedNote:el('input',{value:s.closedNote,maxLength:300}),
+      cats:el('textarea',{rows:3,value:s.categories.join('\n')}),hours:el('input',{inputMode:'numeric',value:s.payWindowHours}),
+      pickOn:el('input',{type:'checkbox',checked:s.pickup.enabled,style:'width:auto;min-height:0'}),pickAddr:el('input',{value:s.pickup.address,maxLength:300}),pickNote:el('input',{value:s.pickup.note,maxLength:300}),
+      coOn:el('input',{type:'checkbox',checked:s.company.enabled,style:'width:auto;min-height:0'}),fees:el('textarea',{rows:6,value:s.company.fees.map(x=>x.state+' = '+(x.feeKobo/100)).join('\n')}),
+      other:el('input',{inputMode:'decimal',value:s.company.otherStatesKobo===null?'':(s.company.otherStatesKobo/100)}),coNote:el('input',{value:s.company.note,maxLength:300}),
+      gOn:el('input',{type:'checkbox',checked:s.gigl.enabled,style:'width:auto;min-height:0'}),gUid:el('input',{value:s.gigl.sellerUid,maxLength:80})};
+    const check=(box,text)=>el('label',{style:'display:flex;gap:8px;align-items:center'},box,text);
+    const save=el('button',{class:'pri',onclick:()=>act(save,async()=>{
+      const fees=[]; for(const line of f.fees.value.split('\n')){ if(!line.trim())continue; const m=line.split('='); const k=toKobo(m[1]);
+        if(m.length!==2||!m[0].trim()||!(k>=0))throw new Error('Write each delivery fee as:  State = amount   (problem: "'+line.trim()+'")'); fees.push({state:m[0].trim(),feeKobo:k}); }
+      const other=f.other.value.trim()?toKobo(f.other.value):null; if(other!==null&&!(other>=0))throw new Error('The fee for other states is not an amount');
+      await call('/api/admin/store/settings',{settings:{storeName:f.name.value,open:f.open.checked,closedNote:f.closedNote.value,categories:f.cats.value.split('\n'),payWindowHours:Number(f.hours.value),
+        pickup:{enabled:f.pickOn.checked,address:f.pickAddr.value,note:f.pickNote.value},company:{enabled:f.coOn.checked,fees,otherStatesKobo:other,note:f.coNote.value},gigl:{enabled:f.gOn.checked,sellerUid:f.gUid.value.trim()}}},'PUT');
+      drawSettings(); },'Saved')},'Save settings');
+    $('view').replaceChildren(el('div',{class:'list'},
+      el('div',{class:'card'},el('h2',null,'The shop'),el('label',null,'Name'),f.name,el('div',{style:'margin-top:12px'},check(f.open,'Taking orders')),
+        el('label',null,'What buyers are told while it is not taking orders'),f.closedNote,el('label',null,'Categories, one on each line'),f.cats,el('label',null,'Hours a buyer has to pay before an order is closed'),f.hours),
+      el('div',{class:'card'},el('h2',null,'Collecting from the shop'),check(f.pickOn,'Buyers may collect their order'),el('label',null,'Address to collect from'),f.pickAddr,el('label',null,'Note (opening hours, what to bring)'),f.pickNote),
+      el('div',{class:'card'},el('h2',null,'Our own delivery'),check(f.coOn,'We deliver ourselves'),el('label',null,'Fee for each state, one on each line, as:  Kano = 1500'),f.fees,
+        el('label',null,'Fee for every other state (leave empty if we do not deliver there)'),f.other,el('label',null,'Note for buyers'),f.coNote),
+      el('div',{class:'card'},el('h2',null,'GIG Logistics'),check(f.gOn,'Offer GIG Logistics delivery'),el('label',null,'The Salog account the parcels are sent from (its user ID; it must have its GIG Logistics pickup set up in Salog)'),f.gUid,
+        el('p',{class:'mut',style:'margin-top:8px'},'The price is asked from GIG Logistics for each order. Booking the shipment with them is done by you; put the waybill number in when you mark the order as sent.')),
+      el('div',null,save)));
+  }catch(e){failed(e);}
+}
+</script>
+</body></html>
