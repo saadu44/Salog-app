@@ -50,6 +50,9 @@ const MAX_TIERS = 5;
 // a number of days to pay. What a buyer owes is the sum of their orders taken on credit and not yet
 // paid for (store_buyers/{uid}.owedKobo, changed only together with the order it comes from).
 const CREDIT_STATES = ['NONE', 'REQUESTED', 'APPROVED', 'REFUSED', 'SUSPENDED'];
+// An order on credit may be paid off in parts: at most this many payments, none smaller than this
+// (unless it is all that is left). The last payment allowed must be for everything still owed.
+const MAX_PAYMENTS = 40, MIN_PART_KOBO = 100000;   // 1,000 naira
 // the Paystack reference of a payment that settles an order taken on credit: the order's id and a tail
 const REPAY = /^(STO-[0-9A-Z]+-[0-9A-F]{10})-R[0-9a-f]{8}$/;
 const IMAGE_TYPES = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' };
@@ -291,6 +294,8 @@ function createStore(deps) {
     payBy: o.status === 'AWAITING_PAYMENT' ? (o.payBy || 0) : 0,
     // how it is paid for: 'PAYSTACK' (before it is sent) or 'CREDIT' (after); for credit, where the debt stands
     pay: o.pay === 'CREDIT' ? 'CREDIT' : 'PAYSTACK', creditState: o.creditState || '', creditDueAt: o.creditDueAt || 0, creditSettledAt: o.creditSettledAt || 0,
+    creditPaidKobo: o.pay === 'CREDIT' ? paidOf(o) : 0, creditRemainingKobo: o.creditState === 'OWED' ? remainingOf(o) : 0,
+    creditPayments: Array.isArray(o.creditPayments) ? o.creditPayments : [], minPartKobo: o.creditState === 'OWED' ? Math.min(MIN_PART_KOBO, remainingOf(o)) : 0,
     shopName: o.shopName || '',
   });
   const adminOrderView = (id, o) => Object.assign(orderView(id, o), { buyerId: o.buyerId || '', buyerEmail: o.buyerEmail || '', refund: o.refund || null, note: o.note || '', paidKobo: o.paidKobo || 0,
@@ -316,54 +321,79 @@ function createStore(deps) {
     return docs.filter((d) => d.data().creditState === 'OWED' && (d.data().creditDueAt || 0) < nowMs());
   }
 
-  // A payment has arrived that is to settle an order taken on credit. The debt is cleared once, by
-  // the first payment of the right amount; any other payment under this order's name (a second one,
-  // a wrong amount, one for an order since cancelled) is not ours to keep and is given back.
+  // PAYING OFF AN ORDER TAKEN ON CREDIT - a part at a time, or all at once, until its day to pay.
+  //
+  // Every payment has a record of its own (store_payments/{its name}), made in the same transaction
+  // that takes it off the debt: a payment told twice is counted once. A payment through Paystack is
+  // named "<order id>-R<8 hex>"; one the company received itself (cash, a transfer) and recorded on
+  // the admin page is named "HAND-...". What a payment brings beyond what was still owed - or all of
+  // it, if nothing was owed any more - is not ours to keep and is given back (returnPayment).
+  const paidOf = (o) => Math.min(o.totalKobo || 0, Math.max(0, wholeKobo(o.creditPaidKobo) || 0));
+  const remainingOf = (o) => Math.max(0, (o.totalKobo || 0) - paidOf(o));
+  const naira = (kobo) => '₦' + (kobo / 100).toLocaleString('en-NG', { maximumFractionDigits: 2 });
+  // what changes on an order when `applied` more is paid on it
+  function afterPayment(o, applied, by) {
+    const paid = paidOf(o) + applied, done = paid >= o.totalKobo;
+    return Object.assign({ creditPaidKobo: paid, updatedAt: nowMs(),
+      creditPayments: (Array.isArray(o.creditPayments) ? o.creditPayments : []).concat([{ amountKobo: applied, by, at: nowMs() }]).slice(-MAX_PAYMENTS),
+      timeline: step(o, o.status, done ? 'Payment received. This order is paid for.' : `Payment received: ${naira(applied)}. ${naira(o.totalKobo - paid)} left to pay.`) },
+    done ? { creditState: 'SETTLED', creditSettledAt: nowMs(), creditSettledBy: by, paidAt: nowMs() } : {});
+  }
   async function onRepaid(orderId, payRef, data) {
-    const oRef = db.doc(`store_orders/${orderId}`), sRef = db.doc(`store_strays/${payRef}`);
-    let stray = false;
+    const oRef = db.doc(`store_orders/${orderId}`), pRef = db.doc(`store_payments/${payRef}`);
+    let giveBack = false;
     await db.runTransaction(async (tx) => {
-      stray = false;
-      const snap = await tx.get(oRef), had = await tx.get(sRef);
+      giveBack = false;
+      const snap = await tx.get(oRef), had = await tx.get(pRef);
       const o = snap.exists ? snap.data() : null;
       const bSnap = o && idOk(o.buyerId) ? await tx.get(buyerRef(o.buyerId)) : null;
-      if (o && o.payRef === payRef) return;      // this very payment, told again
-      if (had.exists) { stray = true; return; }  // already known as one to give back
-      if (o && o.pay === 'CREDIT' && o.creditState === 'OWED' && data.currency === 'NGN' && Number(data.amount) === o.totalKobo) {
-        tx.update(oRef, { creditState: 'SETTLED', creditSettledAt: nowMs(), creditSettledBy: 'PAYSTACK', payRef, paidAt: nowMs(), paidKobo: o.totalKobo, updatedAt: nowMs(),
-          timeline: step(o, o.status, 'Payment received. This order is paid for.') });
-        if (bSnap && bSnap.exists) tx.update(buyerRef(o.buyerId), { owedKobo: Math.max(0, owedOf(bSnap.data()) - o.totalKobo), updatedAt: nowMs() });
-        return;
+      if (had.exists) { giveBack = had.data().open === true; return; }   // this very payment, told again
+      const amount = wholeKobo(data.amount) > 0 ? wholeKobo(data.amount) : 0;
+      const owes = o && o.pay === 'CREDIT' && o.creditState === 'OWED' && data.currency === 'NGN';
+      const applied = owes ? Math.min(amount, remainingOf(o)) : 0, excess = amount - applied;
+      tx.set(pRef, { orderId, buyerId: (o && o.buyerId) || '', by: 'PAYSTACK', amountKobo: amount, appliedKobo: applied, returnKobo: excess, laterKobo: 0, returnedKobo: 0,
+        open: excess > 0, state: '', refundRef: '', attempts: 0, askedAt: 0, at: nowMs() });
+      if (applied > 0) {
+        tx.update(oRef, afterPayment(o, applied, 'PAYSTACK'));
+        if (bSnap && bSnap.exists) tx.update(buyerRef(o.buyerId), { owedKobo: Math.max(0, owedOf(bSnap.data()) - applied), updatedAt: nowMs() });
       }
-      tx.set(sRef, { orderId, amountKobo: Number(data.amount) || 0, open: true, state: '', refundRef: '', attempts: 0, askedAt: 0, at: nowMs() });
-      stray = true;
+      giveBack = excess > 0;
     });
-    if (stray) await returnStray(payRef).catch((e) => log.error('store: stray payment', payRef, e.message));
+    if (giveBack) await returnPayment(payRef).catch((e) => log.error('store: return payment', payRef, e.message));
     return true;
   }
-  // Gives back a payment that settled nothing (store_strays/{its Paystack reference}). As with an
-  // order's refund: one name per attempt, written down before Paystack is asked.
-  async function returnStray(payRef) {
-    const sRef = db.doc(`store_strays/${payRef}`);
+  // Gives back `returnKobo` of one Paystack payment. As with an order's refund: one name per attempt,
+  // written down before Paystack is asked. If more of the same payment came to be owed back while one
+  // refund was on its way (laterKobo), that is asked for next, as a refund of its own.
+  async function returnPayment(payRef) {
+    const pRef = db.doc(`store_payments/${payRef}`);
     const claim = await db.runTransaction(async (tx) => {
-      const snap = await tx.get(sRef);
-      if (!snap.exists || snap.data().open !== true) return null;
+      const snap = await tx.get(pRef);
+      if (!snap.exists || snap.data().open !== true || snap.data().by !== 'PAYSTACK') return null;
       const r = snap.data();
       if (r.refundRef && r.state !== 'failed') return { reference: r.refundRef, known: true };
-      if ((r.attempts || 0) >= MAX_REFUND_ATTEMPTS) return null;
+      if (!(r.returnKobo > 0)) { tx.update(pRef, { open: false }); return null; }
+      if ((r.attempts || 0) >= MAX_REFUND_ATTEMPTS) return null;   // left for a person: the admin page lists it
       const reference = `storerefund_${payRef}_${crypto.randomBytes(6).toString('hex')}`;
-      tx.update(sRef, { refundRef: reference, state: '', attempts: (r.attempts || 0) + 1, askedAt: nowMs() });
-      return { reference, known: false, amountKobo: r.amountKobo || 0 };
+      tx.update(pRef, { refundRef: reference, state: '', attempts: (r.attempts || 0) + 1, askedAt: nowMs() });
+      return { reference, known: false, amountKobo: r.returnKobo };
     });
     if (!claim) return '';
     const state = claim.known ? refundRowState(await verifyRefundByReference(claim.reference))
-      : await askForRefund(Object.assign({ transaction: payRef, reference: claim.reference }, claim.amountKobo > 0 ? { amount: claim.amountKobo } : {}));
+      : await askForRefund({ transaction: payRef, reference: claim.reference, amount: claim.amountKobo });
+    let more = false;
     await db.runTransaction(async (tx) => {
-      const snap = await tx.get(sRef);
+      more = false;
+      const snap = await tx.get(pRef);
       if (!snap.exists || snap.data().refundRef !== claim.reference || snap.data().open !== true) return;
-      if (state === 'processed') tx.update(sRef, { state, open: false, doneAt: nowMs() });
-      else if (state === 'failed' || REFUND_IN_FLIGHT.includes(state)) tx.update(sRef, { state });
+      const r = snap.data(), later = Math.max(0, r.laterKobo || 0);
+      if (state === 'processed') {
+        tx.update(pRef, Object.assign({ returnedKobo: (r.returnedKobo || 0) + (r.returnKobo || 0), returnKobo: later, laterKobo: 0, doneAt: nowMs() },
+          later > 0 ? { state: '', refundRef: '', attempts: 0, askedAt: 0 } : { state, open: false }));
+        more = later > 0;
+      } else if (state === 'failed' || REFUND_IN_FLIGHT.includes(state)) tx.update(pRef, { state });
     });
+    if (more) return returnPayment(payRef);
     return state;
   }
   const step = (o, status, text) => (Array.isArray(o.timeline) ? o.timeline : []).concat([{ status, text: clip(text, 200), at: nowMs() }]).slice(-40);
@@ -420,12 +450,11 @@ function createStore(deps) {
       if ((r.attempts || 0) >= MAX_REFUND_ATTEMPTS) return null;   // left for a person: the admin sees it as REFUND_PENDING
       const reference = `storerefund_${id}_${crypto.randomBytes(6).toString('hex')}`;
       tx.update(oRef, { refund: Object.assign({}, r, { reference, state: '', attempts: (r.attempts || 0) + 1, askedAt: nowMs() }), updatedAt: nowMs() });
-      // (an order taken on credit and paid for later was paid under another name than its own: payRef)
-      return { reference, known: false, amountKobo: o.paidKobo || 0, transaction: o.payRef || id };
+      return { reference, known: false, amountKobo: o.paidKobo || 0 };
     });
     if (!claim) return '';
     const state = claim.known ? refundRowState(await verifyRefundByReference(claim.reference))
-      : await askForRefund(Object.assign({ transaction: claim.transaction, reference: claim.reference }, claim.amountKobo > 0 ? { amount: claim.amountKobo } : {}));
+      : await askForRefund(Object.assign({ transaction: id, reference: claim.reference }, claim.amountKobo > 0 ? { amount: claim.amountKobo } : {}));
     return settleRefund(id, claim.reference, state);
   }
   // Writes down what Paystack said about one refund. Only about the refund the order is tracking now.
@@ -446,12 +475,10 @@ function createStore(deps) {
   async function onRefundEvent(data) {
     const id = String((data && (data.transaction_reference || (data.transaction && data.transaction.reference))) || '');
     if (!id.startsWith('STO-') || !idOk(id)) return false;
-    const repay = REPAY.exec(id);
-    if (repay) await returnStray(id);   // if it is one being given back, ask Paystack where that stands
-    // (a payment that settled a credit order is refunded as that ORDER's refund, when the company cancels it)
-    const orderId = repay ? repay[1] : id;
+    // a payment towards an order on credit is given back, when it is, under its own record (returnPayment)
+    if (REPAY.test(id)) { await returnPayment(id); return true; }
+    const orderId = id;
     const snap = await db.doc(`store_orders/${orderId}`).get();
-    if (repay && !(snap.exists && snap.data().payRef === id)) return true;
     const r = snap.exists ? snap.data().refund : null;
     // the event is only the cue to ask about the refund this order is tracking; what Paystack says about THAT is written
     if (r && r.reference && snap.data().status === 'REFUND_PENDING') await settleRefund(orderId, r.reference, refundRowState(await verifyRefundByReference(r.reference)));
@@ -476,10 +503,10 @@ function createStore(deps) {
       if (nowMs() - (r.askedAt || 0) < 5 * 60000) continue;
       await requestRefund(d.id).catch((e) => log.error('store: sweep refund', d.id, e.message));
     }
-    const strays = await db.collection('store_strays').where('open', '==', true).limit(50).get();
-    for (const d of strays.docs) {
+    const returning = await db.collection('store_payments').where('open', '==', true).limit(50).get();
+    for (const d of returning.docs) {
       if (nowMs() - (d.data().askedAt || 0) < 5 * 60000) continue;
-      await returnStray(d.id).catch((e) => log.error('store: sweep stray', d.id, e.message));
+      await returnPayment(d.id).catch((e) => log.error('store: sweep payment', d.id, e.message));
     }
   }
 
@@ -595,7 +622,7 @@ function createStore(deps) {
             if (snaps.some((s, i) => !s.exists || s.data().active === false || Math.max(0, Number(s.data().stock) || 0) < order.items[i].qty)) return 'Something in your basket has just sold out. Check your basket.';
             const days = Math.min(90, Math.max(1, Math.floor(Number(b.creditTermDays)) || 7));
             snaps.forEach((s, i) => tx.update(refs[i], { stock: Math.max(0, Number(s.data().stock) || 0) - order.items[i].qty, updatedAt: at }));
-            tx.set(db.doc(`store_orders/${id}`), Object.assign({}, order, { status: 'PAID', pay: 'CREDIT', creditState: 'OWED', creditDueAt: at + days * 86400000, creditTermDays: days, stockTaken: true, payBy: 0,
+            tx.set(db.doc(`store_orders/${id}`), Object.assign({}, order, { status: 'PAID', pay: 'CREDIT', creditState: 'OWED', creditDueAt: at + days * 86400000, creditTermDays: days, creditPaidKobo: 0, creditPayments: [], stockTaken: true, payBy: 0,
               timeline: [{ status: 'PAID', text: `Order accepted on credit. To be paid within ${days} days.`, at }] }));
             tx.update(buyerRef(req.uid), { owedKobo: owed + order.totalKobo, updatedAt: at });
             return '';
@@ -653,15 +680,32 @@ function createStore(deps) {
         if (!s) return fail(res, 404, 'Order not found');
         const done = await db.runTransaction(async (tx) => {
           const snap = await tx.get(s.ref || db.doc(`store_orders/${s.id}`));
-          if (!snap.exists || snap.data().status !== 'AWAITING_PAYMENT') return false;
-          tx.update(db.doc(`store_orders/${s.id}`), { status: 'CANCELLED', updatedAt: nowMs(), timeline: step(snap.data(), 'CANCELLED', 'Cancelled by you') });
+          if (!snap.exists) return false;
+          const o = snap.data();
+          // taken on credit, nothing paid on it yet, and the shop has not begun to prepare it: the
+          // trader may still change their mind - the goods go back into stock and the debt is taken off
+          if (o.pay === 'CREDIT' && o.status === 'PAID' && o.creditState === 'OWED' && paidOf(o) === 0) {
+            const bSnap = await tx.get(buyerRef(req.uid));
+            const items = Array.isArray(o.items) ? o.items : [];
+            const refs = items.map((it) => db.doc(`store_products/${it.productId}`));
+            const snaps = [];
+            for (const r of refs) snaps.push(await tx.get(r));
+            if (o.stockTaken) snaps.forEach((p, i) => { if (p.exists) tx.update(refs[i], { stock: Math.max(0, Number(p.data().stock) || 0) + items[i].qty, updatedAt: nowMs() }); });
+            if (bSnap.exists) tx.update(buyerRef(req.uid), { owedKobo: Math.max(0, owedOf(bSnap.data()) - o.totalKobo), updatedAt: nowMs() });
+            tx.update(db.doc(`store_orders/${s.id}`), { status: 'CANCELLED', creditState: 'VOID', stockTaken: false, updatedAt: nowMs(), timeline: step(o, 'CANCELLED', 'Cancelled by you. Nothing is owed for it.') });
+            return true;
+          }
+          if (o.status !== 'AWAITING_PAYMENT') return false;
+          tx.update(db.doc(`store_orders/${s.id}`), { status: 'CANCELLED', updatedAt: nowMs(), timeline: step(o, 'CANCELLED', 'Cancelled by you') });
           return true;
         });
+        forgetProducts();
         if (!done) return fail(res, 400, 'This order can no longer be cancelled here. Contact us for help.');
         res.json({ ok: true });
       } catch (e) { oops(res, 'cancel', e); }
     });
-    // Starts the payment for an order taken on credit: the whole of it, at once.
+    // Starts a payment towards an order taken on credit: { amountKobo } - a part of what is left, or,
+    // with no amount, all of it. Nothing is counted here; it is counted when the payment arrives.
     app.post('/api/store/orders/:id/repay', payLimit, auth, async (req, res) => {
       try {
         if (!req.email) return fail(res, 400, 'Your account needs an e-mail address to pay');
@@ -669,10 +713,16 @@ function createStore(deps) {
         if (!s) return fail(res, 404, 'Order not found');
         const o = s.data();
         if (o.pay !== 'CREDIT' || o.creditState !== 'OWED') return fail(res, 400, 'There is nothing to pay on this order');
+        const left = remainingOf(o);
+        const amount = req.body.amountKobo === undefined || req.body.amountKobo === null || req.body.amountKobo === '' ? left : wholeKobo(req.body.amountKobo);
+        if (!(amount > 0)) return fail(res, 400, 'Write how much you are paying');
+        if (amount > left) return fail(res, 400, `Only ${naira(left)} is left to pay on this order`);
+        if (amount < left && amount < MIN_PART_KOBO) return fail(res, 400, `Pay at least ${naira(MIN_PART_KOBO)} at a time, or all that is left`);
+        if (amount < left && (Array.isArray(o.creditPayments) ? o.creditPayments.length : 0) >= MAX_PAYMENTS - 1) return fail(res, 400, `This order has been paid in many parts. Pay the ${naira(left)} that is left at once.`);
         const reference = `${s.id}-R${crypto.randomBytes(4).toString('hex')}`;
-        const init = await paystack('POST', '/transaction/initialize', { email: req.email, amount: o.totalKobo, currency: 'NGN', reference, metadata: { buyerId: req.uid, store: true, repay: s.id } });
+        const init = await paystack('POST', '/transaction/initialize', { email: req.email, amount, currency: 'NGN', reference, metadata: { buyerId: req.uid, store: true, repay: s.id } });
         if (!init.ok) return fail(res, 502, 'Payment could not be started. Please try again.');
-        res.json({ orderId: s.id, reference, authorizationUrl: init.json.data.authorization_url, accessCode: init.json.data.access_code || '', totalKobo: o.totalKobo });
+        res.json({ orderId: s.id, reference, authorizationUrl: init.json.data.authorization_url, accessCode: init.json.data.access_code || '', totalKobo: amount, remainingKobo: left });
       } catch (e) { oops(res, 'repay', e); }
     });
 
@@ -834,10 +884,15 @@ function createStore(deps) {
         const reason = clip(req.body.note, 300);
         if (reason.length < 3) return fail(res, 400, 'Say why the order is being cancelled');
         const ref = db.doc(`store_orders/${req.params.id}`);
-        const out = await db.runTransaction(async (tx) => {
+        // the payments made towards it, if it was taken on credit: each is given back in its own way
+        let payIds = [], payRefs = [], byHandKobo = 0, returningKobo = 0;
+        const attempt = () => db.runTransaction(async (tx) => {
+          byHandKobo = 0; returningKobo = 0;
           const snap = await tx.get(ref);
           if (!snap.exists) return 'missing';
           const o = snap.data();
+          const pSnaps = [];
+          for (const r of payRefs) pSnaps.push(await tx.get(r));
           if (o.status === 'AWAITING_PAYMENT') { tx.update(ref, { status: 'CANCELLED', updatedAt: nowMs(), note: reason, timeline: step(o, 'CANCELLED', 'Cancelled by the shop: ' + reason) }); return 'cancelled'; }
           if (!['PAID', 'PROCESSING', 'READY_FOR_PICKUP'].includes(o.status)) return 'not allowed';
           // (every read of a transaction comes before its first write)
@@ -850,51 +905,98 @@ function createStore(deps) {
             for (const r of refs) snaps.push(await tx.get(r));
             snaps.forEach((s, i) => { if (s.exists) tx.update(refs[i], { stock: Math.max(0, Number(s.data().stock) || 0) + items[i].qty, updatedAt: nowMs() }); });
           }
-          // taken on credit and not paid for: there is no money to return - the debt is simply taken off
-          if (owes) {
-            if (bSnap && bSnap.exists) tx.update(buyerRef(o.buyerId), { owedKobo: Math.max(0, owedOf(bSnap.data()) - o.totalKobo), updatedAt: nowMs() });
-            tx.update(ref, { status: 'CANCELLED', creditState: 'VOID', stockTaken: false, updatedAt: nowMs(), note: reason, timeline: step(o, 'CANCELLED', 'Cancelled by the shop: ' + reason + '. Nothing is owed for it.') });
-            return 'cancelled';
-          }
-          // taken on credit and paid for by hand (cash, a transfer the company recorded): Paystack holds
-          // no payment to give back, so the company returns it the way it came - and is told so
-          if (o.pay === 'CREDIT' && o.creditSettledBy === 'ADMIN') {
-            tx.update(ref, { status: 'CANCELLED', stockTaken: false, updatedAt: nowMs(), note: reason, timeline: step(o, 'CANCELLED', 'Cancelled by the shop: ' + reason + '. The shop will return your payment to you.') });
-            return 'by hand';
+          // TAKEN ON CREDIT. What is still owed is simply taken off the trader's debt. What was paid is
+          // given back payment by payment: one made through Paystack is refunded there (its own record
+          // follows that up); one the company received itself, Paystack knows nothing of - the
+          // company returns it the way it came, and this route tells the admin how much.
+          if (o.pay === 'CREDIT') {
+            const mine = pSnaps.map((p, i) => ({ at: payRefs[i], d: p.exists ? p.data() : null })).filter((p) => p.d && p.d.orderId === req.params.id && (p.d.appliedKobo || 0) > 0);
+            // every payment counted on the order must be one of those in hand; if one arrived since
+            // they were looked up, this is tried again with it
+            if (mine.reduce((sum, p) => sum + p.d.appliedKobo, 0) !== paidOf(o)) return 'again';
+            for (const { at, d } of mine) {
+              const back = d.appliedKobo;
+              if (d.by !== 'PAYSTACK') { byHandKobo += back; tx.update(at, { appliedKobo: 0, returnByHandKobo: back }); continue; }
+              returningKobo += back;
+              // (a refund of this payment's excess may be on its way already: then this waits its turn)
+              tx.update(at, d.open === true ? { appliedKobo: 0, laterKobo: (d.laterKobo || 0) + back }
+                : { appliedKobo: 0, returnKobo: back, open: true, state: '', refundRef: '', attempts: 0, askedAt: 0 });
+            }
+            if (owes && bSnap && bSnap.exists) tx.update(buyerRef(o.buyerId), { owedKobo: Math.max(0, owedOf(bSnap.data()) - remainingOf(o)), updatedAt: nowMs() });
+            const words = paidOf(o) === 0 ? 'Nothing is owed for it.' : 'Nothing more is owed for it, and what you paid is being returned to you.';
+            tx.update(ref, { status: 'CANCELLED', creditState: 'VOID', stockTaken: false, updatedAt: nowMs(), note: reason, creditReturnedKobo: paidOf(o), creditPaidKobo: 0,
+              timeline: step(o, 'CANCELLED', 'Cancelled by the shop: ' + reason + '. ' + words) });
+            return 'credit';
           }
           tx.update(ref, { status: 'REFUND_PENDING', stockTaken: false, updatedAt: nowMs(), note: reason,
             refund: { reason: 'cancelled_by_shop', state: '', reference: '', attempts: 0, askedAt: 0 }, timeline: step(o, 'REFUND_PENDING', 'Cancelled by the shop: ' + reason + '. Your money is being returned.') });
           return 'refund';
         });
+        let out = 'again';
+        for (let i = 0; i < 3 && out === 'again'; i++) {
+          payIds = (await db.collection('store_payments').where('orderId', '==', req.params.id).limit(200).get()).docs.map((d) => d.id);
+          payRefs = payIds.map((id) => db.doc(`store_payments/${id}`));
+          out = await attempt();
+        }
+        if (out === 'again') return fail(res, 409, 'A payment for this order is arriving. Try again in a moment.');
         if (out === 'missing') return fail(res, 404, 'Order not found');
         if (out === 'not allowed') return fail(res, 400, 'An order that has been sent, delivered or already cancelled cannot be cancelled here');
         forgetProducts();
         const state = out === 'refund' ? await requestRefund(req.params.id).catch((e) => { log.error('store: cancel refund', e.message); return ''; }) : '';
-        res.json({ ok: true, refundState: state, returnByHand: out === 'by hand' });
+        if (out === 'credit') for (const id of payIds) await returnPayment(id).catch((e) => log.error('store: cancel return', id, e.message));
+        res.json({ ok: true, refundState: state, returnByHandKobo: out === 'credit' ? byHandKobo : 0, returningKobo: out === 'credit' ? returningKobo : 0 });
       } catch (e) { oops(res, 'admin order cancel', e); }
     });
     // "This trader has paid" for an order taken on credit, when the money came outside the app (cash,
-    // a bank transfer): { note } says how. The debt is cleared; it is logged like every admin change.
+    // a bank transfer): { amountKobo, note, key }. With no amount it is all that is left. `note` says how
+    // it came. `key` is made once by the page for one entry: sent twice (a second tap, a retry after a
+    // lost answer) it is still one payment. Logged like every admin change.
     app.post('/api/admin/store/orders/:id/settle', adminLimit, adminAuth, adminAudit, async (req, res) => {
       try {
         if (!idOk(req.params.id)) return fail(res, 404, 'Order not found');
         const note = clip(req.body.note, 300);
         if (note.length < 3) return fail(res, 400, 'Say how the payment was received');
-        const ref = db.doc(`store_orders/${req.params.id}`);
+        const key = /^[0-9a-f]{8,32}$/.test(String(req.body.key || '')) ? String(req.body.key) : crypto.randomBytes(8).toString('hex');
+        const whole = req.body.amountKobo === undefined || req.body.amountKobo === null || req.body.amountKobo === '';
+        const asked = whole ? 0 : wholeKobo(req.body.amountKobo);
+        if (!whole && !(asked > 0)) return fail(res, 400, 'Write how much was received');
+        const ref = db.doc(`store_orders/${req.params.id}`), pRef = db.doc(`store_payments/HAND-${req.params.id}-${key}`);
         const out = await db.runTransaction(async (tx) => {
-          const snap = await tx.get(ref);
+          const snap = await tx.get(ref), had = await tx.get(pRef);
           if (!snap.exists) return 'missing';
+          if (had.exists) return '';   // this entry is already counted
           const o = snap.data();
           if (o.pay !== 'CREDIT' || o.creditState !== 'OWED') return 'nothing';
+          const left = remainingOf(o), amount = whole ? left : asked;
+          if (amount > left) return `Only ${naira(left)} is left to pay on this order`;
           const bSnap = idOk(o.buyerId) ? await tx.get(buyerRef(o.buyerId)) : null;
-          tx.update(ref, { creditState: 'SETTLED', creditSettledAt: nowMs(), creditSettledBy: 'ADMIN', creditSettledNote: note, creditSettledByUid: req.uid, paidAt: nowMs(), paidKobo: 0, updatedAt: nowMs(),
-            timeline: step(o, o.status, 'Payment received. This order is paid for.') });
-          if (bSnap && bSnap.exists) tx.update(buyerRef(o.buyerId), { owedKobo: Math.max(0, owedOf(bSnap.data()) - o.totalKobo), updatedAt: nowMs() });
+          tx.set(pRef, { orderId: req.params.id, buyerId: o.buyerId || '', by: 'ADMIN', byUid: req.uid, note, amountKobo: amount, appliedKobo: amount, open: false, at: nowMs() });
+          tx.update(ref, afterPayment(o, amount, 'ADMIN'));
+          if (bSnap && bSnap.exists) tx.update(buyerRef(o.buyerId), { owedKobo: Math.max(0, owedOf(bSnap.data()) - amount), updatedAt: nowMs() });
           return '';
         });
         if (out === 'missing') return fail(res, 404, 'Order not found');
         if (out === 'nothing') return fail(res, 400, 'Nothing is owed on this order');
+        if (out) return fail(res, 400, out);
         res.json({ ok: true });
+      } catch (e) { oops(res, 'admin order settle', e); }
+    });
+    // Payments, or parts of them, that are being given back through Paystack and are not back yet.
+    app.get('/api/admin/store/returns', adminLimit, adminAuth, async (req, res) => {
+      try {
+        const snap = await db.collection('store_payments').where('open', '==', true).limit(100).get();
+        res.json({ returns: snap.docs.map((d) => ({ reference: d.id, orderId: d.data().orderId || '', returnKobo: (d.data().returnKobo || 0) + (d.data().laterKobo || 0), state: d.data().state || '', attempts: d.data().attempts || 0, askedAt: d.data().askedAt || 0 })) });
+      } catch (e) { oops(res, 'admin returns', e); }
+    });
+    // "Ask Paystack again" about one of them
+    app.post('/api/admin/store/returns/:ref/retry', adminLimit, adminAuth, adminAudit, async (req, res) => {
+      try {
+        if (!REPAY.test(String(req.params.ref))) return fail(res, 404, 'Payment not found');
+        const pRef = db.doc(`store_payments/${req.params.ref}`);
+        const snap = await pRef.get();
+        if (!snap.exists || snap.data().open !== true) return fail(res, 400, 'Nothing of this payment is waiting to be returned');
+        if ((snap.data().attempts || 0) >= MAX_REFUND_ATTEMPTS) await pRef.update({ attempts: MAX_REFUND_ATTEMPTS - 1 });
+        res.json({ ok: true, refundState: await returnPayment(req.params.ref) });
       } catch (e) { oops(res, 'admin order settle', e); }
     });
 
@@ -948,7 +1050,7 @@ function createStore(deps) {
     });
   }
 
-  return { register, onPaid, onRefundEvent, sweep, _: { cleanSettings, publicSettings, cleanProduct, priceBasket, requestRefund, settleRefund, imageKind, uploadImage, getStoreSettings, forgetProducts, unitPriceFor, returnStray, buyerView } };
+  return { register, onPaid, onRefundEvent, sweep, _: { cleanSettings, publicSettings, cleanProduct, priceBasket, requestRefund, settleRefund, imageKind, uploadImage, getStoreSettings, forgetProducts, unitPriceFor, returnPayment, buyerView } };
 }
 
 module.exports = { createStore, STATUSES, NEXT, DEFAULT_SETTINGS, UNITS, CREDIT_STATES, REPAY };

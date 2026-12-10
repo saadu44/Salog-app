@@ -113,8 +113,15 @@ async function drawOrders(){
   try{
     const {orders}=await get('/api/admin/store/orders?status='+orderState);
     const picker=el('div',{class:'tabs'},STATES.map(([k,n])=>el('button',{class:k===orderState?'on':'',onclick:()=>{orderState=k;drawOrders();}},n)));
-    $('view').replaceChildren(picker, orders.length?el('div',{class:'list'},orders.map(orderCard)):el('p',{class:'mut'},'No orders here.'));
+    // with the refunds: payments towards orders on credit (or what they brought beyond the debt) that are on their way back
+    const back=orderState==='REFUND_PENDING'?(await get('/api/admin/store/returns')).returns:[];
+    $('view').replaceChildren(picker, orders.length||back.length?el('div',{class:'list'},orders.map(orderCard),back.map(returnCard)):el('p',{class:'mut'},'No orders here.'));
   }catch(e){failed(e);}
+}
+function returnCard(r){
+  return el('div',{class:'card'},el('div',{class:'title'},naira(r.returnKobo)+' going back to the trader'),
+    el('p',{class:'mut'},'Order '+r.orderId+' · Paystack says: '+(r.state||'no answer yet')+' · asked '+r.attempts+' time(s)'+(r.askedAt?', last '+when(r.askedAt):'')),
+    el('div',{class:'row tight',style:'margin-top:10px'},el('button',{onclick:async e=>{await act(e.target,async()=>{const a=await call('/api/admin/store/returns/'+r.reference+'/retry',{});toast('Paystack says: '+(a.refundState||'no answer yet'));drawOrders();});}},'Ask Paystack again')));
 }
 function deliveryText(d){ if(!d)return ''; if(d.method==='PICKUP')return 'Collects from the shop';
   if(d.method==='COMPANY')return 'Our delivery to '+[d.address,d.city,d.state].filter(Boolean).join(', ');
@@ -128,19 +135,27 @@ function orderCard(o){
   if(o.status==='PROCESSING')next.push(o.delivery&&o.delivery.method==='PICKUP'?move('READY_FOR_PICKUP','Ready to collect'):move('SHIPPED','Sent out',true));
   if(o.status==='SHIPPED'||o.status==='READY_FOR_PICKUP')next.push(move('DELIVERED',o.delivery&&o.delivery.method==='PICKUP'?'Collected':'Delivered'));
   const owes=o.pay==='CREDIT'&&o.creditState==='OWED', noMoney=o.status==='AWAITING_PAYMENT'||owes;
-  if(owes)next.push(el('button',{onclick:async e=>{
-    const note=prompt('How was '+naira(o.totalKobo)+' received? (cash, bank transfer and its date...)'); if(!note)return;
-    await act(e.target,async()=>{await call('/api/admin/store/orders/'+o.id+'/settle',{note});drawOrders();},'Recorded as paid');}},'Record payment'));
+  if(owes)next.push(el('button',{onclick:()=>{
+    // one key for this entry: if it is sent twice (a second tap, a retry) the server counts it once
+    const key=[...crypto.getRandomValues(new Uint8Array(8))].map(x=>x.toString(16).padStart(2,'0')).join('');
+    const amount=el('input',{inputMode:'decimal',value:o.creditRemainingKobo/100}), note=el('input',{placeholder:'Cash at the shop; bank transfer on 10 Dec...',maxLength:300});
+    const ok=el('button',{class:'pri',onclick:()=>act(ok,async()=>{const k=toKobo(amount.value); if(!(k>0))throw new Error('Write how much was received');
+      if(note.value.trim().length<3)throw new Error('Say how the payment was received');
+      await call('/api/admin/store/orders/'+o.id+'/settle',{amountKobo:k,note:note.value,key}); s.remove(); drawOrders();},'Payment recorded')},'Record payment');
+    const s=sheet('Payment received outside the app',el('p',{class:'mut'},naira(o.creditRemainingKobo)+' is left to pay on this order.'),
+      el('label',null,'Amount received (₦)'),amount,el('label',null,'How it was received'),note,el('div',{class:'row',style:'margin-top:16px'},el('button',{onclick:()=>s.remove()},'Cancel'),ok));
+  }},'Record payment'));
+  const creditPaid=o.pay==='CREDIT'?o.creditPaidKobo:0;
   if(['AWAITING_PAYMENT','PAID','PROCESSING','READY_FOR_PICKUP'].includes(o.status))next.push(el('button',{class:'bad',onclick:async e=>{
-    const note=prompt(noMoney?'Why is this order being cancelled?':'Why is this order being cancelled? The buyer will be refunded '+naira(o.totalKobo)+'.'); if(!note)return;
+    const note=prompt(o.status==='AWAITING_PAYMENT'||(o.pay==='CREDIT'&&!creditPaid)?'Why is this order being cancelled?':'Why is this order being cancelled? '+naira(o.pay==='CREDIT'?creditPaid:o.totalKobo)+' that was paid will be returned.'); if(!note)return;
     await act(e.target,async()=>{const r=await call('/api/admin/store/orders/'+o.id+'/cancel',{note});
-      if(r.returnByHand)toast('This order was paid for outside the app: return '+naira(o.totalKobo)+' to the trader yourself.','err'); drawOrders();},'Cancelled');}},noMoney?'Cancel':'Cancel and refund'));
+      if(r.returnByHandKobo>0)toast(naira(r.returnByHandKobo)+' of this order was paid outside the app: return it to the trader yourself.','err'); drawOrders();},'Cancelled');}},noMoney&&!creditPaid?'Cancel':'Cancel and refund'));
   if(o.status==='REFUND_PENDING')next.push(el('button',{onclick:async e=>{await act(e.target,async()=>{const r=await call('/api/admin/store/orders/'+o.id+'/refund-retry',{});toast('Paystack says: '+(r.refundState||'no answer yet'));drawOrders();});}},'Ask Paystack again'));
   return el('div',{class:'card'},
-    el('div',{class:'row tight',style:'justify-content:space-between'},el('span',{class:'title'},o.id),el('span',{class:'pill '+(STATE_CLASS[o.status]||'')},STATE_WORD[o.status]||o.status)),
+    el('div',{class:'row tight',style:'justify-content:space-between'},el('span',{class:'title'},o.id),el('span',{class:'pill '+(STATE_CLASS[o.status]||'')},o.pay==='CREDIT'&&o.status==='PAID'?'Accepted':(STATE_WORD[o.status]||o.status))),
     el('p',{class:'mut'},when(o.createdAt)+' · '+(o.shopName?o.shopName+(o.market?' ('+o.market+')':'')+' · ':'')+o.buyerName+' · '+o.buyerPhone+(o.buyerEmail?' · '+o.buyerEmail:'')),
     o.pay==='CREDIT'?el('p',null,el('span',{class:'pill '+(o.creditState==='OWED'?(o.creditDueAt<Date.now()?'bad':'warn'):'ok')},
-      o.creditState==='OWED'?('On credit: owed, due '+when(o.creditDueAt)+(o.creditDueAt<Date.now()?' (overdue)':'')):o.creditState==='SETTLED'?('On credit: paid '+when(o.creditSettledAt)+(o.creditSettledBy==='ADMIN'?', recorded by hand':', in the app')):'On credit: nothing owed')):null,
+      o.creditState==='OWED'?('On credit: '+naira(o.creditRemainingKobo)+' left to pay'+(o.creditPaidKobo?' ('+naira(o.creditPaidKobo)+' paid in '+o.creditPayments.length+')':'')+', due '+when(o.creditDueAt)+(o.creditDueAt<Date.now()?' (overdue)':'')):o.creditState==='SETTLED'?('On credit: paid '+when(o.creditSettledAt)+(o.creditSettledBy==='ADMIN'?', recorded by hand':', in the app')):'On credit: nothing owed')):null,
     el('table',{style:'margin:8px 0'},o.items.map(i=>el('tr',null,el('td',null,i.qty+' '+unitWord(i.unit,i.qty)+' × '+i.title+' @ '+naira(i.unitPriceKobo)),el('td',null,naira(i.lineKobo)))),
       el('tr',null,el('td',{class:'mut'},'Delivery'),el('td',null,naira(o.deliveryKobo))),el('tr',null,el('td',null,el('b',null,'Total')),el('td',null,el('b',null,naira(o.totalKobo))))),
     el('p',null,deliveryText(o.delivery)),

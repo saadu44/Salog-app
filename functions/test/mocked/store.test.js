@@ -410,7 +410,7 @@ describe('The company\'s own shop', () => {
   it('STORE-13: every route for buyers needs a signed-in person, every admin route an admin; every change by an admin is logged', async () => {
     const { guards } = build();
     const names = Object.keys(guards);
-    assert.strictEqual(names.length, 27, names.join(' | '));
+    assert.strictEqual(names.length, 29, names.join(' | '));
     for (const n of names) {
       const admin = n.includes('/api/admin/');
       assert.ok(guards[n].includes(admin ? 'adminAuth' : 'auth'), n);
@@ -527,38 +527,58 @@ describe('The company\'s own shop', () => {
     assert.deepStrictEqual((await b.call('GET /api/admin/store/orders', 'admin', {}, { query: { status: 'OWED' } })).body.orders.map((x) => x.creditState), ['OWED', 'OWED']);
   });
 
-  it('STORE-18: paying for an order taken on credit - the debt is cleared once; any other payment under its name is given back', async () => {
+  it('STORE-18: paying off an order on credit, a part at a time - each payment counted once; nothing beyond what is owed is kept', async () => {
     const b = build({ 'store_buyers/amina': trader(), 'store_products/p1': product({ priceKobo: 5000000, stock: 5 }) }, { settings: CREDIT_ON });
-    const id = (await onCredit(b, [{ productId: 'p1', qty: 2 }])).body.orderId;
-    assert.strictEqual((await b.call('POST /api/store/orders/:id/repay', 'musa', {}, { params: { id } })).status, 404, 'not someone else\'s order');
-    const start = await b.call('POST /api/store/orders/:id/repay', 'amina', {}, { params: { id } });
+    const id = (await onCredit(b, [{ productId: 'p1', qty: 2 }])).body.orderId;   // 100,000 naira
+    const repay = (body, uid = 'amina') => b.call('POST /api/store/orders/:id/repay', uid, body || {}, { params: { id } });
+    const owed = () => b.db._store.get('store_buyers/amina').owedKobo;
+    assert.strictEqual((await repay({}, 'musa')).status, 404, 'not someone else\'s order');
+    // a part must be a whole amount, at least 1,000 naira, and no more than what is left
+    for (const amountKobo of [0, -5, 1.5, 'x', 99999, 10000001]) assert.strictEqual((await repay({ amountKobo })).status, 400, String(amountKobo));
+    assert.strictEqual(b.calls.paystack.length, 0);
+    const start = await repay({ amountKobo: 4000000 });
     const ref = start.body.reference;
-    assert.deepStrictEqual([start.status, ref.startsWith(id + '-R'), b.calls.paystack[0].body.amount, b.calls.paystack[0].body.reference], [200, true, 10000000, ref]);
-    // a wrong amount settles nothing and is given back
-    const wrongRef = (await b.call('POST /api/store/orders/:id/repay', 'amina', {}, { params: { id } })).body.reference;
-    assert.notStrictEqual(wrongRef, ref);
-    assert.strictEqual(await b.store.onPaid({ reference: wrongRef, amount: 5000000, currency: 'NGN' }), true);
-    assert.deepStrictEqual([b.order(id).creditState, b.db._store.get('store_buyers/amina').owedKobo, b.calls.refunds.length, b.calls.refunds[0].transaction, b.calls.refunds[0].amount], ['OWED', 10000000, 1, wrongRef, 5000000]);
-    assert.ok(b.calls.refunds[0].reference.startsWith('storerefund_' + wrongRef + '_'));
-    assert.strictEqual(b.db._store.get('store_strays/' + wrongRef).refundRef, b.calls.refunds[0].reference, 'the refund\'s name is on record');
-    // the right payment clears the debt - told twice, cleared once
-    await b.store.onPaid({ reference: ref, amount: 10000000, currency: 'NGN' });
-    await b.store.onPaid({ reference: ref, amount: 10000000, currency: 'NGN' });
-    assert.deepStrictEqual([b.order(id).creditState, b.order(id).creditSettledBy, b.order(id).payRef, b.order(id).status, b.db._store.get('store_buyers/amina').owedKobo, b.calls.refunds.length], ['SETTLED', 'PAYSTACK', ref, 'PAID', 0, 1]);
-    // a second, different payment for the same order: not kept
-    const again = id + '-Rabcdef12';
-    await b.store.onPaid({ reference: again, amount: 10000000, currency: 'NGN' });
-    await b.store.onPaid({ reference: again, amount: 10000000, currency: 'NGN' });
-    assert.deepStrictEqual([b.calls.refunds.length, b.calls.refunds[1].transaction, b.db._store.get('store_buyers/amina').owedKobo], [2, again, 0]);
-    assert.strictEqual((await b.call('POST /api/store/orders/:id/repay', 'amina', {}, { params: { id } })).status, 400, 'nothing left to pay');
-    // a stray one is followed up until Paystack says it is done, and then left alone
-    const stray = () => b.db._store.get('store_strays/' + again);
+    assert.deepStrictEqual([start.status, ref.startsWith(id + '-R'), b.calls.paystack[0].body.amount, b.calls.paystack[0].body.reference, start.body.remainingKobo], [200, true, 4000000, ref, 10000000]);
+    assert.deepStrictEqual([b.order(id).creditPaidKobo, owed()], [0, 10000000], 'starting a payment counts nothing');
+    // the payment arrives - told twice, counted once
+    assert.strictEqual(await b.store.onPaid({ reference: ref, amount: 4000000, currency: 'NGN' }), true);
+    await b.store.onPaid({ reference: ref, amount: 4000000, currency: 'NGN' });
+    const pay = (r) => b.db._store.get('store_payments/' + r);
+    assert.deepStrictEqual([b.order(id).creditState, b.order(id).creditPaidKobo, b.order(id).creditPayments.length, owed(), pay(ref).appliedKobo, pay(ref).open, b.calls.refunds.length], ['OWED', 4000000, 1, 6000000, 4000000, false, 0]);
+    const seen = (await b.call('GET /api/store/orders/:id', 'amina', {}, { params: { id } })).body.order;
+    assert.deepStrictEqual([seen.creditPaidKobo, seen.creditRemainingKobo, seen.minPartKobo, seen.creditPayments[0].amountKobo], [4000000, 6000000, 100000, 4000000]);
+    assert.strictEqual((await b.call('GET /api/store/me', 'amina')).body.credit.availableKobo, 14000000, 'what is paid off can be borrowed again');
+    assert.strictEqual((await repay({ amountKobo: 6000001 })).status, 400, 'more than is left');
+    // a payment larger than what is left: the debt is cleared, and the rest is given back - only the rest
+    const big = id + '-Rabcdef12';
+    await b.store.onPaid({ reference: big, amount: 7000000, currency: 'NGN' });
+    assert.deepStrictEqual([b.order(id).creditState, b.order(id).creditSettledBy, b.order(id).creditPaidKobo, b.order(id).status, owed()], ['SETTLED', 'PAYSTACK', 10000000, 'PAID', 0]);
+    assert.deepStrictEqual([b.calls.refunds.length, b.calls.refunds[0].transaction, b.calls.refunds[0].amount, pay(big).appliedKobo, pay(big).returnKobo, pay(big).open], [1, big, 1000000, 6000000, 1000000, true]);
+    assert.ok(b.calls.refunds[0].reference.startsWith('storerefund_' + big + '_'));
+    assert.strictEqual(pay(big).refundRef, b.calls.refunds[0].reference, 'the refund\'s name is on record');
+    // a payment for an order already paid for: all of it is given back; told again, no second refund is made
+    const late = id + '-R00000001';
+    await b.store.onPaid({ reference: late, amount: 500000, currency: 'NGN' });
+    await b.store.onPaid({ reference: late, amount: 500000, currency: 'NGN' });
+    assert.deepStrictEqual([b.calls.refunds.length, b.calls.refunds[1].transaction, b.calls.refunds[1].amount, owed(), b.order(id).creditPaidKobo], [2, late, 500000, 0, 10000000]);
+    assert.strictEqual((await repay({})).status, 400, 'nothing left to pay');
+    // money that is not naira pays nothing off
+    const b6 = build({ 'store_buyers/amina': trader({ owedKobo: 100 }), 'store_orders/STO-A-0123456789': { buyerId: 'amina', status: 'PAID', pay: 'CREDIT', creditState: 'OWED', totalKobo: 100 } }, { settings: CREDIT_ON });
+    await b6.store.onPaid({ reference: 'STO-A-0123456789-Rabcdef12', amount: 100, currency: 'USD' });
+    assert.deepStrictEqual([b6.order('STO-A-0123456789').creditState, b6.db._store.get('store_buyers/amina').owedKobo, b6.calls.refunds[0].amount], ['OWED', 100, 100]);
+    // paid in very many parts: the last one allowed must be for all that is left
+    const many = build({ 'store_orders/STO-A-0123456789': { buyerId: 'amina', status: 'PAID', pay: 'CREDIT', creditState: 'OWED', totalKobo: 90000000, creditPaidKobo: 39000000, creditPayments: new Array(39).fill({ amountKobo: 1000000, by: 'PAYSTACK', at: 1 }) } }, { settings: CREDIT_ON });
+    assert.strictEqual((await many.call('POST /api/store/orders/:id/repay', 'amina', { amountKobo: 1000000 }, { params: { id: 'STO-A-0123456789' } })).status, 400);
+    assert.strictEqual((await many.call('POST /api/store/orders/:id/repay', 'amina', {}, { params: { id: 'STO-A-0123456789' } })).body.totalKobo, 51000000);
+    // what is being given back is followed up until Paystack says it is done, and then left alone
     b.tick(6 * 60000);
     await b.store.sweep();
-    assert.strictEqual(stray().open, true);
-    const b2 = build({ 'store_strays/STO-X-0123456789-Rabcdef12': { orderId: 'STO-X-0123456789', amountKobo: 500, open: true, state: 'pending', refundRef: 'storerefund_x_1', attempts: 1, askedAt: 0 } }, { refundRows: { storerefund_x_1: 'processed' } });
+    assert.strictEqual(pay(big).open, true);
+    const b2 = build({ 'store_payments/STO-X-0123456789-Rabcdef12': { orderId: 'STO-X-0123456789', by: 'PAYSTACK', amountKobo: 500, appliedKobo: 0, returnKobo: 500, open: true, state: 'pending', refundRef: 'storerefund_x_1', attempts: 1, askedAt: 0 } }, { refundRows: { storerefund_x_1: 'processed' } });
     await b2.store.sweep();
-    assert.deepStrictEqual([b2.db._store.get('store_strays/STO-X-0123456789-Rabcdef12').open, b2.calls.refunds.length, b2.calls.verified], [false, 0, ['storerefund_x_1']]);
+    const done = b2.db._store.get('store_payments/STO-X-0123456789-Rabcdef12');
+    assert.deepStrictEqual([done.open, done.returnedKobo, done.returnKobo, b2.calls.refunds.length, b2.calls.verified], [false, 500, 0, 0, ['storerefund_x_1']]);
+    assert.strictEqual(await b2.store.onRefundEvent({ transaction_reference: 'STO-X-0123456789-Rabcdef12' }), true, 'Paystack\'s word about it is ours to hear');
     // the app asking after paying: only a name that belongs to THIS order is looked up
     const b3 = build({ 'store_buyers/amina': trader(), 'store_products/p1': product({ priceKobo: 5000000, stock: 5 }) }, { settings: CREDIT_ON,
       paystack: async (m, p) => (p.startsWith('/transaction/verify/') ? { ok: true, json: { data: { status: 'success', reference: decodeURIComponent(p.split('/').pop()), amount: 5000000, currency: 'NGN' } } } : { ok: true, json: { data: { authorization_url: 'u', access_code: 'a' } } }) });
@@ -574,34 +594,88 @@ describe('The company\'s own shop', () => {
       return { b, id: (await onCredit(b, [{ productId: 'p1', qty: 2 }])).body.orderId };
     };
     const owed = (b) => b.db._store.get('store_buyers/amina').owedKobo;
-    // by hand: a reason is needed; it clears the debt once
+    const pay = (b, r) => b.db._store.get('store_payments/' + r);
+    const cancel = (b, id, note) => b.call('POST /api/admin/store/orders/:id/cancel', 'admin', { note }, { params: { id } });
+    // by hand: how it came must be said; a part or all that is left; one entry sent twice is one payment
     let { b, id } = await make();
-    const settle = (note) => b.call('POST /api/admin/store/orders/:id/settle', 'admin', { note }, { params: { id } });
-    assert.strictEqual((await settle('')).status, 400);
-    assert.strictEqual((await settle('bank transfer, 10 Dec')).status, 200);
-    assert.deepStrictEqual([b.order(id).creditState, b.order(id).creditSettledBy, b.order(id).creditSettledByUid, owed(b)], ['SETTLED', 'ADMIN', 'admin', 0]);
-    assert.strictEqual((await settle('again')).status, 400);
-    // ...and cancelled after that: Paystack has nothing to return, the company is told to return it itself
-    let c = await b.call('POST /api/admin/store/orders/:id/cancel', 'admin', { note: 'damaged goods' }, { params: { id } });
-    assert.deepStrictEqual([c.body.returnByHand, b.order(id).status, b.stock('p1'), b.calls.refunds.length, owed(b)], [true, 'CANCELLED', 5, 0, 0]);
-    // cancelled while still owed: back in stock, the debt taken off, no refund asked for
+    const settle = (body) => b.call('POST /api/admin/store/orders/:id/settle', 'admin', body, { params: { id } });
+    assert.strictEqual((await settle({ note: '' })).status, 400);
+    for (const amountKobo of [0, -1, 2.5, 10000001]) assert.strictEqual((await settle({ note: 'cash', amountKobo })).status, 400, String(amountKobo));
+    assert.strictEqual((await settle({ note: 'cash at the shop', amountKobo: 3000000, key: 'aaaaaaaa' })).status, 200);
+    assert.strictEqual((await settle({ note: 'cash at the shop', amountKobo: 3000000, key: 'aaaaaaaa' })).status, 200, 'the same entry again');
+    assert.deepStrictEqual([b.order(id).creditState, b.order(id).creditPaidKobo, b.order(id).creditPayments.length, owed(b), pay(b, `HAND-${id}-aaaaaaaa`).byUid], ['OWED', 3000000, 1, 7000000, 'admin']);
+    assert.strictEqual((await settle({ note: 'bank transfer, 10 Dec' })).status, 200, 'no amount: all that is left');
+    assert.deepStrictEqual([b.order(id).creditState, b.order(id).creditSettledBy, b.order(id).creditPaidKobo, owed(b)], ['SETTLED', 'ADMIN', 10000000, 0]);
+    assert.strictEqual((await settle({ note: 'again' })).status, 400);
+    // ...and cancelled after that: Paystack has nothing to return - the company is told how much to return itself
+    let c = await cancel(b, id, 'damaged goods');
+    assert.deepStrictEqual([c.body.returnByHandKobo, c.body.returningKobo, b.order(id).status, b.order(id).creditState, b.stock('p1'), b.calls.refunds.length, owed(b)], [10000000, 0, 'CANCELLED', 'VOID', 5, 0, 0]);
+    // cancelled while owed and nothing paid: back in stock, the debt taken off, nothing to return
     ({ b, id } = await make());
-    c = await b.call('POST /api/admin/store/orders/:id/cancel', 'admin', { note: 'out of season' }, { params: { id } });
-    assert.deepStrictEqual([c.status, c.body.returnByHand, b.order(id).status, b.order(id).creditState, b.stock('p1'), owed(b), b.calls.refunds.length], [200, false, 'CANCELLED', 'VOID', 5, 0, 0]);
+    c = await cancel(b, id, 'out of season');
+    assert.deepStrictEqual([c.status, c.body.returnByHandKobo, c.body.returningKobo, b.order(id).status, b.order(id).creditState, b.stock('p1'), owed(b), b.calls.refunds.length], [200, 0, 0, 'CANCELLED', 'VOID', 5, 0, 0]);
     await b.store.onPaid({ reference: id + '-Rabcdef12', amount: 10000000, currency: 'NGN' });
-    assert.deepStrictEqual([b.order(id).creditState, b.calls.refunds.length, b.calls.refunds[0].transaction], ['VOID', 1, id + '-Rabcdef12'], 'a payment for a cancelled order is given back');
-    // paid in the app, then cancelled: the refund is of the payment that settled it, under the order's refund name
+    assert.deepStrictEqual([b.order(id).creditState, b.calls.refunds.length, b.calls.refunds[0].transaction, b.calls.refunds[0].amount, owed(b)], ['VOID', 1, id + '-Rabcdef12', 10000000, 0], 'a payment for a cancelled order is given back');
+    // part paid in the app, part by hand, the rest owed - then cancelled: each goes back its own way
+    const rows = {};
+    // (the trader owes 20,000 naira on something else as well: that debt is not touched)
+    b = build({ 'store_buyers/amina': trader({ owedKobo: 2000000 }), 'store_products/p1': product({ priceKobo: 5000000, stock: 5 }) }, { settings: CREDIT_ON, refundRows: rows });
+    id = (await onCredit(b, [{ productId: 'p1', qty: 2 }])).body.orderId;
+    const ref = id + '-Rabcdef12';
+    await b.store.onPaid({ reference: ref, amount: 4000000, currency: 'NGN' });
+    assert.strictEqual((await b.call('POST /api/admin/store/orders/:id/settle', 'admin', { note: 'cash', amountKobo: 1000000, key: 'bbbbbbbb' }, { params: { id } })).status, 200);
+    assert.strictEqual(owed(b), 7000000);
+    c = await cancel(b, id, 'wrong item');
+    assert.deepStrictEqual([c.body.returningKobo, c.body.returnByHandKobo, b.order(id).status, b.order(id).creditState, b.order(id).creditReturnedKobo, b.stock('p1'), owed(b)], [4000000, 1000000, 'CANCELLED', 'VOID', 5000000, 5, 2000000]);
+    assert.deepStrictEqual([b.calls.refunds.length, b.calls.refunds[0].transaction, b.calls.refunds[0].amount, pay(b, ref).appliedKobo, pay(b, ref).returnKobo, pay(b, ref).open], [1, ref, 4000000, 0, 4000000, true]);
+    assert.strictEqual(pay(b, `HAND-${id}-bbbbbbbb`).returnByHandKobo, 1000000);
+    assert.deepStrictEqual((await b.call('GET /api/admin/store/returns', 'admin')).body.returns.map((r) => [r.reference, r.returnKobo]), [[ref, 4000000]]);
+    // Paystack's word about that refund arrives under the payment's name
+    rows[pay(b, ref).refundRef] = 'processed';
+    assert.strictEqual(await b.store.onRefundEvent({ transaction_reference: ref }), true);
+    assert.deepStrictEqual([pay(b, ref).open, pay(b, ref).returnedKobo, b.calls.refunds.length], [false, 4000000, 1]);
+    assert.deepStrictEqual((await b.call('GET /api/admin/store/returns', 'admin')).body.returns, []);
+    assert.strictEqual((await b.call('POST /api/admin/store/returns/:ref/retry', 'admin', {}, { params: { ref } })).status, 400, 'nothing waiting any more');
+    assert.strictEqual((await b.call('POST /api/admin/store/returns/:ref/retry', 'admin', {}, { params: { ref: '../users/x' } })).status, 404);
+    // a payment that overpaid, its excess still on its way back, and then the order is cancelled:
+    // the rest of that payment waits its turn and is asked for as a refund of its own
+    const rows2 = {};
+    b = build({ 'store_buyers/amina': trader(), 'store_products/p1': product({ priceKobo: 5000000, stock: 5 }) }, { settings: CREDIT_ON, refundRows: rows2 });
+    id = (await onCredit(b, [{ productId: 'p1', qty: 2 }])).body.orderId;
+    const over = id + '-Rabcdef12';
+    await b.store.onPaid({ reference: over, amount: 12000000, currency: 'NGN' });
+    assert.deepStrictEqual([b.order(id).creditState, b.calls.refunds[0].amount], ['SETTLED', 2000000]);
+    c = await cancel(b, id, 'recalled');
+    assert.deepStrictEqual([c.body.returningKobo, pay(b, over).laterKobo, pay(b, over).returnKobo, b.calls.refunds.length], [10000000, 10000000, 2000000, 1]);
+    rows2[pay(b, over).refundRef] = 'processed';
+    await b.store._.returnPayment(over);
+    assert.deepStrictEqual([b.calls.refunds.length, b.calls.refunds[1].transaction, b.calls.refunds[1].amount, pay(b, over).returnedKobo, pay(b, over).returnKobo, pay(b, over).laterKobo, pay(b, over).open], [2, over, 10000000, 2000000, 10000000, 0, true]);
+    assert.notStrictEqual(b.calls.refunds[1].reference, b.calls.refunds[0].reference);
+    // a payment counted on the order but not in hand (it arrived this instant): nothing is cancelled half-way
+    const odd = build({ 'store_buyers/amina': trader({ owedKobo: 50 }), 'store_orders/STO-A-0123456789': { buyerId: 'amina', status: 'PAID', pay: 'CREDIT', creditState: 'OWED', totalKobo: 100, creditPaidKobo: 50, items: [] } }, { settings: CREDIT_ON });
+    assert.strictEqual((await cancel(odd, 'STO-A-0123456789', 'recalled')).status, 409);
+    assert.deepStrictEqual([odd.order('STO-A-0123456789').status, odd.db._store.get('store_buyers/amina').owedKobo], ['PAID', 50]);
+    // an order paid for at checkout is cancelled as before: one refund, under the order's own name
+    const plain = build({ 'store_products/p1': product({ priceKobo: 5000000, stock: 5 }) });
+    const pid = await checkout(plain);
+    await plain.store.onPaid(paid(pid, 10000000));
+    c = await cancel(plain, pid, 'wrong item');
+    assert.deepStrictEqual([plain.order(pid).status, plain.calls.refunds[0].transaction, plain.calls.refunds[0].amount, c.body.returningKobo], ['REFUND_PENDING', pid, 10000000, 0]);
+    // the trader changes their mind: only while nothing is paid and the shop has not begun to prepare it
     ({ b, id } = await make());
-    const ref = (await b.call('POST /api/store/orders/:id/repay', 'amina', {}, { params: { id } })).body.reference;
-    await b.store.onPaid({ reference: ref, amount: 10000000, currency: 'NGN' });
-    c = await b.call('POST /api/admin/store/orders/:id/cancel', 'admin', { note: 'wrong item' }, { params: { id } });
-    assert.deepStrictEqual([b.order(id).status, b.stock('p1'), b.calls.refunds.length, b.calls.refunds[0].transaction, b.calls.refunds[0].amount, owed(b)], ['REFUND_PENDING', 5, 1, ref, 10000000, 0]);
-    assert.ok(b.calls.refunds[0].reference.startsWith('storerefund_' + id + '_'));
-    // Paystack's word about that refund arrives under the PAYMENT's name, and reaches the order
-    const b5 = build({ 'store_orders/STO-A-0123456789': { buyerId: 'amina', status: 'REFUND_PENDING', pay: 'CREDIT', creditState: 'SETTLED', payRef: 'STO-A-0123456789-Rabcdef12', totalKobo: 100, refund: { reference: 'storerefund_STO-A-0123456789_aa', state: 'pending', attempts: 1 } } },
-      { refundRows: { 'storerefund_STO-A-0123456789_aa': 'processed' } });
-    assert.strictEqual(await b5.store.onRefundEvent({ transaction_reference: 'STO-A-0123456789-Rabcdef12' }), true);
-    assert.strictEqual(b5.order('STO-A-0123456789').status, 'REFUNDED');
+    const mine = (b, id, uid = 'amina') => b.call('POST /api/store/orders/:id/cancel', uid, {}, { params: { id } });
+    assert.strictEqual((await mine(b, id, 'musa')).status, 404);
+    assert.strictEqual((await mine(b, id)).status, 200);
+    assert.deepStrictEqual([b.order(id).status, b.order(id).creditState, b.stock('p1'), owed(b)], ['CANCELLED', 'VOID', 5, 0]);
+    assert.strictEqual((await mine(b, id)).status, 400, 'once');
+    assert.deepStrictEqual([b.stock('p1'), owed(b)], [5, 0]);
+    ({ b, id } = await make());
+    await b.store.onPaid({ reference: id + '-Rabcdef12', amount: 1000000, currency: 'NGN' });
+    assert.strictEqual((await mine(b, id)).status, 400, 'not once something is paid on it');
+    ({ b, id } = await make());
+    await b.call('POST /api/admin/store/orders/:id/status', 'admin', { status: 'PROCESSING' }, { params: { id } });
+    assert.strictEqual((await mine(b, id)).status, 400, 'not once it is being prepared');
+    assert.deepStrictEqual([b.stock('p1'), owed(b)], [3, 10000000]);
     // an order on credit moves through the same steps as any other
     ({ b, id } = await make());
     for (const status of ['PROCESSING', 'READY_FOR_PICKUP', 'DELIVERED']) assert.strictEqual((await b.call('POST /api/admin/store/orders/:id/status', 'admin', { status }, { params: { id } })).status, 200);

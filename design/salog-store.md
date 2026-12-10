@@ -73,14 +73,22 @@ NONE -> REQUESTED -> APPROVED <-> SUSPENDED
   the order starts at `PAID` with `creditState: 'OWED'` and `creditDueAt`, and its total is added to
   the trader's `owedKobo`. Refused if the total would pass the limit, or if any earlier order is
   past its day to pay.
-- Paying it off: `POST /api/store/orders/:id/repay` starts a Paystack payment of the whole total
-  under the name `<order id>-R<8 hex>`. The first payment of the right amount settles the order; any
-  other payment under that order's name is recorded in `store_strays` and refunded.
-- Or the company records a payment received outside the app (`.../settle`, with a note).
-- Cancelling: still owed, the debt is taken off and nothing is refunded; settled through Paystack,
-  that payment is refunded; settled by hand, the company returns the money itself and is told so.
+- Paying it off, a part at a time or all at once, until its day to pay:
+  `POST /api/store/orders/:id/repay { amountKobo }` starts a Paystack payment under the name
+  `<order id>-R<8 hex>`. A part is at least 1,000 naira (or all that is left); at most 40 payments.
+- Or the company records money it received itself (`.../settle { amountKobo, note, key }`); `key`
+  makes one entry sent twice count once.
+- Every payment has its own record, `store_payments/{name}`, written in the transaction that takes
+  it off the order (`creditPaidKobo`) and off the trader's debt. A payment told twice is counted
+  once. What a payment brings beyond what was owed is refunded, and only that part.
+- Cancelling by the company: what is still owed is taken off the debt; each Paystack payment is
+  refunded through its own record (`returnKobo`, or `laterKobo` if a refund of that payment is
+  already on its way); what was paid by hand the company returns itself and is told how much.
+- The trader may cancel an order on credit while nothing is paid on it and it is not yet being
+  prepared.
+- `GET /api/admin/store/returns` lists what is on its way back and not there yet.
 
-Not yet: part payments, reminders before the day to pay, interest or late fees.
+Not yet: reminders before the day to pay, late fees, returning part of a delivered order.
 
 ## Admin
 
