@@ -15,7 +15,7 @@
         <!-- configChanges: the whole app is drawn by Compose, which redraws itself when the phone is
              turned; letting Android rebuild the screen instead would lose a half-filled checkout. -->
         <activity
-            android:name=".MainActivity"
+            android:name="com.salog.store.StoreActivity"
             android:exported="true"
             android:launchMode="singleTop"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|fontScale|density"

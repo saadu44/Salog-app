@@ -83,20 +83,9 @@ android {
 googleServices { missingGoogleServicesStrategy = MissingGoogleServicesStrategy.WARN }
 
 dependencies {
-  implementation(platform(libs.androidx.compose.bom))
+  // everything the app does is in :storecore (shared with Salog); this module adds its name, its
+  // icon and its Firebase registration
+  implementation(project(":storecore"))
   implementation(platform(libs.firebase.bom))
-  implementation(libs.androidx.activity.compose)
-  implementation(libs.androidx.compose.material.icons.core)
-  implementation(libs.androidx.compose.material3)
-  implementation(libs.androidx.compose.ui)
-  implementation(libs.androidx.compose.ui.graphics)
-  implementation(libs.androidx.core.ktx)
-  implementation(libs.androidx.lifecycle.runtime.compose)
-  implementation(libs.androidx.lifecycle.runtime.ktx)
-  implementation(libs.coil.compose)
   implementation(libs.firebase.auth)
-  implementation(libs.kotlinx.coroutines.android)
-  implementation(libs.kotlinx.coroutines.core)
-  implementation(libs.okhttp)
-  testImplementation(libs.junit)
 }

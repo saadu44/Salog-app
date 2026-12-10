@@ -154,10 +154,12 @@ fun CheckoutScreen(state: AppState) {
                 Spacer(Modifier.height(18.dp))
                 Text(T.t("How you pay", "Yadda za ka biya"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 Choice(!onCredit, T.t("Pay now", "Biya yanzu"), T.t("Card, bank transfer or USSD, through Paystack", "Kati, transfer ko USSD, ta Paystack")) { onCredit = false }
-                val canCredit = c.credit && m.credit.state == "APPROVED"
+                // credit is neither offered nor mentioned inside Salog: there, an order is paid for when it is made
+                val creditHere = c.credit && state.options.offerCredit
+                val canCredit = creditHere && m.credit.state == "APPROVED"
                 if (canCredit) Choice(onCredit, T.t("On credit", "Bashi"), T.t("You can take up to ${Pricing.naira(m.credit.availableKobo)} more. Pay within ${m.credit.termDays} days, in parts if you like.",
                     "Za ka iya ɗaukar har ${Pricing.naira(m.credit.availableKobo)}. Ka biya cikin kwana ${m.credit.termDays}, ko kaɗan-kaɗan.")) { onCredit = true }
-                else if (c.credit) Text(T.t("To buy on credit, ask for it under \"Me\".", "Don sayen bashi, ka nemi dama a shafin \"Ni\"."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 12.dp))
+                else if (creditHere) Text(T.t("To buy on credit, ask for it under \"Me\".", "Don sayen bashi, ka nemi dama a shafin \"Ni\"."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 12.dp))
 
                 Spacer(Modifier.height(18.dp))
                 HorizontalDivider()

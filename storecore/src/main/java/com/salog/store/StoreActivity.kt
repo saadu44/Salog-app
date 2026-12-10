@@ -48,7 +48,7 @@ import com.salog.store.ui.ProductScreen
 import com.salog.store.ui.StoreTheme
 import com.salog.store.ui.VerifyEmailScreen
 
-/** Where the person is. The four tabs are roots; a product, the checkout and one order open on top of them. */
+/** Where the person is. The tabs are roots; a product, the checkout and one order open on top of them. */
 sealed class Screen {
     data object Home : Screen()
     data object Basket : Screen()
@@ -59,8 +59,23 @@ sealed class Screen {
     data class OrderPage(val id: String) : Screen()
 }
 
-/** What the whole app shares: where the person is, their basket, and "the app has come back to the front". */
-class AppState(context: Context) {
+/**
+ * The same screens run in two places, and differ in these few things.
+ *
+ * In the Salog Store app ([inSalog] false): everything - the trader's own page, credit, both languages.
+ *
+ * Inside Salog ([inSalog] true), opened from its marketplace: buying and paying now, and following
+ * one's orders. No credit is offered or asked for there (that is arranged in the Salog Store app),
+ * there is no page of one's own (Salog has its own, and "sign out" here would sign the person out of
+ * Salog), and the words are English like the rest of Salog. [onClose] is how the shop is left.
+ */
+class StoreOptions(val inSalog: Boolean = false, val onClose: (() -> Unit)? = null) {
+    val offerCredit: Boolean get() = !inSalog
+    val ownPage: Boolean get() = !inSalog
+}
+
+/** What the screens share: where the person is, their basket, and "the app has come back to the front". */
+class AppState(context: Context, val options: StoreOptions = StoreOptions()) {
     val basket = BasketStore(context)
     private val stack = mutableStateListOf<Screen>(Screen.Home)
     val current: Screen get() = stack.last()
@@ -77,8 +92,8 @@ class AppState(context: Context) {
     var resumes by mutableIntStateOf(0)
 
     /**
-     * A product someone was sent to from outside (the Salog app's "Salog Store" row), waiting to be
-     * opened. It waits here because the person may have to sign in first.
+     * A product to open straight away: one someone was sent to from outside (a salogstore:// link), or
+     * the one tapped in Salog's marketplace. It waits here because the person may have to sign in first.
      */
     var linkedProduct by mutableStateOf<String?>(null)
 }
@@ -88,14 +103,20 @@ fun openPayment(context: Context, url: String) {
     try { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (e: Exception) { /* no browser: the order screen still offers "Pay" again */ }
 }
 
-class MainActivity : ComponentActivity() {
+/**
+ * The one screen-holder of the shop. Each app declares it in its own manifest: the Salog Store app
+ * as what its icon opens; Salog as a screen its marketplace opens with [intentInSalog].
+ */
+class StoreActivity : ComponentActivity() {
     private var appState: AppState? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        val inSalog = intent?.getBooleanExtra(EXTRA_IN_SALOG, false) == true
         T.load(this)
-        val state = AppState(this)
+        if (inSalog) T.hausa = false   // Salog itself is in English; a shop inside it in another language would read as a different product
+        val state = AppState(this, StoreOptions(inSalog = inSalog, onClose = if (inSalog) ({ finish() }) else null))
         appState = state
         state.linkedProduct = productIn(intent)
         // no google-services.json was in the build: there is no Firebase to sign in with
@@ -108,16 +129,28 @@ class MainActivity : ComponentActivity() {
         appState?.let { it.resumes = it.resumes + 1 }
     }
 
-    // the app was already open when a link to a product was followed
+    // the shop was already open when another product was asked for
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         productIn(intent)?.let { id -> appState?.linkedProduct = id }
     }
 
-    /** The product a link names (salogstore://product/<id>), if it is a link to one. "salogstore://home" just opens the app. */
+    /** The product to open: named by a link (salogstore://product/<id>) or handed over by Salog. Anything that is not a product id is ignored. */
     private fun productIn(intent: Intent?): String? {
-        val uri = intent?.data ?: return null
+        if (intent == null) return null
+        val handed = intent.getStringExtra(EXTRA_PRODUCT)
+        if (handed != null) return StoreLinks.productId("salogstore", "product", handed)
+        val uri = intent.data ?: return null
         return StoreLinks.productId(uri.scheme, uri.host, uri.lastPathSegment)
+    }
+
+    companion object {
+        const val EXTRA_IN_SALOG = "com.salog.store.IN_SALOG"
+        const val EXTRA_PRODUCT = "com.salog.store.PRODUCT"
+
+        /** How Salog opens the shop: at [productId] if one is given, else at the shop's front. */
+        fun intentInSalog(context: Context, productId: String? = null): Intent =
+            Intent(context, StoreActivity::class.java).putExtra(EXTRA_IN_SALOG, true).apply { if (productId != null) putExtra(EXTRA_PRODUCT, productId) }
     }
 }
 
@@ -145,8 +178,10 @@ private fun Root(state: AppState) {
 @Composable
 private fun Shop(state: AppState) {
     val context = LocalContext.current
+    // back: first whatever was opened on top; after that the phone's own "back" leaves - out of the
+    // app, or, inside Salog, back to its marketplace
     BackHandler(enabled = state.canGoBack) { state.back() }
-    // a link to a product: the shop, with that product on top of it - so that "back" leads to the shop
+    // a product to open at once: the shop, with that product on top of it - so that "back" leads to the shop
     val linked = state.linkedProduct
     LaunchedEffect(linked) {
         if (linked != null) { state.tab(Screen.Home); state.open(Screen.ProductPage(linked)); state.linkedProduct = null }
@@ -160,8 +195,8 @@ private fun Shop(state: AppState) {
                 NavigationBarItem(selected = current is Screen.Basket, onClick = { state.tab(Screen.Basket) }, label = { Text(T.t("Basket", "Kwando")) }, icon = {
                     BadgedBox(badge = { if (state.basket.count > 0) Badge { Text(state.basket.count.toString()) } }) { Icon(Icons.Filled.ShoppingCart, null) }
                 })
-                NavigationBarItem(selected = current is Screen.Orders, onClick = { state.tab(Screen.Orders) }, icon = { Icon(Icons.Filled.List, null) }, label = { Text(T.t("Orders", "Oda") ) })
-                NavigationBarItem(selected = current is Screen.Account, onClick = { state.tab(Screen.Account) }, icon = { Icon(Icons.Filled.Person, null) }, label = { Text(T.t("Me", "Ni")) })
+                NavigationBarItem(selected = current is Screen.Orders, onClick = { state.tab(Screen.Orders) }, icon = { Icon(Icons.Filled.List, null) }, label = { Text(T.t("Orders", "Oda")) })
+                if (state.options.ownPage) NavigationBarItem(selected = current is Screen.Account, onClick = { state.tab(Screen.Account) }, icon = { Icon(Icons.Filled.Person, null) }, label = { Text(T.t("Me", "Ni")) })
             }
         },
     ) { inner ->

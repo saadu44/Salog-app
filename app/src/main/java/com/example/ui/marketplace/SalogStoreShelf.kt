@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.data.network.BackendConfig
 import com.google.firebase.auth.FirebaseAuth
+import com.salog.store.StoreActivity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
@@ -55,32 +56,30 @@ import java.util.concurrent.TimeUnit
 
 // THE SALOG STORE ROW IN THE MARKETPLACE (10 December 2026).
 //
-// Salog Store is the company's own wholesale shop - a separate app (module :store) on the same
-// accounts and the same server. This row is how someone in Salog finds out it exists: a few of the
-// shop's newest goods, each opening that app on the product (or the app's page on Google Play when
-// it is not on the phone).
+// Salog Store is the company's own wholesale shop. Its screens (module :storecore) are the same
+// ones the Salog Store app is made of, and Salog carries them too: this row shows a few of the
+// shop's newest goods, and tapping one opens the shop INSIDE Salog, on that product. Someone with
+// Salog alone can look, order, pay and follow the order without another app. (Buying on credit is
+// not offered here - StoreOptions.inSalog; that is arranged in the Salog Store app.)
 //
-// It is deliberately only a doorway. Nothing from the shop goes into Salog's basket: the two are
-// paid for in different ways (the marketplace holds the money until delivery; the shop is paid
-// directly, or gives credit), and one basket with two sets of rules is how money goes astray.
+// What stays apart is the money. Nothing from the shop goes into Salog's own basket: the
+// marketplace holds a payment until delivery, the shop is paid directly, and one basket with two
+// sets of rules is how money goes astray. The shop has its own basket, checkout and orders, on its
+// own screens, in its own colours - so it is plain which of the two one is in.
 //
 // The row shows nothing at all unless the server says so (GET /api/store/shelf, switched on by the
 // company in the shop's admin page), and nothing if the call fails: the marketplace is not the
-// place to report that another app's catalogue could not be fetched.
+// place to report that the shop's goods could not be fetched.
 
 /** One of the shop's goods, as much of it as the row shows. */
 data class StoreShelfItem(val id: String, val title: String, val image: String, val priceKobo: Long, val unit: String, val unitSize: Int, val minQty: Int)
 
-/** The words and addresses of the row, kept apart from the screen so that they can be tested. */
+/** The words of the row, kept apart from the screen so that they can be tested. */
 object SalogStoreLinks {
-    const val STORE_PACKAGE = "com.salog.store"
     private val ID = Regex("^[A-Za-z0-9_-]{1,80}$")
 
-    /** The address that opens one product in the Salog Store app; null for anything that is not a product id. */
-    fun productLink(id: String): String? = if (ID.matches(id)) "salogstore://product/$id" else null
-    const val HOME_LINK = "salogstore://home"
-    const val PLAY_APP_LINK = "market://details?id=$STORE_PACKAGE"
-    const val PLAY_WEB_LINK = "https://play.google.com/store/apps/details?id=$STORE_PACKAGE"
+    /** Whether this is something the shop could have named a product - the only thing the row will open. */
+    fun isProductId(id: String): Boolean = ID.matches(id)
 
     fun naira(kobo: Long): String {
         val f = NumberFormat.getNumberInstance(Locale.US)
@@ -116,7 +115,7 @@ private suspend fun loadStoreShelf(): List<StoreShelfItem> = withContext(Dispatc
             (0 until list.length()).mapNotNull { i ->
                 val p = list.optJSONObject(i) ?: return@mapNotNull null
                 val id = p.optString("id")
-                if (SalogStoreLinks.productLink(id) == null || p.optLong("priceKobo") <= 0L) return@mapNotNull null
+                if (!SalogStoreLinks.isProductId(id) || p.optLong("priceKobo") <= 0L) return@mapNotNull null
                 StoreShelfItem(id, p.optString("title"), p.optJSONArray("images")?.optString(0) ?: "", p.optLong("priceKobo"),
                     p.optString("unit", "piece"), p.optInt("unitSize", 1), p.optInt("minQty", 1))
             }
@@ -124,16 +123,11 @@ private suspend fun loadStoreShelf(): List<StoreShelfItem> = withContext(Dispatc
     } catch (e: Exception) { emptyList() }
 }
 
-/** Opens the Salog Store app at [link]; if the app is not on this phone, its page on Google Play. */
-private fun openSalogStore(context: Context, link: String) {
-    val tries = listOf(
-        Intent(Intent.ACTION_VIEW, Uri.parse(link)).setPackage(SalogStoreLinks.STORE_PACKAGE),
-        Intent(Intent.ACTION_VIEW, Uri.parse(SalogStoreLinks.PLAY_APP_LINK)),
-        Intent(Intent.ACTION_VIEW, Uri.parse(SalogStoreLinks.PLAY_WEB_LINK)),
-    )
-    for (intent in tries) {
-        try { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); return } catch (e: ActivityNotFoundException) { /* the next way */ } catch (e: SecurityException) { /* the next way */ }
-    }
+/** Opens the shop inside Salog: on [productId] if one is given, else at its front. */
+private fun openSalogStore(context: Context, productId: String?) {
+    try {
+        context.startActivity(StoreActivity.intentInSalog(context, productId).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    } catch (e: ActivityNotFoundException) { /* the shop's screen is not in this build: the row simply does nothing */ }
 }
 
 private val ShelfGreen = Color(0xFF0F5132)
@@ -160,14 +154,14 @@ fun SalogStoreShelf(modifier: Modifier = Modifier) {
                 Text("Wholesale, straight from the company", color = ShelfMuted, fontSize = 12.sp)
             }
             Text("See all", color = ShelfGreen, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { openSalogStore(context, SalogStoreLinks.HOME_LINK) }.padding(horizontal = 10.dp, vertical = 12.dp).testTag("salog_store_see_all"))
+                modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { openSalogStore(context, null) }.padding(horizontal = 10.dp, vertical = 12.dp).testTag("salog_store_see_all"))
         }
         Spacer(Modifier.height(8.dp))
         LazyRow(contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             items(goods, key = { it.id }) { item ->
                 Column(
                     modifier = Modifier.width(132.dp).clip(RoundedCornerShape(12.dp)).background(Color.White).border(1.dp, ShelfLine, RoundedCornerShape(12.dp))
-                        .clickable { SalogStoreLinks.productLink(item.id)?.let { openSalogStore(context, it) } }
+                        .clickable { openSalogStore(context, item.id) }
                 ) {
                     if (item.image.isNotEmpty()) AsyncImage(model = item.image, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxWidth().aspectRatio(1f).background(ShelfLine))
                     else Box(Modifier.fillMaxWidth().aspectRatio(1f).background(ShelfLine))

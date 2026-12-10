@@ -597,7 +597,7 @@ async function drawSettings(){
       el('section',{class:'card'},el('h2',null,t('Credit','Bashi')),sw(f.crOn,t('Traders may ask to buy on credit','\'Yan kasuwa su iya neman bashi')),
         el('div',{class:'hint'},t('This gives nobody credit by itself. A trader asks in the app; you answer under Traders, with a limit and the days to pay.','Wannan kaɗai ba ya ba kowa bashi. Ɗan kasuwa zai nema a app; kai za ka amsa a shafin \'Yan kasuwa, da iyaka da kwanakin biya.'))),
       el('section',{class:'card'},el('h2',null,t('In the Salog app','A cikin app ɗin Salog')),sw(f.shelfOn,t('Show our goods in Salog\'s marketplace','A nuna kayanmu a kasuwar Salog')),
-        el('div',{class:'hint'},t('A row of our newest goods appears in the Salog app. Tapping one opens the Salog Store app, or its page on Google Play. Switch this on only once Salog Store is on Google Play.','Jerin sababbin kayanmu zai bayyana a app ɗin Salog. Danna ɗaya yana buɗe app ɗin Salog Store, ko shafinsa a Google Play. Ka kunna wannan sai bayan Salog Store ya fita a Google Play.'))),
+        el('div',{class:'hint'},t('A row of our newest goods appears in the Salog app. People can order and pay there without another app. Buying on credit is offered only in the Salog Store app.','Jerin sababbin kayanmu zai bayyana a app ɗin Salog. Mutane za su iya yin oda su biya a can ba tare da wani app ba. Sayen bashi yana cikin app ɗin Salog Store kaɗai.'))),
       el('div',{class:'savebar'},save)));
   }catch(e){ if(tab==='settings')failed(e); }
 }

@@ -90,7 +90,8 @@ fun HomeScreen(state: AppState) {
     }
 
     Column(Modifier.fillMaxSize()) {
-        Header(config?.storeName ?: "Salog Store")
+        // inside Salog the shop's front page has a way back to Salog's marketplace
+        Header(config?.storeName ?: "Salog Store", onBack = state.options.onClose)
         OutlinedTextField(typed, { typed = it }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
             placeholder = { Text(T.t("Search the shop", "Nemo kaya a shago")) }, leadingIcon = { Icon(Icons.Filled.Search, null) },
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { query = typed.trim(); focus.clearFocus() }))

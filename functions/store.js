@@ -69,8 +69,9 @@ const DEFAULT_SETTINGS = {
   company: { enabled: false, fees: [], otherStatesKobo: null, note: '' },   // fees: [{ state, feeKobo }]
   gigl: { enabled: false, sellerUid: '' },   // sellerUid: the Salog account whose GIGL pickup details the parcels leave from
   credit: { enabled: false },    // true: traders may ask to buy on credit (each one still has to be allowed)
-  // true: the Salog app shows a row of the shop's goods in its marketplace, each opening the Salog
-  // Store app (or its page on Google Play). Off until that app is there to be opened.
+  // true: the Salog app shows a row of the shop's goods in its marketplace, each opening the shop
+  // inside Salog (the same screens as the Salog Store app, without credit). Off until the company
+  // is ready to take orders from there.
   salog: { showShelf: false },
 };
 
@@ -573,7 +574,7 @@ function createStore(deps) {
 
     // For the SALOG app's marketplace: a few of the shop's goods to show in a row there - the newest
     // twelve that can be bought right now. Nothing at all unless the company has switched the row on
-    // (and the shop is open): the row leads to the Salog Store app, which has to exist first.
+    // (and the shop is open). The row opens the shop inside Salog.
     app.get('/api/store/shelf', readLimit, auth, async (req, res) => {
       try {
         const settings = await getStoreSettings();

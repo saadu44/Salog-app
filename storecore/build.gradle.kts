@@ -1,0 +1,57 @@
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+
+// THE SHOP ITSELF - every screen of Salog Store (goods, basket, checkout, orders, credit) and
+// everything they need, written once and used by two apps:
+//   :store  - the Salog Store app (com.salog.store), which is nothing but this with an icon;
+//   :app    - Salog, which opens the same screens from its marketplace ("Salog Store" row), so
+//             that someone with Salog alone can buy from the shop without another app.
+// One copy on purpose: the screens deal with money, and two copies of them would drift apart.
+// It has no resources and no manifest entries of its own - each app declares StoreActivity itself.
+
+plugins {
+  alias(libs.plugins.android.library)
+  alias(libs.plugins.kotlin.compose)
+}
+
+android {
+  namespace = "com.salog.store.core"
+  compileSdk = 36
+
+  defaultConfig {
+    minSdk = 24
+  }
+  compileOptions {
+    sourceCompatibility = JavaVersion.VERSION_11
+    targetCompatibility = JavaVersion.VERSION_11
+  }
+  buildFeatures {
+    compose = true
+  }
+  kotlin {
+    compilerOptions {
+      jvmTarget = JvmTarget.fromTarget("11")
+      freeCompilerArgs.add("-Xskip-metadata-version-check")
+      freeCompilerArgs.add("-opt-in=androidx.compose.material3.ExperimentalMaterial3Api")
+      freeCompilerArgs.add("-opt-in=androidx.compose.foundation.layout.ExperimentalLayoutApi")
+    }
+  }
+}
+
+dependencies {
+  implementation(platform(libs.androidx.compose.bom))
+  implementation(platform(libs.firebase.bom))
+  implementation(libs.androidx.activity.compose)
+  implementation(libs.androidx.compose.material.icons.core)
+  implementation(libs.androidx.compose.material3)
+  implementation(libs.androidx.compose.ui)
+  implementation(libs.androidx.compose.ui.graphics)
+  implementation(libs.androidx.core.ktx)
+  implementation(libs.androidx.lifecycle.runtime.compose)
+  implementation(libs.androidx.lifecycle.runtime.ktx)
+  implementation(libs.coil.compose)
+  implementation(libs.firebase.auth)
+  implementation(libs.kotlinx.coroutines.android)
+  implementation(libs.kotlinx.coroutines.core)
+  implementation(libs.okhttp)
+  testImplementation(libs.junit)
+}

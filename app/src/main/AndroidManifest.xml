@@ -57,6 +57,18 @@
             </intent-filter>
         </activity>
 
+        <!-- Salog Store, the company's own wholesale shop, inside Salog: the same screens the Salog
+             Store app is made of (module :storecore), opened from the marketplace's "Salog Store"
+             row. Not exported: nothing outside this app can open it. configChanges for the same
+             reason as above - a half-filled checkout must survive the phone being turned. -->
+        <activity
+            android:name="com.salog.store.StoreActivity"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|fontScale|density"
+            android:windowSoftInputMode="adjustResize"
+            android:theme="@style/Theme.MyApplication" />
+
         <!-- Firebase Cloud Messaging listener for real-time order status and escrow alerts -->
         <service
             android:name=".services.SalogFirebaseMessagingService"
