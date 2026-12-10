@@ -66,4 +66,15 @@ class PricingTest {
         assertNull(Pricing.parseNaira("5.123"))
         assertNull(Pricing.parseNaira("1e9"))
     }
+
+    @Test fun `a link from the Salog app opens the product it names, and nothing else does`() {
+        assertEquals("sp_mj2k9x1a2b3c4d", StoreLinks.productId("salogstore", "product", "sp_mj2k9x1a2b3c4d"))
+        assertNull(StoreLinks.productId("salogstore", "home", null))
+        assertNull(StoreLinks.productId("salogstore", "product", null))
+        assertNull(StoreLinks.productId("https", "product", "sp_1"))
+        assertNull(StoreLinks.productId("salogstore", "order", "sp_1"))
+        assertNull(StoreLinks.productId("salogstore", "product", "a b"))
+        assertNull(StoreLinks.productId("salogstore", "product", "x".repeat(81)))
+        assertNull(StoreLinks.productId(null, null, null))
+    }
 }

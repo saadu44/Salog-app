@@ -25,6 +25,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -74,6 +75,12 @@ class AppState(context: Context) {
 
     /** Goes up by one each time the app returns to the front - an order's screen uses it to ask "has my payment arrived?". */
     var resumes by mutableIntStateOf(0)
+
+    /**
+     * A product someone was sent to from outside (the Salog app's "Salog Store" row), waiting to be
+     * opened. It waits here because the person may have to sign in first.
+     */
+    var linkedProduct by mutableStateOf<String?>(null)
 }
 
 /** Opens Paystack's payment page in the phone's browser; the app asks the server about the payment when the person comes back. */
@@ -90,6 +97,7 @@ class MainActivity : ComponentActivity() {
         T.load(this)
         val state = AppState(this)
         appState = state
+        state.linkedProduct = productIn(intent)
         // no google-services.json was in the build: there is no Firebase to sign in with
         val firebaseReady = try { FirebaseApp.getApps(this).isNotEmpty() } catch (e: Exception) { false }
         setContent { StoreTheme { if (firebaseReady) Root(state) else NotSetUpScreen() } }
@@ -98,6 +106,18 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         appState?.let { it.resumes = it.resumes + 1 }
+    }
+
+    // the app was already open when a link to a product was followed
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        productIn(intent)?.let { id -> appState?.linkedProduct = id }
+    }
+
+    /** The product a link names (salogstore://product/<id>), if it is a link to one. "salogstore://home" just opens the app. */
+    private fun productIn(intent: Intent?): String? {
+        val uri = intent?.data ?: return null
+        return StoreLinks.productId(uri.scheme, uri.host, uri.lastPathSegment)
     }
 }
 
@@ -126,6 +146,11 @@ private fun Root(state: AppState) {
 private fun Shop(state: AppState) {
     val context = LocalContext.current
     BackHandler(enabled = state.canGoBack) { state.back() }
+    // a link to a product: the shop, with that product on top of it - so that "back" leads to the shop
+    val linked = state.linkedProduct
+    LaunchedEffect(linked) {
+        if (linked != null) { state.tab(Screen.Home); state.open(Screen.ProductPage(linked)); state.linkedProduct = null }
+    }
     val current = state.current
     val showTabs = current is Screen.Home || current is Screen.Basket || current is Screen.Orders || current is Screen.Account
     Scaffold(

@@ -52,6 +52,19 @@ data class Delivery(
     val giglStationId: String = "", val giglStationName: String = "", val giglHome: Boolean = false,
 )
 
+// ---------------------------------------------------------------- links into the app
+
+/** Links that open this app from outside - the Salog app's "Salog Store" row sends people here. */
+object StoreLinks {
+    private val ID = Regex("^[A-Za-z0-9_-]{1,80}$")
+
+    /** The product a link names: salogstore://product/<id>. Null for any other link, and for an id that is not one. */
+    fun productId(scheme: String?, host: String?, lastSegment: String?): String? {
+        if (scheme != "salogstore" || host != "product" || lastSegment == null) return null
+        return if (ID.matches(lastSegment)) lastSegment else null
+    }
+}
+
 // ---------------------------------------------------------------- prices (the server decides; this is only to show)
 
 object Pricing {

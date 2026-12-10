@@ -24,6 +24,15 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- From the Salog app's "Salog Store" row: salogstore://product/<id> opens that product,
+                 salogstore://home opens the shop. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="salogstore" android:host="product" />
+                <data android:scheme="salogstore" android:host="home" />
+            </intent-filter>
         </activity>
     </application>
 </manifest>
