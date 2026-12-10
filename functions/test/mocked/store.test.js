@@ -709,6 +709,14 @@ describe('The company\'s own shop', () => {
     const script = html.slice(html.lastIndexOf('<script>') + 8, html.lastIndexOf('</script>'));
     assert.ok(script.length > 5000);
     assert.doesNotThrow(() => new vm.Script(script), 'the page script parses');
+    // 10 December 2026: no picture could be added to a product. The page opened the chosen photo
+    // through a "blob:" address, and the page's own rules (img-src, below) refuse blob: - so every
+    // photo "could not be read". It must not come back, from either side: the page opens no blob:
+    // address, and the rules it is served under are the ones it was checked against.
+    assert.ok(!html.includes('createObjectURL'), 'a chosen picture is not opened through a blob: address');
+    const served = fs.readFileSync(path.join(__dirname, '..', '..', 'index.js'), 'utf8');
+    assert.match(served, /let imgSrc = "'self' data:";/, 'pictures: this server, data:, and (added below it) the photo store - nothing else');
+    assert.ok(!/img-src[^;"]*blob:/.test(served));
     for (const banned of ['innerHTML', 'outerHTML', 'insertAdjacentHTML', 'document.write', 'eval(']) assert.ok(!html.includes(banned), banned + ' is not used');
     const { guards } = build();
     // every '/api/...' the page names, with what follows a product or order id put back as :id
