@@ -50,6 +50,38 @@ AWAITING_PAYMENT -> PAID -> PROCESSING -> SHIPPED ----------> DELIVERED
 - The company moves an order one allowed step at a time (`NEXT` in `store.js`). Cancelling a paid
   order puts the goods back in stock and returns the money.
 
+## Wholesale
+
+The company sells to traders. A product says what one of it is (`unit`: piece, carton, dozen, pack,
+bag, bundle, roll, crate), how many pieces are in one (`unitSize`), the fewest that can be ordered
+(`minQty`), and may give lower prices from a quantity up (`tiers`: `[{ minQty, priceKobo }]`).
+Quantity, price and stock are always counted in units. A quote tells the app the next lower price a
+line could reach (`next`), so it can say "add 2 more and pay less".
+
+## Credit
+
+`store_buyers/{uid}` holds the trader's shop (name, market, state, phone) and their credit.
+
+```
+NONE -> REQUESTED -> APPROVED <-> SUSPENDED
+              \-> REFUSED (may ask again after a week)
+```
+
+- Only the company moves a trader to `APPROVED`, with `creditLimitKobo` and `creditTermDays`.
+  The shop setting `credit.enabled` only lets traders ask.
+- An order on credit (`pay: 'CREDIT'`) is accepted at checkout in one transaction: stock is taken,
+  the order starts at `PAID` with `creditState: 'OWED'` and `creditDueAt`, and its total is added to
+  the trader's `owedKobo`. Refused if the total would pass the limit, or if any earlier order is
+  past its day to pay.
+- Paying it off: `POST /api/store/orders/:id/repay` starts a Paystack payment of the whole total
+  under the name `<order id>-R<8 hex>`. The first payment of the right amount settles the order; any
+  other payment under that order's name is recorded in `store_strays` and refunded.
+- Or the company records a payment received outside the app (`.../settle`, with a note).
+- Cancelling: still owed, the debt is taken off and nothing is refunded; settled through Paystack,
+  that payment is refunded; settled by hand, the company returns the money itself and is told so.
+
+Not yet: part payments, reminders before the day to pay, interest or late fees.
+
 ## Admin
 
 `/admin/store` (`functions/store-admin.html`), signed in to with an admin account like `/admin`.

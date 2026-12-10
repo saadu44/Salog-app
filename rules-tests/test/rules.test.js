@@ -879,9 +879,17 @@ describe('the server-only places stay closed to every client', () => {
       'store_products/p1': { title: 'Phone', priceKobo: 5000000, stock: 5, active: true },
       'store_orders/STO-1': { buyerId: 'amina', status: 'AWAITING_PAYMENT', totalKobo: 5000000 },
       'store_settings/main': { open: true, gigl: { enabled: true, sellerUid: 'company' } },
+      'store_buyers/amina': { shopName: 'Bello Stores', creditState: 'REQUESTED', creditLimitKobo: 0, owedKobo: 5000000 },
+      'store_strays/STO-1-Rabcdef12': { orderId: 'STO-1', amountKobo: 100, open: true },
     });
     for (const db of [h.anonymous(env), h.stale(env, 'amina'), h.fresh(env, 'amina'), h.fresh(env, 'boss', { admin: true })]) {
-      for (const path of ['store_products/p1', 'store_orders/STO-1', 'store_settings/main']) await assertFails(getDoc(doc(db, path)));
+      for (const path of ['store_products/p1', 'store_orders/STO-1', 'store_settings/main', 'store_buyers/amina', 'store_strays/STO-1-Rabcdef12']) await assertFails(getDoc(doc(db, path)));
+      // a trader's own record included: giving oneself credit, a bigger limit, or a debt of nothing
+      await assertFails(updateDoc(doc(db, 'store_buyers/amina'), { creditState: 'APPROVED' }));
+      await assertFails(updateDoc(doc(db, 'store_buyers/amina'), { creditLimitKobo: 999999999 }));
+      await assertFails(updateDoc(doc(db, 'store_buyers/amina'), { owedKobo: 0 }));
+      await assertFails(setDoc(doc(db, 'store_buyers/musa'), { creditState: 'APPROVED', creditLimitKobo: 999999999, creditTermDays: 90, owedKobo: 0 }));
+      await assertFails(updateDoc(doc(db, 'store_orders/STO-1'), { creditState: 'SETTLED' }));
       await assertFails(getDocs(query(collection(db, 'store_orders'), where('buyerId', '==', 'amina'), limit(10))));
       await assertFails(getDocs(query(collection(db, 'store_products'), limit(10))));
       // the things someone would try: a cheaper price, more stock, a paid order

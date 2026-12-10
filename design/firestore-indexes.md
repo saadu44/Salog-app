@@ -44,6 +44,7 @@ are more than N.
 | pageConversations | visitorId, lastMessageTimestamp desc | app: my threads with Pages (newest 500) |
 | store_orders | buyerId, createdAt desc | Salog Store: my orders (`GET /api/store/orders`) |
 | store_orders | status, createdAt desc | Salog Store admin: orders by state |
+| store_orders | creditState, createdAt desc | Salog Store admin: orders owed on credit |
 
 The three `orders` indexes by buyer, seller and Page are also what an ordinary download of "my
 orders" asks for (the newest 100 in each role - `OrderSync`).

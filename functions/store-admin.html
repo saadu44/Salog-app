@@ -97,14 +97,14 @@ auth.onAuthStateChanged(async u=>{
   $('login').classList.add('hide'); $('app').classList.remove('hide'); $('who').textContent=u.email; resetIdle(); show('orders');
 });
 
-const TABS=[['orders','Orders'],['products','Products'],['settings','Settings']];
+const TABS=[['orders','Orders'],['products','Products'],['traders','Traders'],['settings','Settings']];
 let tab='orders';
-function show(t){ tab=t; $('tabs').replaceChildren(...TABS.map(([k,n])=>el('button',{class:k===t?'on':'',onclick:()=>show(k)},n))); ({orders:drawOrders,products:drawProducts,settings:drawSettings})[t](); }
+function show(t){ tab=t; $('tabs').replaceChildren(...TABS.map(([k,n])=>el('button',{class:k===t?'on':'',onclick:()=>show(k)},n))); ({orders:drawOrders,products:drawProducts,traders:drawTraders,settings:drawSettings})[t](); }
 const loading=()=>$('view').replaceChildren(el('p',{class:'mut'},'Loading…'));
 const failed=e=>$('view').replaceChildren(el('div',{class:'card'},el('p',null,'Could not load: '+e.message),el('div',{style:'margin-top:10px'},el('button',{onclick:()=>show(tab)},'Try again'))));
 
 // ---------------- orders
-const STATES=[['PAID','To prepare'],['PROCESSING','Preparing'],['SHIPPED','On the way'],['READY_FOR_PICKUP','Ready to collect'],['REFUND_PENDING','Refunds waiting'],['DELIVERED','Done'],['AWAITING_PAYMENT','Not paid'],['ALL','All']];
+const STATES=[['PAID','To prepare'],['PROCESSING','Preparing'],['SHIPPED','On the way'],['READY_FOR_PICKUP','Ready to collect'],['OWED','Owed on credit'],['REFUND_PENDING','Refunds waiting'],['DELIVERED','Done'],['AWAITING_PAYMENT','Not paid'],['ALL','All']];
 const STATE_WORD={AWAITING_PAYMENT:'Not paid',PAID:'Paid',PROCESSING:'Preparing',SHIPPED:'On the way',READY_FOR_PICKUP:'Ready to collect',DELIVERED:'Done',CANCELLED:'Cancelled',EXPIRED:'Expired',REFUND_PENDING:'Refund waiting',REFUNDED:'Refunded'};
 const STATE_CLASS={PAID:'warn',PROCESSING:'warn',SHIPPED:'ok',READY_FOR_PICKUP:'ok',DELIVERED:'ok',REFUND_PENDING:'bad',CANCELLED:'',EXPIRED:''};
 let orderState='PAID';
@@ -127,14 +127,21 @@ function orderCard(o){
   if(o.status==='PAID')next.push(move('PROCESSING','Start preparing'));
   if(o.status==='PROCESSING')next.push(o.delivery&&o.delivery.method==='PICKUP'?move('READY_FOR_PICKUP','Ready to collect'):move('SHIPPED','Sent out',true));
   if(o.status==='SHIPPED'||o.status==='READY_FOR_PICKUP')next.push(move('DELIVERED',o.delivery&&o.delivery.method==='PICKUP'?'Collected':'Delivered'));
+  const owes=o.pay==='CREDIT'&&o.creditState==='OWED', noMoney=o.status==='AWAITING_PAYMENT'||owes;
+  if(owes)next.push(el('button',{onclick:async e=>{
+    const note=prompt('How was '+naira(o.totalKobo)+' received? (cash, bank transfer and its date...)'); if(!note)return;
+    await act(e.target,async()=>{await call('/api/admin/store/orders/'+o.id+'/settle',{note});drawOrders();},'Recorded as paid');}},'Record payment'));
   if(['AWAITING_PAYMENT','PAID','PROCESSING','READY_FOR_PICKUP'].includes(o.status))next.push(el('button',{class:'bad',onclick:async e=>{
-    const note=prompt(o.status==='AWAITING_PAYMENT'?'Why is this order being cancelled?':'Why is this order being cancelled? The buyer will be refunded '+naira(o.totalKobo)+'.'); if(!note)return;
-    await act(e.target,async()=>{await call('/api/admin/store/orders/'+o.id+'/cancel',{note});drawOrders();},'Cancelled');}},o.status==='AWAITING_PAYMENT'?'Cancel':'Cancel and refund'));
+    const note=prompt(noMoney?'Why is this order being cancelled?':'Why is this order being cancelled? The buyer will be refunded '+naira(o.totalKobo)+'.'); if(!note)return;
+    await act(e.target,async()=>{const r=await call('/api/admin/store/orders/'+o.id+'/cancel',{note});
+      if(r.returnByHand)toast('This order was paid for outside the app: return '+naira(o.totalKobo)+' to the trader yourself.','err'); drawOrders();},'Cancelled');}},noMoney?'Cancel':'Cancel and refund'));
   if(o.status==='REFUND_PENDING')next.push(el('button',{onclick:async e=>{await act(e.target,async()=>{const r=await call('/api/admin/store/orders/'+o.id+'/refund-retry',{});toast('Paystack says: '+(r.refundState||'no answer yet'));drawOrders();});}},'Ask Paystack again'));
   return el('div',{class:'card'},
     el('div',{class:'row tight',style:'justify-content:space-between'},el('span',{class:'title'},o.id),el('span',{class:'pill '+(STATE_CLASS[o.status]||'')},STATE_WORD[o.status]||o.status)),
-    el('p',{class:'mut'},when(o.createdAt)+' · '+o.buyerName+' · '+o.buyerPhone+(o.buyerEmail?' · '+o.buyerEmail:'')),
-    el('table',{style:'margin:8px 0'},o.items.map(i=>el('tr',null,el('td',null,i.qty+' × '+i.title),el('td',null,naira(i.lineKobo)))),
+    el('p',{class:'mut'},when(o.createdAt)+' · '+(o.shopName?o.shopName+(o.market?' ('+o.market+')':'')+' · ':'')+o.buyerName+' · '+o.buyerPhone+(o.buyerEmail?' · '+o.buyerEmail:'')),
+    o.pay==='CREDIT'?el('p',null,el('span',{class:'pill '+(o.creditState==='OWED'?(o.creditDueAt<Date.now()?'bad':'warn'):'ok')},
+      o.creditState==='OWED'?('On credit: owed, due '+when(o.creditDueAt)+(o.creditDueAt<Date.now()?' (overdue)':'')):o.creditState==='SETTLED'?('On credit: paid '+when(o.creditSettledAt)+(o.creditSettledBy==='ADMIN'?', recorded by hand':', in the app')):'On credit: nothing owed')):null,
+    el('table',{style:'margin:8px 0'},o.items.map(i=>el('tr',null,el('td',null,i.qty+' '+unitWord(i.unit,i.qty)+' × '+i.title+' @ '+naira(i.unitPriceKobo)),el('td',null,naira(i.lineKobo)))),
       el('tr',null,el('td',{class:'mut'},'Delivery'),el('td',null,naira(o.deliveryKobo))),el('tr',null,el('td',null,el('b',null,'Total')),el('td',null,el('b',null,naira(o.totalKobo))))),
     el('p',null,deliveryText(o.delivery)),
     o.tracking?el('p',{class:'mut'},'Tracking: '+o.tracking):null,
@@ -144,6 +151,8 @@ function orderCard(o){
 }
 
 // ---------------- products
+const UNIT_WORDS={piece:['piece','pieces'],carton:['carton','cartons'],dozen:['dozen','dozens'],pack:['pack','packs'],bag:['bag','bags'],bundle:['bundle','bundles'],roll:['roll','rolls'],crate:['crate','crates']};
+const unitWord=(u,n)=>(UNIT_WORDS[u]||UNIT_WORDS.piece)[n===1?0:1];
 let categories=[];
 async function drawProducts(){
   loading();
@@ -153,8 +162,8 @@ async function drawProducts(){
     $('view').replaceChildren(el('div',{style:'margin-bottom:12px'},el('button',{class:'pri',onclick:()=>editProduct(null)},'Add a product')),
       products.length?el('div',{class:'list'},products.map(p=>el('div',{class:'card item'},
         p.images[0]?el('img',{class:'thumb',src:p.images[0],alt:''}):el('div',{class:'thumb'}),
-        el('div',{class:'grow'},el('div',{class:'title'},p.title),el('div',null,naira(p.priceKobo)+(p.compareAtKobo?'  (was '+naira(p.compareAtKobo)+')':'')),
-          el('div',{class:'row tight',style:'margin-top:4px'},el('span',{class:'pill '+(p.stock>0?'ok':'bad')},p.stock>0?p.stock+' in stock':'Sold out'),p.active?null:el('span',{class:'pill'},'Not on sale'),p.category?el('span',{class:'pill'},p.category):null)),
+        el('div',{class:'grow'},el('div',{class:'title'},p.title),el('div',null,naira(p.priceKobo)+' a '+unitWord(p.unit,1)+(p.unitSize>1?' of '+p.unitSize:'')+(p.minQty>1?', from '+p.minQty+' up':'')+(p.tiers.length?', '+p.tiers.length+' lower price(s) by quantity':'')+(p.compareAtKobo?'  (was '+naira(p.compareAtKobo)+')':'')),
+          el('div',{class:'row tight',style:'margin-top:4px'},el('span',{class:'pill '+(p.stock>0?'ok':'bad')},p.stock>0?p.stock+' '+unitWord(p.unit,p.stock)+' in stock':'Sold out'),p.active?null:el('span',{class:'pill'},'Not on sale'),p.category?el('span',{class:'pill'},p.category):null)),
         el('button',{onclick:()=>editProduct(p)},'Edit')))):el('p',{class:'mut'},'No products yet. Add the first one.'));
   }catch(e){failed(e);}
 }
@@ -171,7 +180,9 @@ function editProduct(p){
   const f={title:el('input',{value:p?p.title:'',maxLength:140}),description:el('textarea',{rows:4,value:p?p.description:'',maxLength:4000}),
     category:el('select',null,el('option',{value:''},'No category'),categories.map(c=>el('option',{value:c,selected:p&&p.category===c},c))),
     price:el('input',{inputMode:'decimal',value:p?(p.priceKobo/100):''}),was:el('input',{inputMode:'decimal',value:p&&p.compareAtKobo?(p.compareAtKobo/100):''}),
-    stock:el('input',{inputMode:'numeric',value:isNew?'':'0'}),weight:el('input',{inputMode:'decimal',value:p&&p.weightKg?p.weightKg:''}),active:el('input',{type:'checkbox',checked:p?p.active:true,style:'width:auto;min-height:0'})};
+    stock:el('input',{inputMode:'numeric',value:isNew?'':'0'}),
+    unit:el('select',null,Object.keys(UNIT_WORDS).map(u=>el('option',{value:u,selected:(p?p.unit:'carton')===u},u))),unitSize:el('input',{inputMode:'numeric',value:p?p.unitSize:''}),
+    minQty:el('input',{inputMode:'numeric',value:p?p.minQty:'1'}),tiers:el('textarea',{rows:3,placeholder:'10 = 11500\n50 = 11000',value:p?p.tiers.map(t=>t.minQty+' = '+(t.priceKobo/100)).join('\n'):''}),weight:el('input',{inputMode:'decimal',value:p&&p.weightKg?p.weightKg:''}),active:el('input',{type:'checkbox',checked:p?p.active:true,style:'width:auto;min-height:0'})};
   const pics=el('div',{class:'pics'});
   const drawPics=()=>pics.replaceChildren(...images.map((u,i)=>el('div',null,el('img',{class:'thumb',src:u,alt:''}),el('button',{class:'bad','aria-label':'Remove picture',onclick:()=>{images.splice(i,1);drawPics();}},'×'))));
   drawPics();
@@ -179,15 +190,21 @@ function editProduct(p){
     for(const file of [...e.target.files].slice(0,8-images.length)){ try{ images.push(await upload(file)); drawPics(); }catch(err){ toast(err.message,'err'); } } e.target.value=''; }});
   const save=el('button',{class:'pri',onclick:()=>act(save,async()=>{
     const body={title:f.title.value,description:f.description.value,category:f.category.value,priceKobo:toKobo(f.price.value),compareAtKobo:f.was.value.trim()?toKobo(f.was.value):0,
-      weightKg:f.weight.value.trim()?Number(f.weight.value):0,images,active:f.active.checked};
+      weightKg:f.weight.value.trim()?Number(f.weight.value):0,images,active:f.active.checked,
+      unit:f.unit.value,unitSize:f.unit.value==='piece'?1:Number(f.unitSize.value.trim()||'1'),minQty:Number(f.minQty.value.trim()||'1'),tiers:[]};
+    for(const line of f.tiers.value.split('\n')){ if(!line.trim())continue; const m=line.split('='); const q=Number((m[0]||'').trim()), k=toKobo(m[1]||'');
+      if(m.length!==2||!Number.isInteger(q)||!(k>0))throw new Error('Write each price by quantity as:  10 = 11500   (problem: "'+line.trim()+'")'); body.tiers.push({minQty:q,priceKobo:k}); }
     const n=Number(f.stock.value.trim()||'0'); if(!Number.isInteger(n))throw new Error('The stock must be a whole number');
     // a new product says how many there are; an existing one says how many to ADD or take away, so that a sale made while this form is open is not undone
     if(isNew){ body.stock=n; await call('/api/admin/store/products',body); } else { body.stock=p.stock; body.stockDelta=n; await call('/api/admin/store/products/'+p.id,body,'PUT'); }
     s.remove(); drawProducts(); },'Saved')},'Save');
   const s=sheet(isNew?'Add a product':'Edit product',
     el('label',null,'Name'),f.title, el('label',null,'Description'),f.description, el('label',null,'Category'),f.category,
-    el('div',{class:'row'},el('div',null,el('label',null,'Price (₦)'),f.price),el('div',null,el('label',null,'Old price (₦), if on sale'),f.was)),
-    el('div',{class:'row'},el('div',null,el('label',null,isNew?'How many in stock':'Add to stock (now '+p.stock+'; use a minus to take away)'),f.stock),el('div',null,el('label',null,'Weight (kg), for delivery'),f.weight)),
+    el('div',{class:'row'},el('div',null,el('label',null,'Sold by the'),f.unit),el('div',null,el('label',null,'Pieces in one (for a carton, dozen...)'),f.unitSize)),
+    el('div',{class:'row'},el('div',null,el('label',null,'Price of one (₦)'),f.price),el('div',null,el('label',null,'Fewest that can be ordered'),f.minQty)),
+    el('label',null,'Lower prices by quantity, one on each line, as:  from how many = price of one'),f.tiers,
+    el('label',null,'Old price (₦), if on sale'),f.was,
+    el('div',{class:'row'},el('div',null,el('label',null,isNew?'How many in stock (counted in what it is sold by)':'Add to stock (now '+p.stock+'; use a minus to take away)'),f.stock),el('div',null,el('label',null,'Weight of one (kg), for delivery'),f.weight)),
     el('label',null,'Pictures (up to 8; the first is the main one)'),picker,pics,
     el('label',{style:'display:flex;gap:8px;align-items:center;margin-top:14px'},f.active,'On sale'),
     el('div',{class:'row',style:'margin-top:16px'},el('button',{onclick:()=>s.remove()},'Cancel'),save));
@@ -203,14 +220,14 @@ async function drawSettings(){
       pickOn:el('input',{type:'checkbox',checked:s.pickup.enabled,style:'width:auto;min-height:0'}),pickAddr:el('input',{value:s.pickup.address,maxLength:300}),pickNote:el('input',{value:s.pickup.note,maxLength:300}),
       coOn:el('input',{type:'checkbox',checked:s.company.enabled,style:'width:auto;min-height:0'}),fees:el('textarea',{rows:6,value:s.company.fees.map(x=>x.state+' = '+(x.feeKobo/100)).join('\n')}),
       other:el('input',{inputMode:'decimal',value:s.company.otherStatesKobo===null?'':(s.company.otherStatesKobo/100)}),coNote:el('input',{value:s.company.note,maxLength:300}),
-      gOn:el('input',{type:'checkbox',checked:s.gigl.enabled,style:'width:auto;min-height:0'}),gUid:el('input',{value:s.gigl.sellerUid,maxLength:80})};
+      gOn:el('input',{type:'checkbox',checked:s.gigl.enabled,style:'width:auto;min-height:0'}),crOn:el('input',{type:'checkbox',checked:s.credit.enabled,style:'width:auto;min-height:0'}),gUid:el('input',{value:s.gigl.sellerUid,maxLength:80})};
     const check=(box,text)=>el('label',{style:'display:flex;gap:8px;align-items:center'},box,text);
     const save=el('button',{class:'pri',onclick:()=>act(save,async()=>{
       const fees=[]; for(const line of f.fees.value.split('\n')){ if(!line.trim())continue; const m=line.split('='); const k=toKobo(m[1]);
         if(m.length!==2||!m[0].trim()||!(k>=0))throw new Error('Write each delivery fee as:  State = amount   (problem: "'+line.trim()+'")'); fees.push({state:m[0].trim(),feeKobo:k}); }
       const other=f.other.value.trim()?toKobo(f.other.value):null; if(other!==null&&!(other>=0))throw new Error('The fee for other states is not an amount');
       await call('/api/admin/store/settings',{settings:{storeName:f.name.value,open:f.open.checked,closedNote:f.closedNote.value,categories:f.cats.value.split('\n'),payWindowHours:Number(f.hours.value),
-        pickup:{enabled:f.pickOn.checked,address:f.pickAddr.value,note:f.pickNote.value},company:{enabled:f.coOn.checked,fees,otherStatesKobo:other,note:f.coNote.value},gigl:{enabled:f.gOn.checked,sellerUid:f.gUid.value.trim()}}},'PUT');
+        pickup:{enabled:f.pickOn.checked,address:f.pickAddr.value,note:f.pickNote.value},company:{enabled:f.coOn.checked,fees,otherStatesKobo:other,note:f.coNote.value},gigl:{enabled:f.gOn.checked,sellerUid:f.gUid.value.trim()},credit:{enabled:f.crOn.checked}}},'PUT');
       drawSettings(); },'Saved')},'Save settings');
     $('view').replaceChildren(el('div',{class:'list'},
       el('div',{class:'card'},el('h2',null,'The shop'),el('label',null,'Name'),f.name,el('div',{style:'margin-top:12px'},check(f.open,'Taking orders')),
@@ -220,8 +237,45 @@ async function drawSettings(){
         el('label',null,'Fee for every other state (leave empty if we do not deliver there)'),f.other,el('label',null,'Note for buyers'),f.coNote),
       el('div',{class:'card'},el('h2',null,'GIG Logistics'),check(f.gOn,'Offer GIG Logistics delivery'),el('label',null,'The Salog account the parcels are sent from (its user ID; it must have its GIG Logistics pickup set up in Salog)'),f.gUid,
         el('p',{class:'mut',style:'margin-top:8px'},'The price is asked from GIG Logistics for each order. Booking the shipment with them is done by you; put the waybill number in when you mark the order as sent.')),
+      el('div',{class:'card'},el('h2',null,'Credit'),check(f.crOn,'Traders may ask to buy on credit'),
+        el('p',{class:'mut',style:'margin-top:8px'},'Switching this on gives nobody credit. A trader asks in the app; you answer under Traders, with the most they may owe and the days they have to pay.')),
       el('div',null,save)));
   }catch(e){failed(e);}
+}
+
+// ---------------- traders and credit
+const CREDIT_TABS=[['REQUESTED','Asking for credit'],['APPROVED','Have credit'],['SUSPENDED','On hold'],['REFUSED','Refused']];
+let creditTab='REQUESTED';
+async function drawTraders(){
+  loading();
+  try{
+    const {buyers}=await get('/api/admin/store/buyers?credit='+creditTab);
+    const picker=el('div',{class:'tabs'},CREDIT_TABS.map(([k,n])=>el('button',{class:k===creditTab?'on':'',onclick:()=>{creditTab=k;drawTraders();}},n)));
+    $('view').replaceChildren(picker, buyers.length?el('div',{class:'list'},buyers.map(traderCard)):el('p',{class:'mut'},'Nobody here.'));
+  }catch(e){failed(e);}
+}
+function traderCard(t){
+  const decide=(body,done)=>async e=>{await act(e.target,async()=>{await call('/api/admin/store/buyers/'+t.uid+'/credit',body());drawTraders();},done);};
+  const allow=()=>{
+    const limit=el('input',{inputMode:'decimal',value:t.creditLimitKobo?(t.creditLimitKobo/100):''}), days=el('input',{inputMode:'numeric',value:t.creditTermDays||14});
+    const ok=el('button',{class:'pri',onclick:()=>act(ok,async()=>{const k=toKobo(limit.value); if(!(k>0))throw new Error('Write the most this trader may owe');
+      await call('/api/admin/store/buyers/'+t.uid+'/credit',{action:'approve',limitKobo:k,termDays:Number(days.value)}); s.remove(); drawTraders();},'Saved')},'Allow');
+    const s=sheet('Credit for '+t.profile.shopName,el('label',null,'The most they may owe at one time (₦)'),limit,el('label',null,'Days they have to pay for each order'),days,
+      el('div',{class:'row',style:'margin-top:16px'},el('button',{onclick:()=>s.remove()},'Cancel'),ok));
+  };
+  const c=t.credit, btns=[];
+  if(c.state==='REQUESTED'){btns.push(el('button',{class:'pri',onclick:allow},'Allow credit'));
+    btns.push(el('button',{class:'bad',onclick:decide(()=>({action:'refuse',note:prompt('A word to the trader on why (optional)')||''}),'Refused')},'Refuse'));}
+  if(c.state==='APPROVED'){btns.push(el('button',{onclick:allow},'Change limit'));
+    btns.push(el('button',{class:'bad',onclick:decide(()=>({action:'suspend',note:prompt('A word to the trader on why (optional)')||''}),'Put on hold')},'Put on hold'));}
+  if(c.state==='SUSPENDED'||c.state==='REFUSED')btns.push(el('button',{onclick:allow},'Allow credit'));
+  return el('div',{class:'card'},
+    el('div',{class:'title'},t.profile.shopName||'(no shop name)'),
+    el('p',{class:'mut'},[t.profile.market,t.profile.state,t.profile.phone,t.email].filter(Boolean).join(' · ')),
+    t.creditMessage?el('p',null,'"'+t.creditMessage+'"'):null,
+    el('p',null,c.state==='APPROVED'?('Limit '+naira(c.limitKobo)+' · owes '+naira(c.owedKobo)+' · '+c.termDays+' days to pay'):('Owes '+naira(c.owedKobo))),
+    t.creditRequestedAt?el('p',{class:'mut'},'Asked '+when(t.creditRequestedAt)+(t.creditNote?' · last note: '+t.creditNote:'')):null,
+    el('div',{class:'row tight',style:'margin-top:10px'},btns));
 }
 </script>
 </body></html>
