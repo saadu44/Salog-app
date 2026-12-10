@@ -491,6 +491,10 @@ process.on('unhandledRejection', (e) => console.error('unhandledRejection', e &&
 app.get('/health', (req, res) => res.json({ ok: true }));
 
 // ---------------------------------------------------------------
+// What the webhook hands to the company's own shop. Filled in at the bottom of this file, where the
+// shop is made (createStore); until then, and for anything that is not the shop's, both answer false.
+const storeHooks = { paid: async () => false, refund: async () => false };
+
 // 1. PAYSTACK WEBHOOK (RAW body, registered BEFORE express.json, NOT rate limited)
 // ---------------------------------------------------------------
 app.post('/api/paystack/webhook', express.raw({ type: '*/*', limit: '1mb' }), async (req, res) => {
@@ -509,11 +513,14 @@ app.post('/api/paystack/webhook', express.raw({ type: '*/*', limit: '1mb' }), as
   let event;
   try { event = JSON.parse(req.body.toString('utf8')); } catch { return res.sendStatus(400); }
   try {
-    if (event.event === 'charge.success') await onChargeSuccess(event.data);
+    // A payment or a refund of the company's own shop (reference "STO-...", functions/store.js) is the
+    // shop's to deal with; storeHooks answers false for anything that is not one, which then goes on
+    // to the marketplace's handlers exactly as before.
+    if (event.event === 'charge.success') { if (!(await storeHooks.paid(event.data))) await onChargeSuccess(event.data); }
     else if (event.event === 'transfer.success') await onTransferDone(event.data, true);
     else if (['transfer.failed', 'transfer.reversed'].includes(event.event)) await onTransferDone(event.data, false, event.event);
-    else if (event.event === 'refund.processed') await onRefund(event.data, true);
-    else if (event.event === 'refund.failed') await onRefund(event.data, false);
+    else if (event.event === 'refund.processed') { if (!(await storeHooks.refund(event.data))) await onRefund(event.data, true); }
+    else if (event.event === 'refund.failed') { if (!(await storeHooks.refund(event.data))) await onRefund(event.data, false); }
     else if (String(event.event).indexOf('charge.dispute.') === 0) await onPaystackDispute(event.event, event.data);
     res.sendStatus(200);
   } catch (e) {
@@ -6656,14 +6663,22 @@ app.post('/api/payouts/instant-transfer', strictLimit, blockDuringMaintenance, a
 // ---------------------------------------------------------------
 // Admin web page (served by this server so no cross-origin access is needed)
 const path = require('path');
-app.get('/admin', (req, res) => {
+// the company shop's own admin page (functions/store.js): the same page rules as the one below
+app.get('/admin/store', (req, res) => {
+  res.set(adminPageHeaders());
+  res.sendFile(path.join(__dirname, 'store-admin.html'));
+});
+function adminPageHeaders() {
   const r2 = r2Config();
   let imgSrc = "'self' data:";
   try { if (r2 && r2.publicUrl) imgSrc += ' ' + new URL(r2.publicUrl).origin; } catch (_) {}   // evidence photos live on the public storage address
-  res.set({
+  return {
     'Content-Security-Policy': "default-src 'self'; script-src 'self' 'unsafe-inline' https://www.gstatic.com; connect-src 'self' https://*.googleapis.com https://*.firebaseio.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com wss://*.firebaseio.com; style-src 'self' 'unsafe-inline'; img-src " + imgSrc + "; frame-ancestors 'none'",
     'X-Frame-Options': 'DENY', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'Cache-Control': 'no-store',
-  });
+  };
+}
+app.get('/admin', (req, res) => {
+  res.set(adminPageHeaders());
   res.sendFile(path.join(__dirname, 'admin.html'));
 });
 
@@ -10480,6 +10495,23 @@ async function migratePrivateAdminDataOnce() {
 // address, not just an IPv6-only wildcard some container networks pick when no host
 // is given - Render's deploy scanner checks IPv4, so an IPv6-only bind can leave the
 // process reportedly "up" in its own logs while the platform still sees no open port.
+// THE COMPANY'S OWN SHOP (functions/store.js): a second app on the same accounts, in which only the
+// company sells. Made here, after everything it borrows exists, and before the error handler below
+// (which must stay last). The webhook above reaches it through storeHooks.
+const store = require('./store').createStore({
+  db, paystack, askForRefund, verifyRefundByReference, refundRowState, quoteGiglDelivery, listInOrder, r2Config, presign, crypto, nowMs, clip, fail,
+});
+storeHooks.paid = store.onPaid;
+storeHooks.refund = store.onRefundEvent;
+store.register(app, {
+  auth, adminAuth, adminAudit, adminLimit,
+  readLimit: rateLimit({ windowMs: 60_000, limit: dynLimit(120), standardHeaders: true, legacyHeaders: false, keyGenerator: userKey }),
+  payLimit: rateLimit({ windowMs: 60_000, limit: dynLimit(15), standardHeaders: true, legacyHeaders: false, keyGenerator: userKey }),
+  // a product's picture arrives as the body of the request (see uploadImage); JSON bodies are capped far lower
+  rawImage: express.raw({ type: ['image/jpeg', 'image/png', 'image/webp'], limit: '7mb' }),
+});
+setInterval(() => store.sweep().catch((e) => console.error('store sweep', e.message)), 10 * 60 * 1000).unref();
+
 // An error no route caught. LAST of everything registered on the app, because Express hands an error to
 // the next error handler after the route it came from: this stood in the middle of the file, with the
 // routes for reviews, the two legal pages and deleting an account registered after it (28 November
