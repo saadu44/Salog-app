@@ -572,7 +572,9 @@ async function drawSettings(){
       pickOn:box(s.pickup.enabled),pickAddr:el('input',{value:s.pickup.address,maxLength:300}),pickNote:el('input',{value:s.pickup.note,maxLength:300}),
       coOn:box(s.company.enabled),other:el('input',{inputMode:'decimal',value:s.company.otherStatesKobo===null?'':(s.company.otherStatesKobo/100)}),coNote:el('input',{value:s.company.note,maxLength:300}),
       gOn:box(s.gigl.enabled),gUid:el('input',{value:s.gigl.sellerUid,maxLength:80}),crOn:box(s.credit.enabled),shelfOn:box(!!(s.salog&&s.salog.showShelf)),
-      cPhone:el('input',{inputMode:'tel',value:(s.contact&&s.contact.phone)||'',maxLength:20,placeholder:'08031234567'}),cWa:el('input',{inputMode:'tel',value:(s.contact&&s.contact.whatsapp)||'',maxLength:20,placeholder:'2348031234567'})};
+      cPhone:el('input',{inputMode:'tel',value:(s.contact&&s.contact.phone)||'',maxLength:20,placeholder:'08031234567'}),cWa:el('input',{inputMode:'tel',value:(s.contact&&s.contact.whatsapp)||'',maxLength:20,placeholder:'2348031234567'}),
+      inclKg:el('input',{inputMode:'numeric',value:s.company.includedKg||''}),perKg:el('input',{inputMode:'decimal',value:s.company.perKgKobo?(s.company.perKgKobo/100):''}),
+      minPart:el('input',{inputMode:'decimal',value:((s.credit.minPartKobo||100000)/100)}),minVer:el('input',{inputMode:'numeric',value:(s.app&&s.app.minVersion)||''})};
     const fees=rowsEditor(s.company.fees.map(x=>[x.state,x.feeKobo/100]),a=>el('select',null,el('option',{value:''},t('State','Jiha')),STATES_NG.concat(a&&!STATES_NG.includes(a)?[a]:[]).map(n=>el('option',{value:n,selected:n===a},n))),t('Fee (₦)','Kuɗi (₦)'),t('Add a state','Ƙara jiha'));
     const sw=(input,text)=>el('label',{class:'switch'},text,input);
     // what belongs to a way of receiving is shown only while that way is switched on
@@ -580,8 +582,13 @@ async function drawSettings(){
     const save=el('button',{class:'pri wide',onclick:async()=>{
       const list=[]; for(const [a,b] of fees.read()){ const k=toKobo(b); if(!a||!(k>=0)){toast(t('Each delivery fee needs a state and an amount.','Kowane kuɗin kawowa yana buƙatar jiha da adadi.'),'err');return;} list.push({state:a,feeKobo:k}); }
       const other=f.other.value.trim()?toKobo(f.other.value):null; if(other!==null&&!(other>=0)){toast(t('The fee for other states is not an amount.','Kuɗin sauran jihohi ba adadi ba ne.'),'err');return;}
+      const perKg=f.perKg.value.trim()?toKobo(f.perKg.value):0, inclKg=f.inclKg.value.trim()?Number(f.inclKg.value):0;
+      if(!(perKg>=0)||!Number.isInteger(inclKg)||inclKg<0){toast(t('The weight and the fee for each kilo must be whole amounts.','Nauyi da kuɗin kowane kilo su zama cikakkun adadi.'),'err');return;}
+      const minPart=toKobo(f.minPart.value); if(!(minPart>=10000)){toast(t('The least part payment must be ₦100 or more.','Mafi ƙarancin biya ya zama ₦100 ko sama.'),'err');return;}
+      const minVer=f.minVer.value.trim()?Number(f.minVer.value):0; if(!Number.isInteger(minVer)||minVer<0){toast(t('The app version is a whole number.','Lambar sigar app cikakkiyar lamba ce.'),'err');return;}
+      if(minVer>0&&minVer!==((s.app&&s.app.minVersion)||0)&&(await ask({title:t('Lock out older apps?','A kulle tsofaffin app?'),danger:true,text:t('Everyone whose Salog Store app is older than build '+minVer+' will be able to do nothing but update it. Make sure that build is already on Play Store.','Duk wanda app ɗinsa na Salog Store ya girmi sigar '+minVer+' ba zai iya komai ba sai sabuntawa. Ka tabbata wannan sigar tana Play Store tuni.'),ok:t('Save','Adana')}))===null)return;
       if(await act(save,()=>call('/api/admin/store/settings',{settings:{storeName:f.name.value,open:f.open.checked,closedNote:f.closedNote.value,categories:f.cats.value.split('\n'),payWindowHours:Number(f.hours.value),
-        pickup:{enabled:f.pickOn.checked,address:f.pickAddr.value,note:f.pickNote.value},company:{enabled:f.coOn.checked,fees:list,otherStatesKobo:other,note:f.coNote.value},gigl:{enabled:f.gOn.checked,sellerUid:f.gUid.value.trim()},credit:{enabled:f.crOn.checked},salog:{showShelf:f.shelfOn.checked},contact:{phone:f.cPhone.value,whatsapp:f.cWa.value}}},'PUT'),t('Saved','An adana')))drawSettings(); }},t('Save settings','Adana saituna'));
+        pickup:{enabled:f.pickOn.checked,address:f.pickAddr.value,note:f.pickNote.value},company:{enabled:f.coOn.checked,fees:list,otherStatesKobo:other,note:f.coNote.value,includedKg:inclKg,perKgKobo:perKg},gigl:{enabled:f.gOn.checked,sellerUid:f.gUid.value.trim()},credit:{enabled:f.crOn.checked,minPartKobo:minPart},app:{minVersion:minVer},salog:{showShelf:f.shelfOn.checked},contact:{phone:f.cPhone.value,whatsapp:f.cWa.value}}},'PUT'),t('Saved','An adana')))drawSettings(); }},t('Save settings','Adana saituna'));
     put($('view'),el('div',{class:'pagehead'},el('h1',null,t('Settings','Saituna'))),el('div',{class:'settings'},
       el('section',{class:'card'},el('h2',null,t('The shop','Shagon')),sw(f.open,t('Taking orders','Ana karɓar oda')),
         el('div',null,el('label',{class:'f'},t('What buyers are told while it is closed','Abin da za a gaya wa masu saye idan an rufe')),f.closedNote),
@@ -593,12 +600,21 @@ async function drawSettings(){
       el('section',{class:'card'},el('h2',null,t('Our own delivery','Kawowarmu')),sw(f.coOn,t('We deliver ourselves','Muna kawowa da kanmu')),
         under(f.coOn,el('label',{class:'f'},t('Fee for each state we deliver to','Kuɗin kowace jiha da muke kaiwa')),fees.box,
           el('label',{class:'f'},t('Fee for every other state (₦)','Kuɗin sauran jihohi (₦)')),f.other,el('div',{class:'hint'},t('Leave empty if we do not deliver anywhere else.','Bar shi babu komai idan ba ma kaiwa wani wuri.')),
+          el('label',{class:'f'},t('Weight the fee covers (kg)','Nauyin da kuɗin ya ƙunsa (kg)')),f.inclKg,
+          el('label',{class:'f'},t('Extra for each kilo above that (₦)','Ƙari ga kowane kilo sama da haka (₦)')),f.perKg,
+          el('div',{class:'hint'},t('Leave both empty to charge one fee whatever the order weighs. Example: 10 and 200 means an order of 15 kg pays the state\'s fee plus ₦1,000. The weight comes from each product.','Bar su babu komai idan kuɗi ɗaya ne ko nawa odar ta yi nauyi. Misali: 10 da 200 yana nufin odar kilo 15 za ta biya kuɗin jihar da ƙarin ₦1,000. Nauyin yana fitowa daga kowane kaya.')),
           el('label',{class:'f'},t('Note for buyers','Bayani ga masu saye')),f.coNote)),
       el('section',{class:'card'},el('h2',null,'GIG Logistics'),sw(f.gOn,t('Offer GIG Logistics','A ba da zaɓin GIG Logistics')),
         under(f.gOn,el('label',{class:'f'},t('The Salog account the parcels are sent from (its user ID)','Asusun Salog da ake aika kaya daga gare shi (user ID ɗinsa)')),f.gUid,
           el('div',{class:'hint'},t('GIG prices each order. You book the shipment with them yourself, and write the waybill number when you mark the order as sent.','GIG ne yake faɗin kuɗin kowace oda. Kai ne za ka yi booking, ka rubuta lambar waybill idan ka nuna an aika oda.')))),
       el('section',{class:'card'},el('h2',null,t('Credit','Bashi')),sw(f.crOn,t('Traders may ask to buy on credit','\'Yan kasuwa su iya neman bashi')),
         el('div',{class:'hint'},t('This gives nobody credit by itself. A trader asks in the app; you answer under Traders, with a limit and the days to pay.','Wannan kaɗai ba ya ba kowa bashi. Ɗan kasuwa zai nema a app; kai za ka amsa a shafin \'Yan kasuwa, da iyaka da kwanakin biya.'))),
+      el('section',{class:'card'},el('h2',null,t('Paying off credit','Biyan bashi')),
+        el('div',null,el('label',{class:'f'},t('The least a trader may pay at one time (₦)','Mafi ƙarancin abin da ɗan kasuwa zai biya a lokaci guda (₦)')),f.minPart),
+        el('div',{class:'hint'},t('A trader may always pay all that is left, however little.','Ɗan kasuwa zai iya biyan duk abin da ya rage a kowane lokaci, komai ƙanƙantarsa.'))),
+      el('section',{class:'card'},el('h2',null,t('The Salog Store app','App ɗin Salog Store')),
+        el('div',null,el('label',{class:'f'},t('Oldest build that may still be used','Tsohuwar sigar da za a iya amfani da ita har yanzu')),f.minVer),
+        el('div',{class:'hint'},t('The build number is the last part of the app\'s version (1.0.412 is build 412; it is shown on the "Me" page). Older apps show only "Update the app". Leave empty to allow every build.','Lambar sigar ita ce ƙarshen version ɗin app (1.0.412 sigar 412 ce; ana nuna ta a shafin "Ni"). Tsofaffin app za su nuna "Sabunta app" kaɗai. Bar shi babu komai don a yarda da kowace sigar.'))),
       el('section',{class:'card'},el('h2',null,t('How buyers reach us','Yadda masu saye za su same mu')),
         el('div',null,el('label',{class:'f'},t('Phone number to call','Lambar wayar kira')),f.cPhone),
         el('div',null,el('label',{class:'f'},t('WhatsApp number, with the country code (234…)','Lambar WhatsApp, da lambar ƙasa (234…)')),f.cWa),

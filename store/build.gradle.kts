@@ -14,6 +14,7 @@ plugins {
   alias(libs.plugins.android.application)
   alias(libs.plugins.kotlin.compose)
   alias(libs.plugins.google.services)
+  alias(libs.plugins.firebase.crashlytics)
 }
 
 // The same permanent build number as :app uses: the number of commits in this checkout.
@@ -88,4 +89,7 @@ dependencies {
   implementation(project(":storecore"))
   implementation(platform(libs.firebase.bom))
   implementation(libs.firebase.auth)
+  // when the app stops unexpectedly on someone's phone, the company is told where in the code it
+  // happened (Firebase Crashlytics, as in Salog) - otherwise a fault on a phone is never heard of
+  implementation(libs.firebase.crashlytics)
 }

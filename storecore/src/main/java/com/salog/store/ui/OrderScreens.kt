@@ -74,9 +74,11 @@ fun OrdersScreen(state: AppState) {
     var orders by remember { mutableStateOf<List<Order>?>(null) }
     var error by remember { mutableStateOf("") }
     var attempt by remember { mutableIntStateOf(0) }
+    var refreshing by remember { mutableStateOf(false) }
     LaunchedEffect(attempt, state.resumes) {
         error = ""
         try { orders = Api.orders() } catch (e: ApiError) { error = e.message }
+        refreshing = false
     }
     val list = orders
     Column(Modifier.fillMaxSize()) {
@@ -85,7 +87,7 @@ fun OrdersScreen(state: AppState) {
             list == null && error.isNotEmpty() -> Failed(error) { attempt++ }
             list == null -> Loading()
             list.isEmpty() -> Empty(T.t("You have not ordered anything yet.", "Ba ka yi oda ba tukuna."), T.t("Go to the shop", "Je shago")) { state.tab(Screen.Home) }
-            else -> LazyColumn {
+            else -> Refreshable(refreshing, { refreshing = true; attempt++ }) { LazyColumn(Modifier.fillMaxSize()) {
                 items(list, key = { it.id }) { o ->
                     Column(Modifier.fillMaxWidth().clickable { state.open(Screen.OrderPage(o.id)) }.padding(horizontal = 16.dp, vertical = 12.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -98,7 +100,7 @@ fun OrdersScreen(state: AppState) {
                     }
                     HorizontalDivider()
                 }
-            }
+            } }
         }
     }
 }
@@ -113,6 +115,7 @@ fun OrderScreen(state: AppState, id: String) {
     var message by remember(id) { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var attempt by remember { mutableIntStateOf(0) }
+    var refreshing by remember { mutableStateOf(false) }
     // the name of the payment last started towards a debt, so that on coming back the server can be asked about THAT payment
     var lastReference by remember(id) { mutableStateOf("") }
     var payPart by remember { mutableStateOf(false) }
@@ -126,6 +129,7 @@ fun OrderScreen(state: AppState, id: String) {
             val seen = order ?: Api.order(id)
             order = if (seen.status == "AWAITING_PAYMENT" || (owes(seen) && lastReference.isNotEmpty())) Api.verify(id, lastReference) else Api.order(id)
         } catch (e: ApiError) { if (order == null) error = e.message }
+        refreshing = false
     }
     fun act(work: suspend () -> Unit) {
         busy = true; message = ""
@@ -146,7 +150,7 @@ fun OrderScreen(state: AppState, id: String) {
     Column(Modifier.fillMaxSize()) {
         Header(T.t("Order", "Oda"), onBack = { state.back() })
         if (o == null) { if (error.isNotEmpty()) Failed(error) { attempt++ } else Loading() }
-        else Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
+        else Refreshable(refreshing, { refreshing = true; attempt++ }) { Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
             Text(statusWord(o.status, o.onCredit), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
             Text("${o.id} · ${dayTimeText(o.createdAt)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (message.isNotEmpty()) Text(message, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 6.dp))
@@ -220,7 +224,7 @@ fun OrderScreen(state: AppState, id: String) {
                 }
             }
             Spacer(Modifier.height(24.dp))
-        }
+        } }
     }
 
     if (confirmCancel) AlertDialog(onDismissRequest = { confirmCancel = false }, title = { Text(T.t("Cancel this order?", "A soke wannan oda?")) },

@@ -50,6 +50,8 @@ dependencies {
   implementation(libs.androidx.lifecycle.runtime.ktx)
   implementation(libs.coil.compose)
   implementation(libs.firebase.auth)
+  // notices from the shop (Push.kt). Used by the Salog Store app only; Salog has this library already.
+  implementation(libs.firebase.messaging)
   implementation(libs.kotlinx.coroutines.android)
   implementation(libs.kotlinx.coroutines.core)
   implementation(libs.okhttp)

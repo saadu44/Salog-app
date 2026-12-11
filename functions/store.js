@@ -66,9 +66,10 @@ const DEFAULT_SETTINGS = {
   categories: [],
   payWindowHours: 24,            // an order not paid within this long is EXPIRED
   pickup: { enabled: false, address: '', note: '' },
-  company: { enabled: false, fees: [], otherStatesKobo: null, note: '' },   // fees: [{ state, feeKobo }]
+  company: { enabled: false, fees: [], otherStatesKobo: null, note: '', includedKg: 0, perKgKobo: 0 },   // fees: [{ state, feeKobo }]
   gigl: { enabled: false, sellerUid: '' },   // sellerUid: the Salog account whose GIGL pickup details the parcels leave from
-  credit: { enabled: false },    // true: traders may ask to buy on credit (each one still has to be allowed)
+  credit: { enabled: false, minPartKobo: MIN_PART_KOBO },    // true: traders may ask to buy on credit (each one still has to be allowed)
+  app: { minVersion: 0 },
   // true: the Salog app shows a row of the shop's goods in its marketplace, each opening the shop
   // inside Salog (the same screens as the Salog Store app, without credit). Off until the company
   // is ready to take orders from there.
@@ -77,10 +78,17 @@ const DEFAULT_SETTINGS = {
   contact: { phone: '', whatsapp: '' },
 };
 
+const talk = require('./storeTalk');
+
 function createStore(deps) {
-  const { db, paystack, askForRefund, verifyRefundByReference, refundRowState, quoteGiglDelivery, listInOrder, r2Config, presign, crypto, nowMs, clip, fail } = deps;
+  const { db, paystack, askForRefund, verifyRefundByReference, refundRowState, quoteGiglDelivery, listInOrder, r2Config, presign, crypto, nowMs, clip } = deps;
   const log = deps.log || console;
   const fetchFn = deps.fetch || fetch;
+  // The app says which of its two languages it is showing (the X-Lang header); what it is told is
+  // said in that one (storeTalk.js). The admin page sends no such header and is answered in English.
+  const speaksHausa = (res) => { try { return !!(res && res.req && typeof res.req.get === 'function' && res.req.get('x-lang') === 'ha'); } catch (e) { return false; } };
+  const fail = (res, code, msg) => deps.fail(res, code, speaksHausa(res) ? talk.hausa(msg) : msg);
+  const answer = (res, body) => (speaksHausa(res) ? talk.hausaAnswer(body) : body);
 
   const wholeKobo = (v) => { const n = Number(v); return Number.isFinite(n) && Number.isInteger(n) ? n : NaN; };
   const fold = (s) => String(s == null ? '' : s).normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
@@ -97,6 +105,8 @@ function createStore(deps) {
       .filter((f) => f.state && f.feeKobo >= 0 && f.feeKobo <= MAX_PRICE_KOBO && !seen.has(fold(f.state)) && seen.add(fold(f.state))).slice(0, 60);
     const other = company.otherStatesKobo === null || company.otherStatesKobo === undefined || company.otherStatesKobo === '' ? null : wholeKobo(company.otherStatesKobo);
     const cats = new Set();
+    // a whole number from `least` to `most`, or `otherwise` when it is anything else
+    const within = (v, least, most, otherwise) => { const n = v === '' || v === null || v === undefined ? NaN : wholeKobo(v); return n >= least && n <= most ? n : otherwise; };
     const hours = Math.floor(Number(r.payWindowHours));
     return {
       storeName: clip(r.storeName, 60) || DEFAULT_SETTINGS.storeName,
@@ -105,9 +115,14 @@ function createStore(deps) {
       categories: (Array.isArray(r.categories) ? r.categories : []).map((c) => clip(c, 40)).filter((c) => c && !cats.has(fold(c)) && cats.add(fold(c))).slice(0, 40),
       payWindowHours: hours >= 1 && hours <= 168 ? hours : DEFAULT_SETTINGS.payWindowHours,
       pickup: { enabled: pickup.enabled === true, address: clip(pickup.address, 300), note: clip(pickup.note, 300) },
-      company: { enabled: company.enabled === true, fees, otherStatesKobo: other !== null && other >= 0 && other <= MAX_PRICE_KOBO ? other : null, note: clip(company.note, 300) },
+      company: { enabled: company.enabled === true, fees, otherStatesKobo: other !== null && other >= 0 && other <= MAX_PRICE_KOBO ? other : null, note: clip(company.note, 300),
+        includedKg: within(company.includedKg, 0, 10000, 0), perKgKobo: within(company.perKgKobo, 0, 10000000, 0) },
       gigl: { enabled: gigl.enabled === true, sellerUid: idOk(gigl.sellerUid) ? gigl.sellerUid : '' },
-      credit: { enabled: obj(r.credit).enabled === true },
+      // minPartKobo: the least a trader may pay at one time towards an order on credit (unless it is all that is left)
+      credit: { enabled: obj(r.credit).enabled === true, minPartKobo: within(obj(r.credit).minPartKobo, 10000, 100000000, MIN_PART_KOBO) },
+      // The oldest build of the Salog Store app (its version code, a whole number) that may still be
+      // used. An older one shows only "update the app". 0: every build may be used.
+      app: { minVersion: within(obj(r.app).minVersion, 0, 100000000, 0) },
       salog: { showShelf: obj(r.salog).showShelf === true },
       // only what a phone number is made of is kept: these become "tel:" and "wa.me/" links in the app
       contact: { phone: clip(obj(r.contact).phone, 20).replace(/[^0-9+]/g, ''), whatsapp: clip(obj(r.contact).whatsapp, 20).replace(/[^0-9]/g, '') },
@@ -128,8 +143,9 @@ function createStore(deps) {
     if (s.pickup.enabled && s.pickup.address) methods.push('PICKUP');
     return {
       storeName: s.storeName, open: s.open, closedNote: s.closedNote, categories: s.categories, methods, credit: s.credit.enabled, units: UNITS, contact: s.contact,
+      minVersion: s.app.minVersion,
       pickup: methods.includes('PICKUP') ? { address: s.pickup.address, note: s.pickup.note } : null,
-      company: methods.includes('COMPANY') ? { fees: s.company.fees, otherStatesKobo: s.company.otherStatesKobo, note: s.company.note } : null,
+      company: methods.includes('COMPANY') ? { fees: s.company.fees, otherStatesKobo: s.company.otherStatesKobo, note: s.company.note, includedKg: s.company.includedKg, perKgKobo: s.company.perKgKobo } : null,
     };
   }
 
@@ -264,7 +280,11 @@ function createStore(deps) {
       if (address.length < 5) problems.push('Write the address to deliver to');
       const fee = settings.company.fees.find((f) => fold(f.state) === fold(state));
       if (state && !fee && settings.company.otherStatesKobo === null) problems.push(`We do not deliver to ${state} ourselves yet. Choose another way to receive your order.`);
-      deliveryKobo = fee ? fee.feeKobo : (settings.company.otherStatesKobo || 0);
+      // The fee for the state covers an order up to `includedKg`; what is heavier pays `perKgKobo` for
+      // each kilo (or part of one) above it. With perKgKobo 0 - as it is until the company sets it -
+      // every order to a state costs the same, as before.
+      const extraKg = Math.max(0, Math.ceil(weightKg - settings.company.includedKg - 1e-9));
+      deliveryKobo = (fee ? fee.feeKobo : (settings.company.otherStatesKobo || 0)) + extraKg * settings.company.perKgKobo;
       delivery = { method, state, city, address };
     } else {   // GIGL
       const home = d.giglPickupMode === 'HOME';
@@ -335,7 +355,7 @@ function createStore(deps) {
     // how it is paid for: 'PAYSTACK' (before it is sent) or 'CREDIT' (after); for credit, where the debt stands
     pay: o.pay === 'CREDIT' ? 'CREDIT' : 'PAYSTACK', creditState: o.creditState || '', creditDueAt: o.creditDueAt || 0, creditSettledAt: o.creditSettledAt || 0,
     creditPaidKobo: o.pay === 'CREDIT' ? paidOf(o) : 0, creditRemainingKobo: o.creditState === 'OWED' ? remainingOf(o) : 0,
-    creditPayments: Array.isArray(o.creditPayments) ? o.creditPayments : [], minPartKobo: o.creditState === 'OWED' ? Math.min(MIN_PART_KOBO, remainingOf(o)) : 0,
+    creditPayments: Array.isArray(o.creditPayments) ? o.creditPayments : [], minPartKobo: o.creditState === 'OWED' ? Math.min(settingsCache ? settingsCache.credit.minPartKobo : MIN_PART_KOBO, remainingOf(o)) : 0,
     shopName: o.shopName || '',
   });
   const adminOrderView = (id, o) => Object.assign(orderView(id, o), { buyerId: o.buyerId || '', buyerEmail: o.buyerEmail || '', refund: o.refund || null, note: o.note || '', paidKobo: o.paidKobo || 0,
@@ -379,11 +399,82 @@ function createStore(deps) {
       timeline: step(o, o.status, done ? 'Payment received. This order is paid for.' : `Payment received: ${naira(applied)}. ${naira(o.totalKobo - paid)} left to pay.`) },
     done ? { creditState: 'SETTLED', creditSettledAt: nowMs(), creditSettledBy: by, paidAt: nowMs() } : {});
   }
+  // ---------------------------------------------------------------- notices to the buyer's phone
+  // The Salog Store app gives this server the address its phone can be reached at (a Firebase
+  // Cloud Messaging token) and the language it is showing; `store_device_tokens/<hash of the token>`
+  // keeps them. The shop's phones are kept apart from the marketplace's (`device_tokens`): the
+  // account is the same one in both apps, and a notice about a shop order sent to the Salog app
+  // would open an order that app does not have.
+  //
+  // A notice is a courtesy, never part of the work: tell() does not throw, and nothing waits on what
+  // it did. `deps.sendPush(token, data)` answers 'ok', 'dead' (that phone is gone: forget it) or
+  // anything else (not sent this time). Without it - as in most tests - nothing is sent.
+  const sendPush = deps.sendPush || null;
+  const tokenId = (token) => crypto.createHash('sha256').update(String(token)).digest('hex').slice(0, 40);
+  const tokenOk = (t) => typeof t === 'string' && t.length >= 20 && t.length <= 4096 && !/\s/.test(t);
+  const MAX_PHONES = 5;
+  async function rememberPhone(uid, token, lang) {
+    await db.doc(`store_device_tokens/${tokenId(token)}`).set({ uid, token, lang: lang === 'ha' ? 'ha' : 'en', updatedAt: nowMs() });
+    // an account keeps its newest few phones: one that is no longer used does not go on being written to
+    const mine = (await db.collection('store_device_tokens').where('uid', '==', uid).limit(30).get()).docs;
+    const old = mine.sort((a, b) => (b.data().updatedAt || 0) - (a.data().updatedAt || 0)).slice(MAX_PHONES);
+    for (const d of old) await d.ref.delete();
+  }
+  async function forgetPhone(uid, token) {
+    const ref = db.doc(`store_device_tokens/${tokenId(token)}`);
+    const snap = await ref.get();
+    if (snap.exists && snap.data().uid === uid) await ref.delete();   // only one's own
+  }
+  async function tell(uid, kind, v, orderId) {
+    try {
+      if (!sendPush || !idOk(uid)) return 0;
+      const phones = (await db.collection('store_device_tokens').where('uid', '==', uid).limit(MAX_PHONES + 5).get()).docs;
+      let sent = 0;
+      for (const d of phones) {
+        const n = talk.notice(kind, d.data().lang, v);
+        if (!n) return 0;
+        const said = await sendPush(d.data().token, { type: 'store', kind, title: n.title, body: n.body, order_id: String(orderId || '') }).catch(() => 'failed');
+        if (said === 'ok') sent++;
+        else if (said === 'dead') await d.ref.delete().catch(() => {});
+      }
+      return sent;
+    } catch (e) { log.error('store: notice', kind, e && e.message); return 0; }
+  }
+  // The same, to whoever made the order.
+  async function tellOrder(orderId, kind, v) {
+    try {
+      const snap = await db.doc(`store_orders/${orderId}`).get();
+      return snap.exists ? tell(snap.data().buyerId, kind, v, orderId) : 0;
+    } catch (e) { log.error('store: notice', kind, e && e.message); return 0; }
+  }
+  // Reminders about an order on credit: once when three days or fewer are left, once when the day
+  // has passed. Each is marked on the order BEFORE it is sent, so that a server that stops half-way
+  // reminds nobody twice (a reminder lost is better than one repeated every ten minutes).
+  const REMIND_DAYS = 3;
+  async function remindDebts() {
+    if (!sendPush) return;
+    const owed = await db.collection('store_orders').where('creditState', '==', 'OWED').limit(300).get();
+    for (const d of owed.docs) {
+      const o = d.data(), due = o.creditDueAt || 0, now = nowMs();
+      if (!(due > 0) || !(remainingOf(o) > 0)) continue;
+      const kind = now > due ? 'OVERDUE' : (due - now <= REMIND_DAYS * 86400000 ? 'DUE_SOON' : '');
+      const mark = kind === 'OVERDUE' ? 'remindedOverdueAt' : 'remindedSoonAt';
+      if (!kind || o[mark]) continue;
+      const mine = await db.runTransaction(async (tx) => {
+        const s = await tx.get(d.ref);
+        if (!s.exists || s.data().creditState !== 'OWED' || s.data()[mark]) return false;
+        tx.update(d.ref, { [mark]: now });
+        return true;
+      });
+      if (mine) await tell(o.buyerId, kind, { amount: naira(remainingOf(o)), days: Math.max(1, Math.ceil((due - now) / 86400000)) }, d.id);
+    }
+  }
+
   async function onRepaid(orderId, payRef, data) {
     const oRef = db.doc(`store_orders/${orderId}`), pRef = db.doc(`store_payments/${payRef}`);
-    let giveBack = false;
+    let giveBack = false, counted = 0;
     await db.runTransaction(async (tx) => {
-      giveBack = false;
+      giveBack = false; counted = 0;
       const snap = await tx.get(oRef), had = await tx.get(pRef);
       const o = snap.exists ? snap.data() : null;
       const bSnap = o && idOk(o.buyerId) ? await tx.get(buyerRef(o.buyerId)) : null;
@@ -397,8 +488,9 @@ function createStore(deps) {
         tx.update(oRef, afterPayment(o, applied, 'PAYSTACK'));
         if (bSnap && bSnap.exists) tx.update(buyerRef(o.buyerId), { owedKobo: Math.max(0, owedOf(bSnap.data()) - applied), updatedAt: nowMs() });
       }
-      giveBack = excess > 0;
+      giveBack = excess > 0; counted = applied;
     });
+    if (counted > 0) await tellOrder(orderId, 'REPAID', { amount: naira(counted) });
     if (giveBack) await returnPayment(payRef).catch((e) => log.error('store: return payment', payRef, e.message));
     return true;
   }
@@ -447,9 +539,9 @@ function createStore(deps) {
     const repay = REPAY.exec(id);
     if (repay) return onRepaid(repay[1], id, data);
     const oRef = db.doc(`store_orders/${id}`);
-    let refund = false;
+    let refund = false, nowPaid = false;
     await db.runTransaction(async (tx) => {
-      refund = false;   // a transaction may run more than once: nothing of an abandoned try may be kept
+      refund = false; nowPaid = false;   // a transaction may run more than once: nothing of an abandoned try may be kept
       const snap = await tx.get(oRef);
       if (!snap.exists) return;
       const o = snap.data();
@@ -470,8 +562,10 @@ function createStore(deps) {
       if (short) { giveBack('out_of_stock'); return; }
       snaps.forEach((s, i) => tx.update(refs[i], { stock: Math.max(0, Number(s.data().stock) || 0) - items[i].qty, updatedAt: nowMs() }));
       tx.update(oRef, { status: 'PAID', paidAt: nowMs(), paidKobo: Number(data.amount) || 0, updatedAt: nowMs(), stockTaken: true, timeline: step(o, 'PAID', 'Payment received') });
+      nowPaid = true;
     });
     forgetProducts();
+    if (nowPaid) await tellOrder(id, 'PAID');
     if (refund) await requestRefund(id).catch((e) => log.error('store: refund after payment', id, e.message));
     return true;
   }
@@ -500,15 +594,19 @@ function createStore(deps) {
   // Writes down what Paystack said about one refund. Only about the refund the order is tracking now.
   async function settleRefund(id, reference, state) {
     const oRef = db.doc(`store_orders/${id}`);
+    let returned = false;
     await db.runTransaction(async (tx) => {
+      returned = false;
       const snap = await tx.get(oRef);
       if (!snap.exists) return;
       const o = snap.data(), r = o.refund || {};
       if (o.status !== 'REFUND_PENDING' || r.reference !== reference) return;
+      returned = state === 'processed';
       if (state === 'processed') tx.update(oRef, { status: 'REFUNDED', updatedAt: nowMs(), refund: Object.assign({}, r, { state, doneAt: nowMs() }), timeline: step(o, 'REFUNDED', 'Your money has been returned') });
       else if (state === 'failed' || REFUND_IN_FLIGHT.includes(state)) tx.update(oRef, { refund: Object.assign({}, r, { state }), updatedAt: nowMs() });
       // '' : no answer about this refund - nothing is known, so nothing is written; it is asked about again
     });
+    if (returned) await tellOrder(id, 'REFUNDED');
     return state;
   }
   // Paystack says something happened to a refund of `data`'s payment. Answers whether it was one of ours.
@@ -569,6 +667,8 @@ function createStore(deps) {
     if (paying.docs.some((d) => d.data().open === true)) return 'A Salog Store payment is still being returned to you. Try again once it has arrived.';
     return '';
   }
+  // (said in the language the app that asked is showing: the account screen of Salog Store has two)
+  const accountBlockIn = async (uid, lang) => { const s = await accountBlock(uid); return lang === 'ha' ? talk.hausa(s) : s; };
   // What goes with it: the trader's own record (shop name, market, phone, credit) is deleted, and
   // orders never paid for are closed so that nothing can be paid into them afterwards. Finished
   // orders are kept, as the marketplace's are: they are the company's sales records.
@@ -583,6 +683,8 @@ function createStore(deps) {
       });
     }
     await buyerRef(uid).delete();
+    const phones = await db.collection('store_device_tokens').where('uid', '==', uid).limit(50).get();
+    for (const d of phones.docs) await d.ref.delete();
   }
 
   // Every ten minutes (index.js): orders nobody paid for are closed, and refunds still open are followed up.
@@ -608,6 +710,7 @@ function createStore(deps) {
       if (nowMs() - (d.data().askedAt || 0) < 5 * 60000) continue;
       await returnPayment(d.id).catch((e) => log.error('store: sweep payment', d.id, e.message));
     }
+    await remindDebts().catch((e) => log.error('store: sweep reminders', e.message));
   }
 
   // A picture for a product, sent by an admin as the body of the request. Stored by this server (the
@@ -642,6 +745,22 @@ function createStore(deps) {
     // ---- for buyers
     app.get('/api/store/config', readLimit, auth, async (req, res) => {
       try { res.json(publicSettings(await getStoreSettings())); } catch (e) { oops(res, 'config', e); }
+    });
+
+    // The phone this account is signed in on: where to send its notices, and in which language.
+    // Sent again whenever the app starts or its language changes; forgotten on signing out.
+    app.post('/api/store/device', payLimit, auth, async (req, res) => {
+      try {
+        if (!tokenOk(req.body.token)) return fail(res, 400, 'This phone could not be set up for notices');
+        await rememberPhone(req.uid, req.body.token, req.body.lang);
+        res.json({ ok: true });
+      } catch (e) { oops(res, 'device', e); }
+    });
+    app.post('/api/store/device/forget', payLimit, auth, async (req, res) => {
+      try {
+        if (tokenOk(req.body.token)) await forgetPhone(req.uid, req.body.token);
+        res.json({ ok: true });
+      } catch (e) { oops(res, 'device forget', e); }
     });
 
     // ?category=&q=&sort=new|price_asc|price_desc&page=0 - 24 to a page
@@ -686,7 +805,7 @@ function createStore(deps) {
         const settings = await getStoreSettings();
         const q = await priceBasket(req.body.items, req.body.delivery, settings);
         if (!settings.open) q.problems.unshift(settings.closedNote || 'The shop is not taking orders right now.');
-        res.json(q);
+        res.json(answer(res, q));
       } catch (e) { oops(res, 'quote', e); }
     });
 
@@ -701,9 +820,9 @@ function createStore(deps) {
         if (buyerName.length < 2) return fail(res, 400, 'Write your name');
         if (buyerPhone.replace(/\D/g, '').length < 10) return fail(res, 400, 'Write a phone number we can reach you on');
         const q = await priceBasket(req.body.items, req.body.delivery, settings);
-        if (q.problems.length) return res.status(400).json({ error: q.problems[0], message: q.problems[0], quote: q });
+        if (q.problems.length) return res.status(400).json(answer(res, { error: q.problems[0], message: q.problems[0], quote: q }));
         if (req.body.expectTotalKobo !== undefined && wholeKobo(req.body.expectTotalKobo) !== q.totalKobo) {
-          return res.status(409).json({ error: 'The price has changed. Check the new total.', message: 'The price has changed. Check the new total.', quote: q });
+          return res.status(409).json(answer(res, { error: 'The price has changed. Check the new total.', message: 'The price has changed. Check the new total.', quote: q }));
         }
         const id = newOrderId(), at = nowMs();
         const onCredit = req.body.pay === 'CREDIT';
@@ -830,7 +949,8 @@ function createStore(deps) {
         const amount = req.body.amountKobo === undefined || req.body.amountKobo === null || req.body.amountKobo === '' ? left : wholeKobo(req.body.amountKobo);
         if (!(amount > 0)) return fail(res, 400, 'Write how much you are paying');
         if (amount > left) return fail(res, 400, `Only ${naira(left)} is left to pay on this order`);
-        if (amount < left && amount < MIN_PART_KOBO) return fail(res, 400, `Pay at least ${naira(MIN_PART_KOBO)} at a time, or all that is left`);
+        const least = (await getStoreSettings()).credit.minPartKobo;
+        if (amount < left && amount < least) return fail(res, 400, `Pay at least ${naira(least)} at a time, or all that is left`);
         if (amount < left && (Array.isArray(o.creditPayments) ? o.creditPayments.length : 0) >= MAX_PAYMENTS - 1) return fail(res, 400, `This order has been paid in many parts. Pay the ${naira(left)} that is left at once.`);
         const reference = `${s.id}-R${crypto.randomBytes(4).toString('hex')}`;
         const init = await paystack('POST', '/transaction/initialize', { email: req.email, amount, currency: 'NGN', reference, metadata: { buyerId: req.uid, store: true, repay: s.id } });
@@ -1015,6 +1135,7 @@ function createStore(deps) {
         if (out === 'missing') return fail(res, 404, 'Order not found');
         if (out === 'not allowed') return fail(res, 400, 'This order cannot be moved to that state from where it is');
         if (out) return fail(res, 400, out);
+        await tellOrder(req.params.id, to);
         res.json({ ok: true });
       } catch (e) { oops(res, 'admin order status', e); }
     });
@@ -1085,6 +1206,7 @@ function createStore(deps) {
         forgetProducts();
         const state = out === 'refund' ? await requestRefund(req.params.id).catch((e) => { log.error('store: cancel refund', e.message); return ''; }) : '';
         if (out === 'credit') for (const id of payIds) await returnPayment(id).catch((e) => log.error('store: cancel return', id, e.message));
+        await tellOrder(req.params.id, 'CANCELLED');
         res.json({ ok: true, refundState: state, returnByHandKobo: out === 'credit' ? byHandKobo : 0, returningKobo: out === 'credit' ? returningKobo : 0 });
       } catch (e) { oops(res, 'admin order cancel', e); }
     });
@@ -1102,7 +1224,9 @@ function createStore(deps) {
         const asked = whole ? 0 : wholeKobo(req.body.amountKobo);
         if (!whole && !(asked > 0)) return fail(res, 400, 'Write how much was received');
         const ref = db.doc(`store_orders/${req.params.id}`), pRef = db.doc(`store_payments/HAND-${req.params.id}-${key}`);
+        let counted = 0;
         const out = await db.runTransaction(async (tx) => {
+          counted = 0;
           const snap = await tx.get(ref), had = await tx.get(pRef);
           if (!snap.exists) return 'missing';
           if (had.exists) return '';   // this entry is already counted
@@ -1114,11 +1238,13 @@ function createStore(deps) {
           tx.set(pRef, { orderId: req.params.id, buyerId: o.buyerId || '', by: 'ADMIN', byUid: req.uid, note, amountKobo: amount, appliedKobo: amount, open: false, at: nowMs() });
           tx.update(ref, afterPayment(o, amount, 'ADMIN'));
           if (bSnap && bSnap.exists) tx.update(buyerRef(o.buyerId), { owedKobo: Math.max(0, owedOf(bSnap.data()) - amount), updatedAt: nowMs() });
+          counted = amount;
           return '';
         });
         if (out === 'missing') return fail(res, 404, 'Order not found');
         if (out === 'nothing') return fail(res, 400, 'Nothing is owed on this order');
         if (out) return fail(res, 400, out);
+        if (counted > 0) await tellOrder(req.params.id, 'REPAID', { amount: naira(counted) });
         res.json({ ok: true });
       } catch (e) { oops(res, 'admin order settle', e); }
     });
@@ -1173,6 +1299,7 @@ function createStore(deps) {
         });
         if (out === 'missing') return fail(res, 404, 'Trader not found');
         if (out) return fail(res, 400, out);
+        await tell(req.params.uid, { approve: 'CREDIT_APPROVED', refuse: 'CREDIT_REFUSED', suspend: 'CREDIT_SUSPENDED' }[action], { amount: naira(limitKobo || 0), days: termDays });
         res.json({ ok: true });
       } catch (e) { oops(res, 'admin buyer credit', e); }
     });
@@ -1191,7 +1318,7 @@ function createStore(deps) {
     });
   }
 
-  return { register, onPaid, onRefundEvent, webhook, sweep, accountBlock, accountErase, knowsPayment, moneyOnItsWayBack, _: { cleanSettings, publicSettings, cleanProduct, priceBasket, requestRefund, settleRefund, imageKind, uploadImage, getStoreSettings, forgetProducts, unitPriceFor, returnPayment, buyerView } };
+  return { register, onPaid, onRefundEvent, webhook, sweep, accountBlock: accountBlockIn, accountErase, knowsPayment, moneyOnItsWayBack, _: { cleanSettings, publicSettings, cleanProduct, priceBasket, requestRefund, settleRefund, imageKind, uploadImage, getStoreSettings, forgetProducts, unitPriceFor, returnPayment, buyerView } };
 }
 
 module.exports = { createStore, STATUSES, NEXT, DEFAULT_SETTINGS, UNITS, CREDIT_STATES, REPAY };

@@ -90,4 +90,15 @@ class PricingTest {
             "intent://checkout.paystack.com/#Intent;end", "javascript:alert(1)", "", "checkout.paystack.com/abc",
         )) assertEquals(other, false, StoreLinks.isPaymentPage(other))
     }
+
+    @Test fun `a notice opens only something shaped like an order's name`() {
+        assertEquals(true, StoreLinks.isOrderId("STO-MIZ3K9QA-0A1B2C3D4E"))
+        for (other in listOf(null, "", "STO-", "ORD-MIZ3K9QA-0A1B2C3D4E", "STO-MIZ3K9QA-0A1B2C3D4E-Rabcdef12", "STO-miz3k9qa-0A1B2C3D4E",
+            "STO-MIZ3K9QA-0A1B2C3D4", "../STO-MIZ3K9QA-0A1B2C3D4E", "STO-MIZ3K9QA-0A1B2C3D4E/verify", "STO-MIZ3K9QA-0A1B2C3D4E\n")) assertEquals(other, false, StoreLinks.isOrderId(other))
+    }
+
+    @Test fun `the phone's language decides the app's until one is chosen`() {
+        assertEquals(true, T.phoneIsHausa("ha"))
+        for (other in listOf("en", "fr", "ar", "", null)) assertEquals(false, T.phoneIsHausa(other))
+    }
 }

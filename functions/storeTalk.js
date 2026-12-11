@@ -1,0 +1,114 @@
+'use strict';
+// What the company's shop (store.js) SAYS to a buyer, in the app's second language.
+//
+// The shop's server writes every sentence in English, once, where it is decided. The Salog Store app
+// has two languages, and a person reading it in Hausa was being answered in English whenever the
+// server refused something. The app now says which language it is showing (the "X-Lang" header), and
+// what is sent back to it passes through hausa() below. A sentence with no Hausa here is sent as it
+// is: English is better than nothing, and a test (STORE-23) fails when a sentence the shop can say to
+// a buyer has been left out.
+//
+// The same for the notices pushed to a phone (notice()): each is written here in both languages, and
+// sent in the one the phone registered with.
+
+// Sentences that are always the same.
+const SAME = {
+  'Something went wrong. Please try again.': 'An sami matsala. Don Allah ka sake gwadawa.',
+  'This product is not available': 'Wannan kayan ba ya samuwa',
+  'Your account needs an e-mail address to pay': 'Asusunka yana buƙatar adireshin imel kafin a biya',
+  'The shop is not taking orders right now.': 'Shagon ba ya karɓar oda a yanzu.',
+  'Write your name': 'Rubuta sunanka',
+  'Write a phone number we can reach you on': 'Rubuta lambar wayar da za mu same ka',
+  'The price has changed. Check the new total.': 'Farashin ya canza. Duba sabon jimillar.',
+  'Buying on credit is not available right now': 'Sayen bashi ba ya samuwa a yanzu',
+  'You have an order whose payment is overdue. Pay for it before taking more on credit.': 'Kana da odar da lokacin biyanta ya wuce. Ka biya ta kafin ka ƙara karɓar bashi.',
+  'Payment could not be started. Please try again.': 'Ba a iya fara biyan ba. Don Allah ka sake gwadawa.',
+  'Order not found': 'Ba a sami odar ba',
+  'This order can no longer be cancelled here. Contact us for help.': 'Ba za a iya soke wannan odar a nan ba yanzu. Tuntuɓe mu don taimako.',
+  'There is nothing to pay on this order': 'Babu abin da za a biya a wannan odar',
+  'Write how much you are paying': 'Rubuta adadin da za ka biya',
+  'Write the name of your shop or business': 'Rubuta sunan shagonka ko kasuwancinka',
+  'A product in your basket is no longer sold. Remove it to continue.': 'Wani kaya a kwandonka ba a sayar da shi yanzu. Cire shi don ci gaba.',
+  'This order is too large to make here. Please contact us.': 'Wannan odar ta yi girma da yawa a nan. Don Allah tuntuɓe mu.',
+  'Choose how you want to receive your order': 'Zaɓi yadda kake so ka karɓi odarka',
+  'That way of receiving an order is not available right now': 'Wannan hanyar karɓar oda ba ta samuwa a yanzu',
+  'Choose your state': 'Zaɓi jiharka',
+  'Write the address to deliver to': 'Rubuta adireshin da za a kai',
+  'Could not get a delivery price right now. Please try again shortly.': 'Ba a iya samun kuɗin kai kaya a yanzu ba. Ka sake gwadawa an jima.',
+  'Could not get a delivery price right now.': 'Ba a iya samun kuɗin kai kaya a yanzu ba.',
+  'Your request is already with us': 'Bukatarka tana hannunmu tuni',
+  'You can already buy on credit': 'Ka riga ka sami damar sayen bashi',
+  'First tell us about your shop': 'Ka fara gaya mana bayanan shagonka',
+  'Your credit is on hold. Contact us for help.': 'An dakatar da bashinka. Tuntuɓe mu don taimako.',
+  'You can ask again a week after the last answer': 'Za ka iya sake nema mako guda bayan amsar ƙarshe',
+  'You have not been allowed to buy on credit': 'Ba a ba ka damar sayen bashi ba',
+  'Something in your basket has just sold out. Check your basket.': 'Wani abu a kwandonka ya ƙare yanzun nan. Duba kwandonka.',
+  'This phone could not be set up for notices': 'Ba a iya saita wannan wayar don sanarwa ba',
+  // why an account cannot be deleted yet (POST /api/account/delete asks the shop)
+  'You still owe money on a Salog Store order. Pay it first, then delete your account.': 'Har yanzu kana da bashin odar Salog Store. Ka fara biya, sannan ka goge asusunka.',
+  'You still have a Salog Store order on its way. Wait until it is delivered or cancelled, then delete your account.': 'Har yanzu kana da odar Salog Store da ke kan hanya. Jira sai an kai ta ko an soke ta, sannan ka goge asusunka.',
+  'A Salog Store refund is still on its way to you. Try again once it has arrived.': 'Har yanzu ana mayar maka da kuɗin Salog Store. Ka sake gwadawa idan sun iso.',
+  'A Salog Store payment is still being returned to you. Try again once it has arrived.': 'Har yanzu ana mayar maka da wani biyan Salog Store. Ka sake gwadawa idan ya iso.',
+};
+
+// Sentences with something in them that changes. $1, $2: what the pattern caught, put back as it was.
+const SHAPED = [
+  [/^A basket can hold at most (\d+) different products$/, 'Kwando ba ya ɗaukar fiye da kaya iri $1'],
+  [/^"(.*)" cannot be bought right now\.$/, 'Ba za a iya sayen "$1" a yanzu ba.'],
+  [/^"(.*)" is sold out\.$/, '"$1" ya ƙare.'],
+  [/^Only (\d+) of "(.*)" left\.$/, 'Saura $1 kawai na "$2".'],
+  [/^"(.*)" is sold from (\d+) up\.$/, 'Ana sayar da "$1" daga $2 zuwa sama.'],
+  [/^We do not deliver to (.*) ourselves yet\. Choose another way to receive your order\.$/, 'Ba ma kai kaya zuwa $1 da kanmu tukuna. Zaɓi wata hanyar karɓar odarka.'],
+  [/^Only (₦[\d,.]+) is left to pay on this order$/, '$1 kawai ya rage a biya a wannan odar'],
+  [/^Pay at least (₦[\d,.]+) at a time, or all that is left$/, 'Ka biya aƙalla $1 a lokaci guda, ko duk abin da ya rage'],
+  [/^This order has been paid in many parts\. Pay the (₦[\d,.]+) that is left at once\.$/, 'An biya wannan odar kashi-kashi da yawa. Ka biya $1 da ya rage gaba ɗaya.'],
+  [/^This order is more than the credit you have left \((\d+) naira\)$/, 'Wannan odar ta fi bashin da ya rage maka (naira $1)'],
+];
+
+function hausa(sentence) {
+  const s = String(sentence == null ? '' : sentence);
+  if (Object.prototype.hasOwnProperty.call(SAME, s)) return SAME[s];
+  for (const [shape, ha] of SHAPED) {
+    const m = shape.exec(s);
+    if (m) return ha.replace(/\$(\d)/g, (_, n) => m[Number(n)]);
+  }
+  return s;
+}
+const known = (sentence) => hausa(sentence) !== String(sentence);
+
+// What an answer to the app looks like, with its sentences in Hausa: the refusal itself (error,
+// message) and, in a priced basket, the list of what is wrong with it.
+function hausaAnswer(body) {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return body;
+  const out = Object.assign({}, body);
+  if (typeof out.error === 'string') out.error = hausa(out.error);
+  if (typeof out.message === 'string') out.message = hausa(out.message);
+  if (Array.isArray(out.problems)) out.problems = out.problems.map(hausa);
+  if (out.quote && typeof out.quote === 'object' && Array.isArray(out.quote.problems)) out.quote = Object.assign({}, out.quote, { problems: out.quote.problems.map(hausa) });
+  return out;
+}
+
+// The notices pushed to a phone. v: { amount, days, shop } as words already (amount is "₦5,000").
+const NOTICES = {
+  PAID: { en: ['Payment received', 'We have your payment. We will start preparing your order.'], ha: ['An karɓi biyanka', 'Mun karɓi kuɗinka. Za mu fara shirya odarka.'] },
+  PROCESSING: { en: ['Your order is being prepared', 'We are getting your goods ready.'], ha: ['Ana shirya odarka', 'Muna shirya kayanka.'] },
+  SHIPPED: { en: ['Your order is on its way', 'Your goods have left the shop.'], ha: ['Odarka tana kan hanya', 'Kayanka sun bar shago.'] },
+  READY_FOR_PICKUP: { en: ['Ready to collect', 'Your order is ready. Come and collect it.'], ha: ['A shirye take', 'Odarka ta shirya. Zo ka ɗauka.'] },
+  DELIVERED: { en: ['Order delivered', 'Your order has been delivered. Thank you.'], ha: ['An kai odarka', 'An kai maka odarka. Mun gode.'] },
+  CANCELLED: { en: ['Order cancelled', 'Your order has been cancelled. Open the app for details.'], ha: ['An soke odarka', 'An soke odarka. Buɗe manhajar don ganin bayani.'] },
+  REFUNDED: { en: ['Money returned', 'Your money has been returned to you.'], ha: ['An mayar da kuɗi', 'An mayar maka da kuɗinka.'] },
+  REPAID: { en: ['Payment received', (v) => `We have received ${v.amount} towards your order.`], ha: ['An karɓi biyanka', (v) => `Mun karɓi ${v.amount} na odarka.`] },
+  CREDIT_APPROVED: { en: ['You can now buy on credit', (v) => `You may owe up to ${v.amount}, to be paid within ${v.days} days.`], ha: ['Yanzu za ka iya sayen bashi', (v) => `Za ka iya karɓar bashi har ${v.amount}, a biya cikin kwana ${v.days}.`] },
+  CREDIT_REFUSED: { en: ['Credit request not approved', 'We could not give you credit this time. You can still buy and pay at once.'], ha: ['Ba a amince da neman bashinka ba', 'Ba mu iya ba ka bashi a wannan karon ba. Za ka iya saya ka biya nan take.'] },
+  CREDIT_SUSPENDED: { en: ['Your credit is on hold', 'Contact us about your credit.'], ha: ['An dakatar da bashinka', 'Tuntuɓe mu game da bashinka.'] },
+  DUE_SOON: { en: ['Payment due soon', (v) => `${v.amount} is due in ${v.days} day${v.days === 1 ? '' : 's'}.`], ha: ['Lokacin biya ya kusa', (v) => `Saura kwana ${v.days} a biya ${v.amount}.`] },
+  OVERDUE: { en: ['Payment overdue', (v) => `${v.amount} is past its date. Please pay now.`], ha: ['Lokacin biya ya wuce', (v) => `Lokacin biyan ${v.amount} ya wuce. Don Allah ka biya yanzu.`] },
+};
+function notice(kind, lang, v) {
+  const n = NOTICES[kind];
+  if (!n) return null;
+  const [title, body] = n[lang === 'ha' ? 'ha' : 'en'];
+  return { title, body: typeof body === 'function' ? body(v || {}) : body };
+}
+
+module.exports = { hausa, hausaAnswer, known, notice, NOTICES };

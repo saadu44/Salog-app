@@ -34,7 +34,7 @@ const product = (over) => Object.assign({ title: 'Phone', description: '', categ
 function build(docs = {}, opts = {}) {
   const db = makeMockFirestore(Object.assign({ 'store_settings/main': opts.settings || SETTINGS }, docs)); db.realOrder = true;
   let clock = opts.now || 1765000000000;
-  const calls = { paystack: [], refunds: [], verified: [], gigl: [], puts: [] };
+  const calls = { paystack: [], refunds: [], verified: [], gigl: [], puts: [], pushes: [] };
   const refundAnswers = opts.refundAnswers || [];          // what Paystack says to each refund request, in turn
   const refundRows = opts.refundRows || {};                // what Paystack says a refund's state is, by its name
   const deps = {
@@ -42,6 +42,8 @@ function build(docs = {}, opts = {}) {
     clip: (v, n) => String(v == null ? '' : v).trim().slice(0, n),
     fail: (res, code, msg) => res.status(code).json({ error: msg, message: msg }),
     log: { error: () => {} },
+    // opts.push: what the notice service says to each phone's token ('ok', 'dead', 'failed', or it throws). Not given: the shop has no way to send notices.
+    sendPush: opts.push ? async (token, data) => { calls.pushes.push(Object.assign({ token }, data)); return opts.push(token); } : undefined,
     paystack: async (method, path, body) => {
       calls.paystack.push({ method, path, body });
       if (opts.paystack) return opts.paystack(method, path, body);
@@ -66,7 +68,11 @@ function build(docs = {}, opts = {}) {
   store.register(app, { auth: mark('auth'), adminAuth: mark('adminAuth'), adminAudit: mark('adminAudit'), adminLimit: mark('adminLimit'), readLimit: mark('readLimit'), payLimit: mark('payLimit'), rawImage: mark('rawImage') });
   const call = async (route, uid, body, extra) => {
     const res = makeRes();
-    await routes[route](Object.assign(makeReq(uid, body || {}, extra), { email: uid ? `${uid}@example.com` : '', params: (extra && extra.params) || {}, query: (extra && extra.query) || {} }), res);
+    const req = Object.assign(makeReq(uid, body || {}, extra), { email: uid ? `${uid}@example.com` : '', params: (extra && extra.params) || {}, query: (extra && extra.query) || {} });
+    // as in Express: a request's headers are read with get(), and the answer knows its request. extra.lang: the app's X-Lang header
+    req.get = (name) => (String(name).toLowerCase() === 'x-lang' ? (extra && extra.lang) : undefined);
+    res.req = req;
+    await routes[route](req, res);
     return { status: res._status, body: res._body };
   };
   return { db, store, calls, call, guards, tick: (ms) => { clock += ms; }, now: () => clock, order: (id) => db._store.get(`store_orders/${id}`), stock: (id) => db._store.get(`store_products/${id}`).stock };
@@ -424,7 +430,7 @@ describe('The company\'s own shop', () => {
   it('STORE-13: every route for buyers needs a signed-in person, every admin route an admin; every change by an admin is logged', async () => {
     const { guards } = build();
     const names = Object.keys(guards);
-    assert.strictEqual(names.length, 31, names.join(' | '));
+    assert.strictEqual(names.length, 33, names.join(' | '));
     for (const n of names) {
       const admin = n.includes('/api/admin/');
       assert.ok(guards[n].includes(admin ? 'adminAuth' : 'auth'), n);
@@ -736,6 +742,167 @@ describe('The company\'s own shop', () => {
     assert.deepStrictEqual(b.store._.cleanSettings({}).contact, { phone: '', whatsapp: '' });
     const told = build({}, { settings: Object.assign({}, SETTINGS, { contact: { phone: '08031234567', whatsapp: '2348031234567' } }) });
     assert.deepStrictEqual((await told.call('GET /api/store/config', 'amina')).body.contact, { phone: '08031234567', whatsapp: '2348031234567' });
+  });
+
+  it('STORE-22: notices to a buyer\'s phone - where it is registered, what is sent when, in the phone\'s language; never in the way of the work', async () => {
+    const TOKEN = 'phone-token-of-amina-0000001', TOKEN2 = 'phone-token-of-amina-0000002';
+    const b = build({ 'store_products/p1': product({ stock: 9 }) }, { push: (t) => (t === TOKEN2 ? 'dead' : 'ok') });
+    const tokens = () => [...b.db._store.keys()].filter((k) => k.startsWith('store_device_tokens/')).map((k) => b.db._store.get(k));
+    // registering: a real-looking token only; the language is one of the two
+    for (const token of [undefined, '', 'short', 'has a space in it, which no token does', 'x'.repeat(5000)]) assert.strictEqual((await b.call('POST /api/store/device', 'amina', { token, lang: 'ha' })).status, 400);
+    assert.strictEqual(tokens().length, 0);
+    assert.strictEqual((await b.call('POST /api/store/device', 'amina', { token: TOKEN, lang: 'ha' })).status, 200);
+    assert.strictEqual((await b.call('POST /api/store/device', 'amina', { token: TOKEN, lang: 'ha' })).status, 200);
+    assert.strictEqual((await b.call('POST /api/store/device', 'amina', { token: TOKEN2, lang: 'fr' })).status, 200);
+    assert.deepStrictEqual(tokens().map((t) => [t.uid, t.token, t.lang]).sort(), [['amina', TOKEN, 'ha'], ['amina', TOKEN2, 'en']], 'one record per phone; an unknown language is English');
+    // paying: the buyer is told once, each phone in its own language - and a phone that is gone is forgotten
+    const id = await checkout(b, [{ productId: 'p1', qty: 1 }]);
+    await b.store.onPaid(paid(id, 5000000));
+    await b.store.onPaid(paid(id, 5000000));
+    assert.deepStrictEqual(b.calls.pushes.map((p) => [p.token, p.type, p.kind, p.title, p.order_id]).sort(), [[TOKEN, 'store', 'PAID', 'An karɓi biyanka', id], [TOKEN2, 'store', 'PAID', 'Payment received', id]], 'told again by Paystack, the buyer is not');
+    assert.deepStrictEqual(tokens().map((t) => t.token), [TOKEN], 'the dead phone is gone');
+    // each step the company takes
+    b.calls.pushes.length = 0;
+    for (const status of ['PROCESSING', 'READY_FOR_PICKUP', 'DELIVERED']) assert.strictEqual((await b.call('POST /api/admin/store/orders/:id/status', 'boss', { status }, { params: { id } })).status, 200);
+    assert.strictEqual((await b.call('POST /api/admin/store/orders/:id/status', 'boss', { status: 'PROCESSING' }, { params: { id } })).status, 400);
+    assert.deepStrictEqual(b.calls.pushes.map((p) => p.kind), ['PROCESSING', 'READY_FOR_PICKUP', 'DELIVERED'], 'a step refused tells nobody');
+    assert.ok(b.calls.pushes.every((p) => p.body && p.title && !/undefined|NaN|\[object/.test(p.title + p.body)));
+    // another person's phone is never written to; signing out forgets one's own phone only
+    assert.strictEqual((await b.call('POST /api/store/device', 'musa', { token: 'phone-token-of-musa-00000001', lang: 'en' })).status, 200);
+    b.calls.pushes.length = 0;
+    const id2 = await checkout(b, [{ productId: 'p1', qty: 1 }]);
+    await b.store.onPaid(paid(id2, 5000000));
+    assert.deepStrictEqual(b.calls.pushes.map((p) => p.token), [TOKEN]);
+    await b.call('POST /api/store/device/forget', 'musa', { token: TOKEN });
+    assert.strictEqual(tokens().length, 2, 'not someone else\'s');
+    await b.call('POST /api/store/device/forget', 'amina', { token: TOKEN });
+    assert.deepStrictEqual(tokens().map((t) => t.uid), ['musa']);
+    // a notice service that throws, or says no, changes nothing about the order
+    const broken = build({ 'store_products/p1': product() }, { push: () => { throw new Error('messaging is down'); } });
+    await broken.call('POST /api/store/device', 'amina', { token: TOKEN, lang: 'en' });
+    const id3 = await checkout(broken, [{ productId: 'p1', qty: 1 }]);
+    assert.strictEqual(await broken.store.onPaid(paid(id3, 5000000)), true);
+    assert.strictEqual(broken.order(id3).status, 'PAID');
+    assert.strictEqual(broken.db._store.has('store_device_tokens/' + realCrypto.createHash('sha256').update(TOKEN).digest('hex').slice(0, 40)), true, 'a failure is not "this phone is gone"');
+    // an account keeps its newest five phones
+    const many = build({}, { push: () => 'ok' });
+    for (let i = 0; i < 7; i++) { await many.call('POST /api/store/device', 'amina', { token: `phone-token-number-00000000${i}`, lang: 'en' }); many.tick(1000); }
+    assert.deepStrictEqual([...many.db._store.keys()].filter((k) => k.startsWith('store_device_tokens/')).map((k) => many.db._store.get(k).token).sort(), [2, 3, 4, 5, 6].map((i) => `phone-token-number-00000000${i}`));
+    // deleting the account takes its phones with it
+    await many.store.accountErase('amina');
+    assert.strictEqual([...many.db._store.keys()].filter((k) => k.startsWith('store_device_tokens/')).length, 0);
+  });
+
+  it('STORE-23: credit and notices - the company\'s answer, a payment counted, and one reminder before the day and one after', async () => {
+    const TOKEN = 'phone-token-of-amina-0000001';
+    const b = build({ 'store_buyers/amina': trader({ creditState: 'REQUESTED', creditLimitKobo: 0 }), 'store_products/p1': product({ priceKobo: 5000000, stock: 9 }) }, { settings: CREDIT_ON, push: () => 'ok' });
+    await b.call('POST /api/store/device', 'amina', { token: TOKEN, lang: 'en' });
+    const kinds = () => b.calls.pushes.map((p) => p.kind);
+    assert.strictEqual((await b.call('POST /api/admin/store/buyers/:uid/credit', 'boss', { action: 'approve', limitKobo: 20000000, termDays: 14, note: 'ok' }, { params: { uid: 'amina' } })).status, 200);
+    assert.deepStrictEqual([kinds(), b.calls.pushes[0].body], [['CREDIT_APPROVED'], 'You may owe up to ₦200,000, to be paid within 14 days.']);
+    const id = (await onCredit(b, [{ productId: 'p1', qty: 2 }])).body.orderId;   // 100,000 naira, due in 14 days
+    // a part paid in the app, and one recorded by hand: each told once
+    const ref = (await b.call('POST /api/store/orders/:id/repay', 'amina', { amountKobo: 4000000 }, { params: { id } })).body.reference;
+    await b.store.onPaid(paid(ref, 4000000)); await b.store.onPaid(paid(ref, 4000000));
+    assert.strictEqual((await b.call('POST /api/admin/store/orders/:id/settle', 'boss', { amountKobo: 1000000, note: 'cash at the shop', key: 'aaaaaaaa' }, { params: { id } })).status, 200);
+    assert.strictEqual((await b.call('POST /api/admin/store/orders/:id/settle', 'boss', { amountKobo: 1000000, note: 'cash at the shop', key: 'aaaaaaaa' }, { params: { id } })).status, 200);
+    assert.deepStrictEqual(b.calls.pushes.slice(1).map((p) => [p.kind, p.body]), [['REPAID', 'We have received ₦40,000 towards your order.'], ['REPAID', 'We have received ₦10,000 towards your order.']]);
+    // reminders: nothing while the day is far; once inside three days; once after it; never again
+    b.calls.pushes.length = 0;
+    await b.store.sweep(); b.tick(10 * 86400000); await b.store.sweep();
+    assert.deepStrictEqual(kinds(), [], '4 days left');
+    b.tick(1.5 * 86400000); await b.store.sweep(); await b.store.sweep();
+    assert.deepStrictEqual(b.calls.pushes.map((p) => [p.kind, p.body, p.order_id]), [['DUE_SOON', '₦50,000 is due in 3 days.', id]]);
+    b.tick(3 * 86400000); await b.store.sweep(); await b.store.sweep(); b.tick(86400000); await b.store.sweep();
+    assert.deepStrictEqual(kinds(), ['DUE_SOON', 'OVERDUE']);
+    assert.strictEqual(b.calls.pushes[1].body, '₦50,000 is past its date. Please pay now.');
+    // an order paid off is not reminded about
+    const c = build({ 'store_buyers/amina': trader(), 'store_products/p1': product({ priceKobo: 5000000, stock: 9 }) }, { settings: CREDIT_ON, push: () => 'ok' });
+    await c.call('POST /api/store/device', 'amina', { token: TOKEN, lang: 'en' });
+    const paidOff = (await onCredit(c, [{ productId: 'p1', qty: 1 }])).body.orderId;
+    await c.call('POST /api/admin/store/orders/:id/settle', 'boss', { note: 'all of it, in cash', key: 'bbbbbbbb' }, { params: { id: paidOff } });
+    c.calls.pushes.length = 0; c.tick(30 * 86400000); await c.store.sweep();
+    assert.deepStrictEqual(c.calls.pushes, []);
+    // the company putting credit on hold, and refusing a request
+    await c.call('POST /api/admin/store/buyers/:uid/credit', 'boss', { action: 'suspend', note: 'late' }, { params: { uid: 'amina' } });
+    assert.deepStrictEqual(c.calls.pushes.map((p) => p.kind), ['CREDIT_SUSPENDED']);
+  });
+
+  it('STORE-24: the app\'s other language - what the shop says to a buyer reading Hausa is said in Hausa; every such sentence has one', async () => {
+    const b = build({ 'store_products/p1': product({ stock: 1 }) });
+    const ha = { lang: 'ha' };
+    const en = await b.call('POST /api/store/checkout', 'amina', Object.assign({ items: [{ productId: 'p1', qty: 1 }], delivery: PICKUP }, BUYER, { name: '' }));
+    const inHa = await b.call('POST /api/store/checkout', 'amina', Object.assign({ items: [{ productId: 'p1', qty: 1 }], delivery: PICKUP }, BUYER, { name: '' }), ha);
+    assert.deepStrictEqual([en.status, en.body.message, inHa.status, inHa.body.message, inHa.body.error], [400, 'Write your name', 400, 'Rubuta sunanka', 'Rubuta sunanka']);
+    // a basket that cannot be bought: the list of what is wrong, and the refusal built from it
+    const q = await b.call('POST /api/store/quote', 'amina', { items: [{ productId: 'p1', qty: 3 }, { productId: 'gone', qty: 1 }], delivery: PICKUP }, ha);
+    assert.deepStrictEqual(q.body.problems, ['Saura 1 kawai na "Phone".', 'Wani kaya a kwandonka ba a sayar da shi yanzu. Cire shi don ci gaba.']);
+    const refused = await b.call('POST /api/store/checkout', 'amina', Object.assign({ items: [{ productId: 'p1', qty: 3 }], delivery: PICKUP }, BUYER), ha);
+    assert.deepStrictEqual([refused.status, refused.body.message, refused.body.quote.problems], [400, 'Saura 1 kawai na "Phone".', ['Saura 1 kawai na "Phone".']]);
+    const changed = await b.call('POST /api/store/checkout', 'amina', Object.assign({ items: [{ productId: 'p1', qty: 1 }], delivery: PICKUP, expectTotalKobo: 1 }, BUYER), ha);
+    assert.deepStrictEqual([changed.status, changed.body.message, changed.body.quote.totalKobo], [409, 'Farashin ya canza. Duba sabon jimillar.', 5000000], 'the figures are untouched');
+    assert.strictEqual((await b.call('GET /api/store/orders/:id', 'amina', {}, { params: { id: 'STO-NOPE' }, lang: 'ha' })).body.message, 'Ba a sami odar ba');
+    assert.strictEqual((await b.call('GET /api/store/orders/:id', 'amina', {}, { params: { id: 'STO-NOPE' }, lang: 'fr' })).body.message, 'Order not found', 'any other language is answered in English');
+    // the company's own note when the shop is shut is the company's words: sent as written
+    const shut = build({}, { settings: Object.assign({}, SETTINGS, { open: false, closedNote: 'Back on Monday' }) });
+    assert.strictEqual((await shut.call('POST /api/store/checkout', 'amina', Object.assign({ items: [], delivery: PICKUP }, BUYER), ha)).body.message, 'Back on Monday');
+    // EVERY sentence the shop can say to a buyer has a Hausa one. Read from store.js itself: the part
+    // of the file before the admin routes, each sentence given to fail() or to a basket's problems.
+    const talk = require('../../storeTalk');
+    const src = require('fs').readFileSync(require('path').join(__dirname, '..', '..', 'store.js'), 'utf8');
+    const part = (from, to) => { const a = src.indexOf(from), z = src.indexOf(to, a); assert.ok(a > 0 && z > a, from); return src.slice(a, z); };
+    // pricing a basket; why an account cannot be deleted; and every route for buyers (not the company's own pages, which are in English)
+    const buyers = part('async function priceBasket', '// The name a refund is asked for under') + part('async function accountBlock', 'async function accountErase') + part('// ---- for buyers', '// ---- for the company');
+    assert.ok(buyers.length > 10000 && buyers.length < src.length);
+    const said = [];
+    for (const m of buyers.matchAll(/(?:fail\(res, \d+, |problems\.(?:push|unshift)\((?:[^'`\n]*?\? )?|return |message: |: )(['`])((?:(?!\1)[^\\\n]|\\.)+)\1/g)) {
+      const s = m[2];
+      if (!/^[A-Z"]/.test(s) || !/ /.test(s) || /^(Payment received|Not paid in time|Account deleted|Your money|Cancelled by|We are preparing|Order made|Order accepted on credit)/.test(s)) continue;   // sentences only; not the words of an order's history, which are kept as written
+      said.push(s.replace(/\$\{naira\([^}]*\)\}/g, '₦5,000').replace(/\$\{clip\(p\.title, 60\)\}/g, 'Rice').replace(/\$\{Math\.floor\([^}]*\)\}/g, '700').replace(/\$\{(MAX_LINES|stock|least)\}/g, '7').replace(/\$\{state\}/g, 'Kano'));
+    }
+    assert.ok(said.length >= 30, `found ${said.length} sentences`);
+    const missing = [...new Set(said)].filter((s) => !talk.known(s) && !/\$\{/.test(s));
+    assert.deepStrictEqual(missing, [], 'sentences said to a buyer that have no Hausa in storeTalk.js');
+    assert.deepStrictEqual([...new Set(said)].filter((s) => /\$\{/.test(s)), [], 'a sentence with something in it this test does not know how to fill');
+    // and a sentence carries what was in it, unchanged
+    assert.strictEqual(talk.hausa('Only ₦5,000 is left to pay on this order'), '₦5,000 kawai ya rage a biya a wannan odar');
+    assert.strictEqual(talk.hausa('"$1 & <b>" is sold out.'), '"$1 & <b>" ya ƙare.');
+    assert.strictEqual(talk.hausa('A sentence nobody wrote Hausa for'), 'A sentence nobody wrote Hausa for');
+    for (const kind of Object.keys(talk.NOTICES)) for (const lang of ['en', 'ha']) {
+      const n = talk.notice(kind, lang, { amount: '₦5,000', days: 3 });
+      assert.ok(n.title.length > 3 && n.body.length > 10 && !/undefined/.test(n.body), kind + lang);
+    }
+    assert.strictEqual(talk.notice('NO_SUCH', 'en', {}), null);
+  });
+
+  it('STORE-25: settings the company can change - the least part payment, delivery by weight, the oldest app still allowed', async () => {
+    const clean = build().store._.cleanSettings;
+    assert.deepStrictEqual([clean({}).credit.minPartKobo, clean({}).company.perKgKobo, clean({}).company.includedKg, clean({}).app.minVersion], [100000, 0, 0, 0], 'as it was before, until set');
+    for (const bad of [-1, 1.5, 'x', 9999, 100000001, null]) assert.strictEqual(clean({ credit: { minPartKobo: bad } }).credit.minPartKobo, 100000, String(bad));
+    for (const bad of [-1, 1.5, 'x', 100000001]) assert.deepStrictEqual([clean({ app: { minVersion: bad } }).app.minVersion, clean({ company: { perKgKobo: bad } }).company.perKgKobo], [0, 0], String(bad));
+    // the least part payment
+    const b = build({ 'store_buyers/amina': trader(), 'store_products/p1': product({ priceKobo: 5000000, stock: 5 }) }, { settings: Object.assign({}, CREDIT_ON, { credit: { enabled: true, minPartKobo: 500000 } }) });
+    const id = (await onCredit(b, [{ productId: 'p1', qty: 1 }])).body.orderId;
+    const low = await b.call('POST /api/store/orders/:id/repay', 'amina', { amountKobo: 499999 }, { params: { id } });
+    assert.deepStrictEqual([low.status, low.body.message], [400, 'Pay at least ₦5,000 at a time, or all that is left']);
+    assert.strictEqual((await b.call('POST /api/store/orders/:id/repay', 'amina', { amountKobo: 500000 }, { params: { id } })).status, 200);
+    assert.strictEqual((await b.call('GET /api/store/orders/:id', 'amina', {}, { params: { id } })).body.order.minPartKobo, 500000, 'the app is told the same figure');
+    // delivery by weight: the state's fee covers 10 kg; each kilo, or part of one, above it costs 200 naira
+    const heavy = Object.assign({}, SETTINGS, { company: Object.assign({}, SETTINGS.company, { includedKg: 10, perKgKobo: 20000 }) });
+    const w = build({ 'store_products/rice': product({ title: 'Rice', weightKg: 5, stock: 100 }) }, { settings: heavy });
+    const fee = async (qty) => (await w.call('POST /api/store/quote', 'amina', { items: [{ productId: 'rice', qty }], delivery: { method: 'COMPANY', state: 'Kano', city: 'Kano', address: '5 Market Road' } })).body.deliveryKobo;
+    assert.deepStrictEqual([await fee(1), await fee(2), await fee(3), await fee(10)], [150000, 150000, 150000 + 5 * 20000, 150000 + 40 * 20000]);
+    const frac = build({ 'store_products/tea': product({ title: 'Tea', weightKg: 0.3, stock: 100 }) }, { settings: Object.assign({}, heavy, { company: Object.assign({}, heavy.company, { includedKg: 1 }) }) });
+    const teaFee = async (qty) => (await frac.call('POST /api/store/quote', 'amina', { items: [{ productId: 'tea', qty }], delivery: { method: 'COMPANY', state: 'Kano', city: 'Kano', address: '5 Market Road' } })).body.deliveryKobo;
+    assert.deepStrictEqual([await teaFee(3), await teaFee(4), await teaFee(10)], [150000, 150000 + 20000, 150000 + 2 * 20000], '0.9 kg, 1.2 kg, 3 kg');
+    assert.strictEqual(await (async () => (await build({ 'store_products/rice': product({ weightKg: 50, stock: 100 }) }).call('POST /api/store/quote', 'amina', { items: [{ productId: 'rice', qty: 9 }], delivery: { method: 'COMPANY', state: 'Kano', city: 'Kano', address: '5 Market Road' } })).body.deliveryKobo)(), 150000, 'not set: one fee whatever the weight');
+    // the order is charged what the quote said
+    const made = await w.call('POST /api/store/checkout', 'amina', Object.assign({ items: [{ productId: 'rice', qty: 3 }], delivery: { method: 'COMPANY', state: 'Kano', city: 'Kano', address: '5 Market Road' } }, BUYER));
+    assert.deepStrictEqual([made.status, w.order(made.body.orderId).deliveryKobo, w.calls.paystack[0].body.amount], [200, 250000, 3 * 5000000 + 250000]);
+    // the oldest app allowed: the app is told the number
+    const v = build({}, { settings: Object.assign({}, SETTINGS, { app: { minVersion: 412 } }) });
+    assert.strictEqual((await v.call('GET /api/store/config', 'amina')).body.minVersion, 412);
+    assert.strictEqual((await build().call('GET /api/store/config', 'amina')).body.minVersion, 0);
   });
 
   it('STORE-14: the admin page: its script is sound, it writes text and never HTML, and every address it calls is a route of the shop', () => {

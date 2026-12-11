@@ -39,7 +39,8 @@ object Api {
     private suspend fun call(method: String, path: String, body: JSONObject? = null): JSONObject = withContext(Dispatchers.IO) {
         val t = token()
         if (t.isEmpty()) throw ApiError(401, T.t("Please sign in again.", "Don Allah ka sake shiga."))
-        val builder = Request.Builder().url(BASE_URL + path).header("Authorization", "Bearer $t")
+        // X-Lang: which of the app's two languages is showing, so that what the server says back is said in it
+        val builder = Request.Builder().url(BASE_URL + path).header("Authorization", "Bearer $t").header("X-Lang", if (T.hausa) "ha" else "en")
         when (method) {
             "GET" -> builder.get()
             else -> builder.method(method, (body ?: JSONObject()).toString().toRequestBody(json))
@@ -129,6 +130,7 @@ object Api {
             companyOtherKobo = if (company == null || company.isNull("otherStatesKobo")) null else company.long("otherStatesKobo"),
             companyNote = company?.optString("note") ?: "",
             contactPhone = o.optJSONObject("contact")?.optString("phone") ?: "", contactWhatsapp = o.optJSONObject("contact")?.optString("whatsapp") ?: "",
+            minVersion = o.optInt("minVersion", 0),
         )
     }
 
@@ -174,6 +176,11 @@ object Api {
      * password again first), and refuses while money or an order is still outstanding.
      */
     suspend fun deleteAccount() { call("POST", "/api/account/delete") }
+
+    /** Tells the server where this phone is reached with notices (its messaging token), and in which language to write them. */
+    suspend fun registerDevice(token: String) { call("POST", "/api/store/device", JSONObject().put("token", token).put("lang", if (T.hausa) "ha" else "en")) }
+    /** On signing out: this phone is no longer this account's. */
+    suspend fun forgetDevice(token: String) { call("POST", "/api/store/device/forget", JSONObject().put("token", token)) }
 
     suspend fun stations(): List<Station> = call("GET", "/api/gigl/stations").optJSONArray("stations").objects()
         .map { Station(it.opt("id")?.toString() ?: "", it.optString("name"), it.optString("stateName")) }.filter { it.id.isNotEmpty() && it.name.isNotEmpty() }

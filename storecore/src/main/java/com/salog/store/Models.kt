@@ -29,6 +29,8 @@ data class ShopConfig(
     val pickupAddress: String, val pickupNote: String, val companyFees: List<StateFee>, val companyOtherKobo: Long?, val companyNote: String,
     /** How the shop is reached about an order: a number to call, and one for WhatsApp (digits only). Either may be empty. */
     val contactPhone: String = "", val contactWhatsapp: String = "",
+    /** The oldest build of the Salog Store app (its version code) the shop still serves. 0: every build. */
+    val minVersion: Int = 0,
 )
 
 data class Profile(val shopName: String, val market: String, val state: String, val phone: String)
@@ -65,6 +67,11 @@ object StoreLinks {
         if (scheme != "salogstore" || host != "product" || lastSegment == null) return null
         return if (ID.matches(lastSegment)) lastSegment else null
     }
+
+    private val ORDER = Regex("^STO-[0-9A-Z]{1,20}-[0-9A-F]{10}$")
+
+    /** Whether [id] has the shape of a shop order's name ("STO-..."), as a notice carries it. Anything else is not opened. */
+    fun isOrderId(id: String?): Boolean = id != null && ORDER.matches(id)
 
     private val HTTPS_PAGE = Regex("^https://([a-z0-9.-]+)(/.*)?$")
 

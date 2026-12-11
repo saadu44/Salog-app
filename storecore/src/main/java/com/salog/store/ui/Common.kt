@@ -85,6 +85,29 @@ fun Loading() {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
 }
 
+/** Whatever is inside can be pulled down to be fetched again, as lists are in other apps. */
+@Composable
+fun Refreshable(refreshing: Boolean, onRefresh: () -> Unit, content: @Composable () -> Unit) {
+    androidx.compose.material3.pulltorefresh.PullToRefreshBox(isRefreshing = refreshing, onRefresh = onRefresh, modifier = Modifier.fillMaxSize()) { content() }
+}
+
+/**
+ * This build of the app is older than the shop still serves (the company sets the oldest allowed, in
+ * its settings). Nothing else is shown: an old app talking to a server that has moved on is how
+ * orders go wrong.
+ */
+@Composable
+fun UpdateScreen(onUpdate: () -> Unit) {
+    Column(Modifier.fillMaxSize().padding(32.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(T.t("Update Salog Store", "Sabunta Salog Store"), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+        Spacer(Modifier.height(10.dp))
+        Text(T.t("This version is too old to use. Get the new one to carry on. Your basket and your orders are kept.", "Wannan sigar ta tsufa. Ɗauko sabuwar don ci gaba. Kwandonka da odarka suna nan."),
+            textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.height(20.dp))
+        Button(onClick = onUpdate) { Text(T.t("Update", "Sabunta")) }
+    }
+}
+
 /** Something could not be loaded: what went wrong, and a way to try again. */
 @Composable
 fun Failed(message: String, onRetry: () -> Unit) {

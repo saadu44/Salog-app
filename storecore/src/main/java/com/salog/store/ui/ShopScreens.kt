@@ -78,15 +78,18 @@ fun HomeScreen(state: AppState) {
     var loadingMore by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
     var attempt by remember { mutableIntStateOf(0) }
+    // pulled down to fetch again: the goods stay on the screen while the new list is on its way
+    var refreshing by remember { mutableStateOf(false) }
 
     LaunchedEffect(query, category, attempt) {
-        loading = true; error = ""
+        if (!refreshing) loading = true
+        error = ""
         try {
             if (config == null) config = state.shop()
             val (list, hasMore) = Api.products(category, query, 0)
             products = list; more = hasMore; page = 0
         } catch (e: ApiError) { error = e.message }
-        loading = false
+        loading = false; refreshing = false
     }
 
     Column(Modifier.fillMaxSize()) {
@@ -108,7 +111,7 @@ fun HomeScreen(state: AppState) {
             error.isNotEmpty() -> Failed(error) { attempt++ }
             products.isEmpty() -> Empty(if (query.isEmpty() && category.isEmpty()) T.t("Nothing is on sale yet. Come back soon.", "Babu kaya a yanzu. Ka dawo anjima.")
                 else T.t("Nothing matches. Try another word.", "Ba a sami komai ba. Gwada wata kalma."))
-            else -> LazyVerticalGrid(GridCells.Fixed(2), contentPadding = PaddingValues(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            else -> Refreshable(refreshing, { refreshing = true; attempt++ }) { LazyVerticalGrid(GridCells.Fixed(2), Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 items(products, key = { it.id }) { p -> ProductTile(p) { state.open(Screen.ProductPage(p.id)) } }
                 if (more) item(span = { GridItemSpan(2) }) {
                     OutlinedButton(enabled = !loadingMore, modifier = Modifier.fillMaxWidth(), onClick = {
@@ -119,7 +122,7 @@ fun HomeScreen(state: AppState) {
                         }
                     }) { Text(if (loadingMore) T.t("Loading...", "Ana ɗaukowa...") else T.t("Show more", "Nuna ƙari")) }
                 }
-            }
+            } }
         }
     }
 }

@@ -154,6 +154,9 @@ fun AccountScreen(state: AppState, onSignOut: () -> Unit, onLanguage: (Boolean?)
             Spacer(Modifier.height(12.dp))
             OutlinedButton(onClick = onSignOut, modifier = Modifier.fillMaxWidth()) { Text(T.t("Sign out", "Fita")) }
             TextButton(onClick = { deleting = true }, modifier = Modifier.fillMaxWidth()) { Text(T.t("Delete my account", "Share asusuna"), color = MaterialTheme.colorScheme.error) }
+            // which build this is: what the company asks for when someone reports a problem
+            Text("Salog Store ${com.salog.store.buildName(androidx.compose.ui.platform.LocalContext.current)}", modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(24.dp))
         }
     }

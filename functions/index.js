@@ -10042,7 +10042,7 @@ app.post('/api/account/delete', deleteAccountLimit, auth, async (req, res) => {
     // The company's own shop (Salog Store) is on this same account: a debt to the shop, an order of
     // the shop's on its way, or money the shop is returning must be finished first. Until 10 December
     // 2026 this route knew nothing of the shop, and an account that owed it money could simply be deleted.
-    const shopSays = await storeHooks.accountBlock(uid);
+    const shopSays = await storeHooks.accountBlock(uid, req.headers && req.headers['x-lang']);   // the Salog Store app says which of its two languages it is showing
     if (shopSays) return fail(res, 409, shopSays);
 
     // 2. Remove the person's own content (order/payment records are kept for the law and dispute handling).
@@ -10569,6 +10569,17 @@ const shopPaystack = shopHasOwnPaystack ? (method, path, body) => paystackWithKe
 const store = require('./store').createStore({
   db, paystack: shopPaystack, askForRefund: (body) => askForRefund(body, shopPaystack), verifyRefundByReference: (reference) => verifyRefundByReference(reference, shopPaystack),
   refundRowState, quoteGiglDelivery, listInOrder, r2Config, presign, crypto, nowMs, clip, fail,
+  // One notice to one phone that has the Salog Store app. 'ok', 'dead' (that phone is gone - the shop
+  // forgets it) or why it was not sent. Data only, as the marketplace's are: the app draws the notice.
+  sendPush: async (token, data) => {
+    if (await isPushPaused()) return 'paused';
+    try { await getMessaging().send({ token, data, android: { priority: 'high' } }); return 'ok'; } catch (e) {
+      const code = String((e && e.code) || '');
+      if (/registration-token-not-registered|invalid-argument|invalid-registration-token/.test(code)) return 'dead';
+      console.warn('store push failed:', code || (e && e.message));
+      return 'failed';
+    }
+  },
 });
 if (shopHasOwnPaystack) {
   // The shop's notices come to their own address (POST /api/paystack/store-webhook, registered far

@@ -122,5 +122,26 @@ Three parts: orders, products, settings. Pictures are made smaller in the browse
 
 - A GIG Logistics shipment is priced automatically but booked by the company; the waybill number is
   typed in when the order is marked as sent.
-- No push notification when an order changes state.
+- Goods already delivered cannot be returned through the app; no reviews of goods; sign-in is by
+  e-mail and password only.
+
+## Notices, language, updates (11 December 2026)
+
+- **Notices to the phone.** The Salog Store app registers its phone with
+  `POST /api/store/device { token, lang }` (`store_device_tokens`, closed to every client; an account
+  keeps its newest five). The server tells the buyer when an order is paid, prepared, sent, ready,
+  delivered, cancelled or refunded; when a payment towards credit is counted; when the company
+  answers a credit request; and once when a debt is three days or fewer from its date and once when
+  it has passed (`remindedSoonAt`, `remindedOverdueAt` on the order). A notice never holds up the
+  work it is about. The shop inside Salog registers nothing: its phone's messages are Salog's.
+- **Language.** The app sends `X-Lang: ha|en`; what the server says to a buyer is said in that
+  language (`storeTalk.js`). STORE-24 fails if a sentence for buyers has no Hausa. An order's history
+  is stored in English and shown by the app through its own words for each state.
+- **Oldest app allowed.** `settings.app.minVersion` (a build number). An older Salog Store app shows
+  only "Update". Set it only after that build is on Play Store.
+- **Delivery by weight.** `company.includedKg`, `company.perKgKobo`: the state's fee covers that
+  weight; each kilo or part of one above it costs that much. Both 0: one fee whatever the weight.
+- **Least part payment.** `credit.minPartKobo` (default 100,000 kobo).
+- **Crash reports.** The Salog Store app sends crash reports to Firebase Crashlytics (to be declared
+  in Play Console's Data safety form).
 - A product has no variants (size, colour).

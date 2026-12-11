@@ -3,9 +3,16 @@ package com.salog.store
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.core.content.pm.PackageInfoCompat
+import com.salog.store.ui.UpdateScreen
+import kotlinx.coroutines.launch
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Box
@@ -96,6 +103,8 @@ class AppState(context: Context, val options: StoreOptions = StoreOptions()) {
      * the one tapped in Salog's marketplace. It waits here because the person may have to sign in first.
      */
     var linkedProduct by mutableStateOf<String?>(null)
+    /** An order to open straight away: the one a notice that was tapped is about. */
+    var linkedOrder by mutableStateOf<String?>(null)
 
     /** What the shop says about itself (its name, how it delivers, how to reach it), once any screen has asked for it. */
     var config by mutableStateOf<ShopConfig?>(null)
@@ -109,6 +118,12 @@ fun openPayment(context: Context, url: String) {
     if (!StoreLinks.isPaymentPage(url)) return
     try { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (e: Exception) { /* no browser: the order screen still offers "Pay" again */ }
 }
+
+/** This build's number (the app's version code: the last part of "1.0.412"). 0 if the phone will not say. */
+fun buildNumber(context: Context): Int = try {
+    PackageInfoCompat.getLongVersionCode(context.packageManager.getPackageInfo(context.packageName, 0)).toInt()
+} catch (e: Exception) { 0 }
+fun buildName(context: Context): String = try { context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "" } catch (e: Exception) { "" }
 
 /**
  * The one screen-holder of the shop. Each app declares it in its own manifest: the Salog Store app
@@ -126,6 +141,7 @@ class StoreActivity : ComponentActivity() {
         val state = AppState(this, StoreOptions(inSalog = inSalog, onClose = if (inSalog) ({ finish() }) else null))
         appState = state
         state.linkedProduct = productIn(intent)
+        state.linkedOrder = orderIn(intent)
         // no google-services.json was in the build: there is no Firebase to sign in with
         val firebaseReady = try { FirebaseApp.getApps(this).isNotEmpty() } catch (e: Exception) { false }
         setContent { StoreTheme { if (firebaseReady) Root(state) else NotSetUpScreen() } }
@@ -140,7 +156,11 @@ class StoreActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         productIn(intent)?.let { id -> appState?.linkedProduct = id }
+        orderIn(intent)?.let { id -> appState?.linkedOrder = id }
     }
+
+    /** The order a tapped notice is about. Only something shaped like an order's name is taken. */
+    private fun orderIn(intent: Intent?): String? = intent?.getStringExtra(EXTRA_ORDER)?.takeIf { StoreLinks.isOrderId(it) }
 
     /** The product to open: named by a link (salogstore://product/<id>) or handed over by Salog. Anything that is not a product id is ignored. */
     private fun productIn(intent: Intent?): String? {
@@ -154,6 +174,7 @@ class StoreActivity : ComponentActivity() {
     companion object {
         const val EXTRA_IN_SALOG = "com.salog.store.IN_SALOG"
         const val EXTRA_PRODUCT = "com.salog.store.PRODUCT"
+        const val EXTRA_ORDER = "com.salog.store.ORDER"
 
         /** How Salog opens the shop: at [productId] if one is given, else at the shop's front. */
         fun intentInSalog(context: Context, productId: String? = null): Intent =
@@ -193,6 +214,40 @@ private fun Shop(state: AppState) {
     LaunchedEffect(linked) {
         if (linked != null) { state.tab(Screen.Home); state.open(Screen.ProductPage(linked)); state.linkedProduct = null }
     }
+    // the order a notice was about: the list of orders, with that one on top of it
+    val linkedOrder = state.linkedOrder
+    LaunchedEffect(linkedOrder) {
+        if (linkedOrder != null) { state.finishCheckout(linkedOrder); state.linkedOrder = null }
+    }
+
+    val scope = rememberCoroutineScope()
+    // ---- only in the Salog Store app itself (inside Salog, Salog's own notices and updates apply)
+    val ownApp = !state.options.inSalog
+    // notices: on Android 13 and later the person is asked once whether they want them; the phone is
+    // registered with the server either way (the answer can be changed in the phone's settings)
+    val askNotices = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    LaunchedEffect(ownApp, T.hausa) {
+        if (!ownApp) return@LaunchedEffect
+        Push.register()   // again when the language changes: notices are written in it
+        val prefs = context.getSharedPreferences("salog_store", Context.MODE_PRIVATE)
+        if (Build.VERSION.SDK_INT >= 33 && !prefs.getBoolean("asked_notices", false)) {
+            prefs.edit().putBoolean("asked_notices", true).apply()
+            try { askNotices.launch("android.permission.POST_NOTIFICATIONS") } catch (e: Exception) { /* nothing to ask on this phone */ }
+        }
+    }
+    // an app too old for the shop: only "update" is shown (see UpdateScreen)
+    LaunchedEffect(ownApp) { if (ownApp) try { state.shop() } catch (e: ApiError) { /* asked again by the first screen that needs it */ } }
+    val oldest = state.config?.minVersion ?: 0
+    if (ownApp && oldest > 0 && buildNumber(context) in 1 until oldest) {
+        UpdateScreen(onUpdate = {
+            val id = context.packageName
+            try { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=$id")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            catch (e: Exception) {
+                try { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=$id")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (e2: Exception) { /* no shop and no browser on this phone */ }
+            }
+        })
+        return
+    }
     val current = state.current
     val showTabs = current is Screen.Home || current is Screen.Basket || current is Screen.Orders || current is Screen.Account
     Scaffold(
@@ -212,7 +267,7 @@ private fun Shop(state: AppState) {
                 is Screen.Home -> HomeScreen(state)
                 is Screen.Basket -> BasketScreen(state)
                 is Screen.Orders -> OrdersScreen(state)
-                is Screen.Account -> AccountScreen(state, onSignOut = { FirebaseAuth.getInstance().signOut() }, onLanguage = { T.choose(context, it) })
+                is Screen.Account -> AccountScreen(state, onSignOut = { scope.launch { Push.forget(); FirebaseAuth.getInstance().signOut() } }, onLanguage = { T.choose(context, it) })
                 is Screen.ProductPage -> ProductScreen(state, current.id)
                 is Screen.Checkout -> CheckoutScreen(state)
                 is Screen.OrderPage -> OrderScreen(state, current.id)
