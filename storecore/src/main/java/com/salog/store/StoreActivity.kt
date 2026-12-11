@@ -111,12 +111,25 @@ class AppState(context: Context, val options: StoreOptions = StoreOptions()) {
     suspend fun shop(): ShopConfig = config ?: Api.config().also { config = it }
 }
 
-/** Opens Paystack's payment page in the phone's browser; the app asks the server about the payment when the person comes back. */
+/**
+ * The payment being made right now, if one is: the address of Paystack's page for it. While it is
+ * set, the shop shows the payment window over whatever screen is open (ui/PayScreen.kt).
+ */
+object Paying {
+    var url by mutableStateOf<String?>(null)
+}
+
+/**
+ * Opens the payment INSIDE the app, as Salog does - not in the phone's browser, where the person
+ * was left to find their own way back (changed 11 December 2026). When the window closes, the
+ * order's screen asks the server about the payment.
+ */
+@Suppress("UNUSED_PARAMETER")
 fun openPayment(context: Context, url: String) {
     // only Paystack's own pages: the address comes from our server, and if anything ever put another
-    // one there, the app must not walk the person to a page that asks for their card
-    if (!StoreLinks.isPaymentPage(url)) return
-    try { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (e: Exception) { /* no browser: the order screen still offers "Pay" again */ }
+    // one there, the app must not show the person a page that asks for their card
+    if (StoreLinks.accessCode(url).isEmpty()) return
+    Paying.url = url
 }
 
 /** This build's number (the app's version code: the last part of "1.0.412"). 0 if the phone will not say. */
@@ -227,6 +240,9 @@ private fun Shop(state: AppState) {
     }
 
     val scope = rememberCoroutineScope()
+    // the payment window, over whatever screen is open; when it closes - paid or not - the order's
+    // screen asks the server (it watches `resumes`), which asks Paystack
+    Paying.url?.let { url -> com.salog.store.ui.PayDialog(url = url, onDone = { Paying.url = null; state.resumes++ }) }
     // ---- only in the Salog Store app itself (inside Salog, Salog's own notices and updates apply)
     val ownApp = !state.options.inSalog
     // notices: on Android 13 and later the person is asked once whether they want them; the phone is

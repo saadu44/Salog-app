@@ -71,6 +71,20 @@ object StoreLinks {
         return if (ID.matches(lastSegment)) lastSegment else null
     }
 
+    private val ACCESS_CODE = Regex("^[A-Za-z0-9_-]{6,64}$")
+
+    /**
+     * The access code of a payment, from the address of Paystack's page for it
+     * ("https://checkout.paystack.com/<code>"): what the in-app payment window gives to Paystack's
+     * script. "" for an address that is not Paystack's, or whose last part is not shaped like a code.
+     */
+    fun accessCode(url: String?): String {
+        if (url == null || !isPaymentPage(url)) return ""
+        val path = url.substringBefore('#').substringBefore('?').trimEnd('/')
+        val last = path.substringAfterLast('/')
+        return if (path.count { it == '/' } == 3 && ACCESS_CODE.matches(last)) last else ""
+    }
+
     private val ORDER = Regex("^STO-[0-9A-Z]{1,20}-[0-9A-F]{10}$")
 
     /** Whether [id] has the shape of a shop order's name ("STO-..."), as a notice carries it. Anything else is not opened. */

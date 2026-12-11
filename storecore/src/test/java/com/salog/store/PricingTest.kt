@@ -91,6 +91,16 @@ class PricingTest {
         )) assertEquals(other, false, StoreLinks.isPaymentPage(other))
     }
 
+    @Test fun `the payment window is given a code only from an address of Paystack's`() {
+        assertEquals("0peioxfhpn", StoreLinks.accessCode("https://checkout.paystack.com/0peioxfhpn"))
+        assertEquals("0peioxfhpn", StoreLinks.accessCode("https://checkout.paystack.com/0peioxfhpn/"))
+        assertEquals("abc_DEF-123", StoreLinks.accessCode("https://checkout.paystack.com/abc_DEF-123?x=1#y"))
+        for (other in listOf(null, "", "https://checkout.paystack.com/", "https://checkout.paystack.com", "http://checkout.paystack.com/0peioxfhpn",
+            "https://paystack.com.evil.example/0peioxfhpn", "https://evil.example/checkout.paystack.com/0peioxfhpn", "https://checkout.paystack.com/a/0peioxfhpn",
+            "https://checkout.paystack.com/0pe\"+alert(1)+\"", "https://checkout.paystack.com/abc", "https://checkout.paystack.com/<script>", "javascript:alert(1)"))
+            assertEquals(other, "", StoreLinks.accessCode(other))
+    }
+
     @Test fun `a notice opens only something shaped like an order's name`() {
         assertEquals(true, StoreLinks.isOrderId("STO-MIZ3K9QA-0A1B2C3D4E"))
         for (other in listOf(null, "", "STO-", "ORD-MIZ3K9QA-0A1B2C3D4E", "STO-MIZ3K9QA-0A1B2C3D4E-Rabcdef12", "STO-miz3k9qa-0A1B2C3D4E",
