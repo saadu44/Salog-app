@@ -151,6 +151,8 @@ class StoreActivity : ComponentActivity() {
         val inSalog = intent?.getBooleanExtra(EXTRA_IN_SALOG, false) == true
         T.load(this)
         Api.inSalog = inSalog
+        Api.init(this)   // where the last answers are kept, so that the shop opens on goods and not on a turning circle
+        Api.wake()       // the server is roused now, while the first screen is still being drawn
         if (inSalog) T.hausa = false   // Salog itself is in English; a shop inside it in another language would read as a different product
         val state = AppState(this, StoreOptions(inSalog = inSalog, onClose = if (inSalog) ({ finish() }) else null))
         appState = state
@@ -289,7 +291,7 @@ private fun Shop(state: AppState) {
                 is Screen.Home -> HomeScreen(state)
                 is Screen.Basket -> BasketScreen(state)
                 is Screen.Orders -> OrdersScreen(state)
-                is Screen.Account -> AccountScreen(state, onSignOut = { scope.launch { Push.forget(); FirebaseAuth.getInstance().signOut() } }, onLanguage = { T.choose(context, it) })
+                is Screen.Account -> AccountScreen(state, onSignOut = { scope.launch { Push.forget(); Api.forgetSeen(); state.config = null; FirebaseAuth.getInstance().signOut() } }, onLanguage = { T.choose(context, it) })
                 is Screen.ProductPage -> ProductScreen(state, current.id)
                 is Screen.Checkout -> CheckoutScreen(state)
                 is Screen.OrderPage -> OrderScreen(state, current.id)

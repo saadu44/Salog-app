@@ -36,6 +36,75 @@ object Api {
         user.getIdToken(false).addOnCompleteListener { task -> cont.resume(if (task.isSuccessful) task.result?.token ?: "" else "") }
     }
 
+    // ---------------------------------------------------------------- what was last seen
+    // Every screen used to open on a turning circle and wait for the server - each time, even for a
+    // list seen a moment before. Now the last answer to each question is kept, and a screen shows
+    // that AT ONCE while the fresh answer is fetched behind it (as Salog's own screens do, from the
+    // copy they keep on the phone). Nothing here is believed about money: prices, stock and totals
+    // are always decided by the server when an order is priced and made.
+    //
+    // In memory: the last 80 answers. On the phone (so that the app opens on goods, not on a
+    // circle): the shop's settings, the first page of goods, one's orders and one's own details.
+    // Each is kept under the account that asked, so one person's orders are never shown to another.
+    private var kept: android.content.SharedPreferences? = null
+    private val seen = object : LinkedHashMap<String, JSONObject>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, JSONObject>?): Boolean = size > 80
+    }
+    private const val GOODS = "/api/store/products?category=&q=&page=0"
+    private val ON_PHONE = setOf("/api/store/config", "/api/store/orders", "/api/store/me", GOODS)
+
+    /** Called once when the shop opens: where answers are kept between one opening of the app and the next. */
+    fun init(context: android.content.Context) {
+        if (kept == null) kept = context.applicationContext.getSharedPreferences("salog_store_seen", android.content.Context.MODE_PRIVATE)
+    }
+    private fun who(): String = try { FirebaseAuth.getInstance().currentUser?.uid ?: "" } catch (e: Exception) { "" }
+    private fun keep(path: String, answer: JSONObject) {
+        val uid = who()
+        if (uid.isEmpty()) return
+        val key = "$uid $path"
+        synchronized(seen) { seen[key] = answer }
+        if (path in ON_PHONE) try {
+            val text = answer.toString()
+            if (text.length < 300_000) kept?.edit()?.putString(key, text)?.apply()
+        } catch (e: Exception) { /* not kept this time: the next screen simply waits for the server */ }
+    }
+    private fun last(path: String): JSONObject? {
+        val uid = who()
+        if (uid.isEmpty()) return null
+        val key = "$uid $path"
+        synchronized(seen) { seen[key] }?.let { return it }
+        if (path !in ON_PHONE) return null
+        return try {
+            kept?.getString(key, null)?.let { JSONObject(it) }?.also { synchronized(seen) { seen[key] = it } }
+        } catch (e: Exception) { null }
+    }
+    private fun <R> lastAs(path: String, read: (JSONObject) -> R): R? = try { last(path)?.let(read) } catch (e: Exception) { null }
+
+    /** The shop's settings as last seen; null if never. */
+    fun configSeen(): ShopConfig? = lastAs("/api/store/config") { config(it) }
+    /** The goods last seen for this category and search; null if that list has not been fetched. */
+    fun productsSeen(category: String, query: String): Pair<List<Product>, Boolean>? =
+        lastAs("/api/store/products?category=${enc(category)}&q=${enc(query)}&page=0") { o -> o.optJSONArray("products").objects().map { product(it) } to o.optBoolean("more") }
+    /** A product as last seen - on its own page, or in a list (which may know less about it). */
+    fun productSeen(id: String): Product? = lastAs("/api/store/products/${enc(id)}") { product(it.part("product")) }
+    fun ordersSeen(): List<Order>? = lastAs("/api/store/orders") { o -> o.optJSONArray("orders").objects().map { order(it) } }
+    fun orderSeen(id: String): Order? = lastAs("/api/store/orders/${enc(id)}") { order(it.part("order")) }
+    fun meSeen(): Me? = lastAs("/api/store/me") { me(it) }
+    /** On signing out: nothing of this account's is left in memory (what is on the phone is kept under its own account). */
+    fun forgetSeen() { synchronized(seen) { seen.clear() } }
+
+    /**
+     * Wakes the server. It sleeps when nobody has used it for a while, and the first call after
+     * that waits most of a minute. This is sent the moment the app opens - before sign-in, before
+     * any screen asks for anything - so that the waiting is done while the person is still looking
+     * at the first screen. No sign-in is sent, nothing is read from the answer, and a failure is nothing.
+     */
+    fun wake() {
+        Thread {
+            try { http.newCall(Request.Builder().url("$BASE_URL/store/paid").get().build()).execute().close() } catch (e: Exception) { /* no connection: the first real call will say so */ }
+        }.start()
+    }
+
     private suspend fun call(method: String, path: String, body: JSONObject? = null): JSONObject = withContext(Dispatchers.IO) {
         val t = token()
         if (t.isEmpty()) throw ApiError(401, T.t("Please sign in again.", "Don Allah ka sake shiga."))
@@ -62,6 +131,7 @@ object Api {
                 }
                 throw ApiError(r.code, message, parsed)
             }
+            if (method == "GET") keep(path, parsed)
             parsed
         }
     }
@@ -119,8 +189,8 @@ object Api {
         .put("giglPickupMode", if (d.giglHome) "HOME" else "BRANCH")
 
     // ---------------------------------------------------------------- the calls
-    suspend fun config(): ShopConfig {
-        val o = call("GET", "/api/store/config")
+    suspend fun config(): ShopConfig = config(call("GET", "/api/store/config"))
+    private fun config(o: JSONObject): ShopConfig {
         val pickup = o.optJSONObject("pickup")
         val company = o.optJSONObject("company")
         return ShopConfig(
@@ -138,6 +208,12 @@ object Api {
     /** One page of goods (24). Answers the products and whether there are more after them. */
     suspend fun products(category: String, query: String, page: Int): Pair<List<Product>, Boolean> {
         val o = call("GET", "/api/store/products?category=${enc(category)}&q=${enc(query)}&page=$page")
+        // each product in the list is remembered too, so that its own page opens at once when it is tapped
+        // (unless that page has been seen already: it knows more than the list does)
+        o.optJSONArray("products").objects().forEach { p ->
+            val path = "/api/store/products/${enc(p.optString("id"))}"
+            if (p.optString("id").isNotEmpty() && last(path) == null) keep(path, JSONObject().put("product", p))
+        }
         return o.optJSONArray("products").objects().map { product(it) } to o.optBoolean("more")
     }
 
@@ -157,10 +233,19 @@ object Api {
     }
     fun quoteIn(e: ApiError): Quote? = e.body?.optJSONObject("quote")?.let { quote(it) }
 
-    suspend fun orders(): List<Order> = call("GET", "/api/store/orders").optJSONArray("orders").objects().map { order(it) }
+    suspend fun orders(): List<Order> {
+        val o = call("GET", "/api/store/orders")
+        // as with goods: each order in the list is what its own page shows first
+        o.optJSONArray("orders").objects().forEach { x -> if (x.optString("id").isNotEmpty()) keep("/api/store/orders/${enc(x.optString("id"))}", JSONObject().put("order", x)) }
+        return o.optJSONArray("orders").objects().map { order(it) }
+    }
     suspend fun order(id: String): Order = order(call("GET", "/api/store/orders/${enc(id)}").part("order"))
     /** "I have paid": asks the server to check with Paystack now. [reference] is the payment's name when paying off an order on credit. */
-    suspend fun verify(id: String, reference: String = ""): Order = order(call("POST", "/api/store/orders/${enc(id)}/verify", JSONObject().put("reference", reference)).part("order"))
+    suspend fun verify(id: String, reference: String = ""): Order {
+        val o = call("POST", "/api/store/orders/${enc(id)}/verify", JSONObject().put("reference", reference))
+        if (o.optJSONObject("order") != null) keep("/api/store/orders/${enc(id)}", o)   // the newest this phone knows of the order
+        return order(o.part("order"))
+    }
     suspend fun cancel(id: String) { call("POST", "/api/store/orders/${enc(id)}/cancel") }
     /** The buyer says the goods are in their hands: closes an order that has been sent or is ready to collect. */
     suspend fun received(id: String): Order = order(call("POST", "/api/store/orders/${enc(id)}/received").part("order"))

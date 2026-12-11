@@ -50,13 +50,14 @@ import kotlinx.coroutines.launch
 @Composable
 fun AccountScreen(state: AppState, onSignOut: () -> Unit, onLanguage: (Boolean?) -> Unit) {
     val scope = rememberCoroutineScope()
-    var me by remember { mutableStateOf<Me?>(null) }
+    val before = remember { Api.meSeen() }   // one's own details as last seen: the page opens on them, then asks the server
+    var me by remember { mutableStateOf(before) }
     var error by remember { mutableStateOf("") }
     var attempt by remember { mutableIntStateOf(0) }
-    var shopName by remember { mutableStateOf("") }
-    var market by remember { mutableStateOf("") }
-    var stateName by remember { mutableStateOf("") }
-    var phone by remember { mutableStateOf("") }
+    var shopName by remember { mutableStateOf(before?.profile?.shopName ?: "") }
+    var market by remember { mutableStateOf(before?.profile?.market ?: "") }
+    var stateName by remember { mutableStateOf(before?.profile?.state ?: "") }
+    var phone by remember { mutableStateOf(before?.profile?.phone ?: "") }
     var why by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }

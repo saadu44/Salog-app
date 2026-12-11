@@ -67,28 +67,33 @@ private fun pricePer(p: Product, priceKobo: Long = p.priceKobo): String = Pricin
 fun HomeScreen(state: AppState) {
     val scope = rememberCoroutineScope()
     val focus = LocalFocusManager.current
-    var config by remember { mutableStateOf<ShopConfig?>(null) }
+    // what was last seen is on the screen at once; the fresh answer replaces it when it comes (Api: "what was last seen")
+    var config by remember { mutableStateOf(state.config ?: Api.configSeen()) }
+    val first = remember { Api.productsSeen("", "") }
     var typed by remember { mutableStateOf("") }
     var query by remember { mutableStateOf("") }
     var category by remember { mutableStateOf("") }
-    var products by remember { mutableStateOf<List<Product>>(emptyList()) }
+    var products by remember { mutableStateOf<List<Product>>(first?.first ?: emptyList()) }
     var page by remember { mutableIntStateOf(0) }
-    var more by remember { mutableStateOf(false) }
-    var loading by remember { mutableStateOf(true) }
+    var more by remember { mutableStateOf(first?.second ?: false) }
+    var loading by remember { mutableStateOf(first == null) }
     var loadingMore by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
     var attempt by remember { mutableIntStateOf(0) }
     // pulled down to fetch again: the goods stay on the screen while the new list is on its way
     var refreshing by remember { mutableStateOf(false) }
 
+    // the shop's settings and its goods are asked for side by side, not one after the other
+    LaunchedEffect(Unit) { try { config = state.shop() } catch (e: ApiError) { /* the goods say what is wrong, if anything is */ } }
     LaunchedEffect(query, category, attempt) {
-        if (!refreshing) loading = true
+        // a list seen before (this category, this search) is shown while the new one is fetched; only a list never seen waits on a circle
+        val had = Api.productsSeen(category, query)
+        if (had != null) { products = had.first; more = had.second; page = 0; loading = false } else if (!refreshing) loading = true
         error = ""
         try {
-            if (config == null) config = state.shop()
             val (list, hasMore) = Api.products(category, query, 0)
             products = list; more = hasMore; page = 0
-        } catch (e: ApiError) { error = e.message }
+        } catch (e: ApiError) { if (had == null) error = e.message }   // with goods on the screen, a failed refresh leaves them there
         loading = false; refreshing = false
     }
 
@@ -145,12 +150,12 @@ private fun ProductTile(p: Product, onOpen: () -> Unit) {
 /** One product: its pictures, what it costs at each quantity, and adding it to the basket. */
 @Composable
 fun ProductScreen(state: AppState, id: String) {
-    var product by remember(id) { mutableStateOf<Product?>(null) }
+    var product by remember(id) { mutableStateOf(Api.productSeen(id)) }   // from the list it was tapped in: on the screen at once
     var error by remember(id) { mutableStateOf("") }
     var attempt by remember { mutableIntStateOf(0) }
     LaunchedEffect(id, attempt) {
         error = ""
-        try { product = Api.product(id) } catch (e: ApiError) { error = e.message }
+        try { product = Api.product(id) } catch (e: ApiError) { if (product == null) error = e.message }
     }
     val p = product
     Column(Modifier.fillMaxSize()) {

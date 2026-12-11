@@ -71,13 +71,13 @@ private fun overdue(o: Order) = owes(o) && o.creditDueAt > 0 && o.creditDueAt < 
 
 @Composable
 fun OrdersScreen(state: AppState) {
-    var orders by remember { mutableStateOf<List<Order>?>(null) }
+    var orders by remember { mutableStateOf(Api.ordersSeen()) }   // as last seen, at once; the fresh list replaces it
     var error by remember { mutableStateOf("") }
     var attempt by remember { mutableIntStateOf(0) }
     var refreshing by remember { mutableStateOf(false) }
     LaunchedEffect(attempt, state.resumes) {
         error = ""
-        try { orders = Api.orders() } catch (e: ApiError) { error = e.message }
+        try { orders = Api.orders() } catch (e: ApiError) { if (orders == null) error = e.message }
         refreshing = false
     }
     val list = orders
@@ -110,7 +110,7 @@ fun OrdersScreen(state: AppState) {
 fun OrderScreen(state: AppState, id: String) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var order by remember(id) { mutableStateOf<Order?>(null) }
+    var order by remember(id) { mutableStateOf(Api.orderSeen(id)) }   // as last seen; the server is asked straight away all the same
     var error by remember(id) { mutableStateOf("") }
     var message by remember(id) { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }

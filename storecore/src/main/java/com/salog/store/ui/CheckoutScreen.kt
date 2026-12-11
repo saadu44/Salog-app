@@ -53,6 +53,8 @@ import com.salog.store.Station
 import com.salog.store.T
 import com.salog.store.openPayment
 import com.salog.store.unitWord
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -89,13 +91,15 @@ fun CheckoutScreen(state: AppState) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val lines = state.basket.lines
-    var config by remember { mutableStateOf<ShopConfig?>(null) }
-    var me by remember { mutableStateOf<Me?>(null) }
+    // The form opens at once on what was last seen of the shop and of oneself, and both are fetched
+    // again behind it. What is shown decides nothing: the server prices the order and makes it.
+    var config by remember { mutableStateOf(Api.configSeen()) }
+    var me by remember { mutableStateOf(Api.meSeen()) }
     var loadError by remember { mutableStateOf("") }
     var attempt by remember { mutableIntStateOf(0) }
 
-    var name by remember { mutableStateOf("") }
-    var phone by remember { mutableStateOf("") }
+    var name by remember { mutableStateOf(me?.profile?.shopName ?: "") }
+    var phone by remember { mutableStateOf(me?.profile?.phone ?: "") }
     var delivery by remember { mutableStateOf(Delivery()) }
     var onCredit by remember { mutableStateOf(false) }
     var quote by remember { mutableStateOf<Quote?>(null) }
@@ -108,12 +112,13 @@ fun CheckoutScreen(state: AppState) {
     LaunchedEffect(attempt) {
         loadError = ""
         try {
-            val c = Api.config(); val m = Api.me()
+            // asked side by side: one wait, not two
+            val (c, m) = coroutineScope { val shop = async { Api.config() }; val self = async { Api.me() }; shop.await() to self.await() }
             config = c; me = m
             if (name.isEmpty()) name = m.profile.shopName
             if (phone.isEmpty()) phone = m.profile.phone
             if (delivery.method.isEmpty() && c.methods.size == 1) delivery = delivery.copy(method = c.methods[0])
-        } catch (e: ApiError) { loadError = e.message }
+        } catch (e: ApiError) { if (config == null || me == null) loadError = e.message }
     }
     // the list of GIG Logistics branches is long and only needed by those who choose it
     LaunchedEffect(delivery.method) {
@@ -137,7 +142,7 @@ fun CheckoutScreen(state: AppState) {
     var asks by remember { mutableIntStateOf(0) }
     LaunchedEffect(delivery, lines, missing, asks, config == null) {
         if (missing.isNotEmpty() || lines.isEmpty() || config == null) { quoting = false; return@LaunchedEffect }
-        delay(700)
+        delay(350)   // long enough that a price is not asked for on every letter of an address
         quoting = true
         try { quote = Api.quote(lines, delivery) } catch (e: ApiError) { message = e.message } finally { quoting = false }
     }
