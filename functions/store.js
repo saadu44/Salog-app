@@ -298,11 +298,23 @@ function createStore(deps) {
       };
       delivery = { method, state: input.buyerGiglStateName, address: input.buyerHomeAddress, giglPickupMode: input.buyerGiglPickupMode,
         giglStationId: input.buyerGiglStationId, giglStationName: input.buyerGiglStationName };
+      // what GIG needs to be told, asked for here in the shop's own words - before GIG is asked anything
+      if (!input.buyerGiglStateName) problems.push('Choose your state');
+      else if (home && input.buyerHomeAddress.length < 5) problems.push('Write the address to deliver to');
+      else if (!home && !input.buyerGiglStationId) problems.push('Choose the GIG Logistics branch you will collect from');
       // a price is only asked for when there is a basket worth pricing: it is a call to another company
       if (!problems.length && subtotalKobo > 0) {
         let q;
         try { q = await quoteGiglDelivery(input); } catch (e) { log.error('store: gigl quote', e.message); q = { ok: false, message: 'Could not get a delivery price right now. Please try again shortly.' }; }
-        if (!q.ok) problems.push(clip(q.message, 300) || 'Could not get a delivery price right now.');
+        // quoteGiglDelivery is the marketplace's, and when the account the parcels leave from has no
+        // pickup place it says "This seller has not set up..." - true of a marketplace seller, and
+        // nonsense to someone buying from the company (11 December 2026: the first order tried on
+        // a phone was met with it). The fault is the company's to mend, in its Salog account; the
+        // buyer is told what they can do, and the log says what is wrong.
+        if (!q.ok && /has not set up a GIG Logistics/i.test(String(q.message))) {
+          log.error('store: GIG Logistics is switched on, but the Salog account the parcels leave from (settings.gigl.sellerUid) has no GIG pickup branch or address');
+          problems.push('GIG Logistics delivery is not available right now. Choose another way to receive your order.');
+        } else if (!q.ok) problems.push(clip(q.message, 300) || 'Could not get a delivery price right now.');
         else {
           const fee = Math.round(Number(q.deliveryFeeNgn) * 100);
           if (!(fee >= 0 && fee <= MAX_PRICE_KOBO)) problems.push('Could not get a delivery price right now.');

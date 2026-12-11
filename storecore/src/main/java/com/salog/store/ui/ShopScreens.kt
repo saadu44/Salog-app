@@ -133,7 +133,7 @@ private fun ProductTile(p: Product, onOpen: () -> Unit) {
         ProductImage(p.images.firstOrNull() ?: "", Modifier.fillMaxWidth().aspectRatio(1f))
         Spacer(Modifier.height(6.dp))
         Text(p.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
-        Text(Pricing.naira(p.priceKobo), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+        Text(Pricing.naira(p.priceKobo), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)   // near-black, as prices are in Salog: purple is kept for what is pressed
         // what that price buys: "a carton of 24", and the least that can be ordered when it is more than one
         Text(T.t("a ", "kowane ") + unitWord(p.unit, 1) + (if (p.unitSize > 1) T.t(" of ${p.unitSize}", " na guda ${p.unitSize}") else "") +
             (if (p.minQty > 1) T.t(" · from ${p.minQty}", " · daga ${p.minQty}") else ""), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

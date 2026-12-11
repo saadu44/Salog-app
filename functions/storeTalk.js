@@ -36,6 +36,8 @@ const SAME = {
   'Write the address to deliver to': 'Rubuta adireshin da za a kai',
   'Could not get a delivery price right now. Please try again shortly.': 'Ba a iya samun kuɗin kai kaya a yanzu ba. Ka sake gwadawa an jima.',
   'Could not get a delivery price right now.': 'Ba a iya samun kuɗin kai kaya a yanzu ba.',
+  'Choose the GIG Logistics branch you will collect from': 'Zaɓi ofishin GIG Logistics da za ka ɗauka',
+  'GIG Logistics delivery is not available right now. Choose another way to receive your order.': 'Kawowar GIG Logistics ba ta samuwa a yanzu. Zaɓi wata hanyar karɓar odarka.',
   'Your request is already with us': 'Bukatarka tana hannunmu tuni',
   'You can already buy on credit': 'Ka riga ka sami damar sayen bashi',
   'First tell us about your shop': 'Ka fara gaya mana bayanan shagonka',

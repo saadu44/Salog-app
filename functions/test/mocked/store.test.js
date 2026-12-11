@@ -145,7 +145,20 @@ describe('The company\'s own shop', () => {
     assert.deepStrictEqual([g.deliveryKobo, g.problems], [250000, []]);
     assert.deepStrictEqual([b.calls.gigl[0].sellerId, b.calls.gigl[0].totalWeightKg, b.calls.gigl[0].totalValueNgn, b.calls.gigl[0].buyerGiglStationId], ['company_uid', 0.8, 100000, '44']);
     const down = build({ 'store_products/p1': product() }, { gigl: () => ({ ok: false, message: 'Please choose your GIG Logistics delivery branch or address.' }) });
-    assert.deepStrictEqual((await ask({ method: 'GIGL' }, down)).problems, ['Please choose your GIG Logistics delivery branch or address.']);
+    const full = { method: 'GIGL', giglStationId: '44', giglStationName: 'Ikeja', giglStateName: 'Lagos' };
+    assert.deepStrictEqual((await ask(full, down)).problems, ['Please choose your GIG Logistics delivery branch or address.'], 'what GIG says is passed on');
+    // what is missing is asked for in the shop's own words, and GIG is not asked at all (11 December
+    // 2026: "See the total" with nothing chosen was answered with a sentence about "this seller")
+    for (const [d, says] of [[{ method: 'GIGL' }, 'Choose your state'], [{ method: 'GIGL', giglStateName: 'Lagos' }, 'Choose the GIG Logistics branch you will collect from'],
+      [{ method: 'GIGL', giglStateName: 'Lagos', giglPickupMode: 'HOME', address: 'x' }, 'Write the address to deliver to']]) {
+      const quiet = build({ 'store_products/p1': product() });
+      assert.deepStrictEqual([(await ask(d, quiet)).problems, quiet.calls.gigl.length], [[says], 0], JSON.stringify(d));
+    }
+    const home = build({ 'store_products/p1': product() });
+    assert.deepStrictEqual([(await ask({ method: 'GIGL', giglStateName: 'Lagos', giglPickupMode: 'HOME', address: '5 Allen Avenue' }, home)).problems, home.calls.gigl[0].buyerGiglPickupMode], [[], 'HOME']);
+    // the company's own account has no GIG pickup place: the marketplace's words ("This seller...") are not the buyer's to read
+    const unset = build({ 'store_products/p1': product() }, { gigl: () => ({ ok: false, status: 400, message: 'This seller has not set up a GIG Logistics pickup branch or address yet, so this item cannot be bought right now.' }) });
+    assert.deepStrictEqual((await ask(full, unset)).problems, ['GIG Logistics delivery is not available right now. Choose another way to receive your order.']);
     // a way the company has not set up is not on offer, whatever the app asks for
     const only = build({ 'store_products/p1': product() }, { settings: Object.assign({}, SETTINGS, { pickup: { enabled: false, address: '' }, gigl: { enabled: true, sellerUid: '' } }) });
     assert.deepStrictEqual((await only.call('GET /api/store/config', 'amina')).body.methods, ['COMPANY']);

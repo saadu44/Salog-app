@@ -579,6 +579,7 @@ async function drawSettings(){
     const sw=(input,text)=>el('label',{class:'switch'},text,input);
     // what belongs to a way of receiving is shown only while that way is switched on
     const under=(input,...kids)=>{ const d=el('div',null,kids); const sync=()=>d.classList.toggle('hide',!input.checked); input.addEventListener('change',sync); sync(); return d; };
+    const closedOnly=(input,...kids)=>{ const d=el('div',null,kids); const sync=()=>d.classList.toggle('hide',input.checked); input.addEventListener('change',sync); sync(); return d; };
     const save=el('button',{class:'pri wide',onclick:async()=>{
       const list=[]; for(const [a,b] of fees.read()){ const k=toKobo(b); if(!a||!(k>=0)){toast(t('Each delivery fee needs a state and an amount.','Kowane kuɗin kawowa yana buƙatar jiha da adadi.'),'err');return;} list.push({state:a,feeKobo:k}); }
       const other=f.other.value.trim()?toKobo(f.other.value):null; if(other!==null&&!(other>=0)){toast(t('The fee for other states is not an amount.','Kuɗin sauran jihohi ba adadi ba ne.'),'err');return;}
@@ -590,9 +591,12 @@ async function drawSettings(){
       if(await act(save,()=>call('/api/admin/store/settings',{settings:{storeName:f.name.value,open:f.open.checked,closedNote:f.closedNote.value,categories:f.cats.value.split('\n'),payWindowHours:Number(f.hours.value),
         pickup:{enabled:f.pickOn.checked,address:f.pickAddr.value,note:f.pickNote.value},company:{enabled:f.coOn.checked,fees:list,otherStatesKobo:other,note:f.coNote.value,includedKg:inclKg,perKgKobo:perKg},gigl:{enabled:f.gOn.checked,sellerUid:f.gUid.value.trim()},credit:{enabled:f.crOn.checked,minPartKobo:minPart},app:{minVersion:minVer},salog:{showShelf:f.shelfOn.checked},contact:{phone:f.cPhone.value,whatsapp:f.cWa.value}}},'PUT'),t('Saved','An adana')))drawSettings(); }},t('Save settings','Adana saituna'));
     put($('view'),el('div',{class:'pagehead'},el('h1',null,t('Settings','Saituna'))),el('div',{class:'settings'},
-      el('section',{class:'card'},el('h2',null,t('The shop','Shagon')),sw(f.open,t('Taking orders','Ana karɓar oda')),
-        el('div',null,el('label',{class:'f'},t('What buyers are told while it is closed','Abin da za a gaya wa masu saye idan an rufe')),f.closedNote),
+      el('section',{class:'card'},el('h2',null,t('The shop','Shagon')),
         el('div',null,el('label',{class:'f'},t('Name','Suna')),f.name),
+        sw(f.open,t('Taking orders','Ana karɓar oda')),
+        // the note for a closed shop is asked for only while the shop is closed: shown always, it was taken for the shop's name
+        closedOnly(f.open,el('label',{class:'f'},t('What buyers are told while it is closed','Abin da za a gaya wa masu saye idan an rufe')),f.closedNote,
+          el('div',{class:'hint'},t('Buyers see the goods but cannot order. Example: "Back on Monday".','Masu saye za su ga kaya amma ba za su iya oda ba. Misali: "Za mu dawo Litinin".'))),
         el('div',null,el('label',{class:'f'},t('Categories, one on each line','Rukunoni, ɗaya a kowane layi')),f.cats),
         el('div',null,el('label',{class:'f'},t('Hours a buyer has to pay before an order closes','Awannin da mai saye yake da su ya biya kafin oda ta rufe')),f.hours)),
       el('section',{class:'card'},el('h2',null,t('Collecting from the shop','Zuwa ɗauka a shago')),sw(f.pickOn,t('Buyers may come and collect','Masu saye su zo su ɗauka')),

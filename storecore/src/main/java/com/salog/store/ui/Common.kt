@@ -28,6 +28,14 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.ColumnScope
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -45,22 +53,36 @@ import androidx.compose.ui.platform.LocalContext
 import com.salog.store.ShopConfig
 import com.salog.store.T
 
-// The shop's colours: the green of a market awning, and the yellow of a carton. Prices are the
-// loudest thing on every screen; everything else stays quiet around them.
-private val Green = Color(0xFF0F5132)
-private val Carton = Color(0xFFF4C95D)
+// The shop wears Salog's colours (app: ui/theme/Color.kt), so that the two apps - and the shop when
+// it is opened inside Salog - are plainly one company's: white surfaces, near-black words, grey for
+// what matters less, hairline borders, and Salog's royal purple for the one thing to press and for
+// what is selected. Green, amber and red appear only where they mean something (paid, due, refused).
+// The values are copied, not shared: this library must build without the Salog app.
+private val Brand = Color(0xFF6D28D9)
+private val Ink = Color(0xFF14171A)
+private val Grey = Color(0xFF657786)
+private val Wash = Color(0xFFF3F4F6)
+private val Hairline = Color(0xFFE5E7EB)
 
 private val LightColors = lightColorScheme(
-    primary = Green, onPrimary = Color.White, primaryContainer = Color(0xFFD7EADF), onPrimaryContainer = Color(0xFF072A1A),
-    secondary = Color(0xFF7A5B00), onSecondary = Color.White, secondaryContainer = Color(0xFFFFEFC2), onSecondaryContainer = Color(0xFF261A00),
-    background = Color(0xFFFAF8F2), onBackground = Color(0xFF1C1B16), surface = Color(0xFFFAF8F2), onSurface = Color(0xFF1C1B16),
-    surfaceVariant = Color(0xFFECE8DC), onSurfaceVariant = Color(0xFF4B4739), outline = Color(0xFF7D7867), error = Color(0xFFB3261E),
+    primary = Brand, onPrimary = Color.White, primaryContainer = Color(0xFFEDE9FE), onPrimaryContainer = Color(0xFF4C1D95),
+    secondary = Grey, onSecondary = Color.White, secondaryContainer = Color(0xFFEDE9FE), onSecondaryContainer = Color(0xFF4C1D95),
+    tertiary = Color(0xFF16A34A), onTertiary = Color.White, tertiaryContainer = Color(0xFFDCFCE7), onTertiaryContainer = Color(0xFF14532D),
+    background = Color.White, onBackground = Ink, surface = Color.White, onSurface = Ink,
+    surfaceVariant = Wash, onSurfaceVariant = Grey, outline = Color(0xFFD1D5DB), outlineVariant = Hairline,
+    error = Color(0xFFDC2626), onError = Color.White, errorContainer = Color(0xFFFEE2E2), onErrorContainer = Color(0xFF991B1B),
+    surfaceContainerLowest = Color.White, surfaceContainerLow = Color.White, surfaceContainer = Color(0xFFF9FAFB),
+    surfaceContainerHigh = Color.White, surfaceContainerHighest = Wash,
 )
 private val DarkColors = darkColorScheme(
-    primary = Color(0xFF8FD3AE), onPrimary = Color(0xFF00391F), primaryContainer = Color(0xFF0F5132), onPrimaryContainer = Color(0xFFD7EADF),
-    secondary = Carton, onSecondary = Color(0xFF3F2E00), secondaryContainer = Color(0xFF5B4300), onSecondaryContainer = Color(0xFFFFEFC2),
-    background = Color(0xFF14140F), onBackground = Color(0xFFE7E3D6), surface = Color(0xFF14140F), onSurface = Color(0xFFE7E3D6),
-    surfaceVariant = Color(0xFF2B2A22), onSurfaceVariant = Color(0xFFCDC8B6), outline = Color(0xFF979280),
+    primary = Color(0xFF8B5CF6), onPrimary = Color.White, primaryContainer = Color(0xFF2E1F5E), onPrimaryContainer = Color(0xFFEDE9FE),
+    secondary = Color(0xFF9CA3AF), onSecondary = Color.Black, secondaryContainer = Color(0xFF2E1F5E), onSecondaryContainer = Color(0xFFEDE9FE),
+    tertiary = Color(0xFF4ADE80), onTertiary = Color.Black, tertiaryContainer = Color(0xFF14532D), onTertiaryContainer = Color(0xFFDCFCE7),
+    background = Color(0xFF0A0A0A), onBackground = Color(0xFFF8FAFC), surface = Color(0xFF0A0A0A), onSurface = Color(0xFFF8FAFC),
+    surfaceVariant = Color(0xFF1F1F1F), onSurfaceVariant = Color(0xFFCBD5E1), outline = Color(0xFF3A3A3A), outlineVariant = Color(0xFF2A2A2A),
+    error = Color(0xFFF87171), onError = Color.Black, errorContainer = Color(0xFF451A1A), onErrorContainer = Color(0xFFFECACA),
+    surfaceContainerLowest = Color(0xFF0A0A0A), surfaceContainerLow = Color(0xFF0A0A0A), surfaceContainer = Color(0xFF141414),
+    surfaceContainerHigh = Color(0xFF141414), surfaceContainerHighest = Color(0xFF1F1F1F),
 )
 
 @Composable
@@ -82,7 +104,38 @@ fun Header(title: String, onBack: (() -> Unit)? = null, trailing: @Composable ()
 
 @Composable
 fun Loading() {
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+    // The server sleeps when nobody has used it for a while, and the first call after that can take
+    // most of a minute. A circle turning for that long with no word looks like a broken app
+    // (11 December 2026: the first time the app was tried on a phone, that is what was reported).
+    var slow by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { delay(5000); slow = true }
+    Column(Modifier.fillMaxSize().padding(32.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+        CircularProgressIndicator()
+        if (slow) {
+            Spacer(Modifier.height(16.dp))
+            Text(T.t("Opening the shop. The first time can take up to a minute.", "Ana buɗe shagon. Karo na farko yana iya ɗaukar har minti ɗaya."),
+                textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+        }
+    }
+}
+
+/** A part of a page with a heading of its own, set apart from the next by a hairline box. */
+@Composable
+fun Section(title: String, content: @Composable ColumnScope.() -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(top = 12.dp).border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(16.dp)).padding(horizontal = 14.dp, vertical = 14.dp)) {
+        Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(4.dp))
+        content()
+    }
+}
+
+/** Something the person has to read before they can go on ([bad]), or a quiet word of explanation. */
+@Composable
+fun Notice(text: String, bad: Boolean = true) {
+    Text(text, style = MaterialTheme.typography.bodyMedium,
+        color = if (bad) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.fillMaxWidth().padding(top = 10.dp).clip(RoundedCornerShape(12.dp))
+            .background(if (bad) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surfaceVariant).padding(12.dp))
 }
 
 /** Whatever is inside can be pulled down to be fetched again, as lists are in other apps. */
