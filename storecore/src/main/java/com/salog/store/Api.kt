@@ -101,6 +101,7 @@ object Api {
         onCredit = o.optString("pay") == "CREDIT", creditState = o.optString("creditState"), creditDueAt = o.long("creditDueAt"),
         creditPaidKobo = o.long("creditPaidKobo"), creditRemainingKobo = o.long("creditRemainingKobo"), minPartKobo = o.long("minPartKobo"),
         payments = o.optJSONArray("creditPayments").objects().map { Payment(it.long("amountKobo"), it.optString("by"), it.long("at")) },
+        payUrl = o.optString("payUrl"),
     )
     private fun me(o: JSONObject): Me {
         val p = o.optJSONObject("profile") ?: JSONObject()

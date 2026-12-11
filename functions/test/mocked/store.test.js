@@ -175,6 +175,22 @@ describe('The company\'s own shop', () => {
     assert.strictEqual(r.status, 200);
     assert.match(r.body.orderId, /^STO-[0-9A-Z]+-[0-9A-F]{10}$/);
     assert.strictEqual(onRecordWhenAsked, 'AWAITING_PAYMENT');
+    // the way to pay stays with the order while it is unpaid: a buyer who closed the payment page can
+    // go back to it from the order (11 December 2026: there was no way back but to cancel and order again)
+    const seen = async (bb, id, uid = 'amina') => (await bb.call('GET /api/store/orders/:id', uid, {}, { params: { id } })).body.order;
+    assert.deepStrictEqual([(await seen(b, r.body.orderId)).payUrl, r.body.authorizationUrl], [r.body.authorizationUrl, r.body.authorizationUrl]);
+    assert.match(r.body.authorizationUrl, /^https:\/\/checkout\.paystack\.com\//);
+    const p = build({ 'store_products/p1': product() }, { paystack: async () => ({ ok: true, json: { data: { authorization_url: 'https://checkout.paystack.com/y' } } }) });
+    const pid = await checkout(p, [{ productId: 'p1', qty: 1 }]);
+    assert.strictEqual((await seen(p, pid)).payUrl, 'https://checkout.paystack.com/y');
+    await p.store.onPaid(paid(pid, 5000000));
+    assert.deepStrictEqual([(await seen(p, pid)).status, (await seen(p, pid)).payUrl], ['PAID', ''], 'once paid there is nothing to pay');
+    // only a page of Paystack's is ever handed to the app as a place to pay
+    for (const url of ['https://paystack.com.evil.example/x', 'http://checkout.paystack.com/x', 'https://evil.example/?u=https://checkout.paystack.com/x', 'javascript:alert(1)']) {
+      const odd = build({ 'store_products/p1': product() }, { paystack: async () => ({ ok: true, json: { data: { authorization_url: url } } }) });
+      const made = await odd.call('POST /api/store/checkout', 'amina', Object.assign({ items: [{ productId: 'p1', qty: 1 }], delivery: PICKUP }, BUYER));
+      assert.strictEqual((await seen(odd, made.body.orderId)).payUrl, '', url);
+    }
     const sent = b.calls.paystack[0].body;
     assert.deepStrictEqual([sent.amount, sent.currency, sent.reference, sent.email], [10000000, 'NGN', r.body.orderId, 'amina@example.com']);
     const o = b.order(r.body.orderId);

@@ -160,6 +160,11 @@ fun OrderScreen(state: AppState, id: String) {
                 Text(T.t("We have not received your payment yet. If you have paid, press the button; it can take a minute to arrive.", "Ba mu karɓi biyanka ba tukuna. Idan ka biya, danna maɓallin; yana iya ɗaukar minti ɗaya."))
                 if (o.payBy > 0) Text(T.t("Pay before ${dayTimeText(o.payBy)} or the order closes.", "Ka biya kafin ${dayTimeText(o.payBy)}, idan ba haka ba oda za ta rufe."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(8.dp))
+                // paying is the first thing offered: the payment page may have been closed, or never have opened
+                if (o.payUrl.isNotEmpty()) {
+                    Button(enabled = !busy, modifier = Modifier.fillMaxWidth().height(52.dp), onClick = { openPayment(context, o.payUrl) }) { Text(T.t("Pay ", "Biya ") + Pricing.naira(o.totalKobo)) }
+                    OutlinedButton(enabled = !busy, modifier = Modifier.fillMaxWidth().padding(top = 8.dp), onClick = { act { order = Api.verify(id) } }) { Text(T.t("I have paid: check now", "Na biya: duba yanzu")) }
+                } else
                 Button(enabled = !busy, modifier = Modifier.fillMaxWidth().height(52.dp), onClick = { act { order = Api.verify(id) } }) { Text(T.t("I have paid: check now", "Na biya: duba yanzu")) }
                 OutlinedButton(enabled = !busy, modifier = Modifier.fillMaxWidth().padding(top = 8.dp), onClick = { confirmCancel = true }) { Text(T.t("Cancel this order", "Soke wannan oda")) }
             }

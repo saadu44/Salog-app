@@ -46,6 +46,8 @@ data class Order(
     val deliveryMethod: String, val deliveryText: String, val tracking: String, val timeline: List<Step>, val payBy: Long,
     val onCredit: Boolean, val creditState: String, val creditDueAt: Long, val creditPaidKobo: Long, val creditRemainingKobo: Long, val minPartKobo: Long,
     val payments: List<Payment>,
+    /** Paystack's page for paying this order, while it is still waiting to be paid; "" otherwise. */
+    val payUrl: String = "",
 )
 
 data class Station(val id: String, val name: String, val stateName: String)

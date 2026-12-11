@@ -364,6 +364,10 @@ function createStore(deps) {
     delivery: o.delivery || null, tracking: o.tracking || '', buyerName: o.buyerName || '', buyerPhone: o.buyerPhone || '',
     timeline: Array.isArray(o.timeline) ? o.timeline : [], refundState: (o.refund && o.refund.state) || '',
     payBy: o.status === 'AWAITING_PAYMENT' ? (o.payBy || 0) : 0,
+    // Paystack's page for this order's payment, while it is still to be paid: so that someone who
+    // closed the page, or whose browser never opened it, can go back and pay. Without it an unpaid
+    // order could only be cancelled and made again (found on 11 December 2026, reading the whole path).
+    payUrl: o.status === 'AWAITING_PAYMENT' && /^https:\/\/([a-z0-9-]+\.)*paystack\.com\//.test(String(o.payUrl || '')) ? o.payUrl : '',
     // how it is paid for: 'PAYSTACK' (before it is sent) or 'CREDIT' (after); for credit, where the debt stands
     pay: o.pay === 'CREDIT' ? 'CREDIT' : 'PAYSTACK', creditState: o.creditState || '', creditDueAt: o.creditDueAt || 0, creditSettledAt: o.creditSettledAt || 0,
     creditPaidKobo: o.pay === 'CREDIT' ? paidOf(o) : 0, creditRemainingKobo: o.creditState === 'OWED' ? remainingOf(o) : 0,
@@ -882,6 +886,8 @@ function createStore(deps) {
           await db.doc(`store_orders/${id}`).update({ status: 'CANCELLED', updatedAt: nowMs(), timeline: step(order, 'CANCELLED', 'Payment could not be started') }).catch(() => {});
           return fail(res, 502, 'Payment could not be started. Please try again.');
         }
+        // kept with the order, for "Pay" on the order's own page (see orderView). If it cannot be written the order still stands.
+        await db.doc(`store_orders/${id}`).update({ payUrl: String(init.json.data.authorization_url || '') }).catch((e) => log.error('store: pay url', id, e.message));
         res.json({ orderId: id, reference: id, authorizationUrl: init.json.data.authorization_url, accessCode: init.json.data.access_code || '', totalKobo: q.totalKobo });
       } catch (e) { oops(res, 'checkout', e); }
     });
