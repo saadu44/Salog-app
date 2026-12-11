@@ -72,6 +72,7 @@ function build(docs = {}, opts = {}) {
     // as in Express: a request's headers are read with get(), and the answer knows its request. extra.lang: the app's X-Lang header
     req.get = (name) => (String(name).toLowerCase() === 'x-lang' ? (extra && extra.lang) : undefined);
     res.req = req;
+    req.isAdmin = uid === 'boss';   // as the server's `auth` marks a request: in these tests "boss" is the company's admin
     await routes[route](req, res);
     return { status: res._status, body: res._body };
   };
@@ -459,8 +460,11 @@ describe('The company\'s own shop', () => {
   it('STORE-13: every route for buyers needs a signed-in person, every admin route an admin; every change by an admin is logged', async () => {
     const { guards } = build();
     const names = Object.keys(guards);
-    assert.strictEqual(names.length, 33, names.join(' | '));
-    for (const n of names) {
+    assert.strictEqual(names.length, 36, names.join(' | '));
+    // ONE route is open to anyone: the page Paystack sends a buyer to after paying, opened by a browser
+    // that has no sign-in. It is limited, and STORE-26 shows it reads and changes nothing.
+    assert.deepStrictEqual(guards['GET /store/paid'], ['readLimit']);
+    for (const n of names.filter((x) => x !== 'GET /store/paid')) {
       const admin = n.includes('/api/admin/');
       assert.ok(guards[n].includes(admin ? 'adminAuth' : 'auth'), n);
       assert.ok(!guards[n].includes(admin ? 'auth' : 'adminAuth'), n);
@@ -932,6 +936,64 @@ describe('The company\'s own shop', () => {
     const v = build({}, { settings: Object.assign({}, SETTINGS, { app: { minVersion: 412 } }) });
     assert.strictEqual((await v.call('GET /api/store/config', 'amina')).body.minVersion, 412);
     assert.strictEqual((await build().call('GET /api/store/config', 'amina')).body.minVersion, 0);
+  });
+
+  it('STORE-26: the end of an order\'s path - back to the app after paying, the company told, the buyer says "received"', async () => {
+    // Paystack is told where to send the buyer afterwards: this server's page, for the right app and language
+    const b = build({ 'store_products/p1': product({ stock: 9 }), 'store_buyers/amina': trader() }, { settings: CREDIT_ON, push: () => 'ok' });
+    await b.call('POST /api/store/checkout', 'amina', Object.assign({ items: [{ productId: 'p1', qty: 1 }], delivery: PICKUP }, BUYER));
+    await b.call('POST /api/store/checkout', 'amina', Object.assign({ items: [{ productId: 'p1', qty: 1 }], delivery: PICKUP, from: 'salog' }, BUYER), { lang: 'ha' });
+    await b.call('POST /api/store/checkout', 'amina', Object.assign({ items: [{ productId: 'p1', qty: 1 }], delivery: PICKUP, from: 'https://evil.example' }, BUYER), { lang: 'x&y=1' });
+    assert.deepStrictEqual(b.calls.paystack.map((c) => c.body.callback_url), ['https://api.salogapp.com/store/paid?app=store&lang=en', 'https://api.salogapp.com/store/paid?app=salog&lang=ha', 'https://api.salogapp.com/store/paid?app=store&lang=en'],
+      'nothing the app sends is copied into the address');
+    // the page: a button that opens the Salog Store app at the order - and nothing from the address but an order's name of exactly the right shape
+    const page = b.store._.paidPage;
+    assert.match(page({ app: 'store', lang: 'en', reference: 'STO-MIZ3K9QA-0A1B2C3D4E' }), /<a class="b" href="salogstore:\/\/order\/STO-MIZ3K9QA-0A1B2C3D4E">Open Salog Store<\/a>/);
+    assert.match(page({ app: 'store', lang: 'ha', trxref: 'STO-MIZ3K9QA-0A1B2C3D4E-Rabcdef12' }), /href="salogstore:\/\/order\/STO-MIZ3K9QA-0A1B2C3D4E">Buɗe Salog Store</, 'a part-payment leads to its order');
+    assert.ok(!/salogstore:/.test(page({ app: 'salog', lang: 'en', reference: 'STO-MIZ3K9QA-0A1B2C3D4E' })) && /Go back to Salog</.test(page({ app: 'salog', reference: 'STO-MIZ3K9QA-0A1B2C3D4E' })), 'inside Salog there is no such link: the person goes back to Salog');
+    for (const bad of ['"><script>alert(1)</script>', 'STO-MIZ3K9QA-0A1B2C3D4E"><b>', 'javascript:alert(1)', ['STO-MIZ3K9QA-0A1B2C3D4E'], { a: 1 }, 'ORD-1', '']) {
+      for (const q of [{ reference: bad }, { trxref: bad }, { app: bad, lang: bad, reference: bad }]) {
+        const html = page(Object.assign({ app: 'store' }, q));
+        assert.ok(!/<script|<b>|javascript:|salogstore:|alert/.test(html), JSON.stringify(q));
+      }
+    }
+    assert.ok(page(undefined).length > 200 && page({}).includes('Go back to Salog Store'));
+    // the company is told of an order to prepare - once it is paid, not when it is merely made - and only admins who asked are
+    await b.call('POST /api/store/device', 'boss', { token: 'phone-token-of-the-boss-0001', lang: 'en' });
+    await b.call('POST /api/store/device', 'amina', { token: 'phone-token-of-amina-0000001', lang: 'en' });
+    assert.deepStrictEqual([(await b.call('GET /api/store/me', 'boss')).body.admin, (await b.call('GET /api/store/me', 'boss')).body.alerts, (await b.call('GET /api/store/me', 'amina')).body.admin], [true, false, false]);
+    const id = await checkout(b, [{ productId: 'p1', qty: 1 }]);
+    assert.deepStrictEqual(b.calls.pushes, [], 'an order nobody has paid for is not news');
+    await b.store.onPaid(paid(id, 5000000));
+    assert.deepStrictEqual(b.calls.pushes.map((p) => p.kind), ['PAID'], 'nobody at the company has asked to be told');
+    assert.strictEqual((await b.call('POST /api/admin/store/alerts', 'boss', { on: true })).status, 200);
+    assert.strictEqual((await b.call('GET /api/store/me', 'boss')).body.alerts, true);
+    b.calls.pushes.length = 0;
+    const id2 = await checkout(b, [{ productId: 'p1', qty: 2 }]);
+    await b.store.onPaid(paid(id2, 10000000)); await b.store.onPaid(paid(id2, 10000000));
+    assert.deepStrictEqual(b.calls.pushes.map((p) => [p.token, p.kind, p.title, p.body, p.order_id]).sort(), [
+      ['phone-token-of-amina-0000001', 'PAID', 'Payment received', 'We have your payment. We will start preparing your order.', id2],
+      ['phone-token-of-the-boss-0001', 'NEW_ORDER', 'New order, paid', '₦100,000 from Bello Stores. Open the admin page to prepare it.', ''],
+    ], 'once, however often Paystack says so; the company\'s notice opens no order (it is the buyer\'s)');
+    b.calls.pushes.length = 0;
+    await onCredit(b, [{ productId: 'p1', qty: 1 }]);
+    assert.deepStrictEqual(b.calls.pushes.map((p) => [p.kind, p.title]), [['NEW_ORDER', 'New order on credit']]);
+    assert.strictEqual((await b.call('POST /api/admin/store/alerts', 'boss', { on: false })).status, 200);
+    assert.strictEqual(b.db._store.has('store_alerts/boss'), false);
+    // "I have received it": only the buyer, only once it has been sent or is ready, and it closes the order
+    const got = (uid, oid) => b.call('POST /api/store/orders/:id/received', uid, {}, { params: { id: oid } });
+    assert.deepStrictEqual([(await got('amina', id)).status, (await got('amina', id)).body.message, b.order(id).status], [400, 'This order has not been sent yet', 'PAID']);
+    await b.call('POST /api/admin/store/orders/:id/status', 'boss', { status: 'PROCESSING' }, { params: { id } });
+    assert.strictEqual((await got('amina', id)).status, 400);
+    await b.call('POST /api/admin/store/orders/:id/status', 'boss', { status: 'READY_FOR_PICKUP' }, { params: { id } });
+    assert.deepStrictEqual([(await got('musa', id)).status, b.order(id).status], [404, 'READY_FOR_PICKUP'], 'not someone else\'s order');
+    const done = await got('amina', id);
+    assert.deepStrictEqual([done.status, done.body.order.status, b.order(id).status, b.order(id).timeline.slice(-1)[0].text], [200, 'DELIVERED', 'DELIVERED', 'Received: confirmed by the buyer']);
+    assert.strictEqual((await got('amina', id)).status, 200, 'said twice');
+    assert.strictEqual(b.order(id).timeline.filter((t) => t.status === 'DELIVERED').length, 1);
+    // an order waiting for payment, or cancelled, cannot be "received"
+    const unpaid = await checkout(b, [{ productId: 'p1', qty: 1 }]);
+    assert.deepStrictEqual([(await got('amina', unpaid)).status, b.order(unpaid).status], [400, 'AWAITING_PAYMENT']);
   });
 
   it('STORE-14: the admin page: its script is sound, it writes text and never HTML, and every address it calls is a route of the shop', () => {

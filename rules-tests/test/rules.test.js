@@ -883,10 +883,14 @@ describe('the server-only places stay closed to every client', () => {
       'store_payments/STO-1-Rabcdef12': { orderId: 'STO-1', buyerId: 'amina', amountKobo: 100, appliedKobo: 100, open: false },
       // where a buyer's phone is reached with notices: nobody's to read (it is how a stranger's phone would be written to)
       'store_device_tokens/abc123': { uid: 'amina', token: 'a-phone-token', lang: 'ha' },
+      // who at the company is told of new orders: only the server writes it, and only for an admin
+      'store_alerts/boss': { at: 1 },
     });
     for (const db of [h.anonymous(env), h.stale(env, 'amina'), h.fresh(env, 'amina'), h.fresh(env, 'boss', { admin: true })]) {
       for (const path of ['store_products/p1', 'store_orders/STO-1', 'store_settings/main', 'store_buyers/amina', 'store_payments/STO-1-Rabcdef12', 'store_device_tokens/abc123']) await assertFails(getDoc(doc(db, path)));
       await assertFails(setDoc(doc(db, 'store_device_tokens/mine'), { uid: 'amina', token: 'another-phone', lang: 'en' }));
+      await assertFails(getDoc(doc(db, 'store_alerts/boss')));
+      await assertFails(setDoc(doc(db, 'store_alerts/amina'), { at: 1 }));   // a buyer cannot sign themselves up to hear of everyone's orders
       // nor a payment written by the one who would like to have made it
       await assertFails(setDoc(doc(db, 'store_payments/STO-1-R00000001'), { orderId: 'STO-1', buyerId: 'amina', by: 'ADMIN', amountKobo: 5000000, appliedKobo: 5000000, open: false }));
       await assertFails(updateDoc(doc(db, 'store_orders/STO-1'), { creditPaidKobo: 5000000 }));

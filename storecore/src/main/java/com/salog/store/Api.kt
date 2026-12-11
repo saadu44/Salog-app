@@ -109,7 +109,7 @@ object Api {
         return Me(
             Profile(p.optString("shopName"), p.optString("market"), p.optString("state"), p.optString("phone")),
             Credit(c.optString("state").ifEmpty { "NONE" }, c.long("limitKobo"), c.optInt("termDays"), c.long("owedKobo"), c.long("availableKobo"), c.optString("note")),
-            o.optBoolean("creditOffered"), o.optInt("overdue"),
+            o.optBoolean("creditOffered"), o.optInt("overdue"), o.optBoolean("admin"), o.optBoolean("alerts"),
         )
     }
     private fun items(lines: List<BasketLine>) = JSONArray().apply { lines.forEach { put(JSONObject().put("productId", it.productId).put("qty", it.qty)) } }
@@ -151,6 +151,7 @@ object Api {
     suspend fun checkout(lines: List<BasketLine>, d: Delivery, name: String, phone: String, expectTotalKobo: Long, onCredit: Boolean): Started {
         val body = JSONObject().put("items", items(lines)).put("delivery", delivery(d)).put("name", name).put("phone", phone).put("expectTotalKobo", expectTotalKobo)
         if (onCredit) body.put("pay", "CREDIT")
+        if (inSalog) body.put("from", "salog")
         val o = call("POST", "/api/store/checkout", body)
         return Started(o.optString("orderId"), o.optString("reference"), o.optString("authorizationUrl"), o.optBoolean("onCredit"))
     }
@@ -161,9 +162,19 @@ object Api {
     /** "I have paid": asks the server to check with Paystack now. [reference] is the payment's name when paying off an order on credit. */
     suspend fun verify(id: String, reference: String = ""): Order = order(call("POST", "/api/store/orders/${enc(id)}/verify", JSONObject().put("reference", reference)).part("order"))
     suspend fun cancel(id: String) { call("POST", "/api/store/orders/${enc(id)}/cancel") }
+    /** The buyer says the goods are in their hands: closes an order that has been sent or is ready to collect. */
+    suspend fun received(id: String): Order = order(call("POST", "/api/store/orders/${enc(id)}/received").part("order"))
+    /** For the company's own people: be told on this phone when an order comes in, or stop being told. */
+    suspend fun setAlerts(on: Boolean) { call("POST", "/api/admin/store/alerts", JSONObject().put("on", on)) }
+
+    /**
+     * Whether the shop is open inside Salog rather than in its own app. The server is told with each
+     * payment it starts, so that the page Paystack sends the buyer to afterwards names the right app.
+     */
+    @Volatile var inSalog: Boolean = false
     /** Starts a payment towards an order on credit: [amountKobo] of it, or with null all that is left. */
     suspend fun repay(id: String, amountKobo: Long?): Started {
-        val o = call("POST", "/api/store/orders/${enc(id)}/repay", JSONObject().apply { if (amountKobo != null) put("amountKobo", amountKobo) })
+        val o = call("POST", "/api/store/orders/${enc(id)}/repay", JSONObject().apply { if (amountKobo != null) put("amountKobo", amountKobo); if (inSalog) put("from", "salog") })
         return Started(o.optString("orderId"), o.optString("reference"), o.optString("authorizationUrl"), false)
     }
 

@@ -35,7 +35,8 @@ data class ShopConfig(
 
 data class Profile(val shopName: String, val market: String, val state: String, val phone: String)
 data class Credit(val state: String, val limitKobo: Long, val termDays: Int, val owedKobo: Long, val availableKobo: Long, val note: String)
-data class Me(val profile: Profile, val credit: Credit, val creditOffered: Boolean, val overdue: Int)
+/** [admin]: this account is one of the company's own; [alerts]: it has asked to be told on this phone when an order comes in. */
+data class Me(val profile: Profile, val credit: Credit, val creditOffered: Boolean, val overdue: Int, val admin: Boolean = false, val alerts: Boolean = false)
 
 data class OrderItem(val title: String, val image: String, val qty: Int, val unitPriceKobo: Long, val lineKobo: Long, val unit: String, val productId: String = "")
 data class Step(val status: String, val text: String, val at: Long)

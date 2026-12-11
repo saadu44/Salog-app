@@ -137,6 +137,7 @@ class StoreActivity : ComponentActivity() {
         enableEdgeToEdge()
         val inSalog = intent?.getBooleanExtra(EXTRA_IN_SALOG, false) == true
         T.load(this)
+        Api.inSalog = inSalog
         if (inSalog) T.hausa = false   // Salog itself is in English; a shop inside it in another language would read as a different product
         val state = AppState(this, StoreOptions(inSalog = inSalog, onClose = if (inSalog) ({ finish() }) else null))
         appState = state
@@ -160,7 +161,12 @@ class StoreActivity : ComponentActivity() {
     }
 
     /** The order a tapped notice is about. Only something shaped like an order's name is taken. */
-    private fun orderIn(intent: Intent?): String? = intent?.getStringExtra(EXTRA_ORDER)?.takeIf { StoreLinks.isOrderId(it) }
+    private fun orderIn(intent: Intent?): String? {
+        intent?.getStringExtra(EXTRA_ORDER)?.takeIf { StoreLinks.isOrderId(it) }?.let { return it }
+        // salogstore://order/<id>: the button on the page Paystack sends a buyer to after paying
+        val uri = intent?.data ?: return null
+        return if (uri.scheme == "salogstore" && uri.host == "order") uri.lastPathSegment?.takeIf { StoreLinks.isOrderId(it) } else null
+    }
 
     /** The product to open: named by a link (salogstore://product/<id>) or handed over by Salog. Anything that is not a product id is ignored. */
     private fun productIn(intent: Intent?): String? {

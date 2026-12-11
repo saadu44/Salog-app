@@ -120,6 +120,7 @@ fun OrderScreen(state: AppState, id: String) {
     var lastReference by remember(id) { mutableStateOf("") }
     var payPart by remember { mutableStateOf(false) }
     var confirmCancel by remember { mutableStateOf(false) }
+    var confirmReceived by remember { mutableStateOf(false) }
 
     // on opening, and every time the app comes back to the front (from the payment page, usually):
     // an order still waiting for money is checked with Paystack, not just read again
@@ -169,6 +170,11 @@ fun OrderScreen(state: AppState, id: String) {
                 OutlinedButton(enabled = !busy, modifier = Modifier.fillMaxWidth().padding(top = 8.dp), onClick = { confirmCancel = true }) { Text(T.t("Cancel this order", "Soke wannan oda")) }
             }
 
+            // the goods have been sent, or are waiting to be collected: the buyer can say they have them
+            if (o.status == "SHIPPED" || o.status == "READY_FOR_PICKUP") {
+                Spacer(Modifier.height(10.dp))
+                Button(enabled = !busy, modifier = Modifier.fillMaxWidth().height(52.dp), onClick = { confirmReceived = true }) { Text(T.t("I have received it", "Na karɓa")) }
+            }
             if (o.onCredit) {
                 Spacer(Modifier.height(14.dp))
                 Text(T.t("On credit", "Bashi"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
@@ -236,6 +242,12 @@ fun OrderScreen(state: AppState, id: String) {
         text = { Text(T.t("The goods go back to the shop for others to buy.", "Kayan za su koma shago don wasu su saya.")) },
         confirmButton = { TextButton(onClick = { confirmCancel = false; act { Api.cancel(id); order = Api.order(id) } }) { Text(T.t("Cancel order", "Soke oda")) } },
         dismissButton = { TextButton(onClick = { confirmCancel = false }) { Text(T.t("Keep it", "A bar ta")) } })
+
+    // said once, and it closes the order: asked about first, so that a slip of the thumb does not
+    if (confirmReceived) AlertDialog(onDismissRequest = { confirmReceived = false }, title = { Text(T.t("You have the goods?", "Kayan sun iso hannunka?")) },
+        text = { Text(T.t("Say yes only when everything in this order is with you. It closes the order.", "Ka ce eh ne kawai idan duk kayan wannan oda suna hannunka. Wannan zai rufe odar.")) },
+        confirmButton = { TextButton(onClick = { confirmReceived = false; act { order = Api.received(id) } }) { Text(T.t("Yes, I have them", "Eh, na karɓa")) } },
+        dismissButton = { TextButton(onClick = { confirmReceived = false }) { Text(T.t("Not yet", "Tukuna")) } })
 
     if (payPart && o != null) {
         var typed by remember { mutableStateOf("") }

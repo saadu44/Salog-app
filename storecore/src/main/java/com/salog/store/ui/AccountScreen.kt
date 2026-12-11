@@ -131,6 +131,19 @@ fun AccountScreen(state: AppState, onSignOut: () -> Unit, onLanguage: (Boolean?)
                 }
             }
 
+            // only the company's own people see this: a notice on this phone whenever there is an order to prepare
+            val mine = me
+            if (mine != null && mine.admin) {
+                Spacer(Modifier.height(20.dp))
+                HorizontalDivider()
+                Spacer(Modifier.height(14.dp))
+                Text(T.t("For the company", "Na kamfani"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text(if (mine.alerts) T.t("This phone is told when an order comes in.", "Ana sanar da wannan wayar idan oda ta shigo.") else T.t("Be told on this phone when an order is paid for or taken on credit.", "A sanar da kai a wannan wayar idan an biya oda ko an ɗauka a bashi."),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp, bottom = 8.dp))
+                if (mine.alerts) OutlinedButton(enabled = !busy, modifier = Modifier.fillMaxWidth(), onClick = { act(T.t("You will no longer be told about new orders.", "Ba za a ƙara sanar da kai sabbin oda ba.")) { Api.setAlerts(false) } }) { Text(T.t("Stop telling me", "A daina sanar da ni")) }
+                else Button(enabled = !busy, modifier = Modifier.fillMaxWidth(), onClick = { act(T.t("You will be told about new orders on this phone.", "Za a sanar da kai sabbin oda a wannan wayar.")) { Api.setAlerts(true) } }) { Text(T.t("Tell me about new orders", "A sanar da ni sabbin oda")) }
+            }
+
             Spacer(Modifier.height(20.dp))
             HorizontalDivider()
             Spacer(Modifier.height(14.dp))

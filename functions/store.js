@@ -463,6 +463,51 @@ function createStore(deps) {
       return snap.exists ? tell(snap.data().buyerId, kind, v, orderId) : 0;
     } catch (e) { log.error('store: notice', kind, e && e.message); return 0; }
   }
+  // THE COMPANY is told too, when there is an order to prepare (paid for, or accepted on credit) -
+  // or it would lie unseen until somebody happened to open the admin page. Who is told: each admin
+  // who has asked to be, on the "Me" page of the Salog Store app on their own phone
+  // (`store_alerts/<uid>`; only an admin can ask - POST /api/admin/store/alerts). The notice carries
+  // no order to open: the order is the buyer's, and it is the admin page that it is worked from.
+  async function tellCompany(orderId) {
+    try {
+      if (!sendPush) return 0;
+      const snap = await db.doc(`store_orders/${orderId}`).get();
+      if (!snap.exists) return 0;
+      const o = snap.data();
+      const who = clip(o.shopName || o.buyerName || '', 60);
+      const asked = (await db.collection('store_alerts').limit(10).get()).docs;
+      let sent = 0;
+      for (const d of asked) sent += await tell(d.id, 'NEW_ORDER', { amount: naira(o.totalKobo || 0), who, credit: o.pay === 'CREDIT' }, '');
+      return sent;
+    } catch (e) { log.error('store: company notice', e && e.message); return 0; }
+  }
+
+  // WHERE PAYSTACK SENDS THE BUYER AFTER PAYING: a small page of this server's (GET /store/paid)
+  // that says "go back to the app" and, in the Salog Store app's case, has a button that opens it at
+  // the order. Without it the buyer was left on Paystack's last screen, not knowing whether to wait.
+  // The page learns nothing and changes nothing: whether a payment counted is decided by Paystack's
+  // own notice and by asking Paystack, never by anyone arriving here.
+  const PUBLIC_BASE = String(deps.publicBase || 'https://api.salogapp.com').replace(/\/+$/, '');
+  const backTo = (req, res) => `${PUBLIC_BASE}/store/paid?app=${req.body && req.body.from === 'salog' ? 'salog' : 'store'}&lang=${speaksHausa(res) ? 'ha' : 'en'}`;
+  const PAID_REF = /^(STO-[0-9A-Z]{1,20}-[0-9A-F]{10})(-R[0-9a-f]{8})?$/;
+  function paidPage(query) {
+    const q = query || {};
+    const ha = q.lang === 'ha', inSalog = q.app === 'salog';
+    // Paystack adds ?reference=<the payment's name>; a credit part-payment's name is its order's with a tail
+    const m = PAID_REF.exec(typeof q.reference === 'string' ? q.reference : (typeof q.trxref === 'string' ? q.trxref : ''));
+    const say = (en, h) => (ha ? h : en);
+    const appName = inSalog ? 'Salog' : 'Salog Store';
+    // the only thing from the address that reaches the page is an order's name, and only if it has exactly that shape
+    const button = !inSalog && m ? `<a class="b" href="salogstore://order/${m[1]}">${say('Open Salog Store', 'Buɗe Salog Store')}</a>` : '';
+    return `<!doctype html><html lang="${ha ? 'ha' : 'en'}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${appName}</title>
+<style>body{margin:0;font:17px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:#14171a;background:#fff;display:flex;min-height:100vh;align-items:center;justify-content:center}
+main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;margin:0 0 .6rem}p{color:#657786;margin:0 0 1.5rem}
+.b{display:block;background:#6d28d9;color:#fff;text-decoration:none;font-weight:600;padding:.9rem 1rem;border-radius:999px}
+@media(prefers-color-scheme:dark){body{background:#0a0a0a;color:#f8fafc}p{color:#cbd5e1}.b{background:#8b5cf6}}</style></head>
+<body><main><h1>${say('Go back to ' + appName, 'Koma ' + appName)}</h1>
+<p>${say('If your payment went through, your order now shows it. Open the app to see where it stands.', 'Idan biyanka ya shiga, odarka za ta nuna haka. Buɗe manhajar don ganin inda take.')}</p>${button}</main></body></html>`;
+  }
+
   // Reminders about an order on credit: once when three days or fewer are left, once when the day
   // has passed. Each is marked on the order BEFORE it is sent, so that a server that stops half-way
   // reminds nobody twice (a reminder lost is better than one repeated every ten minutes).
@@ -581,7 +626,7 @@ function createStore(deps) {
       nowPaid = true;
     });
     forgetProducts();
-    if (nowPaid) await tellOrder(id, 'PAID');
+    if (nowPaid) { await tellOrder(id, 'PAID'); await tellCompany(id); }
     if (refund) await requestRefund(id).catch((e) => log.error('store: refund after payment', id, e.message));
     return true;
   }
@@ -699,6 +744,7 @@ function createStore(deps) {
       });
     }
     await buyerRef(uid).delete();
+    await db.doc(`store_alerts/${uid}`).delete();
     const phones = await db.collection('store_device_tokens').where('uid', '==', uid).limit(50).get();
     for (const d of phones.docs) await d.ref.delete();
   }
@@ -761,6 +807,43 @@ function createStore(deps) {
     // ---- for buyers
     app.get('/api/store/config', readLimit, auth, async (req, res) => {
       try { res.json(publicSettings(await getStoreSettings())); } catch (e) { oops(res, 'config', e); }
+    });
+
+    // Where Paystack sends the buyer after paying (see backTo). Public: it is opened by a browser
+    // that knows nothing of the app's sign-in. It reads nothing and changes nothing.
+    app.get('/store/paid', readLimit, (req, res) => {
+      res.set({ 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'", 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', 'X-Content-Type-Options': 'nosniff' });
+      res.type('html').send(paidPage(req.query));
+    });
+
+    // The buyer says the goods are in their hands. Only for an order that has been sent or is ready
+    // to collect: it closes the order, exactly as the company marking it delivered does.
+    app.post('/api/store/orders/:id/received', payLimit, auth, async (req, res) => {
+      try {
+        if (!idOk(req.params.id)) return fail(res, 404, 'Order not found');
+        const ref = db.doc(`store_orders/${req.params.id}`);
+        const out = await db.runTransaction(async (tx) => {
+          const snap = await tx.get(ref);
+          if (!snap.exists || snap.data().buyerId !== req.uid) return 'missing';
+          const o = snap.data();
+          if (o.status === 'DELIVERED') return '';   // said twice
+          if (o.status !== 'SHIPPED' && o.status !== 'READY_FOR_PICKUP') return 'not yet';
+          tx.update(ref, { status: 'DELIVERED', updatedAt: nowMs(), receivedByBuyerAt: nowMs(), timeline: step(o, 'DELIVERED', 'Received: confirmed by the buyer') });
+          return '';
+        });
+        if (out === 'missing') return fail(res, 404, 'Order not found');
+        if (out) return fail(res, 400, 'This order has not been sent yet');
+        res.json({ order: orderView(req.params.id, (await ref.get()).data()) });
+      } catch (e) { oops(res, 'received', e); }
+    });
+
+    // An admin asks to be told (or to stop being told) about new orders, on the phone they are signed in on.
+    app.post('/api/admin/store/alerts', adminLimit, adminAuth, adminAudit, async (req, res) => {
+      try {
+        const ref = db.doc(`store_alerts/${req.uid}`);
+        if (req.body.on === true) await ref.set({ at: nowMs() }); else await ref.delete();
+        res.json({ ok: true, alerts: req.body.on === true });
+      } catch (e) { oops(res, 'alerts', e); }
     });
 
     // The phone this account is signed in on: where to send its notices, and in which language.
@@ -877,11 +960,12 @@ function createStore(deps) {
           });
           if (out) return fail(res, 400, out);
           forgetProducts();
+          await tellCompany(id);
           return res.json({ orderId: id, reference: '', authorizationUrl: '', accessCode: '', totalKobo: q.totalKobo, onCredit: true });
         }
         // the order is written BEFORE Paystack is asked: a payment must never arrive for something not on record
         await db.doc(`store_orders/${id}`).set(order);
-        const init = await paystack('POST', '/transaction/initialize', { email: req.email, amount: q.totalKobo, currency: 'NGN', reference: id, metadata: { buyerId: req.uid, store: true, items: order.items.length } });
+        const init = await paystack('POST', '/transaction/initialize', { email: req.email, amount: q.totalKobo, currency: 'NGN', reference: id, callback_url: backTo(req, res), metadata: { buyerId: req.uid, store: true, items: order.items.length } });
         if (!init.ok) {
           await db.doc(`store_orders/${id}`).update({ status: 'CANCELLED', updatedAt: nowMs(), timeline: step(order, 'CANCELLED', 'Payment could not be started') }).catch(() => {});
           return fail(res, 502, 'Payment could not be started. Please try again.');
@@ -971,7 +1055,7 @@ function createStore(deps) {
         if (amount < left && amount < least) return fail(res, 400, `Pay at least ${naira(least)} at a time, or all that is left`);
         if (amount < left && (Array.isArray(o.creditPayments) ? o.creditPayments.length : 0) >= MAX_PAYMENTS - 1) return fail(res, 400, `This order has been paid in many parts. Pay the ${naira(left)} that is left at once.`);
         const reference = `${s.id}-R${crypto.randomBytes(4).toString('hex')}`;
-        const init = await paystack('POST', '/transaction/initialize', { email: req.email, amount, currency: 'NGN', reference, metadata: { buyerId: req.uid, store: true, repay: s.id } });
+        const init = await paystack('POST', '/transaction/initialize', { email: req.email, amount, currency: 'NGN', reference, callback_url: backTo(req, res), metadata: { buyerId: req.uid, store: true, repay: s.id } });
         if (!init.ok) return fail(res, 502, 'Payment could not be started. Please try again.');
         res.json({ orderId: s.id, reference, authorizationUrl: init.json.data.authorization_url, accessCode: init.json.data.access_code || '', totalKobo: amount, remainingKobo: left });
       } catch (e) { oops(res, 'repay', e); }
@@ -982,7 +1066,10 @@ function createStore(deps) {
       try {
         const snap = await buyerRef(req.uid).get();
         const v = buyerView(snap.exists ? snap.data() : {});
-        res.json(Object.assign(v, { creditOffered: (await getStoreSettings()).credit.enabled, overdue: v.credit.owedKobo > 0 ? (await overdueOrders(req.uid)).length : 0 }));
+        // admin / alerts: for the company's own people, whether this account is told about new orders (see tellCompany)
+        const admin = req.isAdmin === true;
+        res.json(Object.assign(v, { creditOffered: (await getStoreSettings()).credit.enabled, overdue: v.credit.owedKobo > 0 ? (await overdueOrders(req.uid)).length : 0,
+          admin, alerts: admin ? (await db.doc(`store_alerts/${req.uid}`).get()).exists : false }));
       } catch (e) { oops(res, 'me', e); }
     });
     // { shopName, market, state, phone }: who the company is selling to. Nothing about credit can be set here.
@@ -1336,7 +1423,7 @@ function createStore(deps) {
     });
   }
 
-  return { register, onPaid, onRefundEvent, webhook, sweep, accountBlock: accountBlockIn, accountErase, knowsPayment, moneyOnItsWayBack, _: { cleanSettings, publicSettings, cleanProduct, priceBasket, requestRefund, settleRefund, imageKind, uploadImage, getStoreSettings, forgetProducts, unitPriceFor, returnPayment, buyerView } };
+  return { register, onPaid, onRefundEvent, webhook, sweep, accountBlock: accountBlockIn, accountErase, knowsPayment, moneyOnItsWayBack, _: { paidPage, cleanSettings, publicSettings, cleanProduct, priceBasket, requestRefund, settleRefund, imageKind, uploadImage, getStoreSettings, forgetProducts, unitPriceFor, returnPayment, buyerView } };
 }
 
 module.exports = { createStore, STATUSES, NEXT, DEFAULT_SETTINGS, UNITS, CREDIT_STATES, REPAY };

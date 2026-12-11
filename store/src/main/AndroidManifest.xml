@@ -33,6 +33,8 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="salogstore" android:host="product" />
+                <!-- salogstore://order/<id>: the button on the page a buyer lands on after paying (server: GET /store/paid) -->
+                <data android:scheme="salogstore" android:host="order" />
                 <data android:scheme="salogstore" android:host="home" />
             </intent-filter>
         </activity>

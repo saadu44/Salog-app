@@ -24,6 +24,7 @@ const SAME = {
   'You have an order whose payment is overdue. Pay for it before taking more on credit.': 'Kana da odar da lokacin biyanta ya wuce. Ka biya ta kafin ka ƙara karɓar bashi.',
   'Payment could not be started. Please try again.': 'Ba a iya fara biyan ba. Don Allah ka sake gwadawa.',
   'Order not found': 'Ba a sami odar ba',
+  'This order has not been sent yet': 'Ba a aika wannan odar ba tukuna',
   'This order can no longer be cancelled here. Contact us for help.': 'Ba za a iya soke wannan odar a nan ba yanzu. Tuntuɓe mu don taimako.',
   'There is nothing to pay on this order': 'Babu abin da za a biya a wannan odar',
   'Write how much you are paying': 'Rubuta adadin da za ka biya',
@@ -103,6 +104,9 @@ const NOTICES = {
   CREDIT_APPROVED: { en: ['You can now buy on credit', (v) => `You may owe up to ${v.amount}, to be paid within ${v.days} days.`], ha: ['Yanzu za ka iya sayen bashi', (v) => `Za ka iya karɓar bashi har ${v.amount}, a biya cikin kwana ${v.days}.`] },
   CREDIT_REFUSED: { en: ['Credit request not approved', 'We could not give you credit this time. You can still buy and pay at once.'], ha: ['Ba a amince da neman bashinka ba', 'Ba mu iya ba ka bashi a wannan karon ba. Za ka iya saya ka biya nan take.'] },
   CREDIT_SUSPENDED: { en: ['Your credit is on hold', 'Contact us about your credit.'], ha: ['An dakatar da bashinka', 'Tuntuɓe mu game da bashinka.'] },
+  // to the company's own people (store.js: tellCompany)
+  NEW_ORDER: { en: [(v) => (v.credit ? 'New order on credit' : 'New order, paid'), (v) => `${v.amount}${v.who ? ' from ' + v.who : ''}. Open the admin page to prepare it.`],
+    ha: [(v) => (v.credit ? 'Sabuwar oda ta bashi' : 'Sabuwar oda, an biya'), (v) => `${v.amount}${v.who ? ' daga ' + v.who : ''}. Buɗe shafin admin don shirya ta.`] },
   DUE_SOON: { en: ['Payment due soon', (v) => `${v.amount} is due in ${v.days} day${v.days === 1 ? '' : 's'}.`], ha: ['Lokacin biya ya kusa', (v) => `Saura kwana ${v.days} a biya ${v.amount}.`] },
   OVERDUE: { en: ['Payment overdue', (v) => `${v.amount} is past its date. Please pay now.`], ha: ['Lokacin biya ya wuce', (v) => `Lokacin biyan ${v.amount} ya wuce. Don Allah ka biya yanzu.`] },
 };
@@ -110,7 +114,8 @@ function notice(kind, lang, v) {
   const n = NOTICES[kind];
   if (!n) return null;
   const [title, body] = n[lang === 'ha' ? 'ha' : 'en'];
-  return { title, body: typeof body === 'function' ? body(v || {}) : body };
+  const words = (w) => (typeof w === 'function' ? w(v || {}) : w);
+  return { title: words(title), body: words(body) };
 }
 
 module.exports = { hausa, hausaAnswer, known, notice, NOTICES };
