@@ -219,6 +219,17 @@ jobs:
             T=$((T + $(num "$t"))); S=$((S + $(num "$s"))); F=$((F + $(num "$x"))); E=$((E + $(num "$e"))); C=$((C + 1))
           done
           echo "unit-test-counts: TOTAL classes=$C tests=$T skipped=$S failures=$F errors=$E"
+          # The shop's own library (:storecore) has unit tests too. Shown apart, so that the app's
+          # total above stays comparable with earlier runs.
+          SDIR=storecore/build/test-results/testDebugUnitTest
+          if ls "$SDIR"/TEST-*.xml >/dev/null 2>&1; then
+            for f in "$SDIR"/TEST-*.xml; do
+              HEAD=$(grep -m1 -o '<testsuite[^>]*>' "$f" || true)
+              echo "unit-test-counts: storecore $(attr "$HEAD" name) tests=$(attr "$HEAD" tests) skipped=$(attr "$HEAD" skipped) failures=$(attr "$HEAD" failures) errors=$(attr "$HEAD" errors)"
+            done
+          else
+            echo "unit-test-counts: storecore - no XML results in $SDIR"
+          fi
 
       # This is pure diagnostics (the human-readable HTML test report), not the deliverable - the
       # Decode keystore / Build APK / Upload APK steps below are. continue-on-error here means a
