@@ -903,7 +903,10 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
       try {
         const settings = await getStoreSettings();
         const q = await priceBasket(req.body.items, req.body.delivery, settings);
-        if (!settings.open) q.problems.unshift(settings.closedNote || 'The shop is not taking orders right now.');
+        // A closed shop SAYS it is closed, and then gives the company's own note. The note alone was
+        // what used to be sent: on 11 December 2026 a note that read "Salog" was all a buyer saw
+        // under their total, with nothing to say what it meant or what to do.
+        if (!settings.open) q.problems.unshift('The shop is not taking orders right now.', ...(settings.closedNote ? [settings.closedNote] : []));
         res.json(answer(res, q));
       } catch (e) { oops(res, 'quote', e); }
     });
@@ -914,7 +917,10 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
       try {
         if (!req.email) return fail(res, 400, 'Your account needs an e-mail address to pay');
         const settings = await getStoreSettings(true);
-        if (!settings.open) return fail(res, 400, settings.closedNote || 'The shop is not taking orders right now.');
+        if (!settings.open) {
+          const closed = 'The shop is not taking orders right now.';
+          return deps.fail(res, 400, (speaksHausa(res) ? talk.hausa(closed) : closed) + (settings.closedNote ? ' ' + settings.closedNote : ''));   // the note is the company's own words: as written
+        }
         const buyerName = clip(req.body.name, 80), buyerPhone = clip(req.body.phone, 20).replace(/[^0-9+]/g, '');
         if (buyerName.length < 2) return fail(res, 400, 'Write your name');
         if (buyerPhone.replace(/\D/g, '').length < 10) return fail(res, 400, 'Write a phone number we can reach you on');

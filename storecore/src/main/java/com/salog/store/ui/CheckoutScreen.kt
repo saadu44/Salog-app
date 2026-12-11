@@ -150,7 +150,11 @@ fun CheckoutScreen(state: AppState) {
         else if (lines.isEmpty()) Empty(T.t("Your basket is empty.", "Kwandonka babu komai."))
         else {
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
-                if (!c.open) Notice(c.closedNote.ifEmpty { T.t("The shop is not taking orders right now.", "Shagon ba ya karɓar oda a yanzu.") })
+                // A closed shop says so in plain words, with the company's own note after them - at the top
+                // and again beside the button. (11 December 2026: a note that read "Salog" was shown by
+                // itself under the total, and the button said "Try again".)
+                val closedWords = T.t("The shop is not taking orders right now.", "Shagon ba ya karɓar oda a yanzu.") + if (c.closedNote.isNotEmpty()) " " + c.closedNote else ""
+                if (!c.open) Notice(closedWords)
                 Section(T.t("Who is ordering", "Mai oda")) {
                 OutlinedTextField(name, { name = it }, label = { Text(T.t("Name or shop name", "Suna ko sunan shago")) }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 6.dp))
                 OutlinedTextField(phone, { phone = it }, label = { Text(T.t("Phone number", "Lambar waya")) }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
@@ -204,7 +208,9 @@ fun CheckoutScreen(state: AppState) {
                 HorizontalDivider(Modifier.padding(vertical = 6.dp))
                 MoneyRow(T.t("Total", "Jimilla"), if (q != null && priced) Pricing.naira(q.totalKobo) else "—", strong = true)
                 }
-                quote?.problems?.forEach { Notice(it) }
+                if (!c.open) Notice(closedWords)
+                // (what the server says about a closed shop is the same thing again: said once, above)
+                quote?.problems?.filter { c.open || (it != c.closedNote && !it.startsWith("The shop is not taking orders") && !it.startsWith("Shagon ba ya karɓar oda")) }?.forEach { Notice(it) }
                 if (message.isNotEmpty()) Notice(message)
                 Spacer(Modifier.height(16.dp))
             }
@@ -212,8 +218,8 @@ fun CheckoutScreen(state: AppState) {
             val q = quote
             Column(Modifier.padding(16.dp)) {
                 // until there is a price, the button says what is still needed; if the price could not be had, it asks again
-                if (q == null || q.problems.isNotEmpty()) Button(enabled = !quoting && missing.isEmpty(), modifier = Modifier.fillMaxWidth().height(52.dp), onClick = { message = ""; quote = null; asks++ }) {
-                    Text(when { missing.isNotEmpty() -> missing; quoting || (q == null && message.isEmpty()) -> T.t("Working it out...", "Ana lissafi..."); else -> T.t("Try again", "Sake gwadawa") })
+                if (q == null || q.problems.isNotEmpty()) Button(enabled = !quoting && missing.isEmpty() && c.open, modifier = Modifier.fillMaxWidth().height(52.dp), onClick = { message = ""; quote = null; asks++ }) {
+                    Text(when { !c.open -> T.t("The shop is closed", "An rufe shagon"); missing.isNotEmpty() -> missing; quoting || (q == null && message.isEmpty()) -> T.t("Working it out...", "Ana lissafi..."); else -> T.t("Try again", "Sake gwadawa") })
                 }
                 else Button(enabled = !busy && c.open, modifier = Modifier.fillMaxWidth().height(52.dp), onClick = {
                     if (name.trim().length < 2) { message = T.t("Write your name.", "Rubuta sunanka."); return@Button }

@@ -125,7 +125,14 @@ describe('The company\'s own shop', () => {
     assert.deepStrictEqual((await b.call('POST /api/store/quote', 'amina', { items: [{ productId: 'a/b', qty: 1 }, { productId: 'p1', qty: 0 }, { productId: 'p1', qty: -3 }], delivery: PICKUP })).body.problems, ['Your basket is empty']);
     // a closed shop still prices, and says it is closed
     const closed = build({ 'store_products/p1': product() }, { settings: Object.assign({}, SETTINGS, { open: false, closedNote: 'Back on Monday' }) });
-    assert.strictEqual((await closed.call('POST /api/store/quote', 'amina', { items: [{ productId: 'p1', qty: 1 }], delivery: PICKUP })).body.problems[0], 'Back on Monday');
+    // a closed shop says that it is closed, then gives the company's note (the note alone - "Salog", on
+    // 11 December 2026 - told a buyer nothing)
+    assert.deepStrictEqual((await closed.call('POST /api/store/quote', 'amina', { items: [{ productId: 'p1', qty: 1 }], delivery: PICKUP })).body.problems, ['The shop is not taking orders right now.', 'Back on Monday']);
+    assert.deepStrictEqual((await closed.call('POST /api/store/quote', 'amina', { items: [{ productId: 'p1', qty: 1 }], delivery: PICKUP }, { lang: 'ha' })).body.problems, ['Shagon ba ya karɓar oda a yanzu.', 'Back on Monday']);
+    const noNote = build({ 'store_products/p1': product() }, { settings: Object.assign({}, SETTINGS, { open: false, closedNote: '' }) });
+    assert.deepStrictEqual((await noNote.call('POST /api/store/quote', 'amina', { items: [{ productId: 'p1', qty: 1 }], delivery: PICKUP })).body.problems, ['The shop is not taking orders right now.']);
+    const refusedShut = await closed.call('POST /api/store/checkout', 'amina', Object.assign({ items: [{ productId: 'p1', qty: 1 }], delivery: PICKUP }, BUYER));
+    assert.deepStrictEqual([refusedShut.status, refusedShut.body.message, closed.calls.paystack.length], [400, 'The shop is not taking orders right now. Back on Monday', 0]);
     assert.strictEqual((await closed.call('POST /api/store/checkout', 'amina', Object.assign({ items: [{ productId: 'p1', qty: 1 }], delivery: PICKUP }, BUYER))).status, 400);
   });
 
@@ -878,7 +885,7 @@ describe('The company\'s own shop', () => {
     assert.strictEqual((await b.call('GET /api/store/orders/:id', 'amina', {}, { params: { id: 'STO-NOPE' }, lang: 'fr' })).body.message, 'Order not found', 'any other language is answered in English');
     // the company's own note when the shop is shut is the company's words: sent as written
     const shut = build({}, { settings: Object.assign({}, SETTINGS, { open: false, closedNote: 'Back on Monday' }) });
-    assert.strictEqual((await shut.call('POST /api/store/checkout', 'amina', Object.assign({ items: [], delivery: PICKUP }, BUYER), ha)).body.message, 'Back on Monday');
+    assert.strictEqual((await shut.call('POST /api/store/checkout', 'amina', Object.assign({ items: [], delivery: PICKUP }, BUYER), ha)).body.message, 'Shagon ba ya karɓar oda a yanzu. Back on Monday');
     // EVERY sentence the shop can say to a buyer has a Hausa one. Read from store.js itself: the part
     // of the file before the admin routes, each sentence given to fail() or to a basket's problems.
     const talk = require('../../storeTalk');
