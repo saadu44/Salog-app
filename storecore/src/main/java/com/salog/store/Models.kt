@@ -12,7 +12,12 @@ data class Product(
     val id: String, val title: String, val description: String, val category: String,
     val priceKobo: Long, val compareAtKobo: Long, val images: List<String>, val stock: Int,
     val unit: String, val unitSize: Int, val minQty: Int, val tiers: List<Tier>,
-)
+    /** A small copy of the first picture, for lists (a tenth of the weight on mobile data); "" for goods that have none. */
+    val thumb: String = "",
+) {
+    /** What a list shows for this product: the small picture if there is one, else the picture itself. */
+    val listImage: String get() = thumb.ifEmpty { images.firstOrNull() ?: "" }
+}
 
 /** One product in the basket, with enough of the product kept to show the basket without the network. */
 data class BasketLine(
@@ -49,6 +54,8 @@ data class Order(
     val payments: List<Payment>,
     /** Paystack's page for paying this order, while it is still waiting to be paid; "" otherwise. */
     val payUrl: String = "",
+    /** Why the company cancelled the order, in its own words; "" if it did not, or gave none. */
+    val cancelReason: String = "",
 )
 
 data class Station(val id: String, val name: String, val stateName: String)

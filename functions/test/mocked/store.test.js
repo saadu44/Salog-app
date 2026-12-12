@@ -388,6 +388,14 @@ describe('The company\'s own shop', () => {
     const r = await cancel(id, 'The item arrived damaged');
     assert.deepStrictEqual([r.status, r.body.refundState, b.order(id).status, b.stock('p1')], [200, 'processed', 'REFUNDED', 5]);
     assert.deepStrictEqual([b.calls.refunds[0].transaction, b.calls.refunds[0].amount], [id, 10000000]);
+    // the buyer is told WHY (12 December 2026: the reason was written down and never shown to the one it was written for)
+    const mine = async (oid) => (await b.call('GET /api/store/orders/:id', 'amina', {}, { params: { id: oid } })).body.order;
+    assert.strictEqual((await mine(id)).cancelReason, 'The item arrived damaged');
+    const other = build({ 'store_products/p1': product() });   // a note on an order that is NOT cancelled is the company's own
+    const kept = await checkout(other, [{ productId: 'p1', qty: 1 }]);
+    await other.store.onPaid(paid(kept, 5000000));
+    other.db._store.get(`store_orders/${kept}`).note = 'A note for the packers';
+    assert.strictEqual((await other.call('GET /api/store/orders/:id', 'amina', {}, { params: { id: kept } })).body.order.cancelReason, '');
     assert.strictEqual((await cancel(id, 'again')).status, 400, 'twice: the goods are not put back twice');
     assert.strictEqual(b.stock('p1'), 5);
     // not paid: simply closed, no refund asked for
@@ -411,6 +419,18 @@ describe('The company\'s own shop', () => {
     const saved = b.db._store.get(`store_products/${made.body.id}`);
     assert.deepStrictEqual(saved.images, ['https://pub-x.r2.dev/store/202612/0123456789abcdef0123456789abcdef.jpg'], 'only pictures this server stored for the shop');
     assert.deepStrictEqual([saved.priceKobo, saved.stock, saved.active, saved.searchFold, saved.createdBy], [1500000, 4, true, 'blue ankara dress clothes', 'admin']);
+    // the small copy of each picture, for lists: kept beside its own picture; only an address of ours; '' where there is none
+    assert.deepStrictEqual(saved.thumbs, [''], 'none was sent');
+    const P = (n) => `https://pub-x.r2.dev/store/202612/${String(n).repeat(32)}.jpg`;
+    const pb = build();   // a shop of its own, so that the rest of this test still has exactly one product
+    const pics = await pb.call('POST /api/admin/store/products', 'admin', Object.assign({}, good, { images: [P(1), 'https://evil.example/x.jpg', P(2), P(3), P(1)], thumbs: [P('a'), P('b'), 'https://evil.example/t.jpg', P(3), P('c')] }));
+    const withPics = pb.db._store.get(`store_products/${pics.body.id}`);
+    assert.deepStrictEqual([withPics.images, withPics.thumbs], [[P(1), P(2), P(3)], [P('a'), '', '']],
+      'matched by place as sent (the refused picture\'s small copy goes with it); not an address of ours: none; the picture itself is not its own small copy; a picture sent twice keeps its first');
+    const listed = (await pb.call('GET /api/store/products', 'amina', {}, { query: {} })).body.products.find((p) => p.id === pics.body.id);
+    assert.deepStrictEqual([listed.thumb, listed.images[0], Object.prototype.hasOwnProperty.call(listed, 'thumbs')], [P('a'), P(1), false], 'a buyer\'s list is given the one small picture it shows');
+    assert.strictEqual((await b.call('GET /api/store/products', 'amina', {}, { query: {} })).body.products.find((p) => p.id === made.body.id).thumb, '');
+    assert.deepStrictEqual((await pb.call('GET /api/admin/store/products', 'admin')).body.products.find((p) => p.id === pics.body.id).thumbs, [P('a'), '', ''], 'the admin page gets them all back, to send again when the product is next saved');
     for (const [bad, why] of [[{ title: 'x' }, /name/], [{ priceKobo: 0 }, /price/], [{ priceKobo: 10.5 }, /price/], [{ priceKobo: '1500000abc' }, /price/], [{ compareAtKobo: 1000 }, /old price/], [{ stock: -1 }, /stock/], [{ stock: 1.5 }, /stock/], [{ weightKg: -2 }, /weight/]]) {
       const r = await b.call('POST /api/admin/store/products', 'admin', Object.assign({}, good, bad));
       assert.strictEqual(r.status, 400, JSON.stringify(bad)); assert.match(r.body.error, why);

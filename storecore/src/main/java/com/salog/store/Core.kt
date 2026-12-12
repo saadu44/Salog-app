@@ -89,7 +89,7 @@ class BasketStore(context: Context) {
     val count: Int get() = lines.size
 
     fun put(p: Product, qty: Int) {
-        val line = BasketLine(p.id, p.title, p.images.firstOrNull() ?: "", Pricing.clampQty(qty, p.minQty, p.stock), p.priceKobo, p.unit, p.unitSize, p.minQty, p.stock, p.tiers)
+        val line = BasketLine(p.id, p.title, p.listImage, Pricing.clampQty(qty, p.minQty, p.stock), p.priceKobo, p.unit, p.unitSize, p.minQty, p.stock, p.tiers)
         save(lines.filter { it.productId != p.id } + line)
     }
     fun setQty(productId: String, qty: Int) {

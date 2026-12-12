@@ -178,6 +178,8 @@ function createStore(deps) {
     id: p.id, title: p.title || '', description: p.description || '', category: p.category || '',
     priceKobo: p.priceKobo || 0, compareAtKobo: p.compareAtKobo > p.priceKobo ? p.compareAtKobo : 0,
     images: Array.isArray(p.images) ? p.images : [], stock: Math.max(0, Number(p.stock) || 0),
+    // the small copy of the first picture, for lists; '' for a product saved before there were any (lists then show the picture itself)
+    thumb: (Array.isArray(p.thumbs) && typeof p.thumbs[0] === 'string' && p.thumbs[0]) || '',
     weightKg: Number(p.weightKg) || 0, createdAt: p.createdAt || 0,
     unit: unitOf(p), unitSize: unitSizeOf(p), minQty: minQtyOf(p), tiers: tiersOf(p),
   });
@@ -201,6 +203,13 @@ function createStore(deps) {
     // so not "store/../something" either)
     const images = (Array.isArray(body.images) ? body.images : []).map((u) => String(u || '')).filter((u) => base && u.startsWith(base) && /^\d{6}\/[0-9a-f]{32}\.(jpg|png|webp)$/.test(u.slice(base.length)));
     if (images.length > 8) return { error: 'At most 8 pictures' };
+    // thumbs: a small copy of each picture (480 pixels, made by the admin page), for lists - a grid
+    // of full-size photos is megabytes to a phone on mobile data. Matched to its picture by place in
+    // the list as sent; '' where there is none, or where what was sent is not an address of ours.
+    const ours = (u) => typeof u === 'string' && !!base && u.startsWith(base) && /^\d{6}\/[0-9a-f]{32}\.(jpg|png|webp)$/.test(u.slice(base.length));
+    const sentImages = Array.isArray(body.images) ? body.images : [], sentThumbs = Array.isArray(body.thumbs) ? body.thumbs : [];
+    const smallOf = new Map();
+    sentImages.forEach((u, i) => { if (ours(sentThumbs[i]) && sentThumbs[i] !== u && !smallOf.has(String(u))) smallOf.set(String(u), sentThumbs[i]); });
     // how it is sold
     const unit = body.unit === undefined || body.unit === null || body.unit === '' ? 'piece' : String(body.unit);
     if (!UNITS.includes(unit)) return { error: 'Choose what one of this product is: a piece, a carton, a dozen...' };
@@ -222,7 +231,7 @@ function createStore(deps) {
     }
     return { product: {
       title, description: clip(body.description, 4000), category: clip(body.category, 40),
-      priceKobo, compareAtKobo, stock, weightKg, images: [...new Set(images)], unit, unitSize, minQty, tiers,
+      priceKobo, compareAtKobo, stock, weightKg, images: [...new Set(images)], thumbs: [...new Set(images)].map((u) => smallOf.get(u) || ''), unit, unitSize, minQty, tiers,
       active: body.active !== false, searchFold: fold(title + ' ' + clip(body.category, 40)),
     } };
   }
@@ -363,6 +372,8 @@ function createStore(deps) {
     items: Array.isArray(o.items) ? o.items : [], subtotalKobo: o.subtotalKobo || 0, deliveryKobo: o.deliveryKobo || 0, totalKobo: o.totalKobo || 0,
     delivery: o.delivery || null, tracking: o.tracking || '', buyerName: o.buyerName || '', buyerPhone: o.buyerPhone || '',
     timeline: Array.isArray(o.timeline) ? o.timeline : [], refundState: (o.refund && o.refund.state) || '',
+    // why the company cancelled it, in the company's words - or the buyer is left to guess (the app shows a state's name, not the history's text)
+    cancelReason: (o.status === 'CANCELLED' || o.status === 'REFUND_PENDING' || o.status === 'REFUNDED') && typeof o.note === 'string' ? o.note : '',
     payBy: o.status === 'AWAITING_PAYMENT' ? (o.payBy || 0) : 0,
     // Paystack's page for this order's payment, while it is still to be paid: so that someone who
     // closed the page, or whose browser never opened it, can go back and pay. Without it an unpaid
@@ -1129,7 +1140,8 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
       try {
         forgetProducts();
         const list = (await allProducts()).slice().sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
-        res.json({ products: list.map((p) => Object.assign(productView(p), { active: p.active !== false })) });
+        // thumbs: the admin page sends them back with the product when it is saved again, or re-saving would lose them
+        res.json({ products: list.map((p) => Object.assign(productView(p), { active: p.active !== false, thumbs: Array.isArray(p.thumbs) ? p.thumbs : [] })) });
       } catch (e) { oops(res, 'admin products', e); }
     });
     app.post('/api/admin/store/products', adminLimit, adminAuth, adminAudit, async (req, res) => {

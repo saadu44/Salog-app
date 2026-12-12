@@ -135,7 +135,7 @@ fun HomeScreen(state: AppState) {
 @Composable
 private fun ProductTile(p: Product, onOpen: () -> Unit) {
     Column(Modifier.clickable(onClick = onOpen)) {
-        ProductImage(p.images.firstOrNull() ?: "", Modifier.fillMaxWidth().aspectRatio(1f))
+        ProductImage(p.listImage, Modifier.fillMaxWidth().aspectRatio(1f))
         Spacer(Modifier.height(6.dp))
         Text(p.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
         Text(Pricing.naira(p.priceKobo), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)   // near-black, as prices are in Salog: purple is kept for what is pressed

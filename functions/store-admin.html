@@ -440,7 +440,7 @@ function paintGoods(){
 }
 function goodCard(p){
   return el('button',{class:'card good'+(p.active?'':' off'),onclick:()=>editProduct(p)},
-    p.images[0]?el('img',{src:p.images[0],alt:'',loading:'lazy'}):el('div',{class:'noimg'},icon('image',34)),
+    p.images[0]?el('img',{src:(p.thumbs&&p.thumbs[0])||p.images[0],alt:'',loading:'lazy'}):el('div',{class:'noimg'},icon('image',34)),
     el('div',{class:'body'},el('div',{class:'name'},p.title),el('div',{class:'price'},naira(p.priceKobo)),
       el('div',{class:'mut',style:'font-size:13px'},t('a ','kowane ')+unitWord(p.unit,1)+(p.unitSize>1?t(' of '+p.unitSize,' na guda '+p.unitSize):'')+(p.tiers.length?' · '+t('cheaper in quantity','rangwame bisa yawa'):'')),
       el('div',null,!p.active?el('span',{class:'pill'},t('Not on sale','Ba a sayarwa')):isOut(p)?el('span',{class:'pill bad'},t('Sold out','Ya ƙare')):el('span',{class:'pill '+(isLow(p)?'wait':'ok')},p.stock+' '+unitWord(p.unit,p.stock)))));
@@ -453,7 +453,9 @@ function goodCard(p){
 // until 10 December 2026 that is exactly what this did: every picture chosen was "could not be read".
 // createImageBitmap reads the file itself and is not a picture load at all; where a browser lacks
 // it, the file is read into a data: address, which the rules do allow.
-async function shrink(file){
+// `most`: the longest side, in pixels. 1600 for the picture a buyer opens; 480 for the small copy
+// that lists show (a grid of full-size photos is several megabytes to a phone on mobile data).
+async function shrink(file,most=1600,quality=0.86){
   const bad=()=>new Error(t('Could not read that picture. Choose a JPEG or PNG photo.','Ba a iya karanta wannan hoton ba. Zaɓi hoton JPEG ko PNG.'));
   let pic=null;
   if(window.createImageBitmap){ try{ pic=await createImageBitmap(file); }catch(e){ pic=null; } }
@@ -461,13 +463,18 @@ async function shrink(file){
     reader.onerror=()=>reject(bad());
     reader.onload=()=>{ const img=new Image(); img.onload=()=>resolve(img); img.onerror=()=>reject(bad()); img.src=reader.result; };
     reader.readAsDataURL(file); }); }
-  const s=Math.min(1,1600/Math.max(pic.width,pic.height,1)); const c=document.createElement('canvas'); c.width=Math.max(1,Math.round(pic.width*s)); c.height=Math.max(1,Math.round(pic.height*s));
+  const s=Math.min(1,most/Math.max(pic.width,pic.height,1)); const c=document.createElement('canvas'); c.width=Math.max(1,Math.round(pic.width*s)); c.height=Math.max(1,Math.round(pic.height*s));
   c.getContext('2d').drawImage(pic,0,0,c.width,c.height); if(pic.close)pic.close();
-  return new Promise((resolve,reject)=>c.toBlob(b=>b?resolve(b):reject(bad()),'image/jpeg',0.86));
+  return new Promise((resolve,reject)=>c.toBlob(b=>b?resolve(b):reject(bad()),'image/jpeg',quality));
 }
-async function upload(file){ const blob=await shrink(file); const tok=await auth.currentUser.getIdToken();
+async function send(blob){ const tok=await auth.currentUser.getIdToken();
   const r=await fetch('/api/admin/store/image',{method:'POST',headers:{'Authorization':'Bearer '+tok,'Content-Type':'image/jpeg'},body:blob});
   const j=await r.json().catch(()=>({})); if(!r.ok) throw new Error(j.error||('HTTP '+r.status)); return j.url; }
+// The small copy of each picture, by the picture's address: made when the picture is added, sent with the product when it is saved.
+const smallOf={};
+async function upload(file){ const url=await send(await shrink(file));
+  try{ smallOf[url]=await send(await shrink(file,480,0.8)); }catch(e){ /* no small copy: lists show the full picture, as before */ }
+  return url; }
 // Rows of two values with a way to add and remove: prices by quantity, delivery fees by state.
 function rowsEditor(start,makeA,placeholderB,addWord){
   const box=el('div',{class:'rows'});
@@ -479,6 +486,7 @@ function rowsEditor(start,makeA,placeholderB,addWord){
 }
 function editProduct(p){
   const isNew=!p; let images=p?p.images.slice():[];
+  if(p&&Array.isArray(p.thumbs)) p.images.forEach((u,i)=>{ if(p.thumbs[i]) smallOf[u]=p.thumbs[i]; });
   const f={title:el('input',{value:p?p.title:'',maxLength:140}),description:el('textarea',{value:p?p.description:'',maxLength:4000}),
     category:el('select',null,el('option',{value:''},t('No category','Babu rukuni')),categories.map(c=>el('option',{value:c,selected:!!p&&p.category===c},c))),
     unit:el('select',null,Object.keys(UNITS).map(u=>el('option',{value:u,selected:(p?p.unit:'carton')===u},unitWord(u,1)))),unitSize:el('input',{inputMode:'numeric',value:p?p.unitSize:''}),
@@ -512,7 +520,7 @@ function editProduct(p){
     el('label',{class:'switch',style:'margin-top:10px'},t('On sale in the shop','Ana sayarwa a shago'),f.active),err],
     close=>{ const save=el('button',{class:'pri',onclick:async()=>{ err.textContent='';
         const body={title:f.title.value,description:f.description.value,category:f.category.value,priceKobo:toKobo(f.price.value),compareAtKobo:f.was.value.trim()?toKobo(f.was.value):0,
-          weightKg:f.weight.value.trim()?Number(f.weight.value):0,images,active:f.active.checked,unit:f.unit.value,unitSize:f.unit.value==='piece'?1:Number(f.unitSize.value.trim()||'1'),minQty:Number(f.minQty.value.trim()||'1'),tiers:[]};
+          weightKg:f.weight.value.trim()?Number(f.weight.value):0,images,thumbs:images.map(u=>smallOf[u]||''),active:f.active.checked,unit:f.unit.value,unitSize:f.unit.value==='piece'?1:Number(f.unitSize.value.trim()||'1'),minQty:Number(f.minQty.value.trim()||'1'),tiers:[]};
         for(const [a,b] of tiers.read()){ const q=Number(a), k=toKobo(b); if(!Number.isInteger(q)||!(k>0)){err.textContent=t('Each lower price needs a number to start from and a price.','Kowane rangwame yana buƙatar adadin farawa da farashi.');return;} body.tiers.push({minQty:q,priceKobo:k}); }
         const n=Number(f.stock.value.trim()||'0'); if(!Number.isInteger(n)){err.textContent=t('The stock must be a whole number.','Stock dole ya zama cikakkiyar lamba.');return;}
         // a new product says how many there are; an existing one says how many to ADD or take away, so that a sale made while this form is open is not undone

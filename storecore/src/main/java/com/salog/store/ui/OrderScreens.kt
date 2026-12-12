@@ -154,6 +154,8 @@ fun OrderScreen(state: AppState, id: String) {
         else Refreshable(refreshing, { refreshing = true; attempt++ }) { Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
             Text(statusWord(o.status, o.onCredit), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
             Text("${o.id} · ${dayTimeText(o.createdAt)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            // why the company cancelled it, in the company's own words (as written: it is not ours to translate)
+            if (o.cancelReason.isNotEmpty()) Notice(T.t("Why it was cancelled: ", "Dalilin sokewa: ") + o.cancelReason, bad = false)
             if (message.isNotEmpty()) Text(message, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 6.dp))
 
             if (o.status == "AWAITING_PAYMENT") {

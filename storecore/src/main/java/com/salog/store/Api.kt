@@ -148,7 +148,7 @@ object Api {
     private fun product(o: JSONObject) = Product(
         id = o.optString("id"), title = o.optString("title"), description = o.optString("description"), category = o.optString("category"),
         priceKobo = o.long("priceKobo"), compareAtKobo = o.long("compareAtKobo"), images = o.optJSONArray("images").strings(), stock = o.optInt("stock"),
-        unit = o.optString("unit").ifEmpty { "piece" }, unitSize = o.optInt("unitSize", 1).coerceAtLeast(1), minQty = o.optInt("minQty", 1).coerceAtLeast(1), tiers = tiers(o.optJSONArray("tiers")),
+        unit = o.optString("unit").ifEmpty { "piece" }, unitSize = o.optInt("unitSize", 1).coerceAtLeast(1), minQty = o.optInt("minQty", 1).coerceAtLeast(1), tiers = tiers(o.optJSONArray("tiers")), thumb = o.optString("thumb"),
     )
     private fun quote(o: JSONObject) = Quote(
         lines = o.optJSONArray("lines").objects().map { QuoteLine(it.optString("productId"), it.optString("title"), it.optInt("qty"), it.long("unitPriceKobo"), it.long("lineKobo"), it.optString("unit").ifEmpty { "piece" }, it.optBoolean("gone")) },
@@ -171,7 +171,7 @@ object Api {
         onCredit = o.optString("pay") == "CREDIT", creditState = o.optString("creditState"), creditDueAt = o.long("creditDueAt"),
         creditPaidKobo = o.long("creditPaidKobo"), creditRemainingKobo = o.long("creditRemainingKobo"), minPartKobo = o.long("minPartKobo"),
         payments = o.optJSONArray("creditPayments").objects().map { Payment(it.long("amountKobo"), it.optString("by"), it.long("at")) },
-        payUrl = o.optString("payUrl"),
+        payUrl = o.optString("payUrl"), cancelReason = o.optString("cancelReason"),
     )
     private fun me(o: JSONObject): Me {
         val p = o.optJSONObject("profile") ?: JSONObject()
