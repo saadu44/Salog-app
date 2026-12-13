@@ -43,16 +43,26 @@ data class Credit(val state: String, val limitKobo: Long, val termDays: Int, val
 // ---- invoices, receipts and the statement of a trader's account. The server draws each from the
 // order and its payments as they stand; the app shows it and makes a PDF of it (Papers.kt).
 /** The company at the head of a document, or the trader it is made out to. */
-data class Party(val name: String = "", val legalName: String = "", val address: String = "", val taxId: String = "", val phone: String = "", val shopName: String = "")
+/** The company as it heads a paper, or the buyer it is for. Every line of the company is what its administrator wrote in the settings; one left empty is left off the paper. [logo]: the address of a picture. */
+data class Party(
+    val name: String = "", val legalName: String = "", val address: String = "", val taxId: String = "", val phone: String = "", val shopName: String = "",
+    val rcNo: String = "", val businessAddress: String = "", val state: String = "", val country: String = "", val email: String = "", val website: String = "", val logo: String = "",
+)
 data class InvoiceLine(val title: String, val qty: Int, val unit: String, val unitPriceKobo: Long, val lineKobo: Long)
 /** One payment towards an invoice, with the number of its receipt ("RCT-000045"). [by]: "PAYSTACK", or "HAND" for one the company took itself. */
-data class Receipt(val number: String, val at: Long, val amountKobo: Long, val by: String)
+data class Receipt(
+    val number: String, val at: Long, val amountKobo: Long, val by: String,
+    /** How one received by the company came: "CASH", "TRANSFER", "POS" - or "" if that was not written down. [reference]: the bank's or the machine's, if any. */
+    val method: String = "", val reference: String = "",
+)
 /** [status]: "PAID", "PART_PAID", "UNPAID" or "CANCELLED". */
 data class Invoice(
     val number: String, val orderId: String, val date: Long, val status: String, val onCredit: Boolean, val dueAt: Long,
     val seller: Party, val buyer: Party, val lines: List<InvoiceLine>,
     val subtotalKobo: Long, val deliveryKobo: Long, val deliveryMethod: String, val totalKobo: Long, val paidKobo: Long, val balanceKobo: Long,
     val receipts: List<Receipt>, val footer: String,
+    /** How to pay what is owed (empty when nothing is), the company's words on returns, and who authorised the paper - each as the company wrote it, or "". */
+    val payInstructions: String = "", val returnPolicy: String = "", val officer: String = "",
 )
 /** One line of a statement: an invoice (what was taken) or a payment, and what was owed after it. */
 data class StatementRow(val at: Long, val kind: String, val number: String, val amountKobo: Long, val balanceKobo: Long)

@@ -2,14 +2,19 @@ package com.salog.store
 
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
 import android.net.Uri
 import androidx.core.content.FileProvider
 import java.io.File
 import java.io.FileOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -159,6 +164,14 @@ object Papers {
             put(amount, RIGHT - 8f, y + 17f, 10.5f, WHITE, bold = true, right = true)
             y += 26f
         }
+        /** A picture with its top left corner at ([x], [top]), made to fit in [maxW] by [maxH] without changing its shape. Answers how tall it was drawn. */
+        fun picture(bitmap: Bitmap, x: Float, top: Float, maxW: Float, maxH: Float): Float {
+            if (bitmap.width <= 0 || bitmap.height <= 0) return 0f
+            val k = minOf(maxW / bitmap.width, maxH / bitmap.height)
+            val w = bitmap.width * k; val h = bitmap.height * k
+            c.drawBitmap(bitmap, null, RectF(x, top, x + w, top + h), Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
+            return h
+        }
         /** A small rounded label with its right edge at the margin and its top at [top]: the paper's state. */
         fun pill(text: String, color: Int, top: Float) {
             val w = width(text, 8.5f, true) + 18f
@@ -179,19 +192,23 @@ object Papers {
      * The head of a paper: the company on the left, the paper's name (and its state, if it has one)
      * on the right. Leaves the pen under whichever side ran longer, below a line across the page.
      */
-    private fun head(s: Sheet, seller: Party, title: String, state: String = "", stateColor: Int = GREY) {
+    private fun head(s: Sheet, seller: Party, logo: Bitmap?, title: String, state: String = "", stateColor: Int = GREY) {
         val top = s.y
         val titleSize = if (title.length > 10) 17f else 24f
         val room = RIGHT - M - s.width(title, titleSize, true) - 24f
         var yl = top + 14f
+        if (logo != null) { val h = s.picture(logo, M, top, 150f, 42f); if (h > 0f) yl += h + 8f }
         val name = seller.legalName.ifEmpty { seller.name.ifEmpty { "Salog Store" } }
         s.wrap(name, 15f, room * 0.92f).forEachIndexed { i, part -> if (i > 0) yl += 18f; s.put(part, M, yl, 15f, INK, bold = true, maxW = room) }
         yl += 5f
         val small = ArrayList<String>()
         if (seller.name.isNotEmpty() && seller.name != name) small.add(seller.name)
         if (seller.address.isNotEmpty()) small.addAll(s.wrap(seller.address, 9f, room))
-        if (seller.phone.isNotEmpty()) small.add("Tel: " + seller.phone)
-        if (seller.taxId.isNotEmpty()) small.add("TIN: " + seller.taxId)
+        listOf(seller.state, seller.country).filter { it.isNotEmpty() }.joinToString(", ").let { if (it.isNotEmpty()) small.add(it) }
+        if (seller.businessAddress.isNotEmpty() && seller.businessAddress != seller.address) small.addAll(s.wrap("Business address: " + seller.businessAddress, 9f, room))
+        listOfNotNull(seller.rcNo.takeIf { it.isNotEmpty() }?.let { "RC: $it" }, seller.taxId.takeIf { it.isNotEmpty() }?.let { "TIN: $it" }).joinToString("   ").let { if (it.isNotEmpty()) small.add(it) }
+        listOfNotNull(seller.phone.takeIf { it.isNotEmpty() }?.let { "Tel: $it" }, seller.email.takeIf { it.isNotEmpty() }).joinToString("   ").let { if (it.isNotEmpty()) small.add(it) }
+        if (seller.website.isNotEmpty()) small.add(seller.website)
         small.forEach { yl += 12.5f; s.put(it, M, yl, 9f, GREY, maxW = room) }
 
         s.put(title, RIGHT, top + titleSize * 0.8f, titleSize, BRAND, bold = true, right = true)
@@ -230,9 +247,36 @@ object Papers {
     private fun stateColor(status: String) = when (status) { "PAID" -> GREEN; "CANCELLED" -> RED; else -> AMBER }
     private fun deliveryWord(method: String) = when (method) { "PICKUP" -> "Delivery (collected at the shop)"; "GIGL" -> "Delivery (GIG Logistics)"; else -> "Delivery" }
 
-    /** The invoice as a PDF file in the app's own cache, ready to share or to save. */
+    /** How a payment came, as its receipt says it: in the app, or to the company - in cash, by a transfer, on its POS machine - with the reference if one was written. */
+    fun paidHow(r: Receipt): String = if (r.by == "PAYSTACK") "Paid online (Paystack)" else
+        (when (r.method) { "CASH" -> "Cash"; "TRANSFER" -> "Bank transfer"; "POS" -> "POS"; else -> "Paid to the company" }) + (if (r.reference.isNotEmpty()) " · Ref ${r.reference}" else "")
+
+    /**
+     * The company's logo, fetched to be drawn on a paper - or null (none set, no network, not a picture):
+     * a paper is made without it then, never held up for it. Call off the main thread.
+     */
+    private fun logoOf(url: String): Bitmap? {
+        if (!url.startsWith("https://")) return null
+        return try {
+            val c = URL(url).openConnection() as HttpURLConnection
+            c.connectTimeout = 6000; c.readTimeout = 8000
+            try { c.inputStream.use { BitmapFactory.decodeStream(it) } } finally { c.disconnect() }
+        } catch (e: Exception) { null }
+    }
+
+    /** A few lines of the company's own words under a small label: how to pay, its policy on returns. */
+    private fun say(s: Sheet, label: String, text: String) {
+        val lines = text.split('\n').flatMap { s.wrap(it.trim(), 9.5f, RIGHT - M, most = 4) }.filter { it.isNotEmpty() }.take(8)
+        if (lines.isEmpty()) return
+        s.need(30f + 13f * lines.size)
+        s.gap(24f)
+        s.put(label, M, s.y, 8.5f, GREY, bold = true)
+        lines.forEach { s.gap(13f); s.put(it, M, s.y, 9.5f, INK, maxW = RIGHT - M) }
+    }
+
+    /** The invoice as a PDF file in the app's own cache, ready to share or to save. Fetches the logo: call off the main thread. */
     fun invoice(context: Context, inv: Invoice): File = write(context, "${inv.number.ifEmpty { "invoice" }}.pdf") { s ->
-        head(s, inv.seller, "INVOICE", stateWord(inv.status), stateColor(inv.status))
+        head(s, inv.seller, logoOf(inv.seller.logo), "INVOICE", stateWord(inv.status), stateColor(inv.status))
         val facts = arrayListOf("Invoice no" to inv.number, "Date" to day(inv.date), "Order ref" to inv.orderId, "Terms" to (if (inv.onCredit) "Credit" else "Paid in advance"))
         if (inv.dueAt > 0) facts.add("Due date" to day(inv.dueAt))
         parties(s, "Billed to", inv.buyer, facts)
@@ -263,9 +307,18 @@ object Papers {
             s.gap(30f)
             s.put("Payments received", M, s.y, 10.5f, INK, bold = true)
             s.gap(10f)
-            val rc = listOf(Col(M + 8f, 130f), Col(M + 150f, 110f), Col(M + 280f, 130f), Col(RIGHT - 8f, 90f, true))
+            val rc = listOf(Col(M + 8f, 100f), Col(M + 118f, 90f), Col(M + 216f, 200f), Col(RIGHT - 8f, 90f, true))
             s.headRow(rc, listOf("Receipt no", "Date", "Method", "Amount"))
-            inv.receipts.forEach { r -> s.bodyRow(rc, listOf(r.number, day(r.at), if (r.by == "PAYSTACK") "Paid online" else "Paid to the company", Pricing.naira(r.amountKobo))) }
+            inv.receipts.forEach { r -> s.bodyRow(rc, listOf(r.number, day(r.at), paidHow(r), Pricing.naira(r.amountKobo))) }
+        }
+
+        say(s, "How to pay", inv.payInstructions)
+        say(s, "Returns and refunds", inv.returnPolicy)
+        if (inv.officer.isNotEmpty()) {
+            s.need(44f); s.gap(26f)
+            s.put("Authorised by", M, s.y, 8.5f, GREY, bold = true)
+            s.gap(15f)
+            s.put(inv.officer, M, s.y, 10.5f, INK, bold = true, maxW = RIGHT - M)
         }
 
         if (inv.footer.isNotEmpty()) {
@@ -278,7 +331,7 @@ object Papers {
 
     /** The statement of a trader's account as a PDF file. */
     fun statement(context: Context, st: Statement): File = write(context, "statement-${day(st.at).replace(' ', '-')}.pdf") { s ->
-        head(s, st.seller, "STATEMENT OF ACCOUNT")
+        head(s, st.seller, logoOf(st.seller.logo), "STATEMENT OF ACCOUNT")
         val facts = arrayListOf("Statement date" to day(st.at))
         if (st.limitKobo > 0) facts.add("Credit limit" to Pricing.naira(st.limitKobo))
         facts.add("Amount owed" to Pricing.naira(st.owedKobo))
