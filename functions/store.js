@@ -236,7 +236,7 @@ function createStore(deps) {
   let productsCache = null, productsAt = 0;
   // (every change to the goods - a product saved, stock taken or put back - also sends the
   // catalogue out again: see "the catalogue on the phone", below)
-  const forgetProducts = () => { productsCache = null; catalogueDue(); };
+  const forgetProducts = () => { productsCache = null; catalogueDue(); forYouSeen.clear(); soldCache = null; };
   async function allProducts() {
     if (productsCache && nowMs() - productsAt < 30000) return productsCache;
     const snap = await db.collection('store_products').limit(3000).get();
@@ -1131,6 +1131,57 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
     if (catalogueTimer.unref) catalogueTimer.unref();
   }
 
+  // ---------------------------------------------------------------- goods for this buyer
+  // WHAT A BUYER IS LIKELY TO WANT, worked out here from their OWN orders and from nothing else
+  // about them - no record is kept of what anyone looks at, searches for or taps:
+  //   again   goods they have bought before (most often first, then most lately) - "Buy again"
+  //   picked  other goods of the kinds they buy, the best-selling first; for someone who has
+  //           bought nothing yet, simply what sells best in the shop
+  // Only what can be bought right now (on sale, in stock from its least number up). Each product is
+  // what the list route answers (productView). It is one person's, so it is answered to them alone,
+  // through this server - it is NOT part of the catalogue the phones read, which is the same for all.
+  let soldCache = null, soldAt = 0;
+  // units of each product sold in the last 60 days, from the stock's own history (remembered for ten minutes)
+  async function soldLately() {
+    if (soldCache && nowMs() - soldAt < 600000) return soldCache;
+    const snap = await db.collection('store_stock_moves').where('kind', '==', 'SOLD').limit(3000).get();
+    const since = nowMs() - 60 * DAY_MS, out = {};
+    snap.docs.forEach((d) => { const m = d.data(); if ((m.at || 0) >= since && m.productId) out[m.productId] = (out[m.productId] || 0) + Math.abs(Number(m.qty) || 0); });
+    soldCache = out; soldAt = nowMs();
+    return out;
+  }
+  const forYouSeen = new Map();   // a buyer's answer, for five minutes (and forgotten whenever the goods change)
+  async function forYou(uid) {
+    const had = forYouSeen.get(uid);
+    if (had && nowMs() - had.at < 300000) return had.answer;
+    const [orders, all, sold] = await Promise.all([listInOrder('store_orders', 'buyerId', uid, 'createdAt', 'desc', 50, 200), allProducts(), soldLately()]);
+    const byId = new Map(all.map((p) => [p.id, p]));
+    const bought = {}, kinds = {};
+    orders.forEach((d) => {
+      const o = d.data();
+      if (!SOLD_STATES.includes(o.status)) return;   // an order that was cancelled, or never paid for, says nothing of what they want
+      (Array.isArray(o.items) ? o.items : []).forEach((it) => {
+        const p = byId.get(it.productId);
+        if (!p) return;
+        const b = bought[p.id] = bought[p.id] || { times: 0, last: 0 };
+        b.times += 1; b.last = Math.max(b.last, o.createdAt || 0);
+        const kind = fold(p.category);
+        if (kind) kinds[kind] = (kinds[kind] || 0) + 1;
+      });
+    });
+    const buyable = (p) => p && p.active !== false && (Number(p.stock) || 0) >= minQtyOf(p) && wholeKobo(p.priceKobo) > 0;
+    const again = Object.keys(bought).map((id) => byId.get(id)).filter(buyable)
+      .sort((a, b) => bought[b.id].times - bought[a.id].times || bought[b.id].last - bought[a.id].last).slice(0, 12);
+    const score = (p) => (kinds[fold(p.category)] || 0) * 100000 + (sold[p.id] || 0);
+    const picked = all.filter((p) => buyable(p) && !bought[p.id] && score(p) > 0)
+      .sort((a, b) => score(b) - score(a) || (b.createdAt || 0) - (a.createdAt || 0)).slice(0, 12);
+    // because: 'YOURS' - chosen from what this buyer buys; 'POPULAR' - they have bought nothing yet, so it is what sells best
+    const answer = { again: again.map(productView), picked: picked.map(productView), because: Object.keys(bought).length ? 'YOURS' : 'POPULAR' };
+    forYouSeen.set(uid, { answer, at: nowMs() });
+    if (forYouSeen.size > 1000) forYouSeen.clear();
+    return answer;
+  }
+
   // ---------------------------------------------------------------- goods returned
   // A buyer asks, in the app, to return goods of an order that was delivered; the company answers;
   // when the goods are back and have been looked at, the money for them goes back the way it came
@@ -1384,6 +1435,11 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
           .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)).slice(0, 12);
         res.json({ show: list.length > 0, storeName: settings.storeName, products: list.map(productView) });
       } catch (e) { oops(res, 'shelf', e); }
+    });
+
+    // Goods for this buyer: what they buy again, and what else they are likely to want (see "goods for this buyer").
+    app.get('/api/store/for-you', readLimit, auth, async (req, res) => {
+      try { res.json(await forYou(req.uid)); } catch (e) { oops(res, 'for you', e); }
     });
 
     // What this basket costs, delivered that way. Changes nothing.

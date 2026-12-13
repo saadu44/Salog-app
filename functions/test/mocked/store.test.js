@@ -494,7 +494,7 @@ describe('The company\'s own shop', () => {
   it('STORE-13: every route for buyers needs a signed-in person, every admin route an admin; every change by an admin is logged', async () => {
     const { guards } = build();
     const names = Object.keys(guards);
-    assert.strictEqual(names.length, 68, names.join(' | '));
+    assert.strictEqual(names.length, 69, names.join(' | '));
     // ONE route is open to anyone: the page Paystack sends a buyer to after paying, opened by a browser
     // that has no sign-in. It is limited, and STORE-26 shows it reads and changes nothing.
     assert.deepStrictEqual(guards['GET /store/paid'], ['readLimit']);
@@ -1601,5 +1601,41 @@ describe('The company\'s own shop', () => {
     big.store._.forgetProducts();
     assert.strictEqual(await big.store._.publishCatalogue(), 10);
     assert.deepStrictEqual([big.db._store.get('store_public/goods').parts, big.db._store.has('store_public/goods_1')], [1, false]);
+  });
+  it('STORE-36: goods for this buyer - from their own orders alone: what they buy again, then more of the kinds they buy; for a new buyer, what sells best', async () => {
+    const b = build({
+      'store_products/p1': product({ title: 'Phone A', category: 'Phones', stock: 50, costKobo: 4000000, createdAt: 1 }), 'store_products/p2': product({ title: 'Kettle', category: 'Home', stock: 50, createdAt: 2 }),
+      'store_products/p3': product({ title: 'Phone B', category: 'Phones', stock: 50, createdAt: 3 }), 'store_products/p4': product({ title: 'Rice', category: 'Food', stock: 50, createdAt: 4 }),
+      'store_products/p5': product({ title: 'Phone C (none left)', category: 'Phones', stock: 0, createdAt: 5 }), 'store_products/p6': product({ title: 'Phone D (withdrawn)', category: 'Phones', stock: 9, active: false, createdAt: 6 }),
+      'store_products/p7': product({ title: 'Sugar', category: 'Food', stock: 50, createdAt: 7 }),
+    });
+    const buy = async (uid, items, pay = true) => { const id = await checkout(b, items, undefined, uid); if (pay) await b.store.onPaid(paid(id, b.order(id).totalKobo)); return id; };
+    const ask = async (uid) => { b.store._.forgetProducts(); return (await b.call('GET /api/store/for-you', uid)).body; };
+    const ids = (list) => list.map((p) => p.id);
+    assert.deepStrictEqual(b.guards['GET /api/store/for-you'], ['readLimit', 'auth']);
+    // nobody has bought anything: nothing to say
+    assert.deepStrictEqual(await ask('amina'), { again: [], picked: [], because: 'POPULAR' });
+    // amina buys phones (A twice) and a kettle; musa buys rice, a lot of it, and some sugar
+    await buy('amina', [{ productId: 'p1', qty: 1 }]); b.tick(1000);
+    await buy('amina', [{ productId: 'p1', qty: 2 }, { productId: 'p2', qty: 1 }]); b.tick(1000);
+    await buy('musa', [{ productId: 'p4', qty: 9 }, { productId: 'p7', qty: 2 }]);
+    const hers = await ask('amina');
+    assert.deepStrictEqual([ids(hers.again), hers.because], [['p1', 'p2'], 'YOURS'], 'what she has bought - the one bought most often first');
+    assert.deepStrictEqual(ids(hers.picked), ['p3', 'p4', 'p7'], 'then the other phone (her kind of goods) before the shop\'s best sellers; nothing she already buys; nothing that cannot be bought');
+    assert.ok(!/costKobo|4000000/.test(JSON.stringify(hers)), 'each is what the list shows of a product - not its cost price');
+    // an order she did not pay for, and one that was cancelled, say nothing about what she wants
+    await buy('amina', [{ productId: 'p7', qty: 1 }], false);
+    const undone = await buy('amina', [{ productId: 'p4', qty: 1 }]);
+    await b.call('POST /api/store/orders/:id/cancel', 'amina', {}, { params: { id: undone } });
+    assert.deepStrictEqual(ids((await ask('amina')).again), ['p1', 'p2']);
+    // what one buyer buys is not shown to another as theirs: musa's answer is from musa's orders
+    const his = await ask('musa');
+    assert.deepStrictEqual([ids(his.again), ids(his.picked)], [['p4', 'p7'], ['p1', 'p2']], 'his own; then what sells in the shop (he buys no phones, so Phone B - which nobody has bought - is not pressed on him)');
+    // someone new: what sells best, most first
+    const fresh = await ask('zainab');
+    assert.deepStrictEqual([fresh.again, ids(fresh.picked), fresh.because], [[], ['p4', 'p1', 'p7', 'p2'], 'POPULAR']);
+    // a product she buys runs out: it is not offered until it is back
+    b.db._store.get('store_products/p1').stock = 0;
+    assert.deepStrictEqual(ids((await ask('amina')).again), ['p2']);
   });
 });

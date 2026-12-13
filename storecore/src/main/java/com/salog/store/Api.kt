@@ -51,7 +51,7 @@ object Api {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, JSONObject>?): Boolean = size > 80
     }
     private const val GOODS = "/api/store/products?category=&q=&page=0"
-    private val ON_PHONE = setOf("/api/store/config", "/api/store/orders", "/api/store/me", GOODS)
+    private val ON_PHONE = setOf("/api/store/config", "/api/store/orders", "/api/store/me", "/api/store/for-you", GOODS)
 
     /** Called once when the shop opens: where answers are kept between one opening of the app and the next. */
     fun init(context: android.content.Context) {
@@ -91,6 +91,8 @@ object Api {
     fun ordersSeen(): List<Order>? = lastAs("/api/store/orders") { o -> o.optJSONArray("orders").objects().map { order(it) } }
     fun orderSeen(id: String): Order? = lastAs("/api/store/orders/${enc(id)}") { order(it.part("order")) }
     fun meSeen(): Me? = lastAs("/api/store/me") { me(it) }
+    /** The goods chosen for this buyer, as last answered; null if never asked. */
+    fun forYouSeen(): ForYou? = lastAs("/api/store/for-you") { forYou(it) }
     /** On signing out: nothing of this account's is left in memory (what is on the phone is kept under its own account). */
     fun forgetSeen() { synchronized(seen) { seen.clear() }; Catalogue.stop() }
 
@@ -315,6 +317,11 @@ object Api {
         return Started(o.optString("orderId"), o.optString("reference"), o.optString("authorizationUrl"), false)
     }
 
+    /** Goods for this buyer (their own, so asked of the server - not part of the catalogue everyone reads). */
+    suspend fun forYou(): ForYou = forYou(call("GET", "/api/store/for-you"))
+    private fun forYou(o: JSONObject) = ForYou(
+        again = o.optJSONArray("again").objects().map { product(it) }, picked = o.optJSONArray("picked").objects().map { product(it) }, popular = o.optString("because") != "YOURS",
+    )
     suspend fun me(): Me = me(call("GET", "/api/store/me"))
     suspend fun saveProfile(p: Profile) { call("PUT", "/api/store/me", JSONObject().put("shopName", p.shopName).put("market", p.market).put("state", p.state).put("phone", p.phone)) }
     suspend fun askForCredit(message: String) { call("POST", "/api/store/credit/request", JSONObject().put("message", message)) }
