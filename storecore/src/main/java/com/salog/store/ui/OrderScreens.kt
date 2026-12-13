@@ -172,6 +172,13 @@ fun OrderScreen(state: AppState, id: String) {
                 OutlinedButton(enabled = !busy, modifier = Modifier.fillMaxWidth().padding(top = 8.dp), onClick = { confirmCancel = true }) { Text(T.t("Cancel this order", "Soke wannan oda")) }
             }
 
+            // paid for, and nobody has begun on it: the buyer may still change their mind, and is given the money back
+            if (!o.onCredit && o.status == "PAID") {
+                Spacer(Modifier.height(10.dp))
+                OutlinedButton(enabled = !busy, modifier = Modifier.fillMaxWidth(), onClick = { confirmCancel = true }) { Text(T.t("Cancel this order", "Soke wannan oda")) }
+                Text(T.t("You can cancel until we start preparing it. Your money is returned the way you paid.", "Za ka iya sokewa har sai mun fara shiryawa. Za a mayar maka da kuɗinka ta hanyar da ka biya."),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
+            }
             // the goods have been sent, or are waiting to be collected: the buyer can say they have them
             if (o.status == "SHIPPED" || o.status == "READY_FOR_PICKUP") {
                 Spacer(Modifier.height(10.dp))
@@ -241,7 +248,8 @@ fun OrderScreen(state: AppState, id: String) {
     }
 
     if (confirmCancel) AlertDialog(onDismissRequest = { confirmCancel = false }, title = { Text(T.t("Cancel this order?", "A soke wannan oda?")) },
-        text = { Text(T.t("The goods go back to the shop for others to buy.", "Kayan za su koma shago don wasu su saya.")) },
+        text = { Text(if (order?.status == "PAID" && order?.onCredit == false) T.t("The goods go back to the shop, and your money is returned the way you paid. That can take a few days to reach you.", "Kayan za su koma shago, kuma za a mayar maka da kuɗinka ta hanyar da ka biya. Yana iya ɗaukar ƴan kwanaki kafin ya iso.")
+            else T.t("The goods go back to the shop for others to buy.", "Kayan za su koma shago don wasu su saya.")) },
         confirmButton = { TextButton(onClick = { confirmCancel = false; act { Api.cancel(id); order = Api.order(id) } }) { Text(T.t("Cancel order", "Soke oda")) } },
         dismissButton = { TextButton(onClick = { confirmCancel = false }) { Text(T.t("Keep it", "A bar ta")) } })
 

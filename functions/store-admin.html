@@ -4,7 +4,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="robots" content="noindex,nofollow">
 <meta name="color-scheme" content="light dark">
-<meta name="theme-color" content="#0F5132">
+<meta name="theme-color" content="#6D28D9">
 <title>Salog Store Admin</title>
 <style>
 /* The back office of a wholesale shop. Its colours are the shop app's: the green of a market awning
@@ -12,15 +12,18 @@
    rest stays quiet. One layout from a small phone to a wide screen: a bar of four places at the
    bottom of a phone becomes a column at the side of a computer. */
 :root{
-  --paper:#FAF8F2;--card:#FFFFFF;--sunk:#F0ECE0;--line:#E2DDCF;--ink:#1C1B16;--mut:#6B6757;
-  --green:#0F5132;--green-ink:#FFFFFF;--green-soft:#DCEBE2;--carton:#F4C95D;--carton-soft:#FFF1C9;--carton-ink:#4A3600;
-  --bad:#B3261E;--bad-soft:#FBE4E2;--ok:#1B6B3A;--ok-soft:#DDF0E3;
+  /* Salog's colours, as in the app (13 December 2026): white, near-black, grey, hairlines, and the
+     brand's purple for what is pressed or selected. The names "green" and "carton" are kept from the
+     page's first colours - they are used all over this file - and now hold the purple and the amber. */
+  --paper:#F9FAFB;--card:#FFFFFF;--sunk:#F3F4F6;--line:#E5E7EB;--ink:#14171A;--mut:#657786;
+  --green:#6D28D9;--green-ink:#FFFFFF;--green-soft:#EDE9FE;--carton:#F59E0B;--carton-soft:#FEF3C7;--carton-ink:#78350F;
+  --bad:#DC2626;--bad-soft:#FEE2E2;--ok:#15803D;--ok-soft:#DCFCE7;
   --r:14px;--nav:64px;--side:236px;--shadow:0 1px 2px rgba(28,27,22,.06),0 4px 14px rgba(28,27,22,.05);
 }
 @media (prefers-color-scheme:dark){:root{
-  --paper:#12130F;--card:#1B1C17;--sunk:#24251F;--line:#33342C;--ink:#ECE9DD;--mut:#A29E8D;
-  --green:#8FD3AE;--green-ink:#06301C;--green-soft:#17382A;--carton:#F4C95D;--carton-soft:#3D3110;--carton-ink:#FFE9A8;
-  --bad:#FF8A80;--bad-soft:#3A1917;--ok:#8FD3AE;--ok-soft:#17382A;--shadow:none}}
+  --paper:#0A0A0A;--card:#141414;--sunk:#1F1F1F;--line:#2A2A2A;--ink:#F8FAFC;--mut:#CBD5E1;
+  --green:#A78BFA;--green-ink:#1E1033;--green-soft:#2E1F5E;--carton:#FBBF24;--carton-soft:#3D2E0A;--carton-ink:#FDE68A;
+  --bad:#F87171;--bad-soft:#451A1A;--ok:#4ADE80;--ok-soft:#14532D;--shadow:none}}
 *{box-sizing:border-box;margin:0}
 html{-webkit-text-size-adjust:100%}
 body{background:var(--paper);color:var(--ink);font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans",sans-serif;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
@@ -94,6 +97,8 @@ label.f{display:block;font-size:13.5px;font-weight:650;color:var(--mut);margin:1
 /* what needs doing: a row of numbers that are also the way into each list */
 .stats{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(138px,1fr);gap:10px;overflow-x:auto;padding-bottom:4px;margin-bottom:14px;scrollbar-width:none}
 .stats::-webkit-scrollbar{display:none}
+/* amounts of money are long: smaller figures that stay on one line, in wider boxes */
+.stats.money{grid-auto-columns:minmax(178px,1fr)}.stats.money .stat b{font-size:19px;white-space:nowrap}
 .stat{display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-start;gap:0;text-align:left;min-height:0;padding:12px 14px;border-radius:var(--r);background:var(--card);border:1px solid var(--line);box-shadow:var(--shadow)}
 .stat b{display:block;font-size:26px;font-weight:800;letter-spacing:-.02em;line-height:1.1}
 .stat span{display:block;font-size:13px;font-weight:600;color:var(--mut);margin-top:2px}
@@ -234,6 +239,7 @@ const ICONS={
   goods:['M4 4h7l9 9-7 7-9-9z','M8.5 8.5h.01'],
   people:['M9 11a3.5 3.5 0 100-7 3.5 3.5 0 000 7z','M2.5 20c.6-3.6 3.2-5.5 6.5-5.5s5.9 1.9 6.5 5.5','M16 4.6a3.5 3.5 0 010 6.8','M18.5 14.7c1.7.7 2.8 2.4 3 5.3'],
   settings:['M4 7h10','M18 7h2','M4 17h2','M10 17h10','M16 9a2 2 0 100-4 2 2 0 000 4z','M8 19a2 2 0 100-4 2 2 0 000 4z'],
+  chart:['M4 20V11','M10 20V4','M16 20v-6','M2 20h20'],
   plus:['M12 5v14','M5 12h14'],x:['M6 6l12 12','M18 6L6 18'],search:['M11 18a7 7 0 100-14 7 7 0 000 14z','M20 20l-4-4'],
   phone:['M6 3h4l1.5 5-2 1.5a12 12 0 005 5l1.5-2 5 1.5v4a2 2 0 01-2 2A17 17 0 014 5a2 2 0 012-2z'],
   truck:['M2 6h11v10H2z','M13 9h4l4 4v3h-8z','M7 19a2 2 0 100-4 2 2 0 000 4z','M17 19a2 2 0 100-4 2 2 0 000 4z'],
@@ -307,7 +313,7 @@ drawLogin();
 
 // ---------------- the four places, and the numbers beside them
 let tab='orders', sum=null;
-const PLACES=()=>[['orders',t('Orders','Oda'),'orders'],['products',t('Goods','Kaya'),'goods'],['traders',t('Traders','\'Yan kasuwa'),'people'],['settings',t('Settings','Saituna'),'settings']];
+const PLACES=()=>[['orders',t('Orders','Oda'),'orders'],['products',t('Goods','Kaya'),'goods'],['traders',t('Traders','\'Yan kasuwa'),'people'],['report',t('Report','Rahoto'),'chart'],['settings',t('Settings','Saituna'),'settings']];
 const waiting=k=>!sum?0:k==='orders'?(sum.orders.PAID||0):k==='traders'?(sum.creditRequests||0):0;
 function drawChrome(){
   const mark=()=>el('div',{class:'mark'},el('i',null,icon('box',22)),el('div',null,el('b',null,'Salog Store'),el('small',null,t('Shop admin','Shafin gudanarwa'))));
@@ -318,7 +324,7 @@ function drawChrome(){
   put($('bottom'),nav());
 }
 async function loadSum(){ try{ sum=await get('/api/admin/store/summary'); drawChrome(); }catch(e){} return sum; }
-function show(k){ tab=k; drawChrome(); scrollTo(0,0); ({orders:drawOrders,products:drawProducts,traders:drawTraders,settings:drawSettings})[k](); }
+function show(k){ tab=k; drawChrome(); scrollTo(0,0); ({orders:drawOrders,products:drawProducts,traders:drawTraders,report:drawReport,settings:drawSettings})[k](); }
 setInterval(()=>{ if(auth.currentUser&&!document.hidden&&!document.querySelector('.scrim'))loadSum(); },60000);
 
 const UNITS={piece:['piece','pieces','guda'],carton:['carton','cartons','katan'],dozen:['dozen','dozens','dozin'],pack:['pack','packs','fakiti'],bag:['bag','bags','buhu'],bundle:['bundle','bundles','dami'],roll:['roll','rolls','nadi'],crate:['crate','crates','kireti']};
@@ -326,7 +332,7 @@ const unitWord=(u,n)=>{const w=UNITS[u]||UNITS.piece; return HAUSA?w[2]:(n===1?w
 const STATES_NG=['Abia','Adamawa','Akwa Ibom','Anambra','Bauchi','Bayelsa','Benue','Borno','Cross River','Delta','Ebonyi','Edo','Ekiti','Enugu','FCT','Gombe','Imo','Jigawa','Kaduna','Kano','Katsina','Kebbi','Kogi','Kwara','Lagos','Nasarawa','Niger','Ogun','Ondo','Osun','Oyo','Plateau','Rivers','Sokoto','Taraba','Yobe','Zamfara'];
 
 // ---------------- orders
-let orderState='PAID';
+let orderState='PAID', orderQuery='';
 const stateWord=(s,credit)=>({AWAITING_PAYMENT:t('Not paid yet','Ba a biya ba'),PAID:credit?t('Accepted','An karɓa'):t('Paid','An biya'),PROCESSING:t('Being prepared','Ana shiryawa'),SHIPPED:t('On the way','Tana kan hanya'),
   READY_FOR_PICKUP:t('Ready to collect','A shirye'),DELIVERED:t('Delivered','An kai'),CANCELLED:t('Cancelled','An soke'),EXPIRED:t('Not paid in time','Lokaci ya wuce'),REFUND_PENDING:t('Refund on its way','Ana mayar da kuɗi'),REFUNDED:t('Refunded','An mayar')})[s]||s;
 const stateClass={PAID:'wait',PROCESSING:'wait',SHIPPED:'ok',READY_FOR_PICKUP:'ok',DELIVERED:'ok',REFUND_PENDING:'bad'};
@@ -334,9 +340,13 @@ const FILTERS=()=>[['PAID',t('To prepare','Na shiryawa')],['PROCESSING',t('Being
   ['OWED',t('Owed on credit','Bashi')],['REFUND_PENDING',t('Refunds','Mayar da kuɗi')],['AWAITING_PAYMENT',t('Not paid yet','Ba a biya ba')],['DELIVERED',t('Delivered','An kai')],['ALL',t('All','Duka')]];
 const filterCount=k=>!sum?0:k==='OWED'?sum.owed.count:k==='REFUND_PENDING'?(sum.orders.REFUND_PENDING||0)+(sum.returns||0):(k==='DELIVERED'||k==='ALL')?0:(sum.orders[k]||0);
 async function drawOrders(){
-  const pick=k=>{orderState=k;drawOrders();};
+  const pick=k=>{orderState=k;orderQuery='';drawOrders();};
+  // Finding ONE order, whatever state it is in and however old: by its number, or the buyer's phone.
+  const box=el('input',{type:'search',value:orderQuery,maxLength:40,placeholder:t('Find: order number or phone','Nemo: lambar oda ko waya'),'aria-label':t('Find an order','Nemo oda'),style:'max-width:20rem'});
+  box.addEventListener('keydown',e=>{ if(e.key==='Enter'){ orderQuery=box.value.trim(); drawOrders(); } });
+  box.addEventListener('search',()=>{ if(!box.value&&orderQuery){ orderQuery=''; drawOrders(); } });
   const head=()=>{ const s=sum; return [
-    el('div',{class:'pagehead'},el('h1',null,t('Orders','Oda'))),
+    el('div',{class:'pagehead'},el('h1',null,t('Orders','Oda')),box),
     s?el('div',{class:'stats'},
       el('button',{class:'stat'+(s.orders.PAID?' hot':''),onclick:()=>pick('PAID')},el('b',null,s.orders.PAID||0),el('span',null,t('to prepare','na shiryawa'))),
       el('button',{class:'stat',onclick:()=>pick('PROCESSING')},el('b',null,s.orders.PROCESSING||0),el('span',null,t('being prepared','ana shiryawa'))),
@@ -346,6 +356,14 @@ async function drawOrders(){
     el('div',{class:'chips',role:'tablist'},FILTERS().map(([k,n])=>el('button',{class:'chip'+(k===orderState?' on':''),role:'tab','aria-selected':k===orderState?'true':'false',onclick:()=>pick(k)},n,filterCount(k)?el('span',{class:'count'},filterCount(k)):null)))]; };
   put($('view'),head(),skeleton(3));
   try{
+    if(orderQuery){
+      const asked=orderQuery, found=(await get('/api/admin/store/orders?q='+encodeURIComponent(asked))).orders;
+      if(tab!=='orders'||orderQuery!==asked)return;
+      const clear=el('button',{class:'chip on',onclick:()=>{orderQuery='';drawOrders();}},t('Results for "'+asked+'"','Sakamakon "'+asked+'"'),' ',icon('x',14));
+      put($('view'),el('div',{class:'pagehead'},el('h1',null,t('Orders','Oda')),box),el('div',{class:'chips'},clear),
+        found.length?el('div',{class:'grid orders'},found.map(orderCard)):blank(t('No order found','Ba a sami oda ba'),t('Check the number. An order number begins with STO-; a phone number is the one the buyer gave at checkout.','Duba lambar. Lambar oda tana farawa da STO-; lambar waya ita ce wadda mai saye ya bayar lokacin oda.')));
+      return;
+    }
     const [{orders},back]=await Promise.all([get('/api/admin/store/orders?status='+orderState),orderState==='REFUND_PENDING'?get('/api/admin/store/returns').then(r=>r.returns):[],loadSum()]);
     if(tab!=='orders')return;
     const words={PAID:[t('Nothing to prepare','Babu na shiryawa'),t('New orders that are paid for, or taken on credit, appear here.','Sababbin odar da aka biya, ko aka ɗauka bashi, za su bayyana a nan.')],
@@ -529,6 +547,46 @@ function editProduct(p){
           toast(t('Saved','An adana')); close(); drawProducts();
         }catch(e){ err.textContent=e.message; save.disabled=false; } }},t('Save','Adana'));
       return [el('button',{onclick:close},t('Back','Koma')),save]; });
+}
+
+// ---------------- the report: what was sold between two days, and a file of it for a spreadsheet
+const isoDay=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+const dayStart=s=>{ const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(s); return m?new Date(+m[1],+m[2]-1,+m[3]).getTime():NaN; };   // midnight where the company is
+let reportFrom='', reportTo='';
+// One cell of the file. Quoted; and a cell that begins with = + - or @ is kept from being run as a
+// formula when the file is opened (names and shop names are typed by buyers).
+const cell=v=>{ let s=String(v==null?'':v); if(/^[=+\-@\t\r]/.test(s)) s="'"+s; return '"'+s.replace(/"/g,'""')+'"'; };
+async function drawReport(){
+  const now=new Date();
+  if(!reportFrom){ reportFrom=isoDay(new Date(now.getFullYear(),now.getMonth(),1)); reportTo=isoDay(now); }
+  const f={from:el('input',{type:'date',value:reportFrom,'aria-label':t('First day','Ranar farko')}),to:el('input',{type:'date',value:reportTo,'aria-label':t('Last day','Ranar ƙarshe')})};
+  const out=el('div',null);
+  const go=el('button',{class:'pri',onclick:()=>{ reportFrom=f.from.value; reportTo=f.to.value; load(); }},t('Show','Nuna'));
+  put($('view'),el('div',{class:'pagehead'},el('h1',null,t('Report','Rahoto'))),
+    el('section',{class:'card'},el('div',{class:'two'},el('div',null,el('label',{class:'f'},t('From','Daga')),f.from),el('div',null,el('label',{class:'f'},t('To (that day included)','Zuwa (har da ranar)')),f.to)),el('div',{style:'margin-top:12px'},go)),out);
+  async function load(){
+    const a=dayStart(reportFrom), z=dayStart(reportTo)+86400000;
+    if(!(a>0)||!(z>a)){ put(out,blank(t('Choose the days','Zaɓi ranakun'),t('The first day must not be after the last.','Ranar farko kada ta wuce ta ƙarshe.'))); return; }
+    put(out,skeleton(2));
+    try{
+      const r=await get('/api/admin/store/report?from='+a+'&to='+z);
+      if(tab!=='report')return;
+      if(r.more){ put(out,blank(t('Too many orders for one report','Oda sun yi yawa ga rahoto ɗaya'),t('Choose a shorter period.','Zaɓi gajeren lokaci.'))); return; }
+      const T=r.totals, stat=(v,w)=>el('div',{class:'stat'},el('b',null,v),el('span',null,w));
+      const save=el('button',{onclick:()=>{
+        const head=['Order','Date','State','Paid by','Buyer','Shop','Phone','Delivery state','Delivery','Goods','Goods (NGN)','Delivery (NGN)','Total (NGN)','Credit paid (NGN)','Credit owed (NGN)'];
+        const lines=r.rows.map(o=>[o.id,new Date(o.createdAt).toLocaleString('en-GB'),o.status,o.pay,o.buyerName,o.shopName,o.buyerPhone,o.state,o.method,o.items,o.subtotalKobo/100,o.deliveryKobo/100,o.totalKobo/100,o.creditPaidKobo/100,o.creditOwedKobo/100].map(cell).join(','));
+        const a2=el('a',{href:'data:text/csv;charset=utf-8,'+encodeURIComponent(String.fromCharCode(0xFEFF)+[head.map(cell).join(',')].concat(lines).join('\r\n')),download:'salog-store-'+reportFrom+'-to-'+reportTo+'.csv'});
+        document.body.append(a2); a2.click(); a2.remove();
+      }},t('Download for Excel','Sauke don Excel'));
+      put(out,
+        el('div',{class:'stats money',style:'margin-top:14px'},stat(naira(T.soldKobo),t('sold, in '+T.orders+' orders','an sayar, a oda '+T.orders)),stat(naira(T.paidNowKobo),t('paid at once','an biya nan take')),stat(naira(T.onCreditKobo),t('taken on credit','an ɗauka bashi')),
+          stat(naira(T.creditOwedKobo),t('of that credit still owed','na wannan bashin da ake bi')),stat(naira(T.deliveryKobo),t('of it, delivery fees','daga ciki, kuɗin kai kaya')),stat(naira(T.refundedKobo),t('returned to buyers','an mayar wa masu saye'))),
+        el('div',{class:'hint',style:'margin-bottom:12px'},t('Counted by the day an order was made. "Sold" is what was paid for, or accepted on credit, and not cancelled. Not paid in time, or never paid: '+T.unpaid+'. Cancelled unpaid: '+T.cancelled+'.','An ƙirga bisa ranar da aka yi oda. "An sayar" shi ne abin da aka biya, ko aka karɓa a bashi, kuma ba a soke ba. Waɗanda ba a biya ba: '+T.unpaid+'. Waɗanda aka soke ba a biya ba: '+T.cancelled+'.')),
+        r.rows.length?save:blank(t('No orders in these days','Babu oda a waɗannan ranakun'),''));
+    }catch(e){ if(tab==='report')put(out,blank(t('The report could not be made','Ba a iya yin rahoton ba'),e.message||'')); }
+  }
+  load();
 }
 
 // ---------------- traders and credit

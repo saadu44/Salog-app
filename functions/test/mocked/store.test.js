@@ -329,7 +329,7 @@ describe('The company\'s own shop', () => {
     assert.strictEqual(many.calls.refunds.length, 13);
   });
 
-  it('STORE-8: an order is the buyer\'s alone; the buyer can cancel only before paying', async () => {
+  it('STORE-8: an order is the buyer\'s alone; the buyer can cancel before paying, and no longer once the company has begun on it', async () => {
     const b = build({ 'store_products/p1': product({ stock: 9 }) });
     const mine = await checkout(b, [{ productId: 'p1', qty: 1 }], PICKUP, 'amina');
     b.tick(1000);
@@ -344,10 +344,12 @@ describe('The company\'s own shop', () => {
     assert.ok(!('buyerEmail' in view) && !('refund' in view) && !('buyerId' in view));
     assert.strictEqual((await b.call('POST /api/store/orders/:id/cancel', 'amina', {}, { params: { id: mine } })).status, 200);
     assert.strictEqual(b.order(mine).status, 'CANCELLED');
-    // paid: not the buyer's to cancel any more
+    // paid, and being prepared: not the buyer's to cancel any more. (Until 13 December 2026 paying alone
+    // closed the door; a paid order nobody has begun on can now be cancelled by its buyer - STORE-27.)
     await b.store.onPaid(paid(hers, 5000000));
+    await b.call('POST /api/admin/store/orders/:id/status', 'boss', { status: 'PROCESSING' }, { params: { id: hers } });
     assert.strictEqual((await b.call('POST /api/store/orders/:id/cancel', 'bola', {}, { params: { id: hers } })).status, 400);
-    assert.strictEqual(b.order(hers).status, 'PAID');
+    assert.strictEqual(b.order(hers).status, 'PROCESSING');
   });
 
   it('STORE-9: the company moves an order one allowed step at a time, and to the end that fits how it is received', async () => {
@@ -487,7 +489,7 @@ describe('The company\'s own shop', () => {
   it('STORE-13: every route for buyers needs a signed-in person, every admin route an admin; every change by an admin is logged', async () => {
     const { guards } = build();
     const names = Object.keys(guards);
-    assert.strictEqual(names.length, 36, names.join(' | '));
+    assert.strictEqual(names.length, 37, names.join(' | '));
     // ONE route is open to anyone: the page Paystack sends a buyer to after paying, opened by a browser
     // that has no sign-in. It is limited, and STORE-26 shows it reads and changes nothing.
     assert.deepStrictEqual(guards['GET /store/paid'], ['readLimit']);
@@ -1021,6 +1023,66 @@ describe('The company\'s own shop', () => {
     // an order waiting for payment, or cancelled, cannot be "received"
     const unpaid = await checkout(b, [{ productId: 'p1', qty: 1 }]);
     assert.deepStrictEqual([(await got('amina', unpaid)).status, b.order(unpaid).status], [400, 'AWAITING_PAYMENT']);
+  });
+
+  it('STORE-27: the buyer changes their mind after paying - before anyone has begun: goods back on the shelf, money back the way it came', async () => {
+    const b = build({ 'store_products/p1': product({ stock: 5 }) });
+    const stock = () => b.db._store.get('store_products/p1').stock;
+    const cancel = (uid, id) => b.call('POST /api/store/orders/:id/cancel', uid, {}, { params: { id } });
+    const id = await checkout(b, [{ productId: 'p1', qty: 2 }]);
+    await b.store.onPaid(paid(id, 10000000));
+    assert.deepStrictEqual([b.order(id).status, stock()], ['PAID', 3]);
+    assert.deepStrictEqual([(await cancel('musa', id)).status, b.order(id).status], [404, 'PAID'], 'not someone else\'s order');
+    const done = await cancel('amina', id);
+    assert.deepStrictEqual([done.status, done.body.refunding, b.order(id).status, b.order(id).refund.reason, b.order(id).stockTaken, stock()], [200, true, 'REFUND_PENDING', 'cancelled_by_buyer', false, 5]);
+    assert.deepStrictEqual(b.calls.refunds.map((r) => [r.transaction, r.amount]), [[id, 10000000]], 'the whole payment, asked for at once');
+    // twice: nothing more is put back, nothing more is asked for
+    assert.strictEqual((await cancel('amina', id)).status, 400);
+    assert.deepStrictEqual([stock(), b.calls.refunds.length], [5, 1]);
+    // once the company has begun on it, the buyer has to ask
+    const begun = await checkout(b, [{ productId: 'p1', qty: 1 }]);
+    await b.store.onPaid(paid(begun, 5000000));
+    await b.call('POST /api/admin/store/orders/:id/status', 'boss', { status: 'PROCESSING' }, { params: { id: begun } });
+    const no = await cancel('amina', begun);
+    assert.deepStrictEqual([no.status, no.body.message, b.order(begun).status, stock(), b.calls.refunds.length], [400, 'This order can no longer be cancelled here. Contact us for help.', 'PROCESSING', 4, 1]);
+    // Paystack unreachable when the buyer cancels: the order is still cancelled, and the sweep asks for the money
+    const down = build({ 'store_products/p1': product({ stock: 5 }) }, { refund: () => { throw new Error('paystack is down'); } });
+    const later = await checkout(down, [{ productId: 'p1', qty: 1 }]);
+    await down.store.onPaid(paid(later, 5000000));
+    assert.deepStrictEqual([(await down.call('POST /api/store/orders/:id/cancel', 'amina', {}, { params: { id: later } })).status, down.order(later).status, down.db._store.get('store_products/p1').stock], [200, 'REFUND_PENDING', 5]);
+  });
+
+  it('STORE-28: the company finds an order and reads what was sold - search by name or phone, and the report for a period', async () => {
+    const b = build({ 'store_products/p1': product({ stock: 50 }), 'store_buyers/amina': trader() }, { settings: CREDIT_ON });
+    const first = await checkout(b, [{ productId: 'p1', qty: 1 }]);            // paid
+    await b.store.onPaid(paid(first, 5000000));
+    b.tick(86400000);
+    const second = await checkout(b, [{ productId: 'p1', qty: 2 }]);           // made, never paid
+    const third = (await onCredit(b, [{ productId: 'p1', qty: 3 }])).body.orderId;   // on credit, 40,000 of 150,000 paid
+    const ref = (await b.call('POST /api/store/orders/:id/repay', 'amina', { amountKobo: 4000000 }, { params: { id: third } })).body.reference;
+    await b.store.onPaid(paid(ref, 4000000));
+    const fourth = await checkout(b, [{ productId: 'p1', qty: 1 }]);           // paid, then cancelled by the company
+    await b.store.onPaid(paid(fourth, 5000000));
+    await b.call('POST /api/admin/store/orders/:id/cancel', 'boss', { note: 'Out of stock after all' }, { params: { id: fourth } });
+    // search
+    const find = async (q) => (await b.call('GET /api/admin/store/orders', 'boss', {}, { query: { q } })).body.orders.map((o) => o.id).sort();
+    assert.deepStrictEqual(await find(first), [first]);
+    assert.deepStrictEqual(await find(' ' + first.toLowerCase() + ' '), [first], 'however it is typed');
+    const all = [first, second, third, fourth].sort();
+    assert.strictEqual(b.order(first).buyerPhone, '08031234567');
+    for (const typed of ['08031234567', '2348031234567', '+234 803 123 4567', '0803-123-4567']) assert.deepStrictEqual(await find(typed), all, typed);
+    for (const nothing of ['STO-NOPE-0000000000', '08039999999', 'amina', '12', "'; drop"]) assert.deepStrictEqual(await find(nothing), [], nothing);
+    assert.deepStrictEqual((await b.call('GET /api/admin/store/orders', 'boss', {}, { query: { q: '', status: 'PAID' } })).body.orders.map((o) => o.id).sort(), [first, third].sort(), 'no search: the list of a state, as before (paid, and accepted on credit)');
+    // the report: what was SOLD is what was paid for or accepted on credit and not cancelled
+    const start = b.order(first).createdAt, end = b.order(fourth).createdAt + 1;
+    const r = (await b.call('GET /api/admin/store/report', 'boss', {}, { query: { from: String(start), to: String(end) } })).body;
+    assert.deepStrictEqual(r.totals, { orders: 2, soldKobo: 5000000 + 15000000, goodsKobo: 20000000, deliveryKobo: 0, paidNowKobo: 5000000, onCreditKobo: 15000000, creditPaidKobo: 4000000, creditOwedKobo: 11000000, cancelled: 0, refundedKobo: 5000000, unpaid: 1 });
+    const row = (oid) => r.rows.find((x) => x.id === oid);
+    assert.deepStrictEqual([r.more, r.rows.map((x) => x.id).sort(), r.rows[0].id, row(first).items, row(third).pay, row(third).creditOwedKobo, row(second).status], [false, all, first, '1 x Phone', 'CREDIT', 11000000, 'AWAITING_PAYMENT']);
+    // only the days asked for
+    const dayOne = (await b.call('GET /api/admin/store/report', 'boss', {}, { query: { from: String(start), to: String(start + 3600000) } })).body;
+    assert.deepStrictEqual([dayOne.rows.map((x) => x.id), dayOne.totals.soldKobo], [[first], 5000000]);
+    for (const bad of [{}, { from: 'x', to: 'y' }, { from: String(end), to: String(start) }, { from: '1', to: String(500 * 86400000) }]) assert.strictEqual((await b.call('GET /api/admin/store/report', 'boss', {}, { query: bad })).status, 400, JSON.stringify(bad));
   });
 
   it('STORE-14: the admin page: its script is sound, it writes text and never HTML, and every address it calls is a route of the shop', () => {

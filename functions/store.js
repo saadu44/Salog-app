@@ -1046,13 +1046,29 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
             tx.update(db.doc(`store_orders/${s.id}`), { status: 'CANCELLED', creditState: 'VOID', stockTaken: false, updatedAt: nowMs(), timeline: step(o, 'CANCELLED', 'Cancelled by you. Nothing is owed for it.') });
             return true;
           }
+          // PAID FOR, AND NOBODY HAS BEGUN ON IT: the buyer may change their mind. The goods go back
+          // on the shelf and the money goes back the way it came - exactly what the company's own
+          // cancel does. Once the company has started preparing it (PROCESSING) the buyer has to ask.
+          if (o.pay !== 'CREDIT' && o.status === 'PAID') {
+            if (o.stockTaken) {
+              const items = Array.isArray(o.items) ? o.items : [];
+              const refs = items.map((it) => db.doc(`store_products/${it.productId}`));
+              const snaps = [];
+              for (const r of refs) snaps.push(await tx.get(r));
+              snaps.forEach((p, i) => { if (p.exists) tx.update(refs[i], { stock: Math.max(0, Number(p.data().stock) || 0) + items[i].qty, updatedAt: nowMs() }); });
+            }
+            tx.update(db.doc(`store_orders/${s.id}`), { status: 'REFUND_PENDING', stockTaken: false, updatedAt: nowMs(),
+              refund: { reason: 'cancelled_by_buyer', state: '', reference: '', attempts: 0, askedAt: 0 }, timeline: step(o, 'REFUND_PENDING', 'Cancelled by you. Your money is being returned.') });
+            return 'refund';
+          }
           if (o.status !== 'AWAITING_PAYMENT') return false;
           tx.update(db.doc(`store_orders/${s.id}`), { status: 'CANCELLED', updatedAt: nowMs(), timeline: step(o, 'CANCELLED', 'Cancelled by you') });
           return true;
         });
         forgetProducts();
         if (!done) return fail(res, 400, 'This order can no longer be cancelled here. Contact us for help.');
-        res.json({ ok: true });
+        if (done === 'refund') await requestRefund(s.id).catch((e) => log.error('store: buyer cancel refund', s.id, e.message));   // not asked now: the sweep asks
+        res.json({ ok: true, refunding: done === 'refund' });
       } catch (e) { oops(res, 'cancel', e); }
     });
     // Starts a payment towards an order taken on credit: { amountKobo } - a part of what is left, or,
@@ -1229,6 +1245,26 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
     // ?status=PAID (or ALL): the 100 newest
     app.get('/api/admin/store/orders', adminLimit, adminAuth, async (req, res) => {
       try {
+        // ?q= : find an order whatever state it is in and however old - by its own name ("STO-..."),
+        // or by the phone number the buyer gave (as they typed it, or in its other common spellings).
+        // The lists below show the newest hundred of a state; this is how an older one is found.
+        const q = clip(req.query.q, 40);
+        if (q) {
+          const found = new Map();
+          const name = q.toUpperCase().replace(/\s+/g, '');
+          if (idOk(name) && /^STO-/.test(name)) { const d = await db.doc(`store_orders/${name}`).get(); if (d.exists) found.set(d.id, d.data()); }
+          const digits = q.replace(/[^\d]/g, '');
+          if (digits.length >= 7 && digits.length <= 15) {
+            const local = digits.startsWith('234') ? '0' + digits.slice(3) : digits;                 // 0803...
+            const abroad = local.startsWith('0') ? '234' + local.slice(1) : digits;                   // 234803...
+            for (const phone of new Set([q, digits, local, abroad, '+' + abroad])) {
+              const hits = await db.collection('store_orders').where('buyerPhone', '==', phone).limit(50).get();
+              hits.docs.forEach((d) => found.set(d.id, d.data()));
+            }
+          }
+          const rows = [...found].map(([id, o]) => adminOrderView(id, o)).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)).slice(0, 100);
+          return res.json({ orders: rows, search: q });
+        }
         const want = String(req.query.status || 'PAID');
         // OWED is not a state an order is in but a debt on it: orders taken on credit and not yet paid for
         const docs = want === 'OWED' ? await listInOrder('store_orders', 'creditState', 'OWED', 'createdAt', 'desc', 100, 300)
@@ -1237,6 +1273,35 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
         res.json({ orders: docs.map((d) => adminOrderView(d.id, d.data())) });
       } catch (e) { oops(res, 'admin orders', e); }
     });
+    // WHAT WAS SOLD between two days: ?from=&to= (times in milliseconds; `to` not included).
+    // Totals for the company to read, and one row per order for a spreadsheet. An order counts in
+    // the period it was MADE in. Money is in kobo, as everywhere. At most 5,000 orders are read: a
+    // longer period says so (`more: true`) and gives no totals, since a total of part would mislead.
+    app.get('/api/admin/store/report', adminLimit, adminAuth, async (req, res) => {
+      try {
+        const from = wholeKobo(req.query.from), to = wholeKobo(req.query.to);
+        if (!(from > 0) || !(to > from) || to - from > 400 * 86400000) return fail(res, 400, 'Choose a first and a last day, at most a year apart');
+        const LIMIT = 5000;
+        const snap = await db.collection('store_orders').where('createdAt', '>=', from).where('createdAt', '<', to).orderBy('createdAt', 'asc').limit(LIMIT + 1).get();
+        if (snap.docs.length > LIMIT) return res.json({ more: true, rows: [], totals: null });
+        const SOLD = ['PAID', 'PROCESSING', 'SHIPPED', 'READY_FOR_PICKUP', 'DELIVERED'];
+        const totals = { orders: 0, soldKobo: 0, goodsKobo: 0, deliveryKobo: 0, paidNowKobo: 0, onCreditKobo: 0, creditPaidKobo: 0, creditOwedKobo: 0, cancelled: 0, refundedKobo: 0, unpaid: 0 };
+        const rows = snap.docs.map((d) => {
+          const o = d.data(), sold = SOLD.includes(o.status), credit = o.pay === 'CREDIT';
+          if (sold) {
+            totals.orders++; totals.soldKobo += o.totalKobo || 0; totals.goodsKobo += o.subtotalKobo || 0; totals.deliveryKobo += o.deliveryKobo || 0;
+            if (credit) { totals.onCreditKobo += o.totalKobo || 0; totals.creditPaidKobo += paidOf(o); totals.creditOwedKobo += o.creditState === 'OWED' ? remainingOf(o) : 0; } else totals.paidNowKobo += o.totalKobo || 0;
+          } else if (o.status === 'REFUNDED' || o.status === 'REFUND_PENDING') totals.refundedKobo += o.paidKobo || o.totalKobo || 0;
+          else if (o.status === 'CANCELLED') totals.cancelled++;
+          else totals.unpaid++;   // never paid: waiting, or run out of time
+          return { id: d.id, createdAt: o.createdAt || 0, status: o.status || '', pay: credit ? 'CREDIT' : 'PAYSTACK', buyerName: o.buyerName || '', shopName: o.shopName || '', buyerPhone: o.buyerPhone || '',
+            state: (o.delivery && o.delivery.state) || '', method: (o.delivery && o.delivery.method) || '', items: (Array.isArray(o.items) ? o.items : []).map((it) => `${it.qty} x ${it.title}`).join('; '),
+            subtotalKobo: o.subtotalKobo || 0, deliveryKobo: o.deliveryKobo || 0, totalKobo: o.totalKobo || 0, creditPaidKobo: credit ? paidOf(o) : 0, creditOwedKobo: credit && o.creditState === 'OWED' ? remainingOf(o) : 0 };
+        });
+        res.json({ more: false, rows, totals });
+      } catch (e) { oops(res, 'report', e); }
+    });
+
     // Moves an order one step on: { status, tracking?, note? }
     app.post('/api/admin/store/orders/:id/status', adminLimit, adminAuth, adminAudit, async (req, res) => {
       try {
