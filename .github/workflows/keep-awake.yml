@@ -1,0 +1,25 @@
+name: Keep the server awake
+
+# The server runs on Render's free plan, which puts it to sleep after 15 minutes with no requests;
+# the first request after that waits most of a minute while it starts. Everything in the apps that
+# needs the server - signing in to the shop, the basket's price, checkout, paying, orders - then
+# feels stuck. This asks the server's health page every 10 minutes so that it does not fall asleep.
+#
+# It sends nothing and reads nothing but "ok". GitHub does not promise to run a schedule on the
+# minute (it can be late when GitHub is busy), so the server may still sleep now and then: the
+# lasting answer is a paid plan on Render, which never sleeps - and then this file can be deleted.
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch: {}
+
+permissions: {}
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Ask the health page
+        run: |
+          curl --silent --show-error --max-time 100 --retry 2 --retry-delay 5 --output /dev/null --write-out 'health: %{http_code} in %{time_total}s\n' https://api.salogapp.com/health || echo 'the server did not answer this time'

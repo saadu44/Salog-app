@@ -234,7 +234,9 @@ function createStore(deps) {
   // The shop's goods are the company's own and few (hundreds, not millions): the whole list is kept
   // in memory for half a minute and every listing, search and category is answered from it.
   let productsCache = null, productsAt = 0;
-  const forgetProducts = () => { productsCache = null; };
+  // (every change to the goods - a product saved, stock taken or put back - also sends the
+  // catalogue out again: see "the catalogue on the phone", below)
+  const forgetProducts = () => { productsCache = null; catalogueDue(); };
   async function allProducts() {
     if (productsCache && nowMs() - productsAt < 30000) return productsCache;
     const snap = await db.collection('store_products').limit(3000).get();
@@ -1055,6 +1057,7 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
     }
     const refunding = await db.collection('store_returns').where('status', '==', 'REFUNDING').limit(50).get();
     for (const d of refunding.docs) await syncReturn(d.id).catch((e) => log.error('store: sweep return', d.id, e.message));
+    if (catalogueDirty) await publishCatalogue();
     await remindDebts().catch((e) => log.error('store: sweep reminders', e.message));
   }
 
@@ -1080,6 +1083,52 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
     const put = await fetchFn(presign(cfg, { method: 'PUT', key, expires: 120, headers }), { method: 'PUT', headers, body: buf });
     if (!put.ok) { log.error('store: image upload', put.status); return { status: 502, error: 'The picture could not be stored. Try again.' }; }
     return { url: `${cfg.publicUrl}/${key}` };
+  }
+
+  // ---------------------------------------------------------------- the catalogue on the phone
+  // WHY THE SHOP USED TO OPEN ON A TURNING CIRCLE: every list of goods was asked of this server,
+  // which sleeps when idle and is far from the buyer; Salog's own lists are read by the app straight
+  // from the database, which keeps a copy on the phone and so shows at once, even with no network.
+  // So the shop's goods are now put where the app can read them the same way:
+  //
+  //   store_public/goods      { parts, count, at }        how many pieces the catalogue is in
+  //   store_public/goods_<i>  { json, at }                a piece: the goods, as text (a JSON list)
+  //   store_public/config     { json, at }                the shop's public settings
+  //
+  // Each product there is EXACTLY what the list route answers (productView) - never the product's
+  // own record, which holds what the goods cost the company - plus `s`, its title folded for search.
+  // Only this server writes there; the rules let a signed-in account read and nobody write. What a
+  // phone shows from it decides nothing: an order is priced, and its stock checked, here.
+  //
+  // It is sent out again a few seconds after anything about the goods or the settings changes (one
+  // sending for a burst of changes), and whenever the server has started and something asks for goods.
+  const CATALOGUE_PIECE = 600000;   // characters of JSON in one piece (a document may hold about a million bytes)
+  let catalogueDirty = true, catalogueTimer = null, cataloguePieces = 0;
+  async function publishCatalogue() {
+    catalogueDirty = false;
+    try {
+      const settings = await getStoreSettings();
+      const list = (await allProducts()).filter((p) => p.active !== false).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
+        .map((p) => Object.assign(productView(p), { s: p.searchFold || fold(p.title), c: fold(p.category) }));
+      const pieces = [];
+      let now = [], size = 0;
+      list.forEach((p) => { const text = JSON.stringify(p); if (now.length && size + text.length > CATALOGUE_PIECE) { pieces.push(now); now = []; size = 0; } now.push(text); size += text.length + 1; });
+      if (now.length || !pieces.length) pieces.push(now);
+      const at = nowMs();
+      // the pieces first, and the count of them last: a phone that reads in between sees the old count with pieces that all exist
+      for (let i = 0; i < pieces.length; i += 1) await db.doc(`store_public/goods_${i}`).set({ json: '[' + pieces[i].join(',') + ']', at });
+      await db.doc('store_public/goods').set({ parts: pieces.length, count: list.length, at });
+      await db.doc('store_public/config').set({ json: JSON.stringify(publicSettings(settings)), at });
+      for (let i = pieces.length; i < cataloguePieces; i += 1) await db.doc(`store_public/goods_${i}`).delete();
+      cataloguePieces = pieces.length;
+      return list.length;
+    } catch (e) { catalogueDirty = true; log.error('store: catalogue', e && e.message); return -1; }
+  }
+  function catalogueDue() {
+    catalogueDirty = true;
+    if (catalogueTimer || deps.noCatalogueTimer) return;
+    catalogueTimer = setTimeout(() => { catalogueTimer = null; publishCatalogue(); }, 3000);
+    if (catalogueTimer.unref) catalogueTimer.unref();
   }
 
   // ---------------------------------------------------------------- goods returned
@@ -1213,7 +1262,7 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
 
     // ---- for buyers
     app.get('/api/store/config', readLimit, auth, async (req, res) => {
-      try { res.json(publicSettings(await getStoreSettings())); } catch (e) { oops(res, 'config', e); }
+      try { if (catalogueDirty) catalogueDue(); res.json(publicSettings(await getStoreSettings())); } catch (e) { oops(res, 'config', e); }
     });
 
     // Where Paystack sends the buyer after paying (see backTo). Public: it is opened by a browser
@@ -1303,6 +1352,7 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
     // ?category=&q=&sort=new|price_asc|price_desc&page=0 - 24 to a page
     app.get('/api/store/products', readLimit, auth, async (req, res) => {
       try {
+        if (catalogueDirty) catalogueDue();   // (the server has started, or the goods changed: the phones' copy goes out again)
         const category = fold(clip(req.query.category, 40)), terms = fold(clip(req.query.q, 80)).split(' ').filter(Boolean).slice(0, 6);
         let list = (await allProducts()).filter((p) => p.active !== false);
         if (category) list = list.filter((p) => fold(p.category) === category);
@@ -1654,6 +1704,7 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
         if (s.pickup.enabled && !s.pickup.address) return fail(res, 400, 'To offer pickup, write the address to collect from');
         await db.doc('store_settings/main').set(Object.assign({}, s, { updatedAt: nowMs(), updatedBy: req.uid }));
         settingsCache = null;
+        catalogueDue();   // the shop's public settings are part of what the phones read
         res.json({ settings: s });
       } catch (e) { oops(res, 'admin settings save', e); }
     });
@@ -2303,7 +2354,7 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
     });
   }
 
-  return { register, staffRole, onPaid, onRefundEvent, webhook, sweep, accountBlock: accountBlockIn, accountErase, knowsPayment, moneyOnItsWayBack, _: { books, paidPage, cleanSettings, publicSettings, cleanProduct, priceBasket, requestRefund, settleRefund, imageKind, uploadImage, getStoreSettings, forgetProducts, unitPriceFor, returnPayment, buyerView } };
+  return { register, staffRole, onPaid, onRefundEvent, webhook, sweep, accountBlock: accountBlockIn, accountErase, knowsPayment, moneyOnItsWayBack, _: { books, publishCatalogue, paidPage, cleanSettings, publicSettings, cleanProduct, priceBasket, requestRefund, settleRefund, imageKind, uploadImage, getStoreSettings, forgetProducts, unitPriceFor, returnPayment, buyerView } };
 }
 
 module.exports = { createStore, STATUSES, NEXT, DEFAULT_SETTINGS, UNITS, CREDIT_STATES, REPAY };
