@@ -145,3 +145,28 @@ Three parts: orders, products, settings. Pictures are made smaller in the browse
 - **Crash reports.** The Salog Store app sends crash reports to Firebase Crashlytics (to be declared
   in Play Console's Data safety form).
 - A product has no variants (size, colour).
+
+## Invoices, receipts and the statement of account
+
+Every order that is sold - paid for, or accepted on credit - has an **invoice**, and every payment
+towards it a **receipt**. Each is numbered from one unbroken run (`INV-000001`, `RCT-000001`), given
+in a transaction with the counter `store_counters/documents` (server only; the rules close it). A
+number is given once and never changed or used again: a cancelled order keeps its invoice, which
+then reads "Cancelled". Numbering is done after the money is written and can never stop money being
+counted; if it fails, it is done when the invoice is next asked for.
+
+Only the numbers are stored. The document itself is drawn each time from the order and its payments
+as they stand (`invoiceOf`, `statementOf` in `functions/store.js`):
+
+- `GET /api/store/orders/:id/invoice` - the buyer's own;
+- `GET /api/store/statement` - what a trader took on credit and paid, with the balance after each;
+- `GET /api/admin/store/orders/:id/invoice` - the same invoice, for the company to print.
+
+The letterhead (registered name, address, tax number, closing line) is in the shop's settings.
+
+**A paper is always in English**, whatever language the app or the admin page is in: it goes to
+banks, accountants and tax officers. It has one layout in both places - the admin page's printable
+sheet (`showInvoice` in `store-admin.html`) and the PDF the app draws on the phone with Android's own
+`PdfDocument` (`storecore/.../Papers.kt`, no library): company and the paper's name at the head, who
+it is for beside its numbers and dates, the goods in a table, the sums at the right with the balance
+due in a filled bar, the payments received below. Neither place works out anything about money.

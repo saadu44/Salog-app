@@ -97,16 +97,33 @@ label.f{display:block;font-size:13.5px;font-weight:650;color:var(--mut);margin:1
 /* what needs doing: a row of numbers that are also the way into each list */
 .stats{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(138px,1fr);gap:10px;overflow-x:auto;padding-bottom:4px;margin-bottom:14px;scrollbar-width:none}
 .stats::-webkit-scrollbar{display:none}
-/* an invoice, on the screen and on paper */
-.paper{font-size:14px;line-height:1.5}.paper .lh b{font-size:18px;color:var(--green)}.paper .lh{color:var(--mut);font-size:12.5px}
-.paper .band{background:var(--green);color:var(--green-ink);font-weight:700;padding:7px 12px;border-radius:8px;margin:12px 0 10px}
-.paper .row{display:flex;justify-content:space-between;gap:14px;padding:3px 0}.paper .row span:last-child{text-align:right;white-space:nowrap}
-.paper .mut{color:var(--mut);font-size:12.5px}.paper .to{margin:10px 0}.paper .to small,.paper .lines small{display:block;color:var(--mut)}
-.paper .lines{border-top:1px solid var(--line);border-bottom:1px solid var(--line);margin:8px 0;padding:6px 0}
+/* An invoice, on the screen and on paper. A business paper: always in English, whatever language
+   the page is in, and always dark ink on white - it is printed, sent and kept. */
+.paper{font-size:13.5px;line-height:1.5;color:#14171A;background:#fff;border-radius:10px;padding:18px 16px;-webkit-print-color-adjust:exact;print-color-adjust:exact;
+  --pk:#14171A;--pm:#657786;--pl:#E5E7EB;--ps:#F3F4F6;--pb:#6D28D9}
+.paper .stripe{height:6px;background:var(--pb);border-radius:3px;margin-bottom:18px}
+.paper .hd{display:flex;justify-content:space-between;gap:16px;align-items:flex-start}
+.paper .co{color:var(--pm);font-size:12px;min-width:0}.paper .co b{display:block;font-size:17px;line-height:1.25;color:var(--pk);margin-bottom:3px}
+.paper .ttl{text-align:right;flex:none}.paper .ttl h2{font-size:26px;letter-spacing:.05em;color:var(--pb);margin:0;line-height:1;font-weight:800}
+.paper .pill{display:inline-block;margin-top:9px;padding:2px 11px;border-radius:99px;font-size:11.5px;font-weight:700;border:1.5px solid currentColor;color:#B45309}
+.paper .pill.PAID{color:#15803D}.paper .pill.CANCELLED{color:#DC2626}
+.paper .meta{display:grid;grid-template-columns:1fr auto;gap:18px;margin:18px 0 16px;padding:14px 0;border-top:1px solid var(--pl);border-bottom:1px solid var(--pl)}
+.paper .lbl{font-size:11px;color:var(--pm);font-weight:700;margin-bottom:3px}.paper .bill b{display:block;font-size:14.5px;color:var(--pk)}.paper .bill{color:var(--pm);font-size:12.5px;min-width:0;font-weight:400}
+.paper .kv{display:grid;grid-template-columns:auto auto;gap:3px 16px;font-size:12.5px;align-content:start}.paper .kv span:nth-child(odd){color:var(--pm)}.paper .kv span:nth-child(even){text-align:right;font-weight:650}
+.paper table{width:100%;border-collapse:collapse}.paper th{background:var(--ps);font-size:11.5px;text-align:left;padding:7px 8px;color:var(--pm);font-weight:700}
+.paper th:first-child{border-radius:6px 0 0 6px}.paper th:last-child{border-radius:0 6px 6px 0}
+.paper td{padding:8px;border-bottom:1px solid var(--pl);vertical-align:top}.paper .n{text-align:right;white-space:nowrap}.paper td.i{color:var(--pm);width:1%}
+.paper .sum{margin:10px 0 0 auto;width:min(100%,290px)}.paper .sum div{display:flex;justify-content:space-between;gap:14px;padding:3px 8px}.paper .sum div span:first-child{color:var(--pm)}
+.paper .sum .tot{border-top:1.5px solid var(--pk);font-weight:800;font-size:15px;margin-top:5px;padding-top:7px}.paper .sum .tot span:first-child{color:var(--pk)}
+.paper .sum .due{background:var(--pb);font-weight:700;border-radius:6px;padding:8px;margin-top:7px}.paper .sum .due span,.paper .sum .due span:first-child{color:#fff}
+.paper .void{color:#DC2626;font-weight:650;margin-top:8px;text-align:right}
+.paper h3{font-size:13.5px;margin:22px 0 8px}.paper .nrw{display:none;color:var(--pm);font-size:12px}
+@media (max-width:560px){.paper .w{display:none}.paper .nrw{display:block}}
+.paper .foot{margin-top:24px;padding-top:11px;border-top:1px solid var(--pl);font-size:11.5px;color:var(--pm);text-align:center}
 @media print{body.printing>*:not(.scrim){display:none!important}body.printing .scrim{position:static;background:none;padding:0;display:block}
   body.printing .sheet{box-shadow:none;border:0;max-width:none;width:auto;max-height:none;overflow:visible;position:static;transform:none}
   body.printing .sheet>header,body.printing .sheet>footer{display:none!important}body.printing .sheet>.in{padding:0;overflow:visible;max-height:none}
-  body.printing{background:#fff;color:#000}}
+  body.printing{background:#fff;color:#000}body.printing .sheet{background:#fff}body.printing .paper{padding:0;border-radius:0;font-size:12.5px}@page{margin:16mm 14mm}}
 /* amounts of money are long: smaller figures that stay on one line, in wider boxes */
 .stats.money{grid-auto-columns:minmax(178px,1fr)}.stats.money .stat b{font-size:19px;white-space:nowrap}
 .stat{display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-start;gap:0;text-align:left;min-height:0;padding:12px 14px;border-radius:var(--r);background:var(--card);border:1px solid var(--line);box-shadow:var(--shadow)}
@@ -281,20 +298,32 @@ async function act(btn,fn,okMsg){ if(btn)btn.disabled=true; let ok=false; try{ a
 // buyer sees in the app. "Print" prints the paper alone: everything else on the page is hidden.
 async function showInvoice(id){
   let v; try{ v=(await get('/api/admin/store/orders/'+encodeURIComponent(id)+'/invoice')).invoice; }catch(e){ toast(e.message||t('No invoice','Babu takarda'),'err'); return; }
-  const line=(a,b,cls)=>el('div',{class:'row'+(cls?' '+cls:'')},el('span',null,a),el('span',null,b));
-  const word={PAID:t('PAID','AN BIYA'),PART_PAID:t('PART PAID','AN BIYA WANI SASHE'),UNPAID:t('NOT YET PAID','BA A BIYA BA'),CANCELLED:t('CANCELLED','AN SOKE')}[v.status]||v.status;
+  const day=at=>new Date(at).toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'});
+  const word={PAID:'Paid',PART_PAID:'Part paid',UNPAID:'Unpaid',CANCELLED:'Cancelled'}[v.status]||v.status;
+  const units={carton:'cartons',dozen:'dozens',pack:'packs',bag:'bags',bundle:'bundles',roll:'rolls',piece:'pcs'};
+  const unit=(u,n)=>{const w=units[u]||'pcs';return n===1&&w!=='pcs'?w.slice(0,-1):w;};
+  const delivery={PICKUP:'Delivery (collected at the shop)',GIGL:'Delivery (GIG Logistics)'}[v.deliveryMethod]||'Delivery';
+  const kv=[['Invoice no',v.number],['Date',day(v.date)],['Order ref',v.orderId],['Terms',v.onCredit?'Credit':'Paid in advance']];
+  if(v.dueAt)kv.push(['Due date',day(v.dueAt)]);
+  const sum=(a,b,cls)=>el('div',cls?{class:cls}:null,el('span',null,a),el('span',null,b));
   const paper=el('div',{class:'paper'},
-    el('div',{class:'lh'},el('b',null,v.seller.legalName||v.seller.name),v.seller.address?el('div',null,v.seller.address):null,
-      el('div',null,[v.seller.phone?t('Tel: ','Waya: ')+v.seller.phone:'',v.seller.taxId?'TIN: '+v.seller.taxId:''].filter(Boolean).join('   '))),
-    el('div',{class:'band'},t('INVOICE','TAKARDAR ODA')),
-    line(el('b',null,v.number),el('b',null,word)),line(new Date(v.date).toLocaleDateString('en-GB'),v.orderId,'mut'),
-    v.dueAt?line(t('To be paid by','A biya kafin'),new Date(v.dueAt).toLocaleDateString('en-GB'),'mut'):null,
-    el('div',{class:'to'},el('small',null,t('Billed to','Zuwa ga')),el('b',null,v.buyer.shopName||v.buyer.name),el('div',null,[v.buyer.name!==v.buyer.shopName?v.buyer.name:'',v.buyer.phone,v.buyer.address].filter(Boolean).join(' · '))),
-    el('div',{class:'lines'},v.lines.map(l=>line(l.qty+' × '+l.title+'  @ '+naira(l.unitPriceKobo),naira(l.lineKobo)))),
-    line(t('Goods','Kaya'),naira(v.subtotalKobo)),line(t('Delivery','Kawowa'),v.deliveryKobo?naira(v.deliveryKobo):t('None','Babu')),line(el('b',null,t('Total','Jimilla')),el('b',null,naira(v.totalKobo))),
-    v.status==='CANCELLED'?null:[line(t('Paid','An biya'),naira(v.paidKobo)),line(el('b',null,t('Balance to pay','Saura a biya')),el('b',null,naira(v.balanceKobo)))],
-    v.receipts.length?el('div',{class:'lines'},el('small',null,t('Receipts','Rasit')),v.receipts.map(r=>line(r.number+' · '+new Date(r.at).toLocaleDateString('en-GB')+' · '+(r.by==='PAYSTACK'?t('in the app','a manhaja'):t('to the shop','a shago')),naira(r.amountKobo)))):null,
-    v.footer?el('div',{class:'mut',style:'margin-top:14px'},v.footer):null);
+    el('div',{class:'stripe'}),
+    el('div',{class:'hd'},
+      el('div',{class:'co'},el('b',null,v.seller.legalName||v.seller.name),v.seller.legalName&&v.seller.name&&v.seller.name!==v.seller.legalName?el('div',null,v.seller.name):null,
+        v.seller.address?el('div',null,v.seller.address):null,v.seller.phone?el('div',null,'Tel: '+v.seller.phone):null,v.seller.taxId?el('div',null,'TIN: '+v.seller.taxId):null),
+      el('div',{class:'ttl'},el('h2',null,'INVOICE'),el('span',{class:'pill '+v.status},word))),
+    el('div',{class:'meta'},
+      el('div',{class:'bill'},el('div',{class:'lbl'},'Billed to'),el('b',null,v.buyer.shopName||v.buyer.name),
+        v.buyer.name&&v.buyer.name!==v.buyer.shopName&&v.buyer.shopName?el('div',null,v.buyer.name):null,v.buyer.phone?el('div',null,v.buyer.phone):null,v.buyer.address?el('div',null,v.buyer.address):null),
+      el('div',{class:'kv'},kv.map(r=>[el('span',null,r[0]),el('span',null,r[1])]))),
+    el('table',null,el('thead',null,el('tr',null,el('th',{class:'w'},'#'),el('th',null,'Description'),el('th',{class:'n w'},'Qty'),el('th',{class:'n w'},'Unit price'),el('th',{class:'n'},'Amount'))),
+      el('tbody',null,v.lines.map((l,i)=>el('tr',null,el('td',{class:'i w'},String(i+1)),el('td',null,l.title,el('span',{class:'nrw'},l.qty+' '+unit(l.unit,l.qty)+' × '+naira(l.unitPriceKobo))),el('td',{class:'n w'},l.qty+' '+unit(l.unit,l.qty)),el('td',{class:'n w'},naira(l.unitPriceKobo)),el('td',{class:'n'},naira(l.lineKobo)))))),
+    el('div',{class:'sum'},sum('Subtotal',naira(v.subtotalKobo)),sum(delivery,v.deliveryKobo?naira(v.deliveryKobo):'Free'),sum('Total',naira(v.totalKobo),'tot'),
+      v.status==='CANCELLED'?null:[sum('Amount paid',naira(v.paidKobo)),sum('Balance due',naira(v.balanceKobo),'due')]),
+    v.status==='CANCELLED'?el('div',{class:'void'},'This invoice was cancelled. Nothing is owed on it.'):null,
+    v.receipts.length?[el('h3',null,'Payments received'),el('table',null,el('thead',null,el('tr',null,el('th',null,'Receipt no'),el('th',null,'Date'),el('th',{class:'w'},'Method'),el('th',{class:'n'},'Amount'))),
+      el('tbody',null,v.receipts.map(r=>el('tr',null,el('td',null,r.number,el('span',{class:'nrw'},r.by==='PAYSTACK'?'Paid online':'Paid to the company')),el('td',null,day(r.at)),el('td',{class:'w'},r.by==='PAYSTACK'?'Paid online':'Paid to the company'),el('td',{class:'n'},naira(r.amountKobo))))))]:null,
+    el('div',{class:'foot'},v.footer?el('div',null,v.footer):null,el('div',null,'This is a computer-generated document. No signature is required.')));
   sheet(t('Invoice','Takardar oda')+' '+v.number,paper,()=>el('button',{class:'pri wide',onclick:()=>{document.body.classList.add('printing');const done=()=>{document.body.classList.remove('printing');removeEventListener('afterprint',done);};addEventListener('afterprint',done);print();}},t('Print','Buga')));
 }
 

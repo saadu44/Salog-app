@@ -60,7 +60,7 @@ private fun Letterhead(seller: Party) {
     Text(seller.legalName.ifEmpty { seller.name.ifEmpty { "Salog Store" } }, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary)
     if (seller.legalName.isNotEmpty() && seller.name.isNotEmpty() && seller.name != seller.legalName) Text(seller.name, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     if (seller.address.isNotEmpty()) Text(seller.address, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    val more = listOfNotNull(seller.phone.takeIf { it.isNotEmpty() }?.let { T.t("Tel: ", "Waya: ") + it }, seller.taxId.takeIf { it.isNotEmpty() }?.let { "TIN: $it" }).joinToString("   ")
+    val more = listOfNotNull(seller.phone.takeIf { it.isNotEmpty() }?.let { "Tel: " + it }, seller.taxId.takeIf { it.isNotEmpty() }?.let { "TIN: $it" }).joinToString("   ")
     if (more.isNotEmpty()) Text(more, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
@@ -106,7 +106,7 @@ private fun PaperActions(name: String, make: () -> File) {
 }
 
 private fun invoiceStatus(status: String) = when (status) {
-    "PAID" -> T.t("Paid", "An biya"); "PART_PAID" -> T.t("Part paid", "An biya wani sashe"); "CANCELLED" -> T.t("Cancelled", "An soke"); else -> T.t("Not yet paid", "Ba a biya ba")
+    "PAID" -> "Amount paid"; "PART_PAID" -> "Part paid"; "CANCELLED" -> "Cancelled"; else -> "Unpaid"
 }
 
 /** The invoice of one order, with the receipts of what has been paid on it. */
@@ -130,16 +130,16 @@ fun InvoiceScreen(state: AppState, orderId: String) {
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(12.dp)) {
                     Card {
                         Letterhead(inv.seller)
-                        Band(T.t("INVOICE", "TAKARDAR ODA"))
+                        Band("INVOICE")
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(inv.number, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
                             // the same colours as an order's own label: green done, amber owing, red undone
                             StatusChip(invoiceStatus(inv.status), when (inv.status) { "PAID" -> "DELIVERED"; "CANCELLED" -> "CANCELLED"; else -> "AWAITING_PAYMENT" })
                         }
                         Text(dayText(inv.date) + " · " + inv.orderId, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        if (inv.dueAt > 0) Text(T.t("To be paid by ", "A biya kafin ") + dayText(inv.dueAt), style = MaterialTheme.typography.bodySmall, color = Color(0xFF92400E))
+                        if (inv.dueAt > 0) Text("Due date: " + dayText(inv.dueAt), style = MaterialTheme.typography.bodySmall, color = Color(0xFF92400E))
                         Spacer(Modifier.height(12.dp))
-                        Text(T.t("Billed to", "Zuwa ga"), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("Billed to", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Text(inv.buyer.shopName.ifEmpty { inv.buyer.name }, style = MaterialTheme.typography.titleSmall)
                         listOf(inv.buyer.name.takeIf { it != inv.buyer.shopName } ?: "", inv.buyer.phone, inv.buyer.address).filter { it.isNotEmpty() }.forEach {
                             Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -150,31 +150,31 @@ fun InvoiceScreen(state: AppState, orderId: String) {
                             Row(Modifier.padding(vertical = 8.dp)) {
                                 Column(Modifier.weight(1f)) {
                                     Text(l.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-                                    Text("${l.qty} ${unitWord(l.unit, l.qty)} × ${Pricing.naira(l.unitPriceKobo)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text("${l.qty} ${Papers.unit(l.unit, l.qty)} × ${Pricing.naira(l.unitPriceKobo)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                                 Text(Pricing.naira(l.lineKobo), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
                             }
                             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                         }
                         Spacer(Modifier.height(6.dp))
-                        MoneyRow(T.t("Goods", "Kaya"), Pricing.naira(inv.subtotalKobo))
-                        MoneyRow(T.t("Delivery", "Kawowa"), if (inv.deliveryKobo == 0L) T.t("None", "Babu") else Pricing.naira(inv.deliveryKobo))
-                        MoneyRow(T.t("Total", "Jimilla"), Pricing.naira(inv.totalKobo), strong = true)
+                        MoneyRow("Subtotal", Pricing.naira(inv.subtotalKobo))
+                        MoneyRow("Delivery", if (inv.deliveryKobo == 0L) "Free" else Pricing.naira(inv.deliveryKobo))
+                        MoneyRow("Total", Pricing.naira(inv.totalKobo), strong = true)
                         if (inv.status != "CANCELLED") {
-                            MoneyRow(T.t("Paid", "An biya"), Pricing.naira(inv.paidKobo))
-                            MoneyRow(T.t("Balance to pay", "Saura a biya"), Pricing.naira(inv.balanceKobo), strong = true)
-                        } else Notice(T.t("This invoice was cancelled. Nothing is owed on it.", "An soke wannan takarda. Ba a bin komai a kanta."))
+                            MoneyRow("Amount paid", Pricing.naira(inv.paidKobo))
+                            MoneyRow("Balance due", Pricing.naira(inv.balanceKobo), strong = true)
+                        } else Notice("This invoice was cancelled. Nothing is owed on it.")
                     }
                     if (inv.receipts.isNotEmpty()) {
                         Spacer(Modifier.height(12.dp))
                         Card {
-                            Text(T.t("Receipts", "Rasit"), style = MaterialTheme.typography.titleMedium)
+                            Text("Payments received", style = MaterialTheme.typography.titleMedium)
                             inv.receipts.forEachIndexed { i, r ->
                                 if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                                 Row(Modifier.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                                     Column(Modifier.weight(1f)) {
                                         Text(r.number, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-                                        Text(dayText(r.at) + " · " + (if (r.by == "PAYSTACK") T.t("Paid in the app", "An biya a manhaja") else T.t("Paid to the shop", "An biya a shago")),
+                                        Text(dayText(r.at) + " · " + (if (r.by == "PAYSTACK") "Paid online" else "Paid to the company"),
                                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
                                     Text(Pricing.naira(r.amountKobo), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.tertiary)
@@ -212,23 +212,23 @@ fun StatementScreen(state: AppState) {
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(12.dp)) {
                     Card {
                         Letterhead(st.seller)
-                        Band(T.t("STATEMENT OF ACCOUNT", "BAYANIN ASUSU"))
+                        Band("STATEMENT OF ACCOUNT")
                         Text(st.buyer.shopName, style = MaterialTheme.typography.titleSmall)
-                        Text(T.t("As at ", "Zuwa ") + dayText(st.at), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("As at " + dayText(st.at), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Spacer(Modifier.height(10.dp))
-                        MoneyRow(T.t("Owed now", "Ana bi yanzu"), Pricing.naira(st.owedKobo), strong = true)
-                        if (st.limitKobo > 0) MoneyRow(T.t("Credit limit", "Iyakar bashi"), Pricing.naira(st.limitKobo))
+                        MoneyRow("Amount owed", Pricing.naira(st.owedKobo), strong = true)
+                        if (st.limitKobo > 0) MoneyRow("Credit limit", Pricing.naira(st.limitKobo))
                     }
                     Spacer(Modifier.height(12.dp))
                     Card {
-                        if (st.rows.isEmpty()) Text(T.t("Nothing has been taken on credit.", "Ba a ɗauki komai a bashi ba."), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (st.rows.isEmpty()) Text("Nothing has been taken on credit.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                         st.rows.forEachIndexed { i, r ->
                             if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                             val taken = r.kind == "INVOICE"
                             Row(Modifier.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {
-                                    Text((if (taken) T.t("Taken · ", "An ɗauka · ") else T.t("Paid · ", "An biya · ")) + r.number, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-                                    Text(dayText(r.at) + " · " + T.t("owed after: ", "saura: ") + Pricing.naira(r.balanceKobo), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text((if (taken) "Invoice · " else "Payment · ") + r.number, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                                    Text(dayText(r.at) + " · " + "balance: " + Pricing.naira(r.balanceKobo), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                                 Text((if (taken) "+" else "−") + Pricing.naira(r.amountKobo), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold,
                                     color = if (taken) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.tertiary)
