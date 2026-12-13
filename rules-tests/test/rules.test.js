@@ -880,7 +880,11 @@ describe('the server-only places stay closed to every client', () => {
     await assertSucceeds(getDocs(collection(h.fresh(env, 'amina'), 'store_public')));
     await assertFails(getDoc(doc(h.anonymous(env), 'store_public/goods')));
     await assertFails(getDocs(collection(h.anonymous(env), 'store_public')));
-    await assertFails(getDoc(doc(h.stale(env, 'amina'), 'store_public/config')));
+    // (signed in an hour ago is still signed in: reading the goods asks for no fresh sign-in)
+    await assertSucceeds(getDoc(doc(h.stale(env, 'amina'), 'store_public/config')));
+    // an account whose e-mail address is not verified yet reads nothing - as with everything else it could not use
+    await assertFails(getDoc(doc(h.unverified(env, 'amina'), 'store_public/config')));
+    await assertFails(getDocs(collection(h.unverified(env, 'amina'), 'store_public')));
   });
 
   it('SO-3 is refused: the company shop\'s goods, orders and settings - read or write, by anyone, the buyer of the order and an admin\'s phone included', async () => {
