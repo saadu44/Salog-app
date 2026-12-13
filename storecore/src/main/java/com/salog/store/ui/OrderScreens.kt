@@ -234,7 +234,12 @@ fun OrderScreen(state: AppState, id: String) {
                     else state.tab(Screen.Basket)
                 }
             }) { Text(T.t("Order these again", "Sake wannan oda")) }
-            OutlinedButton(modifier = Modifier.fillMaxWidth().padding(top = 8.dp), onClick = {
+            // a sold order has an invoice, with a receipt for each payment: to read, save as PDF, or send
+            if (o.invoiceNo.isNotEmpty()) Button(modifier = Modifier.fillMaxWidth().padding(top = 8.dp).height(50.dp), shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp), onClick = { state.open(Screen.InvoicePage(o.id)) }) {
+                Text(T.t("Invoice and receipts", "Takardar oda da rasit") + " · " + o.invoiceNo, fontWeight = FontWeight.Bold, maxLines = 1)
+            }
+            // (an order not yet sold has none: its details can still be sent as words)
+            else OutlinedButton(modifier = Modifier.fillMaxWidth().padding(top = 8.dp), onClick = {
                 val text = receiptText(o)
                 try { context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (e: Exception) { }
             }) { Text(T.t("Share receipt", "Tura rasit")) }

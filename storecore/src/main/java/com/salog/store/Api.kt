@@ -171,7 +171,7 @@ object Api {
         onCredit = o.optString("pay") == "CREDIT", creditState = o.optString("creditState"), creditDueAt = o.long("creditDueAt"),
         creditPaidKobo = o.long("creditPaidKobo"), creditRemainingKobo = o.long("creditRemainingKobo"), minPartKobo = o.long("minPartKobo"),
         payments = o.optJSONArray("creditPayments").objects().map { Payment(it.long("amountKobo"), it.optString("by"), it.long("at")) },
-        payUrl = o.optString("payUrl"), cancelReason = o.optString("cancelReason"),
+        payUrl = o.optString("payUrl"), cancelReason = o.optString("cancelReason"), invoiceNo = o.optString("invoiceNo"),
     )
     private fun me(o: JSONObject): Me {
         val p = o.optJSONObject("profile") ?: JSONObject()
@@ -249,6 +249,27 @@ object Api {
     suspend fun cancel(id: String) { call("POST", "/api/store/orders/${enc(id)}/cancel") }
     /** The buyer says the goods are in their hands: closes an order that has been sent or is ready to collect. */
     suspend fun received(id: String): Order = order(call("POST", "/api/store/orders/${enc(id)}/received").part("order"))
+    // ---- invoices, receipts, the statement
+    private fun party(o: JSONObject?): Party = if (o == null) Party() else Party(o.optString("name"), o.optString("legalName"), o.optString("address"), o.optString("taxId"), o.optString("phone"), o.optString("shopName"))
+    /** The invoice of one of one's own orders, with the receipts of what has been paid on it. */
+    suspend fun invoice(id: String): Invoice {
+        val o = call("GET", "/api/store/orders/${enc(id)}/invoice").part("invoice")
+        return Invoice(
+            number = o.optString("number"), orderId = o.optString("orderId"), date = o.long("date"), status = o.optString("status"), onCredit = o.optBoolean("onCredit"), dueAt = o.long("dueAt"),
+            seller = party(o.optJSONObject("seller")), buyer = party(o.optJSONObject("buyer")),
+            lines = o.optJSONArray("lines").objects().map { InvoiceLine(it.optString("title"), it.optInt("qty"), it.optString("unit", "piece"), it.long("unitPriceKobo"), it.long("lineKobo")) },
+            subtotalKobo = o.long("subtotalKobo"), deliveryKobo = o.long("deliveryKobo"), deliveryMethod = o.optString("deliveryMethod"), totalKobo = o.long("totalKobo"),
+            paidKobo = o.long("paidKobo"), balanceKobo = o.long("balanceKobo"),
+            receipts = o.optJSONArray("receipts").objects().map { Receipt(it.optString("number"), it.long("at"), it.long("amountKobo"), it.optString("by")) }, footer = o.optString("footer"),
+        )
+    }
+    /** One's account with the shop: what was taken on credit, what was paid, and what is owed. */
+    suspend fun statement(): Statement {
+        val o = call("GET", "/api/store/statement").part("statement")
+        return Statement(o.long("at"), party(o.optJSONObject("seller")), party(o.optJSONObject("buyer")), o.long("limitKobo"), o.long("owedKobo"),
+            o.optJSONArray("rows").objects().map { StatementRow(it.long("at"), it.optString("kind"), it.optString("number"), it.long("amountKobo"), it.long("balanceKobo")) })
+    }
+
     /** For the company's own people: be told on this phone when an order comes in, or stop being told. */
     suspend fun setAlerts(on: Boolean) { call("POST", "/api/admin/store/alerts", JSONObject().put("on", on)) }
 

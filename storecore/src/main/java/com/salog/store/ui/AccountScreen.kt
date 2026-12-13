@@ -201,6 +201,11 @@ fun AccountScreen(state: AppState, onSignOut: () -> Unit, onLanguage: (Boolean?)
             // the rest, as a menu: each a line that leads somewhere
             Spacer(Modifier.height(12.dp))
             Card {
+                // for anyone who has ever been given credit: their account with the shop, as a paper they can keep
+                if (m.credit.state == "APPROVED" || m.credit.state == "SUSPENDED" || m.credit.owedKobo > 0) {
+                    MenuRow(T.t("Credit statement", "Bayanin bashi"), T.t("Everything taken on credit and paid, as a PDF", "Duk abin da aka ɗauka a bashi da abin da aka biya, a PDF")) { state.open(com.salog.store.Screen.StatementPage) }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                }
                 MenuRow(T.t("Privacy policy", "Manufar sirri")) { openLink(context, Api.BASE_URL + "/privacy") }
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 MenuRow(T.t("Sign out", "Fita"), onClick = onSignOut)

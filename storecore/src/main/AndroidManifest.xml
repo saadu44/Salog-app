@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- Sharing an invoice or a statement as PDF (Papers.kt). A provider of the shop's own, so that
+             it cannot clash with one the app it is built into already has. Not exported: another app
+             reads a file only when it is handed that one file. The authority carries the app's own
+             id, so Salog and Salog Store each have theirs. -->
+        <provider
+            android:name="com.salog.store.PapersProvider"
+            android:authorities="${applicationId}.storepapers"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/store_papers" />
+        </provider>
+    </application>
+</manifest>

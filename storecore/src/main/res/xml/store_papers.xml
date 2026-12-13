@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What PapersProvider may hand to another app: only the invoices and statements the shop has
+     made as PDF, in the app's own cache. Nothing else of the app's can be reached through it. -->
+<paths>
+    <cache-path name="papers" path="papers/" />
+</paths>

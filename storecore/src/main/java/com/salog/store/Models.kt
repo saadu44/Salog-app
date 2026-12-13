@@ -40,6 +40,24 @@ data class ShopConfig(
 
 data class Profile(val shopName: String, val market: String, val state: String, val phone: String)
 data class Credit(val state: String, val limitKobo: Long, val termDays: Int, val owedKobo: Long, val availableKobo: Long, val note: String)
+// ---- invoices, receipts and the statement of a trader's account. The server draws each from the
+// order and its payments as they stand; the app shows it and makes a PDF of it (Papers.kt).
+/** The company at the head of a document, or the trader it is made out to. */
+data class Party(val name: String = "", val legalName: String = "", val address: String = "", val taxId: String = "", val phone: String = "", val shopName: String = "")
+data class InvoiceLine(val title: String, val qty: Int, val unit: String, val unitPriceKobo: Long, val lineKobo: Long)
+/** One payment towards an invoice, with the number of its receipt ("RCT-000045"). [by]: "PAYSTACK", or "HAND" for one the company took itself. */
+data class Receipt(val number: String, val at: Long, val amountKobo: Long, val by: String)
+/** [status]: "PAID", "PART_PAID", "UNPAID" or "CANCELLED". */
+data class Invoice(
+    val number: String, val orderId: String, val date: Long, val status: String, val onCredit: Boolean, val dueAt: Long,
+    val seller: Party, val buyer: Party, val lines: List<InvoiceLine>,
+    val subtotalKobo: Long, val deliveryKobo: Long, val deliveryMethod: String, val totalKobo: Long, val paidKobo: Long, val balanceKobo: Long,
+    val receipts: List<Receipt>, val footer: String,
+)
+/** One line of a statement: an invoice (what was taken) or a payment, and what was owed after it. */
+data class StatementRow(val at: Long, val kind: String, val number: String, val amountKobo: Long, val balanceKobo: Long)
+data class Statement(val at: Long, val seller: Party, val buyer: Party, val limitKobo: Long, val owedKobo: Long, val rows: List<StatementRow>)
+
 /** [admin]: this account is one of the company's own; [alerts]: it has asked to be told on this phone when an order comes in. */
 data class Me(val profile: Profile, val credit: Credit, val creditOffered: Boolean, val overdue: Int, val admin: Boolean = false, val alerts: Boolean = false)
 
@@ -56,6 +74,8 @@ data class Order(
     val payUrl: String = "",
     /** Why the company cancelled the order, in its own words; "" if it did not, or gave none. */
     val cancelReason: String = "",
+    /** The number of this order's invoice ("INV-000123"); "" until the order is sold - there is an invoice to open only then. */
+    val invoiceNo: String = "",
 )
 
 data class Station(val id: String, val name: String, val stateName: String)

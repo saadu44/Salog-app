@@ -489,7 +489,7 @@ describe('The company\'s own shop', () => {
   it('STORE-13: every route for buyers needs a signed-in person, every admin route an admin; every change by an admin is logged', async () => {
     const { guards } = build();
     const names = Object.keys(guards);
-    assert.strictEqual(names.length, 37, names.join(' | '));
+    assert.strictEqual(names.length, 40, names.join(' | '));
     // ONE route is open to anyone: the page Paystack sends a buyer to after paying, opened by a browser
     // that has no sign-in. It is limited, and STORE-26 shows it reads and changes nothing.
     assert.deepStrictEqual(guards['GET /store/paid'], ['readLimit']);
@@ -1083,6 +1083,72 @@ describe('The company\'s own shop', () => {
     const dayOne = (await b.call('GET /api/admin/store/report', 'boss', {}, { query: { from: String(start), to: String(start + 3600000) } })).body;
     assert.deepStrictEqual([dayOne.rows.map((x) => x.id), dayOne.totals.soldKobo], [[first], 5000000]);
     for (const bad of [{}, { from: 'x', to: 'y' }, { from: String(end), to: String(start) }, { from: '1', to: String(500 * 86400000) }]) assert.strictEqual((await b.call('GET /api/admin/store/report', 'boss', {}, { query: bad })).status, 400, JSON.stringify(bad));
+  });
+
+  it('STORE-29: invoices and receipts - one unbroken run of numbers, given once and kept; the document drawn from the order as it stands', async () => {
+    const letterhead = { legalName: 'Salog Technologies and Commerce Limited', address: '24 Wambai Road, Kano', taxId: '12345678-0001', footer: 'Thank you for your order.' };
+    const b = build({ 'store_products/p1': product({ stock: 50 }), 'store_buyers/amina': trader() }, { settings: Object.assign({}, CREDIT_ON, { invoice: letterhead, contact: { phone: '08030000000', whatsapp: '' } }) });
+    const inv = async (id, uid = 'amina') => b.call('GET /api/store/orders/:id/invoice', uid, {}, { params: { id } });
+    // not sold: no invoice, and no number is used up
+    const unpaid = await checkout(b, [{ productId: 'p1', qty: 1 }]);
+    assert.deepStrictEqual([(await inv(unpaid)).status, (await inv(unpaid)).body.message, b.db._store.has('store_counters/documents')], [400, 'There is no invoice for an order that has not been paid for', false]);
+    // paid at once: an invoice and one receipt, numbered when the payment is counted - and once, however often Paystack says so
+    const first = await checkout(b, [{ productId: 'p1', qty: 2 }]);
+    await b.store.onPaid(paid(first, 10000000)); await b.store.onPaid(paid(first, 10000000));
+    assert.deepStrictEqual([b.order(first).invoiceNo, b.order(first).receiptNo, b.db._store.get('store_counters/documents').invoice, b.db._store.get('store_counters/documents').receipt], ['INV-000001', 'RCT-000001', 1, 1]);
+    const one = (await inv(first)).body.invoice;
+    assert.deepStrictEqual([one.number, one.status, one.onCredit, one.totalKobo, one.paidKobo, one.balanceKobo, one.dueAt, one.receipts.map((r) => [r.number, r.amountKobo, r.by])],
+      ['INV-000001', 'PAID', false, 10000000, 10000000, 0, 0, [['RCT-000001', 10000000, 'PAYSTACK']]]);
+    assert.deepStrictEqual([one.seller, one.buyer.shopName, one.buyer.phone, one.lines, one.footer], [{ name: 'Salog Store', legalName: letterhead.legalName, address: letterhead.address, taxId: letterhead.taxId, phone: '08030000000' },
+      'Bello Stores', '08031234567', [{ title: 'Phone', qty: 2, unit: 'piece', unitPriceKobo: 5000000, lineKobo: 10000000 }], letterhead.footer]);
+    assert.strictEqual((await b.call('GET /api/store/orders/:id', 'amina', {}, { params: { id: first } })).body.order.invoiceNo, 'INV-000001');
+    assert.strictEqual((await inv(first, 'musa')).status, 404, 'an invoice is its buyer\'s alone');
+    assert.strictEqual((await b.call('GET /api/admin/store/orders/:id/invoice', 'boss', {}, { params: { id: first } })).body.invoice.number, 'INV-000001', 'the company prints the same document');
+    // on credit: the invoice at once, unpaid and with its date to pay by; a receipt for each part as it is counted
+    const second = (await onCredit(b, [{ productId: 'p1', qty: 3 }])).body.orderId;
+    let two = (await inv(second)).body.invoice;
+    assert.deepStrictEqual([two.number, two.status, two.onCredit, two.balanceKobo, two.dueAt > 0, two.receipts], ['INV-000002', 'UNPAID', true, 15000000, true, []]);
+    const ref = (await b.call('POST /api/store/orders/:id/repay', 'amina', { amountKobo: 4000000 }, { params: { id: second } })).body.reference;
+    await b.store.onPaid(paid(ref, 4000000)); await b.store.onPaid(paid(ref, 4000000));
+    await b.call('POST /api/admin/store/orders/:id/settle', 'boss', { amountKobo: 1000000, note: 'cash at the shop', key: 'cccccccc' }, { params: { id: second } });
+    two = (await inv(second)).body.invoice;
+    assert.deepStrictEqual([two.status, two.paidKobo, two.balanceKobo, two.receipts.map((r) => [r.number, r.amountKobo, r.by])], ['PART_PAID', 5000000, 10000000, [['RCT-000002', 4000000, 'PAYSTACK'], ['RCT-000003', 1000000, 'HAND']]]);
+    await b.call('POST /api/admin/store/orders/:id/settle', 'boss', { note: 'the rest, by transfer', key: 'dddddddd' }, { params: { id: second } });
+    two = (await inv(second)).body.invoice;
+    assert.deepStrictEqual([two.status, two.balanceKobo, two.dueAt, two.receipts.map((r) => r.number)], ['PAID', 0, 0, ['RCT-000002', 'RCT-000003', 'RCT-000004']]);
+    // asking again, by anyone, gives no new number
+    await inv(first); await inv(second); await b.call('GET /api/admin/store/orders/:id/invoice', 'boss', {}, { params: { id: second } });
+    assert.deepStrictEqual([b.db._store.get('store_counters/documents').invoice, b.db._store.get('store_counters/documents').receipt], [2, 4]);
+    // cancelled after it was sold: the invoice keeps its number and says so; nothing is owed on it
+    await b.call('POST /api/store/orders/:id/cancel', 'amina', {}, { params: { id: first } });
+    const undone = (await inv(first)).body.invoice;
+    assert.deepStrictEqual([undone.number, undone.status, undone.paidKobo, undone.balanceKobo, undone.receipts.length], ['INV-000001', 'CANCELLED', 0, 0, 1]);
+    // an order sold before invoices had numbers gets one the first time its invoice is asked for
+    const old = await checkout(b, [{ productId: 'p1', qty: 1 }]);
+    Object.assign(b.db._store.get(`store_orders/${old}`), { status: 'DELIVERED', paidAt: 5, paidKobo: 5000000 });
+    assert.deepStrictEqual([(await inv(old)).body.invoice.number, (await inv(old)).body.invoice.receipts[0].number], ['INV-000003', 'RCT-000005']);
+    // a payment that arrives for an order that had run out of time goes straight back: never sold, never invoiced
+    const late = await checkout(b, [{ productId: 'p1', qty: 1 }]);
+    b.tick(3 * 86400000); await b.store.sweep();
+    await b.store.onPaid(paid(late, 5000000));
+    assert.deepStrictEqual([b.order(late).status, b.order(late).invoiceNo, (await inv(late)).status, b.db._store.get('store_counters/documents').invoice], ['REFUND_PENDING', undefined, 400, 3]);
+    // numbering that fails does not stop the money being counted
+    const shaky = build({ 'store_products/p1': product() });
+    const sid = await checkout(shaky, [{ productId: 'p1', qty: 1 }]);
+    const real = shaky.db.doc.bind(shaky.db);
+    shaky.db.doc = (path) => { if (path === 'store_counters/documents') throw new Error('counter unreachable'); return real(path); };
+    assert.strictEqual(await shaky.store.onPaid(paid(sid, 5000000)), true);
+    assert.deepStrictEqual([shaky.order(sid).status, shaky.order(sid).invoiceNo], ['PAID', undefined]);
+    shaky.db.doc = real;
+    assert.strictEqual((await shaky.call('GET /api/store/orders/:id/invoice', 'amina', {}, { params: { id: sid } })).body.invoice.number, 'INV-000001', '...and it is numbered the next time it is asked for');
+    // the statement of a trader's account: each invoice and payment in order, and what was owed after each
+    const st = (await b.call('GET /api/store/statement', 'amina')).body.statement;
+    assert.deepStrictEqual(st.rows.map((r) => [r.kind, r.number, r.amountKobo, r.balanceKobo]), [['INVOICE', 'INV-000002', 15000000, 15000000], ['PAYMENT', 'RCT-000002', 4000000, 11000000], ['PAYMENT', 'RCT-000003', 1000000, 10000000], ['PAYMENT', 'RCT-000004', 10000000, 0]]);
+    assert.deepStrictEqual([st.owedKobo, st.buyer.shopName, st.seller.legalName, (await b.call('GET /api/store/statement', 'musa')).body.statement.rows], [0, 'Bello Stores', letterhead.legalName, []]);
+    // the letterhead is the company's to set, and is cut to a sensible length
+    const clean = b.store._.cleanSettings;
+    assert.deepStrictEqual(clean({}).invoice, { legalName: '', address: '', taxId: '', footer: '' });
+    assert.strictEqual(clean({ invoice: { legalName: 'x'.repeat(500) } }).invoice.legalName.length, 120);
   });
 
   it('STORE-14: the admin page: its script is sound, it writes text and never HTML, and every address it calls is a route of the shop', () => {

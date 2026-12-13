@@ -76,6 +76,9 @@ const DEFAULT_SETTINGS = {
   salog: { showShelf: false },
   // how a buyer reaches the shop about an order: a number to call, and one for WhatsApp (digits, with the country code)
   contact: { phone: '', whatsapp: '' },
+  // what stands at the head and foot of every invoice and receipt: the company's registered name,
+  // its address, its tax number if it has one, and a closing line ("Goods sold are not returnable")
+  invoice: { legalName: '', address: '', taxId: '', footer: '' },
 };
 
 const talk = require('./storeTalk');
@@ -124,6 +127,7 @@ function createStore(deps) {
       // used. An older one shows only "update the app". 0: every build may be used.
       app: { minVersion: within(obj(r.app).minVersion, 0, 100000000, 0) },
       salog: { showShelf: obj(r.salog).showShelf === true },
+      invoice: { legalName: clip(obj(r.invoice).legalName, 120), address: clip(obj(r.invoice).address, 200), taxId: clip(obj(r.invoice).taxId, 40), footer: clip(obj(r.invoice).footer, 200) },
       // only what a phone number is made of is kept: these become "tel:" and "wa.me/" links in the app
       contact: { phone: clip(obj(r.contact).phone, 20).replace(/[^0-9+]/g, ''), whatsapp: clip(obj(r.contact).whatsapp, 20).replace(/[^0-9]/g, '') },
     };
@@ -372,6 +376,7 @@ function createStore(deps) {
     items: Array.isArray(o.items) ? o.items : [], subtotalKobo: o.subtotalKobo || 0, deliveryKobo: o.deliveryKobo || 0, totalKobo: o.totalKobo || 0,
     delivery: o.delivery || null, tracking: o.tracking || '', buyerName: o.buyerName || '', buyerPhone: o.buyerPhone || '',
     timeline: Array.isArray(o.timeline) ? o.timeline : [], refundState: (o.refund && o.refund.state) || '',
+    invoiceNo: o.invoiceNo || '',   // '' until the order is sold: there is an invoice to open only when this is set
     // why the company cancelled it, in the company's words - or the buyer is left to guess (the app shows a state's name, not the history's text)
     cancelReason: (o.status === 'CANCELLED' || o.status === 'REFUND_PENDING' || o.status === 'REFUNDED') && typeof o.note === 'string' ? o.note : '',
     payBy: o.status === 'AWAITING_PAYMENT' ? (o.payBy || 0) : 0,
@@ -474,6 +479,85 @@ function createStore(deps) {
       return snap.exists ? tell(snap.data().buyerId, kind, v, orderId) : 0;
     } catch (e) { log.error('store: notice', kind, e && e.message); return 0; }
   }
+  // ---------------------------------------------------------------- invoices and receipts
+  // Every order that is SOLD (paid for, or accepted on credit) has an invoice, and every payment
+  // towards it a receipt. Each carries a number of its own from one unbroken run - INV-000001,
+  // INV-000002...; RCT-000001... - which is what makes them documents a trader and the company can
+  // both keep and refer to: an order's own name ("STO-MIZ3K9QA-0A1B2C3D4E") says nothing of order
+  // or count, and a run with gaps in it is what an auditor asks about.
+  //
+  // The numbers are given HERE and nowhere else, in one transaction with the counter
+  // (`store_counters/documents`), so no number is given twice and none is skipped. They are given
+  // after the sale or payment has been written, not inside those transactions: numbering must never
+  // be able to stop money being counted. If it fails then, it is done the next time the invoice is
+  // asked for. Once given, a number is never changed or taken back - a cancelled order keeps its
+  // invoice, marked cancelled, and a receipt whose payment was returned stays in the record.
+  //
+  // Nothing here is a new record of money. An invoice is drawn, each time it is asked for, from
+  // the order and its payments as they stand; only the numbers are kept.
+  const SOLD_STATES = ['PAID', 'PROCESSING', 'SHIPPED', 'READY_FOR_PICKUP', 'DELIVERED'];
+  const docNo = (prefix, n) => `${prefix}-${String(n).padStart(6, '0')}`;
+  async function numberDocs(orderId) {
+    const oRef = db.doc(`store_orders/${orderId}`), cRef = db.doc('store_counters/documents');
+    return db.runTransaction(async (tx) => {
+      const snap = await tx.get(oRef), cSnap = await tx.get(cRef);
+      if (!snap.exists) return null;
+      const o = snap.data();
+      // an order that was never sold has no invoice: one waiting for payment, run out of time, or
+      // whose late payment went straight back
+      if (!o.invoiceNo && !SOLD_STATES.includes(o.status)) return o;
+      const c = cSnap.exists ? cSnap.data() : {};
+      let inv = Number.isInteger(c.invoice) && c.invoice > 0 ? c.invoice : 0, rct = Number.isInteger(c.receipt) && c.receipt > 0 ? c.receipt : 0;
+      const change = {};
+      if (!o.invoiceNo) change.invoiceNo = docNo('INV', ++inv);
+      if (o.pay !== 'CREDIT' && o.paidAt && !o.receiptNo) change.receiptNo = docNo('RCT', ++rct);
+      const parts = Array.isArray(o.creditPayments) ? o.creditPayments : [];
+      if (o.pay === 'CREDIT' && parts.some((p) => !p.no)) change.creditPayments = parts.map((p) => (p.no ? p : Object.assign({}, p, { no: docNo('RCT', ++rct) })));
+      if (!Object.keys(change).length) return o;
+      tx.set(cRef, { invoice: inv, receipt: rct, updatedAt: nowMs() });
+      tx.update(oRef, change);
+      return Object.assign({}, o, change);
+    });
+  }
+  const numberQuietly = (orderId) => numberDocs(orderId).catch((e) => { log.error('store: numbering', orderId, e && e.message); return null; });
+  // The invoice of an order, as it stands now. `s`: the shop's settings (whose name and address head it).
+  function invoiceOf(id, o, s) {
+    const credit = o.pay === 'CREDIT', total = o.totalKobo || 0;
+    const undone = o.status === 'CANCELLED' || o.status === 'REFUND_PENDING' || o.status === 'REFUNDED';
+    const paid = credit ? paidOf(o) : (o.paidAt ? total : 0);
+    const d = o.delivery || {};
+    const receipts = credit
+      ? (Array.isArray(o.creditPayments) ? o.creditPayments : []).map((p) => ({ number: p.no || '', at: p.at || 0, amountKobo: p.amountKobo || 0, by: p.by === 'PAYSTACK' ? 'PAYSTACK' : 'HAND' }))
+      : (o.paidAt ? [{ number: o.receiptNo || '', at: o.paidAt, amountKobo: total, by: 'PAYSTACK' }] : []);
+    return {
+      number: o.invoiceNo || '', orderId: id, date: o.paidAt || o.createdAt || 0,
+      // CANCELLED: undone, nothing was kept. Otherwise by what has been paid of it.
+      status: undone ? 'CANCELLED' : (paid >= total ? 'PAID' : (paid > 0 ? 'PART_PAID' : 'UNPAID')),
+      onCredit: credit, dueAt: credit && !undone && paid < total ? (o.creditDueAt || 0) : 0,
+      seller: { name: s.storeName, legalName: s.invoice.legalName, address: s.invoice.address, taxId: s.invoice.taxId, phone: s.contact.phone },
+      buyer: { name: o.buyerName || '', shopName: o.shopName || '', phone: o.buyerPhone || '', address: [d.address, d.city, d.state].filter(Boolean).join(', ') },
+      lines: (Array.isArray(o.items) ? o.items : []).map((it) => ({ title: it.title || '', qty: it.qty || 0, unit: UNITS.includes(it.unit) ? it.unit : 'piece', unitPriceKobo: it.unitPriceKobo || 0, lineKobo: it.lineKobo || 0 })),
+      subtotalKobo: o.subtotalKobo || 0, deliveryKobo: o.deliveryKobo || 0, deliveryMethod: d.method || '', totalKobo: total,
+      paidKobo: undone ? 0 : paid, balanceKobo: undone ? 0 : Math.max(0, total - paid), receipts, footer: s.invoice.footer,
+    };
+  }
+  // What a trader has taken on credit and paid, in order of time, with what was owed after each:
+  // the statement of their account. Cancelled orders are left out - their payments went back.
+  async function statementOf(uid) {
+    const snap = await db.collection('store_orders').where('buyerId', '==', uid).orderBy('createdAt', 'desc').limit(200).get();
+    const rows = [];
+    snap.docs.forEach((d) => {
+      const o = d.data();
+      if (o.pay !== 'CREDIT' || o.creditState === 'VOID' || !SOLD_STATES.includes(o.status)) return;
+      rows.push({ at: o.createdAt || 0, kind: 'INVOICE', number: o.invoiceNo || '', orderId: d.id, amountKobo: o.totalKobo || 0 });
+      (Array.isArray(o.creditPayments) ? o.creditPayments : []).forEach((p) => rows.push({ at: p.at || 0, kind: 'PAYMENT', number: p.no || '', orderId: d.id, amountKobo: p.amountKobo || 0 }));
+    });
+    rows.sort((a, b) => a.at - b.at || (a.kind === 'INVOICE' ? -1 : 1));
+    let balance = 0;
+    rows.forEach((r) => { balance += r.kind === 'INVOICE' ? r.amountKobo : -r.amountKobo; r.balanceKobo = Math.max(0, balance); });
+    return { rows, owedKobo: Math.max(0, balance) };
+  }
+
   // THE COMPANY is told too, when there is an order to prepare (paid for, or accepted on credit) -
   // or it would lie unseen until somebody happened to open the admin page. Who is told: each admin
   // who has asked to be, on the "Me" page of the Salog Store app on their own phone
@@ -562,7 +646,7 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
       }
       giveBack = excess > 0; counted = applied;
     });
-    if (counted > 0) await tellOrder(orderId, 'REPAID', { amount: naira(counted) });
+    if (counted > 0) { await numberQuietly(orderId); await tellOrder(orderId, 'REPAID', { amount: naira(counted) }); }
     if (giveBack) await returnPayment(payRef).catch((e) => log.error('store: return payment', payRef, e.message));
     return true;
   }
@@ -637,7 +721,7 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
       nowPaid = true;
     });
     forgetProducts();
-    if (nowPaid) { await tellOrder(id, 'PAID'); await tellCompany(id); }
+    if (nowPaid) { await numberQuietly(id); await tellOrder(id, 'PAID'); await tellCompany(id); }
     if (refund) await requestRefund(id).catch((e) => log.error('store: refund after payment', id, e.message));
     return true;
   }
@@ -827,6 +911,37 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
       res.type('html').send(paidPage(req.query));
     });
 
+    // The invoice of one's own order, with the receipts of what has been paid on it. The app draws
+    // it, and makes the PDF, from this.
+    app.get('/api/store/orders/:id/invoice', readLimit, auth, async (req, res) => {
+      try {
+        const s = await myOrder(req);
+        if (!s) return fail(res, 404, 'Order not found');
+        const o = (await numberQuietly(s.id)) || s.data();   // numbered now if it was not (an order sold before invoices had numbers)
+        if (!o.invoiceNo) return fail(res, 400, 'There is no invoice for an order that has not been paid for');
+        res.json({ invoice: invoiceOf(s.id, o, await getStoreSettings()) });
+      } catch (e) { oops(res, 'invoice', e); }
+    });
+    // One's account with the shop: every order taken on credit and every payment, and what is owed.
+    app.get('/api/store/statement', readLimit, auth, async (req, res) => {
+      try {
+        const st = await statementOf(req.uid), s = await getStoreSettings();
+        const b = await buyerRef(req.uid).get();
+        res.json({ statement: Object.assign(st, { at: nowMs(), seller: { name: s.storeName, legalName: s.invoice.legalName, address: s.invoice.address, taxId: s.invoice.taxId, phone: s.contact.phone },
+          buyer: { shopName: (b.exists && b.data().shopName) || '', phone: (b.exists && b.data().phone) || '' }, limitKobo: (b.exists && wholeKobo(b.data().creditLimitKobo)) || 0 }) });
+      } catch (e) { oops(res, 'statement', e); }
+    });
+    // The same invoice, for the company: to print and send with the goods.
+    app.get('/api/admin/store/orders/:id/invoice', adminLimit, adminAuth, async (req, res) => {
+      try {
+        if (!idOk(req.params.id)) return fail(res, 404, 'Order not found');
+        const o = await numberQuietly(req.params.id);
+        if (!o) return fail(res, 404, 'Order not found');
+        if (!o.invoiceNo) return fail(res, 400, 'There is no invoice for an order that has not been paid for');
+        res.json({ invoice: invoiceOf(req.params.id, o, await getStoreSettings()) });
+      } catch (e) { oops(res, 'admin invoice', e); }
+    });
+
     // The buyer says the goods are in their hands. Only for an order that has been sent or is ready
     // to collect: it closes the order, exactly as the company marking it delivered does.
     app.post('/api/store/orders/:id/received', payLimit, auth, async (req, res) => {
@@ -977,6 +1092,7 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
           });
           if (out) return fail(res, 400, out);
           forgetProducts();
+          await numberQuietly(id);
           await tellCompany(id);
           return res.json({ orderId: id, reference: '', authorizationUrl: '', accessCode: '', totalKobo: q.totalKobo, onCredit: true });
         }
@@ -1432,7 +1548,7 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
         if (out === 'missing') return fail(res, 404, 'Order not found');
         if (out === 'nothing') return fail(res, 400, 'Nothing is owed on this order');
         if (out) return fail(res, 400, out);
-        if (counted > 0) await tellOrder(req.params.id, 'REPAID', { amount: naira(counted) });
+        if (counted > 0) { await numberQuietly(req.params.id); await tellOrder(req.params.id, 'REPAID', { amount: naira(counted) }); }
         res.json({ ok: true });
       } catch (e) { oops(res, 'admin order settle', e); }
     });

@@ -97,6 +97,16 @@ label.f{display:block;font-size:13.5px;font-weight:650;color:var(--mut);margin:1
 /* what needs doing: a row of numbers that are also the way into each list */
 .stats{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(138px,1fr);gap:10px;overflow-x:auto;padding-bottom:4px;margin-bottom:14px;scrollbar-width:none}
 .stats::-webkit-scrollbar{display:none}
+/* an invoice, on the screen and on paper */
+.paper{font-size:14px;line-height:1.5}.paper .lh b{font-size:18px;color:var(--green)}.paper .lh{color:var(--mut);font-size:12.5px}
+.paper .band{background:var(--green);color:var(--green-ink);font-weight:700;padding:7px 12px;border-radius:8px;margin:12px 0 10px}
+.paper .row{display:flex;justify-content:space-between;gap:14px;padding:3px 0}.paper .row span:last-child{text-align:right;white-space:nowrap}
+.paper .mut{color:var(--mut);font-size:12.5px}.paper .to{margin:10px 0}.paper .to small,.paper .lines small{display:block;color:var(--mut)}
+.paper .lines{border-top:1px solid var(--line);border-bottom:1px solid var(--line);margin:8px 0;padding:6px 0}
+@media print{body.printing>*:not(.scrim){display:none!important}body.printing .scrim{position:static;background:none;padding:0;display:block}
+  body.printing .sheet{box-shadow:none;border:0;max-width:none;width:auto;max-height:none;overflow:visible;position:static;transform:none}
+  body.printing .sheet>header,body.printing .sheet>footer{display:none!important}body.printing .sheet>.in{padding:0;overflow:visible;max-height:none}
+  body.printing{background:#fff;color:#000}}
 /* amounts of money are long: smaller figures that stay on one line, in wider boxes */
 .stats.money{grid-auto-columns:minmax(178px,1fr)}.stats.money .stat b{font-size:19px;white-space:nowrap}
 .stat{display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-start;gap:0;text-align:left;min-height:0;padding:12px 14px;border-radius:var(--r);background:var(--card);border:1px solid var(--line);box-shadow:var(--shadow)}
@@ -266,6 +276,28 @@ const get=p=>call(p,null,'GET');
 async function act(btn,fn,okMsg){ if(btn)btn.disabled=true; let ok=false; try{ await fn(); ok=true; if(okMsg)toast(okMsg); }catch(e){ toast(e.message,'err'); } if(btn)btn.disabled=false; return ok; }
 
 // A sheet with a title, a body and buttons. Answers a function that closes it.
+// ---------------- an order's invoice, to print and send with the goods
+// Drawn from what the server says (GET /api/admin/store/orders/:id/invoice) - the same document the
+// buyer sees in the app. "Print" prints the paper alone: everything else on the page is hidden.
+async function showInvoice(id){
+  let v; try{ v=(await get('/api/admin/store/orders/'+encodeURIComponent(id)+'/invoice')).invoice; }catch(e){ toast(e.message||t('No invoice','Babu takarda'),'err'); return; }
+  const line=(a,b,cls)=>el('div',{class:'row'+(cls?' '+cls:'')},el('span',null,a),el('span',null,b));
+  const word={PAID:t('PAID','AN BIYA'),PART_PAID:t('PART PAID','AN BIYA WANI SASHE'),UNPAID:t('NOT YET PAID','BA A BIYA BA'),CANCELLED:t('CANCELLED','AN SOKE')}[v.status]||v.status;
+  const paper=el('div',{class:'paper'},
+    el('div',{class:'lh'},el('b',null,v.seller.legalName||v.seller.name),v.seller.address?el('div',null,v.seller.address):null,
+      el('div',null,[v.seller.phone?t('Tel: ','Waya: ')+v.seller.phone:'',v.seller.taxId?'TIN: '+v.seller.taxId:''].filter(Boolean).join('   '))),
+    el('div',{class:'band'},t('INVOICE','TAKARDAR ODA')),
+    line(el('b',null,v.number),el('b',null,word)),line(new Date(v.date).toLocaleDateString('en-GB'),v.orderId,'mut'),
+    v.dueAt?line(t('To be paid by','A biya kafin'),new Date(v.dueAt).toLocaleDateString('en-GB'),'mut'):null,
+    el('div',{class:'to'},el('small',null,t('Billed to','Zuwa ga')),el('b',null,v.buyer.shopName||v.buyer.name),el('div',null,[v.buyer.name!==v.buyer.shopName?v.buyer.name:'',v.buyer.phone,v.buyer.address].filter(Boolean).join(' · '))),
+    el('div',{class:'lines'},v.lines.map(l=>line(l.qty+' × '+l.title+'  @ '+naira(l.unitPriceKobo),naira(l.lineKobo)))),
+    line(t('Goods','Kaya'),naira(v.subtotalKobo)),line(t('Delivery','Kawowa'),v.deliveryKobo?naira(v.deliveryKobo):t('None','Babu')),line(el('b',null,t('Total','Jimilla')),el('b',null,naira(v.totalKobo))),
+    v.status==='CANCELLED'?null:[line(t('Paid','An biya'),naira(v.paidKobo)),line(el('b',null,t('Balance to pay','Saura a biya')),el('b',null,naira(v.balanceKobo)))],
+    v.receipts.length?el('div',{class:'lines'},el('small',null,t('Receipts','Rasit')),v.receipts.map(r=>line(r.number+' · '+new Date(r.at).toLocaleDateString('en-GB')+' · '+(r.by==='PAYSTACK'?t('in the app','a manhaja'):t('to the shop','a shago')),naira(r.amountKobo)))):null,
+    v.footer?el('div',{class:'mut',style:'margin-top:14px'},v.footer):null);
+  sheet(t('Invoice','Takardar oda')+' '+v.number,paper,()=>el('button',{class:'pri wide',onclick:()=>{document.body.classList.add('printing');const done=()=>{document.body.classList.remove('printing');removeEventListener('afterprint',done);};addEventListener('afterprint',done);print();}},t('Print','Buga')));
+}
+
 function sheet(title,body,foot){
   const close=()=>{scrim.remove();removeEventListener('keydown',onKey);};
   const onKey=e=>{if(e.key==='Escape')close();};
@@ -378,11 +410,14 @@ function deliveryFact(d){ if(!d)return null;
 function orderCard(o){
   const credit=o.pay==='CREDIT', owes=credit&&o.creditState==='OWED', late=owes&&o.creditDueAt<Date.now(), paidOnCredit=credit?o.creditPaidKobo:0, pickup=o.delivery&&o.delivery.method==='PICKUP';
   const again=()=>drawOrders();
+  // a sold order has an invoice: to read, and to print and send with the goods
+  const invoiceButton=()=>o.invoiceNo?el('button',{class:'quiet',onclick:()=>showInvoice(o.id)},t('Invoice','Takarda')+' '+o.invoiceNo):null;
   const move=(status,label,tracking)=>el('button',{class:'pri',onclick:async e=>{
     let number=''; if(tracking){ number=await ask({title:label,text:t('If the carrier gave a tracking or waybill number, write it so the buyer can follow the order.','Idan mai kawowa ya ba da lambar bin sawu ko waybill, rubuta ta don mai saye ya bi sawun odarsa.'),label:t('Tracking number (optional)','Lambar bin sawu (ba dole ba)'),ok:label}); if(number===null)return; }
     if(await act(e.target,()=>call('/api/admin/store/orders/'+o.id+'/status',{status,tracking:number}),t('Done','An yi')))again(); }},label);
   const acts=[];
   if(o.status==='PAID')acts.push(move('PROCESSING',t('Start preparing','Fara shiryawa')));
+  if(invoiceButton())acts.push(invoiceButton());
   if(o.status==='PROCESSING')acts.push(pickup?move('READY_FOR_PICKUP',t('Ready to collect','A shirye take')):move('SHIPPED',t('Sent out','An aika'),true));
   if(o.status==='SHIPPED'||o.status==='READY_FOR_PICKUP')acts.push(move('DELIVERED',pickup?t('Collected','An ɗauka'):t('Delivered','An kai')));
   if(owes)acts.push(el('button',{onclick:()=>recordPayment(o,again)},t('Record payment','Rubuta biya')));
@@ -640,6 +675,8 @@ async function drawSettings(){
       gOn:box(s.gigl.enabled),gUid:el('input',{value:s.gigl.sellerUid,maxLength:80}),crOn:box(s.credit.enabled),shelfOn:box(!!(s.salog&&s.salog.showShelf)),
       cPhone:el('input',{inputMode:'tel',value:(s.contact&&s.contact.phone)||'',maxLength:20,placeholder:'08031234567'}),cWa:el('input',{inputMode:'tel',value:(s.contact&&s.contact.whatsapp)||'',maxLength:20,placeholder:'2348031234567'}),
       inclKg:el('input',{inputMode:'numeric',value:s.company.includedKg||''}),perKg:el('input',{inputMode:'decimal',value:s.company.perKgKobo?(s.company.perKgKobo/100):''}),
+      ivName:el('input',{value:(s.invoice&&s.invoice.legalName)||'',maxLength:120}),ivAddr:el('input',{value:(s.invoice&&s.invoice.address)||'',maxLength:200}),
+      ivTax:el('input',{value:(s.invoice&&s.invoice.taxId)||'',maxLength:40}),ivFoot:el('input',{value:(s.invoice&&s.invoice.footer)||'',maxLength:200}),
       minPart:el('input',{inputMode:'decimal',value:((s.credit.minPartKobo||100000)/100)}),minVer:el('input',{inputMode:'numeric',value:(s.app&&s.app.minVersion)||''})};
     const fees=rowsEditor(s.company.fees.map(x=>[x.state,x.feeKobo/100]),a=>el('select',null,el('option',{value:''},t('State','Jiha')),STATES_NG.concat(a&&!STATES_NG.includes(a)?[a]:[]).map(n=>el('option',{value:n,selected:n===a},n))),t('Fee (₦)','Kuɗi (₦)'),t('Add a state','Ƙara jiha'));
     const sw=(input,text)=>el('label',{class:'switch'},text,input);
@@ -655,7 +692,7 @@ async function drawSettings(){
       const minVer=f.minVer.value.trim()?Number(f.minVer.value):0; if(!Number.isInteger(minVer)||minVer<0){toast(t('The app version is a whole number.','Lambar sigar app cikakkiyar lamba ce.'),'err');return;}
       if(minVer>0&&minVer!==((s.app&&s.app.minVersion)||0)&&(await ask({title:t('Lock out older apps?','A kulle tsofaffin app?'),danger:true,text:t('Everyone whose Salog Store app is older than build '+minVer+' will be able to do nothing but update it. Make sure that build is already on Play Store.','Duk wanda app ɗinsa na Salog Store ya girmi sigar '+minVer+' ba zai iya komai ba sai sabuntawa. Ka tabbata wannan sigar tana Play Store tuni.'),ok:t('Save','Adana')}))===null)return;
       if(await act(save,()=>call('/api/admin/store/settings',{settings:{storeName:f.name.value,open:f.open.checked,closedNote:f.closedNote.value,categories:f.cats.value.split('\n'),payWindowHours:Number(f.hours.value),
-        pickup:{enabled:f.pickOn.checked,address:f.pickAddr.value,note:f.pickNote.value},company:{enabled:f.coOn.checked,fees:list,otherStatesKobo:other,note:f.coNote.value,includedKg:inclKg,perKgKobo:perKg},gigl:{enabled:f.gOn.checked,sellerUid:f.gUid.value.trim()},credit:{enabled:f.crOn.checked,minPartKobo:minPart},app:{minVersion:minVer},salog:{showShelf:f.shelfOn.checked},contact:{phone:f.cPhone.value,whatsapp:f.cWa.value}}},'PUT'),t('Saved','An adana')))drawSettings(); }},t('Save settings','Adana saituna'));
+        pickup:{enabled:f.pickOn.checked,address:f.pickAddr.value,note:f.pickNote.value},company:{enabled:f.coOn.checked,fees:list,otherStatesKobo:other,note:f.coNote.value,includedKg:inclKg,perKgKobo:perKg},gigl:{enabled:f.gOn.checked,sellerUid:f.gUid.value.trim()},credit:{enabled:f.crOn.checked,minPartKobo:minPart},app:{minVersion:minVer},salog:{showShelf:f.shelfOn.checked},contact:{phone:f.cPhone.value,whatsapp:f.cWa.value},invoice:{legalName:f.ivName.value,address:f.ivAddr.value,taxId:f.ivTax.value,footer:f.ivFoot.value}}},'PUT'),t('Saved','An adana')))drawSettings(); }},t('Save settings','Adana saituna'));
     put($('view'),el('div',{class:'pagehead'},el('h1',null,t('Settings','Saituna'))),el('div',{class:'settings'},
       el('section',{class:'card'},el('h2',null,t('The shop','Shagon')),
         el('div',null,el('label',{class:'f'},t('Name','Suna')),f.name),
@@ -685,6 +722,13 @@ async function drawSettings(){
       el('section',{class:'card'},el('h2',null,t('The Salog Store app','App ɗin Salog Store')),
         el('div',null,el('label',{class:'f'},t('Oldest build that may still be used','Tsohuwar sigar da za a iya amfani da ita har yanzu')),f.minVer),
         el('div',{class:'hint'},t('The build number is the last part of the app\'s version (1.0.412 is build 412; it is shown on the "Me" page). Older apps show only "Update the app". Leave empty to allow every build.','Lambar sigar ita ce ƙarshen version ɗin app (1.0.412 sigar 412 ce; ana nuna ta a shafin "Ni"). Tsofaffin app za su nuna "Sabunta app" kaɗai. Bar shi babu komai don a yarda da kowace sigar.'))),
+      el('section',{class:'card'},el('h2',null,t('Invoices and receipts','Takardun oda da rasit')),
+        el('div',{class:'hint'},t('What stands at the head of every invoice, receipt and statement. Each order that is paid for, or taken on credit, gets an invoice number; each payment a receipt number.','Abin da yake saman kowace takardar oda, rasit da bayanin asusu. Kowace odar da aka biya, ko aka ɗauka a bashi, tana samun lambar takarda; kowane biya lambar rasit.')),
+        el('div',null,el('label',{class:'f'},t('Registered name of the company','Sunan kamfani na rajista')),f.ivName),
+        el('div',null,el('label',{class:'f'},t('Address','Adireshi')),f.ivAddr),
+        el('div',null,el('label',{class:'f'},t('Tax number (TIN), if any','Lambar haraji (TIN), idan akwai')),f.ivTax),
+        el('div',null,el('label',{class:'f'},t('Closing line','Layin ƙarshe')),f.ivFoot),
+        el('div',{class:'hint'},t('Example: "Goods sold in good condition are not returnable." Ask your accountant what an invoice of yours must carry.','Misali: "Kayan da aka sayar lafiya ba a mayar da su." Tambayi akantanka abin da takardar ku ya kamata ta ƙunsa.'))),
       el('section',{class:'card'},el('h2',null,t('How buyers reach us','Yadda masu saye za su same mu')),
         el('div',null,el('label',{class:'f'},t('Phone number to call','Lambar wayar kira')),f.cPhone),
         el('div',null,el('label',{class:'f'},t('WhatsApp number, with the country code (234…)','Lambar WhatsApp, da lambar ƙasa (234…)')),f.cWa),
