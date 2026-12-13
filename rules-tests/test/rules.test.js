@@ -899,6 +899,11 @@ describe('the server-only places stay closed to every client', () => {
       // who is on the company's staff, and as what, is the owner's to say through the server - nobody makes themselves a manager
       await assertFails(getDoc(doc(db, 'store_staff/amina')));
       await assertFails(setDoc(doc(db, 'store_staff/amina'), { role: 'MANAGER', active: true }));
+      // the company's books - what its goods cost, who it buys from, what it spends and is lent - are no client's to read or write
+      for (const path of ['store_stock_moves/m1', 'store_suppliers/SUP-A', 'store_purchases/PUR-A', 'store_expenses/EXP-A', 'store_funds/FND-A']) {
+        await assertFails(getDoc(doc(db, path)));
+        await assertFails(setDoc(doc(db, path), { amountKobo: 1 }));
+      }
       await assertFails(setDoc(doc(db, 'store_alerts/amina'), { at: 1 }));   // a buyer cannot sign themselves up to hear of everyone's orders
       // nor a payment written by the one who would like to have made it
       await assertFails(setDoc(doc(db, 'store_payments/STO-1-R00000001'), { orderId: 'STO-1', buyerId: 'amina', by: 'ADMIN', amountKobo: 5000000, appliedKobo: 5000000, open: false }));

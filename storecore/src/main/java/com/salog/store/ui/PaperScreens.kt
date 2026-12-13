@@ -166,6 +166,7 @@ fun InvoiceScreen(state: AppState, orderId: String) {
                         MoneyRow("Subtotal", Pricing.naira(inv.subtotalKobo))
                         MoneyRow("Delivery", if (inv.deliveryKobo == 0L) "Free" else Pricing.naira(inv.deliveryKobo))
                         MoneyRow("Total", Pricing.naira(inv.totalKobo), strong = true)
+                        if (inv.vatKobo > 0) MoneyRow("Includes VAT", Pricing.naira(inv.vatKobo))
                         if (inv.status != "CANCELLED") {
                             if (inv.returnedKobo > 0) MoneyRow(if (inv.onCredit) "Goods returned" else "Refunded for goods returned", Pricing.naira(inv.returnedKobo))
                             MoneyRow("Amount paid", Pricing.naira(inv.paidKobo))

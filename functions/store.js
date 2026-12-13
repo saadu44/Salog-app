@@ -90,6 +90,11 @@ const DEFAULT_SETTINGS = {
   // Returns asked for in the app. Off until the company switches it on; `days`: how long after an
   // order was delivered its buyer may still ask to return goods from it. Both are the company's to set.
   returns: { enabled: false, days: 7 },
+  // VAT. OFF unless the company's accountant says it must be charged. When on, the shop's prices are
+  // taken to INCLUDE it: nothing a buyer pays changes - each order records how much of its total is
+  // VAT (not on goods marked zero-rated; on the delivery fee only if said), its invoice says so, and
+  // the books keep that part apart from sales. vatBp: the rate in hundredths of a percent (750 = 7.5%).
+  tax: { vatEnabled: false, vatBp: 750, vatOnDelivery: false },
 };
 // The longest each written setting may be, and what the admin page calls it (for "... is too long").
 const SETTING_LENGTHS = {
@@ -161,6 +166,7 @@ function createStore(deps) {
       // used. An older one shows only "update the app". 0: every build may be used.
       app: { minVersion: within(obj(r.app).minVersion, 0, 100000000, 0) },
       salog: { showShelf: obj(r.salog).showShelf === true },
+      tax: { vatEnabled: obj(r.tax).vatEnabled === true, vatBp: within(obj(r.tax).vatBp, 1, 5000, DEFAULT_SETTINGS.tax.vatBp), vatOnDelivery: obj(r.tax).vatOnDelivery === true },
       returns: { enabled: obj(r.returns).enabled === true, days: within(obj(r.returns).days, 1, 90, DEFAULT_SETTINGS.returns.days) },
       invoice: { legalName: clip(obj(r.invoice).legalName, 120), address: clip(obj(r.invoice).address, 200), taxId: clip(obj(r.invoice).taxId, 40), footer: clip(obj(r.invoice).footer, 200),
         payInstructions: clip(obj(r.invoice).payInstructions, 400), returnPolicy: clip(obj(r.invoice).returnPolicy, 400) },
@@ -344,7 +350,7 @@ function createStore(deps) {
       // the next lower price, if a few more would reach it: the app says "add 2 more and pay less"
       const next = tiersOf(p).find((t) => t.minQty > qty && t.priceKobo < price) || null;
       lines.push({ productId: ids[i], title: clip(p.title, 140), image: (Array.isArray(p.images) && p.images[0]) || '', unitPriceKobo: price, qty, lineKobo: price * qty, stock,
-        unit: unitOf(p), unitSize: unitSizeOf(p), minQty: least, listPriceKobo: wholeKobo(p.priceKobo), next });
+        unit: unitOf(p), unitSize: unitSizeOf(p), minQty: least, listPriceKobo: wholeKobo(p.priceKobo), next, vatZero: p.vatZero === true });
       subtotalKobo += price * qty;
       weightKg += (Number(p.weightKg) > 0 ? Number(p.weightKg) : 0.5) * qty;
     });
@@ -618,6 +624,13 @@ function createStore(deps) {
     });
   }
   const numberQuietly = (orderId) => numberDocs(orderId).catch((e) => { log.error('store: numbering', orderId, e && e.message); return null; });
+  // The VAT inside a priced basket's total, when the company charges it: prices include it, so of
+  // what is taxable (goods not zero-rated; delivery only if the company says so) it is rate/(100+rate).
+  function vatIn(q, settings) {
+    if (!settings.tax.vatEnabled) return 0;
+    const taxable = q.lines.filter((l) => !l.gone && !l.vatZero).reduce((sum, l) => sum + (l.lineKobo || 0), 0) + (settings.tax.vatOnDelivery ? (q.deliveryKobo || 0) : 0);
+    return Math.round(taxable * settings.tax.vatBp / (10000 + settings.tax.vatBp));
+  }
   // The invoice of an order, as it stands now. `s`: the shop's settings (whose name and address head it).
   function invoiceOf(id, o, s) {
     const credit = o.pay === 'CREDIT', total = o.totalKobo || 0;
@@ -646,6 +659,8 @@ function createStore(deps) {
       lines: (Array.isArray(o.items) ? o.items : []).map((it) => ({ title: it.title || '', qty: it.qty || 0, unit: UNITS.includes(it.unit) ? it.unit : 'piece', unitPriceKobo: it.unitPriceKobo || 0, lineKobo: it.lineKobo || 0 })),
       subtotalKobo: o.subtotalKobo || 0, deliveryKobo: o.deliveryKobo || 0, deliveryMethod: d.method || '', totalKobo: total,
       paidKobo: undone ? 0 : paid, balanceKobo: undone ? 0 : Math.max(0, total - covered), returnedKobo: undone ? 0 : returned, receipts, footer: s.invoice.footer,
+      // VAT inside the total, as fixed when the order was made (0: none was charged)
+      vatKobo: Math.max(0, wholeKobo(o.vatKobo) || 0), vatBp: Math.max(0, wholeKobo(o.vatBp) || 0),
       // how to pay is said only while there is something to pay
       payInstructions: !undone && covered < total ? s.invoice.payInstructions : '', returnPolicy: s.invoice.returnPolicy, officer: s.profile.officer,
     };
@@ -810,6 +825,24 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
     if (more) return returnPayment(payRef);
     return state;
   }
+  // EVERY CHANGE TO A PRODUCT'S STOCK IS WRITTEN DOWN, in the transaction that makes it: what, how
+  // many (+ in, - out), why (`kind`), what it left, and what each cost the company at that moment
+  // (the product's cost price then; 0 if none has been given). store_stock_moves is the stock's
+  // history and what the books work the cost of goods sold from (storeBooks.js). Call it beside the
+  // update of the stock, with the products as they were read BEFORE the update.
+  //   kind: SOLD, CANCELLED (a sale undone), RETURNED (goods back from a buyer), PURCHASED (from a
+  //   supplier), OPENING (stock a product began with), RECEIVED, ADJUSTED, DAMAGED (by hand).
+  const moveId = () => `${nowMs().toString(36)}-${crypto.randomBytes(6).toString('hex')}`;
+  function logMoves(tx, items, snaps, kind, sign, ref, uid, note) {
+    (Array.isArray(items) ? items : []).forEach((it, i) => {
+      const p = snaps[i];
+      if (!p || !p.exists || !(it.qty > 0)) return;
+      const before = Math.max(0, Number(p.data().stock) || 0), cost = wholeKobo(p.data().costKobo) > 0 ? wholeKobo(p.data().costKobo) : 0;
+      tx.set(db.doc(`store_stock_moves/${moveId()}`), { productId: it.productId, title: clip(it.title || p.data().title, 140), kind, qty: sign * it.qty, after: Math.max(0, before + sign * it.qty),
+        unitCostKobo: Number.isFinite(it.unitCostKobo) && it.unitCostKobo >= 0 ? it.unitCostKobo : cost, valueKobo: (Number.isFinite(it.unitCostKobo) && it.unitCostKobo >= 0 ? it.unitCostKobo : cost) * it.qty,
+        ref: ref || '', byUid: uid || '', note: clip(note, 200), at: nowMs() });
+    });
+  }
   const step = (o, status, text) => (Array.isArray(o.timeline) ? o.timeline : []).concat([{ status, text: clip(text, 200), at: nowMs() }]).slice(-40);
 
   // A payment has arrived for `data.reference`. Makes the order PAID and takes its goods out of
@@ -848,6 +881,7 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
       const short = snaps.some((s, i) => !s.exists || Math.max(0, Number(s.data().stock) || 0) < items[i].qty);
       if (short) { giveBack('out_of_stock'); return; }
       snaps.forEach((s, i) => tx.update(refs[i], { stock: Math.max(0, Number(s.data().stock) || 0) - items[i].qty, updatedAt: nowMs() }));
+      logMoves(tx, items, snaps, 'SOLD', -1, id, '');
       tx.update(oRef, { status: 'PAID', paidAt: nowMs(), paidKobo: Number(data.amount) || 0, updatedAt: nowMs(), stockTaken: true, timeline: step(o, 'PAID', 'Payment received') });
       nowPaid = true;
     });
@@ -1106,10 +1140,10 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
   // returned is open to a role that does not handle money. An admin route that is not placed in
   // permOf() below is the owner's alone - so a route added later is closed until someone decides.
   const PERMISSIONS = {
-    MANAGER: ['orders.read', 'orders', 'orders.cancel', 'payments', 'goods.read', 'goods', 'traders.read', 'credit', 'returns.read', 'returns', 'report', 'settings.read'],
+    MANAGER: ['orders.read', 'orders', 'orders.cancel', 'payments', 'goods.read', 'goods', 'traders.read', 'credit', 'returns.read', 'returns', 'report', 'settings.read', 'stock.read', 'stock', 'suppliers.read', 'purchases', 'books.read'],
     SALES: ['orders.read', 'orders', 'goods.read', 'traders.read', 'returns.read'],
-    INVENTORY: ['orders.read', 'goods.read', 'goods'],
-    ACCOUNTANT: ['orders.read', 'payments', 'traders.read', 'returns.read', 'report'],
+    INVENTORY: ['orders.read', 'goods.read', 'goods', 'stock.read', 'stock', 'suppliers.read', 'purchases'],
+    ACCOUNTANT: ['orders.read', 'payments', 'goods.read', 'traders.read', 'returns.read', 'report', 'stock.read', 'suppliers.read', 'books.read', 'books'],
     SUPPORT: ['orders.read', 'traders.read', 'returns.read', 'returns'],
   };
   const STAFF_ROLES = Object.keys(PERMISSIONS);
@@ -1128,6 +1162,14 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
     if (p === '/goods-returns') return 'returns.read';
     if (p === '/goods-returns/:id/decide') return 'returns';
     if (p === '/report') return 'report';
+    // stock, suppliers and the books (storeBooks.js). Paying a supplier is handling money; what the
+    // goods cost the company, and its accounts, are for those who keep the books.
+    if (p === '/stock-moves') return 'stock.read';
+    if (p === '/products/:id/stock') return 'stock';
+    if (p === '/suppliers' || p === '/purchases') return get ? 'suppliers.read' : 'purchases';
+    if (p === '/purchases/:id/pay') return 'payments';
+    if (p === '/expenses' || p === '/funds' || p === '/books') return get ? 'books.read' : 'books';
+    if (p === '/expenses/:id/void' || p === '/funds/:id/void' || p === '/products/:id/books') return 'books';
     return 'owner';
   }
   // The role a request comes with: set by the server's own check of who is calling (index.js,
@@ -1149,6 +1191,8 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
     return role;
   }
   const staffView = (uid, s) => ({ uid, name: s.name || '', email: s.email || '', role: STAFF_ROLES.includes(s.role) ? s.role : '', active: s.active !== false, addedAt: s.addedAt || 0, lastSeenAt: s.lastSeenAt || 0 });
+
+  const books = require('./storeBooks').createBooks({ db, crypto, nowMs, clip, fail, log, wholeKobo, idOk, naira, logMoves, moveId, forgetProducts, getStoreSettings, handHow, paidOf, HAND_METHODS });
 
   // ---------------------------------------------------------------- routes
   // mw: { auth, adminAuth, adminAudit, adminLimit, readLimit, payLimit, rawImage }
@@ -1332,6 +1376,8 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
           items: q.lines.map((l) => ({ productId: l.productId, title: l.title, image: l.image, unitPriceKobo: l.unitPriceKobo, qty: l.qty, lineKobo: l.lineKobo, unit: l.unit, unitSize: l.unitSize })),
           subtotalKobo: q.subtotalKobo, deliveryKobo: q.deliveryKobo, totalKobo: q.totalKobo, delivery: q.delivery,
           status: 'AWAITING_PAYMENT', createdAt: at, updatedAt: at, payBy: at + settings.payWindowHours * 3600000,
+          // how much of the total is VAT (0 while the company does not charge it) and at what rate - fixed now, whatever the settings say later
+          vatKobo: vatIn(q, settings), vatBp: settings.tax.vatEnabled ? settings.tax.vatBp : 0,
           timeline: [{ status: 'AWAITING_PAYMENT', text: 'Order made', at }],
         };
         if (onCredit) {
@@ -1353,6 +1399,7 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
             if (snaps.some((s, i) => !s.exists || s.data().active === false || Math.max(0, Number(s.data().stock) || 0) < order.items[i].qty)) return 'Something in your basket has just sold out. Check your basket.';
             const days = Math.min(90, Math.max(1, Math.floor(Number(b.creditTermDays)) || 7));
             snaps.forEach((s, i) => tx.update(refs[i], { stock: Math.max(0, Number(s.data().stock) || 0) - order.items[i].qty, updatedAt: at }));
+            logMoves(tx, order.items, snaps, 'SOLD', -1, id, '');
             tx.set(db.doc(`store_orders/${id}`), Object.assign({}, order, { status: 'PAID', pay: 'CREDIT', creditState: 'OWED', creditDueAt: at + days * 86400000, creditTermDays: days, creditPaidKobo: 0, creditPayments: [], stockTaken: true, payBy: 0,
               timeline: [{ status: 'PAID', text: `Order accepted on credit. To be paid within ${days} days.`, at }] }));
             tx.update(buyerRef(req.uid), { owedKobo: owed + order.totalKobo, updatedAt: at });
@@ -1426,6 +1473,7 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
             const snaps = [];
             for (const r of refs) snaps.push(await tx.get(r));
             if (o.stockTaken) snaps.forEach((p, i) => { if (p.exists) tx.update(refs[i], { stock: Math.max(0, Number(p.data().stock) || 0) + items[i].qty, updatedAt: nowMs() }); });
+            if (o.stockTaken) logMoves(tx, items, snaps, 'CANCELLED', 1, s.id, '');
             if (bSnap.exists) tx.update(buyerRef(req.uid), { owedKobo: Math.max(0, owedOf(bSnap.data()) - o.totalKobo), updatedAt: nowMs() });
             tx.update(db.doc(`store_orders/${s.id}`), { status: 'CANCELLED', creditState: 'VOID', stockTaken: false, updatedAt: nowMs(), timeline: step(o, 'CANCELLED', 'Cancelled by you. Nothing is owed for it.') });
             return true;
@@ -1443,6 +1491,7 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
               const snaps = [];
               for (const r of refs) snaps.push(await tx.get(r));
               snaps.forEach((p, i) => { if (p.exists) tx.update(refs[i], { stock: Math.max(0, Number(p.data().stock) || 0) + items[i].qty, updatedAt: nowMs() }); });
+              logMoves(tx, items, snaps, 'CANCELLED', 1, s.id, '');
             }
             tx.update(db.doc(`store_orders/${s.id}`), { status: 'REFUND_PENDING', stockTaken: false, updatedAt: nowMs(),
               refund: { reason: 'cancelled_by_buyer', state: '', reference: '', attempts: 0, askedAt: 0 }, timeline: step(o, 'REFUND_PENDING', 'Cancelled by you. Your money is being returned.') });
@@ -1614,7 +1663,9 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
         forgetProducts();
         const list = (await allProducts()).slice().sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
         // thumbs: the admin page sends them back with the product when it is saved again, or re-saving would lose them
-        res.json({ products: list.map((p) => Object.assign(productView(p), { active: p.active !== false, thumbs: Array.isArray(p.thumbs) ? p.thumbs : [] })) });
+        const costs = may(req, 'stock') || may(req, 'books.read');   // what the goods cost the company is not for every role
+        res.json({ products: list.map((p) => Object.assign(productView(p), { active: p.active !== false, thumbs: Array.isArray(p.thumbs) ? p.thumbs : [] },
+          costs ? { costKobo: Math.max(0, wholeKobo(p.costKobo) || 0), vatZero: p.vatZero === true } : {})) });
       } catch (e) { oops(res, 'admin products', e); }
     });
     app.post('/api/admin/store/products', adminLimit, adminAuth, adminAudit, async (req, res) => {
@@ -1623,6 +1674,7 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
         if (c.error) return fail(res, 400, c.error);
         const ref = db.collection('store_products').doc(`sp_${nowMs().toString(36)}${crypto.randomBytes(4).toString('hex')}`);
         await ref.set(Object.assign(c.product, { createdAt: nowMs(), updatedAt: nowMs(), createdBy: req.uid }));
+        if (c.product.stock > 0) await db.doc(`store_stock_moves/${moveId()}`).set({ productId: ref.id, title: c.product.title, kind: 'OPENING', qty: c.product.stock, after: c.product.stock, unitCostKobo: 0, valueKobo: 0, ref: '', byUid: req.uid, note: '', at: nowMs() });
         forgetProducts();
         res.json({ id: ref.id });
       } catch (e) { oops(res, 'admin product add', e); }
@@ -1644,6 +1696,8 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
             if (!Number.isInteger(delta)) throw new Error('bad stock change');
             patch.stock = Math.max(0, (Number(snap.data().stock) || 0) + delta);
           }
+          const was = Math.max(0, Number(snap.data().stock) || 0);
+          if (patch.stock !== was) logMoves(tx, [{ productId: req.params.id, title: patch.title, qty: Math.abs(patch.stock - was) }], [snap], 'ADJUSTED', patch.stock > was ? 1 : -1, '', req.uid, 'Changed on the product\'s form');
           tx.update(ref, patch);
           return true;
         });
@@ -1670,6 +1724,9 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
         res.json({ url: r.url });
       } catch (e) { oops(res, 'admin image', e); }
     });
+
+    // ---- stock, suppliers, expenses and the accounts (storeBooks.js) - through the same gate as every admin route here
+    books.register(app, { adminAuth, adminAudit, adminLimit, oops });
 
     // ---- the company's staff (see "the company's staff", above)
     // Who the caller is on this page and what they may use: the page draws itself from this.
@@ -1839,6 +1896,7 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
           }
           state = way === 'PAYSTACK' ? 'REFUNDING' : (way === 'HAND' ? 'REFUND_DUE' : 'REFUNDED');
           snaps.forEach((p, i) => { if (p.exists) tx.update(refs[i], { stock: Math.max(0, Number(p.data().stock) || 0) + items[i].qty, updatedAt: nowMs() }); });
+          logMoves(tx, items, snaps, 'RETURNED', 1, orderId, req.uid);
           const words = way === 'PAYSTACK' ? `Your goods were received. ${naira(amount)} is being sent back to you.`
             : way === 'HAND' ? `Your goods were received. The shop will return ${naira(hand)} to you.${offDebt > 0 ? ` ${naira(offDebt)} was taken off what you owe.` : ''}`
               : way === 'CREDIT' ? `Your goods were received. ${naira(offDebt)} was taken off what you owe.` : 'Your goods were received.';
@@ -2024,6 +2082,7 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
             const snaps = [];
             for (const r of refs) snaps.push(await tx.get(r));
             snaps.forEach((s, i) => { if (s.exists) tx.update(refs[i], { stock: Math.max(0, Number(s.data().stock) || 0) + items[i].qty, updatedAt: nowMs() }); });
+            logMoves(tx, items, snaps, 'CANCELLED', 1, req.params.id, req.uid);
           }
           // TAKEN ON CREDIT. What is still owed is simply taken off the trader's debt. What was paid is
           // given back payment by payment: one made through Paystack is refunded there (its own record
@@ -2119,6 +2178,7 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
           if (snaps.some((s, i) => !s.exists || Math.max(0, Number(s.data().stock) || 0) < items[i].qty)) return 'Some of these goods are no longer in stock. Add the stock first, or cancel the order and return the money.';
           const at = nowMs();
           snaps.forEach((s, i) => tx.update(refs[i], { stock: Math.max(0, Number(s.data().stock) || 0) - items[i].qty, updatedAt: at }));
+          logMoves(tx, items, snaps, 'SOLD', -1, req.params.id, req.uid);
           tx.set(pRef, { orderId: req.params.id, buyerId: o.buyerId || '', by: 'ADMIN', byUid: req.uid, note, method: how.method, reference: how.reference, amountKobo: amount, appliedKobo: amount, open: false, at });
           tx.update(ref, { status: 'PAID', paidAt: at, paidKobo: amount, updatedAt: at, stockTaken: true, paidBy: 'HAND', paidMethod: how.method, paidReference: how.reference, paidNote: note, paidByUid: req.uid,
             timeline: step(o, 'PAID', 'Payment received by the shop') });
@@ -2243,7 +2303,7 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
     });
   }
 
-  return { register, staffRole, onPaid, onRefundEvent, webhook, sweep, accountBlock: accountBlockIn, accountErase, knowsPayment, moneyOnItsWayBack, _: { paidPage, cleanSettings, publicSettings, cleanProduct, priceBasket, requestRefund, settleRefund, imageKind, uploadImage, getStoreSettings, forgetProducts, unitPriceFor, returnPayment, buyerView } };
+  return { register, staffRole, onPaid, onRefundEvent, webhook, sweep, accountBlock: accountBlockIn, accountErase, knowsPayment, moneyOnItsWayBack, _: { books, paidPage, cleanSettings, publicSettings, cleanProduct, priceBasket, requestRefund, settleRefund, imageKind, uploadImage, getStoreSettings, forgetProducts, unitPriceFor, returnPayment, buyerView } };
 }
 
 module.exports = { createStore, STATUSES, NEXT, DEFAULT_SETTINGS, UNITS, CREDIT_STATES, REPAY };

@@ -67,6 +67,8 @@ data class Invoice(
     val payInstructions: String = "", val returnPolicy: String = "", val officer: String = "",
     /** For goods returned: on credit, what was taken off the debt for them; otherwise what was refunded for them. */
     val returnedKobo: Long = 0,
+    /** VAT inside the total, as fixed when the order was made (0: none was charged), and its rate in hundredths of a percent. */
+    val vatKobo: Long = 0, val vatBp: Int = 0,
 )
 /** One line of a statement: an invoice (what was taken) or a payment, and what was owed after it. */
 data class StatementRow(val at: Long, val kind: String, val number: String, val amountKobo: Long, val balanceKobo: Long)
