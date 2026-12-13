@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -89,6 +90,10 @@ fun HomeScreen(state: AppState) {
     // pulled down to fetch again: the goods stay on the screen while the new list is on its way
     var refreshing by remember { mutableStateOf(false) }
 
+    // goods for this buyer (what they buy again; what else they may want): theirs alone, so from the server - shown
+    // from what was last answered, and asked again behind it
+    var forYou by remember { mutableStateOf(Api.forYouSeen()) }
+    LaunchedEffect(attempt, state.resumes) { try { forYou = Api.forYou() } catch (e: Exception) { /* the rows simply stay as they were */ } }
     // the shop's settings and its goods are asked for side by side, not one after the other
     LaunchedEffect(Unit) { try { config = state.shop() } catch (e: ApiError) { /* the goods say what is wrong, if anything is */ } }
     // (Catalogue.version: the goods on the phone changed - a price, the stock after a sale - so the list is read again, by itself)
@@ -134,6 +139,15 @@ fun HomeScreen(state: AppState) {
             products.isEmpty() -> Empty(if (query.isEmpty() && category.isEmpty()) T.t("Nothing is on sale yet. Come back soon.", "Babu kaya a yanzu. Ka dawo anjima.")
                 else T.t("Nothing matches. Try another word.", "Ba a sami komai ba. Gwada wata kalma."))
             else -> Refreshable(refreshing, { refreshing = true; attempt++ }) { LazyVerticalGrid(GridCells.Fixed(2), Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 4.dp, bottom = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                // on the shop's front (no search, no category): this buyer's own rows first, then all the goods
+                val mine = forYou
+                if (query.isEmpty() && category.isEmpty() && mine != null && (mine.again.isNotEmpty() || mine.picked.isNotEmpty())) {
+                    if (mine.again.isNotEmpty()) item(span = { GridItemSpan(2) }, key = "row:again") { Shelf(T.t("Buy again", "Sake saya"), mine.again) { id -> state.open(Screen.ProductPage(id)) } }
+                    if (mine.picked.isNotEmpty()) item(span = { GridItemSpan(2) }, key = "row:picked") {
+                        Shelf(if (mine.popular) T.t("Popular in the shop", "Waɗanda suka fi tafiya") else T.t("Picked for you", "An zaɓa maka"), mine.picked) { id -> state.open(Screen.ProductPage(id)) }
+                    }
+                    item(span = { GridItemSpan(2) }, key = "row:all") { Text(T.t("All goods", "Duk kaya"), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(start = 8.dp, top = 4.dp)) }
+                }
                 items(products, key = { it.id }) { p -> ProductTile(p) { state.open(Screen.ProductPage(p.id)) } }
                 if (more) item(span = { GridItemSpan(2) }) {
                     OutlinedButton(enabled = !loadingMore, modifier = Modifier.fillMaxWidth(), onClick = {
@@ -165,6 +179,17 @@ private fun Pill(text: String, selected: Boolean, onClick: () -> Unit) {
  * with the price in a white pill on its corner, the name, a line about it with "In stock" in green,
  * and one full-width button in the brand's colour.
  */
+/** A row of goods under a heading, moved sideways with a finger: the buyer's own shelves on the shop's front. */
+@Composable
+private fun Shelf(title: String, goods: List<Product>, onOpen: (String) -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
+        Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(start = 8.dp, top = 4.dp, bottom = 8.dp))
+        LazyRow(contentPadding = PaddingValues(horizontal = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(goods.size, key = { i -> goods[i].id }) { i -> Box(Modifier.width(156.dp)) { ProductTile(goods[i]) { onOpen(goods[i].id) } } }
+        }
+    }
+}
+
 @Composable
 private fun ProductTile(p: Product, onOpen: () -> Unit) {
     val shape = RoundedCornerShape(16.dp)

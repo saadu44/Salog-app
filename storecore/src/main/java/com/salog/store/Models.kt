@@ -75,6 +75,12 @@ data class StatementRow(val at: Long, val kind: String, val number: String, val 
 data class Statement(val at: Long, val seller: Party, val buyer: Party, val limitKobo: Long, val owedKobo: Long, val rows: List<StatementRow>)
 
 /** [admin]: this account is one of the company's own; [alerts]: it has asked to be told on this phone when an order comes in. */
+/**
+ * Goods for this buyer, worked out by the server from their own orders: [again] what they have bought before,
+ * [picked] other goods they are likely to want. [popular]: they have bought nothing yet, so [picked] is simply what sells best.
+ */
+data class ForYou(val again: List<Product>, val picked: List<Product>, val popular: Boolean)
+
 data class Me(val profile: Profile, val credit: Credit, val creditOffered: Boolean, val overdue: Int, val admin: Boolean = false, val alerts: Boolean = false)
 
 data class OrderItem(val title: String, val image: String, val qty: Int, val unitPriceKobo: Long, val lineKobo: Long, val unit: String, val productId: String = "")

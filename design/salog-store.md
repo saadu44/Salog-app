@@ -307,3 +307,13 @@ every list. Now:
 - **The server is kept awake** by `.github/workflows/keep-awake.yml` (a request to `/health` every
   10 minutes). GitHub's schedule can run late, so it may still sleep occasionally; a paid Render plan
   is the lasting fix.
+
+## Goods for this buyer (13 December 2026)
+
+`GET /api/store/for-you` answers, to the buyer alone, two short lists worked out from **their own
+orders and nothing else** (no record is kept of what anyone looks at or searches for): `again` -
+what they have bought before, most often first; `picked` - other goods of the kinds they buy, the
+best-selling first (for someone who has bought nothing: what sells best, from the stock history of the
+last 60 days). Only what can be bought now; each product as the list route answers it. Cancelled and
+unpaid orders count for nothing. It is one person's, so it comes through the server and is not part
+of `store_public`. The app shows them as two rows above the goods on the shop's front.
