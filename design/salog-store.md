@@ -170,3 +170,37 @@ sheet (`showInvoice` in `store-admin.html`) and the PDF the app draws on the pho
 `PdfDocument` (`storecore/.../Papers.kt`, no library): company and the paper's name at the head, who
 it is for beside its numbers and dates, the goods in a table, the sums at the right with the balance
 due in a filled bar, the payments received below. Neither place works out anything about money.
+
+## The company's profile, and payments received by hand (13 December 2026)
+
+**Profile.** Who the company is on its papers is in the shop's settings, and all of it is typed by an
+administrator - nothing has a value until one is given, and a line left empty is left off the paper.
+`invoice` holds the registered name, registered office address, TIN, footer, payment instructions
+(printed only while a balance is owed) and the return policy; `profile` holds the RC number, business
+address, state, country, e-mail, website, logo and the authorised officer's name; `contact` the
+telephone and WhatsApp numbers; `storeName` is the trading name. None of `invoice` or `profile` is in
+what a buyer's app is told (`GET /api/store/config`); it reaches a buyer only on their own invoice.
+
+`PUT /api/admin/store/settings` lays what is sent over what is saved, section by section - a page that
+sends one section cannot reset the others - and refuses, in words, what is wrong (too long, an e-mail
+or website that is not one, a logo that is not one of the shop's own uploads) instead of cutting it
+short; a refused change saves nothing. The admin page can preview an invoice from what is typed,
+before saving: the same drawing as a real invoice, headed "SAMPLE".
+
+**Payments by hand.** A payment the company received itself (cash, a transfer into its bank account,
+its POS machine) is recorded by an administrator, never by a buyer, and always with: the amount, how
+it came (`CASH`, `TRANSFER`, `POS`), the bank's or machine's reference (required unless cash), a
+note, who recorded it and when - on the order and in a record of its own (`store_payments/HAND-...`),
+besides the audit log. The receipt says how the money came.
+
+- Towards an order on credit: `POST /api/admin/store/orders/:id/settle` (a part, or all that is left).
+- For an order that is not on credit and still waits to be paid:
+  `POST /api/admin/store/orders/:id/paid-by-hand`. The amount has to be the order's total exactly.
+  It does what a payment through Paystack does (PAID, goods out of stock, invoice and receipt), and
+  is refused if the goods are no longer all in stock.
+
+Paystack knows nothing of such an order, so: a payment through Paystack that arrives for it as well
+is not kept - it is written down under its own name and sent back whole (`secondPayment`, followed
+up like every payment being returned); the buyer cannot cancel it from the app; and when the company
+cancels it no refund is asked of Paystack - the order records what has to be returned by hand
+(`returnByHandKobo`) and the admin is told.

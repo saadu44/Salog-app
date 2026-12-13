@@ -60,8 +60,14 @@ private fun Letterhead(seller: Party) {
     Text(seller.legalName.ifEmpty { seller.name.ifEmpty { "Salog Store" } }, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary)
     if (seller.legalName.isNotEmpty() && seller.name.isNotEmpty() && seller.name != seller.legalName) Text(seller.name, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     if (seller.address.isNotEmpty()) Text(seller.address, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    val more = listOfNotNull(seller.phone.takeIf { it.isNotEmpty() }?.let { "Tel: " + it }, seller.taxId.takeIf { it.isNotEmpty() }?.let { "TIN: $it" }).joinToString("   ")
-    if (more.isNotEmpty()) Text(more, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    // every line is the company's own, from its settings; one it left empty is not shown
+    val more = listOf(
+        listOf(seller.state, seller.country).filter { it.isNotEmpty() }.joinToString(", "),
+        listOfNotNull(seller.rcNo.takeIf { it.isNotEmpty() }?.let { "RC: $it" }, seller.taxId.takeIf { it.isNotEmpty() }?.let { "TIN: $it" }).joinToString("   "),
+        listOfNotNull(seller.phone.takeIf { it.isNotEmpty() }?.let { "Tel: $it" }, seller.email.takeIf { it.isNotEmpty() }).joinToString("   "),
+        seller.website,
+    ).filter { it.isNotEmpty() }
+    more.forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
 }
 
 /** The paper's name on a band of the brand's colour. */
@@ -174,12 +180,19 @@ fun InvoiceScreen(state: AppState, orderId: String) {
                                 Row(Modifier.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                                     Column(Modifier.weight(1f)) {
                                         Text(r.number, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-                                        Text(dayText(r.at) + " · " + (if (r.by == "PAYSTACK") "Paid online" else "Paid to the company"),
+                                        Text(dayText(r.at) + " · " + Papers.paidHow(r),
                                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
                                     Text(Pricing.naira(r.amountKobo), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.tertiary)
                                 }
                             }
+                        }
+                    }
+                    listOf("How to pay" to inv.payInstructions, "Returns and refunds" to inv.returnPolicy, "Authorised by" to inv.officer).filter { it.second.isNotEmpty() }.forEach { (label, words) ->
+                        Spacer(Modifier.height(12.dp))
+                        Card {
+                            Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(words, style = MaterialTheme.typography.bodyMedium)
                         }
                     }
                     if (inv.footer.isNotEmpty()) Text(inv.footer, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 12.dp, start = 4.dp))

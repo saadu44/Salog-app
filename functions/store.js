@@ -56,6 +56,8 @@ const MAX_PAYMENTS = 40, MIN_PART_KOBO = 100000;   // 1,000 naira
 // the Paystack reference of a payment that settles an order taken on credit: the order's id and a tail
 const REPAY = /^(STO-[0-9A-Z]+-[0-9A-F]{10})-R[0-9a-f]{8}$/;
 const IMAGE_TYPES = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' };
+const EMAIL = /^[^\s@<>"']+@[^\s@<>"']+\.[A-Za-z]{2,}$/;
+const WEBSITE = /^https?:\/\/[A-Za-z0-9.-]+\.[A-Za-z]{2,}(\/[^\s"'<>]*)?$/;
 const REFUND_IN_FLIGHT = ['pending', 'processing', 'needs-attention'];
 const MAX_REFUND_ATTEMPTS = 12;
 
@@ -78,8 +80,26 @@ const DEFAULT_SETTINGS = {
   contact: { phone: '', whatsapp: '' },
   // what stands at the head and foot of every invoice and receipt: the company's registered name,
   // its address, its tax number if it has one, and a closing line ("Goods sold are not returnable")
-  invoice: { legalName: '', address: '', taxId: '', footer: '' },
+  // payInstructions: how to pay what is owed (printed only while something is owed);
+  // returnPolicy: the company's words on returns and refunds
+  invoice: { legalName: '', address: '', taxId: '', footer: '', payInstructions: '', returnPolicy: '' },
+  // The rest of who the company is, as it stands on its papers. Every word of it is the
+  // administrator's: nothing here has a value until one is typed. `logo`: the address of a picture
+  // sent through the shop's own image upload. `officer`: the name printed under "Authorised by".
+  profile: { rcNo: '', businessAddress: '', state: '', country: '', email: '', website: '', logo: '', officer: '' },
 };
+// The longest each written setting may be, and what the admin page calls it (for "... is too long").
+const SETTING_LENGTHS = {
+  storeName: [60, 'The store name'], closedNote: [300, 'The note shown while the shop is closed'],
+  'invoice.legalName': [120, 'The registered company name'], 'invoice.address': [200, 'The registered office address'], 'invoice.taxId': [40, 'The TIN'],
+  'invoice.footer': [200, 'The invoice footer'], 'invoice.payInstructions': [400, 'The payment instructions'], 'invoice.returnPolicy': [400, 'The return and refund policy'],
+  'profile.rcNo': [30, 'The registration number (RC)'], 'profile.businessAddress': [200, 'The business address'], 'profile.state': [60, 'The state'], 'profile.country': [60, 'The country'],
+  'profile.email': [120, 'The e-mail address'], 'profile.website': [120, 'The website'], 'profile.logo': [400, 'The logo'], 'profile.officer': [80, 'The authorised officer\'s name'],
+  'contact.phone': [20, 'The telephone number'], 'contact.whatsapp': [20, 'The WhatsApp number'],
+  'pickup.address': [300, 'The pickup address'], 'pickup.note': [300, 'The pickup note'], 'company.note': [300, 'The delivery note'],
+};
+// How a payment the company received itself came: in cash, into its bank account, or on its POS machine.
+const HAND_METHODS = ['CASH', 'TRANSFER', 'POS'];
 
 const talk = require('./storeTalk');
 
@@ -127,10 +147,44 @@ function createStore(deps) {
       // used. An older one shows only "update the app". 0: every build may be used.
       app: { minVersion: within(obj(r.app).minVersion, 0, 100000000, 0) },
       salog: { showShelf: obj(r.salog).showShelf === true },
-      invoice: { legalName: clip(obj(r.invoice).legalName, 120), address: clip(obj(r.invoice).address, 200), taxId: clip(obj(r.invoice).taxId, 40), footer: clip(obj(r.invoice).footer, 200) },
+      invoice: { legalName: clip(obj(r.invoice).legalName, 120), address: clip(obj(r.invoice).address, 200), taxId: clip(obj(r.invoice).taxId, 40), footer: clip(obj(r.invoice).footer, 200),
+        payInstructions: clip(obj(r.invoice).payInstructions, 400), returnPolicy: clip(obj(r.invoice).returnPolicy, 400) },
+      profile: { rcNo: clip(obj(r.profile).rcNo, 30), businessAddress: clip(obj(r.profile).businessAddress, 200), state: clip(obj(r.profile).state, 60), country: clip(obj(r.profile).country, 60),
+        email: EMAIL.test(clip(obj(r.profile).email, 120)) ? clip(obj(r.profile).email, 120) : '', website: WEBSITE.test(clip(obj(r.profile).website, 120)) ? clip(obj(r.profile).website, 120) : '',
+        // (whether the picture is one of the shop's own uploads is asked when it is saved - settingsProblem)
+        logo: /^https:\/\/[^\s"'<>]+$/.test(clip(obj(r.profile).logo, 400)) ? clip(obj(r.profile).logo, 400) : '', officer: clip(obj(r.profile).officer, 80) },
       // only what a phone number is made of is kept: these become "tel:" and "wa.me/" links in the app
       contact: { phone: clip(obj(r.contact).phone, 20).replace(/[^0-9+]/g, ''), whatsapp: clip(obj(r.contact).whatsapp, 20).replace(/[^0-9]/g, '') },
     };
+  }
+  // What is wrong with settings an administrator sent, in words for the administrator - or '' if
+  // nothing is. Only what was sent is looked at. `cfg`: where the shop's pictures are kept (a logo
+  // has to be one of them).
+  function settingsProblem(given, cfg) {
+    const at = (path) => path.split('.').reduce((v, k) => (v && typeof v === 'object' ? v[k] : undefined), given);
+    for (const path of Object.keys(SETTING_LENGTHS)) {
+      const v = at(path), [most, name] = SETTING_LENGTHS[path];
+      if (v === undefined || v === null) continue;
+      if (typeof v !== 'string') return `${name} must be written as text`;
+      if (v.trim().length > most) return `${name} is too long: ${most} characters at most`;
+    }
+    const text = (path) => (typeof at(path) === 'string' ? at(path).trim() : '');
+    if (text('profile.email') && !EMAIL.test(text('profile.email'))) return 'That e-mail address is not a complete one (like name@company.com)';
+    if (text('profile.website') && !WEBSITE.test(text('profile.website'))) return 'Write the website in full, starting with https:// (like https://company.com)';
+    const digits = (path) => text(path).replace(/[\s()-]/g, '');
+    if (text('contact.phone') && !/^\+?[0-9]{7,15}$/.test(digits('contact.phone'))) return 'The telephone number may hold only digits (7 to 15 of them), with + in front if you wish';
+    if (text('contact.whatsapp') && !/^[0-9]{10,15}$/.test(digits('contact.whatsapp'))) return 'Write the WhatsApp number in digits only, with the country code and no + (like 2348012345678)';
+    const logo = text('profile.logo'), base = cfg && cfg.publicUrl ? cfg.publicUrl + '/store/' : null;
+    if (logo && !(base && logo.startsWith(base) && /^[A-Za-z0-9._/-]+$/.test(logo.slice(base.length)))) return 'The logo has to be a picture uploaded from this page';
+    return '';
+  }
+  // What was sent, laid over what is saved: a section that was sent replaces only the parts of it
+  // that were sent; a section that was not sent stays as it is.
+  function overSaved(saved, given) {
+    const plain = (v) => v && typeof v === 'object' && !Array.isArray(v);
+    const out = Object.assign({}, saved);
+    Object.keys(given).forEach((k) => { out[k] = plain(given[k]) && plain(saved[k]) ? Object.assign({}, saved[k], given[k]) : given[k]; });
+    return out;
   }
   async function getStoreSettings(force) {
     if (!force && settingsCache && nowMs() - settingsAt < 30000) return settingsCache;
@@ -391,6 +445,8 @@ function createStore(deps) {
     shopName: o.shopName || '',
   });
   const adminOrderView = (id, o) => Object.assign(orderView(id, o), { buyerId: o.buyerId || '', buyerEmail: o.buyerEmail || '', refund: o.refund || null, note: o.note || '', paidKobo: o.paidKobo || 0,
+    // for an order the company was paid for by hand: how, under what reference, what was noted, and what has to go back by hand if it was cancelled
+    paidBy: o.paidBy === 'HAND' ? 'HAND' : '', paidMethod: o.paidMethod || '', paidReference: o.paidReference || '', paidNote: o.paidNote || '', returnByHandKobo: o.returnByHandKobo || 0,
     creditSettledBy: o.creditSettledBy || '', market: o.market || '' });
 
   // ---------------------------------------------------------------- the trader, and credit
@@ -424,12 +480,24 @@ function createStore(deps) {
   const remainingOf = (o) => Math.max(0, (o.totalKobo || 0) - paidOf(o));
   const naira = (kobo) => '₦' + (kobo / 100).toLocaleString('en-NG', { maximumFractionDigits: 2 });
   // what changes on an order when `applied` more is paid on it
-  function afterPayment(o, applied, by) {
+  // `how`: for a payment the company received itself, { method, reference } - how it came
+  function afterPayment(o, applied, by, how) {
     const paid = paidOf(o) + applied, done = paid >= o.totalKobo;
+    const entry = Object.assign({ amountKobo: applied, by, at: nowMs() }, how && how.method ? { method: how.method, reference: how.reference || '' } : {});
     return Object.assign({ creditPaidKobo: paid, updatedAt: nowMs(),
-      creditPayments: (Array.isArray(o.creditPayments) ? o.creditPayments : []).concat([{ amountKobo: applied, by, at: nowMs() }]).slice(-MAX_PAYMENTS),
+      creditPayments: (Array.isArray(o.creditPayments) ? o.creditPayments : []).concat([entry]).slice(-MAX_PAYMENTS),
       timeline: step(o, o.status, done ? 'Payment received. This order is paid for.' : `Payment received: ${naira(applied)}. ${naira(o.totalKobo - paid)} left to pay.`) },
     done ? { creditState: 'SETTLED', creditSettledAt: nowMs(), creditSettledBy: by, paidAt: nowMs() } : {});
+  }
+  // How a payment the company received itself came, from what the admin page sent: { method,
+  // reference } - or, in words, what is missing. The method is always asked; a transfer or a POS
+  // payment has a reference of the bank's or the machine's, and it is asked for too, so that the
+  // entry can be found again in the bank statement.
+  function handHow(body) {
+    const method = String((body && body.method) || '').toUpperCase(), reference = clip(body && body.reference, 60);
+    if (!HAND_METHODS.includes(method)) return 'Choose how the payment was received: cash, bank transfer or POS';
+    if (method !== 'CASH' && reference.length < 3) return 'Write the reference of the transfer or the POS payment';
+    return { method, reference };
   }
   // ---------------------------------------------------------------- notices to the buyer's phone
   // The Salog Store app gives this server the address its phone can be reached at (a Firebase
@@ -526,20 +594,33 @@ function createStore(deps) {
     const undone = o.status === 'CANCELLED' || o.status === 'REFUND_PENDING' || o.status === 'REFUNDED';
     const paid = credit ? paidOf(o) : (o.paidAt ? total : 0);
     const d = o.delivery || {};
+    // `by`: 'PAYSTACK' (paid in the app) or 'HAND' (the company received it itself). For one by hand,
+    // `method` says how it came ('CASH', 'TRANSFER', 'POS'; '' for one recorded before that was asked)
+    // and `reference` is the bank's or the till's, if one was written.
+    const how = (by, method, reference) => (by === 'PAYSTACK' ? { by: 'PAYSTACK', method: 'PAYSTACK', reference: '' }
+      : { by: 'HAND', method: HAND_METHODS.includes(method) ? method : '', reference: clip(reference, 60) });
     const receipts = credit
-      ? (Array.isArray(o.creditPayments) ? o.creditPayments : []).map((p) => ({ number: p.no || '', at: p.at || 0, amountKobo: p.amountKobo || 0, by: p.by === 'PAYSTACK' ? 'PAYSTACK' : 'HAND' }))
-      : (o.paidAt ? [{ number: o.receiptNo || '', at: o.paidAt, amountKobo: total, by: 'PAYSTACK' }] : []);
+      ? (Array.isArray(o.creditPayments) ? o.creditPayments : []).map((p) => Object.assign({ number: p.no || '', at: p.at || 0, amountKobo: p.amountKobo || 0 }, how(p.by, p.method, p.reference)))
+      : (o.paidAt ? [Object.assign({ number: o.receiptNo || '', at: o.paidAt, amountKobo: total }, how(o.paidBy === 'HAND' ? 'HAND' : 'PAYSTACK', o.paidMethod, o.paidReference))] : []);
     return {
       number: o.invoiceNo || '', orderId: id, date: o.paidAt || o.createdAt || 0,
       // CANCELLED: undone, nothing was kept. Otherwise by what has been paid of it.
       status: undone ? 'CANCELLED' : (paid >= total ? 'PAID' : (paid > 0 ? 'PART_PAID' : 'UNPAID')),
       onCredit: credit, dueAt: credit && !undone && paid < total ? (o.creditDueAt || 0) : 0,
-      seller: { name: s.storeName, legalName: s.invoice.legalName, address: s.invoice.address, taxId: s.invoice.taxId, phone: s.contact.phone },
+      seller: sellerOf(s),
       buyer: { name: o.buyerName || '', shopName: o.shopName || '', phone: o.buyerPhone || '', address: [d.address, d.city, d.state].filter(Boolean).join(', ') },
       lines: (Array.isArray(o.items) ? o.items : []).map((it) => ({ title: it.title || '', qty: it.qty || 0, unit: UNITS.includes(it.unit) ? it.unit : 'piece', unitPriceKobo: it.unitPriceKobo || 0, lineKobo: it.lineKobo || 0 })),
       subtotalKobo: o.subtotalKobo || 0, deliveryKobo: o.deliveryKobo || 0, deliveryMethod: d.method || '', totalKobo: total,
       paidKobo: undone ? 0 : paid, balanceKobo: undone ? 0 : Math.max(0, total - paid), receipts, footer: s.invoice.footer,
+      // how to pay is said only while there is something to pay
+      payInstructions: !undone && paid < total ? s.invoice.payInstructions : '', returnPolicy: s.invoice.returnPolicy, officer: s.profile.officer,
     };
+  }
+  // The company, as it heads a paper. All of it is what the administrator wrote in the settings;
+  // what was left empty is empty here, and the paper leaves that line out.
+  function sellerOf(s) {
+    return { name: s.storeName, legalName: s.invoice.legalName, address: s.invoice.address, taxId: s.invoice.taxId, phone: s.contact.phone,
+      rcNo: s.profile.rcNo, businessAddress: s.profile.businessAddress, state: s.profile.state, country: s.profile.country, email: s.profile.email, website: s.profile.website, logo: s.profile.logo };
   }
   // What a trader has taken on credit and paid, in order of time, with what was owed after each:
   // the statement of their account. Cancelled orders are left out - their payments went back.
@@ -695,12 +776,17 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
     const repay = REPAY.exec(id);
     if (repay) return onRepaid(repay[1], id, data);
     const oRef = db.doc(`store_orders/${id}`);
-    let refund = false, nowPaid = false;
+    let refund = false, nowPaid = false, second = false;
     await db.runTransaction(async (tx) => {
-      refund = false; nowPaid = false;   // a transaction may run more than once: nothing of an abandoned try may be kept
+      refund = false; nowPaid = false; second = false;   // a transaction may run more than once: nothing of an abandoned try may be kept
       const snap = await tx.get(oRef);
       if (!snap.exists) return;
       const o = snap.data();
+      // THE COMPANY HAS ALREADY BEEN PAID FOR THIS ORDER BY HAND, and now a payment through Paystack
+      // has arrived for it too (the buyer still had the page to pay on). The order's own refund
+      // (requestRefund) cannot give it back - that would undo an order that is rightly paid - so
+      // it gets a record of its own and goes back whole (secondPayment). Whatever the order's state.
+      if (o.paidBy === 'HAND') { second = true; return; }
       const giveBack = (reason) => {
         tx.update(oRef, { status: 'REFUND_PENDING', paidAt: nowMs(), paidKobo: Number(data.amount) || 0, updatedAt: nowMs(),
           refund: { reason, state: '', reference: '', attempts: 0, askedAt: 0 }, timeline: step(o, 'REFUND_PENDING', 'Payment received but the order could not be made. Your money is being returned.') });
@@ -723,7 +809,24 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
     forgetProducts();
     if (nowPaid) { await numberQuietly(id); await tellOrder(id, 'PAID'); await tellCompany(id); }
     if (refund) await requestRefund(id).catch((e) => log.error('store: refund after payment', id, e.message));
+    if (second) await secondPayment(id, data).catch((e) => log.error('store: second payment', id, e.message));
     return true;
+  }
+  // A Paystack payment for an order the company was already paid for by hand: none of it is ours.
+  // It is written down once, under the payment's own name (which is the order's id), as money to
+  // give back - and from there it is followed up exactly like any other payment being returned
+  // (returnPayment; the sweep; the admin page's list of returns). Told twice, it is still one.
+  async function secondPayment(orderId, data) {
+    const pRef = db.doc(`store_payments/${orderId}`);
+    const amount = wholeKobo(data.amount) > 0 ? wholeKobo(data.amount) : 0;
+    const open = await db.runTransaction(async (tx) => {
+      const had = await tx.get(pRef), oSnap = await tx.get(db.doc(`store_orders/${orderId}`));
+      if (had.exists) return had.data().open === true;
+      tx.set(pRef, { orderId, buyerId: (oSnap.exists && oSnap.data().buyerId) || '', by: 'PAYSTACK', second: true, amountKobo: amount, appliedKobo: 0, returnKobo: amount, laterKobo: 0, returnedKobo: 0,
+        open: amount > 0, state: '', refundRef: '', attempts: 0, askedAt: 0, at: nowMs() });
+      return amount > 0;
+    });
+    if (open) await returnPayment(orderId);
   }
 
   // Asks Paystack to give an order's payment back, under one name per attempt that is written down
@@ -774,6 +877,9 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
     const orderId = id;
     const snap = await db.doc(`store_orders/${orderId}`).get();
     const r = snap.exists ? snap.data().refund : null;
+    // an order paid by hand has no refund of its own through Paystack: a refund under its name is
+    // of a second payment that came for it (secondPayment)
+    if (snap.exists && snap.data().paidBy === 'HAND') { await returnPayment(orderId); return true; }
     // the event is only the cue to ask about the refund this order is tracking; what Paystack says about THAT is written
     if (r && r.reference && snap.data().status === 'REFUND_PENDING') await settleRefund(orderId, r.reference, refundRowState(await verifyRefundByReference(r.reference)));
     return true;
@@ -927,7 +1033,7 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
       try {
         const st = await statementOf(req.uid), s = await getStoreSettings();
         const b = await buyerRef(req.uid).get();
-        res.json({ statement: Object.assign(st, { at: nowMs(), seller: { name: s.storeName, legalName: s.invoice.legalName, address: s.invoice.address, taxId: s.invoice.taxId, phone: s.contact.phone },
+        res.json({ statement: Object.assign(st, { at: nowMs(), seller: sellerOf(s),
           buyer: { shopName: (b.exists && b.data().shopName) || '', phone: (b.exists && b.data().phone) || '' }, limitKobo: (b.exists && wholeKobo(b.data().creditLimitKobo)) || 0 }) });
       } catch (e) { oops(res, 'statement', e); }
     });
@@ -1166,6 +1272,9 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
           // on the shelf and the money goes back the way it came - exactly what the company's own
           // cancel does. Once the company has started preparing it (PROCESSING) the buyer has to ask.
           if (o.pay !== 'CREDIT' && o.status === 'PAID') {
+            // paid to the company itself: there is nothing in Paystack to send back, and only the
+            // company can return what it received - so it is the company that cancels this one
+            if (o.paidBy === 'HAND') return 'hand';
             if (o.stockTaken) {
               const items = Array.isArray(o.items) ? o.items : [];
               const refs = items.map((it) => db.doc(`store_products/${it.productId}`));
@@ -1182,6 +1291,7 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
           return true;
         });
         forgetProducts();
+        if (done === 'hand') return fail(res, 400, 'This order was paid to the shop directly. Contact the shop to cancel it.');
         if (!done) return fail(res, 400, 'This order can no longer be cancelled here. Contact us for help.');
         if (done === 'refund') await requestRefund(s.id).catch((e) => log.error('store: buyer cancel refund', s.id, e.message));   // not asked now: the sweep asks
         res.json({ ok: true, refunding: done === 'refund' });
@@ -1259,7 +1369,17 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
     });
     app.put('/api/admin/store/settings', adminLimit, adminAuth, adminAudit, async (req, res) => {
       try {
-        const s = cleanSettings(req.body && req.body.settings);
+        const given = req.body && req.body.settings;
+        if (!given || typeof given !== 'object' || Array.isArray(given)) return fail(res, 400, 'Send the settings to save');
+        // What is wrong is SAID, not quietly cut short or dropped: a company's name that lost its
+        // last word, or an e-mail address that was never one, would otherwise be printed on every invoice.
+        const wrong = settingsProblem(given, r2Config());
+        if (wrong) return fail(res, 400, wrong);
+        // ONLY WHAT WAS SENT CHANGES. A page that sends one section (the company's profile, say)
+        // must not put delivery, pickup, credit and the rest back to what they were on the first
+        // day - so what is sent is laid over what is saved, section by section, and the whole is
+        // then cleaned as before.
+        const s = cleanSettings(overSaved(await getStoreSettings(true), given));
         if (s.gigl.enabled && !s.gigl.sellerUid) return fail(res, 400, 'To use GIG Logistics, give the Salog account the parcels are sent from');
         if (s.pickup.enabled && !s.pickup.address) return fail(res, 400, 'To offer pickup, write the address to collect from');
         await db.doc('store_settings/main').set(Object.assign({}, s, { updatedAt: nowMs(), updatedBy: req.uid }));
@@ -1494,6 +1614,15 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
               timeline: step(o, 'CANCELLED', 'Cancelled by the shop: ' + reason + '. ' + words) });
             return 'credit';
           }
+          // PAID TO THE COMPANY BY HAND: Paystack holds nothing of it, so there is no refund to ask
+          // for. The order is cancelled, what has to go back by hand is written on it, and the
+          // admin is told how much - as for a payment by hand towards credit, above.
+          if (o.paidBy === 'HAND') {
+            byHandKobo = o.totalKobo || 0;
+            tx.update(ref, { status: 'CANCELLED', stockTaken: false, updatedAt: nowMs(), note: reason, returnByHandKobo: byHandKobo,
+              timeline: step(o, 'CANCELLED', 'Cancelled by the shop: ' + reason + '. The shop will return what you paid.') });
+            return 'hand';
+          }
           tx.update(ref, { status: 'REFUND_PENDING', stockTaken: false, updatedAt: nowMs(), note: reason,
             refund: { reason: 'cancelled_by_shop', state: '', reference: '', attempts: 0, askedAt: 0 }, timeline: step(o, 'REFUND_PENDING', 'Cancelled by the shop: ' + reason + '. Your money is being returned.') });
           return 'refund';
@@ -1511,11 +1640,66 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
         const state = out === 'refund' ? await requestRefund(req.params.id).catch((e) => { log.error('store: cancel refund', e.message); return ''; }) : '';
         if (out === 'credit') for (const id of payIds) await returnPayment(id).catch((e) => log.error('store: cancel return', id, e.message));
         await tellOrder(req.params.id, 'CANCELLED');
-        res.json({ ok: true, refundState: state, returnByHandKobo: out === 'credit' ? byHandKobo : 0, returningKobo: out === 'credit' ? returningKobo : 0 });
+        res.json({ ok: true, refundState: state, returnByHandKobo: out === 'credit' || out === 'hand' ? byHandKobo : 0, returningKobo: out === 'credit' ? returningKobo : 0 });
       } catch (e) { oops(res, 'admin order cancel', e); }
     });
+    // "THE MONEY FOR THIS ORDER HAS COME" - for an order that is NOT on credit and is still waiting
+    // to be paid, when the buyer paid the company itself (cash at the shop, a transfer into its bank
+    // account, its POS machine) and not through the app: { amountKobo, method, reference, note, key }.
+    //
+    // It does exactly what a payment through Paystack does - the order becomes PAID and its goods
+    // leave the stock, in one transaction, and it gets its invoice and its receipt - and it is the
+    // only other way an order becomes PAID. So it is hedged about:
+    //   - an administrator only, and written to the audit log like every admin change;
+    //   - the amount received has to be typed, and has to be the order's total exactly: there is
+    //     no part payment of an order that is not on credit, and a wrong order is not marked by a slip;
+    //   - how it came (method) and a note are required; who recorded it and when are kept on the
+    //     order and in a payment record of its own (store_payments/HAND-...);
+    //   - if the goods are no longer all in stock it is refused, and nothing changes.
+    // A buyer can never reach this: nothing an app sends marks an order paid.
+    app.post('/api/admin/store/orders/:id/paid-by-hand', adminLimit, adminAuth, adminAudit, async (req, res) => {
+      try {
+        if (!idOk(req.params.id)) return fail(res, 404, 'Order not found');
+        const note = clip(req.body.note, 300);
+        if (note.length < 3) return fail(res, 400, 'Say how the payment was received');
+        const how = handHow(req.body);
+        if (typeof how === 'string') return fail(res, 400, how);
+        const amount = wholeKobo(req.body.amountKobo);
+        if (!(amount > 0)) return fail(res, 400, 'Write how much was received');
+        const key = /^[0-9a-f]{8,32}$/.test(String(req.body.key || '')) ? String(req.body.key) : crypto.randomBytes(8).toString('hex');
+        const ref = db.doc(`store_orders/${req.params.id}`), pRef = db.doc(`store_payments/HAND-${req.params.id}-${key}`);
+        let nowPaid = false;
+        const out = await db.runTransaction(async (tx) => {
+          nowPaid = false;
+          const snap = await tx.get(ref), had = await tx.get(pRef);
+          if (!snap.exists) return 'missing';
+          if (had.exists) return '';   // this very entry, sent again
+          const o = snap.data();
+          if (o.pay === 'CREDIT') return 'This order was taken on credit. Record what was paid on it with "Record payment".';
+          if (o.status !== 'AWAITING_PAYMENT') return 'Only an order that is still waiting to be paid can be marked as paid';
+          if (amount !== o.totalKobo) return `This order is for ${naira(o.totalKobo || 0)}. Record it only when exactly that has been received.`;
+          const items = Array.isArray(o.items) ? o.items : [];
+          const refs = items.map((it) => db.doc(`store_products/${it.productId}`));
+          const snaps = [];
+          for (const r of refs) snaps.push(await tx.get(r));
+          if (snaps.some((s, i) => !s.exists || Math.max(0, Number(s.data().stock) || 0) < items[i].qty)) return 'Some of these goods are no longer in stock. Add the stock first, or cancel the order and return the money.';
+          const at = nowMs();
+          snaps.forEach((s, i) => tx.update(refs[i], { stock: Math.max(0, Number(s.data().stock) || 0) - items[i].qty, updatedAt: at }));
+          tx.set(pRef, { orderId: req.params.id, buyerId: o.buyerId || '', by: 'ADMIN', byUid: req.uid, note, method: how.method, reference: how.reference, amountKobo: amount, appliedKobo: amount, open: false, at });
+          tx.update(ref, { status: 'PAID', paidAt: at, paidKobo: amount, updatedAt: at, stockTaken: true, paidBy: 'HAND', paidMethod: how.method, paidReference: how.reference, paidNote: note, paidByUid: req.uid,
+            timeline: step(o, 'PAID', 'Payment received by the shop') });
+          nowPaid = true;
+          return '';
+        });
+        if (out === 'missing') return fail(res, 404, 'Order not found');
+        if (out) return fail(res, 400, out);
+        forgetProducts();
+        if (nowPaid) { await numberQuietly(req.params.id); await tellOrder(req.params.id, 'PAID'); }
+        res.json({ ok: true });
+      } catch (e) { oops(res, 'admin order paid by hand', e); }
+    });
     // "This trader has paid" for an order taken on credit, when the money came outside the app (cash,
-    // a bank transfer): { amountKobo, note, key }. With no amount it is all that is left. `note` says how
+    // a bank transfer): { amountKobo, method, reference, note, key }. With no amount it is all that is left. `note` says how
     // it came. `key` is made once by the page for one entry: sent twice (a second tap, a retry after a
     // lost answer) it is still one payment. Logged like every admin change.
     app.post('/api/admin/store/orders/:id/settle', adminLimit, adminAuth, adminAudit, async (req, res) => {
@@ -1523,6 +1707,8 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
         if (!idOk(req.params.id)) return fail(res, 404, 'Order not found');
         const note = clip(req.body.note, 300);
         if (note.length < 3) return fail(res, 400, 'Say how the payment was received');
+        const how = handHow(req.body);
+        if (typeof how === 'string') return fail(res, 400, how);
         const key = /^[0-9a-f]{8,32}$/.test(String(req.body.key || '')) ? String(req.body.key) : crypto.randomBytes(8).toString('hex');
         const whole = req.body.amountKobo === undefined || req.body.amountKobo === null || req.body.amountKobo === '';
         const asked = whole ? 0 : wholeKobo(req.body.amountKobo);
@@ -1539,8 +1725,8 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
           const left = remainingOf(o), amount = whole ? left : asked;
           if (amount > left) return `Only ${naira(left)} is left to pay on this order`;
           const bSnap = idOk(o.buyerId) ? await tx.get(buyerRef(o.buyerId)) : null;
-          tx.set(pRef, { orderId: req.params.id, buyerId: o.buyerId || '', by: 'ADMIN', byUid: req.uid, note, amountKobo: amount, appliedKobo: amount, open: false, at: nowMs() });
-          tx.update(ref, afterPayment(o, amount, 'ADMIN'));
+          tx.set(pRef, { orderId: req.params.id, buyerId: o.buyerId || '', by: 'ADMIN', byUid: req.uid, note, method: how.method, reference: how.reference, amountKobo: amount, appliedKobo: amount, open: false, at: nowMs() });
+          tx.update(ref, afterPayment(o, amount, 'ADMIN', how));
           if (bSnap && bSnap.exists) tx.update(buyerRef(o.buyerId), { owedKobo: Math.max(0, owedOf(bSnap.data()) - amount), updatedAt: nowMs() });
           counted = amount;
           return '';
@@ -1562,7 +1748,8 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
     // "Ask Paystack again" about one of them
     app.post('/api/admin/store/returns/:ref/retry', adminLimit, adminAuth, adminAudit, async (req, res) => {
       try {
-        if (!REPAY.test(String(req.params.ref))) return fail(res, 404, 'Payment not found');
+        // (a payment towards credit, or a second payment for an order paid by hand - named as the order is)
+        if (!(String(req.params.ref).startsWith('STO-') && idOk(req.params.ref))) return fail(res, 404, 'Payment not found');
         const pRef = db.doc(`store_payments/${req.params.ref}`);
         const snap = await pRef.get();
         if (!snap.exists || snap.data().open !== true) return fail(res, 400, 'Nothing of this payment is waiting to be returned');
