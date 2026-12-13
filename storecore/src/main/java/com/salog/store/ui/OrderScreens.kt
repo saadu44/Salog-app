@@ -1,0 +1,309 @@
+package com.salog.store.ui
+
+import android.content.Intent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import com.salog.store.Api
+import com.salog.store.ApiError
+import com.salog.store.AppState
+import com.salog.store.Order
+import com.salog.store.Pricing
+import com.salog.store.Screen
+import com.salog.store.T
+import com.salog.store.dayText
+import com.salog.store.dayTimeText
+import com.salog.store.openPayment
+import com.salog.store.statusWord
+import com.salog.store.unitWord
+import kotlinx.coroutines.launch
+
+/** An order as words, to send to someone (a partner, the shop's book-keeper, oneself on WhatsApp). */
+private fun receiptText(o: Order): String = buildString {
+    append("Salog Store\n").append(T.t("Order ", "Oda ")).append(o.id).append("\n").append(dayTimeText(o.createdAt)).append("\n\n")
+    o.items.forEach { append(it.qty).append(' ').append(unitWord(it.unit, it.qty)).append(" x ").append(it.title).append(" = ").append(Pricing.naira(it.lineKobo)).append("\n") }
+    append(T.t("Delivery: ", "Kawowa: ")).append(Pricing.naira(o.deliveryKobo)).append("\n")
+    append(T.t("Total: ", "Jimilla: ")).append(Pricing.naira(o.totalKobo)).append("\n")
+    if (o.onCredit) {
+        append(T.t("Paid: ", "An biya: ")).append(Pricing.naira(o.creditPaidKobo)).append("\n")
+        if (o.creditRemainingKobo > 0) append(T.t("Left to pay: ", "Saura: ")).append(Pricing.naira(o.creditRemainingKobo)).append(T.t(", by ", ", kafin ")).append(dayText(o.creditDueAt)).append("\n")
+    }
+    append(statusWord(o.status, o.onCredit))
+}
+
+/** An order on credit that still has something to pay, and whether its day to pay has passed. */
+private fun owes(o: Order) = o.onCredit && o.creditState == "OWED" && o.creditRemainingKobo > 0
+private fun overdue(o: Order) = owes(o) && o.creditDueAt > 0 && o.creditDueAt < System.currentTimeMillis()
+
+@Composable
+fun OrdersScreen(state: AppState) {
+    var orders by remember { mutableStateOf(Api.ordersSeen()) }   // as last seen, at once; the fresh list replaces it
+    var error by remember { mutableStateOf("") }
+    var attempt by remember { mutableIntStateOf(0) }
+    var refreshing by remember { mutableStateOf(false) }
+    LaunchedEffect(attempt, state.resumes) {
+        error = ""
+        try { orders = Api.orders() } catch (e: ApiError) { if (orders == null) error = e.message }
+        refreshing = false
+    }
+    val list = orders
+    Column(Modifier.fillMaxSize()) {
+        Header(T.t("My orders", "Odar da na yi"))
+        when {
+            list == null && error.isNotEmpty() -> Failed(error) { attempt++ }
+            list == null -> Loading()
+            list.isEmpty() -> Empty(T.t("You have not ordered anything yet.", "Ba ka yi oda ba tukuna."), T.t("Go to the shop", "Je shago")) { state.tab(Screen.Home) }
+            // each order a card: where it stands as a coloured label, the day, what is in it, and what it came to
+            else -> Refreshable(refreshing, { refreshing = true; attempt++ }) { LazyColumn(Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp), verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp)) {
+                items(list, key = { it.id }) { o ->
+                    Card(onClick = { state.open(Screen.OrderPage(o.id)) }) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            StatusChip(statusWord(o.status, o.onCredit), o.status)
+                            Spacer(Modifier.weight(1f))
+                            Text(dayText(o.createdAt), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        Text(o.items.joinToString(", ") { "${it.qty} ${unitWord(it.unit, it.qty)} ${it.title}" }, maxLines = 2, style = MaterialTheme.typography.bodyMedium)
+                        Spacer(Modifier.height(6.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(Pricing.naira(o.totalKobo), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                            Text(T.t("View", "Duba") + " ›", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                        }
+                        if (owes(o)) { Spacer(Modifier.height(4.dp)); Tag(T.t("${Pricing.naira(o.creditRemainingKobo)} left to pay by ${dayText(o.creditDueAt)}", "Saura ${Pricing.naira(o.creditRemainingKobo)}, kafin ${dayText(o.creditDueAt)}"), warn = overdue(o)) }
+                    }
+                }
+            } }
+        }
+    }
+}
+
+/** One order: where it stands, what is in it, and - when something is owed on it - paying. */
+@Composable
+fun OrderScreen(state: AppState, id: String) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var order by remember(id) { mutableStateOf(Api.orderSeen(id)) }   // as last seen; the server is asked straight away all the same
+    var error by remember(id) { mutableStateOf("") }
+    var message by remember(id) { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var attempt by remember { mutableIntStateOf(0) }
+    var refreshing by remember { mutableStateOf(false) }
+    // the name of the payment last started towards a debt, so that on coming back the server can be asked about THAT payment
+    var lastReference by remember(id) { mutableStateOf("") }
+    var payPart by remember { mutableStateOf(false) }
+    var confirmCancel by remember { mutableStateOf(false) }
+    var confirmReceived by remember { mutableStateOf(false) }
+
+    // on opening, and every time the app comes back to the front (from the payment page, usually):
+    // an order still waiting for money is checked with Paystack, not just read again
+    LaunchedEffect(id, attempt, state.resumes) {
+        error = ""
+        try {
+            val seen = order ?: Api.order(id)
+            order = if (seen.status == "AWAITING_PAYMENT" || (owes(seen) && lastReference.isNotEmpty())) Api.verify(id, lastReference) else Api.order(id)
+        } catch (e: ApiError) { if (order == null) error = e.message }
+        refreshing = false
+    }
+    fun act(work: suspend () -> Unit) {
+        busy = true; message = ""
+        scope.launch {
+            try { work() } catch (e: ApiError) { message = e.message }
+            busy = false
+        }
+    }
+    // how to reach the shop, for the buttons under the bill; if it cannot be fetched they are simply not shown
+    LaunchedEffect(Unit) { try { state.shop() } catch (e: ApiError) { } }
+    fun startPayment(amountKobo: Long?) = act {
+        val started = Api.repay(id, amountKobo)
+        lastReference = started.reference
+        if (started.payUrl.isNotEmpty()) openPayment(context, started.payUrl)
+    }
+
+    val o = order
+    Column(Modifier.fillMaxSize()) {
+        Header(T.t("Order", "Oda"), onBack = { state.back() })
+        if (o == null) { if (error.isNotEmpty()) Failed(error) { attempt++ } else Loading() }
+        else Refreshable(refreshing, { refreshing = true; attempt++ }) { Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp)) {
+            StatusChip(statusWord(o.status, o.onCredit), o.status)
+            Spacer(Modifier.height(8.dp))
+            Text(Pricing.naira(o.totalKobo), style = MaterialTheme.typography.headlineSmall)   // where it stands is the label above; the figure is what the eye wants next
+            Text("${o.id} · ${dayTimeText(o.createdAt)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            // why the company cancelled it, in the company's own words (as written: it is not ours to translate)
+            if (o.cancelReason.isNotEmpty()) Notice(T.t("Why it was cancelled: ", "Dalilin sokewa: ") + o.cancelReason, bad = false)
+            if (message.isNotEmpty()) Text(message, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 6.dp))
+
+            if (o.status == "AWAITING_PAYMENT") {
+                Spacer(Modifier.height(10.dp))
+                Text(T.t("We have not received your payment yet. If you have paid, press the button; it can take a minute to arrive.", "Ba mu karɓi biyanka ba tukuna. Idan ka biya, danna maɓallin; yana iya ɗaukar minti ɗaya."))
+                if (o.payBy > 0) Text(T.t("Pay before ${dayTimeText(o.payBy)} or the order closes.", "Ka biya kafin ${dayTimeText(o.payBy)}, idan ba haka ba oda za ta rufe."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(8.dp))
+                // paying is the first thing offered: the payment page may have been closed, or never have opened
+                if (o.payUrl.isNotEmpty()) {
+                    Button(enabled = !busy, modifier = Modifier.fillMaxWidth().height(52.dp), onClick = { openPayment(context, o.payUrl) }) { Text(T.t("Pay ", "Biya ") + Pricing.naira(o.totalKobo)) }
+                    OutlinedButton(enabled = !busy, modifier = Modifier.fillMaxWidth().padding(top = 8.dp), onClick = { act { order = Api.verify(id) } }) { Text(T.t("I have paid: check now", "Na biya: duba yanzu")) }
+                } else
+                Button(enabled = !busy, modifier = Modifier.fillMaxWidth().height(52.dp), onClick = { act { order = Api.verify(id) } }) { Text(T.t("I have paid: check now", "Na biya: duba yanzu")) }
+                OutlinedButton(enabled = !busy, modifier = Modifier.fillMaxWidth().padding(top = 8.dp), onClick = { confirmCancel = true }) { Text(T.t("Cancel this order", "Soke wannan oda")) }
+            }
+
+            // paid for, and nobody has begun on it: the buyer may still change their mind, and is given the money back
+            if (!o.onCredit && o.status == "PAID") {
+                Spacer(Modifier.height(10.dp))
+                OutlinedButton(enabled = !busy, modifier = Modifier.fillMaxWidth(), onClick = { confirmCancel = true }) { Text(T.t("Cancel this order", "Soke wannan oda")) }
+                Text(T.t("You can cancel until we start preparing it. Your money is returned the way you paid.", "Za ka iya sokewa har sai mun fara shiryawa. Za a mayar maka da kuɗinka ta hanyar da ka biya."),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
+            }
+            // the goods have been sent, or are waiting to be collected: the buyer can say they have them
+            if (o.status == "SHIPPED" || o.status == "READY_FOR_PICKUP") {
+                Spacer(Modifier.height(10.dp))
+                Button(enabled = !busy, modifier = Modifier.fillMaxWidth().height(52.dp), onClick = { confirmReceived = true }) { Text(T.t("I have received it", "Na karɓa")) }
+            }
+            if (o.onCredit) {
+                Spacer(Modifier.height(14.dp))
+                Text(T.t("On credit", "Bashi"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                if (owes(o)) {
+                    MoneyRow(T.t("Paid so far", "An biya zuwa yanzu"), Pricing.naira(o.creditPaidKobo))
+                    MoneyRow(T.t("Left to pay", "Saura"), Pricing.naira(o.creditRemainingKobo), strong = true)
+                    Text(if (overdue(o)) T.t("This was due on ${dayText(o.creditDueAt)}. Pay it to buy on credit again.", "Ranar biya ta wuce tun ${dayText(o.creditDueAt)}. Ka biya don sake ɗaukar bashi.")
+                        else T.t("Pay by ${dayText(o.creditDueAt)}. You may pay in parts.", "Ka biya kafin ${dayText(o.creditDueAt)}. Za ka iya biya kaɗan-kaɗan."), color = if (overdue(o)) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(Modifier.height(8.dp))
+                    Button(enabled = !busy, modifier = Modifier.fillMaxWidth().height(52.dp), onClick = { startPayment(null) }) { Text(T.t("Pay all · ", "Biya duka · ") + Pricing.naira(o.creditRemainingKobo)) }
+                    if (o.creditRemainingKobo > o.minPartKobo) OutlinedButton(enabled = !busy, modifier = Modifier.fillMaxWidth().padding(top = 8.dp), onClick = { payPart = true }) { Text(T.t("Pay a part", "Biya wani ɓangare")) }
+                    if (lastReference.isNotEmpty()) TextButton(enabled = !busy, modifier = Modifier.fillMaxWidth(), onClick = { act { order = Api.verify(id, lastReference) } }) { Text(T.t("I have paid: check now", "Na biya: duba yanzu")) }
+                    if (o.status == "PAID" && o.creditPaidKobo == 0L) TextButton(enabled = !busy, modifier = Modifier.fillMaxWidth(), onClick = { confirmCancel = true }) { Text(T.t("Cancel this order", "Soke wannan oda")) }
+                } else if (o.creditState == "SETTLED") Text(T.t("Paid in full. Thank you.", "An biya duka. Mun gode."))
+                o.payments.forEach { p -> MoneyRow(dayTimeText(p.at) + if (p.by == "ADMIN") T.t(" · at the shop", " · a shago") else "", Pricing.naira(p.amountKobo)) }
+            }
+
+            Spacer(Modifier.height(14.dp))
+            HorizontalDivider()
+            o.items.forEach { i -> MoneyRow("${i.qty} ${unitWord(i.unit, i.qty)} × ${i.title}", Pricing.naira(i.lineKobo)) }
+            MoneyRow(T.t("Delivery", "Kawowa"), if (o.deliveryKobo == 0L) T.t("Free", "Kyauta") else Pricing.naira(o.deliveryKobo))
+            MoneyRow(T.t("Total", "Jimilla"), Pricing.naira(o.totalKobo), strong = true)
+            HorizontalDivider()
+            Spacer(Modifier.height(10.dp))
+            Text(o.deliveryText)
+            if (o.tracking.isNotEmpty()) Text(T.t("Tracking number: ", "Lambar bin sawu: ") + o.tracking, fontWeight = FontWeight.Bold)
+
+            Spacer(Modifier.height(14.dp))
+            // a trader buys the same things again and again: one press puts this order back in the basket
+            // (as many of each as the shop still has; what it no longer sells is left out and said so)
+            OutlinedButton(enabled = !busy, modifier = Modifier.fillMaxWidth(), onClick = {
+                act {
+                    var missing = 0
+                    for (i in o.items) {
+                        if (i.productId.isEmpty()) { missing++; continue }
+                        try { val p = Api.product(i.productId); if (p.stock >= p.minQty) state.basket.put(p, i.qty) else missing++ } catch (e: ApiError) { missing++ }
+                    }
+                    if (missing == o.items.size) message = T.t("None of these goods can be bought right now.", "Babu ɗaya daga cikin waɗannan kayan da ake iya saya yanzu.")
+                    else state.tab(Screen.Basket)
+                }
+            }) { Text(T.t("Order these again", "Sake wannan oda")) }
+            // GOODS RETURNED: where a return asked for on this order stands - or, while there is still time, the way to ask for one
+            o.ret?.let { r ->
+                Spacer(Modifier.height(12.dp))
+                Card {
+                    Text(returnWord(r.status), style = MaterialTheme.typography.titleSmall)
+                    if (r.refundKobo > 0) Text(T.t("For the goods returned: ", "Na kayan da aka mayar: ") + Pricing.naira(r.refundKobo), style = MaterialTheme.typography.bodyMedium)
+                    if (r.note.isNotEmpty()) Text(T.t("The shop says: ", "Shago ya ce: ") + r.note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            if (o.ret == null && o.returnBy > System.currentTimeMillis()) OutlinedButton(modifier = Modifier.fillMaxWidth().padding(top = 8.dp), onClick = { state.open(Screen.ReturnPage(o.id)) }) {
+                Text(T.t("Return goods", "Mayar da kaya") + " · " + T.t("until ", "har zuwa ") + dayText(o.returnBy))
+            }
+            // a sold order has an invoice, with a receipt for each payment: to read, save as PDF, or send
+            if (o.invoiceNo.isNotEmpty()) Button(modifier = Modifier.fillMaxWidth().padding(top = 8.dp).height(50.dp), shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp), onClick = { state.open(Screen.InvoicePage(o.id)) }) {
+                Text(T.t("Invoice and receipts", "Takardar oda da rasit") + " · " + o.invoiceNo, fontWeight = FontWeight.Bold, maxLines = 1)
+            }
+            // (an order not yet sold has none: its details can still be sent as words)
+            else OutlinedButton(modifier = Modifier.fillMaxWidth().padding(top = 8.dp), onClick = {
+                val text = receiptText(o)
+                try { context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (e: Exception) { }
+            }) { Text(T.t("Share receipt", "Tura rasit")) }
+            Spacer(Modifier.height(10.dp))
+            Text(T.t("A question about this order?", "Kana da tambaya game da wannan oda?"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            ContactShop(state.config, Modifier.padding(top = 6.dp))
+
+            Spacer(Modifier.height(14.dp))
+            Text(T.t("What has happened", "Abin da ya faru"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            // each change of state once: a payment towards a debt is written into the history under the
+            // state the order was in, and is already listed above with its amount
+            o.timeline.filterIndexed { i, s -> i == 0 || s.status != o.timeline[i - 1].status }.reversed().forEach { s ->
+                Row(Modifier.padding(vertical = 5.dp)) {
+                    Text(dayTimeText(s.at), Modifier.width(104.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(statusWord(s.status, o.onCredit), style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+            Spacer(Modifier.height(24.dp))
+        } }
+    }
+
+    if (confirmCancel) AlertDialog(onDismissRequest = { confirmCancel = false }, title = { Text(T.t("Cancel this order?", "A soke wannan oda?")) },
+        text = { Text(if (order?.status == "PAID" && order?.onCredit == false) T.t("The goods go back to the shop, and your money is returned the way you paid. That can take a few days to reach you.", "Kayan za su koma shago, kuma za a mayar maka da kuɗinka ta hanyar da ka biya. Yana iya ɗaukar ƴan kwanaki kafin ya iso.")
+            else T.t("The goods go back to the shop for others to buy.", "Kayan za su koma shago don wasu su saya.")) },
+        confirmButton = { TextButton(onClick = { confirmCancel = false; act { Api.cancel(id); order = Api.order(id) } }) { Text(T.t("Cancel order", "Soke oda")) } },
+        dismissButton = { TextButton(onClick = { confirmCancel = false }) { Text(T.t("Keep it", "A bar ta")) } })
+
+    // said once, and it closes the order: asked about first, so that a slip of the thumb does not
+    if (confirmReceived) AlertDialog(onDismissRequest = { confirmReceived = false }, title = { Text(T.t("You have the goods?", "Kayan sun iso hannunka?")) },
+        text = { Text(T.t("Say yes only when everything in this order is with you. It closes the order.", "Ka ce eh ne kawai idan duk kayan wannan oda suna hannunka. Wannan zai rufe odar.")) },
+        confirmButton = { TextButton(onClick = { confirmReceived = false; act { order = Api.received(id) } }) { Text(T.t("Yes, I have them", "Eh, na karɓa")) } },
+        dismissButton = { TextButton(onClick = { confirmReceived = false }) { Text(T.t("Not yet", "Tukuna")) } })
+
+    if (payPart && o != null) {
+        var typed by remember { mutableStateOf("") }
+        var wrong by remember { mutableStateOf("") }
+        AlertDialog(onDismissRequest = { payPart = false }, title = { Text(T.t("Pay a part", "Biya wani ɓangare")) },
+            text = {
+                Column(Modifier.imePadding()) {
+                    Text(T.t("${Pricing.naira(o.creditRemainingKobo)} is left. Pay at least ${Pricing.naira(o.minPartKobo)}.", "Saura ${Pricing.naira(o.creditRemainingKobo)}. Ka biya aƙalla ${Pricing.naira(o.minPartKobo)}."))
+                    OutlinedTextField(typed, { typed = it; wrong = "" }, label = { Text(T.t("Amount (₦)", "Adadi (₦)")) }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+                    if (wrong.isNotEmpty()) Text(wrong, color = MaterialTheme.colorScheme.error)
+                }
+            },
+            confirmButton = { TextButton(onClick = {
+                val kobo = Pricing.parseNaira(typed)
+                if (kobo == null || kobo <= 0L) wrong = T.t("Write an amount, like 5000.", "Rubuta adadi, misali 5000.")
+                else if (kobo > o.creditRemainingKobo) wrong = T.t("That is more than what is left.", "Wannan ya fi abin da ya rage.")
+                else if (kobo < o.creditRemainingKobo && kobo < o.minPartKobo) wrong = T.t("Pay at least ${Pricing.naira(o.minPartKobo)}.", "Ka biya aƙalla ${Pricing.naira(o.minPartKobo)}.")
+                else { payPart = false; startPayment(kobo) }
+            }) { Text(T.t("Pay", "Biya")) } },
+            dismissButton = { TextButton(onClick = { payPart = false }) { Text(T.t("Close", "Rufe")) } })
+    }
+}

@@ -1,0 +1,318 @@
+package com.salog.store
+
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.core.content.pm.PackageInfoCompat
+import com.salog.store.ui.UpdateScreen
+import kotlinx.coroutines.launch
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.List
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.ShoppingCart
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.ui.unit.dp
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import com.google.firebase.FirebaseApp
+import com.google.firebase.auth.FirebaseAuth
+import com.salog.store.ui.AccountScreen
+import com.salog.store.ui.AuthScreen
+import com.salog.store.ui.BasketScreen
+import com.salog.store.ui.CheckoutScreen
+import com.salog.store.ui.HomeScreen
+import com.salog.store.ui.NotSetUpScreen
+import com.salog.store.ui.OrderScreen
+import com.salog.store.ui.OrdersScreen
+import com.salog.store.ui.ProductScreen
+import com.salog.store.ui.StoreTheme
+import com.salog.store.ui.VerifyEmailScreen
+
+/** Where the person is. The tabs are roots; a product, the checkout and one order open on top of them. */
+sealed class Screen {
+    data object Home : Screen()
+    data object Basket : Screen()
+    data object Orders : Screen()
+    data object Account : Screen()
+    data class ProductPage(val id: String) : Screen()
+    data object Checkout : Screen()
+    data class OrderPage(val id: String) : Screen()
+    /** The invoice of an order, with its receipts. */
+    data class InvoicePage(val orderId: String) : Screen()
+    /** A trader's account with the shop: what was taken on credit and what was paid. */
+    data object StatementPage : Screen()
+    /** Asking to return goods of one delivered order. */
+    data class ReturnPage(val orderId: String) : Screen()
+}
+
+/**
+ * The same screens run in two places, and differ in these few things.
+ *
+ * In the Salog Store app ([inSalog] false): everything - the trader's own page, credit, both languages.
+ *
+ * Inside Salog ([inSalog] true), opened from its marketplace: buying and paying now, and following
+ * one's orders. No credit is offered or asked for there (that is arranged in the Salog Store app),
+ * there is no page of one's own (Salog has its own, and "sign out" here would sign the person out of
+ * Salog), and the words are English like the rest of Salog. [onClose] is how the shop is left.
+ */
+class StoreOptions(val inSalog: Boolean = false, val onClose: (() -> Unit)? = null) {
+    val offerCredit: Boolean get() = !inSalog
+    val ownPage: Boolean get() = !inSalog
+}
+
+/** What the screens share: where the person is, their basket, and "the app has come back to the front". */
+class AppState(context: Context, val options: StoreOptions = StoreOptions()) {
+    val basket = BasketStore(context)
+    private val stack = mutableStateListOf<Screen>(Screen.Home)
+    val current: Screen get() = stack.last()
+    val canGoBack: Boolean get() = stack.size > 1
+
+    fun open(screen: Screen) { stack.add(screen) }
+    fun back() { if (stack.size > 1) stack.removeAt(stack.size - 1) }
+    /** A tab: everything opened on top is closed. */
+    fun tab(screen: Screen) { stack.clear(); stack.add(screen) }
+    /** After an order is made: the checkout is gone from "back", and the order is what is showing. */
+    fun finishCheckout(orderId: String) { stack.clear(); stack.add(Screen.Orders); stack.add(Screen.OrderPage(orderId)) }
+
+    /** Goes up by one each time the app returns to the front - an order's screen uses it to ask "has my payment arrived?". */
+    var resumes by mutableIntStateOf(0)
+
+    /**
+     * A product to open straight away: one someone was sent to from outside (a salogstore:// link), or
+     * the one tapped in Salog's marketplace. It waits here because the person may have to sign in first.
+     */
+    var linkedProduct by mutableStateOf<String?>(null)
+    /** An order to open straight away: the one a notice that was tapped is about. */
+    var linkedOrder by mutableStateOf<String?>(null)
+
+    /** What the shop says about itself (its name, how it delivers, how to reach it), once any screen has asked for it. */
+    var config by mutableStateOf<ShopConfig?>(null)
+    suspend fun shop(): ShopConfig = config ?: Api.config().also { config = it }
+}
+
+/**
+ * The payment being made right now, if one is: the address of Paystack's page for it. While it is
+ * set, the shop shows the payment window over whatever screen is open (ui/PayScreen.kt).
+ */
+object Paying {
+    var url by mutableStateOf<String?>(null)
+}
+
+/**
+ * Opens the payment INSIDE the app, as Salog does - not in the phone's browser, where the person
+ * was left to find their own way back (changed 11 December 2026). When the window closes, the
+ * order's screen asks the server about the payment.
+ */
+@Suppress("UNUSED_PARAMETER")
+fun openPayment(context: Context, url: String) {
+    // only Paystack's own pages: the address comes from our server, and if anything ever put another
+    // one there, the app must not show the person a page that asks for their card
+    if (StoreLinks.accessCode(url).isEmpty()) return
+    Paying.url = url
+}
+
+/** This build's number (the app's version code: the last part of "1.0.412"). 0 if the phone will not say. */
+fun buildNumber(context: Context): Int = try {
+    PackageInfoCompat.getLongVersionCode(context.packageManager.getPackageInfo(context.packageName, 0)).toInt()
+} catch (e: Exception) { 0 }
+fun buildName(context: Context): String = try { context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "" } catch (e: Exception) { "" }
+
+/**
+ * The one screen-holder of the shop. Each app declares it in its own manifest: the Salog Store app
+ * as what its icon opens; Salog as a screen its marketplace opens with [intentInSalog].
+ */
+class StoreActivity : ComponentActivity() {
+    private var appState: AppState? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        val inSalog = intent?.getBooleanExtra(EXTRA_IN_SALOG, false) == true
+        T.load(this)
+        Api.inSalog = inSalog
+        Api.init(this)   // where the last answers are kept, so that the shop opens on goods and not on a turning circle
+        Api.wake()       // the server is roused now, while the first screen is still being drawn
+        if (inSalog) T.hausa = false   // Salog itself is in English; a shop inside it in another language would read as a different product
+        val state = AppState(this, StoreOptions(inSalog = inSalog, onClose = if (inSalog) ({ finish() }) else null))
+        appState = state
+        state.linkedProduct = productIn(intent)
+        state.linkedOrder = orderIn(intent)
+        // no google-services.json was in the build: there is no Firebase to sign in with
+        val firebaseReady = try { FirebaseApp.getApps(this).isNotEmpty() } catch (e: Exception) { false }
+        setContent { StoreTheme { if (firebaseReady) Root(state) else NotSetUpScreen() } }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        appState?.let { it.resumes = it.resumes + 1 }
+    }
+
+    // the shop was already open when another product was asked for
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        productIn(intent)?.let { id -> appState?.linkedProduct = id }
+        orderIn(intent)?.let { id -> appState?.linkedOrder = id }
+    }
+
+    /** The order a tapped notice is about. Only something shaped like an order's name is taken. */
+    private fun orderIn(intent: Intent?): String? {
+        intent?.getStringExtra(EXTRA_ORDER)?.takeIf { StoreLinks.isOrderId(it) }?.let { return it }
+        // salogstore://order/<id>: the button on the page Paystack sends a buyer to after paying
+        val uri = intent?.data ?: return null
+        return if (uri.scheme == "salogstore" && uri.host == "order") uri.lastPathSegment?.takeIf { StoreLinks.isOrderId(it) } else null
+    }
+
+    /** The product to open: named by a link (salogstore://product/<id>) or handed over by Salog. Anything that is not a product id is ignored. */
+    private fun productIn(intent: Intent?): String? {
+        if (intent == null) return null
+        val handed = intent.getStringExtra(EXTRA_PRODUCT)
+        if (handed != null) return StoreLinks.productId("salogstore", "product", handed)
+        val uri = intent.data ?: return null
+        return StoreLinks.productId(uri.scheme, uri.host, uri.lastPathSegment)
+    }
+
+    companion object {
+        const val EXTRA_IN_SALOG = "com.salog.store.IN_SALOG"
+        const val EXTRA_PRODUCT = "com.salog.store.PRODUCT"
+        const val EXTRA_ORDER = "com.salog.store.ORDER"
+
+        /** How Salog opens the shop: at [productId] if one is given, else at the shop's front. */
+        fun intentInSalog(context: Context, productId: String? = null): Intent =
+            Intent(context, StoreActivity::class.java).putExtra(EXTRA_IN_SALOG, true).apply { if (productId != null) putExtra(EXTRA_PRODUCT, productId) }
+    }
+}
+
+@Composable
+private fun Root(state: AppState) {
+    val auth = remember { FirebaseAuth.getInstance() }
+    var signedIn by remember { mutableStateOf(auth.currentUser != null) }
+    var verified by remember { mutableStateOf(auth.currentUser?.isEmailVerified == true) }
+    DisposableEffect(auth) {
+        val listener = FirebaseAuth.AuthStateListener { a ->
+            signedIn = a.currentUser != null
+            verified = a.currentUser?.isEmailVerified == true
+        }
+        auth.addAuthStateListener(listener)
+        onDispose { auth.removeAuthStateListener(listener) }
+    }
+    when {
+        !signedIn -> AuthScreen()
+        // the server serves only accounts whose e-mail address is verified
+        !verified -> VerifyEmailScreen(onVerified = { verified = true })
+        else -> Shop(state)
+    }
+}
+
+@Composable
+private fun Shop(state: AppState) {
+    val context = LocalContext.current
+    // back: first whatever was opened on top; after that the phone's own "back" leaves - out of the
+    // app, or, inside Salog, back to its marketplace
+    BackHandler(enabled = state.canGoBack) { state.back() }
+    // a product to open at once: the shop, with that product on top of it - so that "back" leads to the shop
+    val linked = state.linkedProduct
+    LaunchedEffect(linked) {
+        if (linked != null) { state.tab(Screen.Home); state.open(Screen.ProductPage(linked)); state.linkedProduct = null }
+    }
+    // the order a notice was about: the list of orders, with that one on top of it
+    val linkedOrder = state.linkedOrder
+    LaunchedEffect(linkedOrder) {
+        if (linkedOrder != null) { state.finishCheckout(linkedOrder); state.linkedOrder = null }
+    }
+
+    val scope = rememberCoroutineScope()
+    // the payment window, over whatever screen is open; when it closes - paid or not - the order's
+    // screen asks the server (it watches `resumes`), which asks Paystack
+    Paying.url?.let { url -> com.salog.store.ui.PayDialog(url = url, onDone = { Paying.url = null; state.resumes++ }) }
+    // ---- only in the Salog Store app itself (inside Salog, Salog's own notices and updates apply)
+    val ownApp = !state.options.inSalog
+    // notices: on Android 13 and later the person is asked once whether they want them; the phone is
+    // registered with the server either way (the answer can be changed in the phone's settings)
+    val askNotices = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    LaunchedEffect(ownApp, T.hausa) {
+        if (!ownApp) return@LaunchedEffect
+        Push.register()   // again when the language changes: notices are written in it
+        val prefs = context.getSharedPreferences("salog_store", Context.MODE_PRIVATE)
+        if (Build.VERSION.SDK_INT >= 33 && !prefs.getBoolean("asked_notices", false)) {
+            prefs.edit().putBoolean("asked_notices", true).apply()
+            try { askNotices.launch("android.permission.POST_NOTIFICATIONS") } catch (e: Exception) { /* nothing to ask on this phone */ }
+        }
+    }
+    // an app too old for the shop: only "update" is shown (see UpdateScreen)
+    LaunchedEffect(ownApp) { if (ownApp) try { state.shop() } catch (e: ApiError) { /* asked again by the first screen that needs it */ } }
+    val oldest = state.config?.minVersion ?: 0
+    if (ownApp && oldest > 0 && buildNumber(context) in 1 until oldest) {
+        UpdateScreen(onUpdate = {
+            val id = context.packageName
+            try { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=$id")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            catch (e: Exception) {
+                try { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=$id")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (e2: Exception) { /* no shop and no browser on this phone */ }
+            }
+        })
+        return
+    }
+    val current = state.current
+    val showTabs = current is Screen.Home || current is Screen.Basket || current is Screen.Orders || current is Screen.Account
+    Scaffold(
+        bottomBar = {
+            // As Salog's own bar at the foot: white, a hairline above it, and the chosen place marked by
+            // the brand's colour on its icon and name - no coloured blob behind the icon.
+            val navColors = androidx.compose.material3.NavigationBarItemDefaults.colors(
+                selectedIconColor = MaterialTheme.colorScheme.primary, selectedTextColor = MaterialTheme.colorScheme.primary, indicatorColor = androidx.compose.ui.graphics.Color.Transparent,
+                unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant, unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (showTabs) androidx.compose.foundation.layout.Column { androidx.compose.material3.HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+              NavigationBar(containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 0.dp) {
+                NavigationBarItem(colors = navColors, selected =current is Screen.Home, onClick = { state.tab(Screen.Home) }, icon = { Icon(Icons.Filled.Home, null) }, label = { Text(T.t("Shop", "Shago")) })
+                NavigationBarItem(colors = navColors, selected =current is Screen.Basket, onClick = { state.tab(Screen.Basket) }, label = { Text(T.t("Basket", "Kwando")) }, icon = {
+                    BadgedBox(badge = { if (state.basket.count > 0) Badge { Text(state.basket.count.toString()) } }) { Icon(Icons.Filled.ShoppingCart, null) }
+                })
+                NavigationBarItem(colors = navColors, selected =current is Screen.Orders, onClick = { state.tab(Screen.Orders) }, icon = { Icon(Icons.Filled.List, null) }, label = { Text(T.t("Orders", "Oda")) })
+                if (state.options.ownPage) NavigationBarItem(colors = navColors, selected =current is Screen.Account, onClick = { state.tab(Screen.Account) }, icon = { Icon(Icons.Filled.Person, null) }, label = { Text(T.t("Me", "Ni")) })
+            } }
+        },
+    ) { inner ->
+        Box(Modifier.fillMaxSize().padding(inner)) {
+            when (current) {
+                is Screen.Home -> HomeScreen(state)
+                is Screen.Basket -> BasketScreen(state)
+                is Screen.Orders -> OrdersScreen(state)
+                is Screen.Account -> AccountScreen(state, onSignOut = { scope.launch { Push.forget(); Api.forgetSeen(); state.config = null; FirebaseAuth.getInstance().signOut() } }, onLanguage = { T.choose(context, it) })
+                is Screen.ProductPage -> ProductScreen(state, current.id)
+                is Screen.Checkout -> CheckoutScreen(state)
+                is Screen.OrderPage -> OrderScreen(state, current.id)
+                is Screen.InvoicePage -> com.salog.store.ui.InvoiceScreen(state, current.orderId)
+                is Screen.StatementPage -> com.salog.store.ui.StatementScreen(state)
+                is Screen.ReturnPage -> com.salog.store.ui.ReturnScreen(state, current.orderId)
+            }
+        }
+    }
+}

@@ -30,10 +30,11 @@ function extractAdminMoneySource() {
 }
 
 // settings: what getSettings() returns. paystackBalanceKobo: what Paystack says it holds (null = Paystack cannot be reached).
-function buildAdminMoneyModule(db, { settings, paystackBalanceKobo = 0 } = {}) {
+// storeHooks: what the company's own shop (functions/store.js) is giving back - by default nothing.
+function buildAdminMoneyModule(db, { settings, paystackBalanceKobo = 0, storeHooks } = {}) {
   const pass = (req, res, next) => next();
   const mod = loadFreshModule(extractAdminMoneySource(), {
-    db,
+    db, storeHooks: storeHooks || { moneyBack: async () => ({ kobo: 0, count: 0 }) },
     getSettings: async () => Object.assign({ escrowPercent: 2, escrowFlatNgn: 0, payoutFeeSmallNgn: 0, payoutFeeMediumNgn: 0, payoutFeeLargeNgn: 0, verifyPriceUserNgn: 1000, verifyPricePageNgn: 2000 }, settings || {}),
     paystack: async (method, urlPath) => (urlPath === '/balance' && paystackBalanceKobo !== null
       ? { ok: true, json: { data: [{ currency: 'NGN', balance: paystackBalanceKobo }] } }

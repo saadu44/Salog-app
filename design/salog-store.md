@@ -1,0 +1,289 @@
+# Salog Store: the company's own shop
+
+A second app (`com.salog.store`) in which only the company sells. It uses the same Firebase project
+(so a Salog account signs in to it) and the same server as Salog. This note is about the server side,
+which lives in `functions/store.js`; the app is a separate Gradle project in this repository.
+
+## How it differs from the marketplace
+
+| | Marketplace (Salog) | Salog Store |
+|---|---|---|
+| Who sells | any approved seller | the company only |
+| Money | held in escrow, paid out to the seller | paid to the company; nothing is held or paid out |
+| Goods | `products` | `store_products` |
+| Orders | `orders` | `store_orders` |
+| Order id | made by the server | the Paystack reference itself, `STO-...` |
+
+The two never share an order. A Paystack event whose reference begins `STO-`, or a refund named
+`storerefund_...`, goes to the shop (`storeHooks` in `index.js`) and not to the marketplace.
+
+## The shop's own Paystack account (optional)
+
+The marketplace's Paystack account holds money that belongs to sellers until an order is delivered.
+What the shop sells is the company's own. In one account the two are one balance, so a refund of the
+shop's could be paid out of what is being held for a seller.
+
+Set the Render environment variable `STORE_PAYSTACK_SECRET_KEY` to the secret key of a second
+Paystack business and the shop uses that account for everything: starting a payment, checking one,
+refunding. In that account's dashboard the webhook address is
+`https://api.salogapp.com/api/paystack/store-webhook`; notices there are checked against that
+account's key. The key is read from the server's environment only - no admin page, Firestore
+record or file in git holds it. The apps hold no Paystack key at all, so nothing changes in them.
+
+- Not set, malformed, or the same key as the marketplace's: the shop stays on the marketplace's
+  account and the second address answers 404. The server's log says at start which account is in use
+  (never the key).
+- With its own account, the marketplace's "money owed" page no longer counts the shop's refunds
+  (they leave a different balance), and a payment named `STO-...` that turns up in the marketplace's
+  account is left alone and shown by the reconciliation report.
+- Switch accounts while no shop order is open. A payment is refunded by the account that received
+  it: an order paid into the old account cannot be refunded from the new one.
+
+## Data (all three closed to every client by `firestore.rules`; only the server reads or writes)
+
+- `store_settings/main`: name, open or not, categories, hours allowed to pay, and the three ways to
+  receive an order: `pickup`, `company` (a fee for each state), `gigl` (the Salog account parcels are
+  sent from).
+- `store_products/{id}`: title, description, category, `priceKobo`, `compareAtKobo`, `stock`,
+  `weightKg`, `images`, `active`.
+- `store_orders/{STO-...}`: buyer, items as priced at checkout, `deliveryKobo`, `totalKobo`,
+  `delivery`, `status`, `timeline`, `refund`.
+
+All money is whole kobo.
+
+## The life of an order
+
+```
+AWAITING_PAYMENT -> PAID -> PROCESSING -> SHIPPED ----------> DELIVERED
+        |             |          |    \-> READY_FOR_PICKUP -> DELIVERED
+        |             \----------+--------/
+        v                        v
+ CANCELLED / EXPIRED      REFUND_PENDING -> REFUNDED
+```
+
+- A basket is priced from the database. What the app sends is only which goods and how many.
+- The order is written before Paystack is asked for a payment page.
+- Stock is taken when the payment arrives, in one transaction with the change to `PAID`. A payment
+  that cannot become an order (wrong amount, sold out meanwhile, the order already closed) is
+  returned in full.
+- A refund is given its name and written to the order before Paystack is asked, so a repeated
+  attempt can never pay twice. `sweep()` runs every ten minutes: it closes unpaid orders whose time
+  has passed and follows up refunds Paystack has not yet settled.
+- The company moves an order one allowed step at a time (`NEXT` in `store.js`). Cancelling a paid
+  order puts the goods back in stock and returns the money.
+
+## Wholesale
+
+The company sells to traders. A product says what one of it is (`unit`: piece, carton, dozen, pack,
+bag, bundle, roll, crate), how many pieces are in one (`unitSize`), the fewest that can be ordered
+(`minQty`), and may give lower prices from a quantity up (`tiers`: `[{ minQty, priceKobo }]`).
+Quantity, price and stock are always counted in units. A quote tells the app the next lower price a
+line could reach (`next`), so it can say "add 2 more and pay less".
+
+## Credit
+
+`store_buyers/{uid}` holds the trader's shop (name, market, state, phone) and their credit.
+
+```
+NONE -> REQUESTED -> APPROVED <-> SUSPENDED
+              \-> REFUSED (may ask again after a week)
+```
+
+- Only the company moves a trader to `APPROVED`, with `creditLimitKobo` and `creditTermDays`.
+  The shop setting `credit.enabled` only lets traders ask.
+- An order on credit (`pay: 'CREDIT'`) is accepted at checkout in one transaction: stock is taken,
+  the order starts at `PAID` with `creditState: 'OWED'` and `creditDueAt`, and its total is added to
+  the trader's `owedKobo`. Refused if the total would pass the limit, or if any earlier order is
+  past its day to pay.
+- Paying it off, a part at a time or all at once, until its day to pay:
+  `POST /api/store/orders/:id/repay { amountKobo }` starts a Paystack payment under the name
+  `<order id>-R<8 hex>`. A part is at least 1,000 naira (or all that is left); at most 40 payments.
+- Or the company records money it received itself (`.../settle { amountKobo, note, key }`); `key`
+  makes one entry sent twice count once.
+- Every payment has its own record, `store_payments/{name}`, written in the transaction that takes
+  it off the order (`creditPaidKobo`) and off the trader's debt. A payment told twice is counted
+  once. What a payment brings beyond what was owed is refunded, and only that part.
+- Cancelling by the company: what is still owed is taken off the debt; each Paystack payment is
+  refunded through its own record (`returnKobo`, or `laterKobo` if a refund of that payment is
+  already on its way); what was paid by hand the company returns itself and is told how much.
+- The trader may cancel an order on credit while nothing is paid on it and it is not yet being
+  prepared.
+- `GET /api/admin/store/returns` lists what is on its way back and not there yet.
+
+Not yet: reminders before the day to pay, late fees, returning part of a delivered order.
+
+## Admin
+
+`/admin/store` (`functions/store-admin.html`), signed in to with an admin account like `/admin`.
+Three parts: orders, products, settings. Pictures are made smaller in the browser, then sent to
+`POST /api/admin/store/image`, which judges them by their bytes and stores them in R2 under `store/`.
+
+## Not in this version
+
+- A GIG Logistics shipment is priced automatically but booked by the company; the waybill number is
+  typed in when the order is marked as sent.
+- Goods already delivered cannot be returned through the app; no reviews of goods; sign-in is by
+  e-mail and password only.
+
+## Notices, language, updates (11 December 2026)
+
+- **Notices to the phone.** The Salog Store app registers its phone with
+  `POST /api/store/device { token, lang }` (`store_device_tokens`, closed to every client; an account
+  keeps its newest five). The server tells the buyer when an order is paid, prepared, sent, ready,
+  delivered, cancelled or refunded; when a payment towards credit is counted; when the company
+  answers a credit request; and once when a debt is three days or fewer from its date and once when
+  it has passed (`remindedSoonAt`, `remindedOverdueAt` on the order). A notice never holds up the
+  work it is about. The shop inside Salog registers nothing: its phone's messages are Salog's.
+- **Language.** The app sends `X-Lang: ha|en`; what the server says to a buyer is said in that
+  language (`storeTalk.js`). STORE-24 fails if a sentence for buyers has no Hausa. An order's history
+  is stored in English and shown by the app through its own words for each state.
+- **Oldest app allowed.** `settings.app.minVersion` (a build number). An older Salog Store app shows
+  only "Update". Set it only after that build is on Play Store.
+- **Delivery by weight.** `company.includedKg`, `company.perKgKobo`: the state's fee covers that
+  weight; each kilo or part of one above it costs that much. Both 0: one fee whatever the weight.
+- **Least part payment.** `credit.minPartKobo` (default 100,000 kobo).
+- **Crash reports.** The Salog Store app sends crash reports to Firebase Crashlytics (to be declared
+  in Play Console's Data safety form).
+- A product has no variants (size, colour).
+
+## Invoices, receipts and the statement of account
+
+Every order that is sold - paid for, or accepted on credit - has an **invoice**, and every payment
+towards it a **receipt**. Each is numbered from one unbroken run (`INV-000001`, `RCT-000001`), given
+in a transaction with the counter `store_counters/documents` (server only; the rules close it). A
+number is given once and never changed or used again: a cancelled order keeps its invoice, which
+then reads "Cancelled". Numbering is done after the money is written and can never stop money being
+counted; if it fails, it is done when the invoice is next asked for.
+
+Only the numbers are stored. The document itself is drawn each time from the order and its payments
+as they stand (`invoiceOf`, `statementOf` in `functions/store.js`):
+
+- `GET /api/store/orders/:id/invoice` - the buyer's own;
+- `GET /api/store/statement` - what a trader took on credit and paid, with the balance after each;
+- `GET /api/admin/store/orders/:id/invoice` - the same invoice, for the company to print.
+
+The letterhead (registered name, address, tax number, closing line) is in the shop's settings.
+
+**A paper is always in English**, whatever language the app or the admin page is in: it goes to
+banks, accountants and tax officers. It has one layout in both places - the admin page's printable
+sheet (`showInvoice` in `store-admin.html`) and the PDF the app draws on the phone with Android's own
+`PdfDocument` (`storecore/.../Papers.kt`, no library): company and the paper's name at the head, who
+it is for beside its numbers and dates, the goods in a table, the sums at the right with the balance
+due in a filled bar, the payments received below. Neither place works out anything about money.
+
+## The company's profile, and payments received by hand (13 December 2026)
+
+**Profile.** Who the company is on its papers is in the shop's settings, and all of it is typed by an
+administrator - nothing has a value until one is given, and a line left empty is left off the paper.
+`invoice` holds the registered name, registered office address, TIN, footer, payment instructions
+(printed only while a balance is owed) and the return policy; `profile` holds the RC number, business
+address, state, country, e-mail, website, logo and the authorised officer's name; `contact` the
+telephone and WhatsApp numbers; `storeName` is the trading name. None of `invoice` or `profile` is in
+what a buyer's app is told (`GET /api/store/config`); it reaches a buyer only on their own invoice.
+
+`PUT /api/admin/store/settings` lays what is sent over what is saved, section by section - a page that
+sends one section cannot reset the others - and refuses, in words, what is wrong (too long, an e-mail
+or website that is not one, a logo that is not one of the shop's own uploads) instead of cutting it
+short; a refused change saves nothing. The admin page can preview an invoice from what is typed,
+before saving: the same drawing as a real invoice, headed "SAMPLE".
+
+**Payments by hand.** A payment the company received itself (cash, a transfer into its bank account,
+its POS machine) is recorded by an administrator, never by a buyer, and always with: the amount, how
+it came (`CASH`, `TRANSFER`, `POS`), the bank's or machine's reference (required unless cash), a
+note, who recorded it and when - on the order and in a record of its own (`store_payments/HAND-...`),
+besides the audit log. The receipt says how the money came.
+
+- Towards an order on credit: `POST /api/admin/store/orders/:id/settle` (a part, or all that is left).
+- For an order that is not on credit and still waits to be paid:
+  `POST /api/admin/store/orders/:id/paid-by-hand`. The amount has to be the order's total exactly.
+  It does what a payment through Paystack does (PAID, goods out of stock, invoice and receipt), and
+  is refused if the goods are no longer all in stock.
+
+Paystack knows nothing of such an order, so: a payment through Paystack that arrives for it as well
+is not kept - it is written down under its own name and sent back whole (`secondPayment`, followed
+up like every payment being returned); the buyer cannot cancel it from the app; and when the company
+cancels it no refund is asked of Paystack - the order records what has to be returned by hand
+(`returnByHandKobo`) and the admin is told.
+
+## Goods returned (13 December 2026)
+
+Off until the company switches it on (`returns.enabled`), with its own number of days after delivery
+(`returns.days`, 1-90). A buyer asks from a delivered order's page: which goods and how many, why,
+a note, up to three pictures (`POST /api/store/return-photo`, then `POST /api/store/orders/:id/return`).
+One return per order; what the goods are worth is worked out by the server from the order.
+
+The request is `store_returns/RET-...` (server only); where it stands is also written on the order.
+The company answers under Orders → Goods returned (`/api/admin/store/goods-returns/...`):
+
+    REQUESTED -> APPROVED or REJECTED (a refusal says why)
+    APPROVED  -> goods back and looked at (/received: restock or not, amount) -> money back THE WAY IT CAME
+                 REFUNDING   paid through Paystack: a refund there of exactly that amount, under the
+                             payment's own record (store_payments/<order id>), followed up by
+                             returnPayment and the sweep until it has arrived
+                 REFUND_DUE  paid to the company by hand: the company returns it, then records how (/refunded)
+                 REFUNDED    on credit and still owed: taken off the debt (a creditPayments entry
+                             `by: 'RETURN'` - not money received, so it gets no receipt; the invoice
+                             shows it as "Goods returned"). What a trader had already paid beyond the
+                             debt is returned by hand.
+
+Each step is a move from one state to the next, checked inside its transaction: a second tap or a
+repeated request gives back nothing more. Nothing is refunded before the goods are back.
+`deliveredAt` is written on an order from now on; older orders use the time of that step in their history.
+
+## The company's staff (13 December 2026)
+
+The owner is an administrator of Salog (as before). The owner may add staff: `store_staff/<uid>`
+(server only) with one role - `MANAGER`, `SALES`, `INVENTORY`, `ACCOUNTANT`, `SUPPORT` - by the e-mail
+address of an account that already exists. No account is created and no password handled.
+
+- **At the door** (`storeStaffAuth`, index.js; used by the shop's admin routes only): an
+  administrator is `OWNER`; anyone else needs a verified e-mail address and an active staff record,
+  and comes in with their role - they are NOT made administrators, and no other admin route of the
+  server lets them in. If the staff list cannot be read, nobody is let in.
+- **At every route** (`gate` in `register`, store.js): each admin route is placed under one
+  permission (`permOf`) and its work begins only if the role holds it (`PERMISSIONS`). A route not
+  placed is the owner's alone, so one added later is closed until decided. Settings and the staff
+  list are the owner's. Nothing about money received or returned is open to a role that does not
+  handle money.
+- A suspended or removed member is refused at their next request. Every change is in `admin_logs`
+  under the uid that made it; the owner can read one member's activity (`/api/admin/store/activity`).
+- The admin page asks `GET /api/admin/store/who` and shows only what the role may use. That is a
+  courtesy; the lock is the server's.
+
+What a role may do is fixed in the server (one table). Changing it is a code change with its test
+(STORE-33 lists, role by role, every route each is shut out of).
+
+## Stock, suppliers, expenses and the accounts (13 December 2026)
+
+`functions/storeBooks.js`, reached only through the shop's admin routes and their gate.
+
+**Stock.** Every change to a product's stock is written to `store_stock_moves` in the transaction
+that makes it (`logMoves` in store.js): sold, a sale undone, returned by a buyer, bought in, opening
+stock, and changes by hand (received, damaged, count corrected - each with a required note). Each
+move records what the goods cost the company at that moment. A product has a cost price
+(`costKobo`), which moves to the average of what is held when goods are bought in; it is never told
+to a buyer, and of the staff only to those who buy goods in or keep the books.
+
+**Suppliers and purchases.** `store_suppliers`; `store_purchases` (goods bought in: into stock, at
+cost, owed to the supplier, in one transaction; payments to the supplier recorded against it, never
+more than is owed). An entry sent twice is one entry (a key made by the page).
+
+**Expenses and other money.** `store_expenses` (by kind); `store_funds` for money that is neither a
+sale nor an expense - capital, a shareholder's loan and its repayment, drawings, cash banked,
+Paystack's settlements and their charge - so that a deposit is never taken for income. A mistake is
+voided with its reason and stays on record.
+
+**The accounts** are not stored: they are read, each time, from those records and from the shop's
+orders, payments and returns, as a double-entry journal (every event one entry whose debits equal
+its credits) and summed into a trial balance, a profit and loss account for a period and a balance
+sheet as at its end, with CSV exports of the journal and the trial balance. So a figure is always
+traceable to a record, and a correction is made where the mistake is. The chart of accounts is fixed
+(`ACCOUNTS`). The report says what it could not read in (products without a cost price, payments
+recorded before the method was asked for, money returned by hand on cancelled orders).
+
+**VAT** is off by default (`tax.vatEnabled`). When on, prices are taken to include it: nothing a
+buyer pays changes; each order fixes how much of its total is VAT (not on products marked
+zero-rated; on delivery only if set), the invoice shows it, and the books credit it to "VAT
+collected" instead of sales. The shop works out no tax to pay and files nothing.
+
+This is book-keeping for the company and its accountant - not audited accounts, not a tax return.

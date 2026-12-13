@@ -168,3 +168,67 @@ describe('POST /api/account/delete - nothing naming the account is left behind',
     assert.strictEqual(db._store.has('users/amina'), true);
   });
 });
+
+// 10 December 2026. The company's own shop (Salog Store) is on the same account. The route knew
+// nothing of it: an account that owed the shop money could be deleted, and the trader's record at
+// the shop (shop name, market, phone) was left behind. The shop here is the REAL functions/store.js,
+// asked through the same two hooks index.js gives the route.
+describe('POST /api/account/delete - and the company\'s shop', () => {
+  const { createStore } = require('../../store');
+  function withShop(seed) {
+    const db = makeMockFirestore(base(seed)); db.realOrder = true;
+    const shop = createStore({ db, crypto: require('crypto'), nowMs: () => Date.now(), clip: (v, n) => String(v == null ? '' : v).trim().slice(0, n), fail: () => {}, log: { error: () => {} },
+      listInOrder: async (col, field, value, by, dir, limit) => (await db.collection(col).where(field, '==', value).orderBy(by, dir).limit(limit).get()).docs });
+    const deletedAuth = [];
+    const { handler } = buildAccountDeleteModule(db, Object.assign(realHelpers(db), {
+      usernameOk: (u) => /^[a-z0-9_.]{3,20}$/.test(u), getAuth: () => ({ deleteUser: async (uid) => { deletedAuth.push(uid); } }),
+      storeHooks: { accountBlock: shop.accountBlock, accountErase: shop.accountErase },
+    }));
+    const run = async () => { const res = makeRes(); await handler(makeReq('amina', {}), res); return res; };
+    return { db, run, deletedAuth };
+  }
+  const order = (status, more) => Object.assign({ buyerId: 'amina', status, totalKobo: 1000000, createdAt: 1 }, more);
+
+  it('AD-11: what must be finished first - a debt to the shop, an order on its way, money coming back - each refuses, and nothing is deleted', async () => {
+    const cases = [
+      [{ 'store_orders/STO-1': order('DELIVERED', { pay: 'CREDIT', creditState: 'OWED' }) }, /owe money on a Salog Store order/],
+      [{ 'store_orders/STO-1': order('PAID') }, /order on its way/],
+      [{ 'store_orders/STO-1': order('SHIPPED') }, /order on its way/],
+      [{ 'store_orders/STO-1': order('REFUND_PENDING') }, /refund is still on its way/],
+      [{ 'store_payments/STO-1-Rabcdef12': { buyerId: 'amina', orderId: 'STO-1', by: 'PAYSTACK', open: true, returnKobo: 500 } }, /payment is still being returned/],
+    ];
+    for (const [seed, words] of cases) {
+      const s = withShop(Object.assign({ 'store_buyers/amina': { shopName: 'Bello Stores', phone: '08031234567' } }, seed));
+      const res = await s.run();
+      assert.strictEqual(res._status, 409, JSON.stringify(seed));
+      assert.match(res._body.message, words);
+      assert.deepStrictEqual([s.db._store.has('users/amina'), s.db._store.has('store_buyers/amina'), s.deletedAuth], [true, true, []], 'nothing was deleted');
+    }
+  });
+
+  it('AD-12: with nothing outstanding the account goes - the record at the shop with it, unpaid shop orders closed, finished ones kept; someone else\'s are not touched', async () => {
+    const s = withShop({
+      'store_buyers/amina': { shopName: 'Bello Stores', market: 'Kantin Kwari', phone: '08031234567', creditState: 'APPROVED', owedKobo: 0 },
+      'store_buyers/musa': { shopName: 'Musa & Sons' },
+      'store_orders/STO-1': order('DELIVERED'), 'store_orders/STO-2': order('AWAITING_PAYMENT', { timeline: [] }), 'store_orders/STO-3': order('CANCELLED'),
+      'store_orders/STO-4': order('DELIVERED', { pay: 'CREDIT', creditState: 'SETTLED' }),
+      'store_orders/STO-9': { buyerId: 'musa', status: 'AWAITING_PAYMENT', totalKobo: 5, createdAt: 1 },
+      'store_payments/STO-4-Rabcdef12': { buyerId: 'amina', orderId: 'STO-4', by: 'PAYSTACK', open: false },
+    });
+    const res = await s.run();
+    assert.deepStrictEqual(res._body, { ok: true });
+    assert.deepStrictEqual([s.db._store.has('users/amina'), s.db._store.has('store_buyers/amina'), s.deletedAuth], [false, false, ['amina']]);
+    assert.deepStrictEqual(['STO-1', 'STO-2', 'STO-3', 'STO-4'].map((id) => s.db._store.get('store_orders/' + id).status), ['DELIVERED', 'CANCELLED', 'CANCELLED', 'DELIVERED'], 'an unpaid order is closed so that nothing can be paid into it');
+    assert.deepStrictEqual([s.db._store.has('store_buyers/musa'), s.db._store.get('store_orders/STO-9').status], [true, 'AWAITING_PAYMENT']);
+  });
+
+  it('AD-13: a problem at the shop while erasing never stops the account itself from being deleted', async () => {
+    const db = makeMockFirestore(base());
+    const deletedAuth = [];
+    const { handler } = buildAccountDeleteModule(db, Object.assign(realHelpers(db), { usernameOk: () => true, getAuth: () => ({ deleteUser: async (uid) => { deletedAuth.push(uid); } }),
+      storeHooks: { accountBlock: async () => '', accountErase: async () => { throw new Error('the shop is unwell'); } } }));
+    const res = makeRes();
+    await handler(makeReq('amina', {}), res);
+    assert.deepStrictEqual([res._body, deletedAuth], [{ ok: true }, ['amina']]);
+  });
+});

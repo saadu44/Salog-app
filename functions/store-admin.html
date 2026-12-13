@@ -1,0 +1,1054 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#6D28D9">
+<title>Salog Store Admin</title>
+<style>
+/* The back office of a wholesale shop. Its colours are the shop app's: the green of a market awning
+   and the yellow of a carton, on paper. Money and "what needs doing now" are the loud things; the
+   rest stays quiet. One layout from a small phone to a wide screen: a bar of four places at the
+   bottom of a phone becomes a column at the side of a computer. */
+:root{
+  /* Salog's colours, as in the app (13 December 2026): white, near-black, grey, hairlines, and the
+     brand's purple for what is pressed or selected. The names "green" and "carton" are kept from the
+     page's first colours - they are used all over this file - and now hold the purple and the amber. */
+  --paper:#F9FAFB;--card:#FFFFFF;--sunk:#F3F4F6;--line:#E5E7EB;--ink:#14171A;--mut:#657786;
+  --green:#6D28D9;--green-ink:#FFFFFF;--green-soft:#EDE9FE;--carton:#F59E0B;--carton-soft:#FEF3C7;--carton-ink:#78350F;
+  --bad:#DC2626;--bad-soft:#FEE2E2;--ok:#15803D;--ok-soft:#DCFCE7;
+  --r:14px;--nav:64px;--side:236px;--shadow:0 1px 2px rgba(28,27,22,.06),0 4px 14px rgba(28,27,22,.05);
+}
+@media (prefers-color-scheme:dark){:root{
+  --paper:#0A0A0A;--card:#141414;--sunk:#1F1F1F;--line:#2A2A2A;--ink:#F8FAFC;--mut:#CBD5E1;
+  --green:#A78BFA;--green-ink:#1E1033;--green-soft:#2E1F5E;--carton:#FBBF24;--carton-soft:#3D2E0A;--carton-ink:#FDE68A;
+  --bad:#F87171;--bad-soft:#451A1A;--ok:#4ADE80;--ok-soft:#14532D;--shadow:none}}
+*{box-sizing:border-box;margin:0}
+html{-webkit-text-size-adjust:100%}
+body{background:var(--paper);color:var(--ink);font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans",sans-serif;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.hide{display:none!important}
+:focus-visible{outline:3px solid var(--carton);outline-offset:2px;border-radius:8px}
+h1{font-size:22px;line-height:1.2;letter-spacing:-.02em;font-weight:800}
+h2{font-size:17px;font-weight:750;letter-spacing:-.01em}
+.mut{color:var(--mut);font-size:14px}
+.ic{width:22px;height:22px;flex:0 0 auto;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+
+/* controls */
+button,.btn{font:inherit;font-weight:650;display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:46px;padding:10px 16px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer;text-decoration:none;transition:background .12s}
+button:hover{background:var(--sunk)}
+button.pri{background:var(--green);border-color:var(--green);color:var(--green-ink)}
+button.pri:hover{filter:brightness(1.08)}
+button.danger{color:var(--bad);border-color:transparent;background:var(--bad-soft)}
+button.quiet{border-color:transparent;background:transparent;color:var(--mut)}
+button.quiet:hover{background:var(--sunk);color:var(--ink)}
+button.wide{width:100%}
+button.small{min-height:38px;padding:6px 12px;font-size:14px}
+button:disabled{opacity:.5;cursor:default}
+input,textarea,select{font:inherit;width:100%;min-height:48px;padding:11px 13px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
+textarea{min-height:96px;resize:vertical}
+input:focus,textarea:focus,select:focus{outline:none;border-color:var(--green);box-shadow:0 0 0 3px var(--green-soft)}
+label.f{display:block;font-size:13.5px;font-weight:650;color:var(--mut);margin:14px 0 6px}
+.hint{font-size:13px;color:var(--mut);margin-top:6px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+@media (max-width:420px){.two{grid-template-columns:1fr}}
+/* a switch: a checkbox that looks like what it does */
+.switch{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:6px 0;min-height:48px;cursor:pointer;font-weight:600}
+.switch input{appearance:none;-webkit-appearance:none;flex:0 0 auto;width:50px;min-height:0;height:30px;padding:0;border-radius:15px;border:0;background:var(--line);position:relative;cursor:pointer;transition:background .15s}
+.switch input::after{content:"";position:absolute;top:3px;left:3px;width:24px;height:24px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.3);transition:transform .15s}
+.switch input:checked{background:var(--green)}
+.switch input:checked::after{transform:translateX(20px)}
+.switch input:focus{box-shadow:0 0 0 3px var(--carton)}
+
+/* login */
+#login{min-height:100vh;display:grid;place-items:center;padding:24px 16px}
+.login{width:100%;max-width:390px;background:var(--card);border:1px solid var(--line);border-radius:20px;padding:28px 22px;box-shadow:var(--shadow)}
+.mark{display:flex;align-items:center;gap:12px}
+.mark i{width:40px;height:40px;border-radius:11px;background:var(--green);display:grid;place-items:center;color:var(--carton);flex:0 0 auto}
+.mark b{font-size:19px;font-weight:800;letter-spacing:-.02em;line-height:1.1}
+.mark small{display:block;font-size:12.5px;font-weight:600;color:var(--mut)}
+
+/* shell */
+.side{display:none}
+.top{position:sticky;top:0;z-index:20;background:var(--paper);border-bottom:1px solid var(--line);padding:10px 16px;display:flex;align-items:center;gap:12px}
+.top .mark{flex:1;min-width:0}
+.main{padding:16px 16px calc(var(--nav) + 32px + env(safe-area-inset-bottom));max-width:1180px}
+.bottom{position:fixed;left:0;right:0;bottom:0;z-index:30;height:calc(var(--nav) + env(safe-area-inset-bottom));padding-bottom:env(safe-area-inset-bottom);background:var(--card);border-top:1px solid var(--line);display:flex}
+.bottom button{flex:1;flex-direction:column;gap:2px;min-height:0;padding:6px 2px;border:0;border-radius:0;background:none;color:var(--mut);font-size:12px;font-weight:650;position:relative}
+.bottom button.on{color:var(--green)}
+.bottom button.on::before{content:"";position:absolute;top:0;left:22%;right:22%;height:3px;border-radius:0 0 3px 3px;background:var(--green)}
+.count{min-width:20px;height:20px;padding:0 6px;border-radius:10px;background:var(--carton);color:#3A2A00;font-size:12px;font-weight:800;display:inline-grid;place-items:center;line-height:1}
+.bottom .count{position:absolute;top:5px;left:calc(50% + 6px)}
+@media (min-width:900px){
+  .bottom,.top{display:none}
+  .shell{display:grid;grid-template-columns:var(--side) 1fr;min-height:100vh}
+  .side{display:flex;flex-direction:column;gap:4px;position:sticky;top:0;height:100vh;padding:22px 14px;background:var(--card);border-right:1px solid var(--line)}
+  .side .mark{padding:0 8px 20px}
+  .side button{justify-content:flex-start;border:0;background:none;color:var(--mut);padding:10px 12px}
+  .side button:hover{background:var(--sunk);color:var(--ink)}
+  .side button.on{background:var(--green-soft);color:var(--green)}
+  .side .count{margin-left:auto}
+  .side .grow{flex:1}
+  .side .who{font-size:12.5px;color:var(--mut);padding:0 12px 6px}
+  .main{padding:28px 32px 48px}
+}
+.pagehead{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px;flex-wrap:wrap}
+
+/* what needs doing: a row of numbers that are also the way into each list */
+.stats{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(138px,1fr);gap:10px;overflow-x:auto;padding-bottom:4px;margin-bottom:14px;scrollbar-width:none}
+.stats::-webkit-scrollbar{display:none}
+/* An invoice, on the screen and on paper. A business paper: always in English, whatever language
+   the page is in, and always dark ink on white - it is printed, sent and kept. */
+.paper{font-size:13.5px;line-height:1.5;color:#14171A;background:#fff;border-radius:10px;padding:18px 16px;-webkit-print-color-adjust:exact;print-color-adjust:exact;
+  --pk:#14171A;--pm:#657786;--pl:#E5E7EB;--ps:#F3F4F6;--pb:#6D28D9}
+.paper .stripe{height:6px;background:var(--pb);border-radius:3px;margin-bottom:18px}
+.paper .hd{display:flex;justify-content:space-between;gap:16px;align-items:flex-start}
+.paper .co{color:var(--pm);font-size:12px;min-width:0}.paper .co b{display:block;font-size:17px;line-height:1.25;color:var(--pk);margin-bottom:3px}
+.paper .ttl{text-align:right;flex:none}.paper .ttl h2{font-size:26px;letter-spacing:.05em;color:var(--pb);margin:0;line-height:1;font-weight:800}
+.paper .pill{display:inline-block;margin-top:9px;padding:2px 11px;border-radius:99px;font-size:11.5px;font-weight:700;border:1.5px solid currentColor;color:#B45309}
+.paper .pill.PAID{color:#15803D}.paper .pill.CANCELLED{color:#DC2626}
+.paper .meta{display:grid;grid-template-columns:1fr auto;gap:18px;margin:18px 0 16px;padding:14px 0;border-top:1px solid var(--pl);border-bottom:1px solid var(--pl)}
+.paper .lbl{font-size:11px;color:var(--pm);font-weight:700;margin-bottom:3px}.paper .bill b{display:block;font-size:14.5px;color:var(--pk)}.paper .bill{color:var(--pm);font-size:12.5px;min-width:0;font-weight:400}
+.paper .kv{display:grid;grid-template-columns:auto auto;gap:3px 16px;font-size:12.5px;align-content:start}.paper .kv span:nth-child(odd){color:var(--pm)}.paper .kv span:nth-child(even){text-align:right;font-weight:650}
+.paper table{width:100%;border-collapse:collapse}.paper th{background:var(--ps);font-size:11.5px;text-align:left;padding:7px 8px;color:var(--pm);font-weight:700}
+.paper th:first-child{border-radius:6px 0 0 6px}.paper th:last-child{border-radius:0 6px 6px 0}
+.paper td{padding:8px;border-bottom:1px solid var(--pl);vertical-align:top}.paper .n{text-align:right;white-space:nowrap}.paper td.i{color:var(--pm);width:1%}
+.paper .sum{margin:10px 0 0 auto;width:min(100%,290px)}.paper .sum div{display:flex;justify-content:space-between;gap:14px;padding:3px 8px}.paper .sum div span:first-child{color:var(--pm)}
+.paper .sum .tot{border-top:1.5px solid var(--pk);font-weight:800;font-size:15px;margin-top:5px;padding-top:7px}.paper .sum .tot span:first-child{color:var(--pk)}
+.paper .sum .due{background:var(--pb);font-weight:700;border-radius:6px;padding:8px;margin-top:7px}.paper .sum .due span,.paper .sum .due span:first-child{color:#fff}
+.paper .void{color:#DC2626;font-weight:650;margin-top:8px;text-align:right}
+.paper h3{font-size:13.5px;margin:22px 0 8px}.paper .nrw{display:none;color:var(--pm);font-size:12px}
+@media (max-width:560px){.paper .w{display:none}.paper .nrw{display:block}}
+.paper .logo{display:block;max-height:54px;max-width:180px;margin-bottom:8px}.paper .sample{background:#FEF3C7;color:#92400E;font-weight:700;font-size:12px;text-align:center;padding:6px;border-radius:6px;margin-bottom:14px}
+.paper .say{margin-top:18px;font-size:12.5px;white-space:pre-line}.paper .sign{margin-top:22px;font-size:13px;font-weight:650}.paper .sign .lbl{font-weight:700}
+.shots{display:flex;gap:8px;flex-wrap:wrap}.shots img{width:76px;height:76px;object-fit:cover;border-radius:10px;border:1px solid var(--line)}
+.logobox{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.logobox img{max-height:54px;max-width:180px;background:#fff;border:1px solid var(--line);border-radius:8px;padding:4px}
+.settings h3{font-size:14px;margin:14px 0 2px}.two{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}@media (max-width:560px){.two{grid-template-columns:1fr}}
+.paper .foot{margin-top:24px;padding-top:11px;border-top:1px solid var(--pl);font-size:11.5px;color:var(--pm);text-align:center}
+@media print{body.printing>*:not(.scrim){display:none!important}body.printing .scrim{position:static;background:none;padding:0;display:block}
+  body.printing .sheet{box-shadow:none;border:0;max-width:none;width:auto;max-height:none;overflow:visible;position:static;transform:none}
+  body.printing .sheet>header,body.printing .sheet>footer{display:none!important}body.printing .sheet>.in{padding:0;overflow:visible;max-height:none}
+  body.printing{background:#fff;color:#000}body.printing .sheet{background:#fff}body.printing .paper{padding:0;border-radius:0;font-size:12.5px}@page{margin:16mm 14mm}}
+/* amounts of money are long: smaller figures that stay on one line, in wider boxes */
+.stats.money{grid-auto-columns:minmax(178px,1fr)}.stats.money .stat b{font-size:19px;white-space:nowrap}
+.stat{display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-start;gap:0;text-align:left;min-height:0;padding:12px 14px;border-radius:var(--r);background:var(--card);border:1px solid var(--line);box-shadow:var(--shadow)}
+.stat b{display:block;font-size:26px;font-weight:800;letter-spacing:-.02em;line-height:1.1}
+.stat span{display:block;font-size:13px;font-weight:600;color:var(--mut);margin-top:2px}
+.stat.hot{border-color:var(--carton);background:var(--carton-soft)}
+.stat.hot b,.stat.hot span{color:var(--carton-ink)}
+.stat.alarm b{color:var(--bad)}
+
+/* a row of choices that scrolls sideways instead of wrapping into a wall of buttons */
+.chips{display:flex;gap:8px;overflow-x:auto;padding-bottom:4px;margin-bottom:14px;scrollbar-width:none}
+.chips::-webkit-scrollbar{display:none}
+.chip{flex:0 0 auto;min-height:40px;padding:6px 14px;border-radius:20px;font-size:14.5px;white-space:nowrap}
+.chip.on{background:var(--ink);border-color:var(--ink);color:var(--paper)}
+.chip .count{margin-left:2px}
+
+.shell>div{min-width:0}
+.grid{display:grid;gap:12px;align-items:start}
+@media (min-width:760px){.grid.orders{grid-template-columns:repeat(auto-fill,minmax(380px,1fr))}}
+.grid.goods{grid-template-columns:repeat(auto-fill,minmax(158px,1fr))}
+@media (min-width:760px){.grid.goods{grid-template-columns:repeat(auto-fill,minmax(210px,1fr))}.grid.people{grid-template-columns:repeat(auto-fill,minmax(360px,1fr))}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:16px;box-shadow:var(--shadow);display:flex;flex-direction:column;gap:10px}
+.card.overdue{border-color:var(--bad)}
+.rowx{display:flex;align-items:center;gap:10px}
+.rowx.top0{align-items:flex-start}
+.grow{flex:1;min-width:0}
+.pill{display:inline-flex;align-items:center;gap:5px;font-size:12.5px;font-weight:750;padding:3px 10px;border-radius:99px;background:var(--sunk);color:var(--mut);white-space:nowrap}
+.pill.wait{background:var(--carton-soft);color:var(--carton-ink)}.pill.ok{background:var(--ok-soft);color:var(--ok)}.pill.bad{background:var(--bad-soft);color:var(--bad)}
+.who{font-weight:750;font-size:16.5px;line-height:1.25}
+.amount{font-weight:800;font-size:18px;white-space:nowrap}
+.lines{border-top:1px solid var(--line);border-bottom:1px solid var(--line);padding:8px 0;display:grid;gap:4px;font-size:14.5px}
+.lines div{display:flex;gap:10px;justify-content:space-between}
+.lines div span:last-child{white-space:nowrap;font-weight:600}
+.fact{display:flex;gap:8px;align-items:flex-start;font-size:14.5px}
+.fact .ic{width:18px;height:18px;margin-top:2px;color:var(--mut)}
+.fact a{color:inherit;font-weight:650}
+.bar{height:8px;border-radius:4px;background:var(--sunk);overflow:hidden}
+.bar i{display:block;height:100%;background:var(--green);border-radius:4px}
+.acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:2px}
+.acts .pri{flex:1 1 100%}
+.acts button:not(.pri){flex:1 1 0}
+
+/* goods */
+.good{padding:0;overflow:hidden;gap:0;cursor:pointer;text-align:left;justify-content:flex-start;align-items:stretch;font-weight:400;height:100%}
+.grid.goods{align-items:stretch}
+.good:hover{border-color:var(--green)}
+.good img,.good .noimg{width:100%;aspect-ratio:1;object-fit:cover;background:var(--sunk);display:block}
+.good .noimg{display:grid;place-items:center;color:var(--mut)}
+.good .body{padding:10px 12px 12px;display:grid;gap:4px}
+.good .name{font-weight:650;font-size:14.5px;line-height:1.3;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.good .price{font-weight:800}
+.good.off{opacity:.62}
+.toolbar{display:flex;gap:10px;margin-bottom:12px}
+.toolbar .search{position:relative;flex:1}
+.toolbar .search .ic{position:absolute;left:13px;top:13px;color:var(--mut)}
+.toolbar .search input{padding-left:44px}
+.fab{position:fixed;right:16px;bottom:calc(var(--nav) + 16px + env(safe-area-inset-bottom));z-index:25;min-height:54px;padding:0 20px;border-radius:27px;box-shadow:0 6px 18px rgba(15,81,50,.35)}
+@media (min-width:900px){.fab{position:static;box-shadow:none;border-radius:12px;min-height:46px}}
+.pics{display:grid;grid-template-columns:repeat(auto-fill,minmax(84px,1fr));gap:10px}
+.pics .pic{position:relative;aspect-ratio:1;border-radius:12px;overflow:hidden;background:var(--sunk);border:1px solid var(--line)}
+.pics .pic img{width:100%;height:100%;object-fit:cover;display:block}
+.pics .pic button{position:absolute;top:4px;right:4px;min-height:0;width:30px;height:30px;padding:0;border-radius:15px;border:0;background:rgba(0,0,0,.6);color:#fff}
+.pics .pic.main::after{content:attr(data-main);position:absolute;left:0;right:0;bottom:0;font-size:11px;font-weight:700;text-align:center;padding:2px;background:var(--carton);color:#3A2A00}
+.pics label.add{aspect-ratio:1;border-radius:12px;border:2px dashed var(--line);display:grid;place-items:center;color:var(--mut);cursor:pointer}
+.pics label.add input{position:absolute;opacity:0;width:1px;height:1px;min-height:0;padding:0}
+.rows{display:grid;gap:8px}
+.rows .r{display:grid;grid-template-columns:1fr 1fr 46px;gap:8px;align-items:center}
+.rows .r button{padding:0;min-height:46px}
+
+/* empty, loading, failed */
+.blank{padding:36px 18px;text-align:center;color:var(--mut);border:1px dashed var(--line);border-radius:var(--r)}
+.blank b{display:block;color:var(--ink);font-size:17px;margin-bottom:4px}
+.blank button{margin-top:14px}
+.skel{height:132px;border-radius:var(--r);background:linear-gradient(90deg,var(--sunk),var(--card),var(--sunk));background-size:200% 100%;animation:sk 1.2s linear infinite}
+@keyframes sk{to{background-position:-200% 0}}
+@media (prefers-reduced-motion:reduce){.skel{animation:none}*{transition:none!important}}
+
+/* a sheet: from the bottom on a phone, in the middle on a computer */
+.scrim{position:fixed;inset:0;z-index:40;background:rgba(15,14,10,.5);display:grid;align-items:end;justify-items:center}
+.sheet{background:var(--card);width:100%;max-width:580px;max-height:94vh;border-radius:20px 20px 0 0;display:flex;flex-direction:column}
+.sheet header{display:flex;align-items:center;gap:10px;padding:16px 16px 10px}
+.sheet header h2{flex:1}
+.sheet .in{padding:0 16px 16px;overflow:auto}
+.sheet footer{display:flex;gap:10px;padding:12px 16px calc(12px + env(safe-area-inset-bottom));border-top:1px solid var(--line)}
+.sheet footer button{flex:1}
+.sheet .err{color:var(--bad);font-weight:600;font-size:14px;min-height:20px;margin-top:8px}
+@media (min-width:700px){.scrim{align-items:center}.sheet{border-radius:20px}}
+.savebar{position:sticky;bottom:calc(var(--nav) + 12px + env(safe-area-inset-bottom));z-index:5;margin-top:14px}
+@media (min-width:900px){.savebar{bottom:16px;max-width:320px}}
+.settings{display:grid;gap:14px;max-width:720px}
+#toasts{position:fixed;left:0;right:0;top:12px;z-index:60;display:grid;justify-items:center;gap:8px;pointer-events:none;padding:0 12px}
+.toast{background:var(--ink);color:var(--paper);padding:11px 16px;border-radius:12px;font-weight:650;max-width:520px;box-shadow:0 6px 20px rgba(0,0,0,.25)}
+.toast.err{background:var(--bad);color:#fff}
+</style></head>
+<body>
+<div id="login"><div class="login">
+  <div class="mark"><i id="lmark"></i><div><b>Salog Store</b><small id="lsub"></small></div></div>
+  <label class="f" for="em" id="lem"></label><input id="em" type="email" autocomplete="username" inputmode="email">
+  <label class="f" for="pw" id="lpw"></label><input id="pw" type="password" autocomplete="current-password">
+  <div style="margin-top:18px"><button id="go" class="pri wide"></button></div>
+  <p id="lmsg" class="mut" style="min-height:22px;margin-top:10px"></p>
+</div></div>
+<div id="app" class="hide shell">
+  <aside class="side" id="side"></aside>
+  <div>
+    <div class="top" id="top"></div>
+    <main class="main" id="view"></main>
+  </div>
+  <nav class="bottom" id="bottom"></nav>
+</div>
+<div id="toasts" aria-live="polite"></div>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script>
+// The company shop's admin page. Everything it shows is put on the page as TEXT (el() below), never as
+// HTML, so nothing a buyer typed - a name, an address - can run here. Every change goes through the
+// server's /api/admin/store routes, which check the admin claim themselves; this page decides nothing.
+firebase.initializeApp({apiKey:"AIzaSyC7c9LTcTnRVWJV0nLyye7rLg-zT8tN0qw",authDomain:"salog-app.firebaseapp.com",projectId:"salog-app"});
+const auth=firebase.auth();
+const $=id=>document.getElementById(id);
+
+// ---------------- two languages: every sentence is written once in each, where it is used
+// Which one: the browser's own language (Hausa on a device set to Hausa, English otherwise), as
+// other sites do - unless one was chosen here with the button, which is then remembered.
+let HAUSA=String(navigator.language||'').toLowerCase().startsWith('ha');
+try{ const chosen=localStorage.getItem('store_admin_lang'); if(chosen==='ha'||chosen==='en')HAUSA=chosen==='ha'; }catch(e){}
+const t=(en,ha)=>HAUSA?ha:en;
+function setLang(ha){ HAUSA=ha; try{ localStorage.setItem('store_admin_lang',ha?'ha':'en'); }catch(e){} document.documentElement.lang=ha?'ha':'en'; drawLogin(); if(auth.currentUser&&!$('app').classList.contains('hide')){ drawChrome(); show(tab); } }
+
+// ---------------- building the page
+function el(tag,props,...kids){const e=document.createElement(tag);
+  for(const k in (props||{})){const v=props[k]; if(v==null||v===false)continue; if(k==='class')e.className=v; else if(k.startsWith('aria-')||k.startsWith('data-')||k==='for'||k==='role')e.setAttribute(k,v); else e[k]=v;}
+  kids.flat(3).forEach(c=>{if(c==null||c===false||c==='')return; e.append(c instanceof Node?c:document.createTextNode(String(c)));});return e;}
+// puts these, and nothing else, inside a node: lists are opened out and "nothing" is left out
+// (the browser's own replaceChildren would write a list, or null, onto the page as words)
+function put(node,...kids){ node.replaceChildren(...kids.flat(3).filter(c=>c!=null&&c!==false&&c!=='')); }
+const SVG='http://www.w3.org/2000/svg';
+const ICONS={
+  orders:['M3 8l9-5 9 5v8l-9 5-9-5z','M3 8l9 5 9-5','M12 13v8'],
+  goods:['M4 4h7l9 9-7 7-9-9z','M8.5 8.5h.01'],
+  people:['M9 11a3.5 3.5 0 100-7 3.5 3.5 0 000 7z','M2.5 20c.6-3.6 3.2-5.5 6.5-5.5s5.9 1.9 6.5 5.5','M16 4.6a3.5 3.5 0 010 6.8','M18.5 14.7c1.7.7 2.8 2.4 3 5.3'],
+  settings:['M4 7h10','M18 7h2','M4 17h2','M10 17h10','M16 9a2 2 0 100-4 2 2 0 000 4z','M8 19a2 2 0 100-4 2 2 0 000 4z'],
+  chart:['M4 20V11','M10 20V4','M16 20v-6','M2 20h20'],
+  plus:['M12 5v14','M5 12h14'],x:['M6 6l12 12','M18 6L6 18'],search:['M11 18a7 7 0 100-14 7 7 0 000 14z','M20 20l-4-4'],
+  phone:['M6 3h4l1.5 5-2 1.5a12 12 0 005 5l1.5-2 5 1.5v4a2 2 0 01-2 2A17 17 0 014 5a2 2 0 012-2z'],
+  truck:['M2 6h11v10H2z','M13 9h4l4 4v3h-8z','M7 19a2 2 0 100-4 2 2 0 000 4z','M17 19a2 2 0 100-4 2 2 0 000 4z'],
+  pin:['M12 21s7-6.2 7-11a7 7 0 10-14 0c0 4.8 7 11 7 11z','M12 12.5a2.5 2.5 0 100-5 2.5 2.5 0 000 5z'],
+  out:['M10 4H5v16h5','M15 8l4 4-4 4','M19 12H9'],globe:['M12 21a9 9 0 100-18 9 9 0 000 18z','M3 12h18','M12 3c3 3 3 15 0 18','M12 3c-3 3-3 15 0 18'],
+  image:['M4 5h16v14H4z','M4 16l5-5 4 4 3-3 4 4','M15.5 9.5h.01'],box:['M4 8l8-4 8 4v9l-8 4-8-4z','M4 8l8 4 8-4','M12 12v9','M9.5 5.2l8 4'],
+};
+function icon(name,size){const s=document.createElementNS(SVG,'svg');s.setAttribute('viewBox','0 0 24 24');s.setAttribute('class','ic');s.setAttribute('aria-hidden','true');
+  if(size){s.style.width=size+'px';s.style.height=size+'px';}
+  for(const d of ICONS[name]||[]){const p=document.createElementNS(SVG,'path');p.setAttribute('d',d);s.append(p);}return s;}
+
+const naira=k=>(Number(k||0)<0?'−':'')+'₦'+(Math.abs(Number(k||0))/100).toLocaleString('en-NG',{maximumFractionDigits:2});
+const toKobo=v=>{const s=String(v==null?'':v).replace(/,/g,'').trim(); const n=Number(s); return s!==''&&Number.isFinite(n)?Math.round(n*100):NaN;};
+const when=x=>x?new Date(x).toLocaleString([], {day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}):'';
+const day=x=>x?new Date(x).toLocaleDateString([], {day:'numeric',month:'short',year:'numeric'}):'';
+function toast(msg,kind){const n=el('div',{class:'toast '+(kind||'')},msg);$('toasts').append(n);setTimeout(()=>n.remove(),kind==='err'?6500:2600);}
+async function call(path,body,method){
+  const tok=await auth.currentUser.getIdToken(); const m=method||'POST';
+  const r=await fetch(path,{method:m,headers:Object.assign({'Authorization':'Bearer '+tok},m==='GET'?{}:{'Content-Type':'application/json'}),body:m==='GET'?undefined:JSON.stringify(body||{})});
+  const j=await r.json().catch(()=>({})); if(!r.ok) throw new Error(j.error||('HTTP '+r.status)); return j;
+}
+const get=p=>call(p,null,'GET');
+// runs one action: the button rests while it runs; what went wrong is said, never swallowed
+async function act(btn,fn,okMsg){ if(btn)btn.disabled=true; let ok=false; try{ await fn(); ok=true; if(okMsg)toast(okMsg); }catch(e){ toast(e.message,'err'); } if(btn)btn.disabled=false; return ok; }
+
+// A sheet with a title, a body and buttons. Answers a function that closes it.
+// ---------------- an order's invoice, to print and send with the goods
+// Drawn from what the server says (GET /api/admin/store/orders/:id/invoice) - the same document the
+// buyer sees in the app. "Print" prints the paper alone: everything else on the page is hidden.
+// The paper itself, from what the server says an invoice is. Used for an order's invoice and for
+// the preview in the settings - one drawing, so that the preview cannot differ from the real thing.
+function paperOf(v,sample){
+  const day=at=>new Date(at).toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'});
+  const word={PAID:'Paid',PART_PAID:'Part paid',UNPAID:'Unpaid',CANCELLED:'Cancelled'}[v.status]||v.status;
+  const units={carton:'cartons',dozen:'dozens',pack:'packs',bag:'bags',bundle:'bundles',roll:'rolls',piece:'pcs'};
+  const unit=(u,n)=>{const w=units[u]||'pcs';return n===1&&w!=='pcs'?w.slice(0,-1):w;};
+  const delivery={PICKUP:'Delivery (collected at the shop)',GIGL:'Delivery (GIG Logistics)'}[v.deliveryMethod]||'Delivery';
+  // how a payment came: what the receipt is a receipt OF
+  const paidHow=r=>r.by==='PAYSTACK'?'Paid online (Paystack)':(({CASH:'Cash',TRANSFER:'Bank transfer',POS:'POS'}[r.method]||'Paid to the company')+(r.reference?' · Ref '+r.reference:''));
+  const kv=[['Invoice no',v.number],['Date',day(v.date)],['Order ref',v.orderId],['Terms',v.onCredit?'Credit':'Paid in advance']];
+  if(v.dueAt)kv.push(['Due date',day(v.dueAt)]);
+  const sum=(a,b,cls)=>el('div',cls?{class:cls}:null,el('span',null,a),el('span',null,b));
+  const S=v.seller, name=S.legalName||S.name, place=[S.state,S.country].filter(Boolean).join(', ');
+  const line=x=>x?el('div',null,x):null;
+  return el('div',{class:'paper'},
+    el('div',{class:'stripe'}),
+    sample?el('div',{class:'sample'},'SAMPLE - this is a preview, not a real invoice'):null,
+    el('div',{class:'hd'},
+      el('div',{class:'co'},S.logo?el('img',{class:'logo',src:S.logo,alt:''}):null,el('b',null,name),S.legalName&&S.name&&S.name!==S.legalName?line(S.name):null,
+        line(S.address),line(place),S.businessAddress&&S.businessAddress!==S.address?line('Business address: '+S.businessAddress):null,
+        line([S.rcNo?'RC: '+S.rcNo:'',S.taxId?'TIN: '+S.taxId:''].filter(Boolean).join('   ')),
+        line([S.phone?'Tel: '+S.phone:'',S.email].filter(Boolean).join('   ')),line(S.website)),
+      el('div',{class:'ttl'},el('h2',null,'INVOICE'),el('span',{class:'pill '+v.status},word))),
+    el('div',{class:'meta'},
+      el('div',{class:'bill'},el('div',{class:'lbl'},'Billed to'),el('b',null,v.buyer.shopName||v.buyer.name),
+        v.buyer.name&&v.buyer.name!==v.buyer.shopName&&v.buyer.shopName?el('div',null,v.buyer.name):null,v.buyer.phone?el('div',null,v.buyer.phone):null,v.buyer.address?el('div',null,v.buyer.address):null),
+      el('div',{class:'kv'},kv.map(r=>[el('span',null,r[0]),el('span',null,r[1])]))),
+    el('table',null,el('thead',null,el('tr',null,el('th',{class:'w'},'#'),el('th',null,'Description'),el('th',{class:'n w'},'Qty'),el('th',{class:'n w'},'Unit price'),el('th',{class:'n'},'Amount'))),
+      el('tbody',null,v.lines.map((l,i)=>el('tr',null,el('td',{class:'i w'},String(i+1)),el('td',null,l.title,el('span',{class:'nrw'},l.qty+' '+unit(l.unit,l.qty)+' × '+naira(l.unitPriceKobo))),el('td',{class:'n w'},l.qty+' '+unit(l.unit,l.qty)),el('td',{class:'n w'},naira(l.unitPriceKobo)),el('td',{class:'n'},naira(l.lineKobo)))))),
+    el('div',{class:'sum'},sum('Subtotal',naira(v.subtotalKobo)),sum(delivery,v.deliveryKobo?naira(v.deliveryKobo):'Free'),sum('Total',naira(v.totalKobo),'tot'),v.vatKobo>0?sum('Includes VAT'+(v.vatBp?' ('+(v.vatBp/100)+'%)':''),naira(v.vatKobo)):null,
+      v.status==='CANCELLED'?null:[v.returnedKobo>0&&v.onCredit?sum('Goods returned','−'+naira(v.returnedKobo)):null,sum('Amount paid',naira(v.paidKobo)),v.returnedKobo>0&&!v.onCredit?sum('Refunded for goods returned',naira(v.returnedKobo)):null,sum('Balance due',naira(v.balanceKobo),'due')]),
+    v.status==='CANCELLED'?el('div',{class:'void'},'This invoice was cancelled. Nothing is owed on it.'):null,
+    v.receipts.length?[el('h3',null,'Payments received'),el('table',null,el('thead',null,el('tr',null,el('th',null,'Receipt no'),el('th',null,'Date'),el('th',{class:'w'},'Method'),el('th',{class:'n'},'Amount'))),
+      el('tbody',null,v.receipts.map(r=>el('tr',null,el('td',null,r.number,el('span',{class:'nrw'},paidHow(r))),el('td',null,day(r.at)),el('td',{class:'w'},paidHow(r)),el('td',{class:'n'},naira(r.amountKobo))))))]:null,
+    v.payInstructions?el('div',{class:'say'},el('div',{class:'lbl'},'How to pay'),v.payInstructions):null,
+    v.returnPolicy?el('div',{class:'say'},el('div',{class:'lbl'},'Returns and refunds'),v.returnPolicy):null,
+    v.officer?el('div',{class:'sign'},el('div',{class:'lbl'},'Authorised by'),v.officer):null,
+    el('div',{class:'foot'},v.footer?el('div',null,v.footer):null,el('div',null,'This is a computer-generated document. No signature is required.')));
+}
+const printButton=()=>el('button',{class:'pri wide',onclick:()=>{document.body.classList.add('printing');const done=()=>{document.body.classList.remove('printing');removeEventListener('afterprint',done);};addEventListener('afterprint',done);print();}},t('Print','Buga'));
+async function showInvoice(id){
+  let v; try{ v=(await get('/api/admin/store/orders/'+encodeURIComponent(id)+'/invoice')).invoice; }catch(e){ toast(e.message||t('No invoice','Babu takarda'),'err'); return; }
+  sheet(t('Invoice','Takardar oda')+' '+v.number,paperOf(v),printButton);
+}
+// HOW AN INVOICE WILL LOOK with what is in the settings form now - before it is saved. The company
+// is whatever has been typed; the customer, the goods and the payment are made up and say so
+// ("Sample ..."), under a line that calls the whole thing a sample. It is on credit and part paid,
+// so that every part of the paper shows: a receipt, the balance, and how to pay it.
+function previewInvoice(seller,words){
+  const now=Date.now(), dayMs=86400000;
+  sheet(t('Preview of an invoice','Yadda takardar oda za ta fito'),paperOf({number:'INV-000000',orderId:'STO-SAMPLE',date:now,status:'PART_PAID',onCredit:true,dueAt:now+14*dayMs,seller,
+    buyer:{name:'Sample Customer',shopName:'Sample Customer Stores',phone:'0800 000 0000',address:'Sample address'},
+    lines:[{title:'Sample product A',qty:10,unit:'bag',unitPriceKobo:5000000,lineKobo:50000000},{title:'Sample product B',qty:2,unit:'carton',unitPriceKobo:2500000,lineKobo:5000000}],
+    subtotalKobo:55000000,deliveryKobo:500000,deliveryMethod:'',totalKobo:55500000,paidKobo:20000000,balanceKobo:35500000,
+    receipts:[{number:'RCT-000000',at:now,amountKobo:20000000,by:'HAND',method:'TRANSFER',reference:'SAMPLE-REF'}],
+    footer:words.footer,payInstructions:words.payInstructions,returnPolicy:words.returnPolicy,officer:words.officer},true),printButton);
+}
+// A logo as it is sent: made small, and laid on white (a logo with a see-through ground would
+// otherwise come out on black - the picture is stored as a JPEG, like every picture of the shop's).
+async function logoBlob(file){
+  const bad=()=>new Error(t('That file is not a picture this page can read. Use a JPG or a PNG.','Wannan fayil ba hoto ba ne da shafin zai iya karantawa. Yi amfani da JPG ko PNG.'));
+  if(!file||file.size>8*1024*1024)throw bad();
+  const pic=await new Promise((resolve,reject)=>{ const reader=new FileReader(); reader.onerror=()=>reject(bad());
+    reader.onload=()=>{ const img=new Image(); img.onload=()=>resolve(img); img.onerror=()=>reject(bad()); img.src=reader.result; }; reader.readAsDataURL(file); });
+  const s=Math.min(1,600/Math.max(pic.width,pic.height,1)), c=document.createElement('canvas'); c.width=Math.max(1,Math.round(pic.width*s)); c.height=Math.max(1,Math.round(pic.height*s));
+  const g=c.getContext('2d'); g.fillStyle='#fff'; g.fillRect(0,0,c.width,c.height); g.drawImage(pic,0,0,c.width,c.height);
+  return new Promise((resolve,reject)=>c.toBlob(b=>b?resolve(b):reject(bad()),'image/jpeg',0.92));
+}
+
+function sheet(title,body,foot){
+  const close=()=>{scrim.remove();removeEventListener('keydown',onKey);};
+  const onKey=e=>{if(e.key==='Escape')close();};
+  const scrim=el('div',{class:'scrim',onclick:e=>{if(e.target===scrim)close();}},
+    el('div',{class:'sheet',role:'dialog','aria-modal':'true','aria-label':title},
+      el('header',null,el('h2',null,title),el('button',{class:'quiet small','aria-label':t('Close','Rufe'),onclick:close},icon('x'))),
+      el('div',{class:'in'},body), foot?el('footer',null,foot(close)):null));
+  document.body.append(scrim); addEventListener('keydown',onKey);
+  const first=scrim.querySelector('.in input,.in textarea,.in select'); if(first&&matchMedia('(min-width:700px)').matches)first.focus();
+  return close;
+}
+// Asks for one line of text (a reason, a tracking number) or just a yes. Answers the text, or null if closed.
+function ask({title,text,label,placeholder,required,ok,danger}){
+  return new Promise(resolve=>{
+    let done=false; const finish=v=>{if(done)return;done=true;close();resolve(v);};
+    const input=label?el('input',{placeholder:placeholder||'',maxLength:300}):null, err=el('div',{class:'err'});
+    const go=()=>{ const v=input?input.value.trim():''; if(required&&v.length<3){err.textContent=t('Write a few words first.','Ka fara rubuta kalmomi kaɗan.');return;} finish(v); };
+    if(input)input.onkeydown=e=>{if(e.key==='Enter')go();};
+    const close=sheet(title,[text?el('p',null,text):null,label?el('label',{class:'f'},label):null,input,err],
+      ()=>[el('button',{onclick:()=>finish(null)},t('Back','Koma')),el('button',{class:danger?'danger':'pri',onclick:go},ok||t('Confirm','Tabbatar'))]);
+  });
+}
+const skeleton=n=>el('div',{class:'grid'},Array.from({length:n||3},()=>el('div',{class:'skel'})));
+const blank=(title,text,action)=>el('div',{class:'blank'},el('b',null,title),text,action||null);
+const failed=e=>put($('view'),blank(t('Could not load','Ba a iya ɗaukowa ba'),e.message,el('div',null,el('button',{onclick:()=>show(tab)},t('Try again','Sake gwadawa')))));
+
+// ---------------- signing in
+function drawLogin(){
+  $('lmark').replaceChildren(icon('box',24)); $('lsub').textContent=t('Shop admin','Shafin gudanarwa');
+  $('lem').textContent=t('E-mail address','Imel'); $('lpw').textContent=t('Password','Kalmar sirri'); $('go').textContent=t('Sign in','Shiga');
+}
+let idle=null; const resetIdle=()=>{clearTimeout(idle);idle=setTimeout(()=>auth.signOut(),10*60*1000);};
+['click','keydown','touchstart'].forEach(e=>addEventListener(e,()=>{if(auth.currentUser)resetIdle();}));
+$('go').onclick=async()=>{ $('go').disabled=true; $('lmsg').textContent=t('Signing in…','Ana shiga…');
+  try{ await auth.signInWithEmailAndPassword($('em').value.trim(),$('pw').value); $('pw').value=''; $('lmsg').textContent=''; }
+  catch(e){ $('lmsg').textContent=t('That did not work. Check the e-mail address and password.','Bai yi ba. Duba imel da kalmar sirri.'); } $('go').disabled=false; };
+$('pw').onkeydown=e=>{if(e.key==='Enter')$('go').click();};
+auth.onAuthStateChanged(async u=>{
+  if(!u){ $('app').classList.add('hide'); $('login').classList.remove('hide'); return; }
+  const tok=await u.getIdTokenResult(true);
+  // who this is here, and what they may use, is the SERVER's to say (an administrator is the owner; the owner's staff have a role)
+  try{ me=await get('/api/admin/store/who'); }catch(e){ await auth.signOut(); $('lmsg').textContent=t('This account is not on the shop\'s staff. Ask the owner to add you.','Wannan asusun ba ya cikin ma\'aikatan shagon. Ka nemi mai shago ya ƙara ka.'); return; }
+  if(!Array.isArray(me.can))me.can=[];
+  const first=PLACES()[0]; if(!first){ await auth.signOut(); $('lmsg').textContent=t('Your role has nothing to open here.','Matsayinka ba shi da abin buɗewa a nan.'); return; }
+  $('login').classList.add('hide'); $('app').classList.remove('hide'); resetIdle(); drawChrome(); show(first[0]);
+});
+drawLogin();
+
+// ---------------- the four places, and the numbers beside them
+let tab='orders', sum=null, me={role:'',can:[]};
+// what this person's role may use (the server checks each request all the same: this only keeps what they cannot use out of their way)
+const can=p=>me.can.includes('*')||me.can.includes(p);
+const PLACES=()=>[['orders',t('Orders','Oda'),'orders','orders.read'],['products',t('Goods','Kaya'),'goods','goods.read'],['traders',t('Traders','\'Yan kasuwa'),'people','traders.read'],['report',t('Report','Rahoto'),'chart','report'],['books',t('Books','Lissafi'),'box','books.read|suppliers.read|stock.read'],['settings',t('Settings','Saituna'),'settings','settings.read']].filter(p=>p[3].split('|').some(can));
+const waiting=k=>!sum?0:k==='orders'?(sum.orders.PAID||0):k==='traders'?(sum.creditRequests||0):0;
+function drawChrome(){
+  const mark=()=>el('div',{class:'mark'},el('i',null,icon('box',22)),el('div',null,el('b',null,'Salog Store'),el('small',null,t('Shop admin','Shafin gudanarwa'))));
+  const nav=()=>PLACES().map(([k,name,ic])=>el('button',{class:k===tab?'on':'','aria-current':k===tab?'page':null,onclick:()=>show(k)},icon(ic),name,waiting(k)?el('span',{class:'count'},waiting(k)):null));
+  const lang=()=>el('button',{class:'quiet small',onclick:()=>setLang(!HAUSA),'aria-label':t('Change language','Canza harshe')},icon('globe',18),HAUSA?'English':'Hausa');
+  put($('side'),mark(),nav(),el('div',{class:'grow'}),el('div',{class:'who'},(auth.currentUser?auth.currentUser.email:'')+(me.role&&me.role!=='OWNER'?' · '+roleWord(me.role):'')),lang(),el('button',{class:'quiet small',onclick:()=>auth.signOut()},icon('out',18),t('Sign out','Fita')));
+  put($('top'),mark(),lang(),el('button',{class:'quiet small','aria-label':t('Sign out','Fita'),onclick:()=>auth.signOut()},icon('out',20)));
+  put($('bottom'),nav());
+}
+async function loadSum(){ try{ sum=await get('/api/admin/store/summary'); drawChrome(); }catch(e){} return sum; }
+function show(k){ tab=k; drawChrome(); scrollTo(0,0); ({orders:drawOrders,products:drawProducts,traders:drawTraders,report:drawReport,books:drawBooks,settings:drawSettings})[k](); }
+setInterval(()=>{ if(auth.currentUser&&!document.hidden&&!document.querySelector('.scrim'))loadSum(); },60000);
+
+const UNITS={piece:['piece','pieces','guda'],carton:['carton','cartons','katan'],dozen:['dozen','dozens','dozin'],pack:['pack','packs','fakiti'],bag:['bag','bags','buhu'],bundle:['bundle','bundles','dami'],roll:['roll','rolls','nadi'],crate:['crate','crates','kireti']};
+const unitWord=(u,n)=>{const w=UNITS[u]||UNITS.piece; return HAUSA?w[2]:(n===1?w[0]:w[1]);};
+const STATES_NG=['Abia','Adamawa','Akwa Ibom','Anambra','Bauchi','Bayelsa','Benue','Borno','Cross River','Delta','Ebonyi','Edo','Ekiti','Enugu','FCT','Gombe','Imo','Jigawa','Kaduna','Kano','Katsina','Kebbi','Kogi','Kwara','Lagos','Nasarawa','Niger','Ogun','Ondo','Osun','Oyo','Plateau','Rivers','Sokoto','Taraba','Yobe','Zamfara'];
+
+// ---------------- orders
+let orderState='PAID', orderQuery='';
+const stateWord=(s,credit)=>({AWAITING_PAYMENT:t('Not paid yet','Ba a biya ba'),PAID:credit?t('Accepted','An karɓa'):t('Paid','An biya'),PROCESSING:t('Being prepared','Ana shiryawa'),SHIPPED:t('On the way','Tana kan hanya'),
+  READY_FOR_PICKUP:t('Ready to collect','A shirye'),DELIVERED:t('Delivered','An kai'),CANCELLED:t('Cancelled','An soke'),EXPIRED:t('Not paid in time','Lokaci ya wuce'),REFUND_PENDING:t('Refund on its way','Ana mayar da kuɗi'),REFUNDED:t('Refunded','An mayar')})[s]||s;
+const stateClass={PAID:'wait',PROCESSING:'wait',SHIPPED:'ok',READY_FOR_PICKUP:'ok',DELIVERED:'ok',REFUND_PENDING:'bad'};
+const FILTERS=()=>[['PAID',t('To prepare','Na shiryawa')],['PROCESSING',t('Being prepared','Ana shiryawa')],['SHIPPED',t('On the way','A hanya')],['READY_FOR_PICKUP',t('Ready to collect','A shirye')],
+  ['OWED',t('Owed on credit','Bashi')],['REFUND_PENDING',t('Refunds','Mayar da kuɗi')],...(can('returns.read')?[['GOODS_RETURNS',t('Goods returned','Mayar da kaya')]]:[]),['AWAITING_PAYMENT',t('Not paid yet','Ba a biya ba')],['DELIVERED',t('Delivered','An kai')],['ALL',t('All','Duka')]];
+const filterCount=k=>!sum?0:k==='GOODS_RETURNS'?((sum.goodsReturns&&(sum.goodsReturns.asked+sum.goodsReturns.due))||0):k==='OWED'?sum.owed.count:k==='REFUND_PENDING'?(sum.orders.REFUND_PENDING||0)+(sum.returns||0):(k==='DELIVERED'||k==='ALL')?0:(sum.orders[k]||0);
+async function drawOrders(){
+  const pick=k=>{orderState=k;orderQuery='';drawOrders();};
+  // Finding ONE order, whatever state it is in and however old: by its number, or the buyer's phone.
+  const box=el('input',{type:'search',value:orderQuery,maxLength:40,placeholder:t('Find: order number or phone','Nemo: lambar oda ko waya'),'aria-label':t('Find an order','Nemo oda'),style:'max-width:20rem'});
+  box.addEventListener('keydown',e=>{ if(e.key==='Enter'){ orderQuery=box.value.trim(); drawOrders(); } });
+  box.addEventListener('search',()=>{ if(!box.value&&orderQuery){ orderQuery=''; drawOrders(); } });
+  const head=()=>{ const s=sum; return [
+    el('div',{class:'pagehead'},el('h1',null,t('Orders','Oda')),box),
+    s?el('div',{class:'stats'},
+      el('button',{class:'stat'+(s.orders.PAID?' hot':''),onclick:()=>pick('PAID')},el('b',null,s.orders.PAID||0),el('span',null,t('to prepare','na shiryawa'))),
+      el('button',{class:'stat',onclick:()=>pick('PROCESSING')},el('b',null,s.orders.PROCESSING||0),el('span',null,t('being prepared','ana shiryawa'))),
+      el('button',{class:'stat',onclick:()=>pick(s.orders.READY_FOR_PICKUP&&!s.orders.SHIPPED?'READY_FOR_PICKUP':'SHIPPED')},el('b',null,(s.orders.SHIPPED||0)+(s.orders.READY_FOR_PICKUP||0)),el('span',null,t('sent out','an aika'))),
+      el('button',{class:'stat'+(s.owed.overdue?' alarm':''),onclick:()=>pick('OWED')},el('b',null,naira(s.owed.kobo)),el('span',null,s.owed.overdue?t(s.owed.overdue+' overdue, of '+s.owed.count+' owed',s.owed.overdue+' sun makara, cikin '+s.owed.count):t('owed on '+s.owed.count+' order(s)','bashi a oda '+s.owed.count))),
+      (s.goodsReturns&&(s.goodsReturns.asked||s.goodsReturns.due))?el('button',{class:'stat hot',onclick:()=>pick('GOODS_RETURNS')},el('b',null,s.goodsReturns.asked+s.goodsReturns.due),el('span',null,t('returns to deal with','mayar da kaya na dubawa'))):null,
+      (s.orders.REFUND_PENDING||s.returns)?el('button',{class:'stat alarm',onclick:()=>pick('REFUND_PENDING')},el('b',null,(s.orders.REFUND_PENDING||0)+(s.returns||0)),el('span',null,t('refunds on their way','ana mayar da kuɗi'))):null):null,
+    el('div',{class:'chips',role:'tablist'},FILTERS().map(([k,n])=>el('button',{class:'chip'+(k===orderState?' on':''),role:'tab','aria-selected':k===orderState?'true':'false',onclick:()=>pick(k)},n,filterCount(k)?el('span',{class:'count'},filterCount(k)):null)))]; };
+  put($('view'),head(),skeleton(3));
+  try{
+    if(orderQuery){
+      const asked=orderQuery, found=(await get('/api/admin/store/orders?q='+encodeURIComponent(asked))).orders;
+      if(tab!=='orders'||orderQuery!==asked)return;
+      const clear=el('button',{class:'chip on',onclick:()=>{orderQuery='';drawOrders();}},t('Results for "'+asked+'"','Sakamakon "'+asked+'"'),' ',icon('x',14));
+      put($('view'),el('div',{class:'pagehead'},el('h1',null,t('Orders','Oda')),box),el('div',{class:'chips'},clear),
+        found.length?el('div',{class:'grid orders'},found.map(orderCard)):blank(t('No order found','Ba a sami oda ba'),t('Check the number. An order number begins with STO-; a phone number is the one the buyer gave at checkout.','Duba lambar. Lambar oda tana farawa da STO-; lambar waya ita ce wadda mai saye ya bayar lokacin oda.')));
+      return;
+    }
+    if(orderState==='GOODS_RETURNS'){
+      // the ones still to be dealt with first; the rest (done, refused) below them
+      const [{returns}]=await Promise.all([get('/api/admin/store/goods-returns?status=ALL'),loadSum()]);
+      if(tab!=='orders')return;
+      const open=returns.filter(r=>['REQUESTED','APPROVED','REFUNDING','REFUND_DUE'].includes(r.status)), rest=returns.filter(r=>!open.includes(r));
+      put($('view'),head(),returns.length?el('div',{class:'grid orders'},open.map(goodsReturnCard),rest.map(goodsReturnCard)):blank(t('No returns','Babu mayar da kaya'),t('When a buyer asks in the app to return goods, the request appears here. Switch returns on, and set the number of days, in Settings.','Idan mai saye ya nemi mayar da kaya a app, buƙatar za ta bayyana a nan. Kunna mayar da kaya, ka saita adadin kwanaki, a Saituna.')));
+      return;
+    }
+    const [{orders},back]=await Promise.all([get('/api/admin/store/orders?status='+orderState),orderState==='REFUND_PENDING'&&can('payments')?get('/api/admin/store/returns').then(r=>r.returns):[],loadSum()]);
+    if(tab!=='orders')return;
+    const words={PAID:[t('Nothing to prepare','Babu na shiryawa'),t('New orders that are paid for, or taken on credit, appear here.','Sababbin odar da aka biya, ko aka ɗauka bashi, za su bayyana a nan.')],
+      OWED:[t('Nobody owes anything','Ba a bin kowa bashi'),t('Orders taken on credit and not yet paid for appear here.','Odar da aka ɗauka bashi kuma ba a biya ba za su bayyana a nan.')]}[orderState]||[t('No orders here','Babu oda a nan'),''];
+    put($('view'),head(), orders.length||back.length?el('div',{class:'grid orders'},orders.map(orderCard),back.map(returnCard)):blank(words[0],words[1]));
+  }catch(e){ if(tab==='orders')failed(e); }
+}
+function deliveryFact(d){ if(!d)return null;
+  if(d.method==='PICKUP')return el('div',{class:'fact'},icon('pin'),el('span',null,t('Collects from the shop','Zai zo ya ɗauka a shago')));
+  if(d.method==='COMPANY')return el('div',{class:'fact'},icon('truck'),el('span',null,t('Our delivery: ','Kawowarmu: ')+[d.address,d.city,d.state].filter(Boolean).join(', ')));
+  return el('div',{class:'fact'},icon('truck'),el('span',null,'GIG Logistics: '+(d.giglPickupMode==='HOME'?[d.address,d.state].filter(Boolean).join(', '):t('branch ','ofishin ')+d.giglStationName+', '+d.state))); }
+function orderCard(o){
+  const credit=o.pay==='CREDIT', owes=credit&&o.creditState==='OWED', late=owes&&o.creditDueAt<Date.now(), paidOnCredit=credit?o.creditPaidKobo:0, pickup=o.delivery&&o.delivery.method==='PICKUP';
+  const again=()=>drawOrders();
+  // a sold order has an invoice: to read, and to print and send with the goods
+  const invoiceButton=()=>o.invoiceNo?el('button',{class:'quiet',onclick:()=>showInvoice(o.id)},t('Invoice','Takarda')+' '+o.invoiceNo):null;
+  const move=(status,label,tracking)=>el('button',{class:'pri',onclick:async e=>{
+    let number=''; if(tracking){ number=await ask({title:label,text:t('If the carrier gave a tracking or waybill number, write it so the buyer can follow the order.','Idan mai kawowa ya ba da lambar bin sawu ko waybill, rubuta ta don mai saye ya bi sawun odarsa.'),label:t('Tracking number (optional)','Lambar bin sawu (ba dole ba)'),ok:label}); if(number===null)return; }
+    if(await act(e.target,()=>call('/api/admin/store/orders/'+o.id+'/status',{status,tracking:number}),t('Done','An yi')))again(); }},label);
+  const acts=[];
+  if(o.status==='PAID'&&can('orders'))acts.push(move('PROCESSING',t('Start preparing','Fara shiryawa')));
+  if(invoiceButton())acts.push(invoiceButton());
+  if(o.status==='PROCESSING'&&can('orders'))acts.push(pickup?move('READY_FOR_PICKUP',t('Ready to collect','A shirye take')):move('SHIPPED',t('Sent out','An aika'),true));
+  if((o.status==='SHIPPED'||o.status==='READY_FOR_PICKUP')&&can('orders'))acts.push(move('DELIVERED',pickup?t('Collected','An ɗauka'):t('Delivered','An kai')));
+  if(owes&&can('payments'))acts.push(el('button',{onclick:()=>recordPayment(o,again)},t('Record payment','Rubuta biya')));
+  // not on credit and not yet paid: the buyer may have paid the company itself instead of in the app
+  if(!credit&&o.status==='AWAITING_PAYMENT'&&can('payments'))acts.push(el('button',{onclick:()=>recordPayment(o,again)},t('Paid outside the app','An biya a wajen app')));
+  if(o.status==='REFUND_PENDING'&&can('payments'))acts.push(el('button',{onclick:async e=>{ await act(e.target,async()=>{const r=await call('/api/admin/store/orders/'+o.id+'/refund-retry',{});toast(t('Paystack says: ','Paystack ya ce: ')+(r.refundState||t('no answer yet','babu amsa tukuna')));}); again(); }},t('Ask Paystack again','Sake tambayar Paystack')));
+  if(['AWAITING_PAYMENT','PAID','PROCESSING','READY_FOR_PICKUP'].includes(o.status)&&can('orders.cancel')){
+    const money=o.status==='AWAITING_PAYMENT'?0:credit?paidOnCredit:o.totalKobo, byHand=o.paidBy==='HAND';
+    acts.push(el('button',{class:'quiet',onclick:async e=>{
+      const note=await ask({title:t('Cancel this order?','A soke wannan oda?'),text:(money?(byHand?t(naira(money)+' was paid to the company outside the app: you will have to return it yourself. ',naira(money)+' an biya wa kamfani a wajen app: kai ne za ka mayar da shi da kanka. '):t(naira(money)+' that was paid will be returned. ',naira(money)+' da aka biya za a mayar. ')):'')+t('The goods go back into stock. The buyer sees your reason.','Kayan za su koma stock. Mai saye zai ga dalilinka.'),label:t('Why is it being cancelled?','Me ya sa ake sokewa?'),required:true,ok:t('Cancel order','Soke oda'),danger:true});
+      if(note===null)return;
+      await act(e.target,async()=>{ const r=await call('/api/admin/store/orders/'+o.id+'/cancel',{note});
+        if(r.returnByHandKobo>0)toast(t(naira(r.returnByHandKobo)+' of this order was paid outside the app. Return it to the trader yourself.',naira(r.returnByHandKobo)+' na wannan oda an biya shi a wajen app. Ka mayar wa ɗan kasuwar da kanka.'),'err'); },t('Cancelled','An soke'));
+      again(); }},t('Cancel order','Soke oda')));
+  }
+  return el('article',{class:'card'+(late?' overdue':'')},
+    el('div',{class:'rowx'},el('span',{class:'pill '+(stateClass[o.status]||'')},stateWord(o.status,credit)),el('span',{class:'mut grow'},when(o.createdAt)),el('span',{class:'amount'},naira(o.totalKobo))),
+    el('div',null,el('div',{class:'who'},o.shopName||o.buyerName),el('div',{class:'mut'},[o.shopName?o.buyerName:null,o.market].filter(Boolean).join(' · '))),
+    el('div',{class:'lines'},o.items.map(i=>el('div',null,el('span',null,i.qty+' '+unitWord(i.unit,i.qty)+' · '+i.title),el('span',null,naira(i.lineKobo)))),
+      o.deliveryKobo?el('div',null,el('span',{class:'mut'},t('Delivery','Kawowa')),el('span',null,naira(o.deliveryKobo))):null),
+    o.buyerPhone?el('div',{class:'fact'},icon('phone'),el('a',{href:'tel:'+o.buyerPhone},o.buyerPhone)):null,
+    deliveryFact(o.delivery),
+    o.tracking?el('div',{class:'fact'},icon('box'),el('span',null,t('Tracking: ','Bin sawu: ')+o.tracking)):null,
+    o.paidBy==='HAND'?el('div',{class:'hint'},t('Paid outside the app: ','An biya a wajen app: ')+handWord(o.paidMethod)+(o.paidReference?' · '+o.paidReference:'')+(o.paidNote?' · '+o.paidNote:'')):null,
+    o.returnByHandKobo>0?el('div',{class:'err'},t('To return by hand: ','A mayar da hannu: ')+naira(o.returnByHandKobo)):null,
+    credit?el('div',null,
+      el('div',{class:'rowx'},el('span',{class:'pill '+(late?'bad':owes?'wait':'ok')},owes?(late?t('Credit, overdue','Bashi, ya makara'):t('On credit','Bashi')):o.creditState==='SETTLED'?t('Credit, paid in full','Bashi, an biya duka'):t('Credit, nothing owed','Bashi, ba a bin komai')),
+        owes?el('span',{class:'mut grow'},t('due ','kafin ')+day(o.creditDueAt)):null, owes?el('b',null,naira(o.creditRemainingKobo)):null),
+      owes?el('div',{class:'bar',style:'margin-top:8px',role:'img','aria-label':t('Paid ','An biya ')+naira(o.creditPaidKobo)},el('i',{style:'width:'+Math.round(100*o.creditPaidKobo/Math.max(1,o.totalKobo))+'%'})):null,
+      owes&&o.creditPaidKobo?el('div',{class:'hint'},t('Paid so far: ','An biya zuwa yanzu: ')+naira(o.creditPaidKobo)+' ('+o.creditPayments.length+')'):null):null,
+    o.note?el('div',{class:'mut'},t('Note: ','Bayani: ')+o.note):null,
+    el('div',{class:'mut',style:'font-size:12px'},o.id),
+    acts.length?el('div',{class:'acts'},acts):null);
+}
+// A payment the company received itself - cash, a transfer into its bank account, its POS machine.
+// For an order on credit it is a part or all of what is owed (/settle). For an order that is not
+// on credit and still waits to be paid it is the whole of it and nothing else (/paid-by-hand):
+// the amount is typed, not filled in, so that the admin looks at what actually arrived.
+const handWord=m=>({CASH:t('cash','kuɗi a hannu'),TRANSFER:t('bank transfer','transfer na banki'),POS:'POS'}[m]||t('by hand','da hannu'));
+function recordPayment(o,then){
+  const credit=o.pay==='CREDIT';
+  // one key for this entry: if it is sent twice (a second tap, a retry) the server counts it once
+  const key=[...crypto.getRandomValues(new Uint8Array(8))].map(x=>x.toString(16).padStart(2,'0')).join('');
+  const amount=el('input',{inputMode:'decimal',value:credit?o.creditRemainingKobo/100:''}), err=el('div',{class:'err'});
+  const method=el('select',null,el('option',{value:''},t('Choose…','Zaɓi…')),el('option',{value:'CASH'},t('Cash','Kuɗi a hannu')),el('option',{value:'TRANSFER'},t('Bank transfer','Transfer na banki')),el('option',{value:'POS'},'POS'));
+  const reference=el('input',{maxLength:60,placeholder:t('As on the bank alert or the POS slip','Kamar yadda yake a saƙon banki ko takardar POS')}), refBox=el('div',{hidden:true},el('label',{class:'f'},t('Reference','Lambar shaida')),reference);
+  const note=el('input',{placeholder:t('Who brought it, where, when…','Wa ya kawo, a ina, yaushe…'),maxLength:300});
+  method.onchange=()=>{refBox.hidden=!(method.value==='TRANSFER'||method.value==='POS');};
+  sheet(t('Payment received outside the app','Biyan da aka karɓa a wajen app'),[
+    el('p',null,credit?t(naira(o.creditRemainingKobo)+' is left to pay on this order.','Saura '+naira(o.creditRemainingKobo)+' a wannan oda.')
+      :t('This order is for '+naira(o.totalKobo)+'. Record it only when all of it has reached the company. The order then becomes paid, its goods leave the stock, and the buyer gets a receipt.','Wannan oda ta '+naira(o.totalKobo)+' ce. Rubuta ta ne kawai idan duka kuɗin sun iso hannun kamfani. Daga nan odar ta zama an biya, kayan su fita daga stock, mai saye kuma ya sami rasit.')),
+    el('label',{class:'f'},t('Amount received (₦)','Adadin da aka karɓa (₦)')),amount,el('label',{class:'f'},t('How it came','Yadda ya zo')),method,refBox,
+    el('label',{class:'f'},t('Note','Bayani')),note,err],
+    close=>{ const ok=el('button',{class:'pri',onclick:async()=>{ const k=toKobo(amount.value);
+        if(!(k>0)){err.textContent=t('Write how much was received.','Rubuta adadin da aka karɓa.');return;}
+        if(!credit&&k!==o.totalKobo){err.textContent=t('This order is for '+naira(o.totalKobo)+'. Record it only when exactly that has been received.','Wannan oda ta '+naira(o.totalKobo)+' ce. Rubuta ta ne kawai idan daidai wannan adadin aka karɓa.');return;}
+        if(!method.value){err.textContent=t('Choose how the payment came.','Zaɓi yadda biyan ya zo.');return;}
+        if(method.value!=='CASH'&&reference.value.trim().length<3){err.textContent=t('Write the reference of the transfer or the POS payment.','Rubuta lambar shaidar transfer ko ta POS.');return;}
+        if(note.value.trim().length<3){err.textContent=t('Add a short note about it.','Ƙara gajeren bayani a kansa.');return;}
+        const body={amountKobo:k,method:method.value,reference:reference.value,note:note.value,key};
+        if(await act(ok,()=>call(credit?'/api/admin/store/orders/'+o.id+'/settle':'/api/admin/store/orders/'+o.id+'/paid-by-hand',body),t('Payment recorded','An rubuta biyan'))){close();then();} }},t('Record payment','Rubuta biya'));
+      return [el('button',{onclick:close},t('Back','Koma')),ok]; });
+}
+// ---------------- goods a buyer wants to return
+// One card for each request: what, why, the buyer's pictures - and the one thing to do next.
+// How the money will go back is said before the admin decides; the server decides it from the order.
+const returnReason=k=>({DAMAGED:t('Damaged','Sun lalace'),WRONG_ITEM:t('Not what was ordered','Ba abin da aka yi oda ba'),NOT_AS_DESCRIBED:t('Not as described','Ba kamar yadda aka bayyana ba'),CHANGED_MIND:t('Changed their mind','Ya canza ra\'ayi'),OTHER:t('Another reason','Wani dalili')}[k]||k);
+const returnState=k=>({REQUESTED:t('To answer','Na amsawa'),APPROVED:t('Waiting for the goods','Ana jiran kayan'),REJECTED:t('Refused','An ƙi'),REFUNDING:t('Refund on its way','Kuɗi suna komawa'),REFUND_DUE:t('Refund to hand back','Kuɗin da za a mayar da hannu'),REFUNDED:t('Done','An gama')}[k]||k);
+const moneyBack=r=>r.paidHow==='PAYSTACK'?t('Paid in the app: the refund goes back through Paystack by itself.','An biya a app: kuɗin zai koma ta Paystack da kansa.')
+  :r.paidHow==='HAND'?t('Paid to the company by hand: you will return the money yourself, then record it here.','An biya wa kamfani da hannu: kai ne za ka mayar da kuɗin, sannan ka rubuta a nan.')
+  :t('Taken on credit: it comes off what is owed. Anything already paid beyond that you return yourself.','An ɗauka a bashi: za a rage daga abin da ake bi. Abin da aka riga aka biya fiye da haka kai ne za ka mayar.');
+function goodsReturnCard(r){
+  const again=()=>drawOrders();
+  const decide=(action)=>async e=>{
+    const note=await ask(action==='approve'?{title:t('Approve this return?','A amince da wannan mayarwa?'),text:t('The buyer is told to send or bring the goods back. Nothing is refunded until you have them and have looked at them.','Za a gaya wa mai saye ya aiko ko ya kawo kayan. Ba a mayar da komai sai kayan sun iso ka duba su.'),label:t('Message for the buyer (optional): where to bring them','Saƙo ga mai saye (ba dole ba): inda zai kawo su'),ok:t('Approve','Amince')}
+      :{title:t('Refuse this return?','A ƙi wannan mayarwa?'),text:t('The buyer reads your reason.','Mai saye zai karanta dalilinka.'),label:t('Why is it refused?','Me ya sa aka ƙi?'),required:true,ok:t('Refuse','Ƙi'),danger:true});
+    if(note===null)return;
+    if(await act(e.target,()=>call('/api/admin/store/goods-returns/'+r.id+'/decide',{action,note}),t('Done','An yi')))again(); };
+  const received=()=>{ const amount=el('input',{inputMode:'decimal',value:r.valueKobo/100}), stock=el('input',{type:'checkbox',checked:r.reason!=='DAMAGED'}), note=el('input',{maxLength:300,placeholder:t('What you found when you looked at them','Abin da ka gani da ka duba su')}), err=el('div',{class:'err'});
+    sheet(t('The goods are back','Kayan sun dawo'),[el('p',null,moneyBack(r)),
+      el('label',{class:'f'},t('Amount to give back (₦)','Adadin da za a mayar (₦)')),amount,
+      el('div',{class:'hint'},t('The goods cost '+naira(r.valueKobo)+' on the order.'+(r.deliveryKobo?' You may add the delivery fee of '+naira(r.deliveryKobo)+' if the fault was the shop\'s.':''),'Kayan sun kai '+naira(r.valueKobo)+' a odar.'+(r.deliveryKobo?' Za ka iya ƙara kuɗin kawowa na '+naira(r.deliveryKobo)+' idan laifin shago ne.':''))),
+      el('label',{class:'switch'},t('Put the goods back into stock','A mayar da kayan cikin stock'),stock),
+      el('label',{class:'f'},t('Note','Bayani')),note,err],
+      close=>{ const ok=el('button',{class:'pri',onclick:async()=>{ const k=toKobo(amount.value); if(!(k>=0)){err.textContent=t('Write the amount to give back.','Rubuta adadin da za a mayar.');return;}
+          if(await act(ok,async()=>{ const a=await call('/api/admin/store/goods-returns/'+r.id+'/received',{restock:stock.checked,refundKobo:k,note:note.value});
+            toast(a.way==='PAYSTACK'?t(naira(a.refundKobo)+' is going back through Paystack.',naira(a.refundKobo)+' yana komawa ta Paystack.'):a.way==='HAND'?t('Return '+naira(a.handKobo)+' to the buyer yourself, then record it.','Ka mayar wa mai saye '+naira(a.handKobo)+' da kanka, sannan ka rubuta.'):t('Done','An yi'),a.way==='HAND'?'err':undefined); })){close();again();} }},t('Complete the return','Kammala mayarwa'));
+        return [el('button',{onclick:close},t('Back','Koma')),ok]; }); };
+  const handed=()=>{ const method=el('select',null,el('option',{value:''},t('Choose…','Zaɓi…')),el('option',{value:'CASH'},t('Cash','Kuɗi a hannu')),el('option',{value:'TRANSFER'},t('Bank transfer','Transfer na banki')),el('option',{value:'POS'},'POS')), reference=el('input',{maxLength:60}), note=el('input',{maxLength:300}), err=el('div',{class:'err'});
+    sheet(t('Refund given back','An mayar da kuɗin'),[el('p',null,t('Record this only after '+naira(r.handKobo)+' has reached the buyer.','Rubuta wannan ne kawai bayan '+naira(r.handKobo)+' ya isa hannun mai saye.')),
+      el('label',{class:'f'},t('How it was returned','Yadda aka mayar')),method,el('label',{class:'f'},t('Reference (for a transfer or POS)','Lambar shaida (na transfer ko POS)')),reference,el('label',{class:'f'},t('Note','Bayani')),note,err],
+      close=>{ const ok=el('button',{class:'pri',onclick:async()=>{ if(!method.value){err.textContent=t('Choose how it was returned.','Zaɓi yadda aka mayar.');return;}
+          if(method.value!=='CASH'&&reference.value.trim().length<3){err.textContent=t('Write the reference.','Rubuta lambar shaida.');return;}
+          if(await act(ok,()=>call('/api/admin/store/goods-returns/'+r.id+'/refunded',{method:method.value,reference:reference.value,note:note.value}),t('Recorded','An rubuta'))){close();again();} }},t('Record refund','Rubuta mayarwa'));
+        return [el('button',{onclick:close},t('Back','Koma')),ok]; }); };
+  const acts=[];
+  if(r.status==='REQUESTED'&&can('returns'))acts.push(el('button',{class:'pri',onclick:decide('approve')},t('Approve','Amince')));
+  if(r.status==='APPROVED'&&can('payments'))acts.push(el('button',{class:'pri',onclick:received},t('The goods are back','Kayan sun dawo')));
+  if(r.status==='REFUND_DUE'&&can('payments'))acts.push(el('button',{class:'pri',onclick:handed},t('Refund given back','An mayar da kuɗin')));
+  if((r.status==='REQUESTED'||r.status==='APPROVED')&&can('returns'))acts.push(el('button',{class:'quiet',onclick:decide('reject')},t('Refuse','Ƙi')));
+  return el('article',{class:'card'},
+    el('div',{class:'rowx'},el('span',{class:'pill '+(r.status==='REFUNDED'?'ok':r.status==='REJECTED'?'':r.status==='REFUND_DUE'?'bad':'wait')},returnState(r.status)),el('span',{class:'mut grow'},when(r.createdAt)),el('span',{class:'amount'},naira(r.refundKobo||r.valueKobo))),
+    el('div',null,el('div',{class:'who'},r.shopName||r.buyerName),el('div',{class:'mut'},t('Order ','Oda ')+r.orderId)),
+    el('div',{class:'lines'},r.items.map(i=>el('div',null,el('span',null,i.qty+' '+unitWord(i.unit,i.qty)+' · '+i.title),el('span',null,naira(i.lineKobo))))),
+    el('div',null,el('b',null,returnReason(r.reason)),el('div',null,r.note)),
+    r.photos.length?el('div',{class:'shots'},r.photos.map(u=>el('a',{href:u,target:'_blank',rel:'noopener'},el('img',{src:u,alt:t('Picture from the buyer','Hoto daga mai saye'),loading:'lazy'})))):null,
+    r.buyerPhone?el('div',{class:'fact'},icon('phone'),el('a',{href:'tel:'+r.buyerPhone},r.buyerPhone)):null,
+    r.status==='REQUESTED'||r.status==='APPROVED'?el('div',{class:'hint'},moneyBack(r)):null,
+    r.status==='REFUND_DUE'?el('div',{class:'err'},t('To return by hand: ','A mayar da hannu: ')+naira(r.handKobo)):null,
+    r.answer?el('div',{class:'mut'},t('Your answer: ','Amsarka: ')+r.answer):null,
+    r.given?el('div',{class:'mut'},t('Returned: ','An mayar: ')+handWord(r.given.method)+(r.given.reference?' · '+r.given.reference:'')):null,
+    acts.length?el('div',{class:'acts'},acts):null);
+}
+// ---------------- the company's staff (the owner's alone: Settings)
+// Who else may use this page, and as what. The server holds the list and checks every request
+// against it; this only shows it and asks for changes.
+const roleWord=r=>({OWNER:t('Owner','Mai shago'),MANAGER:t('Store manager','Manajan shago'),SALES:t('Sales officer','Jami\'in tallace-tallace'),INVENTORY:t('Inventory manager','Mai kula da kaya'),ACCOUNTANT:t('Accountant','Akawu'),SUPPORT:t('Customer support','Tallafin abokan ciniki')}[r]||r);
+const roleDoes=r=>({MANAGER:t('Everything except settings and staff.','Komai ban da saituna da ma\'aikata.'),SALES:t('Sees orders and moves them along. No money, no prices.','Yana ganin oda yana ciyar da su gaba. Ba kuɗi, ba farashi.'),INVENTORY:t('Goods, prices and stock. Sees orders.','Kaya, farashi da stock. Yana ganin oda.'),ACCOUNTANT:t('Records payments and refunds; reports. Cannot change goods.','Yana rubuta biya da mayar da kuɗi; rahotanni. Ba ya canza kaya.'),SUPPORT:t('Sees orders and traders; answers return requests. No money.','Yana ganin oda da \'yan kasuwa; yana amsa buƙatun mayar da kaya. Ba kuɗi.')}[r]||'');
+async function drawStaff(box){
+  put(box,el('div',{class:'mut'},t('Loading…','Ana lodi…')));
+  let data; try{ data=await get('/api/admin/store/staff'); }catch(e){ put(box,el('div',{class:'err'},e.message)); return; }
+  const again=()=>drawStaff(box);
+  const name=el('input',{maxLength:80,placeholder:t('Full name','Cikakken suna')}), email=el('input',{type:'email',inputMode:'email',maxLength:120,placeholder:t('The e-mail address they sign in with','Imel ɗin da suke shiga da shi')});
+  const role=el('select',null,el('option',{value:''},t('Role…','Matsayi…')),data.roles.map(r=>el('option',{value:r},roleWord(r)))), does=el('div',{class:'hint'});
+  role.onchange=()=>{does.textContent=roleDoes(role.value);};
+  const add=el('button',{class:'pri',onclick:async()=>{ if(await act(add,()=>call('/api/admin/store/staff',{name:name.value,email:email.value,role:role.value}),t('Saved','An adana')))again(); }},t('Add to staff','Ƙara ma\'aikaci'));
+  const showLog=async s=>{ let rows=[]; try{ rows=(await get('/api/admin/store/activity?uid='+encodeURIComponent(s.uid))).activity; }catch(e){ toast(e.message,'err'); return; }
+    sheet(t('What '+s.name+' has done','Abin da '+s.name+' ya yi'),rows.length?rows.map(l=>el('div',{class:'rowx',style:'padding:6px 0;border-bottom:1px solid var(--line)'},el('span',{class:'mut',style:'flex:none'},when(l.at)),el('span',{class:'grow',style:'word-break:break-all'},l.method+' /'+l.path.split('/store/').slice(1).join('/store/'))) ):el('p',{class:'mut'},t('Nothing recorded yet.','Babu abin da aka rubuta tukuna.')),close=>el('button',{onclick:close},t('Close','Rufe'))); };
+  put(box,
+    data.staff.length?data.staff.map(s=>el('div',{style:'padding:10px 0;border-bottom:1px solid var(--line)'},
+      el('div',null,el('b',null,s.name),' ',el('div',{class:'mut'},roleWord(s.role)+' · '+s.email+(s.lastSeenAt?' · '+t('last here ','ya zo ')+when(s.lastSeenAt):'')),s.active?null:el('span',{class:'pill bad'},t('Suspended','An dakatar'))),
+      el('div',{class:'rowx',style:'flex-wrap:wrap;margin-top:4px'},el('button',{class:'quiet small',onclick:()=>showLog(s)},t('Activity','Ayyuka')),
+      el('button',{class:'quiet small',onclick:async e=>{ if(await act(e.target,()=>call('/api/admin/store/staff/'+s.uid+'/active',{active:!s.active})))again(); }},s.active?t('Suspend','Dakatar'):t('Let back in','Mayar')),
+      el('button',{class:'quiet small',onclick:async e=>{ if(await ask({title:t('Remove '+s.name+' from the staff?','A cire '+s.name+' daga ma\'aikata?'),text:t('They will not be able to open this page. What they did stays in the log.','Ba za su iya buɗe wannan shafi ba. Abin da suka yi yana nan a rubuce.'),ok:t('Remove','Cire'),danger:true})===null)return; if(await act(e.target,()=>call('/api/admin/store/staff/'+s.uid,{},'DELETE')))again(); }},t('Remove','Cire'))))):el('div',{class:'mut'},t('Nobody else uses this page yet.','Babu wani da yake amfani da wannan shafi tukuna.')),
+    el('h3',null,t('Add someone','Ƙara wani')),
+    el('div',{class:'hint'},t('They must first make an account in the Salog Store app with this e-mail address and confirm it. They then sign in here with the same e-mail and password. To change a role, add them again with the new one.','Dole su fara buɗe asusu a app ɗin Salog Store da wannan imel su tabbatar da shi. Sannan su shiga nan da imel da kalmar sirrin. Don canza matsayi, sake ƙara su da sabon.')),
+    name,email,role,does,add);
+}
+// ---------------- the books: accounts, suppliers and what was bought, expenses, other money, stock
+// Everything here is the company's own record-keeping. The accounts are worked out by the server
+// from the records each time (nothing is typed into a ledger), so a wrong figure is put right where
+// the mistake is: void the expense, cancel the order.
+let booksPart='', booksFrom='', booksTo='';
+const newKey=()=>[...crypto.getRandomValues(new Uint8Array(8))].map(x=>x.toString(16).padStart(2,'0')).join('');
+const expenseWord=k=>({RENT:t('Rent','Haya'),SALARIES:t('Salaries and wages','Albashi'),TRANSPORT:t('Transport and delivery','Sufuri da kawowa'),UTILITIES:t('Utilities and internet','Wuta, ruwa da intanet'),BANK_CHARGES:t('Bank and payment charges','Cajin banki da biya'),MARKETING:t('Marketing','Talla'),REPAIRS:t('Repairs','Gyare-gyare'),TAXES:t('Taxes and licences','Haraji da lasisi'),OTHER:t('Other','Sauran')}[k]||k);
+const fundWord=k=>({CAPITAL:t('Capital paid in','Jarin da aka saka'),OWNER_LOAN:t('Loan from a shareholder','Rance daga mai hannun jari'),LOAN_REPAYMENT:t('Shareholder loan repaid','An biya rancen mai hannun jari'),DRAWING:t('Taken out by the owner','Mai shago ya ɗauka'),BANK_DEPOSIT:t('Cash paid into the bank','An kai kuɗi banki'),PAYSTACK_SETTLEMENT:t('Paystack paid the bank','Paystack ya biya banki')}[k]||k);
+const moveWord=k=>({SOLD:t('Sold','An sayar'),CANCELLED:t('Sale undone','An soke sayarwa'),RETURNED:t('Returned by a buyer','Mai saye ya mayar'),PURCHASED:t('Bought in','An sayo'),OPENING:t('Opening stock','Stock na farko'),RECEIVED:t('Received','An karɓa'),ADJUSTED:t('Adjusted','An gyara'),DAMAGED:t('Damaged','Ya lalace')}[k]||k);
+const methodPick=()=>el('select',null,el('option',{value:''},t('How…','Yadda…')),el('option',{value:'CASH'},t('Cash','Kuɗi a hannu')),el('option',{value:'TRANSFER'},t('Bank transfer','Transfer na banki')),el('option',{value:'POS'},'POS'));
+const csvSave=(name,rows)=>{ const safe=v=>{ let s=String(v==null?'':v); if(/^[=+\-@\t\r]/.test(s))s="'"+s; return '"'+s.replace(/"/g,'""')+'"'; }; const a=el('a',{href:'data:text/csv;charset=utf-8,'+encodeURIComponent('﻿'+rows.map(r=>r.map(safe).join(',')).join('\r\n')),download:name}); document.body.append(a); a.click(); a.remove(); };
+async function drawBooks(){
+  const parts=[['accounts',t('Accounts','Lissafi'),'books.read'],['suppliers',t('Suppliers and purchases','Masu kawo kaya da sayayya'),'suppliers.read'],['expenses',t('Expenses','Kashe kuɗi'),'books.read'],['funds',t('Other money','Sauran kuɗi'),'books.read'],['stock',t('Stock','Stock'),'stock.read']].filter(p=>can(p[2]));
+  if(!parts.some(p=>p[0]===booksPart))booksPart=parts[0][0];
+  const head=()=>[el('div',{class:'pagehead'},el('h1',null,t('Books','Littattafan kuɗi'))),el('div',{class:'chips',role:'tablist'},parts.map(([k,n])=>el('button',{class:'chip'+(k===booksPart?' on':''),role:'tab','aria-selected':k===booksPart?'true':'false',onclick:()=>{booksPart=k;drawBooks();}},n)))];
+  put($('view'),head(),skeleton(2));
+  const part=booksPart, still=()=>tab==='books'&&booksPart===part, again=()=>drawBooks();
+  const moneyForm=(title,kinds,word,path,extra)=>()=>{ const kind=el('select',null,el('option',{value:''},t('Kind…','Iri…')),kinds.map(k=>el('option',{value:k},word(k)))), amount=el('input',{inputMode:'decimal'}), method=methodPick(), reference=el('input',{maxLength:60}), note=el('input',{maxLength:300}), date=el('input',{type:'date'}), fee=el('input',{inputMode:'decimal'}), err=el('div',{class:'err'}), key=newKey();
+    const how=el('div',null,el('label',{class:'f'},t('How it was paid','Yadda aka biya')),method), feeBox=el('div',{hidden:true},el('label',{class:'f'},t('Paystack\'s charge taken out (₦)','Cajin da Paystack ya cire (₦)')),fee);
+    kind.onchange=()=>{ const moved=kind.value==='BANK_DEPOSIT'||kind.value==='PAYSTACK_SETTLEMENT'; how.hidden=moved; feeBox.hidden=kind.value!=='PAYSTACK_SETTLEMENT'; };
+    sheet(title,[extra?el('p',{class:'hint'},extra):null,el('label',{class:'f'},t('Kind','Iri')),kind,el('label',{class:'f'},t('Amount (₦)','Adadi (₦)')),amount,feeBox,how,el('label',{class:'f'},t('Reference (bank or POS)','Lambar shaida (banki ko POS)')),reference,el('label',{class:'f'},t('Date (today if left empty)','Rana (yau idan aka bari)')),date,el('label',{class:'f'},t('What it was for','Abin da aka yi da shi')),note,err],
+      close=>{ const ok=el('button',{class:'pri',onclick:async()=>{ const k=toKobo(amount.value); if(!kind.value){err.textContent=t('Choose the kind.','Zaɓi irin.');return;} if(!(k>0)){err.textContent=t('Write the amount.','Rubuta adadin.');return;}
+          if(await act(ok,()=>call(path,{kind:kind.value,amountKobo:k,feeKobo:fee.value.trim()?toKobo(fee.value):0,method:method.value,reference:reference.value,note:note.value,date:date.value,key}),t('Recorded','An rubuta'))){close();again();} }},t('Record','Rubuta')); return [el('button',{onclick:close},t('Back','Koma')),ok]; }); };
+  const moneyList=(rows,word,path)=>rows.length?el('div',{class:'grid orders'},rows.map(r=>el('article',{class:'card'},
+      el('div',{class:'rowx'},el('span',{class:'pill '+(r.voided?'':'ok')},r.voided?t('Voided','An soke'):word(r.kind)),el('span',{class:'mut grow'},day(r.at)),el('span',{class:'amount'},naira(r.amountKobo))),
+      el('div',null,r.note),el('div',{class:'mut'},[r.voided?word(r.kind):'',r.method?handWord(r.method):'',r.reference,r.feeKobo?t('charge ','caji ')+naira(r.feeKobo):'',r.voidReason?t('Voided: ','An soke: ')+r.voidReason:''].filter(Boolean).join(' · ')),
+      !r.voided&&can('books')?el('div',{class:'acts'},el('button',{class:'quiet',onclick:async e=>{ const why=await ask({title:t('Void this entry?','A soke wannan shigarwa?'),text:t('It stays on record, marked as voided, and is left out of the accounts.','Zai ci gaba da kasancewa a rubuce a matsayin sokakke, ba zai shiga lissafi ba.'),label:t('Why?','Me ya sa?'),required:true,ok:t('Void','Soke'),danger:true}); if(why===null)return; if(await act(e.target,()=>call(path+'/'+r.id+'/void',{note:why}),t('Voided','An soke')))again(); }},t('Void','Soke'))):null))):blank(t('Nothing recorded yet','Babu abin da aka rubuta tukuna'),'');
+  try{
+    if(part==='accounts'){
+      const f={from:el('input',{type:'date',value:booksFrom,'aria-label':t('First day','Ranar farko')}),to:el('input',{type:'date',value:booksTo,'aria-label':t('Last day','Ranar ƙarshe')})};
+      const b=await get('/api/admin/store/books'+(booksFrom&&booksTo?'?from='+booksFrom+'&to='+booksTo:'')); if(!still())return;
+      const tbl=(rows,totalName,total)=>el('div',{class:'lines'},rows.map(r=>el('div',null,el('span',null,r.name),el('span',null,naira(r.kobo)))),el('div',null,el('b',null,totalName),el('b',null,naira(total))));
+      const pl=b.profitAndLoss, bs=b.balanceSheet;
+      put($('view'),head(),
+        el('div',{class:'rowx',style:'flex-wrap:wrap;gap:8px;margin-bottom:12px'},f.from,f.to,el('button',{onclick:()=>{ if(!f.from.value||!f.to.value){toast(t('Choose both days.','Zaɓi ranakun biyu.'),'err');return;} booksFrom=f.from.value;booksTo=f.to.value;drawBooks(); }},t('Show','Nuna')),
+          el('button',{class:'quiet',onclick:()=>csvSave('salog-store-journal.csv',[['Date','Reference','Memo','Account code','Account','Debit (NGN)','Credit (NGN)']].concat(b.entries.flatMap(e=>e.lines.map(l=>[new Date(e.at).toISOString().slice(0,10),e.ref,e.memo,l.code,l.name,(l.debitKobo/100).toFixed(2),(l.creditKobo/100).toFixed(2)]))))},t('Journal (CSV)','Jadawalin shigarwa (CSV)')),
+          el('button',{class:'quiet',onclick:()=>csvSave('salog-store-trial-balance.csv',[['Code','Account','Debit (NGN)','Credit (NGN)']].concat(b.trial.map(r=>[r.code,r.name,(r.debitKobo/100).toFixed(2),(r.creditKobo/100).toFixed(2)])))},t('Trial balance (CSV)','Trial balance (CSV)'))),
+        b.notes.map(n=>el('div',{class:'hint',style:'margin-bottom:8px'},n)),
+        b.balanced?null:el('div',{class:'err'},t('The accounts do not balance. Tell a developer.','Lissafin bai daidaita ba. Gaya wa developer.')),
+        el('div',{class:'grid orders'},
+          el('article',{class:'card'},el('h2',null,t('Profit and loss','Riba da asara')),el('div',{class:'mut'},day(b.from)+' - '+day(b.to-1)),
+            tbl(pl.income,t('Income','Kuɗin shiga'),pl.incomeKobo),el('div',{class:'lines'},el('div',null,el('span',null,t('Cost of goods sold, and stock written off','Kuɗin kayan da aka sayar, da kayan da suka lalace')),el('span',null,naira(pl.costOfSalesKobo))),el('div',null,el('b',null,t('Gross profit','Babbar riba')),el('b',null,naira(pl.grossProfitKobo)))),
+            tbl(pl.expenses,t('Expenses','Kashe kuɗi'),pl.expensesKobo),el('div',{class:'rowx'},el('b',{class:'grow'},t('Net profit','Riba ta ƙarshe')),el('span',{class:'amount'},naira(pl.netProfitKobo)))),
+          el('article',{class:'card'},el('h2',null,t('Balance sheet','Balance sheet')),el('div',{class:'mut'},t('As at ','Zuwa ')+day(b.to-1)),
+            tbl(bs.assets,t('What the company has','Abin da kamfani yake da shi'),bs.assetsKobo),tbl(bs.liabilities,t('What it owes','Abin da ake bin sa'),bs.liabilitiesKobo),tbl(bs.equity,t('The owners\' part','Na masu shago'),bs.equityKobo),
+            el('div',{class:'hint'},t('Stock as counted now, at cost: ','Stock kamar yadda aka ƙirga yanzu, a farashin saye: ')+naira(b.stockAtCostKobo)))),
+        el('div',{class:'hint',style:'margin-top:12px'},t('These are the company\'s own book-keeping records, worked out from what is recorded in the shop. They are not audited accounts or a tax return: give the CSV files to your accountant.','Waɗannan bayanan lissafin kamfani ne, an fitar da su daga abin da aka rubuta a shago. Ba lissafin da aka tantance ba ne, ba kuma takardar haraji ba: ka ba akawunka fayilolin CSV.')));
+    } else if(part==='expenses'||part==='funds'){
+      const exp=part==='expenses', path=exp?'/api/admin/store/expenses':'/api/admin/store/funds', r=await get(path); if(!still())return;
+      const rows=exp?r.expenses:r.funds, word=exp?expenseWord:fundWord;
+      put($('view'),head(),can('books')?el('div',{style:'margin-bottom:12px'},el('button',{class:'pri',onclick:moneyForm(exp?t('Record an expense','Rubuta kashe kuɗi'):t('Record other money','Rubuta sauran kuɗi'),r.kinds,word,path,exp?null:t('Money that is not a sale and not an expense: so that it is never counted as income.','Kuɗin da ba sayarwa ba, ba kuma kashewa ba: don kada a ƙirga shi a matsayin kuɗin shiga.'))},exp?t('Record an expense','Rubuta kashe kuɗi'):t('Record other money','Rubuta sauran kuɗi'))):null,moneyList(rows,word,path));
+    } else if(part==='suppliers'){
+      const [{suppliers},{purchases},goodsList]=await Promise.all([get('/api/admin/store/suppliers'),get('/api/admin/store/purchases'),can('goods.read')?get('/api/admin/store/products').then(r=>r.products):[]]); if(!still())return;
+      const addSupplier=()=>{ const name=el('input',{maxLength:100}),phone=el('input',{inputMode:'tel',maxLength:20}),address=el('input',{maxLength:200});
+        sheet(t('New supplier','Sabon mai kawo kaya'),[el('label',{class:'f'},t('Name','Suna')),name,el('label',{class:'f'},t('Phone','Waya')),phone,el('label',{class:'f'},t('Address','Adireshi')),address],close=>{ const ok=el('button',{class:'pri',onclick:async()=>{ if(await act(ok,()=>call('/api/admin/store/suppliers',{name:name.value,phone:phone.value,address:address.value}),t('Saved','An adana'))){close();again();} }},t('Save','Adana')); return [el('button',{onclick:close},t('Back','Koma')),ok]; }); };
+      const addPurchase=()=>{ const sup=el('select',null,el('option',{value:''},t('Supplier…','Mai kawo kaya…')),suppliers.map(s=>el('option',{value:s.id},s.name))), inv=el('input',{maxLength:60}), date=el('input',{type:'date'}), err=el('div',{class:'err'}), key=newKey(), box=el('div',null), lines=[];
+        const addLine=()=>{ const l={p:el('select',null,el('option',{value:''},t('Product…','Kaya…')),goodsList.map(g=>el('option',{value:g.id},g.title))),q:el('input',{inputMode:'numeric',placeholder:t('How many','Guda nawa')}),c:el('input',{inputMode:'decimal',placeholder:t('Cost of each (₦)','Kuɗin kowanne (₦)')})}; lines.push(l); box.append(el('div',{class:'two',style:'margin-bottom:8px'},l.p,el('div',{class:'two'},l.q,l.c))); };
+        addLine();
+        sheet(t('Goods bought in','Kayan da aka sayo'),[el('p',{class:'hint'},t('The goods go into stock, and each product\'s cost price becomes the average of what is held. The amount is owed to the supplier until you record paying it.','Kayan za su shiga stock, kuma farashin saye na kowane kaya zai zama matsakaicin abin da ake da shi. Ana bin kamfani kuɗin har sai ka rubuta biyan.')),
+          el('label',{class:'f'},t('Supplier','Mai kawo kaya')),sup,el('label',{class:'f'},t('Their invoice number','Lambar invoice ɗinsu')),inv,el('label',{class:'f'},t('Date (today if left empty)','Rana (yau idan aka bari)')),date,el('label',{class:'f'},t('Goods','Kaya')),box,el('button',{class:'quiet',onclick:addLine},t('Add a line','Ƙara layi')),err],
+          close=>{ const ok=el('button',{class:'pri',onclick:async()=>{ const out=[]; for(const l of lines){ if(!l.p.value&&!l.q.value)continue; const q=Number(l.q.value),c=toKobo(l.c.value); if(!l.p.value||!Number.isInteger(q)||q<1||!(c>=0)){err.textContent=t('Each line needs a product, how many, and what each cost.','Kowane layi yana buƙatar kaya, adadi, da kuɗin kowanne.');return;} out.push({productId:l.p.value,qty:q,unitCostKobo:c}); }
+              if(!sup.value||!out.length){err.textContent=t('Choose the supplier and add the goods.','Zaɓi mai kawo kaya ka ƙara kayan.');return;}
+              if(await act(ok,()=>call('/api/admin/store/purchases',{supplierId:sup.value,invoiceRef:inv.value,date:date.value,lines:out,key}),t('Recorded','An rubuta'))){close();again();} }},t('Record purchase','Rubuta sayayya')); return [el('button',{onclick:close},t('Back','Koma')),ok]; }); };
+      const payPurchase=p=>()=>{ const amount=el('input',{inputMode:'decimal',value:p.owedKobo/100}),method=methodPick(),reference=el('input',{maxLength:60}),note=el('input',{maxLength:200}),key=newKey();
+        sheet(t('Pay ','Biya ')+p.supplierName,[el('p',null,t(naira(p.owedKobo)+' is owed on this purchase.','Ana bin '+naira(p.owedKobo)+' a wannan sayayya.')),el('label',{class:'f'},t('Amount paid (₦)','Adadin da aka biya (₦)')),amount,el('label',{class:'f'},t('How it was paid','Yadda aka biya')),method,el('label',{class:'f'},t('Reference (for a transfer or POS)','Lambar shaida (na transfer ko POS)')),reference,el('label',{class:'f'},t('Note','Bayani')),note],
+          close=>{ const ok=el('button',{class:'pri',onclick:async()=>{ if(await act(ok,()=>call('/api/admin/store/purchases/'+p.id+'/pay',{amountKobo:toKobo(amount.value),method:method.value,reference:reference.value,note:note.value,key}),t('Recorded','An rubuta'))){close();again();} }},t('Record payment','Rubuta biya')); return [el('button',{onclick:close},t('Back','Koma')),ok]; }); };
+      put($('view'),head(),can('purchases')?el('div',{class:'rowx',style:'gap:8px;margin-bottom:12px;flex-wrap:wrap'},el('button',{class:'pri',onclick:addPurchase,disabled:!suppliers.length||!goodsList.length},t('Goods bought in','Kayan da aka sayo')),el('button',{onclick:addSupplier},t('New supplier','Sabon mai kawo kaya'))):null,
+        suppliers.length?el('div',{class:'grid orders'},suppliers.map(s=>el('article',{class:'card'},el('div',{class:'rowx'},el('b',{class:'grow'},s.name),el('span',{class:'amount'},naira(s.owedKobo))),el('div',{class:'mut'},[s.phone,s.address,t('bought ','an sayo ')+naira(s.boughtKobo),s.owedKobo?t('owed to them','ana bin mu'):t('nothing owed','ba a bin komai')].filter(Boolean).join(' · '))))):blank(t('No suppliers yet','Babu masu kawo kaya tukuna'),t('Add the people you buy goods from, then record what you buy.','Ƙara waɗanda kake sayen kaya daga gare su, sannan ka rubuta abin da ka sayo.')),
+        purchases.length?[el('h2',{style:'margin:18px 0 8px'},t('Purchases','Sayayya')),el('div',{class:'grid orders'},purchases.map(p=>el('article',{class:'card'},
+          el('div',{class:'rowx'},el('span',{class:'pill '+(p.owedKobo?'wait':'ok')},p.owedKobo?t('Owed ','Ana bi ')+naira(p.owedKobo):t('Paid','An biya')),el('span',{class:'mut grow'},day(p.at)),el('span',{class:'amount'},naira(p.totalKobo))),
+          el('div',null,el('b',null,p.supplierName),p.invoiceRef?el('span',{class:'mut'},' · '+p.invoiceRef):null),
+          el('div',{class:'lines'},p.lines.map(l=>el('div',null,el('span',null,l.qty+' · '+(l.title||l.productId)+' @ '+naira(l.unitCostKobo)),el('span',null,naira(l.lineKobo))))),
+          p.owedKobo&&can('payments')?el('div',{class:'acts'},el('button',{onclick:payPurchase(p)},t('Record payment','Rubuta biya'))):null)))]:null);
+    } else {
+      const [{moves},goodsList]=await Promise.all([get('/api/admin/store/stock-moves'),can('goods.read')?get('/api/admin/store/products').then(r=>r.products):[]]); if(!still())return;
+      const change=g=>()=>{ const kind=el('select',null,el('option',{value:'RECEIVED'},t('Goods received','An karɓi kaya')),el('option',{value:'DAMAGED'},t('Damaged, taken out','Sun lalace, an cire')),el('option',{value:'ADJUSTED'},t('Count corrected (+ or -)','An gyara ƙirga (+ ko -)'))), qty=el('input',{inputMode:'numeric'}), cost=el('input',{inputMode:'decimal'}), note=el('input',{maxLength:200});
+        sheet(g.title,[el('p',null,t(g.stock+' in stock now.','Akwai '+g.stock+' a stock yanzu.')),el('label',{class:'f'},t('What happened','Abin da ya faru')),kind,el('label',{class:'f'},t('How many','Guda nawa')),qty,el('label',{class:'f'},t('Cost of each, for goods received (₦)','Kuɗin kowanne, ga kayan da aka karɓa (₦)')),cost,el('label',{class:'f'},t('Why (required)','Dalili (dole)')),note],
+          close=>{ const ok=el('button',{class:'pri',onclick:async()=>{ if(await act(ok,()=>call('/api/admin/store/products/'+g.id+'/stock',{kind:kind.value,qty:Number(qty.value),unitCostKobo:kind.value==='RECEIVED'&&cost.value.trim()?toKobo(cost.value):'',note:note.value}),t('Recorded','An rubuta'))){close();again();} }},t('Record','Rubuta')); return [el('button',{onclick:close},t('Back','Koma')),ok]; }); };
+      const costs=g=>()=>{ const cost=el('input',{inputMode:'decimal',value:(g.costKobo||0)/100}), zero=el('input',{type:'checkbox',checked:g.vatZero===true});
+        sheet(g.title,[el('label',{class:'f'},t('Cost price of each (₦)','Farashin saye na kowanne (₦)')),cost,el('div',{class:'hint'},t('What one costs the company. It moves by itself when goods are bought in.','Abin da ɗaya yake ci wa kamfani. Yana canzawa da kansa idan an sayo kaya.')),el('label',{class:'switch'},t('No VAT on this product (zero-rated or exempt)','Babu VAT a kan wannan kaya'),zero)],
+          close=>{ const ok=el('button',{class:'pri',onclick:async()=>{ if(await act(ok,()=>call('/api/admin/store/products/'+g.id+'/books',{costKobo:toKobo(cost.value),vatZero:zero.checked}),t('Saved','An adana'))){close();again();} }},t('Save','Adana')); return [el('button',{onclick:close},t('Back','Koma')),ok]; }); };
+      put($('view'),head(),
+        goodsList.length?el('div',{class:'grid orders'},goodsList.filter(g=>g.active).map(g=>el('article',{class:'card'},el('div',{class:'rowx'},el('b',{class:'grow'},g.title),el('span',{class:'amount'},String(g.stock))),
+          'costKobo' in g?el('div',{class:'mut'},t('Cost price ','Farashin saye ')+(g.costKobo?naira(g.costKobo):t('not set','ba a saita ba'))+' · '+t('value ','daraja ')+naira(g.stock*(g.costKobo||0))+(g.vatZero?' · '+t('no VAT','babu VAT'):'')):null,
+          el('div',{class:'acts'},can('stock')?el('button',{onclick:change(g)},t('Change stock','Canza stock')):null,can('books')?el('button',{class:'quiet',onclick:costs(g)},t('Cost and VAT','Farashin saye da VAT')):null)))):null,
+        el('h2',{style:'margin:18px 0 8px'},t('Stock history','Tarihin stock')),
+        moves.length?el('div',{class:'card'},moves.map(m=>el('div',{class:'rowx',style:'padding:7px 0;border-bottom:1px solid var(--line);flex-wrap:wrap'},el('span',{class:'mut',style:'flex:none'},when(m.at)),el('span',{class:'grow'},moveWord(m.kind)+' · '+m.title+(m.note?' · '+m.note:'')+(m.ref?' · '+m.ref:'')),el('b',null,(m.qty>0?'+':'')+m.qty),el('span',{class:'mut'},'→ '+m.after)))):blank(t('No stock changes yet','Babu canjin stock tukuna'),t('Every sale, return, purchase and correction will be listed here.','Kowace sayarwa, mayarwa, sayayya da gyara za su bayyana a nan.')));
+    }
+  }catch(e){ if(still())failed(e); }
+}
+function returnCard(r){
+  return el('article',{class:'card'},el('div',{class:'rowx'},el('span',{class:'pill bad'},t('Going back to the trader','Yana komawa ga ɗan kasuwa')),el('span',{class:'grow'}),el('span',{class:'amount'},naira(r.returnKobo))),
+    el('div',{class:'mut'},t('Order ','Oda ')+r.orderId),el('div',{class:'mut'},t('Paystack says: ','Paystack ya ce: ')+(r.state||t('no answer yet','babu amsa tukuna'))+' · '+t('asked '+r.attempts+' time(s)','an tambaya sau '+r.attempts)),
+    el('div',{class:'acts'},el('button',{onclick:async e=>{ await act(e.target,async()=>{const a=await call('/api/admin/store/returns/'+r.reference+'/retry',{});toast(t('Paystack says: ','Paystack ya ce: ')+(a.refundState||t('no answer yet','babu amsa tukuna')));}); drawOrders(); }},t('Ask Paystack again','Sake tambayar Paystack'))));
+}
+
+// ---------------- goods
+let goods=[], categories=[], goodsFilter='ALL', goodsSearch='';
+const isOut=p=>p.stock<p.minQty, isLow=p=>!isOut(p)&&p.stock<p.minQty*3;
+async function drawProducts(){
+  put($('view'),el('div',{class:'pagehead'},el('h1',null,t('Goods','Kaya'))),skeleton(3));
+  try{
+    const [{products},{settings}]=await Promise.all([get('/api/admin/store/products'),get('/api/admin/store/settings'),loadSum()]);
+    if(tab!=='products')return; goods=products; categories=settings.categories||[]; paintGoods();
+  }catch(e){ if(tab==='products')failed(e); }
+}
+function paintGoods(){
+  const list=el('div',{class:'grid goods'});
+  const fill=()=>{ const words=goodsSearch.toLowerCase().split(/\s+/).filter(Boolean);
+    const shown=goods.filter(p=>(goodsFilter==='ALL'||(goodsFilter==='LOW'&&p.active&&isLow(p))||(goodsFilter==='OUT'&&p.active&&isOut(p))||(goodsFilter==='OFF'&&!p.active))&&words.every(w=>(p.title+' '+p.category).toLowerCase().includes(w)));
+    list.replaceChildren(...shown.map(goodCard));
+    if(!shown.length)list.replaceChildren(el('div',{style:'grid-column:1/-1'},goods.length?blank(t('Nothing matches','Ba a sami komai ba'),t('Try another word or another filter.','Gwada wata kalma ko wani zaɓi.')):blank(t('No goods yet','Babu kaya tukuna'),t('Add the first thing the shop sells.','Saka abu na farko da shagon yake sayarwa.'),el('div',null,el('button',{class:'pri',onclick:()=>editProduct(null)},icon('plus'),t('Add goods','Saka kaya'))))));
+  };
+  const n={ALL:goods.length,LOW:goods.filter(p=>p.active&&isLow(p)).length,OUT:goods.filter(p=>p.active&&isOut(p)).length,OFF:goods.filter(p=>!p.active).length};
+  const chips=el('div',{class:'chips'});
+  const drawChips=()=>chips.replaceChildren(...[['ALL',t('All','Duka')],['LOW',t('Running low','Suna ƙarewa')],['OUT',t('Sold out','Sun ƙare')],['OFF',t('Not on sale','Ba a sayarwa')]].map(([k,name])=>el('button',{class:'chip'+(k===goodsFilter?' on':''),onclick:()=>{goodsFilter=k;drawChips();fill();}},name,n[k]&&k!=='ALL'?el('span',{class:'count'},n[k]):null)));
+  const search=el('input',{type:'search',placeholder:t('Search goods','Nemo kaya'),value:goodsSearch,'aria-label':t('Search goods','Nemo kaya'),oninput:e=>{goodsSearch=e.target.value;fill();}});
+  drawChips(); fill();
+  put($('view'),el('div',{class:'pagehead'},el('h1',null,t('Goods','Kaya')),el('button',{class:'pri fab',onclick:()=>editProduct(null)},icon('plus'),t('Add goods','Saka kaya'))),
+    el('div',{class:'toolbar'},el('div',{class:'search'},icon('search'),search)),chips,list);
+}
+function goodCard(p){
+  return el('button',{class:'card good'+(p.active?'':' off'),onclick:()=>editProduct(p)},
+    p.images[0]?el('img',{src:(p.thumbs&&p.thumbs[0])||p.images[0],alt:'',loading:'lazy'}):el('div',{class:'noimg'},icon('image',34)),
+    el('div',{class:'body'},el('div',{class:'name'},p.title),el('div',{class:'price'},naira(p.priceKobo)),
+      el('div',{class:'mut',style:'font-size:13px'},t('a ','kowane ')+unitWord(p.unit,1)+(p.unitSize>1?t(' of '+p.unitSize,' na guda '+p.unitSize):'')+(p.tiers.length?' · '+t('cheaper in quantity','rangwame bisa yawa'):'')),
+      el('div',null,!p.active?el('span',{class:'pill'},t('Not on sale','Ba a sayarwa')):isOut(p)?el('span',{class:'pill bad'},t('Sold out','Ya ƙare')):el('span',{class:'pill '+(isLow(p)?'wait':'ok')},p.stock+' '+unitWord(p.unit,p.stock)))));
+}
+// A phone's photo is far bigger than a shop needs: it is made at most 1600 pixels wide and saved as JPEG here, before it is sent.
+//
+// The picture is opened WITHOUT a "blob:" address. This page's rules (the Content-Security-Policy
+// index.js sends with it) allow pictures only from this server, from the photo store, and as
+// "data:" - so an <img> pointed at a blob: address of the chosen file is refused by the browser, and
+// until 10 December 2026 that is exactly what this did: every picture chosen was "could not be read".
+// createImageBitmap reads the file itself and is not a picture load at all; where a browser lacks
+// it, the file is read into a data: address, which the rules do allow.
+// `most`: the longest side, in pixels. 1600 for the picture a buyer opens; 480 for the small copy
+// that lists show (a grid of full-size photos is several megabytes to a phone on mobile data).
+async function shrink(file,most=1600,quality=0.86){
+  const bad=()=>new Error(t('Could not read that picture. Choose a JPEG or PNG photo.','Ba a iya karanta wannan hoton ba. Zaɓi hoton JPEG ko PNG.'));
+  let pic=null;
+  if(window.createImageBitmap){ try{ pic=await createImageBitmap(file); }catch(e){ pic=null; } }
+  if(!pic){ pic=await new Promise((resolve,reject)=>{ const reader=new FileReader();
+    reader.onerror=()=>reject(bad());
+    reader.onload=()=>{ const img=new Image(); img.onload=()=>resolve(img); img.onerror=()=>reject(bad()); img.src=reader.result; };
+    reader.readAsDataURL(file); }); }
+  const s=Math.min(1,most/Math.max(pic.width,pic.height,1)); const c=document.createElement('canvas'); c.width=Math.max(1,Math.round(pic.width*s)); c.height=Math.max(1,Math.round(pic.height*s));
+  c.getContext('2d').drawImage(pic,0,0,c.width,c.height); if(pic.close)pic.close();
+  return new Promise((resolve,reject)=>c.toBlob(b=>b?resolve(b):reject(bad()),'image/jpeg',quality));
+}
+async function send(blob){ const tok=await auth.currentUser.getIdToken();
+  const r=await fetch('/api/admin/store/image',{method:'POST',headers:{'Authorization':'Bearer '+tok,'Content-Type':'image/jpeg'},body:blob});
+  const j=await r.json().catch(()=>({})); if(!r.ok) throw new Error(j.error||('HTTP '+r.status)); return j.url; }
+// The small copy of each picture, by the picture's address: made when the picture is added, sent with the product when it is saved.
+const smallOf={};
+async function upload(file){ const url=await send(await shrink(file));
+  try{ smallOf[url]=await send(await shrink(file,480,0.8)); }catch(e){ /* no small copy: lists show the full picture, as before */ }
+  return url; }
+// Rows of two values with a way to add and remove: prices by quantity, delivery fees by state.
+function rowsEditor(start,makeA,placeholderB,addWord){
+  const box=el('div',{class:'rows'});
+  const add=(a,b)=>{ const A=makeA(a), B=el('input',{inputMode:'decimal',placeholder:placeholderB,value:b==null?'':b});
+    const row=el('div',{class:'r'},A,B,el('button',{class:'quiet','aria-label':t('Remove','Cire'),onclick:()=>row.remove()},icon('x'))); row.A=A; row.B=B; box.insertBefore(row,more); };
+  const more=el('button',{class:'small',onclick:()=>add('','')},icon('plus',18),addWord); box.append(more);
+  start.forEach(([a,b])=>add(a,b));
+  return {box,read:()=>[...box.querySelectorAll('.r')].map(r=>[r.A.value.trim(),r.B.value.trim()]).filter(([a,b])=>a!==''||b!=='')};
+}
+function editProduct(p){
+  const isNew=!p; let images=p?p.images.slice():[];
+  if(p&&Array.isArray(p.thumbs)) p.images.forEach((u,i)=>{ if(p.thumbs[i]) smallOf[u]=p.thumbs[i]; });
+  const f={title:el('input',{value:p?p.title:'',maxLength:140}),description:el('textarea',{value:p?p.description:'',maxLength:4000}),
+    category:el('select',null,el('option',{value:''},t('No category','Babu rukuni')),categories.map(c=>el('option',{value:c,selected:!!p&&p.category===c},c))),
+    unit:el('select',null,Object.keys(UNITS).map(u=>el('option',{value:u,selected:(p?p.unit:'carton')===u},unitWord(u,1)))),unitSize:el('input',{inputMode:'numeric',value:p?p.unitSize:''}),
+    price:el('input',{inputMode:'decimal',value:p?(p.priceKobo/100):''}),minQty:el('input',{inputMode:'numeric',value:p?p.minQty:'1'}),was:el('input',{inputMode:'decimal',value:p&&p.compareAtKobo?(p.compareAtKobo/100):''}),
+    stock:el('input',{inputMode:'numeric',value:isNew?'':'0'}),weight:el('input',{inputMode:'decimal',value:p&&p.weightKg?p.weightKg:''}),active:el('input',{type:'checkbox',checked:p?p.active:true})};
+  const tiers=rowsEditor(p?p.tiers.map(x=>[x.minQty,x.priceKobo/100]):[],a=>el('input',{inputMode:'numeric',placeholder:t('From how many','Daga nawa'),value:a}),t('Price of one (₦)','Farashin ɗaya (₦)'),t('Add a price','Ƙara farashi'));
+  // what the numbers mean, said back as they are typed: the commonest mistake is a carton price typed as a piece price
+  const say=el('div',{class:'hint'}), sizeField=el('div',null,el('label',{class:'f'},t('Pieces in one','Guda nawa a ciki')),f.unitSize);
+  const talk=()=>{ const k=toKobo(f.price.value), n=Number(f.unitSize.value)||1, u=f.unit.value; sizeField.classList.toggle('hide',u==='piece');
+    say.textContent=k>0?t('A buyer pays '+naira(k)+' for one '+unitWord(u,1)+(u!=='piece'&&n>1?' of '+n+': '+naira(Math.round(k/n))+' a piece.':'.'),'Mai saye zai biya '+naira(k)+' ga '+unitWord(u,1)+' ɗaya'+(u!=='piece'&&n>1?' na guda '+n+': '+naira(Math.round(k/n))+' kowane guda.':'.')):''; };
+  [f.price,f.unitSize,f.unit].forEach(x=>x.addEventListener('input',talk)); talk();
+  const pics=el('div',{class:'pics'});
+  const drawPics=()=>put(pics,images.map((u,i)=>el('div',{class:'pic'+(i===0?' main':''),'data-main':t('Main','Babba')},el('img',{src:u,alt:''}),el('button',{'aria-label':t('Remove picture','Cire hoto'),onclick:()=>{images.splice(i,1);drawPics();}},icon('x',16)))),
+    images.length<8?el('label',{class:'add','aria-label':t('Add pictures','Ƙara hotuna')},icon('plus',26),el('input',{type:'file',accept:'image/*',multiple:true,onchange:async e=>{
+      for(const file of [...e.target.files].slice(0,8-images.length)){ try{ images.push(await upload(file)); drawPics(); }catch(x){ toast(x.message,'err'); } } }})):null);
+  drawPics();
+  const err=el('div',{class:'err'});
+  sheet(isNew?t('Add goods','Saka kaya'):t('Change goods','Gyara kaya'),[
+    el('label',{class:'f'},t('Name','Suna')),f.title,
+    el('label',{class:'f'},t('Pictures (the first is the main one)','Hotuna (na farko shi ne babba)')),pics,
+    el('div',{class:'two'},el('div',null,el('label',{class:'f'},t('Sold by the','Ana sayarwa da')),f.unit),sizeField),
+    el('div',{class:'two'},el('div',null,el('label',{class:'f'},t('Price of one (₦)','Farashin ɗaya (₦)')),f.price),el('div',null,el('label',{class:'f'},t('Fewest in one order','Mafi ƙaranci a oda')),f.minQty)),say,
+    el('label',{class:'f'},t('Lower prices for larger orders','Rangwame ga manyan oda')),tiers.box,
+    el('div',{class:'hint'},t('Example: from 10, each costs 11,500.','Misali: daga 10, kowanne 11,500.')),
+    el('div',{class:'two'},el('div',null,el('label',{class:'f'},isNew?t('How many in stock','Nawa ne a stock'):t('Add to stock (now '+p.stock+')','Ƙara a stock (yanzu '+p.stock+')')),f.stock),
+      el('div',null,el('label',{class:'f'},t('Weight of one (kg)','Nauyin ɗaya (kg)')),f.weight)),
+    isNew?null:el('div',{class:'hint'},t('Write how many arrived. Use a minus to take some away.','Rubuta nawa suka shigo. Yi amfani da alamar ragi don cirewa.')),
+    el('label',{class:'f'},t('Category','Rukuni')),f.category,
+    el('label',{class:'f'},t('Description','Bayani')),f.description,
+    el('label',{class:'f'},t('Old price, if it is on sale (₦)','Tsohon farashi, idan akwai rangwame (₦)')),f.was,
+    el('label',{class:'switch',style:'margin-top:10px'},t('On sale in the shop','Ana sayarwa a shago'),f.active),err],
+    close=>{ const save=el('button',{class:'pri',onclick:async()=>{ err.textContent='';
+        const body={title:f.title.value,description:f.description.value,category:f.category.value,priceKobo:toKobo(f.price.value),compareAtKobo:f.was.value.trim()?toKobo(f.was.value):0,
+          weightKg:f.weight.value.trim()?Number(f.weight.value):0,images,thumbs:images.map(u=>smallOf[u]||''),active:f.active.checked,unit:f.unit.value,unitSize:f.unit.value==='piece'?1:Number(f.unitSize.value.trim()||'1'),minQty:Number(f.minQty.value.trim()||'1'),tiers:[]};
+        for(const [a,b] of tiers.read()){ const q=Number(a), k=toKobo(b); if(!Number.isInteger(q)||!(k>0)){err.textContent=t('Each lower price needs a number to start from and a price.','Kowane rangwame yana buƙatar adadin farawa da farashi.');return;} body.tiers.push({minQty:q,priceKobo:k}); }
+        const n=Number(f.stock.value.trim()||'0'); if(!Number.isInteger(n)){err.textContent=t('The stock must be a whole number.','Stock dole ya zama cikakkiyar lamba.');return;}
+        // a new product says how many there are; an existing one says how many to ADD or take away, so that a sale made while this form is open is not undone
+        try{ save.disabled=true;
+          if(isNew){ body.stock=n; await call('/api/admin/store/products',body); } else { body.stock=p.stock; body.stockDelta=n; await call('/api/admin/store/products/'+p.id,body,'PUT'); }
+          toast(t('Saved','An adana')); close(); drawProducts();
+        }catch(e){ err.textContent=e.message; save.disabled=false; } }},t('Save','Adana'));
+      return [el('button',{onclick:close},t('Back','Koma')),save]; });
+}
+
+// ---------------- the report: what was sold between two days, and a file of it for a spreadsheet
+const isoDay=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+const dayStart=s=>{ const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(s); return m?new Date(+m[1],+m[2]-1,+m[3]).getTime():NaN; };   // midnight where the company is
+let reportFrom='', reportTo='';
+// One cell of the file. Quoted; and a cell that begins with = + - or @ is kept from being run as a
+// formula when the file is opened (names and shop names are typed by buyers).
+const cell=v=>{ let s=String(v==null?'':v); if(/^[=+\-@\t\r]/.test(s)) s="'"+s; return '"'+s.replace(/"/g,'""')+'"'; };
+async function drawReport(){
+  const now=new Date();
+  if(!reportFrom){ reportFrom=isoDay(new Date(now.getFullYear(),now.getMonth(),1)); reportTo=isoDay(now); }
+  const f={from:el('input',{type:'date',value:reportFrom,'aria-label':t('First day','Ranar farko')}),to:el('input',{type:'date',value:reportTo,'aria-label':t('Last day','Ranar ƙarshe')})};
+  const out=el('div',null);
+  const go=el('button',{class:'pri',onclick:()=>{ reportFrom=f.from.value; reportTo=f.to.value; load(); }},t('Show','Nuna'));
+  put($('view'),el('div',{class:'pagehead'},el('h1',null,t('Report','Rahoto'))),
+    el('section',{class:'card'},el('div',{class:'two'},el('div',null,el('label',{class:'f'},t('From','Daga')),f.from),el('div',null,el('label',{class:'f'},t('To (that day included)','Zuwa (har da ranar)')),f.to)),el('div',{style:'margin-top:12px'},go)),out);
+  async function load(){
+    const a=dayStart(reportFrom), z=dayStart(reportTo)+86400000;
+    if(!(a>0)||!(z>a)){ put(out,blank(t('Choose the days','Zaɓi ranakun'),t('The first day must not be after the last.','Ranar farko kada ta wuce ta ƙarshe.'))); return; }
+    put(out,skeleton(2));
+    try{
+      const r=await get('/api/admin/store/report?from='+a+'&to='+z);
+      if(tab!=='report')return;
+      if(r.more){ put(out,blank(t('Too many orders for one report','Oda sun yi yawa ga rahoto ɗaya'),t('Choose a shorter period.','Zaɓi gajeren lokaci.'))); return; }
+      const T=r.totals, stat=(v,w)=>el('div',{class:'stat'},el('b',null,v),el('span',null,w));
+      const save=el('button',{onclick:()=>{
+        const head=['Order','Date','State','Paid by','Buyer','Shop','Phone','Delivery state','Delivery','Goods','Goods (NGN)','Delivery (NGN)','Total (NGN)','Credit paid (NGN)','Credit owed (NGN)'];
+        const lines=r.rows.map(o=>[o.id,new Date(o.createdAt).toLocaleString('en-GB'),o.status,o.pay,o.buyerName,o.shopName,o.buyerPhone,o.state,o.method,o.items,o.subtotalKobo/100,o.deliveryKobo/100,o.totalKobo/100,o.creditPaidKobo/100,o.creditOwedKobo/100].map(cell).join(','));
+        const a2=el('a',{href:'data:text/csv;charset=utf-8,'+encodeURIComponent(String.fromCharCode(0xFEFF)+[head.map(cell).join(',')].concat(lines).join('\r\n')),download:'salog-store-'+reportFrom+'-to-'+reportTo+'.csv'});
+        document.body.append(a2); a2.click(); a2.remove();
+      }},t('Download for Excel','Sauke don Excel'));
+      put(out,
+        el('div',{class:'stats money',style:'margin-top:14px'},stat(naira(T.soldKobo),t('sold, in '+T.orders+' orders','an sayar, a oda '+T.orders)),stat(naira(T.paidNowKobo),t('paid at once','an biya nan take')),stat(naira(T.onCreditKobo),t('taken on credit','an ɗauka bashi')),
+          stat(naira(T.creditOwedKobo),t('of that credit still owed','na wannan bashin da ake bi')),stat(naira(T.deliveryKobo),t('of it, delivery fees','daga ciki, kuɗin kai kaya')),stat(naira(T.refundedKobo),t('returned to buyers','an mayar wa masu saye'))),
+        el('div',{class:'hint',style:'margin-bottom:12px'},t('Counted by the day an order was made. "Sold" is what was paid for, or accepted on credit, and not cancelled. Not paid in time, or never paid: '+T.unpaid+'. Cancelled unpaid: '+T.cancelled+'.','An ƙirga bisa ranar da aka yi oda. "An sayar" shi ne abin da aka biya, ko aka karɓa a bashi, kuma ba a soke ba. Waɗanda ba a biya ba: '+T.unpaid+'. Waɗanda aka soke ba a biya ba: '+T.cancelled+'.')),
+        r.rows.length?save:blank(t('No orders in these days','Babu oda a waɗannan ranakun'),''));
+    }catch(e){ if(tab==='report')put(out,blank(t('The report could not be made','Ba a iya yin rahoton ba'),e.message||'')); }
+  }
+  load();
+}
+
+// ---------------- traders and credit
+let creditTab='REQUESTED';
+async function drawTraders(){
+  const tabs=()=>el('div',{class:'chips'},[['REQUESTED',t('Asking for credit','Masu neman bashi')],['APPROVED',t('Have credit','Masu bashi')],['SUSPENDED',t('On hold','An dakatar')],['REFUSED',t('Refused','An ƙi')]].map(([k,n])=>
+    el('button',{class:'chip'+(k===creditTab?' on':''),onclick:()=>{creditTab=k;drawTraders();}},n,k==='REQUESTED'&&sum&&sum.creditRequests?el('span',{class:'count'},sum.creditRequests):null)));
+  put($('view'),el('div',{class:'pagehead'},el('h1',null,t('Traders','\'Yan kasuwa'))),tabs(),skeleton(2));
+  try{
+    const [{buyers}]=await Promise.all([get('/api/admin/store/buyers?credit='+creditTab),loadSum()]);
+    if(tab!=='traders')return;
+    put($('view'),el('div',{class:'pagehead'},el('h1',null,t('Traders','\'Yan kasuwa'))),tabs(),buyers.length?el('div',{class:'grid people'},buyers.map(traderCard)):
+      blank(creditTab==='REQUESTED'?t('Nobody is asking','Babu mai nema'):t('Nobody here','Babu kowa a nan'),creditTab==='REQUESTED'?t('When a trader asks to buy on credit in the app, the request appears here for you to answer.','Idan ɗan kasuwa ya nemi sayen bashi a app, buƙatar za ta bayyana a nan don ka amsa.'):''));
+  }catch(e){ if(tab==='traders')failed(e); }
+}
+function traderCard(b){
+  const c=b.credit, name=b.profile.shopName||t('(no shop name)','(babu sunan shago)');
+  const decide=(action,title,ok)=>async e=>{ const note=await ask({title,text:t('The trader sees what you write.','Ɗan kasuwar zai ga abin da ka rubuta.'),label:t('A word on why (optional)','Dalili (ba dole ba)'),ok,danger:true}); if(note===null)return;
+    if(await act(e.target,()=>call('/api/admin/store/buyers/'+b.uid+'/credit',{action,note}),t('Done','An yi')))drawTraders(); };
+  const allow=()=>{ const limit=el('input',{inputMode:'decimal',value:b.creditLimitKobo?(b.creditLimitKobo/100):''}), days=el('input',{inputMode:'numeric',value:b.creditTermDays||14}), err=el('div',{class:'err'});
+    sheet(t('Credit for ','Bashi ga ')+name,[el('label',{class:'f'},t('The most they may owe at one time (₦)','Mafi yawan da za a bi shi a lokaci ɗaya (₦)')),limit,
+      el('label',{class:'f'},t('Days to pay for each order','Kwanakin biyan kowace oda')),days,el('div',{class:'hint'},t('They may pay in parts within those days. Late payment stops new credit until it is paid.','Zai iya biya kaɗan-kaɗan cikin kwanakin. Makara tana hana sabon bashi sai an biya.')),err],
+      close=>{ const ok=el('button',{class:'pri',onclick:async()=>{ const k=toKobo(limit.value), d=Number(days.value);
+          if(!(k>0)){err.textContent=t('Write the most this trader may owe.','Rubuta mafi yawan da za a bi shi.');return;} if(!Number.isInteger(d)||d<1||d>90){err.textContent=t('Days must be from 1 to 90.','Kwanaki daga 1 zuwa 90.');return;}
+          if(await act(ok,()=>call('/api/admin/store/buyers/'+b.uid+'/credit',{action:'approve',limitKobo:k,termDays:d}),t('Saved','An adana'))){close();drawTraders();} }},t('Allow','Amince'));
+        return [el('button',{onclick:close},t('Back','Koma')),ok]; }); };
+  const acts=[];
+  if(c.state==='REQUESTED'){acts.push(el('button',{class:'pri',onclick:allow},t('Allow credit','Amince da bashi')));acts.push(el('button',{class:'quiet',onclick:decide('refuse',t('Refuse this request?','A ƙi wannan buƙata?'),t('Refuse','Ƙi'))},t('Refuse','Ƙi')));}
+  if(c.state==='APPROVED'){acts.push(el('button',{onclick:allow},t('Change limit','Canza iyaka')));acts.push(el('button',{class:'quiet',onclick:decide('suspend',t('Put this credit on hold?','A dakatar da wannan bashi?'),t('Put on hold','Dakatar'))},t('Put on hold','Dakatar')));}
+  if(c.state==='SUSPENDED'||c.state==='REFUSED')acts.push(el('button',{onclick:allow},t('Allow credit','Amince da bashi')));
+  return el('article',{class:'card'},
+    el('div',{class:'rowx top0'},el('div',{class:'grow'},el('div',{class:'who'},name),el('div',{class:'mut'},[b.profile.market,b.profile.state].filter(Boolean).join(' · '))),c.owedKobo?el('div',{style:'text-align:right'},el('div',{class:'amount'},naira(c.owedKobo)),el('div',{class:'mut'},t('owes','ana binsa'))):null),
+    b.profile.phone?el('div',{class:'fact'},icon('phone'),el('a',{href:'tel:'+b.profile.phone},b.profile.phone)):null,
+    b.email?el('div',{class:'mut'},b.email):null,
+    b.creditMessage?el('div',{style:'border-left:3px solid var(--carton);padding-left:10px'},b.creditMessage):null,
+    c.state==='APPROVED'?el('div',null,el('div',{class:'rowx'},el('span',{class:'grow mut'},t('Limit ','Iyaka ')+naira(c.limitKobo)+' · '+c.termDays+t(' days',' kwana')),el('b',null,naira(c.availableKobo)+t(' left',' saura'))),
+      el('div',{class:'bar',style:'margin-top:8px'},el('i',{style:'width:'+Math.min(100,Math.round(100*c.owedKobo/Math.max(1,c.limitKobo)))+'%'}))):null,
+    b.creditRequestedAt?el('div',{class:'mut'},t('Asked ','Ya nema ')+when(b.creditRequestedAt)+(b.creditNote?' · '+t('last note: ','bayanin ƙarshe: ')+b.creditNote:'')):null,
+    acts.length?el('div',{class:'acts'},acts):null);
+}
+
+// ---------------- settings
+async function drawSettings(){
+  put($('view'),el('div',{class:'pagehead'},el('h1',null,t('Settings','Saituna'))),skeleton(3));
+  try{
+    const {settings:s}=await get('/api/admin/store/settings'); if(tab!=='settings')return;
+    const box=v=>el('input',{type:'checkbox',checked:v});
+    const pf=s.profile||{};
+    const f={name:el('input',{value:s.storeName,maxLength:60}),open:box(s.open),closedNote:el('input',{value:s.closedNote,maxLength:300}),cats:el('textarea',{value:s.categories.join('\n')}),hours:el('input',{inputMode:'numeric',value:s.payWindowHours}),
+      pickOn:box(s.pickup.enabled),pickAddr:el('input',{value:s.pickup.address,maxLength:300}),pickNote:el('input',{value:s.pickup.note,maxLength:300}),
+      coOn:box(s.company.enabled),other:el('input',{inputMode:'decimal',value:s.company.otherStatesKobo===null?'':(s.company.otherStatesKobo/100)}),coNote:el('input',{value:s.company.note,maxLength:300}),
+      gOn:box(s.gigl.enabled),gUid:el('input',{value:s.gigl.sellerUid,maxLength:80}),crOn:box(s.credit.enabled),shelfOn:box(!!(s.salog&&s.salog.showShelf)),
+      cPhone:el('input',{inputMode:'tel',value:(s.contact&&s.contact.phone)||'',maxLength:20,placeholder:'08031234567'}),cWa:el('input',{inputMode:'tel',value:(s.contact&&s.contact.whatsapp)||'',maxLength:20,placeholder:'2348031234567'}),
+      inclKg:el('input',{inputMode:'numeric',value:s.company.includedKg||''}),perKg:el('input',{inputMode:'decimal',value:s.company.perKgKobo?(s.company.perKgKobo/100):''}),
+      ivName:el('input',{value:(s.invoice&&s.invoice.legalName)||'',maxLength:120}),ivAddr:el('input',{value:(s.invoice&&s.invoice.address)||'',maxLength:200}),
+      ivTax:el('input',{value:(s.invoice&&s.invoice.taxId)||'',maxLength:40}),ivFoot:el('input',{value:(s.invoice&&s.invoice.footer)||'',maxLength:200}),
+      ivPay:el('textarea',{value:(s.invoice&&s.invoice.payInstructions)||'',maxLength:400,rows:3}),ivRet:el('textarea',{value:(s.invoice&&s.invoice.returnPolicy)||'',maxLength:400,rows:3}),
+      pfRc:el('input',{value:pf.rcNo||'',maxLength:30}),pfAddr:el('input',{value:pf.businessAddress||'',maxLength:200}),pfState:el('input',{value:pf.state||'',maxLength:60}),pfCountry:el('input',{value:pf.country||'',maxLength:60}),
+      pfEmail:el('input',{type:'email',inputMode:'email',value:pf.email||'',maxLength:120}),pfWeb:el('input',{inputMode:'url',value:pf.website||'',maxLength:120,placeholder:'https://'}),pfOfficer:el('input',{value:pf.officer||'',maxLength:80}),
+      vatOn:box(s.tax&&s.tax.vatEnabled),vatPct:el('input',{inputMode:'decimal',value:((s.tax&&s.tax.vatBp)||750)/100}),vatDel:box(s.tax&&s.tax.vatOnDelivery),
+      retOn:box(s.returns&&s.returns.enabled),retDays:el('input',{inputMode:'numeric',value:(s.returns&&s.returns.days)||7}),
+      minPart:el('input',{inputMode:'decimal',value:((s.credit.minPartKobo||100000)/100)}),minVer:el('input',{inputMode:'numeric',value:(s.app&&s.app.minVersion)||''})};
+    const fees=rowsEditor(s.company.fees.map(x=>[x.state,x.feeKobo/100]),a=>el('select',null,el('option',{value:''},t('State','Jiha')),STATES_NG.concat(a&&!STATES_NG.includes(a)?[a]:[]).map(n=>el('option',{value:n,selected:n===a},n))),t('Fee (₦)','Kuɗi (₦)'),t('Add a state','Ƙara jiha'));
+    // the logo: a picture sent through the shop's own upload, shown as it will stand on the paper; saved with the rest
+    let logo=pf.logo||''; const logoBox=el('div',{class:'logobox'});
+    const drawLogo=()=>put(logoBox,logo?el('img',{src:logo,alt:t('The company logo','Tambarin kamfani')}):el('span',{class:'mut'},t('No logo yet','Babu tambari tukuna')),
+      el('label',{class:'btn'},logo?t('Change','Canza'):t('Choose a picture','Zaɓi hoto'),el('input',{type:'file',accept:'image/jpeg,image/png,image/webp',class:'hide',onchange:async e=>{ const file=e.target.files[0]; if(!file)return;
+        try{ logo=await send(await logoBlob(file)); drawLogo(); toast(t('Logo added. Save the settings to keep it.','An saka tambari. Adana saituna don ya zauna.')); }catch(x){ toast(x.message,'err'); } }})),
+      logo?el('button',{class:'quiet',onclick:()=>{logo='';drawLogo();}},t('Remove','Cire')):null);
+    drawLogo();
+    // the company as the form has it now - what a paper would be headed with if this were saved
+    const sellerNow=()=>({name:f.name.value.trim(),legalName:f.ivName.value.trim(),address:f.ivAddr.value.trim(),taxId:f.ivTax.value.trim(),phone:f.cPhone.value.trim(),rcNo:f.pfRc.value.trim(),businessAddress:f.pfAddr.value.trim(),
+      state:f.pfState.value.trim(),country:f.pfCountry.value.trim(),email:f.pfEmail.value.trim(),website:f.pfWeb.value.trim(),logo});
+    const staffBox=el('div',null); if(can('staff'))drawStaff(staffBox);
+    const sw=(input,text)=>el('label',{class:'switch'},text,input);
+    // what belongs to a way of receiving is shown only while that way is switched on
+    const under=(input,...kids)=>{ const d=el('div',null,kids); const sync=()=>d.classList.toggle('hide',!input.checked); input.addEventListener('change',sync); sync(); return d; };
+    const closedOnly=(input,...kids)=>{ const d=el('div',null,kids); const sync=()=>d.classList.toggle('hide',input.checked); input.addEventListener('change',sync); sync(); return d; };
+    const save=el('button',{class:'pri wide',onclick:async()=>{
+      const list=[]; for(const [a,b] of fees.read()){ const k=toKobo(b); if(!a||!(k>=0)){toast(t('Each delivery fee needs a state and an amount.','Kowane kuɗin kawowa yana buƙatar jiha da adadi.'),'err');return;} list.push({state:a,feeKobo:k}); }
+      const other=f.other.value.trim()?toKobo(f.other.value):null; if(other!==null&&!(other>=0)){toast(t('The fee for other states is not an amount.','Kuɗin sauran jihohi ba adadi ba ne.'),'err');return;}
+      const perKg=f.perKg.value.trim()?toKobo(f.perKg.value):0, inclKg=f.inclKg.value.trim()?Number(f.inclKg.value):0;
+      if(!(perKg>=0)||!Number.isInteger(inclKg)||inclKg<0){toast(t('The weight and the fee for each kilo must be whole amounts.','Nauyi da kuɗin kowane kilo su zama cikakkun adadi.'),'err');return;}
+      const minPart=toKobo(f.minPart.value); if(!(minPart>=10000)){toast(t('The least part payment must be ₦100 or more.','Mafi ƙarancin biya ya zama ₦100 ko sama.'),'err');return;}
+      const vatBp=Math.round(Number(f.vatPct.value)*100); if(f.vatOn.checked&&!(vatBp>=1&&vatBp<=5000)){toast(t('The VAT rate must be a percentage above 0, up to 50.','Adadin VAT ya zama kaso sama da 0, har zuwa 50.'),'err');return;}
+      const retDays=Number(f.retDays.value); if(f.retOn.checked&&!(Number.isInteger(retDays)&&retDays>=1&&retDays<=90)){toast(t('The days for returning goods must be a whole number from 1 to 90.','Kwanakin mayar da kaya su zama cikakkiyar lamba daga 1 zuwa 90.'),'err');return;}
+      const minVer=f.minVer.value.trim()?Number(f.minVer.value):0; if(!Number.isInteger(minVer)||minVer<0){toast(t('The app version is a whole number.','Lambar sigar app cikakkiyar lamba ce.'),'err');return;}
+      if(minVer>0&&minVer!==((s.app&&s.app.minVersion)||0)&&(await ask({title:t('Lock out older apps?','A kulle tsofaffin app?'),danger:true,text:t('Everyone whose Salog Store app is older than build '+minVer+' will be able to do nothing but update it. Make sure that build is already on Play Store.','Duk wanda app ɗinsa na Salog Store ya girmi sigar '+minVer+' ba zai iya komai ba sai sabuntawa. Ka tabbata wannan sigar tana Play Store tuni.'),ok:t('Save','Adana')}))===null)return;
+      if(await act(save,()=>call('/api/admin/store/settings',{settings:{storeName:f.name.value,open:f.open.checked,closedNote:f.closedNote.value,categories:f.cats.value.split('\n'),payWindowHours:Number(f.hours.value),
+        pickup:{enabled:f.pickOn.checked,address:f.pickAddr.value,note:f.pickNote.value},company:{enabled:f.coOn.checked,fees:list,otherStatesKobo:other,note:f.coNote.value,includedKg:inclKg,perKgKobo:perKg},gigl:{enabled:f.gOn.checked,sellerUid:f.gUid.value.trim()},credit:{enabled:f.crOn.checked,minPartKobo:minPart},app:{minVersion:minVer},salog:{showShelf:f.shelfOn.checked},tax:{vatEnabled:f.vatOn.checked,vatBp:vatBp>=1&&vatBp<=5000?vatBp:750,vatOnDelivery:f.vatDel.checked},returns:{enabled:f.retOn.checked,days:Number.isInteger(retDays)&&retDays>=1&&retDays<=90?retDays:7},contact:{phone:f.cPhone.value,whatsapp:f.cWa.value},invoice:{legalName:f.ivName.value,address:f.ivAddr.value,taxId:f.ivTax.value,footer:f.ivFoot.value,payInstructions:f.ivPay.value,returnPolicy:f.ivRet.value},
+        profile:{rcNo:f.pfRc.value,businessAddress:f.pfAddr.value,state:f.pfState.value,country:f.pfCountry.value,email:f.pfEmail.value,website:f.pfWeb.value,logo,officer:f.pfOfficer.value}}},'PUT'),t('Saved','An adana')))drawSettings(); }},t('Save settings','Adana saituna'));
+    put($('view'),el('div',{class:'pagehead'},el('h1',null,t('Settings','Saituna'))),el('div',{class:'settings'},
+      el('section',{class:'card'},el('h2',null,t('The shop','Shagon')),
+        el('div',null,el('label',{class:'f'},t('Name','Suna')),f.name),
+        sw(f.open,t('Taking orders','Ana karɓar oda')),
+        // the note for a closed shop is asked for only while the shop is closed: shown always, it was taken for the shop's name
+        closedOnly(f.open,el('label',{class:'f'},t('What buyers are told while it is closed','Abin da za a gaya wa masu saye idan an rufe')),f.closedNote,
+          el('div',{class:'hint'},t('Buyers see the goods but cannot order. Example: "Back on Monday".','Masu saye za su ga kaya amma ba za su iya oda ba. Misali: "Za mu dawo Litinin".'))),
+        el('div',null,el('label',{class:'f'},t('Categories, one on each line','Rukunoni, ɗaya a kowane layi')),f.cats),
+        el('div',null,el('label',{class:'f'},t('Hours a buyer has to pay before an order closes','Awannin da mai saye yake da su ya biya kafin oda ta rufe')),f.hours)),
+      el('section',{class:'card'},el('h2',null,t('Collecting from the shop','Zuwa ɗauka a shago')),sw(f.pickOn,t('Buyers may come and collect','Masu saye su zo su ɗauka')),
+        under(f.pickOn,el('label',{class:'f'},t('Address to collect from','Adireshin ɗauka')),f.pickAddr,el('label',{class:'f'},t('Note: opening hours, what to bring','Bayani: lokacin buɗewa, abin da za a kawo')),f.pickNote)),
+      el('section',{class:'card'},el('h2',null,t('Our own delivery','Kawowarmu')),sw(f.coOn,t('We deliver ourselves','Muna kawowa da kanmu')),
+        under(f.coOn,el('label',{class:'f'},t('Fee for each state we deliver to','Kuɗin kowace jiha da muke kaiwa')),fees.box,
+          el('label',{class:'f'},t('Fee for every other state (₦)','Kuɗin sauran jihohi (₦)')),f.other,el('div',{class:'hint'},t('Leave empty if we do not deliver anywhere else.','Bar shi babu komai idan ba ma kaiwa wani wuri.')),
+          el('label',{class:'f'},t('Weight the fee covers (kg)','Nauyin da kuɗin ya ƙunsa (kg)')),f.inclKg,
+          el('label',{class:'f'},t('Extra for each kilo above that (₦)','Ƙari ga kowane kilo sama da haka (₦)')),f.perKg,
+          el('div',{class:'hint'},t('Leave both empty to charge one fee whatever the order weighs. Example: 10 and 200 means an order of 15 kg pays the state\'s fee plus ₦1,000. The weight comes from each product.','Bar su babu komai idan kuɗi ɗaya ne ko nawa odar ta yi nauyi. Misali: 10 da 200 yana nufin odar kilo 15 za ta biya kuɗin jihar da ƙarin ₦1,000. Nauyin yana fitowa daga kowane kaya.')),
+          el('label',{class:'f'},t('Note for buyers','Bayani ga masu saye')),f.coNote)),
+      el('section',{class:'card'},el('h2',null,'GIG Logistics'),sw(f.gOn,t('Offer GIG Logistics','A ba da zaɓin GIG Logistics')),
+        under(f.gOn,el('label',{class:'f'},t('The Salog account the parcels are sent from (its user ID)','Asusun Salog da ake aika kaya daga gare shi (user ID ɗinsa)')),f.gUid,
+          el('div',{class:'hint'},t('GIG prices each order. You book the shipment with them yourself, and write the waybill number when you mark the order as sent.','GIG ne yake faɗin kuɗin kowace oda. Kai ne za ka yi booking, ka rubuta lambar waybill idan ka nuna an aika oda.')))),
+      el('section',{class:'card'},el('h2',null,t('Credit','Bashi')),sw(f.crOn,t('Traders may ask to buy on credit','\'Yan kasuwa su iya neman bashi')),
+        el('div',{class:'hint'},t('This gives nobody credit by itself. A trader asks in the app; you answer under Traders, with a limit and the days to pay.','Wannan kaɗai ba ya ba kowa bashi. Ɗan kasuwa zai nema a app; kai za ka amsa a shafin \'Yan kasuwa, da iyaka da kwanakin biya.'))),
+      el('section',{class:'card'},el('h2',null,t('Paying off credit','Biyan bashi')),
+        el('div',null,el('label',{class:'f'},t('The least a trader may pay at one time (₦)','Mafi ƙarancin abin da ɗan kasuwa zai biya a lokaci guda (₦)')),f.minPart),
+        el('div',{class:'hint'},t('A trader may always pay all that is left, however little.','Ɗan kasuwa zai iya biyan duk abin da ya rage a kowane lokaci, komai ƙanƙantarsa.'))),
+      el('section',{class:'card'},el('h2',null,'VAT'),sw(f.vatOn,t('The company charges VAT','Kamfani yana cajin VAT')),
+        el('div',{class:'hint'},t('Leave this off unless your accountant says the company must charge VAT. When on, your prices are taken to include it: buyers pay the same, each invoice shows the VAT inside its total, and the books keep it apart from sales. The shop works out no tax to pay.','Bar wannan a kashe sai dai idan akawunka ya ce dole kamfani ya caji VAT. Idan a kunne yake, ana ɗaukar farashinka ya haɗa da shi: masu saye suna biyan adadi ɗaya, kowace invoice tana nuna VAT da ke cikin jimillarta, kuma lissafi yana ware shi daga sayarwa. Shagon ba ya lissafa harajin da za a biya.')),
+        under(f.vatOn,el('label',{class:'f'},t('Rate (%)','Kaso (%)')),f.vatPct,sw(f.vatDel,t('The delivery fee carries VAT too','Kuɗin kawowa ma yana da VAT')),
+          el('div',{class:'hint'},t('Mark goods that carry no VAT (basic food, medicines, books) under Books → Stock → "Cost and VAT".','Ka nuna kayan da ba su da VAT (abinci, magunguna, littattafai) a Lissafi → Stock → "Farashin saye da VAT".')))),
+      el('section',{class:'card'},el('h2',null,t('Returning goods','Mayar da kaya')),sw(f.retOn,t('Buyers may ask in the app to return goods','Masu saye su iya neman mayar da kaya a app')),
+        under(f.retOn,el('label',{class:'f'},t('Days after delivery a buyer may still ask','Kwanakin da mai saye zai iya nema bayan an kai kaya')),f.retDays,
+          el('div',{class:'hint'},t('You answer each request under Orders → Goods returned. Nothing is refunded until the goods are back and you have looked at them; the money then goes back the way it was paid. Write your policy in "Return and refund policy" below: buyers see it.','Kai ne za ka amsa kowace buƙata a Oda → Mayar da kaya. Ba a mayar da kuɗi sai kayan sun dawo ka duba su; sannan kuɗin ya koma ta hanyar da aka biya. Rubuta manufarka a "Manufar mayar da kaya da kuɗi" a ƙasa: masu saye suna ganin ta.')))),
+      el('section',{class:'card'},el('h2',null,t('The Salog Store app','App ɗin Salog Store')),
+        el('div',null,el('label',{class:'f'},t('Oldest build that may still be used','Tsohuwar sigar da za a iya amfani da ita har yanzu')),f.minVer),
+        el('div',{class:'hint'},t('The build number is the last part of the app\'s version (1.0.412 is build 412; it is shown on the "Me" page). Older apps show only "Update the app". Leave empty to allow every build.','Lambar sigar ita ce ƙarshen version ɗin app (1.0.412 sigar 412 ce; ana nuna ta a shafin "Ni"). Tsofaffin app za su nuna "Sabunta app" kaɗai. Bar shi babu komai don a yarda da kowace sigar.'))),
+      el('section',{class:'card'},el('h2',null,t('Company profile and document settings','Bayanan kamfani da saitin takardu')),
+        el('div',{class:'hint'},t('Who the company is, as it stands on every invoice, receipt and statement. Nothing is filled in for you: a line left empty is left off the paper. Papers are always in English.','Bayanin kamfani kamar yadda yake a kowace takardar oda, rasit da bayanin asusu. Ba a cika maka komai: layin da aka bari babu komai ba zai fito a takarda ba. Takardu kullum da Turanci suke.')),
+        el('h3',null,t('Company identity','Shaidar kamfani')),
+        el('div',null,el('label',{class:'f'},t('Registered company name','Sunan kamfani na rajista')),f.ivName),
+        el('div',{class:'hint'},t('The trading name is the shop\'s name, at the top of this page.','Sunan kasuwanci shi ne sunan shagon, a saman wannan shafi.')),
+        el('div',null,el('label',{class:'f'},t('Registered office address','Adireshin ofishin rajista')),f.ivAddr),
+        el('div',null,el('label',{class:'f'},t('Business address, if different','Adireshin kasuwanci, idan ya bambanta')),f.pfAddr),
+        el('div',{class:'two'},el('div',null,el('label',{class:'f'},t('State','Jiha')),f.pfState),el('div',null,el('label',{class:'f'},t('Country','Ƙasa')),f.pfCountry)),
+        el('div',{class:'two'},el('div',null,el('label',{class:'f'},t('Registration number (RC)','Lambar rajista (RC)')),f.pfRc),el('div',null,el('label',{class:'f'},t('Tax number (TIN), if any','Lambar haraji (TIN), idan akwai')),f.ivTax)),
+        el('div',{class:'two'},el('div',null,el('label',{class:'f'},t('Official telephone','Lambar waya ta kamfani')),f.cPhone),el('div',null,el('label',{class:'f'},t('WhatsApp, with the country code (234…)','WhatsApp, da lambar ƙasa (234…)')),f.cWa)),
+        el('div',{class:'hint'},t('The telephone and WhatsApp numbers are also shown to buyers in the app, on every order and on the "Me" page.','Ana nuna lambar waya da ta WhatsApp ga masu saye a app, a kowace oda da a shafin "Ni".')),
+        el('div',{class:'two'},el('div',null,el('label',{class:'f'},t('Business e-mail','Imel na kasuwanci')),f.pfEmail),el('div',null,el('label',{class:'f'},t('Website, if any','Shafin yanar gizo, idan akwai')),f.pfWeb)),
+        el('div',null,el('label',{class:'f'},t('Company logo','Tambarin kamfani')),logoBox),
+        el('h3',null,t('On invoices and receipts','A kan takardun oda da rasit')),
+        el('div',null,el('label',{class:'f'},t('Payment instructions','Umarnin biya')),f.ivPay),
+        el('div',{class:'hint'},t('How to pay what is owed - the bank and account to pay into. Printed only on an invoice that still has a balance.','Yadda za a biya abin da ake bi - banki da asusun da za a saka kuɗi. Ana buga shi ne kawai a takardar da har yanzu akwai saura.')),
+        el('div',null,el('label',{class:'f'},t('Return and refund policy','Manufar mayar da kaya da kuɗi')),f.ivRet),
+        el('div',null,el('label',{class:'f'},t('Footer message','Saƙon ƙasan takarda')),f.ivFoot),
+        el('div',null,el('label',{class:'f'},t('Authorised officer\'s name (optional)','Sunan jami\'in da ya amince (ba dole ba)')),f.pfOfficer),
+        el('div',{class:'hint'},t('Ask your accountant what an invoice of yours must carry.','Tambayi akantanka abin da takardar ku ya kamata ta ƙunsa.')),
+        el('button',{onclick:()=>previewInvoice(sellerNow(),{footer:f.ivFoot.value.trim(),payInstructions:f.ivPay.value.trim(),returnPolicy:f.ivRet.value.trim(),officer:f.pfOfficer.value.trim()})},t('Preview an invoice','Duba yadda takarda za ta fito')),
+        el('div',{class:'hint'},t('The preview shows what is typed above, before it is saved. It is saved only with "Save settings".','Wannan yana nuna abin da aka rubuta a sama, kafin a adana. Ana adanawa ne kawai da "Adana saituna".'))),
+      el('section',{class:'card'},el('h2',null,t('In the Salog app','A cikin app ɗin Salog')),sw(f.shelfOn,t('Show our goods in Salog\'s marketplace','A nuna kayanmu a kasuwar Salog')),
+        el('div',{class:'hint'},t('A row of our newest goods appears in the Salog app. People can order and pay there without another app. Buying on credit is offered only in the Salog Store app.','Jerin sababbin kayanmu zai bayyana a app ɗin Salog. Mutane za su iya yin oda su biya a can ba tare da wani app ba. Sayen bashi yana cikin app ɗin Salog Store kaɗai.'))),
+      can('staff')?el('section',{class:'card'},el('h2',null,t('Staff','Ma\'aikata')),el('div',{class:'hint'},t('People who may use this page, each with one role. Every change they make is recorded under their name.','Mutanen da za su iya amfani da wannan shafi, kowanne da matsayi ɗaya. Ana rubuta kowane canji da suka yi da sunansu.')),staffBox):null,
+      can('settings')?el('div',{class:'savebar'},save):el('div',{class:'hint'},t('Only the owner can change the settings.','Mai shago ne kaɗai zai iya canza saituna.'))));
+  }catch(e){ if(tab==='settings')failed(e); }
+}
+</script>
+</body></html>

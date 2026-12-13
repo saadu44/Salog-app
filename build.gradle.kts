@@ -1,6 +1,7 @@
 // Top-level build file where you can add configuration options common to all sub-projects/modules.
 plugins {
   alias(libs.plugins.android.application) apply false
+  alias(libs.plugins.android.library) apply false   // :storecore, the shop's screens shared by :app and :store
   // kotlin-android deliberately NOT applied here anymore: AGP 9.0+ has "built-in Kotlin" support
   // enabled by default, and its own release notes say the separate org.jetbrains.kotlin.android
   // plugin "is not compatible with the new DSL" that AGP 9 uses. See the matching note in

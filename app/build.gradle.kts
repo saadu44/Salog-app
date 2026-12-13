@@ -213,6 +213,8 @@ dependencies {
   implementation(libs.kotlinx.coroutines.core)
   implementation("org.jetbrains.kotlin:kotlin-reflect:2.0.21")
   implementation(libs.okhttp)
+  // Salog Store's screens, opened from the marketplace's "Salog Store" row (see storecore/build.gradle.kts)
+  implementation(project(":storecore"))
   testImplementation(libs.androidx.compose.ui.test.junit4)
   testImplementation(libs.androidx.core)
   testImplementation(libs.androidx.junit)

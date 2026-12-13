@@ -1,0 +1,54 @@
+{
+  "project_info": {
+    "project_number": "1080046657870",
+    "project_id": "salog-app",
+    "storage_bucket": "salog-app.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:1080046657870:android:460e7f384feea4dd6cbe1f",
+        "android_client_info": {
+          "package_name": "com.salog.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyC7c9LTcTnRVWJV0nLyye7rLg-zT8tN0qw"
+        },
+        {
+          "current_key": "AIzaSyBRFVCJZ08mqptFx3WpQhXJ0I51Z09SY_E"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:1080046657870:android:800a73f3e4cc587d6cbe1f",
+        "android_client_info": {
+          "package_name": "com.salog.store"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyC7c9LTcTnRVWJV0nLyye7rLg-zT8tN0qw"
+        },
+        {
+          "current_key": "AIzaSyBRFVCJZ08mqptFx3WpQhXJ0I51Z09SY_E"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

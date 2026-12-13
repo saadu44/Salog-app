@@ -219,6 +219,17 @@ jobs:
             T=$((T + $(num "$t"))); S=$((S + $(num "$s"))); F=$((F + $(num "$x"))); E=$((E + $(num "$e"))); C=$((C + 1))
           done
           echo "unit-test-counts: TOTAL classes=$C tests=$T skipped=$S failures=$F errors=$E"
+          # The shop's own library (:storecore) has unit tests too. Shown apart, so that the app's
+          # total above stays comparable with earlier runs.
+          SDIR=storecore/build/test-results/testDebugUnitTest
+          if ls "$SDIR"/TEST-*.xml >/dev/null 2>&1; then
+            for f in "$SDIR"/TEST-*.xml; do
+              HEAD=$(grep -m1 -o '<testsuite[^>]*>' "$f" || true)
+              echo "unit-test-counts: storecore $(attr "$HEAD" name) tests=$(attr "$HEAD" tests) skipped=$(attr "$HEAD" skipped) failures=$(attr "$HEAD" failures) errors=$(attr "$HEAD" errors)"
+            done
+          else
+            echo "unit-test-counts: storecore - no XML results in $SDIR"
+          fi
 
       # This is pure diagnostics (the human-readable HTML test report), not the deliverable - the
       # Decode keystore / Build APK / Upload APK steps below are. continue-on-error here means a
@@ -234,6 +245,10 @@ jobs:
           name: unit-test-report
           path: app/build/reports/tests/
           if-no-files-found: ignore
+          # Kept for a few days only. With GitHub's default of 90 days, twelve days of builds filled
+          # the account's artifact storage (185 files, about 3.7 GB) and on 10 December 2026 every
+          # build began to fail at its first upload, though the app itself had built.
+          retention-days: 3
 
       # A separate, always-built Debug APK for quick manual sideloading/testing - kept clearly apart
       # from the Release path below (different build type, different signing key, different artifact
@@ -248,6 +263,7 @@ jobs:
           name: salog-app-debug
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
+          retention-days: 3
 
       # A real Release APK needs its own permanent signing key (see app/build.gradle.kts's "release"
       # signingConfig). This job used to fall back to a Debug build whenever that key's secrets weren't
@@ -416,6 +432,7 @@ jobs:
           name: salog-app-release
           path: app/build/outputs/apk/release/*.apk
           if-no-files-found: error
+          retention-days: 14
 
       - name: Upload Release AAB Artifact (for Play Store)
         uses: actions/upload-artifact@v4
@@ -423,3 +440,23 @@ jobs:
           name: salog-app-release-aab
           path: app/build/outputs/bundle/release/*.aab
           if-no-files-found: error
+          retention-days: 14
+
+      # SALOG STORE (com.salog.store, the :store module): built by the same Gradle commands above,
+      # signed with the same upload key. Its files are separate downloads, so that one app is never
+      # mistaken for the other.
+      - name: Upload Salog Store Release APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: salog-store-release
+          path: store/build/outputs/apk/release/*.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload Salog Store Release AAB (for Play Store)
+        uses: actions/upload-artifact@v4
+        with:
+          name: salog-store-release-aab
+          path: store/build/outputs/bundle/release/*.aab
+          if-no-files-found: error
+          retention-days: 14

@@ -24,9 +24,10 @@ function extractReconciliationSource() {
   return [nowMsSrc, failSrc, terminalFailuresSrc, reportSrc];
 }
 
-function buildReconciliationModule(db, paystackImpl) {
+// storeHooks: what the company's own shop (functions/store.js) says of a payment - by default "not mine".
+function buildReconciliationModule(db, paystackImpl, storeHooks) {
   const globals = {
-    db, paystack: paystackImpl,
+    db, paystack: paystackImpl, storeHooks: storeHooks || { knowsPayment: async () => null },
     adminLimit: (req, res, next) => next(), adminAuth: (req, res, next) => next(), adminAudit: (req, res, next) => next(),
   };
   const mod = loadFreshModule(extractReconciliationSource(), globals, ['buildReconciliationReport']);

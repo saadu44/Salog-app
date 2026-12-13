@@ -1,0 +1,198 @@
+package com.salog.store
+
+import java.text.NumberFormat
+import java.util.Locale
+
+// What the server sends, as plain values. Money is always whole kobo (Long); a quantity, a price
+// and stock are always counted in what the product is sold by (a carton, a dozen...), never pieces.
+
+data class Tier(val minQty: Int, val priceKobo: Long)
+
+data class Product(
+    val id: String, val title: String, val description: String, val category: String,
+    val priceKobo: Long, val compareAtKobo: Long, val images: List<String>, val stock: Int,
+    val unit: String, val unitSize: Int, val minQty: Int, val tiers: List<Tier>,
+    /** A small copy of the first picture, for lists (a tenth of the weight on mobile data); "" for goods that have none. */
+    val thumb: String = "",
+) {
+    /** What a list shows for this product: the small picture if there is one, else the picture itself. */
+    val listImage: String get() = thumb.ifEmpty { images.firstOrNull() ?: "" }
+}
+
+/** One product in the basket, with enough of the product kept to show the basket without the network. */
+data class BasketLine(
+    val productId: String, val title: String, val image: String, val qty: Int,
+    val priceKobo: Long, val unit: String, val unitSize: Int, val minQty: Int, val stock: Int, val tiers: List<Tier>,
+)
+
+data class QuoteLine(val productId: String, val title: String, val qty: Int, val unitPriceKobo: Long, val lineKobo: Long, val unit: String, val gone: Boolean)
+data class Quote(val lines: List<QuoteLine>, val subtotalKobo: Long, val deliveryKobo: Long, val totalKobo: Long, val problems: List<String>)
+
+data class StateFee(val state: String, val feeKobo: Long)
+data class ShopConfig(
+    val storeName: String, val open: Boolean, val closedNote: String, val categories: List<String>, val methods: List<String>, val credit: Boolean,
+    val pickupAddress: String, val pickupNote: String, val companyFees: List<StateFee>, val companyOtherKobo: Long?, val companyNote: String,
+    /** How the shop is reached about an order: a number to call, and one for WhatsApp (digits only). Either may be empty. */
+    val contactPhone: String = "", val contactWhatsapp: String = "",
+    /** The oldest build of the Salog Store app (its version code) the shop still serves. 0: every build. */
+    val minVersion: Int = 0,
+    /** For how many days after delivery goods may be asked to be returned in the app; 0: the shop takes no returns here. And its own words on returns. */
+    val returnDays: Int = 0, val returnPolicy: String = "",
+)
+
+data class Profile(val shopName: String, val market: String, val state: String, val phone: String)
+data class Credit(val state: String, val limitKobo: Long, val termDays: Int, val owedKobo: Long, val availableKobo: Long, val note: String)
+// ---- invoices, receipts and the statement of a trader's account. The server draws each from the
+// order and its payments as they stand; the app shows it and makes a PDF of it (Papers.kt).
+/** The company at the head of a document, or the trader it is made out to. */
+/** The company as it heads a paper, or the buyer it is for. Every line of the company is what its administrator wrote in the settings; one left empty is left off the paper. [logo]: the address of a picture. */
+data class Party(
+    val name: String = "", val legalName: String = "", val address: String = "", val taxId: String = "", val phone: String = "", val shopName: String = "",
+    val rcNo: String = "", val businessAddress: String = "", val state: String = "", val country: String = "", val email: String = "", val website: String = "", val logo: String = "",
+)
+data class InvoiceLine(val title: String, val qty: Int, val unit: String, val unitPriceKobo: Long, val lineKobo: Long)
+/** One payment towards an invoice, with the number of its receipt ("RCT-000045"). [by]: "PAYSTACK", or "HAND" for one the company took itself. */
+data class Receipt(
+    val number: String, val at: Long, val amountKobo: Long, val by: String,
+    /** How one received by the company came: "CASH", "TRANSFER", "POS" - or "" if that was not written down. [reference]: the bank's or the machine's, if any. */
+    val method: String = "", val reference: String = "",
+)
+/** [status]: "PAID", "PART_PAID", "UNPAID" or "CANCELLED". */
+data class Invoice(
+    val number: String, val orderId: String, val date: Long, val status: String, val onCredit: Boolean, val dueAt: Long,
+    val seller: Party, val buyer: Party, val lines: List<InvoiceLine>,
+    val subtotalKobo: Long, val deliveryKobo: Long, val deliveryMethod: String, val totalKobo: Long, val paidKobo: Long, val balanceKobo: Long,
+    val receipts: List<Receipt>, val footer: String,
+    /** How to pay what is owed (empty when nothing is), the company's words on returns, and who authorised the paper - each as the company wrote it, or "". */
+    val payInstructions: String = "", val returnPolicy: String = "", val officer: String = "",
+    /** For goods returned: on credit, what was taken off the debt for them; otherwise what was refunded for them. */
+    val returnedKobo: Long = 0,
+    /** VAT inside the total, as fixed when the order was made (0: none was charged), and its rate in hundredths of a percent. */
+    val vatKobo: Long = 0, val vatBp: Int = 0,
+)
+/** One line of a statement: an invoice (what was taken) or a payment, and what was owed after it. */
+data class StatementRow(val at: Long, val kind: String, val number: String, val amountKobo: Long, val balanceKobo: Long)
+data class Statement(val at: Long, val seller: Party, val buyer: Party, val limitKobo: Long, val owedKobo: Long, val rows: List<StatementRow>)
+
+/** [admin]: this account is one of the company's own; [alerts]: it has asked to be told on this phone when an order comes in. */
+data class Me(val profile: Profile, val credit: Credit, val creditOffered: Boolean, val overdue: Int, val admin: Boolean = false, val alerts: Boolean = false)
+
+data class OrderItem(val title: String, val image: String, val qty: Int, val unitPriceKobo: Long, val lineKobo: Long, val unit: String, val productId: String = "")
+data class Step(val status: String, val text: String, val at: Long)
+data class Payment(val amountKobo: Long, val by: String, val at: Long)
+data class Order(
+    val id: String, val status: String, val createdAt: Long, val items: List<OrderItem>,
+    val subtotalKobo: Long, val deliveryKobo: Long, val totalKobo: Long,
+    val deliveryMethod: String, val deliveryText: String, val tracking: String, val timeline: List<Step>, val payBy: Long,
+    val onCredit: Boolean, val creditState: String, val creditDueAt: Long, val creditPaidKobo: Long, val creditRemainingKobo: Long, val minPartKobo: Long,
+    val payments: List<Payment>,
+    /** Paystack's page for paying this order, while it is still waiting to be paid; "" otherwise. */
+    val payUrl: String = "",
+    /** Why the company cancelled the order, in its own words; "" if it did not, or gave none. */
+    val cancelReason: String = "",
+    /** The number of this order's invoice ("INV-000123"); "" until the order is sold - there is an invoice to open only then. */
+    val invoiceNo: String = "",
+    /** Until when goods of this order may still be asked to be returned; 0: they cannot (not delivered, too late, returns off, or already asked). */
+    val returnBy: Long = 0,
+    /** The return asked for on this order, if any, and where it stands. */
+    val ret: ReturnInfo? = null,
+)
+/** [status]: "REQUESTED", "APPROVED", "REJECTED", "REFUNDING", "REFUND_DUE" or "REFUNDED". [note]: the shop's answer, if it wrote one. */
+data class ReturnInfo(val id: String, val status: String, val refundKobo: Long, val note: String)
+
+data class Station(val id: String, val name: String, val stateName: String)
+
+/** What the buyer chose for receiving the order, as the server wants it. */
+data class Delivery(
+    val method: String = "", val state: String = "", val city: String = "", val address: String = "",
+    val giglStationId: String = "", val giglStationName: String = "", val giglHome: Boolean = false,
+)
+
+// ---------------------------------------------------------------- links into the app
+
+/** Links that open this app from outside - the Salog app's "Salog Store" row sends people here. */
+object StoreLinks {
+    private val ID = Regex("^[A-Za-z0-9_-]{1,80}$")
+
+    /** The product a link names: salogstore://product/<id>. Null for any other link, and for an id that is not one. */
+    fun productId(scheme: String?, host: String?, lastSegment: String?): String? {
+        if (scheme != "salogstore" || host != "product" || lastSegment == null) return null
+        return if (ID.matches(lastSegment)) lastSegment else null
+    }
+
+    private val ACCESS_CODE = Regex("^[A-Za-z0-9_-]{6,64}$")
+
+    /**
+     * The access code of a payment, from the address of Paystack's page for it
+     * ("https://checkout.paystack.com/<code>"): what the in-app payment window gives to Paystack's
+     * script. "" for an address that is not Paystack's, or whose last part is not shaped like a code.
+     */
+    fun accessCode(url: String?): String {
+        if (url == null || !isPaymentPage(url)) return ""
+        val path = url.substringBefore('#').substringBefore('?').trimEnd('/')
+        val last = path.substringAfterLast('/')
+        return if (path.count { it == '/' } == 3 && ACCESS_CODE.matches(last)) last else ""
+    }
+
+    private val ORDER = Regex("^STO-[0-9A-Z]{1,20}-[0-9A-F]{10}$")
+
+    /** Whether [id] has the shape of a shop order's name ("STO-..."), as a notice carries it. Anything else is not opened. */
+    fun isOrderId(id: String?): Boolean = id != null && ORDER.matches(id)
+
+    private val HTTPS_PAGE = Regex("^https://([a-z0-9.-]+)(/.*)?$")
+
+    /**
+     * Whether [url] is a page of Paystack's (https, on paystack.com or a name under it) - the only
+     * kind of address the app opens for paying. "paystack.com.evil.example", "evil.example/paystack.com"
+     * and "paystack.com@evil.example" are not.
+     */
+    fun isPaymentPage(url: String): Boolean {
+        val host = HTTPS_PAGE.find(url)?.groupValues?.get(1) ?: return false
+        return host == "paystack.com" || host.endsWith(".paystack.com")
+    }
+}
+
+// ---------------------------------------------------------------- prices (the server decides; this is only to show)
+
+object Pricing {
+    /** The price of ONE unit when [qty] are bought: the last tier reached, or the plain price. Same rule as the server's. */
+    fun unitPrice(priceKobo: Long, tiers: List<Tier>, qty: Int): Long {
+        var price = priceKobo
+        for (t in tiers.sortedBy { it.minQty }) if (qty >= t.minQty && t.priceKobo < price) price = t.priceKobo
+        return price
+    }
+
+    /** The next lower price this quantity has not reached yet, if there is one. */
+    fun nextTier(priceKobo: Long, tiers: List<Tier>, qty: Int): Tier? {
+        val now = unitPrice(priceKobo, tiers, qty)
+        return tiers.sortedBy { it.minQty }.firstOrNull { it.minQty > qty && it.priceKobo < now }
+    }
+
+    fun lineTotal(line: BasketLine): Long = unitPrice(line.priceKobo, line.tiers, line.qty) * line.qty
+
+    fun subtotal(lines: List<BasketLine>): Long = lines.sumOf { lineTotal(it) }
+
+    /** A quantity the product can actually be ordered in: not below its least, not above what is in stock. */
+    fun clampQty(wanted: Int, minQty: Int, stock: Int): Int {
+        val least = if (minQty < 1) 1 else minQty
+        if (stock < least) return least          // sold out or nearly: the screen says so; the number stays a valid order size
+        return wanted.coerceIn(least, stock)
+    }
+
+    /** "₦12,000" or "₦12,000.50": kobo shown only when there are some. */
+    fun naira(kobo: Long): String {
+        val f = NumberFormat.getNumberInstance(Locale.US)
+        f.minimumFractionDigits = if (kobo % 100L == 0L) 0 else 2
+        f.maximumFractionDigits = 2
+        return "₦" + f.format(kobo / 100.0)
+    }
+
+    /** What the buyer typed as naira, in kobo; null if it is not an amount. */
+    fun parseNaira(text: String): Long? {
+        val clean = text.replace(",", "").trim()
+        if (clean.isEmpty() || !Regex("^\\d{1,12}(\\.\\d{1,2})?$").matches(clean)) return null
+        val parts = clean.split(".")
+        val kobo = if (parts.size == 2) parts[1].padEnd(2, '0').toLong() else 0L
+        return parts[0].toLong() * 100L + kobo
+    }
+}
