@@ -121,6 +121,7 @@ label.f{display:block;font-size:13.5px;font-weight:650;color:var(--mut);margin:1
 @media (max-width:560px){.paper .w{display:none}.paper .nrw{display:block}}
 .paper .logo{display:block;max-height:54px;max-width:180px;margin-bottom:8px}.paper .sample{background:#FEF3C7;color:#92400E;font-weight:700;font-size:12px;text-align:center;padding:6px;border-radius:6px;margin-bottom:14px}
 .paper .say{margin-top:18px;font-size:12.5px;white-space:pre-line}.paper .sign{margin-top:22px;font-size:13px;font-weight:650}.paper .sign .lbl{font-weight:700}
+.shots{display:flex;gap:8px;flex-wrap:wrap}.shots img{width:76px;height:76px;object-fit:cover;border-radius:10px;border:1px solid var(--line)}
 .logobox{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.logobox img{max-height:54px;max-width:180px;background:#fff;border:1px solid var(--line);border-radius:8px;padding:4px}
 .settings h3{font-size:14px;margin:14px 0 2px}.two{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}@media (max-width:560px){.two{grid-template-columns:1fr}}
 .paper .foot{margin-top:24px;padding-top:11px;border-top:1px solid var(--pl);font-size:11.5px;color:var(--pm);text-align:center}
@@ -331,7 +332,7 @@ function paperOf(v,sample){
     el('table',null,el('thead',null,el('tr',null,el('th',{class:'w'},'#'),el('th',null,'Description'),el('th',{class:'n w'},'Qty'),el('th',{class:'n w'},'Unit price'),el('th',{class:'n'},'Amount'))),
       el('tbody',null,v.lines.map((l,i)=>el('tr',null,el('td',{class:'i w'},String(i+1)),el('td',null,l.title,el('span',{class:'nrw'},l.qty+' '+unit(l.unit,l.qty)+' × '+naira(l.unitPriceKobo))),el('td',{class:'n w'},l.qty+' '+unit(l.unit,l.qty)),el('td',{class:'n w'},naira(l.unitPriceKobo)),el('td',{class:'n'},naira(l.lineKobo)))))),
     el('div',{class:'sum'},sum('Subtotal',naira(v.subtotalKobo)),sum(delivery,v.deliveryKobo?naira(v.deliveryKobo):'Free'),sum('Total',naira(v.totalKobo),'tot'),
-      v.status==='CANCELLED'?null:[sum('Amount paid',naira(v.paidKobo)),sum('Balance due',naira(v.balanceKobo),'due')]),
+      v.status==='CANCELLED'?null:[v.returnedKobo>0&&v.onCredit?sum('Goods returned','−'+naira(v.returnedKobo)):null,sum('Amount paid',naira(v.paidKobo)),v.returnedKobo>0&&!v.onCredit?sum('Refunded for goods returned',naira(v.returnedKobo)):null,sum('Balance due',naira(v.balanceKobo),'due')]),
     v.status==='CANCELLED'?el('div',{class:'void'},'This invoice was cancelled. Nothing is owed on it.'):null,
     v.receipts.length?[el('h3',null,'Payments received'),el('table',null,el('thead',null,el('tr',null,el('th',null,'Receipt no'),el('th',null,'Date'),el('th',{class:'w'},'Method'),el('th',{class:'n'},'Amount'))),
       el('tbody',null,v.receipts.map(r=>el('tr',null,el('td',null,r.number,el('span',{class:'nrw'},paidHow(r))),el('td',null,day(r.at)),el('td',{class:'w'},paidHow(r)),el('td',{class:'n'},naira(r.amountKobo))))))]:null,
@@ -441,8 +442,8 @@ const stateWord=(s,credit)=>({AWAITING_PAYMENT:t('Not paid yet','Ba a biya ba'),
   READY_FOR_PICKUP:t('Ready to collect','A shirye'),DELIVERED:t('Delivered','An kai'),CANCELLED:t('Cancelled','An soke'),EXPIRED:t('Not paid in time','Lokaci ya wuce'),REFUND_PENDING:t('Refund on its way','Ana mayar da kuɗi'),REFUNDED:t('Refunded','An mayar')})[s]||s;
 const stateClass={PAID:'wait',PROCESSING:'wait',SHIPPED:'ok',READY_FOR_PICKUP:'ok',DELIVERED:'ok',REFUND_PENDING:'bad'};
 const FILTERS=()=>[['PAID',t('To prepare','Na shiryawa')],['PROCESSING',t('Being prepared','Ana shiryawa')],['SHIPPED',t('On the way','A hanya')],['READY_FOR_PICKUP',t('Ready to collect','A shirye')],
-  ['OWED',t('Owed on credit','Bashi')],['REFUND_PENDING',t('Refunds','Mayar da kuɗi')],['AWAITING_PAYMENT',t('Not paid yet','Ba a biya ba')],['DELIVERED',t('Delivered','An kai')],['ALL',t('All','Duka')]];
-const filterCount=k=>!sum?0:k==='OWED'?sum.owed.count:k==='REFUND_PENDING'?(sum.orders.REFUND_PENDING||0)+(sum.returns||0):(k==='DELIVERED'||k==='ALL')?0:(sum.orders[k]||0);
+  ['OWED',t('Owed on credit','Bashi')],['REFUND_PENDING',t('Refunds','Mayar da kuɗi')],['GOODS_RETURNS',t('Goods returned','Mayar da kaya')],['AWAITING_PAYMENT',t('Not paid yet','Ba a biya ba')],['DELIVERED',t('Delivered','An kai')],['ALL',t('All','Duka')]];
+const filterCount=k=>!sum?0:k==='GOODS_RETURNS'?((sum.goodsReturns&&(sum.goodsReturns.asked+sum.goodsReturns.due))||0):k==='OWED'?sum.owed.count:k==='REFUND_PENDING'?(sum.orders.REFUND_PENDING||0)+(sum.returns||0):(k==='DELIVERED'||k==='ALL')?0:(sum.orders[k]||0);
 async function drawOrders(){
   const pick=k=>{orderState=k;orderQuery='';drawOrders();};
   // Finding ONE order, whatever state it is in and however old: by its number, or the buyer's phone.
@@ -456,6 +457,7 @@ async function drawOrders(){
       el('button',{class:'stat',onclick:()=>pick('PROCESSING')},el('b',null,s.orders.PROCESSING||0),el('span',null,t('being prepared','ana shiryawa'))),
       el('button',{class:'stat',onclick:()=>pick(s.orders.READY_FOR_PICKUP&&!s.orders.SHIPPED?'READY_FOR_PICKUP':'SHIPPED')},el('b',null,(s.orders.SHIPPED||0)+(s.orders.READY_FOR_PICKUP||0)),el('span',null,t('sent out','an aika'))),
       el('button',{class:'stat'+(s.owed.overdue?' alarm':''),onclick:()=>pick('OWED')},el('b',null,naira(s.owed.kobo)),el('span',null,s.owed.overdue?t(s.owed.overdue+' overdue, of '+s.owed.count+' owed',s.owed.overdue+' sun makara, cikin '+s.owed.count):t('owed on '+s.owed.count+' order(s)','bashi a oda '+s.owed.count))),
+      (s.goodsReturns&&(s.goodsReturns.asked||s.goodsReturns.due))?el('button',{class:'stat hot',onclick:()=>pick('GOODS_RETURNS')},el('b',null,s.goodsReturns.asked+s.goodsReturns.due),el('span',null,t('returns to deal with','mayar da kaya na dubawa'))):null,
       (s.orders.REFUND_PENDING||s.returns)?el('button',{class:'stat alarm',onclick:()=>pick('REFUND_PENDING')},el('b',null,(s.orders.REFUND_PENDING||0)+(s.returns||0)),el('span',null,t('refunds on their way','ana mayar da kuɗi'))):null):null,
     el('div',{class:'chips',role:'tablist'},FILTERS().map(([k,n])=>el('button',{class:'chip'+(k===orderState?' on':''),role:'tab','aria-selected':k===orderState?'true':'false',onclick:()=>pick(k)},n,filterCount(k)?el('span',{class:'count'},filterCount(k)):null)))]; };
   put($('view'),head(),skeleton(3));
@@ -466,6 +468,14 @@ async function drawOrders(){
       const clear=el('button',{class:'chip on',onclick:()=>{orderQuery='';drawOrders();}},t('Results for "'+asked+'"','Sakamakon "'+asked+'"'),' ',icon('x',14));
       put($('view'),el('div',{class:'pagehead'},el('h1',null,t('Orders','Oda')),box),el('div',{class:'chips'},clear),
         found.length?el('div',{class:'grid orders'},found.map(orderCard)):blank(t('No order found','Ba a sami oda ba'),t('Check the number. An order number begins with STO-; a phone number is the one the buyer gave at checkout.','Duba lambar. Lambar oda tana farawa da STO-; lambar waya ita ce wadda mai saye ya bayar lokacin oda.')));
+      return;
+    }
+    if(orderState==='GOODS_RETURNS'){
+      // the ones still to be dealt with first; the rest (done, refused) below them
+      const [{returns}]=await Promise.all([get('/api/admin/store/goods-returns?status=ALL'),loadSum()]);
+      if(tab!=='orders')return;
+      const open=returns.filter(r=>['REQUESTED','APPROVED','REFUNDING','REFUND_DUE'].includes(r.status)), rest=returns.filter(r=>!open.includes(r));
+      put($('view'),head(),returns.length?el('div',{class:'grid orders'},open.map(goodsReturnCard),rest.map(goodsReturnCard)):blank(t('No returns','Babu mayar da kaya'),t('When a buyer asks in the app to return goods, the request appears here. Switch returns on, and set the number of days, in Settings.','Idan mai saye ya nemi mayar da kaya a app, buƙatar za ta bayyana a nan. Kunna mayar da kaya, ka saita adadin kwanaki, a Saituna.')));
       return;
     }
     const [{orders},back]=await Promise.all([get('/api/admin/store/orders?status='+orderState),orderState==='REFUND_PENDING'?get('/api/admin/store/returns').then(r=>r.returns):[],loadSum()]);
@@ -552,6 +562,56 @@ function recordPayment(o,then){
         const body={amountKobo:k,method:method.value,reference:reference.value,note:note.value,key};
         if(await act(ok,()=>call(credit?'/api/admin/store/orders/'+o.id+'/settle':'/api/admin/store/orders/'+o.id+'/paid-by-hand',body),t('Payment recorded','An rubuta biyan'))){close();then();} }},t('Record payment','Rubuta biya'));
       return [el('button',{onclick:close},t('Back','Koma')),ok]; });
+}
+// ---------------- goods a buyer wants to return
+// One card for each request: what, why, the buyer's pictures - and the one thing to do next.
+// How the money will go back is said before the admin decides; the server decides it from the order.
+const returnReason=k=>({DAMAGED:t('Damaged','Sun lalace'),WRONG_ITEM:t('Not what was ordered','Ba abin da aka yi oda ba'),NOT_AS_DESCRIBED:t('Not as described','Ba kamar yadda aka bayyana ba'),CHANGED_MIND:t('Changed their mind','Ya canza ra\'ayi'),OTHER:t('Another reason','Wani dalili')}[k]||k);
+const returnState=k=>({REQUESTED:t('To answer','Na amsawa'),APPROVED:t('Waiting for the goods','Ana jiran kayan'),REJECTED:t('Refused','An ƙi'),REFUNDING:t('Refund on its way','Kuɗi suna komawa'),REFUND_DUE:t('Refund to hand back','Kuɗin da za a mayar da hannu'),REFUNDED:t('Done','An gama')}[k]||k);
+const moneyBack=r=>r.paidHow==='PAYSTACK'?t('Paid in the app: the refund goes back through Paystack by itself.','An biya a app: kuɗin zai koma ta Paystack da kansa.')
+  :r.paidHow==='HAND'?t('Paid to the company by hand: you will return the money yourself, then record it here.','An biya wa kamfani da hannu: kai ne za ka mayar da kuɗin, sannan ka rubuta a nan.')
+  :t('Taken on credit: it comes off what is owed. Anything already paid beyond that you return yourself.','An ɗauka a bashi: za a rage daga abin da ake bi. Abin da aka riga aka biya fiye da haka kai ne za ka mayar.');
+function goodsReturnCard(r){
+  const again=()=>drawOrders();
+  const decide=(action)=>async e=>{
+    const note=await ask(action==='approve'?{title:t('Approve this return?','A amince da wannan mayarwa?'),text:t('The buyer is told to send or bring the goods back. Nothing is refunded until you have them and have looked at them.','Za a gaya wa mai saye ya aiko ko ya kawo kayan. Ba a mayar da komai sai kayan sun iso ka duba su.'),label:t('Message for the buyer (optional): where to bring them','Saƙo ga mai saye (ba dole ba): inda zai kawo su'),ok:t('Approve','Amince')}
+      :{title:t('Refuse this return?','A ƙi wannan mayarwa?'),text:t('The buyer reads your reason.','Mai saye zai karanta dalilinka.'),label:t('Why is it refused?','Me ya sa aka ƙi?'),required:true,ok:t('Refuse','Ƙi'),danger:true});
+    if(note===null)return;
+    if(await act(e.target,()=>call('/api/admin/store/goods-returns/'+r.id+'/decide',{action,note}),t('Done','An yi')))again(); };
+  const received=()=>{ const amount=el('input',{inputMode:'decimal',value:r.valueKobo/100}), stock=el('input',{type:'checkbox',checked:r.reason!=='DAMAGED'}), note=el('input',{maxLength:300,placeholder:t('What you found when you looked at them','Abin da ka gani da ka duba su')}), err=el('div',{class:'err'});
+    sheet(t('The goods are back','Kayan sun dawo'),[el('p',null,moneyBack(r)),
+      el('label',{class:'f'},t('Amount to give back (₦)','Adadin da za a mayar (₦)')),amount,
+      el('div',{class:'hint'},t('The goods cost '+naira(r.valueKobo)+' on the order.'+(r.deliveryKobo?' You may add the delivery fee of '+naira(r.deliveryKobo)+' if the fault was the shop\'s.':''),'Kayan sun kai '+naira(r.valueKobo)+' a odar.'+(r.deliveryKobo?' Za ka iya ƙara kuɗin kawowa na '+naira(r.deliveryKobo)+' idan laifin shago ne.':''))),
+      el('label',{class:'switch'},t('Put the goods back into stock','A mayar da kayan cikin stock'),stock),
+      el('label',{class:'f'},t('Note','Bayani')),note,err],
+      close=>{ const ok=el('button',{class:'pri',onclick:async()=>{ const k=toKobo(amount.value); if(!(k>=0)){err.textContent=t('Write the amount to give back.','Rubuta adadin da za a mayar.');return;}
+          if(await act(ok,async()=>{ const a=await call('/api/admin/store/goods-returns/'+r.id+'/received',{restock:stock.checked,refundKobo:k,note:note.value});
+            toast(a.way==='PAYSTACK'?t(naira(a.refundKobo)+' is going back through Paystack.',naira(a.refundKobo)+' yana komawa ta Paystack.'):a.way==='HAND'?t('Return '+naira(a.handKobo)+' to the buyer yourself, then record it.','Ka mayar wa mai saye '+naira(a.handKobo)+' da kanka, sannan ka rubuta.'):t('Done','An yi'),a.way==='HAND'?'err':undefined); })){close();again();} }},t('Complete the return','Kammala mayarwa'));
+        return [el('button',{onclick:close},t('Back','Koma')),ok]; }); };
+  const handed=()=>{ const method=el('select',null,el('option',{value:''},t('Choose…','Zaɓi…')),el('option',{value:'CASH'},t('Cash','Kuɗi a hannu')),el('option',{value:'TRANSFER'},t('Bank transfer','Transfer na banki')),el('option',{value:'POS'},'POS')), reference=el('input',{maxLength:60}), note=el('input',{maxLength:300}), err=el('div',{class:'err'});
+    sheet(t('Refund given back','An mayar da kuɗin'),[el('p',null,t('Record this only after '+naira(r.handKobo)+' has reached the buyer.','Rubuta wannan ne kawai bayan '+naira(r.handKobo)+' ya isa hannun mai saye.')),
+      el('label',{class:'f'},t('How it was returned','Yadda aka mayar')),method,el('label',{class:'f'},t('Reference (for a transfer or POS)','Lambar shaida (na transfer ko POS)')),reference,el('label',{class:'f'},t('Note','Bayani')),note,err],
+      close=>{ const ok=el('button',{class:'pri',onclick:async()=>{ if(!method.value){err.textContent=t('Choose how it was returned.','Zaɓi yadda aka mayar.');return;}
+          if(method.value!=='CASH'&&reference.value.trim().length<3){err.textContent=t('Write the reference.','Rubuta lambar shaida.');return;}
+          if(await act(ok,()=>call('/api/admin/store/goods-returns/'+r.id+'/refunded',{method:method.value,reference:reference.value,note:note.value}),t('Recorded','An rubuta'))){close();again();} }},t('Record refund','Rubuta mayarwa'));
+        return [el('button',{onclick:close},t('Back','Koma')),ok]; }); };
+  const acts=[];
+  if(r.status==='REQUESTED')acts.push(el('button',{class:'pri',onclick:decide('approve')},t('Approve','Amince')));
+  if(r.status==='APPROVED')acts.push(el('button',{class:'pri',onclick:received},t('The goods are back','Kayan sun dawo')));
+  if(r.status==='REFUND_DUE')acts.push(el('button',{class:'pri',onclick:handed},t('Refund given back','An mayar da kuɗin')));
+  if(r.status==='REQUESTED'||r.status==='APPROVED')acts.push(el('button',{class:'quiet',onclick:decide('reject')},t('Refuse','Ƙi')));
+  return el('article',{class:'card'},
+    el('div',{class:'rowx'},el('span',{class:'pill '+(r.status==='REFUNDED'?'ok':r.status==='REJECTED'?'':r.status==='REFUND_DUE'?'bad':'wait')},returnState(r.status)),el('span',{class:'mut grow'},when(r.createdAt)),el('span',{class:'amount'},naira(r.refundKobo||r.valueKobo))),
+    el('div',null,el('div',{class:'who'},r.shopName||r.buyerName),el('div',{class:'mut'},t('Order ','Oda ')+r.orderId)),
+    el('div',{class:'lines'},r.items.map(i=>el('div',null,el('span',null,i.qty+' '+unitWord(i.unit,i.qty)+' · '+i.title),el('span',null,naira(i.lineKobo))))),
+    el('div',null,el('b',null,returnReason(r.reason)),el('div',null,r.note)),
+    r.photos.length?el('div',{class:'shots'},r.photos.map(u=>el('a',{href:u,target:'_blank',rel:'noopener'},el('img',{src:u,alt:t('Picture from the buyer','Hoto daga mai saye'),loading:'lazy'})))):null,
+    r.buyerPhone?el('div',{class:'fact'},icon('phone'),el('a',{href:'tel:'+r.buyerPhone},r.buyerPhone)):null,
+    r.status==='REQUESTED'||r.status==='APPROVED'?el('div',{class:'hint'},moneyBack(r)):null,
+    r.status==='REFUND_DUE'?el('div',{class:'err'},t('To return by hand: ','A mayar da hannu: ')+naira(r.handKobo)):null,
+    r.answer?el('div',{class:'mut'},t('Your answer: ','Amsarka: ')+r.answer):null,
+    r.given?el('div',{class:'mut'},t('Returned: ','An mayar: ')+handWord(r.given.method)+(r.given.reference?' · '+r.given.reference:'')):null,
+    acts.length?el('div',{class:'acts'},acts):null);
 }
 function returnCard(r){
   return el('article',{class:'card'},el('div',{class:'rowx'},el('span',{class:'pill bad'},t('Going back to the trader','Yana komawa ga ɗan kasuwa')),el('span',{class:'grow'}),el('span',{class:'amount'},naira(r.returnKobo))),
@@ -774,6 +834,7 @@ async function drawSettings(){
       ivPay:el('textarea',{value:(s.invoice&&s.invoice.payInstructions)||'',maxLength:400,rows:3}),ivRet:el('textarea',{value:(s.invoice&&s.invoice.returnPolicy)||'',maxLength:400,rows:3}),
       pfRc:el('input',{value:pf.rcNo||'',maxLength:30}),pfAddr:el('input',{value:pf.businessAddress||'',maxLength:200}),pfState:el('input',{value:pf.state||'',maxLength:60}),pfCountry:el('input',{value:pf.country||'',maxLength:60}),
       pfEmail:el('input',{type:'email',inputMode:'email',value:pf.email||'',maxLength:120}),pfWeb:el('input',{inputMode:'url',value:pf.website||'',maxLength:120,placeholder:'https://'}),pfOfficer:el('input',{value:pf.officer||'',maxLength:80}),
+      retOn:box(s.returns&&s.returns.enabled),retDays:el('input',{inputMode:'numeric',value:(s.returns&&s.returns.days)||7}),
       minPart:el('input',{inputMode:'decimal',value:((s.credit.minPartKobo||100000)/100)}),minVer:el('input',{inputMode:'numeric',value:(s.app&&s.app.minVersion)||''})};
     const fees=rowsEditor(s.company.fees.map(x=>[x.state,x.feeKobo/100]),a=>el('select',null,el('option',{value:''},t('State','Jiha')),STATES_NG.concat(a&&!STATES_NG.includes(a)?[a]:[]).map(n=>el('option',{value:n,selected:n===a},n))),t('Fee (₦)','Kuɗi (₦)'),t('Add a state','Ƙara jiha'));
     // the logo: a picture sent through the shop's own upload, shown as it will stand on the paper; saved with the rest
@@ -796,10 +857,11 @@ async function drawSettings(){
       const perKg=f.perKg.value.trim()?toKobo(f.perKg.value):0, inclKg=f.inclKg.value.trim()?Number(f.inclKg.value):0;
       if(!(perKg>=0)||!Number.isInteger(inclKg)||inclKg<0){toast(t('The weight and the fee for each kilo must be whole amounts.','Nauyi da kuɗin kowane kilo su zama cikakkun adadi.'),'err');return;}
       const minPart=toKobo(f.minPart.value); if(!(minPart>=10000)){toast(t('The least part payment must be ₦100 or more.','Mafi ƙarancin biya ya zama ₦100 ko sama.'),'err');return;}
+      const retDays=Number(f.retDays.value); if(f.retOn.checked&&!(Number.isInteger(retDays)&&retDays>=1&&retDays<=90)){toast(t('The days for returning goods must be a whole number from 1 to 90.','Kwanakin mayar da kaya su zama cikakkiyar lamba daga 1 zuwa 90.'),'err');return;}
       const minVer=f.minVer.value.trim()?Number(f.minVer.value):0; if(!Number.isInteger(minVer)||minVer<0){toast(t('The app version is a whole number.','Lambar sigar app cikakkiyar lamba ce.'),'err');return;}
       if(minVer>0&&minVer!==((s.app&&s.app.minVersion)||0)&&(await ask({title:t('Lock out older apps?','A kulle tsofaffin app?'),danger:true,text:t('Everyone whose Salog Store app is older than build '+minVer+' will be able to do nothing but update it. Make sure that build is already on Play Store.','Duk wanda app ɗinsa na Salog Store ya girmi sigar '+minVer+' ba zai iya komai ba sai sabuntawa. Ka tabbata wannan sigar tana Play Store tuni.'),ok:t('Save','Adana')}))===null)return;
       if(await act(save,()=>call('/api/admin/store/settings',{settings:{storeName:f.name.value,open:f.open.checked,closedNote:f.closedNote.value,categories:f.cats.value.split('\n'),payWindowHours:Number(f.hours.value),
-        pickup:{enabled:f.pickOn.checked,address:f.pickAddr.value,note:f.pickNote.value},company:{enabled:f.coOn.checked,fees:list,otherStatesKobo:other,note:f.coNote.value,includedKg:inclKg,perKgKobo:perKg},gigl:{enabled:f.gOn.checked,sellerUid:f.gUid.value.trim()},credit:{enabled:f.crOn.checked,minPartKobo:minPart},app:{minVersion:minVer},salog:{showShelf:f.shelfOn.checked},contact:{phone:f.cPhone.value,whatsapp:f.cWa.value},invoice:{legalName:f.ivName.value,address:f.ivAddr.value,taxId:f.ivTax.value,footer:f.ivFoot.value,payInstructions:f.ivPay.value,returnPolicy:f.ivRet.value},
+        pickup:{enabled:f.pickOn.checked,address:f.pickAddr.value,note:f.pickNote.value},company:{enabled:f.coOn.checked,fees:list,otherStatesKobo:other,note:f.coNote.value,includedKg:inclKg,perKgKobo:perKg},gigl:{enabled:f.gOn.checked,sellerUid:f.gUid.value.trim()},credit:{enabled:f.crOn.checked,minPartKobo:minPart},app:{minVersion:minVer},salog:{showShelf:f.shelfOn.checked},returns:{enabled:f.retOn.checked,days:Number.isInteger(retDays)&&retDays>=1&&retDays<=90?retDays:7},contact:{phone:f.cPhone.value,whatsapp:f.cWa.value},invoice:{legalName:f.ivName.value,address:f.ivAddr.value,taxId:f.ivTax.value,footer:f.ivFoot.value,payInstructions:f.ivPay.value,returnPolicy:f.ivRet.value},
         profile:{rcNo:f.pfRc.value,businessAddress:f.pfAddr.value,state:f.pfState.value,country:f.pfCountry.value,email:f.pfEmail.value,website:f.pfWeb.value,logo,officer:f.pfOfficer.value}}},'PUT'),t('Saved','An adana')))drawSettings(); }},t('Save settings','Adana saituna'));
     put($('view'),el('div',{class:'pagehead'},el('h1',null,t('Settings','Saituna'))),el('div',{class:'settings'},
       el('section',{class:'card'},el('h2',null,t('The shop','Shagon')),
@@ -827,6 +889,9 @@ async function drawSettings(){
       el('section',{class:'card'},el('h2',null,t('Paying off credit','Biyan bashi')),
         el('div',null,el('label',{class:'f'},t('The least a trader may pay at one time (₦)','Mafi ƙarancin abin da ɗan kasuwa zai biya a lokaci guda (₦)')),f.minPart),
         el('div',{class:'hint'},t('A trader may always pay all that is left, however little.','Ɗan kasuwa zai iya biyan duk abin da ya rage a kowane lokaci, komai ƙanƙantarsa.'))),
+      el('section',{class:'card'},el('h2',null,t('Returning goods','Mayar da kaya')),sw(f.retOn,t('Buyers may ask in the app to return goods','Masu saye su iya neman mayar da kaya a app')),
+        under(f.retOn,el('label',{class:'f'},t('Days after delivery a buyer may still ask','Kwanakin da mai saye zai iya nema bayan an kai kaya')),f.retDays,
+          el('div',{class:'hint'},t('You answer each request under Orders → Goods returned. Nothing is refunded until the goods are back and you have looked at them; the money then goes back the way it was paid. Write your policy in "Return and refund policy" below: buyers see it.','Kai ne za ka amsa kowace buƙata a Oda → Mayar da kaya. Ba a mayar da kuɗi sai kayan sun dawo ka duba su; sannan kuɗin ya koma ta hanyar da aka biya. Rubuta manufarka a "Manufar mayar da kaya da kuɗi" a ƙasa: masu saye suna ganin ta.')))),
       el('section',{class:'card'},el('h2',null,t('The Salog Store app','App ɗin Salog Store')),
         el('div',null,el('label',{class:'f'},t('Oldest build that may still be used','Tsohuwar sigar da za a iya amfani da ita har yanzu')),f.minVer),
         el('div',{class:'hint'},t('The build number is the last part of the app\'s version (1.0.412 is build 412; it is shown on the "Me" page). Older apps show only "Update the app". Leave empty to allow every build.','Lambar sigar ita ce ƙarshen version ɗin app (1.0.412 sigar 412 ce; ana nuna ta a shafin "Ni"). Tsofaffin app za su nuna "Sabunta app" kaɗai. Bar shi babu komai don a yarda da kowace sigar.'))),

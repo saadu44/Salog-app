@@ -295,7 +295,9 @@ object Papers {
         s.gap(3f)
         s.sum("Total", Pricing.naira(inv.totalKobo), bold = true, size = 11.5f)
         if (inv.status != "CANCELLED") {
+            if (inv.returnedKobo > 0 && inv.onCredit) s.sum("Goods returned", "-" + Pricing.naira(inv.returnedKobo))
             s.sum("Amount paid", Pricing.naira(inv.paidKobo))
+            if (inv.returnedKobo > 0 && !inv.onCredit) s.sum("Refunded for goods returned", Pricing.naira(inv.returnedKobo))
             s.bar("Balance due", Pricing.naira(inv.balanceKobo))
         } else {
             s.need(20f); s.gap(18f)
@@ -342,7 +344,7 @@ object Papers {
         if (st.rows.isEmpty()) { s.gap(18f); s.put("Nothing has been taken on credit.", M + 8f, s.y, 9.5f, GREY) }
         st.rows.forEach { r ->
             val taken = r.kind == "INVOICE"
-            s.bodyRow(cols, listOf(day(r.at), r.number, if (taken) "Goods on credit" else "Payment", if (taken) Pricing.naira(r.amountKobo) else "", if (taken) "" else Pricing.naira(r.amountKobo), Pricing.naira(r.balanceKobo)))
+            s.bodyRow(cols, listOf(day(r.at), r.number, if (taken) "Goods on credit" else if (r.kind == "RETURN") "Goods returned" else "Payment", if (taken) Pricing.naira(r.amountKobo) else "", if (taken) "" else Pricing.naira(r.amountKobo), Pricing.naira(r.balanceKobo)))
         }
         s.bar("Amount owed", Pricing.naira(st.owedKobo))
     }

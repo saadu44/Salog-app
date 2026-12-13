@@ -36,6 +36,8 @@ data class ShopConfig(
     val contactPhone: String = "", val contactWhatsapp: String = "",
     /** The oldest build of the Salog Store app (its version code) the shop still serves. 0: every build. */
     val minVersion: Int = 0,
+    /** For how many days after delivery goods may be asked to be returned in the app; 0: the shop takes no returns here. And its own words on returns. */
+    val returnDays: Int = 0, val returnPolicy: String = "",
 )
 
 data class Profile(val shopName: String, val market: String, val state: String, val phone: String)
@@ -63,6 +65,8 @@ data class Invoice(
     val receipts: List<Receipt>, val footer: String,
     /** How to pay what is owed (empty when nothing is), the company's words on returns, and who authorised the paper - each as the company wrote it, or "". */
     val payInstructions: String = "", val returnPolicy: String = "", val officer: String = "",
+    /** For goods returned: on credit, what was taken off the debt for them; otherwise what was refunded for them. */
+    val returnedKobo: Long = 0,
 )
 /** One line of a statement: an invoice (what was taken) or a payment, and what was owed after it. */
 data class StatementRow(val at: Long, val kind: String, val number: String, val amountKobo: Long, val balanceKobo: Long)
@@ -86,7 +90,13 @@ data class Order(
     val cancelReason: String = "",
     /** The number of this order's invoice ("INV-000123"); "" until the order is sold - there is an invoice to open only then. */
     val invoiceNo: String = "",
+    /** Until when goods of this order may still be asked to be returned; 0: they cannot (not delivered, too late, returns off, or already asked). */
+    val returnBy: Long = 0,
+    /** The return asked for on this order, if any, and where it stands. */
+    val ret: ReturnInfo? = null,
 )
+/** [status]: "REQUESTED", "APPROVED", "REJECTED", "REFUNDING", "REFUND_DUE" or "REFUNDED". [note]: the shop's answer, if it wrote one. */
+data class ReturnInfo(val id: String, val status: String, val refundKobo: Long, val note: String)
 
 data class Station(val id: String, val name: String, val stateName: String)
 

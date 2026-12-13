@@ -234,6 +234,18 @@ fun OrderScreen(state: AppState, id: String) {
                     else state.tab(Screen.Basket)
                 }
             }) { Text(T.t("Order these again", "Sake wannan oda")) }
+            // GOODS RETURNED: where a return asked for on this order stands - or, while there is still time, the way to ask for one
+            o.ret?.let { r ->
+                Spacer(Modifier.height(12.dp))
+                Card {
+                    Text(returnWord(r.status), style = MaterialTheme.typography.titleSmall)
+                    if (r.refundKobo > 0) Text(T.t("For the goods returned: ", "Na kayan da aka mayar: ") + Pricing.naira(r.refundKobo), style = MaterialTheme.typography.bodyMedium)
+                    if (r.note.isNotEmpty()) Text(T.t("The shop says: ", "Shago ya ce: ") + r.note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            if (o.ret == null && o.returnBy > System.currentTimeMillis()) OutlinedButton(modifier = Modifier.fillMaxWidth().padding(top = 8.dp), onClick = { state.open(Screen.ReturnPage(o.id)) }) {
+                Text(T.t("Return goods", "Mayar da kaya") + " · " + T.t("until ", "har zuwa ") + dayText(o.returnBy))
+            }
             // a sold order has an invoice, with a receipt for each payment: to read, save as PDF, or send
             if (o.invoiceNo.isNotEmpty()) Button(modifier = Modifier.fillMaxWidth().padding(top = 8.dp).height(50.dp), shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp), onClick = { state.open(Screen.InvoicePage(o.id)) }) {
                 Text(T.t("Invoice and receipts", "Takardar oda da rasit") + " · " + o.invoiceNo, fontWeight = FontWeight.Bold, maxLines = 1)
