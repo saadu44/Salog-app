@@ -252,3 +252,38 @@ address of an account that already exists. No account is created and no password
 
 What a role may do is fixed in the server (one table). Changing it is a code change with its test
 (STORE-33 lists, role by role, every route each is shut out of).
+
+## Stock, suppliers, expenses and the accounts (13 December 2026)
+
+`functions/storeBooks.js`, reached only through the shop's admin routes and their gate.
+
+**Stock.** Every change to a product's stock is written to `store_stock_moves` in the transaction
+that makes it (`logMoves` in store.js): sold, a sale undone, returned by a buyer, bought in, opening
+stock, and changes by hand (received, damaged, count corrected - each with a required note). Each
+move records what the goods cost the company at that moment. A product has a cost price
+(`costKobo`), which moves to the average of what is held when goods are bought in; it is never told
+to a buyer, and of the staff only to those who buy goods in or keep the books.
+
+**Suppliers and purchases.** `store_suppliers`; `store_purchases` (goods bought in: into stock, at
+cost, owed to the supplier, in one transaction; payments to the supplier recorded against it, never
+more than is owed). An entry sent twice is one entry (a key made by the page).
+
+**Expenses and other money.** `store_expenses` (by kind); `store_funds` for money that is neither a
+sale nor an expense - capital, a shareholder's loan and its repayment, drawings, cash banked,
+Paystack's settlements and their charge - so that a deposit is never taken for income. A mistake is
+voided with its reason and stays on record.
+
+**The accounts** are not stored: they are read, each time, from those records and from the shop's
+orders, payments and returns, as a double-entry journal (every event one entry whose debits equal
+its credits) and summed into a trial balance, a profit and loss account for a period and a balance
+sheet as at its end, with CSV exports of the journal and the trial balance. So a figure is always
+traceable to a record, and a correction is made where the mistake is. The chart of accounts is fixed
+(`ACCOUNTS`). The report says what it could not read in (products without a cost price, payments
+recorded before the method was asked for, money returned by hand on cancelled orders).
+
+**VAT** is off by default (`tax.vatEnabled`). When on, prices are taken to include it: nothing a
+buyer pays changes; each order fixes how much of its total is VAT (not on products marked
+zero-rated; on delivery only if set), the invoice shows it, and the books credit it to "VAT
+collected" instead of sales. The shop works out no tax to pay and files nothing.
+
+This is book-keeping for the company and its accountant - not audited accounts, not a tax return.

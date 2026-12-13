@@ -287,7 +287,7 @@ object Api {
             subtotalKobo = o.long("subtotalKobo"), deliveryKobo = o.long("deliveryKobo"), deliveryMethod = o.optString("deliveryMethod"), totalKobo = o.long("totalKobo"),
             paidKobo = o.long("paidKobo"), balanceKobo = o.long("balanceKobo"),
             receipts = o.optJSONArray("receipts").objects().map { Receipt(it.optString("number"), it.long("at"), it.long("amountKobo"), it.optString("by"), it.optString("method"), it.optString("reference")) }, footer = o.optString("footer"),
-            payInstructions = o.optString("payInstructions"), returnPolicy = o.optString("returnPolicy"), officer = o.optString("officer"), returnedKobo = o.long("returnedKobo"),
+            payInstructions = o.optString("payInstructions"), returnPolicy = o.optString("returnPolicy"), officer = o.optString("officer"), returnedKobo = o.long("returnedKobo"), vatKobo = o.long("vatKobo"), vatBp = o.optInt("vatBp", 0),
         )
     }
     /** One's account with the shop: what was taken on credit, what was paid, and what is owed. */

@@ -294,6 +294,8 @@ object Papers {
         s.line(KX - 8f, s.y, RIGHT, s.y, INK, 1.1f)
         s.gap(3f)
         s.sum("Total", Pricing.naira(inv.totalKobo), bold = true, size = 11.5f)
+        // prices include VAT when the company charges it: the invoice says how much of the total it is
+        if (inv.vatKobo > 0) s.sum("Includes VAT" + (if (inv.vatBp > 0) " (${(inv.vatBp / 100.0).toString().removeSuffix(".0")}%)" else ""), Pricing.naira(inv.vatKobo))
         if (inv.status != "CANCELLED") {
             if (inv.returnedKobo > 0 && inv.onCredit) s.sum("Goods returned", "-" + Pricing.naira(inv.returnedKobo))
             s.sum("Amount paid", Pricing.naira(inv.paidKobo))

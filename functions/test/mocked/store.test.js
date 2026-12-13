@@ -493,7 +493,7 @@ describe('The company\'s own shop', () => {
   it('STORE-13: every route for buyers needs a signed-in person, every admin route an admin; every change by an admin is logged', async () => {
     const { guards } = build();
     const names = Object.keys(guards);
-    assert.strictEqual(names.length, 53, names.join(' | '));
+    assert.strictEqual(names.length, 68, names.join(' | '));
     // ONE route is open to anyone: the page Paystack sends a buyer to after paying, opened by a browser
     // that has no sign-in. It is limited, and STORE-26 shows it reads and changes nothing.
     assert.deepStrictEqual(guards['GET /store/paid'], ['readLimit']);
@@ -1419,13 +1419,18 @@ describe('The company\'s own shop', () => {
     // what each role is shut out of - every admin route is in exactly the lists it should be
     const shut = async (role) => { const out = []; for (const route of adminRoutes) if ((await as(route, role)).status === 403) out.push(route.replace('/api/admin/store', '')); return out.sort(); };
     const ownerOnly = ['DELETE /staff/:uid', 'GET /activity', 'GET /staff', 'POST /staff', 'POST /staff/:uid/active', 'PUT /settings'];
-    const money = ['GET /returns', 'POST /goods-returns/:id/received', 'POST /goods-returns/:id/refunded', 'POST /orders/:id/paid-by-hand', 'POST /orders/:id/refund-retry', 'POST /orders/:id/settle', 'POST /returns/:ref/retry'];
+    const money = ['GET /returns', 'POST /goods-returns/:id/received', 'POST /goods-returns/:id/refunded', 'POST /orders/:id/paid-by-hand', 'POST /orders/:id/refund-retry', 'POST /orders/:id/settle', 'POST /purchases/:id/pay', 'POST /returns/:ref/retry'];
+    // keeping the books: writing an expense or a fund entry, voiding one, setting what a product costs; reading them; and buying goods in
+    const booksWrite = ['POST /expenses', 'POST /expenses/:id/void', 'POST /funds', 'POST /funds/:id/void', 'POST /products/:id/books'];
+    const booksRead = ['GET /books', 'GET /expenses', 'GET /funds'];
+    const buying = ['POST /products/:id/stock', 'POST /purchases', 'POST /suppliers'];
+    const buyingRead = ['GET /purchases', 'GET /stock-moves', 'GET /suppliers'];
     const goodsWrite = ['DELETE /products/:id', 'POST /image', 'POST /products', 'PUT /products/:id'];
-    assert.deepStrictEqual(await shut('MANAGER'), ownerOnly.slice().sort());
-    assert.deepStrictEqual(await shut('SALES'), [...ownerOnly, ...money, ...goodsWrite, 'GET /report', 'GET /settings', 'POST /buyers/:uid/credit', 'POST /goods-returns/:id/decide', 'POST /orders/:id/cancel'].sort());
-    assert.deepStrictEqual(await shut('INVENTORY'), [...ownerOnly, ...money, 'GET /buyers', 'GET /goods-returns', 'GET /report', 'GET /settings', 'POST /buyers/:uid/credit', 'POST /goods-returns/:id/decide', 'POST /orders/:id/cancel', 'POST /orders/:id/status'].sort());
-    assert.deepStrictEqual(await shut('ACCOUNTANT'), [...ownerOnly, ...goodsWrite, 'GET /products', 'GET /settings', 'POST /buyers/:uid/credit', 'POST /goods-returns/:id/decide', 'POST /orders/:id/cancel', 'POST /orders/:id/status'].sort());
-    assert.deepStrictEqual(await shut('SUPPORT'), [...ownerOnly, ...money, ...goodsWrite, 'GET /products', 'GET /report', 'GET /settings', 'POST /buyers/:uid/credit', 'POST /orders/:id/cancel', 'POST /orders/:id/status'].sort());
+    assert.deepStrictEqual(await shut('MANAGER'), [...ownerOnly, ...booksWrite].sort());
+    assert.deepStrictEqual(await shut('SALES'), [...ownerOnly, ...money, ...goodsWrite, ...booksWrite, ...booksRead, ...buying, ...buyingRead, 'GET /report', 'GET /settings', 'POST /buyers/:uid/credit', 'POST /goods-returns/:id/decide', 'POST /orders/:id/cancel'].sort());
+    assert.deepStrictEqual(await shut('INVENTORY'), [...ownerOnly, ...money, ...booksWrite, ...booksRead, 'GET /buyers', 'GET /goods-returns', 'GET /report', 'GET /settings', 'POST /buyers/:uid/credit', 'POST /goods-returns/:id/decide', 'POST /orders/:id/cancel', 'POST /orders/:id/status'].sort());
+    assert.deepStrictEqual(await shut('ACCOUNTANT'), [...ownerOnly, ...goodsWrite, ...buying, 'GET /settings', 'POST /buyers/:uid/credit', 'POST /goods-returns/:id/decide', 'POST /orders/:id/cancel', 'POST /orders/:id/status'].sort());
+    assert.deepStrictEqual(await shut('SUPPORT'), [...ownerOnly, ...money, ...goodsWrite, ...booksWrite, ...booksRead, ...buying, ...buyingRead, 'GET /products', 'GET /report', 'GET /settings', 'POST /buyers/:uid/credit', 'POST /orders/:id/cancel', 'POST /orders/:id/status'].sort());
     for (const route of adminRoutes) assert.notStrictEqual((await b.call(route, 'boss', {}, { params })).status, 403, route + ': the owner is never shut out');
     // a refusal is a refusal BEFORE the work: a sales officer cannot mark an order paid, and nothing about it changes
     const id = await checkout(b, [{ productId: 'p1', qty: 1 }]);
@@ -1479,5 +1484,87 @@ describe('The company\'s own shop', () => {
     assert.deepStrictEqual(await door({}, 'broken'), [false, 403, undefined, false], 'if the staff list cannot be read, nobody is let in');
     assert.match(index, /store\.register\(app, \{[^}]*adminAuth: storeStaffAuth,/);
     assert.ok(!/app\.(get|post|put|delete)\([^\n]*storeStaffAuth/.test(index), 'no other route of the server lets staff in');
+  });
+  it('STORE-34: stock, suppliers and the books - every stock change written down; goods bought in at cost; and accounts that balance, read from the records', async () => {
+    const b = build({ 'store_products/p1': product({ stock: 0 }), 'store_buyers/amina': trader() }, { settings: CREDIT_ON });
+    const boss = (route, body, extra) => b.call(route, 'boss', body || {}, extra);
+    const moves = () => [...b.db._store.keys()].filter((k) => k.startsWith('store_stock_moves/')).map((k) => b.db._store.get(k));
+    const p1 = () => b.db._store.get('store_products/p1');
+    // a supplier, and goods bought from them: into stock at what they cost, owed to the supplier - once, however often it is sent
+    assert.strictEqual((await boss('POST /api/admin/store/suppliers', { name: '' })).status, 400);
+    const sid = (await boss('POST /api/admin/store/suppliers', { name: 'Kano Phones Wholesale', phone: '0803 111 2222' })).body.id;
+    const buy = (lines, key, over) => boss('POST /api/admin/store/purchases', Object.assign({ supplierId: sid, invoiceRef: 'KPW-221', lines, key }, over));
+    for (const bad of [[], [{ productId: 'p1', qty: 0, unitCostKobo: 1 }], [{ productId: 'p1', qty: 1, unitCostKobo: -1 }], [{ productId: 'p1', qty: 1, unitCostKobo: 1 }, { productId: 'p1', qty: 2, unitCostKobo: 1 }]]) assert.strictEqual((await buy(bad, 'aaaaaaaa')).status, 400, JSON.stringify(bad));
+    assert.match((await buy([{ productId: 'ghost', qty: 1, unitCostKobo: 1 }], 'abababab')).body.message, /no longer exists/);
+    assert.strictEqual((await buy([{ productId: 'p1', qty: 1, unitCostKobo: 1 }], 'acacacac', { supplierId: 'SUP-NOPE' })).status, 400);
+    const first = await buy([{ productId: 'p1', qty: 10, unitCostKobo: 3000000 }], 'aaaaaaaa');
+    assert.strictEqual((await buy([{ productId: 'p1', qty: 10, unitCostKobo: 3000000 }], 'aaaaaaaa')).body.id, first.body.id, 'the same entry again');
+    assert.deepStrictEqual([first.status, p1().stock, p1().costKobo, moves().map((m) => [m.kind, m.qty, m.after, m.valueKobo, m.ref])], [200, 10, 3000000, [['PURCHASED', 10, 10, 30000000, first.body.id]]]);
+    const pay = (body) => boss('POST /api/admin/store/purchases/:id/pay', body, { params: { id: first.body.id } });
+    assert.match((await pay({ amountKobo: 30000001, method: 'CASH', key: 'bbbbbbbb' })).body.message, /Only ₦300,000 is owed/);
+    assert.strictEqual((await pay({ amountKobo: 10000000, method: 'TRANSFER', key: 'bbbbbbbb' })).status, 400, 'a transfer has a reference');
+    assert.strictEqual((await pay({ amountKobo: 10000000, method: 'TRANSFER', reference: 'GTB-1', key: 'bbbbbbbb' })).status, 200);
+    assert.strictEqual((await pay({ amountKobo: 10000000, method: 'TRANSFER', reference: 'GTB-1', key: 'bbbbbbbb' })).status, 200, 'the same payment again');
+    assert.deepStrictEqual((await boss('GET /api/admin/store/suppliers')).body.suppliers.map((s) => [s.name, s.boughtKobo, s.owedKobo]), [['Kano Phones Wholesale', 30000000, 20000000]]);
+    // money that is not a sale: capital and a shareholder's loan never show as income
+    const fund = (body) => boss('POST /api/admin/store/funds', body);
+    assert.strictEqual((await fund({ kind: 'SALES', amountKobo: 1, method: 'CASH', note: 'x y z', key: 'c0c0c0c0' })).status, 400);
+    assert.strictEqual((await fund({ kind: 'CAPITAL', amountKobo: 50000000, method: 'TRANSFER', reference: 'CAP-1', note: 'Share capital paid in', key: 'c1c1c1c1' })).status, 200);
+    assert.strictEqual((await fund({ kind: 'OWNER_LOAN', amountKobo: 20000000, method: 'CASH', note: 'Loan from the director', key: 'c2c2c2c2' })).status, 200);
+    // sales: one paid in the app, one on credit and part paid in cash - each takes its goods out of stock at cost
+    const sale = await checkout(b, [{ productId: 'p1', qty: 2 }]);
+    await b.store.onPaid(paid(sale, 10000000));
+    const owed = (await onCredit(b, [{ productId: 'p1', qty: 1 }])).body.orderId;
+    await boss('POST /api/admin/store/orders/:id/settle', { amountKobo: 2000000, method: 'CASH', note: 'cash at the shop', key: 'dddddddd' }, { params: { id: owed } });
+    // an expense; one entered by mistake and voided (kept, and left out); a payment charge with Paystack's settlement
+    const spend = (body) => boss('POST /api/admin/store/expenses', body);
+    assert.strictEqual((await spend({ kind: 'RENT', amountKobo: 4000000, method: 'TRANSFER', reference: 'RENT-DEC', note: 'Shop rent, December', key: 'e1e1e1e1' })).status, 200);
+    const wrong = (await spend({ kind: 'TRANSPORT', amountKobo: 1000000, method: 'CASH', note: 'entered twice', key: 'e2e2e2e2' })).body.id;
+    assert.strictEqual((await boss('POST /api/admin/store/expenses/:id/void', { note: '' }, { params: { id: wrong } })).status, 400, 'voiding says why');
+    assert.strictEqual((await boss('POST /api/admin/store/expenses/:id/void', { note: 'Entered twice' }, { params: { id: wrong } })).status, 200);
+    assert.deepStrictEqual((await boss('GET /api/admin/store/expenses')).body.expenses.map((e) => [e.kind, e.voided]).sort(), [['RENT', false], ['TRANSPORT', true]], 'a voided entry stays on record');
+    assert.strictEqual((await fund({ kind: 'PAYSTACK_SETTLEMENT', amountKobo: 9850000, feeKobo: 150000, note: 'Paystack settlement 13 Dec', key: 'c3c3c3c3' })).status, 200);
+    // stock by hand: a reason is required; damaged goods leave at cost; no more can leave than there is
+    const stock = (body) => boss('POST /api/admin/store/products/:id/stock', body, { params: { id: 'p1' } });
+    assert.strictEqual((await stock({ kind: 'DAMAGED', qty: 1, note: '' })).status, 400);
+    assert.match((await stock({ kind: 'ADJUSTED', qty: -100, note: 'recount' })).body.message, /Only 7 are in stock/);
+    assert.strictEqual((await stock({ kind: 'DAMAGED', qty: 1, note: 'Screen broken in the store room' })).status, 200);
+    // more bought at a higher price: the cost price becomes the average of what is held
+    await buy([{ productId: 'p1', qty: 5, unitCostKobo: 3600000 }], 'f0f0f0f0');
+    assert.deepStrictEqual([p1().stock, p1().costKobo, moves().map((m) => [m.kind, m.qty, m.valueKobo]).sort((x, y) => String(x).localeCompare(String(y)))],
+      [11, 3272727, [['DAMAGED', -1, 3000000], ['PURCHASED', 10, 30000000], ['PURCHASED', 5, 18000000], ['SOLD', -1, 3000000], ['SOLD', -2, 6000000]]]);
+
+    // THE BOOKS: every entry balances, and so does the whole
+    const journal = await b.store._.books.journal();
+    for (const e of journal.entries) assert.strictEqual(e.lines.reduce((s, l) => s + l[1], 0), e.lines.reduce((s, l) => s + l[2], 0), `${e.memo} ${e.ref}`);
+    const books = (await boss('GET /api/admin/store/books')).body;
+    const acc = (code) => { const r = books.trial.find((x) => x.code === code) || { debitKobo: 0, creditKobo: 0 }; return r.debitKobo - r.creditKobo; };
+    assert.deepStrictEqual([books.balanced, books.debitsKobo === books.creditsKobo], [true, true]);
+    assert.deepStrictEqual({ cash: acc(1000), bank: acc(1010), paystack: acc(1020), debtors: acc(1100), stock: acc(1200), creditors: -acc(2000), loans: -acc(2300), capital: -acc(3000), sales: -acc(4000), cogs: acc(5000), writtenOff: acc(5100), rent: acc(6000), charges: acc(6400), transport: acc(6200) },
+      { cash: 22000000, bank: 45850000, paystack: 0, debtors: 3000000, stock: 36000000, creditors: 38000000, loans: 20000000, capital: 50000000, sales: 15000000, cogs: 9000000, writtenOff: 3000000, rent: 4000000, charges: 150000, transport: 0 });
+    const pl = books.profitAndLoss, bs = books.balanceSheet;
+    assert.deepStrictEqual([pl.incomeKobo, pl.costOfSalesKobo, pl.grossProfitKobo, pl.expensesKobo, pl.netProfitKobo], [15000000, 12000000, 3000000, 4150000, -1150000], 'capital and the loan are not income');
+    assert.deepStrictEqual([bs.assetsKobo, bs.liabilitiesKobo, bs.equityKobo, bs.assetsKobo === bs.liabilitiesKobo + bs.equityKobo], [106850000, 58000000, 48850000, true]);
+    assert.strictEqual(books.stockAtCostKobo, 11 * 3272727, 'the stock as counted, at cost, beside the account');
+    // a period: nothing before its first day is in its profit; the balance sheet is as at its last
+    const past = (await boss('GET /api/admin/store/books', {}, { query: { from: '2020-01-01', to: '2020-12-31' } })).body;
+    assert.deepStrictEqual([past.profitAndLoss.incomeKobo, past.balanceSheet.assetsKobo, past.entries.length], [0, 0, 0]);
+    assert.strictEqual((await boss('GET /api/admin/store/books', {}, { query: { from: '2026-12-31', to: '2026-01-01' } })).status, 400);
+
+    // what the goods cost the company is not for every role, and never for a buyer
+    const seen = async (role) => { const r = await b.call('GET /api/admin/store/products', 'u_x', {}, { role }); assert.strictEqual(r.status, 200, role + ' ' + JSON.stringify(r.body)); return r.body.products[0]; };
+    assert.deepStrictEqual(['costKobo' in (await seen('SALES')), (await seen('INVENTORY')).costKobo, (await seen('ACCOUNTANT')).costKobo], [false, 3272727, 3272727]);
+    assert.ok(!/costKobo|3272727/.test(JSON.stringify((await b.call('GET /api/store/products', 'amina', {}, { query: {} })).body)), 'a buyer is never told the cost');
+
+    // VAT: off, nothing is recorded. On: prices include it, the order fixes how much, the invoice says so, the books keep it apart from sales
+    assert.deepStrictEqual([b.order(sale).vatKobo, b.order(sale).vatBp, acc(2200)], [0, 0, 0]);
+    const v = build({ 'store_products/p1': product({ stock: 5 }), 'store_products/p2': product({ stock: 5, vatZero: true }) }, { settings: Object.assign({}, SETTINGS, { tax: { vatEnabled: true, vatBp: 750 } }) });
+    const taxed = await checkout(v, [{ productId: 'p1', qty: 1 }, { productId: 'p2', qty: 1 }]);
+    await v.store.onPaid(paid(taxed, 10000000));
+    const inv = (await v.call('GET /api/store/orders/:id/invoice', 'amina', {}, { params: { id: taxed } })).body.invoice;
+    const vb = (await v.call('GET /api/admin/store/books', 'boss')).body;
+    const vacc = (code) => { const r = vb.trial.find((x) => x.code === code); return r ? r.creditKobo - r.debitKobo : 0; };
+    assert.deepStrictEqual([v.order(taxed).totalKobo, v.order(taxed).vatKobo, inv.vatKobo, inv.vatBp, vacc(2200), vacc(4000), vb.balanced], [10000000, 348837, 348837, 750, 348837, 9651163, true], 'only the taxable product carries VAT; the buyer pays the same');
+    assert.deepStrictEqual([v.store._.cleanSettings({}).tax, v.store._.cleanSettings({ tax: { vatEnabled: true, vatBp: 99999 } }).tax], [{ vatEnabled: false, vatBp: 750, vatOnDelivery: false }, { vatEnabled: true, vatBp: 750, vatOnDelivery: false }]);
   });
 });
