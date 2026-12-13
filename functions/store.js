@@ -1094,11 +1094,78 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
     return done;
   }
 
+  // ---------------------------------------------------------------- the company's staff
+  // WHO MAY DO WHAT on the shop's admin page. The owner - an administrator of Salog itself - may do
+  // everything, and alone decides who else comes in: each member of staff is a record
+  // (store_staff/<their account's uid>) with one ROLE. What a role may do is fixed here, in the
+  // server, and checked on every admin request before its work begins (see `gate` in register) -
+  // the page hides what a role cannot use, but hiding is a courtesy; this is the lock.
+  //
+  // A permission is named for the work, not the page: reading orders is not moving them, moving
+  // them is not cancelling them (which sends money back), and nothing about money received or
+  // returned is open to a role that does not handle money. An admin route that is not placed in
+  // permOf() below is the owner's alone - so a route added later is closed until someone decides.
+  const PERMISSIONS = {
+    MANAGER: ['orders.read', 'orders', 'orders.cancel', 'payments', 'goods.read', 'goods', 'traders.read', 'credit', 'returns.read', 'returns', 'report', 'settings.read'],
+    SALES: ['orders.read', 'orders', 'goods.read', 'traders.read', 'returns.read'],
+    INVENTORY: ['orders.read', 'goods.read', 'goods'],
+    ACCOUNTANT: ['orders.read', 'payments', 'traders.read', 'returns.read', 'report'],
+    SUPPORT: ['orders.read', 'traders.read', 'returns.read', 'returns'],
+  };
+  const STAFF_ROLES = Object.keys(PERMISSIONS);
+  function permOf(method, path) {
+    const p = String(path).replace('/api/admin/store', ''), get = String(method).toLowerCase() === 'get';
+    if (p === '/who' || p === '/summary' || p === '/alerts') return 'any';
+    if (p === '/settings') return get ? 'settings.read' : 'settings';
+    if (p === '/orders' || p === '/orders/:id/invoice') return 'orders.read';
+    if (p === '/orders/:id/status') return 'orders';
+    if (p === '/orders/:id/cancel') return 'orders.cancel';
+    if (['/orders/:id/settle', '/orders/:id/paid-by-hand', '/orders/:id/refund-retry', '/returns', '/returns/:ref/retry', '/goods-returns/:id/received', '/goods-returns/:id/refunded'].includes(p)) return 'payments';
+    if (p === '/products') return get ? 'goods.read' : 'goods';
+    if (p === '/products/:id' || p === '/image') return 'goods';
+    if (p === '/buyers') return 'traders.read';
+    if (p === '/buyers/:uid/credit') return 'credit';
+    if (p === '/goods-returns') return 'returns.read';
+    if (p === '/goods-returns/:id/decide') return 'returns';
+    if (p === '/report') return 'report';
+    return 'owner';
+  }
+  // The role a request comes with: set by the server's own check of who is calling (index.js,
+  // storeStaffAuth). An administrator of Salog is the owner whatever else is said.
+  const roleOf = (req) => (req.isAdmin === true ? 'OWNER' : (STAFF_ROLES.includes(req.storeRole) ? req.storeRole : ''));
+  const may = (req, perm) => { const role = roleOf(req); return role === 'OWNER' || (!!role && (perm === 'any' || (PERMISSIONS[role] || []).includes(perm))); };
+  // The role of one account, as the staff list has it now: '' for someone who is not staff, or was
+  // suspended. Remembered for a few seconds only, and forgotten at once when the list changes -
+  // a suspended member is out at their next request.
+  const staffSeen = new Map();
+  async function staffRole(uid) {
+    if (!idOk(uid)) return '';
+    const had = staffSeen.get(uid);
+    if (had && nowMs() - had.at < 15000) return had.role;
+    const snap = await db.doc(`store_staff/${uid}`).get();
+    const role = snap.exists && snap.data().active !== false && STAFF_ROLES.includes(snap.data().role) ? snap.data().role : '';
+    staffSeen.set(uid, { role, at: nowMs() });
+    if (staffSeen.size > 500) staffSeen.clear();
+    return role;
+  }
+  const staffView = (uid, s) => ({ uid, name: s.name || '', email: s.email || '', role: STAFF_ROLES.includes(s.role) ? s.role : '', active: s.active !== false, addedAt: s.addedAt || 0, lastSeenAt: s.lastSeenAt || 0 });
+
   // ---------------------------------------------------------------- routes
   // mw: { auth, adminAuth, adminAudit, adminLimit, readLimit, payLimit, rawImage }
   function register(app, mw) {
     const { auth, adminAuth, adminAudit, adminLimit, readLimit, payLimit, rawImage } = mw;
     const oops = (res, where, e) => { log.error('store:', where, e && e.message); fail(res, 500, 'Something went wrong. Please try again.'); };
+    // THE GATE. Every admin route of the shop is registered through this: its work is wrapped so
+    // that it begins only if the caller's role holds the permission the route is placed under
+    // (permOf). The routes below are written as before - app.get(...), app.post(...) - and none of
+    // them can forget the check, because none of them makes it.
+    const real = app;
+    const gate = (method) => (path, ...handlers) => {
+      if (!String(path).startsWith('/api/admin/store/')) return real[method](path, ...handlers);
+      const work = handlers.pop(), perm = permOf(method, path);
+      return real[method](path, ...handlers, (req, res) => (may(req, perm) ? work(req, res) : fail(res, 403, 'Your role does not allow this')));
+    };
+    app = { get: gate('get'), post: gate('post'), put: gate('put'), delete: gate('delete') };
 
     // ---- for buyers
     app.get('/api/store/config', readLimit, auth, async (req, res) => {
@@ -1604,6 +1671,75 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
       } catch (e) { oops(res, 'admin image', e); }
     });
 
+    // ---- the company's staff (see "the company's staff", above)
+    // Who the caller is on this page and what they may use: the page draws itself from this.
+    app.get('/api/admin/store/who', adminLimit, adminAuth, async (req, res) => {
+      try {
+        const role = roleOf(req);
+        // when a member of staff was last here - written at most once in ten minutes, and never for the owner
+        if (role !== 'OWNER') {
+          const ref = db.doc(`store_staff/${req.uid}`), snap = await ref.get();
+          if (snap.exists && nowMs() - (snap.data().lastSeenAt || 0) > 600000) await ref.update({ lastSeenAt: nowMs() });
+        }
+        res.json({ uid: req.uid, role, can: role === 'OWNER' ? ['*'] : (PERMISSIONS[role] || []), roles: STAFF_ROLES });
+      } catch (e) { oops(res, 'admin who', e); }
+    });
+    app.get('/api/admin/store/staff', adminLimit, adminAuth, async (req, res) => {
+      try {
+        const snap = await db.collection('store_staff').limit(200).get();
+        res.json({ staff: snap.docs.map((d) => staffView(d.id, d.data())).sort((a, b) => a.name.localeCompare(b.name)), roles: STAFF_ROLES });
+      } catch (e) { oops(res, 'admin staff', e); }
+    });
+    // Adds a member of staff, or changes one's role: { email, role, name }. The person must already
+    // have an account (they sign in to the Salog Store app or to Salog first) - nobody is created
+    // here, and no password is ever set or seen by the owner.
+    app.post('/api/admin/store/staff', adminLimit, adminAuth, adminAudit, async (req, res) => {
+      try {
+        const email = clip(req.body.email, 120).toLowerCase(), role = String(req.body.role || ''), name = clip(req.body.name, 80);
+        if (!EMAIL.test(email)) return fail(res, 400, 'Write the e-mail address the person signs in with');
+        if (!STAFF_ROLES.includes(role)) return fail(res, 400, 'Choose a role');
+        if (name.length < 2) return fail(res, 400, 'Write the person\'s name');
+        if (!deps.findUser) return fail(res, 503, 'Staff cannot be added right now');
+        const user = await deps.findUser(email);
+        if (!user || !idOk(user.uid)) return fail(res, 404, 'No account uses that e-mail address. Ask the person to sign in to the Salog Store app first.');
+        if (user.uid === req.uid) return fail(res, 400, 'You are the owner already');
+        const ref = db.doc(`store_staff/${user.uid}`), had = await ref.get();
+        await ref.set(Object.assign(had.exists ? had.data() : { addedAt: nowMs(), addedBy: req.uid, active: true }, { email, role, name, updatedAt: nowMs(), updatedBy: req.uid }));
+        staffSeen.delete(user.uid);
+        res.json({ staff: staffView(user.uid, (await ref.get()).data()) });
+      } catch (e) { oops(res, 'admin staff save', e); }
+    });
+    // Suspends a member of staff, or lets them back in: { active }. A suspended member is refused at their next request.
+    app.post('/api/admin/store/staff/:uid/active', adminLimit, adminAuth, adminAudit, async (req, res) => {
+      try {
+        if (!idOk(req.params.uid)) return fail(res, 404, 'Staff member not found');
+        const ref = db.doc(`store_staff/${req.params.uid}`);
+        if (!(await ref.get()).exists) return fail(res, 404, 'Staff member not found');
+        await ref.update({ active: req.body.active === true, updatedAt: nowMs(), updatedBy: req.uid });
+        staffSeen.delete(req.params.uid);
+        res.json({ ok: true });
+      } catch (e) { oops(res, 'admin staff active', e); }
+    });
+    app.delete('/api/admin/store/staff/:uid', adminLimit, adminAuth, adminAudit, async (req, res) => {
+      try {
+        if (!idOk(req.params.uid)) return fail(res, 404, 'Staff member not found');
+        await db.doc(`store_staff/${req.params.uid}`).delete();
+        staffSeen.delete(req.params.uid);
+        res.json({ ok: true });
+      } catch (e) { oops(res, 'admin staff remove', e); }
+    });
+    // What one account has changed on the shop's admin page, newest first (from the log every admin
+    // change is written to): ?uid=. The last 100.
+    app.get('/api/admin/store/activity', adminLimit, adminAuth, async (req, res) => {
+      try {
+        if (!idOk(String(req.query.uid || ''))) return fail(res, 400, 'Say whose activity to show');
+        const snap = await db.collection('admin_logs').where('uid', '==', String(req.query.uid)).limit(300).get();
+        const rows = snap.docs.map((d) => d.data()).filter((l) => String(l.path || '').startsWith('/api/admin/store/'))
+          .map((l) => ({ at: l.at || 0, method: l.method || '', path: l.path || '', note: l.note || '' })).sort((a, b) => b.at - a.at).slice(0, 100);
+        res.json({ activity: rows });
+      } catch (e) { oops(res, 'admin activity', e); }
+    });
+
     // ---- goods returned (see "goods returned", above)
     // ?status=OPEN (the default: those still to be dealt with) or ALL: the newest 200, newest first
     app.get('/api/admin/store/goods-returns', adminLimit, adminAuth, async (req, res) => {
@@ -2107,7 +2243,7 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
     });
   }
 
-  return { register, onPaid, onRefundEvent, webhook, sweep, accountBlock: accountBlockIn, accountErase, knowsPayment, moneyOnItsWayBack, _: { paidPage, cleanSettings, publicSettings, cleanProduct, priceBasket, requestRefund, settleRefund, imageKind, uploadImage, getStoreSettings, forgetProducts, unitPriceFor, returnPayment, buyerView } };
+  return { register, staffRole, onPaid, onRefundEvent, webhook, sweep, accountBlock: accountBlockIn, accountErase, knowsPayment, moneyOnItsWayBack, _: { paidPage, cleanSettings, publicSettings, cleanProduct, priceBasket, requestRefund, settleRefund, imageKind, uploadImage, getStoreSettings, forgetProducts, unitPriceFor, returnPayment, buyerView } };
 }
 
 module.exports = { createStore, STATUSES, NEXT, DEFAULT_SETTINGS, UNITS, CREDIT_STATES, REPAY };

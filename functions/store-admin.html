@@ -411,20 +411,25 @@ $('pw').onkeydown=e=>{if(e.key==='Enter')$('go').click();};
 auth.onAuthStateChanged(async u=>{
   if(!u){ $('app').classList.add('hide'); $('login').classList.remove('hide'); return; }
   const tok=await u.getIdTokenResult(true);
-  if(tok.claims.admin!==true){ await auth.signOut(); $('lmsg').textContent=t('This account is not an admin.','Wannan asusun ba na admin ba ne.'); return; }
-  $('login').classList.add('hide'); $('app').classList.remove('hide'); resetIdle(); drawChrome(); show('orders');
+  // who this is here, and what they may use, is the SERVER's to say (an administrator is the owner; the owner's staff have a role)
+  try{ me=await get('/api/admin/store/who'); }catch(e){ await auth.signOut(); $('lmsg').textContent=t('This account is not on the shop\'s staff. Ask the owner to add you.','Wannan asusun ba ya cikin ma\'aikatan shagon. Ka nemi mai shago ya ƙara ka.'); return; }
+  if(!Array.isArray(me.can))me.can=[];
+  const first=PLACES()[0]; if(!first){ await auth.signOut(); $('lmsg').textContent=t('Your role has nothing to open here.','Matsayinka ba shi da abin buɗewa a nan.'); return; }
+  $('login').classList.add('hide'); $('app').classList.remove('hide'); resetIdle(); drawChrome(); show(first[0]);
 });
 drawLogin();
 
 // ---------------- the four places, and the numbers beside them
-let tab='orders', sum=null;
-const PLACES=()=>[['orders',t('Orders','Oda'),'orders'],['products',t('Goods','Kaya'),'goods'],['traders',t('Traders','\'Yan kasuwa'),'people'],['report',t('Report','Rahoto'),'chart'],['settings',t('Settings','Saituna'),'settings']];
+let tab='orders', sum=null, me={role:'',can:[]};
+// what this person's role may use (the server checks each request all the same: this only keeps what they cannot use out of their way)
+const can=p=>me.can.includes('*')||me.can.includes(p);
+const PLACES=()=>[['orders',t('Orders','Oda'),'orders','orders.read'],['products',t('Goods','Kaya'),'goods','goods.read'],['traders',t('Traders','\'Yan kasuwa'),'people','traders.read'],['report',t('Report','Rahoto'),'chart','report'],['settings',t('Settings','Saituna'),'settings','settings.read']].filter(p=>can(p[3]));
 const waiting=k=>!sum?0:k==='orders'?(sum.orders.PAID||0):k==='traders'?(sum.creditRequests||0):0;
 function drawChrome(){
   const mark=()=>el('div',{class:'mark'},el('i',null,icon('box',22)),el('div',null,el('b',null,'Salog Store'),el('small',null,t('Shop admin','Shafin gudanarwa'))));
   const nav=()=>PLACES().map(([k,name,ic])=>el('button',{class:k===tab?'on':'','aria-current':k===tab?'page':null,onclick:()=>show(k)},icon(ic),name,waiting(k)?el('span',{class:'count'},waiting(k)):null));
   const lang=()=>el('button',{class:'quiet small',onclick:()=>setLang(!HAUSA),'aria-label':t('Change language','Canza harshe')},icon('globe',18),HAUSA?'English':'Hausa');
-  put($('side'),mark(),nav(),el('div',{class:'grow'}),el('div',{class:'who'},auth.currentUser?auth.currentUser.email:''),lang(),el('button',{class:'quiet small',onclick:()=>auth.signOut()},icon('out',18),t('Sign out','Fita')));
+  put($('side'),mark(),nav(),el('div',{class:'grow'}),el('div',{class:'who'},(auth.currentUser?auth.currentUser.email:'')+(me.role&&me.role!=='OWNER'?' · '+roleWord(me.role):'')),lang(),el('button',{class:'quiet small',onclick:()=>auth.signOut()},icon('out',18),t('Sign out','Fita')));
   put($('top'),mark(),lang(),el('button',{class:'quiet small','aria-label':t('Sign out','Fita'),onclick:()=>auth.signOut()},icon('out',20)));
   put($('bottom'),nav());
 }
@@ -442,7 +447,7 @@ const stateWord=(s,credit)=>({AWAITING_PAYMENT:t('Not paid yet','Ba a biya ba'),
   READY_FOR_PICKUP:t('Ready to collect','A shirye'),DELIVERED:t('Delivered','An kai'),CANCELLED:t('Cancelled','An soke'),EXPIRED:t('Not paid in time','Lokaci ya wuce'),REFUND_PENDING:t('Refund on its way','Ana mayar da kuɗi'),REFUNDED:t('Refunded','An mayar')})[s]||s;
 const stateClass={PAID:'wait',PROCESSING:'wait',SHIPPED:'ok',READY_FOR_PICKUP:'ok',DELIVERED:'ok',REFUND_PENDING:'bad'};
 const FILTERS=()=>[['PAID',t('To prepare','Na shiryawa')],['PROCESSING',t('Being prepared','Ana shiryawa')],['SHIPPED',t('On the way','A hanya')],['READY_FOR_PICKUP',t('Ready to collect','A shirye')],
-  ['OWED',t('Owed on credit','Bashi')],['REFUND_PENDING',t('Refunds','Mayar da kuɗi')],['GOODS_RETURNS',t('Goods returned','Mayar da kaya')],['AWAITING_PAYMENT',t('Not paid yet','Ba a biya ba')],['DELIVERED',t('Delivered','An kai')],['ALL',t('All','Duka')]];
+  ['OWED',t('Owed on credit','Bashi')],['REFUND_PENDING',t('Refunds','Mayar da kuɗi')],...(can('returns.read')?[['GOODS_RETURNS',t('Goods returned','Mayar da kaya')]]:[]),['AWAITING_PAYMENT',t('Not paid yet','Ba a biya ba')],['DELIVERED',t('Delivered','An kai')],['ALL',t('All','Duka')]];
 const filterCount=k=>!sum?0:k==='GOODS_RETURNS'?((sum.goodsReturns&&(sum.goodsReturns.asked+sum.goodsReturns.due))||0):k==='OWED'?sum.owed.count:k==='REFUND_PENDING'?(sum.orders.REFUND_PENDING||0)+(sum.returns||0):(k==='DELIVERED'||k==='ALL')?0:(sum.orders[k]||0);
 async function drawOrders(){
   const pick=k=>{orderState=k;orderQuery='';drawOrders();};
@@ -478,7 +483,7 @@ async function drawOrders(){
       put($('view'),head(),returns.length?el('div',{class:'grid orders'},open.map(goodsReturnCard),rest.map(goodsReturnCard)):blank(t('No returns','Babu mayar da kaya'),t('When a buyer asks in the app to return goods, the request appears here. Switch returns on, and set the number of days, in Settings.','Idan mai saye ya nemi mayar da kaya a app, buƙatar za ta bayyana a nan. Kunna mayar da kaya, ka saita adadin kwanaki, a Saituna.')));
       return;
     }
-    const [{orders},back]=await Promise.all([get('/api/admin/store/orders?status='+orderState),orderState==='REFUND_PENDING'?get('/api/admin/store/returns').then(r=>r.returns):[],loadSum()]);
+    const [{orders},back]=await Promise.all([get('/api/admin/store/orders?status='+orderState),orderState==='REFUND_PENDING'&&can('payments')?get('/api/admin/store/returns').then(r=>r.returns):[],loadSum()]);
     if(tab!=='orders')return;
     const words={PAID:[t('Nothing to prepare','Babu na shiryawa'),t('New orders that are paid for, or taken on credit, appear here.','Sababbin odar da aka biya, ko aka ɗauka bashi, za su bayyana a nan.')],
       OWED:[t('Nobody owes anything','Ba a bin kowa bashi'),t('Orders taken on credit and not yet paid for appear here.','Odar da aka ɗauka bashi kuma ba a biya ba za su bayyana a nan.')]}[orderState]||[t('No orders here','Babu oda a nan'),''];
@@ -498,15 +503,15 @@ function orderCard(o){
     let number=''; if(tracking){ number=await ask({title:label,text:t('If the carrier gave a tracking or waybill number, write it so the buyer can follow the order.','Idan mai kawowa ya ba da lambar bin sawu ko waybill, rubuta ta don mai saye ya bi sawun odarsa.'),label:t('Tracking number (optional)','Lambar bin sawu (ba dole ba)'),ok:label}); if(number===null)return; }
     if(await act(e.target,()=>call('/api/admin/store/orders/'+o.id+'/status',{status,tracking:number}),t('Done','An yi')))again(); }},label);
   const acts=[];
-  if(o.status==='PAID')acts.push(move('PROCESSING',t('Start preparing','Fara shiryawa')));
+  if(o.status==='PAID'&&can('orders'))acts.push(move('PROCESSING',t('Start preparing','Fara shiryawa')));
   if(invoiceButton())acts.push(invoiceButton());
-  if(o.status==='PROCESSING')acts.push(pickup?move('READY_FOR_PICKUP',t('Ready to collect','A shirye take')):move('SHIPPED',t('Sent out','An aika'),true));
-  if(o.status==='SHIPPED'||o.status==='READY_FOR_PICKUP')acts.push(move('DELIVERED',pickup?t('Collected','An ɗauka'):t('Delivered','An kai')));
-  if(owes)acts.push(el('button',{onclick:()=>recordPayment(o,again)},t('Record payment','Rubuta biya')));
+  if(o.status==='PROCESSING'&&can('orders'))acts.push(pickup?move('READY_FOR_PICKUP',t('Ready to collect','A shirye take')):move('SHIPPED',t('Sent out','An aika'),true));
+  if((o.status==='SHIPPED'||o.status==='READY_FOR_PICKUP')&&can('orders'))acts.push(move('DELIVERED',pickup?t('Collected','An ɗauka'):t('Delivered','An kai')));
+  if(owes&&can('payments'))acts.push(el('button',{onclick:()=>recordPayment(o,again)},t('Record payment','Rubuta biya')));
   // not on credit and not yet paid: the buyer may have paid the company itself instead of in the app
-  if(!credit&&o.status==='AWAITING_PAYMENT')acts.push(el('button',{onclick:()=>recordPayment(o,again)},t('Paid outside the app','An biya a wajen app')));
-  if(o.status==='REFUND_PENDING')acts.push(el('button',{onclick:async e=>{ await act(e.target,async()=>{const r=await call('/api/admin/store/orders/'+o.id+'/refund-retry',{});toast(t('Paystack says: ','Paystack ya ce: ')+(r.refundState||t('no answer yet','babu amsa tukuna')));}); again(); }},t('Ask Paystack again','Sake tambayar Paystack')));
-  if(['AWAITING_PAYMENT','PAID','PROCESSING','READY_FOR_PICKUP'].includes(o.status)){
+  if(!credit&&o.status==='AWAITING_PAYMENT'&&can('payments'))acts.push(el('button',{onclick:()=>recordPayment(o,again)},t('Paid outside the app','An biya a wajen app')));
+  if(o.status==='REFUND_PENDING'&&can('payments'))acts.push(el('button',{onclick:async e=>{ await act(e.target,async()=>{const r=await call('/api/admin/store/orders/'+o.id+'/refund-retry',{});toast(t('Paystack says: ','Paystack ya ce: ')+(r.refundState||t('no answer yet','babu amsa tukuna')));}); again(); }},t('Ask Paystack again','Sake tambayar Paystack')));
+  if(['AWAITING_PAYMENT','PAID','PROCESSING','READY_FOR_PICKUP'].includes(o.status)&&can('orders.cancel')){
     const money=o.status==='AWAITING_PAYMENT'?0:credit?paidOnCredit:o.totalKobo, byHand=o.paidBy==='HAND';
     acts.push(el('button',{class:'quiet',onclick:async e=>{
       const note=await ask({title:t('Cancel this order?','A soke wannan oda?'),text:(money?(byHand?t(naira(money)+' was paid to the company outside the app: you will have to return it yourself. ',naira(money)+' an biya wa kamfani a wajen app: kai ne za ka mayar da shi da kanka. '):t(naira(money)+' that was paid will be returned. ',naira(money)+' da aka biya za a mayar. ')):'')+t('The goods go back into stock. The buyer sees your reason.','Kayan za su koma stock. Mai saye zai ga dalilinka.'),label:t('Why is it being cancelled?','Me ya sa ake sokewa?'),required:true,ok:t('Cancel order','Soke oda'),danger:true});
@@ -596,10 +601,10 @@ function goodsReturnCard(r){
           if(await act(ok,()=>call('/api/admin/store/goods-returns/'+r.id+'/refunded',{method:method.value,reference:reference.value,note:note.value}),t('Recorded','An rubuta'))){close();again();} }},t('Record refund','Rubuta mayarwa'));
         return [el('button',{onclick:close},t('Back','Koma')),ok]; }); };
   const acts=[];
-  if(r.status==='REQUESTED')acts.push(el('button',{class:'pri',onclick:decide('approve')},t('Approve','Amince')));
-  if(r.status==='APPROVED')acts.push(el('button',{class:'pri',onclick:received},t('The goods are back','Kayan sun dawo')));
-  if(r.status==='REFUND_DUE')acts.push(el('button',{class:'pri',onclick:handed},t('Refund given back','An mayar da kuɗin')));
-  if(r.status==='REQUESTED'||r.status==='APPROVED')acts.push(el('button',{class:'quiet',onclick:decide('reject')},t('Refuse','Ƙi')));
+  if(r.status==='REQUESTED'&&can('returns'))acts.push(el('button',{class:'pri',onclick:decide('approve')},t('Approve','Amince')));
+  if(r.status==='APPROVED'&&can('payments'))acts.push(el('button',{class:'pri',onclick:received},t('The goods are back','Kayan sun dawo')));
+  if(r.status==='REFUND_DUE'&&can('payments'))acts.push(el('button',{class:'pri',onclick:handed},t('Refund given back','An mayar da kuɗin')));
+  if((r.status==='REQUESTED'||r.status==='APPROVED')&&can('returns'))acts.push(el('button',{class:'quiet',onclick:decide('reject')},t('Refuse','Ƙi')));
   return el('article',{class:'card'},
     el('div',{class:'rowx'},el('span',{class:'pill '+(r.status==='REFUNDED'?'ok':r.status==='REJECTED'?'':r.status==='REFUND_DUE'?'bad':'wait')},returnState(r.status)),el('span',{class:'mut grow'},when(r.createdAt)),el('span',{class:'amount'},naira(r.refundKobo||r.valueKobo))),
     el('div',null,el('div',{class:'who'},r.shopName||r.buyerName),el('div',{class:'mut'},t('Order ','Oda ')+r.orderId)),
@@ -612,6 +617,31 @@ function goodsReturnCard(r){
     r.answer?el('div',{class:'mut'},t('Your answer: ','Amsarka: ')+r.answer):null,
     r.given?el('div',{class:'mut'},t('Returned: ','An mayar: ')+handWord(r.given.method)+(r.given.reference?' · '+r.given.reference:'')):null,
     acts.length?el('div',{class:'acts'},acts):null);
+}
+// ---------------- the company's staff (the owner's alone: Settings)
+// Who else may use this page, and as what. The server holds the list and checks every request
+// against it; this only shows it and asks for changes.
+const roleWord=r=>({OWNER:t('Owner','Mai shago'),MANAGER:t('Store manager','Manajan shago'),SALES:t('Sales officer','Jami\'in tallace-tallace'),INVENTORY:t('Inventory manager','Mai kula da kaya'),ACCOUNTANT:t('Accountant','Akawu'),SUPPORT:t('Customer support','Tallafin abokan ciniki')}[r]||r);
+const roleDoes=r=>({MANAGER:t('Everything except settings and staff.','Komai ban da saituna da ma\'aikata.'),SALES:t('Sees orders and moves them along. No money, no prices.','Yana ganin oda yana ciyar da su gaba. Ba kuɗi, ba farashi.'),INVENTORY:t('Goods, prices and stock. Sees orders.','Kaya, farashi da stock. Yana ganin oda.'),ACCOUNTANT:t('Records payments and refunds; reports. Cannot change goods.','Yana rubuta biya da mayar da kuɗi; rahotanni. Ba ya canza kaya.'),SUPPORT:t('Sees orders and traders; answers return requests. No money.','Yana ganin oda da \'yan kasuwa; yana amsa buƙatun mayar da kaya. Ba kuɗi.')}[r]||'');
+async function drawStaff(box){
+  put(box,el('div',{class:'mut'},t('Loading…','Ana lodi…')));
+  let data; try{ data=await get('/api/admin/store/staff'); }catch(e){ put(box,el('div',{class:'err'},e.message)); return; }
+  const again=()=>drawStaff(box);
+  const name=el('input',{maxLength:80,placeholder:t('Full name','Cikakken suna')}), email=el('input',{type:'email',inputMode:'email',maxLength:120,placeholder:t('The e-mail address they sign in with','Imel ɗin da suke shiga da shi')});
+  const role=el('select',null,el('option',{value:''},t('Role…','Matsayi…')),data.roles.map(r=>el('option',{value:r},roleWord(r)))), does=el('div',{class:'hint'});
+  role.onchange=()=>{does.textContent=roleDoes(role.value);};
+  const add=el('button',{class:'pri',onclick:async()=>{ if(await act(add,()=>call('/api/admin/store/staff',{name:name.value,email:email.value,role:role.value}),t('Saved','An adana')))again(); }},t('Add to staff','Ƙara ma\'aikaci'));
+  const showLog=async s=>{ let rows=[]; try{ rows=(await get('/api/admin/store/activity?uid='+encodeURIComponent(s.uid))).activity; }catch(e){ toast(e.message,'err'); return; }
+    sheet(t('What '+s.name+' has done','Abin da '+s.name+' ya yi'),rows.length?rows.map(l=>el('div',{class:'rowx',style:'padding:6px 0;border-bottom:1px solid var(--line)'},el('span',{class:'mut',style:'flex:none'},when(l.at)),el('span',{class:'grow',style:'word-break:break-all'},l.method+' /'+l.path.split('/store/').slice(1).join('/store/'))) ):el('p',{class:'mut'},t('Nothing recorded yet.','Babu abin da aka rubuta tukuna.')),close=>el('button',{onclick:close},t('Close','Rufe'))); };
+  put(box,
+    data.staff.length?data.staff.map(s=>el('div',{style:'padding:10px 0;border-bottom:1px solid var(--line)'},
+      el('div',null,el('b',null,s.name),' ',el('div',{class:'mut'},roleWord(s.role)+' · '+s.email+(s.lastSeenAt?' · '+t('last here ','ya zo ')+when(s.lastSeenAt):'')),s.active?null:el('span',{class:'pill bad'},t('Suspended','An dakatar'))),
+      el('div',{class:'rowx',style:'flex-wrap:wrap;margin-top:4px'},el('button',{class:'quiet small',onclick:()=>showLog(s)},t('Activity','Ayyuka')),
+      el('button',{class:'quiet small',onclick:async e=>{ if(await act(e.target,()=>call('/api/admin/store/staff/'+s.uid+'/active',{active:!s.active})))again(); }},s.active?t('Suspend','Dakatar'):t('Let back in','Mayar')),
+      el('button',{class:'quiet small',onclick:async e=>{ if(await ask({title:t('Remove '+s.name+' from the staff?','A cire '+s.name+' daga ma\'aikata?'),text:t('They will not be able to open this page. What they did stays in the log.','Ba za su iya buɗe wannan shafi ba. Abin da suka yi yana nan a rubuce.'),ok:t('Remove','Cire'),danger:true})===null)return; if(await act(e.target,()=>call('/api/admin/store/staff/'+s.uid,{},'DELETE')))again(); }},t('Remove','Cire'))))):el('div',{class:'mut'},t('Nobody else uses this page yet.','Babu wani da yake amfani da wannan shafi tukuna.')),
+    el('h3',null,t('Add someone','Ƙara wani')),
+    el('div',{class:'hint'},t('They must first make an account in the Salog Store app with this e-mail address and confirm it. They then sign in here with the same e-mail and password. To change a role, add them again with the new one.','Dole su fara buɗe asusu a app ɗin Salog Store da wannan imel su tabbatar da shi. Sannan su shiga nan da imel da kalmar sirrin. Don canza matsayi, sake ƙara su da sabon.')),
+    name,email,role,does,add);
 }
 function returnCard(r){
   return el('article',{class:'card'},el('div',{class:'rowx'},el('span',{class:'pill bad'},t('Going back to the trader','Yana komawa ga ɗan kasuwa')),el('span',{class:'grow'}),el('span',{class:'amount'},naira(r.returnKobo))),
@@ -847,6 +877,7 @@ async function drawSettings(){
     // the company as the form has it now - what a paper would be headed with if this were saved
     const sellerNow=()=>({name:f.name.value.trim(),legalName:f.ivName.value.trim(),address:f.ivAddr.value.trim(),taxId:f.ivTax.value.trim(),phone:f.cPhone.value.trim(),rcNo:f.pfRc.value.trim(),businessAddress:f.pfAddr.value.trim(),
       state:f.pfState.value.trim(),country:f.pfCountry.value.trim(),email:f.pfEmail.value.trim(),website:f.pfWeb.value.trim(),logo});
+    const staffBox=el('div',null); if(can('staff'))drawStaff(staffBox);
     const sw=(input,text)=>el('label',{class:'switch'},text,input);
     // what belongs to a way of receiving is shown only while that way is switched on
     const under=(input,...kids)=>{ const d=el('div',null,kids); const sync=()=>d.classList.toggle('hide',!input.checked); input.addEventListener('change',sync); sync(); return d; };
@@ -919,7 +950,8 @@ async function drawSettings(){
         el('div',{class:'hint'},t('The preview shows what is typed above, before it is saved. It is saved only with "Save settings".','Wannan yana nuna abin da aka rubuta a sama, kafin a adana. Ana adanawa ne kawai da "Adana saituna".'))),
       el('section',{class:'card'},el('h2',null,t('In the Salog app','A cikin app ɗin Salog')),sw(f.shelfOn,t('Show our goods in Salog\'s marketplace','A nuna kayanmu a kasuwar Salog')),
         el('div',{class:'hint'},t('A row of our newest goods appears in the Salog app. People can order and pay there without another app. Buying on credit is offered only in the Salog Store app.','Jerin sababbin kayanmu zai bayyana a app ɗin Salog. Mutane za su iya yin oda su biya a can ba tare da wani app ba. Sayen bashi yana cikin app ɗin Salog Store kaɗai.'))),
-      el('div',{class:'savebar'},save)));
+      can('staff')?el('section',{class:'card'},el('h2',null,t('Staff','Ma\'aikata')),el('div',{class:'hint'},t('People who may use this page, each with one role. Every change they make is recorded under their name.','Mutanen da za su iya amfani da wannan shafi, kowanne da matsayi ɗaya. Ana rubuta kowane canji da suka yi da sunansu.')),staffBox):null,
+      can('settings')?el('div',{class:'savebar'},save):el('div',{class:'hint'},t('Only the owner can change the settings.','Mai shago ne kaɗai zai iya canza saituna.'))));
   }catch(e){ if(tab==='settings')failed(e); }
 }
 </script>
