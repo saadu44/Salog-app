@@ -1,6 +1,7 @@
 package com.salog.store.ui
 
 import android.content.Intent
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -87,18 +88,24 @@ fun OrdersScreen(state: AppState) {
             list == null && error.isNotEmpty() -> Failed(error) { attempt++ }
             list == null -> Loading()
             list.isEmpty() -> Empty(T.t("You have not ordered anything yet.", "Ba ka yi oda ba tukuna."), T.t("Go to the shop", "Je shago")) { state.tab(Screen.Home) }
-            else -> Refreshable(refreshing, { refreshing = true; attempt++ }) { LazyColumn(Modifier.fillMaxSize()) {
+            // each order a card: where it stands as a coloured label, the day, what is in it, and what it came to
+            else -> Refreshable(refreshing, { refreshing = true; attempt++ }) { LazyColumn(Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp), verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp)) {
                 items(list, key = { it.id }) { o ->
-                    Column(Modifier.fillMaxWidth().clickable { state.open(Screen.OrderPage(o.id)) }.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                    Card(onClick = { state.open(Screen.OrderPage(o.id)) }) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(statusWord(o.status, o.onCredit), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                            Text(Pricing.naira(o.totalKobo), fontWeight = FontWeight.Bold)
+                            StatusChip(statusWord(o.status, o.onCredit), o.status)
+                            Spacer(Modifier.weight(1f))
+                            Text(dayText(o.createdAt), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        Text(o.items.joinToString(", ") { "${it.qty} ${unitWord(it.unit, it.qty)} ${it.title}" }, maxLines = 2, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(dayText(o.createdAt), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Spacer(Modifier.height(10.dp))
+                        Text(o.items.joinToString(", ") { "${it.qty} ${unitWord(it.unit, it.qty)} ${it.title}" }, maxLines = 2, style = MaterialTheme.typography.bodyMedium)
+                        Spacer(Modifier.height(6.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(Pricing.naira(o.totalKobo), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                            Text(T.t("View", "Duba") + " ›", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                        }
                         if (owes(o)) { Spacer(Modifier.height(4.dp)); Tag(T.t("${Pricing.naira(o.creditRemainingKobo)} left to pay by ${dayText(o.creditDueAt)}", "Saura ${Pricing.naira(o.creditRemainingKobo)}, kafin ${dayText(o.creditDueAt)}"), warn = overdue(o)) }
                     }
-                    HorizontalDivider()
                 }
             } }
         }
@@ -151,8 +158,10 @@ fun OrderScreen(state: AppState, id: String) {
     Column(Modifier.fillMaxSize()) {
         Header(T.t("Order", "Oda"), onBack = { state.back() })
         if (o == null) { if (error.isNotEmpty()) Failed(error) { attempt++ } else Loading() }
-        else Refreshable(refreshing, { refreshing = true; attempt++ }) { Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
-            Text(statusWord(o.status, o.onCredit), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+        else Refreshable(refreshing, { refreshing = true; attempt++ }) { Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp)) {
+            StatusChip(statusWord(o.status, o.onCredit), o.status)
+            Spacer(Modifier.height(8.dp))
+            Text(Pricing.naira(o.totalKobo), style = MaterialTheme.typography.headlineSmall)   // where it stands is the label above; the figure is what the eye wants next
             Text("${o.id} · ${dayTimeText(o.createdAt)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             // why the company cancelled it, in the company's own words (as written: it is not ours to translate)
             if (o.cancelReason.isNotEmpty()) Notice(T.t("Why it was cancelled: ", "Dalilin sokewa: ") + o.cancelReason, bad = false)

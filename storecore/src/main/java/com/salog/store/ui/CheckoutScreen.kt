@@ -221,7 +221,7 @@ fun CheckoutScreen(state: AppState) {
             }
             HorizontalDivider()
             val q = quote
-            Column(Modifier.padding(16.dp)) {
+            Column(Modifier.background(MaterialTheme.colorScheme.surface).padding(16.dp)) {
                 // until there is a price, the button says what is still needed; if the price could not be had, it asks again
                 if (q == null || q.problems.isNotEmpty()) Button(enabled = !quoting && missing.isEmpty() && c.open, modifier = Modifier.fillMaxWidth().height(52.dp), onClick = { message = ""; quote = null; asks++ }) {
                     Text(when { !c.open -> T.t("The shop is closed", "An rufe shagon"); missing.isNotEmpty() -> missing; quoting || (q == null && message.isEmpty()) -> T.t("Working it out...", "Ana lissafi..."); else -> T.t("Try again", "Sake gwadawa") })

@@ -2,6 +2,12 @@ package com.salog.store.ui
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -87,12 +93,29 @@ fun AccountScreen(state: AppState, onSignOut: () -> Unit, onLanguage: (Boolean?)
     Column(Modifier.fillMaxSize().imePadding()) {
         Header(T.t("Me", "Ni"))
         if (m == null) { if (error.isNotEmpty()) Failed(error) { attempt++ } else Loading() }
-        else Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
-            Text(FirebaseAuth.getInstance().currentUser?.email ?: "", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (message.isNotEmpty()) Text(message, color = if (good) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 6.dp))
+        else Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 12.dp)) {
+            // Who this is, at the top, as every app's own page has it: a round mark with the first
+            // letter, the shop's name, the e-mail. Then each matter in a card of its own.
+            // (13 December 2026: the page opened on a bare form, with everything after it loose on white.)
+            val email = FirebaseAuth.getInstance().currentUser?.email ?: ""
+            val called = m.profile.shopName.ifEmpty { email.substringBefore('@') }
+            Card {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(52.dp).clip(androidx.compose.foundation.shape.CircleShape).background(MaterialTheme.colorScheme.primaryContainer), contentAlignment = Alignment.Center) {
+                        Text(called.take(1).uppercase(), style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(called, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                        Text(email, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    }
+                }
+            }
+            if (message.isNotEmpty()) Notice(message, bad = !good)
 
-            Spacer(Modifier.height(14.dp))
-            Text(T.t("My shop", "Shagona"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(12.dp))
+            Card {
+            Text(T.t("Shop details", "Bayanan shago"), style = MaterialTheme.typography.titleMedium)
             OutlinedTextField(shopName, { shopName = it }, label = { Text(T.t("Name of your shop or business", "Sunan shagonka ko kasuwancinka")) }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 6.dp))
             OutlinedTextField(market, { market = it }, label = { Text(T.t("Market", "Kasuwa")) }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
             OutlinedTextField(stateName, { stateName = it }, label = { Text(T.t("State", "Jiha")) }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
@@ -101,14 +124,20 @@ fun AccountScreen(state: AppState, onSignOut: () -> Unit, onLanguage: (Boolean?)
             Button(enabled = !busy, modifier = Modifier.fillMaxWidth().padding(top = 10.dp).height(52.dp), onClick = {
                 act(T.t("Saved.", "An adana.")) { Api.saveProfile(Profile(shopName.trim(), market.trim(), stateName.trim(), phone.trim())) }
             }) { Text(T.t("Save", "Adana")) }
+            }
 
             if (m.creditOffered || m.credit.state != "NONE") {
-                Spacer(Modifier.height(20.dp))
-                HorizontalDivider()
-                Spacer(Modifier.height(14.dp))
-                Text(T.t("Buying on credit", "Sayen bashi"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(12.dp))
+                Card {
+                Text(T.t("Buying on credit", "Sayen bashi"), style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.height(6.dp))
                 when (m.credit.state) {
                     "APPROVED" -> {
+                        // how much of the limit is taken, at a glance
+                        val used = if (m.credit.limitKobo > 0) (m.credit.owedKobo.toFloat() / m.credit.limitKobo.toFloat()).coerceIn(0f, 1f) else 0f
+                        Box(Modifier.fillMaxWidth().padding(bottom = 8.dp).height(8.dp).clip(RoundedCornerShape(50)).background(MaterialTheme.colorScheme.surfaceVariant)) {
+                            Box(Modifier.fillMaxWidth(used).height(8.dp).clip(RoundedCornerShape(50)).background(MaterialTheme.colorScheme.primary))
+                        }
                         MoneyRow(T.t("Your limit", "Iyakarka"), Pricing.naira(m.credit.limitKobo))
                         MoneyRow(T.t("You owe", "Ana binka"), Pricing.naira(m.credit.owedKobo))
                         MoneyRow(T.t("You can still take", "Za ka iya ɗauka"), Pricing.naira(m.credit.availableKobo), strong = true)
@@ -130,25 +159,25 @@ fun AccountScreen(state: AppState, onSignOut: () -> Unit, onLanguage: (Boolean?)
                         Text(T.t("Save your shop's details above first.", "Ka fara adana bayanan shagonka a sama."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
+                }
             }
 
             // only the company's own people see this: a notice on this phone whenever there is an order to prepare
             val mine = me
             if (mine != null && mine.admin) {
-                Spacer(Modifier.height(20.dp))
-                HorizontalDivider()
-                Spacer(Modifier.height(14.dp))
-                Text(T.t("For the company", "Na kamfani"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(12.dp))
+                Card {
+                Text(T.t("For the company", "Na kamfani"), style = MaterialTheme.typography.titleMedium)
                 Text(if (mine.alerts) T.t("This phone is told when an order comes in.", "Ana sanar da wannan wayar idan oda ta shigo.") else T.t("Be told on this phone when an order is paid for or taken on credit.", "A sanar da kai a wannan wayar idan an biya oda ko an ɗauka a bashi."),
                     color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp, bottom = 8.dp))
                 if (mine.alerts) OutlinedButton(enabled = !busy, modifier = Modifier.fillMaxWidth(), onClick = { act(T.t("You will no longer be told about new orders.", "Ba za a ƙara sanar da kai sabbin oda ba.")) { Api.setAlerts(false) } }) { Text(T.t("Stop telling me", "A daina sanar da ni")) }
                 else Button(enabled = !busy, modifier = Modifier.fillMaxWidth(), onClick = { act(T.t("You will be told about new orders on this phone.", "Za a sanar da kai sabbin oda a wannan wayar.")) { Api.setAlerts(true) } }) { Text(T.t("Tell me about new orders", "A sanar da ni sabbin oda")) }
-            }
+            } }
 
-            Spacer(Modifier.height(20.dp))
-            HorizontalDivider()
-            Spacer(Modifier.height(14.dp))
-            Text(T.t("Language", "Harshe"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(12.dp))
+            Card {
+            Text(T.t("Language", "Harshe"), style = MaterialTheme.typography.titleMedium)
+            Spacer(Modifier.height(4.dp))
             // the phone's language unless one is chosen here - and a way back to following the phone
             Row {
                 FilterChip(selected = T.followsPhone, onClick = { onLanguage(null) }, label = { Text(T.t("Phone's language", "Yaren waya")) })
@@ -157,17 +186,27 @@ fun AccountScreen(state: AppState, onSignOut: () -> Unit, onLanguage: (Boolean?)
                 Spacer(Modifier.width(8.dp))
                 FilterChip(selected = !T.followsPhone && !T.hausa, onClick = { onLanguage(false) }, label = { Text("English") })
             }
+            }
 
-            Spacer(Modifier.height(20.dp))
-            HorizontalDivider()
-            Spacer(Modifier.height(14.dp))
-            Text(T.t("Reach the shop", "Tuntuɓi shago"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            ContactShop(state.config, Modifier.padding(top = 8.dp))
-            TextButton(onClick = { openLink(context, Api.BASE_URL + "/privacy") }, modifier = Modifier.fillMaxWidth()) { Text(T.t("Privacy policy", "Manufar sirri")) }
+            // a way to reach the company is shown only when the company has given one (an empty heading said nothing)
+            val shop = state.config
+            if (shop != null && (shop.contactPhone.isNotEmpty() || shop.contactWhatsapp.isNotEmpty())) {
+                Spacer(Modifier.height(12.dp))
+                Card {
+                    Text(T.t("Reach the shop", "Tuntuɓi shago"), style = MaterialTheme.typography.titleMedium)
+                    ContactShop(shop, Modifier.padding(top = 8.dp))
+                }
+            }
 
+            // the rest, as a menu: each a line that leads somewhere
             Spacer(Modifier.height(12.dp))
-            OutlinedButton(onClick = onSignOut, modifier = Modifier.fillMaxWidth()) { Text(T.t("Sign out", "Fita")) }
-            TextButton(onClick = { deleting = true }, modifier = Modifier.fillMaxWidth()) { Text(T.t("Delete my account", "Share asusuna"), color = MaterialTheme.colorScheme.error) }
+            Card {
+                MenuRow(T.t("Privacy policy", "Manufar sirri")) { openLink(context, Api.BASE_URL + "/privacy") }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                MenuRow(T.t("Sign out", "Fita"), onClick = onSignOut)
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                MenuRow(T.t("Delete my account", "Share asusuna"), T.t("For good, in Salog Store and in Salog", "Har abada, a Salog Store da a Salog"), danger = true) { deleting = true }
+            }
             // which build this is: what the company asks for when someone reports a problem
             Text("Salog Store ${com.salog.store.buildName(androidx.compose.ui.platform.LocalContext.current)}", modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
