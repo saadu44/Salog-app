@@ -26,7 +26,9 @@ import androidx.compose.material.icons.filled.ShoppingCart
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
+import androidx.compose.ui.unit.dp
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -276,14 +278,20 @@ private fun Shop(state: AppState) {
     val showTabs = current is Screen.Home || current is Screen.Basket || current is Screen.Orders || current is Screen.Account
     Scaffold(
         bottomBar = {
-            if (showTabs) NavigationBar {
-                NavigationBarItem(selected = current is Screen.Home, onClick = { state.tab(Screen.Home) }, icon = { Icon(Icons.Filled.Home, null) }, label = { Text(T.t("Shop", "Shago")) })
-                NavigationBarItem(selected = current is Screen.Basket, onClick = { state.tab(Screen.Basket) }, label = { Text(T.t("Basket", "Kwando")) }, icon = {
+            // As Salog's own bar at the foot: white, a hairline above it, and the chosen place marked by
+            // the brand's colour on its icon and name - no coloured blob behind the icon.
+            val navColors = androidx.compose.material3.NavigationBarItemDefaults.colors(
+                selectedIconColor = MaterialTheme.colorScheme.primary, selectedTextColor = MaterialTheme.colorScheme.primary, indicatorColor = androidx.compose.ui.graphics.Color.Transparent,
+                unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant, unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (showTabs) androidx.compose.foundation.layout.Column { androidx.compose.material3.HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+              NavigationBar(containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 0.dp) {
+                NavigationBarItem(colors = navColors, selected =current is Screen.Home, onClick = { state.tab(Screen.Home) }, icon = { Icon(Icons.Filled.Home, null) }, label = { Text(T.t("Shop", "Shago")) })
+                NavigationBarItem(colors = navColors, selected =current is Screen.Basket, onClick = { state.tab(Screen.Basket) }, label = { Text(T.t("Basket", "Kwando")) }, icon = {
                     BadgedBox(badge = { if (state.basket.count > 0) Badge { Text(state.basket.count.toString()) } }) { Icon(Icons.Filled.ShoppingCart, null) }
                 })
-                NavigationBarItem(selected = current is Screen.Orders, onClick = { state.tab(Screen.Orders) }, icon = { Icon(Icons.Filled.List, null) }, label = { Text(T.t("Orders", "Oda")) })
-                if (state.options.ownPage) NavigationBarItem(selected = current is Screen.Account, onClick = { state.tab(Screen.Account) }, icon = { Icon(Icons.Filled.Person, null) }, label = { Text(T.t("Me", "Ni")) })
-            }
+                NavigationBarItem(colors = navColors, selected =current is Screen.Orders, onClick = { state.tab(Screen.Orders) }, icon = { Icon(Icons.Filled.List, null) }, label = { Text(T.t("Orders", "Oda")) })
+                if (state.options.ownPage) NavigationBarItem(colors = navColors, selected =current is Screen.Account, onClick = { state.tab(Screen.Account) }, icon = { Icon(Icons.Filled.Person, null) }, label = { Text(T.t("Me", "Ni")) })
+            } }
         },
     ) { inner ->
         Box(Modifier.fillMaxSize().padding(inner)) {
