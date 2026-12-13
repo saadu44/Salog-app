@@ -66,15 +66,32 @@ const DEFAULT_SETTINGS = {
   categories: [],
   payWindowHours: 24,            // an order not paid within this long is EXPIRED
   pickup: { enabled: false, address: '', note: '' },
-  company: { enabled: false, fees: [], otherStatesKobo: null, note: '' },   // fees: [{ state, feeKobo }]
+  company: { enabled: false, fees: [], otherStatesKobo: null, note: '', includedKg: 0, perKgKobo: 0 },   // fees: [{ state, feeKobo }]
   gigl: { enabled: false, sellerUid: '' },   // sellerUid: the Salog account whose GIGL pickup details the parcels leave from
-  credit: { enabled: false },    // true: traders may ask to buy on credit (each one still has to be allowed)
+  credit: { enabled: false, minPartKobo: MIN_PART_KOBO },    // true: traders may ask to buy on credit (each one still has to be allowed)
+  app: { minVersion: 0 },
+  // true: the Salog app shows a row of the shop's goods in its marketplace, each opening the shop
+  // inside Salog (the same screens as the Salog Store app, without credit). Off until the company
+  // is ready to take orders from there.
+  salog: { showShelf: false },
+  // how a buyer reaches the shop about an order: a number to call, and one for WhatsApp (digits, with the country code)
+  contact: { phone: '', whatsapp: '' },
+  // what stands at the head and foot of every invoice and receipt: the company's registered name,
+  // its address, its tax number if it has one, and a closing line ("Goods sold are not returnable")
+  invoice: { legalName: '', address: '', taxId: '', footer: '' },
 };
 
+const talk = require('./storeTalk');
+
 function createStore(deps) {
-  const { db, paystack, askForRefund, verifyRefundByReference, refundRowState, quoteGiglDelivery, listInOrder, r2Config, presign, crypto, nowMs, clip, fail } = deps;
+  const { db, paystack, askForRefund, verifyRefundByReference, refundRowState, quoteGiglDelivery, listInOrder, r2Config, presign, crypto, nowMs, clip } = deps;
   const log = deps.log || console;
   const fetchFn = deps.fetch || fetch;
+  // The app says which of its two languages it is showing (the X-Lang header); what it is told is
+  // said in that one (storeTalk.js). The admin page sends no such header and is answered in English.
+  const speaksHausa = (res) => { try { return !!(res && res.req && typeof res.req.get === 'function' && res.req.get('x-lang') === 'ha'); } catch (e) { return false; } };
+  const fail = (res, code, msg) => deps.fail(res, code, speaksHausa(res) ? talk.hausa(msg) : msg);
+  const answer = (res, body) => (speaksHausa(res) ? talk.hausaAnswer(body) : body);
 
   const wholeKobo = (v) => { const n = Number(v); return Number.isFinite(n) && Number.isInteger(n) ? n : NaN; };
   const fold = (s) => String(s == null ? '' : s).normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
@@ -91,6 +108,8 @@ function createStore(deps) {
       .filter((f) => f.state && f.feeKobo >= 0 && f.feeKobo <= MAX_PRICE_KOBO && !seen.has(fold(f.state)) && seen.add(fold(f.state))).slice(0, 60);
     const other = company.otherStatesKobo === null || company.otherStatesKobo === undefined || company.otherStatesKobo === '' ? null : wholeKobo(company.otherStatesKobo);
     const cats = new Set();
+    // a whole number from `least` to `most`, or `otherwise` when it is anything else
+    const within = (v, least, most, otherwise) => { const n = v === '' || v === null || v === undefined ? NaN : wholeKobo(v); return n >= least && n <= most ? n : otherwise; };
     const hours = Math.floor(Number(r.payWindowHours));
     return {
       storeName: clip(r.storeName, 60) || DEFAULT_SETTINGS.storeName,
@@ -99,9 +118,18 @@ function createStore(deps) {
       categories: (Array.isArray(r.categories) ? r.categories : []).map((c) => clip(c, 40)).filter((c) => c && !cats.has(fold(c)) && cats.add(fold(c))).slice(0, 40),
       payWindowHours: hours >= 1 && hours <= 168 ? hours : DEFAULT_SETTINGS.payWindowHours,
       pickup: { enabled: pickup.enabled === true, address: clip(pickup.address, 300), note: clip(pickup.note, 300) },
-      company: { enabled: company.enabled === true, fees, otherStatesKobo: other !== null && other >= 0 && other <= MAX_PRICE_KOBO ? other : null, note: clip(company.note, 300) },
+      company: { enabled: company.enabled === true, fees, otherStatesKobo: other !== null && other >= 0 && other <= MAX_PRICE_KOBO ? other : null, note: clip(company.note, 300),
+        includedKg: within(company.includedKg, 0, 10000, 0), perKgKobo: within(company.perKgKobo, 0, 10000000, 0) },
       gigl: { enabled: gigl.enabled === true, sellerUid: idOk(gigl.sellerUid) ? gigl.sellerUid : '' },
-      credit: { enabled: obj(r.credit).enabled === true },
+      // minPartKobo: the least a trader may pay at one time towards an order on credit (unless it is all that is left)
+      credit: { enabled: obj(r.credit).enabled === true, minPartKobo: within(obj(r.credit).minPartKobo, 10000, 100000000, MIN_PART_KOBO) },
+      // The oldest build of the Salog Store app (its version code, a whole number) that may still be
+      // used. An older one shows only "update the app". 0: every build may be used.
+      app: { minVersion: within(obj(r.app).minVersion, 0, 100000000, 0) },
+      salog: { showShelf: obj(r.salog).showShelf === true },
+      invoice: { legalName: clip(obj(r.invoice).legalName, 120), address: clip(obj(r.invoice).address, 200), taxId: clip(obj(r.invoice).taxId, 40), footer: clip(obj(r.invoice).footer, 200) },
+      // only what a phone number is made of is kept: these become "tel:" and "wa.me/" links in the app
+      contact: { phone: clip(obj(r.contact).phone, 20).replace(/[^0-9+]/g, ''), whatsapp: clip(obj(r.contact).whatsapp, 20).replace(/[^0-9]/g, '') },
     };
   }
   async function getStoreSettings(force) {
@@ -118,9 +146,10 @@ function createStore(deps) {
     if (s.company.enabled && (s.company.fees.length || s.company.otherStatesKobo !== null)) methods.push('COMPANY');
     if (s.pickup.enabled && s.pickup.address) methods.push('PICKUP');
     return {
-      storeName: s.storeName, open: s.open, closedNote: s.closedNote, categories: s.categories, methods, credit: s.credit.enabled, units: UNITS,
+      storeName: s.storeName, open: s.open, closedNote: s.closedNote, categories: s.categories, methods, credit: s.credit.enabled, units: UNITS, contact: s.contact,
+      minVersion: s.app.minVersion,
       pickup: methods.includes('PICKUP') ? { address: s.pickup.address, note: s.pickup.note } : null,
-      company: methods.includes('COMPANY') ? { fees: s.company.fees, otherStatesKobo: s.company.otherStatesKobo, note: s.company.note } : null,
+      company: methods.includes('COMPANY') ? { fees: s.company.fees, otherStatesKobo: s.company.otherStatesKobo, note: s.company.note, includedKg: s.company.includedKg, perKgKobo: s.company.perKgKobo } : null,
     };
   }
 
@@ -153,6 +182,8 @@ function createStore(deps) {
     id: p.id, title: p.title || '', description: p.description || '', category: p.category || '',
     priceKobo: p.priceKobo || 0, compareAtKobo: p.compareAtKobo > p.priceKobo ? p.compareAtKobo : 0,
     images: Array.isArray(p.images) ? p.images : [], stock: Math.max(0, Number(p.stock) || 0),
+    // the small copy of the first picture, for lists; '' for a product saved before there were any (lists then show the picture itself)
+    thumb: (Array.isArray(p.thumbs) && typeof p.thumbs[0] === 'string' && p.thumbs[0]) || '',
     weightKg: Number(p.weightKg) || 0, createdAt: p.createdAt || 0,
     unit: unitOf(p), unitSize: unitSizeOf(p), minQty: minQtyOf(p), tiers: tiersOf(p),
   });
@@ -176,6 +207,13 @@ function createStore(deps) {
     // so not "store/../something" either)
     const images = (Array.isArray(body.images) ? body.images : []).map((u) => String(u || '')).filter((u) => base && u.startsWith(base) && /^\d{6}\/[0-9a-f]{32}\.(jpg|png|webp)$/.test(u.slice(base.length)));
     if (images.length > 8) return { error: 'At most 8 pictures' };
+    // thumbs: a small copy of each picture (480 pixels, made by the admin page), for lists - a grid
+    // of full-size photos is megabytes to a phone on mobile data. Matched to its picture by place in
+    // the list as sent; '' where there is none, or where what was sent is not an address of ours.
+    const ours = (u) => typeof u === 'string' && !!base && u.startsWith(base) && /^\d{6}\/[0-9a-f]{32}\.(jpg|png|webp)$/.test(u.slice(base.length));
+    const sentImages = Array.isArray(body.images) ? body.images : [], sentThumbs = Array.isArray(body.thumbs) ? body.thumbs : [];
+    const smallOf = new Map();
+    sentImages.forEach((u, i) => { if (ours(sentThumbs[i]) && sentThumbs[i] !== u && !smallOf.has(String(u))) smallOf.set(String(u), sentThumbs[i]); });
     // how it is sold
     const unit = body.unit === undefined || body.unit === null || body.unit === '' ? 'piece' : String(body.unit);
     if (!UNITS.includes(unit)) return { error: 'Choose what one of this product is: a piece, a carton, a dozen...' };
@@ -197,7 +235,7 @@ function createStore(deps) {
     }
     return { product: {
       title, description: clip(body.description, 4000), category: clip(body.category, 40),
-      priceKobo, compareAtKobo, stock, weightKg, images: [...new Set(images)], unit, unitSize, minQty, tiers,
+      priceKobo, compareAtKobo, stock, weightKg, images: [...new Set(images)], thumbs: [...new Set(images)].map((u) => smallOf.get(u) || ''), unit, unitSize, minQty, tiers,
       active: body.active !== false, searchFold: fold(title + ' ' + clip(body.category, 40)),
     } };
   }
@@ -255,7 +293,11 @@ function createStore(deps) {
       if (address.length < 5) problems.push('Write the address to deliver to');
       const fee = settings.company.fees.find((f) => fold(f.state) === fold(state));
       if (state && !fee && settings.company.otherStatesKobo === null) problems.push(`We do not deliver to ${state} ourselves yet. Choose another way to receive your order.`);
-      deliveryKobo = fee ? fee.feeKobo : (settings.company.otherStatesKobo || 0);
+      // The fee for the state covers an order up to `includedKg`; what is heavier pays `perKgKobo` for
+      // each kilo (or part of one) above it. With perKgKobo 0 - as it is until the company sets it -
+      // every order to a state costs the same, as before.
+      const extraKg = Math.max(0, Math.ceil(weightKg - settings.company.includedKg - 1e-9));
+      deliveryKobo = (fee ? fee.feeKobo : (settings.company.otherStatesKobo || 0)) + extraKg * settings.company.perKgKobo;
       delivery = { method, state, city, address };
     } else {   // GIGL
       const home = d.giglPickupMode === 'HOME';
@@ -269,11 +311,23 @@ function createStore(deps) {
       };
       delivery = { method, state: input.buyerGiglStateName, address: input.buyerHomeAddress, giglPickupMode: input.buyerGiglPickupMode,
         giglStationId: input.buyerGiglStationId, giglStationName: input.buyerGiglStationName };
+      // what GIG needs to be told, asked for here in the shop's own words - before GIG is asked anything
+      if (!input.buyerGiglStateName) problems.push('Choose your state');
+      else if (home && input.buyerHomeAddress.length < 5) problems.push('Write the address to deliver to');
+      else if (!home && !input.buyerGiglStationId) problems.push('Choose the GIG Logistics branch you will collect from');
       // a price is only asked for when there is a basket worth pricing: it is a call to another company
       if (!problems.length && subtotalKobo > 0) {
         let q;
         try { q = await quoteGiglDelivery(input); } catch (e) { log.error('store: gigl quote', e.message); q = { ok: false, message: 'Could not get a delivery price right now. Please try again shortly.' }; }
-        if (!q.ok) problems.push(clip(q.message, 300) || 'Could not get a delivery price right now.');
+        // quoteGiglDelivery is the marketplace's, and when the account the parcels leave from has no
+        // pickup place it says "This seller has not set up..." - true of a marketplace seller, and
+        // nonsense to someone buying from the company (11 December 2026: the first order tried on
+        // a phone was met with it). The fault is the company's to mend, in its Salog account; the
+        // buyer is told what they can do, and the log says what is wrong.
+        if (!q.ok && /has not set up a GIG Logistics/i.test(String(q.message))) {
+          log.error('store: GIG Logistics is switched on, but the Salog account the parcels leave from (settings.gigl.sellerUid) has no GIG pickup branch or address');
+          problems.push('GIG Logistics delivery is not available right now. Choose another way to receive your order.');
+        } else if (!q.ok) problems.push(clip(q.message, 300) || 'Could not get a delivery price right now.');
         else {
           const fee = Math.round(Number(q.deliveryFeeNgn) * 100);
           if (!(fee >= 0 && fee <= MAX_PRICE_KOBO)) problems.push('Could not get a delivery price right now.');
@@ -284,18 +338,56 @@ function createStore(deps) {
     return { lines, subtotalKobo, deliveryKobo, totalKobo: subtotalKobo + deliveryKobo, delivery, problems: [...new Set(problems)] };
   }
 
+  // The name a refund is asked for under: "storerefund_<the payment's own name>_<16 hex>". The SHAPE
+  // is not free. The lookup that later asks Paystack "what became of this refund?" (lookUpRefund and
+  // refundRowIsFor in index.js, shared with the marketplace) recognises a refund's name by exactly
+  // this shape - <kind>_<payment>_<16 hex> - and uses it to tell a record that names the REFUND from
+  // one that only names the PAYMENT. Until 10 December 2026 the shop made names with 12 hex digits:
+  // such a record would have been taken for some other refund's, the lookup would have answered
+  // "unclear" every time, and a refund Paystack had long paid out would have stayed "on its way" here
+  // for ever.
+  const refundName = (paymentReference) => `storerefund_${paymentReference}_${crypto.randomBytes(8).toString('hex')}`;
+
+  // THE SHOP'S OWN PAYSTACK ACCOUNT. When the company gives the shop an account of its own (index.js:
+  // STORE_PAYSTACK_SECRET_KEY), that account's notices come to their own address, and this is what
+  // receives them: `rawBody` exactly as it arrived, Paystack's signature of it, and that account's
+  // secret key. Answers the HTTP status to give. A notice is believed only if the signature is the
+  // one that key makes of that body - with no key there is nothing to check against, and nothing is
+  // believed. Only what concerns the shop is acted on; anything else is acknowledged and left.
+  async function webhook(rawBody, signature, secretKey) {
+    if (!secretKey) return 503;
+    if (!Buffer.isBuffer(rawBody)) return 400;
+    const expected = crypto.createHmac('sha512', secretKey).update(rawBody).digest('hex');
+    const a = Buffer.from(String(signature || ''), 'utf8'), b = Buffer.from(expected, 'utf8');
+    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return 401;
+    let event;
+    try { event = JSON.parse(rawBody.toString('utf8')); } catch (e) { return 400; }
+    try {
+      if (event && event.event === 'charge.success') await onPaid(event.data);
+      else if (event && (event.event === 'refund.processed' || event.event === 'refund.failed')) await onRefundEvent(event.data);
+      return 200;
+    } catch (e) { log.error('store: webhook', event && event.event, e.message); return 500; }   // Paystack sends it again; every handler is safe to repeat
+  }
+
   // ---------------------------------------------------------------- orders
-  const newOrderId = () => `STO-${nowMs().toString(36).toUpperCase()}-${crypto.randomBytes(5).toString('hex').toUpperCase()}`;
+  const newOrderId =() => `STO-${nowMs().toString(36).toUpperCase()}-${crypto.randomBytes(5).toString('hex').toUpperCase()}`;
   const orderView = (id, o) => ({
     id, status: o.status, createdAt: o.createdAt || 0, updatedAt: o.updatedAt || 0, paidAt: o.paidAt || 0,
     items: Array.isArray(o.items) ? o.items : [], subtotalKobo: o.subtotalKobo || 0, deliveryKobo: o.deliveryKobo || 0, totalKobo: o.totalKobo || 0,
     delivery: o.delivery || null, tracking: o.tracking || '', buyerName: o.buyerName || '', buyerPhone: o.buyerPhone || '',
     timeline: Array.isArray(o.timeline) ? o.timeline : [], refundState: (o.refund && o.refund.state) || '',
+    invoiceNo: o.invoiceNo || '',   // '' until the order is sold: there is an invoice to open only when this is set
+    // why the company cancelled it, in the company's words - or the buyer is left to guess (the app shows a state's name, not the history's text)
+    cancelReason: (o.status === 'CANCELLED' || o.status === 'REFUND_PENDING' || o.status === 'REFUNDED') && typeof o.note === 'string' ? o.note : '',
     payBy: o.status === 'AWAITING_PAYMENT' ? (o.payBy || 0) : 0,
+    // Paystack's page for this order's payment, while it is still to be paid: so that someone who
+    // closed the page, or whose browser never opened it, can go back and pay. Without it an unpaid
+    // order could only be cancelled and made again (found on 11 December 2026, reading the whole path).
+    payUrl: o.status === 'AWAITING_PAYMENT' && /^https:\/\/([a-z0-9-]+\.)*paystack\.com\//.test(String(o.payUrl || '')) ? o.payUrl : '',
     // how it is paid for: 'PAYSTACK' (before it is sent) or 'CREDIT' (after); for credit, where the debt stands
     pay: o.pay === 'CREDIT' ? 'CREDIT' : 'PAYSTACK', creditState: o.creditState || '', creditDueAt: o.creditDueAt || 0, creditSettledAt: o.creditSettledAt || 0,
     creditPaidKobo: o.pay === 'CREDIT' ? paidOf(o) : 0, creditRemainingKobo: o.creditState === 'OWED' ? remainingOf(o) : 0,
-    creditPayments: Array.isArray(o.creditPayments) ? o.creditPayments : [], minPartKobo: o.creditState === 'OWED' ? Math.min(MIN_PART_KOBO, remainingOf(o)) : 0,
+    creditPayments: Array.isArray(o.creditPayments) ? o.creditPayments : [], minPartKobo: o.creditState === 'OWED' ? Math.min(settingsCache ? settingsCache.credit.minPartKobo : MIN_PART_KOBO, remainingOf(o)) : 0,
     shopName: o.shopName || '',
   });
   const adminOrderView = (id, o) => Object.assign(orderView(id, o), { buyerId: o.buyerId || '', buyerEmail: o.buyerEmail || '', refund: o.refund || null, note: o.note || '', paidKobo: o.paidKobo || 0,
@@ -339,11 +431,206 @@ function createStore(deps) {
       timeline: step(o, o.status, done ? 'Payment received. This order is paid for.' : `Payment received: ${naira(applied)}. ${naira(o.totalKobo - paid)} left to pay.`) },
     done ? { creditState: 'SETTLED', creditSettledAt: nowMs(), creditSettledBy: by, paidAt: nowMs() } : {});
   }
+  // ---------------------------------------------------------------- notices to the buyer's phone
+  // The Salog Store app gives this server the address its phone can be reached at (a Firebase
+  // Cloud Messaging token) and the language it is showing; `store_device_tokens/<hash of the token>`
+  // keeps them. The shop's phones are kept apart from the marketplace's (`device_tokens`): the
+  // account is the same one in both apps, and a notice about a shop order sent to the Salog app
+  // would open an order that app does not have.
+  //
+  // A notice is a courtesy, never part of the work: tell() does not throw, and nothing waits on what
+  // it did. `deps.sendPush(token, data)` answers 'ok', 'dead' (that phone is gone: forget it) or
+  // anything else (not sent this time). Without it - as in most tests - nothing is sent.
+  const sendPush = deps.sendPush || null;
+  const tokenId = (token) => crypto.createHash('sha256').update(String(token)).digest('hex').slice(0, 40);
+  const tokenOk = (t) => typeof t === 'string' && t.length >= 20 && t.length <= 4096 && !/\s/.test(t);
+  const MAX_PHONES = 5;
+  async function rememberPhone(uid, token, lang) {
+    await db.doc(`store_device_tokens/${tokenId(token)}`).set({ uid, token, lang: lang === 'ha' ? 'ha' : 'en', updatedAt: nowMs() });
+    // an account keeps its newest few phones: one that is no longer used does not go on being written to
+    const mine = (await db.collection('store_device_tokens').where('uid', '==', uid).limit(30).get()).docs;
+    const old = mine.sort((a, b) => (b.data().updatedAt || 0) - (a.data().updatedAt || 0)).slice(MAX_PHONES);
+    for (const d of old) await d.ref.delete();
+  }
+  async function forgetPhone(uid, token) {
+    const ref = db.doc(`store_device_tokens/${tokenId(token)}`);
+    const snap = await ref.get();
+    if (snap.exists && snap.data().uid === uid) await ref.delete();   // only one's own
+  }
+  async function tell(uid, kind, v, orderId) {
+    try {
+      if (!sendPush || !idOk(uid)) return 0;
+      const phones = (await db.collection('store_device_tokens').where('uid', '==', uid).limit(MAX_PHONES + 5).get()).docs;
+      let sent = 0;
+      for (const d of phones) {
+        const n = talk.notice(kind, d.data().lang, v);
+        if (!n) return 0;
+        const said = await sendPush(d.data().token, { type: 'store', kind, title: n.title, body: n.body, order_id: String(orderId || '') }).catch(() => 'failed');
+        if (said === 'ok') sent++;
+        else if (said === 'dead') await d.ref.delete().catch(() => {});
+      }
+      return sent;
+    } catch (e) { log.error('store: notice', kind, e && e.message); return 0; }
+  }
+  // The same, to whoever made the order.
+  async function tellOrder(orderId, kind, v) {
+    try {
+      const snap = await db.doc(`store_orders/${orderId}`).get();
+      return snap.exists ? tell(snap.data().buyerId, kind, v, orderId) : 0;
+    } catch (e) { log.error('store: notice', kind, e && e.message); return 0; }
+  }
+  // ---------------------------------------------------------------- invoices and receipts
+  // Every order that is SOLD (paid for, or accepted on credit) has an invoice, and every payment
+  // towards it a receipt. Each carries a number of its own from one unbroken run - INV-000001,
+  // INV-000002...; RCT-000001... - which is what makes them documents a trader and the company can
+  // both keep and refer to: an order's own name ("STO-MIZ3K9QA-0A1B2C3D4E") says nothing of order
+  // or count, and a run with gaps in it is what an auditor asks about.
+  //
+  // The numbers are given HERE and nowhere else, in one transaction with the counter
+  // (`store_counters/documents`), so no number is given twice and none is skipped. They are given
+  // after the sale or payment has been written, not inside those transactions: numbering must never
+  // be able to stop money being counted. If it fails then, it is done the next time the invoice is
+  // asked for. Once given, a number is never changed or taken back - a cancelled order keeps its
+  // invoice, marked cancelled, and a receipt whose payment was returned stays in the record.
+  //
+  // Nothing here is a new record of money. An invoice is drawn, each time it is asked for, from
+  // the order and its payments as they stand; only the numbers are kept.
+  const SOLD_STATES = ['PAID', 'PROCESSING', 'SHIPPED', 'READY_FOR_PICKUP', 'DELIVERED'];
+  const docNo = (prefix, n) => `${prefix}-${String(n).padStart(6, '0')}`;
+  async function numberDocs(orderId) {
+    const oRef = db.doc(`store_orders/${orderId}`), cRef = db.doc('store_counters/documents');
+    return db.runTransaction(async (tx) => {
+      const snap = await tx.get(oRef), cSnap = await tx.get(cRef);
+      if (!snap.exists) return null;
+      const o = snap.data();
+      // an order that was never sold has no invoice: one waiting for payment, run out of time, or
+      // whose late payment went straight back
+      if (!o.invoiceNo && !SOLD_STATES.includes(o.status)) return o;
+      const c = cSnap.exists ? cSnap.data() : {};
+      let inv = Number.isInteger(c.invoice) && c.invoice > 0 ? c.invoice : 0, rct = Number.isInteger(c.receipt) && c.receipt > 0 ? c.receipt : 0;
+      const change = {};
+      if (!o.invoiceNo) change.invoiceNo = docNo('INV', ++inv);
+      if (o.pay !== 'CREDIT' && o.paidAt && !o.receiptNo) change.receiptNo = docNo('RCT', ++rct);
+      const parts = Array.isArray(o.creditPayments) ? o.creditPayments : [];
+      if (o.pay === 'CREDIT' && parts.some((p) => !p.no)) change.creditPayments = parts.map((p) => (p.no ? p : Object.assign({}, p, { no: docNo('RCT', ++rct) })));
+      if (!Object.keys(change).length) return o;
+      tx.set(cRef, { invoice: inv, receipt: rct, updatedAt: nowMs() });
+      tx.update(oRef, change);
+      return Object.assign({}, o, change);
+    });
+  }
+  const numberQuietly = (orderId) => numberDocs(orderId).catch((e) => { log.error('store: numbering', orderId, e && e.message); return null; });
+  // The invoice of an order, as it stands now. `s`: the shop's settings (whose name and address head it).
+  function invoiceOf(id, o, s) {
+    const credit = o.pay === 'CREDIT', total = o.totalKobo || 0;
+    const undone = o.status === 'CANCELLED' || o.status === 'REFUND_PENDING' || o.status === 'REFUNDED';
+    const paid = credit ? paidOf(o) : (o.paidAt ? total : 0);
+    const d = o.delivery || {};
+    const receipts = credit
+      ? (Array.isArray(o.creditPayments) ? o.creditPayments : []).map((p) => ({ number: p.no || '', at: p.at || 0, amountKobo: p.amountKobo || 0, by: p.by === 'PAYSTACK' ? 'PAYSTACK' : 'HAND' }))
+      : (o.paidAt ? [{ number: o.receiptNo || '', at: o.paidAt, amountKobo: total, by: 'PAYSTACK' }] : []);
+    return {
+      number: o.invoiceNo || '', orderId: id, date: o.paidAt || o.createdAt || 0,
+      // CANCELLED: undone, nothing was kept. Otherwise by what has been paid of it.
+      status: undone ? 'CANCELLED' : (paid >= total ? 'PAID' : (paid > 0 ? 'PART_PAID' : 'UNPAID')),
+      onCredit: credit, dueAt: credit && !undone && paid < total ? (o.creditDueAt || 0) : 0,
+      seller: { name: s.storeName, legalName: s.invoice.legalName, address: s.invoice.address, taxId: s.invoice.taxId, phone: s.contact.phone },
+      buyer: { name: o.buyerName || '', shopName: o.shopName || '', phone: o.buyerPhone || '', address: [d.address, d.city, d.state].filter(Boolean).join(', ') },
+      lines: (Array.isArray(o.items) ? o.items : []).map((it) => ({ title: it.title || '', qty: it.qty || 0, unit: UNITS.includes(it.unit) ? it.unit : 'piece', unitPriceKobo: it.unitPriceKobo || 0, lineKobo: it.lineKobo || 0 })),
+      subtotalKobo: o.subtotalKobo || 0, deliveryKobo: o.deliveryKobo || 0, deliveryMethod: d.method || '', totalKobo: total,
+      paidKobo: undone ? 0 : paid, balanceKobo: undone ? 0 : Math.max(0, total - paid), receipts, footer: s.invoice.footer,
+    };
+  }
+  // What a trader has taken on credit and paid, in order of time, with what was owed after each:
+  // the statement of their account. Cancelled orders are left out - their payments went back.
+  async function statementOf(uid) {
+    const snap = await db.collection('store_orders').where('buyerId', '==', uid).orderBy('createdAt', 'desc').limit(200).get();
+    const rows = [];
+    snap.docs.forEach((d) => {
+      const o = d.data();
+      if (o.pay !== 'CREDIT' || o.creditState === 'VOID' || !SOLD_STATES.includes(o.status)) return;
+      rows.push({ at: o.createdAt || 0, kind: 'INVOICE', number: o.invoiceNo || '', orderId: d.id, amountKobo: o.totalKobo || 0 });
+      (Array.isArray(o.creditPayments) ? o.creditPayments : []).forEach((p) => rows.push({ at: p.at || 0, kind: 'PAYMENT', number: p.no || '', orderId: d.id, amountKobo: p.amountKobo || 0 }));
+    });
+    rows.sort((a, b) => a.at - b.at || (a.kind === 'INVOICE' ? -1 : 1));
+    let balance = 0;
+    rows.forEach((r) => { balance += r.kind === 'INVOICE' ? r.amountKobo : -r.amountKobo; r.balanceKobo = Math.max(0, balance); });
+    return { rows, owedKobo: Math.max(0, balance) };
+  }
+
+  // THE COMPANY is told too, when there is an order to prepare (paid for, or accepted on credit) -
+  // or it would lie unseen until somebody happened to open the admin page. Who is told: each admin
+  // who has asked to be, on the "Me" page of the Salog Store app on their own phone
+  // (`store_alerts/<uid>`; only an admin can ask - POST /api/admin/store/alerts). The notice carries
+  // no order to open: the order is the buyer's, and it is the admin page that it is worked from.
+  async function tellCompany(orderId) {
+    try {
+      if (!sendPush) return 0;
+      const snap = await db.doc(`store_orders/${orderId}`).get();
+      if (!snap.exists) return 0;
+      const o = snap.data();
+      const who = clip(o.shopName || o.buyerName || '', 60);
+      const asked = (await db.collection('store_alerts').limit(10).get()).docs;
+      let sent = 0;
+      for (const d of asked) sent += await tell(d.id, 'NEW_ORDER', { amount: naira(o.totalKobo || 0), who, credit: o.pay === 'CREDIT' }, '');
+      return sent;
+    } catch (e) { log.error('store: company notice', e && e.message); return 0; }
+  }
+
+  // WHERE PAYSTACK SENDS THE BUYER AFTER PAYING: a small page of this server's (GET /store/paid)
+  // that says "go back to the app" and, in the Salog Store app's case, has a button that opens it at
+  // the order. Without it the buyer was left on Paystack's last screen, not knowing whether to wait.
+  // The page learns nothing and changes nothing: whether a payment counted is decided by Paystack's
+  // own notice and by asking Paystack, never by anyone arriving here.
+  const PUBLIC_BASE = String(deps.publicBase || 'https://api.salogapp.com').replace(/\/+$/, '');
+  const backTo = (req, res) => `${PUBLIC_BASE}/store/paid?app=${req.body && req.body.from === 'salog' ? 'salog' : 'store'}&lang=${speaksHausa(res) ? 'ha' : 'en'}`;
+  const PAID_REF = /^(STO-[0-9A-Z]{1,20}-[0-9A-F]{10})(-R[0-9a-f]{8})?$/;
+  function paidPage(query) {
+    const q = query || {};
+    const ha = q.lang === 'ha', inSalog = q.app === 'salog';
+    // Paystack adds ?reference=<the payment's name>; a credit part-payment's name is its order's with a tail
+    const m = PAID_REF.exec(typeof q.reference === 'string' ? q.reference : (typeof q.trxref === 'string' ? q.trxref : ''));
+    const say = (en, h) => (ha ? h : en);
+    const appName = inSalog ? 'Salog' : 'Salog Store';
+    // the only thing from the address that reaches the page is an order's name, and only if it has exactly that shape
+    const button = !inSalog && m ? `<a class="b" href="salogstore://order/${m[1]}">${say('Open Salog Store', 'Buɗe Salog Store')}</a>` : '';
+    return `<!doctype html><html lang="${ha ? 'ha' : 'en'}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${appName}</title>
+<style>body{margin:0;font:17px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:#14171a;background:#fff;display:flex;min-height:100vh;align-items:center;justify-content:center}
+main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;margin:0 0 .6rem}p{color:#657786;margin:0 0 1.5rem}
+.b{display:block;background:#6d28d9;color:#fff;text-decoration:none;font-weight:600;padding:.9rem 1rem;border-radius:999px}
+@media(prefers-color-scheme:dark){body{background:#0a0a0a;color:#f8fafc}p{color:#cbd5e1}.b{background:#8b5cf6}}</style></head>
+<body><main><h1>${say('Go back to ' + appName, 'Koma ' + appName)}</h1>
+<p>${say('If your payment went through, your order now shows it. Open the app to see where it stands.', 'Idan biyanka ya shiga, odarka za ta nuna haka. Buɗe manhajar don ganin inda take.')}</p>${button}</main></body></html>`;
+  }
+
+  // Reminders about an order on credit: once when three days or fewer are left, once when the day
+  // has passed. Each is marked on the order BEFORE it is sent, so that a server that stops half-way
+  // reminds nobody twice (a reminder lost is better than one repeated every ten minutes).
+  const REMIND_DAYS = 3;
+  async function remindDebts() {
+    if (!sendPush) return;
+    const owed = await db.collection('store_orders').where('creditState', '==', 'OWED').limit(300).get();
+    for (const d of owed.docs) {
+      const o = d.data(), due = o.creditDueAt || 0, now = nowMs();
+      if (!(due > 0) || !(remainingOf(o) > 0)) continue;
+      const kind = now > due ? 'OVERDUE' : (due - now <= REMIND_DAYS * 86400000 ? 'DUE_SOON' : '');
+      const mark = kind === 'OVERDUE' ? 'remindedOverdueAt' : 'remindedSoonAt';
+      if (!kind || o[mark]) continue;
+      const mine = await db.runTransaction(async (tx) => {
+        const s = await tx.get(d.ref);
+        if (!s.exists || s.data().creditState !== 'OWED' || s.data()[mark]) return false;
+        tx.update(d.ref, { [mark]: now });
+        return true;
+      });
+      if (mine) await tell(o.buyerId, kind, { amount: naira(remainingOf(o)), days: Math.max(1, Math.ceil((due - now) / 86400000)) }, d.id);
+    }
+  }
+
   async function onRepaid(orderId, payRef, data) {
     const oRef = db.doc(`store_orders/${orderId}`), pRef = db.doc(`store_payments/${payRef}`);
-    let giveBack = false;
+    let giveBack = false, counted = 0;
     await db.runTransaction(async (tx) => {
-      giveBack = false;
+      giveBack = false; counted = 0;
       const snap = await tx.get(oRef), had = await tx.get(pRef);
       const o = snap.exists ? snap.data() : null;
       const bSnap = o && idOk(o.buyerId) ? await tx.get(buyerRef(o.buyerId)) : null;
@@ -357,8 +644,9 @@ function createStore(deps) {
         tx.update(oRef, afterPayment(o, applied, 'PAYSTACK'));
         if (bSnap && bSnap.exists) tx.update(buyerRef(o.buyerId), { owedKobo: Math.max(0, owedOf(bSnap.data()) - applied), updatedAt: nowMs() });
       }
-      giveBack = excess > 0;
+      giveBack = excess > 0; counted = applied;
     });
+    if (counted > 0) { await numberQuietly(orderId); await tellOrder(orderId, 'REPAID', { amount: naira(counted) }); }
     if (giveBack) await returnPayment(payRef).catch((e) => log.error('store: return payment', payRef, e.message));
     return true;
   }
@@ -374,7 +662,7 @@ function createStore(deps) {
       if (r.refundRef && r.state !== 'failed') return { reference: r.refundRef, known: true };
       if (!(r.returnKobo > 0)) { tx.update(pRef, { open: false }); return null; }
       if ((r.attempts || 0) >= MAX_REFUND_ATTEMPTS) return null;   // left for a person: the admin page lists it
-      const reference = `storerefund_${payRef}_${crypto.randomBytes(6).toString('hex')}`;
+      const reference = refundName(payRef);
       tx.update(pRef, { refundRef: reference, state: '', attempts: (r.attempts || 0) + 1, askedAt: nowMs() });
       return { reference, known: false, amountKobo: r.returnKobo };
     });
@@ -407,9 +695,9 @@ function createStore(deps) {
     const repay = REPAY.exec(id);
     if (repay) return onRepaid(repay[1], id, data);
     const oRef = db.doc(`store_orders/${id}`);
-    let refund = false;
+    let refund = false, nowPaid = false;
     await db.runTransaction(async (tx) => {
-      refund = false;   // a transaction may run more than once: nothing of an abandoned try may be kept
+      refund = false; nowPaid = false;   // a transaction may run more than once: nothing of an abandoned try may be kept
       const snap = await tx.get(oRef);
       if (!snap.exists) return;
       const o = snap.data();
@@ -430,8 +718,10 @@ function createStore(deps) {
       if (short) { giveBack('out_of_stock'); return; }
       snaps.forEach((s, i) => tx.update(refs[i], { stock: Math.max(0, Number(s.data().stock) || 0) - items[i].qty, updatedAt: nowMs() }));
       tx.update(oRef, { status: 'PAID', paidAt: nowMs(), paidKobo: Number(data.amount) || 0, updatedAt: nowMs(), stockTaken: true, timeline: step(o, 'PAID', 'Payment received') });
+      nowPaid = true;
     });
     forgetProducts();
+    if (nowPaid) { await numberQuietly(id); await tellOrder(id, 'PAID'); await tellCompany(id); }
     if (refund) await requestRefund(id).catch((e) => log.error('store: refund after payment', id, e.message));
     return true;
   }
@@ -448,7 +738,7 @@ function createStore(deps) {
       if (o.status !== 'REFUND_PENDING') return null;
       if (r.reference && r.state !== 'failed') return { reference: r.reference, known: true };
       if ((r.attempts || 0) >= MAX_REFUND_ATTEMPTS) return null;   // left for a person: the admin sees it as REFUND_PENDING
-      const reference = `storerefund_${id}_${crypto.randomBytes(6).toString('hex')}`;
+      const reference = refundName(id);
       tx.update(oRef, { refund: Object.assign({}, r, { reference, state: '', attempts: (r.attempts || 0) + 1, askedAt: nowMs() }), updatedAt: nowMs() });
       return { reference, known: false, amountKobo: o.paidKobo || 0 };
     });
@@ -460,15 +750,19 @@ function createStore(deps) {
   // Writes down what Paystack said about one refund. Only about the refund the order is tracking now.
   async function settleRefund(id, reference, state) {
     const oRef = db.doc(`store_orders/${id}`);
+    let returned = false;
     await db.runTransaction(async (tx) => {
+      returned = false;
       const snap = await tx.get(oRef);
       if (!snap.exists) return;
       const o = snap.data(), r = o.refund || {};
       if (o.status !== 'REFUND_PENDING' || r.reference !== reference) return;
+      returned = state === 'processed';
       if (state === 'processed') tx.update(oRef, { status: 'REFUNDED', updatedAt: nowMs(), refund: Object.assign({}, r, { state, doneAt: nowMs() }), timeline: step(o, 'REFUNDED', 'Your money has been returned') });
       else if (state === 'failed' || REFUND_IN_FLIGHT.includes(state)) tx.update(oRef, { refund: Object.assign({}, r, { state }), updatedAt: nowMs() });
       // '' : no answer about this refund - nothing is known, so nothing is written; it is asked about again
     });
+    if (returned) await tellOrder(id, 'REFUNDED');
     return state;
   }
   // Paystack says something happened to a refund of `data`'s payment. Answers whether it was one of ours.
@@ -483,6 +777,71 @@ function createStore(deps) {
     // the event is only the cue to ask about the refund this order is tracking; what Paystack says about THAT is written
     if (r && r.reference && snap.data().status === 'REFUND_PENDING') await settleRefund(orderId, r.reference, refundRowState(await verifyRefundByReference(r.reference)));
     return true;
+  }
+
+  // ONE PAYSTACK ACCOUNT, TWO BUSINESSES. The marketplace's payments (held for sellers) and the
+  // shop's (the company's own) arrive in the same Paystack account. The marketplace's money pages in
+  // index.js look at that one account, so they have to be told which of what they see is the shop's.
+  //
+  // Is this payment one the shop has on record? null: not the shop's at all (not an "STO-" name).
+  // true: yes. false: it is named as the shop's, and the shop knows nothing of it - money that arrived
+  // and was not counted, which the reconciliation report must show.
+  async function knowsPayment(reference) {
+    const ref = String(reference || '');
+    if (!ref.startsWith('STO-') || !idOk(ref)) return null;
+    if (REPAY.test(ref)) return (await db.doc(`store_payments/${ref}`).get()).exists;
+    const snap = await db.doc(`store_orders/${ref}`).get();
+    return snap.exists && Number(snap.data().paidAt) > 0;
+  }
+  // Money of the shop's that is in the Paystack account now and is not staying: what is being
+  // refunded on orders, and what is being returned of payments towards credit. The marketplace's
+  // "is the account short?" sum has to count it, or it would call money available that is leaving.
+  async function moneyOnItsWayBack() {
+    const [orders, payments] = await Promise.all([
+      db.collection('store_orders').where('status', '==', 'REFUND_PENDING').limit(500).get(),
+      db.collection('store_payments').where('open', '==', true).limit(500).get(),
+    ]);
+    let kobo = 0;
+    orders.docs.forEach((d) => { const o = d.data(); kobo += Math.max(0, wholeKobo(o.paidKobo) || wholeKobo(o.totalKobo) || 0); });
+    payments.docs.forEach((d) => { const p = d.data(); kobo += Math.max(0, wholeKobo(p.returnKobo) || 0) + Math.max(0, wholeKobo(p.laterKobo) || 0); });
+    return { kobo, count: orders.docs.length + payments.docs.length };
+  }
+
+  // DELETING AN ACCOUNT (POST /api/account/delete in index.js - the account is one and the same in
+  // Salog and in Salog Store, so deleting it is one act). Two questions are asked of the shop.
+  //
+  // May it go? Not while the person owes the shop money, has an order on its way to them, or has
+  // money on its way back to them: each of those needs the account to finish. Answers '' for yes,
+  // or the sentence to show.
+  async function accountBlock(uid) {
+    const docs = await listInOrder('store_orders', 'buyerId', uid, 'createdAt', 'desc', 300, 400);
+    const orders = docs.map((d) => d.data());
+    if (orders.some((o) => o.creditState === 'OWED')) return 'You still owe money on a Salog Store order. Pay it first, then delete your account.';
+    if (orders.some((o) => ['PAID', 'PROCESSING', 'SHIPPED', 'READY_FOR_PICKUP'].includes(o.status))) return 'You still have a Salog Store order on its way. Wait until it is delivered or cancelled, then delete your account.';
+    if (orders.some((o) => o.status === 'REFUND_PENDING')) return 'A Salog Store refund is still on its way to you. Try again once it has arrived.';
+    const paying = await db.collection('store_payments').where('buyerId', '==', uid).limit(200).get();
+    if (paying.docs.some((d) => d.data().open === true)) return 'A Salog Store payment is still being returned to you. Try again once it has arrived.';
+    return '';
+  }
+  // (said in the language the app that asked is showing: the account screen of Salog Store has two)
+  const accountBlockIn = async (uid, lang) => { const s = await accountBlock(uid); return lang === 'ha' ? talk.hausa(s) : s; };
+  // What goes with it: the trader's own record (shop name, market, phone, credit) is deleted, and
+  // orders never paid for are closed so that nothing can be paid into them afterwards. Finished
+  // orders are kept, as the marketplace's are: they are the company's sales records.
+  async function accountErase(uid) {
+    const waiting = await listInOrder('store_orders', 'buyerId', uid, 'createdAt', 'desc', 300, 400);
+    for (const d of waiting) {
+      if (d.data().status !== 'AWAITING_PAYMENT') continue;
+      const ref = db.doc(`store_orders/${d.id}`);
+      await db.runTransaction(async (tx) => {
+        const s = await tx.get(ref);
+        if (s.exists && s.data().status === 'AWAITING_PAYMENT') tx.update(ref, { status: 'CANCELLED', updatedAt: nowMs(), timeline: step(s.data(), 'CANCELLED', 'Account deleted') });
+      });
+    }
+    await buyerRef(uid).delete();
+    await db.doc(`store_alerts/${uid}`).delete();
+    const phones = await db.collection('store_device_tokens').where('uid', '==', uid).limit(50).get();
+    for (const d of phones.docs) await d.ref.delete();
   }
 
   // Every ten minutes (index.js): orders nobody paid for are closed, and refunds still open are followed up.
@@ -508,6 +867,7 @@ function createStore(deps) {
       if (nowMs() - (d.data().askedAt || 0) < 5 * 60000) continue;
       await returnPayment(d.id).catch((e) => log.error('store: sweep payment', d.id, e.message));
     }
+    await remindDebts().catch((e) => log.error('store: sweep reminders', e.message));
   }
 
   // A picture for a product, sent by an admin as the body of the request. Stored by this server (the
@@ -544,6 +904,90 @@ function createStore(deps) {
       try { res.json(publicSettings(await getStoreSettings())); } catch (e) { oops(res, 'config', e); }
     });
 
+    // Where Paystack sends the buyer after paying (see backTo). Public: it is opened by a browser
+    // that knows nothing of the app's sign-in. It reads nothing and changes nothing.
+    app.get('/store/paid', readLimit, (req, res) => {
+      res.set({ 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'", 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', 'X-Content-Type-Options': 'nosniff' });
+      res.type('html').send(paidPage(req.query));
+    });
+
+    // The invoice of one's own order, with the receipts of what has been paid on it. The app draws
+    // it, and makes the PDF, from this.
+    app.get('/api/store/orders/:id/invoice', readLimit, auth, async (req, res) => {
+      try {
+        const s = await myOrder(req);
+        if (!s) return fail(res, 404, 'Order not found');
+        const o = (await numberQuietly(s.id)) || s.data();   // numbered now if it was not (an order sold before invoices had numbers)
+        if (!o.invoiceNo) return fail(res, 400, 'There is no invoice for an order that has not been paid for');
+        res.json({ invoice: invoiceOf(s.id, o, await getStoreSettings()) });
+      } catch (e) { oops(res, 'invoice', e); }
+    });
+    // One's account with the shop: every order taken on credit and every payment, and what is owed.
+    app.get('/api/store/statement', readLimit, auth, async (req, res) => {
+      try {
+        const st = await statementOf(req.uid), s = await getStoreSettings();
+        const b = await buyerRef(req.uid).get();
+        res.json({ statement: Object.assign(st, { at: nowMs(), seller: { name: s.storeName, legalName: s.invoice.legalName, address: s.invoice.address, taxId: s.invoice.taxId, phone: s.contact.phone },
+          buyer: { shopName: (b.exists && b.data().shopName) || '', phone: (b.exists && b.data().phone) || '' }, limitKobo: (b.exists && wholeKobo(b.data().creditLimitKobo)) || 0 }) });
+      } catch (e) { oops(res, 'statement', e); }
+    });
+    // The same invoice, for the company: to print and send with the goods.
+    app.get('/api/admin/store/orders/:id/invoice', adminLimit, adminAuth, async (req, res) => {
+      try {
+        if (!idOk(req.params.id)) return fail(res, 404, 'Order not found');
+        const o = await numberQuietly(req.params.id);
+        if (!o) return fail(res, 404, 'Order not found');
+        if (!o.invoiceNo) return fail(res, 400, 'There is no invoice for an order that has not been paid for');
+        res.json({ invoice: invoiceOf(req.params.id, o, await getStoreSettings()) });
+      } catch (e) { oops(res, 'admin invoice', e); }
+    });
+
+    // The buyer says the goods are in their hands. Only for an order that has been sent or is ready
+    // to collect: it closes the order, exactly as the company marking it delivered does.
+    app.post('/api/store/orders/:id/received', payLimit, auth, async (req, res) => {
+      try {
+        if (!idOk(req.params.id)) return fail(res, 404, 'Order not found');
+        const ref = db.doc(`store_orders/${req.params.id}`);
+        const out = await db.runTransaction(async (tx) => {
+          const snap = await tx.get(ref);
+          if (!snap.exists || snap.data().buyerId !== req.uid) return 'missing';
+          const o = snap.data();
+          if (o.status === 'DELIVERED') return '';   // said twice
+          if (o.status !== 'SHIPPED' && o.status !== 'READY_FOR_PICKUP') return 'not yet';
+          tx.update(ref, { status: 'DELIVERED', updatedAt: nowMs(), receivedByBuyerAt: nowMs(), timeline: step(o, 'DELIVERED', 'Received: confirmed by the buyer') });
+          return '';
+        });
+        if (out === 'missing') return fail(res, 404, 'Order not found');
+        if (out) return fail(res, 400, 'This order has not been sent yet');
+        res.json({ order: orderView(req.params.id, (await ref.get()).data()) });
+      } catch (e) { oops(res, 'received', e); }
+    });
+
+    // An admin asks to be told (or to stop being told) about new orders, on the phone they are signed in on.
+    app.post('/api/admin/store/alerts', adminLimit, adminAuth, adminAudit, async (req, res) => {
+      try {
+        const ref = db.doc(`store_alerts/${req.uid}`);
+        if (req.body.on === true) await ref.set({ at: nowMs() }); else await ref.delete();
+        res.json({ ok: true, alerts: req.body.on === true });
+      } catch (e) { oops(res, 'alerts', e); }
+    });
+
+    // The phone this account is signed in on: where to send its notices, and in which language.
+    // Sent again whenever the app starts or its language changes; forgotten on signing out.
+    app.post('/api/store/device', payLimit, auth, async (req, res) => {
+      try {
+        if (!tokenOk(req.body.token)) return fail(res, 400, 'This phone could not be set up for notices');
+        await rememberPhone(req.uid, req.body.token, req.body.lang);
+        res.json({ ok: true });
+      } catch (e) { oops(res, 'device', e); }
+    });
+    app.post('/api/store/device/forget', payLimit, auth, async (req, res) => {
+      try {
+        if (tokenOk(req.body.token)) await forgetPhone(req.uid, req.body.token);
+        res.json({ ok: true });
+      } catch (e) { oops(res, 'device forget', e); }
+    });
+
     // ?category=&q=&sort=new|price_asc|price_desc&page=0 - 24 to a page
     app.get('/api/store/products', readLimit, auth, async (req, res) => {
       try {
@@ -567,13 +1011,29 @@ function createStore(deps) {
       } catch (e) { oops(res, 'product', e); }
     });
 
+    // For the SALOG app's marketplace: a few of the shop's goods to show in a row there - the newest
+    // twelve that can be bought right now. Nothing at all unless the company has switched the row on
+    // (and the shop is open). The row opens the shop inside Salog.
+    app.get('/api/store/shelf', readLimit, auth, async (req, res) => {
+      try {
+        const settings = await getStoreSettings();
+        if (!settings.salog.showShelf || !settings.open) return res.json({ show: false, storeName: settings.storeName, products: [] });
+        const list = (await allProducts()).filter((p) => p.active !== false && (Number(p.stock) || 0) >= minQtyOf(p) && wholeKobo(p.priceKobo) > 0)
+          .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)).slice(0, 12);
+        res.json({ show: list.length > 0, storeName: settings.storeName, products: list.map(productView) });
+      } catch (e) { oops(res, 'shelf', e); }
+    });
+
     // What this basket costs, delivered that way. Changes nothing.
     app.post('/api/store/quote', readLimit, auth, async (req, res) => {
       try {
         const settings = await getStoreSettings();
         const q = await priceBasket(req.body.items, req.body.delivery, settings);
-        if (!settings.open) q.problems.unshift(settings.closedNote || 'The shop is not taking orders right now.');
-        res.json(q);
+        // A closed shop SAYS it is closed, and then gives the company's own note. The note alone was
+        // what used to be sent: on 11 December 2026 a note that read "Salog" was all a buyer saw
+        // under their total, with nothing to say what it meant or what to do.
+        if (!settings.open) q.problems.unshift('The shop is not taking orders right now.', ...(settings.closedNote ? [settings.closedNote] : []));
+        res.json(answer(res, q));
       } catch (e) { oops(res, 'quote', e); }
     });
 
@@ -583,14 +1043,17 @@ function createStore(deps) {
       try {
         if (!req.email) return fail(res, 400, 'Your account needs an e-mail address to pay');
         const settings = await getStoreSettings(true);
-        if (!settings.open) return fail(res, 400, settings.closedNote || 'The shop is not taking orders right now.');
+        if (!settings.open) {
+          const closed = 'The shop is not taking orders right now.';
+          return deps.fail(res, 400, (speaksHausa(res) ? talk.hausa(closed) : closed) + (settings.closedNote ? ' ' + settings.closedNote : ''));   // the note is the company's own words: as written
+        }
         const buyerName = clip(req.body.name, 80), buyerPhone = clip(req.body.phone, 20).replace(/[^0-9+]/g, '');
         if (buyerName.length < 2) return fail(res, 400, 'Write your name');
         if (buyerPhone.replace(/\D/g, '').length < 10) return fail(res, 400, 'Write a phone number we can reach you on');
         const q = await priceBasket(req.body.items, req.body.delivery, settings);
-        if (q.problems.length) return res.status(400).json({ error: q.problems[0], message: q.problems[0], quote: q });
+        if (q.problems.length) return res.status(400).json(answer(res, { error: q.problems[0], message: q.problems[0], quote: q }));
         if (req.body.expectTotalKobo !== undefined && wholeKobo(req.body.expectTotalKobo) !== q.totalKobo) {
-          return res.status(409).json({ error: 'The price has changed. Check the new total.', message: 'The price has changed. Check the new total.', quote: q });
+          return res.status(409).json(answer(res, { error: 'The price has changed. Check the new total.', message: 'The price has changed. Check the new total.', quote: q }));
         }
         const id = newOrderId(), at = nowMs();
         const onCredit = req.body.pay === 'CREDIT';
@@ -629,15 +1092,19 @@ function createStore(deps) {
           });
           if (out) return fail(res, 400, out);
           forgetProducts();
+          await numberQuietly(id);
+          await tellCompany(id);
           return res.json({ orderId: id, reference: '', authorizationUrl: '', accessCode: '', totalKobo: q.totalKobo, onCredit: true });
         }
         // the order is written BEFORE Paystack is asked: a payment must never arrive for something not on record
         await db.doc(`store_orders/${id}`).set(order);
-        const init = await paystack('POST', '/transaction/initialize', { email: req.email, amount: q.totalKobo, currency: 'NGN', reference: id, metadata: { buyerId: req.uid, store: true, items: order.items.length } });
+        const init = await paystack('POST', '/transaction/initialize', { email: req.email, amount: q.totalKobo, currency: 'NGN', reference: id, callback_url: backTo(req, res), metadata: { buyerId: req.uid, store: true, items: order.items.length } });
         if (!init.ok) {
           await db.doc(`store_orders/${id}`).update({ status: 'CANCELLED', updatedAt: nowMs(), timeline: step(order, 'CANCELLED', 'Payment could not be started') }).catch(() => {});
           return fail(res, 502, 'Payment could not be started. Please try again.');
         }
+        // kept with the order, for "Pay" on the order's own page (see orderView). If it cannot be written the order still stands.
+        await db.doc(`store_orders/${id}`).update({ payUrl: String(init.json.data.authorization_url || '') }).catch((e) => log.error('store: pay url', id, e.message));
         res.json({ orderId: id, reference: id, authorizationUrl: init.json.data.authorization_url, accessCode: init.json.data.access_code || '', totalKobo: q.totalKobo });
       } catch (e) { oops(res, 'checkout', e); }
     });
@@ -695,13 +1162,29 @@ function createStore(deps) {
             tx.update(db.doc(`store_orders/${s.id}`), { status: 'CANCELLED', creditState: 'VOID', stockTaken: false, updatedAt: nowMs(), timeline: step(o, 'CANCELLED', 'Cancelled by you. Nothing is owed for it.') });
             return true;
           }
+          // PAID FOR, AND NOBODY HAS BEGUN ON IT: the buyer may change their mind. The goods go back
+          // on the shelf and the money goes back the way it came - exactly what the company's own
+          // cancel does. Once the company has started preparing it (PROCESSING) the buyer has to ask.
+          if (o.pay !== 'CREDIT' && o.status === 'PAID') {
+            if (o.stockTaken) {
+              const items = Array.isArray(o.items) ? o.items : [];
+              const refs = items.map((it) => db.doc(`store_products/${it.productId}`));
+              const snaps = [];
+              for (const r of refs) snaps.push(await tx.get(r));
+              snaps.forEach((p, i) => { if (p.exists) tx.update(refs[i], { stock: Math.max(0, Number(p.data().stock) || 0) + items[i].qty, updatedAt: nowMs() }); });
+            }
+            tx.update(db.doc(`store_orders/${s.id}`), { status: 'REFUND_PENDING', stockTaken: false, updatedAt: nowMs(),
+              refund: { reason: 'cancelled_by_buyer', state: '', reference: '', attempts: 0, askedAt: 0 }, timeline: step(o, 'REFUND_PENDING', 'Cancelled by you. Your money is being returned.') });
+            return 'refund';
+          }
           if (o.status !== 'AWAITING_PAYMENT') return false;
           tx.update(db.doc(`store_orders/${s.id}`), { status: 'CANCELLED', updatedAt: nowMs(), timeline: step(o, 'CANCELLED', 'Cancelled by you') });
           return true;
         });
         forgetProducts();
         if (!done) return fail(res, 400, 'This order can no longer be cancelled here. Contact us for help.');
-        res.json({ ok: true });
+        if (done === 'refund') await requestRefund(s.id).catch((e) => log.error('store: buyer cancel refund', s.id, e.message));   // not asked now: the sweep asks
+        res.json({ ok: true, refunding: done === 'refund' });
       } catch (e) { oops(res, 'cancel', e); }
     });
     // Starts a payment towards an order taken on credit: { amountKobo } - a part of what is left, or,
@@ -717,10 +1200,11 @@ function createStore(deps) {
         const amount = req.body.amountKobo === undefined || req.body.amountKobo === null || req.body.amountKobo === '' ? left : wholeKobo(req.body.amountKobo);
         if (!(amount > 0)) return fail(res, 400, 'Write how much you are paying');
         if (amount > left) return fail(res, 400, `Only ${naira(left)} is left to pay on this order`);
-        if (amount < left && amount < MIN_PART_KOBO) return fail(res, 400, `Pay at least ${naira(MIN_PART_KOBO)} at a time, or all that is left`);
+        const least = (await getStoreSettings()).credit.minPartKobo;
+        if (amount < left && amount < least) return fail(res, 400, `Pay at least ${naira(least)} at a time, or all that is left`);
         if (amount < left && (Array.isArray(o.creditPayments) ? o.creditPayments.length : 0) >= MAX_PAYMENTS - 1) return fail(res, 400, `This order has been paid in many parts. Pay the ${naira(left)} that is left at once.`);
         const reference = `${s.id}-R${crypto.randomBytes(4).toString('hex')}`;
-        const init = await paystack('POST', '/transaction/initialize', { email: req.email, amount, currency: 'NGN', reference, metadata: { buyerId: req.uid, store: true, repay: s.id } });
+        const init = await paystack('POST', '/transaction/initialize', { email: req.email, amount, currency: 'NGN', reference, callback_url: backTo(req, res), metadata: { buyerId: req.uid, store: true, repay: s.id } });
         if (!init.ok) return fail(res, 502, 'Payment could not be started. Please try again.');
         res.json({ orderId: s.id, reference, authorizationUrl: init.json.data.authorization_url, accessCode: init.json.data.access_code || '', totalKobo: amount, remainingKobo: left });
       } catch (e) { oops(res, 'repay', e); }
@@ -731,7 +1215,10 @@ function createStore(deps) {
       try {
         const snap = await buyerRef(req.uid).get();
         const v = buyerView(snap.exists ? snap.data() : {});
-        res.json(Object.assign(v, { creditOffered: (await getStoreSettings()).credit.enabled, overdue: v.credit.owedKobo > 0 ? (await overdueOrders(req.uid)).length : 0 }));
+        // admin / alerts: for the company's own people, whether this account is told about new orders (see tellCompany)
+        const admin = req.isAdmin === true;
+        res.json(Object.assign(v, { creditOffered: (await getStoreSettings()).credit.enabled, overdue: v.credit.owedKobo > 0 ? (await overdueOrders(req.uid)).length : 0,
+          admin, alerts: admin ? (await db.doc(`store_alerts/${req.uid}`).get()).exists : false }));
       } catch (e) { oops(res, 'me', e); }
     });
     // { shopName, market, state, phone }: who the company is selling to. Nothing about credit can be set here.
@@ -785,7 +1272,8 @@ function createStore(deps) {
       try {
         forgetProducts();
         const list = (await allProducts()).slice().sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
-        res.json({ products: list.map((p) => Object.assign(productView(p), { active: p.active !== false })) });
+        // thumbs: the admin page sends them back with the product when it is saved again, or re-saving would lose them
+        res.json({ products: list.map((p) => Object.assign(productView(p), { active: p.active !== false, thumbs: Array.isArray(p.thumbs) ? p.thumbs : [] })) });
       } catch (e) { oops(res, 'admin products', e); }
     });
     app.post('/api/admin/store/products', adminLimit, adminAuth, adminAudit, async (req, res) => {
@@ -873,6 +1361,26 @@ function createStore(deps) {
     // ?status=PAID (or ALL): the 100 newest
     app.get('/api/admin/store/orders', adminLimit, adminAuth, async (req, res) => {
       try {
+        // ?q= : find an order whatever state it is in and however old - by its own name ("STO-..."),
+        // or by the phone number the buyer gave (as they typed it, or in its other common spellings).
+        // The lists below show the newest hundred of a state; this is how an older one is found.
+        const q = clip(req.query.q, 40);
+        if (q) {
+          const found = new Map();
+          const name = q.toUpperCase().replace(/\s+/g, '');
+          if (idOk(name) && /^STO-/.test(name)) { const d = await db.doc(`store_orders/${name}`).get(); if (d.exists) found.set(d.id, d.data()); }
+          const digits = q.replace(/[^\d]/g, '');
+          if (digits.length >= 7 && digits.length <= 15) {
+            const local = digits.startsWith('234') ? '0' + digits.slice(3) : digits;                 // 0803...
+            const abroad = local.startsWith('0') ? '234' + local.slice(1) : digits;                   // 234803...
+            for (const phone of new Set([q, digits, local, abroad, '+' + abroad])) {
+              const hits = await db.collection('store_orders').where('buyerPhone', '==', phone).limit(50).get();
+              hits.docs.forEach((d) => found.set(d.id, d.data()));
+            }
+          }
+          const rows = [...found].map(([id, o]) => adminOrderView(id, o)).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)).slice(0, 100);
+          return res.json({ orders: rows, search: q });
+        }
         const want = String(req.query.status || 'PAID');
         // OWED is not a state an order is in but a debt on it: orders taken on credit and not yet paid for
         const docs = want === 'OWED' ? await listInOrder('store_orders', 'creditState', 'OWED', 'createdAt', 'desc', 100, 300)
@@ -881,6 +1389,35 @@ function createStore(deps) {
         res.json({ orders: docs.map((d) => adminOrderView(d.id, d.data())) });
       } catch (e) { oops(res, 'admin orders', e); }
     });
+    // WHAT WAS SOLD between two days: ?from=&to= (times in milliseconds; `to` not included).
+    // Totals for the company to read, and one row per order for a spreadsheet. An order counts in
+    // the period it was MADE in. Money is in kobo, as everywhere. At most 5,000 orders are read: a
+    // longer period says so (`more: true`) and gives no totals, since a total of part would mislead.
+    app.get('/api/admin/store/report', adminLimit, adminAuth, async (req, res) => {
+      try {
+        const from = wholeKobo(req.query.from), to = wholeKobo(req.query.to);
+        if (!(from > 0) || !(to > from) || to - from > 400 * 86400000) return fail(res, 400, 'Choose a first and a last day, at most a year apart');
+        const LIMIT = 5000;
+        const snap = await db.collection('store_orders').where('createdAt', '>=', from).where('createdAt', '<', to).orderBy('createdAt', 'asc').limit(LIMIT + 1).get();
+        if (snap.docs.length > LIMIT) return res.json({ more: true, rows: [], totals: null });
+        const SOLD = ['PAID', 'PROCESSING', 'SHIPPED', 'READY_FOR_PICKUP', 'DELIVERED'];
+        const totals = { orders: 0, soldKobo: 0, goodsKobo: 0, deliveryKobo: 0, paidNowKobo: 0, onCreditKobo: 0, creditPaidKobo: 0, creditOwedKobo: 0, cancelled: 0, refundedKobo: 0, unpaid: 0 };
+        const rows = snap.docs.map((d) => {
+          const o = d.data(), sold = SOLD.includes(o.status), credit = o.pay === 'CREDIT';
+          if (sold) {
+            totals.orders++; totals.soldKobo += o.totalKobo || 0; totals.goodsKobo += o.subtotalKobo || 0; totals.deliveryKobo += o.deliveryKobo || 0;
+            if (credit) { totals.onCreditKobo += o.totalKobo || 0; totals.creditPaidKobo += paidOf(o); totals.creditOwedKobo += o.creditState === 'OWED' ? remainingOf(o) : 0; } else totals.paidNowKobo += o.totalKobo || 0;
+          } else if (o.status === 'REFUNDED' || o.status === 'REFUND_PENDING') totals.refundedKobo += o.paidKobo || o.totalKobo || 0;
+          else if (o.status === 'CANCELLED') totals.cancelled++;
+          else totals.unpaid++;   // never paid: waiting, or run out of time
+          return { id: d.id, createdAt: o.createdAt || 0, status: o.status || '', pay: credit ? 'CREDIT' : 'PAYSTACK', buyerName: o.buyerName || '', shopName: o.shopName || '', buyerPhone: o.buyerPhone || '',
+            state: (o.delivery && o.delivery.state) || '', method: (o.delivery && o.delivery.method) || '', items: (Array.isArray(o.items) ? o.items : []).map((it) => `${it.qty} x ${it.title}`).join('; '),
+            subtotalKobo: o.subtotalKobo || 0, deliveryKobo: o.deliveryKobo || 0, totalKobo: o.totalKobo || 0, creditPaidKobo: credit ? paidOf(o) : 0, creditOwedKobo: credit && o.creditState === 'OWED' ? remainingOf(o) : 0 };
+        });
+        res.json({ more: false, rows, totals });
+      } catch (e) { oops(res, 'report', e); }
+    });
+
     // Moves an order one step on: { status, tracking?, note? }
     app.post('/api/admin/store/orders/:id/status', adminLimit, adminAuth, adminAudit, async (req, res) => {
       try {
@@ -902,6 +1439,7 @@ function createStore(deps) {
         if (out === 'missing') return fail(res, 404, 'Order not found');
         if (out === 'not allowed') return fail(res, 400, 'This order cannot be moved to that state from where it is');
         if (out) return fail(res, 400, out);
+        await tellOrder(req.params.id, to);
         res.json({ ok: true });
       } catch (e) { oops(res, 'admin order status', e); }
     });
@@ -972,6 +1510,7 @@ function createStore(deps) {
         forgetProducts();
         const state = out === 'refund' ? await requestRefund(req.params.id).catch((e) => { log.error('store: cancel refund', e.message); return ''; }) : '';
         if (out === 'credit') for (const id of payIds) await returnPayment(id).catch((e) => log.error('store: cancel return', id, e.message));
+        await tellOrder(req.params.id, 'CANCELLED');
         res.json({ ok: true, refundState: state, returnByHandKobo: out === 'credit' ? byHandKobo : 0, returningKobo: out === 'credit' ? returningKobo : 0 });
       } catch (e) { oops(res, 'admin order cancel', e); }
     });
@@ -989,7 +1528,9 @@ function createStore(deps) {
         const asked = whole ? 0 : wholeKobo(req.body.amountKobo);
         if (!whole && !(asked > 0)) return fail(res, 400, 'Write how much was received');
         const ref = db.doc(`store_orders/${req.params.id}`), pRef = db.doc(`store_payments/HAND-${req.params.id}-${key}`);
+        let counted = 0;
         const out = await db.runTransaction(async (tx) => {
+          counted = 0;
           const snap = await tx.get(ref), had = await tx.get(pRef);
           if (!snap.exists) return 'missing';
           if (had.exists) return '';   // this entry is already counted
@@ -1001,11 +1542,13 @@ function createStore(deps) {
           tx.set(pRef, { orderId: req.params.id, buyerId: o.buyerId || '', by: 'ADMIN', byUid: req.uid, note, amountKobo: amount, appliedKobo: amount, open: false, at: nowMs() });
           tx.update(ref, afterPayment(o, amount, 'ADMIN'));
           if (bSnap && bSnap.exists) tx.update(buyerRef(o.buyerId), { owedKobo: Math.max(0, owedOf(bSnap.data()) - amount), updatedAt: nowMs() });
+          counted = amount;
           return '';
         });
         if (out === 'missing') return fail(res, 404, 'Order not found');
         if (out === 'nothing') return fail(res, 400, 'Nothing is owed on this order');
         if (out) return fail(res, 400, out);
+        if (counted > 0) { await numberQuietly(req.params.id); await tellOrder(req.params.id, 'REPAID', { amount: naira(counted) }); }
         res.json({ ok: true });
       } catch (e) { oops(res, 'admin order settle', e); }
     });
@@ -1060,6 +1603,7 @@ function createStore(deps) {
         });
         if (out === 'missing') return fail(res, 404, 'Trader not found');
         if (out) return fail(res, 400, out);
+        await tell(req.params.uid, { approve: 'CREDIT_APPROVED', refuse: 'CREDIT_REFUSED', suspend: 'CREDIT_SUSPENDED' }[action], { amount: naira(limitKobo || 0), days: termDays });
         res.json({ ok: true });
       } catch (e) { oops(res, 'admin buyer credit', e); }
     });
@@ -1078,7 +1622,7 @@ function createStore(deps) {
     });
   }
 
-  return { register, onPaid, onRefundEvent, sweep, _: { cleanSettings, publicSettings, cleanProduct, priceBasket, requestRefund, settleRefund, imageKind, uploadImage, getStoreSettings, forgetProducts, unitPriceFor, returnPayment, buyerView } };
+  return { register, onPaid, onRefundEvent, webhook, sweep, accountBlock: accountBlockIn, accountErase, knowsPayment, moneyOnItsWayBack, _: { paidPage, cleanSettings, publicSettings, cleanProduct, priceBasket, requestRefund, settleRefund, imageKind, uploadImage, getStoreSettings, forgetProducts, unitPriceFor, returnPayment, buyerView } };
 }
 
 module.exports = { createStore, STATUSES, NEXT, DEFAULT_SETTINGS, UNITS, CREDIT_STATES, REPAY };

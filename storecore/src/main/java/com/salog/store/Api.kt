@@ -1,0 +1,305 @@
+package com.salog.store
+
+import com.google.firebase.auth.FirebaseAuth
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.URLEncoder
+import java.util.concurrent.TimeUnit
+import kotlin.coroutines.resume
+
+/** The server said no (or could not be reached). [message] is for the person; [body] is what came with it, if anything. */
+class ApiError(val status: Int, override val message: String, val body: JSONObject? = null) : Exception(message)
+
+/**
+ * Every call this app makes to the Salog server (functions/store.js). Each one carries the signed-in
+ * person's Firebase ID token; the server decides everything - prices, stock, credit. Nothing here
+ * is trusted by it beyond "which products, how many, delivered where".
+ */
+object Api {
+    const val BASE_URL = "https://api.salogapp.com"
+
+    private val http = OkHttpClient.Builder()
+        .connectTimeout(20, TimeUnit.SECONDS).readTimeout(60, TimeUnit.SECONDS).writeTimeout(30, TimeUnit.SECONDS)   // the server may be waking up
+        .build()
+    private val json = "application/json; charset=utf-8".toMediaType()
+
+    private suspend fun token(): String = suspendCancellableCoroutine { cont ->
+        val user = FirebaseAuth.getInstance().currentUser
+        if (user == null) { cont.resume(""); return@suspendCancellableCoroutine }
+        user.getIdToken(false).addOnCompleteListener { task -> cont.resume(if (task.isSuccessful) task.result?.token ?: "" else "") }
+    }
+
+    // ---------------------------------------------------------------- what was last seen
+    // Every screen used to open on a turning circle and wait for the server - each time, even for a
+    // list seen a moment before. Now the last answer to each question is kept, and a screen shows
+    // that AT ONCE while the fresh answer is fetched behind it (as Salog's own screens do, from the
+    // copy they keep on the phone). Nothing here is believed about money: prices, stock and totals
+    // are always decided by the server when an order is priced and made.
+    //
+    // In memory: the last 80 answers. On the phone (so that the app opens on goods, not on a
+    // circle): the shop's settings, the first page of goods, one's orders and one's own details.
+    // Each is kept under the account that asked, so one person's orders are never shown to another.
+    private var kept: android.content.SharedPreferences? = null
+    private val seen = object : LinkedHashMap<String, JSONObject>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, JSONObject>?): Boolean = size > 80
+    }
+    private const val GOODS = "/api/store/products?category=&q=&page=0"
+    private val ON_PHONE = setOf("/api/store/config", "/api/store/orders", "/api/store/me", GOODS)
+
+    /** Called once when the shop opens: where answers are kept between one opening of the app and the next. */
+    fun init(context: android.content.Context) {
+        if (kept == null) kept = context.applicationContext.getSharedPreferences("salog_store_seen", android.content.Context.MODE_PRIVATE)
+    }
+    private fun who(): String = try { FirebaseAuth.getInstance().currentUser?.uid ?: "" } catch (e: Exception) { "" }
+    private fun keep(path: String, answer: JSONObject) {
+        val uid = who()
+        if (uid.isEmpty()) return
+        val key = "$uid $path"
+        synchronized(seen) { seen[key] = answer }
+        if (path in ON_PHONE) try {
+            val text = answer.toString()
+            if (text.length < 300_000) kept?.edit()?.putString(key, text)?.apply()
+        } catch (e: Exception) { /* not kept this time: the next screen simply waits for the server */ }
+    }
+    private fun last(path: String): JSONObject? {
+        val uid = who()
+        if (uid.isEmpty()) return null
+        val key = "$uid $path"
+        synchronized(seen) { seen[key] }?.let { return it }
+        if (path !in ON_PHONE) return null
+        return try {
+            kept?.getString(key, null)?.let { JSONObject(it) }?.also { synchronized(seen) { seen[key] = it } }
+        } catch (e: Exception) { null }
+    }
+    private fun <R> lastAs(path: String, read: (JSONObject) -> R): R? = try { last(path)?.let(read) } catch (e: Exception) { null }
+
+    /** The shop's settings as last seen; null if never. */
+    fun configSeen(): ShopConfig? = lastAs("/api/store/config") { config(it) }
+    /** The goods last seen for this category and search; null if that list has not been fetched. */
+    fun productsSeen(category: String, query: String): Pair<List<Product>, Boolean>? =
+        lastAs("/api/store/products?category=${enc(category)}&q=${enc(query)}&page=0") { o -> o.optJSONArray("products").objects().map { product(it) } to o.optBoolean("more") }
+    /** A product as last seen - on its own page, or in a list (which may know less about it). */
+    fun productSeen(id: String): Product? = lastAs("/api/store/products/${enc(id)}") { product(it.part("product")) }
+    fun ordersSeen(): List<Order>? = lastAs("/api/store/orders") { o -> o.optJSONArray("orders").objects().map { order(it) } }
+    fun orderSeen(id: String): Order? = lastAs("/api/store/orders/${enc(id)}") { order(it.part("order")) }
+    fun meSeen(): Me? = lastAs("/api/store/me") { me(it) }
+    /** On signing out: nothing of this account's is left in memory (what is on the phone is kept under its own account). */
+    fun forgetSeen() { synchronized(seen) { seen.clear() } }
+
+    /**
+     * Wakes the server. It sleeps when nobody has used it for a while, and the first call after
+     * that waits most of a minute. This is sent the moment the app opens - before sign-in, before
+     * any screen asks for anything - so that the waiting is done while the person is still looking
+     * at the first screen. No sign-in is sent, nothing is read from the answer, and a failure is nothing.
+     */
+    fun wake() {
+        Thread {
+            try { http.newCall(Request.Builder().url("$BASE_URL/store/paid").get().build()).execute().close() } catch (e: Exception) { /* no connection: the first real call will say so */ }
+        }.start()
+    }
+
+    private suspend fun call(method: String, path: String, body: JSONObject? = null): JSONObject = withContext(Dispatchers.IO) {
+        val t = token()
+        if (t.isEmpty()) throw ApiError(401, T.t("Please sign in again.", "Don Allah ka sake shiga."))
+        // X-Lang: which of the app's two languages is showing, so that what the server says back is said in it
+        val builder = Request.Builder().url(BASE_URL + path).header("Authorization", "Bearer $t").header("X-Lang", if (T.hausa) "ha" else "en")
+        when (method) {
+            "GET" -> builder.get()
+            else -> builder.method(method, (body ?: JSONObject()).toString().toRequestBody(json))
+        }
+        val response = try { http.newCall(builder.build()).execute() } catch (e: Exception) {
+            throw ApiError(0, T.t("No connection. Check your internet and try again.", "Babu haɗi. Duba intanet ɗinka ka sake gwadawa."))
+        }
+        response.use { r ->
+            val text = try { r.body?.string() ?: "" } catch (e: Exception) { "" }   // the connection dropped half-way: an answer that cannot be read
+            val parsed = try { JSONObject(text) } catch (e: Exception) { JSONObject() }
+            if (!r.isSuccessful) {
+                val said = parsed.optString("message").ifEmpty { parsed.optString("error") }
+                val message = when {
+                    said == "email_not_verified" || parsed.optString("error") == "email_not_verified" -> T.t("Verify your e-mail address first.", "Ka fara tabbatar da imel ɗinka.")
+                    r.code == 401 -> T.t("Please sign in again.", "Don Allah ka sake shiga.")
+                    r.code == 429 -> T.t("Too many tries. Wait a moment and try again.", "Ka yi yawa. Jira kaɗan ka sake gwadawa.")
+                    said.isNotEmpty() -> said
+                    else -> T.t("Something went wrong. Please try again.", "An sami matsala. Don Allah ka sake gwadawa.")
+                }
+                throw ApiError(r.code, message, parsed)
+            }
+            if (method == "GET") keep(path, parsed)
+            parsed
+        }
+    }
+
+    private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
+    private fun JSONObject.long(key: String): Long = optLong(key, 0L)
+    /** A part of an answer that must be there; an answer without it is treated as the call having failed. */
+    private fun JSONObject.part(key: String): JSONObject = optJSONObject(key) ?: throw ApiError(0, T.t("Something went wrong. Please try again.", "An sami matsala. Don Allah ka sake gwadawa."))
+    private fun JSONArray?.objects(): List<JSONObject> = if (this == null) emptyList() else (0 until length()).mapNotNull { optJSONObject(it) }
+    private fun JSONArray?.strings(): List<String> = if (this == null) emptyList() else (0 until length()).map { optString(it) }.filter { it.isNotEmpty() }
+
+    // ---------------------------------------------------------------- reading what the server sends
+    private fun tiers(a: JSONArray?) = a.objects().map { Tier(it.optInt("minQty"), it.long("priceKobo")) }.filter { it.minQty > 1 && it.priceKobo > 0 }
+    private fun product(o: JSONObject) = Product(
+        id = o.optString("id"), title = o.optString("title"), description = o.optString("description"), category = o.optString("category"),
+        priceKobo = o.long("priceKobo"), compareAtKobo = o.long("compareAtKobo"), images = o.optJSONArray("images").strings(), stock = o.optInt("stock"),
+        unit = o.optString("unit").ifEmpty { "piece" }, unitSize = o.optInt("unitSize", 1).coerceAtLeast(1), minQty = o.optInt("minQty", 1).coerceAtLeast(1), tiers = tiers(o.optJSONArray("tiers")), thumb = o.optString("thumb"),
+    )
+    private fun quote(o: JSONObject) = Quote(
+        lines = o.optJSONArray("lines").objects().map { QuoteLine(it.optString("productId"), it.optString("title"), it.optInt("qty"), it.long("unitPriceKobo"), it.long("lineKobo"), it.optString("unit").ifEmpty { "piece" }, it.optBoolean("gone")) },
+        subtotalKobo = o.long("subtotalKobo"), deliveryKobo = o.long("deliveryKobo"), totalKobo = o.long("totalKobo"), problems = o.optJSONArray("problems").strings(),
+    )
+    private fun deliveryText(d: JSONObject?): String {
+        if (d == null) return ""
+        return when (d.optString("method")) {
+            "PICKUP" -> T.t("Collect from the shop: ", "Zuwa ɗauka a shago: ") + d.optString("address")
+            "COMPANY" -> T.t("Our delivery to ", "Kawowarmu zuwa ") + listOf(d.optString("address"), d.optString("city"), d.optString("state")).filter { it.isNotEmpty() }.joinToString(", ")
+            else -> "GIG Logistics: " + (if (d.optString("giglPickupMode") == "HOME") d.optString("address") else d.optString("giglStationName")) + ", " + d.optString("state")
+        }
+    }
+    private fun order(o: JSONObject) = Order(
+        id = o.optString("id"), status = o.optString("status"), createdAt = o.long("createdAt"),
+        items = o.optJSONArray("items").objects().map { OrderItem(it.optString("title"), it.optString("image"), it.optInt("qty"), it.long("unitPriceKobo"), it.long("lineKobo"), it.optString("unit").ifEmpty { "piece" }, it.optString("productId")) },
+        subtotalKobo = o.long("subtotalKobo"), deliveryKobo = o.long("deliveryKobo"), totalKobo = o.long("totalKobo"),
+        deliveryMethod = o.optJSONObject("delivery")?.optString("method") ?: "", deliveryText = deliveryText(o.optJSONObject("delivery")), tracking = o.optString("tracking"),
+        timeline = o.optJSONArray("timeline").objects().map { Step(it.optString("status"), it.optString("text"), it.long("at")) }, payBy = o.long("payBy"),
+        onCredit = o.optString("pay") == "CREDIT", creditState = o.optString("creditState"), creditDueAt = o.long("creditDueAt"),
+        creditPaidKobo = o.long("creditPaidKobo"), creditRemainingKobo = o.long("creditRemainingKobo"), minPartKobo = o.long("minPartKobo"),
+        payments = o.optJSONArray("creditPayments").objects().map { Payment(it.long("amountKobo"), it.optString("by"), it.long("at")) },
+        payUrl = o.optString("payUrl"), cancelReason = o.optString("cancelReason"), invoiceNo = o.optString("invoiceNo"),
+    )
+    private fun me(o: JSONObject): Me {
+        val p = o.optJSONObject("profile") ?: JSONObject()
+        val c = o.optJSONObject("credit") ?: JSONObject()
+        return Me(
+            Profile(p.optString("shopName"), p.optString("market"), p.optString("state"), p.optString("phone")),
+            Credit(c.optString("state").ifEmpty { "NONE" }, c.long("limitKobo"), c.optInt("termDays"), c.long("owedKobo"), c.long("availableKobo"), c.optString("note")),
+            o.optBoolean("creditOffered"), o.optInt("overdue"), o.optBoolean("admin"), o.optBoolean("alerts"),
+        )
+    }
+    private fun items(lines: List<BasketLine>) = JSONArray().apply { lines.forEach { put(JSONObject().put("productId", it.productId).put("qty", it.qty)) } }
+    private fun delivery(d: Delivery) = JSONObject()
+        .put("method", d.method).put("state", d.state).put("city", d.city).put("address", d.address)
+        .put("giglStationId", d.giglStationId).put("giglStationName", d.giglStationName).put("giglStateName", d.state)
+        .put("giglPickupMode", if (d.giglHome) "HOME" else "BRANCH")
+
+    // ---------------------------------------------------------------- the calls
+    suspend fun config(): ShopConfig = config(call("GET", "/api/store/config"))
+    private fun config(o: JSONObject): ShopConfig {
+        val pickup = o.optJSONObject("pickup")
+        val company = o.optJSONObject("company")
+        return ShopConfig(
+            storeName = o.optString("storeName").ifEmpty { "Salog Store" }, open = o.optBoolean("open", true), closedNote = o.optString("closedNote"),
+            categories = o.optJSONArray("categories").strings(), methods = o.optJSONArray("methods").strings(), credit = o.optBoolean("credit"),
+            pickupAddress = pickup?.optString("address") ?: "", pickupNote = pickup?.optString("note") ?: "",
+            companyFees = company?.optJSONArray("fees").objects().map { StateFee(it.optString("state"), it.long("feeKobo")) },
+            companyOtherKobo = if (company == null || company.isNull("otherStatesKobo")) null else company.long("otherStatesKobo"),
+            companyNote = company?.optString("note") ?: "",
+            contactPhone = o.optJSONObject("contact")?.optString("phone") ?: "", contactWhatsapp = o.optJSONObject("contact")?.optString("whatsapp") ?: "",
+            minVersion = o.optInt("minVersion", 0),
+        )
+    }
+
+    /** One page of goods (24). Answers the products and whether there are more after them. */
+    suspend fun products(category: String, query: String, page: Int): Pair<List<Product>, Boolean> {
+        val o = call("GET", "/api/store/products?category=${enc(category)}&q=${enc(query)}&page=$page")
+        // each product in the list is remembered too, so that its own page opens at once when it is tapped
+        // (unless that page has been seen already: it knows more than the list does)
+        o.optJSONArray("products").objects().forEach { p ->
+            val path = "/api/store/products/${enc(p.optString("id"))}"
+            if (p.optString("id").isNotEmpty() && last(path) == null) keep(path, JSONObject().put("product", p))
+        }
+        return o.optJSONArray("products").objects().map { product(it) } to o.optBoolean("more")
+    }
+
+    suspend fun product(id: String): Product = product(call("GET", "/api/store/products/${enc(id)}").part("product"))
+
+    suspend fun quote(lines: List<BasketLine>, d: Delivery): Quote = quote(call("POST", "/api/store/quote", JSONObject().put("items", items(lines)).put("delivery", delivery(d))))
+
+    class Started(val orderId: String, val reference: String, val payUrl: String, val onCredit: Boolean)
+
+    /** Makes the order. If the price is no longer what the buyer was shown, throws [ApiError] 409 with the new quote in its body. */
+    suspend fun checkout(lines: List<BasketLine>, d: Delivery, name: String, phone: String, expectTotalKobo: Long, onCredit: Boolean): Started {
+        val body = JSONObject().put("items", items(lines)).put("delivery", delivery(d)).put("name", name).put("phone", phone).put("expectTotalKobo", expectTotalKobo)
+        if (onCredit) body.put("pay", "CREDIT")
+        if (inSalog) body.put("from", "salog")
+        val o = call("POST", "/api/store/checkout", body)
+        return Started(o.optString("orderId"), o.optString("reference"), o.optString("authorizationUrl"), o.optBoolean("onCredit"))
+    }
+    fun quoteIn(e: ApiError): Quote? = e.body?.optJSONObject("quote")?.let { quote(it) }
+
+    suspend fun orders(): List<Order> {
+        val o = call("GET", "/api/store/orders")
+        // as with goods: each order in the list is what its own page shows first
+        o.optJSONArray("orders").objects().forEach { x -> if (x.optString("id").isNotEmpty()) keep("/api/store/orders/${enc(x.optString("id"))}", JSONObject().put("order", x)) }
+        return o.optJSONArray("orders").objects().map { order(it) }
+    }
+    suspend fun order(id: String): Order = order(call("GET", "/api/store/orders/${enc(id)}").part("order"))
+    /** "I have paid": asks the server to check with Paystack now. [reference] is the payment's name when paying off an order on credit. */
+    suspend fun verify(id: String, reference: String = ""): Order {
+        val o = call("POST", "/api/store/orders/${enc(id)}/verify", JSONObject().put("reference", reference))
+        if (o.optJSONObject("order") != null) keep("/api/store/orders/${enc(id)}", o)   // the newest this phone knows of the order
+        return order(o.part("order"))
+    }
+    suspend fun cancel(id: String) { call("POST", "/api/store/orders/${enc(id)}/cancel") }
+    /** The buyer says the goods are in their hands: closes an order that has been sent or is ready to collect. */
+    suspend fun received(id: String): Order = order(call("POST", "/api/store/orders/${enc(id)}/received").part("order"))
+    // ---- invoices, receipts, the statement
+    private fun party(o: JSONObject?): Party = if (o == null) Party() else Party(o.optString("name"), o.optString("legalName"), o.optString("address"), o.optString("taxId"), o.optString("phone"), o.optString("shopName"))
+    /** The invoice of one of one's own orders, with the receipts of what has been paid on it. */
+    suspend fun invoice(id: String): Invoice {
+        val o = call("GET", "/api/store/orders/${enc(id)}/invoice").part("invoice")
+        return Invoice(
+            number = o.optString("number"), orderId = o.optString("orderId"), date = o.long("date"), status = o.optString("status"), onCredit = o.optBoolean("onCredit"), dueAt = o.long("dueAt"),
+            seller = party(o.optJSONObject("seller")), buyer = party(o.optJSONObject("buyer")),
+            lines = o.optJSONArray("lines").objects().map { InvoiceLine(it.optString("title"), it.optInt("qty"), it.optString("unit", "piece"), it.long("unitPriceKobo"), it.long("lineKobo")) },
+            subtotalKobo = o.long("subtotalKobo"), deliveryKobo = o.long("deliveryKobo"), deliveryMethod = o.optString("deliveryMethod"), totalKobo = o.long("totalKobo"),
+            paidKobo = o.long("paidKobo"), balanceKobo = o.long("balanceKobo"),
+            receipts = o.optJSONArray("receipts").objects().map { Receipt(it.optString("number"), it.long("at"), it.long("amountKobo"), it.optString("by")) }, footer = o.optString("footer"),
+        )
+    }
+    /** One's account with the shop: what was taken on credit, what was paid, and what is owed. */
+    suspend fun statement(): Statement {
+        val o = call("GET", "/api/store/statement").part("statement")
+        return Statement(o.long("at"), party(o.optJSONObject("seller")), party(o.optJSONObject("buyer")), o.long("limitKobo"), o.long("owedKobo"),
+            o.optJSONArray("rows").objects().map { StatementRow(it.long("at"), it.optString("kind"), it.optString("number"), it.long("amountKobo"), it.long("balanceKobo")) })
+    }
+
+    /** For the company's own people: be told on this phone when an order comes in, or stop being told. */
+    suspend fun setAlerts(on: Boolean) { call("POST", "/api/admin/store/alerts", JSONObject().put("on", on)) }
+
+    /**
+     * Whether the shop is open inside Salog rather than in its own app. The server is told with each
+     * payment it starts, so that the page Paystack sends the buyer to afterwards names the right app.
+     */
+    @Volatile var inSalog: Boolean = false
+    /** Starts a payment towards an order on credit: [amountKobo] of it, or with null all that is left. */
+    suspend fun repay(id: String, amountKobo: Long?): Started {
+        val o = call("POST", "/api/store/orders/${enc(id)}/repay", JSONObject().apply { if (amountKobo != null) put("amountKobo", amountKobo); if (inSalog) put("from", "salog") })
+        return Started(o.optString("orderId"), o.optString("reference"), o.optString("authorizationUrl"), false)
+    }
+
+    suspend fun me(): Me = me(call("GET", "/api/store/me"))
+    suspend fun saveProfile(p: Profile) { call("PUT", "/api/store/me", JSONObject().put("shopName", p.shopName).put("market", p.market).put("state", p.state).put("phone", p.phone)) }
+    suspend fun askForCredit(message: String) { call("POST", "/api/store/credit/request", JSONObject().put("message", message)) }
+
+    /**
+     * Deletes the account - the one account the person has in Salog and in Salog Store alike. The
+     * server does it only for a sign-in made in the last few minutes (the screen asks for the
+     * password again first), and refuses while money or an order is still outstanding.
+     */
+    suspend fun deleteAccount() { call("POST", "/api/account/delete") }
+
+    /** Tells the server where this phone is reached with notices (its messaging token), and in which language to write them. */
+    suspend fun registerDevice(token: String) { call("POST", "/api/store/device", JSONObject().put("token", token).put("lang", if (T.hausa) "ha" else "en")) }
+    /** On signing out: this phone is no longer this account's. */
+    suspend fun forgetDevice(token: String) { call("POST", "/api/store/device/forget", JSONObject().put("token", token)) }
+
+    suspend fun stations(): List<Station> = call("GET", "/api/gigl/stations").optJSONArray("stations").objects()
+        .map { Station(it.opt("id")?.toString() ?: "", it.optString("name"), it.optString("stateName")) }.filter { it.id.isNotEmpty() && it.name.isNotEmpty() }
+}

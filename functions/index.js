@@ -237,8 +237,15 @@ const clip = (v, n) => String(v == null ? '' : v).trim().slice(0, n);
 // what Paystack did" - never as a refusal and never as success.
 const PAYSTACK_TIMEOUT_MS = 30 * 1000;
 async function paystack(method, path, body) {
+  let secretKey = '';
+  try { secretKey = (await getPaystackKeys()).secretKey; } catch (e) { console.error('paystack network error', path, e.message); return { ok: false, httpStatus: 0, json: {}, networkError: true }; }
+  return paystackWithKey(secretKey, method, path, body);
+}
+// The same call, for a Paystack account named by its secret key. The marketplace's account is the
+// one paystack() above always uses; the company's own shop may have an account of its own (see
+// STORE_PAYSTACK_SECRET_KEY, where the shop is made at the bottom of this file).
+async function paystackWithKey(secretKey, method, path, body) {
   try {
-    const { secretKey } = await getPaystackKeys();
     const res = await fetch('https://api.paystack.co' + path, {
       method,
       headers: { Authorization: `Bearer ${secretKey}`, 'Content-Type': 'application/json' },
@@ -493,7 +500,26 @@ app.get('/health', (req, res) => res.json({ ok: true }));
 // ---------------------------------------------------------------
 // What the webhook hands to the company's own shop. Filled in at the bottom of this file, where the
 // shop is made (createStore); until then, and for anything that is not the shop's, both answer false.
-const storeHooks = { paid: async () => false, refund: async () => false };
+// accountBlock / accountErase: what the shop has to say when an account is being deleted (the
+// account is the same one in Salog and in Salog Store) - see POST /api/account/delete.
+// knowsPayment / moneyBack: the shop's payments arrive in the SAME Paystack account as the
+// marketplace's, so the marketplace's money pages (the reconciliation report, "money owed") ask the
+// shop which of what they see is its own - see those two places.
+const storeHooks = { paid: async () => false, refund: async () => false, accountBlock: async () => '', accountErase: async () => {},
+  knowsPayment: async () => null, moneyBack: async () => ({ kobo: 0, count: 0 }),
+  // webhook: set only when the shop has a Paystack account of its own (STORE_PAYSTACK_SECRET_KEY, at
+  // the bottom of this file). Until then the address below answers 404, as if it were not there.
+  webhook: null };
+
+// THE SHOP'S OWN PAYSTACK ACCOUNT'S NOTICES. Registered HERE, before express.json, for the same reason
+// as the marketplace's just below: the signature is of the bytes exactly as they arrived, so the body
+// must reach the check unparsed. The shop itself (store.webhook) checks the signature against the
+// shop's own key and acts only on what is the shop's.
+app.post('/api/paystack/store-webhook', express.raw({ type: '*/*', limit: '1mb' }), async (req, res) => {
+  if (!storeHooks.webhook) return res.sendStatus(404);
+  try { res.sendStatus(await storeHooks.webhook(req.body, req.get('x-paystack-signature') || '')); }
+  catch (e) { console.error('store webhook', e.message); res.sendStatus(500); }
+});
 
 // 1. PAYSTACK WEBHOOK (RAW body, registered BEFORE express.json, NOT rate limited)
 // ---------------------------------------------------------------
@@ -869,9 +895,11 @@ async function onChargeSuccess(data) {
 // answer about this reference at all (the request was refused outright, or never got through). A 409
 // means the reference is already in use at Paystack, so the refund it names is looked up rather than
 // guessed at: 409 only ever says that THIS call created nothing new.
-async function askForRefund(body) {
-  const r = await paystack('POST', '/refund', body);
-  if (!r.ok && r.httpStatus === 409) return refundRowState(await verifyRefundByReference(body.reference));
+// `call` is which Paystack account is asked: the marketplace's unless the caller says otherwise (the
+// company's own shop, when it has an account of its own, passes its own - see the bottom of this file).
+async function askForRefund(body, call = paystack) {
+  const r = await call('POST', '/refund', body);
+  if (!r.ok && r.httpStatus === 409) return refundRowState(await verifyRefundByReference(body.reference, call));
   return refundStateOf(r);
 }
 
@@ -4710,8 +4738,8 @@ async function claimRefundAttempt(orderId, { ignoreCap = false } = {}) {
 //   - a record that names its own reference is accepted only if that reference is the one asked for;
 //   - a single record that names none is accepted, as before (there is nothing to check it against);
 //   - several records of which none can be tied to this reference are no answer at all (null).
-async function verifyRefundByReference(reference) {
-  const a = await lookUpRefund(reference);
+async function verifyRefundByReference(reference, call = paystack) {
+  const a = await lookUpRefund(reference, call);
   return a.answer === 'found' ? a.row : null;
 }
 // The same lookup, saying WHY when there is no record to return - the admin's refund check (see
@@ -4720,9 +4748,9 @@ async function verifyRefundByReference(reference) {
 //   none        - Paystack answered, and has no refund under this reference
 //   unclear     - Paystack answered with record(s) that cannot be tied to this reference
 //   unreachable - no usable answer (the request failed, or carried no data)
-async function lookUpRefund(reference) {
+async function lookUpRefund(reference, call = paystack) {
   try {
-    const v = await paystack('GET', `/refund?reference=${encodeURIComponent(reference)}`);
+    const v = await call('GET', `/refund?reference=${encodeURIComponent(reference)}`);
     if (!v.ok || !v.json || !v.json.data) return { answer: 'unreachable' };
     const given = Array.isArray(v.json.data) ? v.json.data : [v.json.data];
     const rows = given.filter((r) => r && typeof r === 'object');
@@ -6919,6 +6947,15 @@ async function buildReconciliationReport({ fromMs, toMs }) {
     for (const txn of r.json.data) {
       const ref = txn.reference;
       if (!ref) continue;
+      // A payment of the company's own shop (Salog Store, functions/store.js) arrives in this same
+      // Paystack account and is on record THERE, not among the marketplace's checkouts. Without this,
+      // every sale the shop made would be listed below as money that arrived and was never counted.
+      // One the shop does not know either is exactly that, and is listed - marked as the shop's.
+      let shopKnows = null;
+      try { shopKnows = await storeHooks.knowsPayment(ref); }
+      catch (e) { report.errors.push({ stage: 'lookup-shop-payment', reference: ref, message: e.message }); continue; }
+      if (shopKnows === true) continue;
+      if (shopKnows === false) { report.paystackUnreflected.push({ reference: ref, amountKobo: txn.amount, paidAt: txn.paid_at || txn.paidAt || null, salogStatus: 'SHOP_NO_RECORD' }); continue; }
       let checkout = null;
       try { const snap = await db.doc(`pending_checkouts/${ref}`).get(); checkout = snap.exists ? snap.data() : null; }
       catch (e) { report.errors.push({ stage: 'lookup-checkout', reference: ref, message: e.message }); continue; }
@@ -8269,7 +8306,13 @@ app.get('/api/admin/money-owed', adminLimit, adminAuth, async (req, res) => {
     const bal = await paystack('GET', '/balance');
     if (bal.ok && Array.isArray(bal.json.data)) { const row = bal.json.data.find((b) => b.currency === 'NGN'); if (row && Number.isFinite(Number(row.balance))) paystackKobo = Number(row.balance); }
 
-    const owedKobo = walletsKobo + heldKobo + refundsKobo + payoutsKobo;
+    // The company's own shop (Salog Store) is paid into this same Paystack account. Its sales are the
+    // company's to keep, so they are no part of what is owed - but what the shop is in the middle of
+    // GIVING BACK (refunds, returned payments) is in the account now and is leaving it. It is counted
+    // here, or this page would call that money available for sellers' withdrawals.
+    let shopBack = { kobo: 0, count: 0 };
+    try { shopBack = await storeHooks.moneyBack(); } catch (e) { console.error('money-owed: shop refunds', e.message); incomplete.push('shop refunds'); }
+    const owedKobo = walletsKobo + heldKobo + refundsKobo + payoutsKobo + shopBack.kobo;
     const ngn = (k) => k / 100;
     res.json({ ok: true, at: nowMs(),
       // Of the LISTS above, not of Salog's finances: COMPLETE = every list was read to its end.
@@ -8285,6 +8328,8 @@ app.get('/api/admin/money-owed', adminLimit, adminAuth, async (req, res) => {
       refundsOnTheWayNgn: ngn(refundsKobo), refundsCount: refunding.length + checkouts.length + itemRefunds.length + ticksTracked.length,
       refunds: { ordersNgn: ngn(wholeKobo), orders: refunding.length, removedItemsNgn: ngn(itemKobo), removedItems: itemRefunds.length,
         paymentsNgn: ngn(paymentsKobo), payments: checkouts.length, blueTicksNgn: ngn(tickKobo), blueTicks: ticksTracked.length },
+      // Salog Store: on its way back to the shop's buyers (see shopBack above)
+      shopRefundsOnTheWayNgn: ngn(shopBack.kobo), shopRefundsCount: shopBack.count,
       blueTicksNotTracked: { count: ticksUntracked.length, ngn: ngn(sum(ticksUntracked, tickPaid)) },
       // GIG Logistics, on orders that are no longer held
       gig: { completedOrders: gigDone.length, collectedOnCompletedNgn: ngn(gigDone.reduce((s, o) => s + orderMoneySplit(o).gigKobo, 0)),
@@ -9994,6 +10039,11 @@ app.post('/api/account/delete', deleteAccountLimit, auth, async (req, res) => {
     // with nothing to replace them, and the Page itself would stay up with a dead ownerId forever).
     const ownedPages = await db.collection('pages').where('ownerId', '==', uid).limit(1).get();
     if (!ownedPages.empty) return fail(res, 409, 'You still own a Page. Give it to someone else (Page settings > Transfer ownership) or delete it first, then delete your account.');
+    // The company's own shop (Salog Store) is on this same account: a debt to the shop, an order of
+    // the shop's on its way, or money the shop is returning must be finished first. Until 10 December
+    // 2026 this route knew nothing of the shop, and an account that owed it money could simply be deleted.
+    const shopSays = await storeHooks.accountBlock(uid, req.headers && req.headers['x-lang']);   // the Salog Store app says which of its two languages it is showing
+    if (shopSays) return fail(res, 409, shopSays);
 
     // 2. Remove the person's own content (order/payment records are kept for the law and dispute handling).
     // Paginated the same way deleteWhere() below is, rather than one single .limit(2000) - a prolific
@@ -10007,6 +10057,8 @@ app.post('/api/account/delete', deleteAccountLimit, auth, async (req, res) => {
     }
     await deleteWhere(db.collection('products').where('sellerId', '==', uid));
     await deleteWhere(db.collection('device_tokens').where('uid', '==', uid));
+    // the person's record at the shop (shop name, market, phone), and their unpaid shop orders closed
+    try { await storeHooks.accountErase(uid); } catch (e) { console.warn('account delete: shop record', e.message); }
     await deleteWhere(db.collection('payout_destinations').where('uid', '==', uid));
     const uDoc = (await db.doc(`users/${uid}`).get()).data() || {};
     const uname = String(uDoc.username || '').toLowerCase();
@@ -10498,11 +10550,61 @@ async function migratePrivateAdminDataOnce() {
 // THE COMPANY'S OWN SHOP (functions/store.js): a second app on the same accounts, in which only the
 // company sells. Made here, after everything it borrows exists, and before the error handler below
 // (which must stay last). The webhook above reaches it through storeHooks.
+//
+// THE SHOP'S OWN PAYSTACK ACCOUNT (optional): the Render environment variable
+// STORE_PAYSTACK_SECRET_KEY. The marketplace's Paystack account holds money that belongs to sellers
+// until an order is delivered; the shop's sales are the company's own. In one account the two are one
+// balance, and a refund of the shop's can be paid out of what is being held for a seller. With this
+// variable set to the secret key of a second Paystack account, everything the shop does at Paystack -
+// starting a payment, checking one, refunding - goes to that account, and that account's notices
+// arrive at their own address (POST /api/paystack/store-webhook, to be entered in that account's
+// dashboard). Like PAYSTACK_SECRET_KEY, the key lives only in the Render environment: it is never
+// read from, written to or shown by an admin page, and never touches Firestore or git.
+// Not set (or the same key as the marketplace's): the shop uses the marketplace's account, as before.
+const STORE_PAYSTACK_SECRET_KEY = String(process.env.STORE_PAYSTACK_SECRET_KEY || '').trim();
+const shopHasOwnPaystack = /^sk_(test|live)_\w+$/.test(STORE_PAYSTACK_SECRET_KEY) && STORE_PAYSTACK_SECRET_KEY !== String(process.env.PAYSTACK_SECRET_KEY || '').trim();
+if (STORE_PAYSTACK_SECRET_KEY && !shopHasOwnPaystack) console.error('STORE_PAYSTACK_SECRET_KEY is set but is not a Paystack secret key of its own (or is the marketplace\'s): the shop is using the marketplace\'s Paystack account');
+console.log(`Salog Store: Paystack account - ${shopHasOwnPaystack ? `its own (${STORE_PAYSTACK_SECRET_KEY.startsWith('sk_test_') ? 'TEST' : 'LIVE'})` : 'the marketplace\'s'}`);
+const shopPaystack = shopHasOwnPaystack ? (method, path, body) => paystackWithKey(STORE_PAYSTACK_SECRET_KEY, method, path, body) : paystack;
 const store = require('./store').createStore({
-  db, paystack, askForRefund, verifyRefundByReference, refundRowState, quoteGiglDelivery, listInOrder, r2Config, presign, crypto, nowMs, clip, fail,
+  db, paystack: shopPaystack, askForRefund: (body) => askForRefund(body, shopPaystack), verifyRefundByReference: (reference) => verifyRefundByReference(reference, shopPaystack),
+  refundRowState, quoteGiglDelivery, listInOrder, r2Config, presign, crypto, nowMs, clip, fail,
+  // One notice to one phone that has the Salog Store app. 'ok', 'dead' (that phone is gone - the shop
+  // forgets it) or why it was not sent. Data only, as the marketplace's are: the app draws the notice.
+  sendPush: async (token, data) => {
+    if (await isPushPaused()) return 'paused';
+    try { await getMessaging().send({ token, data, android: { priority: 'high' } }); return 'ok'; } catch (e) {
+      const code = String((e && e.code) || '');
+      if (/registration-token-not-registered|invalid-argument|invalid-registration-token/.test(code)) return 'dead';
+      console.warn('store push failed:', code || (e && e.message));
+      return 'failed';
+    }
+  },
 });
-storeHooks.paid = store.onPaid;
-storeHooks.refund = store.onRefundEvent;
+if (shopHasOwnPaystack) {
+  // The shop's notices come to their own address (POST /api/paystack/store-webhook, registered far
+  // above, beside the marketplace's - see there for why), signed with the shop's own key.
+  storeHooks.webhook = (rawBody, signature) => store.webhook(rawBody, signature, STORE_PAYSTACK_SECRET_KEY);
+  // A payment named as the shop's ("STO-...") that arrives in the MARKETPLACE's account is in the
+  // wrong account: the shop could not refund it, and it is not the marketplace's either. It is acted
+  // on by neither - the reconciliation report lists it (SHOP_NO_RECORD) for a person to deal with.
+  const misplaced = (what) => async (data) => {
+    const ref = String((data && (data.reference || data.transaction_reference || (data.transaction && data.transaction.reference))) || '');
+    if (!ref.startsWith('STO-')) return false;
+    console.error(`paystack webhook: a shop ${what} (${ref}) arrived in the marketplace's account - left alone`);
+    return true;
+  };
+  storeHooks.paid = misplaced('payment');
+  storeHooks.refund = misplaced('refund');
+  // ...and what the shop is giving back leaves the shop's account, not this one: nothing to count here
+} else {
+  storeHooks.paid = store.onPaid;
+  storeHooks.refund = store.onRefundEvent;
+  storeHooks.moneyBack = store.moneyOnItsWayBack;
+}
+storeHooks.accountBlock = store.accountBlock;
+storeHooks.accountErase = store.accountErase;
+storeHooks.knowsPayment = store.knowsPayment;
 store.register(app, {
   auth, adminAuth, adminAudit, adminLimit,
   readLimit: rateLimit({ windowMs: 60_000, limit: dynLimit(120), standardHeaders: true, legacyHeaders: false, keyGenerator: userKey }),

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The icon on Android 7: a square of the shop's green with the carton on it. Android 8 and later
+     use drawable-anydpi-v26/ic_launcher_store.xml, which lets the launcher choose the outline. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape android:shape="rectangle">
+            <solid android:color="@color/store_icon_background" />
+            <corners android:radius="18dp" />
+        </shape>
+    </item>
+    <item android:drawable="@drawable/ic_store_mark" />
+</layer-list>

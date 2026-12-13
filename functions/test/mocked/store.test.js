@@ -34,7 +34,7 @@ const product = (over) => Object.assign({ title: 'Phone', description: '', categ
 function build(docs = {}, opts = {}) {
   const db = makeMockFirestore(Object.assign({ 'store_settings/main': opts.settings || SETTINGS }, docs)); db.realOrder = true;
   let clock = opts.now || 1765000000000;
-  const calls = { paystack: [], refunds: [], verified: [], gigl: [], puts: [] };
+  const calls = { paystack: [], refunds: [], verified: [], gigl: [], puts: [], pushes: [] };
   const refundAnswers = opts.refundAnswers || [];          // what Paystack says to each refund request, in turn
   const refundRows = opts.refundRows || {};                // what Paystack says a refund's state is, by its name
   const deps = {
@@ -42,6 +42,8 @@ function build(docs = {}, opts = {}) {
     clip: (v, n) => String(v == null ? '' : v).trim().slice(0, n),
     fail: (res, code, msg) => res.status(code).json({ error: msg, message: msg }),
     log: { error: () => {} },
+    // opts.push: what the notice service says to each phone's token ('ok', 'dead', 'failed', or it throws). Not given: the shop has no way to send notices.
+    sendPush: opts.push ? async (token, data) => { calls.pushes.push(Object.assign({ token }, data)); return opts.push(token); } : undefined,
     paystack: async (method, path, body) => {
       calls.paystack.push({ method, path, body });
       if (opts.paystack) return opts.paystack(method, path, body);
@@ -66,7 +68,12 @@ function build(docs = {}, opts = {}) {
   store.register(app, { auth: mark('auth'), adminAuth: mark('adminAuth'), adminAudit: mark('adminAudit'), adminLimit: mark('adminLimit'), readLimit: mark('readLimit'), payLimit: mark('payLimit'), rawImage: mark('rawImage') });
   const call = async (route, uid, body, extra) => {
     const res = makeRes();
-    await routes[route](Object.assign(makeReq(uid, body || {}, extra), { email: uid ? `${uid}@example.com` : '', params: (extra && extra.params) || {}, query: (extra && extra.query) || {} }), res);
+    const req = Object.assign(makeReq(uid, body || {}, extra), { email: uid ? `${uid}@example.com` : '', params: (extra && extra.params) || {}, query: (extra && extra.query) || {} });
+    // as in Express: a request's headers are read with get(), and the answer knows its request. extra.lang: the app's X-Lang header
+    req.get = (name) => (String(name).toLowerCase() === 'x-lang' ? (extra && extra.lang) : undefined);
+    res.req = req;
+    req.isAdmin = uid === 'boss';   // as the server's `auth` marks a request: in these tests "boss" is the company's admin
+    await routes[route](req, res);
     return { status: res._status, body: res._body };
   };
   return { db, store, calls, call, guards, tick: (ms) => { clock += ms; }, now: () => clock, order: (id) => db._store.get(`store_orders/${id}`), stock: (id) => db._store.get(`store_products/${id}`).stock };
@@ -118,7 +125,14 @@ describe('The company\'s own shop', () => {
     assert.deepStrictEqual((await b.call('POST /api/store/quote', 'amina', { items: [{ productId: 'a/b', qty: 1 }, { productId: 'p1', qty: 0 }, { productId: 'p1', qty: -3 }], delivery: PICKUP })).body.problems, ['Your basket is empty']);
     // a closed shop still prices, and says it is closed
     const closed = build({ 'store_products/p1': product() }, { settings: Object.assign({}, SETTINGS, { open: false, closedNote: 'Back on Monday' }) });
-    assert.strictEqual((await closed.call('POST /api/store/quote', 'amina', { items: [{ productId: 'p1', qty: 1 }], delivery: PICKUP })).body.problems[0], 'Back on Monday');
+    // a closed shop says that it is closed, then gives the company's note (the note alone - "Salog", on
+    // 11 December 2026 - told a buyer nothing)
+    assert.deepStrictEqual((await closed.call('POST /api/store/quote', 'amina', { items: [{ productId: 'p1', qty: 1 }], delivery: PICKUP })).body.problems, ['The shop is not taking orders right now.', 'Back on Monday']);
+    assert.deepStrictEqual((await closed.call('POST /api/store/quote', 'amina', { items: [{ productId: 'p1', qty: 1 }], delivery: PICKUP }, { lang: 'ha' })).body.problems, ['Shagon ba ya karɓar oda a yanzu.', 'Back on Monday']);
+    const noNote = build({ 'store_products/p1': product() }, { settings: Object.assign({}, SETTINGS, { open: false, closedNote: '' }) });
+    assert.deepStrictEqual((await noNote.call('POST /api/store/quote', 'amina', { items: [{ productId: 'p1', qty: 1 }], delivery: PICKUP })).body.problems, ['The shop is not taking orders right now.']);
+    const refusedShut = await closed.call('POST /api/store/checkout', 'amina', Object.assign({ items: [{ productId: 'p1', qty: 1 }], delivery: PICKUP }, BUYER));
+    assert.deepStrictEqual([refusedShut.status, refusedShut.body.message, closed.calls.paystack.length], [400, 'The shop is not taking orders right now. Back on Monday', 0]);
     assert.strictEqual((await closed.call('POST /api/store/checkout', 'amina', Object.assign({ items: [{ productId: 'p1', qty: 1 }], delivery: PICKUP }, BUYER))).status, 400);
   });
 
@@ -139,7 +153,20 @@ describe('The company\'s own shop', () => {
     assert.deepStrictEqual([g.deliveryKobo, g.problems], [250000, []]);
     assert.deepStrictEqual([b.calls.gigl[0].sellerId, b.calls.gigl[0].totalWeightKg, b.calls.gigl[0].totalValueNgn, b.calls.gigl[0].buyerGiglStationId], ['company_uid', 0.8, 100000, '44']);
     const down = build({ 'store_products/p1': product() }, { gigl: () => ({ ok: false, message: 'Please choose your GIG Logistics delivery branch or address.' }) });
-    assert.deepStrictEqual((await ask({ method: 'GIGL' }, down)).problems, ['Please choose your GIG Logistics delivery branch or address.']);
+    const full = { method: 'GIGL', giglStationId: '44', giglStationName: 'Ikeja', giglStateName: 'Lagos' };
+    assert.deepStrictEqual((await ask(full, down)).problems, ['Please choose your GIG Logistics delivery branch or address.'], 'what GIG says is passed on');
+    // what is missing is asked for in the shop's own words, and GIG is not asked at all (11 December
+    // 2026: "See the total" with nothing chosen was answered with a sentence about "this seller")
+    for (const [d, says] of [[{ method: 'GIGL' }, 'Choose your state'], [{ method: 'GIGL', giglStateName: 'Lagos' }, 'Choose the GIG Logistics branch you will collect from'],
+      [{ method: 'GIGL', giglStateName: 'Lagos', giglPickupMode: 'HOME', address: 'x' }, 'Write the address to deliver to']]) {
+      const quiet = build({ 'store_products/p1': product() });
+      assert.deepStrictEqual([(await ask(d, quiet)).problems, quiet.calls.gigl.length], [[says], 0], JSON.stringify(d));
+    }
+    const home = build({ 'store_products/p1': product() });
+    assert.deepStrictEqual([(await ask({ method: 'GIGL', giglStateName: 'Lagos', giglPickupMode: 'HOME', address: '5 Allen Avenue' }, home)).problems, home.calls.gigl[0].buyerGiglPickupMode], [[], 'HOME']);
+    // the company's own account has no GIG pickup place: the marketplace's words ("This seller...") are not the buyer's to read
+    const unset = build({ 'store_products/p1': product() }, { gigl: () => ({ ok: false, status: 400, message: 'This seller has not set up a GIG Logistics pickup branch or address yet, so this item cannot be bought right now.' }) });
+    assert.deepStrictEqual((await ask(full, unset)).problems, ['GIG Logistics delivery is not available right now. Choose another way to receive your order.']);
     // a way the company has not set up is not on offer, whatever the app asks for
     const only = build({ 'store_products/p1': product() }, { settings: Object.assign({}, SETTINGS, { pickup: { enabled: false, address: '' }, gigl: { enabled: true, sellerUid: '' } }) });
     assert.deepStrictEqual((await only.call('GET /api/store/config', 'amina')).body.methods, ['COMPANY']);
@@ -156,6 +183,22 @@ describe('The company\'s own shop', () => {
     assert.strictEqual(r.status, 200);
     assert.match(r.body.orderId, /^STO-[0-9A-Z]+-[0-9A-F]{10}$/);
     assert.strictEqual(onRecordWhenAsked, 'AWAITING_PAYMENT');
+    // the way to pay stays with the order while it is unpaid: a buyer who closed the payment page can
+    // go back to it from the order (11 December 2026: there was no way back but to cancel and order again)
+    const seen = async (bb, id, uid = 'amina') => (await bb.call('GET /api/store/orders/:id', uid, {}, { params: { id } })).body.order;
+    assert.deepStrictEqual([(await seen(b, r.body.orderId)).payUrl, r.body.authorizationUrl], [r.body.authorizationUrl, r.body.authorizationUrl]);
+    assert.match(r.body.authorizationUrl, /^https:\/\/checkout\.paystack\.com\//);
+    const p = build({ 'store_products/p1': product() }, { paystack: async () => ({ ok: true, json: { data: { authorization_url: 'https://checkout.paystack.com/y' } } }) });
+    const pid = await checkout(p, [{ productId: 'p1', qty: 1 }]);
+    assert.strictEqual((await seen(p, pid)).payUrl, 'https://checkout.paystack.com/y');
+    await p.store.onPaid(paid(pid, 5000000));
+    assert.deepStrictEqual([(await seen(p, pid)).status, (await seen(p, pid)).payUrl], ['PAID', ''], 'once paid there is nothing to pay');
+    // only a page of Paystack's is ever handed to the app as a place to pay
+    for (const url of ['https://paystack.com.evil.example/x', 'http://checkout.paystack.com/x', 'https://evil.example/?u=https://checkout.paystack.com/x', 'javascript:alert(1)']) {
+      const odd = build({ 'store_products/p1': product() }, { paystack: async () => ({ ok: true, json: { data: { authorization_url: url } } }) });
+      const made = await odd.call('POST /api/store/checkout', 'amina', Object.assign({ items: [{ productId: 'p1', qty: 1 }], delivery: PICKUP }, BUYER));
+      assert.strictEqual((await seen(odd, made.body.orderId)).payUrl, '', url);
+    }
     const sent = b.calls.paystack[0].body;
     assert.deepStrictEqual([sent.amount, sent.currency, sent.reference, sent.email], [10000000, 'NGN', r.body.orderId, 'amina@example.com']);
     const o = b.order(r.body.orderId);
@@ -237,7 +280,21 @@ describe('The company\'s own shop', () => {
     const id = await checkout(b);
     await b.store.onPaid(paid(id, 1));
     const nameOnRecordWhenAsked = b.calls.refunds[0].onRecord;
-    assert.match(nameOnRecordWhenAsked, new RegExp(`^storerefund_${id}_[0-9a-f]{12}$`));
+    assert.match(nameOnRecordWhenAsked, new RegExp(`^storerefund_${id}_[0-9a-f]{16}$`));
+    // The name's shape is what the SHARED lookup in index.js recognises a refund by (10 December 2026:
+    // with 12 hex digits it did not, and a refund Paystack had paid out would have stayed "on its way"
+    // for ever). So the real function is asked, with records as Paystack sends them:
+    const { readIndexSource, extractBetween, INDEX_JS_PATH } = require('../support/extractSource');
+    const refundRowIsFor = new Function(extractBetween(readIndexSource(), 'function refundRowIsFor(row, reference) {', '\n\n// Every caller below learns a partial-item-refund', INDEX_JS_PATH) + '\nreturn refundRowIsFor;')();
+    assert.strictEqual(refundRowIsFor({ reference: id, transaction_reference: id }, nameOnRecordWhenAsked), null, 'a record that names only the PAYMENT is not taken for some other refund');
+    assert.strictEqual(refundRowIsFor({ refund_reference: nameOnRecordWhenAsked.toUpperCase() }, nameOnRecordWhenAsked), true);
+    assert.strictEqual(refundRowIsFor({ refund_reference: `storerefund_${id}_0000000000000000` }, nameOnRecordWhenAsked), false, 'another attempt\'s refund is not this one');
+    // ...and the same for what is given back of a payment towards credit, whose own name has a tail
+    const credit = build({ 'store_payments/STO-X-0123456789-Rabcdef12': { orderId: 'STO-X-0123456789', by: 'PAYSTACK', amountKobo: 500, appliedKobo: 0, returnKobo: 500, laterKobo: 0, open: true, state: '', refundRef: '', attempts: 0, askedAt: 0 } });
+    await credit.store._.returnPayment('STO-X-0123456789-Rabcdef12');
+    const creditName = credit.calls.refunds[0].reference;
+    assert.match(creditName, /^storerefund_STO-X-0123456789-Rabcdef12_[0-9a-f]{16}$/);
+    assert.strictEqual(refundRowIsFor({ reference: 'STO-X-0123456789-Rabcdef12' }, creditName), null);
     assert.strictEqual(b.calls.refunds[0].reference, nameOnRecordWhenAsked, 'Paystack was asked under the name already written down');
     assert.strictEqual(b.order(id).refund.reference, nameOnRecordWhenAsked);
     assert.deepStrictEqual([b.order(id).status, b.order(id).refund.state, b.order(id).refund.attempts], ['REFUND_PENDING', '', 1], 'no answer: nothing is known, nothing is claimed');
@@ -272,7 +329,7 @@ describe('The company\'s own shop', () => {
     assert.strictEqual(many.calls.refunds.length, 13);
   });
 
-  it('STORE-8: an order is the buyer\'s alone; the buyer can cancel only before paying', async () => {
+  it('STORE-8: an order is the buyer\'s alone; the buyer can cancel before paying, and no longer once the company has begun on it', async () => {
     const b = build({ 'store_products/p1': product({ stock: 9 }) });
     const mine = await checkout(b, [{ productId: 'p1', qty: 1 }], PICKUP, 'amina');
     b.tick(1000);
@@ -287,10 +344,12 @@ describe('The company\'s own shop', () => {
     assert.ok(!('buyerEmail' in view) && !('refund' in view) && !('buyerId' in view));
     assert.strictEqual((await b.call('POST /api/store/orders/:id/cancel', 'amina', {}, { params: { id: mine } })).status, 200);
     assert.strictEqual(b.order(mine).status, 'CANCELLED');
-    // paid: not the buyer's to cancel any more
+    // paid, and being prepared: not the buyer's to cancel any more. (Until 13 December 2026 paying alone
+    // closed the door; a paid order nobody has begun on can now be cancelled by its buyer - STORE-27.)
     await b.store.onPaid(paid(hers, 5000000));
+    await b.call('POST /api/admin/store/orders/:id/status', 'boss', { status: 'PROCESSING' }, { params: { id: hers } });
     assert.strictEqual((await b.call('POST /api/store/orders/:id/cancel', 'bola', {}, { params: { id: hers } })).status, 400);
-    assert.strictEqual(b.order(hers).status, 'PAID');
+    assert.strictEqual(b.order(hers).status, 'PROCESSING');
   });
 
   it('STORE-9: the company moves an order one allowed step at a time, and to the end that fits how it is received', async () => {
@@ -331,6 +390,14 @@ describe('The company\'s own shop', () => {
     const r = await cancel(id, 'The item arrived damaged');
     assert.deepStrictEqual([r.status, r.body.refundState, b.order(id).status, b.stock('p1')], [200, 'processed', 'REFUNDED', 5]);
     assert.deepStrictEqual([b.calls.refunds[0].transaction, b.calls.refunds[0].amount], [id, 10000000]);
+    // the buyer is told WHY (12 December 2026: the reason was written down and never shown to the one it was written for)
+    const mine = async (oid) => (await b.call('GET /api/store/orders/:id', 'amina', {}, { params: { id: oid } })).body.order;
+    assert.strictEqual((await mine(id)).cancelReason, 'The item arrived damaged');
+    const other = build({ 'store_products/p1': product() });   // a note on an order that is NOT cancelled is the company's own
+    const kept = await checkout(other, [{ productId: 'p1', qty: 1 }]);
+    await other.store.onPaid(paid(kept, 5000000));
+    other.db._store.get(`store_orders/${kept}`).note = 'A note for the packers';
+    assert.strictEqual((await other.call('GET /api/store/orders/:id', 'amina', {}, { params: { id: kept } })).body.order.cancelReason, '');
     assert.strictEqual((await cancel(id, 'again')).status, 400, 'twice: the goods are not put back twice');
     assert.strictEqual(b.stock('p1'), 5);
     // not paid: simply closed, no refund asked for
@@ -354,6 +421,18 @@ describe('The company\'s own shop', () => {
     const saved = b.db._store.get(`store_products/${made.body.id}`);
     assert.deepStrictEqual(saved.images, ['https://pub-x.r2.dev/store/202612/0123456789abcdef0123456789abcdef.jpg'], 'only pictures this server stored for the shop');
     assert.deepStrictEqual([saved.priceKobo, saved.stock, saved.active, saved.searchFold, saved.createdBy], [1500000, 4, true, 'blue ankara dress clothes', 'admin']);
+    // the small copy of each picture, for lists: kept beside its own picture; only an address of ours; '' where there is none
+    assert.deepStrictEqual(saved.thumbs, [''], 'none was sent');
+    const P = (n) => `https://pub-x.r2.dev/store/202612/${String(n).repeat(32)}.jpg`;
+    const pb = build();   // a shop of its own, so that the rest of this test still has exactly one product
+    const pics = await pb.call('POST /api/admin/store/products', 'admin', Object.assign({}, good, { images: [P(1), 'https://evil.example/x.jpg', P(2), P(3), P(1)], thumbs: [P('a'), P('b'), 'https://evil.example/t.jpg', P(3), P('c')] }));
+    const withPics = pb.db._store.get(`store_products/${pics.body.id}`);
+    assert.deepStrictEqual([withPics.images, withPics.thumbs], [[P(1), P(2), P(3)], [P('a'), '', '']],
+      'matched by place as sent (the refused picture\'s small copy goes with it); not an address of ours: none; the picture itself is not its own small copy; a picture sent twice keeps its first');
+    const listed = (await pb.call('GET /api/store/products', 'amina', {}, { query: {} })).body.products.find((p) => p.id === pics.body.id);
+    assert.deepStrictEqual([listed.thumb, listed.images[0], Object.prototype.hasOwnProperty.call(listed, 'thumbs')], [P('a'), P(1), false], 'a buyer\'s list is given the one small picture it shows');
+    assert.strictEqual((await b.call('GET /api/store/products', 'amina', {}, { query: {} })).body.products.find((p) => p.id === made.body.id).thumb, '');
+    assert.deepStrictEqual((await pb.call('GET /api/admin/store/products', 'admin')).body.products.find((p) => p.id === pics.body.id).thumbs, [P('a'), '', ''], 'the admin page gets them all back, to send again when the product is next saved');
     for (const [bad, why] of [[{ title: 'x' }, /name/], [{ priceKobo: 0 }, /price/], [{ priceKobo: 10.5 }, /price/], [{ priceKobo: '1500000abc' }, /price/], [{ compareAtKobo: 1000 }, /old price/], [{ stock: -1 }, /stock/], [{ stock: 1.5 }, /stock/], [{ weightKg: -2 }, /weight/]]) {
       const r = await b.call('POST /api/admin/store/products', 'admin', Object.assign({}, good, bad));
       assert.strictEqual(r.status, 400, JSON.stringify(bad)); assert.match(r.body.error, why);
@@ -410,8 +489,11 @@ describe('The company\'s own shop', () => {
   it('STORE-13: every route for buyers needs a signed-in person, every admin route an admin; every change by an admin is logged', async () => {
     const { guards } = build();
     const names = Object.keys(guards);
-    assert.strictEqual(names.length, 30, names.join(' | '));
-    for (const n of names) {
+    assert.strictEqual(names.length, 40, names.join(' | '));
+    // ONE route is open to anyone: the page Paystack sends a buyer to after paying, opened by a browser
+    // that has no sign-in. It is limited, and STORE-26 shows it reads and changes nothing.
+    assert.deepStrictEqual(guards['GET /store/paid'], ['readLimit']);
+    for (const n of names.filter((x) => x !== 'GET /store/paid')) {
       const admin = n.includes('/api/admin/');
       assert.ok(guards[n].includes(admin ? 'adminAuth' : 'auth'), n);
       assert.ok(!guards[n].includes(admin ? 'auth' : 'adminAuth'), n);
@@ -701,6 +783,372 @@ describe('The company\'s own shop', () => {
     assert.deepStrictEqual([s.creditRequests, s.returns], [2, 1]);
     assert.deepStrictEqual(s.products, { onSale: 3, soldOut: 1, low: 1 }, 'goods taken off sale are not counted as running out');
     assert.deepStrictEqual(b.guards['GET /api/admin/store/summary'], ['adminLimit', 'adminAuth']);
+  });
+
+  it('STORE-21: the row of goods the Salog app shows - nothing until the company switches it on; then the newest twelve that can be bought now', async () => {
+    const docs = { 'store_products/off': product({ title: 'Withdrawn', active: false, createdAt: 9999 }), 'store_products/out': product({ title: 'Sold out', stock: 0, createdAt: 9998 }),
+      'store_products/short': product({ title: 'Fewer than its least', stock: 1, minQty: 2, createdAt: 9997 }) };
+    for (let i = 0; i < 15; i++) docs[`store_products/p${String(i).padStart(2, '0')}`] = product({ title: 'Rice ' + i, createdAt: 1000 + i, unit: 'carton', unitSize: 24, minQty: 2 });
+    const shelf = async (settings) => (await build(docs, { settings }).call('GET /api/store/shelf', 'amina')).body;
+    assert.deepStrictEqual(await shelf(SETTINGS), { show: false, storeName: 'Salog Store', products: [] }, 'off unless switched on');
+    const on = await shelf(Object.assign({}, SETTINGS, { salog: { showShelf: true } }));
+    assert.deepStrictEqual([on.show, on.products.length, on.products[0].id, on.products[11].id], [true, 12, 'p14', 'p03']);
+    assert.deepStrictEqual([on.products[0].unit, on.products[0].unitSize, on.products[0].minQty], ['carton', 24, 2]);
+    assert.deepStrictEqual(await shelf(Object.assign({}, SETTINGS, { salog: { showShelf: true }, open: false })), { show: false, storeName: 'Salog Store', products: [] }, 'not while the shop takes no orders');
+    assert.strictEqual((await build({ 'store_products/out': docs['store_products/out'] }, { settings: Object.assign({}, SETTINGS, { salog: { showShelf: true } }) }).call('GET /api/store/shelf', 'amina')).body.show, false, 'nothing to show: no row');
+    const b = build();
+    assert.deepStrictEqual(b.guards['GET /api/store/shelf'], ['readLimit', 'auth']);
+    assert.strictEqual(b.store._.cleanSettings({ salog: { showShelf: 'yes' } }).salog.showShelf, false, 'only a plain true switches it on');
+    // how the shop is reached: only what a phone number is made of is kept (these become tel: and wa.me links), and the app is told
+    assert.deepStrictEqual(b.store._.cleanSettings({ contact: { phone: '+234 803-123 4567<script>', whatsapp: '+234 (803) 123 4567?text=x' } }).contact, { phone: '+2348031234567', whatsapp: '2348031234567' });
+    assert.deepStrictEqual(b.store._.cleanSettings({}).contact, { phone: '', whatsapp: '' });
+    const told = build({}, { settings: Object.assign({}, SETTINGS, { contact: { phone: '08031234567', whatsapp: '2348031234567' } }) });
+    assert.deepStrictEqual((await told.call('GET /api/store/config', 'amina')).body.contact, { phone: '08031234567', whatsapp: '2348031234567' });
+  });
+
+  it('STORE-22: notices to a buyer\'s phone - where it is registered, what is sent when, in the phone\'s language; never in the way of the work', async () => {
+    const TOKEN = 'phone-token-of-amina-0000001', TOKEN2 = 'phone-token-of-amina-0000002';
+    const b = build({ 'store_products/p1': product({ stock: 9 }) }, { push: (t) => (t === TOKEN2 ? 'dead' : 'ok') });
+    const tokens = () => [...b.db._store.keys()].filter((k) => k.startsWith('store_device_tokens/')).map((k) => b.db._store.get(k));
+    // registering: a real-looking token only; the language is one of the two
+    for (const token of [undefined, '', 'short', 'has a space in it, which no token does', 'x'.repeat(5000)]) assert.strictEqual((await b.call('POST /api/store/device', 'amina', { token, lang: 'ha' })).status, 400);
+    assert.strictEqual(tokens().length, 0);
+    assert.strictEqual((await b.call('POST /api/store/device', 'amina', { token: TOKEN, lang: 'ha' })).status, 200);
+    assert.strictEqual((await b.call('POST /api/store/device', 'amina', { token: TOKEN, lang: 'ha' })).status, 200);
+    assert.strictEqual((await b.call('POST /api/store/device', 'amina', { token: TOKEN2, lang: 'fr' })).status, 200);
+    assert.deepStrictEqual(tokens().map((t) => [t.uid, t.token, t.lang]).sort(), [['amina', TOKEN, 'ha'], ['amina', TOKEN2, 'en']], 'one record per phone; an unknown language is English');
+    // paying: the buyer is told once, each phone in its own language - and a phone that is gone is forgotten
+    const id = await checkout(b, [{ productId: 'p1', qty: 1 }]);
+    await b.store.onPaid(paid(id, 5000000));
+    await b.store.onPaid(paid(id, 5000000));
+    assert.deepStrictEqual(b.calls.pushes.map((p) => [p.token, p.type, p.kind, p.title, p.order_id]).sort(), [[TOKEN, 'store', 'PAID', 'An karɓi biyanka', id], [TOKEN2, 'store', 'PAID', 'Payment received', id]], 'told again by Paystack, the buyer is not');
+    assert.deepStrictEqual(tokens().map((t) => t.token), [TOKEN], 'the dead phone is gone');
+    // each step the company takes
+    b.calls.pushes.length = 0;
+    for (const status of ['PROCESSING', 'READY_FOR_PICKUP', 'DELIVERED']) assert.strictEqual((await b.call('POST /api/admin/store/orders/:id/status', 'boss', { status }, { params: { id } })).status, 200);
+    assert.strictEqual((await b.call('POST /api/admin/store/orders/:id/status', 'boss', { status: 'PROCESSING' }, { params: { id } })).status, 400);
+    assert.deepStrictEqual(b.calls.pushes.map((p) => p.kind), ['PROCESSING', 'READY_FOR_PICKUP', 'DELIVERED'], 'a step refused tells nobody');
+    assert.ok(b.calls.pushes.every((p) => p.body && p.title && !/undefined|NaN|\[object/.test(p.title + p.body)));
+    // another person's phone is never written to; signing out forgets one's own phone only
+    assert.strictEqual((await b.call('POST /api/store/device', 'musa', { token: 'phone-token-of-musa-00000001', lang: 'en' })).status, 200);
+    b.calls.pushes.length = 0;
+    const id2 = await checkout(b, [{ productId: 'p1', qty: 1 }]);
+    await b.store.onPaid(paid(id2, 5000000));
+    assert.deepStrictEqual(b.calls.pushes.map((p) => p.token), [TOKEN]);
+    await b.call('POST /api/store/device/forget', 'musa', { token: TOKEN });
+    assert.strictEqual(tokens().length, 2, 'not someone else\'s');
+    await b.call('POST /api/store/device/forget', 'amina', { token: TOKEN });
+    assert.deepStrictEqual(tokens().map((t) => t.uid), ['musa']);
+    // a notice service that throws, or says no, changes nothing about the order
+    const broken = build({ 'store_products/p1': product() }, { push: () => { throw new Error('messaging is down'); } });
+    await broken.call('POST /api/store/device', 'amina', { token: TOKEN, lang: 'en' });
+    const id3 = await checkout(broken, [{ productId: 'p1', qty: 1 }]);
+    assert.strictEqual(await broken.store.onPaid(paid(id3, 5000000)), true);
+    assert.strictEqual(broken.order(id3).status, 'PAID');
+    assert.strictEqual(broken.db._store.has('store_device_tokens/' + realCrypto.createHash('sha256').update(TOKEN).digest('hex').slice(0, 40)), true, 'a failure is not "this phone is gone"');
+    // an account keeps its newest five phones
+    const many = build({}, { push: () => 'ok' });
+    for (let i = 0; i < 7; i++) { await many.call('POST /api/store/device', 'amina', { token: `phone-token-number-00000000${i}`, lang: 'en' }); many.tick(1000); }
+    assert.deepStrictEqual([...many.db._store.keys()].filter((k) => k.startsWith('store_device_tokens/')).map((k) => many.db._store.get(k).token).sort(), [2, 3, 4, 5, 6].map((i) => `phone-token-number-00000000${i}`));
+    // deleting the account takes its phones with it
+    await many.store.accountErase('amina');
+    assert.strictEqual([...many.db._store.keys()].filter((k) => k.startsWith('store_device_tokens/')).length, 0);
+  });
+
+  it('STORE-23: credit and notices - the company\'s answer, a payment counted, and one reminder before the day and one after', async () => {
+    const TOKEN = 'phone-token-of-amina-0000001';
+    const b = build({ 'store_buyers/amina': trader({ creditState: 'REQUESTED', creditLimitKobo: 0 }), 'store_products/p1': product({ priceKobo: 5000000, stock: 9 }) }, { settings: CREDIT_ON, push: () => 'ok' });
+    await b.call('POST /api/store/device', 'amina', { token: TOKEN, lang: 'en' });
+    const kinds = () => b.calls.pushes.map((p) => p.kind);
+    assert.strictEqual((await b.call('POST /api/admin/store/buyers/:uid/credit', 'boss', { action: 'approve', limitKobo: 20000000, termDays: 14, note: 'ok' }, { params: { uid: 'amina' } })).status, 200);
+    assert.deepStrictEqual([kinds(), b.calls.pushes[0].body], [['CREDIT_APPROVED'], 'You may owe up to ₦200,000, to be paid within 14 days.']);
+    const id = (await onCredit(b, [{ productId: 'p1', qty: 2 }])).body.orderId;   // 100,000 naira, due in 14 days
+    // a part paid in the app, and one recorded by hand: each told once
+    const ref = (await b.call('POST /api/store/orders/:id/repay', 'amina', { amountKobo: 4000000 }, { params: { id } })).body.reference;
+    await b.store.onPaid(paid(ref, 4000000)); await b.store.onPaid(paid(ref, 4000000));
+    assert.strictEqual((await b.call('POST /api/admin/store/orders/:id/settle', 'boss', { amountKobo: 1000000, note: 'cash at the shop', key: 'aaaaaaaa' }, { params: { id } })).status, 200);
+    assert.strictEqual((await b.call('POST /api/admin/store/orders/:id/settle', 'boss', { amountKobo: 1000000, note: 'cash at the shop', key: 'aaaaaaaa' }, { params: { id } })).status, 200);
+    assert.deepStrictEqual(b.calls.pushes.slice(1).map((p) => [p.kind, p.body]), [['REPAID', 'We have received ₦40,000 towards your order.'], ['REPAID', 'We have received ₦10,000 towards your order.']]);
+    // reminders: nothing while the day is far; once inside three days; once after it; never again
+    b.calls.pushes.length = 0;
+    await b.store.sweep(); b.tick(10 * 86400000); await b.store.sweep();
+    assert.deepStrictEqual(kinds(), [], '4 days left');
+    b.tick(1.5 * 86400000); await b.store.sweep(); await b.store.sweep();
+    assert.deepStrictEqual(b.calls.pushes.map((p) => [p.kind, p.body, p.order_id]), [['DUE_SOON', '₦50,000 is due in 3 days.', id]]);
+    b.tick(3 * 86400000); await b.store.sweep(); await b.store.sweep(); b.tick(86400000); await b.store.sweep();
+    assert.deepStrictEqual(kinds(), ['DUE_SOON', 'OVERDUE']);
+    assert.strictEqual(b.calls.pushes[1].body, '₦50,000 is past its date. Please pay now.');
+    // an order paid off is not reminded about
+    const c = build({ 'store_buyers/amina': trader(), 'store_products/p1': product({ priceKobo: 5000000, stock: 9 }) }, { settings: CREDIT_ON, push: () => 'ok' });
+    await c.call('POST /api/store/device', 'amina', { token: TOKEN, lang: 'en' });
+    const paidOff = (await onCredit(c, [{ productId: 'p1', qty: 1 }])).body.orderId;
+    await c.call('POST /api/admin/store/orders/:id/settle', 'boss', { note: 'all of it, in cash', key: 'bbbbbbbb' }, { params: { id: paidOff } });
+    c.calls.pushes.length = 0; c.tick(30 * 86400000); await c.store.sweep();
+    assert.deepStrictEqual(c.calls.pushes, []);
+    // the company putting credit on hold, and refusing a request
+    await c.call('POST /api/admin/store/buyers/:uid/credit', 'boss', { action: 'suspend', note: 'late' }, { params: { uid: 'amina' } });
+    assert.deepStrictEqual(c.calls.pushes.map((p) => p.kind), ['CREDIT_SUSPENDED']);
+  });
+
+  it('STORE-24: the app\'s other language - what the shop says to a buyer reading Hausa is said in Hausa; every such sentence has one', async () => {
+    const b = build({ 'store_products/p1': product({ stock: 1 }) });
+    const ha = { lang: 'ha' };
+    const en = await b.call('POST /api/store/checkout', 'amina', Object.assign({ items: [{ productId: 'p1', qty: 1 }], delivery: PICKUP }, BUYER, { name: '' }));
+    const inHa = await b.call('POST /api/store/checkout', 'amina', Object.assign({ items: [{ productId: 'p1', qty: 1 }], delivery: PICKUP }, BUYER, { name: '' }), ha);
+    assert.deepStrictEqual([en.status, en.body.message, inHa.status, inHa.body.message, inHa.body.error], [400, 'Write your name', 400, 'Rubuta sunanka', 'Rubuta sunanka']);
+    // a basket that cannot be bought: the list of what is wrong, and the refusal built from it
+    const q = await b.call('POST /api/store/quote', 'amina', { items: [{ productId: 'p1', qty: 3 }, { productId: 'gone', qty: 1 }], delivery: PICKUP }, ha);
+    assert.deepStrictEqual(q.body.problems, ['Saura 1 kawai na "Phone".', 'Wani kaya a kwandonka ba a sayar da shi yanzu. Cire shi don ci gaba.']);
+    const refused = await b.call('POST /api/store/checkout', 'amina', Object.assign({ items: [{ productId: 'p1', qty: 3 }], delivery: PICKUP }, BUYER), ha);
+    assert.deepStrictEqual([refused.status, refused.body.message, refused.body.quote.problems], [400, 'Saura 1 kawai na "Phone".', ['Saura 1 kawai na "Phone".']]);
+    const changed = await b.call('POST /api/store/checkout', 'amina', Object.assign({ items: [{ productId: 'p1', qty: 1 }], delivery: PICKUP, expectTotalKobo: 1 }, BUYER), ha);
+    assert.deepStrictEqual([changed.status, changed.body.message, changed.body.quote.totalKobo], [409, 'Farashin ya canza. Duba sabon jimillar.', 5000000], 'the figures are untouched');
+    assert.strictEqual((await b.call('GET /api/store/orders/:id', 'amina', {}, { params: { id: 'STO-NOPE' }, lang: 'ha' })).body.message, 'Ba a sami odar ba');
+    assert.strictEqual((await b.call('GET /api/store/orders/:id', 'amina', {}, { params: { id: 'STO-NOPE' }, lang: 'fr' })).body.message, 'Order not found', 'any other language is answered in English');
+    // the company's own note when the shop is shut is the company's words: sent as written
+    const shut = build({}, { settings: Object.assign({}, SETTINGS, { open: false, closedNote: 'Back on Monday' }) });
+    assert.strictEqual((await shut.call('POST /api/store/checkout', 'amina', Object.assign({ items: [], delivery: PICKUP }, BUYER), ha)).body.message, 'Shagon ba ya karɓar oda a yanzu. Back on Monday');
+    // EVERY sentence the shop can say to a buyer has a Hausa one. Read from store.js itself: the part
+    // of the file before the admin routes, each sentence given to fail() or to a basket's problems.
+    const talk = require('../../storeTalk');
+    const src = require('fs').readFileSync(require('path').join(__dirname, '..', '..', 'store.js'), 'utf8');
+    const part = (from, to) => { const a = src.indexOf(from), z = src.indexOf(to, a); assert.ok(a > 0 && z > a, from); return src.slice(a, z); };
+    // pricing a basket; why an account cannot be deleted; and every route for buyers (not the company's own pages, which are in English)
+    const buyers = part('async function priceBasket', '// The name a refund is asked for under') + part('async function accountBlock', 'async function accountErase') + part('// ---- for buyers', '// ---- for the company');
+    assert.ok(buyers.length > 10000 && buyers.length < src.length);
+    const said = [];
+    for (const m of buyers.matchAll(/(?:fail\(res, \d+, |problems\.(?:push|unshift)\((?:[^'`\n]*?\? )?|return |message: |: )(['`])((?:(?!\1)[^\\\n]|\\.)+)\1/g)) {
+      const s = m[2];
+      if (!/^[A-Z"]/.test(s) || !/ /.test(s) || /^(Payment received|Not paid in time|Account deleted|Your money|Cancelled by|We are preparing|Order made|Order accepted on credit)/.test(s)) continue;   // sentences only; not the words of an order's history, which are kept as written
+      said.push(s.replace(/\$\{naira\([^}]*\)\}/g, '₦5,000').replace(/\$\{clip\(p\.title, 60\)\}/g, 'Rice').replace(/\$\{Math\.floor\([^}]*\)\}/g, '700').replace(/\$\{(MAX_LINES|stock|least)\}/g, '7').replace(/\$\{state\}/g, 'Kano'));
+    }
+    assert.ok(said.length >= 30, `found ${said.length} sentences`);
+    const missing = [...new Set(said)].filter((s) => !talk.known(s) && !/\$\{/.test(s));
+    assert.deepStrictEqual(missing, [], 'sentences said to a buyer that have no Hausa in storeTalk.js');
+    assert.deepStrictEqual([...new Set(said)].filter((s) => /\$\{/.test(s)), [], 'a sentence with something in it this test does not know how to fill');
+    // and a sentence carries what was in it, unchanged
+    assert.strictEqual(talk.hausa('Only ₦5,000 is left to pay on this order'), '₦5,000 kawai ya rage a biya a wannan odar');
+    assert.strictEqual(talk.hausa('"$1 & <b>" is sold out.'), '"$1 & <b>" ya ƙare.');
+    assert.strictEqual(talk.hausa('A sentence nobody wrote Hausa for'), 'A sentence nobody wrote Hausa for');
+    for (const kind of Object.keys(talk.NOTICES)) for (const lang of ['en', 'ha']) {
+      const n = talk.notice(kind, lang, { amount: '₦5,000', days: 3 });
+      assert.ok(n.title.length > 3 && n.body.length > 10 && !/undefined/.test(n.body), kind + lang);
+    }
+    assert.strictEqual(talk.notice('NO_SUCH', 'en', {}), null);
+  });
+
+  it('STORE-25: settings the company can change - the least part payment, delivery by weight, the oldest app still allowed', async () => {
+    const clean = build().store._.cleanSettings;
+    assert.deepStrictEqual([clean({}).credit.minPartKobo, clean({}).company.perKgKobo, clean({}).company.includedKg, clean({}).app.minVersion], [100000, 0, 0, 0], 'as it was before, until set');
+    for (const bad of [-1, 1.5, 'x', 9999, 100000001, null]) assert.strictEqual(clean({ credit: { minPartKobo: bad } }).credit.minPartKobo, 100000, String(bad));
+    for (const bad of [-1, 1.5, 'x', 100000001]) assert.deepStrictEqual([clean({ app: { minVersion: bad } }).app.minVersion, clean({ company: { perKgKobo: bad } }).company.perKgKobo], [0, 0], String(bad));
+    // the least part payment
+    const b = build({ 'store_buyers/amina': trader(), 'store_products/p1': product({ priceKobo: 5000000, stock: 5 }) }, { settings: Object.assign({}, CREDIT_ON, { credit: { enabled: true, minPartKobo: 500000 } }) });
+    const id = (await onCredit(b, [{ productId: 'p1', qty: 1 }])).body.orderId;
+    const low = await b.call('POST /api/store/orders/:id/repay', 'amina', { amountKobo: 499999 }, { params: { id } });
+    assert.deepStrictEqual([low.status, low.body.message], [400, 'Pay at least ₦5,000 at a time, or all that is left']);
+    assert.strictEqual((await b.call('POST /api/store/orders/:id/repay', 'amina', { amountKobo: 500000 }, { params: { id } })).status, 200);
+    assert.strictEqual((await b.call('GET /api/store/orders/:id', 'amina', {}, { params: { id } })).body.order.minPartKobo, 500000, 'the app is told the same figure');
+    // delivery by weight: the state's fee covers 10 kg; each kilo, or part of one, above it costs 200 naira
+    const heavy = Object.assign({}, SETTINGS, { company: Object.assign({}, SETTINGS.company, { includedKg: 10, perKgKobo: 20000 }) });
+    const w = build({ 'store_products/rice': product({ title: 'Rice', weightKg: 5, stock: 100 }) }, { settings: heavy });
+    const fee = async (qty) => (await w.call('POST /api/store/quote', 'amina', { items: [{ productId: 'rice', qty }], delivery: { method: 'COMPANY', state: 'Kano', city: 'Kano', address: '5 Market Road' } })).body.deliveryKobo;
+    assert.deepStrictEqual([await fee(1), await fee(2), await fee(3), await fee(10)], [150000, 150000, 150000 + 5 * 20000, 150000 + 40 * 20000]);
+    const frac = build({ 'store_products/tea': product({ title: 'Tea', weightKg: 0.3, stock: 100 }) }, { settings: Object.assign({}, heavy, { company: Object.assign({}, heavy.company, { includedKg: 1 }) }) });
+    const teaFee = async (qty) => (await frac.call('POST /api/store/quote', 'amina', { items: [{ productId: 'tea', qty }], delivery: { method: 'COMPANY', state: 'Kano', city: 'Kano', address: '5 Market Road' } })).body.deliveryKobo;
+    assert.deepStrictEqual([await teaFee(3), await teaFee(4), await teaFee(10)], [150000, 150000 + 20000, 150000 + 2 * 20000], '0.9 kg, 1.2 kg, 3 kg');
+    assert.strictEqual(await (async () => (await build({ 'store_products/rice': product({ weightKg: 50, stock: 100 }) }).call('POST /api/store/quote', 'amina', { items: [{ productId: 'rice', qty: 9 }], delivery: { method: 'COMPANY', state: 'Kano', city: 'Kano', address: '5 Market Road' } })).body.deliveryKobo)(), 150000, 'not set: one fee whatever the weight');
+    // the order is charged what the quote said
+    const made = await w.call('POST /api/store/checkout', 'amina', Object.assign({ items: [{ productId: 'rice', qty: 3 }], delivery: { method: 'COMPANY', state: 'Kano', city: 'Kano', address: '5 Market Road' } }, BUYER));
+    assert.deepStrictEqual([made.status, w.order(made.body.orderId).deliveryKobo, w.calls.paystack[0].body.amount], [200, 250000, 3 * 5000000 + 250000]);
+    // the oldest app allowed: the app is told the number
+    const v = build({}, { settings: Object.assign({}, SETTINGS, { app: { minVersion: 412 } }) });
+    assert.strictEqual((await v.call('GET /api/store/config', 'amina')).body.minVersion, 412);
+    assert.strictEqual((await build().call('GET /api/store/config', 'amina')).body.minVersion, 0);
+  });
+
+  it('STORE-26: the end of an order\'s path - back to the app after paying, the company told, the buyer says "received"', async () => {
+    // Paystack is told where to send the buyer afterwards: this server's page, for the right app and language
+    const b = build({ 'store_products/p1': product({ stock: 9 }), 'store_buyers/amina': trader() }, { settings: CREDIT_ON, push: () => 'ok' });
+    await b.call('POST /api/store/checkout', 'amina', Object.assign({ items: [{ productId: 'p1', qty: 1 }], delivery: PICKUP }, BUYER));
+    await b.call('POST /api/store/checkout', 'amina', Object.assign({ items: [{ productId: 'p1', qty: 1 }], delivery: PICKUP, from: 'salog' }, BUYER), { lang: 'ha' });
+    await b.call('POST /api/store/checkout', 'amina', Object.assign({ items: [{ productId: 'p1', qty: 1 }], delivery: PICKUP, from: 'https://evil.example' }, BUYER), { lang: 'x&y=1' });
+    assert.deepStrictEqual(b.calls.paystack.map((c) => c.body.callback_url), ['https://api.salogapp.com/store/paid?app=store&lang=en', 'https://api.salogapp.com/store/paid?app=salog&lang=ha', 'https://api.salogapp.com/store/paid?app=store&lang=en'],
+      'nothing the app sends is copied into the address');
+    // the page: a button that opens the Salog Store app at the order - and nothing from the address but an order's name of exactly the right shape
+    const page = b.store._.paidPage;
+    assert.match(page({ app: 'store', lang: 'en', reference: 'STO-MIZ3K9QA-0A1B2C3D4E' }), /<a class="b" href="salogstore:\/\/order\/STO-MIZ3K9QA-0A1B2C3D4E">Open Salog Store<\/a>/);
+    assert.match(page({ app: 'store', lang: 'ha', trxref: 'STO-MIZ3K9QA-0A1B2C3D4E-Rabcdef12' }), /href="salogstore:\/\/order\/STO-MIZ3K9QA-0A1B2C3D4E">Buɗe Salog Store</, 'a part-payment leads to its order');
+    assert.ok(!/salogstore:/.test(page({ app: 'salog', lang: 'en', reference: 'STO-MIZ3K9QA-0A1B2C3D4E' })) && /Go back to Salog</.test(page({ app: 'salog', reference: 'STO-MIZ3K9QA-0A1B2C3D4E' })), 'inside Salog there is no such link: the person goes back to Salog');
+    for (const bad of ['"><script>alert(1)</script>', 'STO-MIZ3K9QA-0A1B2C3D4E"><b>', 'javascript:alert(1)', ['STO-MIZ3K9QA-0A1B2C3D4E'], { a: 1 }, 'ORD-1', '']) {
+      for (const q of [{ reference: bad }, { trxref: bad }, { app: bad, lang: bad, reference: bad }]) {
+        const html = page(Object.assign({ app: 'store' }, q));
+        assert.ok(!/<script|<b>|javascript:|salogstore:|alert/.test(html), JSON.stringify(q));
+      }
+    }
+    assert.ok(page(undefined).length > 200 && page({}).includes('Go back to Salog Store'));
+    // the company is told of an order to prepare - once it is paid, not when it is merely made - and only admins who asked are
+    await b.call('POST /api/store/device', 'boss', { token: 'phone-token-of-the-boss-0001', lang: 'en' });
+    await b.call('POST /api/store/device', 'amina', { token: 'phone-token-of-amina-0000001', lang: 'en' });
+    assert.deepStrictEqual([(await b.call('GET /api/store/me', 'boss')).body.admin, (await b.call('GET /api/store/me', 'boss')).body.alerts, (await b.call('GET /api/store/me', 'amina')).body.admin], [true, false, false]);
+    const id = await checkout(b, [{ productId: 'p1', qty: 1 }]);
+    assert.deepStrictEqual(b.calls.pushes, [], 'an order nobody has paid for is not news');
+    await b.store.onPaid(paid(id, 5000000));
+    assert.deepStrictEqual(b.calls.pushes.map((p) => p.kind), ['PAID'], 'nobody at the company has asked to be told');
+    assert.strictEqual((await b.call('POST /api/admin/store/alerts', 'boss', { on: true })).status, 200);
+    assert.strictEqual((await b.call('GET /api/store/me', 'boss')).body.alerts, true);
+    b.calls.pushes.length = 0;
+    const id2 = await checkout(b, [{ productId: 'p1', qty: 2 }]);
+    await b.store.onPaid(paid(id2, 10000000)); await b.store.onPaid(paid(id2, 10000000));
+    assert.deepStrictEqual(b.calls.pushes.map((p) => [p.token, p.kind, p.title, p.body, p.order_id]).sort(), [
+      ['phone-token-of-amina-0000001', 'PAID', 'Payment received', 'We have your payment. We will start preparing your order.', id2],
+      ['phone-token-of-the-boss-0001', 'NEW_ORDER', 'New order, paid', '₦100,000 from Bello Stores. Open the admin page to prepare it.', ''],
+    ], 'once, however often Paystack says so; the company\'s notice opens no order (it is the buyer\'s)');
+    b.calls.pushes.length = 0;
+    await onCredit(b, [{ productId: 'p1', qty: 1 }]);
+    assert.deepStrictEqual(b.calls.pushes.map((p) => [p.kind, p.title]), [['NEW_ORDER', 'New order on credit']]);
+    assert.strictEqual((await b.call('POST /api/admin/store/alerts', 'boss', { on: false })).status, 200);
+    assert.strictEqual(b.db._store.has('store_alerts/boss'), false);
+    // "I have received it": only the buyer, only once it has been sent or is ready, and it closes the order
+    const got = (uid, oid) => b.call('POST /api/store/orders/:id/received', uid, {}, { params: { id: oid } });
+    assert.deepStrictEqual([(await got('amina', id)).status, (await got('amina', id)).body.message, b.order(id).status], [400, 'This order has not been sent yet', 'PAID']);
+    await b.call('POST /api/admin/store/orders/:id/status', 'boss', { status: 'PROCESSING' }, { params: { id } });
+    assert.strictEqual((await got('amina', id)).status, 400);
+    await b.call('POST /api/admin/store/orders/:id/status', 'boss', { status: 'READY_FOR_PICKUP' }, { params: { id } });
+    assert.deepStrictEqual([(await got('musa', id)).status, b.order(id).status], [404, 'READY_FOR_PICKUP'], 'not someone else\'s order');
+    const done = await got('amina', id);
+    assert.deepStrictEqual([done.status, done.body.order.status, b.order(id).status, b.order(id).timeline.slice(-1)[0].text], [200, 'DELIVERED', 'DELIVERED', 'Received: confirmed by the buyer']);
+    assert.strictEqual((await got('amina', id)).status, 200, 'said twice');
+    assert.strictEqual(b.order(id).timeline.filter((t) => t.status === 'DELIVERED').length, 1);
+    // an order waiting for payment, or cancelled, cannot be "received"
+    const unpaid = await checkout(b, [{ productId: 'p1', qty: 1 }]);
+    assert.deepStrictEqual([(await got('amina', unpaid)).status, b.order(unpaid).status], [400, 'AWAITING_PAYMENT']);
+  });
+
+  it('STORE-27: the buyer changes their mind after paying - before anyone has begun: goods back on the shelf, money back the way it came', async () => {
+    const b = build({ 'store_products/p1': product({ stock: 5 }) });
+    const stock = () => b.db._store.get('store_products/p1').stock;
+    const cancel = (uid, id) => b.call('POST /api/store/orders/:id/cancel', uid, {}, { params: { id } });
+    const id = await checkout(b, [{ productId: 'p1', qty: 2 }]);
+    await b.store.onPaid(paid(id, 10000000));
+    assert.deepStrictEqual([b.order(id).status, stock()], ['PAID', 3]);
+    assert.deepStrictEqual([(await cancel('musa', id)).status, b.order(id).status], [404, 'PAID'], 'not someone else\'s order');
+    const done = await cancel('amina', id);
+    assert.deepStrictEqual([done.status, done.body.refunding, b.order(id).status, b.order(id).refund.reason, b.order(id).stockTaken, stock()], [200, true, 'REFUND_PENDING', 'cancelled_by_buyer', false, 5]);
+    assert.deepStrictEqual(b.calls.refunds.map((r) => [r.transaction, r.amount]), [[id, 10000000]], 'the whole payment, asked for at once');
+    // twice: nothing more is put back, nothing more is asked for
+    assert.strictEqual((await cancel('amina', id)).status, 400);
+    assert.deepStrictEqual([stock(), b.calls.refunds.length], [5, 1]);
+    // once the company has begun on it, the buyer has to ask
+    const begun = await checkout(b, [{ productId: 'p1', qty: 1 }]);
+    await b.store.onPaid(paid(begun, 5000000));
+    await b.call('POST /api/admin/store/orders/:id/status', 'boss', { status: 'PROCESSING' }, { params: { id: begun } });
+    const no = await cancel('amina', begun);
+    assert.deepStrictEqual([no.status, no.body.message, b.order(begun).status, stock(), b.calls.refunds.length], [400, 'This order can no longer be cancelled here. Contact us for help.', 'PROCESSING', 4, 1]);
+    // Paystack unreachable when the buyer cancels: the order is still cancelled, and the sweep asks for the money
+    const down = build({ 'store_products/p1': product({ stock: 5 }) }, { refund: () => { throw new Error('paystack is down'); } });
+    const later = await checkout(down, [{ productId: 'p1', qty: 1 }]);
+    await down.store.onPaid(paid(later, 5000000));
+    assert.deepStrictEqual([(await down.call('POST /api/store/orders/:id/cancel', 'amina', {}, { params: { id: later } })).status, down.order(later).status, down.db._store.get('store_products/p1').stock], [200, 'REFUND_PENDING', 5]);
+  });
+
+  it('STORE-28: the company finds an order and reads what was sold - search by name or phone, and the report for a period', async () => {
+    const b = build({ 'store_products/p1': product({ stock: 50 }), 'store_buyers/amina': trader() }, { settings: CREDIT_ON });
+    const first = await checkout(b, [{ productId: 'p1', qty: 1 }]);            // paid
+    await b.store.onPaid(paid(first, 5000000));
+    b.tick(86400000);
+    const second = await checkout(b, [{ productId: 'p1', qty: 2 }]);           // made, never paid
+    const third = (await onCredit(b, [{ productId: 'p1', qty: 3 }])).body.orderId;   // on credit, 40,000 of 150,000 paid
+    const ref = (await b.call('POST /api/store/orders/:id/repay', 'amina', { amountKobo: 4000000 }, { params: { id: third } })).body.reference;
+    await b.store.onPaid(paid(ref, 4000000));
+    const fourth = await checkout(b, [{ productId: 'p1', qty: 1 }]);           // paid, then cancelled by the company
+    await b.store.onPaid(paid(fourth, 5000000));
+    await b.call('POST /api/admin/store/orders/:id/cancel', 'boss', { note: 'Out of stock after all' }, { params: { id: fourth } });
+    // search
+    const find = async (q) => (await b.call('GET /api/admin/store/orders', 'boss', {}, { query: { q } })).body.orders.map((o) => o.id).sort();
+    assert.deepStrictEqual(await find(first), [first]);
+    assert.deepStrictEqual(await find(' ' + first.toLowerCase() + ' '), [first], 'however it is typed');
+    const all = [first, second, third, fourth].sort();
+    assert.strictEqual(b.order(first).buyerPhone, '08031234567');
+    for (const typed of ['08031234567', '2348031234567', '+234 803 123 4567', '0803-123-4567']) assert.deepStrictEqual(await find(typed), all, typed);
+    for (const nothing of ['STO-NOPE-0000000000', '08039999999', 'amina', '12', "'; drop"]) assert.deepStrictEqual(await find(nothing), [], nothing);
+    assert.deepStrictEqual((await b.call('GET /api/admin/store/orders', 'boss', {}, { query: { q: '', status: 'PAID' } })).body.orders.map((o) => o.id).sort(), [first, third].sort(), 'no search: the list of a state, as before (paid, and accepted on credit)');
+    // the report: what was SOLD is what was paid for or accepted on credit and not cancelled
+    const start = b.order(first).createdAt, end = b.order(fourth).createdAt + 1;
+    const r = (await b.call('GET /api/admin/store/report', 'boss', {}, { query: { from: String(start), to: String(end) } })).body;
+    assert.deepStrictEqual(r.totals, { orders: 2, soldKobo: 5000000 + 15000000, goodsKobo: 20000000, deliveryKobo: 0, paidNowKobo: 5000000, onCreditKobo: 15000000, creditPaidKobo: 4000000, creditOwedKobo: 11000000, cancelled: 0, refundedKobo: 5000000, unpaid: 1 });
+    const row = (oid) => r.rows.find((x) => x.id === oid);
+    assert.deepStrictEqual([r.more, r.rows.map((x) => x.id).sort(), r.rows[0].id, row(first).items, row(third).pay, row(third).creditOwedKobo, row(second).status], [false, all, first, '1 x Phone', 'CREDIT', 11000000, 'AWAITING_PAYMENT']);
+    // only the days asked for
+    const dayOne = (await b.call('GET /api/admin/store/report', 'boss', {}, { query: { from: String(start), to: String(start + 3600000) } })).body;
+    assert.deepStrictEqual([dayOne.rows.map((x) => x.id), dayOne.totals.soldKobo], [[first], 5000000]);
+    for (const bad of [{}, { from: 'x', to: 'y' }, { from: String(end), to: String(start) }, { from: '1', to: String(500 * 86400000) }]) assert.strictEqual((await b.call('GET /api/admin/store/report', 'boss', {}, { query: bad })).status, 400, JSON.stringify(bad));
+  });
+
+  it('STORE-29: invoices and receipts - one unbroken run of numbers, given once and kept; the document drawn from the order as it stands', async () => {
+    const letterhead = { legalName: 'Salog Technologies and Commerce Limited', address: '24 Wambai Road, Kano', taxId: '12345678-0001', footer: 'Thank you for your order.' };
+    const b = build({ 'store_products/p1': product({ stock: 50 }), 'store_buyers/amina': trader() }, { settings: Object.assign({}, CREDIT_ON, { invoice: letterhead, contact: { phone: '08030000000', whatsapp: '' } }) });
+    const inv = async (id, uid = 'amina') => b.call('GET /api/store/orders/:id/invoice', uid, {}, { params: { id } });
+    // not sold: no invoice, and no number is used up
+    const unpaid = await checkout(b, [{ productId: 'p1', qty: 1 }]);
+    assert.deepStrictEqual([(await inv(unpaid)).status, (await inv(unpaid)).body.message, b.db._store.has('store_counters/documents')], [400, 'There is no invoice for an order that has not been paid for', false]);
+    // paid at once: an invoice and one receipt, numbered when the payment is counted - and once, however often Paystack says so
+    const first = await checkout(b, [{ productId: 'p1', qty: 2 }]);
+    await b.store.onPaid(paid(first, 10000000)); await b.store.onPaid(paid(first, 10000000));
+    assert.deepStrictEqual([b.order(first).invoiceNo, b.order(first).receiptNo, b.db._store.get('store_counters/documents').invoice, b.db._store.get('store_counters/documents').receipt], ['INV-000001', 'RCT-000001', 1, 1]);
+    const one = (await inv(first)).body.invoice;
+    assert.deepStrictEqual([one.number, one.status, one.onCredit, one.totalKobo, one.paidKobo, one.balanceKobo, one.dueAt, one.receipts.map((r) => [r.number, r.amountKobo, r.by])],
+      ['INV-000001', 'PAID', false, 10000000, 10000000, 0, 0, [['RCT-000001', 10000000, 'PAYSTACK']]]);
+    assert.deepStrictEqual([one.seller, one.buyer.shopName, one.buyer.phone, one.lines, one.footer], [{ name: 'Salog Store', legalName: letterhead.legalName, address: letterhead.address, taxId: letterhead.taxId, phone: '08030000000' },
+      'Bello Stores', '08031234567', [{ title: 'Phone', qty: 2, unit: 'piece', unitPriceKobo: 5000000, lineKobo: 10000000 }], letterhead.footer]);
+    assert.strictEqual((await b.call('GET /api/store/orders/:id', 'amina', {}, { params: { id: first } })).body.order.invoiceNo, 'INV-000001');
+    assert.strictEqual((await inv(first, 'musa')).status, 404, 'an invoice is its buyer\'s alone');
+    assert.strictEqual((await b.call('GET /api/admin/store/orders/:id/invoice', 'boss', {}, { params: { id: first } })).body.invoice.number, 'INV-000001', 'the company prints the same document');
+    // on credit: the invoice at once, unpaid and with its date to pay by; a receipt for each part as it is counted
+    const second = (await onCredit(b, [{ productId: 'p1', qty: 3 }])).body.orderId;
+    let two = (await inv(second)).body.invoice;
+    assert.deepStrictEqual([two.number, two.status, two.onCredit, two.balanceKobo, two.dueAt > 0, two.receipts], ['INV-000002', 'UNPAID', true, 15000000, true, []]);
+    const ref = (await b.call('POST /api/store/orders/:id/repay', 'amina', { amountKobo: 4000000 }, { params: { id: second } })).body.reference;
+    await b.store.onPaid(paid(ref, 4000000)); await b.store.onPaid(paid(ref, 4000000));
+    await b.call('POST /api/admin/store/orders/:id/settle', 'boss', { amountKobo: 1000000, note: 'cash at the shop', key: 'cccccccc' }, { params: { id: second } });
+    two = (await inv(second)).body.invoice;
+    assert.deepStrictEqual([two.status, two.paidKobo, two.balanceKobo, two.receipts.map((r) => [r.number, r.amountKobo, r.by])], ['PART_PAID', 5000000, 10000000, [['RCT-000002', 4000000, 'PAYSTACK'], ['RCT-000003', 1000000, 'HAND']]]);
+    await b.call('POST /api/admin/store/orders/:id/settle', 'boss', { note: 'the rest, by transfer', key: 'dddddddd' }, { params: { id: second } });
+    two = (await inv(second)).body.invoice;
+    assert.deepStrictEqual([two.status, two.balanceKobo, two.dueAt, two.receipts.map((r) => r.number)], ['PAID', 0, 0, ['RCT-000002', 'RCT-000003', 'RCT-000004']]);
+    // asking again, by anyone, gives no new number
+    await inv(first); await inv(second); await b.call('GET /api/admin/store/orders/:id/invoice', 'boss', {}, { params: { id: second } });
+    assert.deepStrictEqual([b.db._store.get('store_counters/documents').invoice, b.db._store.get('store_counters/documents').receipt], [2, 4]);
+    // cancelled after it was sold: the invoice keeps its number and says so; nothing is owed on it
+    await b.call('POST /api/store/orders/:id/cancel', 'amina', {}, { params: { id: first } });
+    const undone = (await inv(first)).body.invoice;
+    assert.deepStrictEqual([undone.number, undone.status, undone.paidKobo, undone.balanceKobo, undone.receipts.length], ['INV-000001', 'CANCELLED', 0, 0, 1]);
+    // an order sold before invoices had numbers gets one the first time its invoice is asked for
+    const old = await checkout(b, [{ productId: 'p1', qty: 1 }]);
+    Object.assign(b.db._store.get(`store_orders/${old}`), { status: 'DELIVERED', paidAt: 5, paidKobo: 5000000 });
+    assert.deepStrictEqual([(await inv(old)).body.invoice.number, (await inv(old)).body.invoice.receipts[0].number], ['INV-000003', 'RCT-000005']);
+    // a payment that arrives for an order that had run out of time goes straight back: never sold, never invoiced
+    const late = await checkout(b, [{ productId: 'p1', qty: 1 }]);
+    b.tick(3 * 86400000); await b.store.sweep();
+    await b.store.onPaid(paid(late, 5000000));
+    assert.deepStrictEqual([b.order(late).status, b.order(late).invoiceNo, (await inv(late)).status, b.db._store.get('store_counters/documents').invoice], ['REFUND_PENDING', undefined, 400, 3]);
+    // numbering that fails does not stop the money being counted
+    const shaky = build({ 'store_products/p1': product() });
+    const sid = await checkout(shaky, [{ productId: 'p1', qty: 1 }]);
+    const real = shaky.db.doc.bind(shaky.db);
+    shaky.db.doc = (path) => { if (path === 'store_counters/documents') throw new Error('counter unreachable'); return real(path); };
+    assert.strictEqual(await shaky.store.onPaid(paid(sid, 5000000)), true);
+    assert.deepStrictEqual([shaky.order(sid).status, shaky.order(sid).invoiceNo], ['PAID', undefined]);
+    shaky.db.doc = real;
+    assert.strictEqual((await shaky.call('GET /api/store/orders/:id/invoice', 'amina', {}, { params: { id: sid } })).body.invoice.number, 'INV-000001', '...and it is numbered the next time it is asked for');
+    // the statement of a trader's account: each invoice and payment in order, and what was owed after each
+    const st = (await b.call('GET /api/store/statement', 'amina')).body.statement;
+    assert.deepStrictEqual(st.rows.map((r) => [r.kind, r.number, r.amountKobo, r.balanceKobo]), [['INVOICE', 'INV-000002', 15000000, 15000000], ['PAYMENT', 'RCT-000002', 4000000, 11000000], ['PAYMENT', 'RCT-000003', 1000000, 10000000], ['PAYMENT', 'RCT-000004', 10000000, 0]]);
+    assert.deepStrictEqual([st.owedKobo, st.buyer.shopName, st.seller.legalName, (await b.call('GET /api/store/statement', 'musa')).body.statement.rows], [0, 'Bello Stores', letterhead.legalName, []]);
+    // the letterhead is the company's to set, and is cut to a sensible length
+    const clean = b.store._.cleanSettings;
+    assert.deepStrictEqual(clean({}).invoice, { legalName: '', address: '', taxId: '', footer: '' });
+    assert.strictEqual(clean({ invoice: { legalName: 'x'.repeat(500) } }).invoice.legalName.length, 120);
   });
 
   it('STORE-14: the admin page: its script is sound, it writes text and never HTML, and every address it calls is a route of the shop', () => {
