@@ -12,10 +12,13 @@
 #   public *;
 #}
 
-# Uncomment this to preserve the line number information for
-# debugging stack traces.
-#-keepattributes SourceFile,LineNumberTable
+# Line numbers stay, so that a crash report (Crashlytics) can be read back to a line of the source
+# with the mapping file of the build; the name of the source file itself is hidden.
+-keepattributes SourceFile,LineNumberTable
+-renamesourcefileattribute SourceFile
 
-# If you keep the line number information, uncomment this to
-# hide the original source file name.
-#-renamesourcefileattribute SourceFile
+# The classes kept in the phone's database (Room) and handed between screens: their names are part
+# of nothing outside the app, but enum constants are stored BY NAME (orders' states, message types,
+# notification types) and read back with valueOf - a renamed constant would read as unknown.
+# (The default rules already keep values()/valueOf; this keeps the constants' names themselves.)
+-keepclassmembers enum com.example.** { *; }
