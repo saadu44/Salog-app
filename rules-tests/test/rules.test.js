@@ -896,6 +896,9 @@ describe('the server-only places stay closed to every client', () => {
       // a request to return goods is made, answered and paid back by the server alone - a buyer cannot write themselves a refund
       await assertFails(getDoc(doc(db, 'store_returns/RET-ABC123-0A1B2C3D')));
       await assertFails(setDoc(doc(db, 'store_returns/RET-ABC123-0A1B2C3D'), { status: 'REFUNDED', refundKobo: 5000000 }));
+      // who is on the company's staff, and as what, is the owner's to say through the server - nobody makes themselves a manager
+      await assertFails(getDoc(doc(db, 'store_staff/amina')));
+      await assertFails(setDoc(doc(db, 'store_staff/amina'), { role: 'MANAGER', active: true }));
       await assertFails(setDoc(doc(db, 'store_alerts/amina'), { at: 1 }));   // a buyer cannot sign themselves up to hear of everyone's orders
       // nor a payment written by the one who would like to have made it
       await assertFails(setDoc(doc(db, 'store_payments/STO-1-R00000001'), { orderId: 'STO-1', buyerId: 'amina', by: 'ADMIN', amountKobo: 5000000, appliedKobo: 5000000, open: false }));

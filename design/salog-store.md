@@ -229,3 +229,26 @@ The company answers under Orders → Goods returned (`/api/admin/store/goods-ret
 Each step is a move from one state to the next, checked inside its transaction: a second tap or a
 repeated request gives back nothing more. Nothing is refunded before the goods are back.
 `deliveredAt` is written on an order from now on; older orders use the time of that step in their history.
+
+## The company's staff (13 December 2026)
+
+The owner is an administrator of Salog (as before). The owner may add staff: `store_staff/<uid>`
+(server only) with one role - `MANAGER`, `SALES`, `INVENTORY`, `ACCOUNTANT`, `SUPPORT` - by the e-mail
+address of an account that already exists. No account is created and no password handled.
+
+- **At the door** (`storeStaffAuth`, index.js; used by the shop's admin routes only): an
+  administrator is `OWNER`; anyone else needs a verified e-mail address and an active staff record,
+  and comes in with their role - they are NOT made administrators, and no other admin route of the
+  server lets them in. If the staff list cannot be read, nobody is let in.
+- **At every route** (`gate` in `register`, store.js): each admin route is placed under one
+  permission (`permOf`) and its work begins only if the role holds it (`PERMISSIONS`). A route not
+  placed is the owner's alone, so one added later is closed until decided. Settings and the staff
+  list are the owner's. Nothing about money received or returned is open to a role that does not
+  handle money.
+- A suspended or removed member is refused at their next request. Every change is in `admin_logs`
+  under the uid that made it; the owner can read one member's activity (`/api/admin/store/activity`).
+- The admin page asks `GET /api/admin/store/who` and shows only what the role may use. That is a
+  courtesy; the lock is the server's.
+
+What a role may do is fixed in the server (one table). Changing it is a code change with its test
+(STORE-33 lists, role by role, every route each is shut out of).

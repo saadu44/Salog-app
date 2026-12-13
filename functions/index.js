@@ -6739,6 +6739,23 @@ async function adminAuth(req, res, next) {
   });
 }
 
+// WHO MAY USE THE SHOP'S ADMIN ROUTES (Salog Store; store.js). An administrator of Salog, as for
+// every other admin route - and, for the shop's routes ONLY, a member of the company's staff: an
+// account the owner has put on the shop's staff list, with a verified e-mail address, and not
+// suspended. Such a person is NOT an administrator (req.isAdmin stays false, and no other admin
+// route of this server lets them in); they carry a role, and store.js checks on each of the shop's
+// routes that the role may use it. Anyone else is refused, with no word of why.
+async function storeStaffAuth(req, res, next) {
+  await auth(req, res, async () => {
+    if (req.isAdmin) { req.storeRole = 'OWNER'; return next(); }
+    let role = '';
+    try { role = req.claims && req.claims.email_verified === true ? await store.staffRole(req.uid) : ''; } catch (e) { role = ''; }
+    if (!role) return fail(res, 403, 'forbidden');
+    req.storeRole = role;
+    next();
+  });
+}
+
 app.post('/api/admin/disputes/:id/message', adminLimit, adminAuth, adminAudit, async (req, res) => {
   const text = clip(req.body.text, 2000);
   if (text.length < 2) return fail(res, 400, 'write a message first');
@@ -10571,6 +10588,8 @@ const store = require('./store').createStore({
   refundRowState, quoteGiglDelivery, listInOrder, r2Config, presign, crypto, nowMs, clip, fail,
   // One notice to one phone that has the Salog Store app. 'ok', 'dead' (that phone is gone - the shop
   // forgets it) or why it was not sent. Data only, as the marketplace's are: the app draws the notice.
+  // an account by the e-mail address it signs in with (to put someone on the shop's staff list): { uid, email } or null
+  findUser: async (email) => { try { const u = await getAuth().getUserByEmail(String(email).toLowerCase()); return u ? { uid: u.uid, email: u.email || '' } : null; } catch (e) { return null; } },
   sendPush: async (token, data) => {
     if (await isPushPaused()) return 'paused';
     try { await getMessaging().send({ token, data, android: { priority: 'high' } }); return 'ok'; } catch (e) {
@@ -10606,7 +10625,8 @@ storeHooks.accountBlock = store.accountBlock;
 storeHooks.accountErase = store.accountErase;
 storeHooks.knowsPayment = store.knowsPayment;
 store.register(app, {
-  auth, adminAuth, adminAudit, adminLimit,
+  // (the shop's admin routes let its staff in as well as administrators - storeStaffAuth; each route then checks the role)
+  auth, adminAuth: storeStaffAuth, adminAudit, adminLimit,
   readLimit: rateLimit({ windowMs: 60_000, limit: dynLimit(120), standardHeaders: true, legacyHeaders: false, keyGenerator: userKey }),
   payLimit: rateLimit({ windowMs: 60_000, limit: dynLimit(15), standardHeaders: true, legacyHeaders: false, keyGenerator: userKey }),
   // a product's picture arrives as the body of the request (see uploadImage); JSON bodies are capped far lower

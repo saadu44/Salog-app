@@ -57,6 +57,7 @@ function build(docs = {}, opts = {}) {
     quoteGiglDelivery: async (input) => { calls.gigl.push(input); return opts.gigl ? opts.gigl(input) : { ok: true, deliveryFeeNgn: 2500, giglVehicleType: 'BIKE', giglPickUpOptions: 'SERVICECENTER', sellerGiglPickupMode: 'BRANCH' }; },
     listInOrder: async (col, field, value, by, dir, limit) => (await db.collection(col).where(field, '==', value).orderBy(by, dir).limit(limit).get()).docs,
     r2Config: () => (opts.noPhotos ? null : { publicUrl: 'https://pub-x.r2.dev' }),
+    findUser: async (email) => (opts.users && opts.users[email] ? { uid: opts.users[email], email } : null),
     presign: (cfg, o) => `https://r2.example/${o.key}?sig=1`,
     fetch: async (url, init) => { calls.puts.push({ url, type: init.headers['content-type'], bytes: init.body.length }); return { ok: opts.putFails !== true, status: opts.putFails ? 500 : 200 }; },
   };
@@ -72,7 +73,10 @@ function build(docs = {}, opts = {}) {
     // as in Express: a request's headers are read with get(), and the answer knows its request. extra.lang: the app's X-Lang header
     req.get = (name) => (String(name).toLowerCase() === 'x-lang' ? (extra && extra.lang) : undefined);
     res.req = req;
-    req.isAdmin = uid === 'boss';   // as the server's `auth` marks a request: in these tests "boss" is the company's admin
+    // as the server's `auth` marks a request: in these tests "boss" and "admin" are administrators (the owner);
+    // extra.role: a member of the company's staff, as storeStaffAuth marks one
+    req.isAdmin = uid === 'boss' || uid === 'admin';
+    if (extra && extra.role) req.storeRole = extra.role;
     await routes[route](req, res);
     return { status: res._status, body: res._body };
   };
@@ -489,7 +493,7 @@ describe('The company\'s own shop', () => {
   it('STORE-13: every route for buyers needs a signed-in person, every admin route an admin; every change by an admin is logged', async () => {
     const { guards } = build();
     const names = Object.keys(guards);
-    assert.strictEqual(names.length, 47, names.join(' | '));
+    assert.strictEqual(names.length, 53, names.join(' | '));
     // ONE route is open to anyone: the page Paystack sends a buyer to after paying, opened by a browser
     // that has no sign-in. It is limited, and STORE-26 shows it reads and changes nothing.
     assert.deepStrictEqual(guards['GET /store/paid'], ['readLimit']);
@@ -1397,5 +1401,83 @@ describe('The company\'s own shop', () => {
     assert.deepStrictEqual([(await ask(offShop, oid, want)).status, (await offShop.call('GET /api/store/config', 'amina')).body.returns, (await b.call('GET /api/store/config', 'amina')).body.returns], [400, null, { days: 7 }]);
     // the number of days is the company's to set
     assert.deepStrictEqual([b.store._.cleanSettings({ returns: { enabled: true, days: 14 } }).returns, b.store._.cleanSettings({ returns: { days: 500 } }).returns, b.store._.cleanSettings({}).returns], [{ enabled: true, days: 14 }, { enabled: false, days: 7 }, { enabled: false, days: 7 }]);
+  });
+  it('STORE-33: the company\'s staff - a role opens only its own work, everyone else is shut out, and only the owner says who is staff', async () => {
+    const users = { 'sales@example.com': 'u_sales', 'stock@example.com': 'u_stock' };
+    const b = build({ 'store_products/p1': product({ stock: 10 }), 'store_buyers/amina': trader() }, { settings: Object.assign({}, CREDIT_ON, { returns: { enabled: true, days: 7 } }), users });
+    const adminRoutes = Object.keys(b.guards).filter((n) => n.includes('/api/admin/store/'));
+    assert.ok(adminRoutes.length >= 30, String(adminRoutes.length));
+    const params = { id: 'STO-NONE', uid: 'nobody', ref: 'STO-NONE' };
+    const as = (route, role, body, extra) => b.call(route, role ? 'u_' + role.toLowerCase() : 'amina', body || {}, Object.assign({ params }, extra, role ? { role } : {}));
+    // SHUT: a signed-in buyer, and a role nobody gave, reach none of them - whatever the route
+    for (const route of adminRoutes) {
+      for (const role of ['', 'HACKER', 'OWNER']) {   // ('OWNER' is not something a request can simply claim to be: only an administrator is the owner)
+        const r = await as(route, role);
+        assert.deepStrictEqual([r.status, r.body.message], [403, 'Your role does not allow this'], `${route} as ${role || 'a buyer'}`);
+      }
+    }
+    // what each role is shut out of - every admin route is in exactly the lists it should be
+    const shut = async (role) => { const out = []; for (const route of adminRoutes) if ((await as(route, role)).status === 403) out.push(route.replace('/api/admin/store', '')); return out.sort(); };
+    const ownerOnly = ['DELETE /staff/:uid', 'GET /activity', 'GET /staff', 'POST /staff', 'POST /staff/:uid/active', 'PUT /settings'];
+    const money = ['GET /returns', 'POST /goods-returns/:id/received', 'POST /goods-returns/:id/refunded', 'POST /orders/:id/paid-by-hand', 'POST /orders/:id/refund-retry', 'POST /orders/:id/settle', 'POST /returns/:ref/retry'];
+    const goodsWrite = ['DELETE /products/:id', 'POST /image', 'POST /products', 'PUT /products/:id'];
+    assert.deepStrictEqual(await shut('MANAGER'), ownerOnly.slice().sort());
+    assert.deepStrictEqual(await shut('SALES'), [...ownerOnly, ...money, ...goodsWrite, 'GET /report', 'GET /settings', 'POST /buyers/:uid/credit', 'POST /goods-returns/:id/decide', 'POST /orders/:id/cancel'].sort());
+    assert.deepStrictEqual(await shut('INVENTORY'), [...ownerOnly, ...money, 'GET /buyers', 'GET /goods-returns', 'GET /report', 'GET /settings', 'POST /buyers/:uid/credit', 'POST /goods-returns/:id/decide', 'POST /orders/:id/cancel', 'POST /orders/:id/status'].sort());
+    assert.deepStrictEqual(await shut('ACCOUNTANT'), [...ownerOnly, ...goodsWrite, 'GET /products', 'GET /settings', 'POST /buyers/:uid/credit', 'POST /goods-returns/:id/decide', 'POST /orders/:id/cancel', 'POST /orders/:id/status'].sort());
+    assert.deepStrictEqual(await shut('SUPPORT'), [...ownerOnly, ...money, ...goodsWrite, 'GET /products', 'GET /report', 'GET /settings', 'POST /buyers/:uid/credit', 'POST /orders/:id/cancel', 'POST /orders/:id/status'].sort());
+    for (const route of adminRoutes) assert.notStrictEqual((await b.call(route, 'boss', {}, { params })).status, 403, route + ': the owner is never shut out');
+    // a refusal is a refusal BEFORE the work: a sales officer cannot mark an order paid, and nothing about it changes
+    const id = await checkout(b, [{ productId: 'p1', qty: 1 }]);
+    const tried = await as('POST /api/admin/store/orders/:id/paid-by-hand', 'SALES', { amountKobo: 5000000, method: 'CASH', note: 'Cash at the shop', key: 'aaaaaaaa' }, { params: { id } });
+    assert.deepStrictEqual([tried.status, b.order(id).status, b.stock('p1'), b.db._store.has(`store_payments/HAND-${id}-aaaaaaaa`)], [403, 'AWAITING_PAYMENT', 10, false]);
+    assert.strictEqual((await as('POST /api/admin/store/orders/:id/paid-by-hand', 'ACCOUNTANT', { amountKobo: 5000000, method: 'CASH', note: 'Cash at the shop', key: 'aaaaaaaa' }, { params: { id } })).status, 200, 'the accountant can');
+    assert.strictEqual((await as('PUT /api/admin/store/settings', 'MANAGER', { settings: { storeName: 'Mine now' } })).status, 403);
+    assert.strictEqual(b.db._store.get('store_settings/main').storeName, 'Salog Store');
+    // the page is told who is calling and what they may use
+    assert.deepStrictEqual([(await as('GET /api/admin/store/who', 'SALES')).body.role, (await as('GET /api/admin/store/who', 'SALES')).body.can.includes('payments'), (await b.call('GET /api/admin/store/who', 'boss')).body.can], ['SALES', false, ['*']]);
+
+    // WHO IS STAFF is the owner's to say: by the e-mail address of an account that already exists
+    const add = (body, uid = 'boss') => b.call('POST /api/admin/store/staff', uid, body);
+    assert.match((await add({ email: 'nobody@example.com', role: 'SALES', name: 'No One' })).body.message, /No account uses that e-mail address/);
+    for (const bad of [{ email: 'sales', role: 'SALES', name: 'Sani' }, { email: 'sales@example.com', role: 'OWNER', name: 'Sani' }, { email: 'sales@example.com', role: 'SALES', name: '' }]) assert.strictEqual((await add(bad)).status, 400, JSON.stringify(bad));
+    assert.strictEqual(await b.store.staffRole('u_sales'), '', 'nobody is staff until added');
+    assert.strictEqual((await add({ email: 'Sales@Example.com', role: 'SALES', name: 'Sani Musa' })).status, 200);
+    assert.deepStrictEqual([await b.store.staffRole('u_sales'), b.db._store.get('store_staff/u_sales').addedBy, (await b.call('GET /api/admin/store/staff', 'boss')).body.staff.map((s) => [s.uid, s.role, s.active, s.email])], ['SALES', 'boss', [['u_sales', 'SALES', true, 'sales@example.com']]]);
+    assert.strictEqual((await add({ email: 'sales@example.com', role: 'MANAGER', name: 'Sani Musa' })).status, 200);
+    assert.strictEqual(await b.store.staffRole('u_sales'), 'MANAGER', 'a new role is in force at once');
+    // suspended: out at the next request; let back in; removed
+    await b.call('POST /api/admin/store/staff/:uid/active', 'boss', { active: false }, { params: { uid: 'u_sales' } });
+    assert.strictEqual(await b.store.staffRole('u_sales'), '');
+    await b.call('POST /api/admin/store/staff/:uid/active', 'boss', { active: true }, { params: { uid: 'u_sales' } });
+    assert.strictEqual(await b.store.staffRole('u_sales'), 'MANAGER');
+    await b.call('DELETE /api/admin/store/staff/:uid', 'boss', {}, { params: { uid: 'u_sales' } });
+    assert.deepStrictEqual([await b.store.staffRole('u_sales'), await b.store.staffRole('amina'), await b.store.staffRole('a/b')], ['', '', '']);
+    // a record with a role that does not exist gives nothing
+    b.db._store.set('store_staff/u_stock', { role: 'SUPERUSER', active: true });
+    assert.strictEqual(await b.store.staffRole('u_stock'), '');
+
+    // AT THE DOOR (index.js): an administrator is the owner; staff need a verified e-mail and a role; everyone else is refused -
+    // and only the shop's routes use this door
+    const index = require('fs').readFileSync(require('path').join(__dirname, '..', '..', 'index.js'), 'utf8');
+    const src = /async function storeStaffAuth\(req, res, next\) \{[\s\S]*?\n\}\n/.exec(index);
+    assert.ok(src, 'storeStaffAuth is in index.js');
+    const door = async (who, roles) => {
+      const said = { status: 0, next: false };
+      const auth = async (req, res, go) => go();
+      const fail = (res, code) => { said.status = code; };
+      const store = { staffRole: async (uid) => { if (roles === 'broken') throw new Error('db down'); return roles[uid] || ''; } };
+      const fn = new Function('auth', 'fail', 'store', src[0] + '; return storeStaffAuth;')(auth, fail, store);
+      const req = Object.assign({ uid: 'u1', claims: { email_verified: true } }, who);
+      await fn(req, {}, () => { said.next = true; });
+      return [said.next, said.status, req.storeRole, req.isAdmin === true];
+    };
+    assert.deepStrictEqual(await door({ isAdmin: true }, {}), [true, 0, 'OWNER', true]);
+    assert.deepStrictEqual(await door({}, { u1: 'SALES' }), [true, 0, 'SALES', false], 'staff come in with their role and are NOT made administrators');
+    assert.deepStrictEqual(await door({ claims: { email_verified: false } }, { u1: 'SALES' }), [false, 403, undefined, false], 'an unverified e-mail address is not staff');
+    assert.deepStrictEqual(await door({}, {}), [false, 403, undefined, false]);
+    assert.deepStrictEqual(await door({}, 'broken'), [false, 403, undefined, false], 'if the staff list cannot be read, nobody is let in');
+    assert.match(index, /store\.register\(app, \{[^}]*adminAuth: storeStaffAuth,/);
+    assert.ok(!/app\.(get|post|put|delete)\([^\n]*storeStaffAuth/.test(index), 'no other route of the server lets staff in');
   });
 });
