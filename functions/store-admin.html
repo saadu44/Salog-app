@@ -311,7 +311,7 @@ function paperOf(v,sample){
   const delivery={PICKUP:'Delivery (collected at the shop)',GIGL:'Delivery (GIG Logistics)'}[v.deliveryMethod]||'Delivery';
   // how a payment came: what the receipt is a receipt OF
   const paidHow=r=>r.by==='PAYSTACK'?'Paid online (Paystack)':(({CASH:'Cash',TRANSFER:'Bank transfer',POS:'POS'}[r.method]||'Paid to the company')+(r.reference?' · Ref '+r.reference:''));
-  const kv=[['Invoice no',v.number],['Date',day(v.date)],['Order ref',v.orderId],['Terms',v.onCredit?'Credit':'Paid in advance']];
+  const kv=[['Invoice no',v.number],['Date',day(v.date)],['Order ref',v.orderId],['Terms',v.deliveryMethod==='COUNTER'?'Paid at the counter':v.onCredit?'Credit':'Paid in advance']];
   if(v.dueAt)kv.push(['Due date',day(v.dueAt)]);
   const sum=(a,b,cls)=>el('div',cls?{class:cls}:null,el('span',null,a),el('span',null,b));
   const S=v.seller, name=S.legalName||S.name, place=[S.state,S.country].filter(Boolean).join(', ');
@@ -331,7 +331,7 @@ function paperOf(v,sample){
       el('div',{class:'kv'},kv.map(r=>[el('span',null,r[0]),el('span',null,r[1])]))),
     el('table',null,el('thead',null,el('tr',null,el('th',{class:'w'},'#'),el('th',null,'Description'),el('th',{class:'n w'},'Qty'),el('th',{class:'n w'},'Unit price'),el('th',{class:'n'},'Amount'))),
       el('tbody',null,v.lines.map((l,i)=>el('tr',null,el('td',{class:'i w'},String(i+1)),el('td',null,l.title,el('span',{class:'nrw'},l.qty+' '+unit(l.unit,l.qty)+' × '+naira(l.unitPriceKobo))),el('td',{class:'n w'},l.qty+' '+unit(l.unit,l.qty)),el('td',{class:'n w'},naira(l.unitPriceKobo)),el('td',{class:'n'},naira(l.lineKobo)))))),
-    el('div',{class:'sum'},sum('Subtotal',naira(v.subtotalKobo)),sum(delivery,v.deliveryKobo?naira(v.deliveryKobo):'Free'),sum('Total',naira(v.totalKobo),'tot'),v.vatKobo>0?sum('Includes VAT'+(v.vatBp?' ('+(v.vatBp/100)+'%)':''),naira(v.vatKobo)):null,
+    el('div',{class:'sum'},sum('Subtotal',naira(v.subtotalKobo)),v.discountKobo>0?sum('Discount','−'+naira(v.discountKobo)):null,v.deliveryMethod==='COUNTER'?null:sum(delivery,v.deliveryKobo?naira(v.deliveryKobo):'Free'),sum('Total',naira(v.totalKobo),'tot'),v.vatKobo>0?sum('Includes VAT'+(v.vatBp?' ('+(v.vatBp/100)+'%)':''),naira(v.vatKobo)):null,
       v.status==='CANCELLED'?null:[v.returnedKobo>0&&v.onCredit?sum('Goods returned','−'+naira(v.returnedKobo)):null,sum('Amount paid',naira(v.paidKobo)),v.returnedKobo>0&&!v.onCredit?sum('Refunded for goods returned',naira(v.returnedKobo)):null,sum('Balance due',naira(v.balanceKobo),'due')]),
     v.status==='CANCELLED'?el('div',{class:'void'},'This invoice was cancelled. Nothing is owed on it.'):null,
     v.receipts.length?[el('h3',null,'Payments received'),el('table',null,el('thead',null,el('tr',null,el('th',null,'Receipt no'),el('th',null,'Date'),el('th',{class:'w'},'Method'),el('th',{class:'n'},'Amount'))),
@@ -423,7 +423,7 @@ drawLogin();
 let tab='orders', sum=null, me={role:'',can:[]};
 // what this person's role may use (the server checks each request all the same: this only keeps what they cannot use out of their way)
 const can=p=>me.can.includes('*')||me.can.includes(p);
-const PLACES=()=>[['orders',t('Orders','Oda'),'orders','orders.read'],['products',t('Goods','Kaya'),'goods','goods.read'],['traders',t('Traders','\'Yan kasuwa'),'people','traders.read'],['report',t('Report','Rahoto'),'chart','report'],['books',t('Books','Lissafi'),'box','books.read|suppliers.read|stock.read'],['settings',t('Settings','Saituna'),'settings','settings.read']].filter(p=>p[3].split('|').some(can));
+const PLACES=()=>[['orders',t('Orders','Oda'),'orders','orders.read'],['counter',t('Sell','Sayar'),'box','counter'],['products',t('Goods','Kaya'),'goods','goods.read'],['traders',t('Traders','\'Yan kasuwa'),'people','traders.read'],['report',t('Report','Rahoto'),'chart','report'],['books',t('Books','Lissafi'),'box','books.read|suppliers.read|stock.read'],['settings',t('Settings','Saituna'),'settings','settings.read']].filter(p=>p[3].split('|').some(can));
 const waiting=k=>!sum?0:k==='orders'?(sum.orders.PAID||0):k==='traders'?(sum.creditRequests||0):0;
 function drawChrome(){
   const mark=()=>el('div',{class:'mark'},el('i',null,icon('box',22)),el('div',null,el('b',null,'Salog Store'),el('small',null,t('Shop admin','Shafin gudanarwa'))));
@@ -434,12 +434,77 @@ function drawChrome(){
   put($('bottom'),nav());
 }
 async function loadSum(){ try{ sum=await get('/api/admin/store/summary'); drawChrome(); }catch(e){} return sum; }
-function show(k){ tab=k; drawChrome(); scrollTo(0,0); ({orders:drawOrders,products:drawProducts,traders:drawTraders,report:drawReport,books:drawBooks,settings:drawSettings})[k](); }
+function show(k){ tab=k; drawChrome(); scrollTo(0,0); ({orders:drawOrders,counter:drawCounter,products:drawProducts,traders:drawTraders,report:drawReport,books:drawBooks,settings:drawSettings})[k](); }
 setInterval(()=>{ if(auth.currentUser&&!document.hidden&&!document.querySelector('.scrim'))loadSum(); },60000);
 
 const UNITS={piece:['piece','pieces','guda'],carton:['carton','cartons','katan'],dozen:['dozen','dozens','dozin'],pack:['pack','packs','fakiti'],bag:['bag','bags','buhu'],bundle:['bundle','bundles','dami'],roll:['roll','rolls','nadi'],crate:['crate','crates','kireti']};
 const unitWord=(u,n)=>{const w=UNITS[u]||UNITS.piece; return HAUSA?w[2]:(n===1?w[0]:w[1]);};
 const STATES_NG=['Abia','Adamawa','Akwa Ibom','Anambra','Bauchi','Bayelsa','Benue','Borno','Cross River','Delta','Ebonyi','Edo','Ekiti','Enugu','FCT','Gombe','Imo','Jigawa','Kaduna','Kano','Katsina','Kebbi','Kogi','Kwara','Lagos','Nasarawa','Niger','Ogun','Ondo','Osun','Oyo','Plateau','Rivers','Sokoto','Taraba','Yobe','Zamfara'];
+
+// ---------------- sold at the counter (the shop's own till)
+// Someone walked in, took goods and paid. The basket is built here; what it comes to is the
+// SERVER's answer (the same prices and quantity steps as in the app), asked again each time the
+// basket changes; and the sale is one request, named by a key so that a second tap is not a second sale.
+let till=null;
+const newTill=()=>({lines:[],key:[...crypto.getRandomValues(new Uint8Array(8))].map(x=>x.toString(16).padStart(2,'0')).join(''),name:'',phone:'',discount:'',method:'',reference:''});
+async function drawCounter(){
+  if(!till)till=newTill();
+  put($('view'),el('h1',null,t('Shop sale','Sayarwa a shago')),el('div',{class:'mut'},t('Loading…','Ana lodi…')));
+  let goods; try{ goods=(await get('/api/admin/store/products')).products.filter(p=>p.active!==false&&p.stock>0); }catch(e){ if(tab==='counter')put($('view'),el('h1',null,t('Shop sale','Sayarwa a shago')),el('div',{class:'err'},e.message)); return; }
+  if(tab!=='counter')return;
+  let quote=null, asked=0;
+  const find=el('input',{type:'search',placeholder:t('Find goods by name…','Nemo kaya da suna…'),'aria-label':t('Find goods','Nemo kaya')}), found=el('div',{class:'lines'}), basket=el('div',null), totals=el('div',null), err=el('div',{class:'err'});
+  const name=el('input',{maxLength:80,value:till.name,placeholder:t('Customer\'s name (optional)','Sunan mai saye (ba dole ba)')}), phone=el('input',{inputMode:'tel',maxLength:20,value:till.phone,placeholder:t('Phone (optional)','Waya (ba dole ba)')});
+  const discount=el('input',{inputMode:'decimal',value:till.discount,placeholder:'0'});
+  const method=el('select',null,el('option',{value:''},t('How was it paid?','Ta yaya aka biya?')),el('option',{value:'CASH'},t('Cash','Kuɗi a hannu')),el('option',{value:'TRANSFER'},t('Bank transfer','Transfer na banki')),el('option',{value:'POS'},'POS'));
+  method.value=till.method;
+  const reference=el('input',{maxLength:60,value:till.reference,placeholder:t('Reference on the alert or the POS slip','Lambar shaida a saƙon banki ko takardar POS')}), refBox=el('div',{hidden:!(till.method==='TRANSFER'||till.method==='POS')},reference);
+  const sellBtn=el('button',{class:'pri wide'},t('Complete sale','Kammala sayarwa'));
+  const body=()=>({items:till.lines.map(l=>({productId:l.id,qty:l.qty})),discountKobo:can('counter.discount')&&till.discount?toKobo(till.discount):0});
+  const requote=async()=>{ const mine=++asked; drawBasket();
+    if(!till.lines.length){ quote=null; drawTotals(); return; }
+    try{ const q=await call('/api/admin/store/counter-quote',body()); if(mine!==asked||tab!=='counter')return; quote=q; }catch(e){ if(mine!==asked)return; quote={problems:[e.message],lines:[],subtotalKobo:0,discountKobo:0,totalKobo:0}; }
+    drawBasket(); drawTotals(); };
+  const add=p=>{ const had=till.lines.find(l=>l.id===p.id); if(had)had.qty=Math.min(p.stock,had.qty+1); else till.lines.push({id:p.id,title:p.title,unit:p.unit,qty:Math.min(p.stock,Math.max(1,p.minQty||1)),stock:p.stock}); find.value=''; drawFound(); requote(); find.focus(); };
+  const drawFound=()=>{ const words=find.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    const hits=words.length?goods.filter(p=>words.every(w=>p.title.toLowerCase().includes(w))).slice(0,8):[];
+    put(found,hits.map(p=>el('button',{class:'quiet',style:'display:flex;justify-content:space-between;gap:10px;width:100%;text-align:left',onclick:()=>add(p)},el('span',null,p.title),el('span',{class:'mut',style:'flex:none'},naira(p.priceKobo)+' · '+p.stock+' '+unitWord(p.unit,p.stock)))),
+      words.length&&!hits.length?el('div',{class:'mut'},t('Nothing in stock matches.','Babu kaya a stock da ya dace.')):null); };
+  const drawBasket=()=>{ put(basket,till.lines.length?till.lines.map(l=>{ const priced=quote&&quote.lines.find(x=>x.productId===l.id);
+      const qty=el('input',{inputMode:'numeric',value:l.qty,style:'width:64px;text-align:center','aria-label':t('How many','Guda nawa'),onchange:e=>{ const n=Math.floor(Number(e.target.value)); l.qty=n>=1?Math.min(n,l.stock):1; requote(); }});
+      // the product on a line of its own; how many, what it comes to and "remove" on the line under it - so that a long name has the whole width on a phone
+      return el('div',{style:'padding:10px 0;border-bottom:1px solid var(--line)'},
+        el('div',null,el('b',null,l.title),el('div',{class:'mut'},priced&&priced.unitPriceKobo?naira(priced.unitPriceKobo)+' × '+l.qty+' '+unitWord(l.unit,l.qty):'')),
+        el('div',{class:'rowx',style:'margin-top:6px'},el('button',{class:'quiet small','aria-label':t('One fewer','Rage ɗaya'),onclick:()=>{ if(l.qty>1){l.qty--;requote();} }},'−'),qty,el('button',{class:'quiet small','aria-label':t('One more','Ƙara ɗaya'),onclick:()=>{ if(l.qty<l.stock){l.qty++;requote();} }},'+'),
+        el('span',{class:'amount grow',style:'text-align:right'},priced&&priced.lineKobo?naira(priced.lineKobo):'…'),
+        el('button',{class:'quiet small','aria-label':t('Remove','Cire'),onclick:()=>{ till.lines=till.lines.filter(x=>x!==l); requote(); }},'×'))); })
+      :el('div',{class:'mut'},t('The basket is empty. Find goods above and tap one to add it.','Kwandon babu komai. Nemo kaya a sama ka danna ɗaya don ƙarawa.'))); };
+  const drawTotals=()=>{ const q=quote; err.textContent=q&&q.problems&&q.problems.length?q.problems[0]:'';
+    put(totals,q&&q.lines.length?[el('div',{class:'rowx'},el('span',{class:'grow mut'},t('Goods','Kaya')),el('span',null,naira(q.subtotalKobo))),
+      q.discountKobo>0?el('div',{class:'rowx'},el('span',{class:'grow mut'},t('Discount','Rangwame')),el('span',null,'−'+naira(q.discountKobo))):null,
+      el('div',{class:'rowx',style:'font-size:20px;font-weight:800;margin-top:6px'},el('span',{class:'grow'},t('To pay','Abin biya')),el('span',null,naira(q.totalKobo)))]:null);
+    sellBtn.textContent=q&&q.lines.length&&!(q.problems&&q.problems.length)?t('Complete sale · ','Kammala sayarwa · ')+naira(q.totalKobo):t('Complete sale','Kammala sayarwa');
+    sellBtn.disabled=!(q&&q.lines.length)||!!(q.problems&&q.problems.length); };
+  find.oninput=drawFound; find.onkeydown=e=>{ if(e.key==='Enter'){ const first=found.querySelector('button'); if(first)first.click(); } };
+  name.oninput=()=>{till.name=name.value;}; phone.oninput=()=>{till.phone=phone.value;}; reference.oninput=()=>{till.reference=reference.value;};
+  discount.onchange=()=>{till.discount=discount.value;requote();};
+  method.onchange=()=>{ till.method=method.value; refBox.hidden=!(method.value==='TRANSFER'||method.value==='POS'); };
+  sellBtn.onclick=async()=>{ if(!quote||!quote.lines.length)return;
+    if(!till.method){err.textContent=t('Choose how it was paid.','Zaɓi yadda aka biya.');return;}
+    if(till.method!=='CASH'&&till.reference.trim().length<3){err.textContent=t('Write the reference of the transfer or the POS payment.','Rubuta lambar shaidar transfer ko ta POS.');return;}
+    let sold=null;
+    // (expectTotalKobo: if a price changed since the total was shown, the server says so instead of selling at another total)
+    if(await act(sellBtn,async()=>{ sold=await call('/api/admin/store/counter-sale',Object.assign(body(),{method:till.method,reference:till.reference,customerName:till.name,customerPhone:till.phone,key:till.key,expectTotalKobo:quote.totalKobo})); },t('Sold','An sayar'))){
+      till=newTill(); drawCounter(); if(sold&&sold.orderId)showInvoice(sold.orderId); } };
+  put($('view'),el('h1',null,t('Shop sale','Sayarwa a shago')),
+    el('section',{class:'card'},find,found),
+    el('section',{class:'card'},el('h2',null,t('Basket','Kwando')),basket,totals),
+    el('section',{class:'card'},el('h2',null,t('Payment','Biya')),method,refBox,
+      can('counter.discount')?[el('label',{class:'f'},t('Discount (₦)','Rangwame (₦)')),discount]:null,
+      el('label',{class:'f'},t('Customer','Mai saye')),name,phone,err,sellBtn,
+      el('div',{class:'hint'},t('Complete the sale only when the money is in your hand or has reached the company\'s account. The receipt opens next: print it or save it as a PDF to send.','Kammala sayarwa ne kawai idan kuɗin sun shigo hannunka ko sun isa asusun kamfani. Rasit zai buɗe: buga shi ko adana shi PDF a tura.'))));
+  drawFound(); drawBasket(); drawTotals(); if(till.lines.length)requote();
+}
 
 // ---------------- orders
 let orderState='PAID', orderQuery='';
@@ -511,7 +576,8 @@ function orderCard(o){
   // not on credit and not yet paid: the buyer may have paid the company itself instead of in the app
   if(!credit&&o.status==='AWAITING_PAYMENT'&&can('payments'))acts.push(el('button',{onclick:()=>recordPayment(o,again)},t('Paid outside the app','An biya a wajen app')));
   if(o.status==='REFUND_PENDING'&&can('payments'))acts.push(el('button',{onclick:async e=>{ await act(e.target,async()=>{const r=await call('/api/admin/store/orders/'+o.id+'/refund-retry',{});toast(t('Paystack says: ','Paystack ya ce: ')+(r.refundState||t('no answer yet','babu amsa tukuna')));}); again(); }},t('Ask Paystack again','Sake tambayar Paystack')));
-  if(['AWAITING_PAYMENT','PAID','PROCESSING','READY_FOR_PICKUP'].includes(o.status)&&can('orders.cancel')){
+  // (a sale at the counter is delivered the moment it is made: undoing a mistake at the till is cancelling that)
+  if((['AWAITING_PAYMENT','PAID','PROCESSING','READY_FOR_PICKUP'].includes(o.status)||(o.channel==='COUNTER'&&o.status==='DELIVERED'))&&can('orders.cancel')){
     const money=o.status==='AWAITING_PAYMENT'?0:credit?paidOnCredit:o.totalKobo, byHand=o.paidBy==='HAND';
     acts.push(el('button',{class:'quiet',onclick:async e=>{
       const note=await ask({title:t('Cancel this order?','A soke wannan oda?'),text:(money?(byHand?t(naira(money)+' was paid to the company outside the app: you will have to return it yourself. ',naira(money)+' an biya wa kamfani a wajen app: kai ne za ka mayar da shi da kanka. '):t(naira(money)+' that was paid will be returned. ',naira(money)+' da aka biya za a mayar. ')):'')+t('The goods go back into stock. The buyer sees your reason.','Kayan za su koma stock. Mai saye zai ga dalilinka.'),label:t('Why is it being cancelled?','Me ya sa ake sokewa?'),required:true,ok:t('Cancel order','Soke oda'),danger:true});
@@ -522,7 +588,7 @@ function orderCard(o){
   }
   return el('article',{class:'card'+(late?' overdue':'')},
     el('div',{class:'rowx'},el('span',{class:'pill '+(stateClass[o.status]||'')},stateWord(o.status,credit)),el('span',{class:'mut grow'},when(o.createdAt)),el('span',{class:'amount'},naira(o.totalKobo))),
-    el('div',null,el('div',{class:'who'},o.shopName||o.buyerName),el('div',{class:'mut'},[o.shopName?o.buyerName:null,o.market].filter(Boolean).join(' · '))),
+    el('div',null,el('div',{class:'who'},o.shopName||o.buyerName||(o.channel==='COUNTER'?t('Walk-in customer','Abokin ciniki na shago'):'')),el('div',{class:'mut'},[o.shopName?o.buyerName:null,o.market,o.channel==='COUNTER'?t('Sold at the counter','An sayar a shago'):null,o.discountKobo>0?t('Discount ','Rangwame ')+naira(o.discountKobo):null].filter(Boolean).join(' · '))),
     el('div',{class:'lines'},o.items.map(i=>el('div',null,el('span',null,i.qty+' '+unitWord(i.unit,i.qty)+' · '+i.title),el('span',null,naira(i.lineKobo)))),
       o.deliveryKobo?el('div',null,el('span',{class:'mut'},t('Delivery','Kawowa')),el('span',null,naira(o.deliveryKobo))):null),
     o.buyerPhone?el('div',{class:'fact'},icon('phone'),el('a',{href:'tel:'+o.buyerPhone},o.buyerPhone)):null,
