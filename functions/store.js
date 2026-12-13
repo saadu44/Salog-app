@@ -87,6 +87,9 @@ const DEFAULT_SETTINGS = {
   // administrator's: nothing here has a value until one is typed. `logo`: the address of a picture
   // sent through the shop's own image upload. `officer`: the name printed under "Authorised by".
   profile: { rcNo: '', businessAddress: '', state: '', country: '', email: '', website: '', logo: '', officer: '' },
+  // Returns asked for in the app. Off until the company switches it on; `days`: how long after an
+  // order was delivered its buyer may still ask to return goods from it. Both are the company's to set.
+  returns: { enabled: false, days: 7 },
 };
 // The longest each written setting may be, and what the admin page calls it (for "... is too long").
 const SETTING_LENGTHS = {
@@ -100,6 +103,17 @@ const SETTING_LENGTHS = {
 };
 // How a payment the company received itself came: in cash, into its bank account, or on its POS machine.
 const HAND_METHODS = ['CASH', 'TRANSFER', 'POS'];
+// RETURNING GOODS. Why a buyer says they are returning them; and the states a return goes through:
+//   REQUESTED -> APPROVED (bring them back) or REJECTED
+//   APPROVED  -> the goods come back and are looked at -> the money goes back THE WAY IT CAME:
+//                REFUNDING  (paid through Paystack: refunded there, followed up until it arrives)
+//                REFUND_DUE (paid to the company by hand: the company returns it and records that)
+//                REFUNDED   (taken on credit and still owed: taken off the debt - nothing to send)
+//   REFUNDING, REFUND_DUE -> REFUNDED
+const RETURN_REASONS = ['DAMAGED', 'WRONG_ITEM', 'NOT_AS_DESCRIBED', 'CHANGED_MIND', 'OTHER'];
+const RETURN_STATES = ['REQUESTED', 'APPROVED', 'REJECTED', 'REFUNDING', 'REFUND_DUE', 'REFUNDED'];
+const RETURN_OPEN = ['REQUESTED', 'APPROVED', 'REFUNDING', 'REFUND_DUE'];
+const DAY_MS = 86400000;
 
 const talk = require('./storeTalk');
 
@@ -147,6 +161,7 @@ function createStore(deps) {
       // used. An older one shows only "update the app". 0: every build may be used.
       app: { minVersion: within(obj(r.app).minVersion, 0, 100000000, 0) },
       salog: { showShelf: obj(r.salog).showShelf === true },
+      returns: { enabled: obj(r.returns).enabled === true, days: within(obj(r.returns).days, 1, 90, DEFAULT_SETTINGS.returns.days) },
       invoice: { legalName: clip(obj(r.invoice).legalName, 120), address: clip(obj(r.invoice).address, 200), taxId: clip(obj(r.invoice).taxId, 40), footer: clip(obj(r.invoice).footer, 200),
         payInstructions: clip(obj(r.invoice).payInstructions, 400), returnPolicy: clip(obj(r.invoice).returnPolicy, 400) },
       profile: { rcNo: clip(obj(r.profile).rcNo, 30), businessAddress: clip(obj(r.profile).businessAddress, 200), state: clip(obj(r.profile).state, 60), country: clip(obj(r.profile).country, 60),
@@ -202,6 +217,8 @@ function createStore(deps) {
     return {
       storeName: s.storeName, open: s.open, closedNote: s.closedNote, categories: s.categories, methods, credit: s.credit.enabled, units: UNITS, contact: s.contact,
       minVersion: s.app.minVersion,
+      // whether goods can be returned through the app, for how long after delivery, and the company's own words on returns
+      returns: s.returns.enabled ? { days: s.returns.days } : null, returnPolicy: s.invoice.returnPolicy,
       pickup: methods.includes('PICKUP') ? { address: s.pickup.address, note: s.pickup.note } : null,
       company: methods.includes('COMPANY') ? { fees: s.company.fees, otherStatesKobo: s.company.otherStatesKobo, note: s.company.note, includedKg: s.company.includedKg, perKgKobo: s.company.perKgKobo } : null,
     };
@@ -443,7 +460,19 @@ function createStore(deps) {
     creditPaidKobo: o.pay === 'CREDIT' ? paidOf(o) : 0, creditRemainingKobo: o.creditState === 'OWED' ? remainingOf(o) : 0,
     creditPayments: Array.isArray(o.creditPayments) ? o.creditPayments : [], minPartKobo: o.creditState === 'OWED' ? Math.min(settingsCache ? settingsCache.credit.minPartKobo : MIN_PART_KOBO, remainingOf(o)) : 0,
     shopName: o.shopName || '',
+    // RETURNS. returnBy: until when goods of this order may still be asked to be returned (0: they
+    // cannot - not delivered, returns are off, the time has passed, or one was already asked for).
+    // ret: the return asked for on this order, if there is one, and where it stands.
+    returnBy: settingsCache ? returnableUntil(o, settingsCache) : 0,
+    ret: o.returnId ? { id: o.returnId, status: RETURN_STATES.includes(o.returnStatus) ? o.returnStatus : 'REQUESTED', refundKobo: o.returnRefundKobo || 0, note: o.returnNote || '' } : null,
   });
+  // when an order was delivered: written on it since returns were added; before that, the time of that step in its history
+  const deliveredAtOf = (o) => o.deliveredAt || (Array.isArray(o.timeline) ? o.timeline : []).filter((t) => t && t.status === 'DELIVERED').map((t) => t.at || 0)[0] || 0;
+  function returnableUntil(o, s) {
+    if (!s.returns.enabled || o.status !== 'DELIVERED' || o.returnId || !deliveredAtOf(o)) return 0;
+    const until = deliveredAtOf(o) + s.returns.days * DAY_MS;
+    return until > nowMs() ? until : 0;
+  }
   const adminOrderView = (id, o) => Object.assign(orderView(id, o), { buyerId: o.buyerId || '', buyerEmail: o.buyerEmail || '', refund: o.refund || null, note: o.note || '', paidKobo: o.paidKobo || 0,
     // for an order the company was paid for by hand: how, under what reference, what was noted, and what has to go back by hand if it was cancelled
     paidBy: o.paidBy === 'HAND' ? 'HAND' : '', paidMethod: o.paidMethod || '', paidReference: o.paidReference || '', paidNote: o.paidNote || '', returnByHandKobo: o.returnByHandKobo || 0,
@@ -580,7 +609,8 @@ function createStore(deps) {
       if (!o.invoiceNo) change.invoiceNo = docNo('INV', ++inv);
       if (o.pay !== 'CREDIT' && o.paidAt && !o.receiptNo) change.receiptNo = docNo('RCT', ++rct);
       const parts = Array.isArray(o.creditPayments) ? o.creditPayments : [];
-      if (o.pay === 'CREDIT' && parts.some((p) => !p.no)) change.creditPayments = parts.map((p) => (p.no ? p : Object.assign({}, p, { no: docNo('RCT', ++rct) })));
+      // (goods returned and taken off the debt - by: 'RETURN' - are not money received: no receipt)
+      if (o.pay === 'CREDIT' && parts.some((p) => !p.no && p.by !== 'RETURN')) change.creditPayments = parts.map((p) => (p.no || p.by === 'RETURN' ? p : Object.assign({}, p, { no: docNo('RCT', ++rct) })));
       if (!Object.keys(change).length) return o;
       tx.set(cRef, { invoice: inv, receipt: rct, updatedAt: nowMs() });
       tx.update(oRef, change);
@@ -592,7 +622,11 @@ function createStore(deps) {
   function invoiceOf(id, o, s) {
     const credit = o.pay === 'CREDIT', total = o.totalKobo || 0;
     const undone = o.status === 'CANCELLED' || o.status === 'REFUND_PENDING' || o.status === 'REFUNDED';
-    const paid = credit ? paidOf(o) : (o.paidAt ? total : 0);
+    // goods returned: on credit, what was taken off the debt for them; otherwise what was refunded for them
+    const offDebt = credit ? (Array.isArray(o.creditPayments) ? o.creditPayments : []).filter((p) => p.by === 'RETURN').reduce((sum, p) => sum + (p.amountKobo || 0), 0) : 0;
+    const returned = credit ? offDebt : Math.max(0, wholeKobo(o.returnedKobo) || 0);
+    const covered = credit ? paidOf(o) : (o.paidAt ? total : 0);   // of the total: what no longer has to be paid
+    const paid = covered - offDebt;                                // ...and what of that was money received
     const d = o.delivery || {};
     // `by`: 'PAYSTACK' (paid in the app) or 'HAND' (the company received it itself). For one by hand,
     // `method` says how it came ('CASH', 'TRANSFER', 'POS'; '' for one recorded before that was asked)
@@ -600,20 +634,20 @@ function createStore(deps) {
     const how = (by, method, reference) => (by === 'PAYSTACK' ? { by: 'PAYSTACK', method: 'PAYSTACK', reference: '' }
       : { by: 'HAND', method: HAND_METHODS.includes(method) ? method : '', reference: clip(reference, 60) });
     const receipts = credit
-      ? (Array.isArray(o.creditPayments) ? o.creditPayments : []).map((p) => Object.assign({ number: p.no || '', at: p.at || 0, amountKobo: p.amountKobo || 0 }, how(p.by, p.method, p.reference)))
+      ? (Array.isArray(o.creditPayments) ? o.creditPayments : []).filter((p) => p.by !== 'RETURN').map((p) => Object.assign({ number: p.no || '', at: p.at || 0, amountKobo: p.amountKobo || 0 }, how(p.by, p.method, p.reference)))
       : (o.paidAt ? [Object.assign({ number: o.receiptNo || '', at: o.paidAt, amountKobo: total }, how(o.paidBy === 'HAND' ? 'HAND' : 'PAYSTACK', o.paidMethod, o.paidReference))] : []);
     return {
       number: o.invoiceNo || '', orderId: id, date: o.paidAt || o.createdAt || 0,
       // CANCELLED: undone, nothing was kept. Otherwise by what has been paid of it.
-      status: undone ? 'CANCELLED' : (paid >= total ? 'PAID' : (paid > 0 ? 'PART_PAID' : 'UNPAID')),
-      onCredit: credit, dueAt: credit && !undone && paid < total ? (o.creditDueAt || 0) : 0,
+      status: undone ? 'CANCELLED' : (covered >= total ? 'PAID' : (covered > 0 ? 'PART_PAID' : 'UNPAID')),
+      onCredit: credit, dueAt: credit && !undone && covered < total ? (o.creditDueAt || 0) : 0,
       seller: sellerOf(s),
       buyer: { name: o.buyerName || '', shopName: o.shopName || '', phone: o.buyerPhone || '', address: [d.address, d.city, d.state].filter(Boolean).join(', ') },
       lines: (Array.isArray(o.items) ? o.items : []).map((it) => ({ title: it.title || '', qty: it.qty || 0, unit: UNITS.includes(it.unit) ? it.unit : 'piece', unitPriceKobo: it.unitPriceKobo || 0, lineKobo: it.lineKobo || 0 })),
       subtotalKobo: o.subtotalKobo || 0, deliveryKobo: o.deliveryKobo || 0, deliveryMethod: d.method || '', totalKobo: total,
-      paidKobo: undone ? 0 : paid, balanceKobo: undone ? 0 : Math.max(0, total - paid), receipts, footer: s.invoice.footer,
+      paidKobo: undone ? 0 : paid, balanceKobo: undone ? 0 : Math.max(0, total - covered), returnedKobo: undone ? 0 : returned, receipts, footer: s.invoice.footer,
       // how to pay is said only while there is something to pay
-      payInstructions: !undone && paid < total ? s.invoice.payInstructions : '', returnPolicy: s.invoice.returnPolicy, officer: s.profile.officer,
+      payInstructions: !undone && covered < total ? s.invoice.payInstructions : '', returnPolicy: s.invoice.returnPolicy, officer: s.profile.officer,
     };
   }
   // The company, as it heads a paper. All of it is what the administrator wrote in the settings;
@@ -631,7 +665,7 @@ function createStore(deps) {
       const o = d.data();
       if (o.pay !== 'CREDIT' || o.creditState === 'VOID' || !SOLD_STATES.includes(o.status)) return;
       rows.push({ at: o.createdAt || 0, kind: 'INVOICE', number: o.invoiceNo || '', orderId: d.id, amountKobo: o.totalKobo || 0 });
-      (Array.isArray(o.creditPayments) ? o.creditPayments : []).forEach((p) => rows.push({ at: p.at || 0, kind: 'PAYMENT', number: p.no || '', orderId: d.id, amountKobo: p.amountKobo || 0 }));
+      (Array.isArray(o.creditPayments) ? o.creditPayments : []).forEach((p) => rows.push({ at: p.at || 0, kind: p.by === 'RETURN' ? 'RETURN' : 'PAYMENT', number: p.no || '', orderId: d.id, amountKobo: p.amountKobo || 0 }));
     });
     rows.sort((a, b) => a.at - b.at || (a.kind === 'INVOICE' ? -1 : 1));
     let balance = 0;
@@ -654,6 +688,17 @@ function createStore(deps) {
       const asked = (await db.collection('store_alerts').limit(10).get()).docs;
       let sent = 0;
       for (const d of asked) sent += await tell(d.id, 'NEW_ORDER', { amount: naira(o.totalKobo || 0), who, credit: o.pay === 'CREDIT' }, '');
+      return sent;
+    } catch (e) { log.error('store: company notice', e && e.message); return 0; }
+  }
+
+  // The same people, told of something else that waits for the company (a return asked for).
+  async function tellAdmins(kind, v) {
+    try {
+      if (!sendPush) return 0;
+      const asked = (await db.collection('store_alerts').limit(10).get()).docs;
+      let sent = 0;
+      for (const d of asked) sent += await tell(d.id, kind, v || {}, '');
       return sent;
     } catch (e) { log.error('store: company notice', e && e.message); return 0; }
   }
@@ -879,7 +924,8 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
     const r = snap.exists ? snap.data().refund : null;
     // an order paid by hand has no refund of its own through Paystack: a refund under its name is
     // of a second payment that came for it (secondPayment)
-    if (snap.exists && snap.data().paidBy === 'HAND') { await returnPayment(orderId); return true; }
+    // ...and for an order with goods returned, of the part given back for them (see the returns, below)
+    if (snap.exists && (snap.data().paidBy === 'HAND' || snap.data().returnStatus === 'REFUNDING')) { await returnPayment(orderId); if (snap.data().returnId) await syncReturn(snap.data().returnId); return true; }
     // the event is only the cue to ask about the refund this order is tracking; what Paystack says about THAT is written
     if (r && r.reference && snap.data().status === 'REFUND_PENDING') await settleRefund(orderId, r.reference, refundRowState(await verifyRefundByReference(r.reference)));
     return true;
@@ -973,6 +1019,8 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
       if (nowMs() - (d.data().askedAt || 0) < 5 * 60000) continue;
       await returnPayment(d.id).catch((e) => log.error('store: sweep payment', d.id, e.message));
     }
+    const refunding = await db.collection('store_returns').where('status', '==', 'REFUNDING').limit(50).get();
+    for (const d of refunding.docs) await syncReturn(d.id).catch((e) => log.error('store: sweep return', d.id, e.message));
     await remindDebts().catch((e) => log.error('store: sweep reminders', e.message));
   }
 
@@ -985,18 +1033,65 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
     if (buf.slice(0, 4).toString('latin1') === 'RIFF' && buf.slice(8, 12).toString('latin1') === 'WEBP') return 'image/webp';
     return '';
   }
-  async function uploadImage(buf) {
+  // `folder`: '' for the shop's own pictures; 'returns' for a buyer's pictures of goods being returned (kept apart)
+  async function uploadImage(buf, folder) {
     const cfg = r2Config();
     if (!cfg) return { status: 503, error: 'Photo upload is not available right now' };
     // what the bytes ARE decides what it is stored as - not what the request said it was
     const type = imageKind(buf);
     if (!type) return { status: 400, error: 'Send a JPEG, PNG or WebP picture' };
     if (buf.length > 6 * 1024 * 1024) return { status: 400, error: 'The picture is too big (maximum 6 MB)' };
-    const key = `store/${new Date(nowMs()).toISOString().slice(0, 7).replace('-', '')}/${crypto.randomBytes(16).toString('hex')}.${IMAGE_TYPES[type]}`;
+    const key = `store/${folder ? folder + '/' : ''}${new Date(nowMs()).toISOString().slice(0, 7).replace('-', '')}/${crypto.randomBytes(16).toString('hex')}.${IMAGE_TYPES[type]}`;
     const headers = { 'content-type': type, 'content-length': String(buf.length) };
     const put = await fetchFn(presign(cfg, { method: 'PUT', key, expires: 120, headers }), { method: 'PUT', headers, body: buf });
     if (!put.ok) { log.error('store: image upload', put.status); return { status: 502, error: 'The picture could not be stored. Try again.' }; }
     return { url: `${cfg.publicUrl}/${key}` };
+  }
+
+  // ---------------------------------------------------------------- goods returned
+  // A buyer asks, in the app, to return goods of an order that was delivered; the company answers;
+  // when the goods are back and have been looked at, the money for them goes back the way it came
+  // (see RETURN_STATES). One return per order. The request is a record of its own
+  // (store_returns/RET-...), and where it stands is also written on the order, in the same
+  // transaction, so that the order's page needs nothing else.
+  //
+  // What makes a refund here safe to repeat: every step is a move from ONE state to the next, made
+  // in a transaction that first checks the state - a second tap, or the same request again, finds
+  // the state already moved and does nothing. The refund through Paystack is a record under the
+  // payment's own name (store_payments/<order id>), asked for and followed up by returnPayment like
+  // every other payment being returned: one name per attempt, written down before Paystack is asked.
+  const retIdOk = (id) => typeof id === 'string' && /^RET-[0-9A-Z]{6,14}-[0-9A-F]{8}$/.test(id);
+  const returnView = (id, r) => ({
+    id, orderId: r.orderId || '', status: RETURN_STATES.includes(r.status) ? r.status : 'REQUESTED', createdAt: r.createdAt || 0,
+    shopName: r.shopName || '', buyerName: r.buyerName || '', buyerPhone: r.buyerPhone || '', buyerId: r.buyerId || '',
+    items: Array.isArray(r.items) ? r.items : [], valueKobo: (Array.isArray(r.items) ? r.items : []).reduce((sum, it) => sum + (it.lineKobo || 0), 0),
+    reason: RETURN_REASONS.includes(r.reason) ? r.reason : 'OTHER', note: r.note || '', photos: Array.isArray(r.photos) ? r.photos : [],
+    answer: r.answer || '', way: r.way || '', refundKobo: r.refundKobo || 0, offDebtKobo: r.offDebtKobo || 0, handKobo: r.handKobo || 0, restocked: r.restocked === true,
+    inspectNote: r.inspectNote || '', given: r.given || null,
+    // of the order: how it was paid for, so that the admin sees how the money will go back before deciding
+    paidHow: r.paidHow || '', deliveryKobo: r.deliveryKobo || 0,
+  });
+  // A refund through Paystack for returned goods has arrived (or has not yet): the return is
+  // REFUNDED once its payment record says all of it went back. Safe to call at any time.
+  async function syncReturn(id) {
+    if (!retIdOk(id)) return false;
+    const rRef = db.doc(`store_returns/${id}`);
+    const first = await rRef.get();
+    if (!first.exists || first.data().status !== 'REFUNDING') return false;
+    const r0 = first.data(), oRef = db.doc(`store_orders/${r0.orderId}`);
+    const pay = await db.doc(`store_payments/${r0.orderId}`).get();
+    if (!pay.exists || pay.data().open === true || (pay.data().returnedKobo || 0) < (r0.refundKobo || 0)) return false;
+    let done = false;
+    await db.runTransaction(async (tx) => {
+      done = false;
+      const rs = await tx.get(rRef), os = await tx.get(oRef);
+      if (!rs.exists || rs.data().status !== 'REFUNDING') return;
+      tx.update(rRef, { status: 'REFUNDED', refundedAt: nowMs(), updatedAt: nowMs() });
+      if (os.exists) tx.update(oRef, { returnStatus: 'REFUNDED', updatedAt: nowMs(), timeline: step(os.data(), os.data().status, 'The money for the goods you returned has been sent back') });
+      done = true;
+    });
+    if (done) await tell(r0.buyerId, 'RETURN_REFUNDED', { amount: naira(r0.refundKobo || 0) }, r0.orderId);
+    return done;
   }
 
   // ---------------------------------------------------------------- routes
@@ -1060,7 +1155,7 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
           const o = snap.data();
           if (o.status === 'DELIVERED') return '';   // said twice
           if (o.status !== 'SHIPPED' && o.status !== 'READY_FOR_PICKUP') return 'not yet';
-          tx.update(ref, { status: 'DELIVERED', updatedAt: nowMs(), receivedByBuyerAt: nowMs(), timeline: step(o, 'DELIVERED', 'Received: confirmed by the buyer') });
+          tx.update(ref, { status: 'DELIVERED', updatedAt: nowMs(), receivedByBuyerAt: nowMs(), deliveredAt: nowMs(), timeline: step(o, 'DELIVERED', 'Received: confirmed by the buyer') });
           return '';
         });
         if (out === 'missing') return fail(res, 404, 'Order not found');
@@ -1363,6 +1458,65 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
       } catch (e) { oops(res, 'credit request', e); }
     });
 
+    // A picture of goods being returned, sent by their buyer before the request itself (at most three
+    // are kept with a request). Stored apart from the shop's own pictures; what the bytes are decides
+    // what it is stored as, and its size is limited, exactly as for the shop's.
+    app.post('/api/store/return-photo', payLimit, auth, rawImage, async (req, res) => {
+      try {
+        if (!(await getStoreSettings()).returns.enabled) return fail(res, 400, 'The shop is not taking returns in the app. Contact the shop.');
+        const r = await uploadImage(req.body, 'returns');
+        if (r.error) return fail(res, r.status, r.error);
+        res.json({ url: r.url });
+      } catch (e) { oops(res, 'return photo', e); }
+    });
+    // Asks to return goods of one's own delivered order: { items: [{ productId, qty }], reason, note, photos }.
+    // Only while the company takes returns, within its number of days from delivery, once per order,
+    // and never more of anything than was bought. What the goods are worth is worked out here from
+    // the order - nothing the app says about money is used.
+    app.post('/api/store/orders/:id/return', payLimit, auth, async (req, res) => {
+      try {
+        const mine = await myOrder(req);
+        if (!mine) return fail(res, 404, 'Order not found');
+        const settings = await getStoreSettings();
+        if (!settings.returns.enabled) return fail(res, 400, 'The shop is not taking returns in the app. Contact the shop.');
+        const reason = String(req.body.reason || '');
+        if (!RETURN_REASONS.includes(reason)) return fail(res, 400, 'Choose why you are returning the goods');
+        const note = clip(req.body.note, 500);
+        if (note.length < 5) return fail(res, 400, 'Describe what is wrong with the goods');
+        const cfg = r2Config(), base = cfg && cfg.publicUrl ? cfg.publicUrl + '/store/returns/' : null;
+        const photos = [...new Set((Array.isArray(req.body.photos) ? req.body.photos : []).filter((u) => typeof u === 'string' && base && u.startsWith(base) && /^[A-Za-z0-9._/-]+$/.test(u.slice(base.length))))].slice(0, 3);
+        const asked = (Array.isArray(req.body.items) ? req.body.items : []).filter((x) => x && typeof x === 'object');
+        const id = `RET-${nowMs().toString(36).toUpperCase()}-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
+        const oRef = db.doc(`store_orders/${mine.id}`);
+        const out = await db.runTransaction(async (tx) => {
+          const snap = await tx.get(oRef);
+          if (!snap.exists) return 'Order not found';
+          const o = snap.data();
+          if (o.returnId) return 'A return has already been asked for on this order';
+          if (o.status !== 'DELIVERED') return 'Only an order that has been delivered can be returned';
+          if (!returnableUntil(o, settings)) return 'The time for returning goods from this order has passed';
+          const lines = [];
+          for (const it of (Array.isArray(o.items) ? o.items : [])) {
+            const want = asked.find((x) => x.productId === it.productId);
+            if (!want) continue;
+            const qty = wholeKobo(want.qty);
+            if (!(qty >= 1 && qty <= it.qty)) return 'You cannot return more of something than you bought';
+            lines.push({ productId: it.productId, title: it.title || '', unit: it.unit || 'piece', qty, unitPriceKobo: it.unitPriceKobo || 0, lineKobo: Math.round((it.lineKobo || 0) * qty / it.qty) });
+          }
+          if (!lines.length) return 'Choose the goods you are returning';
+          tx.set(db.doc(`store_returns/${id}`), { orderId: mine.id, buyerId: req.uid, shopName: o.shopName || '', buyerName: o.buyerName || '', buyerPhone: o.buyerPhone || '',
+            items: lines, reason, note, photos, status: 'REQUESTED', createdAt: nowMs(), updatedAt: nowMs(),
+            paidHow: o.pay === 'CREDIT' ? 'CREDIT' : (o.paidBy === 'HAND' ? 'HAND' : 'PAYSTACK'), deliveryKobo: o.deliveryKobo || 0 });
+          tx.update(oRef, { returnId: id, returnStatus: 'REQUESTED', updatedAt: nowMs(), timeline: step(o, o.status, 'You asked to return goods from this order') });
+          return '';
+        });
+        if (out === 'Order not found') return fail(res, 404, out);
+        if (out) return fail(res, 400, out);
+        await tellAdmins('NEW_RETURN', { who: clip(mine.data().shopName || mine.data().buyerName || '', 60) });
+        res.json({ order: orderView(mine.id, (await oRef.get()).data()) });
+      } catch (e) { oops(res, 'return request', e); }
+    });
+
     // ---- for the company (the admin page)
     app.get('/api/admin/store/settings', adminLimit, adminAuth, async (req, res) => {
       try { res.json({ settings: await getStoreSettings(true) }); } catch (e) { oops(res, 'admin settings', e); }
@@ -1450,6 +1604,146 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
       } catch (e) { oops(res, 'admin image', e); }
     });
 
+    // ---- goods returned (see "goods returned", above)
+    // ?status=OPEN (the default: those still to be dealt with) or ALL: the newest 200, newest first
+    app.get('/api/admin/store/goods-returns', adminLimit, adminAuth, async (req, res) => {
+      try {
+        const snap = await db.collection('store_returns').orderBy('createdAt', 'desc').limit(200).get();
+        const all = snap.docs.map((d) => returnView(d.id, d.data()));
+        res.json({ returns: req.query.status === 'ALL' ? all : all.filter((r) => RETURN_OPEN.includes(r.status)) });
+      } catch (e) { oops(res, 'admin goods returns', e); }
+    });
+    // The company's answer to a request: { action: 'approve' | 'reject', note }. A refusal has to say
+    // why - the buyer reads it. One that was approved can still be refused when the goods come back
+    // and are not as was said.
+    app.post('/api/admin/store/goods-returns/:id/decide', adminLimit, adminAuth, adminAudit, async (req, res) => {
+      try {
+        if (!retIdOk(req.params.id)) return fail(res, 404, 'Return not found');
+        const action = String(req.body.action || ''), note = clip(req.body.note, 300);
+        if (action !== 'approve' && action !== 'reject') return fail(res, 400, 'Choose to approve or to refuse');
+        if (action === 'reject' && note.length < 3) return fail(res, 400, 'Say why the return is refused: the buyer reads it');
+        const rRef = db.doc(`store_returns/${req.params.id}`);
+        const first = await rRef.get();
+        if (!first.exists) return fail(res, 404, 'Return not found');
+        const oRef = db.doc(`store_orders/${first.data().orderId}`);
+        const to = action === 'approve' ? 'APPROVED' : 'REJECTED';
+        const out = await db.runTransaction(async (tx) => {
+          const rs = await tx.get(rRef), os = await tx.get(oRef);
+          const r = rs.data();
+          if (r.status === to) return '';   // said twice
+          if (!(r.status === 'REQUESTED' || (r.status === 'APPROVED' && to === 'REJECTED'))) return 'This return has already been dealt with';
+          tx.update(rRef, { status: to, answer: note, decidedAt: nowMs(), decidedBy: req.uid, updatedAt: nowMs() });
+          if (os.exists) tx.update(oRef, { returnStatus: to, returnNote: note, updatedAt: nowMs(),
+            timeline: step(os.data(), os.data().status, to === 'APPROVED' ? 'Return approved. Send or bring the goods back to the shop.' : 'Return refused: ' + note) });
+          return 'done';
+        });
+        if (out && out !== 'done') return fail(res, 400, out);
+        if (out === 'done') await tell(first.data().buyerId, to === 'APPROVED' ? 'RETURN_APPROVED' : 'RETURN_REJECTED', {}, first.data().orderId);
+        res.json({ ok: true });
+      } catch (e) { oops(res, 'admin return decide', e); }
+    });
+    // THE GOODS ARE BACK and have been looked at: { restock, refundKobo, note }.
+    //   restock: true puts them back into stock (false: damaged, not for sale again).
+    //   refundKobo: what is given back for them - if not sent, what they cost on the order. Never
+    //     more than that plus the order's delivery fee (the company may choose to return that too).
+    // The money goes back the way it came, decided here from the order and from nothing the page says:
+    //   - paid through Paystack: a refund there of exactly this amount, followed up until it arrives;
+    //   - paid to the company by hand: the company returns it, then records that (/refunded);
+    //   - taken on credit: taken off what is still owed on the order; anything beyond that (the
+    //     trader had already paid it) is returned by the company by hand.
+    // Only a return that is APPROVED can be completed, and completing it moves it on - so a second
+    // tap, or the same request sent again, gives back nothing more.
+    app.post('/api/admin/store/goods-returns/:id/received', adminLimit, adminAuth, adminAudit, async (req, res) => {
+      try {
+        if (!retIdOk(req.params.id)) return fail(res, 404, 'Return not found');
+        const restock = req.body.restock === true, note = clip(req.body.note, 300);
+        const given = !(req.body.refundKobo === undefined || req.body.refundKobo === null || req.body.refundKobo === '');
+        const asked = given ? wholeKobo(req.body.refundKobo) : 0;
+        if (given && !(asked >= 0)) return fail(res, 400, 'The refund is not an amount');
+        const rRef = db.doc(`store_returns/${req.params.id}`);
+        const first = await rRef.get();
+        if (!first.exists) return fail(res, 404, 'Return not found');
+        const orderId = first.data().orderId, oRef = db.doc(`store_orders/${orderId}`), pRef = db.doc(`store_payments/${orderId}`);
+        let state = '', way = '', hand = 0, amount = 0;
+        const out = await db.runTransaction(async (tx) => {
+          state = ''; way = ''; hand = 0; amount = 0;
+          const rs = await tx.get(rRef), os = await tx.get(oRef), ps = await tx.get(pRef);
+          const r = rs.data();
+          if (r.status !== 'APPROVED') return 'Only a return that was approved, and whose goods have come back, can be completed';
+          if (!os.exists) return 'The order of this return is missing';
+          const o = os.data(), items = Array.isArray(r.items) ? r.items : [];
+          const value = items.reduce((sum, it) => sum + (it.lineKobo || 0), 0), most = value + (o.deliveryKobo || 0);
+          amount = given ? asked : value;
+          if (amount > most) return `No more than ${naira(most)} can be given back for these goods`;
+          const credit = o.pay === 'CREDIT';
+          const bSnap = credit && idOk(o.buyerId) ? await tx.get(buyerRef(o.buyerId)) : null;
+          const refs = restock ? items.map((it) => db.doc(`store_products/${it.productId}`)) : [];
+          const snaps = [];
+          for (const ref of refs) snaps.push(await tx.get(ref));
+          // (every read of a transaction comes before its first write)
+          let offDebt = 0;
+          const change = { returnRefundKobo: amount, updatedAt: nowMs() };
+          if (amount === 0) way = 'NONE';
+          else if (credit) {
+            offDebt = o.creditState === 'OWED' ? Math.min(amount, remainingOf(o)) : 0;
+            hand = amount - offDebt;
+            way = hand > 0 ? 'HAND' : 'CREDIT';
+            if (offDebt > 0) {
+              Object.assign(change, afterPayment(o, offDebt, 'RETURN'));
+              if (bSnap && bSnap.exists) tx.update(buyerRef(o.buyerId), { owedKobo: Math.max(0, owedOf(bSnap.data()) - offDebt), updatedAt: nowMs() });
+            }
+          } else if (o.paidBy === 'HAND') { way = 'HAND'; hand = amount; change.returnedKobo = amount; }
+          else {
+            // through Paystack: not more than was paid there, and never while another refund of this payment is on its way
+            if (amount > (o.paidKobo || 0)) return `Only ${naira(o.paidKobo || 0)} was paid for this order`;
+            if (ps.exists) return 'A refund of this order\'s payment is already on record. Ask a developer to look at it before giving back more.';
+            way = 'PAYSTACK'; change.returnedKobo = amount;
+            tx.set(pRef, { orderId, buyerId: o.buyerId || '', by: 'PAYSTACK', returnId: req.params.id, amountKobo: o.paidKobo || 0, appliedKobo: (o.paidKobo || 0) - amount, returnKobo: amount, laterKobo: 0, returnedKobo: 0,
+              open: true, state: '', refundRef: '', attempts: 0, askedAt: 0, at: nowMs() });
+          }
+          state = way === 'PAYSTACK' ? 'REFUNDING' : (way === 'HAND' ? 'REFUND_DUE' : 'REFUNDED');
+          snaps.forEach((p, i) => { if (p.exists) tx.update(refs[i], { stock: Math.max(0, Number(p.data().stock) || 0) + items[i].qty, updatedAt: nowMs() }); });
+          const words = way === 'PAYSTACK' ? `Your goods were received. ${naira(amount)} is being sent back to you.`
+            : way === 'HAND' ? `Your goods were received. The shop will return ${naira(hand)} to you.${offDebt > 0 ? ` ${naira(offDebt)} was taken off what you owe.` : ''}`
+              : way === 'CREDIT' ? `Your goods were received. ${naira(offDebt)} was taken off what you owe.` : 'Your goods were received.';
+          tx.update(rRef, { status: state, way, refundKobo: amount, offDebtKobo: offDebt, handKobo: hand, restocked: restock, inspectNote: note, receivedAt: nowMs(), receivedBy: req.uid, updatedAt: nowMs() });
+          tx.update(oRef, Object.assign(change, { returnStatus: state, timeline: step(o, o.status, words) }));
+          return '';
+        });
+        if (out) return fail(res, 400, out);
+        if (restock) forgetProducts();
+        if (way === 'CREDIT' || (way === 'HAND' && amount > hand)) await numberQuietly(orderId);
+        if (way === 'PAYSTACK') { await returnPayment(orderId).catch((e) => log.error('store: return refund', orderId, e.message)); await syncReturn(req.params.id).catch(() => {}); }
+        else await tell(first.data().buyerId, 'RETURN_RECEIVED', { amount: naira(amount), hand: way === 'HAND' }, orderId);
+        res.json({ ok: true, status: state, way, handKobo: hand, refundKobo: amount });
+      } catch (e) { oops(res, 'admin return received', e); }
+    });
+    // "The company has given the money back" for a refund it had to return by hand: { method,
+    // reference, note } - how, as for a payment received by hand. Who and when are kept.
+    app.post('/api/admin/store/goods-returns/:id/refunded', adminLimit, adminAuth, adminAudit, async (req, res) => {
+      try {
+        if (!retIdOk(req.params.id)) return fail(res, 404, 'Return not found');
+        const how = handHow(req.body), note = clip(req.body.note, 300);
+        if (typeof how === 'string') return fail(res, 400, how.replace('was received', 'was returned').replace('the payment', 'the money'));
+        const rRef = db.doc(`store_returns/${req.params.id}`);
+        const first = await rRef.get();
+        if (!first.exists) return fail(res, 404, 'Return not found');
+        const oRef = db.doc(`store_orders/${first.data().orderId}`);
+        const out = await db.runTransaction(async (tx) => {
+          const rs = await tx.get(rRef), os = await tx.get(oRef);
+          const r = rs.data();
+          if (r.status === 'REFUNDED' && r.given) return '';   // said twice
+          if (r.status !== 'REFUND_DUE') return 'There is no refund to hand back on this return';
+          tx.update(rRef, { status: 'REFUNDED', refundedAt: nowMs(), updatedAt: nowMs(), given: { method: how.method, reference: how.reference, note, byUid: req.uid, at: nowMs(), amountKobo: r.handKobo || 0 } });
+          if (os.exists) tx.update(oRef, { returnStatus: 'REFUNDED', updatedAt: nowMs(), timeline: step(os.data(), os.data().status, 'The shop has returned your money for the goods you sent back') });
+          return 'done';
+        });
+        if (out && out !== 'done') return fail(res, 400, out);
+        if (out === 'done') await tell(first.data().buyerId, 'RETURN_REFUNDED', { amount: naira(first.data().handKobo || 0) }, first.data().orderId);
+        res.json({ ok: true });
+      } catch (e) { oops(res, 'admin return refunded', e); }
+    });
+
     // What is waiting for the company right now, as numbers: the admin page opens on this, and shows
     // them beside each list's name. Counting only - nothing is read but what is counted or summed.
     app.get('/api/admin/store/summary', adminLimit, adminAuth, async (req, res) => {
@@ -1457,12 +1751,14 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
         const orders = { where: (...a) => db.collection('store_orders').where(...a) };   // each question asked of the collection afresh
         const counted = ['PAID', 'PROCESSING', 'SHIPPED', 'READY_FOR_PICKUP', 'REFUND_PENDING', 'AWAITING_PAYMENT'];
         const howMany = async (q) => (await q.count().get()).data().count;
-        const [byState, owedDocs, asking, returning, goods] = await Promise.all([
+        const [byState, owedDocs, asking, returning, goods, returnsAsked, returnsDue] = await Promise.all([
           Promise.all(counted.map((s) => howMany(orders.where('status', '==', s)))),
           orders.where('creditState', '==', 'OWED').limit(500).get(),
           howMany(db.collection('store_buyers').where('creditState', '==', 'REQUESTED')),
           howMany(db.collection('store_payments').where('open', '==', true)),
           allProducts(),
+          howMany(db.collection('store_returns').where('status', '==', 'REQUESTED')),
+          howMany(db.collection('store_returns').where('status', '==', 'REFUND_DUE')),
         ]);
         const states = {};
         counted.forEach((s, i) => { states[s] = byState[i]; });
@@ -1471,6 +1767,8 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
         const onSale = goods.filter((p) => p.active !== false);
         res.json({
           orders: states, owed: { count: owedDocs.docs.length, kobo: owedKobo, overdue }, creditRequests: asking, returns: returning,
+          // goods being returned: how many requests wait for an answer, and how many refunds the company has still to hand back
+          goodsReturns: { asked: returnsAsked, due: returnsDue },
           // "low": fewer left than three times the least that can be ordered - time to restock
           products: { onSale: onSale.length, soldOut: onSale.filter((p) => (Number(p.stock) || 0) < minQtyOf(p)).length,
             low: onSale.filter((p) => { const s = Number(p.stock) || 0; return s >= minQtyOf(p) && s < minQtyOf(p) * 3; }).length },
@@ -1553,7 +1851,7 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
           if (to === 'READY_FOR_PICKUP' && method !== 'PICKUP') return 'This order is to be delivered, not collected';
           if (to === 'SHIPPED' && method === 'PICKUP') return 'This order is to be collected, not delivered';
           const words = { PROCESSING: 'We are preparing your order', SHIPPED: 'Your order is on its way' + (tracking ? ` (tracking: ${tracking})` : ''), READY_FOR_PICKUP: 'Your order is ready to collect', DELIVERED: method === 'PICKUP' ? 'Collected' : 'Delivered' };
-          tx.update(ref, Object.assign({ status: to, updatedAt: nowMs(), timeline: step(o, to, words[to]) }, tracking ? { tracking } : {}, note ? { note } : {}));
+          tx.update(ref, Object.assign({ status: to, updatedAt: nowMs(), timeline: step(o, to, words[to]) }, to === 'DELIVERED' ? { deliveredAt: nowMs() } : {}, tracking ? { tracking } : {}, note ? { note } : {}));
           return '';
         });
         if (out === 'missing') return fail(res, 404, 'Order not found');

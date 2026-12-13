@@ -172,6 +172,7 @@ object Api {
         creditPaidKobo = o.long("creditPaidKobo"), creditRemainingKobo = o.long("creditRemainingKobo"), minPartKobo = o.long("minPartKobo"),
         payments = o.optJSONArray("creditPayments").objects().map { Payment(it.long("amountKobo"), it.optString("by"), it.long("at")) },
         payUrl = o.optString("payUrl"), cancelReason = o.optString("cancelReason"), invoiceNo = o.optString("invoiceNo"),
+        returnBy = o.long("returnBy"), ret = o.optJSONObject("ret")?.let { ReturnInfo(it.optString("id"), it.optString("status"), it.long("refundKobo"), it.optString("note")) },
     )
     private fun me(o: JSONObject): Me {
         val p = o.optJSONObject("profile") ?: JSONObject()
@@ -202,6 +203,7 @@ object Api {
             companyNote = company?.optString("note") ?: "",
             contactPhone = o.optJSONObject("contact")?.optString("phone") ?: "", contactWhatsapp = o.optJSONObject("contact")?.optString("whatsapp") ?: "",
             minVersion = o.optInt("minVersion", 0),
+            returnDays = o.optJSONObject("returns")?.optInt("days", 0) ?: 0, returnPolicy = o.optString("returnPolicy"),
         )
     }
 
@@ -248,6 +250,29 @@ object Api {
     }
     suspend fun cancel(id: String) { call("POST", "/api/store/orders/${enc(id)}/cancel") }
     /** The buyer says the goods are in their hands: closes an order that has been sent or is ready to collect. */
+    /** Sends one picture of goods being returned (a JPEG); answers the address it was stored at, to send with the request. */
+    suspend fun returnPhoto(jpeg: ByteArray): String = withContext(Dispatchers.IO) {
+        val t = token()
+        if (t.isEmpty()) throw ApiError(401, T.t("Please sign in again.", "Don Allah ka sake shiga."))
+        val request = Request.Builder().url("$BASE_URL/api/store/return-photo").header("Authorization", "Bearer $t").header("X-Lang", if (T.hausa) "ha" else "en")
+            .post(jpeg.toRequestBody("image/jpeg".toMediaType())).build()
+        val response = try { http.newCall(request).execute() } catch (e: Exception) {
+            throw ApiError(0, T.t("No connection. Check your internet and try again.", "Babu haɗi. Duba intanet ɗinka ka sake gwadawa."))
+        }
+        response.use { r ->
+            val parsed = try { JSONObject(r.body?.string() ?: "") } catch (e: Exception) { JSONObject() }
+            val url = parsed.optString("url")
+            if (!r.isSuccessful || url.isEmpty()) throw ApiError(r.code, parsed.optString("message").ifEmpty { T.t("The picture could not be sent. Try again.", "Ba a iya aika hoton ba. Sake gwadawa.") }, parsed)
+            url
+        }
+    }
+    /** Asks to return goods of a delivered order: [items] is product -> how many. Answers the order, with the return on it. */
+    suspend fun askReturn(id: String, items: Map<String, Int>, reason: String, note: String, photos: List<String>): Order {
+        val list = JSONArray()
+        items.forEach { (productId, qty) -> list.put(JSONObject().put("productId", productId).put("qty", qty)) }
+        val body = JSONObject().put("items", list).put("reason", reason).put("note", note).put("photos", JSONArray(photos))
+        return order(call("POST", "/api/store/orders/${enc(id)}/return", body).part("order"))
+    }
     suspend fun received(id: String): Order = order(call("POST", "/api/store/orders/${enc(id)}/received").part("order"))
     // ---- invoices, receipts, the statement
     private fun party(o: JSONObject?): Party = if (o == null) Party() else Party(o.optString("name"), o.optString("legalName"), o.optString("address"), o.optString("taxId"), o.optString("phone"), o.optString("shopName"),
@@ -262,7 +287,7 @@ object Api {
             subtotalKobo = o.long("subtotalKobo"), deliveryKobo = o.long("deliveryKobo"), deliveryMethod = o.optString("deliveryMethod"), totalKobo = o.long("totalKobo"),
             paidKobo = o.long("paidKobo"), balanceKobo = o.long("balanceKobo"),
             receipts = o.optJSONArray("receipts").objects().map { Receipt(it.optString("number"), it.long("at"), it.long("amountKobo"), it.optString("by"), it.optString("method"), it.optString("reference")) }, footer = o.optString("footer"),
-            payInstructions = o.optString("payInstructions"), returnPolicy = o.optString("returnPolicy"), officer = o.optString("officer"),
+            payInstructions = o.optString("payInstructions"), returnPolicy = o.optString("returnPolicy"), officer = o.optString("officer"), returnedKobo = o.long("returnedKobo"),
         )
     }
     /** One's account with the shop: what was taken on credit, what was paid, and what is owed. */

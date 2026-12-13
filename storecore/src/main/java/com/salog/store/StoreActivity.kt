@@ -70,6 +70,8 @@ sealed class Screen {
     data class InvoicePage(val orderId: String) : Screen()
     /** A trader's account with the shop: what was taken on credit and what was paid. */
     data object StatementPage : Screen()
+    /** Asking to return goods of one delivered order. */
+    data class ReturnPage(val orderId: String) : Screen()
 }
 
 /**
@@ -309,6 +311,7 @@ private fun Shop(state: AppState) {
                 is Screen.OrderPage -> OrderScreen(state, current.id)
                 is Screen.InvoicePage -> com.salog.store.ui.InvoiceScreen(state, current.orderId)
                 is Screen.StatementPage -> com.salog.store.ui.StatementScreen(state)
+                is Screen.ReturnPage -> com.salog.store.ui.ReturnScreen(state, current.orderId)
             }
         }
     }

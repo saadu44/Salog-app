@@ -167,6 +167,7 @@ fun InvoiceScreen(state: AppState, orderId: String) {
                         MoneyRow("Delivery", if (inv.deliveryKobo == 0L) "Free" else Pricing.naira(inv.deliveryKobo))
                         MoneyRow("Total", Pricing.naira(inv.totalKobo), strong = true)
                         if (inv.status != "CANCELLED") {
+                            if (inv.returnedKobo > 0) MoneyRow(if (inv.onCredit) "Goods returned" else "Refunded for goods returned", Pricing.naira(inv.returnedKobo))
                             MoneyRow("Amount paid", Pricing.naira(inv.paidKobo))
                             MoneyRow("Balance due", Pricing.naira(inv.balanceKobo), strong = true)
                         } else Notice("This invoice was cancelled. Nothing is owed on it.")
@@ -240,7 +241,7 @@ fun StatementScreen(state: AppState) {
                             val taken = r.kind == "INVOICE"
                             Row(Modifier.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {
-                                    Text((if (taken) "Invoice · " else "Payment · ") + r.number, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                                    Text((if (taken) "Invoice · " else if (r.kind == "RETURN") "Goods returned · " else "Payment · ") + r.number, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
                                     Text(dayText(r.at) + " · " + "balance: " + Pricing.naira(r.balanceKobo), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                                 Text((if (taken) "+" else "−") + Pricing.naira(r.amountKobo), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold,

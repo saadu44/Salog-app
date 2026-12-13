@@ -204,3 +204,28 @@ is not kept - it is written down under its own name and sent back whole (`second
 up like every payment being returned); the buyer cannot cancel it from the app; and when the company
 cancels it no refund is asked of Paystack - the order records what has to be returned by hand
 (`returnByHandKobo`) and the admin is told.
+
+## Goods returned (13 December 2026)
+
+Off until the company switches it on (`returns.enabled`), with its own number of days after delivery
+(`returns.days`, 1-90). A buyer asks from a delivered order's page: which goods and how many, why,
+a note, up to three pictures (`POST /api/store/return-photo`, then `POST /api/store/orders/:id/return`).
+One return per order; what the goods are worth is worked out by the server from the order.
+
+The request is `store_returns/RET-...` (server only); where it stands is also written on the order.
+The company answers under Orders → Goods returned (`/api/admin/store/goods-returns/...`):
+
+    REQUESTED -> APPROVED or REJECTED (a refusal says why)
+    APPROVED  -> goods back and looked at (/received: restock or not, amount) -> money back THE WAY IT CAME
+                 REFUNDING   paid through Paystack: a refund there of exactly that amount, under the
+                             payment's own record (store_payments/<order id>), followed up by
+                             returnPayment and the sweep until it has arrived
+                 REFUND_DUE  paid to the company by hand: the company returns it, then records how (/refunded)
+                 REFUNDED    on credit and still owed: taken off the debt (a creditPayments entry
+                             `by: 'RETURN'` - not money received, so it gets no receipt; the invoice
+                             shows it as "Goods returned"). What a trader had already paid beyond the
+                             debt is returned by hand.
+
+Each step is a move from one state to the next, checked inside its transaction: a second tap or a
+repeated request gives back nothing more. Nothing is refunded before the goods are back.
+`deliveredAt` is written on an order from now on; older orders use the time of that step in their history.
