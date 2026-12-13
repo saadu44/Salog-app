@@ -1414,6 +1414,17 @@ service cloud.firestore {
             || request.auth.uid in resource.data.get('editorIds', []));
     }
 
+    // SALOG STORE - the catalogue the phones read (functions/store.js, "the catalogue on the phone").
+    // The shop's goods as its list route answers them, and its public settings, written by the
+    // server alone so that the app can read them straight from here - and from the copy kept on the
+    // phone - as Salog's own lists are read. Nothing private is put there (no cost prices, no
+    // buyer's data). A signed-in account may read; nobody may write. Every other store_ collection
+    // stays closed to apps, below.
+    match /store_public/{docId} {
+      allow read: if isSignedIn();
+      allow write: if false;
+    }
+
     // Deny everything else
     match /{document=**} {
       allow read, write: if false;

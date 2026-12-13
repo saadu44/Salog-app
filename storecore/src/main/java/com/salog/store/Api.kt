@@ -56,6 +56,7 @@ object Api {
     /** Called once when the shop opens: where answers are kept between one opening of the app and the next. */
     fun init(context: android.content.Context) {
         if (kept == null) kept = context.applicationContext.getSharedPreferences("salog_store_seen", android.content.Context.MODE_PRIVATE)
+        Catalogue.start()   // the goods, from the copy on the phone (if someone is signed in; if not, it starts with the first list asked for)
     }
     private fun who(): String = try { FirebaseAuth.getInstance().currentUser?.uid ?: "" } catch (e: Exception) { "" }
     private fun keep(path: String, answer: JSONObject) {
@@ -81,17 +82,17 @@ object Api {
     private fun <R> lastAs(path: String, read: (JSONObject) -> R): R? = try { last(path)?.let(read) } catch (e: Exception) { null }
 
     /** The shop's settings as last seen; null if never. */
-    fun configSeen(): ShopConfig? = lastAs("/api/store/config") { config(it) }
+    fun configSeen(): ShopConfig? = Catalogue.config() ?: lastAs("/api/store/config") { config(it) }
     /** The goods last seen for this category and search; null if that list has not been fetched. */
     fun productsSeen(category: String, query: String): Pair<List<Product>, Boolean>? =
-        lastAs("/api/store/products?category=${enc(category)}&q=${enc(query)}&page=0") { o -> o.optJSONArray("products").objects().map { product(it) } to o.optBoolean("more") }
+        Catalogue.list(category, query, 0) ?: lastAs("/api/store/products?category=${enc(category)}&q=${enc(query)}&page=0") { o -> o.optJSONArray("products").objects().map { product(it) } to o.optBoolean("more") }
     /** A product as last seen - on its own page, or in a list (which may know less about it). */
-    fun productSeen(id: String): Product? = lastAs("/api/store/products/${enc(id)}") { product(it.part("product")) }
+    fun productSeen(id: String): Product? = Catalogue.product(id) ?: lastAs("/api/store/products/${enc(id)}") { product(it.part("product")) }
     fun ordersSeen(): List<Order>? = lastAs("/api/store/orders") { o -> o.optJSONArray("orders").objects().map { order(it) } }
     fun orderSeen(id: String): Order? = lastAs("/api/store/orders/${enc(id)}") { order(it.part("order")) }
     fun meSeen(): Me? = lastAs("/api/store/me") { me(it) }
     /** On signing out: nothing of this account's is left in memory (what is on the phone is kept under its own account). */
-    fun forgetSeen() { synchronized(seen) { seen.clear() } }
+    fun forgetSeen() { synchronized(seen) { seen.clear() }; Catalogue.stop() }
 
     /**
      * Wakes the server. It sleeps when nobody has used it for a while, and the first call after
@@ -145,7 +146,7 @@ object Api {
 
     // ---------------------------------------------------------------- reading what the server sends
     private fun tiers(a: JSONArray?) = a.objects().map { Tier(it.optInt("minQty"), it.long("priceKobo")) }.filter { it.minQty > 1 && it.priceKobo > 0 }
-    private fun product(o: JSONObject) = Product(
+    internal fun product(o: JSONObject) = Product(
         id = o.optString("id"), title = o.optString("title"), description = o.optString("description"), category = o.optString("category"),
         priceKobo = o.long("priceKobo"), compareAtKobo = o.long("compareAtKobo"), images = o.optJSONArray("images").strings(), stock = o.optInt("stock"),
         unit = o.optString("unit").ifEmpty { "piece" }, unitSize = o.optInt("unitSize", 1).coerceAtLeast(1), minQty = o.optInt("minQty", 1).coerceAtLeast(1), tiers = tiers(o.optJSONArray("tiers")), thumb = o.optString("thumb"),
@@ -190,8 +191,9 @@ object Api {
         .put("giglPickupMode", if (d.giglHome) "HOME" else "BRANCH")
 
     // ---------------------------------------------------------------- the calls
-    suspend fun config(): ShopConfig = config(call("GET", "/api/store/config"))
-    private fun config(o: JSONObject): ShopConfig {
+    // (the shop's settings and its goods are read from the copy on the phone when it is there - see Catalogue - and asked of the server only when it is not)
+    suspend fun config(): ShopConfig = Catalogue.config() ?: config(call("GET", "/api/store/config"))
+    internal fun config(o: JSONObject): ShopConfig {
         val pickup = o.optJSONObject("pickup")
         val company = o.optJSONObject("company")
         return ShopConfig(
@@ -209,6 +211,8 @@ object Api {
 
     /** One page of goods (24). Answers the products and whether there are more after them. */
     suspend fun products(category: String, query: String, page: Int): Pair<List<Product>, Boolean> {
+        // on the phone already (and kept up to date by itself): no waiting, and no network needed
+        Catalogue.list(category, query, page)?.let { return it }
         val o = call("GET", "/api/store/products?category=${enc(category)}&q=${enc(query)}&page=$page")
         // each product in the list is remembered too, so that its own page opens at once when it is tapped
         // (unless that page has been seen already: it knows more than the list does)
@@ -219,7 +223,7 @@ object Api {
         return o.optJSONArray("products").objects().map { product(it) } to o.optBoolean("more")
     }
 
-    suspend fun product(id: String): Product = product(call("GET", "/api/store/products/${enc(id)}").part("product"))
+    suspend fun product(id: String): Product = Catalogue.product(id) ?: product(call("GET", "/api/store/products/${enc(id)}").part("product"))
 
     suspend fun quote(lines: List<BasketLine>, d: Delivery): Quote = quote(call("POST", "/api/store/quote", JSONObject().put("items", items(lines)).put("delivery", delivery(d))))
 

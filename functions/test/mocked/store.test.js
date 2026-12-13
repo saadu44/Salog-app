@@ -57,6 +57,7 @@ function build(docs = {}, opts = {}) {
     quoteGiglDelivery: async (input) => { calls.gigl.push(input); return opts.gigl ? opts.gigl(input) : { ok: true, deliveryFeeNgn: 2500, giglVehicleType: 'BIKE', giglPickUpOptions: 'SERVICECENTER', sellerGiglPickupMode: 'BRANCH' }; },
     listInOrder: async (col, field, value, by, dir, limit) => (await db.collection(col).where(field, '==', value).orderBy(by, dir).limit(limit).get()).docs,
     r2Config: () => (opts.noPhotos ? null : { publicUrl: 'https://pub-x.r2.dev' }),
+    noCatalogueTimer: true,   // (the catalogue is sent out by the tests that ask for it, not by a clock)
     findUser: async (email) => (opts.users && opts.users[email] ? { uid: opts.users[email], email } : null),
     presign: (cfg, o) => `https://r2.example/${o.key}?sig=1`,
     fetch: async (url, init) => { calls.puts.push({ url, type: init.headers['content-type'], bytes: init.body.length }); return { ok: opts.putFails !== true, status: opts.putFails ? 500 : 200 }; },
@@ -1566,5 +1567,39 @@ describe('The company\'s own shop', () => {
     const vacc = (code) => { const r = vb.trial.find((x) => x.code === code); return r ? r.creditKobo - r.debitKobo : 0; };
     assert.deepStrictEqual([v.order(taxed).totalKobo, v.order(taxed).vatKobo, inv.vatKobo, inv.vatBp, vacc(2200), vacc(4000), vb.balanced], [10000000, 348837, 348837, 750, 348837, 9651163, true], 'only the taxable product carries VAT; the buyer pays the same');
     assert.deepStrictEqual([v.store._.cleanSettings({}).tax, v.store._.cleanSettings({ tax: { vatEnabled: true, vatBp: 99999 } }).tax], [{ vatEnabled: false, vatBp: 750, vatOnDelivery: false }, { vatEnabled: true, vatBp: 750, vatOnDelivery: false }]);
+  });
+  it('STORE-35: the catalogue the phones read - exactly what the list route answers, nothing private, and sent out again when the goods change', async () => {
+    const b = build({ 'store_products/p1': product({ stock: 10, costKobo: 4000000, createdAt: 2 }), 'store_products/p2': product({ title: 'Kettle', category: 'Home', stock: 3, createdAt: 1 }),
+      'store_products/p3': product({ title: 'Hidden', active: false }), 'store_buyers/amina': trader() }, { settings: CREDIT_ON });
+    const pub = (name) => b.db._store.get(`store_public/${name}`);
+    assert.strictEqual(await b.store._.publishCatalogue(), 2);
+    const goods = JSON.parse(pub('goods_0').json);
+    const listed = (await b.call('GET /api/store/products', 'amina', {}, { query: {} })).body.products;
+    assert.deepStrictEqual([pub('goods').parts, pub('goods').count, goods.map((p) => p.id)], [1, 2, ['p1', 'p2']], 'what is on sale, newest first; what is not on sale is not there');
+    assert.deepStrictEqual(goods.map((p) => { const q = Object.assign({}, p); delete q.s; delete q.c; return q; }), listed, 'each product is what the list route answers - to the letter');
+    assert.deepStrictEqual(goods.map((p) => [p.s, p.c]), [[b.db._store.get('store_products/p1').searchFold, 'phones'], [b.db._store.get('store_products/p2').searchFold, 'home']], 'with what the server searches it by, and its category folded - for searching on the phone');
+    assert.ok(goods[0].s.includes('phone'));
+    assert.ok(!/costKobo|4000000|searchFold|createdBy/.test(pub('goods_0').json), 'what the goods cost the company is nowhere in it');
+    assert.deepStrictEqual(JSON.parse(pub('config').json), (await b.call('GET /api/store/config', 'amina')).body, 'the public settings, as the config route answers them');
+    // a sale changes the stock: the catalogue is due again, and says so once sent
+    const id = await checkout(b, [{ productId: 'p1', qty: 4 }]);
+    await b.store.onPaid(paid(id, 20000000));
+    assert.strictEqual(JSON.parse(pub('goods_0').json)[0].stock, 10, 'not yet sent');
+    await b.store.sweep();
+    assert.strictEqual(JSON.parse(pub('goods_0').json)[0].stock, 6, 'sent with the next sweep (in production: a few seconds after the change)');
+    // a catalogue too big for one document goes out in pieces, each a whole list - and shrinks again without leaving a stale piece
+    const many = {};
+    for (let i = 0; i < 900; i += 1) many[`store_products/big${i}`] = product({ title: `Product number ${i}`, description: 'x'.repeat(900), createdAt: 1000 - i });
+    const big = build(many, { settings: CREDIT_ON });
+    assert.strictEqual(await big.store._.publishCatalogue(), 900);
+    const parts = big.db._store.get('store_public/goods').parts;
+    assert.ok(parts >= 2, String(parts));
+    let all = [];
+    for (let i = 0; i < parts; i += 1) { const piece = big.db._store.get(`store_public/goods_${i}`).json; assert.ok(piece.length < 700000, 'a piece fits in a document'); all = all.concat(JSON.parse(piece)); }
+    assert.deepStrictEqual([all.length, all[0].id, all[899].id, new Set(all.map((p) => p.id)).size], [900, 'big0', 'big899', 900], 'every product once, in order, across the pieces');
+    for (let i = 10; i < 900; i += 1) big.db._store.get(`store_products/big${i}`).active = false;
+    big.store._.forgetProducts();
+    assert.strictEqual(await big.store._.publishCatalogue(), 10);
+    assert.deepStrictEqual([big.db._store.get('store_public/goods').parts, big.db._store.has('store_public/goods_1')], [1, false]);
   });
 });

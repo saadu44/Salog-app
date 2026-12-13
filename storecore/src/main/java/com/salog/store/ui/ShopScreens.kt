@@ -91,7 +91,8 @@ fun HomeScreen(state: AppState) {
 
     // the shop's settings and its goods are asked for side by side, not one after the other
     LaunchedEffect(Unit) { try { config = state.shop() } catch (e: ApiError) { /* the goods say what is wrong, if anything is */ } }
-    LaunchedEffect(query, category, attempt) {
+    // (Catalogue.version: the goods on the phone changed - a price, the stock after a sale - so the list is read again, by itself)
+    LaunchedEffect(query, category, attempt, com.salog.store.Catalogue.version.intValue) {
         // a list seen before (this category, this search) is shown while the new one is fetched; only a list never seen waits on a circle
         val had = Api.productsSeen(category, query)
         if (had != null) { products = had.first; more = had.second; page = 0; loading = false } else if (!refreshing) loading = true

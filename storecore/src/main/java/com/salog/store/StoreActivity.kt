@@ -267,6 +267,12 @@ private fun Shop(state: AppState) {
             try { askNotices.launch("android.permission.POST_NOTIFICATIONS") } catch (e: Exception) { /* nothing to ask on this phone */ }
         }
     }
+    // what the other tabs open on - one's orders, one's own details - is fetched now, side by side, while the
+    // goods are being looked at: those tabs then open on it at once, and not on a turning circle
+    LaunchedEffect(Unit) {
+        launch { try { Api.orders() } catch (e: Exception) { /* the tab asks again when it is opened */ } }
+        launch { try { Api.me() } catch (e: Exception) { /* the same */ } }
+    }
     // an app too old for the shop: only "update" is shown (see UpdateScreen)
     LaunchedEffect(ownApp) { if (ownApp) try { state.shop() } catch (e: ApiError) { /* asked again by the first screen that needs it */ } }
     val oldest = state.config?.minVersion ?: 0

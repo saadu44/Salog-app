@@ -287,3 +287,23 @@ zero-rated; on delivery only if set), the invoice shows it, and the books credit
 collected" instead of sales. The shop works out no tax to pay and files nothing.
 
 This is book-keeping for the company and its accountant - not audited accounts, not a tax return.
+
+## Why the shop is now as quick as Salog (13 December 2026)
+
+Salog reads its lists straight from Firestore, which keeps a copy on the phone: they show at once.
+The shop asked its server (Render, free plan: asleep after 15 idle minutes, a minute to wake) for
+every list. Now:
+
+- **The catalogue is read like Salog's lists.** The server writes the goods - exactly what the list
+  route answers (`productView`), never the product's own record with its cost price - and the public
+  settings to `store_public` (`goods`, `goods_<i>`, `config`; text, in pieces under a megabyte), a few
+  seconds after anything changes (`publishCatalogue`, `catalogueDue`). Rules: a signed-in (verified)
+  account reads, nobody writes. The app (`storecore/.../Catalogue.kt`) listens to it: instant from the
+  phone's copy, live when a price or the stock changes, searched and filtered on the phone. If it
+  cannot be read, `Api` asks the server as before. Nothing read there decides a price or the stock of
+  an order - the server still does, at checkout.
+- **Orders and "Me"** are fetched when the app opens, beside the goods, and shown from the copy kept
+  on the phone until the fresh answer arrives.
+- **The server is kept awake** by `.github/workflows/keep-awake.yml` (a request to `/health` every
+  10 minutes). GitHub's schedule can run late, so it may still sleep occasionally; a paid Render plan
+  is the lasting fix.

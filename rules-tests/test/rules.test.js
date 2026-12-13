@@ -874,6 +874,15 @@ describe('the server-only places stay closed to every client', () => {
 
   // 10 December 2026. The company's own shop (functions/store.js) is read and written through the
   // server alone: no rule names its three collections, so the rule that refuses everything else applies.
+  it('SO-3b: the shop\'s catalogue for the phones is read by an account with a verified e-mail, and by nobody else', async () => {
+    await h.seed(env, { 'store_public/goods': { parts: 1, count: 1, at: 1 }, 'store_public/goods_0': { json: '[]', at: 1 }, 'store_public/config': { json: '{}', at: 1 } });
+    await assertSucceeds(getDoc(doc(h.fresh(env, 'amina'), 'store_public/goods')));
+    await assertSucceeds(getDocs(collection(h.fresh(env, 'amina'), 'store_public')));
+    await assertFails(getDoc(doc(h.anonymous(env), 'store_public/goods')));
+    await assertFails(getDocs(collection(h.anonymous(env), 'store_public')));
+    await assertFails(getDoc(doc(h.stale(env, 'amina'), 'store_public/config')));
+  });
+
   it('SO-3 is refused: the company shop\'s goods, orders and settings - read or write, by anyone, the buyer of the order and an admin\'s phone included', async () => {
     await h.seed(env, {
       'store_products/p1': { title: 'Phone', priceKobo: 5000000, stock: 5, active: true },
@@ -899,6 +908,10 @@ describe('the server-only places stay closed to every client', () => {
       // who is on the company's staff, and as what, is the owner's to say through the server - nobody makes themselves a manager
       await assertFails(getDoc(doc(db, 'store_staff/amina')));
       await assertFails(setDoc(doc(db, 'store_staff/amina'), { role: 'MANAGER', active: true }));
+      // THE CATALOGUE THE PHONES READ (store_public): nobody writes it - not its reader, not an admin's phone
+      await assertFails(setDoc(doc(db, 'store_public/goods_0'), { json: '[{"id":"p1","priceKobo":1}]' }));
+      await assertFails(setDoc(doc(db, 'store_public/config'), { json: '{}' }));
+      await assertFails(deleteDoc(doc(db, 'store_public/goods')));
       // the company's books - what its goods cost, who it buys from, what it spends and is lent - are no client's to read or write
       for (const path of ['store_stock_moves/m1', 'store_suppliers/SUP-A', 'store_purchases/PUR-A', 'store_expenses/EXP-A', 'store_funds/FND-A']) {
         await assertFails(getDoc(doc(db, path)));
