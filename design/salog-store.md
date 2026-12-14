@@ -317,3 +317,21 @@ best-selling first (for someone who has bought nothing: what sells best, from th
 last 60 days). Only what can be bought now; each product as the list route answers it. Cancelled and
 unpaid orders count for nothing. It is one person's, so it comes through the server and is not part
 of `store_public`. The app shows them as two rows above the goods on the shop's front.
+
+## Sold at the counter (14 December 2026)
+
+A sale to someone who walks into the shop is made on the admin page ("Sell") and recorded as an
+ORDER like any other - `channel: 'COUNTER'`, no buyer's account (`buyerId: ''`) - so the stock, its
+history, the invoice and receipt, the reports and the books all know of it without a second way of
+selling. `POST /api/admin/store/counter-sale` prices the basket as the app's checkout does (same
+prices and quantity steps), takes the stock in one transaction, and writes the order already
+`DELIVERED`, paid to the company by hand (method required; reference unless cash), with who sold it.
+`key` names the sale: sent twice, it is one sale (the order's id is made from it).
+`POST /api/admin/store/counter-quote` answers what a basket comes to and changes nothing.
+
+Permission `counter`: the manager and the sales officer (and the owner). A discount
+(`counter.discount`) is the manager's and the owner's, never more than the goods, written on the sale
+with who gave it. A mistake at the till is undone with the shop's cancel (allowed for a counter sale
+after delivery; not for an app order): goods back into stock, and the money to hand back said.
+The customer's name and phone are optional; with none the receipt says "Walk-in customer".
+Not built: barcode/SKU scanning, a thermal-printer layout, working with no network.

@@ -483,6 +483,8 @@ function createStore(deps) {
   }
   const adminOrderView = (id, o) => Object.assign(orderView(id, o), { buyerId: o.buyerId || '', buyerEmail: o.buyerEmail || '', refund: o.refund || null, note: o.note || '', paidKobo: o.paidKobo || 0,
     // for an order the company was paid for by hand: how, under what reference, what was noted, and what has to go back by hand if it was cancelled
+    // sold at the counter (not through the app): who sold it, and any discount given
+    channel: o.channel === 'COUNTER' ? 'COUNTER' : '', soldByUid: o.soldByUid || '', discountKobo: o.discountKobo || 0,
     paidBy: o.paidBy === 'HAND' ? 'HAND' : '', paidMethod: o.paidMethod || '', paidReference: o.paidReference || '', paidNote: o.paidNote || '', returnByHandKobo: o.returnByHandKobo || 0,
     creditSettledBy: o.creditSettledBy || '', market: o.market || '' });
 
@@ -657,9 +659,11 @@ function createStore(deps) {
       status: undone ? 'CANCELLED' : (covered >= total ? 'PAID' : (covered > 0 ? 'PART_PAID' : 'UNPAID')),
       onCredit: credit, dueAt: credit && !undone && covered < total ? (o.creditDueAt || 0) : 0,
       seller: sellerOf(s),
-      buyer: { name: o.buyerName || '', shopName: o.shopName || '', phone: o.buyerPhone || '', address: [d.address, d.city, d.state].filter(Boolean).join(', ') },
+      buyer: o.channel === 'COUNTER' ? { name: o.buyerName || 'Walk-in customer', shopName: '', phone: o.buyerPhone || '', address: '' }
+        : { name: o.buyerName || '', shopName: o.shopName || '', phone: o.buyerPhone || '', address: [d.address, d.city, d.state].filter(Boolean).join(', ') },
       lines: (Array.isArray(o.items) ? o.items : []).map((it) => ({ title: it.title || '', qty: it.qty || 0, unit: UNITS.includes(it.unit) ? it.unit : 'piece', unitPriceKobo: it.unitPriceKobo || 0, lineKobo: it.lineKobo || 0 })),
-      subtotalKobo: o.subtotalKobo || 0, deliveryKobo: o.deliveryKobo || 0, deliveryMethod: d.method || '', totalKobo: total,
+      // (sold at the counter: nothing was delivered, and a discount may have been given)
+      subtotalKobo: o.subtotalKobo || 0, discountKobo: Math.max(0, wholeKobo(o.discountKobo) || 0), deliveryKobo: o.deliveryKobo || 0, deliveryMethod: o.channel === 'COUNTER' ? 'COUNTER' : (d.method || ''), totalKobo: total,
       paidKobo: undone ? 0 : paid, balanceKobo: undone ? 0 : Math.max(0, total - covered), returnedKobo: undone ? 0 : returned, receipts, footer: s.invoice.footer,
       // VAT inside the total, as fixed when the order was made (0: none was charged)
       vatKobo: Math.max(0, wholeKobo(o.vatKobo) || 0), vatBp: Math.max(0, wholeKobo(o.vatBp) || 0),
@@ -1240,8 +1244,8 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
   // returned is open to a role that does not handle money. An admin route that is not placed in
   // permOf() below is the owner's alone - so a route added later is closed until someone decides.
   const PERMISSIONS = {
-    MANAGER: ['orders.read', 'orders', 'orders.cancel', 'payments', 'goods.read', 'goods', 'traders.read', 'credit', 'returns.read', 'returns', 'report', 'settings.read', 'stock.read', 'stock', 'suppliers.read', 'purchases', 'books.read'],
-    SALES: ['orders.read', 'orders', 'goods.read', 'traders.read', 'returns.read'],
+    MANAGER: ['orders.read', 'orders', 'orders.cancel', 'payments', 'goods.read', 'goods', 'traders.read', 'credit', 'returns.read', 'returns', 'report', 'settings.read', 'stock.read', 'stock', 'suppliers.read', 'purchases', 'books.read', 'counter', 'counter.discount'],
+    SALES: ['orders.read', 'orders', 'goods.read', 'traders.read', 'returns.read', 'counter'],
     INVENTORY: ['orders.read', 'goods.read', 'goods', 'stock.read', 'stock', 'suppliers.read', 'purchases'],
     ACCOUNTANT: ['orders.read', 'payments', 'goods.read', 'traders.read', 'returns.read', 'report', 'stock.read', 'suppliers.read', 'books.read', 'books'],
     SUPPORT: ['orders.read', 'traders.read', 'returns.read', 'returns'],
@@ -1262,6 +1266,8 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
     if (p === '/goods-returns') return 'returns.read';
     if (p === '/goods-returns/:id/decide') return 'returns';
     if (p === '/report') return 'report';
+    // selling at the counter takes money by hand: the manager's and the sales officer's (a discount: the manager's - checked in the route)
+    if (p === '/counter-quote' || p === '/counter-sale') return 'counter';
     // stock, suppliers and the books (storeBooks.js). Paying a supplier is handling money; what the
     // goods cost the company, and its accounts, are for those who keep the books.
     if (p === '/stock-moves') return 'stock.read';
@@ -1904,6 +1910,85 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
       } catch (e) { oops(res, 'admin activity', e); }
     });
 
+    // ---- sold at the counter (the shop's own till)
+    // SOMEONE WALKED IN, TOOK GOODS AND PAID. It is recorded as an order like any other - so that
+    // the stock, the invoice and receipt, the reports and the books all know of it without a second
+    // way of selling to keep in step - but one that is complete the moment it is made: paid to the
+    // company by hand, and handed over. It has no buyer's account (buyerId ''), so no app shows it.
+    //
+    //   { items: [{ productId, qty }], method, reference, customerName, customerPhone, discountKobo, note, key }
+    //
+    // The server prices it exactly as it prices a basket in the app (the same prices and quantity
+    // steps), checks and takes the stock in one transaction, and numbers its invoice and receipt.
+    // How the money came is required, as for every payment received by hand. A DISCOUNT is the
+    // manager's and the owner's to give, never more than the goods come to, and is written on the
+    // sale with who gave it. `key` names this sale: sent twice, it is one sale.
+    const counterBasket = async (body) => {
+      const settings = await getStoreSettings();
+      // (priced as a basket collected at the shop, whether or not the app offers collection)
+      const q = await priceBasket(body.items, { method: 'PICKUP' }, Object.assign({}, settings, { pickup: Object.assign({}, settings.pickup, { enabled: true, address: settings.pickup.address || 'the shop' }) }));
+      return { q, settings };
+    };
+    const counterDiscount = (req, q) => {
+      const asked = req.body.discountKobo === undefined || req.body.discountKobo === null || req.body.discountKobo === '' ? 0 : wholeKobo(req.body.discountKobo);
+      if (!(asked >= 0)) return 'The discount is not an amount';
+      if (asked > 0 && !may(req, 'counter.discount')) return 'Only a manager or the owner can give a discount';
+      if (asked > q.subtotalKobo) return 'The discount cannot be more than the goods come to';
+      return asked;
+    };
+    // What the goods on the counter come to - changes nothing. The page asks this as the basket is built.
+    app.post('/api/admin/store/counter-quote', adminLimit, adminAuth, adminAudit, async (req, res) => {
+      try {
+        const { q } = await counterBasket(req.body);
+        const discount = q.lines.length ? counterDiscount(req, q) : 0;
+        res.json({ lines: q.lines, subtotalKobo: q.subtotalKobo, discountKobo: typeof discount === 'number' ? discount : 0, totalKobo: q.subtotalKobo - (typeof discount === 'number' ? discount : 0),
+          problems: q.problems.concat(typeof discount === 'string' ? [discount] : []) });
+      } catch (e) { oops(res, 'counter quote', e); }
+    });
+    app.post('/api/admin/store/counter-sale', adminLimit, adminAuth, adminAudit, async (req, res) => {
+      try {
+        const how = handHow(req.body);
+        if (typeof how === 'string') return fail(res, 400, how);
+        const { q, settings } = await counterBasket(req.body);
+        if (q.problems.length) return fail(res, 400, q.problems[0]);
+        const discount = counterDiscount(req, q);
+        if (typeof discount === 'string') return fail(res, 400, discount);
+        const total = q.subtotalKobo - discount;
+        if (!(total > 0)) return fail(res, 400, 'A sale cannot come to nothing');
+        if (req.body.expectTotalKobo !== undefined && wholeKobo(req.body.expectTotalKobo) !== total) return fail(res, 409, 'The price has changed. Check the new total.');
+        const key = /^[0-9a-f]{16,32}$/.test(String(req.body.key || '')) ? String(req.body.key) : crypto.randomBytes(8).toString('hex');
+        const id = `STO-C${key.toUpperCase()}`, at = nowMs();
+        const items = q.lines.map((l) => ({ productId: l.productId, title: l.title, image: l.image, unitPriceKobo: l.unitPriceKobo, qty: l.qty, lineKobo: l.lineKobo, unit: l.unit, unitSize: l.unitSize }));
+        // VAT, if the company charges it, is inside what was actually paid: it comes down with a discount
+        const vat = q.subtotalKobo > 0 ? Math.round(vatIn(q, settings) * total / q.subtotalKobo) : 0;
+        const ref = db.doc(`store_orders/${id}`);
+        let made = false;
+        const out = await db.runTransaction(async (tx) => {
+          made = false;
+          const had = await tx.get(ref);
+          if (had.exists) return '';   // this very sale, sent again
+          const refs = items.map((it) => db.doc(`store_products/${it.productId}`));
+          const snaps = [];
+          for (const r of refs) snaps.push(await tx.get(r));
+          if (snaps.some((s, i) => !s.exists || s.data().active === false || Math.max(0, Number(s.data().stock) || 0) < items[i].qty)) return 'Some of these goods have just sold out. Check the basket.';
+          snaps.forEach((s, i) => tx.update(refs[i], { stock: Math.max(0, Number(s.data().stock) || 0) - items[i].qty, updatedAt: at }));
+          logMoves(tx, items, snaps, 'SOLD', -1, id, req.uid);
+          tx.set(db.doc(`store_payments/HAND-${id}-${key}`), { orderId: id, buyerId: '', by: 'ADMIN', byUid: req.uid, note: 'Sold at the counter', method: how.method, reference: how.reference, amountKobo: total, appliedKobo: total, open: false, at });
+          tx.set(ref, { channel: 'COUNTER', soldByUid: req.uid, buyerId: '', buyerEmail: '', buyerName: clip(req.body.customerName, 80), buyerPhone: clip(req.body.customerPhone, 20).replace(/[^0-9+]/g, ''), shopName: '', market: '',
+            items, subtotalKobo: q.subtotalKobo, discountKobo: discount, discountByUid: discount > 0 ? req.uid : '', deliveryKobo: 0, totalKobo: total, delivery: { method: 'PICKUP', address: '', note: '' },
+            status: 'DELIVERED', createdAt: at, updatedAt: at, payBy: 0, paidAt: at, paidKobo: total, deliveredAt: at, stockTaken: true,
+            paidBy: 'HAND', paidMethod: how.method, paidReference: how.reference, paidNote: clip(req.body.note, 300) || 'Sold at the counter', paidByUid: req.uid,
+            vatKobo: vat, vatBp: settings.tax.vatEnabled ? settings.tax.vatBp : 0,
+            timeline: [{ status: 'DELIVERED', text: 'Sold at the counter', at }] });
+          made = true;
+          return '';
+        });
+        if (out) return fail(res, 400, out);
+        if (made) { forgetProducts(); await numberQuietly(id); }
+        res.json({ ok: true, orderId: id, totalKobo: total });
+      } catch (e) { oops(res, 'counter sale', e); }
+    });
+
     // ---- goods returned (see "goods returned", above)
     // ?status=OPEN (the default: those still to be dealt with) or ALL: the newest 200, newest first
     app.get('/api/admin/store/goods-returns', adminLimit, adminAuth, async (req, res) => {
@@ -2179,7 +2264,8 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
           const pSnaps = [];
           for (const r of payRefs) pSnaps.push(await tx.get(r));
           if (o.status === 'AWAITING_PAYMENT') { tx.update(ref, { status: 'CANCELLED', updatedAt: nowMs(), note: reason, timeline: step(o, 'CANCELLED', 'Cancelled by the shop: ' + reason) }); return 'cancelled'; }
-          if (!['PAID', 'PROCESSING', 'READY_FOR_PICKUP'].includes(o.status)) return 'not allowed';
+          // (a sale at the counter is DELIVERED the moment it is made: undoing a mistake at the till is cancelling that)
+          if (!(['PAID', 'PROCESSING', 'READY_FOR_PICKUP'].includes(o.status) || (o.channel === 'COUNTER' && o.status === 'DELIVERED'))) return 'not allowed';
           // (every read of a transaction comes before its first write)
           const owes = o.pay === 'CREDIT' && o.creditState === 'OWED';
           const bSnap = owes && idOk(o.buyerId) ? await tx.get(buyerRef(o.buyerId)) : null;
