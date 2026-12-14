@@ -36,7 +36,7 @@ const ACCOUNTS = {
   1100: ['Trade debtors (customers on credit)', 'A'], 1200: ['Stock of goods', 'A'],
   2000: ['Trade creditors (suppliers)', 'L'], 2100: ['Refunds owed to customers', 'L'], 2200: ['VAT collected', 'L'], 2300: ['Shareholder loans', 'L'],
   3000: ['Share capital', 'E'], 3100: ['Owner\'s drawings', 'E'], 3900: ['Opening balances', 'E'],
-  4000: ['Sales', 'I'], 4100: ['Delivery charged to customers', 'I'], 4900: ['Sales returns', 'I'],
+  4000: ['Sales', 'I'], 4100: ['Delivery charged to customers', 'I'], 4900: ['Sales returns', 'I'], 4950: ['Chargebacks (payments taken back by a bank)', 'I'],
   5000: ['Cost of goods sold', 'X'], 5100: ['Stock written off and adjusted', 'X'],
   6000: ['Rent', 'X'], 6100: ['Salaries and wages', 'X'], 6200: ['Transport and delivery', 'X'], 6300: ['Utilities and internet', 'X'],
   6400: ['Bank and payment charges', 'X'], 6500: ['Marketing', 'X'], 6600: ['Repairs and maintenance', 'X'], 6700: ['Taxes and licences', 'X'], 6900: ['Other expenses', 'X'],
@@ -46,6 +46,7 @@ const EXPENSE_KINDS = Object.keys(EXPENSE_ACCOUNT);
 // Money that is neither a sale nor an expense - so that a deposit is never mistaken for income.
 const FUND_KINDS = ['CAPITAL', 'OWNER_LOAN', 'LOAN_REPAYMENT', 'DRAWING', 'BANK_DEPOSIT', 'PAYSTACK_SETTLEMENT'];
 const STOCK_KINDS = ['RECEIVED', 'ADJUSTED', 'DAMAGED'];
+const PAGE_OF_RECORDS = 1000, CEILING = 500000;
 const MOST = 3000;   // the most records of one kind the accounts read; beyond it the report says it is incomplete
 
 function createBooks(deps) {
@@ -62,8 +63,23 @@ function createBooks(deps) {
   // `notes`: what the reader has to know about what could not be read into the accounts.
   async function journal() {
     const notes = [];
-    const read = async (name) => { const snap = await db.collection(name).limit(MOST).get(); if (snap.docs.length >= MOST) notes.push(`There are more than ${MOST} records in ${name}: the accounts below do not include all of them.`); return snap.docs; };
-    const [orders, payments, returns, moves, purchases, expenses, funds] = await Promise.all(['store_orders', 'store_payments', 'store_returns', 'store_stock_moves', 'store_purchases', 'store_expenses', 'store_funds'].map(read));
+    // EVERY record is read, a thousand at a time in the order of their names - not the first few thousand.
+    // (Until 14 December 2026 at most 3000 of a kind were read, and the report said so when there were more:
+    // true, but accounts that leave sales out are not accounts.) A ceiling far above any shop's size stays, said if met.
+    const read = async (name) => {
+      const out = []; let last = null;
+      for (;;) {
+        let q = db.collection(name).orderBy('__name__').limit(PAGE_OF_RECORDS);
+        if (last) q = q.startAfter(last);
+        const docs = (await q.get()).docs;
+        out.push(...docs);
+        if (docs.length < PAGE_OF_RECORDS) break;
+        if (out.length >= CEILING) { notes.push(`There are more than ${CEILING} records in ${name}: the accounts below do not include all of them.`); break; }
+        last = docs[docs.length - 1];
+      }
+      return out;
+    };
+    const [orders, payments, returns, moves, purchases, expenses, funds, chargebacks] = await Promise.all(['store_orders', 'store_payments', 'store_returns', 'store_stock_moves', 'store_purchases', 'store_expenses', 'store_funds', 'store_chargebacks'].map(read));
     const entries = [];
     const post = (at, ref, memo, lines) => { const kept = lines.filter((l) => l[1] > 0 || l[2] > 0); if (kept.length) entries.push({ at: at || 0, ref, memo, lines: kept }); };
     const handPay = {};   // payments the company received by hand, by their order: how each came
@@ -128,6 +144,8 @@ function createBooks(deps) {
     });
     // (an expense that waits for the owner, or that the owner refused, is not in the accounts)
     expenses.forEach((d) => { const e = d.data(); if (e.voided || e.state === 'PENDING' || e.state === 'REJECTED') return; post(e.at, d.id, 'Expense: ' + (e.note || e.kind), [[EXPENSE_ACCOUNT[e.kind] || 6900, e.amountKobo || 0, 0], [moneyAccount(e.method), 0, e.amountKobo || 0]]); });
+    // a payment a bank took back from the company (a chargeback the company lost - recorded by a person, from Paystack's dashboard)
+    chargebacks.forEach((d) => { const c = d.data(); if (c.outcome === 'LOST' && (c.amountKobo || 0) > 0) post(c.decidedAt || c.at, d.id, 'Chargeback lost: taken back by the bank', [[4950, c.amountKobo, 0], [1020, 0, c.amountKobo]]); });
     funds.forEach((d) => {
       const f = d.data(), a = f.amountKobo || 0, money = moneyAccount(f.method);
       if (f.voided) return;
@@ -143,8 +161,28 @@ function createBooks(deps) {
 
   // The accounts for a period: the profit and loss account covers [from, to); the balance sheet is
   // as at `to`. Sums of the journal, and nothing else.
-  async function accounts(from, to) {
-    const { entries, notes } = await journal();
+  // CLOSING A MONTH. The accounts are worked out from the shop's records each time they are opened, so
+  // a month's figures could change after they were reported. Closing a month (the owner's act) does two things:
+  //   - it KEEPS the month's figures as they stood (store_periods/<YYYY-MM>: the trial balance as at its
+  //     last day, its profit), so that what was reported can always be read again and compared;
+  //   - it SHUTS the month to dated entries: an expense, a fund entry or a purchase cannot be dated into
+  //     it, and one in it cannot be voided, until the owner opens the month again - saying why.
+  // A record of a sale cannot be shut this way (an order of last month may be returned this month); what
+  // such a change does to a closed month is SHOWN: the month's figures worked out afresh beside the kept ones (driftKobo).
+  const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
+  const monthOf = (at) => new Date(at).toISOString().slice(0, 7);
+  const monthRange = (m) => { const y = Number(m.slice(0, 4)), mo = Number(m.slice(5, 7)); return [Date.UTC(y, mo - 1, 1), Date.UTC(y, mo, 1)]; };
+  let closedSeen = null;
+  async function closedMonths() {
+    if (closedSeen && nowMs() - closedSeen.at < 15000) return closedSeen.set;
+    const set = new Set((await db.collection('store_periods').limit(400).get()).docs.filter((d) => d.data().closed === true).map((d) => d.id));
+    closedSeen = { at: nowMs(), set };
+    return set;
+  }
+  const locked = async (at) => (await closedMonths()).has(monthOf(at));
+  const SHUT = 'The accounts of that month are closed. Date it in an open month, or ask the owner to open the month again.';
+  async function accounts(from, to, had) {
+    const got = had || await journal(), entries = got.entries, notes = got.notes.slice();
     const upTo = entries.filter((e) => e.at < to);
     const sum = (list) => { const t = {}; list.forEach((e) => e.lines.forEach(([acc, dr, cr]) => { t[acc] = t[acc] || { debit: 0, credit: 0 }; t[acc].debit += dr; t[acc].credit += cr; })); return t; };
     const all = sum(upTo), inPeriod = sum(upTo.filter((e) => e.at >= from));
@@ -365,6 +403,7 @@ function createBooks(deps) {
     // supplier. `key`: made once by the page for one entry - sent twice, it is one purchase.
     app.post('/api/admin/store/purchases', adminLimit, adminAuth, adminAudit, async (req, res) => {
       try {
+        if (await locked(dayOf(req.body.date))) return fail(res, 400, SHUT);
         const sid = String(req.body.supplierId || '');
         if (!(bookId(sid) && sid.startsWith('SUP-'))) return fail(res, 400, 'Choose the supplier');
         const lines = goodsLines(req.body.lines);
@@ -459,6 +498,7 @@ function createBooks(deps) {
           if (typeof how === 'string') return fail(res, 400, how.replace('the payment was received', 'the money moved').replace('was received', 'moved'));
           const fee = kind === 'PAYSTACK_SETTLEMENT' && req.body.feeKobo !== undefined && req.body.feeKobo !== '' ? wholeKobo(req.body.feeKobo) : 0;
           if (!(fee >= 0 && fee <= amount)) return fail(res, 400, 'The charge is not an amount');
+          if (await locked(dayOf(req.body.date))) return fail(res, 400, SHUT);
           // AN EXPENSE THAT WAITS FOR THE OWNER: with a limit set in the settings, one of that size or more, recorded by anyone but the
           // owner, is not in the accounts until the owner has approved it (POST /expenses/:id/decide)
           const limit = name === 'expenses' ? (await getStoreSettings()).approvals.expensesAboveKobo : null;
@@ -480,7 +520,9 @@ function createBooks(deps) {
           const note = clip(req.body.note, 300);
           if (note.length < 3) return fail(res, 400, 'Say why this entry is being voided');
           const ref = db.doc(`${col}/${req.params.id}`);
-          if (!(await ref.get()).exists) return fail(res, 404, 'Entry not found');
+          const had = await ref.get();
+          if (!had.exists) return fail(res, 404, 'Entry not found');
+          if (await locked(had.data().at || 0)) return fail(res, 400, SHUT);
           await ref.update({ voided: true, voidReason: note, voidedBy: req.uid, voidedAt: nowMs() });
           res.json({ ok: true });
         } catch (e) { oops(res, 'admin ' + name + ' void', e); }
@@ -563,12 +605,77 @@ function createBooks(deps) {
         let stockKobo = 0, noCost = 0;
         products.docs.forEach((d) => { const p = d.data(), s = Math.max(0, Number(p.stock) || 0), c = Math.max(0, wholeKobo(p.costKobo) || 0); if (s > 0 && !c) noCost += 1; stockKobo += s * c; });
         if (noCost) a.notes.push(`${noCost} product(s) in stock have no cost price: their stock is valued at nothing, and their sales show no cost. Give each its cost price.`);
+        // PAYSTACK'S ACCOUNT here is what came in through Paystack less what was refunded, charged back and paid
+        // out to the bank. It matches the balance Paystack shows only if every payout is recorded with its charge.
+        const row = a.trial.find((x) => x.code === 1020), held = row ? row.debitKobo - row.creditKobo : 0;
+        const lastPaid = (await db.collection('store_funds').orderBy('at', 'desc').limit(300).get()).docs.map((d) => d.data()).filter((f) => f.kind === 'PAYSTACK_SETTLEMENT' && !f.voided).map((f) => f.at || 0)[0] || 0;
+        if (held > 0 && now - lastPaid > 7 * 86400000) a.notes.push(`These accounts show ${naira(held)} still held by Paystack, and no payout from Paystack has been recorded ${lastPaid ? 'for more than a week' : 'yet'}. Record each payout (Other money: "Paystack paid the bank") with its charge, so that this figure matches your Paystack balance.`);
+        if (held < 0) a.notes.push(`The Paystack account is ${naira(-held)} below zero: more has been recorded as paid out, refunded or charged back than came in. Check the payouts recorded.`);
+        a.paystack = { heldKobo: held, lastPayoutAt: lastPaid };
+        a.closedMonths = [...(await closedMonths())].sort();
         res.json(Object.assign(a, { stockAtCostKobo: stockKobo, vat: { enabled: settings.tax.vatEnabled, bp: settings.tax.vatBp }, chart: Object.keys(ACCOUNTS).map((c) => ({ code: Number(c), name: ACCOUNTS[c][0], type: ACCOUNTS[c][1] })) }));
       } catch (e) { oops(res, 'admin books', e); }
     });
   }
 
-  return { register, accounts, journal, _: { ACCOUNTS, EXPENSE_KINDS, FUND_KINDS } };
+  // ---- closing months (see "closing a month", above). Registered with the rest; reading: books.read; closing and opening: the owner's alone.
+  function registerPeriods(app, { adminAuth, adminAudit, adminLimit, oops }) {
+    const view = (id, p, fresh) => ({ month: id, closed: p.closed === true, closedAt: p.closedAt || 0, closedBy: p.closedBy || '', profitKobo: p.profitKobo || 0, debitsKobo: p.debitsKobo || 0, trial: Array.isArray(p.trial) ? p.trial : [],
+      reopenedAt: p.reopenedAt || 0, reopenReason: p.reopenReason || '', history: Array.isArray(p.history) ? p.history : [],
+      // what the month comes to worked out NOW, less what was kept when it was closed: 0 unless a record of that month has changed since
+      driftKobo: fresh && p.closed === true ? fresh.reduce((n, x) => { const was = (Array.isArray(p.trial) ? p.trial : []).find((y) => y.code === x.code) || { debitKobo: 0, creditKobo: 0 }; return n + Math.abs((x.debitKobo - x.creditKobo) - (was.debitKobo - was.creditKobo)); },
+        (Array.isArray(p.trial) ? p.trial : []).filter((y) => !fresh.some((x) => x.code === y.code)).reduce((n, y) => n + Math.abs(y.debitKobo - y.creditKobo), 0)) : 0 });
+    app.get('/api/admin/store/periods', adminLimit, adminAuth, async (req, res) => {
+      try {
+        const docs = (await db.collection('store_periods').limit(400).get()).docs.sort((a, b) => (a.id < b.id ? 1 : -1)).slice(0, 36), had = await journal(), out = [];
+        for (const d of docs) { const [from, to] = monthRange(d.id); out.push(view(d.id, d.data(), d.data().closed === true ? (await accounts(from, to, had)).trial : null)); }
+        res.json({ periods: out });
+      } catch (e) { oops(res, 'admin periods', e); }
+    });
+    app.post('/api/admin/store/periods/:id/close', adminLimit, adminAuth, adminAudit, async (req, res) => {
+      try {
+        const m = String(req.params.id || '');
+        if (!MONTH.test(m)) return fail(res, 400, 'Name the month as 2026-12');
+        const [from, to] = monthRange(m);
+        if (to > nowMs()) return fail(res, 400, 'Only a month that has ended can be closed');
+        const a = await accounts(from, to), ref = db.doc(`store_periods/${m}`);
+        if (!a.balanced) return fail(res, 400, 'The accounts do not balance: nothing is closed until they do');
+        if (a.notes.some((n) => /do not include all/.test(n))) return fail(res, 400, 'The accounts are incomplete: nothing is closed until every record is read');
+        const out = await db.runTransaction(async (tx) => {
+          const s = await tx.get(ref), p = s.exists ? s.data() : {};
+          if (p.closed === true) return 'This month is already closed';
+          tx.set(ref, Object.assign({}, p, { closed: true, closedAt: nowMs(), closedBy: req.uid, trial: a.trial, profitKobo: a.profitAndLoss.netProfitKobo, debitsKobo: a.debitsKobo, creditsKobo: a.creditsKobo,
+            history: (Array.isArray(p.history) ? p.history : []).concat([{ at: nowMs(), by: req.uid, what: 'CLOSED', why: clip(req.body.note, 200) }]).slice(-40) }));
+          return '';
+        });
+        if (out) return fail(res, 400, out);
+        closedSeen = null;
+        res.json({ period: view(m, (await ref.get()).data(), a.trial) });
+      } catch (e) { oops(res, 'admin period close', e); }
+    });
+    // Opening a closed month again: { note } - why. What was kept at its close stays in its history's count; it is closed afresh when the correction is in.
+    app.post('/api/admin/store/periods/:id/reopen', adminLimit, adminAuth, adminAudit, async (req, res) => {
+      try {
+        const m = String(req.params.id || ''), why = clip(req.body.note, 200);
+        if (!MONTH.test(m)) return fail(res, 400, 'Name the month as 2026-12');
+        if (why.length < 5) return fail(res, 400, 'Say why the month is being opened again');
+        const ref = db.doc(`store_periods/${m}`);
+        const out = await db.runTransaction(async (tx) => {
+          const s = await tx.get(ref);
+          if (!s.exists || s.data().closed !== true) return 'This month is not closed';
+          const p = s.data();
+          tx.set(ref, Object.assign({}, p, { closed: false, reopenedAt: nowMs(), reopenedBy: req.uid, reopenReason: why,
+            history: (Array.isArray(p.history) ? p.history : []).concat([{ at: nowMs(), by: req.uid, what: 'REOPENED', why, profitKobo: p.profitKobo || 0 }]).slice(-40) }));
+          return '';
+        });
+        if (out) return fail(res, 400, out);
+        closedSeen = null;
+        res.json({ ok: true });
+      } catch (e) { oops(res, 'admin period reopen', e); }
+    });
+  }
+
+  return { register, registerPeriods, locked, accounts, journal, _: { ACCOUNTS, EXPENSE_KINDS, FUND_KINDS } };
 }
 
 module.exports = { createBooks, ACCOUNTS, EXPENSE_KINDS, FUND_KINDS };

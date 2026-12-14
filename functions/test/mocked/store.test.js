@@ -61,6 +61,7 @@ function build(docs = {}, opts = {}) {
     noCatalogueTimer: true,   // (the catalogue is sent out by the tests that ask for it, not by a clock)
     findUser: async (email) => (opts.users && opts.users[email] ? { uid: opts.users[email], email } : null),
     // opts.privateBucket: the company has a bucket with no public address (documents go there)
+    enableTotp: opts.enableTotp,
     r2PrivateConfig: () => (state.privateBucket ? { bucket: state.privateBucket, publicUrl: null } : null),
     presign: (cfg, o) => `https://r2.example/${cfg.bucket ? cfg.bucket + '/' : ''}${o.key}?sig=1`,
     // (what is stored is kept by its address, so that what is asked for again is what was put)
@@ -503,7 +504,7 @@ describe('The company\'s own shop', () => {
   it('STORE-13: every route for buyers needs a signed-in person, every admin route an admin; every change by an admin is logged', async () => {
     const { guards } = build();
     const names = Object.keys(guards);
-    assert.strictEqual(names.length, 102, names.join(' | '));
+    assert.strictEqual(names.length, 109, names.join(' | '));
     // ONE route is open to anyone: the page Paystack sends a buyer to after paying, opened by a browser
     // that has no sign-in. It is limited, and STORE-26 shows it reads and changes nothing.
     assert.deepStrictEqual(guards['GET /store/paid'], ['readLimit']);
@@ -1431,11 +1432,11 @@ describe('The company\'s own shop', () => {
     }
     // what each role is shut out of - every admin route is in exactly the lists it should be
     const shut = async (role) => { const out = []; for (const route of adminRoutes) if ((await as(route, role)).status === 403) out.push(route.replace('/api/admin/store', '')); return out.sort(); };
-    const ownerOnly = ['POST /expenses/:id/decide', 'DELETE /staff/:uid', 'GET /activity', 'GET /staff', 'POST /staff', 'POST /staff/:uid/active', 'PUT /settings'];
-    const money = ['GET /returns', 'POST /goods-returns/:id/received', 'POST /goods-returns/:id/refunded', 'POST /orders/:id/paid-by-hand', 'POST /orders/:id/refund-retry', 'POST /orders/:id/settle', 'POST /purchases/:id/pay', 'POST /returns/:ref/retry'];
+    const ownerOnly = ['POST /expenses/:id/decide', 'POST /periods/:id/close', 'POST /periods/:id/reopen', 'POST /security/totp', 'DELETE /staff/:uid', 'GET /activity', 'GET /staff', 'POST /staff', 'POST /staff/:uid/active', 'PUT /settings'];
+    const money = ['GET /chargebacks', 'POST /chargebacks/:id/outcome', 'GET /returns', 'POST /goods-returns/:id/received', 'POST /goods-returns/:id/refunded', 'POST /orders/:id/paid-by-hand', 'POST /orders/:id/refund-retry', 'POST /orders/:id/settle', 'POST /purchases/:id/pay', 'POST /returns/:ref/retry'];
     // keeping the books: writing an expense or a fund entry, voiding one, setting what a product costs; reading them; and buying goods in
     const booksWrite = ['POST /bank/tick', 'POST /expenses', 'POST /expenses/:id/void', 'POST /funds', 'POST /funds/:id/void', 'POST /products/:id/books'];
-    const booksRead = ['GET /bank', 'GET /books', 'GET /expenses', 'GET /funds'];
+    const booksRead = ['GET /bank', 'GET /books', 'GET /expenses', 'GET /funds', 'GET /periods'];
     const buying = ['POST /products/:id/stock', 'POST /purchase-orders', 'POST /purchases', 'POST /suppliers'];
     const approving = ['GET /coupons', 'POST /coupons', 'POST /purchase-orders/:id/decide'];   // discount codes too: the manager's   // deciding a purchase order: the manager (and the owner)
     const buyingRead = ['GET /purchase-orders', 'GET /purchases', 'GET /stock-moves', 'GET /suppliers'];
@@ -1445,10 +1446,10 @@ describe('The company\'s own shop', () => {
     const careWrite = ['POST /tickets-file', 'POST /tickets/:id/reply', 'POST /tickets/:id/update'];
     const careRead = ['GET /care', 'GET /customers/:id/history', 'GET /tickets', 'GET /tickets/:id', 'GET /tickets/:id/messages/:mid/docs/:n'];
     assert.deepStrictEqual(await shut('MANAGER'), [...ownerOnly, ...booksWrite].sort());
-    assert.deepStrictEqual(await shut('SALES'), [...approving, ...ownerOnly, ...money, ...goodsWrite, ...booksWrite, ...booksRead, ...buying, ...buyingRead, 'GET /report', 'GET /settings', 'POST /buyers/:uid/credit', 'POST /goods-returns/:id/decide', 'POST /orders/:id/cancel', ...careWrite].sort());
-    assert.deepStrictEqual(await shut('INVENTORY'), [...approving, ...till, ...ownerOnly, ...money, ...booksWrite, ...booksRead, 'GET /buyers', 'GET /goods-returns', 'GET /report', 'GET /settings', 'POST /buyers/:uid/credit', 'POST /goods-returns/:id/decide', 'POST /orders/:id/cancel', 'POST /orders/:id/status', 'POST /orders/:id/track', ...careWrite, ...careRead].sort());
-    assert.deepStrictEqual(await shut('ACCOUNTANT'), [...approving, ...till, ...ownerOnly, ...goodsWrite, ...buying, 'GET /settings', 'POST /buyers/:uid/credit', 'POST /goods-returns/:id/decide', 'POST /orders/:id/cancel', 'POST /orders/:id/status', 'POST /orders/:id/track', ...careWrite, ...careRead].sort());
-    assert.deepStrictEqual(await shut('SUPPORT'), [...approving, ...till, ...ownerOnly, ...money, ...goodsWrite, ...booksWrite, ...booksRead, ...buying, ...buyingRead, 'GET /products', 'GET /report', 'GET /settings', 'POST /buyers/:uid/credit', 'POST /orders/:id/cancel', 'POST /orders/:id/status', 'POST /orders/:id/track'].sort());
+    assert.deepStrictEqual(await shut('SALES'), [...approving, ...ownerOnly, ...money, ...goodsWrite, ...booksWrite, ...booksRead, ...buying, ...buyingRead, 'GET /ops', 'GET /report', 'GET /settings', 'POST /buyers/:uid/credit', 'POST /goods-returns/:id/decide', 'POST /orders/:id/cancel', ...careWrite].sort());
+    assert.deepStrictEqual(await shut('INVENTORY'), [...approving, ...till, ...ownerOnly, ...money, ...booksWrite, ...booksRead, 'GET /buyers', 'GET /goods-returns', 'GET /ops', 'GET /report', 'GET /settings', 'POST /buyers/:uid/credit', 'POST /goods-returns/:id/decide', 'POST /orders/:id/cancel', 'POST /orders/:id/status', 'POST /orders/:id/track', ...careWrite, ...careRead].sort());
+    assert.deepStrictEqual(await shut('ACCOUNTANT'), [...approving, ...till, ...ownerOnly, ...goodsWrite, ...buying, 'GET /ops', 'GET /settings', 'POST /buyers/:uid/credit', 'POST /goods-returns/:id/decide', 'POST /orders/:id/cancel', 'POST /orders/:id/status', 'POST /orders/:id/track', ...careWrite, ...careRead].sort());
+    assert.deepStrictEqual(await shut('SUPPORT'), [...approving, ...till, ...ownerOnly, ...money, ...goodsWrite, ...booksWrite, ...booksRead, ...buying, ...buyingRead, 'GET /ops', 'GET /products', 'GET /report', 'GET /settings', 'POST /buyers/:uid/credit', 'POST /orders/:id/cancel', 'POST /orders/:id/status', 'POST /orders/:id/track'].sort());
     for (const route of adminRoutes) assert.notStrictEqual((await b.call(route, 'boss', {}, { params })).status, 403, route + ': the owner is never shut out');
     // a refusal is a refusal BEFORE the work: a sales officer cannot mark an order paid, and nothing about it changes
     const id = await checkout(b, [{ productId: 'p1', qty: 1 }]);
@@ -2342,5 +2343,172 @@ describe('The company\'s own shop', () => {
     // what changed is written with what it was
     await update(id, { priority: 'LOW' }); await update(id, { status: 'UNDER_REVIEW' });
     assert.deepStrictEqual(tk(id).history.slice(-2).map((h) => h.what), ['Priority: URGENT -> LOW (Sadiya)', 'WAITING_FOR_ADMIN -> UNDER_REVIEW: Being looked into (Sadiya)']);
+  });
+  it('STORE-47: the accounts read every record however many; a closed month keeps its figures, takes no dated entry and shows what changed under it; an entry sent twice is one entry', async () => {
+    const docs = { 'store_products/p1': product({ stock: 20, costKobo: 3000000 }) };
+    for (let n = 0; n < 3200; n++) docs[`store_expenses/EXP-${String(n).padStart(8, '0')}-AAAAAAAA`] = { kind: 'OTHER', amountKobo: 100, method: 'CASH', reference: '', note: 'Small thing', at: Date.UTC(2025, 9, 5) + n, createdAt: 1, byUid: 'boss', voided: false, state: 'APPROVED' };
+    const b = build(docs);   // (the tests' clock stands on 6 December 2025: October and November have ended)
+    const boss = (route, body, extra) => b.call(route, 'boss', body || {}, extra);
+    const books = (await boss('GET /api/admin/store/books')).body;
+    const spent = books.profitAndLoss.expensesKobo;
+    assert.deepStrictEqual([spent, books.balanced, books.notes.filter((n) => /do not include all/.test(n))], [320000, true, []], 'all 3200, not the first 3000');
+    // the same entry sent twice (a second tap, a request repeated) is ONE entry
+    const entry = { kind: 'OTHER', amountKobo: 500000, method: 'CASH', note: 'Generator fuel', date: '2025-12-01', key: 'abcdef0123456789' };
+    const one = await boss('POST /api/admin/store/expenses', entry), two = await boss('POST /api/admin/store/expenses', entry), fund = { kind: 'CAPITAL', amountKobo: 900000, method: 'CASH', note: 'Capital paid in', date: '2025-12-01', key: 'abcdef0123456789' };
+    await boss('POST /api/admin/store/funds', fund); await boss('POST /api/admin/store/funds', fund);
+    const count = (pre) => [...b.db._store.keys()].filter((k) => k.startsWith(pre)).length;
+    assert.deepStrictEqual([one.status, two.status, one.body.id === two.body.id, count('store_expenses/'), count('store_funds/')], [200, 200, true, 3201, 1]);
+    // ---- closing October: the owner's alone; only a month that has ended
+    const close = (m, who = 'boss', role) => b.call('POST /api/admin/store/periods/:id/close', who, { note: 'Month end' }, Object.assign({ params: { id: m } }, role ? { role } : {}));
+    assert.deepStrictEqual([(await close('2025-10', 'u_accountant', 'ACCOUNTANT')).status, (await close('2025-10', 'u_manager', 'MANAGER')).status, (await close('2026-01')).status, (await close('October')).status], [403, 403, 400, 400]);
+    const shut = await close('2025-10');
+    assert.deepStrictEqual([shut.status, shut.body.period.closed, shut.body.period.closedBy, shut.body.period.driftKobo, shut.body.period.profitKobo, (await close('2025-10')).status], [200, true, 'boss', 0, -320000, 400]);
+    assert.deepStrictEqual((await boss('GET /api/admin/store/books')).body.closedMonths, ['2025-10']);
+    // nothing is dated into it, and nothing in it is voided
+    const into = await boss('POST /api/admin/store/expenses', Object.assign({}, entry, { date: '2025-10-20', key: 'bbbbbbbbbbbbbbbb' }));
+    const voided = await boss('POST /api/admin/store/expenses/:id/void', { note: 'Entered by mistake' }, { params: { id: 'EXP-00000007-AAAAAAAA' } });
+    const bought = await boss('POST /api/admin/store/purchases', { supplierId: 'SUP-AAAAAAAA-AAAAAAAA', date: '2025-10-20', lines: [{ productId: 'p1', qty: 1, unitCostKobo: 100 }] });
+    assert.deepStrictEqual([into.status, voided.status, bought.status, into.body.message, count('store_expenses/'), b.db._store.get('store_expenses/EXP-00000007-AAAAAAAA').voided], [400, 400, 400, 'The accounts of that month are closed. Date it in an open month, or ask the owner to open the month again.', 3201, false]);
+    assert.strictEqual((await boss('POST /api/admin/store/expenses', Object.assign({}, entry, { date: '2025-11-20', key: 'cccccccccccccccc' }))).status, 200, 'an open month takes it');
+    // a record of that month changed behind the accounts' back is SEEN: what it comes to now, against what was kept
+    b.db._store.get('store_expenses/EXP-00000009-AAAAAAAA').amountKobo = 5100;
+    b.tick(20000);
+    const seen = (await b.call('GET /api/admin/store/periods', 'u_accountant', {}, { role: 'ACCOUNTANT' })).body.periods;
+    assert.deepStrictEqual(seen.map((x) => [x.month, x.closed, x.driftKobo, x.profitKobo]), [['2025-10', true, 10000, -320000]], 'the kept figure stands; the difference is shown (both sides of the entry moved by 5,000 kobo)');
+    // opened again only with a reason; then it takes entries, and is closed afresh
+    const reopen = (body) => boss('POST /api/admin/store/periods/:id/reopen', body, { params: { id: '2025-10' } });
+    assert.deepStrictEqual([(await reopen({})).status, (await reopen({ note: 'An October bill arrived late' })).status, (await reopen({ note: 'Again, to be sure' })).status], [400, 200, 400]);
+    assert.strictEqual((await boss('POST /api/admin/store/expenses', Object.assign({}, entry, { date: '2025-10-20', key: 'bbbbbbbbbbbbbbbb' }))).status, 200);
+    const again = await close('2025-10');
+    assert.deepStrictEqual([again.body.period.profitKobo, b.db._store.get('store_periods/2025-10').history.map((h) => h.what)], [-320000 - 5000 - 500000, ['CLOSED', 'REOPENED', 'CLOSED']]);
+  });
+
+  it('STORE-48: a chargeback from Paystack - believed only when signed; written down, marked on its order, said when it opens and when it ends; no money back while it is open; what it cost is recorded by a person', async () => {
+    const KEY = 'sk_test_shopkey';
+    const ON = Object.assign({}, SETTINGS, { returns: { enabled: true, days: 7 } });
+    const b = build({ 'store_products/p1': product({ stock: 20 }), 'store_buyers/amina': trader(), 'store_alerts/boss': { at: 1 }, 'store_device_tokens/y': { uid: 'boss', token: 'b'.repeat(30), lang: 'en' } }, { settings: ON, push: () => 'ok' });
+    const id = await checkout(b, [{ productId: 'p1', qty: 1 }]);
+    await b.store.onPaid(paid(id, 5000000));
+    for (const to of ['PROCESSING', 'READY_FOR_PICKUP', 'DELIVERED']) await b.call('POST /api/admin/store/orders/:id/status', 'boss', { status: to }, { params: { id } });
+    const hook = (event, data, key = KEY) => { const raw = Buffer.from(JSON.stringify({ event, data })); return b.store.webhook(raw, realCrypto.createHmac('sha512', key).update(raw).digest('hex'), KEY); };
+    const dispute = { id: 624, refund_amount: 5000000, status: 'awaiting-merchant-feedback', category: 'chargeback', due_at: '2026-12-20T10:00:00.000Z', transaction: { reference: id, amount: 5000000 } };
+    const cb = () => b.db._store.get('store_chargebacks/624');
+    const told = () => b.calls.pushes.map((p) => p.kind).filter((k) => /CHARGEBACK/.test(k));
+    assert.deepStrictEqual([await hook('charge.dispute.create', dispute, 'sk_test_someone_else'), cb(), b.order(id).chargebackOpen], [401, undefined, undefined], 'unsigned: nothing happens');
+    assert.deepStrictEqual([await hook('charge.dispute.create', Object.assign({}, dispute, { id: 625, transaction: { reference: 'T-not-the-shops', amount: 1 } })), b.db._store.get('store_chargebacks/625')], [200, undefined], 'not a payment of the shop\'s');
+    assert.strictEqual(await hook('charge.dispute.create', dispute), 200);
+    assert.strictEqual(await hook('charge.dispute.create', dispute), 200);
+    for (let n = 0; n < 3; n++) assert.strictEqual(await hook('charge.dispute.remind', dispute), 200);
+    assert.deepStrictEqual([cb().state, cb().orderId, cb().amountKobo, cb().dueAt, b.order(id).chargebackId, b.order(id).chargebackOpen, told()], ['OPEN', id, 5000000, Date.parse('2026-12-20T10:00:00.000Z'), '624', true, ['CHARGEBACK_OPENED']], 'said once, not at every reminder');
+    // while the bank may be about to take it, nothing goes back on that order
+    await b.call('POST /api/store/orders/:id/return', 'amina', { items: [{ productId: 'p1', qty: 1 }], reason: 'DAMAGED', note: 'The screen is cracked', photos: [] }, { params: { id } });
+    const rid = b.order(id).returnId;
+    await b.call('POST /api/admin/store/goods-returns/:id/decide', 'boss', { action: 'approve' }, { params: { id: rid } });
+    const back = await b.call('POST /api/admin/store/goods-returns/:id/received', 'boss', { restock: true }, { params: { id: rid } });
+    assert.deepStrictEqual([back.status, /disputing this order's payment/.test(back.body.message), b.calls.refunds.length, b.db._store.get(`store_returns/${rid}`).status], [400, true, 0, 'APPROVED']);
+    // it ends at Paystack; a person records how
+    assert.strictEqual(await hook('charge.dispute.resolve', Object.assign({}, dispute, { status: 'resolved', resolution: 'merchant-accepted' })), 200);
+    assert.strictEqual(await hook('charge.dispute.remind', dispute), 200);
+    assert.deepStrictEqual([cb().state, cb().paystackResolution, told(), cb().outcome], ['RESOLVED', 'merchant-accepted', ['CHARGEBACK_OPENED', 'CHARGEBACK_RESOLVED'], ''], 'a late reminder does not open it again');
+    const outcome = (body, who = 'boss', role) => b.call('POST /api/admin/store/chargebacks/:id/outcome', who, body, Object.assign({ params: { id: '624' } }, role ? { role } : {}));
+    const acc = async () => { const books = (await b.call('GET /api/admin/store/books', 'boss')).body; assert.strictEqual(books.balanced, true); return (code) => { const r = books.trial.find((x) => x.code === code) || { debitKobo: 0, creditKobo: 0 }; return r.debitKobo - r.creditKobo; }; };
+    let a = await acc();
+    assert.deepStrictEqual([a(1020), a(4950)], [5000000, 0], 'nothing is posted from Paystack\'s words alone');
+    assert.deepStrictEqual([(await outcome({ outcome: 'LOST', note: 'Bank sided with the cardholder' }, 'u_support', 'SUPPORT')).status, (await outcome({ outcome: 'MAYBE', note: 'Not sure' })).status, (await outcome({ outcome: 'LOST' })).status], [403, 400, 400]);
+    assert.strictEqual((await outcome({ outcome: 'LOST', note: 'Bank sided with the cardholder' }, 'u_accountant', 'ACCOUNTANT')).status, 200);
+    a = await acc();
+    assert.deepStrictEqual([a(1020), a(4950), cb().decidedBy, b.order(id).chargebackOpen, b.order(id).chargebackOutcome, (await b.call('GET /api/admin/store/chargebacks', 'boss')).body.chargebacks.map((c) => [c.id, c.state, c.outcome])], [0, 5000000, 'u_accountant', false, 'LOST', [['624', 'RESOLVED', 'LOST']]]);
+  });
+
+  it('STORE-49: who may move money - a second step at sign-in when the owner requires it, two people for a large hand-back, and evidence kept where only the server can fetch it', async () => {
+    const ON = Object.assign({}, SETTINGS, { returns: { enabled: true, days: 7 } });
+    let turnedOn = 0;
+    const b = build({ 'store_products/p1': product({ stock: 20 }), 'store_buyers/amina': trader() }, { settings: ON, enableTotp: async () => { turnedOn++; } });
+    const SECOND = { claims: { auth_time: 1, firebase: { sign_in_second_factor: 'totp' } } };
+    const as = (who, route, body, extra) => b.call(route, who, body || {}, extra);
+    const who = async (extra) => (await as('boss', 'GET /api/admin/store/who', {}, extra)).body;
+    assert.deepStrictEqual([(await who()).secondStep, (await who()).require2fa, (await who(SECOND)).secondStep], [false, false, true]);
+    // letting the project use authenticator codes: the owner's button, pressed by the owner
+    assert.deepStrictEqual([(await as('u_manager', 'POST /api/admin/store/security/totp', {}, { role: 'MANAGER' })).status, (await as('boss', 'POST /api/admin/store/security/totp')).status, turnedOn], [403, 200, 1]);
+    // requiring it of everyone: only by someone who has just used one themselves
+    const require = (extra) => as('boss', 'PUT /api/admin/store/settings', { settings: { security: { require2fa: true, twoPeopleAboveKobo: 2000000 } } }, extra);
+    assert.match((await require()).body.message, /Set up your own second step/);
+    assert.deepStrictEqual([(await require(SECOND)).status, (await who()).require2fa], [200, true]);
+    // now: a change that touches money or settings needs it - reading, and work that is not money, do not
+    const pay = (extra) => as('u_accountant', 'POST /api/admin/store/expenses', { kind: 'OTHER', amountKobo: 100000, method: 'CASH', note: 'Paper for the printer', key: 'aaaaaaaaaaaaaaaa' }, Object.assign({ role: 'ACCOUNTANT' }, extra));
+    const refused = await pay();
+    assert.deepStrictEqual([refused.status, /second step/.test(refused.body.message), [...b.db._store.keys()].filter((k) => k.startsWith('store_expenses/')).length], [403, true, 0]);
+    assert.deepStrictEqual([(await pay(SECOND)).status, (await as('u_accountant', 'GET /api/admin/store/books', {}, { role: 'ACCOUNTANT' })).status, (await as('boss', 'PUT /api/admin/store/settings', { settings: { closedNote: 'Back soon' } })).status, (await as('boss', 'PUT /api/admin/store/settings', { settings: { closedNote: 'Back soon' } }, SECOND)).status], [200, 200, 403, 200]);
+    const tid = (await b.call('POST /api/store/tickets', 'amina', { category: 'OTHER', subject: 'A question', text: 'When do you open on Friday?' })).body.ticket.id;
+    assert.strictEqual((await as('u_support', 'POST /api/admin/store/tickets/:id/reply', { text: 'At nine.' }, { role: 'SUPPORT', params: { id: tid } })).status, 200, 'answering a buyer is not moving money');
+    // ---- two people for a large hand-back
+    const id = await checkout(b, [{ productId: 'p1', qty: 1 }]);
+    await as('boss', 'POST /api/admin/store/orders/:id/paid-by-hand', { amountKobo: 5000000, method: 'CASH', note: 'Cash at the shop', key: 'aaaaaaaa' }, Object.assign({ params: { id } }, SECOND));
+    for (const to of ['PROCESSING', 'READY_FOR_PICKUP', 'DELIVERED']) await as('boss', 'POST /api/admin/store/orders/:id/status', { status: to }, { params: { id } });
+    await b.call('POST /api/store/orders/:id/return', 'amina', { items: [{ productId: 'p1', qty: 1 }], reason: 'DAMAGED', note: 'The screen is cracked', photos: [] }, { params: { id } });
+    const rid = b.order(id).returnId, at = { params: { id: rid } };
+    await as('boss', 'POST /api/admin/store/goods-returns/:id/decide', { action: 'approve' }, at);
+    assert.strictEqual((await as('boss', 'POST /api/admin/store/goods-returns/:id/received', { restock: true }, Object.assign({}, at, SECOND))).status, 200);
+    const handed = { method: 'CASH', confirmed: true, receivedBy: 'Amina Bello' };
+    const same = await as('boss', 'POST /api/admin/store/goods-returns/:id/refunded', handed, Object.assign({}, at, SECOND));
+    assert.deepStrictEqual([same.status, /someone other than the person who completed the return/.test(same.body.message), b.db._store.get(`store_returns/${rid}`).status], [400, true, 'REFUND_DUE']);
+    assert.strictEqual((await as('u_accountant', 'POST /api/admin/store/goods-returns/:id/refunded', handed, Object.assign({ role: 'ACCOUNTANT' }, at, SECOND))).status, 200);
+    assert.deepStrictEqual([b.db._store.get(`store_returns/${rid}`).status, b.db._store.get(`store_returns/${rid}`).given.byUid, b.db._store.get(`store_returns/${rid}`).receivedBy], ['REFUNDED', 'u_accountant', 'boss']);
+
+    // ---- EVIDENCE, once the company has a bucket with no public address
+    const e = build({ 'store_products/p1': product({ stock: 20 }), 'store_buyers/amina': trader() }, { settings: ON, privateBucket: 'salog-private' });
+    const jpeg = Buffer.concat([Buffer.from([0xFF, 0xD8, 0xFF, 0xE0]), Buffer.alloc(64)]);
+    const up = await e.call('POST /api/store/return-photo', 'amina', jpeg);
+    assert.deepStrictEqual([up.status, up.body.url.startsWith('https://r2.example/salog-private/store/returns/'), e.calls.puts.slice(-1)[0].url.startsWith('https://r2.example/salog-private/store/returns/')], [200, true, true], 'put where there is no public address; the app is handed an address this server signed');
+    const product1 = await e.call('POST /api/admin/store/image', 'boss', jpeg);
+    assert.ok(product1.body.url.startsWith('https://pub-x.r2.dev/store/'), 'the shop\'s own pictures stay public: buyers must see them');
+    const oid = await checkout(e, [{ productId: 'p1', qty: 1 }]);
+    await e.store.onPaid(paid(oid, 5000000));
+    for (const to of ['PROCESSING', 'READY_FOR_PICKUP', 'DELIVERED']) await e.call('POST /api/admin/store/orders/:id/status', 'boss', { status: to }, { params: { id: oid } });
+    const asked = await e.call('POST /api/store/orders/:id/return', 'amina', { items: [{ productId: 'p1', qty: 1 }], reason: 'DAMAGED', note: 'The screen is cracked',
+      photos: [up.body.url, 'https://pub-x.r2.dev/store/returns/202612/old.jpg', 'https://evil.example/salog-private/store/products/x.jpg', 'https://evil.example/other-bucket/store/returns/x.jpg', 'https://r2.example/salog-private/store/returns/../../secrets'] }, { params: { id: oid } });
+    const kept = e.db._store.get(`store_returns/${e.order(oid).returnId}`).photos;
+    assert.deepStrictEqual([asked.status, kept.length, /^r2key:store\/returns\/\d{6}\/[0-9a-f]{32}\.jpg$/.test(kept[0]), kept[1], JSON.stringify(asked.body).includes('r2key')], [200, 2, true, 'https://pub-x.r2.dev/store/returns/202612/old.jpg', false], 'its name is kept, not an address; one kept before stays; nothing from elsewhere');
+    const shown = (await e.call('GET /api/admin/store/goods-returns', 'boss')).body.returns[0].photos;
+    assert.deepStrictEqual([shown.length, shown[0].startsWith('https://r2.example/salog-private/store/returns/'), shown[0].includes('r2key'), shown[1]], [2, true, false, 'https://pub-x.r2.dev/store/returns/202612/old.jpg'], 'staff are handed a fresh signed address');
+    const pic = await e.call('POST /api/store/support-file', 'amina', jpeg);
+    const t2 = (await e.call('POST /api/store/tickets', 'amina', { category: 'DAMAGED', subject: 'Broken on arrival', text: 'The carton was crushed.', files: [pic.body.url] })).body.ticket.id;
+    const msg = (await e.call('GET /api/store/tickets/:id', 'amina', {}, { params: { id: t2 } })).body.messages[0];
+    assert.deepStrictEqual([e.db._store.get(`store_ticket_messages/${t2}-0`).files[0].startsWith('r2key:store/support/'), msg.files[0].startsWith('https://r2.example/salog-private/store/support/'), (await e.call('GET /api/store/tickets/:id', 'musa', {}, { params: { id: t2 } })).status], [true, true, 404]);
+    e.state.privateBucket = '';
+    assert.deepStrictEqual((await e.call('GET /api/store/tickets/:id', 'amina', {}, { params: { id: t2 } })).body.messages[0].files, [], 'without the bucket there is no address to hand out - never the bare name');
+  });
+
+  it('STORE-50: trouble is written down and said (once an hour a kind); the job says when it last ran; an erased account leaves no name on its complaints and returns; no open ticket drops out of sight', async () => {
+    const docs = { 'store_buyers/amina': trader(), 'store_alerts/boss': { at: 1 }, 'store_device_tokens/y': { uid: 'boss', token: 'b'.repeat(30), lang: 'en' },
+      'store_returns/RET-AAAAAAAA-0A1B2C3D': { orderId: 'STO-A', buyerId: 'amina', buyerName: 'Amina Bello', shopName: 'Bello Stores', buyerPhone: '08031234567', items: [], status: 'REFUNDED', createdAt: 5 },
+      'store_notices/Nold': { uid: 'amina', kind: 'PAID', en: { title: 'a', body: 'b' }, ha: { title: 'a', body: 'b' }, read: true, at: 1765000000000 - 91 * 86400000 },
+      'store_notices/Nunread': { uid: 'amina', kind: 'PAID', en: { title: 'a', body: 'b' }, ha: { title: 'a', body: 'b' }, read: false, at: 1765000000000 - 91 * 86400000 },
+      'store_notices/Nnew': { uid: 'amina', kind: 'PAID', en: { title: 'a', body: 'b' }, ha: { title: 'a', body: 'b' }, read: true, at: 1765000000000 - 86400000 } };
+    // 650 newer tickets, all settled - and one old one still waiting
+    for (let n = 0; n < 650; n++) docs[`store_tickets/TKT-${String(n + 2).padStart(6, '0')}`] = { buyerId: 'musa', kind: 'COMPLAINT', category: 'OTHER', subject: 'Settled ' + n, status: 'RESOLVED', priority: 'NORMAL', createdAt: 1764000000000 + n, lastMessageAt: 1764000000000 + n, lastFrom: 'STAFF', resolvedAt: 1764000000000 + n };
+    docs['store_tickets/TKT-000001'] = { buyerId: 'amina', buyerName: 'Amina Bello', shopName: 'Bello Stores', buyerPhone: '08031234567', kind: 'COMPLAINT', category: 'PAYMENT', subject: 'Still waiting', status: 'WAITING_FOR_ADMIN', priority: 'NORMAL', createdAt: 1700000000000, lastMessageAt: 1700000000000, waitingSince: 1700000000000, lastFrom: 'BUYER' };
+    const b = build(docs, { push: () => 'ok' });
+    const ops = async () => (await b.call('GET /api/admin/store/ops', 'boss')).body;
+    assert.deepStrictEqual([(await ops()).late, (await ops()).sweepAt], [true, 0], 'never run: said');
+    // the old open ticket is on the list, counted, and reminded about
+    const list = (await b.call('GET /api/admin/store/tickets', 'boss')).body, care = (await b.call('GET /api/admin/store/care', 'boss')).body;
+    assert.deepStrictEqual([list.tickets.map((t) => t.id), list.total, care.ticketsOpen, care.overdue], [['TKT-000001'], 1, 1, 1]);
+    await b.store.sweep();
+    const told = () => b.calls.pushes.map((p) => p.kind);
+    assert.deepStrictEqual([told(), (await ops()).late, (await ops()).sweepAt, b.db._store.has('store_notices/Nold'), b.db._store.has('store_notices/Nunread'), b.db._store.has('store_notices/Nnew')], [['TICKET_OVERDUE'], false, b.now(), false, true, true], 'what was read three months ago goes; what was never read stays');
+    b.tick(31 * 60000);
+    assert.strictEqual((await ops()).late, true, 'half an hour without the job: said');
+    // trouble: kept, and said once an hour for each kind
+    b.calls.pushes.length = 0;
+    await b.store._.trouble('scheduled job', new Error('Paystack did not answer')); await b.store._.trouble('scheduled job', new Error('again')); await b.store._.trouble('route checkout', new Error('boom'));
+    assert.deepStrictEqual([told(), (await ops()).problems.map((p) => [p.where, p.what])], [['OPS_ALERT', 'OPS_ALERT'], [['route checkout', 'boom'], ['scheduled job', 'again'], ['scheduled job', 'Paystack did not answer']]]);
+    b.tick(61 * 60000); await b.store._.trouble('scheduled job', new Error('still'));
+    assert.strictEqual(told().length, 3);
+    assert.strictEqual((await b.call('GET /api/admin/store/ops', 'u_sales', {}, { role: 'SALES' })).status, 403);
+    // an account erased: its complaints and returns stay, without who it was
+    await b.store.accountErase('amina');
+    const t = b.db._store.get('store_tickets/TKT-000001'), r = b.db._store.get('store_returns/RET-AAAAAAAA-0A1B2C3D');
+    assert.deepStrictEqual([t.buyerName, t.shopName, t.buyerPhone, t.erased, t.subject, r.buyerName, r.buyerPhone, r.erased, r.status, b.db._store.get('store_tickets/TKT-000002').erased], ['', '', '', true, 'Still waiting', '', '', true, 'REFUNDED', undefined]);
   });
 });

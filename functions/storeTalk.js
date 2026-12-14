@@ -191,6 +191,12 @@ const NOTICES = {
     ha: ['Mai saye ya daɗe yana jira', (v) => `Ƙorafi${v.ref ? ' ' + v.ref : ''} ya wuce lokacin amsarsa. Buɗe shafin admin don amsawa.`] },
   TICKET_ESCALATED: { en: ['A complaint was escalated', (v) => `Complaint${v.ref ? ' ' + v.ref : ''} has been made urgent. Open the admin page to see why.`],
     ha: ['An ɗaga wani ƙorafi', (v) => `An mayar da ƙorafi${v.ref ? ' ' + v.ref : ''} na gaggawa. Buɗe shafin admin don ganin dalili.`] },
+  CHARGEBACK_OPENED: { en: ['A bank is disputing a payment', (v) => `A chargeback of ${v.amount}${v.ref ? ' on ' + v.ref : ''} was opened. Answer it in your Paystack dashboard before its date, with the invoice and proof of delivery.`],
+    ha: ['Banki yana ƙalubalantar wani biya', (v) => `An buɗe chargeback na ${v.amount}${v.ref ? ' a ' + v.ref : ''}. Ka amsa shi a dashboard ɗin Paystack kafin lokacinsa, da takardar oda da shaidar kaiwa.`] },
+  CHARGEBACK_RESOLVED: { en: ['A chargeback was resolved', (v) => `The dispute of ${v.amount}${v.ref ? ' on ' + v.ref : ''} has ended at Paystack. Open the admin page and record whether it was won or lost.`],
+    ha: ['An kammala wani chargeback', (v) => `Ƙalubalen ${v.amount}${v.ref ? ' a ' + v.ref : ''} ya ƙare a Paystack. Buɗe shafin admin ka rubuta ko an ci ko an faɗi.`] },
+  OPS_ALERT: { en: ['The shop\'s server had a problem', (v) => `Something failed${v.ref ? ' (' + v.ref + ')' : ''}. Open the admin page, Settings, to see what and when.`],
+    ha: ['Server ɗin shago ya sami matsala', (v) => `Wani abu ya kasa${v.ref ? ' (' + v.ref + ')' : ''}. Buɗe shafin admin, Settings, don ganin me da yaushe.`] },
   // to the company's own people (store.js: tellCompany)
   NEW_ORDER: { en: [(v) => (v.credit ? 'New order on credit' : 'New order, paid'), (v) => `${v.amount}${v.who ? ' from ' + v.who : ''}. Open the admin page to prepare it.`],
     ha: [(v) => (v.credit ? 'Sabuwar oda ta bashi' : 'Sabuwar oda, an biya'), (v) => `${v.amount}${v.who ? ' daga ' + v.who : ''}. Buɗe shafin admin don shirya ta.`] },

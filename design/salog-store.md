@@ -479,3 +479,38 @@ each value was before it changed. Choosing to return a Paystack-paid order's mon
 **The app.** A tapped notice opens what it is about: a complaint's conversation (`ref` in the push), the
 list of money given back, or the order. Only names shaped as the server makes them are passed on, and
 everything opened is asked of the server as the signed-in person.
+
+## After the production-readiness audit (14 December 2026)
+
+What the audit found, checked again against the code, and what was done. Code only: what needs the
+owner's hands (Render, Google Cloud, Firebase, Paystack) is listed in the pull request, not done here.
+
+- **The accounts read everything.** `journal()` pages through every record (a thousand at a time by
+  document name). The 3000 ceiling is gone; a ceiling of 500,000 a kind remains and is said if met.
+  Still worked out afresh at each opening: that is slow before it is wrong, and is the next thing to change.
+- **Closing a month** (`store_periods/<YYYY-MM>`, the owner's alone): keeps the trial balance and the
+  profit as they stood; no expense, fund entry or purchase can be dated into a closed month and none in
+  it voided, until it is opened again with a reason. A sale's record cannot be shut that way, so the
+  month worked out now is shown against what was kept (`driftKobo`).
+- **Chargebacks** (`store_chargebacks/<Paystack's id>`): `charge.dispute.create|remind|resolve`, signed
+  as every Paystack notice is. Said when one opens and when it ends. While one is open no return on
+  that order gives money back. How it ended is recorded by a person; only LOST is posted (4950 against
+  1020). Paystack's own words for the outcome are kept, not interpreted.
+- **A second step.** `settings.security.require2fa`: every change under a money or settings permission
+  needs a sign-in that used a second factor (read from the token). It can be turned on only by someone
+  signed in that way. The admin page enrols an authenticator app and asks for its code at sign-in. The
+  project must allow TOTP (Identity Platform): the owner's button calls `enableTotp`.
+- **Two people.** `settings.security.twoPeopleAboveKobo`: a hand-back of that size is recorded by
+  someone other than whoever completed the return.
+- **Evidence in the private bucket** when `R2_PRIVATE_BUCKET` is set: return pictures and video,
+  complaint pictures, refund and delivery proofs. Kept as `r2key:<name>`; shown through addresses the
+  server signs for fifteen minutes. Clients are unchanged. What was stored before stays public.
+- **Erasing an account** takes the name, shop name and phone off its complaints and returns.
+- **Every open ticket** is listed, counted and reminded about, however old.
+- **Trouble** (`store_ops/state`): a failed job, notice or route is kept and said, once an hour a kind;
+  the job writes when it last finished and the admin page says when that is too long ago.
+- **App Check**: the app sends its token; `STORE_APP_CHECK` = `report` or `enforce` decides.
+- **Indexes** for notices, tickets, messages and returns by buyer.
+- **Paystack's account**: the books say when it holds money with no payout recorded for a week, or is below zero.
+
+Found NOT to be faults: expenses and fund entries already had repeat-protection (the page sends a key).

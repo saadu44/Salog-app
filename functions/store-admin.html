@@ -411,9 +411,34 @@ function drawLogin(){
 }
 let idle=null; const resetIdle=()=>{clearTimeout(idle);idle=setTimeout(()=>auth.signOut(),10*60*1000);};
 ['click','keydown','touchstart'].forEach(e=>addEventListener(e,()=>{if(auth.currentUser)resetIdle();}));
+// THE SECOND STEP (an authenticator app's six digits). Firebase does the checking; this page only asks
+// for the code. At sign-in an account that has one is not let in by its password alone: Firebase answers
+// "a second factor is required", and the code completes the sign-in. The server reads from the sign-in's
+// own token whether a second step was used - nothing this page says about it is believed.
+const askCode=(title,text)=>new Promise(resolve=>{ let done=false; const fin=v=>{ if(done)return; done=true; close(); resolve(v); };
+  const code=el('input',{inputMode:'numeric',maxLength:6,autocomplete:'one-time-code',placeholder:'000000'}), err=el('div',{class:'err'});
+  const go=()=>{ const v=code.value.replace(/\D/g,''); if(v.length!==6){err.textContent=t('Write the six digits.','Rubuta lambobi shida.');return;} fin(v); };
+  code.onkeydown=e=>{ if(e.key==='Enter')go(); };
+  const close=sheet(title,[text,el('label',{class:'f'},t('Code from your authenticator app','Lamba daga authenticator app ɗinka')),code,err],()=>[el('button',{onclick:()=>fin(null)},t('Back','Koma')),el('button',{class:'pri',onclick:go},t('Continue','Ci gaba'))]); });
+async function enrolSecondStep(){
+  try{
+    const user=auth.currentUser, session=await user.multiFactor.getSession(), secret=await firebase.auth.TotpMultiFactorGenerator.generateSecret(session);
+    const code=await askCode(t('Set up your second step','Saita mataki na biyu naka'),[el('p',null,t('In an authenticator app (Google Authenticator, Microsoft Authenticator, Authy), add an account by typing this key, then write the six digits it shows.','A cikin authenticator app (Google Authenticator, Microsoft Authenticator, Authy), ƙara asusu ta rubuta wannan maɓallin, sannan ka rubuta lambobi shida da ya nuna.')),el('p',{style:'font-family:monospace;font-size:17px;overflow-wrap:anywhere;user-select:all'},secret.secretKey),el('p',{class:'mut'},t('Account name: ','Sunan asusu: ')+(user.email||'')+' · Salog Store')]);
+    if(code===null)return;
+    await user.multiFactor.enroll(firebase.auth.TotpMultiFactorGenerator.assertionForEnrollment(secret,code),'Authenticator');
+    toast(t('Done. Sign out and sign in again: you will be asked for the code.','An gama. Fita ka sake shiga: za a tambaye ka lambar.'));
+  }catch(e){ toast(e&&e.code==='auth/requires-recent-login'?t('Sign out, sign in again, and set it up straight away.','Fita, sake shiga, ka saita shi nan take.'):e&&/operation-not-allowed|unsupported/.test(String(e.code))?t('Authenticator codes are not yet allowed for this project. The owner turns them on in Settings.','Ba a yarda da lambobin authenticator a wannan project ba tukuna. Mai shago ne zai kunna a Settings.'):t('The second step could not be set up: ','Ba a iya saita mataki na biyu ba: ')+((e&&e.message)||''),'err'); }
+}
 $('go').onclick=async()=>{ $('go').disabled=true; $('lmsg').textContent=t('Signing in…','Ana shiga…');
   try{ await auth.signInWithEmailAndPassword($('em').value.trim(),$('pw').value); $('pw').value=''; $('lmsg').textContent=''; }
-  catch(e){ $('lmsg').textContent=t('That did not work. Check the e-mail address and password.','Bai yi ba. Duba imel da kalmar sirri.'); } $('go').disabled=false; };
+  catch(e){
+    if(e&&e.code==='auth/multi-factor-auth-required'&&e.resolver){
+      try{ const hint=e.resolver.hints.find(h=>h.factorId==='totp')||e.resolver.hints[0], code=await askCode(t('Your second step','Mataki na biyu naka'),[el('p',null,t('Open your authenticator app and write the six digits for Salog Store.','Buɗe authenticator app ɗinka ka rubuta lambobi shida na Salog Store.'))]);
+        if(code===null){ $('lmsg').textContent=''; }
+        else{ await e.resolver.resolveSignIn(firebase.auth.TotpMultiFactorGenerator.assertionForSignIn(hint.uid,code)); $('pw').value=''; $('lmsg').textContent=''; } }
+      catch(x){ $('lmsg').textContent=t('That code did not work. Try again with a new one.','Lambar ba ta yi ba. Sake gwadawa da sabuwa.'); }
+    } else $('lmsg').textContent=t('That did not work. Check the e-mail address and password.','Bai yi ba. Duba imel da kalmar sirri.'); }
+  $('go').disabled=false; };
 $('pw').onkeydown=e=>{if(e.key==='Enter')$('go').click();};
 auth.onAuthStateChanged(async u=>{
   if(!u){ $('app').classList.add('hide'); $('login').classList.remove('hide'); return; }
@@ -440,7 +465,12 @@ function drawChrome(){
   put($('top'),mark(),lang(),el('button',{class:'quiet small','aria-label':t('Sign out','Fita'),onclick:()=>auth.signOut()},icon('out',20)));
   put($('bottom'),nav());
 }
-async function loadSum(){ try{ sum=await get('/api/admin/store/summary'); if(can('support.read'))careSum=await get('/api/admin/store/care'); drawChrome(); }catch(e){} return sum; }
+let ops=null;
+async function loadSum(){ try{ sum=await get('/api/admin/store/summary'); if(can('support.read'))careSum=await get('/api/admin/store/care'); if(can('settings.read'))ops=await get('/api/admin/store/ops'); drawChrome(); }catch(e){} return sum; }
+// What the owner has to know about the server itself, said at the top of the first page: the ten-minute job not running, or something that failed today.
+function opsNote(){ if(!ops)return null; const today=ops.problems.filter(x=>x.at>ops.now-86400000);
+  if(!ops.late&&!today.length)return null;
+  return el('div',{class:'err',style:'margin-bottom:12px'},ops.late?t('The server\'s ten-minute job has not finished in the last half hour'+(ops.sweepAt?' (last: '+when(ops.sweepAt)+')':'')+'. Refunds are not being followed up and reminders are not going out. ','Aikin server na minti goma bai kammala ba a rabin awa da ya wuce'+(ops.sweepAt?' (na ƙarshe: '+when(ops.sweepAt)+')':'')+'. Ba a bin sawun mayar da kuɗi, tunatarwa ma ba sa fita. '):'',today.length?t(today.length+' problem(s) on the server in the last day. See Settings.',today.length+' matsala a server a kwana ɗaya da ya wuce. Duba Settings.'):''); }
 function show(k){ tab=k; drawChrome(); scrollTo(0,0); ({orders:drawOrders,counter:drawCounter,products:drawProducts,traders:drawTraders,report:drawReport,books:drawBooks,settings:drawSettings,care:drawCare})[k](); }
 setInterval(()=>{ if(auth.currentUser&&!document.hidden&&!document.querySelector('.scrim'))loadSum(); },60000);
 
@@ -551,6 +581,7 @@ async function drawOrders(){
   box.addEventListener('search',()=>{ if(!box.value&&orderQuery){ orderQuery=''; drawOrders(); } });
   const head=()=>{ const s=sum; return [
     el('div',{class:'pagehead'},el('h1',null,t('Orders','Oda')),box),
+    opsNote(),
     s?el('div',{class:'stats'},
       el('button',{class:'stat'+(s.orders.PAID?' hot':''),onclick:()=>pick('PAID')},el('b',null,s.orders.PAID||0),el('span',null,t('to prepare','na shiryawa'))),
       el('button',{class:'stat',onclick:()=>pick('PROCESSING')},el('b',null,s.orders.PROCESSING||0),el('span',null,t('being prepared','ana shiryawa'))),
@@ -761,7 +792,7 @@ async function drawCare(){
   box.addEventListener('search',()=>{ if(!box.value&&careQuery){ careQuery=''; drawCare(); } });
   const from=el('input',{type:'date',value:careFrom,'aria-label':t('From','Daga'),style:'width:auto;flex:1 1 9rem;max-width:12rem'}), to=el('input',{type:'date',value:careTo,'aria-label':t('To','Zuwa'),style:'width:auto;flex:1 1 9rem;max-width:12rem'}), mine=el('input',{type:'checkbox',checked:careMine});
   from.onchange=()=>{careFrom=from.value;carePage=0;drawCare();}; to.onchange=()=>{careTo=to.value;carePage=0;drawCare();}; mine.onchange=()=>{careMine=mine.checked;carePage=0;drawCare();};
-  const chips=[['',t('Open','Buɗaɗɗu')],['OVERDUE',t('Overdue','Sun makara')],['DISPUTE',t('Orders reported','Odar da aka kai ƙara')],can('returns.read')?['RETURNS',t('Returns and refunds','Mayar da kaya da kuɗi')]:null,['RESOLVED',t('Settled','An warware')],['CLOSED',t('Closed','An rufe')],['ALL',t('All','Duka')]].filter(Boolean);
+  const chips=[['',t('Open','Buɗaɗɗu')],['OVERDUE',t('Overdue','Sun makara')],['DISPUTE',t('Orders reported','Odar da aka kai ƙara')],can('returns.read')?['RETURNS',t('Returns and refunds','Mayar da kaya da kuɗi')]:null,can('payments')?['CHARGEBACKS',t('Chargebacks','Chargeback')]:null,['RESOLVED',t('Settled','An warware')],['CLOSED',t('Closed','An rufe')],['ALL',t('All','Duka')]].filter(Boolean);
   const head=()=>{ const c=careSum; return [
     el('div',{class:'pagehead'},el('h1',null,t('Customer service','Kula da kwastoma')),box,el('button',{class:'quiet small',onclick:()=>drawCare()},t('Refresh','Sabunta'))),
     c?el('div',{class:'stats'},
@@ -773,7 +804,7 @@ async function drawCare(){
       el('div',{class:'stat'},el('b',null,c.deliveryIssues),el('span',null,t('orders with a delivery problem','oda masu matsalar kawowa'))),
       el('button',{class:'stat',onclick:()=>pick('RESOLVED')},el('b',null,c.resolved30),el('span',null,t('settled in 30 days','an warware a kwana 30')))):null,
     el('div',{class:'chips',role:'tablist'},chips.map(([k,n])=>el('button',{class:'chip'+(k===careState?' on':''),role:'tab','aria-selected':k===careState,onclick:()=>pick(k)},n))),
-    careState==='RETURNS'?null:el('div',{class:'rowx',style:'flex-wrap:wrap;gap:8px;margin-bottom:12px'},from,to,el('label',{class:'switch',style:'flex:none;margin:0'},t('Only mine','Nawa kaɗai'),mine))]; };
+    careState==='RETURNS'||careState==='CHARGEBACKS'?null:el('div',{class:'rowx',style:'flex-wrap:wrap;gap:8px;margin-bottom:12px'},from,to,el('label',{class:'switch',style:'flex:none;margin:0'},t('Only mine','Nawa kaɗai'),mine))]; };
   const state=careState, still=()=>tab==='care'&&careState===state;
   put($('view'),head(),el('div',{class:'mut'},t('Loading…','Ana lodawa…')));
   try{
@@ -782,6 +813,20 @@ async function drawCare(){
       const {returns}=await get('/api/admin/store/goods-returns?status=ALL'); if(!still())return;
       const open=returns.filter(r=>['REQUESTED','APPROVED','REFUNDING','REFUND_DUE'].includes(r.status)), rest=returns.filter(r=>!open.includes(r));
       put($('view'),head(),returns.length?el('div',{class:'grid orders'},open.map(goodsReturnCard),rest.map(goodsReturnCard)):blank(t('No returns','Babu mayar da kaya'),t('When a buyer asks in the app to return goods, the request appears here.','Idan mai saye ya nemi mayar da kaya a manhaja, buƙatar za ta bayyana a nan.')));
+      drawChrome(); return;
+    }
+    if(state==='CHARGEBACKS'){
+      // A bank disputing a payment. It is ANSWERED in the Paystack dashboard; here it is seen, and how it ended is recorded.
+      const {chargebacks}=await get('/api/admin/store/chargebacks'); if(!still())return;
+      const record=c=>()=>{ const out=el('select',null,el('option',{value:''},t('Choose…','Zaɓi…')),el('option',{value:'WON'},t('Won: the payment stays','An ci: kuɗin ya tsaya')),el('option',{value:'LOST'},t('Lost: the bank took it back','An faɗi: banki ya karɓe'))), note=el('input',{maxLength:300}), err=el('div',{class:'err'});
+        sheet(t('How did it end?','Yaya ya ƙare?'),[el('p',null,t('Record what your Paystack dashboard shows for this dispute. A lost one is posted to the accounts.','Rubuta abin da dashboard ɗin Paystack ya nuna. Wanda aka faɗi za a saka shi a lissafi.')),el('label',{class:'f'},t('Outcome','Sakamako')),out,el('label',{class:'f'},t('What Paystack decided','Abin da Paystack ya yanke')),note,err],
+          close=>{ const ok=el('button',{class:'pri',onclick:async()=>{ if(!out.value||note.value.trim().length<3){err.textContent=t('Choose the outcome and write a note.','Zaɓi sakamako ka rubuta bayani.');return;} if(await act(ok,()=>call('/api/admin/store/chargebacks/'+c.id+'/outcome',{outcome:out.value,note:note.value}),t('Recorded','An rubuta'))){close();drawCare();} }},t('Record','Rubuta')); return [el('button',{onclick:close},t('Back','Koma')),ok]; }); };
+      put($('view'),head(),el('div',{class:'hint',style:'margin-bottom:12px'},t('Answer a chargeback in your Paystack dashboard before its date, with the invoice and the proof of delivery. While one is open, no money goes back on that order from here.','Ka amsa chargeback a dashboard ɗin Paystack kafin lokacinsa, da takardar oda da shaidar kaiwa. Idan ɗaya yana buɗe, ba a mayar da kuɗi a wannan odar daga nan.')),
+        chargebacks.length?el('div',{class:'grid orders'},chargebacks.map(c=>el('article',{class:'card'},
+          el('div',{class:'rowx'},el('span',{class:'pill '+(c.state==='OPEN'?'bad':c.outcome==='LOST'?'bad':'ok')},c.state==='OPEN'?t('Open at Paystack','A buɗe a Paystack'):c.outcome==='LOST'?t('Lost','An faɗi'):c.outcome==='WON'?t('Won','An ci'):t('Ended: record how','Ya ƙare: rubuta yadda')),el('span',{class:'mut grow'},when(c.at)),el('span',{class:'amount'},naira(c.amountKobo))),
+          el('div',{class:'mut'},t('Order ','Oda ')+c.orderId+(c.dueAt&&c.state==='OPEN'?' · '+t('answer by ','a amsa kafin ')+when(c.dueAt):'')+(c.paystackStatus?' · Paystack: '+c.paystackStatus+(c.paystackResolution?' / '+c.paystackResolution:''):'')),
+          c.outcomeNote?el('div',{class:'mut'},c.outcomeNote):null,
+          el('div',{class:'acts'},el('button',{class:c.outcome?'quiet':'pri',onclick:record(c)},c.outcome?t('Change the outcome','Canza sakamako'):t('Record how it ended','Rubuta yadda ya ƙare')))))):blank(t('No chargebacks','Babu chargeback'),t('When a buyer\'s bank disputes a payment, Paystack tells this page and it appears here.','Idan bankin mai saye ya ƙalubalanci wani biya, Paystack zai sanar da wannan shafin, zai bayyana a nan.')));
       drawChrome(); return;
     }
     const qs=new URLSearchParams({page:String(carePage)}); if(state==='DISPUTE')qs.set('kind','DISPUTE'); else if(state==='OVERDUE')qs.set('overdue','1'); else if(state)qs.set('status',state);
@@ -897,7 +942,7 @@ const moveWord=k=>({SOLD:t('Sold','An sayar'),CANCELLED:t('Sale undone','An soke
 const methodPick=()=>el('select',null,el('option',{value:''},t('How…','Yadda…')),el('option',{value:'CASH'},t('Cash','Kuɗi a hannu')),el('option',{value:'TRANSFER'},t('Bank transfer','Transfer na banki')),el('option',{value:'POS'},'POS'));
 const csvSave=(name,rows)=>{ const safe=v=>{ let s=String(v==null?'':v); if(/^[=+\-@\t\r]/.test(s))s="'"+s; return '"'+s.replace(/"/g,'""')+'"'; }; const a=el('a',{href:'data:text/csv;charset=utf-8,'+encodeURIComponent('﻿'+rows.map(r=>r.map(safe).join(',')).join('\r\n')),download:name}); document.body.append(a); a.click(); a.remove(); };
 async function drawBooks(){
-  const parts=[['accounts',t('Accounts','Lissafi'),'books.read'],['suppliers',t('Suppliers and purchases','Masu kawo kaya da sayayya'),'suppliers.read'],['expenses',t('Expenses','Kashe kuɗi'),'books.read'],['funds',t('Other money','Sauran kuɗi'),'books.read'],['bank',t('Bank','Banki'),'books.read'],['stock',t('Stock','Stock'),'stock.read']].filter(p=>can(p[2]));
+  const parts=[['accounts',t('Accounts','Lissafi'),'books.read'],['suppliers',t('Suppliers and purchases','Masu kawo kaya da sayayya'),'suppliers.read'],['expenses',t('Expenses','Kashe kuɗi'),'books.read'],['funds',t('Other money','Sauran kuɗi'),'books.read'],['bank',t('Bank','Banki'),'books.read'],['months',t('Closing months','Rufe watanni'),'books.read'],['stock',t('Stock','Stock'),'stock.read']].filter(p=>can(p[2]));
   if(!parts.some(p=>p[0]===booksPart))booksPart=parts[0][0];
   const head=()=>[el('div',{class:'pagehead'},el('h1',null,t('Books','Littattafan kuɗi'))),el('div',{class:'chips',role:'tablist'},parts.map(([k,n])=>el('button',{class:'chip'+(k===booksPart?' on':''),role:'tab','aria-selected':k===booksPart?'true':'false',onclick:()=>{booksPart=k;drawBooks();}},n)))];
   put($('view'),head(),skeleton(2));
@@ -938,6 +983,23 @@ async function drawBooks(){
       const exp=part==='expenses', path=exp?'/api/admin/store/expenses':'/api/admin/store/funds', r=await get(path); if(!still())return;
       const rows=exp?r.expenses:r.funds, word=exp?expenseWord:fundWord;
       put($('view'),head(),can('books')?el('div',{style:'margin-bottom:12px'},el('button',{class:'pri',onclick:moneyForm(exp?t('Record an expense','Rubuta kashe kuɗi'):t('Record other money','Rubuta sauran kuɗi'),r.kinds,word,path,exp?null:t('Money that is not a sale and not an expense: so that it is never counted as income.','Kuɗin da ba sayarwa ba, ba kuma kashewa ba: don kada a ƙirga shi a matsayin kuɗin shiga.'))},exp?t('Record an expense','Rubuta kashe kuɗi'):t('Record other money','Rubuta sauran kuɗi'))):null,moneyList(rows,word,path));
+    } else if(part==='months'){
+      // Closing a month keeps its figures and shuts it to dated entries (the owner's act). "Changed since" shows what the
+      // month would come to now less what was kept: anything but zero means a record of that month has changed.
+      const r=await get('/api/admin/store/periods'); if(!still())return;
+      const owner=me.role==='OWNER', last=new Date(Date.UTC(new Date().getUTCFullYear(),new Date().getUTCMonth()-1,1)).toISOString().slice(0,7), pick=el('input',{type:'month',value:last,max:last,style:'max-width:12rem'});
+      const close=async e=>{ if(!pick.value)return; const why=await ask({title:t('Close '+pick.value+'?','A rufe '+pick.value+'?'),text:t('Its figures are kept as they stand, and no expense, fund entry or purchase can be dated into it until you open it again.','Za a ajiye adadinsa yadda yake, kuma ba za a iya saka kashe kuɗi, shigar kuɗi ko saye a cikinsa ba sai ka sake buɗe shi.'),label:t('Note (optional)','Bayani (ba dole ba)'),ok:t('Close the month','Rufe watan')}); if(why===null)return;
+        if(await act(e.target,()=>call('/api/admin/store/periods/'+pick.value+'/close',{note:why}),t('Closed','An rufe')))again(); };
+      const reopen=m=>async e=>{ const why=await ask({title:t('Open '+m+' again?','A sake buɗe '+m+'?'),text:t('Say why. It is kept with the month.','Faɗi dalili. Za a ajiye shi tare da watan.'),label:t('Why?','Me ya sa?'),required:true,ok:t('Open again','Sake buɗewa'),danger:true}); if(why===null)return;
+        if(await act(e.target,()=>call('/api/admin/store/periods/'+m+'/reopen',{note:why}),t('Opened','An buɗe')))again(); };
+      put($('view'),head(),
+        el('div',{class:'hint',style:'margin-bottom:12px'},t('The accounts are worked out from the shop\'s records each time. Close each month when it has ended and been checked: what was reported then stays readable, and later changes show.','Ana lissafa lissafin ne daga bayanan shago a kowane lokaci. Ka rufe kowane wata idan ya ƙare kuma an duba shi: abin da aka ruwaito zai kasance, kuma duk wani canji daga baya zai bayyana.')),
+        owner?el('div',{class:'rowx',style:'gap:8px;margin-bottom:14px;flex-wrap:wrap'},pick,el('button',{class:'pri',onclick:close},t('Close this month','Rufe wannan watan'))):el('div',{class:'mut',style:'margin-bottom:12px'},t('Only the owner closes or opens a month.','Mai shago ne kaɗai ke rufe ko buɗe wata.')),
+        r.periods.length?el('section',{class:'card'},r.periods.map(x=>el('div',{class:'rowx',style:'padding:10px 0;border-bottom:1px solid var(--line);flex-wrap:wrap;gap:8px'},
+          el('b',{style:'flex:none'},x.month),el('span',{class:'pill '+(x.closed?'ok':'wait')},x.closed?t('Closed','A rufe'):t('Open again','An sake buɗewa')),
+          el('span',{class:'mut grow'},x.closed?t('Profit kept: ','Ribar da aka ajiye: ')+naira(x.profitKobo)+' · '+when(x.closedAt):t('Why: ','Dalili: ')+x.reopenReason),
+          x.closed&&x.driftKobo?el('span',{class:'pill bad'},t('Changed since: ','Ya canza tun lokacin: ')+naira(x.driftKobo)):null,
+          x.closed&&owner?el('button',{class:'quiet small',onclick:reopen(x.month)},t('Open again','Sake buɗewa')):null))):blank(t('No month has been closed','Ba a rufe wani wata ba'),t('Close a month once it has ended and your accountant has checked it.','Ka rufe wata idan ya ƙare kuma akawunka ya duba shi.')));
     } else if(part==='bank'){
       // THE BANK ACCOUNT AGAINST THE BANK'S STATEMENT: tick what the statement shows; type its closing balance; see whether the two agree
       const r=await get('/api/admin/store/bank'); if(!still())return;
@@ -1279,6 +1341,7 @@ async function drawSettings(){
       pfEmail:el('input',{type:'email',inputMode:'email',value:pf.email||'',maxLength:120}),pfWeb:el('input',{inputMode:'url',value:pf.website||'',maxLength:120,placeholder:'https://'}),pfOfficer:el('input',{value:pf.officer||'',maxLength:80}),
       vatOn:box(s.tax&&s.tax.vatEnabled),vatPct:el('input',{inputMode:'decimal',value:((s.tax&&s.tax.vatBp)||750)/100}),vatDel:box(s.tax&&s.tax.vatOnDelivery),
       apPo:box(s.approvals&&s.approvals.purchaseOrders),apExp:el('input',{inputMode:'decimal',value:s.approvals&&s.approvals.expensesAboveKobo!==null&&s.approvals.expensesAboveKobo!==undefined?s.approvals.expensesAboveKobo/100:'',placeholder:t('Leave empty for none','Bari babu komai idan babu')}),
+      sec2fa:box(s.security&&s.security.require2fa),secTwo:el('input',{inputMode:'decimal',value:s.security&&s.security.twoPeopleAboveKobo?s.security.twoPeopleAboveKobo/100:''}),
       spU:el('input',{inputMode:'numeric',value:(s.support&&s.support.urgentHours)||1}),spH:el('input',{inputMode:'numeric',value:(s.support&&s.support.highHours)||2}),spN:el('input',{inputMode:'numeric',value:(s.support&&s.support.normalHours)||24}),spL:el('input',{inputMode:'numeric',value:(s.support&&s.support.lowHours)||48}),
       retOn:box(s.returns&&s.returns.enabled),retDays:el('input',{inputMode:'numeric',value:(s.returns&&s.returns.days)||7}),
       minPart:el('input',{inputMode:'decimal',value:((s.credit.minPartKobo||100000)/100)}),minVer:el('input',{inputMode:'numeric',value:(s.app&&s.app.minVersion)||''})};
@@ -1310,7 +1373,7 @@ async function drawSettings(){
       const minVer=f.minVer.value.trim()?Number(f.minVer.value):0; if(!Number.isInteger(minVer)||minVer<0){toast(t('The app version is a whole number.','Lambar sigar app cikakkiyar lamba ce.'),'err');return;}
       if(minVer>0&&minVer!==((s.app&&s.app.minVersion)||0)&&(await ask({title:t('Lock out older apps?','A kulle tsofaffin app?'),danger:true,text:t('Everyone whose Salog Store app is older than build '+minVer+' will be able to do nothing but update it. Make sure that build is already on Play Store.','Duk wanda app ɗinsa na Salog Store ya girmi sigar '+minVer+' ba zai iya komai ba sai sabuntawa. Ka tabbata wannan sigar tana Play Store tuni.'),ok:t('Save','Adana')}))===null)return;
       if(await act(save,()=>call('/api/admin/store/settings',{settings:{storeName:f.name.value,open:f.open.checked,closedNote:f.closedNote.value,categories:f.cats.value.split('\n'),payWindowHours:Number(f.hours.value),
-        pickup:{enabled:f.pickOn.checked,address:f.pickAddr.value,note:f.pickNote.value},company:{enabled:f.coOn.checked,fees:list,otherStatesKobo:other,note:f.coNote.value,includedKg:inclKg,perKgKobo:perKg},gigl:{enabled:f.gOn.checked,sellerUid:f.gUid.value.trim()},credit:{enabled:f.crOn.checked,minPartKobo:minPart},app:{minVersion:minVer},salog:{showShelf:f.shelfOn.checked},approvals:{purchaseOrders:f.apPo.checked,expensesAboveKobo:f.apExp.value.trim()?toKobo(f.apExp.value):null},tax:{vatEnabled:f.vatOn.checked,vatBp:vatBp>=1&&vatBp<=5000?vatBp:750,vatOnDelivery:f.vatDel.checked},returns:{enabled:f.retOn.checked,days:Number.isInteger(retDays)&&retDays>=1&&retDays<=90?retDays:7},support:{urgentHours:Number(f.spU.value),highHours:Number(f.spH.value),normalHours:Number(f.spN.value),lowHours:Number(f.spL.value)},contact:{phone:f.cPhone.value,whatsapp:f.cWa.value},invoice:{legalName:f.ivName.value,address:f.ivAddr.value,taxId:f.ivTax.value,footer:f.ivFoot.value,payInstructions:f.ivPay.value,returnPolicy:f.ivRet.value},
+        pickup:{enabled:f.pickOn.checked,address:f.pickAddr.value,note:f.pickNote.value},company:{enabled:f.coOn.checked,fees:list,otherStatesKobo:other,note:f.coNote.value,includedKg:inclKg,perKgKobo:perKg},gigl:{enabled:f.gOn.checked,sellerUid:f.gUid.value.trim()},credit:{enabled:f.crOn.checked,minPartKobo:minPart},app:{minVersion:minVer},salog:{showShelf:f.shelfOn.checked},approvals:{purchaseOrders:f.apPo.checked,expensesAboveKobo:f.apExp.value.trim()?toKobo(f.apExp.value):null},tax:{vatEnabled:f.vatOn.checked,vatBp:vatBp>=1&&vatBp<=5000?vatBp:750,vatOnDelivery:f.vatDel.checked},returns:{enabled:f.retOn.checked,days:Number.isInteger(retDays)&&retDays>=1&&retDays<=90?retDays:7},security:{require2fa:f.sec2fa.checked,twoPeopleAboveKobo:f.secTwo.value.trim()?toKobo(f.secTwo.value):null},support:{urgentHours:Number(f.spU.value),highHours:Number(f.spH.value),normalHours:Number(f.spN.value),lowHours:Number(f.spL.value)},contact:{phone:f.cPhone.value,whatsapp:f.cWa.value},invoice:{legalName:f.ivName.value,address:f.ivAddr.value,taxId:f.ivTax.value,footer:f.ivFoot.value,payInstructions:f.ivPay.value,returnPolicy:f.ivRet.value},
         profile:{rcNo:f.pfRc.value,businessAddress:f.pfAddr.value,state:f.pfState.value,country:f.pfCountry.value,email:f.pfEmail.value,website:f.pfWeb.value,logo,officer:f.pfOfficer.value}}},'PUT'),t('Saved','An adana')))drawSettings(); }},t('Save settings','Adana saituna'));
     put($('view'),el('div',{class:'pagehead'},el('h1',null,t('Settings','Saituna'))),el('div',{class:'settings'},
       el('section',{class:'card'},el('h2',null,t('The shop','Shagon')),
@@ -1350,6 +1413,16 @@ async function drawSettings(){
       el('section',{class:'card'},el('h2',null,t('Returning goods','Mayar da kaya')),sw(f.retOn,t('Buyers may ask in the app to return goods','Masu saye su iya neman mayar da kaya a app')),
         under(f.retOn,el('label',{class:'f'},t('Days after delivery a buyer may still ask','Kwanakin da mai saye zai iya nema bayan an kai kaya')),f.retDays,
           el('div',{class:'hint'},t('You answer each request under Orders → Goods returned. Nothing is refunded until the goods are back and you have looked at them; the money then goes back the way it was paid. Write your policy in "Return and refund policy" below: buyers see it.','Kai ne za ka amsa kowace buƙata a Oda → Mayar da kaya. Ba a mayar da kuɗi sai kayan sun dawo ka duba su; sannan kuɗin ya koma ta hanyar da aka biya. Rubuta manufarka a "Manufar mayar da kaya da kuɗi" a ƙasa: masu saye suna ganin ta.')))),
+      el('section',{class:'card'},el('h2',null,t('Security of money','Tsaron kuɗi')),
+        el('div',{class:me.secondStep?'hint':'err'},me.secondStep?t('You signed in with your second step.','Ka shiga da mataki na biyu.'):t('You signed in WITHOUT a second step. Set one up below, sign out, and sign in with the code.','Ka shiga BA TARE da mataki na biyu ba. Saita ɗaya a ƙasa, fita, sannan ka shiga da lambar.')),
+        el('div',{class:'acts'},el('button',{onclick:enrolSecondStep},t('Set up my second step (authenticator app)','Saita mataki na biyu nawa (authenticator app)')),me.role==='OWNER'?el('button',{class:'quiet',onclick:async e=>{ if(await act(e.target,()=>call('/api/admin/store/security/totp',{}),t('Authenticator codes are now allowed for this project.','Yanzu an yarda da lambobin authenticator a wannan project.')))toast(t('Each person now sets up their own second step.','Yanzu kowa ya saita mataki na biyu nasa.')); }},t('Allow authenticator codes (once, for the project)','Yarda da lambobin authenticator (sau ɗaya, ga project)')):null),
+        sw(f.sec2fa,t('Require a second step for every change that touches money or settings','A buƙaci mataki na biyu ga kowane canji da ya shafi kuɗi ko settings')),
+        el('div',{class:'hint'},t('Turn this on only after you have signed in with your own second step, and tell your staff to set theirs up first: without it they can read, but not record payments, refunds, expenses or settings.','Kunna wannan ne kawai bayan ka shiga da mataki na biyu naka, kuma ka gaya wa ma\'aikatanka su fara saita nasu: in ba shi, za su iya karatu, amma ba rubuta biya, mayar da kuɗi, kashe kuɗi ko settings ba.')),
+        el('label',{class:'f'},t('Two people for a hand-back of this much or more (₦, empty: no rule)','Mutum biyu ga mayar da kuɗi da hannu na wannan adadi ko fiye (₦, fanko: babu doka)')),f.secTwo,
+        el('div',{class:'hint'},t('Whoever completes a return (and so decides the amount) cannot also record that the money was handed back.','Wanda ya kammala mayarwa (ya yanke adadin) ba zai iya rubuta cewa an mayar da kuɗin ba.'))),
+      ops?el('section',{class:'card'},el('h2',null,t('The server','Server')),
+        el('div',{class:ops.late?'err':'hint'},t('The ten-minute job last finished: ','Aikin minti goma ya kammala na ƙarshe: ')+(ops.sweepAt?when(ops.sweepAt):t('never','bai taɓa ba'))),
+        ops.problems.length?ops.problems.slice(0,12).map(x=>el('div',{class:'rowx',style:'padding:5px 0;border-bottom:1px solid var(--line)'},el('span',{class:'mut',style:'flex:none'},when(x.at)),el('span',{class:'grow'},x.where+': '+x.what))):el('div',{class:'mut'},t('Nothing has gone wrong in the last week.','Babu abin da ya lalace a mako da ya wuce.'))):null,
       el('section',{class:'card'},el('h2',null,t('Customer service: response targets','Kula da kwastoma: lokacin amsa')),
         el('div',{class:'hint'},t('Within how many hours a buyer who is waiting should have an answer, by the priority of their complaint. Past it, the complaint is marked overdue and you are reminded once. Nothing is closed for waiting.','Cikin awa nawa ya kamata mai saye da ke jira ya sami amsa, bisa muhimmancin ƙorafinsa. Idan ya wuce, za a nuna ƙorafin ya makara, a tunatar da kai sau ɗaya. Ba a rufe komai saboda jira.')),
         el('div',{class:'two'},el('div',null,el('label',{class:'f'},t('Urgent (hours)','Na gaggawa (awa)')),f.spU),el('div',null,el('label',{class:'f'},t('High (hours)','Babba (awa)')),f.spH)),

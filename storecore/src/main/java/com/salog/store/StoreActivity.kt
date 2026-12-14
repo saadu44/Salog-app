@@ -166,6 +166,8 @@ class StoreActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val inSalog = intent?.getBooleanExtra(EXTRA_IN_SALOG, false) == true
+        // App Check for the shop's own app (inside Salog, Salog has already set it up): how this phone proves it runs the real app
+        if (!inSalog) try { com.google.firebase.appcheck.FirebaseAppCheck.getInstance().installAppCheckProviderFactory(com.google.firebase.appcheck.playintegrity.PlayIntegrityAppCheckProviderFactory.getInstance()) } catch (e: Exception) { }
         T.load(this)
         Api.inSalog = inSalog
         Api.init(this)   // where the last answers are kept, so that the shop opens on goods and not on a turning circle

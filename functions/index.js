@@ -6700,6 +6700,8 @@ function adminPageHeaders() {
   const r2 = r2Config();
   let imgSrc = "'self' data:";
   try { if (r2 && r2.publicUrl) imgSrc += ' ' + new URL(r2.publicUrl).origin; } catch (_) {}   // evidence photos live on the public storage address
+  // ...and, once there is a bucket with no public address, evidence is shown from addresses this server signs for it
+  try { const hidden = r2PrivateConfig(); if (hidden) imgSrc += ' ' + new URL(presign(hidden, { method: 'GET', key: 'x', expires: 60, headers: {} })).origin; } catch (_) {}
   return {
     'Content-Security-Policy': "default-src 'self'; script-src 'self' 'unsafe-inline' https://www.gstatic.com; connect-src 'self' https://*.googleapis.com https://*.firebaseio.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com wss://*.firebaseio.com; style-src 'self' 'unsafe-inline'; img-src " + imgSrc + "; frame-ancestors 'none'",
     'X-Frame-Options': 'DENY', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'Cache-Control': 'no-store',
@@ -6745,6 +6747,24 @@ async function adminAuth(req, res, next) {
 // suspended. Such a person is NOT an administrator (req.isAdmin stays false, and no other admin
 // route of this server lets them in); they carry a role, and store.js checks on each of the shop's
 // routes that the role may use it. Anyone else is refused, with no word of why.
+// APP CHECK for the shop's buyers' routes: is the caller the real Salog Store (or Salog) app, on a real
+// phone - not a script holding someone's sign-in? The app sends Firebase's App Check token with each
+// request (X-Firebase-AppCheck); STORE_APP_CHECK (a Render setting, the owner's to turn) says what a
+// request without a good one meets:
+//   not set  - nothing is checked (as before);
+//   report   - it is let through, and counted in the log, so that the owner can see whether real phones pass;
+//   enforce  - it is refused (401).
+// Turn to "enforce" only after "report" has shown the released app passing: an app build without the
+// token would otherwise be shut out of the shop.
+const STORE_APP_CHECK = String(process.env.STORE_APP_CHECK || '').trim().toLowerCase();
+async function storeBuyerAuth(req, res, next) {
+  if (STORE_APP_CHECK !== 'enforce' && STORE_APP_CHECK !== 'report') return auth(req, res, next);
+  let good = false;
+  try { const token = req.get('X-Firebase-AppCheck') || ''; if (token) { await require('firebase-admin/app-check').getAppCheck().verifyToken(token); good = true; } } catch (e) { good = false; }
+  if (!good && STORE_APP_CHECK === 'enforce') return fail(res, 401, 'Update the app to continue');
+  if (!good) console.error('store app check (report only): a request without a good App Check token -', req.method, req.path);
+  return auth(req, res, next);
+}
 async function storeStaffAuth(req, res, next) {
   await auth(req, res, async () => {
     if (req.isAdmin) { req.storeRole = 'OWNER'; return next(); }
@@ -10586,6 +10606,10 @@ const shopPaystack = shopHasOwnPaystack ? (method, path, body) => paystackWithKe
 const store = require('./store').createStore({
   db, paystack: shopPaystack, askForRefund: (body) => askForRefund(body, shopPaystack), verifyRefundByReference: (reference) => verifyRefundByReference(reference, shopPaystack),
   refundRowState, quoteGiglDelivery, listInOrder, r2Config, r2PrivateConfig, presign, crypto, nowMs, clip, fail,
+  // Lets this project's accounts use an authenticator app as a second step at sign-in (the shop's admin
+  // page: Settings, pressed by the owner). A setting of the project's sign-in, changed once; it needs
+  // "Firebase Authentication with Identity Platform" on the project, and says so if that is missing.
+  enableTotp: async () => { await getAuth().projectConfigManager().updateProjectConfig({ multiFactorConfig: { state: 'ENABLED', providerConfigs: [{ state: 'ENABLED', totpProviderConfig: { adjacentIntervals: 5 } }] } }); },
   // One notice to one phone that has the Salog Store app. 'ok', 'dead' (that phone is gone - the shop
   // forgets it) or why it was not sent. Data only, as the marketplace's are: the app draws the notice.
   // an account by the e-mail address it signs in with (to put someone on the shop's staff list): { uid, email } or null
@@ -10626,7 +10650,7 @@ storeHooks.accountErase = store.accountErase;
 storeHooks.knowsPayment = store.knowsPayment;
 store.register(app, {
   // (the shop's admin routes let its staff in as well as administrators - storeStaffAuth; each route then checks the role)
-  auth, adminAuth: storeStaffAuth, adminAudit, adminLimit,
+  auth: storeBuyerAuth, adminAuth: storeStaffAuth, adminAudit, adminLimit,
   readLimit: rateLimit({ windowMs: 60_000, limit: dynLimit(120), standardHeaders: true, legacyHeaders: false, keyGenerator: userKey }),
   payLimit: rateLimit({ windowMs: 60_000, limit: dynLimit(15), standardHeaders: true, legacyHeaders: false, keyGenerator: userKey }),
   // a product's picture arrives as the body of the request (see uploadImage); JSON bodies are capped far lower
