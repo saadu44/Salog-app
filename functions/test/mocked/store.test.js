@@ -35,6 +35,7 @@ function build(docs = {}, opts = {}) {
   const db = makeMockFirestore(Object.assign({ 'store_settings/main': opts.settings || SETTINGS }, docs)); db.realOrder = true;
   let clock = opts.now || 1765000000000;
   const calls = { paystack: [], refunds: [], verified: [], gigl: [], puts: [], pushes: [], gets: [], stored: {} };
+  const state = { privateBucket: opts.privateBucket || '' };
   const refundAnswers = opts.refundAnswers || [];          // what Paystack says to each refund request, in turn
   const refundRows = opts.refundRows || {};                // what Paystack says a refund's state is, by its name
   const deps = {
@@ -59,7 +60,9 @@ function build(docs = {}, opts = {}) {
     r2Config: () => (opts.noPhotos ? null : { publicUrl: 'https://pub-x.r2.dev' }),
     noCatalogueTimer: true,   // (the catalogue is sent out by the tests that ask for it, not by a clock)
     findUser: async (email) => (opts.users && opts.users[email] ? { uid: opts.users[email], email } : null),
-    presign: (cfg, o) => `https://r2.example/${o.key}?sig=1`,
+    // opts.privateBucket: the company has a bucket with no public address (documents go there)
+    r2PrivateConfig: () => (state.privateBucket ? { bucket: state.privateBucket, publicUrl: null } : null),
+    presign: (cfg, o) => `https://r2.example/${cfg.bucket ? cfg.bucket + '/' : ''}${o.key}?sig=1`,
     // (what is stored is kept by its address, so that what is asked for again is what was put)
     fetch: async (url, init) => {
       if (init.method === 'GET') { calls.gets.push(url); const had = calls.stored[String(url).split('?')[0]]; return { ok: !!had, status: had ? 200 : 404, arrayBuffer: async () => had }; }
@@ -87,7 +90,7 @@ function build(docs = {}, opts = {}) {
     await routes[route](req, res);
     return { status: res._status, body: res._body };
   };
-  return { db, store, calls, call, guards, tick: (ms) => { clock += ms; }, now: () => clock, order: (id) => db._store.get(`store_orders/${id}`), stock: (id) => db._store.get(`store_products/${id}`).stock };
+  return { db, store, calls, call, guards, state, tick: (ms) => { clock += ms; }, now: () => clock, order: (id) => db._store.get(`store_orders/${id}`), stock: (id) => db._store.get(`store_products/${id}`).stock };
 }
 const BUYER = { name: 'Amina Bello', phone: '08031234567' };
 const PICKUP = { method: 'PICKUP' };
@@ -2301,6 +2304,13 @@ describe('The company\'s own shop', () => {
     const theirs = await b.call('POST /api/store/tickets', 'musa', { category: 'OTHER', subject: 'Something else', text: 'A document of my own.', docs: [(await b.call('POST /api/store/support-doc', 'musa', pdf)).body.doc] });
     assert.deepStrictEqual([(await doc('amina', { mid: `${theirs.body.ticket.id}-0` })).status, (await doc('musa', { id: theirs.body.ticket.id, mid: `${theirs.body.ticket.id}-0` })).status], [404, 200]);
     assert.strictEqual((await update(theirs.body.ticket.id, { status: 'RESOLVED', resolution: 'Seen, thank you.' })).status, 200);   // (settled: it plays no part in what follows)
+    // ---- the company makes a bucket with no public address: new documents go there, and one kept before it is still found
+    b.state.privateBucket = 'salog-private';
+    const up3 = await b.call('POST /api/store/support-doc', 'amina', pdf);
+    assert.ok(b.calls.puts.slice(-1)[0].url.startsWith('https://r2.example/salog-private/store/support-docs/'), b.calls.puts.slice(-1)[0].url);
+    await b.call('POST /api/store/tickets/:id/messages', 'amina', { text: 'One more statement.', docs: [up3.body.doc], key: 'p1' }, { params: { id } });
+    const newer = (await b.call('GET /api/store/tickets/:id', 'amina', {}, { params: { id } })).body.messages.slice(-1)[0];
+    assert.deepStrictEqual([(await doc('amina', { mid: newer.id })).status, (await doc('amina')).status, (await doc('musa', { mid: newer.id })).status], [200, 200, 404]);
     // ---- waiting, against the target
     let row = (await list())[0];
     assert.deepStrictEqual([row.waitingSince, row.dueAt, row.overdue, row.firstResponseAt], [t0, t0 + 24 * H, false, 0]);
@@ -2309,7 +2319,7 @@ describe('The company\'s own shop', () => {
     assert.deepStrictEqual([row.overdue, (await list({ overdue: '1' })).length, (await as('SUPPORT', 'GET /api/admin/store/care')).body.overdue, (await as('SUPPORT', 'GET /api/admin/store/care')).body.targets.highHours], [true, 1, 1, 3]);
     b.calls.pushes.length = 0;
     await b.store.sweep(); await b.store.sweep();
-    assert.deepStrictEqual([bossTold(), tk(id).status], [['TICKET_OVERDUE'], 'OPEN'], 'said once; and waiting closes nothing');
+    assert.deepStrictEqual([bossTold(), tk(id).status], [['TICKET_OVERDUE'], 'WAITING_FOR_ADMIN'], 'said once; and waiting closes nothing');
     // an answer ends the wait; the buyer's next message starts a new one, counted from its FIRST unanswered message
     await as('SUPPORT', 'POST /api/admin/store/tickets/:id/reply', { text: 'We are checking with the bank.' }, { params: { id } });
     row = (await list())[0];

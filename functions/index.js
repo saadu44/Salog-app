@@ -10585,7 +10585,7 @@ console.log(`Salog Store: Paystack account - ${shopHasOwnPaystack ? `its own (${
 const shopPaystack = shopHasOwnPaystack ? (method, path, body) => paystackWithKey(STORE_PAYSTACK_SECRET_KEY, method, path, body) : paystack;
 const store = require('./store').createStore({
   db, paystack: shopPaystack, askForRefund: (body) => askForRefund(body, shopPaystack), verifyRefundByReference: (reference) => verifyRefundByReference(reference, shopPaystack),
-  refundRowState, quoteGiglDelivery, listInOrder, r2Config, presign, crypto, nowMs, clip, fail,
+  refundRowState, quoteGiglDelivery, listInOrder, r2Config, r2PrivateConfig, presign, crypto, nowMs, clip, fail,
   // One notice to one phone that has the Salog Store app. 'ok', 'dead' (that phone is gone - the shop
   // forgets it) or why it was not sent. Data only, as the marketplace's are: the app draws the notice.
   // an account by the e-mail address it signs in with (to put someone on the shop's staff list): { uid, email } or null

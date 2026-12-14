@@ -33,7 +33,7 @@ const HISTORY = { opened: 'Opened by the buyer', reported: 'Order reported by th
 const MAX_OPEN = 5, MAX_MESSAGES = 400, PAGE = 30;
 
 function createCare(deps) {
-  const { db, crypto, nowMs, clip, fail, log, idOk, tell, tellStaff, uploadImage, r2Config, listInOrder, getStoreSettings, presign, fetchFn } = deps;
+  const { db, crypto, nowMs, clip, fail, log, idOk, tell, tellStaff, uploadImage, r2Config, listInOrder, getStoreSettings, presign, fetchFn, r2PrivateConfig } = deps;
   // HOW LONG A BUYER MAY BE LEFT WAITING: the company's own targets, by priority (settings.support, in hours).
   // A ticket is "waiting" from the moment its buyer wrote and nobody has answered since (waitingSince);
   // past its target it is OVERDUE: marked on the page, counted, and said to the company's people once.
@@ -41,13 +41,17 @@ function createCare(deps) {
   const targetMs = (t, sla) => ({ URGENT: sla.urgentHours, HIGH: sla.highHours, LOW: sla.lowHours }[t.priority] || sla.normalHours) * 3600000;
   const waitingOf = (t) => (!DONE.includes(t.status) && t.lastFrom === 'BUYER' ? (t.waitingSince || t.lastMessageAt || t.createdAt || 0) : 0);
   const overdueOf = (t, sla) => { const w = waitingOf(t); return w > 0 && nowMs() > w + targetMs(t, sla); };
+  // WHERE DOCUMENTS ARE KEPT: in the bucket that has no public address, when the company has one
+  // (R2_PRIVATE_BUCKET; r2.js) - there, nothing can fetch a document but this server, with a signed
+  // request. Until it is set they go where the pictures go, under a name nobody can guess. One kept
+  // before the private bucket was set is still found where it was put.
   // DOCUMENTS (PDF only). Unlike a picture, a document's address is never given to anyone: it is kept with
   // its message as a name, and its bytes are handed out by this server to the ticket's own buyer or to
   // staff, after checking who asks. What the bytes ARE decides whether it is taken ("%PDF-"), and its size is limited.
   const DOC = /^\d{6}\/[0-9a-f]{32}\.pdf$/, MESSAGE = /^TKT-\d{6,9}-[A-Za-z0-9]{1,40}$/;
   const docsOf = (list) => [...new Set((Array.isArray(list) ? list : []).filter((k) => typeof k === 'string' && DOC.test(k)))].slice(0, 2);
   async function uploadDoc(buf) {
-    const cfg = r2Config();
+    const cfg = r2PrivateConfig() || r2Config();
     if (!cfg) return { status: 503, error: 'Document upload is not available right now' };
     if (!Buffer.isBuffer(buf) || buf.length < 8 || buf.slice(0, 5).toString('latin1') !== '%PDF-') return { status: 400, error: 'Send a PDF document' };
     if (buf.length > 5 * 1024 * 1024) return { status: 400, error: 'The document is too big (maximum 5 MB)' };
@@ -62,10 +66,13 @@ function createCare(deps) {
     const mid = String(req.params.mid || ''), n = parseInt(req.params.n, 10);
     const m = MESSAGE.test(mid) ? await db.doc(`store_ticket_messages/${mid}`).get() : null;
     const key = m && m.exists && m.data().ticketId === ticketId ? docsOf(m.data().docs)[n] : null;
-    const cfg = r2Config();
-    if (!key || !cfg) return fail(res, 404, 'Document not found');
-    const got = await fetchFn(presign(cfg, { method: 'GET', key: `store/support-docs/${key}`, expires: 60, headers: {} }), { method: 'GET', headers: {} });
-    if (!got.ok) return fail(res, 404, 'Document not found');
+    if (!key) return fail(res, 404, 'Document not found');
+    let got = null;
+    for (const cfg of [r2PrivateConfig(), r2Config()]) {
+      if (!cfg || (got && got.ok)) continue;
+      got = await fetchFn(presign(cfg, { method: 'GET', key: `store/support-docs/${key}`, expires: 60, headers: {} }), { method: 'GET', headers: {} });
+    }
+    if (!got || !got.ok) return fail(res, 404, 'Document not found');
     const bytes = Buffer.from(await got.arrayBuffer());
     // sent as a file to keep, never as a page to show: nothing in it can run in the admin page or the app
     res.set({ 'Content-Disposition': `attachment; filename="${ticketId}-document-${n + 1}.pdf"`, 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'private, no-store', 'Content-Security-Policy': "default-src 'none'; sandbox" });

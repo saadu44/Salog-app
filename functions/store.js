@@ -1489,7 +1489,7 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
 
   const books = require('./storeBooks').createBooks({ db, crypto, nowMs, clip, fail, log, wholeKobo, idOk, naira, logMoves, moveId, forgetProducts, getStoreSettings, handHow, paidOf, HAND_METHODS, roleOf: (req) => roleOf(req) });
 
-  const care = require('./storeCare').createCare({ db, crypto, nowMs, clip, fail, log, idOk, tell, tellStaff: tellAdmins, uploadImage, r2Config, listInOrder, getStoreSettings, presign, fetchFn });
+  const care = require('./storeCare').createCare({ db, crypto, nowMs, clip, fail, log, idOk, tell, tellStaff: tellAdmins, uploadImage, r2Config, listInOrder, getStoreSettings, presign, fetchFn, r2PrivateConfig: deps.r2PrivateConfig || (() => null) });
 
   // ---------------------------------------------------------------- routes
   // mw: { auth, adminAuth, adminAudit, adminLimit, readLimit, payLimit, rawImage }
