@@ -103,6 +103,9 @@ fun CheckoutScreen(state: AppState) {
     var delivery by remember { mutableStateOf(Delivery()) }
     var onCredit by remember { mutableStateOf(false) }
     var quote by remember { mutableStateOf<Quote?>(null) }
+    // a discount code: what is being typed, and what was last sent to be priced (the server decides what it takes off)
+    var code by remember { mutableStateOf("") }
+    var codeSent by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
     var stations by remember { mutableStateOf<List<Station>>(emptyList()) }
@@ -140,11 +143,11 @@ fun CheckoutScreen(state: AppState) {
     // press it with nothing chosen - and was shown "Delivery: Free" beside an error.)
     var quoting by remember { mutableStateOf(false) }
     var asks by remember { mutableIntStateOf(0) }
-    LaunchedEffect(delivery, lines, missing, asks, config == null) {
+    LaunchedEffect(delivery, lines, missing, asks, config == null, codeSent) {
         if (missing.isNotEmpty() || lines.isEmpty() || config == null) { quoting = false; return@LaunchedEffect }
         delay(350)   // long enough that a price is not asked for on every letter of an address
         quoting = true
-        try { quote = Api.quote(lines, delivery) } catch (e: ApiError) { message = e.message } finally { quoting = false }
+        try { quote = Api.quote(lines, delivery, codeSent) } catch (e: ApiError) { message = e.message } finally { quoting = false }
     }
 
     val c = config
@@ -210,8 +213,16 @@ fun CheckoutScreen(state: AppState) {
                     quoting -> T.t("Working it out...", "Ana lissafi...")
                     else -> "—"
                 })
+                if (q != null && q.discountKobo > 0) MoneyRow(T.t("Discount", "Rangwame") + " (${q.coupon})", "−" + Pricing.naira(q.discountKobo))
                 HorizontalDivider(Modifier.padding(vertical = 6.dp))
                 MoneyRow(T.t("Total", "Jimilla"), if (q != null && priced) Pricing.naira(q.totalKobo) else "—", strong = true)
+                // a discount code, if the buyer has one: sent to be priced, and what the server says of it shown
+                Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(value = code, onValueChange = { if (it.length <= 20) code = it.uppercase().filter { ch -> ch.isLetterOrDigit() } }, singleLine = true, modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(12.dp), label = { Text(T.t("Discount code", "Lambar rangwame")) })
+                    TextButton(enabled = code != codeSent, onClick = { codeSent = code }) { Text(if (code.isEmpty() && codeSent.isNotEmpty()) T.t("Remove", "Cire") else T.t("Apply", "Yi amfani")) }
+                }
+                if (q != null && codeSent.isNotEmpty() && q.couponProblem.isNotEmpty()) Text(q.couponProblem, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
                 }
                 if (!c.open) Notice(closedWords)
                 // (what the server says about a closed shop is the same thing again: said once, above)
@@ -232,7 +243,7 @@ fun CheckoutScreen(state: AppState) {
                     busy = true; message = ""
                     scope.launch {
                         try {
-                            val started = Api.checkout(lines, delivery, name.trim(), phone.trim(), q.totalKobo, onCredit)
+                            val started = Api.checkout(lines, delivery, name.trim(), phone.trim(), q.totalKobo, onCredit, q.coupon)
                             state.basket.clear()
                             if (!started.onCredit && started.payUrl.isNotEmpty()) openPayment(context, started.payUrl)
                             state.finishCheckout(started.orderId)

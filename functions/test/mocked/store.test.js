@@ -494,7 +494,7 @@ describe('The company\'s own shop', () => {
   it('STORE-13: every route for buyers needs a signed-in person, every admin route an admin; every change by an admin is logged', async () => {
     const { guards } = build();
     const names = Object.keys(guards);
-    assert.strictEqual(names.length, 75, names.join(' | '));
+    assert.strictEqual(names.length, 79, names.join(' | '));
     // ONE route is open to anyone: the page Paystack sends a buyer to after paying, opened by a browser
     // that has no sign-in. It is limited, and STORE-26 shows it reads and changes nothing.
     assert.deepStrictEqual(guards['GET /store/paid'], ['readLimit']);
@@ -1422,10 +1422,10 @@ describe('The company\'s own shop', () => {
     const ownerOnly = ['POST /expenses/:id/decide', 'DELETE /staff/:uid', 'GET /activity', 'GET /staff', 'POST /staff', 'POST /staff/:uid/active', 'PUT /settings'];
     const money = ['GET /returns', 'POST /goods-returns/:id/received', 'POST /goods-returns/:id/refunded', 'POST /orders/:id/paid-by-hand', 'POST /orders/:id/refund-retry', 'POST /orders/:id/settle', 'POST /purchases/:id/pay', 'POST /returns/:ref/retry'];
     // keeping the books: writing an expense or a fund entry, voiding one, setting what a product costs; reading them; and buying goods in
-    const booksWrite = ['POST /expenses', 'POST /expenses/:id/void', 'POST /funds', 'POST /funds/:id/void', 'POST /products/:id/books'];
-    const booksRead = ['GET /books', 'GET /expenses', 'GET /funds'];
+    const booksWrite = ['POST /bank/tick', 'POST /expenses', 'POST /expenses/:id/void', 'POST /funds', 'POST /funds/:id/void', 'POST /products/:id/books'];
+    const booksRead = ['GET /bank', 'GET /books', 'GET /expenses', 'GET /funds'];
     const buying = ['POST /products/:id/stock', 'POST /purchase-orders', 'POST /purchases', 'POST /suppliers'];
-    const approving = ['POST /purchase-orders/:id/decide'];   // deciding a purchase order: the manager (and the owner)
+    const approving = ['GET /coupons', 'POST /coupons', 'POST /purchase-orders/:id/decide'];   // discount codes too: the manager's   // deciding a purchase order: the manager (and the owner)
     const buyingRead = ['GET /purchase-orders', 'GET /purchases', 'GET /stock-moves', 'GET /suppliers'];
     const goodsWrite = ['DELETE /products/:id', 'POST /image', 'POST /products', 'PUT /products/:id'];
     const till = ['POST /counter-quote', 'POST /counter-sale'];   // selling at the counter: the manager and the sales officer
@@ -1771,5 +1771,115 @@ describe('The company\'s own shop', () => {
     assert.strictEqual((await plain.call('POST /api/admin/store/purchases', 'u_inventory', { supplierId: s2, lines: [{ productId: 'p1', qty: 1, unitCostKobo: 100 }], key: 'f1f1f1f1' }, { role: 'INVENTORY' })).status, 200);
     assert.strictEqual((await plain.call('POST /api/admin/store/expenses', 'u_accountant', { kind: 'RENT', method: 'CASH', note: 'Shop rent', amountKobo: 900000000, key: 'f2f2f2f2' }, { role: 'ACCOUNTANT' })).body.state, 'APPROVED');
     assert.deepStrictEqual(plain.store._.cleanSettings({}).approvals, { purchaseOrders: false, expensesAboveKobo: null });
+  });
+  it('STORE-39: a product\'s code, and the bank account against the bank\'s statement', async () => {
+    const b = build({ 'store_products/p1': product({ title: 'Rice', stock: 50 }) }, { settings: CREDIT_ON });
+    const boss = (route, body, extra) => b.call(route, 'boss', body || {}, extra);
+    const base = { title: 'Sugar 50kg', priceKobo: 7800000, stock: 5, images: [], unit: 'bag', unitSize: 1, minQty: 1 };
+    // A CODE: upper case as kept; only what a code may hold; one code, one product; never told to buyers' apps
+    assert.match((await boss('POST /api/admin/store/products', Object.assign({}, base, { sku: 'bad code!' }))).body.message, /may hold only letters, digits/);
+    const made = await boss('POST /api/admin/store/products', Object.assign({}, base, { sku: '6151234500012' }));
+    assert.strictEqual(made.status, 200);
+    assert.strictEqual(b.db._store.get(`store_products/${made.body.id}`).sku, '6151234500012');
+    assert.match((await boss('POST /api/admin/store/products', Object.assign({}, base, { title: 'Other', sku: '6151234500012' }))).body.message, /Another product already has that code/);
+    assert.strictEqual((await boss('PUT /api/admin/store/products/:id', Object.assign({}, base, { sku: 'sug-50' }), { params: { id: made.body.id } })).status, 200, 'its own product may be saved again, and its code changed');
+    assert.strictEqual(b.db._store.get(`store_products/${made.body.id}`).sku, 'SUG-50');
+    assert.match((await boss('PUT /api/admin/store/products/:id', Object.assign({}, product({ title: 'Rice' }), { sku: 'SUG-50' }), { params: { id: 'p1' } })).body.message, /Another product already has that code/);
+    assert.strictEqual((await boss('POST /api/admin/store/products', Object.assign({}, base, { title: 'No code' }))).status, 200, 'a code is optional - any number of products may have none');
+    assert.strictEqual((await boss('POST /api/admin/store/products', Object.assign({}, base, { title: 'No code either' }))).status, 200);
+    assert.deepStrictEqual((await boss('GET /api/admin/store/products')).body.products.filter((p) => p.sku).map((p) => p.sku), ['SUG-50']);
+    assert.ok(!JSON.stringify((await b.call('GET /api/store/products', 'amina', {}, { query: {} })).body).includes('SUG-50'));
+
+    // THE BANK: what the books show moving through the bank account, each tickable as seen on the statement
+    const s = build({ 'store_products/p1': product({ stock: 50, priceKobo: 5000000 }) }, { settings: CREDIT_ON });
+    const own = (route, body, extra) => s.call(route, 'boss', body || {}, extra);
+    await own('POST /api/admin/store/counter-sale', { items: [{ productId: 'p1', qty: 2 }], method: 'TRANSFER', reference: 'GTB-1', key: '00aa11bb22cc33dd' });   // 100,000 into the bank
+    await own('POST /api/admin/store/counter-sale', { items: [{ productId: 'p1', qty: 1 }], method: 'CASH', key: '00aa11bb22cc33ee' });                         // 50,000 into the till: not the bank's
+    await own('POST /api/admin/store/expenses', { kind: 'RENT', method: 'TRANSFER', reference: 'GTB-2', note: 'Shop rent', amountKobo: 3000000, key: 'e1e1e1e1' });   // 30,000 out of the bank
+    const bank = async () => (await s.call('GET /api/admin/store/bank', 'boss', {}, { query: {} })).body;
+    let now = await bank();
+    assert.deepStrictEqual([now.bookKobo, now.seenKobo, now.notSeenInKobo, now.notSeenOutKobo, now.rows.map((r) => [r.inKobo, r.outKobo, r.seen]).sort((a, c) => c[0] - a[0])], [7000000, 0, 10000000, 3000000, [[10000000, 0, false], [0, 3000000, false]]]);
+    const books = (await s.call('GET /api/admin/store/books', 'boss', {}, { query: {} })).body;
+    assert.strictEqual(books.trial.find((r) => r.code === 1010).debitKobo - books.trial.find((r) => r.code === 1010).creditKobo, now.bookKobo, 'the same figure as the bank account in the books');
+    // tick the money that came in: seen on the statement
+    const inRow = now.rows.find((r) => r.inKobo > 0);
+    assert.strictEqual((await own('POST /api/admin/store/bank/tick', { key: 'not-a-key', seen: true })).status, 400);
+    assert.strictEqual((await own('POST /api/admin/store/bank/tick', { key: inRow.key, seen: true })).status, 200);
+    now = await bank();
+    assert.deepStrictEqual([now.bookKobo, now.seenKobo, now.notSeenInKobo, now.notSeenOutKobo, now.rows.find((r) => r.key === inRow.key).seen], [7000000, 10000000, 0, 3000000, true], 'a tick changes nothing in the books');
+    await own('POST /api/admin/store/bank/tick', { key: inRow.key, seen: false });
+    assert.strictEqual((await bank()).seenKobo, 0, 'and can be taken off');
+    // two movements alike in everything still have a key each
+    await own('POST /api/admin/store/funds', { kind: 'BANK_DEPOSIT', note: 'Cash to bank', amountKobo: 1000000, key: 'f1f1f1f1' });
+    await own('POST /api/admin/store/funds', { kind: 'BANK_DEPOSIT', note: 'Cash to bank', amountKobo: 1000000, key: 'f2f2f2f2' });
+    const keys = (await bank()).rows.map((r) => r.key);
+    assert.strictEqual(new Set(keys).size, keys.length);
+    // who: the accountant ticks; the manager reads; the sales officer sees none of it
+    assert.strictEqual((await s.call('POST /api/admin/store/bank/tick', 'u_a', { key: inRow.key, seen: true }, { role: 'ACCOUNTANT' })).status, 200);
+    assert.deepStrictEqual([(await s.call('GET /api/admin/store/bank', 'u_m', {}, { query: {}, role: 'MANAGER' })).status, (await s.call('POST /api/admin/store/bank/tick', 'u_m', { key: inRow.key, seen: false }, { role: 'MANAGER' })).status, (await s.call('GET /api/admin/store/bank', 'u_s', {}, { query: {}, role: 'SALES' })).status], [200, 403, 403]);
+  });
+  it('STORE-40: a discount code - worked out by the server, off the goods only, within the company\'s bounds, once per buyer, and counted when the order is sold', async () => {
+    const b = build({ 'store_products/p1': product({ stock: 100, priceKobo: 5000000 }), 'store_buyers/amina': trader() }, { settings: CREDIT_ON });
+    const save = (body, uid = 'boss', extra) => b.call('POST /api/admin/store/coupons', uid, body, extra);
+    const quote = (uid, items, coupon) => b.call('POST /api/store/quote', uid, { items, delivery: { method: 'PICKUP' }, coupon });
+    const two = [{ productId: 'p1', qty: 2 }], one = [{ productId: 'p1', qty: 1 }];
+    const buy = (uid, items, coupon, over) => b.call('POST /api/store/checkout', uid, Object.assign({ items, delivery: { method: 'PICKUP' }, name: 'Amina Bello', phone: '08031234567', coupon }, over), { email: uid + '@example.com' });
+    const coupon = (code) => b.db._store.get(`store_coupons/${code}`);
+    // the company makes a code: 10% off, goods of 60,000 or more, at most 8,000 off, three orders in all
+    for (const bad of [{ code: 'X', kind: 'PERCENT', value: 10 }, { code: 'JAN10', kind: 'PERCENT', value: 95 }, { code: 'JAN10', kind: '', value: 10 }, { code: 'JAN10', kind: 'AMOUNT', value: 0 }, { code: 'JAN10', kind: 'PERCENT', value: 10, startsOn: '2027-02-01', endsOn: '2027-01-01' }]) assert.strictEqual((await save(bad)).status, 400, JSON.stringify(bad));
+    assert.strictEqual((await save({ code: 'jan10', kind: 'PERCENT', value: 10, minSubtotalKobo: 6000000, maxDiscountKobo: 800000, maxUses: 3, note: 'January' })).status, 200);
+    assert.deepStrictEqual([coupon('JAN10').value, coupon('JAN10').uses, coupon('JAN10').createdBy], [10, 0, 'boss']);
+    assert.strictEqual((await save({ code: 'JAN10', kind: 'PERCENT', value: 10 }, 'u_sales', { role: 'SALES' })).status, 403, 'not a sales officer\'s to make');
+    // PRICED: off the goods; the total comes down; what cannot be used is said and takes nothing off
+    const q = (await quote('amina', two, 'jan10')).body;
+    assert.deepStrictEqual([q.subtotalKobo, q.discountKobo, q.totalKobo, q.coupon, q.couponProblem], [10000000, 800000, 9200000, 'JAN10', ''], '10% of 100,000 is 10,000 - held to the 8,000 the company set');
+    const small = (await quote('amina', one, 'JAN10')).body;
+    assert.deepStrictEqual([small.discountKobo, small.totalKobo, /for orders of ₦60,000 or more/.test(small.couponProblem)], [0, 5000000, true]);
+    assert.deepStrictEqual([(await quote('amina', two, 'NOPE99')).body.couponProblem, (await quote('amina', two, '')).body.couponProblem, (await quote('amina', two)).body.discountKobo], ['That discount code is not one of ours', '', 0]);
+    // ORDERED: a code that cannot be used stops the order (it is not quietly dropped); a good one is on the order, and Paystack is asked for the discounted total
+    assert.deepStrictEqual([(await buy('amina', one, 'JAN10')).status, (await buy('amina', two, 'NOPE99')).status], [400, 400]);
+    assert.strictEqual((await buy('amina', two, 'JAN10', { expectTotalKobo: 10000000 })).status, 409, 'the app showed the undiscounted total');
+    const made = await buy('amina', two, 'JAN10', { expectTotalKobo: 9200000 });
+    const id = made.body.orderId, o = b.order(id);
+    assert.deepStrictEqual([made.status, made.body.totalKobo, o.subtotalKobo, o.discountKobo, o.coupon, o.totalKobo, b.calls.paystack[b.calls.paystack.length - 1].body.amount, coupon('JAN10').uses], [200, 9200000, 10000000, 800000, 'JAN10', 9200000, 9200000, 0], 'not paid yet: nothing used up');
+    // while that order is unpaid she cannot put the code on another
+    assert.match((await quote('amina', two, 'JAN10')).body.couponProblem, /unpaid order with that discount code/);
+    // paying less than the discounted total is not paying; the right amount sells it, and the code is used - once, however often it is told
+    await b.store.onPaid(paid(id, 9200000)); await b.store.onPaid(paid(id, 9200000));
+    assert.deepStrictEqual([b.order(id).status, coupon('JAN10').uses, b.db._store.get(`store_coupon_uses/${id}`).code, b.db._store.get(`store_coupon_uses/${id}`).buyerId], ['PAID', 1, 'JAN10', 'amina']);
+    const inv = (await b.call('GET /api/store/orders/:id/invoice', 'amina', {}, { params: { id } })).body.invoice;
+    assert.deepStrictEqual([inv.subtotalKobo, inv.discountKobo, inv.totalKobo, inv.paidKobo, inv.balanceKobo], [10000000, 800000, 9200000, 9200000, 0]);
+    const books = (await b.call('GET /api/admin/store/books', 'boss', {}, { query: {} })).body;
+    assert.deepStrictEqual([books.balanced, books.trial.find((r) => r.code === 4000).creditKobo], [true, 9200000], 'the sale is what was actually charged');
+    // ONCE PER BUYER; another buyer may use it; and when the company's count is reached it is used up
+    assert.strictEqual((await quote('amina', two, 'JAN10')).body.couponProblem, 'You have already used that discount code');
+    for (const uid of ['musa', 'zainab']) { const r = await buy(uid, two, 'JAN10'); assert.strictEqual(r.status, 200, uid); await b.store.onPaid(paid(r.body.orderId, 9200000)); }
+    assert.deepStrictEqual([coupon('JAN10').uses, (await quote('bala', two, 'JAN10')).body.couponProblem], [3, 'That discount code has been used up']);
+    // changing a code keeps its count; switched off, or out of its days, it is not usable
+    await save({ code: 'JAN10', kind: 'PERCENT', value: 10, maxUses: 10, active: false });
+    assert.deepStrictEqual([coupon('JAN10').uses, (await quote('bala', two, 'JAN10')).body.couponProblem], [3, 'That discount code is not one of ours']);
+    await save({ code: 'LATER', kind: 'AMOUNT', value: 500000, startsOn: '2099-01-01' });
+    await save({ code: 'GONE', kind: 'AMOUNT', value: 500000, endsOn: '2020-01-01' });
+    assert.deepStrictEqual([(await quote('bala', two, 'LATER')).body.couponProblem, (await quote('bala', two, 'GONE')).body.couponProblem], ['That discount code has not started yet', 'That discount code has ended']);
+    // a fixed amount is never more than the goods, and never touches delivery; an unpaid order uses nothing
+    await save({ code: 'BIG', kind: 'AMOUNT', value: 900000000 });
+    const all = (await quote('bala', one, 'BIG')).body;
+    assert.deepStrictEqual([all.discountKobo, all.totalKobo], [5000000, 0]);
+    assert.match((await buy('bala', one, 'BIG')).body.message, /comes to nothing with that discount code/, 'and an order for nothing is not made in the app');
+    await save({ code: 'FIVE', kind: 'AMOUNT', value: 500000 });
+    const unpaid = await buy('bala', two, 'FIVE');
+    b.tick(3 * 86400000); await b.store.sweep();
+    assert.deepStrictEqual([b.order(unpaid.body.orderId).status, coupon('FIVE').uses, (await quote('bala', two, 'FIVE')).body.discountKobo], ['EXPIRED', 0, 500000], 'never paid for: the code is still hers to use');
+    // on credit, the discounted total is what is owed
+    const onTick = await buy('amina', two, 'FIVE', { pay: 'CREDIT' });
+    assert.deepStrictEqual([onTick.status, b.order(onTick.body.orderId).totalKobo, b.db._store.get('store_buyers/amina').owedKobo, coupon('FIVE').uses], [200, 9500000, 9500000, 1]);
+    // goods returned from a discounted order are worth what was paid for them
+    const r = build({ 'store_products/p1': product({ stock: 100, priceKobo: 5000000 }) }, { settings: Object.assign({}, CREDIT_ON, { returns: { enabled: true, days: 7 } }), refundAnswers: ['processed'] });
+    await r.call('POST /api/admin/store/coupons', 'boss', { code: 'TEN', kind: 'PERCENT', value: 10 });
+    const rid = (await r.call('POST /api/store/checkout', 'amina', { items: two, delivery: { method: 'PICKUP' }, name: 'Amina Bello', phone: '08031234567', coupon: 'TEN' }, { email: 'a@example.com' })).body.orderId;
+    await r.store.onPaid(paid(rid, 9000000));
+    for (const to of ['PROCESSING', 'READY_FOR_PICKUP', 'DELIVERED']) await r.call('POST /api/admin/store/orders/:id/status', 'boss', { status: to }, { params: { id: rid } });
+    await r.call('POST /api/store/orders/:id/return', 'amina', { items: [{ productId: 'p1', qty: 1 }], reason: 'DAMAGED', note: 'Cracked screen' }, { params: { id: rid } });
+    assert.strictEqual(r.db._store.get(`store_returns/${r.order(rid).returnId}`).items[0].lineKobo, 4500000, 'one of two phones bought at 10% off: 45,000, not 50,000');
   });
 });

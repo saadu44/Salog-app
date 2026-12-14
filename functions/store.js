@@ -242,6 +242,8 @@ function createStore(deps) {
   let productsCache = null, productsAt = 0;
   // (every change to the goods - a product saved, stock taken or put back - also sends the
   // catalogue out again: see "the catalogue on the phone", below)
+  // one code, one product: whether another product (not `except`) already carries this code
+  const skuTaken = async (sku, except) => { if (!sku) return false; productsCache = null; return (await allProducts()).some((p) => p.id !== except && (p.sku || '') === sku); };
   const forgetProducts = () => { productsCache = null; catalogueDue(); forYouSeen.clear(); soldCache = null; };
   async function allProducts() {
     if (productsCache && nowMs() - productsAt < 30000) return productsCache;
@@ -318,7 +320,12 @@ function createStore(deps) {
       if (!(k > 0 && k < lastPrice)) return { error: 'Each price by quantity must be lower than the one before it' };
       tiers.push({ minQty: q, priceKobo: k }); lastQty = q; lastPrice = k;
     }
+    // SKU: the product's own code - the number under its barcode, or one the company gives it. The till finds a product
+    // by it (typed, or read by a scanner or the phone's camera). Letters, digits, dash, dot and underscore; upper case.
+    const sku = clip(body.sku, 40).toUpperCase();
+    if (sku && !/^[A-Z0-9][A-Z0-9._-]{0,39}$/.test(sku)) return { error: 'A product code (SKU) may hold only letters, digits, dash, dot and underscore' };
     return { product: {
+      sku,
       title, description: clip(body.description, 4000), category: clip(body.category, 40),
       priceKobo, compareAtKobo, stock, weightKg, images: [...new Set(images)], thumbs: [...new Set(images)].map((u) => smallOf.get(u) || ''), unit, unitSize, minQty, tiers,
       active: body.active !== false, searchFold: fold(title + ' ' + clip(body.category, 40)),
@@ -474,6 +481,8 @@ function createStore(deps) {
     creditPaidKobo: o.pay === 'CREDIT' ? paidOf(o) : 0, creditRemainingKobo: o.creditState === 'OWED' ? remainingOf(o) : 0,
     creditPayments: Array.isArray(o.creditPayments) ? o.creditPayments : [], minPartKobo: o.creditState === 'OWED' ? Math.min(settingsCache ? settingsCache.credit.minPartKobo : MIN_PART_KOBO, remainingOf(o)) : 0,
     shopName: o.shopName || '',
+    // a discount taken off the goods (by a code, or at the counter)
+    discountKobo: o.discountKobo || 0, coupon: o.coupon || '',
     // RETURNS. returnBy: until when goods of this order may still be asked to be returned (0: they
     // cannot - not delivered, returns are off, the time has passed, or one was already asked for).
     // ret: the return asked for on this order, if there is one, and where it stands.
@@ -633,7 +642,11 @@ function createStore(deps) {
       return Object.assign({}, o, change);
     });
   }
-  const numberQuietly = (orderId) => numberDocs(orderId).catch((e) => { log.error('store: numbering', orderId, e && e.message); return null; });
+  const numberQuietly = async (orderId) => {
+    // (every sale comes through here: the order's discount code, if it has one, is counted as used - once)
+    await couponUsed(orderId).catch((e) => log.error('store: coupon use', orderId, e && e.message));
+    return numberDocs(orderId).catch((e) => { log.error('store: numbering', orderId, e && e.message); return null; });
+  };
   // The VAT inside a priced basket's total, when the company charges it: prices include it, so of
   // what is taxable (goods not zero-rated; delivery only if the company says so) it is rate/(100+rate).
   function vatIn(q, settings) {
@@ -1192,6 +1205,64 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
     return answer;
   }
 
+  // ---------------------------------------------------------------- discount codes
+  // A CODE THE COMPANY GIVES OUT (store_coupons/<CODE>): so much per cent, or so much money, off the
+  // GOODS of an order made in the app - never off delivery. The company sets what bounds it: the
+  // least the goods must come to, the most it may take off, the days it runs, how many orders in
+  // all may use it; and each buyer uses a code once.
+  //
+  // The server works the discount out when a basket is priced and again when the order is made -
+  // an app only sends the code. A use is COUNTED when the order is sold (paid for, or accepted on
+  // credit), once per order (store_coupon_uses/<order id>); an order that is never paid for uses
+  // nothing up. While a buyer has an unpaid order carrying a code, they cannot put that code on
+  // another. (The count is checked when the order is made, not again when it is paid: two buyers
+  // paying at the same moment for the last use of a code both keep their discount.)
+  const couponCodeOk = (c) => typeof c === 'string' && /^[A-Z0-9]{3,20}$/.test(c);
+  const couponView = (code, c) => ({ code, kind: c.kind === 'AMOUNT' ? 'AMOUNT' : 'PERCENT', value: c.value || 0, minSubtotalKobo: c.minSubtotalKobo || 0, maxDiscountKobo: c.maxDiscountKobo || 0,
+    startsAt: c.startsAt || 0, endsAt: c.endsAt || 0, maxUses: c.maxUses || 0, uses: c.uses || 0, active: c.active !== false, note: c.note || '' });
+  // What a code takes off this basket for this buyer: { code, discountKobo } - or { problem }, in words for the buyer.
+  async function couponFor(raw, uid, q) {
+    const code = clip(raw, 20).toUpperCase().replace(/\s+/g, '');
+    if (!couponCodeOk(code)) return { problem: 'That discount code is not one of ours' };
+    const snap = await db.doc(`store_coupons/${code}`).get();
+    if (!snap.exists || snap.data().active === false) return { problem: 'That discount code is not one of ours' };
+    const c = couponView(code, snap.data()), at = nowMs();
+    if (c.startsAt && at < c.startsAt) return { problem: 'That discount code has not started yet' };
+    if (c.endsAt && at >= c.endsAt) return { problem: 'That discount code has ended' };
+    if (c.maxUses && c.uses >= c.maxUses) return { problem: 'That discount code has been used up' };
+    if (q.subtotalKobo < c.minSubtotalKobo) return { problem: `That discount code is for orders of ${naira(c.minSubtotalKobo)} or more of goods` };
+    const used = await db.collection('store_coupon_uses').where('buyerId', '==', uid).limit(300).get();
+    if (used.docs.some((d) => d.data().code === code)) return { problem: 'You have already used that discount code' };
+    const waiting = await listInOrder('store_orders', 'buyerId', uid, 'createdAt', 'desc', 50, 200);
+    if (waiting.some((d) => d.data().status === 'AWAITING_PAYMENT' && d.data().coupon === code)) return { problem: 'You have an unpaid order with that discount code. Pay for it or cancel it first.' };
+    let off = c.kind === 'AMOUNT' ? c.value : Math.floor(q.subtotalKobo * c.value / 100);
+    if (c.maxDiscountKobo > 0) off = Math.min(off, c.maxDiscountKobo);
+    off = Math.max(0, Math.min(off, q.subtotalKobo));
+    return off > 0 ? { code, discountKobo: off } : { problem: 'That discount code takes nothing off this order' };
+  }
+  // A priced basket with a code on it, if one was sent: the total comes down by the discount, or the basket says why not (couponProblem).
+  async function withCoupon(q, raw, uid) {
+    q.discountKobo = 0; q.coupon = ''; q.couponProblem = '';
+    if (raw === undefined || raw === null || String(raw).trim() === '' || !q.lines.length) return q;
+    const c = await couponFor(raw, uid, q);
+    if (c.problem) { q.couponProblem = c.problem; return q; }
+    q.discountKobo = c.discountKobo; q.coupon = c.code; q.totalKobo = q.subtotalKobo - c.discountKobo + q.deliveryKobo;
+    return q;
+  }
+  // The order was sold: its code, if it carries one, has been used once. Safe to call again for the same order.
+  async function couponUsed(orderId) {
+    const oSnap = await db.doc(`store_orders/${orderId}`).get();
+    if (!oSnap.exists || !couponCodeOk(oSnap.data().coupon) || !SOLD_STATES.includes(oSnap.data().status)) return false;
+    const o = oSnap.data(), uRef = db.doc(`store_coupon_uses/${orderId}`), cRef = db.doc(`store_coupons/${o.coupon}`);
+    return db.runTransaction(async (tx) => {
+      const had = await tx.get(uRef), c = await tx.get(cRef);
+      if (had.exists) return false;
+      tx.set(uRef, { code: o.coupon, buyerId: o.buyerId || '', orderId, discountKobo: o.discountKobo || 0, at: nowMs() });
+      if (c.exists) tx.update(cRef, { uses: (Math.max(0, Math.floor(Number(c.data().uses)) || 0)) + 1 });
+      return true;
+    });
+  }
+
   // ---------------------------------------------------------------- goods returned
   // A buyer asks, in the app, to return goods of an order that was delivered; the company answers;
   // when the goods are back and have been looked at, the money for them goes back the way it came
@@ -1250,7 +1321,7 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
   // returned is open to a role that does not handle money. An admin route that is not placed in
   // permOf() below is the owner's alone - so a route added later is closed until someone decides.
   const PERMISSIONS = {
-    MANAGER: ['orders.read', 'orders', 'orders.cancel', 'payments', 'goods.read', 'goods', 'traders.read', 'credit', 'returns.read', 'returns', 'report', 'settings.read', 'stock.read', 'stock', 'suppliers.read', 'purchases', 'purchases.approve', 'books.read', 'counter', 'counter.discount'],
+    MANAGER: ['orders.read', 'orders', 'orders.cancel', 'payments', 'goods.read', 'goods', 'traders.read', 'credit', 'returns.read', 'returns', 'report', 'settings.read', 'stock.read', 'stock', 'suppliers.read', 'purchases', 'purchases.approve', 'books.read', 'counter', 'counter.discount', 'promos'],
     SALES: ['orders.read', 'orders', 'goods.read', 'traders.read', 'returns.read', 'counter'],
     INVENTORY: ['orders.read', 'goods.read', 'goods', 'stock.read', 'stock', 'suppliers.read', 'purchases'],
     ACCOUNTANT: ['orders.read', 'payments', 'goods.read', 'traders.read', 'returns.read', 'report', 'stock.read', 'suppliers.read', 'books.read', 'books'],
@@ -1272,6 +1343,7 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
     if (p === '/goods-returns') return 'returns.read';
     if (p === '/goods-returns/:id/decide') return 'returns';
     if (p === '/report') return 'report';
+    if (p === '/coupons') return 'promos';   // discount codes: the manager's (and the owner's)
     // selling at the counter takes money by hand: the manager's and the sales officer's (a discount: the manager's - checked in the route)
     if (p === '/counter-quote' || p === '/counter-sale') return 'counter';
     // stock, suppliers and the books (storeBooks.js). Paying a supplier is handling money; what the
@@ -1281,7 +1353,8 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
     if (p === '/suppliers' || p === '/purchases' || p === '/purchase-orders') return get ? 'suppliers.read' : 'purchases';
     if (p === '/purchase-orders/:id/decide') return 'purchases.approve';   // (and never one's own request, unless the owner: checked in the route)
     if (p === '/purchases/:id/pay') return 'payments';
-    if (p === '/expenses' || p === '/funds' || p === '/books') return get ? 'books.read' : 'books';
+    if (p === '/expenses' || p === '/funds' || p === '/books' || p === '/bank') return get ? 'books.read' : 'books';
+    if (p === '/bank/tick') return 'books';
     if (p === '/expenses/:id/void' || p === '/funds/:id/void' || p === '/products/:id/books') return 'books';
     return 'owner';
   }
@@ -1459,7 +1532,7 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
     app.post('/api/store/quote', readLimit, auth, async (req, res) => {
       try {
         const settings = await getStoreSettings();
-        const q = await priceBasket(req.body.items, req.body.delivery, settings);
+        const q = await withCoupon(await priceBasket(req.body.items, req.body.delivery, settings), req.body.coupon, req.uid);
         // A closed shop SAYS it is closed, and then gives the company's own note. The note alone was
         // what used to be sent: on 11 December 2026 a note that read "Salog" was all a buyer saw
         // under their total, with nothing to say what it meant or what to do.
@@ -1481,8 +1554,12 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
         const buyerName = clip(req.body.name, 80), buyerPhone = clip(req.body.phone, 20).replace(/[^0-9+]/g, '');
         if (buyerName.length < 2) return fail(res, 400, 'Write your name');
         if (buyerPhone.replace(/\D/g, '').length < 10) return fail(res, 400, 'Write a phone number we can reach you on');
-        const q = await priceBasket(req.body.items, req.body.delivery, settings);
+        const q = await withCoupon(await priceBasket(req.body.items, req.body.delivery, settings), req.body.coupon, req.uid);
         if (q.problems.length) return res.status(400).json(answer(res, { error: q.problems[0], message: q.problems[0], quote: q }));
+        // a code that cannot be used is said, not quietly dropped: the buyer takes it off, or pays what the order really comes to knowingly
+        if (q.couponProblem) return res.status(400).json(answer(res, { error: q.couponProblem, message: q.couponProblem, quote: q }));
+        // (a code that would take the whole of an order off: there is then nothing to pay and no payment to make - that is a gift, and is made at the counter)
+        if (!(q.totalKobo > 0)) return fail(res, 400, 'This order comes to nothing with that discount code. Contact the shop.');
         if (req.body.expectTotalKobo !== undefined && wholeKobo(req.body.expectTotalKobo) !== q.totalKobo) {
           return res.status(409).json(answer(res, { error: 'The price has changed. Check the new total.', message: 'The price has changed. Check the new total.', quote: q }));
         }
@@ -1493,10 +1570,11 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
         const order = {
           buyerId: req.uid, buyerEmail: req.email, buyerName, buyerPhone, shopName: clip(trader.shopName, 80), market: clip(trader.market, 80),
           items: q.lines.map((l) => ({ productId: l.productId, title: l.title, image: l.image, unitPriceKobo: l.unitPriceKobo, qty: l.qty, lineKobo: l.lineKobo, unit: l.unit, unitSize: l.unitSize })),
-          subtotalKobo: q.subtotalKobo, deliveryKobo: q.deliveryKobo, totalKobo: q.totalKobo, delivery: q.delivery,
+          subtotalKobo: q.subtotalKobo, deliveryKobo: q.deliveryKobo, totalKobo: q.totalKobo, delivery: q.delivery, discountKobo: q.discountKobo, coupon: q.coupon,
           status: 'AWAITING_PAYMENT', createdAt: at, updatedAt: at, payBy: at + settings.payWindowHours * 3600000,
           // how much of the total is VAT (0 while the company does not charge it) and at what rate - fixed now, whatever the settings say later
-          vatKobo: vatIn(q, settings), vatBp: settings.tax.vatEnabled ? settings.tax.vatBp : 0,
+          // (VAT, if charged, is inside what is actually paid: it comes down with a discount)
+          vatKobo: q.discountKobo > 0 && q.subtotalKobo + q.deliveryKobo > 0 ? Math.round(vatIn(q, settings) * q.totalKobo / (q.subtotalKobo + q.deliveryKobo)) : vatIn(q, settings), vatBp: settings.tax.vatEnabled ? settings.tax.vatBp : 0,
           timeline: [{ status: 'AWAITING_PAYMENT', text: 'Order made', at }],
         };
         if (onCredit) {
@@ -1731,12 +1809,14 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
           if (o.status !== 'DELIVERED') return 'Only an order that has been delivered can be returned';
           if (!returnableUntil(o, settings)) return 'The time for returning goods from this order has passed';
           const lines = [];
+          // (an order with a discount: what goes back for its goods is what was paid for them - the discount spread over the goods)
+          const paidShare = (o.subtotalKobo || 0) > 0 && (o.discountKobo || 0) > 0 ? Math.max(0, (o.subtotalKobo - o.discountKobo) / o.subtotalKobo) : 1;
           for (const it of (Array.isArray(o.items) ? o.items : [])) {
             const want = asked.find((x) => x.productId === it.productId);
             if (!want) continue;
             const qty = wholeKobo(want.qty);
             if (!(qty >= 1 && qty <= it.qty)) return 'You cannot return more of something than you bought';
-            lines.push({ productId: it.productId, title: it.title || '', unit: it.unit || 'piece', qty, unitPriceKobo: it.unitPriceKobo || 0, lineKobo: Math.round((it.lineKobo || 0) * qty / it.qty) });
+            lines.push({ productId: it.productId, title: it.title || '', unit: it.unit || 'piece', qty, unitPriceKobo: it.unitPriceKobo || 0, lineKobo: Math.round((it.lineKobo || 0) * qty / it.qty * paidShare) });
           }
           if (!lines.length) return 'Choose the goods you are returning';
           tx.set(db.doc(`store_returns/${id}`), { orderId: mine.id, buyerId: req.uid, shopName: o.shopName || '', buyerName: o.buyerName || '', buyerPhone: o.buyerPhone || '',
@@ -1784,7 +1864,7 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
         const list = (await allProducts()).slice().sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
         // thumbs: the admin page sends them back with the product when it is saved again, or re-saving would lose them
         const costs = may(req, 'stock') || may(req, 'books.read');   // what the goods cost the company is not for every role
-        res.json({ products: list.map((p) => Object.assign(productView(p), { active: p.active !== false, thumbs: Array.isArray(p.thumbs) ? p.thumbs : [] },
+        res.json({ products: list.map((p) => Object.assign(productView(p), { active: p.active !== false, thumbs: Array.isArray(p.thumbs) ? p.thumbs : [], sku: p.sku || '' },
           costs ? { costKobo: Math.max(0, wholeKobo(p.costKobo) || 0), vatZero: p.vatZero === true } : {})) });
       } catch (e) { oops(res, 'admin products', e); }
     });
@@ -1792,6 +1872,7 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
       try {
         const c = cleanProduct(req.body, r2Config());
         if (c.error) return fail(res, 400, c.error);
+        if (await skuTaken(c.product.sku, '')) return fail(res, 400, 'Another product already has that code (SKU)');
         const ref = db.collection('store_products').doc(`sp_${nowMs().toString(36)}${crypto.randomBytes(4).toString('hex')}`);
         await ref.set(Object.assign(c.product, { createdAt: nowMs(), updatedAt: nowMs(), createdBy: req.uid }));
         if (c.product.stock > 0) await db.doc(`store_stock_moves/${moveId()}`).set({ productId: ref.id, title: c.product.title, kind: 'OPENING', qty: c.product.stock, after: c.product.stock, unitCostKobo: 0, valueKobo: 0, ref: '', byUid: req.uid, note: '', at: nowMs() });
@@ -1804,6 +1885,7 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
         if (!idOk(req.params.id)) return fail(res, 404, 'Product not found');
         const c = cleanProduct(req.body, r2Config());
         if (c.error) return fail(res, 400, c.error);
+        if (await skuTaken(c.product.sku, req.params.id)) return fail(res, 400, 'Another product already has that code (SKU)');
         const ref = db.doc(`store_products/${req.params.id}`);
         // in a transaction, and with the stock given as a CHANGE when the page says so: a sale that
         // lands while the form is open must not be undone by the number that was on the form
@@ -1994,6 +2076,33 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
         if (made) { forgetProducts(); await numberQuietly(id); }
         res.json({ ok: true, orderId: id, totalKobo: total });
       } catch (e) { oops(res, 'counter sale', e); }
+    });
+
+    // ---- discount codes (see "discount codes", above)
+    app.get('/api/admin/store/coupons', adminLimit, adminAuth, async (req, res) => {
+      try { res.json({ coupons: (await db.collection('store_coupons').limit(300).get()).docs.map((d) => couponView(d.id, d.data())).sort((a, b) => a.code.localeCompare(b.code)) }); } catch (e) { oops(res, 'admin coupons', e); }
+    });
+    // Makes a code, or changes one: { code, kind: 'PERCENT' | 'AMOUNT', value, minSubtotalKobo, maxDiscountKobo, startsOn, endsOn, maxUses, active, note }.
+    // value: for PERCENT, 1 to 90; for AMOUNT, kobo. How often it has been used is never set from here.
+    app.post('/api/admin/store/coupons', adminLimit, adminAuth, adminAudit, async (req, res) => {
+      try {
+        const code = clip(req.body.code, 20).toUpperCase().replace(/\s+/g, '');
+        if (!couponCodeOk(code)) return fail(res, 400, 'A code is 3 to 20 letters and digits');
+        const kind = req.body.kind === 'AMOUNT' ? 'AMOUNT' : (req.body.kind === 'PERCENT' ? 'PERCENT' : '');
+        if (!kind) return fail(res, 400, 'Choose per cent or an amount');
+        const value = wholeKobo(req.body.value);
+        if (kind === 'PERCENT' ? !(value >= 1 && value <= 90) : !(value >= 100 && value <= MAX_ORDER_KOBO)) return fail(res, 400, kind === 'PERCENT' ? 'A discount is from 1 to 90 per cent' : 'Write the amount of the discount');
+        const whole = (v) => (v === undefined || v === null || v === '' ? 0 : wholeKobo(v));
+        const min = whole(req.body.minSubtotalKobo), most = whole(req.body.maxDiscountKobo), uses = whole(req.body.maxUses);
+        if (!(min >= 0) || !(most >= 0) || !(uses >= 0)) return fail(res, 400, 'The limits are not amounts');
+        const dayAt = (v, end) => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? Date.parse(v + 'T00:00:00Z') + (end ? DAY_MS : 0) : 0);
+        const startsAt = dayAt(req.body.startsOn, false), endsAt = dayAt(req.body.endsOn, true);   // (the last day is included)
+        if (startsAt && endsAt && !(startsAt < endsAt)) return fail(res, 400, 'The first day must be before the last');
+        const ref = db.doc(`store_coupons/${code}`), had = await ref.get();
+        await ref.set(Object.assign(had.exists ? had.data() : { uses: 0, createdAt: nowMs(), createdBy: req.uid },
+          { kind, value, minSubtotalKobo: min, maxDiscountKobo: most, startsAt, endsAt, maxUses: uses, active: req.body.active !== false, note: clip(req.body.note, 200), updatedAt: nowMs(), updatedBy: req.uid }));
+        res.json({ coupon: couponView(code, (await ref.get()).data()) });
+      } catch (e) { oops(res, 'admin coupon save', e); }
     });
 
     // ---- goods returned (see "goods returned", above)

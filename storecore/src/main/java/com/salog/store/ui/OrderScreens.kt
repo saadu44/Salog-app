@@ -214,6 +214,7 @@ fun OrderScreen(state: AppState, id: String) {
             HorizontalDivider()
             o.items.forEach { i -> MoneyRow("${i.qty} ${unitWord(i.unit, i.qty)} × ${i.title}", Pricing.naira(i.lineKobo)) }
             MoneyRow(T.t("Delivery", "Kawowa"), if (o.deliveryKobo == 0L) T.t("Free", "Kyauta") else Pricing.naira(o.deliveryKobo))
+            if (o.discountKobo > 0) MoneyRow(T.t("Discount", "Rangwame"), "−" + Pricing.naira(o.discountKobo))
             MoneyRow(T.t("Total", "Jimilla"), Pricing.naira(o.totalKobo), strong = true)
             HorizontalDivider()
             Spacer(Modifier.height(10.dp))

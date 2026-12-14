@@ -289,6 +289,7 @@ object Papers {
 
         s.gap(6f)
         s.sum("Subtotal", Pricing.naira(inv.subtotalKobo))
+        if (inv.discountKobo > 0) s.sum("Discount", "-" + Pricing.naira(inv.discountKobo))
         s.sum(deliveryWord(inv.deliveryMethod), if (inv.deliveryKobo == 0L) "Free" else Pricing.naira(inv.deliveryKobo))
         s.gap(8f)
         s.line(KX - 8f, s.y, RIGHT, s.y, INK, 1.1f)

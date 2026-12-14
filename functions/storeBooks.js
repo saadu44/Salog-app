@@ -510,6 +510,46 @@ function createBooks(deps) {
     });
     moneyRoutes('funds', 'store_funds', 'FND', FUND_KINDS);
 
+    // ---- the bank account against the bank's own statement
+    // BANK RECONCILIATION. Every movement the books show in the bank account (1010) - money in and
+    // money out, from the journal - is listed, and each can be ticked as SEEN ON THE BANK'S STATEMENT.
+    // Given the statement's closing balance, the page then shows whether the two agree, and what
+    // makes the difference: what the books have that the bank has not shown yet, and anything the
+    // bank shows that was never recorded here (which then has to be recorded - an expense, a
+    // settlement, a deposit - never just ticked away).
+    //   GET  /bank?to=YYYY-MM-DD       the movements up to that day (the last 800), newest first
+    //   POST /bank/tick { key, seen }   tick or untick one
+    // A tick is a note about a movement (store_bank_seen/<key>): it changes nothing in the accounts.
+    const bankKey = (e, i) => crypto.createHash('sha256').update([e.ref, e.at, e.memo, i].join('|')).digest('hex').slice(0, 32);
+    app.get('/api/admin/store/bank', adminLimit, adminAuth, async (req, res) => {
+      try {
+        const day = (v) => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? Date.parse(v + 'T00:00:00Z') : NaN);
+        const to = Number.isFinite(day(req.query.to)) ? day(req.query.to) + 86400000 : nowMs() + 1;
+        const { entries } = await journal();
+        const rows = [];
+        // (a movement's key is made from what it is - its record, day and words - and its place among those that share all three)
+        const seenCount = {};
+        entries.filter((e) => e.at < to).forEach((e) => e.lines.forEach(([acc, dr, cr]) => {
+          if (acc !== 1010) return;
+          const same = [e.ref, e.at, e.memo].join('|'); seenCount[same] = (seenCount[same] || 0) + 1;
+          rows.push({ key: bankKey(e, seenCount[same]), at: e.at, ref: e.ref || '', memo: e.memo || '', inKobo: dr, outKobo: cr });
+        }));
+        const ticks = new Set((await db.collection('store_bank_seen').limit(MOST).get()).docs.filter((d) => d.data().seen === true).map((d) => d.id));
+        const all = rows.map((r) => Object.assign(r, { seen: ticks.has(r.key) }));
+        const total = (list) => list.reduce((s, r) => s + r.inKobo - r.outKobo, 0);
+        res.json({ bookKobo: total(all), seenKobo: total(all.filter((r) => r.seen)), notSeenInKobo: all.filter((r) => !r.seen).reduce((s, r) => s + r.inKobo, 0), notSeenOutKobo: all.filter((r) => !r.seen).reduce((s, r) => s + r.outKobo, 0),
+          rows: all.sort((a, b) => b.at - a.at).slice(0, 800), count: all.length });
+      } catch (e) { oops(res, 'admin bank', e); }
+    });
+    app.post('/api/admin/store/bank/tick', adminLimit, adminAuth, adminAudit, async (req, res) => {
+      try {
+        const key = String(req.body.key || '');
+        if (!/^[0-9a-f]{32}$/.test(key)) return fail(res, 400, 'Choose the movement');
+        await db.doc(`store_bank_seen/${key}`).set({ seen: req.body.seen === true, byUid: req.uid, at: nowMs() });
+        res.json({ ok: true });
+      } catch (e) { oops(res, 'admin bank tick', e); }
+    });
+
     // ---- the accounts: ?from=YYYY-MM-DD&to=YYYY-MM-DD (to: the last day included). With none, this year to today.
     app.get('/api/admin/store/books', adminLimit, adminAuth, async (req, res) => {
       try {

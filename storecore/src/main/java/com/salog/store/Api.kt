@@ -156,6 +156,7 @@ object Api {
     private fun quote(o: JSONObject) = Quote(
         lines = o.optJSONArray("lines").objects().map { QuoteLine(it.optString("productId"), it.optString("title"), it.optInt("qty"), it.long("unitPriceKobo"), it.long("lineKobo"), it.optString("unit").ifEmpty { "piece" }, it.optBoolean("gone")) },
         subtotalKobo = o.long("subtotalKobo"), deliveryKobo = o.long("deliveryKobo"), totalKobo = o.long("totalKobo"), problems = o.optJSONArray("problems").strings(),
+        discountKobo = o.long("discountKobo"), coupon = o.optString("coupon"), couponProblem = o.optString("couponProblem"),
     )
     private fun deliveryText(d: JSONObject?): String {
         if (d == null) return ""
@@ -175,7 +176,7 @@ object Api {
         creditPaidKobo = o.long("creditPaidKobo"), creditRemainingKobo = o.long("creditRemainingKobo"), minPartKobo = o.long("minPartKobo"),
         payments = o.optJSONArray("creditPayments").objects().map { Payment(it.long("amountKobo"), it.optString("by"), it.long("at")) },
         payUrl = o.optString("payUrl"), cancelReason = o.optString("cancelReason"), invoiceNo = o.optString("invoiceNo"),
-        returnBy = o.long("returnBy"), ret = o.optJSONObject("ret")?.let { ReturnInfo(it.optString("id"), it.optString("status"), it.long("refundKobo"), it.optString("note")) },
+        discountKobo = o.long("discountKobo"), returnBy = o.long("returnBy"), ret = o.optJSONObject("ret")?.let { ReturnInfo(it.optString("id"), it.optString("status"), it.long("refundKobo"), it.optString("note")) },
     )
     private fun me(o: JSONObject): Me {
         val p = o.optJSONObject("profile") ?: JSONObject()
@@ -227,13 +228,16 @@ object Api {
 
     suspend fun product(id: String): Product = Catalogue.product(id) ?: product(call("GET", "/api/store/products/${enc(id)}").part("product"))
 
-    suspend fun quote(lines: List<BasketLine>, d: Delivery): Quote = quote(call("POST", "/api/store/quote", JSONObject().put("items", items(lines)).put("delivery", delivery(d))))
+    /** [coupon]: a discount code the buyer typed, or "". The server decides what, if anything, it takes off. */
+    suspend fun quote(lines: List<BasketLine>, d: Delivery, coupon: String = ""): Quote =
+        quote(call("POST", "/api/store/quote", JSONObject().put("items", items(lines)).put("delivery", delivery(d)).put("coupon", coupon)))
 
     class Started(val orderId: String, val reference: String, val payUrl: String, val onCredit: Boolean)
 
     /** Makes the order. If the price is no longer what the buyer was shown, throws [ApiError] 409 with the new quote in its body. */
-    suspend fun checkout(lines: List<BasketLine>, d: Delivery, name: String, phone: String, expectTotalKobo: Long, onCredit: Boolean): Started {
+    suspend fun checkout(lines: List<BasketLine>, d: Delivery, name: String, phone: String, expectTotalKobo: Long, onCredit: Boolean, coupon: String = ""): Started {
         val body = JSONObject().put("items", items(lines)).put("delivery", delivery(d)).put("name", name).put("phone", phone).put("expectTotalKobo", expectTotalKobo)
+        if (coupon.isNotEmpty()) body.put("coupon", coupon)
         if (onCredit) body.put("pay", "CREDIT")
         if (inSalog) body.put("from", "salog")
         val o = call("POST", "/api/store/checkout", body)
@@ -293,7 +297,7 @@ object Api {
             subtotalKobo = o.long("subtotalKobo"), deliveryKobo = o.long("deliveryKobo"), deliveryMethod = o.optString("deliveryMethod"), totalKobo = o.long("totalKobo"),
             paidKobo = o.long("paidKobo"), balanceKobo = o.long("balanceKobo"),
             receipts = o.optJSONArray("receipts").objects().map { Receipt(it.optString("number"), it.long("at"), it.long("amountKobo"), it.optString("by"), it.optString("method"), it.optString("reference")) }, footer = o.optString("footer"),
-            payInstructions = o.optString("payInstructions"), returnPolicy = o.optString("returnPolicy"), officer = o.optString("officer"), returnedKobo = o.long("returnedKobo"), vatKobo = o.long("vatKobo"), vatBp = o.optInt("vatBp", 0),
+            payInstructions = o.optString("payInstructions"), returnPolicy = o.optString("returnPolicy"), officer = o.optString("officer"), returnedKobo = o.long("returnedKobo"), vatKobo = o.long("vatKobo"), vatBp = o.optInt("vatBp", 0), discountKobo = o.long("discountKobo"),
         )
     }
     /** One's account with the shop: what was taken on credit, what was paid, and what is owed. */

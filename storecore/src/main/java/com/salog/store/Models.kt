@@ -26,7 +26,14 @@ data class BasketLine(
 )
 
 data class QuoteLine(val productId: String, val title: String, val qty: Int, val unitPriceKobo: Long, val lineKobo: Long, val unit: String, val gone: Boolean)
-data class Quote(val lines: List<QuoteLine>, val subtotalKobo: Long, val deliveryKobo: Long, val totalKobo: Long, val problems: List<String>)
+/**
+ * What a basket comes to, as the server prices it. [discountKobo]: what a discount code took off the goods ([coupon]: the code, as the
+ * server knows it). [couponProblem]: why a code that was sent took nothing off, in words for the buyer - the total is then the full one.
+ */
+data class Quote(
+    val lines: List<QuoteLine>, val subtotalKobo: Long, val deliveryKobo: Long, val totalKobo: Long, val problems: List<String>,
+    val discountKobo: Long = 0, val coupon: String = "", val couponProblem: String = "",
+)
 
 data class StateFee(val state: String, val feeKobo: Long)
 data class ShopConfig(
@@ -69,6 +76,8 @@ data class Invoice(
     val returnedKobo: Long = 0,
     /** VAT inside the total, as fixed when the order was made (0: none was charged), and its rate in hundredths of a percent. */
     val vatKobo: Long = 0, val vatBp: Int = 0,
+    /** What was taken off the goods by a discount. */
+    val discountKobo: Long = 0,
 )
 /** One line of a statement: an invoice (what was taken) or a payment, and what was owed after it. */
 data class StatementRow(val at: Long, val kind: String, val number: String, val amountKobo: Long, val balanceKobo: Long)
@@ -99,6 +108,8 @@ data class Order(
     /** The number of this order's invoice ("INV-000123"); "" until the order is sold - there is an invoice to open only then. */
     val invoiceNo: String = "",
     /** Until when goods of this order may still be asked to be returned; 0: they cannot (not delivered, too late, returns off, or already asked). */
+    /** What was taken off the goods of this order by a discount code. */
+    val discountKobo: Long = 0,
     val returnBy: Long = 0,
     /** The return asked for on this order, if any, and where it stands. */
     val ret: ReturnInfo? = null,

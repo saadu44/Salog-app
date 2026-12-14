@@ -357,3 +357,27 @@ on record as `REJECTED` and is never counted.
 The admin page prints a purchase order and a goods-received note (English, the company's letterhead).
 Not built: purchase requests as a step separate from the order, part deliveries against one order,
 matching a supplier's invoice to the note.
+
+## Product codes, the bank against its statement, and discount codes (14 December 2026)
+
+**Product code (SKU).** Optional, unique among products, upper case (`A-Z 0-9 . _ -`): the number
+under the goods' own barcode, or the company's own. Kept on the product; told to the admin page only.
+At the till a product is found by typing its code, by a handheld scanner (which types it and presses
+Enter), or by the phone's camera where the browser can read barcodes (`BarcodeDetector`; no button
+elsewhere). The product form can fill the code by scanning the goods. Not built: printing labels.
+
+**Bank reconciliation.** `GET /api/admin/store/bank` lists every movement the books show in the bank
+account (1010), from the journal; `POST /bank/tick` marks one as seen on the bank's statement
+(`store_bank_seen/<key>`, server only - a note about a movement: it changes nothing in the accounts).
+The page compares what is ticked with the statement's closing balance and says which way a difference
+lies. Something on the statement that is not listed has to be recorded (an expense; Other money).
+
+**Discount codes** (`store_coupons/<CODE>`, `store_coupon_uses/<order id>`, server only; the manager's
+and the owner's to make - permission `promos`). Per cent or an amount off the GOODS of an app order,
+never delivery; bounds: least goods, most off, first and last day, orders in all; once per buyer. The
+server works it out at the quote and again at checkout (`withCoupon`); a code that cannot be used is
+said (`couponProblem`), and stops a checkout that sends it. A use is counted when the order is SOLD,
+once per order; an unpaid order uses nothing; a buyer with an unpaid order carrying a code cannot put
+it on another. The count is checked when the order is made, not again at payment. An order a code
+would bring to nothing is not made in the app. VAT, if charged, comes down with the discount; goods
+returned from a discounted order are worth what was paid for them. The app has a code box at checkout.
