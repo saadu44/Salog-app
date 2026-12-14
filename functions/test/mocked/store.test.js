@@ -2693,7 +2693,8 @@ describe('The company\'s own shop', () => {
     assert.strictEqual(await may('amina'), '');
     const unpaid = await checkout(b, [{ productId: 'p1', qty: 1 }], PICKUP, 'musa');
     assert.deepStrictEqual([b.order(unpaid).status, (await b.store._.debtOf('musa')).owedKobo, await may('musa')], ['AWAITING_PAYMENT', 0, '']);
-    b.tick(16 * 60000);
+    // (she was told she may go, and did not: the account is an ordinary one again)
+    assert.deepStrictEqual([buyer('amina').deleting.at, await b.store.accountKeep('amina'), buyer('amina').deleting, await b.store.accountKeep('amina')], [b.now(), true, null, false]);
     // ₦150,000 TAKEN ON CREDIT: the account stays, and is told the figure
     const taken = await onCredit(b, [{ productId: 'p1', qty: 1 }]);
     const id = taken.body.orderId;
@@ -2701,7 +2702,7 @@ describe('The company\'s own shop', () => {
     assert.deepStrictEqual([await may('amina'), await may('amina', 'ha')], ['You still owe ₦150,000 on Salog Store. Pay it in full first, then delete your account.', 'Har yanzu ana bin ka ₦150,000 a Salog Store. Ka biya duka tukuna, sannan ka goge asusunka.']);
     // asking changed nothing: the order, the debt, the invoice and the trader's record are as they were, and the account still sees them
     const inv = async () => (await b.call('GET /api/store/orders/:id/invoice', 'amina', {}, { params: { id } })).body.invoice;
-    assert.deepStrictEqual([b.order(id).creditState, b.order(id).totalKobo, buyer('amina').owedKobo, buyer('amina').deleteAskedAt, (await inv()).balanceKobo, (await b.call('GET /api/store/orders', 'amina')).body.orders.length], ['OWED', 15000000, 15000000, b.now() - 16 * 60000, 15000000, 1]);   // (the mark is the one left by the first, allowed, asking: a refused asking writes nothing)
+    assert.deepStrictEqual([b.order(id).creditState, b.order(id).totalKobo, buyer('amina').owedKobo, buyer('amina').deleting, (await inv()).balanceKobo, (await b.call('GET /api/store/orders', 'amina')).body.orders.length], ['OWED', 15000000, 15000000, null, 15000000, 1]);   // (a refused asking marks nothing)
     // ₦50,000 PAID: ₦100,000 is left, and the account still stays
     const settle = (amountKobo, key) => b.call('POST /api/admin/store/orders/:id/settle', 'admin', { method: 'CASH', amountKobo, note: 'Paid at the shop', key }, { params: { id } });
     assert.strictEqual((await settle(5000000, 'aaaaaaaa')).status, 200);
@@ -2710,14 +2711,13 @@ describe('The company\'s own shop', () => {
     // someone else's debt is nobody's business but theirs: another account is not held back by it, and cannot touch it
     assert.deepStrictEqual([await may('musa') === '' || /on its way/.test(await may('musa')), (await b.call('GET /api/store/orders/:id', 'musa', {}, { params: { id } })).status, (await b.call('POST /api/store/orders/:id/cancel', 'musa', {}, { params: { id } })).status, b.order(id).creditState, buyer('amina').owedKobo], [true, 404, 404, 'OWED', 10000000]);
     // the shop's side of a deletion that somehow went ahead: a record that says money is owed is not removed, and it is said
-    await b.store.accountErase('amina');
-    assert.deepStrictEqual([buyer('amina').owedKobo, b.order(id).creditState, b.order(id).buyerId, b.db._store.get('store_ops/state').problems.slice(-1)[0].where], [10000000, 'OWED', 'amina', 'account erase with a debt']);
+    assert.deepStrictEqual([await b.store.accountErase('amina'), buyer('amina').owedKobo, b.order(id).creditState, b.order(id).buyerId, b.db._store.get('store_ops/state').problems.slice(-1)[0].where], ['DEBT', 10000000, 'OWED', 'amina', 'account erase with a debt']);
     // PAID IN FULL: now it may go
     assert.strictEqual((await settle(10000000, 'bbbbbbbb')).status, 200);
     assert.deepStrictEqual([b.order(id).creditState, buyer('amina').owedKobo, (await b.store._.debtOf('amina')).owedKobo], ['SETTLED', 0, 0]);
     for (const to of ['PROCESSING', 'READY_FOR_PICKUP', 'DELIVERED']) await b.call('POST /api/admin/store/orders/:id/status', 'boss', { status: to }, { params: { id } });
     assert.strictEqual(await may('amina'), '');
-    // ...and from that answer, for a quarter of an hour, it can take nothing on credit: "nothing is owed" stays true until it is gone
+    // ...and from that answer on it can take nothing on credit: "nothing is owed" stays true until it is gone
     const again = await onCredit(b, [{ productId: 'p1', qty: 1 }]);
     assert.deepStrictEqual([again.status, /being deleted/.test(again.body.message), buyer('amina').owedKobo, [...b.db._store.keys()].filter((k) => k.startsWith('store_orders/')).length], [400, true, 0, 2]);
     // gone: the trader's record is removed; the order, its payments and its invoice number are kept as they were
@@ -2734,5 +2734,69 @@ describe('The company\'s own shop', () => {
     const route = src.slice(src.indexOf("app.post('/api/account/delete'")), ask = route.indexOf('storeHooks.accountBlock(uid'), refuse = route.indexOf('if (shopSays) return fail(res, 409, shopSays);'), erase = route.indexOf('storeHooks.accountErase(uid)');
     assert.ok(ask > 0 && refuse > ask && erase > refuse, 'asked, refused on the answer, and only then anything removed');
     assert.match(route.slice(0, ask), /const uid = req\.uid;/, 'whose account: the signed-in caller\'s, never a name sent in');
+  });
+  it('STORE-55: the last check before an account goes is the whole check; "being deleted" is a state, not a quarter of an hour; a purchase on credit and a deletion cannot cross; done twice, it is done once', async () => {
+    const all = (b, pre) => [...b.db._store.entries()].filter(([k]) => k.startsWith(pre));
+    // ---- THE RECORDS DISAGREE: an order on credit is still owed, but the trader's running total says nothing is.
+    // Called directly, the shop's part of a deletion removes and changes NOTHING - and says so.
+    const seed = () => ({ 'store_products/p1': product({ priceKobo: 15000000, stock: 20 }), 'store_buyers/amina': trader({ owedKobo: 0 }),
+      'store_orders/STO-AAAA-0123456789': { buyerId: 'amina', status: 'DELIVERED', pay: 'CREDIT', creditState: 'OWED', totalKobo: 15000000, creditPaidKobo: 5000000, creditPayments: [{ amountKobo: 5000000, by: 'ADMIN', at: 1 }], invoiceNo: 'INV-000001', createdAt: 1 },
+      'store_orders/STO-BBBB-0123456789': { buyerId: 'amina', status: 'AWAITING_PAYMENT', pay: 'PAYSTACK', totalKobo: 100, createdAt: 2 },
+      'store_notices/N1': { uid: 'amina', kind: 'PAID', en: { title: 'a', body: 'b' }, ha: { title: 'a', body: 'b' }, read: false, at: 1 }, 'store_device_tokens/d1': { uid: 'amina', token: 't'.repeat(30), lang: 'en' },
+      'store_tickets/TKT-000001': { buyerId: 'amina', buyerName: 'Amina Bello', shopName: 'Bello Stores', buyerPhone: '08031234567', kind: 'COMPLAINT', category: 'OTHER', subject: 'S', status: 'RESOLVED', createdAt: 1 },
+      'store_alerts/boss': { at: 1 }, 'store_device_tokens/y': { uid: 'boss', token: 'b'.repeat(30), lang: 'en' } });
+    const b = build(seed(), { settings: CREDIT_ON, push: () => 'ok' });
+    const before = JSON.stringify(all(b, 'store_').filter(([k]) => !k.startsWith('store_ops/') && !k.startsWith('store_settings/')));
+    assert.strictEqual((await b.store._.debtOf('amina')).owedKobo, 10000000, 'what the order says is left: 150,000 less the 50,000 paid');
+    assert.strictEqual(await b.store.accountErase('amina'), 'DEBT');
+    assert.strictEqual(JSON.stringify(all(b, 'store_').filter(([k]) => !k.startsWith('store_ops/') && !k.startsWith('store_settings/'))), before, 'the trader\'s record, both orders, the payment on it, the notice, the phone and the complaint: all exactly as they were');
+    assert.deepStrictEqual([b.db._store.get('store_ops/state').problems.map((x) => x.where), b.calls.pushes.map((x) => x.kind)], [['account erase with a debt'], ['OPS_ALERT']], 'written down, and said to the company\'s people');
+    assert.match(await b.store.accountBlock('amina'), /^You still owe ₦100,000 on Salog Store\./, 'and the question before it says the same');
+
+    // ---- "BEING DELETED" DOES NOT RUN OUT while a deletion could still be running
+    const c = build({ 'store_products/p1': product({ priceKobo: 1000000, stock: 20 }), 'store_buyers/amina': trader() }, { settings: CREDIT_ON });
+    const buy = () => onCredit(c, [{ productId: 'p1', qty: 1 }]);
+    const buyer = () => c.db._store.get('store_buyers/amina');
+    assert.strictEqual(await c.store.accountBlock('amina'), '');
+    for (const wait of [16 * 60000, 2 * 3600000, 20 * 3600000]) { c.tick(wait); const r = await buy(); assert.deepStrictEqual([r.status, /being deleted/.test(r.body.message), buyer().owedKobo], [400, true, 0], `still shut ${Math.round(wait / 60000)} minutes further on`); }
+    // the deletion is called off (the route does this wherever it stops short): an ordinary account again, at once
+    assert.deepStrictEqual([await c.store.accountKeep('amina'), (await buy()).status, buyer().owedKobo, buyer().deleting], [true, 200, 1000000, null]);
+    // the server died in the middle and nobody called it off: a day later the state belongs to no deletion, and the next purchase clears it
+    const dead = build({ 'store_products/p1': product({ priceKobo: 1000000, stock: 20 }), 'store_buyers/amina': trader() }, { settings: CREDIT_ON });
+    await dead.store.accountBlock('amina'); dead.tick(23 * 3600000);
+    assert.strictEqual((await onCredit(dead, [{ productId: 'p1', qty: 1 }])).status, 400, 'not yet');
+    dead.tick(2 * 3600000);
+    assert.deepStrictEqual([(await onCredit(dead, [{ productId: 'p1', qty: 1 }])).status, dead.db._store.get('store_buyers/amina').deleting, dead.db._store.get('store_buyers/amina').owedKobo], [200, null, 1000000]);
+    // ...and a deletion begun before that purchase, coming back to finish, finds the debt and stops
+    assert.deepStrictEqual([await dead.store.accountErase('amina'), dead.db._store.has('store_buyers/amina')], ['DEBT', true]);
+
+    // ---- THE RACE: a purchase on credit lands AFTER the orders were read and BEFORE the record is removed.
+    // (Done here by letting it land the instant that reading ends - as the database could order two requests.)
+    const r = build({ 'store_products/p1': product({ priceKobo: 1000000, stock: 20 }), 'store_buyers/amina': trader() }, { settings: CREDIT_ON });
+    assert.strictEqual(await r.store.accountBlock('amina'), '');
+    const doc = r.db.doc.bind(r.db); let landed = false;
+    r.db.doc = (path) => { const ref = doc(path); if (path !== 'store_buyers/amina') return ref; const get = ref.get.bind(ref);
+      ref.get = async () => { const got = await get(), was = got.data(), snap = { exists: got.exists, id: got.id, data: () => was };   // (what was read is what was there then)
+        if (!landed) { landed = true;   // the reading of the whole debt has just ended, clean; now the purchase commits
+        r.db._store.set('store_buyers/amina', Object.assign({}, r.db._store.get('store_buyers/amina'), { owedKobo: 1000000 }));   // (a new version of the record: what was just read stays as it was read)
+        r.db._store.set('store_orders/STO-RACE-0123456789', { buyerId: 'amina', status: 'PAID', pay: 'CREDIT', creditState: 'OWED', totalKobo: 1000000, creditPaidKobo: 0, createdAt: 5 }); } return snap; };
+      return ref; };
+    assert.deepStrictEqual([await r.store.accountErase('amina'), landed, r.db._store.has('store_buyers/amina'), r.db._store.get('store_buyers/amina').owedKobo, r.db._store.get('store_orders/STO-RACE-0123456789').creditState, r.db._store.get('store_buyers/amina').deleting],
+      ['DEBT', true, true, 1000000, 'OWED', null], 'the removal read the record again in its own transaction, saw the debt, and removed nothing');
+    // the other order of events: the record is gone first - then there is nothing to buy on credit with
+    const g = build({ 'store_products/p1': product({ priceKobo: 1000000, stock: 20 }), 'store_buyers/amina': trader() }, { settings: CREDIT_ON });
+    await g.store.accountBlock('amina');
+    assert.deepStrictEqual([await g.store.accountErase('amina'), g.db._store.has('store_buyers/amina'), (await onCredit(g, [{ productId: 'p1', qty: 1 }])).status, all(g, 'store_orders/').length], [undefined, false, 400, 0]);
+
+    // ---- DONE TWICE (a retry after a fault half-way): the second time finds the record already gone, carries on, and changes nothing more
+    const t = build({ 'store_buyers/amina': trader(), 'store_orders/STO-CCCC-0123456789': { buyerId: 'amina', status: 'AWAITING_PAYMENT', pay: 'PAYSTACK', totalKobo: 100, createdAt: 2 },
+      'store_orders/STO-DDDD-0123456789': { buyerId: 'amina', status: 'DELIVERED', pay: 'CREDIT', creditState: 'SETTLED', totalKobo: 500, creditPaidKobo: 500, invoiceNo: 'INV-000002', createdAt: 1 },
+      'store_notices/N1': { uid: 'amina', kind: 'PAID', en: { title: 'a', body: 'b' }, ha: { title: 'a', body: 'b' }, read: false, at: 1 } }, { settings: CREDIT_ON });
+    assert.strictEqual(await t.store.accountBlock('amina'), '');
+    assert.strictEqual(await t.store.accountErase('amina'), undefined);
+    const once = JSON.stringify(all(t, 'store_'));
+    assert.deepStrictEqual([t.db._store.has('store_buyers/amina'), t.order('STO-CCCC-0123456789').status, t.order('STO-DDDD-0123456789').creditState, t.order('STO-DDDD-0123456789').invoiceNo, all(t, 'store_notices/').length], [false, 'CANCELLED', 'SETTLED', 'INV-000002', 0]);
+    t.tick(60000);
+    assert.deepStrictEqual([await t.store.accountErase('amina'), JSON.stringify(all(t, 'store_')), t.db._store.has('store_ops/state')], [undefined, once, false], 'nothing more, and nothing reported');
   });
 });

@@ -224,6 +224,18 @@ describe('POST /api/account/delete - and the company\'s shop', () => {
     assert.deepStrictEqual([s.db._store.has('store_buyers/musa'), s.db._store.get('store_orders/STO-9').status], [true, 'AWAITING_PAYMENT']);
   });
 
+  it('AD-14: if the shop finds a debt at the last moment the deletion stops - the sign-in stays; and a deletion that fails puts the account back as an ordinary one at the shop', async () => {
+    const make = (hooks) => { const db = makeMockFirestore(base()); const deletedAuth = [], kept = [];
+      const { handler } = buildAccountDeleteModule(db, Object.assign(realHelpers(db), { usernameOk: () => true, getAuth: () => ({ deleteUser: async (uid) => { if (hooks.authFails) throw new Error('auth is down'); deletedAuth.push(uid); } }),
+        storeHooks: Object.assign({ accountBlock: async () => '', accountErase: async () => undefined, accountKeep: async (uid) => { kept.push(uid); return true; } }, hooks.shop) }));
+      return { db, deletedAuth, kept, run: async () => { const res = makeRes(); await handler(makeReq('amina', {}), res); return res; } }; };
+    const debt = make({ shop: { accountErase: async () => 'DEBT' } }), a = await debt.run();
+    assert.deepStrictEqual([a._status, /^You still owe money on Salog Store\./.test(a._body.message), debt.deletedAuth], [409, true, []], 'the account is not deleted');
+    const fault = make({ authFails: true }), f = await fault.run();
+    assert.deepStrictEqual([f._status, fault.deletedAuth, fault.kept], [500, [], ['amina']], 'it failed: the shop is told the account stays');
+    const fine = make({}), ok = await fine.run();
+    assert.deepStrictEqual([ok._body, fine.deletedAuth, fine.kept], [{ ok: true }, ['amina'], []]);
+  });
   it('AD-13: a problem at the shop while erasing never stops the account itself from being deleted', async () => {
     const db = makeMockFirestore(base());
     const deletedAuth = [];

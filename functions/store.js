@@ -1156,9 +1156,27 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
     const b = await buyerRef(uid).get();
     return { owedKobo: Math.max(owed, b.exists ? owedOf(b.data()) : 0), orders, all };
   }
-  // For a quarter of an hour after an account has been told it may be deleted, it cannot take anything on
-  // credit: the answer "nothing is owed" must still be true when the account goes.
-  const DELETING_MS = 15 * 60000;
+  // BEING DELETED is a STATE of the trader's record (`deleting: { at }`), not a length of time. It is set in
+  // the transaction that answers "nothing is owed", and while it stands the account takes nothing on credit -
+  // however long the deletion takes. It ends in one of three ways, and no other:
+  //   - the deletion finishes: the record itself is removed (accountErase), and with it any way to buy on credit;
+  //   - the deletion is refused, called off or fails: accountKeep() takes the state off (the route that
+  //     deletes accounts calls it wherever it stops short);
+  //   - the server died in the middle and nobody called either: a state a whole day old belongs to no
+  //     deletion still running (one is a single request), so the next purchase on credit takes it off -
+  //     in its own transaction on this same record.
+  // THE LOCK is that record. A purchase on credit reads it and writes the new total owed to it in one
+  // transaction; so do the answer above and the removal below. The database lets only one of two such
+  // transactions through at a time and makes the other read again, so they cannot cross: whichever comes
+  // second sees what the first did - a debt, a deletion under way, or no record at all - and stops.
+  const ABANDONED_MS = 24 * 3600000;
+  const deletingNow = (b) => !!(b && b.deleting && b.deleting.at > 0 && nowMs() - b.deleting.at < ABANDONED_MS);
+  // The deletion did not happen: the account is an ordinary account again.
+  async function accountKeep(uid) {
+    if (!idOk(uid)) return false;
+    const ref = buyerRef(uid);
+    return db.runTransaction(async (tx) => { const snap = await tx.get(ref); if (!snap.exists || !snap.data().deleting) return false; tx.update(ref, { deleting: null }); return true; });
+  }
   async function accountBlock(uid) {
     const debt = await debtOf(uid), orders = debt.all;
     // A DEBT STAYS WITH ITS ACCOUNT. While anything is owed the account cannot be deleted - it stays open, with
@@ -1177,7 +1195,7 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
       const snap = await tx.get(ref);
       if (!snap.exists) return 0;
       if (owedOf(snap.data()) > 0) return owedOf(snap.data());
-      tx.update(ref, { deleteAskedAt: nowMs() });
+      tx.update(ref, { deleting: { at: nowMs() } });
       return 0;
     });
     if (owes > 0) return `You still owe ${naira(owes)} on Salog Store. Pay it in full first, then delete your account.`;
@@ -1188,20 +1206,36 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
   // What goes with it: the trader's own record (shop name, market, phone, credit) is deleted, and
   // orders never paid for are closed so that nothing can be paid into them afterwards. Finished
   // orders are kept, as the marketplace's are: they are the company's sales records.
+  // Answers 'DEBT' - and removes NOTHING, of any kind - if the account owes the shop; otherwise removes what is the person's.
   async function accountErase(uid) {
+    // THE LAST CHECK IS THE SAME CHECK: every order of the account (all of them, by pages) and the trader's
+    // running total, exactly as accountBlock() asked (debtOf). If either says money is owed, nothing here is
+    // removed or changed - not the trader's record, not an order, a payment, a notice, a complaint or a return -
+    // the account is put back to an ordinary one, and it is written down and said to the company's people.
+    const owes = async (why, kobo) => { log.error('store: account erase refused -', why, uid); await trouble('account erase with a debt', new Error(`${uid}: ${why}, ${naira(kobo)}`)); await accountKeep(uid).catch(() => {}); return 'DEBT'; };
+    const debt = await debtOf(uid);
+    if (debt.owedKobo > 0 || debt.orders > 0) return owes('an order on credit is still owed, or the running total says so', debt.owedKobo);
+    // ...and the removal itself reads the record once more, in the transaction that removes it: a purchase on
+    // credit that got in after the reading above has written its debt to this record (it can do so nowhere
+    // else), and is seen here. Whichever of the two transactions is second sees the other's work.
+    const ref = buyerRef(uid);
+    const late = await db.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      if (!snap.exists) return 0;                       // (done before: this is a second attempt, which carries on below)
+      if (owedOf(snap.data()) > 0) return owedOf(snap.data());
+      tx.delete(ref);
+      return 0;
+    });
+    if (late > 0) return owes('a debt was taken on while the account was being deleted', late);
     const waiting = await listInOrder('store_orders', 'buyerId', uid, 'createdAt', 'desc', 300, 400);
     for (const d of waiting) {
       if (d.data().status !== 'AWAITING_PAYMENT') continue;
-      const ref = db.doc(`store_orders/${d.id}`);
+      const oRef = db.doc(`store_orders/${d.id}`);
       await db.runTransaction(async (tx) => {
-        const s = await tx.get(ref);
-        if (s.exists && s.data().status === 'AWAITING_PAYMENT') tx.update(ref, { status: 'CANCELLED', updatedAt: nowMs(), timeline: step(s.data(), 'CANCELLED', 'Account deleted') });
+        const os = await tx.get(oRef);
+        if (os.exists && os.data().status === 'AWAITING_PAYMENT') tx.update(oRef, { status: 'CANCELLED', updatedAt: nowMs(), timeline: step(os.data(), 'CANCELLED', 'Account deleted') });
       });
     }
-    // (the last line of defence: a trader's record that says money is owed is NOT deleted, whatever led here - the debt is never hidden)
-    const going = await buyerRef(uid).get();
-    if (going.exists && owedOf(going.data()) > 0) { log.error('store: account erase asked for an account that owes', uid); await trouble('account erase with a debt', new Error(uid)); return; }
-    await buyerRef(uid).delete();
     await db.doc(`store_alerts/${uid}`).delete();
     // what the account was told is its own, and goes with it (its complaints stay: they are the company's record of what was said and decided)
     // EVERY one, however many: read a few hundred at a time until none is left. Done again after a failure
@@ -2007,7 +2041,7 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
             const refs = order.items.map((it) => db.doc(`store_products/${it.productId}`));
             const snaps = [];
             for (const r of refs) snaps.push(await tx.get(r));
-            if (nowMs() - (b.deleteAskedAt || 0) < DELETING_MS) return 'Your account is being deleted, so it cannot buy on credit now. Try again later if you keep the account.';
+            if (deletingNow(b)) return 'Your account is being deleted, so it cannot buy on credit now. Try again later if you keep the account.';
             if (creditStateOf(b) !== 'APPROVED') return 'You have not been allowed to buy on credit';
             const limit = Math.max(0, wholeKobo(b.creditLimitKobo) || 0), owed = owedOf(b);
             if (owed + order.totalKobo > limit) return `This order is more than the credit you have left (${Math.floor(Math.max(0, limit - owed) / 100)} naira)`;
@@ -2017,7 +2051,7 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
             logMoves(tx, order.items, snaps, 'SOLD', -1, id, '');
             tx.set(db.doc(`store_orders/${id}`), Object.assign({}, order, { status: 'PAID', pay: 'CREDIT', creditState: 'OWED', creditDueAt: at + days * 86400000, creditTermDays: days, creditPaidKobo: 0, creditPayments: [], stockTaken: true, payBy: 0,
               timeline: [{ status: 'PAID', text: `Order accepted on credit. To be paid within ${days} days.`, at }] }));
-            tx.update(buyerRef(req.uid), { owedKobo: owed + order.totalKobo, updatedAt: at });
+            tx.update(buyerRef(req.uid), Object.assign({ owedKobo: owed + order.totalKobo, updatedAt: at }, b.deleting ? { deleting: null } : {}));   // (a deletion that was abandoned a day ago is over)
             return '';
           });
           if (out) return fail(res, 400, out);
@@ -3311,7 +3345,7 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
     });
   }
 
-  return { register, staffRole, onPaid, onRefundEvent, webhook, sweep, accountBlock: accountBlockIn, accountErase, knowsPayment, moneyOnItsWayBack, _: { books, publishCatalogue, paidPage, cleanSettings, publicSettings, cleanProduct, priceBasket, requestRefund, settleRefund, imageKind, uploadImage, getStoreSettings, forgetProducts, unitPriceFor, returnPayment, buyerView, tell, trouble, permOf, SECOND_STEP, debtOf } };
+  return { register, staffRole, onPaid, onRefundEvent, webhook, sweep, accountBlock: accountBlockIn, accountErase, accountKeep, knowsPayment, moneyOnItsWayBack, _: { books, publishCatalogue, paidPage, cleanSettings, publicSettings, cleanProduct, priceBasket, requestRefund, settleRefund, imageKind, uploadImage, getStoreSettings, forgetProducts, unitPriceFor, returnPayment, buyerView, tell, trouble, permOf, SECOND_STEP, debtOf } };
 }
 
 module.exports = { createStore, STATUSES, NEXT, DEFAULT_SETTINGS, UNITS, CREDIT_STATES, REPAY };
