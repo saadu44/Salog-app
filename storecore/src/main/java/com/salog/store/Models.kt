@@ -125,7 +125,7 @@ data class Track(val stage: String = "", val carrier: String = "", val etaAt: Lo
 /** A complaint, or a report of an order ([kind] "DISPUTE"), and where it stands. [unread]: answers not yet read. */
 data class Ticket(val id: String, val kind: String, val category: String, val subject: String, val orderId: String, val status: String, val createdAt: Long, val lastMessageAt: Long, val last: String, val unread: Int, val resolution: String)
 /** [from]: "BUYER", "STAFF" or "SYSTEM" (how it was settled). */
-data class TicketMessage(val id: String, val from: String, val text: String, val files: List<String>, val at: Long, val read: Boolean)
+data class TicketMessage(val id: String, val from: String, val text: String, val files: List<String>, val at: Long, val read: Boolean, /** how many documents (PDF) came with it: each is fetched by its place, never by an address */ val docs: Int = 0)
 /** Money given back, or on its way. [status]: "PENDING", "PROCESSING", "REFUNDED" or "FAILED". [why]: "RETURN" or "CANCELLED". */
 data class Refund(val reference: String, val orderId: String, val why: String, val amountKobo: Long, val offDebtKobo: Long, val status: String, val at: Long)
 /** Something the shop told this account. [ref]: a ticket's number, when it is about one. */
@@ -171,6 +171,9 @@ object StoreLinks {
 
     /** Whether [id] has the shape of a shop order's name ("STO-..."), as a notice carries it. Anything else is not opened. */
     fun isOrderId(id: String?): Boolean = id != null && ORDER.matches(id)
+    private val TICKET = Regex("^TKT-\\d{6,9}$")
+    /** A complaint's number, as the server makes them. Nothing else is ever opened as one. */
+    fun isTicketId(id: String?): Boolean = id != null && TICKET.matches(id)
 
     private val HTTPS_PAGE = Regex("^https://([a-z0-9.-]+)(/.*)?$")
 

@@ -439,3 +439,43 @@ and a picture as proof once DELIVERED. A stage is told to the buyer once.
 **New collections** (server only; rules tests SO-3): `store_tickets`, `store_ticket_messages`,
 `store_notices`. New fields on orders: `stage`, `track`, `disputeId`, `disputeOpen`, `returnTries`,
 `returnSentAt`; on returns: `videos`, `sentBack`, `refundBy`, more of `given`.
+
+## Customer service, second pass: several returns, refunds that go wrong, documents, targets
+
+**Several returns from one order.** When a return is finished (REFUNDED) what is left of the order may
+be asked about again; one return is open at a time. `order.returnedQty` counts what has come back of
+each product, and a request can never ask for more than `bought - returned`. Money: `order.returnedKobo`
+is the sum given back; a return may give back at most the goods' value (their share of any discount
+taken off) plus what is left of the delivery fee (`returnDeliveryKobo`), never more than is left of
+the order's total, and through Paystack never more than is left of what was paid. Requests that came
+to nothing are limited to 3; requests in all to 12. The payment's own record (`store_payments/<order>`)
+is used again by a later return only when the one before has wholly arrived; every name a refund was
+asked under stays on it (`refs`, `trail`). The journal posts each return once, from its own record.
+VAT: a line's value is what the order recorded for it; nothing here works tax out.
+
+**Refunds that go wrong.** What Paystack said of each attempt is kept (`trail`: name, answer, time). A
+failed refund is asked again under a new name by the sweep, as before. NEW: the first failure of a
+payment is said once to the company's people and once, plainly, to the buyer; "needs attention" once
+to the company; still not arrived after two days, once to both. The buyer's list shows FAILED while
+it stands failed. Nothing of the payment's references is shown to a buyer.
+
+**Documents.** A PDF (by its bytes, 5 MB) may go with a complaint or a message, two at most. Its
+address is given to no client: a message carries only how many it has, and the bytes are handed out by
+the server to the ticket's own buyer or to staff holding `support.read`, as a file to keep
+(`Content-Disposition: attachment`, `nosniff`, sandboxed). LIMIT: the bytes sit in the same R2 bucket as
+the shop's pictures, under an unguessable name; the bucket itself is public by address. A bucket with
+no public address is needed for storage that is private in itself - that is a change to the R2 set-up,
+not to this code (the server already reads the object with a signed request). Pictures and the return
+video are still shown by address.
+
+**Response targets.** `settings.support` holds hours by priority. A ticket waits from its buyer's FIRST
+unanswered message; past the target it is overdue: marked, counted, filterable, and said to the
+company's people once per wait (sweep). Escalating makes it urgent, with the name and reason kept.
+Nothing is closed for waiting.
+
+**Who did what.** A return keeps a `log` (who, when, what, from, to, why); a ticket's history says what
+each value was before it changed. Choosing to return a Paystack-paid order's money by hand needs a reason.
+
+**The app.** A tapped notice opens what it is about: a complaint's conversation (`ref` in the push), the
+list of money given back, or the order. Only names shaped as the server makes them are passed on, and
+everything opened is asked of the server as the signed-in person.

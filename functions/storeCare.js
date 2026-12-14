@@ -33,7 +33,44 @@ const HISTORY = { opened: 'Opened by the buyer', reported: 'Order reported by th
 const MAX_OPEN = 5, MAX_MESSAGES = 400, PAGE = 30;
 
 function createCare(deps) {
-  const { db, crypto, nowMs, clip, fail, log, idOk, tell, tellStaff, uploadImage, r2Config, listInOrder } = deps;
+  const { db, crypto, nowMs, clip, fail, log, idOk, tell, tellStaff, uploadImage, r2Config, listInOrder, getStoreSettings, presign, fetchFn } = deps;
+  // HOW LONG A BUYER MAY BE LEFT WAITING: the company's own targets, by priority (settings.support, in hours).
+  // A ticket is "waiting" from the moment its buyer wrote and nobody has answered since (waitingSince);
+  // past its target it is OVERDUE: marked on the page, counted, and said to the company's people once.
+  // Nothing is ever closed for having waited.
+  const targetMs = (t, sla) => ({ URGENT: sla.urgentHours, HIGH: sla.highHours, LOW: sla.lowHours }[t.priority] || sla.normalHours) * 3600000;
+  const waitingOf = (t) => (!DONE.includes(t.status) && t.lastFrom === 'BUYER' ? (t.waitingSince || t.lastMessageAt || t.createdAt || 0) : 0);
+  const overdueOf = (t, sla) => { const w = waitingOf(t); return w > 0 && nowMs() > w + targetMs(t, sla); };
+  // DOCUMENTS (PDF only). Unlike a picture, a document's address is never given to anyone: it is kept with
+  // its message as a name, and its bytes are handed out by this server to the ticket's own buyer or to
+  // staff, after checking who asks. What the bytes ARE decides whether it is taken ("%PDF-"), and its size is limited.
+  const DOC = /^\d{6}\/[0-9a-f]{32}\.pdf$/, MESSAGE = /^TKT-\d{6,9}-[A-Za-z0-9]{1,40}$/;
+  const docsOf = (list) => [...new Set((Array.isArray(list) ? list : []).filter((k) => typeof k === 'string' && DOC.test(k)))].slice(0, 2);
+  async function uploadDoc(buf) {
+    const cfg = r2Config();
+    if (!cfg) return { status: 503, error: 'Document upload is not available right now' };
+    if (!Buffer.isBuffer(buf) || buf.length < 8 || buf.slice(0, 5).toString('latin1') !== '%PDF-') return { status: 400, error: 'Send a PDF document' };
+    if (buf.length > 5 * 1024 * 1024) return { status: 400, error: 'The document is too big (maximum 5 MB)' };
+    const name = `${new Date(nowMs()).toISOString().slice(0, 7).replace('-', '')}/${crypto.randomBytes(16).toString('hex')}.pdf`;
+    const headers = { 'content-type': 'application/pdf', 'content-length': String(buf.length) };
+    const put = await fetchFn(presign(cfg, { method: 'PUT', key: `store/support-docs/${name}`, expires: 120, headers }), { method: 'PUT', headers, body: buf });
+    if (!put.ok) { log.error('store care: document upload', put.status); return { status: 502, error: 'The document could not be stored. Try again.' }; }
+    return { doc: name };
+  }
+  // One document of one message of one ticket, to someone already known to be allowed that ticket.
+  async function sendDoc(req, res, ticketId) {
+    const mid = String(req.params.mid || ''), n = parseInt(req.params.n, 10);
+    const m = MESSAGE.test(mid) ? await db.doc(`store_ticket_messages/${mid}`).get() : null;
+    const key = m && m.exists && m.data().ticketId === ticketId ? docsOf(m.data().docs)[n] : null;
+    const cfg = r2Config();
+    if (!key || !cfg) return fail(res, 404, 'Document not found');
+    const got = await fetchFn(presign(cfg, { method: 'GET', key: `store/support-docs/${key}`, expires: 60, headers: {} }), { method: 'GET', headers: {} });
+    if (!got.ok) return fail(res, 404, 'Document not found');
+    const bytes = Buffer.from(await got.arrayBuffer());
+    // sent as a file to keep, never as a page to show: nothing in it can run in the admin page or the app
+    res.set({ 'Content-Disposition': `attachment; filename="${ticketId}-document-${n + 1}.pdf"`, 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'private, no-store', 'Content-Security-Policy': "default-src 'none'; sandbox" });
+    return res.type('application/pdf').send(bytes);
+  }
   const ticketOk = (id) => typeof id === 'string' && /^TKT-\d{6,9}$/.test(id);
   const short = (s) => crypto.createHash('sha256').update(String(s)).digest('hex').slice(0, 20);
   // pictures: only ones this server stored for support (never an address someone typed)
@@ -48,13 +85,15 @@ function createCare(deps) {
     status: TICKET_STATES.includes(t.status) ? t.status : 'OPEN', createdAt: t.createdAt || 0, updatedAt: t.updatedAt || 0, lastMessageAt: t.lastMessageAt || 0, last: t.last || '',
     unread: t.buyerUnread || 0, resolution: t.resolution || '', outcome: t.outcome || '', resolvedAt: t.resolvedAt || 0,
   });
-  const forStaff = (id, t) => Object.assign(forBuyer(id, t), {
+  const forStaff = (id, t, sla) => Object.assign(forBuyer(id, t), {
+    // how long it has been: since it was opened, since anyone last wrote, and - if its buyer is waiting - since when, until when, and whether that has passed
+    waitingSince: waitingOf(t), dueAt: waitingOf(t) ? waitingOf(t) + targetMs(t, sla) : 0, overdue: overdueOf(t, sla), firstResponseAt: t.firstResponseAt || 0, escalatedAt: t.escalatedAt || 0, now: nowMs(),
     buyerId: t.buyerId || '', buyerName: t.buyerName || '', shopName: t.shopName || '', buyerPhone: t.buyerPhone || '', priority: PRIORITIES.includes(t.priority) ? t.priority : 'NORMAL',
     assignedTo: t.assignedTo || '', assignedName: t.assignedName || '', unread: t.staffUnread || 0, lastFrom: t.lastFrom || 'BUYER', messageCount: t.messageCount || 0,
     history: Array.isArray(t.history) ? t.history : [], resolvedBy: t.resolvedBy || '',
   });
   // (a buyer is not told which member of staff wrote: the company answers as one)
-  const messageView = (id, m, buyer) => ({ id, from: m.from || 'BUYER', by: buyer ? '' : (m.byName || ''), text: m.text || '', files: Array.isArray(m.files) ? m.files : [], at: m.at || 0, read: (m.readAt || 0) > 0 });
+  const messageView = (id, m, buyer) => ({ id, from: m.from || 'BUYER', by: buyer ? '' : (m.byName || ''), text: m.text || '', files: Array.isArray(m.files) ? m.files : [], docs: docsOf(m.docs).length, at: m.at || 0, read: (m.readAt || 0) > 0 });
   const messagesOf = async (id) => (await listInOrder('store_ticket_messages', 'ticketId', id, 'at', 'asc', MAX_MESSAGES + 50, MAX_MESSAGES + 50));
   // what was written is marked read by the other side when they open the conversation
   async function markRead(id, docs, from, field) {
@@ -85,7 +124,23 @@ function createCare(deps) {
         res.json({ url: r.url });
       } catch (e) { oops(res, 'file', e); }
     });
-    // Opens a ticket: { category, subject, text, orderId, dispute, files, key }.
+    // A document (PDF) to go with a complaint or a message: answers a NAME for it, to send with the message - never an address.
+    app.post('/api/store/support-doc', payLimit, auth, mw.rawDoc || rawImage, async (req, res) => {
+      try {
+        const r = await uploadDoc(req.body);
+        if (r.error) return fail(res, r.status, r.error);
+        res.json({ doc: r.doc });
+      } catch (e) { oops(res, 'document', e); }
+    });
+    // One document of one's own ticket.
+    app.get('/api/store/tickets/:id/messages/:mid/docs/:n', readLimit, auth, async (req, res) => {
+      try {
+        const snap = await mine(req);
+        if (!snap) return fail(res, 404, 'Complaint not found');
+        await sendDoc(req, res, snap.id);
+      } catch (e) { oops(res, 'document read', e); }
+    });
+    // Opens a ticket: { category, subject, text, orderId, dispute, files, docs, key }.
     //   dispute: true - a report of an order gone wrong: needs the order, and one of the kinds that an order can go wrong in.
     //   key: a name the app made up for this attempt - sent twice (a tap repeated, a retry), it opens one ticket.
     app.post('/api/store/tickets', payLimit, auth, async (req, res) => {
@@ -111,7 +166,7 @@ function createCare(deps) {
         if (dispute && open.some((d) => d.data().kind === 'DISPUTE' && d.data().orderId === orderId)) return fail(res, 400, 'You have already reported this order. Open that report to add to it.');
         if (open.length >= MAX_OPEN) return fail(res, 400, 'You have several complaints still open. Write in one of them, or wait for an answer.');
         const b = await db.doc(`store_buyers/${req.uid}`).get(), who = b.exists ? b.data() : {};
-        const files = filesOf(req.body.files), at = nowMs(), cRef = db.doc('store_counters/documents');
+        const files = filesOf(req.body.files), docs = docsOf(req.body.docs), at = nowMs(), cRef = db.doc('store_counters/documents');
         let id = '';
         await db.runTransaction(async (tx) => {
           const c = await tx.get(cRef), n = ((c.exists && Number(c.data().ticket)) || 0) + 1;
@@ -119,9 +174,9 @@ function createCare(deps) {
           tx.set(cRef, Object.assign({}, c.exists ? c.data() : {}, { ticket: n }));
           tx.set(db.doc(`store_tickets/${id}`), { number: n, key, buyerId: req.uid, buyerName: clip((o && o.buyerName) || who.name, 80), shopName: clip((o && o.shopName) || who.shopName, 80), buyerPhone: clip((o && o.buyerPhone) || who.phone, 20),
             kind: dispute ? 'DISPUTE' : 'COMPLAINT', category, subject, orderId, priority: dispute ? 'HIGH' : 'NORMAL', status: 'OPEN', assignedTo: '', assignedName: '',
-            createdAt: at, updatedAt: at, lastMessageAt: at, lastFrom: 'BUYER', last: clip(text, 120), buyerUnread: 0, staffUnread: 1, messageCount: 1, resolution: '', outcome: '',
+            createdAt: at, updatedAt: at, lastMessageAt: at, waitingSince: at, remindedAt: 0, firstResponseAt: 0, lastFrom: 'BUYER', last: clip(text, 120), buyerUnread: 0, staffUnread: 1, messageCount: 1, resolution: '', outcome: '',
             history: [{ at, by: '', what: dispute ? HISTORY.reported : HISTORY.opened }] });
-          tx.set(db.doc(`store_ticket_messages/${id}-0`), { ticketId: id, buyerId: req.uid, from: 'BUYER', byUid: req.uid, byName: '', text, files, at, readAt: 0 });
+          tx.set(db.doc(`store_ticket_messages/${id}-0`), { ticketId: id, buyerId: req.uid, from: 'BUYER', byUid: req.uid, byName: '', text, files, docs, at, readAt: 0 });
         });
         if (dispute) await db.doc(`store_orders/${orderId}`).update({ disputeId: id, disputeOpen: true, updatedAt: nowMs() });
         await tell(req.uid, 'TICKET_OPENED', { ref: id }, orderId, id);
@@ -152,8 +207,8 @@ function createCare(deps) {
       try {
         const first = await mine(req);
         if (!first) return fail(res, 404, 'Complaint not found');
-        const text = clip(req.body.text, 2000), files = filesOf(req.body.files), key = clip(req.body.key, 40);
-        if (!text && !files.length) return fail(res, 400, 'Write a message');
+        const text = clip(req.body.text, 2000), files = filesOf(req.body.files), docs = docsOf(req.body.docs), key = clip(req.body.key, 40);
+        if (!text && !files.length && !docs.length) return fail(res, 400, 'Write a message');
         const id = first.id, tRef = db.doc(`store_tickets/${id}`);
         const mRef = db.doc(`store_ticket_messages/${id}-${key ? 'K' + short(key) : nowMs().toString(36) + crypto.randomBytes(5).toString('hex')}`);
         const out = await db.runTransaction(async (tx) => {
@@ -163,8 +218,10 @@ function createCare(deps) {
           if (t.status === 'CLOSED') return 'This complaint is closed. Open a new one if you still need help.';
           if ((t.messageCount || 0) >= MAX_MESSAGES) return 'This conversation is full. Open a new complaint.';
           const back = t.status === 'RESOLVED';
-          tx.set(mRef, { ticketId: id, buyerId: req.uid, from: 'BUYER', byUid: req.uid, byName: '', text, files, at: nowMs(), readAt: 0 });
-          tx.update(tRef, Object.assign({ status: 'WAITING_FOR_ADMIN', updatedAt: nowMs(), lastMessageAt: nowMs(), lastFrom: 'BUYER', last: clip(text || 'Picture', 120), staffUnread: (t.staffUnread || 0) + 1, messageCount: (t.messageCount || 0) + 1 },
+          tx.set(mRef, { ticketId: id, buyerId: req.uid, from: 'BUYER', byUid: req.uid, byName: '', text, files, docs, at: nowMs(), readAt: 0 });
+          // (waiting is counted from the FIRST unanswered message, not the latest: writing again does not push the target back)
+          tx.update(tRef, Object.assign({ status: 'WAITING_FOR_ADMIN', updatedAt: nowMs(), lastMessageAt: nowMs(), lastFrom: 'BUYER', last: clip(text || (docs.length ? 'Document' : 'Picture'), 120),
+            waitingSince: waitingOf(t) || nowMs(), staffUnread: (t.staffUnread || 0) + 1, messageCount: (t.messageCount || 0) + 1 },
             back ? { history: note(t, '', HISTORY.again) } : {}));
           return 'sent';
         });
@@ -185,18 +242,20 @@ function createCare(deps) {
     const oops = (res, where, e) => { log.error('store care:', where, e && e.message); fail(res, 500, 'Something went wrong. Please try again.'); };
     const fold = (s) => String(s || '').toLowerCase();
     const dayStart = (s, end) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(s || '')); return m ? Date.UTC(+m[1], +m[2] - 1, +m[3]) - 3600000 + (end ? 86400000 : 0) : 0; };   // (the company's day: Lagos, an hour ahead of UTC)
+    const sla = async () => (await getStoreSettings()).support;
     const recent = async () => (await db.collection('store_tickets').orderBy('createdAt', 'desc').limit(600).get()).docs;
 
     // What waits for customer service right now, as numbers.
     app.get('/api/admin/store/care', adminLimit, adminAuth, async (req, res) => {
       try {
-        const tickets = (await recent()).map((d) => d.data()), open = tickets.filter((t) => !DONE.includes(t.status));
+        const tickets = (await recent()).map((d) => d.data()), open = tickets.filter((t) => !DONE.includes(t.status)), s = await sla();
         const returns = (await db.collection('store_returns').orderBy('createdAt', 'desc').limit(300).get()).docs.map((d) => d.data());
         const due = returns.filter((r) => r.status === 'REFUNDING' || r.status === 'REFUND_DUE');
         const late = open.filter((t) => t.kind === 'DISPUTE' || t.category === 'NOT_RECEIVED' || t.category === 'DELIVERY');
         res.json({
           returnsToAnswer: returns.filter((r) => r.status === 'REQUESTED').length, returnsAwaitingGoods: returns.filter((r) => r.status === 'APPROVED').length,
           refundsPending: due.length, refundsPendingKobo: due.reduce((n, r) => n + (r.status === 'REFUND_DUE' ? (r.handKobo || 0) : (r.refundKobo || 0)), 0),
+          overdue: open.filter((t) => overdueOf(t, s)).length, targets: s,
           ticketsOpen: open.length, unanswered: open.filter((t) => t.lastFrom === 'BUYER').length, disputesOpen: open.filter((t) => t.kind === 'DISPUTE').length,
           deliveryIssues: new Set(late.map((t) => t.orderId || t.buyerId)).size, mine: open.filter((t) => t.assignedTo === req.uid).length,
           resolved30: tickets.filter((t) => DONE.includes(t.status) && (t.resolvedAt || t.updatedAt || 0) > nowMs() - 30 * 86400000).length,
@@ -210,20 +269,22 @@ function createCare(deps) {
       try {
         const q = req.query || {}, want = String(q.status || ''), words = fold(clip(q.q, 80)).split(/\s+/).filter(Boolean);
         const from = dayStart(q.from), to = dayStart(q.to, true), page = Math.max(0, Math.min(50, parseInt(q.page, 10) || 0));
-        const all = (await recent()).map((d) => forStaff(d.id, d.data())).filter((t) => {
+        const s = await sla();
+        const all = (await recent()).map((d) => forStaff(d.id, d.data(), s)).filter((t) => {
           if (want === 'ALL') { /* every one */ } else if (TICKET_STATES.includes(want)) { if (t.status !== want) return false; } else if (DONE.includes(t.status)) return false;
           if (q.kind && t.kind !== q.kind) return false;
           if (q.category && t.category !== q.category) return false;
           if (q.priority && t.priority !== q.priority) return false;
           if (q.mine === '1' && t.assignedTo !== req.uid) return false;
+          if (q.overdue === '1' && !t.overdue) return false;
           if (q.buyer && t.buyerId !== q.buyer) return false;
           if (from && t.createdAt < from) return false;
           if (to && t.createdAt >= to) return false;
           const hay = fold([t.id, t.subject, t.shopName, t.buyerName, t.buyerPhone, t.orderId].join(' '));
           return words.every((w) => hay.includes(w));
         });
-        // those waiting for the company first, then the newest
-        all.sort((a, b) => (Number(b.lastFrom === 'BUYER' && !DONE.includes(b.status)) - Number(a.lastFrom === 'BUYER' && !DONE.includes(a.status))) || (b.lastMessageAt - a.lastMessageAt));
+        // those past their target first, then those waiting for the company, then the newest
+        all.sort((a, b) => (Number(b.overdue) - Number(a.overdue)) || (Number(b.lastFrom === 'BUYER' && !DONE.includes(b.status)) - Number(a.lastFrom === 'BUYER' && !DONE.includes(a.status))) || (b.lastMessageAt - a.lastMessageAt));
         res.json({ tickets: all.slice(page * PAGE, page * PAGE + PAGE).map((t) => Object.assign({}, t, { history: undefined })), total: all.length, page, more: all.length > (page + 1) * PAGE });
       } catch (e) { oops(res, 'tickets', e); }
     });
@@ -235,10 +296,16 @@ function createCare(deps) {
         if (!snap.exists) return fail(res, 404, 'Ticket not found');
         const docs = await messagesOf(snap.id);
         const staff = (await db.collection('store_staff').limit(100).get()).docs.filter((d) => d.data().active !== false).map((d) => ({ uid: d.id, name: d.data().name || '', role: d.data().role || '' }));
-        const out = { ticket: Object.assign(forStaff(snap.id, snap.data()), { unread: 0 }), messages: docs.map((d) => messageView(d.id, d.data(), false)), staff };
+        const out = { ticket: Object.assign(forStaff(snap.id, snap.data(), await sla()), { unread: 0 }), messages: docs.map((d) => messageView(d.id, d.data(), false)), staff };
         if ((snap.data().staffUnread || 0) > 0) await markRead(snap.id, docs, 'BUYER', 'staffUnread');
         res.json(out);
       } catch (e) { oops(res, 'ticket', e); }
+    });
+    app.get('/api/admin/store/tickets/:id/messages/:mid/docs/:n', adminLimit, adminAuth, async (req, res) => {
+      try {
+        if (!ticketOk(req.params.id) || !(await db.doc(`store_tickets/${req.params.id}`).get()).exists) return fail(res, 404, 'Ticket not found');
+        await sendDoc(req, res, req.params.id);
+      } catch (e) { oops(res, 'staff document', e); }
     });
     app.post('/api/admin/store/tickets-file', adminLimit, adminAuth, adminAudit, rawImage, async (req, res) => {
       try {
@@ -266,7 +333,8 @@ function createCare(deps) {
           if (DONE.includes(t.status)) return 'Open the ticket again before writing in it';
           if ((t.messageCount || 0) >= MAX_MESSAGES) return 'This conversation is full';
           tx.set(mRef, { ticketId: id, buyerId, from: 'STAFF', byUid: req.uid, byName: name, text, files, at: nowMs(), readAt: 0 });
-          tx.update(tRef, Object.assign({ status: 'WAITING_FOR_CUSTOMER', updatedAt: nowMs(), lastMessageAt: nowMs(), lastFrom: 'STAFF', last: clip(text || 'Picture', 120), buyerUnread: (t.buyerUnread || 0) + 1, messageCount: (t.messageCount || 0) + 1 },
+          tx.update(tRef, Object.assign({ status: 'WAITING_FOR_CUSTOMER', updatedAt: nowMs(), lastMessageAt: nowMs(), lastFrom: 'STAFF', last: clip(text || 'Picture', 120), buyerUnread: (t.buyerUnread || 0) + 1, messageCount: (t.messageCount || 0) + 1,
+            waitingSince: 0, remindedAt: 0, firstResponseAt: t.firstResponseAt || nowMs() },
             t.assignedTo ? {} : { assignedTo: req.uid, assignedName: name, history: note(t, req.uid, `Taken by ${name}`) }));
           return 'sent';
         });
@@ -286,6 +354,9 @@ function createCare(deps) {
         const b = req.body || {}, id = req.params.id, tRef = db.doc(`store_tickets/${id}`), name = await staffName(req);
         const to = b.status === undefined ? '' : String(b.status), resolution = clip(b.resolution, 600), outcome = String(b.outcome || '');
         if (b.priority !== undefined && !PRIORITIES.includes(b.priority)) return fail(res, 400, 'Choose a priority');
+        // ESCALATING: a ticket that cannot wait is made urgent, by name and with the reason - both kept; the company's people are told
+        const escalate = b.escalate === true, why = clip(b.reason, 200);
+        if (escalate && why.length < 5) return fail(res, 400, 'Write why this ticket is being escalated');
         if (to && !['UNDER_REVIEW', 'WAITING_FOR_CUSTOMER', 'RESOLVED', 'CLOSED'].includes(to)) return fail(res, 400, 'A ticket cannot be put in that state from here');
         let holder = null;
         if (b.assignTo !== undefined) {
@@ -298,16 +369,18 @@ function createCare(deps) {
             holder = { uid, name: clip(s.data().name, 60) || 'Staff' };
           }
         }
-        let told = '', buyerId = '', orderId = '', kind = '';
+        let told = '', buyerId = '', orderId = '', kind = '', raised = false;
         const out = await db.runTransaction(async (tx) => {
-          told = '';
+          told = ''; raised = false;
           const ts = await tx.get(tRef);
           if (!ts.exists) return 'missing';
           const t = ts.data(), change = { updatedAt: nowMs() };
           buyerId = t.buyerId || ''; orderId = t.orderId || ''; kind = t.kind || '';
           let history = Array.isArray(t.history) ? t.history : [];
           const wrote = (what) => { history = note({ history }, req.uid, what); };
-          if (b.priority !== undefined && b.priority !== t.priority) { change.priority = b.priority; wrote(`Priority: ${b.priority} (${name})`); }
+          if (escalate && DONE.includes(t.status)) return 'Open the ticket again first';
+          if (escalate) { Object.assign(change, { priority: 'URGENT', escalatedAt: nowMs(), escalatedBy: req.uid, escalateReason: why }); wrote(`Escalated by ${name}, priority ${t.priority || 'NORMAL'} -> URGENT: ${why}`); raised = true; }
+          else if (b.priority !== undefined && b.priority !== t.priority) { change.priority = b.priority; wrote(`Priority: ${t.priority || 'NORMAL'} -> ${b.priority} (${name})`); }
           if (holder && holder.uid !== (t.assignedTo || '')) { change.assignedTo = holder.uid; change.assignedName = holder.name; wrote(holder.uid ? `Given to ${holder.name} by ${name}` : `Taken from ${t.assignedName || 'its holder'} by ${name}`); }
           if (to && to !== t.status) {
             const again = DONE.includes(t.status) && to === 'UNDER_REVIEW';
@@ -322,7 +395,7 @@ function createCare(deps) {
             }
             if (to === 'CLOSED') change.closedAt = nowMs();
             change.status = to;
-            wrote(again ? `Opened again by ${name}` : `${to === 'RESOLVED' ? 'Settled' : to === 'CLOSED' ? 'Closed' : to === 'UNDER_REVIEW' ? 'Being looked into' : 'Waiting for the buyer'} (${name})`);
+            wrote(again ? `Opened again by ${name} (was ${t.status})` : `${t.status} -> ${to}: ${to === 'RESOLVED' ? 'Settled' : to === 'CLOSED' ? 'Closed' : to === 'UNDER_REVIEW' ? 'Being looked into' : 'Waiting for the buyer'} (${name})`);
           }
           if (Object.keys(change).length === 1) return '';   // nothing was different
           change.history = history;
@@ -333,7 +406,8 @@ function createCare(deps) {
         if (out && !TICKET_STATES.includes(out) && out !== 'saved') return fail(res, 400, out);
         if (kind === 'DISPUTE' && orderId && TICKET_STATES.includes(out)) await db.doc(`store_orders/${orderId}`).update({ disputeOpen: !DONE.includes(out), updatedAt: nowMs() });
         if (told) await tell(buyerId, told, { ref: id }, orderId, `${id}|${told}|${nowMs()}`);
-        res.json({ ticket: forStaff(id, (await tRef.get()).data()) });
+        if (raised && out !== '') await tellStaff('TICKET_ESCALATED', { ref: id });
+        res.json({ ticket: forStaff(id, (await tRef.get()).data(), await sla()) });
       } catch (e) { oops(res, 'update', e); }
     });
     // Everything the shop knows of one buyer, for whoever is answering them: who they are, their
@@ -350,13 +424,33 @@ function createCare(deps) {
           buyer: { uid, name: who.name || '', shopName: who.shopName || '', phone: who.phone || '', market: who.market || '', state: who.state || '' },
           orders: orders.map((d) => ({ id: d.id, status: d.data().status || '', totalKobo: d.data().totalKobo || 0, createdAt: d.data().createdAt || 0, pay: d.data().pay === 'CREDIT' ? 'CREDIT' : 'PAYSTACK' })),
           returns: returns.map((d) => ({ id: d.id, orderId: d.data().orderId || '', status: d.data().status || '', refundKobo: d.data().refundKobo || 0, createdAt: d.data().createdAt || 0 })),
-          tickets: tickets.map((d) => Object.assign(forStaff(d.id, d.data()), { history: undefined })),
+          tickets: await (async () => { const s = await sla(); return tickets.map((d) => Object.assign(forStaff(d.id, d.data(), s), { history: undefined })); })(),
         });
       } catch (e) { oops(res, 'customer', e); }
     });
   }
 
-  return { registerBuyers, registerCompany };
+  // Every ten minutes (store.js, sweep): a ticket whose buyer has waited past its target is said to the
+  // company's people - once for each time it comes to be waiting (marked before it is said).
+  async function remind() {
+    const sla = (await getStoreSettings()).support;
+    const docs = (await db.collection('store_tickets').orderBy('createdAt', 'desc').limit(600).get()).docs;
+    let said = 0;
+    for (const d of docs) {
+      const t = d.data(), w = waitingOf(t);
+      if (said >= 20 || !overdueOf(t, sla) || (t.remindedAt || 0) >= w) continue;
+      const mine = await db.runTransaction(async (tx) => {
+        const s = await tx.get(d.ref);
+        if (!s.exists || !overdueOf(s.data(), sla) || (s.data().remindedAt || 0) >= waitingOf(s.data())) return false;
+        tx.update(d.ref, { remindedAt: nowMs() });
+        return true;
+      });
+      if (mine) { said++; await tellStaff('TICKET_OVERDUE', { ref: d.id }); }
+    }
+    return said;
+  }
+
+  return { registerBuyers, registerCompany, remind };
 }
 
 module.exports = { createCare, CATEGORIES, DISPUTABLE, TICKET_STATES, PRIORITIES, OUTCOMES };

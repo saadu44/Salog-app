@@ -10633,6 +10633,8 @@ store.register(app, {
   rawImage: express.raw({ type: ['image/jpeg', 'image/png', 'image/webp'], limit: '7mb' }),
   // a short video of goods being returned (store.js checks what the bytes are, and their size, again)
   rawVideo: express.raw({ type: ['video/mp4', 'video/webm'], limit: '16mb' }),
+  // a PDF sent with a complaint (storeCare.js checks what the bytes are, and their size, again)
+  rawDoc: express.raw({ type: ['application/pdf'], limit: '6mb' }),
 });
 setInterval(() => store.sweep().catch((e) => console.error('store sweep', e.message)), 10 * 60 * 1000).unref();
 

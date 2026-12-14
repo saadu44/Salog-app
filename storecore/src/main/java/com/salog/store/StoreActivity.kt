@@ -119,6 +119,9 @@ class AppState(context: Context, val options: StoreOptions = StoreOptions()) {
     var linkedProduct by mutableStateOf<String?>(null)
     /** An order to open straight away: the one a notice that was tapped is about. */
     var linkedOrder by mutableStateOf<String?>(null)
+    /** A complaint to open straight away (a tapped notice about it), and a place ("refunds": the money given back). */
+    var linkedTicket by mutableStateOf<String?>(null)
+    var linkedPlace by mutableStateOf<String?>(null)
 
     /** What the shop says about itself (its name, how it delivers, how to reach it), once any screen has asked for it. */
     var config by mutableStateOf<ShopConfig?>(null)
@@ -172,6 +175,8 @@ class StoreActivity : ComponentActivity() {
         appState = state
         state.linkedProduct = productIn(intent)
         state.linkedOrder = orderIn(intent)
+        state.linkedTicket = ticketIn(intent)
+        state.linkedPlace = placeIn(intent)
         // no google-services.json was in the build: there is no Firebase to sign in with
         val firebaseReady = try { FirebaseApp.getApps(this).isNotEmpty() } catch (e: Exception) { false }
         setContent { StoreTheme { if (firebaseReady) Root(state) else NotSetUpScreen() } }
@@ -187,7 +192,13 @@ class StoreActivity : ComponentActivity() {
         super.onNewIntent(intent)
         productIn(intent)?.let { id -> appState?.linkedProduct = id }
         orderIn(intent)?.let { id -> appState?.linkedOrder = id }
+        ticketIn(intent)?.let { id -> appState?.linkedTicket = id }
+        placeIn(intent)?.let { p -> appState?.linkedPlace = p }
     }
+
+    /** The complaint a tapped notice is about: only something shaped like a complaint's number. */
+    private fun ticketIn(intent: Intent?): String? = intent?.getStringExtra(EXTRA_TICKET)?.takeIf { StoreLinks.isTicketId(it) }
+    private fun placeIn(intent: Intent?): String? = intent?.getStringExtra(EXTRA_PLACE)?.takeIf { it == "refunds" }
 
     /** The order a tapped notice is about. Only something shaped like an order's name is taken. */
     private fun orderIn(intent: Intent?): String? {
@@ -210,6 +221,8 @@ class StoreActivity : ComponentActivity() {
         const val EXTRA_IN_SALOG = "com.salog.store.IN_SALOG"
         const val EXTRA_PRODUCT = "com.salog.store.PRODUCT"
         const val EXTRA_ORDER = "com.salog.store.ORDER"
+        const val EXTRA_TICKET = "com.salog.store.TICKET"
+        const val EXTRA_PLACE = "com.salog.store.PLACE"
 
         /** How Salog opens the shop: at [productId] if one is given, else at the shop's front. */
         fun intentInSalog(context: Context, productId: String? = null): Intent =
@@ -253,6 +266,22 @@ private fun Shop(state: AppState) {
     val linkedOrder = state.linkedOrder
     LaunchedEffect(linkedOrder) {
         if (linkedOrder != null) { state.finishCheckout(linkedOrder); state.linkedOrder = null }
+    }
+    // a complaint a notice was about: its conversation, over the list of complaints (so that Back leads somewhere sensible);
+    // money given back: its list. What was told is marked read - it has been acted on.
+    val linkedTicket = state.linkedTicket
+    LaunchedEffect(linkedTicket) {
+        if (linkedTicket != null) {
+            state.tab(Screen.Orders); state.open(Screen.SupportPage); state.open(Screen.TicketPage(linkedTicket)); state.linkedTicket = null
+            try { Api.noticesRead() } catch (e: Exception) { }
+        }
+    }
+    val linkedPlace = state.linkedPlace
+    LaunchedEffect(linkedPlace) {
+        if (linkedPlace == "refunds") {
+            state.tab(Screen.Orders); state.open(Screen.SupportPage); state.open(Screen.RefundsPage); state.linkedPlace = null
+            try { Api.noticesRead() } catch (e: Exception) { }
+        }
     }
 
     val scope = rememberCoroutineScope()

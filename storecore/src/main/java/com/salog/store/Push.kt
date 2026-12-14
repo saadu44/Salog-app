@@ -31,6 +31,7 @@ import kotlin.coroutines.resume
  */
 object Push {
     private const val CHANNEL = "salog_store_orders"
+    private val MONEY_BACK = setOf("REFUNDED", "RETURN_REFUNDED", "REFUND_FAILED", "REFUND_SLOW")
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     /** This phone's messaging address, or "" if it has none (no Google Play services, or it cannot be had right now). */
@@ -60,17 +61,23 @@ object Push {
     }
 
     /** Draws a notice. Tapping it opens the order it is about, or the shop if it is about none. */
-    fun show(context: Context, title: String, body: String, orderId: String) {
+    fun show(context: Context, title: String, body: String, orderId: String, ref: String = "", kind: String = "") {
         try {
             val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 manager.createNotificationChannel(NotificationChannel(CHANNEL, "Orders and payments", NotificationManager.IMPORTANCE_DEFAULT))
             }
             val open = Intent(context, StoreActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-            if (StoreLinks.isOrderId(orderId)) open.putExtra(StoreActivity.EXTRA_ORDER, orderId)
+            // WHERE A TAP LEADS: a notice about a complaint, to that conversation; about money given back, to the
+            // list of it; otherwise to the order it is about. Only names shaped as the server makes them are
+            // passed on - and whatever is opened is asked of the server as the signed-in person: someone
+            // else's order or complaint is, to them, not there.
+            if (StoreLinks.isTicketId(ref)) open.putExtra(StoreActivity.EXTRA_TICKET, ref)
+            else if (kind in MONEY_BACK) open.putExtra(StoreActivity.EXTRA_PLACE, "refunds")
+            else if (StoreLinks.isOrderId(orderId)) open.putExtra(StoreActivity.EXTRA_ORDER, orderId)
             // one notice per order (a newer one about the same order replaces the older); the request
             // code differs per order too, or every notice would open the order of the latest
-            val key = if (orderId.isEmpty()) (title + body).hashCode() else orderId.hashCode()
+            val key = if (StoreLinks.isTicketId(ref)) ref.hashCode() else if (orderId.isEmpty()) (title + body).hashCode() else (orderId + (if (kind in MONEY_BACK) "|money" else "")).hashCode()
             val tap = PendingIntent.getActivity(context, key, open, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
             val notice = NotificationCompat.Builder(context, CHANNEL)
                 .setSmallIcon(com.salog.store.core.R.drawable.ic_store_notice)
@@ -89,6 +96,6 @@ class StoreMessagingService : FirebaseMessagingService() {
         val d = message.data
         if (d["type"] != "store") return
         val title = d["title"] ?: return
-        Push.show(applicationContext, title.take(120), (d["body"] ?: "").take(300), d["order_id"] ?: "")
+        Push.show(applicationContext, title.take(120), (d["body"] ?: "").take(300), d["order_id"] ?: "", d["ref"] ?: "", d["kind"] ?: "")
     }
 }
