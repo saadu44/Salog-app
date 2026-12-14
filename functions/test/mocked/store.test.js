@@ -62,6 +62,7 @@ function build(docs = {}, opts = {}) {
     findUser: async (email) => (opts.users && opts.users[email] ? { uid: opts.users[email], email } : null),
     // opts.privateBucket: the company has a bucket with no public address (documents go there)
     enableTotp: opts.enableTotp,
+    accountLookup: opts.accountLookup,
     r2PrivateConfig: () => (state.privateBucket ? { bucket: state.privateBucket, publicUrl: null } : null),
     presign: (cfg, o) => `https://r2.example/${cfg.bucket ? cfg.bucket + '/' : ''}${o.key}?sig=1`,
     // (what is stored is kept by its address, so that what is asked for again is what was put)
@@ -2837,12 +2838,32 @@ describe('The company\'s own shop', () => {
     const owing = build({ 'store_buyers/amina': trader({ owedKobo: 300000 }) }, { settings: CREDIT_ON });
     await owing.store.accountGone('amina');
     assert.deepStrictEqual([live(owing).owedKobo, owing.db._store.get('store_ops/state').problems.map((x) => x.where)], [300000, ['account gone with a debt']]);
-    // what nobody came back for is destroyed after a week - not before
-    const w = build(seed(), { settings: CREDIT_ON });
-    await start(w); w.tick(6 * 86400000); await w.store.sweep();
-    assert.ok(aside(w), 'six days: still set aside');
-    w.tick(2 * 86400000); await w.store.sweep();
-    assert.deepStrictEqual([aside(w), live(w)], [undefined, undefined]);
+    // TIME ALONE DESTROYS NOTHING. The deletion stopped, nobody said so, and the sign-in service cannot be asked
+    // (no answer; or it fails): the job runs every day and the trader comes back on the eighth day - and a year later - to everything
+    for (const [name, accountExists] of [['cannot be asked', undefined], ['fails', async () => { throw Object.assign(new Error('auth is down'), { code: 'auth/internal-error' }); }], ['answers nothing', async () => undefined], ['answers for somebody else', async () => ({ uid: 'bala' })]]) {
+      const w = build(seed(), { settings: CREDIT_ON, accountLookup: accountExists });
+      await start(w);
+      for (let day = 0; day < 8; day++) { w.tick(86400000); await w.store.sweep(); }
+      assert.deepStrictEqual([aside(w).creditState, aside(w).creditLimitKobo, live(w)], ['APPROVED', 7500000, undefined], name + ': eight days, still set aside');
+      w.tick(365 * 86400000); await w.store.sweep();
+      const me = (await w.call('GET /api/store/me', 'amina')).body;
+      assert.deepStrictEqual([me.profile.shopName, live(w).creditState, live(w).creditLimitKobo, aside(w)], ['Bello Stores', 'APPROVED', 7500000, undefined], name + ': back, shop and credit');
+      w.tick(24 * 3600000);
+      assert.deepStrictEqual([(await credit(w)).status, live(w).owedKobo], [200, 1000000], name + ': and buys on credit again');
+    }
+    // the service says the account STILL EXISTS: the job itself puts the record back (not on the first day, while a deletion may be running)
+    const asked = [];
+    const s = build(seed(), { settings: CREDIT_ON, accountLookup: async (uid) => { asked.push(uid); return { uid }; } });
+    await start(s); s.tick(23 * 3600000); await s.store.sweep();
+    assert.deepStrictEqual([asked, live(s), !!aside(s)], [[], undefined, true], 'not asked on the first day');
+    s.tick(2 * 3600000); await s.store.sweep();
+    assert.deepStrictEqual([asked, live(s).creditState, live(s).creditLimitKobo, live(s).deleting.at > 0, aside(s)], [['amina'], 'APPROVED', 7500000, true, undefined]);
+    // only the service saying the account is GONE destroys what was set aside
+    const g = build(seed(), { settings: CREDIT_ON, accountLookup: async () => { throw Object.assign(new Error('no user'), { code: 'auth/user-not-found' }); } });
+    await start(g); g.tick(23 * 3600000); await g.store.sweep();
+    assert.ok(aside(g), 'not on the first day');
+    g.tick(2 * 3600000); await g.store.sweep();
+    assert.deepStrictEqual([aside(g), live(g)], [undefined, undefined]);
     // the debt protection is as it was: an account that owes is never set aside at all
     const d = build({ 'store_buyers/amina': trader({ owedKobo: 500000 }) }, { settings: CREDIT_ON });
     assert.deepStrictEqual([await d.store.accountErase('amina'), aside(d), live(d).owedKobo], ['DEBT', undefined, 500000]);

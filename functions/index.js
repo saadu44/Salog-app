@@ -10612,6 +10612,8 @@ const store = require('./store').createStore({
   // Lets this project's accounts use an authenticator app as a second step at sign-in (the shop's admin
   // page: Settings, pressed by the owner). A setting of the project's sign-in, changed once; it needs
   // "Firebase Authentication with Identity Platform" on the project, and says so if that is missing.
+  // the sign-in of this uid, as the service gives it (it throws 'auth/user-not-found' when there is none): the shop reads the answer itself
+  accountLookup: (uid) => getAuth().getUser(uid),
   enableTotp: async () => { await getAuth().projectConfigManager().updateProjectConfig({ multiFactorConfig: { state: 'ENABLED', providerConfigs: [{ state: 'ENABLED', totpProviderConfig: { adjacentIntervals: 5 } }] } }); },
   // One notice to one phone that has the Salog Store app. 'ok', 'dead' (that phone is gone - the shop
   // forgets it) or why it was not sent. Data only, as the marketplace's are: the app draws the notice.

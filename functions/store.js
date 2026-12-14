@@ -1181,10 +1181,12 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
   //     to the shop puts it back (accountHeal - not in the first quarter of an hour, while a deletion may
   //     still be finishing; and STILL MARKED as being deleted, so that it buys nothing on credit until that
   //     mark is a day old: a deletion that is, after all, still running cannot be overtaken by a debt),
-  //     and after a week the job destroys what nobody came back for.
+  //     however long it is until that visit. TIME ALONE NEVER DESTROYS what was set aside: once a day old, the
+  //     job asks the sign-in service whether the account still exists (deps.accountLookup) - gone: destroyed
+  //     (accountGone); still there: put back (marked, as above); the service could not say: kept, asked again later.
   // A record is only ever set aside for an account that owed nothing, so putting one back restores no debt and hides none.
   const goneRef = (uid) => db.doc(`store_buyers_gone/${uid}`);
-  const GONE_KEEP_MS = 7 * 86400000, HEAL_AFTER_MS = 15 * 60000;
+  const GONE_ASK_MS = 86400000, HEAL_AFTER_MS = 15 * 60000;
   // The deletion did not happen: the account is an ordinary account again. Answers whether anything had to be put right.
   //   healing: true - nobody SAID the deletion stopped (see accountHeal): the record comes back still marked as being deleted.
   async function accountKeep(uid, healing) {
@@ -1384,9 +1386,20 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
       if (mine) await refundNews({ kind: 'slow', orderId: d.id, buyerId: o.buyerId || '', amountKobo: o.paidKobo || 0, reference: r.reference || '' });
     }
     await care.remind().catch((e) => log.error('store: sweep support', e.message));
-    // a trader's record set aside by a deletion that finished without saying so (or never finished, and nobody came back): destroyed after a week
+    // a trader's record set aside by a deletion nobody reported the end of: never destroyed for its age. The sign-in
+    // service is asked - the account is gone (exactly false): destroyed; it exists: put back; no answer: kept.
     const aside = await db.collection('store_buyers_gone').limit(300).get();
-    for (const d of aside.docs) if ((d.data().goneAt || 0) < nowMs() - GONE_KEEP_MS) await d.ref.delete();
+    for (const d of aside.docs) {
+      if ((d.data().goneAt || 0) >= nowMs() - GONE_ASK_MS || !deps.accountLookup) continue;
+      try {
+        // gone: ONLY the service's own "there is no such user". Any other failure says nothing about the account.
+        let there = null;
+        try { const u = await deps.accountLookup(d.id); if (u && u.uid === d.id) there = true; }
+        catch (e) { if (e && e.code === 'auth/user-not-found') there = false; else throw e; }
+        if (there === false) await accountGone(d.id);
+        else if (there === true) await accountKeep(d.id, true);
+      } catch (e) { log.error('store: sweep set-aside', d.id, e.message); }
+    }
     // what a buyer was told and has read is kept three months, then goes (a few hundred at a time)
     const old = await db.collection('store_notices').where('read', '==', true).limit(300).get();
     for (const d of old.docs) if ((d.data().at || 0) < nowMs() - 90 * 86400000) await d.ref.delete();
