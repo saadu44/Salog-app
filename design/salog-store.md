@@ -390,3 +390,52 @@ holds is `unitSize`, and the price of each is the price divided by that - both t
 goods in another run of sizes ("40 - 45") is another product, with its own price and stock: a buyer
 picks the pack, not sizes inside it. Buyers see sizes and colours on the tile and the product page,
 and can search by either. Not built: choosing single sizes or colours out of a pack.
+
+## Customer service: returns in full, refunds with evidence, complaints, tracking, notices
+
+Added in December 2026 on top of "goods returned". What changed, and what was decided.
+
+**Returns.** Three more reasons (wrong size, missing items, does not work). A request may carry one short
+video (MP4/WebM, 15 MB) beside its three pictures. The buyer can take a request back while it is still
+unanswered, and can say how the goods were sent back once it is approved. A return that ended with
+nothing given back (refused, or taken back) leaves the order able to be asked about again - three
+requests an order at most. One open return per order remains the rule, which is what stops the same
+goods being asked for twice. NOT done: a second return on an order after one was refunded.
+
+**Refunds.** The money still goes back the way it came unless the company chooses otherwise: when the
+goods are back, whoever completes the return may send a Paystack-paid order's money back by the
+company itself (`refundBy: 'HAND'`). Money the company hands back is recorded only with a person's
+confirmation that it has reached the buyer, and its evidence - bank, account name, the LAST FOUR digits
+of the account number (the whole number is never stored), the transfer's reference; or, for cash, the
+name of the person it was handed to; the day; optionally a picture. The buyer never chooses a method
+and has no route that gives money back. `GET /api/store/refunds` shows a buyer what HAS been given
+back or is on its way - never a request, never the method or the bank.
+
+**Stock and the books.** Goods go back into stock only when they have come back and were marked fit to
+sell. Ones that were not are written as `RETURNED_UNSELLABLE` stock moves: no stock, no account - their
+cost stays in cost of goods sold. A hand-back sits in 2100 (refunds owed) until recorded, then leaves
+1010 (bank) or 1000 (cash). Nothing new is posted; the journal is still derived from the records.
+
+**Complaints and support (`storeCare.js`).** One thing: a ticket (TKT-000001...) with a conversation.
+A report of an order (not delivered, wrong, damaged, short, not as shown) is a ticket of kind DISPUTE:
+it names the order, one may be open per order, and it cannot be settled without saying how and what
+was decided. Deciding records a decision - it moves no money. States: OPEN, UNDER_REVIEW,
+WAITING_FOR_CUSTOMER, WAITING_FOR_ADMIN, RESOLVED, CLOSED. A buyer writing in a settled ticket opens it
+again; a closed one only staff can reopen. No route deletes a ticket or a message. Staff are never
+named to a buyer. NOT real-time: the app asks again while a conversation is open, and a reply is
+pushed. Attachments are pictures only (no documents).
+
+**Roles.** `support.read` (manager, support, sales) reads tickets and a buyer's history; `support`
+(manager, support) answers and decides. Completing a return and recording a refund stay under
+`payments`. `/orders/:id/track` is under `orders`.
+
+**Where an order is.** The order's states are unchanged. Between them: stage PACKED (while PROCESSING)
+and OUT_FOR_DELIVERY (while SHIPPED), the carrier, a tracking number, the day it is expected, a note,
+and a picture as proof once DELIVERED. A stage is told to the buyer once.
+
+**Notices.** Everything a buyer is told is also kept in `store_notices` (both languages) and listed by
+`GET /api/store/notices`; an event told with a key is kept and pushed once. Deleted with the account.
+
+**New collections** (server only; rules tests SO-3): `store_tickets`, `store_ticket_messages`,
+`store_notices`. New fields on orders: `stage`, `track`, `disputeId`, `disputeOpen`, `returnTries`,
+`returnSentAt`; on returns: `videos`, `sentBack`, `refundBy`, more of `given`.

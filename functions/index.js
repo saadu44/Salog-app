@@ -10631,6 +10631,8 @@ store.register(app, {
   payLimit: rateLimit({ windowMs: 60_000, limit: dynLimit(15), standardHeaders: true, legacyHeaders: false, keyGenerator: userKey }),
   // a product's picture arrives as the body of the request (see uploadImage); JSON bodies are capped far lower
   rawImage: express.raw({ type: ['image/jpeg', 'image/png', 'image/webp'], limit: '7mb' }),
+  // a short video of goods being returned (store.js checks what the bytes are, and their size, again)
+  rawVideo: express.raw({ type: ['video/mp4', 'video/webm'], limit: '16mb' }),
 });
 setInterval(() => store.sweep().catch((e) => console.error('store sweep', e.message)), 10 * 60 * 1000).unref();
 
