@@ -1134,14 +1134,53 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
   // May it go? Not while the person owes the shop money, has an order on its way to them, or has
   // money on its way back to them: each of those needs the account to finish. Answers '' for yes,
   // or the sentence to show.
+  // WHAT AN ACCOUNT OWES THE SHOP, from the shop's own records - the same figures a repayment pays down, the
+  // app shows and the books carry as trade debtors; nothing is worked out afresh here:
+  //   - every order of theirs taken on credit that is still OWED, and what is left on each
+  //     (remainingOf: the order's total less what has been paid towards it);
+  //   - beside it the trader's running total (store_buyers.owedKobo), which every credit sale and every
+  //     repayment changes in the same transaction as the order.
+  // If either says money is owed, it is owed; the figure shown is the larger. EVERY order is read (five
+  // hundred at a time), not the newest few hundred. An order merely waiting to be paid for is not a debt.
+  async function debtOf(uid) {
+    let owed = 0, orders = 0, last = null;
+    const all = [];
+    for (;;) {
+      let q = db.collection('store_orders').where('buyerId', '==', uid).orderBy('__name__').limit(500);
+      if (last) q = q.startAfter(last);
+      const docs = (await q.get()).docs;
+      docs.forEach((d) => { const o = d.data(); all.push(o); if (o.pay === 'CREDIT' && o.creditState === 'OWED') { owed += remainingOf(o); orders++; } });
+      if (docs.length < 500) break;
+      last = docs[docs.length - 1];
+    }
+    const b = await buyerRef(uid).get();
+    return { owedKobo: Math.max(owed, b.exists ? owedOf(b.data()) : 0), orders, all };
+  }
+  // For a quarter of an hour after an account has been told it may be deleted, it cannot take anything on
+  // credit: the answer "nothing is owed" must still be true when the account goes.
+  const DELETING_MS = 15 * 60000;
   async function accountBlock(uid) {
-    const docs = await listInOrder('store_orders', 'buyerId', uid, 'createdAt', 'desc', 300, 400);
-    const orders = docs.map((d) => d.data());
-    if (orders.some((o) => o.creditState === 'OWED')) return 'You still owe money on a Salog Store order. Pay it first, then delete your account.';
+    const debt = await debtOf(uid), orders = debt.all;
+    // A DEBT STAYS WITH ITS ACCOUNT. While anything is owed the account cannot be deleted - it stays open, with
+    // its invoices, its payments and what is left to pay, until the last kobo is in. Nothing of the debt is touched by asking.
+    if (debt.owedKobo > 0 || debt.orders > 0) return `You still owe ${naira(debt.owedKobo)} on Salog Store. Pay it in full first, then delete your account.`;
     if (orders.some((o) => ['PAID', 'PROCESSING', 'SHIPPED', 'READY_FOR_PICKUP'].includes(o.status))) return 'You still have a Salog Store order on its way. Wait until it is delivered or cancelled, then delete your account.';
     if (orders.some((o) => o.status === 'REFUND_PENDING')) return 'A Salog Store refund is still on its way to you. Try again once it has arrived.';
     const paying = await db.collection('store_payments').where('buyerId', '==', uid).limit(200).get();
     if (paying.docs.some((d) => d.data().open === true)) return 'A Salog Store payment is still being returned to you. Try again once it has arrived.';
+    // THE ANSWER AND THE DOOR, TOGETHER: in one transaction the trader's running total is read again and - only
+    // if it is still nothing - the account is marked as going, which shuts it to credit (checkout reads the same
+    // record in its own transaction). So a purchase on credit made at the same moment either comes first, and
+    // deletion is refused, or comes second, and is refused itself. A payment arriving meanwhile only lowers a debt.
+    const ref = buyerRef(uid);
+    const owes = await db.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      if (!snap.exists) return 0;
+      if (owedOf(snap.data()) > 0) return owedOf(snap.data());
+      tx.update(ref, { deleteAskedAt: nowMs() });
+      return 0;
+    });
+    if (owes > 0) return `You still owe ${naira(owes)} on Salog Store. Pay it in full first, then delete your account.`;
     return '';
   }
   // (said in the language the app that asked is showing: the account screen of Salog Store has two)
@@ -1159,6 +1198,9 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
         if (s.exists && s.data().status === 'AWAITING_PAYMENT') tx.update(ref, { status: 'CANCELLED', updatedAt: nowMs(), timeline: step(s.data(), 'CANCELLED', 'Account deleted') });
       });
     }
+    // (the last line of defence: a trader's record that says money is owed is NOT deleted, whatever led here - the debt is never hidden)
+    const going = await buyerRef(uid).get();
+    if (going.exists && owedOf(going.data()) > 0) { log.error('store: account erase asked for an account that owes', uid); await trouble('account erase with a debt', new Error(uid)); return; }
     await buyerRef(uid).delete();
     await db.doc(`store_alerts/${uid}`).delete();
     // what the account was told is its own, and goes with it (its complaints stay: they are the company's record of what was said and decided)
@@ -1965,6 +2007,7 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
             const refs = order.items.map((it) => db.doc(`store_products/${it.productId}`));
             const snaps = [];
             for (const r of refs) snaps.push(await tx.get(r));
+            if (nowMs() - (b.deleteAskedAt || 0) < DELETING_MS) return 'Your account is being deleted, so it cannot buy on credit now. Try again later if you keep the account.';
             if (creditStateOf(b) !== 'APPROVED') return 'You have not been allowed to buy on credit';
             const limit = Math.max(0, wholeKobo(b.creditLimitKobo) || 0), owed = owedOf(b);
             if (owed + order.totalKobo > limit) return `This order is more than the credit you have left (${Math.floor(Math.max(0, limit - owed) / 100)} naira)`;
@@ -3268,7 +3311,7 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
     });
   }
 
-  return { register, staffRole, onPaid, onRefundEvent, webhook, sweep, accountBlock: accountBlockIn, accountErase, knowsPayment, moneyOnItsWayBack, _: { books, publishCatalogue, paidPage, cleanSettings, publicSettings, cleanProduct, priceBasket, requestRefund, settleRefund, imageKind, uploadImage, getStoreSettings, forgetProducts, unitPriceFor, returnPayment, buyerView, tell, trouble, permOf, SECOND_STEP } };
+  return { register, staffRole, onPaid, onRefundEvent, webhook, sweep, accountBlock: accountBlockIn, accountErase, knowsPayment, moneyOnItsWayBack, _: { books, publishCatalogue, paidPage, cleanSettings, publicSettings, cleanProduct, priceBasket, requestRefund, settleRefund, imageKind, uploadImage, getStoreSettings, forgetProducts, unitPriceFor, returnPayment, buyerView, tell, trouble, permOf, SECOND_STEP, debtOf } };
 }
 
 module.exports = { createStore, STATUSES, NEXT, DEFAULT_SETTINGS, UNITS, CREDIT_STATES, REPAY };

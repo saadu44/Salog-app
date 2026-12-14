@@ -191,7 +191,9 @@ describe('POST /api/account/delete - and the company\'s shop', () => {
 
   it('AD-11: what must be finished first - a debt to the shop, an order on its way, money coming back - each refuses, and nothing is deleted', async () => {
     const cases = [
-      [{ 'store_orders/STO-1': order('DELIVERED', { pay: 'CREDIT', creditState: 'OWED' }) }, /owe money on a Salog Store order/],
+      // (the route itself, called directly: a debt refuses with the figure still owed - here all of the order, then what is left after a part payment)
+      [{ 'store_orders/STO-1': order('DELIVERED', { pay: 'CREDIT', creditState: 'OWED' }) }, /^You still owe ₦10,000 on Salog Store\. Pay it in full first, then delete your account\.$/],
+      [{ 'store_orders/STO-1': order('DELIVERED', { pay: 'CREDIT', creditState: 'OWED', creditPaidKobo: 400000 }) }, /^You still owe ₦6,000 on Salog Store\./],
       [{ 'store_orders/STO-1': order('PAID') }, /order on its way/],
       [{ 'store_orders/STO-1': order('SHIPPED') }, /order on its way/],
       [{ 'store_orders/STO-1': order('REFUND_PENDING') }, /refund is still on its way/],

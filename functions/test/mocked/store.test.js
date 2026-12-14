@@ -2684,4 +2684,55 @@ describe('The company\'s own shop', () => {
     const off = { settings: { security: { require2fa: false } } };
     assert.deepStrictEqual([blocked(await b.call('PUT /api/admin/store/settings', 'boss', off)), (await b.call('PUT /api/admin/store/settings', 'boss', off, { claims: SECOND })).status, blocked(await acct({ key: 'bbbbbbbbbbbbbbbb' }))], [true, 200, false]);
   });
+  it('STORE-54: a debt stays with its account - an account that owes the shop cannot be deleted, is told how much, and can once the last kobo is paid; nothing of the debt is touched by asking', async () => {
+    const docs = () => ({ 'store_products/p1': product({ priceKobo: 15000000, stock: 20 }), 'store_buyers/amina': trader(), 'store_buyers/musa': trader({ shopName: 'Musa and Sons' }) });
+    const b = build(docs(), { settings: CREDIT_ON });
+    const may = (uid, lang) => b.store.accountBlock(uid, lang);
+    const buyer = (uid) => b.db._store.get(`store_buyers/${uid}`);
+    // NOTHING OWED: the account may go, as before - and an order merely waiting to be paid for is not a debt
+    assert.strictEqual(await may('amina'), '');
+    const unpaid = await checkout(b, [{ productId: 'p1', qty: 1 }], PICKUP, 'musa');
+    assert.deepStrictEqual([b.order(unpaid).status, (await b.store._.debtOf('musa')).owedKobo, await may('musa')], ['AWAITING_PAYMENT', 0, '']);
+    b.tick(16 * 60000);
+    // ₦150,000 TAKEN ON CREDIT: the account stays, and is told the figure
+    const taken = await onCredit(b, [{ productId: 'p1', qty: 1 }]);
+    const id = taken.body.orderId;
+    assert.deepStrictEqual([taken.status, b.order(id).creditState, buyer('amina').owedKobo, (await b.store._.debtOf('amina')).owedKobo], [200, 'OWED', 15000000, 15000000]);
+    assert.deepStrictEqual([await may('amina'), await may('amina', 'ha')], ['You still owe ₦150,000 on Salog Store. Pay it in full first, then delete your account.', 'Har yanzu ana bin ka ₦150,000 a Salog Store. Ka biya duka tukuna, sannan ka goge asusunka.']);
+    // asking changed nothing: the order, the debt, the invoice and the trader's record are as they were, and the account still sees them
+    const inv = async () => (await b.call('GET /api/store/orders/:id/invoice', 'amina', {}, { params: { id } })).body.invoice;
+    assert.deepStrictEqual([b.order(id).creditState, b.order(id).totalKobo, buyer('amina').owedKobo, buyer('amina').deleteAskedAt, (await inv()).balanceKobo, (await b.call('GET /api/store/orders', 'amina')).body.orders.length], ['OWED', 15000000, 15000000, b.now() - 16 * 60000, 15000000, 1]);   // (the mark is the one left by the first, allowed, asking: a refused asking writes nothing)
+    // ₦50,000 PAID: ₦100,000 is left, and the account still stays
+    const settle = (amountKobo, key) => b.call('POST /api/admin/store/orders/:id/settle', 'admin', { method: 'CASH', amountKobo, note: 'Paid at the shop', key }, { params: { id } });
+    assert.strictEqual((await settle(5000000, 'aaaaaaaa')).status, 200);
+    assert.deepStrictEqual([b.order(id).creditPaidKobo, buyer('amina').owedKobo, (await b.store._.debtOf('amina')).owedKobo, await may('amina'), (await inv()).balanceKobo, (await inv()).receipts.length],
+      [5000000, 10000000, 10000000, 'You still owe ₦100,000 on Salog Store. Pay it in full first, then delete your account.', 10000000, 1]);
+    // someone else's debt is nobody's business but theirs: another account is not held back by it, and cannot touch it
+    assert.deepStrictEqual([await may('musa') === '' || /on its way/.test(await may('musa')), (await b.call('GET /api/store/orders/:id', 'musa', {}, { params: { id } })).status, (await b.call('POST /api/store/orders/:id/cancel', 'musa', {}, { params: { id } })).status, b.order(id).creditState, buyer('amina').owedKobo], [true, 404, 404, 'OWED', 10000000]);
+    // the shop's side of a deletion that somehow went ahead: a record that says money is owed is not removed, and it is said
+    await b.store.accountErase('amina');
+    assert.deepStrictEqual([buyer('amina').owedKobo, b.order(id).creditState, b.order(id).buyerId, b.db._store.get('store_ops/state').problems.slice(-1)[0].where], [10000000, 'OWED', 'amina', 'account erase with a debt']);
+    // PAID IN FULL: now it may go
+    assert.strictEqual((await settle(10000000, 'bbbbbbbb')).status, 200);
+    assert.deepStrictEqual([b.order(id).creditState, buyer('amina').owedKobo, (await b.store._.debtOf('amina')).owedKobo], ['SETTLED', 0, 0]);
+    for (const to of ['PROCESSING', 'READY_FOR_PICKUP', 'DELIVERED']) await b.call('POST /api/admin/store/orders/:id/status', 'boss', { status: to }, { params: { id } });
+    assert.strictEqual(await may('amina'), '');
+    // ...and from that answer, for a quarter of an hour, it can take nothing on credit: "nothing is owed" stays true until it is gone
+    const again = await onCredit(b, [{ productId: 'p1', qty: 1 }]);
+    assert.deepStrictEqual([again.status, /being deleted/.test(again.body.message), buyer('amina').owedKobo, [...b.db._store.keys()].filter((k) => k.startsWith('store_orders/')).length], [400, true, 0, 2]);
+    // gone: the trader's record is removed; the order, its payments and its invoice number are kept as they were
+    const kept = JSON.stringify([b.order(id).totalKobo, b.order(id).creditPayments, b.order(id).invoiceNo, b.order(id).creditState]);
+    await b.store.accountErase('amina');
+    assert.deepStrictEqual([buyer('amina'), JSON.stringify([b.order(id).totalKobo, b.order(id).creditPayments, b.order(id).invoiceNo, b.order(id).creditState]), b.order(id).creditPayments.length], [undefined, kept, 2]);
+    // a debt on an old order, behind hundreds of newer ones, is found; and a running total with no order to show for it still holds the account
+    const old = { 'store_buyers/amina': trader({ owedKobo: 0 }), 'store_orders/STO-9999-OLD0000000': { buyerId: 'amina', status: 'DELIVERED', pay: 'CREDIT', creditState: 'OWED', totalKobo: 2500000, creditPaidKobo: 0, createdAt: 1 } };
+    for (let n = 0; n < 520; n++) old[`store_orders/STO-9${String(n).padStart(3, '0')}-NEW0000000`] = { buyerId: 'amina', status: 'DELIVERED', pay: 'PAYSTACK', totalKobo: 100, createdAt: 1000 + n };
+    assert.strictEqual(await build(old, { settings: CREDIT_ON }).store.accountBlock('amina'), 'You still owe ₦25,000 on Salog Store. Pay it in full first, then delete your account.');
+    assert.strictEqual(await build({ 'store_buyers/amina': trader({ owedKobo: 700000 }) }, { settings: CREDIT_ON }).store.accountBlock('amina'), 'You still owe ₦7,000 on Salog Store. Pay it in full first, then delete your account.');
+    // THE DOOR ITSELF: the route that deletes an account asks the shop first, refuses on its answer, and deletes only the caller's own account
+    const src = require('fs').readFileSync(require('path').join(__dirname, '..', '..', 'index.js'), 'utf8');
+    const route = src.slice(src.indexOf("app.post('/api/account/delete'")), ask = route.indexOf('storeHooks.accountBlock(uid'), refuse = route.indexOf('if (shopSays) return fail(res, 409, shopSays);'), erase = route.indexOf('storeHooks.accountErase(uid)');
+    assert.ok(ask > 0 && refuse > ask && erase > refuse, 'asked, refused on the answer, and only then anything removed');
+    assert.match(route.slice(0, ask), /const uid = req\.uid;/, 'whose account: the signed-in caller\'s, never a name sent in');
+  });
 });
