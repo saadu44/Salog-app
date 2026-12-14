@@ -1282,9 +1282,10 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
   function keepFile(u, folder) {
     if (typeof u !== 'string' || !u || u.length > 2000) return '';
     const under = `store/${folder ? folder + '/' : ''}`, cfg = r2Config(), base = cfg && cfg.publicUrl ? `${cfg.publicUrl}/${under}` : null;
-    if (base && u.startsWith(base) && SAFE_NAME.test(u.slice(base.length)) && !u.includes('..')) return u;
     const p = privCfg();
-    if (!p) return '';
+    // (once there is a private bucket, a new record is never given - and never keeps - a PUBLIC address of evidence:
+    //  every upload since then answers with a private one. That is what lets old public copies be removed safely.)
+    if (!p) return base && u.startsWith(base) && SAFE_NAME.test(u.slice(base.length)) && !u.includes('..') ? u : '';
     try {
       const path = decodeURIComponent(new URL(u).pathname), lead = `/${p.bucket}/${under}`;
       return path.startsWith(lead) && SAFE_NAME.test(path.slice(lead.length)) && !path.includes('..') ? 'r2key:' + path.slice(p.bucket.length + 2) : '';
@@ -1387,32 +1388,42 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
   async function evidencePurge(limit) {
     const hidden = privCfg(), pub = r2Config(), out = { removed: 0, kept: [] };
     if (!hidden || !pub) return Object.assign(out, { error: 'There is no private bucket: set R2_PRIVATE_BUCKET first' });
-    const moves = (await db.collection('store_evidence_moves').where('purgedAt', '==', 0).limit(Math.max(1, limit) * 5).get()).docs;
+    const pending = (await db.collection('store_evidence_moves').where('purgedAt', '==', 0).limit(Math.max(1, limit) * 20).get()).docs;
     // ONE FILE MAY BE NAMED BY MORE THAN ONE RECORD (the same picture sent with two returns, one slip used as
-    // the proof of two refunds). A move re-points one record; the others still show the file at its public
-    // address until they are moved too. So before anything is removed, EVERY record that can hold evidence is
-    // read, and a public copy goes only when no record anywhere still names its public address - not merely
-    // the record whose move is being looked at.
+    // the proof of two refunds), and each record's move is written down on its own. So the work here is done
+    // FILE BY FILE, not move by move:
+    //   - every record that can hold evidence is read first, and a public copy goes only when no record
+    //     anywhere still names its public address - not merely the record whose move is being looked at;
+    //   - the week is counted from the LAST move of that file, not the first;
+    //   - the file is removed ONCE, and then every move of it is marked done together; if removing fails,
+    //     none is marked, and it is tried again next time;
+    //   - a move of a file that was already removed (a mark that did not get written) is marked without asking again.
+    // CAN A RECORD COME TO NAME THE PUBLIC ADDRESS between that reading and the removing? No: from the moment
+    // there is a private bucket - and nothing is purged without one - no new record is given a public
+    // address of evidence, and none sent in is kept (keepFile). Records only ever LEAVE the public address.
     const stillPublic = new Set();
     for (const [col, find] of EVIDENCE_PLACES) await eachDoc(col, (d) => { find(d.data()).forEach((u) => { if (typeof u === 'string' && u && !u.startsWith('r2key:')) stillPublic.add(u); }); });
-    for (const m of moves) {
-      const v = m.data();
+    const keys = [...new Set(pending.map((m) => m.data().key))];
+    for (const key of keys) {
       if (out.removed >= limit) break;
-      if (nowMs() - (v.at || 0) < PURGE_AFTER_MS) continue;
+      const all = (await db.collection('store_evidence_moves').where('key', '==', key).limit(500).get()).docs, v = all[0].data();
+      const mark = async (at) => { for (const m of all) if (!(m.data().purgedAt > 0)) await m.ref.update({ purgedAt: at }); };
+      const before = all.map((m) => m.data().purgedAt || 0).filter((x) => x > 0)[0];
+      if (before) { await mark(before); continue; }                                              // removed already: nothing is asked of the storage again
+      if (all.some((m) => nowMs() - (m.data().at || 0) < PURGE_AFTER_MS)) continue;               // a week from the last move of it
       try {
-        const back = await fetchFn(presign(hidden, { method: 'GET', key: v.key, expires: 60, headers: {} }), { method: 'GET', headers: {} });
+        const back = await fetchFn(presign(hidden, { method: 'GET', key, expires: 60, headers: {} }), { method: 'GET', headers: {} });
         const copy = back.ok ? Buffer.from(await back.arrayBuffer()) : null;
         if (!copy || copy.length !== v.bytes || sha256(copy) !== v.sha256) throw new Error('the private copy is not there, or not the same');
-        const doc = await db.doc(v.doc).get();
-        if (doc.exists && JSON.stringify(doc.data()).includes(v.url)) throw new Error('the record still uses the public address');
-        if (stillPublic.has(v.url)) throw new Error('another record still uses the public address');
+        if (all.some((m) => m.data().url !== v.url || m.data().sha256 !== v.sha256)) throw new Error('the moves of this file do not agree');
+        if (stillPublic.has(v.url)) throw new Error('a record still uses the public address');
         // a proof that sat outside the evidence folders: its public copy goes only if no product shows that very picture
-        if (!inEvidenceFolder(v.key)) { forgetProducts(); if ((await allProducts()).some((p) => [].concat(p.images || [], p.thumbs || []).includes(v.url))) throw new Error('a product still shows this picture'); }
-        const gone = await fetchFn(presign(pub, { method: 'DELETE', key: v.key, expires: 60 }), { method: 'DELETE' });
+        if (!inEvidenceFolder(key)) { forgetProducts(); if ((await allProducts()).some((p) => [].concat(p.images || [], p.thumbs || []).includes(v.url))) throw new Error('a product still shows this picture'); }
+        const gone = await fetchFn(presign(pub, { method: 'DELETE', key, expires: 60 }), { method: 'DELETE' });
         if (!gone.ok) throw new Error('the public copy could not be removed');
-        await m.ref.update({ purgedAt: nowMs() });
+        await mark(nowMs());
         out.removed++;
-      } catch (e) { out.kept.push({ doc: v.doc, why: clip(e && e.message, 120) }); }
+      } catch (e) { out.kept.push({ doc: all.map((m) => m.data().doc).join(', '), why: clip(e && e.message, 120) }); }
     }
     return out;
   }

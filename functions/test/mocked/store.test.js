@@ -34,7 +34,7 @@ const product = (over) => Object.assign({ title: 'Phone', description: '', categ
 function build(docs = {}, opts = {}) {
   const db = makeMockFirestore(Object.assign({ 'store_settings/main': opts.settings || SETTINGS }, docs)); db.realOrder = true;
   let clock = opts.now || 1765000000000;
-  const calls = { paystack: [], refunds: [], verified: [], gigl: [], puts: [], pushes: [], gets: [], stored: {}, deleted: [] };
+  const calls = { paystack: [], refunds: [], verified: [], gigl: [], puts: [], pushes: [], gets: [], stored: {}, deleted: [], deleteAsked: [] };
   const state = { privateBucket: opts.privateBucket || '' };
   const refundAnswers = opts.refundAnswers || [];          // what Paystack says to each refund request, in turn
   const refundRows = opts.refundRows || {};                // what Paystack says a refund's state is, by its name
@@ -67,7 +67,7 @@ function build(docs = {}, opts = {}) {
     // (what is stored is kept by its address, so that what is asked for again is what was put)
     fetch: async (url, init) => {
       if (init.method === 'GET') { calls.gets.push(url); const had = calls.stored[String(url).split('?')[0]]; return { ok: !!had, status: had ? 200 : 404, arrayBuffer: async () => (state.corruptPrivate && state.privateBucket && String(url).includes('/' + state.privateBucket + '/') ? Buffer.from('not what was put') : had) }; }
-      if (init.method === 'DELETE') { calls.deleted.push(String(url).split('?')[0]); return { ok: true, status: 204 }; }
+      if (init.method === 'DELETE') { calls.deleteAsked.push(String(url).split('?')[0]); if (state.deleteFails) return { ok: false, status: 500 }; calls.deleted.push(String(url).split('?')[0]); return { ok: true, status: 204 }; }
       calls.puts.push({ url, type: init.headers['content-type'], bytes: init.body.length }); if (opts.putFails !== true) calls.stored[String(url).split('?')[0]] = init.body; return { ok: opts.putFails !== true, status: opts.putFails ? 500 : 200 };
     },
   };
@@ -2469,9 +2469,9 @@ describe('The company\'s own shop', () => {
     const asked = await e.call('POST /api/store/orders/:id/return', 'amina', { items: [{ productId: 'p1', qty: 1 }], reason: 'DAMAGED', note: 'The screen is cracked',
       photos: [up.body.url, 'https://pub-x.r2.dev/store/returns/202612/old.jpg', 'https://evil.example/salog-private/store/products/x.jpg', 'https://evil.example/other-bucket/store/returns/x.jpg', 'https://r2.example/salog-private/store/returns/../../secrets'] }, { params: { id: oid } });
     const kept = e.db._store.get(`store_returns/${e.order(oid).returnId}`).photos;
-    assert.deepStrictEqual([asked.status, kept.length, /^r2key:store\/returns\/\d{6}\/[0-9a-f]{32}\.jpg$/.test(kept[0]), kept[1], JSON.stringify(asked.body).includes('r2key')], [200, 2, true, 'https://pub-x.r2.dev/store/returns/202612/old.jpg', false], 'its name is kept, not an address; one kept before stays; nothing from elsewhere');
+    assert.deepStrictEqual([asked.status, kept.length, /^r2key:store\/returns\/\d{6}\/[0-9a-f]{32}\.jpg$/.test(kept[0]), JSON.stringify(asked.body).includes('r2key')], [200, 1, true, false], 'its name is kept, not an address; nothing from elsewhere - and, now that there is a private bucket, no public address either');
     const shown = (await e.call('GET /api/admin/store/goods-returns', 'boss')).body.returns[0].photos;
-    assert.deepStrictEqual([shown.length, shown[0].startsWith('https://r2.example/salog-private/store/returns/'), shown[0].includes('r2key'), shown[1]], [2, true, false, 'https://pub-x.r2.dev/store/returns/202612/old.jpg'], 'staff are handed a fresh signed address');
+    assert.deepStrictEqual([shown.length, shown[0].startsWith('https://r2.example/salog-private/store/returns/'), shown[0].includes('r2key')], [1, true, false], 'staff are handed a fresh signed address');
     const pic = await e.call('POST /api/store/support-file', 'amina', jpeg);
     const t2 = (await e.call('POST /api/store/tickets', 'amina', { category: 'DAMAGED', subject: 'Broken on arrival', text: 'The carton was crushed.', files: [pic.body.url] })).body.ticket.id;
     const msg = (await e.call('GET /api/store/tickets/:id', 'amina', {}, { params: { id: t2 } })).body.messages[0];
@@ -2597,7 +2597,7 @@ describe('The company\'s own shop', () => {
     b.db._store.get('store_orders/STO-A').track.proof = PUB + 'store/proofs/202611/handover.jpg';          // (a record put back to its public address)
     const purged = (await boss('POST /api/admin/store/evidence/purge', { confirm: 'DELETE', limit: 50 })).body;
     assert.deepStrictEqual([purged.removed, purged.kept.map((k) => k.why).sort(), b.calls.deleted.sort()],
-      [3, ['the private copy is not there, or not the same', 'the record still uses the public address'], ['https://r2.example/store/products/202611/slip.jpg', 'https://r2.example/store/return-videos/202611/v.mp4', 'https://r2.example/store/returns/202611/a.jpg']],
+      [3, ['a record still uses the public address', 'the private copy is not there, or not the same'], ['https://r2.example/store/products/202611/slip.jpg', 'https://r2.example/store/return-videos/202611/v.mp4', 'https://r2.example/store/returns/202611/a.jpg']],
       'the proof\'s public copy goes only now: a week on, its private copy read again and found the same');
     assert.deepStrictEqual([untouched().slice(0, 4), b.calls.deleted.some((u) => /phone/.test(u))], [[[PUB + 'store/products/202611/phone.jpg'], [PUB + 'store/products/202611/phone-small.jpg'], true, false], false], 'the product\'s pictures are public still');
     assert.strictEqual((await boss('POST /api/admin/store/evidence/purge', { confirm: 'DELETE', limit: 50 })).body.removed, 0, 'what was removed is not removed again');
@@ -2620,19 +2620,37 @@ describe('The company\'s own shop', () => {
     const own = (route, body) => d.call(route, 'boss', body || {});
     const proofOf = (id) => d.db._store.get(`store_returns/${id}`).given.proof, PRIV = 'r2key:store/proofs/202611/one-slip.jpg';
     assert.deepStrictEqual([(await own('POST /api/admin/store/evidence/move', { limit: 1 })).body.moved, proofOf('RET-AAAAAAAA-0A1B2C3D'), proofOf('RET-BBBBBBBB-0A1B2C3D'), d.db._store.get('store_ticket_messages/TKT-000009-0').files], [1, PRIV, shared, [shared]], 'the first record is moved; the other two still show the public copy');
+    const logs = () => [...d.db._store.entries()].filter(([k]) => k.startsWith('store_evidence_moves/')).map(([, v]) => v);
+    const purge = async () => (await own('POST /api/admin/store/evidence/purge', { confirm: 'DELETE' })).body;
     d.tick(8 * 86400000);
-    let out = (await own('POST /api/admin/store/evidence/purge', { confirm: 'DELETE' })).body;
-    assert.deepStrictEqual([out.removed, out.kept.map((k) => k.why), d.calls.deleted, !!d.calls.stored[shared]], [0, ['another record still uses the public address'], [], true], 'a week has passed and the first record is private - and still nothing is removed');
-    // the second return is moved; the ticket's message still names it
-    assert.strictEqual((await own('POST /api/admin/store/evidence/move', { limit: 1 })).body.moved, 1);
-    assert.deepStrictEqual([proofOf('RET-BBBBBBBB-0A1B2C3D'), d.db._store.get('store_ticket_messages/TKT-000009-0').files], [PRIV, [shared]]);
-    out = (await own('POST /api/admin/store/evidence/purge', { confirm: 'DELETE' })).body;
-    assert.deepStrictEqual([out.removed, out.kept.map((k) => k.why), d.calls.deleted], [0, ['another record still uses the public address'], []], 'two of three are private: still not removed');
-    // the last one is moved: now, and only now, the public copy goes - once
-    assert.strictEqual((await own('POST /api/admin/store/evidence/move', { limit: 5 })).body.moved, 1);
-    out = (await own('POST /api/admin/store/evidence/purge', { confirm: 'DELETE' })).body;
-    assert.deepStrictEqual([out.removed, out.kept, d.calls.deleted, (await own('GET /api/admin/store/evidence')).body.toMove], [1, [], ['https://r2.example/store/proofs/202611/one-slip.jpg'], 0]);
-    assert.ok((await own('GET /api/admin/store/goods-returns', {})).body.returns.length === 0 && (await d.call('GET /api/admin/store/goods-returns', 'boss', {}, { query: { status: 'ALL' } })).body.returns.every((r) => r.given.proof.startsWith('https://r2.example/salog-private/store/proofs/202611/one-slip.jpg')), 'and every record still shows its proof, from the private copy');
+    let out = await purge();
+    assert.deepStrictEqual([out.removed, out.kept.map((k) => k.why), d.calls.deleteAsked, logs().map((l) => l.purgedAt), !!d.calls.stored[shared]], [0, ['a record still uses the public address'], [], [0], true], 'a week has passed and the first record is private - and nothing is removed, and no move is marked done');
+    // a new record cannot come to name the public address in the meantime: sent in, it is not kept
+    assert.deepStrictEqual((await d.call('POST /api/store/tickets', 'amina', { category: 'OTHER', subject: 'The same picture', text: 'Sending the old address again.', files: [shared] })).status, 200);
+    assert.deepStrictEqual(d.db._store.get('store_ticket_messages/TKT-000001-0').files, [], 'so nothing starts using the public copy while it waits to be removed');
+    // the other two are moved; the week is counted from the LAST of the three
+    assert.strictEqual((await own('POST /api/admin/store/evidence/move', { limit: 5 })).body.moved, 2);
+    assert.deepStrictEqual([proofOf('RET-BBBBBBBB-0A1B2C3D'), d.db._store.get('store_ticket_messages/TKT-000009-0').files, logs().length], [PRIV, [PRIV], 3]);
+    out = await purge();
+    assert.deepStrictEqual([out.removed, d.calls.deleteAsked, logs().map((l) => l.purgedAt)], [0, [], [0, 0, 0]], 'every record is private now, but two of the moves are an hour old: not yet');
+    d.tick(8 * 86400000);
+    // removing fails: no move is marked, and it is tried again
+    d.state.deleteFails = true;
+    out = await purge();
+    assert.deepStrictEqual([out.removed, out.kept.map((k) => k.why), d.calls.deleteAsked.length, d.calls.deleted, logs().map((l) => l.purgedAt)], [0, ['the public copy could not be removed'], 1, [], [0, 0, 0]]);
+    d.state.deleteFails = false;
+    // removed ONCE, and all three moves marked together
+    out = await purge();
+    const marks = logs().map((l) => l.purgedAt);
+    assert.deepStrictEqual([out.removed, out.kept, d.calls.deleted, marks.every((x) => x === d.now()), marks.length], [1, [], ['https://r2.example/store/proofs/202611/one-slip.jpg'], true, 3], 'one file, three moves: one removal');
+    // asked again: nothing is asked of the storage
+    out = await purge(); out = await purge();
+    assert.deepStrictEqual([out.removed, d.calls.deleted.length, d.calls.deleteAsked.length], [0, 1, 2], 'exactly one successful removal, ever');
+    // a move of that file whose mark did not get written: marked, without removing anything again
+    d.db._store.get([...d.db._store.keys()].find((k) => k.startsWith('store_evidence_moves/'))).purgedAt = 0;
+    out = await purge();
+    assert.deepStrictEqual([out.removed, d.calls.deleteAsked.length, logs().every((l) => l.purgedAt > 0)], [0, 2, true]);
+    assert.ok((await d.call('GET /api/admin/store/goods-returns', 'boss', {}, { query: { status: 'ALL' } })).body.returns.every((r) => r.given.proof.startsWith('https://r2.example/salog-private/store/proofs/202611/one-slip.jpg')), 'and every record still shows its proof, from the private copy');
   });
 
   it('STORE-53: the second step, across every route - with it required, no change that moves money gets through without it, for the owner or anyone; reading never needs it; nobody is shut out for good', async () => {
