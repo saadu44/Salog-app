@@ -6747,24 +6747,10 @@ async function adminAuth(req, res, next) {
 // suspended. Such a person is NOT an administrator (req.isAdmin stays false, and no other admin
 // route of this server lets them in); they carry a role, and store.js checks on each of the shop's
 // routes that the role may use it. Anyone else is refused, with no word of why.
-// APP CHECK for the shop's buyers' routes: is the caller the real Salog Store (or Salog) app, on a real
-// phone - not a script holding someone's sign-in? The app sends Firebase's App Check token with each
-// request (X-Firebase-AppCheck); STORE_APP_CHECK (a Render setting, the owner's to turn) says what a
-// request without a good one meets:
-//   not set  - nothing is checked (as before);
-//   report   - it is let through, and counted in the log, so that the owner can see whether real phones pass;
-//   enforce  - it is refused (401).
-// Turn to "enforce" only after "report" has shown the released app passing: an app build without the
-// token would otherwise be shut out of the shop.
-const STORE_APP_CHECK = String(process.env.STORE_APP_CHECK || '').trim().toLowerCase();
-async function storeBuyerAuth(req, res, next) {
-  if (STORE_APP_CHECK !== 'enforce' && STORE_APP_CHECK !== 'report') return auth(req, res, next);
-  let good = false;
-  try { const token = req.get('X-Firebase-AppCheck') || ''; if (token) { await require('firebase-admin/app-check').getAppCheck().verifyToken(token); good = true; } } catch (e) { good = false; }
-  if (!good && STORE_APP_CHECK === 'enforce') return fail(res, 401, 'Update the app to continue');
-  if (!good) console.error('store app check (report only): a request without a good App Check token -', req.method, req.path);
-  return auth(req, res, next);
-}
+// App Check in front of the shop's buyers' routes (appCheckGate.js: not set / report / enforce - the owner's
+// setting on Render, STORE_APP_CHECK). The standalone app and the shop inside Salog both come through it.
+const storeBuyerAuth = require('./appCheckGate').makeGate({ mode: process.env.STORE_APP_CHECK, auth, fail, log: (line) => console.error(line),
+  verify: (token) => require('firebase-admin/app-check').getAppCheck().verifyToken(token) });
 async function storeStaffAuth(req, res, next) {
   await auth(req, res, async () => {
     if (req.isAdmin) { req.storeRole = 'OWNER'; return next(); }

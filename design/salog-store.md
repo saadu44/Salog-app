@@ -514,3 +514,19 @@ owner's hands (Render, Google Cloud, Firebase, Paystack) is listed in the pull r
 - **Paystack's account**: the books say when it holds money with no payout recorded for a week, or is below zero.
 
 Found NOT to be faults: expenses and fund entries already had repeat-protection (the page sends a key).
+
+### Review of the remediation (same day)
+
+- **No limit leaves anything behind.** Erasing an account pages through all its notices, complaints and
+  returns; open tickets are read a thousand at a time until there are no more. Both can be run again after a failure.
+- **Old evidence** is moved by the owner from Settings (`/evidence`, `/evidence/move`, `/evidence/purge`):
+  copy, read back, compare size and SHA-256, and only then re-point the record; each move is logged
+  (`store_evidence_moves`). Public copies are removed only on a separate request, a week or more later,
+  after the private copy is proved again and the record is seen not to use the public address.
+- **App Check, both apps.** The gate is `appCheckGate.js`. The shop's module sends the token on every
+  signed-in request; Salog's own one request to the shop (the shelf row) now sends it too; the shop's
+  activity sets App Check up even when Salog is started straight into it.
+- **The second step** now also covers prices (`goods`), sales at the counter and cancelling a paid order.
+  Reading is never held back. Enrolment happens between the browser and Firebase, so someone without a
+  second step can always set one up; the requirement is switched off only by someone who has one. An
+  owner who loses the authenticator removes that factor in the Firebase console and enrols again.

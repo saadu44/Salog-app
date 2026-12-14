@@ -112,7 +112,18 @@ function createCare(deps) {
   };
 
   const OPEN_STATES = TICKET_STATES.filter((x) => !DONE.includes(x));
-  const openDocs = async () => (await db.collection('store_tickets').where('status', 'in', OPEN_STATES).limit(5000).get()).docs;
+  // every one that is open, a thousand at a time in the order of their names - not the first few thousand
+  const openDocs = async () => {
+    const out = []; let last = null;
+    for (;;) {
+      let q = db.collection('store_tickets').where('status', 'in', OPEN_STATES).orderBy('__name__').limit(1000);
+      if (last) q = q.startAfter(last);
+      const docs = (await q.get()).docs;
+      out.push(...docs);
+      if (docs.length < 1000) return out;
+      last = docs[docs.length - 1];
+    }
+  };
 
   function registerBuyers(app, mw) {
     const { auth, readLimit, payLimit, rawImage } = mw;

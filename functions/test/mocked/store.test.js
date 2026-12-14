@@ -34,7 +34,7 @@ const product = (over) => Object.assign({ title: 'Phone', description: '', categ
 function build(docs = {}, opts = {}) {
   const db = makeMockFirestore(Object.assign({ 'store_settings/main': opts.settings || SETTINGS }, docs)); db.realOrder = true;
   let clock = opts.now || 1765000000000;
-  const calls = { paystack: [], refunds: [], verified: [], gigl: [], puts: [], pushes: [], gets: [], stored: {} };
+  const calls = { paystack: [], refunds: [], verified: [], gigl: [], puts: [], pushes: [], gets: [], stored: {}, deleted: [] };
   const state = { privateBucket: opts.privateBucket || '' };
   const refundAnswers = opts.refundAnswers || [];          // what Paystack says to each refund request, in turn
   const refundRows = opts.refundRows || {};                // what Paystack says a refund's state is, by its name
@@ -66,7 +66,8 @@ function build(docs = {}, opts = {}) {
     presign: (cfg, o) => `https://r2.example/${cfg.bucket ? cfg.bucket + '/' : ''}${o.key}?sig=1`,
     // (what is stored is kept by its address, so that what is asked for again is what was put)
     fetch: async (url, init) => {
-      if (init.method === 'GET') { calls.gets.push(url); const had = calls.stored[String(url).split('?')[0]]; return { ok: !!had, status: had ? 200 : 404, arrayBuffer: async () => had }; }
+      if (init.method === 'GET') { calls.gets.push(url); const had = calls.stored[String(url).split('?')[0]]; return { ok: !!had, status: had ? 200 : 404, arrayBuffer: async () => (state.corruptPrivate && state.privateBucket && String(url).includes('/' + state.privateBucket + '/') ? Buffer.from('not what was put') : had) }; }
+      if (init.method === 'DELETE') { calls.deleted.push(String(url).split('?')[0]); return { ok: true, status: 204 }; }
       calls.puts.push({ url, type: init.headers['content-type'], bytes: init.body.length }); if (opts.putFails !== true) calls.stored[String(url).split('?')[0]] = init.body; return { ok: opts.putFails !== true, status: opts.putFails ? 500 : 200 };
     },
   };
@@ -504,7 +505,7 @@ describe('The company\'s own shop', () => {
   it('STORE-13: every route for buyers needs a signed-in person, every admin route an admin; every change by an admin is logged', async () => {
     const { guards } = build();
     const names = Object.keys(guards);
-    assert.strictEqual(names.length, 109, names.join(' | '));
+    assert.strictEqual(names.length, 112, names.join(' | '));
     // ONE route is open to anyone: the page Paystack sends a buyer to after paying, opened by a browser
     // that has no sign-in. It is limited, and STORE-26 shows it reads and changes nothing.
     assert.deepStrictEqual(guards['GET /store/paid'], ['readLimit']);
@@ -1432,7 +1433,7 @@ describe('The company\'s own shop', () => {
     }
     // what each role is shut out of - every admin route is in exactly the lists it should be
     const shut = async (role) => { const out = []; for (const route of adminRoutes) if ((await as(route, role)).status === 403) out.push(route.replace('/api/admin/store', '')); return out.sort(); };
-    const ownerOnly = ['POST /expenses/:id/decide', 'POST /periods/:id/close', 'POST /periods/:id/reopen', 'POST /security/totp', 'DELETE /staff/:uid', 'GET /activity', 'GET /staff', 'POST /staff', 'POST /staff/:uid/active', 'PUT /settings'];
+    const ownerOnly = ['GET /evidence', 'POST /evidence/move', 'POST /evidence/purge', 'POST /expenses/:id/decide', 'POST /periods/:id/close', 'POST /periods/:id/reopen', 'POST /security/totp', 'DELETE /staff/:uid', 'GET /activity', 'GET /staff', 'POST /staff', 'POST /staff/:uid/active', 'PUT /settings'];
     const money = ['GET /chargebacks', 'POST /chargebacks/:id/outcome', 'GET /returns', 'POST /goods-returns/:id/received', 'POST /goods-returns/:id/refunded', 'POST /orders/:id/paid-by-hand', 'POST /orders/:id/refund-retry', 'POST /orders/:id/settle', 'POST /purchases/:id/pay', 'POST /returns/:ref/retry'];
     // keeping the books: writing an expense or a fund entry, voiding one, setting what a product costs; reading them; and buying goods in
     const booksWrite = ['POST /bank/tick', 'POST /expenses', 'POST /expenses/:id/void', 'POST /funds', 'POST /funds/:id/void', 'POST /products/:id/books'];
@@ -2510,5 +2511,112 @@ describe('The company\'s own shop', () => {
     await b.store.accountErase('amina');
     const t = b.db._store.get('store_tickets/TKT-000001'), r = b.db._store.get('store_returns/RET-AAAAAAAA-0A1B2C3D');
     assert.deepStrictEqual([t.buyerName, t.shopName, t.buyerPhone, t.erased, t.subject, r.buyerName, r.buyerPhone, r.erased, r.status, b.db._store.get('store_tickets/TKT-000002').erased], ['', '', '', true, 'Still waiting', '', '', true, 'REFUNDED', undefined]);
+  });
+  it('STORE-51: nothing is left behind by a limit - an erased account with more than five hundred records, and more than five thousand open tickets', async () => {
+    const docs = { 'store_buyers/amina': trader() };
+    for (let n = 0; n < 620; n++) docs[`store_tickets/TKT-${String(n + 1).padStart(6, '0')}`] = { buyerId: n % 31 === 0 ? 'musa' : 'amina', buyerName: 'A Name', shopName: 'A Shop', buyerPhone: '08031234567', kind: 'COMPLAINT', category: 'OTHER', subject: 'S' + n, status: 'RESOLVED', createdAt: 1000 + n, lastMessageAt: 1000 + n, lastFrom: 'STAFF' };
+    for (let n = 0; n < 530; n++) docs[`store_returns/RET-${String(n).padStart(8, '0')}-0A1B2C3D`] = { orderId: 'STO-A', buyerId: 'amina', buyerName: 'A Name', shopName: 'A Shop', buyerPhone: '08031234567', items: [], status: 'REFUNDED', createdAt: n };
+    for (let n = 0; n < 700; n++) docs[`store_notices/N${n}`] = { uid: n % 50 === 0 ? 'musa' : 'amina', kind: 'PAID', en: { title: 'a', body: 'b' }, ha: { title: 'a', body: 'b' }, read: false, at: n };
+    const b = build(docs);
+    const all = (pre) => [...b.db._store.entries()].filter(([k]) => k.startsWith(pre)).map(([, v]) => v);
+    await b.store.accountErase('amina');
+    const named = (pre, who) => all(pre).filter((v) => v.buyerId === who && (v.buyerName || v.shopName || v.buyerPhone)).length;
+    assert.deepStrictEqual([named('store_tickets/', 'amina'), named('store_returns/', 'amina'), all('store_tickets/').filter((v) => v.erased).length, all('store_returns/').filter((v) => v.erased).length, all('store_tickets/').length, all('store_returns/').length],
+      [0, 0, 600, 530, 620, 530], 'every one of hers, none removed');
+    assert.deepStrictEqual([named('store_tickets/', 'musa'), all('store_notices/').length, all('store_notices/').every((v) => v.uid === 'musa')], [20, 14, true], 'nobody else\'s touched');
+    // done again (after a failure half-way, say): nothing more to do, and nothing done twice
+    const stamp = b.db._store.get('store_tickets/TKT-000002').erasedAt; b.tick(5000);
+    await b.store.accountErase('amina');
+    assert.strictEqual(b.db._store.get('store_tickets/TKT-000002').erasedAt, stamp);
+
+    // ---- 5,200 open tickets: all on the list, all counted, the oldest found
+    const many = {};
+    for (let n = 0; n < 5200; n++) many[`store_tickets/TKT-${String(n + 1).padStart(6, '0')}`] = { buyerId: 'u' + (n % 40), kind: 'COMPLAINT', category: 'OTHER', subject: n === 0 ? 'The very first one' : 'Ticket ' + n, status: n % 2 ? 'OPEN' : 'WAITING_FOR_CUSTOMER', priority: 'NORMAL', createdAt: 1000 + n, lastMessageAt: 1000 + n, lastFrom: 'STAFF' };
+    const t = build(many);
+    const list = (await t.call('GET /api/admin/store/tickets', 'boss')).body, care = (await t.call('GET /api/admin/store/care', 'boss')).body;
+    assert.deepStrictEqual([list.total, list.tickets.length, list.more, care.ticketsOpen, (await t.call('GET /api/admin/store/tickets', 'boss', {}, { query: { q: 'very first' } })).body.tickets.map((x) => x.id), (await t.call('GET /api/admin/store/tickets', 'boss', {}, { query: { page: '50' } })).body.tickets.length],
+      [5200, 30, true, 5200, ['TKT-000001'], 30]);
+  });
+
+  it('STORE-52: evidence stored before the private bucket - counted, moved a few at a time and only when the copy is proved the same, public copies left until purged; nothing is lost when anything fails', async () => {
+    const PUB = 'https://pub-x.r2.dev/', jpeg = (n) => Buffer.concat([Buffer.from([0xFF, 0xD8, 0xFF, 0xE0]), Buffer.alloc(40, n)]), mp4 = Buffer.concat([Buffer.from([0, 0, 0, 0x18]), Buffer.from('ftypmp42'), Buffer.alloc(40)]);
+    const docs = {
+      'store_returns/RET-AAAAAAAA-0A1B2C3D': { orderId: 'STO-A', buyerId: 'amina', items: [], status: 'REFUNDED', createdAt: 5, photos: [PUB + 'store/returns/202611/a.jpg', PUB + 'store/returns/202611/gone.jpg'], videos: [PUB + 'store/return-videos/202611/v.mp4'],
+        given: { method: 'TRANSFER', proof: PUB + 'store/products/202611/slip.jpg', amountKobo: 1 } },
+      'store_ticket_messages/TKT-000001-0': { ticketId: 'TKT-000001', buyerId: 'amina', from: 'BUYER', text: 'See the picture', files: [PUB + 'store/support/202611/b.jpg', PUB + 'store/support/202611/notapicture.jpg'], at: 5 },
+      'store_orders/STO-A': { buyerId: 'amina', status: 'DELIVERED', items: [], track: { carrier: 'GIG', proof: PUB + 'store/proofs/202611/handover.jpg' } },
+      'store_ticket_messages/TKT-000001-1': { ticketId: 'TKT-000001', buyerId: 'amina', from: 'BUYER', text: 'A newer one', files: ['r2key:store/support/202612/new.jpg'], at: 6 },
+    };
+    const b = build(docs);
+    Object.assign(b.calls.stored, { [PUB + 'store/returns/202611/a.jpg']: jpeg(1), [PUB + 'store/return-videos/202611/v.mp4']: mp4, [PUB + 'store/support/202611/b.jpg']: jpeg(2), [PUB + 'store/support/202611/notapicture.jpg']: Buffer.from('<html>hello</html>'), [PUB + 'store/proofs/202611/handover.jpg']: jpeg(3) });
+    const boss = (route, body, extra) => b.call(route, 'boss', body || {}, extra);
+    const before = JSON.stringify([...b.db._store.entries()].filter(([k]) => /^store_(returns|ticket_messages|orders)\//.test(k)));
+    for (const route of ['GET /api/admin/store/evidence', 'POST /api/admin/store/evidence/move', 'POST /api/admin/store/evidence/purge']) assert.strictEqual((await b.call(route, 'u_manager', {}, { role: 'MANAGER' })).status, 403, route + ': the owner\'s alone');
+    assert.deepStrictEqual((await boss('GET /api/admin/store/evidence')).body, { toMove: 6, alreadyPrivate: 1, elsewhere: 1, privateBucket: false });
+    assert.match((await boss('POST /api/admin/store/evidence/move')).body.message, /no private bucket/);
+    assert.strictEqual(JSON.stringify([...b.db._store.entries()].filter(([k]) => /^store_(returns|ticket_messages|orders)\//.test(k))), before, 'looking, and failing to start, change nothing');
+    b.state.privateBucket = 'salog-private';
+    // a copy that does not come back the same: the record is left exactly as it was
+    b.state.corruptPrivate = true;
+    const bad = (await boss('POST /api/admin/store/evidence/move', { limit: 1 })).body;
+    assert.deepStrictEqual([bad.moved, bad.failed.map((f) => f.why), b.db._store.get('store_returns/RET-AAAAAAAA-0A1B2C3D').photos[0]], [0, ['the private copy did not come back the same'], PUB + 'store/returns/202611/a.jpg']);
+    b.state.corruptPrivate = false;
+    // a few at a time
+    const first = (await boss('POST /api/admin/store/evidence/move', { limit: 2 })).body;
+    assert.deepStrictEqual([first.moved, first.failed.map((f) => f.why), first.left], [1, ['it could not be read at its public address'], 5]);
+    const rest = (await boss('POST /api/admin/store/evidence/move', { limit: 50 })).body;
+    const ret = b.db._store.get('store_returns/RET-AAAAAAAA-0A1B2C3D'), msg = b.db._store.get('store_ticket_messages/TKT-000001-0'), order = b.db._store.get('store_orders/STO-A');
+    assert.deepStrictEqual([rest.moved, rest.failed.map((f) => f.why).sort(), rest.left], [3, ['it could not be read at its public address', 'it is not a picture or a video this tool can move'], 2]);
+    assert.deepStrictEqual([ret.photos, ret.videos, ret.given.proof, ret.given.method, ret.status, msg.files, msg.text, order.track, (await boss('GET /api/admin/store/evidence')).body],
+      [['r2key:store/returns/202611/a.jpg', PUB + 'store/returns/202611/gone.jpg'], ['r2key:store/return-videos/202611/v.mp4'], PUB + 'store/products/202611/slip.jpg', 'TRANSFER', 'REFUNDED',
+        ['r2key:store/support/202611/b.jpg', PUB + 'store/support/202611/notapicture.jpg'], 'See the picture', { carrier: 'GIG', proof: 'r2key:store/proofs/202611/handover.jpg' }, { toMove: 2, alreadyPrivate: 5, elsewhere: 1, privateBucket: true }],
+      'only the address changed, and only where the copy was proved; what could not be moved, and what is not evidence, stand as they were');
+    // the private copy is the same bytes; the public copy is still there; each move is written down
+    const moves = [...b.db._store.entries()].filter(([k]) => k.startsWith('store_evidence_moves/')).map(([, v]) => v);
+    assert.deepStrictEqual([b.calls.stored['https://r2.example/salog-private/store/returns/202611/a.jpg'].equals(jpeg(1)), !!b.calls.stored[PUB + 'store/returns/202611/a.jpg'], moves.length, moves.every((m) => m.by === 'boss' && m.purgedAt === 0 && /^[0-9a-f]{64}$/.test(m.sha256)), b.calls.deleted], [true, true, 4, true, []]);
+    // and staff are shown it through an address this server signs
+    assert.ok((await boss('GET /api/admin/store/goods-returns', {}, { query: { status: 'ALL' } })).body.returns[0].photos[0].startsWith('https://r2.example/salog-private/store/returns/202611/a.jpg'));
+    // ---- removing the public copies: asked for in a word, not before a week, and only what is still proved
+    assert.match((await boss('POST /api/admin/store/evidence/purge', {})).body.message, /confirm: DELETE/);
+    assert.deepStrictEqual([(await boss('POST /api/admin/store/evidence/purge', { confirm: 'DELETE' })).body.removed, b.calls.deleted], [0, []], 'too soon');
+    b.tick(8 * 86400000);
+    delete b.calls.stored['https://r2.example/salog-private/store/support/202611/b.jpg'];                 // (a private copy that has since gone missing)
+    b.db._store.get('store_orders/STO-A').track.proof = PUB + 'store/proofs/202611/handover.jpg';          // (a record put back to its public address)
+    const purged = (await boss('POST /api/admin/store/evidence/purge', { confirm: 'DELETE', limit: 50 })).body;
+    assert.deepStrictEqual([purged.removed, purged.kept.map((k) => k.why).sort(), b.calls.deleted.sort()],
+      [2, ['the private copy is not there, or not the same', 'the record still uses the public address'], ['https://r2.example/store/return-videos/202611/v.mp4', 'https://r2.example/store/returns/202611/a.jpg']]);
+    assert.strictEqual((await boss('POST /api/admin/store/evidence/purge', { confirm: 'DELETE', limit: 50 })).body.removed, 0, 'what was removed is not removed again');
+  });
+
+  it('STORE-53: the second step, across every route - with it required, no change that moves money gets through without it, for the owner or anyone; reading never needs it; nobody is shut out for good', async () => {
+    const ON = Object.assign({}, SETTINGS, { security: { require2fa: true, twoPeopleAboveKobo: null } });
+    const b = build({ 'store_products/p1': product({ stock: 5 }) }, { settings: ON });
+    const SECOND = { auth_time: 1, firebase: { sign_in_second_factor: 'totp' } };
+    const { permOf, SECOND_STEP } = b.store._;
+    const params = { id: 'x', uid: 'x', ref: 'x', mid: 'x', n: '0' };
+    const routes = Object.keys(b.guards).filter((r) => r.includes('/api/admin/store/'));
+    const needs = (route) => { const [method, path] = route.split(' '); return method !== 'GET' && SECOND_STEP.includes(permOf(method, path)); };
+    const blocked = (r) => r.status === 403 && /second step/.test(String(r.body && r.body.message));
+    assert.deepStrictEqual(['payments', 'books', 'settings', 'credit', 'purchases', 'purchases.approve', 'stock', 'promos', 'goods', 'counter', 'orders.cancel', 'owner'].filter((x) => !SECOND_STEP.includes(x)), []);
+    const guarded = routes.filter(needs).map((r) => r.replace('/api/admin/store', '')).sort();
+    for (const must of ['POST /goods-returns/:id/received', 'POST /goods-returns/:id/refunded', 'POST /orders/:id/settle', 'POST /orders/:id/paid-by-hand', 'POST /orders/:id/refund-retry', 'POST /returns/:ref/retry', 'POST /orders/:id/cancel', 'POST /counter-sale', 'POST /expenses', 'POST /funds', 'POST /purchases', 'POST /purchases/:id/pay',
+      'POST /buyers/:uid/credit', 'POST /chargebacks/:id/outcome', 'POST /periods/:id/close', 'POST /periods/:id/reopen', 'POST /coupons', 'POST /products', 'PUT /products/:id', 'POST /products/:id/stock', 'PUT /settings', 'POST /staff', 'DELETE /staff/:uid', 'POST /evidence/move', 'POST /evidence/purge']) assert.ok(guarded.includes(must), must + ' is a financial change');
+    for (const route of routes) {
+      const without = await b.call(route, 'boss', {}, { params }), withIt = await b.call(route, 'boss', {}, { params, claims: SECOND });
+      assert.strictEqual(blocked(without), needs(route), route + ' without a second step');
+      assert.strictEqual(blocked(withIt), false, route + ' with one');
+      if (route.startsWith('GET ')) assert.notStrictEqual(without.status, 403, route + ': reading is never held back');
+    }
+    // staff: the same - a role's own work, when it is money, needs it; with it, the role's permissions are what they were
+    const exp = { kind: 'OTHER', amountKobo: 100000, method: 'CASH', note: 'Paper for the printer', key: 'aaaaaaaaaaaaaaaa' };
+    const acct = (extra) => b.call('POST /api/admin/store/expenses', 'u_accountant', exp, Object.assign({ role: 'ACCOUNTANT' }, extra));
+    assert.deepStrictEqual([blocked(await acct()), (await acct({ claims: SECOND })).status, (await b.call('POST /api/admin/store/products', 'u_accountant', {}, { role: 'ACCOUNTANT', claims: SECOND })).body.message, (await b.call('GET /api/admin/store/books', 'u_accountant', {}, { role: 'ACCOUNTANT' })).status],
+      [true, 200, 'Your role does not allow this', 200], 'a second step adds nothing to what a role may do');
+    // NOBODY IS SHUT OUT FOR GOOD: without the step one can still sign in, read everything, see that it is required (and so set
+    // one up - that is between the browser and Firebase, and no route here stands in its way); it is switched off only by someone who has it
+    const who = (await b.call('GET /api/admin/store/who', 'boss')).body;
+    assert.deepStrictEqual([who.require2fa, who.secondStep, (await b.call('GET /api/admin/store/settings', 'boss')).status], [true, false, 200]);
+    const off = { settings: { security: { require2fa: false } } };
+    assert.deepStrictEqual([blocked(await b.call('PUT /api/admin/store/settings', 'boss', off)), (await b.call('PUT /api/admin/store/settings', 'boss', off, { claims: SECOND })).status, blocked(await acct({ key: 'bbbbbbbbbbbbbbbb' }))], [true, 200, false]);
   });
 });

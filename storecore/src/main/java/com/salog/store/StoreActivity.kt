@@ -166,8 +166,13 @@ class StoreActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val inSalog = intent?.getBooleanExtra(EXTRA_IN_SALOG, false) == true
-        // App Check for the shop's own app (inside Salog, Salog has already set it up): how this phone proves it runs the real app
-        if (!inSalog) try { com.google.firebase.appcheck.FirebaseAppCheck.getInstance().installAppCheckProviderFactory(com.google.firebase.appcheck.playintegrity.PlayIntegrityAppCheckProviderFactory.getInstance()) } catch (e: Exception) { }
+        // APP CHECK, in both modes: how this phone proves to the shop's server that it runs the real app.
+        // Standalone: set up here. Inside Salog: Salog's first screen sets it up - but the shop can be opened
+        // WITHOUT that screen ever having run (a tapped notice, a link, a process started afresh), and would
+        // then have no token; so it is set up here too, the same way Salog's release build does it. Only a
+        // debuggable Salog build is left alone (it uses the debug provider, which this must not replace).
+        val debuggable = (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
+        if (!(inSalog && debuggable)) try { com.google.firebase.appcheck.FirebaseAppCheck.getInstance().installAppCheckProviderFactory(com.google.firebase.appcheck.playintegrity.PlayIntegrityAppCheckProviderFactory.getInstance()) } catch (e: Exception) { }
         T.load(this)
         Api.inSalog = inSalog
         Api.init(this)   // where the last answers are kept, so that the shop opens on goods and not on a turning circle

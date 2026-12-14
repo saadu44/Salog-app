@@ -1162,13 +1162,25 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
     await buyerRef(uid).delete();
     await db.doc(`store_alerts/${uid}`).delete();
     // what the account was told is its own, and goes with it (its complaints stay: they are the company's record of what was said and decided)
-    const told = await db.collection('store_notices').where('uid', '==', uid).limit(400).get();
-    for (const d of told.docs) await d.ref.delete();
+    // EVERY one, however many: read a few hundred at a time until none is left. Done again after a failure
+    // half-way, it carries on - what is already gone or already cleaned is simply not there to do.
+    for (;;) {
+      const told = await db.collection('store_notices').where('uid', '==', uid).limit(300).get();
+      if (!told.docs.length) break;
+      for (const d of told.docs) await d.ref.delete();
+    }
     // COMPLAINTS AND RETURNS are the company's record of what was said, decided and paid: they stay. WHO the
     // buyer was does not: the name, the shop's name and the phone number are taken off each, and it is marked.
     for (const col of ['store_tickets', 'store_returns']) {
-      const mine = await db.collection(col).where('buyerId', '==', uid).limit(500).get();
-      for (const d of mine.docs) await d.ref.update({ buyerName: '', shopName: '', buyerPhone: '', erased: true, erasedAt: nowMs() });
+      let last = null;
+      for (;;) {
+        let q = db.collection(col).where('buyerId', '==', uid).orderBy('__name__').limit(300);
+        if (last) q = q.startAfter(last);
+        const docs = (await q.get()).docs;
+        for (const d of docs) if (d.data().erased !== true) await d.ref.update({ buyerName: '', shopName: '', buyerPhone: '', erased: true, erasedAt: nowMs() });
+        if (docs.length < 300) break;
+        last = docs[docs.length - 1];
+      }
     }
     const phones = await db.collection('store_device_tokens').where('uid', '==', uid).limit(50).get();
     for (const d of phones.docs) await d.ref.delete();
@@ -1279,6 +1291,110 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
     const p = privCfg();
     return p && SAFE_NAME.test(v.slice(6)) ? presign(p, { method: 'GET', key: v.slice(6), expires: 900, headers: {} }) : '';
   };
+  // EVIDENCE STORED BEFORE THE PRIVATE BUCKET EXISTED is still at its public address. Moving it is the
+  // owner's act, a few at a time, and never loses anything:
+  //   1. the file is read from its public address, written to the private bucket under the same name,
+  //      and read back from there - its size and SHA-256 must be the same, or nothing else is done;
+  //   2. only then is the record changed to name the private copy (in a transaction: only that address,
+  //      wherever it stands in the record), and the move is written down (store_evidence_moves);
+  //   3. the public copy is LEFT. It is removed separately (purge), not before a week has passed, and only
+  //      after the private copy has been read again and found the same, and the record seen to no longer use it.
+  // A file that cannot be read, is not a picture or a video, or does not come back the same is left exactly as it was, and said.
+  const EVIDENCE_FOLDERS = ['returns', 'return-videos', 'support', 'proofs'];
+  const publicEvidenceKey = (u) => {
+    const cfg = r2Config(), base = cfg && cfg.publicUrl ? cfg.publicUrl + '/' : null;
+    if (typeof u !== 'string' || !base || !u.startsWith(base)) return '';
+    const key = u.slice(base.length);
+    return SAFE_NAME.test(key) && !key.includes('..') && EVIDENCE_FOLDERS.some((f) => key.startsWith(`store/${f}/`)) ? key : '';
+  };
+  const sha256 = (buf) => crypto.createHash('sha256').update(buf).digest('hex');
+  // where a record keeps addresses of evidence: [collection, (data) => addresses, (data, from, to) => the fields to write]
+  const swap = (list, from, to) => (Array.isArray(list) ? list : []).map((x) => (x === from ? to : x));
+  const EVIDENCE_PLACES = [
+    ['store_returns', (r) => [].concat(r.photos || [], r.videos || [], r.given && r.given.proof ? [r.given.proof] : []),
+      (r, from, to) => Object.assign({ photos: swap(r.photos, from, to), videos: swap(r.videos, from, to) }, r.given && r.given.proof === from ? { given: Object.assign({}, r.given, { proof: to }) } : {})],
+    ['store_ticket_messages', (m) => [].concat(m.files || []), (m, from, to) => ({ files: swap(m.files, from, to) })],
+    ['store_orders', (o) => (o.track && o.track.proof ? [o.track.proof] : []), (o, from, to) => (o.track && o.track.proof === from ? { track: Object.assign({}, o.track, { proof: to }) } : {})],
+  ];
+  async function eachDoc(col, fn) {
+    let last = null;
+    for (;;) {
+      let q = db.collection(col).orderBy('__name__').limit(500);
+      if (last) q = q.startAfter(last);
+      const docs = (await q.get()).docs;
+      for (const d of docs) if ((await fn(d)) === false) return;
+      if (docs.length < 500) return;
+      last = docs[docs.length - 1];
+    }
+  }
+  // What there is: how many addresses are still public, already private, or not evidence this tool moves.
+  async function evidenceCount() {
+    const n = { toMove: 0, alreadyPrivate: 0, elsewhere: 0 };
+    for (const [col, find] of EVIDENCE_PLACES) await eachDoc(col, (d) => { find(d.data()).forEach((u) => { if (typeof u === 'string' && u.startsWith('r2key:')) n.alreadyPrivate++; else if (publicEvidenceKey(u)) n.toMove++; else if (u) n.elsewhere++; }); });
+    return n;
+  }
+  async function evidenceMove(limit, uid) {
+    const hidden = privCfg(), out = { moved: 0, failed: [] };
+    if (!hidden) return Object.assign(out, { error: 'There is no private bucket: set R2_PRIVATE_BUCKET first' });
+    let tried = 0;
+    for (const [col, find, write] of EVIDENCE_PLACES) {
+      await eachDoc(col, async (d) => {
+        for (const url of [...new Set(find(d.data()))]) {
+          const key = publicEvidenceKey(url);
+          if (!key) continue;
+          if (tried >= limit) return false;
+          tried++;
+          try {
+            const got = await fetchFn(url, { method: 'GET', headers: {} });
+            if (!got.ok) throw new Error('it could not be read at its public address');
+            const bytes = Buffer.from(await got.arrayBuffer()), type = imageKind(bytes) || videoKind(bytes);
+            if (!bytes.length || bytes.length > 20 * 1024 * 1024 || !type) throw new Error('it is not a picture or a video this tool can move');
+            const headers = { 'content-type': type, 'content-length': String(bytes.length) }, sum = sha256(bytes);
+            const put = await fetchFn(presign(hidden, { method: 'PUT', key, expires: 300, headers }), { method: 'PUT', headers, body: bytes });
+            if (!put.ok) throw new Error('the private bucket did not take it');
+            const back = await fetchFn(presign(hidden, { method: 'GET', key, expires: 60, headers: {} }), { method: 'GET', headers: {} });
+            const copy = back.ok ? Buffer.from(await back.arrayBuffer()) : null;
+            if (!copy || copy.length !== bytes.length || sha256(copy) !== sum) throw new Error('the private copy did not come back the same');
+            // only now is the record changed - and only where it still names that very address
+            const ref = db.doc(`${col}/${d.id}`), to = 'r2key:' + key;
+            const changed = await db.runTransaction(async (tx) => {
+              const s = await tx.get(ref);
+              if (!s.exists || !find(s.data()).includes(url)) return false;
+              tx.update(ref, write(s.data(), url, to));
+              tx.set(db.doc(`store_evidence_moves/${sha256(col + '/' + d.id + '|' + url).slice(0, 40)}`), { url, key, bytes: bytes.length, sha256: sum, doc: `${col}/${d.id}`, at: nowMs(), by: uid || '', purgedAt: 0 });
+              return true;
+            });
+            if (changed) out.moved++;
+          } catch (e) { out.failed.push({ doc: `${col}/${d.id}`, why: clip(e && e.message, 120) }); }
+        }
+        return true;
+      });
+    }
+    return out;
+  }
+  const PURGE_AFTER_MS = 7 * 86400000;
+  async function evidencePurge(limit) {
+    const hidden = privCfg(), pub = r2Config(), out = { removed: 0, kept: [] };
+    if (!hidden || !pub) return Object.assign(out, { error: 'There is no private bucket: set R2_PRIVATE_BUCKET first' });
+    const moves = (await db.collection('store_evidence_moves').where('purgedAt', '==', 0).limit(Math.max(1, limit) * 5).get()).docs;
+    for (const m of moves) {
+      const v = m.data();
+      if (out.removed >= limit) break;
+      if (nowMs() - (v.at || 0) < PURGE_AFTER_MS) continue;
+      try {
+        const back = await fetchFn(presign(hidden, { method: 'GET', key: v.key, expires: 60, headers: {} }), { method: 'GET', headers: {} });
+        const copy = back.ok ? Buffer.from(await back.arrayBuffer()) : null;
+        if (!copy || copy.length !== v.bytes || sha256(copy) !== v.sha256) throw new Error('the private copy is not there, or not the same');
+        const doc = await db.doc(v.doc).get();
+        if (doc.exists && JSON.stringify(doc.data()).includes(v.url)) throw new Error('the record still uses the public address');
+        const gone = await fetchFn(presign(pub, { method: 'DELETE', key: v.key, expires: 60 }), { method: 'DELETE' });
+        if (!gone.ok) throw new Error('the public copy could not be removed');
+        await m.ref.update({ purgedAt: nowMs() });
+        out.removed++;
+      } catch (e) { out.kept.push({ doc: v.doc, why: clip(e && e.message, 120) }); }
+    }
+    return out;
+  }
   async function uploadImage(buf, folder, secret) {
     const hidden = secret ? privCfg() : null;
     const cfg = hidden || r2Config();
@@ -1531,7 +1647,11 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
     SUPPORT: ['orders.read', 'traders.read', 'returns.read', 'returns', 'support.read', 'support'],
   };
   const STAFF_ROLES = Object.keys(PERMISSIONS);
-  const SECOND_STEP = ['payments', 'books', 'settings', 'credit', 'purchases', 'purchases.approve', 'stock', 'promos', 'owner'];
+  // Every permission under which a change moves money, or changes what money is owed, counted or charged:
+  // taking and returning payments, the books, credit, buying in, stock, discount codes, PRICES (goods),
+  // SALES AT THE COUNTER (money taken by hand), CANCELLING A PAID ORDER (its money goes back), the settings,
+  // and everything that is the owner's alone. Not: moving an order along, answering a return or a complaint.
+  const SECOND_STEP = ['payments', 'books', 'settings', 'credit', 'purchases', 'purchases.approve', 'stock', 'promos', 'goods', 'counter', 'orders.cancel', 'owner'];
   const secondStep = (req) => !!(req && req.claims && req.claims.firebase && req.claims.firebase.sign_in_second_factor);
   function permOf(method, path) {
     const p = String(path).replace('/api/admin/store', ''), get = String(method).toLowerCase() === 'get';
@@ -2299,6 +2419,27 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
         const snap = await db.doc('store_ops/state').get(), o = snap.exists ? snap.data() : {};
         res.json({ sweepAt: o.sweepAt || 0, late: !(o.sweepAt > nowMs() - 30 * 60000), now: nowMs(), problems: (Array.isArray(o.problems) ? o.problems : []).filter((x) => x.at > nowMs() - 7 * 86400000).reverse() });
       } catch (e) { oops(res, 'admin ops', e); }
+    });
+    // ---- evidence stored before the private bucket (see "evidence stored before", above). All three are placed
+    // under no permission: the owner's alone. Looking changes nothing; moving copies and re-points, a few at a
+    // time; purging removes public copies of what was moved at least a week ago - and has to be asked for in a word.
+    app.get('/api/admin/store/evidence', adminLimit, adminAuth, async (req, res) => {
+      try { res.json(Object.assign(await evidenceCount(), { privateBucket: !!privCfg() })); } catch (e) { oops(res, 'admin evidence', e); }
+    });
+    app.post('/api/admin/store/evidence/move', adminLimit, adminAuth, adminAudit, async (req, res) => {
+      try {
+        const r = await evidenceMove(Math.max(1, Math.min(50, parseInt(req.body.limit, 10) || 10)), req.uid);
+        if (r.error) return fail(res, 400, r.error);
+        res.json(Object.assign(r, { left: (await evidenceCount()).toMove }));
+      } catch (e) { oops(res, 'admin evidence move', e); }
+    });
+    app.post('/api/admin/store/evidence/purge', adminLimit, adminAuth, adminAudit, async (req, res) => {
+      try {
+        if (req.body.confirm !== 'DELETE') return fail(res, 400, 'To remove public copies, send confirm: DELETE');
+        const r = await evidencePurge(Math.max(1, Math.min(50, parseInt(req.body.limit, 10) || 10)));
+        if (r.error) return fail(res, 400, r.error);
+        res.json(r);
+      } catch (e) { oops(res, 'admin evidence purge', e); }
     });
     // Lets accounts of this project use an authenticator app as a second step (a setting of the project's
     // sign-in, changed once). The owner's alone, and only when the owner presses it.
@@ -3095,7 +3236,7 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
     });
   }
 
-  return { register, staffRole, onPaid, onRefundEvent, webhook, sweep, accountBlock: accountBlockIn, accountErase, knowsPayment, moneyOnItsWayBack, _: { books, publishCatalogue, paidPage, cleanSettings, publicSettings, cleanProduct, priceBasket, requestRefund, settleRefund, imageKind, uploadImage, getStoreSettings, forgetProducts, unitPriceFor, returnPayment, buyerView, tell, trouble } };
+  return { register, staffRole, onPaid, onRefundEvent, webhook, sweep, accountBlock: accountBlockIn, accountErase, knowsPayment, moneyOnItsWayBack, _: { books, publishCatalogue, paidPage, cleanSettings, publicSettings, cleanProduct, priceBasket, requestRefund, settleRefund, imageKind, uploadImage, getStoreSettings, forgetProducts, unitPriceFor, returnPayment, buyerView, tell, trouble, permOf, SECOND_STEP } };
 }
 
 module.exports = { createStore, STATUSES, NEXT, DEFAULT_SETTINGS, UNITS, CREDIT_STATES, REPAY };
