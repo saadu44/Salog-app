@@ -177,7 +177,9 @@ object Api {
         creditPaidKobo = o.long("creditPaidKobo"), creditRemainingKobo = o.long("creditRemainingKobo"), minPartKobo = o.long("minPartKobo"),
         payments = o.optJSONArray("creditPayments").objects().map { Payment(it.long("amountKobo"), it.optString("by"), it.long("at")) },
         payUrl = o.optString("payUrl"), cancelReason = o.optString("cancelReason"), invoiceNo = o.optString("invoiceNo"),
-        discountKobo = o.long("discountKobo"), returnBy = o.long("returnBy"), ret = o.optJSONObject("ret")?.let { ReturnInfo(it.optString("id"), it.optString("status"), it.long("refundKobo"), it.optString("note")) },
+        discountKobo = o.long("discountKobo"), returnBy = o.long("returnBy"), ret = o.optJSONObject("ret")?.let { ReturnInfo(it.optString("id"), it.optString("status"), it.long("refundKobo"), it.optString("note"), it.optBoolean("sentBack")) },
+        track = (o.optJSONObject("track") ?: JSONObject()).let { Track(o.optString("stage"), it.optString("carrier"), it.long("etaAt"), it.optString("note"), it.optString("proof")) },
+        disputeId = o.optString("disputeId"),
     )
     private fun me(o: JSONObject): Me {
         val p = o.optJSONObject("profile") ?: JSONObject()
@@ -262,28 +264,57 @@ object Api {
     suspend fun cancel(id: String) { call("POST", "/api/store/orders/${enc(id)}/cancel") }
     /** The buyer says the goods are in their hands: closes an order that has been sent or is ready to collect. */
     /** Sends one picture of goods being returned (a JPEG); answers the address it was stored at, to send with the request. */
-    suspend fun returnPhoto(jpeg: ByteArray): String = withContext(Dispatchers.IO) {
+    suspend fun returnPhoto(jpeg: ByteArray): String = upload("/api/store/return-photo", jpeg, "image/jpeg")
+    /** A picture to go with a complaint or a message to support. */
+    suspend fun supportPhoto(jpeg: ByteArray): String = upload("/api/store/support-file", jpeg, "image/jpeg")
+    /** A short video of goods being returned ([mime]: "video/mp4" or "video/webm"). */
+    suspend fun returnVideo(bytes: ByteArray, mime: String): String = upload("/api/store/return-video", bytes, mime)
+    private suspend fun upload(path: String, jpeg: ByteArray, mime: String): String = withContext(Dispatchers.IO) {
         val t = token()
         if (t.isEmpty()) throw ApiError(401, T.t("Please sign in again.", "Don Allah ka sake shiga."))
-        val request = Request.Builder().url("$BASE_URL/api/store/return-photo").header("Authorization", "Bearer $t").header("X-Lang", if (T.hausa) "ha" else "en")
-            .post(jpeg.toRequestBody("image/jpeg".toMediaType())).build()
+        val request = Request.Builder().url("$BASE_URL$path").header("Authorization", "Bearer $t").header("X-Lang", if (T.hausa) "ha" else "en")
+            .post(jpeg.toRequestBody(mime.toMediaType())).build()
         val response = try { http.newCall(request).execute() } catch (e: Exception) {
             throw ApiError(0, T.t("No connection. Check your internet and try again.", "Babu haɗi. Duba intanet ɗinka ka sake gwadawa."))
         }
         response.use { r ->
             val parsed = try { JSONObject(r.body?.string() ?: "") } catch (e: Exception) { JSONObject() }
             val url = parsed.optString("url")
-            if (!r.isSuccessful || url.isEmpty()) throw ApiError(r.code, parsed.optString("message").ifEmpty { T.t("The picture could not be sent. Try again.", "Ba a iya aika hoton ba. Sake gwadawa.") }, parsed)
+            if (!r.isSuccessful || url.isEmpty()) throw ApiError(r.code, parsed.optString("message").ifEmpty { T.t("It could not be sent. Try again.", "Ba a iya aikawa ba. Sake gwadawa.") }, parsed)
             url
         }
     }
     /** Asks to return goods of a delivered order: [items] is product -> how many. Answers the order, with the return on it. */
-    suspend fun askReturn(id: String, items: Map<String, Int>, reason: String, note: String, photos: List<String>): Order {
+    suspend fun askReturn(id: String, items: Map<String, Int>, reason: String, note: String, photos: List<String>, videos: List<String> = emptyList()): Order {
         val list = JSONArray()
         items.forEach { (productId, qty) -> list.put(JSONObject().put("productId", productId).put("qty", qty)) }
-        val body = JSONObject().put("items", list).put("reason", reason).put("note", note).put("photos", JSONArray(photos))
+        val body = JSONObject().put("items", list).put("reason", reason).put("note", note).put("photos", JSONArray(photos)).put("videos", JSONArray(videos))
         return order(call("POST", "/api/store/orders/${enc(id)}/return", body).part("order"))
     }
+    /** Takes back a return the shop has not yet answered. */
+    suspend fun cancelReturn(id: String): Order = order(call("POST", "/api/store/orders/${enc(id)}/return/cancel").part("order"))
+    /** "I have sent the goods back": how, so that the shop knows what to look for. */
+    suspend fun returnSent(id: String, carrier: String, tracking: String, note: String): Order =
+        order(call("POST", "/api/store/orders/${enc(id)}/return/sent", JSONObject().put("carrier", carrier).put("tracking", tracking).put("note", note)).part("order"))
+
+    // ---- complaints and support, money returned, what the shop has told this account
+    private fun ticket(o: JSONObject) = Ticket(o.optString("id"), o.optString("kind"), o.optString("category"), o.optString("subject"), o.optString("orderId"), o.optString("status"), o.long("createdAt"), o.long("lastMessageAt"), o.optString("last"), o.optInt("unread"), o.optString("resolution"))
+    /** My complaints, newest first, and how many answers are unread in all. */
+    suspend fun tickets(): Pair<List<Ticket>, Int> { val o = call("GET", "/api/store/tickets"); return o.optJSONArray("tickets").objects().map { ticket(it) } to o.optInt("unread") }
+    suspend fun ticket(id: String): Pair<Ticket, List<TicketMessage>> {
+        val o = call("GET", "/api/store/tickets/${enc(id)}")
+        return ticket(o.part("ticket")) to o.optJSONArray("messages").objects().map { TicketMessage(it.optString("id"), it.optString("from"), it.optString("text"), it.optJSONArray("files").strings(), it.long("at"), it.optBoolean("read")) }
+    }
+    /** [key]: a name for this attempt - sent twice, it opens one. */
+    suspend fun openTicket(category: String, subject: String, text: String, orderId: String, dispute: Boolean, files: List<String>, key: String): Ticket =
+        ticket(call("POST", "/api/store/tickets", JSONObject().put("category", category).put("subject", subject).put("text", text).put("orderId", orderId).put("dispute", dispute).put("files", JSONArray(files)).put("key", key)).part("ticket"))
+    suspend fun writeTicket(id: String, text: String, files: List<String>, key: String) { call("POST", "/api/store/tickets/${enc(id)}/messages", JSONObject().put("text", text).put("files", JSONArray(files)).put("key", key)) }
+    suspend fun refunds(): List<Refund> = call("GET", "/api/store/refunds").optJSONArray("refunds").objects().map { Refund(it.optString("reference"), it.optString("orderId"), it.optString("why"), it.long("amountKobo"), it.long("offDebtKobo"), it.optString("status"), it.long("at")) }
+    suspend fun notices(): Pair<List<NoticeItem>, Int> {
+        val o = call("GET", "/api/store/notices")
+        return o.optJSONArray("notices").objects().map { NoticeItem(it.optString("id"), it.optString("kind"), it.optString("title"), it.optString("body"), it.optString("orderId"), it.optString("ref"), it.long("at"), it.optBoolean("read")) } to o.optInt("unread")
+    }
+    suspend fun noticesRead() { call("POST", "/api/store/notices/read") }
     suspend fun received(id: String): Order = order(call("POST", "/api/store/orders/${enc(id)}/received").part("order"))
     // ---- invoices, receipts, the statement
     private fun party(o: JSONObject?): Party = if (o == null) Party() else Party(o.optString("name"), o.optString("legalName"), o.optString("address"), o.optString("taxId"), o.optString("phone"), o.optString("shopName"),

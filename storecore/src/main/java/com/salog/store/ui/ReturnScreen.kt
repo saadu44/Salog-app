@@ -60,11 +60,14 @@ import java.io.ByteArrayOutputStream
 // and how the money goes back are all the server's. The company answers; the order's own page
 // shows where the return stands.
 
-private val REASONS = listOf("DAMAGED", "WRONG_ITEM", "NOT_AS_DESCRIBED", "CHANGED_MIND", "OTHER")
+private val REASONS = listOf("DAMAGED", "WRONG_ITEM", "NOT_AS_DESCRIBED", "WRONG_SIZE", "MISSING_ITEMS", "NOT_WORKING", "CHANGED_MIND", "OTHER")
 private fun reasonWord(reason: String) = when (reason) {
     "DAMAGED" -> T.t("They arrived damaged", "Sun iso a lalace")
     "WRONG_ITEM" -> T.t("Not what I ordered", "Ba abin da na yi oda ba")
     "NOT_AS_DESCRIBED" -> T.t("Not as described", "Ba kamar yadda aka bayyana ba")
+    "WRONG_SIZE" -> T.t("Wrong size", "Girma ba daidai ba")
+    "MISSING_ITEMS" -> T.t("Some are missing", "Wasu sun ɓace")
+    "NOT_WORKING" -> T.t("They do not work", "Ba sa aiki")
     "CHANGED_MIND" -> T.t("I changed my mind", "Na canza ra'ayi")
     else -> T.t("Another reason", "Wani dalili")
 }
@@ -77,6 +80,7 @@ fun returnWord(status: String) = when (status) {
     "REFUNDING" -> T.t("Goods received: your money is on its way back", "An karɓi kayan: kuɗinka suna kan hanyar dawowa")
     "REFUND_DUE" -> T.t("Goods received: the shop will return your money", "An karɓi kayan: shagon zai mayar maka da kuɗinka")
     "REFUNDED" -> T.t("Return completed", "An kammala mayarwa")
+    "CANCELLED" -> T.t("You took this return request back", "Ka janye wannan buƙatar mayarwa")
     else -> status
 }
 
@@ -84,7 +88,7 @@ fun returnWord(status: String) = when (status) {
  * A picture chosen on the phone, made small enough to send (its longer side at most 1280) and
  * written as a JPEG. Null if it is not a picture that can be read.
  */
-private fun jpegOf(context: Context, uri: Uri): ByteArray? = try {
+internal fun jpegOf(context: Context, uri: Uri): ByteArray? = try {
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
     var sample = 1
@@ -108,6 +112,7 @@ fun ReturnScreen(state: AppState, orderId: String) {
     var reason by remember { mutableStateOf("") }
     var note by remember { mutableStateOf("") }
     val photos = remember { mutableStateListOf<String>() }          // addresses of pictures already sent
+    var video by remember { mutableStateOf("") }                    // and of the one short video, if one was sent
     var busy by remember { mutableStateOf(false) }
     var said by remember { mutableStateOf("") }
 
@@ -120,6 +125,29 @@ fun ReturnScreen(state: AppState, orderId: String) {
                 val bytes = withContext(Dispatchers.IO) { jpegOf(context, uri) }
                 if (bytes == null) said = T.t("That picture could not be read. Choose another.", "Ba a iya karanta wannan hoton ba. Zaɓi wani.")
                 else photos.add(Api.returnPhoto(bytes))
+            } catch (e: Exception) { said = e.message ?: "" }
+            busy = false
+        }
+    }
+
+    // a short video: sent as it is (not made smaller here), so only one of 15 MB or less - the server checks again
+    val videoPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) scope.launch {
+            busy = true; said = ""
+            try {
+                val mime = if (context.contentResolver.getType(uri) == "video/webm") "video/webm" else "video/mp4"
+                val bytes = withContext(Dispatchers.IO) {
+                    try { context.contentResolver.openInputStream(uri)?.use { input ->
+                        val out = ByteArrayOutputStream(); val buf = ByteArray(64 * 1024); var total = 0L; var tooBig = false
+                        while (true) { val n = input.read(buf); if (n < 0) break; total += n; if (total > 15L * 1024 * 1024) { tooBig = true; break }; out.write(buf, 0, n) }
+                        if (tooBig) ByteArray(0) else out.toByteArray()
+                    } } catch (e: Exception) { null } catch (e: OutOfMemoryError) { null }
+                }
+                when {
+                    bytes == null -> said = T.t("That video could not be read. Choose another.", "Ba a iya karanta wannan bidiyon ba. Zaɓi wani.")
+                    bytes.isEmpty() -> said = T.t("The video is too big (15 MB at most). Record a shorter one.", "Bidiyon ya yi nauyi (iyaka 15 MB). Ɗauki gajere.")
+                    else -> video = Api.returnVideo(bytes, mime)
+                }
             } catch (e: Exception) { said = e.message ?: "" }
             busy = false
         }
@@ -180,6 +208,17 @@ fun ReturnScreen(state: AppState, orderId: String) {
                         Text(if (busy) T.t("Sending…", "Ana aikawa…") else T.t("Add a picture", "Ƙara hoto"))
                     }
                 }
+                Spacer(Modifier.height(12.dp))
+                Card {
+                    Text(T.t("A short video (optional)", "Gajeren bidiyo (ba dole ba)"), style = MaterialTheme.typography.titleMedium)
+                    Text(T.t("A few seconds showing the fault. 15 MB at most; it uses your data.", "Daƙiƙoƙi kaɗan masu nuna matsalar. Iyaka 15 MB; yana cin data ɗinka."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (video.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(T.t("Video added", "An ƙara bidiyo"), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                        TextButton(onClick = { video = "" }) { Text(T.t("Remove", "Cire")) }
+                    } else OutlinedButton(enabled = !busy, shape = RoundedCornerShape(12.dp), modifier = Modifier.padding(top = 8.dp), onClick = { try { videoPicker.launch("video/*") } catch (e: Exception) { said = T.t("No app on this phone can choose a video.", "Babu manhaja a wannan wayar da za ta zaɓi bidiyo.") } }) {
+                        Text(if (busy) T.t("Sending…", "Ana aikawa…") else T.t("Add a video", "Ƙara bidiyo"))
+                    }
+                }
                 if (said.isNotEmpty()) { Spacer(Modifier.height(12.dp)); Notice(said) }
                 Spacer(Modifier.height(12.dp))
                 Button(enabled = !busy, modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(12.dp), onClick = {
@@ -191,7 +230,7 @@ fun ReturnScreen(state: AppState, orderId: String) {
                     }
                     if (said.isEmpty()) scope.launch {
                         busy = true
-                        try { Api.askReturn(o.id, chosen.toMap(), reason, note.trim(), photos.toList()); state.back() } catch (e: Exception) { said = e.message ?: "" }
+                        try { Api.askReturn(o.id, chosen.toMap(), reason, note.trim(), photos.toList(), if (video.isNotEmpty()) listOf(video) else emptyList()); state.back() } catch (e: Exception) { said = e.message ?: "" }
                         busy = false
                     }
                 }) { Text(T.t("Send the request", "Aika buƙatar"), fontWeight = FontWeight.Bold) }

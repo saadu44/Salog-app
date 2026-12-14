@@ -83,7 +83,11 @@ fun OrdersScreen(state: AppState) {
     }
     val list = orders
     Column(Modifier.fillMaxSize()) {
-        Header(T.t("My orders", "Odar da na yi"))
+        // (the way to help, and to what the shop has said, is here too: inside Salog the shop has no account page of its own)
+        Header(T.t("My orders", "Odar da na yi"), trailing = {
+            TextButton(onClick = { state.open(Screen.NoticesPage) }) { Text(T.t("Notices", "Sanarwa")) }
+            TextButton(onClick = { state.open(Screen.SupportPage) }) { Text(T.t("Help", "Taimako")) }
+        })
         when {
             list == null && error.isNotEmpty() -> Failed(error) { attempt++ }
             list == null -> Loading()
@@ -121,6 +125,7 @@ fun OrderScreen(state: AppState, id: String) {
     var error by remember(id) { mutableStateOf("") }
     var message by remember(id) { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
+    var sentHow by remember(id) { mutableStateOf("") }   // for a return that was approved: how the goods were sent back
     var attempt by remember { mutableIntStateOf(0) }
     var refreshing by remember { mutableStateOf(false) }
     // the name of the payment last started towards a debt, so that on coming back the server can be asked about THAT payment
@@ -220,6 +225,17 @@ fun OrderScreen(state: AppState, id: String) {
             Spacer(Modifier.height(10.dp))
             Text(o.deliveryText)
             if (o.tracking.isNotEmpty()) Text(T.t("Tracking number: ", "Lambar bin sawu: ") + o.tracking, fontWeight = FontWeight.Bold)
+            // WHERE IT IS, between its states: packed, out for delivery; who carries it; when it is expected; the picture taken when it was handed over
+            val tr = o.track
+            if (tr.stage == "PACKED") Text(T.t("Packed: waiting to leave the shop", "An ɗaure: tana jiran fita daga shago"), fontWeight = FontWeight.Medium)
+            if (tr.stage == "OUT_FOR_DELIVERY") Text(T.t("Out for delivery: on its way to you", "Tana hanyar isowa gare ka"), fontWeight = FontWeight.Medium)
+            if (tr.carrier.isNotEmpty()) Text(T.t("Carried by: ", "Mai kawowa: ") + tr.carrier)
+            if (tr.etaAt > 0 && o.status != "DELIVERED") Text(T.t("Expected: ", "Ana sa ran isowa: ") + dayText(tr.etaAt))
+            if (tr.note.isNotEmpty()) Text(tr.note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (tr.proof.isNotEmpty()) {
+                Text(T.t("Picture taken at delivery", "Hoton da aka ɗauka lokacin kaiwa"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
+                ProductImage(tr.proof, Modifier.padding(top = 4.dp).height(160.dp).width(160.dp))
+            }
 
             Spacer(Modifier.height(14.dp))
             // a trader buys the same things again and again: one press puts this order back in the basket
@@ -242,11 +258,23 @@ fun OrderScreen(state: AppState, id: String) {
                     Text(returnWord(r.status), style = MaterialTheme.typography.titleSmall)
                     if (r.refundKobo > 0) Text(T.t("For the goods returned: ", "Na kayan da aka mayar: ") + Pricing.naira(r.refundKobo), style = MaterialTheme.typography.bodyMedium)
                     if (r.note.isNotEmpty()) Text(T.t("The shop says: ", "Shago ya ce: ") + r.note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    // not yet answered: it can be taken back
+                    if (r.status == "REQUESTED") TextButton(enabled = !busy, onClick = { act { order = Api.cancelReturn(o.id) } }) { Text(T.t("Cancel this request", "Soke wannan buƙatar")) }
+                    // approved: say how the goods were sent, so the shop knows what to look for
+                    if (r.status == "APPROVED" && r.sentBack) Text(T.t("You told the shop the goods are on their way back.", "Ka gaya wa shago kayan suna kan hanyar komawa."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (r.status == "APPROVED" && !r.sentBack) {
+                        OutlinedTextField(value = sentHow, onValueChange = { if (it.length <= 120) sentHow = it }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp), singleLine = true,
+                            label = { Text(T.t("How you sent them (carrier, waybill number)", "Yadda ka aika (mai kawowa, lambar waybill)")) })
+                        OutlinedButton(enabled = !busy && sentHow.trim().length >= 3, modifier = Modifier.padding(top = 6.dp), onClick = { act { order = Api.returnSent(o.id, "", "", sentHow.trim()) } }) { Text(T.t("I have sent the goods back", "Na aika da kayan")) }
+                    }
                 }
             }
-            if (o.ret == null && o.returnBy > System.currentTimeMillis()) OutlinedButton(modifier = Modifier.fillMaxWidth().padding(top = 8.dp), onClick = { state.open(Screen.ReturnPage(o.id)) }) {
+            if (o.returnBy > System.currentTimeMillis()) OutlinedButton(modifier = Modifier.fillMaxWidth().padding(top = 8.dp), onClick = { state.open(Screen.ReturnPage(o.id)) }) {
                 Text(T.t("Return goods", "Mayar da kaya") + " · " + T.t("until ", "har zuwa ") + dayText(o.returnBy))
             }
+            // SOMETHING WENT WRONG with this order: a report the shop must answer and settle (one for an order; once made, the way back to it)
+            if (o.disputeId.isNotEmpty()) OutlinedButton(modifier = Modifier.fillMaxWidth().padding(top = 8.dp), onClick = { state.open(Screen.TicketPage(o.disputeId)) }) { Text(T.t("Your report of this order", "Ƙarar da ka kai kan wannan oda") + " · " + o.disputeId) }
+            else if (o.status in listOf("PAID", "PROCESSING", "SHIPPED", "READY_FOR_PICKUP", "DELIVERED")) OutlinedButton(modifier = Modifier.fillMaxWidth().padding(top = 8.dp), onClick = { state.open(Screen.NewTicketPage(o.id, true)) }) { Text(T.t("Report a problem with this order", "Kai ƙarar matsalar wannan oda")) }
             // a sold order has an invoice, with a receipt for each payment: to read, save as PDF, or send
             if (o.invoiceNo.isNotEmpty()) Button(modifier = Modifier.fillMaxWidth().padding(top = 8.dp).height(50.dp), shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp), onClick = { state.open(Screen.InvoicePage(o.id)) }) {
                 Text(T.t("Invoice and receipts", "Takardar oda da rasit") + " · " + o.invoiceNo, fontWeight = FontWeight.Bold, maxLines = 1)

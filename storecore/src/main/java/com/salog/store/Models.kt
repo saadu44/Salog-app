@@ -115,9 +115,23 @@ data class Order(
     val returnBy: Long = 0,
     /** The return asked for on this order, if any, and where it stands. */
     val ret: ReturnInfo? = null,
+    /** Where it is between its states, and what is known of its journey. */
+    val track: Track = Track(),
+    /** The report made of this order (a ticket's number), if there is one. */
+    val disputeId: String = "",
 )
+/** [stage]: "PACKED", "OUT_FOR_DELIVERY" or "". [proof]: a picture taken when the order was handed over. */
+data class Track(val stage: String = "", val carrier: String = "", val etaAt: Long = 0, val note: String = "", val proof: String = "")
+/** A complaint, or a report of an order ([kind] "DISPUTE"), and where it stands. [unread]: answers not yet read. */
+data class Ticket(val id: String, val kind: String, val category: String, val subject: String, val orderId: String, val status: String, val createdAt: Long, val lastMessageAt: Long, val last: String, val unread: Int, val resolution: String)
+/** [from]: "BUYER", "STAFF" or "SYSTEM" (how it was settled). */
+data class TicketMessage(val id: String, val from: String, val text: String, val files: List<String>, val at: Long, val read: Boolean)
+/** Money given back, or on its way. [status]: "PENDING", "PROCESSING", "REFUNDED" or "FAILED". [why]: "RETURN" or "CANCELLED". */
+data class Refund(val reference: String, val orderId: String, val why: String, val amountKobo: Long, val offDebtKobo: Long, val status: String, val at: Long)
+/** Something the shop told this account. [ref]: a ticket's number, when it is about one. */
+data class NoticeItem(val id: String, val kind: String, val title: String, val body: String, val orderId: String, val ref: String, val at: Long, val read: Boolean)
 /** [status]: "REQUESTED", "APPROVED", "REJECTED", "REFUNDING", "REFUND_DUE" or "REFUNDED". [note]: the shop's answer, if it wrote one. */
-data class ReturnInfo(val id: String, val status: String, val refundKobo: Long, val note: String)
+data class ReturnInfo(val id: String, val status: String, val refundKobo: Long, val note: String, val sentBack: Boolean = false)
 
 data class Station(val id: String, val name: String, val stateName: String)
 
