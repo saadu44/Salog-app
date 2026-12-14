@@ -1388,6 +1388,13 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
     const hidden = privCfg(), pub = r2Config(), out = { removed: 0, kept: [] };
     if (!hidden || !pub) return Object.assign(out, { error: 'There is no private bucket: set R2_PRIVATE_BUCKET first' });
     const moves = (await db.collection('store_evidence_moves').where('purgedAt', '==', 0).limit(Math.max(1, limit) * 5).get()).docs;
+    // ONE FILE MAY BE NAMED BY MORE THAN ONE RECORD (the same picture sent with two returns, one slip used as
+    // the proof of two refunds). A move re-points one record; the others still show the file at its public
+    // address until they are moved too. So before anything is removed, EVERY record that can hold evidence is
+    // read, and a public copy goes only when no record anywhere still names its public address - not merely
+    // the record whose move is being looked at.
+    const stillPublic = new Set();
+    for (const [col, find] of EVIDENCE_PLACES) await eachDoc(col, (d) => { find(d.data()).forEach((u) => { if (typeof u === 'string' && u && !u.startsWith('r2key:')) stillPublic.add(u); }); });
     for (const m of moves) {
       const v = m.data();
       if (out.removed >= limit) break;
@@ -1398,6 +1405,7 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
         if (!copy || copy.length !== v.bytes || sha256(copy) !== v.sha256) throw new Error('the private copy is not there, or not the same');
         const doc = await db.doc(v.doc).get();
         if (doc.exists && JSON.stringify(doc.data()).includes(v.url)) throw new Error('the record still uses the public address');
+        if (stillPublic.has(v.url)) throw new Error('another record still uses the public address');
         // a proof that sat outside the evidence folders: its public copy goes only if no product shows that very picture
         if (!inEvidenceFolder(v.key)) { forgetProducts(); if ((await allProducts()).some((p) => [].concat(p.images || [], p.thumbs || []).includes(v.url))) throw new Error('a product still shows this picture'); }
         const gone = await fetchFn(presign(pub, { method: 'DELETE', key: v.key, expires: 60 }), { method: 'DELETE' });

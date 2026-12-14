@@ -2610,6 +2610,29 @@ describe('The company\'s own shop', () => {
     c.tick(8 * 86400000);
     const kept = (await c.call('POST /api/admin/store/evidence/purge', 'boss', { confirm: 'DELETE' })).body;
     assert.deepStrictEqual([kept.removed, kept.kept.map((k) => k.why), c.calls.deleted, !!c.calls.stored[both]], [0, ['a product still shows this picture'], [], true]);
+
+    // ---- ONE FILE NAMED BY TWO RECORDS (one slip, the proof of two refunds; and the same picture on a third record of another kind):
+    // its public copy is not removed while ANY of them still names the public address - whichever record's move is being looked at
+    const shared = PUB + 'store/proofs/202611/one-slip.jpg';
+    const ret2 = (n) => ({ orderId: 'STO-' + n, buyerId: 'amina', items: [], status: 'REFUNDED', createdAt: n, photos: [], videos: [], given: { method: 'TRANSFER', proof: shared, amountKobo: 1 } });
+    const d = build({ 'store_returns/RET-AAAAAAAA-0A1B2C3D': ret2(1), 'store_returns/RET-BBBBBBBB-0A1B2C3D': ret2(2), 'store_ticket_messages/TKT-000009-0': { ticketId: 'TKT-000009', buyerId: 'amina', from: 'STAFF', text: 'Here is the slip', files: [shared], at: 3 } }, { privateBucket: 'salog-private' });
+    d.calls.stored[shared] = jpeg(8);
+    const own = (route, body) => d.call(route, 'boss', body || {});
+    const proofOf = (id) => d.db._store.get(`store_returns/${id}`).given.proof, PRIV = 'r2key:store/proofs/202611/one-slip.jpg';
+    assert.deepStrictEqual([(await own('POST /api/admin/store/evidence/move', { limit: 1 })).body.moved, proofOf('RET-AAAAAAAA-0A1B2C3D'), proofOf('RET-BBBBBBBB-0A1B2C3D'), d.db._store.get('store_ticket_messages/TKT-000009-0').files], [1, PRIV, shared, [shared]], 'the first record is moved; the other two still show the public copy');
+    d.tick(8 * 86400000);
+    let out = (await own('POST /api/admin/store/evidence/purge', { confirm: 'DELETE' })).body;
+    assert.deepStrictEqual([out.removed, out.kept.map((k) => k.why), d.calls.deleted, !!d.calls.stored[shared]], [0, ['another record still uses the public address'], [], true], 'a week has passed and the first record is private - and still nothing is removed');
+    // the second return is moved; the ticket's message still names it
+    assert.strictEqual((await own('POST /api/admin/store/evidence/move', { limit: 1 })).body.moved, 1);
+    assert.deepStrictEqual([proofOf('RET-BBBBBBBB-0A1B2C3D'), d.db._store.get('store_ticket_messages/TKT-000009-0').files], [PRIV, [shared]]);
+    out = (await own('POST /api/admin/store/evidence/purge', { confirm: 'DELETE' })).body;
+    assert.deepStrictEqual([out.removed, out.kept.map((k) => k.why), d.calls.deleted], [0, ['another record still uses the public address'], []], 'two of three are private: still not removed');
+    // the last one is moved: now, and only now, the public copy goes - once
+    assert.strictEqual((await own('POST /api/admin/store/evidence/move', { limit: 5 })).body.moved, 1);
+    out = (await own('POST /api/admin/store/evidence/purge', { confirm: 'DELETE' })).body;
+    assert.deepStrictEqual([out.removed, out.kept, d.calls.deleted, (await own('GET /api/admin/store/evidence')).body.toMove], [1, [], ['https://r2.example/store/proofs/202611/one-slip.jpg'], 0]);
+    assert.ok((await own('GET /api/admin/store/goods-returns', {})).body.returns.length === 0 && (await d.call('GET /api/admin/store/goods-returns', 'boss', {}, { query: { status: 'ALL' } })).body.returns.every((r) => r.given.proof.startsWith('https://r2.example/salog-private/store/proofs/202611/one-slip.jpg')), 'and every record still shows its proof, from the private copy');
   });
 
   it('STORE-53: the second step, across every route - with it required, no change that moves money gets through without it, for the owner or anyone; reading never needs it; nobody is shut out for good', async () => {
