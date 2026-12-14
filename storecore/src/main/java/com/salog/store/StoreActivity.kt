@@ -72,6 +72,12 @@ sealed class Screen {
     data object StatementPage : Screen()
     /** Asking to return goods of one delivered order. */
     data class ReturnPage(val orderId: String) : Screen()
+    // customer service: my complaints; a new one (or, with dispute, a report of an order); one of them; money returned; what I was told
+    data object SupportPage : Screen()
+    data class NewTicketPage(val orderId: String, val dispute: Boolean) : Screen()
+    data class TicketPage(val id: String) : Screen()
+    data object RefundsPage : Screen()
+    data object NoticesPage : Screen()
 }
 
 /**
@@ -318,6 +324,11 @@ private fun Shop(state: AppState) {
                 is Screen.InvoicePage -> com.salog.store.ui.InvoiceScreen(state, current.orderId)
                 is Screen.StatementPage -> com.salog.store.ui.StatementScreen(state)
                 is Screen.ReturnPage -> com.salog.store.ui.ReturnScreen(state, current.orderId)
+                is Screen.SupportPage -> com.salog.store.ui.SupportScreen(state)
+                is Screen.NewTicketPage -> com.salog.store.ui.NewTicketScreen(state, current.orderId, current.dispute)
+                is Screen.TicketPage -> com.salog.store.ui.TicketScreen(state, current.id)
+                is Screen.RefundsPage -> com.salog.store.ui.RefundsScreen(state)
+                is Screen.NoticesPage -> com.salog.store.ui.NoticesScreen(state)
             }
         }
     }

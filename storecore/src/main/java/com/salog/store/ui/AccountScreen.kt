@@ -201,6 +201,12 @@ fun AccountScreen(state: AppState, onSignOut: () -> Unit, onLanguage: (Boolean?)
             // the rest, as a menu: each a line that leads somewhere
             Spacer(Modifier.height(12.dp))
             Card {
+                MenuRow(T.t("Notifications", "Sanarwa"), T.t("What the shop has told you", "Abin da shago ya gaya maka")) { state.open(com.salog.store.Screen.NoticesPage) }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                MenuRow(T.t("Help and complaints", "Taimako da ƙorafi"), T.t("Write to the shop; follow your complaints", "Rubuta wa shago; bi sawun ƙorafinka")) { state.open(com.salog.store.Screen.SupportPage) }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                MenuRow(T.t("Money returned to me", "Kuɗin da aka mayar min")) { state.open(com.salog.store.Screen.RefundsPage) }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 // for anyone who has ever been given credit: their account with the shop, as a paper they can keep
                 if (m.credit.state == "APPROVED" || m.credit.state == "SUSPENDED" || m.credit.owedKobo > 0) {
                     MenuRow(T.t("Credit statement", "Bayanin bashi"), T.t("Everything taken on credit and paid, as a PDF", "Duk abin da aka ɗauka a bashi da abin da aka biya, a PDF")) { state.open(com.salog.store.Screen.StatementPage) }
