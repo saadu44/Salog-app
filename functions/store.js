@@ -1182,8 +1182,12 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
         last = docs[docs.length - 1];
       }
     }
-    const phones = await db.collection('store_device_tokens').where('uid', '==', uid).limit(50).get();
-    for (const d of phones.docs) await d.ref.delete();
+    // (an account keeps a handful of phones at most - rememberPhone() - but every one is removed, however many there are)
+    for (;;) {
+      const phones = await db.collection('store_device_tokens').where('uid', '==', uid).limit(100).get();
+      if (!phones.docs.length) break;
+      for (const d of phones.docs) await d.ref.delete();
+    }
   }
 
   // Every ten minutes (index.js): orders nobody paid for are closed, and refunds still open are followed up.
@@ -1301,20 +1305,26 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
   //      after the private copy has been read again and found the same, and the record seen to no longer use it.
   // A file that cannot be read, is not a picture or a video, or does not come back the same is left exactly as it was, and said.
   const EVIDENCE_FOLDERS = ['returns', 'return-videos', 'support', 'proofs'];
-  const publicEvidenceKey = (u) => {
+  // WHAT A FILE IS, is decided by WHERE A RECORD USES IT - not only by the folder it sits in. The admin page
+  // has always stored a proof of a refund or of a delivery under store/proofs/; but until 14 December 2026
+  // the server took, as a proof, any address of this shop's storage - so a proof may sit elsewhere (under
+  // store/products/, say). A file named in a record's PROOF field is a proof wherever it sits, and is moved.
+  // A picture that only a PRODUCT uses is never looked at by this tool at all: no record of evidence names it.
+  const inEvidenceFolder = (key) => EVIDENCE_FOLDERS.some((f) => key.startsWith(`store/${f}/`));
+  const publicEvidenceKey = (u, isProof) => {
     const cfg = r2Config(), base = cfg && cfg.publicUrl ? cfg.publicUrl + '/' : null;
     if (typeof u !== 'string' || !base || !u.startsWith(base)) return '';
     const key = u.slice(base.length);
-    return SAFE_NAME.test(key) && !key.includes('..') && EVIDENCE_FOLDERS.some((f) => key.startsWith(`store/${f}/`)) ? key : '';
+    return SAFE_NAME.test(key) && !key.includes('..') && (inEvidenceFolder(key) || (isProof === true && key.startsWith('store/'))) ? key : '';
   };
   const sha256 = (buf) => crypto.createHash('sha256').update(buf).digest('hex');
-  // where a record keeps addresses of evidence: [collection, (data) => addresses, (data, from, to) => the fields to write]
+  // where a record keeps addresses of evidence: [collection, (data) => addresses, (data, from, to) => the fields to write, (data) => which of them are PROOFS]
   const swap = (list, from, to) => (Array.isArray(list) ? list : []).map((x) => (x === from ? to : x));
   const EVIDENCE_PLACES = [
     ['store_returns', (r) => [].concat(r.photos || [], r.videos || [], r.given && r.given.proof ? [r.given.proof] : []),
-      (r, from, to) => Object.assign({ photos: swap(r.photos, from, to), videos: swap(r.videos, from, to) }, r.given && r.given.proof === from ? { given: Object.assign({}, r.given, { proof: to }) } : {})],
-    ['store_ticket_messages', (m) => [].concat(m.files || []), (m, from, to) => ({ files: swap(m.files, from, to) })],
-    ['store_orders', (o) => (o.track && o.track.proof ? [o.track.proof] : []), (o, from, to) => (o.track && o.track.proof === from ? { track: Object.assign({}, o.track, { proof: to }) } : {})],
+      (r, from, to) => Object.assign({ photos: swap(r.photos, from, to), videos: swap(r.videos, from, to) }, r.given && r.given.proof === from ? { given: Object.assign({}, r.given, { proof: to }) } : {}), (r) => (r.given && r.given.proof ? [r.given.proof] : [])],
+    ['store_ticket_messages', (m) => [].concat(m.files || []), (m, from, to) => ({ files: swap(m.files, from, to) }), () => []],
+    ['store_orders', (o) => (o.track && o.track.proof ? [o.track.proof] : []), (o, from, to) => (o.track && o.track.proof === from ? { track: Object.assign({}, o.track, { proof: to }) } : {}), (o) => (o.track && o.track.proof ? [o.track.proof] : [])],
   ];
   async function eachDoc(col, fn) {
     let last = null;
@@ -1330,17 +1340,18 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
   // What there is: how many addresses are still public, already private, or not evidence this tool moves.
   async function evidenceCount() {
     const n = { toMove: 0, alreadyPrivate: 0, elsewhere: 0 };
-    for (const [col, find] of EVIDENCE_PLACES) await eachDoc(col, (d) => { find(d.data()).forEach((u) => { if (typeof u === 'string' && u.startsWith('r2key:')) n.alreadyPrivate++; else if (publicEvidenceKey(u)) n.toMove++; else if (u) n.elsewhere++; }); });
+    for (const [col, find, , proofs] of EVIDENCE_PLACES) await eachDoc(col, (d) => { const isProof = proofs(d.data()); find(d.data()).forEach((u) => { if (typeof u === 'string' && u.startsWith('r2key:')) n.alreadyPrivate++; else if (publicEvidenceKey(u, isProof.includes(u))) n.toMove++; else if (u) n.elsewhere++; }); });
     return n;
   }
   async function evidenceMove(limit, uid) {
     const hidden = privCfg(), out = { moved: 0, failed: [] };
     if (!hidden) return Object.assign(out, { error: 'There is no private bucket: set R2_PRIVATE_BUCKET first' });
     let tried = 0;
-    for (const [col, find, write] of EVIDENCE_PLACES) {
+    for (const [col, find, write, proofs] of EVIDENCE_PLACES) {
       await eachDoc(col, async (d) => {
+        const isProof = proofs(d.data());
         for (const url of [...new Set(find(d.data()))]) {
-          const key = publicEvidenceKey(url);
+          const key = publicEvidenceKey(url, isProof.includes(url));
           if (!key) continue;
           if (tried >= limit) return false;
           tried++;
@@ -1361,7 +1372,7 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
               const s = await tx.get(ref);
               if (!s.exists || !find(s.data()).includes(url)) return false;
               tx.update(ref, write(s.data(), url, to));
-              tx.set(db.doc(`store_evidence_moves/${sha256(col + '/' + d.id + '|' + url).slice(0, 40)}`), { url, key, bytes: bytes.length, sha256: sum, doc: `${col}/${d.id}`, at: nowMs(), by: uid || '', purgedAt: 0 });
+              tx.set(db.doc(`store_evidence_moves/${sha256(col + '/' + d.id + '|' + url).slice(0, 40)}`), { url, key, bytes: bytes.length, sha256: sum, doc: `${col}/${d.id}`, proof: isProof.includes(url), at: nowMs(), by: uid || '', purgedAt: 0 });
               return true;
             });
             if (changed) out.moved++;
@@ -1387,6 +1398,8 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
         if (!copy || copy.length !== v.bytes || sha256(copy) !== v.sha256) throw new Error('the private copy is not there, or not the same');
         const doc = await db.doc(v.doc).get();
         if (doc.exists && JSON.stringify(doc.data()).includes(v.url)) throw new Error('the record still uses the public address');
+        // a proof that sat outside the evidence folders: its public copy goes only if no product shows that very picture
+        if (!inEvidenceFolder(v.key)) { forgetProducts(); if ((await allProducts()).some((p) => [].concat(p.images || [], p.thumbs || []).includes(v.url))) throw new Error('a product still shows this picture'); }
         const gone = await fetchFn(presign(pub, { method: 'DELETE', key: v.key, expires: 60 }), { method: 'DELETE' });
         if (!gone.ok) throw new Error('the public copy could not be removed');
         await m.ref.update({ purgedAt: nowMs() });

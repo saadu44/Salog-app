@@ -2516,6 +2516,7 @@ describe('The company\'s own shop', () => {
     const docs = { 'store_buyers/amina': trader() };
     for (let n = 0; n < 620; n++) docs[`store_tickets/TKT-${String(n + 1).padStart(6, '0')}`] = { buyerId: n % 31 === 0 ? 'musa' : 'amina', buyerName: 'A Name', shopName: 'A Shop', buyerPhone: '08031234567', kind: 'COMPLAINT', category: 'OTHER', subject: 'S' + n, status: 'RESOLVED', createdAt: 1000 + n, lastMessageAt: 1000 + n, lastFrom: 'STAFF' };
     for (let n = 0; n < 530; n++) docs[`store_returns/RET-${String(n).padStart(8, '0')}-0A1B2C3D`] = { orderId: 'STO-A', buyerId: 'amina', buyerName: 'A Name', shopName: 'A Shop', buyerPhone: '08031234567', items: [], status: 'REFUNDED', createdAt: n };
+    for (let n = 0; n < 130; n++) docs[`store_device_tokens/d${n}`] = { uid: n % 13 === 0 ? 'musa' : 'amina', token: 't'.repeat(20) + n, lang: 'en', updatedAt: n };
     for (let n = 0; n < 700; n++) docs[`store_notices/N${n}`] = { uid: n % 50 === 0 ? 'musa' : 'amina', kind: 'PAID', en: { title: 'a', body: 'b' }, ha: { title: 'a', body: 'b' }, read: false, at: n };
     const b = build(docs);
     const all = (pre) => [...b.db._store.entries()].filter(([k]) => k.startsWith(pre)).map(([, v]) => v);
@@ -2524,6 +2525,7 @@ describe('The company\'s own shop', () => {
     assert.deepStrictEqual([named('store_tickets/', 'amina'), named('store_returns/', 'amina'), all('store_tickets/').filter((v) => v.erased).length, all('store_returns/').filter((v) => v.erased).length, all('store_tickets/').length, all('store_returns/').length],
       [0, 0, 600, 530, 620, 530], 'every one of hers, none removed');
     assert.deepStrictEqual([named('store_tickets/', 'musa'), all('store_notices/').length, all('store_notices/').every((v) => v.uid === 'musa')], [20, 14, true], 'nobody else\'s touched');
+    assert.deepStrictEqual([all('store_device_tokens/').length, all('store_device_tokens/').every((v) => v.uid === 'musa')], [10, true], 'every phone of hers forgotten (120 of them), nobody else\'s');
     // done again (after a failure half-way, say): nothing more to do, and nothing done twice
     const stamp = b.db._store.get('store_tickets/TKT-000002').erasedAt; b.tick(5000);
     await b.store.accountErase('amina');
@@ -2541,6 +2543,8 @@ describe('The company\'s own shop', () => {
   it('STORE-52: evidence stored before the private bucket - counted, moved a few at a time and only when the copy is proved the same, public copies left until purged; nothing is lost when anything fails', async () => {
     const PUB = 'https://pub-x.r2.dev/', jpeg = (n) => Buffer.concat([Buffer.from([0xFF, 0xD8, 0xFF, 0xE0]), Buffer.alloc(40, n)]), mp4 = Buffer.concat([Buffer.from([0, 0, 0, 0x18]), Buffer.from('ftypmp42'), Buffer.alloc(40)]);
     const docs = {
+      // an ordinary picture of a product: public, as it must be - no record of evidence names it
+      'store_products/p9': product({ title: 'Phone', images: [PUB + 'store/products/202611/phone.jpg'], thumbs: [PUB + 'store/products/202611/phone-small.jpg'] }),
       'store_returns/RET-AAAAAAAA-0A1B2C3D': { orderId: 'STO-A', buyerId: 'amina', items: [], status: 'REFUNDED', createdAt: 5, photos: [PUB + 'store/returns/202611/a.jpg', PUB + 'store/returns/202611/gone.jpg'], videos: [PUB + 'store/return-videos/202611/v.mp4'],
         given: { method: 'TRANSFER', proof: PUB + 'store/products/202611/slip.jpg', amountKobo: 1 } },
       'store_ticket_messages/TKT-000001-0': { ticketId: 'TKT-000001', buyerId: 'amina', from: 'BUYER', text: 'See the picture', files: [PUB + 'store/support/202611/b.jpg', PUB + 'store/support/202611/notapicture.jpg'], at: 5 },
@@ -2548,11 +2552,12 @@ describe('The company\'s own shop', () => {
       'store_ticket_messages/TKT-000001-1': { ticketId: 'TKT-000001', buyerId: 'amina', from: 'BUYER', text: 'A newer one', files: ['r2key:store/support/202612/new.jpg'], at: 6 },
     };
     const b = build(docs);
-    Object.assign(b.calls.stored, { [PUB + 'store/returns/202611/a.jpg']: jpeg(1), [PUB + 'store/return-videos/202611/v.mp4']: mp4, [PUB + 'store/support/202611/b.jpg']: jpeg(2), [PUB + 'store/support/202611/notapicture.jpg']: Buffer.from('<html>hello</html>'), [PUB + 'store/proofs/202611/handover.jpg']: jpeg(3) });
+    Object.assign(b.calls.stored, { [PUB + 'store/returns/202611/a.jpg']: jpeg(1), [PUB + 'store/return-videos/202611/v.mp4']: mp4, [PUB + 'store/support/202611/b.jpg']: jpeg(2), [PUB + 'store/support/202611/notapicture.jpg']: Buffer.from('<html>hello</html>'), [PUB + 'store/proofs/202611/handover.jpg']: jpeg(3),
+      [PUB + 'store/products/202611/slip.jpg']: jpeg(4), [PUB + 'store/products/202611/phone.jpg']: jpeg(5), [PUB + 'store/products/202611/phone-small.jpg']: jpeg(6) });
     const boss = (route, body, extra) => b.call(route, 'boss', body || {}, extra);
     const before = JSON.stringify([...b.db._store.entries()].filter(([k]) => /^store_(returns|ticket_messages|orders)\//.test(k)));
     for (const route of ['GET /api/admin/store/evidence', 'POST /api/admin/store/evidence/move', 'POST /api/admin/store/evidence/purge']) assert.strictEqual((await b.call(route, 'u_manager', {}, { role: 'MANAGER' })).status, 403, route + ': the owner\'s alone');
-    assert.deepStrictEqual((await boss('GET /api/admin/store/evidence')).body, { toMove: 6, alreadyPrivate: 1, elsewhere: 1, privateBucket: false });
+    assert.deepStrictEqual((await boss('GET /api/admin/store/evidence')).body, { toMove: 7, alreadyPrivate: 1, elsewhere: 0, privateBucket: false }, 'the transfer slip is counted although it sits among the product pictures: the record uses it as a proof');
     assert.match((await boss('POST /api/admin/store/evidence/move')).body.message, /no private bucket/);
     assert.strictEqual(JSON.stringify([...b.db._store.entries()].filter(([k]) => /^store_(returns|ticket_messages|orders)\//.test(k))), before, 'looking, and failing to start, change nothing');
     b.state.privateBucket = 'salog-private';
@@ -2563,17 +2568,25 @@ describe('The company\'s own shop', () => {
     b.state.corruptPrivate = false;
     // a few at a time
     const first = (await boss('POST /api/admin/store/evidence/move', { limit: 2 })).body;
-    assert.deepStrictEqual([first.moved, first.failed.map((f) => f.why), first.left], [1, ['it could not be read at its public address'], 5]);
+    assert.deepStrictEqual([first.moved, first.failed.map((f) => f.why), first.left], [1, ['it could not be read at its public address'], 6]);
     const rest = (await boss('POST /api/admin/store/evidence/move', { limit: 50 })).body;
     const ret = b.db._store.get('store_returns/RET-AAAAAAAA-0A1B2C3D'), msg = b.db._store.get('store_ticket_messages/TKT-000001-0'), order = b.db._store.get('store_orders/STO-A');
-    assert.deepStrictEqual([rest.moved, rest.failed.map((f) => f.why).sort(), rest.left], [3, ['it could not be read at its public address', 'it is not a picture or a video this tool can move'], 2]);
+    assert.deepStrictEqual([rest.moved, rest.failed.map((f) => f.why).sort(), rest.left], [4, ['it could not be read at its public address', 'it is not a picture or a video this tool can move'], 2]);
     assert.deepStrictEqual([ret.photos, ret.videos, ret.given.proof, ret.given.method, ret.status, msg.files, msg.text, order.track, (await boss('GET /api/admin/store/evidence')).body],
-      [['r2key:store/returns/202611/a.jpg', PUB + 'store/returns/202611/gone.jpg'], ['r2key:store/return-videos/202611/v.mp4'], PUB + 'store/products/202611/slip.jpg', 'TRANSFER', 'REFUNDED',
-        ['r2key:store/support/202611/b.jpg', PUB + 'store/support/202611/notapicture.jpg'], 'See the picture', { carrier: 'GIG', proof: 'r2key:store/proofs/202611/handover.jpg' }, { toMove: 2, alreadyPrivate: 5, elsewhere: 1, privateBucket: true }],
-      'only the address changed, and only where the copy was proved; what could not be moved, and what is not evidence, stand as they were');
+      [['r2key:store/returns/202611/a.jpg', PUB + 'store/returns/202611/gone.jpg'], ['r2key:store/return-videos/202611/v.mp4'], 'r2key:store/products/202611/slip.jpg', 'TRANSFER', 'REFUNDED',
+        ['r2key:store/support/202611/b.jpg', PUB + 'store/support/202611/notapicture.jpg'], 'See the picture', { carrier: 'GIG', proof: 'r2key:store/proofs/202611/handover.jpg' }, { toMove: 2, alreadyPrivate: 6, elsewhere: 0, privateBucket: true }],
+      'only the address changed, and only where the copy was proved; what could not be moved stands as it was');
     // the private copy is the same bytes; the public copy is still there; each move is written down
     const moves = [...b.db._store.entries()].filter(([k]) => k.startsWith('store_evidence_moves/')).map(([, v]) => v);
-    assert.deepStrictEqual([b.calls.stored['https://r2.example/salog-private/store/returns/202611/a.jpg'].equals(jpeg(1)), !!b.calls.stored[PUB + 'store/returns/202611/a.jpg'], moves.length, moves.every((m) => m.by === 'boss' && m.purgedAt === 0 && /^[0-9a-f]{64}$/.test(m.sha256)), b.calls.deleted], [true, true, 4, true, []]);
+    assert.deepStrictEqual([b.calls.stored['https://r2.example/salog-private/store/returns/202611/a.jpg'].equals(jpeg(1)), !!b.calls.stored[PUB + 'store/returns/202611/a.jpg'], moves.length, moves.every((m) => m.by === 'boss' && m.purgedAt === 0 && /^[0-9a-f]{64}$/.test(m.sha256)), b.calls.deleted], [true, true, 5, true, []]);
+    // THE PAYMENT PROOF: copied, the same size and SHA-256 as the public one, the record changed after that; its public copy still there
+    const slip = moves.find((m) => m.key === 'store/products/202611/slip.jpg'), copy = b.calls.stored['https://r2.example/salog-private/store/products/202611/slip.jpg'];
+    assert.deepStrictEqual([slip.proof, slip.doc, slip.bytes, slip.sha256, copy.equals(jpeg(4)), !!b.calls.stored[PUB + 'store/products/202611/slip.jpg']],
+      [true, 'store_returns/RET-AAAAAAAA-0A1B2C3D', jpeg(4).length, realCrypto.createHash('sha256').update(jpeg(4)).digest('hex'), true, true]);
+    assert.ok((await boss('GET /api/admin/store/goods-returns', {}, { query: { status: 'ALL' } })).body.returns[0].given.proof.startsWith('https://r2.example/salog-private/store/products/202611/slip.jpg'), 'staff still see the proof, through a signed address');
+    // ORDINARY PRODUCT PICTURES: not counted, not copied, not logged, not changed
+    const untouched = () => [b.db._store.get('store_products/p9').images, b.db._store.get('store_products/p9').thumbs, !!b.calls.stored[PUB + 'store/products/202611/phone.jpg'], !!b.calls.stored['https://r2.example/salog-private/store/products/202611/phone.jpg'], moves.some((m) => /phone/.test(m.key))];
+    assert.deepStrictEqual(untouched(), [[PUB + 'store/products/202611/phone.jpg'], [PUB + 'store/products/202611/phone-small.jpg'], true, false, false]);
     // and staff are shown it through an address this server signs
     assert.ok((await boss('GET /api/admin/store/goods-returns', {}, { query: { status: 'ALL' } })).body.returns[0].photos[0].startsWith('https://r2.example/salog-private/store/returns/202611/a.jpg'));
     // ---- removing the public copies: asked for in a word, not before a week, and only what is still proved
@@ -2584,8 +2597,19 @@ describe('The company\'s own shop', () => {
     b.db._store.get('store_orders/STO-A').track.proof = PUB + 'store/proofs/202611/handover.jpg';          // (a record put back to its public address)
     const purged = (await boss('POST /api/admin/store/evidence/purge', { confirm: 'DELETE', limit: 50 })).body;
     assert.deepStrictEqual([purged.removed, purged.kept.map((k) => k.why).sort(), b.calls.deleted.sort()],
-      [2, ['the private copy is not there, or not the same', 'the record still uses the public address'], ['https://r2.example/store/return-videos/202611/v.mp4', 'https://r2.example/store/returns/202611/a.jpg']]);
+      [3, ['the private copy is not there, or not the same', 'the record still uses the public address'], ['https://r2.example/store/products/202611/slip.jpg', 'https://r2.example/store/return-videos/202611/v.mp4', 'https://r2.example/store/returns/202611/a.jpg']],
+      'the proof\'s public copy goes only now: a week on, its private copy read again and found the same');
+    assert.deepStrictEqual([untouched().slice(0, 4), b.calls.deleted.some((u) => /phone/.test(u))], [[[PUB + 'store/products/202611/phone.jpg'], [PUB + 'store/products/202611/phone-small.jpg'], true, false], false], 'the product\'s pictures are public still');
     assert.strictEqual((await boss('POST /api/admin/store/evidence/purge', { confirm: 'DELETE', limit: 50 })).body.removed, 0, 'what was removed is not removed again');
+
+    // ---- a proof that is ALSO a product's picture (the same file used both ways): it is copied for the record, and its public copy is never removed
+    const both = PUB + 'store/products/202611/shared.jpg';
+    const c = build({ 'store_products/p9': product({ images: [both] }), 'store_orders/STO-B': { buyerId: 'amina', status: 'DELIVERED', items: [], track: { proof: both } } }, { privateBucket: 'salog-private' });
+    c.calls.stored[both] = jpeg(7);
+    assert.deepStrictEqual([(await c.call('POST /api/admin/store/evidence/move', 'boss', {})).body.moved, c.db._store.get('store_orders/STO-B').track.proof, c.db._store.get('store_products/p9').images], [1, 'r2key:store/products/202611/shared.jpg', [both]]);
+    c.tick(8 * 86400000);
+    const kept = (await c.call('POST /api/admin/store/evidence/purge', 'boss', { confirm: 'DELETE' })).body;
+    assert.deepStrictEqual([kept.removed, kept.kept.map((k) => k.why), c.calls.deleted, !!c.calls.stored[both]], [0, ['a product still shows this picture'], [], true]);
   });
 
   it('STORE-53: the second step, across every route - with it required, no change that moves money gets through without it, for the owner or anyone; reading never needs it; nobody is shut out for good', async () => {
