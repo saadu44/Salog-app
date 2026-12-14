@@ -207,7 +207,7 @@ private fun ProductTile(p: Product, onOpen: () -> Unit) {
             Text(p.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 // what the price buys: "a carton of 24", and the least that can be ordered when it is more than one
-                Text(T.t("a ", "kowane ") + unitWord(p.unit, 1) + (if (p.unitSize > 1) T.t(" of ${p.unitSize}", " na ${p.unitSize}") else "") + (if (p.minQty > 1) T.t(" · from ${p.minQty}", " · daga ${p.minQty}") else ""),
+                Text((if (p.sizes.isNotEmpty()) p.sizes + " · " else "") + T.t("a ", "kowane ") + unitWord(p.unit, 1) + (if (p.unitSize > 1) T.t(" of ${p.unitSize}", " na ${p.unitSize}") else "") + (if (p.minQty > 1) T.t(" · from ${p.minQty}", " · daga ${p.minQty}") else ""),
                     maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
                 Text(if (out) T.t("Sold out", "Ya ƙare") else T.t("In stock", "Akwai"), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold,
                     color = if (out) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.tertiary, modifier = Modifier.padding(start = 6.dp))
@@ -286,6 +286,9 @@ private fun ProductBody(state: AppState, p: Product) {
                     }
                 }
                 Spacer(Modifier.height(8.dp))
+                // what is in the pack: its sizes and its colours, as the shop wrote them
+                if (p.sizes.isNotEmpty()) Text(T.t("Sizes: ", "Girma: ") + p.sizes, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
+                if (p.colours.isNotEmpty()) Text(T.t("Colours: ", "Kaloli: ") + p.colours.joinToString(", "), style = MaterialTheme.typography.bodyMedium)
                 if (p.unitSize > 1) Text(T.t("One ${unitWord(p.unit, 1)} holds ${p.unitSize} pieces: ${Pricing.naira(p.priceKobo / p.unitSize)} a piece.",
                     "${unitWord(p.unit, 1)} ɗaya yana da guda ${p.unitSize}: ${Pricing.naira(p.priceKobo / p.unitSize)} kowane guda."), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (p.minQty > 1) Text(T.t("Sold from ${p.minQty} ${unitWord(p.unit, p.minQty)} up.", "Ana sayarwa daga ${unitWord(p.unit, p.minQty)} ${p.minQty} zuwa sama."), color = MaterialTheme.colorScheme.onSurfaceVariant)

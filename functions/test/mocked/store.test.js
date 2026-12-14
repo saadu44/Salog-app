@@ -1882,4 +1882,26 @@ describe('The company\'s own shop', () => {
     await r.call('POST /api/store/orders/:id/return', 'amina', { items: [{ productId: 'p1', qty: 1 }], reason: 'DAMAGED', note: 'Cracked screen' }, { params: { id: rid } });
     assert.strictEqual(r.db._store.get(`store_returns/${r.order(rid).returnId}`).items[0].lineKobo, 4500000, 'one of two phones bought at 10% off: 45,000, not 50,000');
   });
+
+  it('STORE-41: a pack with a run of sizes - its sizes and colours are on the product, shown to buyers, found by search, and in the phones\' catalogue', async () => {
+    const b = build({}, { settings: CREDIT_ON });
+    const base = { title: 'Men\'s sandals', priceKobo: 24000000, stock: 8, images: [], unit: 'bag', unitSize: 60, minQty: 1 };
+    const made = await b.call('POST /api/admin/store/products', 'boss', Object.assign({}, base, { sizes: ' 36 - 41 ', colours: ['Black', ' Brown ', 'Black', ''] }));
+    assert.strictEqual(made.status, 200);
+    const kept = b.db._store.get(`store_products/${made.body.id}`);
+    assert.deepStrictEqual([kept.sizes, kept.colours], ['36 - 41', ['Black', 'Brown']], 'tidied: no spaces around, no colour twice, none empty');
+    // the same goods in another run of sizes is another product, with its own price and stock
+    await b.call('POST /api/admin/store/products', 'boss', Object.assign({}, base, { title: 'Men\'s sandals (large)', sizes: '40 - 45', colours: 'Black, White', priceKobo: 27000000, stock: 3 }));
+    await b.call('POST /api/admin/store/products', 'boss', Object.assign({}, base, { title: 'Sugar', unit: 'bag', unitSize: 1 }));
+    assert.strictEqual((await b.call('POST /api/admin/store/products', 'boss', Object.assign({}, base, { colours: Array.from({ length: 13 }, (_, i) => 'C' + i) }))).status, 400);
+    const list = (await b.call('GET /api/store/products', 'amina', {}, { query: {} })).body.products;
+    const one = list.find((p) => p.id === made.body.id), big = list.find((p) => p.sizes === '40 - 45'), plain = list.find((p) => p.title === 'Sugar');
+    assert.deepStrictEqual([one.sizes, one.colours, one.unitSize, one.priceKobo / one.unitSize, big.colours, big.stock, plain.sizes, plain.colours], ['36 - 41', ['Black', 'Brown'], 60, 400000, ['Black', 'White'], 3, '', []], '60 pairs in the bag: 4,000 naira a pair');
+    // found by a size or a colour
+    const find = async (q) => (await b.call('GET /api/store/products', 'amina', {}, { query: { q } })).body.products.map((p) => p.sizes).sort();
+    assert.deepStrictEqual([await find('45'), await find('brown'), await find('black')], [['40 - 45'], ['36 - 41'], ['36 - 41', '40 - 45']]);
+    // and in what the phones read
+    await b.store._.publishCatalogue();
+    assert.deepStrictEqual(JSON.parse(b.db._store.get('store_public/goods_0').json).filter((p) => p.sizes).map((p) => [p.sizes, p.colours.length]).sort(), [['36 - 41', 2], ['40 - 45', 2]]);
+  });
 });

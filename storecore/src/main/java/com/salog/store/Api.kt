@@ -152,6 +152,7 @@ object Api {
         id = o.optString("id"), title = o.optString("title"), description = o.optString("description"), category = o.optString("category"),
         priceKobo = o.long("priceKobo"), compareAtKobo = o.long("compareAtKobo"), images = o.optJSONArray("images").strings(), stock = o.optInt("stock"),
         unit = o.optString("unit").ifEmpty { "piece" }, unitSize = o.optInt("unitSize", 1).coerceAtLeast(1), minQty = o.optInt("minQty", 1).coerceAtLeast(1), tiers = tiers(o.optJSONArray("tiers")), thumb = o.optString("thumb"),
+        sizes = o.optString("sizes"), colours = o.optJSONArray("colours").strings(),
     )
     private fun quote(o: JSONObject) = Quote(
         lines = o.optJSONArray("lines").objects().map { QuoteLine(it.optString("productId"), it.optString("title"), it.optInt("qty"), it.long("unitPriceKobo"), it.long("lineKobo"), it.optString("unit").ifEmpty { "piece" }, it.optBoolean("gone")) },

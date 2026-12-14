@@ -14,6 +14,8 @@ data class Product(
     val unit: String, val unitSize: Int, val minQty: Int, val tiers: List<Tier>,
     /** A small copy of the first picture, for lists (a tenth of the weight on mobile data); "" for goods that have none. */
     val thumb: String = "",
+    /** For goods sold in a pack with a run of sizes (shoes, clothes): the sizes the pack holds, as the shop writes them ("36 - 41"), and its colours. Empty when there are none. */
+    val sizes: String = "", val colours: List<String> = emptyList(),
 ) {
     /** What a list shows for this product: the small picture if there is one, else the picture itself. */
     val listImage: String get() = thumb.ifEmpty { images.firstOrNull() ?: "" }
