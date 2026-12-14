@@ -10585,7 +10585,7 @@ console.log(`Salog Store: Paystack account - ${shopHasOwnPaystack ? `its own (${
 const shopPaystack = shopHasOwnPaystack ? (method, path, body) => paystackWithKey(STORE_PAYSTACK_SECRET_KEY, method, path, body) : paystack;
 const store = require('./store').createStore({
   db, paystack: shopPaystack, askForRefund: (body) => askForRefund(body, shopPaystack), verifyRefundByReference: (reference) => verifyRefundByReference(reference, shopPaystack),
-  refundRowState, quoteGiglDelivery, listInOrder, r2Config, presign, crypto, nowMs, clip, fail,
+  refundRowState, quoteGiglDelivery, listInOrder, r2Config, r2PrivateConfig, presign, crypto, nowMs, clip, fail,
   // One notice to one phone that has the Salog Store app. 'ok', 'dead' (that phone is gone - the shop
   // forgets it) or why it was not sent. Data only, as the marketplace's are: the app draws the notice.
   // an account by the e-mail address it signs in with (to put someone on the shop's staff list): { uid, email } or null
@@ -10633,6 +10633,8 @@ store.register(app, {
   rawImage: express.raw({ type: ['image/jpeg', 'image/png', 'image/webp'], limit: '7mb' }),
   // a short video of goods being returned (store.js checks what the bytes are, and their size, again)
   rawVideo: express.raw({ type: ['video/mp4', 'video/webm'], limit: '16mb' }),
+  // a PDF sent with a complaint (storeCare.js checks what the bytes are, and their size, again)
+  rawDoc: express.raw({ type: ['application/pdf'], limit: '6mb' }),
 });
 setInterval(() => store.sweep().catch((e) => console.error('store sweep', e.message)), 10 * 60 * 1000).unref();
 

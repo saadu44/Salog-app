@@ -34,7 +34,8 @@ const product = (over) => Object.assign({ title: 'Phone', description: '', categ
 function build(docs = {}, opts = {}) {
   const db = makeMockFirestore(Object.assign({ 'store_settings/main': opts.settings || SETTINGS }, docs)); db.realOrder = true;
   let clock = opts.now || 1765000000000;
-  const calls = { paystack: [], refunds: [], verified: [], gigl: [], puts: [], pushes: [] };
+  const calls = { paystack: [], refunds: [], verified: [], gigl: [], puts: [], pushes: [], gets: [], stored: {} };
+  const state = { privateBucket: opts.privateBucket || '' };
   const refundAnswers = opts.refundAnswers || [];          // what Paystack says to each refund request, in turn
   const refundRows = opts.refundRows || {};                // what Paystack says a refund's state is, by its name
   const deps = {
@@ -59,21 +60,29 @@ function build(docs = {}, opts = {}) {
     r2Config: () => (opts.noPhotos ? null : { publicUrl: 'https://pub-x.r2.dev' }),
     noCatalogueTimer: true,   // (the catalogue is sent out by the tests that ask for it, not by a clock)
     findUser: async (email) => (opts.users && opts.users[email] ? { uid: opts.users[email], email } : null),
-    presign: (cfg, o) => `https://r2.example/${o.key}?sig=1`,
-    fetch: async (url, init) => { calls.puts.push({ url, type: init.headers['content-type'], bytes: init.body.length }); return { ok: opts.putFails !== true, status: opts.putFails ? 500 : 200 }; },
+    // opts.privateBucket: the company has a bucket with no public address (documents go there)
+    r2PrivateConfig: () => (state.privateBucket ? { bucket: state.privateBucket, publicUrl: null } : null),
+    presign: (cfg, o) => `https://r2.example/${cfg.bucket ? cfg.bucket + '/' : ''}${o.key}?sig=1`,
+    // (what is stored is kept by its address, so that what is asked for again is what was put)
+    fetch: async (url, init) => {
+      if (init.method === 'GET') { calls.gets.push(url); const had = calls.stored[String(url).split('?')[0]]; return { ok: !!had, status: had ? 200 : 404, arrayBuffer: async () => had }; }
+      calls.puts.push({ url, type: init.headers['content-type'], bytes: init.body.length }); if (opts.putFails !== true) calls.stored[String(url).split('?')[0]] = init.body; return { ok: opts.putFails !== true, status: opts.putFails ? 500 : 200 };
+    },
   };
   const store = createStore(deps);
   const routes = {}, guards = {};
   const mark = (name) => { const f = (req, res, next) => next(); f.guard = name; return f; };
   const app = {};
   for (const m of ['get', 'post', 'put', 'delete']) app[m] = (path, ...h) => { routes[`${m.toUpperCase()} ${path}`] = h[h.length - 1]; guards[`${m.toUpperCase()} ${path}`] = h.slice(0, -1).map((x) => x.guard); };
-  store.register(app, { auth: mark('auth'), adminAuth: mark('adminAuth'), adminAudit: mark('adminAudit'), adminLimit: mark('adminLimit'), readLimit: mark('readLimit'), payLimit: mark('payLimit'), rawImage: mark('rawImage'), rawVideo: mark('rawVideo') });
+  store.register(app, { auth: mark('auth'), adminAuth: mark('adminAuth'), adminAudit: mark('adminAudit'), adminLimit: mark('adminLimit'), readLimit: mark('readLimit'), payLimit: mark('payLimit'), rawImage: mark('rawImage'), rawVideo: mark('rawVideo'), rawDoc: mark('rawDoc') });
   const call = async (route, uid, body, extra) => {
     const res = makeRes();
     const req = Object.assign(makeReq(uid, body || {}, extra), { email: uid ? `${uid}@example.com` : '', params: (extra && extra.params) || {}, query: (extra && extra.query) || {} });
     // as in Express: a request's headers are read with get(), and the answer knows its request. extra.lang: the app's X-Lang header
     req.get = (name) => (String(name).toLowerCase() === 'x-lang' ? (extra && extra.lang) : undefined);
     res.req = req;
+    // (a route that answers with a file, not JSON: its bytes are what the test is given)
+    res.type = () => res; res.send = (bytes) => { res._body = bytes; return res; };
     // as the server's `auth` marks a request: in these tests "boss" and "admin" are administrators (the owner);
     // extra.role: a member of the company's staff, as storeStaffAuth marks one
     req.isAdmin = uid === 'boss' || uid === 'admin';
@@ -81,7 +90,7 @@ function build(docs = {}, opts = {}) {
     await routes[route](req, res);
     return { status: res._status, body: res._body };
   };
-  return { db, store, calls, call, guards, tick: (ms) => { clock += ms; }, now: () => clock, order: (id) => db._store.get(`store_orders/${id}`), stock: (id) => db._store.get(`store_products/${id}`).stock };
+  return { db, store, calls, call, guards, state, tick: (ms) => { clock += ms; }, now: () => clock, order: (id) => db._store.get(`store_orders/${id}`), stock: (id) => db._store.get(`store_products/${id}`).stock };
 }
 const BUYER = { name: 'Amina Bello', phone: '08031234567' };
 const PICKUP = { method: 'PICKUP' };
@@ -494,7 +503,7 @@ describe('The company\'s own shop', () => {
   it('STORE-13: every route for buyers needs a signed-in person, every admin route an admin; every change by an admin is logged', async () => {
     const { guards } = build();
     const names = Object.keys(guards);
-    assert.strictEqual(names.length, 99, names.join(' | '));
+    assert.strictEqual(names.length, 102, names.join(' | '));
     // ONE route is open to anyone: the page Paystack sends a buyer to after paying, opened by a browser
     // that has no sign-in. It is limited, and STORE-26 shows it reads and changes nothing.
     assert.deepStrictEqual(guards['GET /store/paid'], ['readLimit']);
@@ -1434,7 +1443,7 @@ describe('The company\'s own shop', () => {
     const till = ['POST /counter-quote', 'POST /counter-sale'];   // selling at the counter: the manager and the sales officer
     // customer service: answering and deciding a ticket; reading the tickets and a buyer's history
     const careWrite = ['POST /tickets-file', 'POST /tickets/:id/reply', 'POST /tickets/:id/update'];
-    const careRead = ['GET /care', 'GET /customers/:id/history', 'GET /tickets', 'GET /tickets/:id'];
+    const careRead = ['GET /care', 'GET /customers/:id/history', 'GET /tickets', 'GET /tickets/:id', 'GET /tickets/:id/messages/:mid/docs/:n'];
     assert.deepStrictEqual(await shut('MANAGER'), [...ownerOnly, ...booksWrite].sort());
     assert.deepStrictEqual(await shut('SALES'), [...approving, ...ownerOnly, ...money, ...goodsWrite, ...booksWrite, ...booksRead, ...buying, ...buyingRead, 'GET /report', 'GET /settings', 'POST /buyers/:uid/credit', 'POST /goods-returns/:id/decide', 'POST /orders/:id/cancel', ...careWrite].sort());
     assert.deepStrictEqual(await shut('INVENTORY'), [...approving, ...till, ...ownerOnly, ...money, ...booksWrite, ...booksRead, 'GET /buyers', 'GET /goods-returns', 'GET /report', 'GET /settings', 'POST /buyers/:uid/credit', 'POST /goods-returns/:id/decide', 'POST /orders/:id/cancel', 'POST /orders/:id/status', 'POST /orders/:id/track', ...careWrite, ...careRead].sort());
@@ -2018,7 +2027,7 @@ describe('The company\'s own shop', () => {
     const fid = await checkout(f, [{ productId: 'p1', qty: 1 }]);
     await f.store.onPaid(paid(fid, 5000000)); await deliver(f, fid); await buyer(f, fid, '', want); const frid = f.order(fid).returnId;
     await admin(f, frid, 'decide', { action: 'approve' }); await admin(f, frid, 'received', { restock: true });
-    assert.deepStrictEqual([f.calls.refunds.length, ret(f, frid).status, f.order(fid).returnStatus, (await refunds(f)).map((r) => r.status), (await kinds(f)).includes('RETURN_REFUNDED')], [1, 'REFUNDING', 'REFUNDING', ['PROCESSING'], false]);
+    assert.deepStrictEqual([f.calls.refunds.length, ret(f, frid).status, f.order(fid).returnStatus, (await refunds(f)).map((r) => r.status), (await kinds(f)).includes('RETURN_REFUNDED')], [1, 'REFUNDING', 'REFUNDING', ['FAILED'], false]);
 
     // ---- refused, asked again: a few times, not for ever
     const t = build(docs(), { settings: ON });
@@ -2170,5 +2179,168 @@ describe('The company\'s own shop', () => {
     // an account that is deleted takes what it was told with it
     await b.store.accountErase('amina');
     assert.strictEqual(told().length, 0);
+  });
+  it('STORE-45: several returns from one order - one thing at a time, never more than was bought or paid; each Paystack refund asked once under its own name; a failed or slow one is said once, to the right people', async () => {
+    const ON = Object.assign({}, SETTINGS, { returns: { enabled: true, days: 7 } });
+    const docs = () => ({ 'store_products/p1': product({ title: 'Shoes', priceKobo: 5000000, stock: 20, costKobo: 3000000 }), 'store_products/p2': product({ title: 'Shirt', priceKobo: 2000000, stock: 20, costKobo: 1000000 }), 'store_products/p3': product({ title: 'Watch', priceKobo: 3000000, stock: 20, costKobo: 2000000 }),
+      'store_buyers/amina': trader(), 'store_device_tokens/x': { uid: 'amina', token: 't'.repeat(30), lang: 'en' }, 'store_alerts/boss': { at: 1 }, 'store_device_tokens/y': { uid: 'boss', token: 'b'.repeat(30), lang: 'en' } });
+    const BASKET = [{ productId: 'p1', qty: 2 }, { productId: 'p2', qty: 1 }, { productId: 'p3', qty: 1 }];
+    const status = (b, id, to) => b.call('POST /api/admin/store/orders/:id/status', 'boss', { status: to }, { params: { id } });
+    const deliver = async (b, id) => { for (const to of ['PROCESSING', 'READY_FOR_PICKUP', 'DELIVERED']) assert.strictEqual((await status(b, id, to)).status, 200, to); };
+    const ask = (b, id, items) => b.call('POST /api/store/orders/:id/return', 'amina', { items, reason: 'WRONG_SIZE', note: 'These do not fit', photos: [] }, { params: { id } });
+    const admin = (b, ret, what, body) => b.call(`POST /api/admin/store/goods-returns/:id/${what}`, 'boss', body || {}, { params: { id: ret } });
+    const ret = (b, id) => b.db._store.get(`store_returns/${id}`);
+    const pay = (b, id) => b.db._store.get(`store_payments/${id}`);
+    const refunds = async (b) => (await b.call('GET /api/store/refunds', 'amina')).body.refunds;
+    const seen = async (b, id) => (await b.call('GET /api/store/orders/:id', 'amina', {}, { params: { id } })).body.order;
+    const kinds = (b, who) => b.calls.pushes.filter((p) => p.token === (who === 'boss' ? 'b' : 't').repeat(30)).map((p) => p.kind);
+    const back = async (b, id, items, body) => { assert.strictEqual((await ask(b, id, items)).status, 200, JSON.stringify(items)); const rid = b.order(id).returnId; await admin(b, rid, 'decide', { action: 'approve' }); return [rid, await admin(b, rid, 'received', Object.assign({ restock: true }, body))]; };
+
+    const rows = {};
+    const b = build(docs(), { settings: ON, refundAnswers: ['processed', 'processed', 'failed', 'failed'], refundRows: rows, push: () => 'ok' });
+    const id = await checkout(b, BASKET);
+    await b.store.onPaid(paid(id, 15000000)); await deliver(b, id);
+    // ---- the shoes only: their price back, the shirt and the watch untouched
+    const [r1, got1] = await back(b, id, [{ productId: 'p1', qty: 1 }]);
+    assert.deepStrictEqual([got1.body.way, got1.body.refundKobo, b.calls.refunds.map((x) => x.amount), ret(b, r1).status, b.order(id).status, b.order(id).paidKobo, b.order(id).totalKobo, b.order(id).returnedKobo, b.order(id).returnedQty, b.order(id).items.map((i) => i.qty), [b.stock('p1'), b.stock('p2'), b.stock('p3')]],
+      ['PAYSTACK', 5000000, [5000000], 'REFUNDED', 'DELIVERED', 15000000, 15000000, 5000000, { p1: 1 }, [2, 1, 1], [19, 19, 19]]);
+    const firstName = b.calls.refunds[0].reference;
+    // ---- later, more of the same order: what is left of it, and no more
+    assert.ok((await seen(b, id)).returnBy > 0, 'the rest of the order can still be asked about');
+    assert.match((await ask(b, id, [{ productId: 'p1', qty: 2 }])).body.message, /more of something than you bought/, 'one pair has already come back');
+    const [r2, got2] = await back(b, id, [{ productId: 'p1', qty: 1 }, { productId: 'p2', qty: 1 }]);
+    assert.deepStrictEqual([r2 !== r1, got2.body.refundKobo, b.calls.refunds.map((x) => x.amount), b.calls.refunds[1].reference !== firstName, pay(b, id).refs, pay(b, id).returnedKobo, pay(b, id).open, ret(b, r2).status, ret(b, r1).status, b.order(id).returnedKobo, b.order(id).returnedQty],
+      [true, 7000000, [5000000, 7000000], true, [firstName], 12000000, false, 'REFUNDED', 'REFUNDED', 12000000, { p1: 2, p2: 1 }], 'each asked of Paystack once, under its own name; the first name kept');
+    assert.strictEqual((await admin(b, r2, 'received', { restock: true })).status, 400, 'the same again gives back nothing more');
+    assert.match((await ask(b, id, [{ productId: 'p2', qty: 1 }])).body.message, /more of something than you bought/);
+    // ---- the last of it: never more than is left of what was paid; another way than Paystack says why
+    assert.strictEqual((await ask(b, id, [{ productId: 'p3', qty: 1 }])).status, 200);
+    const r3 = b.order(id).returnId; await admin(b, r3, 'decide', { action: 'approve' });
+    assert.match((await admin(b, r3, 'received', { restock: true, refundKobo: 3000001 })).body.message, /No more than ₦30,000/);
+    assert.match((await admin(b, r3, 'received', { restock: true, refundBy: 'HAND' })).body.message, /why the money is not going back through Paystack/);
+    // Paystack says no: nothing is called refunded; the buyer and the company's people are each told once
+    b.calls.pushes.length = 0;
+    await admin(b, r3, 'received', { restock: true });
+    assert.deepStrictEqual([ret(b, r3).status, pay(b, id).state, pay(b, id).failedAt, pay(b, id).trail.map((t) => t.state), (await refunds(b)).map((r) => [r.reference, r.status]).sort(), kinds(b, 'boss'), kinds(b, 'amina')],
+      ['REFUNDING', 'failed', b.now(), ['processed', 'processed', 'failed'], [[r3, 'FAILED'], [r2, 'REFUNDED'], [r1, 'REFUNDED']].sort(), ['REFUND_FAILED_ADMIN'], ['REFUND_FAILED']]);
+    assert.ok(!JSON.stringify(await refunds(b)).includes('storerefund_'), 'nothing of the payment\'s inside is shown to the buyer');
+    // asked again (by the clock, and by a person): a new name, never the failed one; nobody is told a second time that it failed
+    b.tick(6 * 60000); await b.store.sweep();   // (fails again)
+    assert.deepStrictEqual([b.calls.refunds.length, pay(b, id).state, kinds(b, 'boss'), kinds(b, 'amina')], [4, 'failed', ['REFUND_FAILED_ADMIN'], ['REFUND_FAILED']], 'failing a second time is not news a second time');
+    b.tick(6 * 60000); await b.store.sweep();
+    const names = b.calls.refunds.map((x) => x.reference);
+    assert.deepStrictEqual([names.length, new Set(names).size, pay(b, id).state, pay(b, id).trail.map((t) => t.state), new Set(pay(b, id).trail.map((t) => t.reference)).size, (await refunds(b)).find((r) => r.reference === r3).status, kinds(b, 'boss'), kinds(b, 'amina')],
+      [5, 5, 'pending', ['processed', 'processed', 'failed', 'failed', 'pending'], 5, 'PROCESSING', ['REFUND_FAILED_ADMIN'], ['REFUND_FAILED']]);
+    assert.strictEqual((await b.call('POST /api/admin/store/returns/:ref/retry', 'boss', {}, { params: { ref: id } })).status, 200);
+    assert.strictEqual(b.calls.refunds.length, 5, 'asking again while one is on its way asks Paystack about that one - it does not send the money twice');
+    // still not arrived two days on: said once
+    b.tick(49 * 3600000); await b.store.sweep(); await b.store.sweep();
+    assert.deepStrictEqual([kinds(b, 'boss'), kinds(b, 'amina'), ret(b, r3).status], [['REFUND_FAILED_ADMIN', 'REFUND_SLOW_ADMIN'], ['REFUND_FAILED', 'REFUND_SLOW'], 'REFUNDING']);
+    // it arrives
+    rows[names[4]] = 'processed'; b.tick(6 * 60000); await b.store.sweep();
+    assert.deepStrictEqual([ret(b, r3).status, b.order(id).returnedKobo, b.order(id).returnedQty, pay(b, id).returnedKobo, pay(b, id).open, (await seen(b, id)).returnBy, b.calls.refunds.length, kinds(b, 'amina').slice(-1)],
+      ['REFUNDED', 15000000, { p1: 2, p2: 1, p3: 1 }, 15000000, false, 0, 5, ['RETURN_REFUNDED']], 'all of it back, exactly once; nothing is left to return');
+    assert.match((await ask(b, id, [{ productId: 'p3', qty: 1 }])).body.message, /The time for returning goods from this order has passed/, 'nothing of it is left to return');
+    // THE BOOKS: every entry balances; each return posted once; Paystack's account emptied by exactly what went back
+    const journal = await b.store._.books.journal();
+    for (const e of journal.entries) assert.strictEqual(e.lines.reduce((n, l) => n + l[1], 0), e.lines.reduce((n, l) => n + l[2], 0), `${e.memo} ${e.ref}`);
+    const books = (await b.call('GET /api/admin/store/books', 'boss')).body, acc = (code) => { const r = books.trial.find((x) => x.code === code) || { debitKobo: 0, creditKobo: 0 }; return r.debitKobo - r.creditKobo; };
+    assert.deepStrictEqual([books.balanced, acc(1020), acc(4900), acc(2100), acc(5000), journal.entries.filter((e) => /Goods returned/.test(e.memo)).map((e) => e.ref).sort()], [true, 0, 15000000, 0, 0, [r1, r2, r3].sort()]);
+    assert.deepStrictEqual(ret(b, r3).log.map((l) => [l.what, l.by, l.from, l.to]), [['APPROVED', 'boss', 'REQUESTED', 'APPROVED'], ['RECEIVED', 'boss', 'APPROVED', 'REFUNDING']], 'who did what to it, from which state to which');
+
+    // ---- a discount is shared over the goods; the delivery fee goes back once; by hand, never more than the order came to
+    const d = build(docs(), { settings: ON });
+    const did = await checkout(d, BASKET);
+    await d.call('POST /api/admin/store/orders/:id/paid-by-hand', 'boss', { amountKobo: 15000000, method: 'CASH', note: 'Cash at the shop', key: 'aaaaaaaa' }, { params: { id: did } });
+    await deliver(d, did);
+    Object.assign(d.order(did), { discountKobo: 1500000, deliveryKobo: 500000, totalKobo: 14000000 });   // (as an order with a 10% code and a delivery fee is kept)
+    assert.strictEqual((await ask(d, did, [{ productId: 'p1', qty: 1 }])).status, 200);
+    const d1 = d.order(did).returnId;
+    assert.deepStrictEqual(ret(d, d1).items.map((i) => [i.qty, i.lineKobo]), [[1, 4500000]], 'what was paid for the pair, not its list price');
+    await admin(d, d1, 'decide', { action: 'approve' });
+    assert.match((await admin(d, d1, 'received', { restock: true, refundKobo: 5000001 })).body.message, /No more than ₦50,000/);
+    assert.strictEqual((await admin(d, d1, 'received', { restock: true, refundKobo: 5000000 })).status, 200, 'the goods and the delivery fee');
+    await admin(d, d1, 'refunded', { method: 'CASH', confirmed: true, receivedBy: 'Amina Bello' });
+    assert.deepStrictEqual([d.order(did).returnedKobo, d.order(did).returnDeliveryKobo], [5000000, 500000]);
+    assert.strictEqual((await ask(d, did, [{ productId: 'p3', qty: 1 }])).status, 200);
+    const d2 = d.order(did).returnId; await admin(d, d2, 'decide', { action: 'approve' });
+    assert.match((await admin(d, d2, 'received', { restock: true, refundKobo: 2700001 })).body.message, /No more than ₦27,000/, 'the delivery fee is not given back a second time');
+    Object.assign(d.order(did), { returnedKobo: 13000000 });   // (as if earlier returns had given back all but ₦10,000 of it)
+    assert.match((await admin(d, d2, 'received', { restock: true })).body.message, /Only ₦10,000 of this order has not already been given back/);
+  });
+
+  it('STORE-46: support - how long a buyer has waited against the company\'s own targets, said once when it is too long, escalated by name and reason; a PDF taken for what it is and handed only to its ticket\'s people', async () => {
+    const staff = { 'store_staff/u_support': { name: 'Sadiya', role: 'SUPPORT', active: true }, 'store_alerts/boss': { at: 1 }, 'store_device_tokens/y': { uid: 'boss', token: 'b'.repeat(30), lang: 'en' }, 'store_device_tokens/x': { uid: 'amina', token: 't'.repeat(30), lang: 'en' } };
+    const b = build(Object.assign({ 'store_buyers/amina': trader() }, staff), { push: () => 'ok' });
+    const H = 3600000;
+    const as = (role, route, body, extra) => b.call(route, role === 'OWNER' ? 'boss' : 'u_' + role.toLowerCase(), body || {}, Object.assign({}, extra, role === 'OWNER' ? {} : { role }));
+    const list = async (query) => (await as('SUPPORT', 'GET /api/admin/store/tickets', {}, { query: query || {} })).body.tickets;
+    const update = (id, body, role = 'SUPPORT') => as(role, 'POST /api/admin/store/tickets/:id/update', body, { params: { id } });
+    const tk = (id) => b.db._store.get(`store_tickets/${id}`);
+    const bossTold = () => b.calls.pushes.filter((p) => p.token === 'b'.repeat(30)).map((p) => p.kind);
+    // the targets are the company's: saved a section at a time; a number that is not hours leaves what was there
+    assert.deepStrictEqual((await b.call('GET /api/admin/store/settings', 'boss')).body.settings.support, { urgentHours: 1, highHours: 2, normalHours: 24, lowHours: 48 });
+    const saved = (await b.call('PUT /api/admin/store/settings', 'boss', { settings: { support: { highHours: 3, normalHours: 0, lowHours: 'soon' } } })).body.settings;
+    assert.deepStrictEqual([saved.support, saved.storeName === SETTINGS.storeName], [{ urgentHours: 1, highHours: 3, normalHours: 24, lowHours: 48 }, true]);
+    // ---- a PDF: what the bytes are decides; its address is told to nobody
+    const pdf = Buffer.concat([Buffer.from('%PDF-1.4\n'), Buffer.alloc(200, 65)]);
+    assert.deepStrictEqual(b.guards['POST /api/store/support-doc'], ['payLimit', 'auth', 'rawDoc']);
+    assert.match((await b.call('POST /api/store/support-doc', 'amina', Buffer.from('MZ\x90\x00 this is a program, renamed'))).body.message, /Send a PDF document/);
+    assert.match((await b.call('POST /api/store/support-doc', 'amina', Buffer.concat([pdf, Buffer.alloc(5 * 1024 * 1024)]))).body.message, /too big/);
+    const up = await b.call('POST /api/store/support-doc', 'amina', pdf);
+    assert.deepStrictEqual([up.status, /^\d{6}\/[0-9a-f]{32}\.pdf$/.test(up.body.doc), Object.keys(up.body), b.calls.puts.slice(-1)[0].type], [200, true, ['doc'], 'application/pdf']);
+    const t0 = b.now();
+    const made = await b.call('POST /api/store/tickets', 'amina', { category: 'PAYMENT', subject: 'Charged twice', text: 'My bank statement is attached.', docs: [up.body.doc, '../../secrets.pdf', 'https://elsewhere.example/a.pdf'] });
+    const id = made.body.ticket.id, mid = `${id}-0`;
+    assert.deepStrictEqual(b.db._store.get(`store_ticket_messages/${mid}`).docs, [up.body.doc]);
+    const mine = (await b.call('GET /api/store/tickets/:id', 'amina', {}, { params: { id } })).body;
+    assert.deepStrictEqual([mine.messages[0].docs, JSON.stringify(mine).includes('support-docs'), JSON.stringify(mine).includes(up.body.doc)], [1, false, false], 'how many, never where');
+    const doc = (uid, params, extra) => b.call(uid === 'amina' || uid === 'musa' ? 'GET /api/store/tickets/:id/messages/:mid/docs/:n' : 'GET /api/admin/store/tickets/:id/messages/:mid/docs/:n', uid, {}, Object.assign({ params: Object.assign({ id, mid, n: '0' }, params) }, extra));
+    const got = await doc('amina');
+    assert.deepStrictEqual([got.status, Buffer.isBuffer(got.body) && got.body.equals(pdf)], [200, true]);
+    assert.deepStrictEqual([(await doc('musa')).status, (await doc('amina', { n: '1' })).status, (await doc('amina', { mid: 'TKT-000009-0' })).status, (await doc('amina', { mid: '../store_orders/x' })).status, (await doc('u_support', {}, { role: 'SUPPORT' })).status, (await doc('u_inventory', {}, { role: 'INVENTORY' })).status, (await doc('amina2')).status],
+      [404, 404, 404, 404, 200, 403, 403], 'its own buyer and the staff who may read tickets - nobody else, and no other message\'s');
+    // (another buyer's ticket has a document too: asking for it through one's own ticket gives nothing)
+    const theirs = await b.call('POST /api/store/tickets', 'musa', { category: 'OTHER', subject: 'Something else', text: 'A document of my own.', docs: [(await b.call('POST /api/store/support-doc', 'musa', pdf)).body.doc] });
+    assert.deepStrictEqual([(await doc('amina', { mid: `${theirs.body.ticket.id}-0` })).status, (await doc('musa', { id: theirs.body.ticket.id, mid: `${theirs.body.ticket.id}-0` })).status], [404, 200]);
+    assert.strictEqual((await update(theirs.body.ticket.id, { status: 'RESOLVED', resolution: 'Seen, thank you.' })).status, 200);   // (settled: it plays no part in what follows)
+    // ---- the company makes a bucket with no public address: new documents go there, and one kept before it is still found
+    b.state.privateBucket = 'salog-private';
+    const up3 = await b.call('POST /api/store/support-doc', 'amina', pdf);
+    assert.ok(b.calls.puts.slice(-1)[0].url.startsWith('https://r2.example/salog-private/store/support-docs/'), b.calls.puts.slice(-1)[0].url);
+    await b.call('POST /api/store/tickets/:id/messages', 'amina', { text: 'One more statement.', docs: [up3.body.doc], key: 'p1' }, { params: { id } });
+    const newer = (await b.call('GET /api/store/tickets/:id', 'amina', {}, { params: { id } })).body.messages.slice(-1)[0];
+    assert.deepStrictEqual([(await doc('amina', { mid: newer.id })).status, (await doc('amina')).status, (await doc('musa', { mid: newer.id })).status], [200, 200, 404]);
+    // ---- waiting, against the target
+    let row = (await list())[0];
+    assert.deepStrictEqual([row.waitingSince, row.dueAt, row.overdue, row.firstResponseAt], [t0, t0 + 24 * H, false, 0]);
+    b.tick(25 * H);
+    row = (await list())[0];
+    assert.deepStrictEqual([row.overdue, (await list({ overdue: '1' })).length, (await as('SUPPORT', 'GET /api/admin/store/care')).body.overdue, (await as('SUPPORT', 'GET /api/admin/store/care')).body.targets.highHours], [true, 1, 1, 3]);
+    b.calls.pushes.length = 0;
+    await b.store.sweep(); await b.store.sweep();
+    assert.deepStrictEqual([bossTold(), tk(id).status], [['TICKET_OVERDUE'], 'WAITING_FOR_ADMIN'], 'said once; and waiting closes nothing');
+    // an answer ends the wait; the buyer's next message starts a new one, counted from its FIRST unanswered message
+    await as('SUPPORT', 'POST /api/admin/store/tickets/:id/reply', { text: 'We are checking with the bank.' }, { params: { id } });
+    row = (await list())[0];
+    assert.deepStrictEqual([row.waitingSince, row.overdue, row.firstResponseAt, b.calls.pushes.filter((p) => p.kind === 'SUPPORT_REPLY').map((p) => p.ref)], [0, false, b.now(), [id]], 'the notice names its ticket, for the phone to open');
+    b.tick(H); const t1 = b.now();
+    await b.call('POST /api/store/tickets/:id/messages', 'amina', { text: 'Any news?' }, { params: { id } });
+    b.tick(H);
+    await b.call('POST /api/store/tickets/:id/messages', 'amina', { text: 'Hello?' }, { params: { id } });
+    assert.deepStrictEqual([(await list())[0].waitingSince, (await list())[0].overdue], [t1, false]);
+    // escalating: by name, with the reason, both kept; the target is now the urgent one
+    assert.match((await update(id, { escalate: true })).body.message, /why this ticket is being escalated/);
+    assert.strictEqual((await update(id, { escalate: true, reason: 'The buyer was charged twice' }, 'SALES')).status, 403);
+    b.calls.pushes.length = 0;
+    const up2 = await update(id, { escalate: true, reason: 'The buyer was charged twice' });
+    assert.deepStrictEqual([up2.status, up2.body.ticket.priority, up2.body.ticket.escalatedAt, tk(id).escalatedBy, up2.body.ticket.history.slice(-1)[0].what, up2.body.ticket.history.slice(-1)[0].by, up2.body.ticket.dueAt, up2.body.ticket.overdue, bossTold()],
+      [200, 'URGENT', b.now(), 'u_support', 'Escalated by Sadiya, priority NORMAL -> URGENT: The buyer was charged twice', 'u_support', t1 + H, false, ['TICKET_ESCALATED']]);
+    b.tick(60000);   // (an hour and a minute since the buyer's first unanswered message: past the urgent target)
+    await b.store.sweep(); await b.store.sweep();
+    assert.deepStrictEqual(bossTold(), ['TICKET_ESCALATED', 'TICKET_OVERDUE'], 'a new wait, said once');
+    // what changed is written with what it was
+    await update(id, { priority: 'LOW' }); await update(id, { status: 'UNDER_REVIEW' });
+    assert.deepStrictEqual(tk(id).history.slice(-2).map((h) => h.what), ['Priority: URGENT -> LOW (Sadiya)', 'WAITING_FOR_ADMIN -> UNDER_REVIEW: Being looked into (Sadiya)']);
   });
 });

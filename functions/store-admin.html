@@ -738,6 +738,7 @@ function goodsReturnCard(r){
     r.status==='REFUND_DUE'?el('div',{class:'err'},t('To return by hand: ','A mayar da hannu: ')+naira(r.handKobo)):null,
     r.answer?el('div',{class:'mut'},t('Your answer: ','Amsarka: ')+r.answer):null,
     r.given?el('div',{class:'mut'},t('Returned: ','An mayar: ')+handWord(r.given.method)+(r.given.reference?' · '+r.given.reference:'')+(r.given.bankName?' · '+r.given.bankName+' ····'+(r.given.accountLast4||''):'')+(r.given.receivedBy?' · '+r.given.receivedBy:'')+(r.given.paidOn?' · '+r.given.paidOn:''),r.given.proof?[' · ',el('a',{href:r.given.proof,target:'_blank',rel:'noopener'},t('proof','shaida'))]:null):null,
+    (r.log||[]).length?el('details',null,el('summary',{class:'mut'},t('Who did what','Wa ya yi me')),r.log.map(l=>el('div',{class:'mut',style:'font-size:13px;padding:3px 0'},when(l.at)+' · '+l.what+(l.from?' ('+l.from+' → '+l.to+')':'')+(l.why?' · '+l.why:'')))):null,
     acts.length?el('div',{class:'acts'},acts):null);
 }
 // ---------------- customer service: complaints, reports of orders, writing to support (storeCare.js)
@@ -745,6 +746,9 @@ function goodsReturnCard(r){
 // and settled - saying how. Not live: the list and an open ticket show what was there when they were
 // drawn; "Refresh" asks again. Nothing here gives money back: that is done on a return, or by cancelling an order.
 let careSum=null, careState='', careQuery='', careMine=false, carePage=0, careFrom='', careTo='';
+// how long, in words: 40 min, 5 h, 3 d
+const span=ms=>{ const m=Math.max(0,Math.round(ms/60000)); return m<60?m+t(' min',' minti'):m<2880?Math.round(m/60)+t(' h',' awa'):Math.round(m/1440)+t(' d',' kwana'); };
+const waitWord=T=>T.waitingSince?(T.overdue?t('Overdue: waiting ','Ya makara: yana jira ')+span(T.now-T.waitingSince)+t(', target passed ',', lokaci ya wuce da ')+span(T.now-T.dueAt):t('Waiting ','Yana jira ')+span(T.now-T.waitingSince)+t(', answer within ',', a amsa cikin ')+span(T.dueAt-T.now)):'';
 const ticketState=k=>({OPEN:t('New','Sabo'),UNDER_REVIEW:t('Being looked into','Ana dubawa'),WAITING_FOR_CUSTOMER:t('Waiting for the buyer','Ana jiran mai saye'),WAITING_FOR_ADMIN:t('Waiting for us','Yana jiranmu'),RESOLVED:t('Settled','An warware'),CLOSED:t('Closed','An rufe')}[k]||k);
 const ticketAbout=k=>({PAYMENT:t('Payment','Biya'),NOT_RECEIVED:t('Order not received','Oda ba ta iso ba'),WRONG_PRODUCT:t('Wrong product','Kaya ba daidai ba'),DAMAGED:t('Damaged','Sun lalace'),MISSING_ITEMS:t('Missing items','Wasu sun ɓace'),NOT_AS_DESCRIBED:t('Not as described','Ba kamar yadda aka bayyana ba'),DELIVERY:t('Delivery','Kawowa'),REFUND:t('Refund','Mayar da kuɗi'),RETURN:t('Return','Mayar da kaya'),ACCOUNT:t('Account','Asusu'),OTHER:t('Something else','Wani abu')}[k]||k);
 const priorityWord=k=>({LOW:t('Low','Ƙasa'),NORMAL:t('Normal','Na yau da kullum'),HIGH:t('High','Babba'),URGENT:t('Urgent','Na gaggawa')}[k]||k);
@@ -757,11 +761,12 @@ async function drawCare(){
   box.addEventListener('search',()=>{ if(!box.value&&careQuery){ careQuery=''; drawCare(); } });
   const from=el('input',{type:'date',value:careFrom,'aria-label':t('From','Daga'),style:'width:auto;flex:1 1 9rem;max-width:12rem'}), to=el('input',{type:'date',value:careTo,'aria-label':t('To','Zuwa'),style:'width:auto;flex:1 1 9rem;max-width:12rem'}), mine=el('input',{type:'checkbox',checked:careMine});
   from.onchange=()=>{careFrom=from.value;carePage=0;drawCare();}; to.onchange=()=>{careTo=to.value;carePage=0;drawCare();}; mine.onchange=()=>{careMine=mine.checked;carePage=0;drawCare();};
-  const chips=[['',t('Open','Buɗaɗɗu')],['DISPUTE',t('Orders reported','Odar da aka kai ƙara')],can('returns.read')?['RETURNS',t('Returns and refunds','Mayar da kaya da kuɗi')]:null,['RESOLVED',t('Settled','An warware')],['CLOSED',t('Closed','An rufe')],['ALL',t('All','Duka')]].filter(Boolean);
+  const chips=[['',t('Open','Buɗaɗɗu')],['OVERDUE',t('Overdue','Sun makara')],['DISPUTE',t('Orders reported','Odar da aka kai ƙara')],can('returns.read')?['RETURNS',t('Returns and refunds','Mayar da kaya da kuɗi')]:null,['RESOLVED',t('Settled','An warware')],['CLOSED',t('Closed','An rufe')],['ALL',t('All','Duka')]].filter(Boolean);
   const head=()=>{ const c=careSum; return [
     el('div',{class:'pagehead'},el('h1',null,t('Customer service','Kula da kwastoma')),box,el('button',{class:'quiet small',onclick:()=>drawCare()},t('Refresh','Sabunta'))),
     c?el('div',{class:'stats'},
       el('button',{class:'stat'+(c.unanswered?' hot':''),onclick:()=>pick('')},el('b',null,c.unanswered),el('span',null,t('waiting for an answer','suna jiran amsa'))),
+      el('button',{class:'stat'+(c.overdue?' alarm':''),onclick:()=>pick('OVERDUE')},el('b',null,c.overdue),el('span',null,t('past their response target','sun wuce lokacin amsa'))),
       el('button',{class:'stat'+(c.disputesOpen?' alarm':''),onclick:()=>pick('DISPUTE')},el('b',null,c.disputesOpen),el('span',null,t('orders reported','odar da aka kai ƙara'))),
       can('returns.read')?el('button',{class:'stat'+(c.returnsToAnswer?' hot':''),onclick:()=>pick('RETURNS')},el('b',null,c.returnsToAnswer),el('span',null,t('returns to answer','mayarwa na amsawa'))):null,
       can('returns.read')?el('button',{class:'stat',onclick:()=>pick('RETURNS')},el('b',null,naira(c.refundsPendingKobo)),el('span',null,t(c.refundsPending+' refund(s) not yet complete','mayar da kuɗi '+c.refundsPending+' ba a kammala ba'))):null,
@@ -779,14 +784,15 @@ async function drawCare(){
       put($('view'),head(),returns.length?el('div',{class:'grid orders'},open.map(goodsReturnCard),rest.map(goodsReturnCard)):blank(t('No returns','Babu mayar da kaya'),t('When a buyer asks in the app to return goods, the request appears here.','Idan mai saye ya nemi mayar da kaya a manhaja, buƙatar za ta bayyana a nan.')));
       drawChrome(); return;
     }
-    const qs=new URLSearchParams({page:String(carePage)}); if(state==='DISPUTE')qs.set('kind','DISPUTE'); else if(state)qs.set('status',state);
+    const qs=new URLSearchParams({page:String(carePage)}); if(state==='DISPUTE')qs.set('kind','DISPUTE'); else if(state==='OVERDUE')qs.set('overdue','1'); else if(state)qs.set('status',state);
     if(careQuery)qs.set('q',careQuery); if(careMine)qs.set('mine','1'); if(careFrom)qs.set('from',careFrom); if(careTo)qs.set('to',careTo);
     const r=await get('/api/admin/store/tickets?'+qs); if(!still())return;
     const row=T=>el('button',{class:'card ticket',onclick:()=>showTicket(T.id)},
-      el('div',{class:'rowx',style:'flex-wrap:wrap;gap:6px'},ticketPill(T),T.kind==='DISPUTE'?el('span',{class:'pill bad'},t('Order reported','An kai ƙarar oda')):null,T.priority==='HIGH'||T.priority==='URGENT'?el('span',{class:'pill wait'},priorityWord(T.priority)):null,el('span',{class:'mut',style:'margin-left:auto;white-space:nowrap'},when(T.lastMessageAt)),T.unread?el('span',{class:'count'},T.unread):null),
+      el('div',{class:'rowx',style:'flex-wrap:wrap;gap:6px'},ticketPill(T),T.kind==='DISPUTE'?el('span',{class:'pill bad'},t('Order reported','An kai ƙarar oda')):null,T.priority==='HIGH'||T.priority==='URGENT'?el('span',{class:'pill wait'},priorityWord(T.priority)):null,T.overdue?el('span',{class:'pill bad'},t('Overdue','Ya makara')):null,el('span',{class:'mut',style:'margin-left:auto;white-space:nowrap'},when(T.lastMessageAt)),T.unread?el('span',{class:'count'},T.unread):null),
       el('div',null,el('b',null,T.subject),el('span',{class:'mut'},'  '+T.id)),
       el('div',{class:'mut'},[T.shopName||T.buyerName||T.buyerPhone,ticketAbout(T.category),T.orderId?t('Order ','Oda ')+T.orderId:'',T.assignedName?t('Held by ','A hannun ')+T.assignedName:t('Nobody holds it','Babu mai riƙe da shi')].filter(Boolean).join(' · ')),
-      el('div',{class:'last'},T.last));
+      el('div',{class:'last'},T.last),
+      T.waitingSince?el('div',{class:T.overdue?'err':'mut',style:'font-size:13px'},waitWord(T)):null);
     const pager=r.total>30?el('div',{class:'rowx',style:'justify-content:center;gap:10px;margin-top:14px'},el('button',{class:'quiet',disabled:carePage===0,onclick:()=>{carePage--;drawCare();}},t('Newer','Na baya-bayan nan')),el('span',{class:'mut'},(carePage*30+1)+' - '+Math.min(r.total,carePage*30+30)+' / '+r.total),el('button',{class:'quiet',disabled:!r.more,onclick:()=>{carePage++;drawCare();}},t('Older','Na da'))):null;
     put($('view'),head(),r.tickets.length?[el('div',{class:'grid orders'},r.tickets.map(row)),pager]:blank(careQuery||careFrom||careTo||careMine?t('Nothing matches','Ba a sami komai ba'):t('No complaints here','Babu ƙorafi a nan'),careQuery||careFrom||careTo||careMine?t('Try another word, other days, or another list.','Gwada wata kalma, wasu ranaku, ko wani jeri.'):t('When a buyer writes to support or reports an order in the app, it appears here.','Idan mai saye ya rubuta wa support ko ya kai ƙarar oda a manhaja, zai bayyana a nan.')));
     drawChrome();
@@ -815,24 +821,33 @@ async function showTicket(id){
   const key=Date.now().toString(36)+Math.random().toString(36).slice(2,8);
   const bubble=m=>el('div',{class:'msg '+(m.from==='BUYER'?'them':m.from==='SYSTEM'?'sys':'us')},m.from==='SYSTEM'?el('b',null,t('Settled: ','An warware: ')):null,m.text,
     m.files.length?el('div',{class:'shots',style:'margin-top:6px'},m.files.map(u=>el('a',{href:u,target:'_blank',rel:'noopener'},el('img',{src:u,alt:t('Picture','Hoto'),loading:'lazy'})))):null,
+    m.docs?Array.from({length:m.docs},(_,n)=>el('div',null,el('button',{class:'quiet small',onclick:e=>act(e.target,()=>saveDoc(id,m.id,n))},t('Download document ','Sauke takarda ')+(n+1)+' (PDF)'))):null,
     el('small',null,(m.from==='BUYER'?(T.shopName||T.buyerName||t('Buyer','Mai saye')):m.by||t('Staff','Ma\'aikaci'))+' · '+when(m.at)+(m.from!=='BUYER'&&m.read?' · '+t('read','an karanta'):'')));
   shut=sheet(T.id+' · '+T.subject,[
     el('div',{class:'rowx',style:'flex-wrap:wrap;gap:6px'},ticketPill(T),el('span',{class:'pill'},ticketAbout(T.category)),T.kind==='DISPUTE'?el('span',{class:'pill bad'},t('Order reported','An kai ƙarar oda')):null),
     el('div',{class:'mut',style:'margin-top:8px'},[T.shopName,T.buyerName,T.orderId?t('Order ','Oda ')+T.orderId:'',t('Opened ','An buɗe ')+when(T.createdAt)].filter(Boolean).join(' · ')),
     T.buyerPhone?el('div',{class:'fact'},icon('phone'),el('a',{href:'tel:'+T.buyerPhone},T.buyerPhone)):null,
+    el('div',{class:'mut',style:'font-size:13px;margin-top:6px'},[t('Open for ','A buɗe tun ')+span(T.now-T.createdAt),t('last message ','saƙon ƙarshe ')+span(T.now-T.lastMessageAt)+t(' ago',' da suka wuce'),T.firstResponseAt?t('first answered after ','an fara amsawa bayan ')+span(T.firstResponseAt-T.createdAt):t('not yet answered','ba a amsa ba tukuna'),!T.waitingSince&&!done?t('waiting for the buyer','ana jiran mai saye'):'',T.escalatedAt?t('escalated ','an ɗaga ')+when(T.escalatedAt):''].filter(Boolean).join(' · ')),
+    T.waitingSince?el('div',{class:T.overdue?'err':'hint'},waitWord(T)):null,
+    el('div',{class:'rowx',style:'flex-wrap:wrap;gap:6px;margin-top:8px'},el('button',{class:'quiet small',onclick:()=>showCustomer(T.buyerId)},t('This buyer\'s history','Tarihin wannan mai saye')),mayAct&&!done&&T.priority!=='URGENT'?el('button',{class:'quiet',onclick:async()=>{ const why=await ask({title:t('Escalate this ticket?','A ɗaga wannan tikiti?'),text:t('It becomes urgent and the shop\'s people are told. Your name and reason are kept.','Zai zama na gaggawa, a sanar da ma\'aikatan shago. Za a ajiye sunanka da dalilinka.'),label:t('Why?','Me ya sa?'),required:true,ok:t('Escalate','Ɗaga')}); if(why===null)return; upd({escalate:true,reason:why}); }},t('Escalate','Ɗaga')):null),
     T.resolution?el('div',{class:'hint'},(T.outcome?outcomeWord(T.outcome)+': ':'')+T.resolution):null,
     el('div',{class:'rowx',style:'flex-wrap:wrap;gap:8px;margin-top:10px'},el('label',{class:'rowx',style:'gap:6px;white-space:nowrap;flex:none'},t('Priority','Muhimmanci'),priority),el('label',{class:'rowx',style:'gap:6px;white-space:nowrap;flex:1 1 14rem;min-width:0'},t('Held by','A hannun'),holder)),
     el('div',{class:'talk'},d.messages.map(bubble)),
     mayAct&&!done?[text,el('label',{class:'f'},t('Add a picture (optional)','Ƙara hoto (ba dole ba)')),file,shown,err]:null,
     done?el('div',{class:'hint'},t('This ticket is '+(T.status==='CLOSED'?'closed':'settled')+'. Open it again to write in it.','An '+(T.status==='CLOSED'?'rufe':'warware')+' wannan tikiti. Sake buɗe shi don rubutu a ciki.')):null,
     el('details',{style:'margin-top:12px'},el('summary',{class:'mut'},t('Everything done to this ticket','Duk abin da aka yi wa wannan tikiti')),T.history.map(h=>el('div',{class:'rowx',style:'padding:5px 0;border-bottom:1px solid var(--line)'},el('span',{class:'mut',style:'flex:none'},when(h.at)),el('span',{class:'grow'},h.what))))],
-    close=>{ const b=[el('button',{onclick:close},t('Back','Koma')),el('button',{class:'quiet',onclick:()=>showCustomer(T.buyerId)},t('This buyer','Wannan mai saye'))];
+    close=>{ const b=[el('button',{onclick:close},t('Back','Koma'))];
       if(mayAct&&done)b.push(el('button',{class:'pri',onclick:e=>upd({status:'UNDER_REVIEW'},e.target)},t('Open again','Sake buɗewa')));
       if(mayAct&&T.status==='RESOLVED')b.push(el('button',{onclick:e=>upd({status:'CLOSED'},e.target)},t('Close','Rufe')));
       if(mayAct&&!done){ b.push(el('button',{onclick:()=>settle('RESOLVED')},t('Settle','Warware')));
         const go=el('button',{class:'pri',onclick:async()=>{ if(!text.value.trim()&&!files.length){err.textContent=t('Write an answer.','Rubuta amsa.');return;} if(await act(go,()=>call('/api/admin/store/tickets/'+id+'/reply',{text:text.value,files,key}),t('Sent','An aika')))again(); }},t('Send answer','Aika amsa')); b.push(go); }
       return b; });
 }
+// A document of a ticket: asked of the server as the signed-in member of staff, and kept as a file (never opened as a page).
+async function saveDoc(ticket,message,n){ const tok=await auth.currentUser.getIdToken();
+  const r=await fetch('/api/admin/store/tickets/'+ticket+'/messages/'+message+'/docs/'+n,{headers:{'Authorization':'Bearer '+tok}}); if(!r.ok) throw new Error(t('The document could not be fetched.','Ba a iya ɗauko takardar ba.'));
+  const blob=await r.blob(), href=await new Promise((resolve,reject)=>{ const fr=new FileReader(); fr.onload=()=>resolve(String(fr.result).replace(/^data:[^;,]*/,'data:application/pdf')); fr.onerror=()=>reject(new Error(t('The document could not be read.','Ba a iya karanta takardar ba.'))); fr.readAsDataURL(blob); });
+  const a=el('a',{href,download:ticket+'-document-'+(n+1)+'.pdf'}); document.body.append(a); a.click(); a.remove(); }
 // Everything the shop knows of one buyer, beside the ticket being answered.
 async function showCustomer(uid){
   let h; try{ h=await get('/api/admin/store/customers/'+uid+'/history'); }catch(e){ toast(e.message,'err'); return; }
@@ -1264,6 +1279,7 @@ async function drawSettings(){
       pfEmail:el('input',{type:'email',inputMode:'email',value:pf.email||'',maxLength:120}),pfWeb:el('input',{inputMode:'url',value:pf.website||'',maxLength:120,placeholder:'https://'}),pfOfficer:el('input',{value:pf.officer||'',maxLength:80}),
       vatOn:box(s.tax&&s.tax.vatEnabled),vatPct:el('input',{inputMode:'decimal',value:((s.tax&&s.tax.vatBp)||750)/100}),vatDel:box(s.tax&&s.tax.vatOnDelivery),
       apPo:box(s.approvals&&s.approvals.purchaseOrders),apExp:el('input',{inputMode:'decimal',value:s.approvals&&s.approvals.expensesAboveKobo!==null&&s.approvals.expensesAboveKobo!==undefined?s.approvals.expensesAboveKobo/100:'',placeholder:t('Leave empty for none','Bari babu komai idan babu')}),
+      spU:el('input',{inputMode:'numeric',value:(s.support&&s.support.urgentHours)||1}),spH:el('input',{inputMode:'numeric',value:(s.support&&s.support.highHours)||2}),spN:el('input',{inputMode:'numeric',value:(s.support&&s.support.normalHours)||24}),spL:el('input',{inputMode:'numeric',value:(s.support&&s.support.lowHours)||48}),
       retOn:box(s.returns&&s.returns.enabled),retDays:el('input',{inputMode:'numeric',value:(s.returns&&s.returns.days)||7}),
       minPart:el('input',{inputMode:'decimal',value:((s.credit.minPartKobo||100000)/100)}),minVer:el('input',{inputMode:'numeric',value:(s.app&&s.app.minVersion)||''})};
     const fees=rowsEditor(s.company.fees.map(x=>[x.state,x.feeKobo/100]),a=>el('select',null,el('option',{value:''},t('State','Jiha')),STATES_NG.concat(a&&!STATES_NG.includes(a)?[a]:[]).map(n=>el('option',{value:n,selected:n===a},n))),t('Fee (₦)','Kuɗi (₦)'),t('Add a state','Ƙara jiha'));
@@ -1289,11 +1305,12 @@ async function drawSettings(){
       if(!(perKg>=0)||!Number.isInteger(inclKg)||inclKg<0){toast(t('The weight and the fee for each kilo must be whole amounts.','Nauyi da kuɗin kowane kilo su zama cikakkun adadi.'),'err');return;}
       const minPart=toKobo(f.minPart.value); if(!(minPart>=10000)){toast(t('The least part payment must be ₦100 or more.','Mafi ƙarancin biya ya zama ₦100 ko sama.'),'err');return;}
       const vatBp=Math.round(Number(f.vatPct.value)*100); if(f.vatOn.checked&&!(vatBp>=1&&vatBp<=5000)){toast(t('The VAT rate must be a percentage above 0, up to 50.','Adadin VAT ya zama kaso sama da 0, har zuwa 50.'),'err');return;}
+      for(const x of [f.spU,f.spH,f.spN,f.spL]){ const h=Number(x.value); if(!(Number.isInteger(h)&&h>=1&&h<=720)){toast(t('Each support response target must be a whole number of hours from 1 to 720.','Kowane lokacin amsar support ya zama cikakkiyar lambar awa daga 1 zuwa 720.'),'err');return;} }
       const retDays=Number(f.retDays.value); if(f.retOn.checked&&!(Number.isInteger(retDays)&&retDays>=1&&retDays<=90)){toast(t('The days for returning goods must be a whole number from 1 to 90.','Kwanakin mayar da kaya su zama cikakkiyar lamba daga 1 zuwa 90.'),'err');return;}
       const minVer=f.minVer.value.trim()?Number(f.minVer.value):0; if(!Number.isInteger(minVer)||minVer<0){toast(t('The app version is a whole number.','Lambar sigar app cikakkiyar lamba ce.'),'err');return;}
       if(minVer>0&&minVer!==((s.app&&s.app.minVersion)||0)&&(await ask({title:t('Lock out older apps?','A kulle tsofaffin app?'),danger:true,text:t('Everyone whose Salog Store app is older than build '+minVer+' will be able to do nothing but update it. Make sure that build is already on Play Store.','Duk wanda app ɗinsa na Salog Store ya girmi sigar '+minVer+' ba zai iya komai ba sai sabuntawa. Ka tabbata wannan sigar tana Play Store tuni.'),ok:t('Save','Adana')}))===null)return;
       if(await act(save,()=>call('/api/admin/store/settings',{settings:{storeName:f.name.value,open:f.open.checked,closedNote:f.closedNote.value,categories:f.cats.value.split('\n'),payWindowHours:Number(f.hours.value),
-        pickup:{enabled:f.pickOn.checked,address:f.pickAddr.value,note:f.pickNote.value},company:{enabled:f.coOn.checked,fees:list,otherStatesKobo:other,note:f.coNote.value,includedKg:inclKg,perKgKobo:perKg},gigl:{enabled:f.gOn.checked,sellerUid:f.gUid.value.trim()},credit:{enabled:f.crOn.checked,minPartKobo:minPart},app:{minVersion:minVer},salog:{showShelf:f.shelfOn.checked},approvals:{purchaseOrders:f.apPo.checked,expensesAboveKobo:f.apExp.value.trim()?toKobo(f.apExp.value):null},tax:{vatEnabled:f.vatOn.checked,vatBp:vatBp>=1&&vatBp<=5000?vatBp:750,vatOnDelivery:f.vatDel.checked},returns:{enabled:f.retOn.checked,days:Number.isInteger(retDays)&&retDays>=1&&retDays<=90?retDays:7},contact:{phone:f.cPhone.value,whatsapp:f.cWa.value},invoice:{legalName:f.ivName.value,address:f.ivAddr.value,taxId:f.ivTax.value,footer:f.ivFoot.value,payInstructions:f.ivPay.value,returnPolicy:f.ivRet.value},
+        pickup:{enabled:f.pickOn.checked,address:f.pickAddr.value,note:f.pickNote.value},company:{enabled:f.coOn.checked,fees:list,otherStatesKobo:other,note:f.coNote.value,includedKg:inclKg,perKgKobo:perKg},gigl:{enabled:f.gOn.checked,sellerUid:f.gUid.value.trim()},credit:{enabled:f.crOn.checked,minPartKobo:minPart},app:{minVersion:minVer},salog:{showShelf:f.shelfOn.checked},approvals:{purchaseOrders:f.apPo.checked,expensesAboveKobo:f.apExp.value.trim()?toKobo(f.apExp.value):null},tax:{vatEnabled:f.vatOn.checked,vatBp:vatBp>=1&&vatBp<=5000?vatBp:750,vatOnDelivery:f.vatDel.checked},returns:{enabled:f.retOn.checked,days:Number.isInteger(retDays)&&retDays>=1&&retDays<=90?retDays:7},support:{urgentHours:Number(f.spU.value),highHours:Number(f.spH.value),normalHours:Number(f.spN.value),lowHours:Number(f.spL.value)},contact:{phone:f.cPhone.value,whatsapp:f.cWa.value},invoice:{legalName:f.ivName.value,address:f.ivAddr.value,taxId:f.ivTax.value,footer:f.ivFoot.value,payInstructions:f.ivPay.value,returnPolicy:f.ivRet.value},
         profile:{rcNo:f.pfRc.value,businessAddress:f.pfAddr.value,state:f.pfState.value,country:f.pfCountry.value,email:f.pfEmail.value,website:f.pfWeb.value,logo,officer:f.pfOfficer.value}}},'PUT'),t('Saved','An adana')))drawSettings(); }},t('Save settings','Adana saituna'));
     put($('view'),el('div',{class:'pagehead'},el('h1',null,t('Settings','Saituna'))),el('div',{class:'settings'},
       el('section',{class:'card'},el('h2',null,t('The shop','Shagon')),
@@ -1333,6 +1350,10 @@ async function drawSettings(){
       el('section',{class:'card'},el('h2',null,t('Returning goods','Mayar da kaya')),sw(f.retOn,t('Buyers may ask in the app to return goods','Masu saye su iya neman mayar da kaya a app')),
         under(f.retOn,el('label',{class:'f'},t('Days after delivery a buyer may still ask','Kwanakin da mai saye zai iya nema bayan an kai kaya')),f.retDays,
           el('div',{class:'hint'},t('You answer each request under Orders → Goods returned. Nothing is refunded until the goods are back and you have looked at them; the money then goes back the way it was paid. Write your policy in "Return and refund policy" below: buyers see it.','Kai ne za ka amsa kowace buƙata a Oda → Mayar da kaya. Ba a mayar da kuɗi sai kayan sun dawo ka duba su; sannan kuɗin ya koma ta hanyar da aka biya. Rubuta manufarka a "Manufar mayar da kaya da kuɗi" a ƙasa: masu saye suna ganin ta.')))),
+      el('section',{class:'card'},el('h2',null,t('Customer service: response targets','Kula da kwastoma: lokacin amsa')),
+        el('div',{class:'hint'},t('Within how many hours a buyer who is waiting should have an answer, by the priority of their complaint. Past it, the complaint is marked overdue and you are reminded once. Nothing is closed for waiting.','Cikin awa nawa ya kamata mai saye da ke jira ya sami amsa, bisa muhimmancin ƙorafinsa. Idan ya wuce, za a nuna ƙorafin ya makara, a tunatar da kai sau ɗaya. Ba a rufe komai saboda jira.')),
+        el('div',{class:'two'},el('div',null,el('label',{class:'f'},t('Urgent (hours)','Na gaggawa (awa)')),f.spU),el('div',null,el('label',{class:'f'},t('High (hours)','Babba (awa)')),f.spH)),
+        el('div',{class:'two'},el('div',null,el('label',{class:'f'},t('Normal (hours)','Na yau da kullum (awa)')),f.spN),el('div',null,el('label',{class:'f'},t('Low (hours)','Ƙasa (awa)')),f.spL))),
       el('section',{class:'card'},el('h2',null,t('The Salog Store app','App ɗin Salog Store')),
         el('div',null,el('label',{class:'f'},t('Oldest build that may still be used','Tsohuwar sigar da za a iya amfani da ita har yanzu')),f.minVer),
         el('div',{class:'hint'},t('The build number is the last part of the app\'s version (1.0.412 is build 412; it is shown on the "Me" page). Older apps show only "Update the app". Leave empty to allow every build.','Lambar sigar ita ce ƙarshen version ɗin app (1.0.412 sigar 412 ce; ana nuna ta a shafin "Ni"). Tsofaffin app za su nuna "Sabunta app" kaɗai. Bar shi babu komai don a yarda da kowace sigar.'))),

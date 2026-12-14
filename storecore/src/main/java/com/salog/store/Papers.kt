@@ -372,6 +372,22 @@ object Papers {
         context.startActivity(Intent.createChooser(send, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION))
     }
 
+    /** Keeps bytes fetched from the server (a document of a complaint) as a file among the papers, to be opened or handed on. */
+    fun keep(context: Context, name: String, bytes: ByteArray): File {
+        val dir = File(context.cacheDir, "papers").apply { mkdirs() }
+        val file = File(dir, name.replace(Regex("[^A-Za-z0-9._-]"), "_"))
+        FileOutputStream(file).use { it.write(bytes) }
+        return file
+    }
+
+    /** Opens a PDF in whatever on the phone reads them; if nothing does, offers to hand it to another app instead. */
+    fun open(context: Context, file: File) {
+        val uri: Uri = FileProvider.getUriForFile(context, context.packageName + ".storepapers", file)
+        try {
+            context.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/pdf").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION))
+        } catch (e: Exception) { share(context, file) }
+    }
+
     /** Copies a paper to a place the person chose (the phone's "save as" screen gave [to]). */
     fun saveTo(context: Context, file: File, to: Uri) {
         context.contentResolver.openOutputStream(to)?.use { out -> file.inputStream().use { it.copyTo(out) } }

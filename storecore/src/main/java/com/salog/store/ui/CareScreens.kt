@@ -93,6 +93,23 @@ fun ticketWord(status: String) = when (status) {
     "CLOSED" -> T.t("Closed", "An rufe")
     else -> status
 }
+/** What a chosen file holds, if it is no bigger than [max] bytes: null if it cannot be read, empty if it is too big. */
+private fun bytesOf(context: android.content.Context, uri: android.net.Uri, max: Long): ByteArray? = try {
+    context.contentResolver.openInputStream(uri)?.use { input ->
+        val out = java.io.ByteArrayOutputStream(); val buf = ByteArray(64 * 1024); var total = 0L; var tooBig = false
+        while (true) { val n = input.read(buf); if (n < 0) break; total += n; if (total > max) { tooBig = true; break }; out.write(buf, 0, n) }
+        if (tooBig) ByteArray(0) else out.toByteArray()
+    }
+} catch (e: Exception) { null } catch (e: OutOfMemoryError) { null }
+/** Sends a chosen PDF and answers its name - or says, in [said], why it was not sent. */
+private suspend fun sendPdf(context: android.content.Context, uri: android.net.Uri, said: (String) -> Unit): String? {
+    val bytes = withContext(Dispatchers.IO) { bytesOf(context, uri, 5L * 1024 * 1024) }
+    return when {
+        bytes == null -> { said(T.t("That document could not be read. Choose another.", "Ba a iya karanta wannan takardar ba. Zaɓi wata.")); null }
+        bytes.isEmpty() -> { said(T.t("The document is too big (5 MB at most).", "Takardar ta yi nauyi (iyaka 5 MB).")); null }
+        else -> try { Api.supportDoc(bytes) } catch (e: Exception) { said(e.message ?: ""); null }
+    }
+}
 private fun newKey() = java.util.UUID.randomUUID().toString().replace("-", "").take(24)
 
 /** My complaints, newest first; and the way to the money returned to me. */
@@ -155,8 +172,12 @@ fun NewTicketScreen(state: AppState, orderId: String, dispute: Boolean) {
     var subject by remember { mutableStateOf("") }
     var text by remember { mutableStateOf("") }
     val files = remember { mutableStateListOf<String>() }
+    val docs = remember { mutableStateListOf<String>() }            // names of documents (PDF) already sent
     var busy by remember { mutableStateOf(false) }
     var said by remember { mutableStateOf("") }
+    val pdfPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) scope.launch { busy = true; said = ""; sendPdf(context, uri) { said = it }?.let { docs.add(it) }; busy = false }
+    }
     val key = remember { newKey() }   // one attempt, however many times the button is pressed
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) scope.launch {
@@ -198,6 +219,13 @@ fun NewTicketScreen(state: AppState, orderId: String, dispute: Boolean) {
                 if (files.size < 3) OutlinedButton(enabled = !busy, shape = RoundedCornerShape(12.dp), onClick = { try { picker.launch("image/*") } catch (e: Exception) { said = T.t("No app on this phone can choose a picture.", "Babu manhaja a wannan wayar da za ta zaɓi hoto.") } }) {
                     Text(if (busy) T.t("Sending…", "Ana aikawa…") else T.t("Add a picture", "Ƙara hoto"))
                 }
+                if (docs.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(T.t("Documents attached: ", "Takardun da aka haɗa: ") + docs.size, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                    TextButton(onClick = { docs.clear() }) { Text(T.t("Remove", "Cire")) }
+                }
+                if (docs.size < 2) TextButton(enabled = !busy, onClick = { try { pdfPicker.launch("application/pdf") } catch (e: Exception) { said = T.t("No app on this phone can choose a document.", "Babu manhaja a wannan wayar da za ta zaɓi takarda.") } }) {
+                    Text(T.t("Add a PDF document", "Ƙara takardar PDF"))
+                }
             }
             if (said.isNotEmpty()) { Spacer(Modifier.height(12.dp)); Notice(said) }
             Spacer(Modifier.height(12.dp))
@@ -211,7 +239,7 @@ fun NewTicketScreen(state: AppState, orderId: String, dispute: Boolean) {
                 if (said.isEmpty()) scope.launch {
                     busy = true
                     try {
-                        val t = Api.openTicket(category, subject.trim(), text.trim(), orderId, dispute, files.toList(), key)
+                        val t = Api.openTicket(category, subject.trim(), text.trim(), orderId, dispute, files.toList(), key, docs.toList())
                         state.back(); state.open(Screen.TicketPage(t.id))
                     } catch (e: Exception) { said = e.message ?: "" }
                     busy = false
@@ -234,8 +262,12 @@ fun TicketScreen(state: AppState, id: String) {
     var error by remember { mutableStateOf("") }
     var text by remember { mutableStateOf("") }
     val files = remember { mutableStateListOf<String>() }
+    val docs = remember { mutableStateListOf<String>() }            // names of documents (PDF) already sent
     var busy by remember { mutableStateOf(false) }
     var said by remember { mutableStateOf("") }
+    val pdfPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) scope.launch { busy = true; said = ""; sendPdf(context, uri) { said = it }?.let { docs.add(it) }; busy = false }
+    }
     var key by remember { mutableStateOf(newKey()) }
     val listState = rememberLazyListState()
     suspend fun load() {
@@ -281,6 +313,14 @@ fun TicketScreen(state: AppState, id: String) {
                                     if (settled) Text(T.t("Settled", "An warware"), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                                     if (m.text.isNotEmpty()) Text(m.text, style = MaterialTheme.typography.bodyMedium)
                                     m.files.forEach { url -> ProductImage(url, Modifier.padding(top = 6.dp).size(160.dp)) }
+                                    // a document is fetched as the signed-in person, kept among the app's papers, and opened from there
+                                    for (n in 0 until m.docs) TextButton(enabled = !busy, onClick = {
+                                        scope.launch {
+                                            busy = true; said = ""
+                                            try { com.salog.store.Papers.open(context, com.salog.store.Papers.keep(context, "$id-document-${n + 1}.pdf", Api.ticketDoc(id, m.id, n))) } catch (e: Exception) { said = e.message ?: "" }
+                                            busy = false
+                                        }
+                                    }) { Text(T.t("Open document ", "Buɗe takarda ") + (n + 1) + " (PDF)") }
                                     Text((if (mine) T.t("You", "Kai") else T.t("Salog Store support", "Support na Salog Store")) + " · " + dayTimeText(m.at) + if (mine && m.read) " · " + T.t("read", "an karanta") else "",
                                         style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
                                 }
@@ -295,9 +335,10 @@ fun TicketScreen(state: AppState, id: String) {
                 } else {
                     if (t.status == "RESOLVED") Text(T.t("Settled. If it is not, write again and it opens again.", "An warware. Idan ba haka ba, sake rubutu zai buɗe shi."),
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 12.dp))
-                    if (files.isNotEmpty()) Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (files.isNotEmpty() || docs.isNotEmpty()) Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                         files.forEach { url -> ProductImage(url, Modifier.size(48.dp)); Spacer(Modifier.width(6.dp)) }
-                        TextButton(onClick = { files.clear() }) { Text(T.t("Remove", "Cire")) }
+                        if (docs.isNotEmpty()) Text("PDF × " + docs.size, style = MaterialTheme.typography.bodySmall)
+                        TextButton(onClick = { files.clear(); docs.clear() }) { Text(T.t("Remove", "Cire")) }
                     }
                     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.Bottom) {
                         OutlinedTextField(value = text, onValueChange = { if (it.length <= 2000) text = it }, modifier = Modifier.weight(1f), maxLines = 4, shape = RoundedCornerShape(12.dp),
@@ -305,10 +346,11 @@ fun TicketScreen(state: AppState, id: String) {
                         Spacer(Modifier.width(8.dp))
                         Column(horizontalAlignment = Alignment.End) {
                             if (files.size < 3) TextButton(enabled = !busy, onClick = { try { picker.launch("image/*") } catch (e: Exception) { said = T.t("No app on this phone can choose a picture.", "Babu manhaja a wannan wayar da za ta zaɓi hoto.") } }) { Text(T.t("Picture", "Hoto")) }
-                            Button(enabled = !busy && (text.isNotBlank() || files.isNotEmpty()), shape = RoundedCornerShape(12.dp), onClick = {
+                            if (docs.size < 2) TextButton(enabled = !busy, onClick = { try { pdfPicker.launch("application/pdf") } catch (e: Exception) { said = T.t("No app on this phone can choose a document.", "Babu manhaja a wannan wayar da za ta zaɓi takarda.") } }) { Text("PDF") }
+                            Button(enabled = !busy && (text.isNotBlank() || files.isNotEmpty() || docs.isNotEmpty()), shape = RoundedCornerShape(12.dp), onClick = {
                                 scope.launch {
                                     busy = true; said = ""
-                                    try { Api.writeTicket(id, text.trim(), files.toList(), key); text = ""; files.clear(); key = newKey(); load() } catch (e: Exception) { said = e.message ?: "" }
+                                    try { Api.writeTicket(id, text.trim(), files.toList(), key, docs.toList()); text = ""; files.clear(); docs.clear(); key = newKey(); load() } catch (e: Exception) { said = e.message ?: "" }
                                     busy = false
                                 }
                             }) { Text(T.t("Send", "Aika")) }

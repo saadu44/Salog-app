@@ -269,7 +269,23 @@ object Api {
     suspend fun supportPhoto(jpeg: ByteArray): String = upload("/api/store/support-file", jpeg, "image/jpeg")
     /** A short video of goods being returned ([mime]: "video/mp4" or "video/webm"). */
     suspend fun returnVideo(bytes: ByteArray, mime: String): String = upload("/api/store/return-video", bytes, mime)
-    private suspend fun upload(path: String, jpeg: ByteArray, mime: String): String = withContext(Dispatchers.IO) {
+    /** A PDF to go with a complaint or a message: answers the NAME to send with it (not an address). */
+    suspend fun supportDoc(pdf: ByteArray): String = upload("/api/store/support-doc", pdf, "application/pdf", "doc")
+    /** One document of one message of one's own complaint, as its bytes. */
+    suspend fun ticketDoc(id: String, messageId: String, n: Int): ByteArray = withContext(Dispatchers.IO) {
+        val t = token()
+        if (t.isEmpty()) throw ApiError(401, T.t("Please sign in again.", "Don Allah ka sake shiga."))
+        val request = Request.Builder().url("$BASE_URL/api/store/tickets/${enc(id)}/messages/${enc(messageId)}/docs/$n").header("Authorization", "Bearer $t").header("X-Lang", if (T.hausa) "ha" else "en").get().build()
+        val response = try { http.newCall(request).execute() } catch (e: Exception) {
+            throw ApiError(0, T.t("No connection. Check your internet and try again.", "Babu haɗi. Duba intanet ɗinka ka sake gwadawa."))
+        }
+        response.use { r ->
+            val bytes = try { r.body?.bytes() } catch (e: Exception) { null }
+            if (!r.isSuccessful || bytes == null || bytes.size < 5) throw ApiError(r.code, T.t("The document could not be opened.", "Ba a iya buɗe takardar ba."))
+            bytes
+        }
+    }
+    private suspend fun upload(path: String, jpeg: ByteArray, mime: String, field: String = "url"): String = withContext(Dispatchers.IO) {
         val t = token()
         if (t.isEmpty()) throw ApiError(401, T.t("Please sign in again.", "Don Allah ka sake shiga."))
         val request = Request.Builder().url("$BASE_URL$path").header("Authorization", "Bearer $t").header("X-Lang", if (T.hausa) "ha" else "en")
@@ -279,7 +295,7 @@ object Api {
         }
         response.use { r ->
             val parsed = try { JSONObject(r.body?.string() ?: "") } catch (e: Exception) { JSONObject() }
-            val url = parsed.optString("url")
+            val url = parsed.optString(field)
             if (!r.isSuccessful || url.isEmpty()) throw ApiError(r.code, parsed.optString("message").ifEmpty { T.t("It could not be sent. Try again.", "Ba a iya aikawa ba. Sake gwadawa.") }, parsed)
             url
         }
@@ -303,12 +319,12 @@ object Api {
     suspend fun tickets(): Pair<List<Ticket>, Int> { val o = call("GET", "/api/store/tickets"); return o.optJSONArray("tickets").objects().map { ticket(it) } to o.optInt("unread") }
     suspend fun ticket(id: String): Pair<Ticket, List<TicketMessage>> {
         val o = call("GET", "/api/store/tickets/${enc(id)}")
-        return ticket(o.part("ticket")) to o.optJSONArray("messages").objects().map { TicketMessage(it.optString("id"), it.optString("from"), it.optString("text"), it.optJSONArray("files").strings(), it.long("at"), it.optBoolean("read")) }
+        return ticket(o.part("ticket")) to o.optJSONArray("messages").objects().map { TicketMessage(it.optString("id"), it.optString("from"), it.optString("text"), it.optJSONArray("files").strings(), it.long("at"), it.optBoolean("read"), it.optInt("docs")) }
     }
     /** [key]: a name for this attempt - sent twice, it opens one. */
-    suspend fun openTicket(category: String, subject: String, text: String, orderId: String, dispute: Boolean, files: List<String>, key: String): Ticket =
-        ticket(call("POST", "/api/store/tickets", JSONObject().put("category", category).put("subject", subject).put("text", text).put("orderId", orderId).put("dispute", dispute).put("files", JSONArray(files)).put("key", key)).part("ticket"))
-    suspend fun writeTicket(id: String, text: String, files: List<String>, key: String) { call("POST", "/api/store/tickets/${enc(id)}/messages", JSONObject().put("text", text).put("files", JSONArray(files)).put("key", key)) }
+    suspend fun openTicket(category: String, subject: String, text: String, orderId: String, dispute: Boolean, files: List<String>, key: String, docs: List<String> = emptyList()): Ticket =
+        ticket(call("POST", "/api/store/tickets", JSONObject().put("category", category).put("subject", subject).put("text", text).put("orderId", orderId).put("dispute", dispute).put("files", JSONArray(files)).put("docs", JSONArray(docs)).put("key", key)).part("ticket"))
+    suspend fun writeTicket(id: String, text: String, files: List<String>, key: String, docs: List<String> = emptyList()) { call("POST", "/api/store/tickets/${enc(id)}/messages", JSONObject().put("text", text).put("files", JSONArray(files)).put("docs", JSONArray(docs)).put("key", key)) }
     suspend fun refunds(): List<Refund> = call("GET", "/api/store/refunds").optJSONArray("refunds").objects().map { Refund(it.optString("reference"), it.optString("orderId"), it.optString("why"), it.long("amountKobo"), it.long("offDebtKobo"), it.optString("status"), it.long("at")) }
     suspend fun notices(): Pair<List<NoticeItem>, Int> {
         val o = call("GET", "/api/store/notices")
