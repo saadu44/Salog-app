@@ -273,6 +273,10 @@ function createStore(deps) {
     thumb: (Array.isArray(p.thumbs) && typeof p.thumbs[0] === 'string' && p.thumbs[0]) || '',
     weightKg: Number(p.weightKg) || 0, createdAt: p.createdAt || 0,
     unit: unitOf(p), unitSize: unitSizeOf(p), minQty: minQtyOf(p), tiers: tiersOf(p),
+    // WHAT IS IN THE PACK, for goods sold by the bag or carton with a run of sizes (shoes, clothes): the sizes it holds, as the
+    // company writes them ("36 - 41"), and its colours. How many pieces it holds is unitSize, and the price of each is the
+    // price divided by that. Both empty for goods that have neither.
+    sizes: typeof p.sizes === 'string' ? p.sizes : '', colours: Array.isArray(p.colours) ? p.colours.filter((c) => typeof c === 'string') : [],
   });
   // what an admin sent, as a product - or the reason it cannot be one
   function cleanProduct(b, cfg) {
@@ -324,11 +328,14 @@ function createStore(deps) {
     // by it (typed, or read by a scanner or the phone's camera). Letters, digits, dash, dot and underscore; upper case.
     const sku = clip(body.sku, 40).toUpperCase();
     if (sku && !/^[A-Z0-9][A-Z0-9._-]{0,39}$/.test(sku)) return { error: 'A product code (SKU) may hold only letters, digits, dash, dot and underscore' };
+    const sizes = clip(body.sizes, 40);
+    const colours = [...new Set((Array.isArray(body.colours) ? body.colours : String(body.colours || '').split(',')).map((c) => clip(c, 24)).filter(Boolean))];
+    if (colours.length > 12) return { error: 'A product can list at most 12 colours' };
     return { product: {
-      sku,
+      sku, sizes, colours,
       title, description: clip(body.description, 4000), category: clip(body.category, 40),
       priceKobo, compareAtKobo, stock, weightKg, images: [...new Set(images)], thumbs: [...new Set(images)].map((u) => smallOf.get(u) || ''), unit, unitSize, minQty, tiers,
-      active: body.active !== false, searchFold: fold(title + ' ' + clip(body.category, 40)),
+      active: body.active !== false, searchFold: fold([title, clip(body.category, 40), sizes, colours.join(' ')].filter(Boolean).join(' ')),
     } };
   }
 

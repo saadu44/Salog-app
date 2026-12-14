@@ -977,6 +977,7 @@ function editProduct(p){
   if(p&&Array.isArray(p.thumbs)) p.images.forEach((u,i)=>{ if(p.thumbs[i]) smallOf[u]=p.thumbs[i]; });
   const f={title:el('input',{value:p?p.title:'',maxLength:140}),sku:el('input',{value:p?(p.sku||''):'',maxLength:40,autocapitalize:'characters',placeholder:t('The number under the barcode, or your own code','Lambar da ke ƙarƙashin barcode, ko taka lambar')}),description:el('textarea',{value:p?p.description:'',maxLength:4000}),
     category:el('select',null,el('option',{value:''},t('No category','Babu rukuni')),categories.map(c=>el('option',{value:c,selected:!!p&&p.category===c},c))),
+    sizes:el('input',{value:p?(p.sizes||''):'',maxLength:40,placeholder:'36 - 41'}),colours:el('input',{value:p?(p.colours||[]).join(', '):'',maxLength:300,placeholder:t('Black, Brown, White','Baƙi, Ruwan ƙasa, Fari')}),
     unit:el('select',null,Object.keys(UNITS).map(u=>el('option',{value:u,selected:(p?p.unit:'carton')===u},unitWord(u,1)))),unitSize:el('input',{inputMode:'numeric',value:p?p.unitSize:''}),
     price:el('input',{inputMode:'decimal',value:p?(p.priceKobo/100):''}),minQty:el('input',{inputMode:'numeric',value:p?p.minQty:'1'}),was:el('input',{inputMode:'decimal',value:p&&p.compareAtKobo?(p.compareAtKobo/100):''}),
     stock:el('input',{inputMode:'numeric',value:isNew?'':'0'}),weight:el('input',{inputMode:'decimal',value:p&&p.weightKg?p.weightKg:''}),active:el('input',{type:'checkbox',checked:p?p.active:true})};
@@ -999,6 +1000,9 @@ function editProduct(p){
     el('div',{class:'hint'},t('With a code, the product is found at the till by typing or scanning it.','Idan akwai lamba, ana samun kayan a wurin sayarwa ta rubutawa ko duba ta.')),
     el('label',{class:'f'},t('Pictures (the first is the main one)','Hotuna (na farko shi ne babba)')),pics,
     el('div',{class:'two'},el('div',null,el('label',{class:'f'},t('Sold by the','Ana sayarwa da')),f.unit),sizeField),
+    // what is in the pack, for goods with a run of sizes (shoes, clothes): the buyer sees both on the product
+    el('div',{class:'two'},el('div',null,el('label',{class:'f'},t('Sizes in it (optional)','Girman da ke ciki (ba dole ba)')),f.sizes),el('div',null,el('label',{class:'f'},t('Colours in it, with commas between (optional)','Kalolin da ke ciki, da waƙafi tsakani (ba dole ba)')),f.colours)),
+    el('div',{class:'hint'},t('For a bag of sizes 36 to 41 write "36 - 41". If the same goods also come in 40 - 45, add that as another product, with its own price and stock.','Ga buhun girma 36 zuwa 41 rubuta "36 - 41". Idan kayan suna zuwa a 40 - 45 kuma, saka shi a matsayin wani kaya, da nasa farashi da stock.')),
     el('div',{class:'two'},el('div',null,el('label',{class:'f'},t('Price of one (₦)','Farashin ɗaya (₦)')),f.price),el('div',null,el('label',{class:'f'},t('Fewest in one order','Mafi ƙaranci a oda')),f.minQty)),say,
     el('label',{class:'f'},t('Lower prices for larger orders','Rangwame ga manyan oda')),tiers.box,
     el('div',{class:'hint'},t('Example: from 10, each costs 11,500.','Misali: daga 10, kowanne 11,500.')),
@@ -1010,7 +1014,7 @@ function editProduct(p){
     el('label',{class:'f'},t('Old price, if it is on sale (₦)','Tsohon farashi, idan akwai rangwame (₦)')),f.was,
     el('label',{class:'switch',style:'margin-top:10px'},t('On sale in the shop','Ana sayarwa a shago'),f.active),err],
     close=>{ const save=el('button',{class:'pri',onclick:async()=>{ err.textContent='';
-        const body={title:f.title.value,sku:skuOf(f.sku.value),description:f.description.value,category:f.category.value,priceKobo:toKobo(f.price.value),compareAtKobo:f.was.value.trim()?toKobo(f.was.value):0,
+        const body={title:f.title.value,sizes:f.sizes.value,colours:f.colours.value.split(',').map(x=>x.trim()).filter(Boolean),sku:skuOf(f.sku.value),description:f.description.value,category:f.category.value,priceKobo:toKobo(f.price.value),compareAtKobo:f.was.value.trim()?toKobo(f.was.value):0,
           weightKg:f.weight.value.trim()?Number(f.weight.value):0,images,thumbs:images.map(u=>smallOf[u]||''),active:f.active.checked,unit:f.unit.value,unitSize:f.unit.value==='piece'?1:Number(f.unitSize.value.trim()||'1'),minQty:Number(f.minQty.value.trim()||'1'),tiers:[]};
         for(const [a,b] of tiers.read()){ const q=Number(a), k=toKobo(b); if(!Number.isInteger(q)||!(k>0)){err.textContent=t('Each lower price needs a number to start from and a price.','Kowane rangwame yana buƙatar adadin farawa da farashi.');return;} body.tiers.push({minQty:q,priceKobo:k}); }
         const n=Number(f.stock.value.trim()||'0'); if(!Number.isInteger(n)){err.textContent=t('The stock must be a whole number.','Stock dole ya zama cikakkiyar lamba.');return;}

@@ -381,3 +381,12 @@ once per order; an unpaid order uses nothing; a buyer with an unpaid order carry
 it on another. The count is checked when the order is made, not again at payment. An order a code
 would bring to nothing is not made in the app. VAT, if charged, comes down with the discount; goods
 returned from a discounted order are worth what was paid for them. The app has a code box at checkout.
+
+## Packs with a run of sizes (14 December 2026)
+
+For goods sold by the bag or carton with sizes and colours inside (shoes, clothes): a product has
+`sizes` (as the company writes them, "36 - 41") and `colours` (up to 12). How many pieces the pack
+holds is `unitSize`, and the price of each is the price divided by that - both there already. The same
+goods in another run of sizes ("40 - 45") is another product, with its own price and stock: a buyer
+picks the pack, not sizes inside it. Buyers see sizes and colours on the tile and the product page,
+and can search by either. Not built: choosing single sizes or colours out of a pack.
