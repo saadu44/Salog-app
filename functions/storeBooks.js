@@ -51,7 +51,7 @@ const MOST = 3000;   // the most records of one kind the accounts read; beyond i
 function createBooks(deps) {
   const { db, crypto, nowMs, clip, fail, wholeKobo, idOk, naira, logMoves, moveId, forgetProducts, getStoreSettings, handHow } = deps;
   const newId = (prefix) => `${prefix}-${nowMs().toString(36).toUpperCase()}-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
-  const bookId = (id) => typeof id === 'string' && /^(SUP|PUR|EXP|FND)-[0-9A-Z]{6,14}-[0-9A-F]{8}$/.test(id);
+  const bookId = (id) => typeof id === 'string' && /^(SUP|PUR|EXP|FND|POR)-[0-9A-Z]{6,14}-[0-9A-F]{8}$/.test(id);
   // where money received or paid by hand sits: cash in the till, or the bank (a transfer, or the POS machine)
   const moneyAccount = (method) => (method === 'CASH' ? 1000 : 1010);
   // a day the admin chose ("2026-12-13"), as the time it began - or now, if none was given; never in the future
@@ -126,7 +126,8 @@ function createBooks(deps) {
       post(p.at, d.id, 'Goods bought from ' + (p.supplierName || 'supplier'), [[1200, p.totalKobo || 0, 0], [2000, 0, p.totalKobo || 0]]);
       (Array.isArray(p.payments) ? p.payments : []).forEach((x) => post(x.at, d.id, 'Paid to ' + (p.supplierName || 'supplier'), [[2000, x.amountKobo || 0, 0], [moneyAccount(x.method), 0, x.amountKobo || 0]]));
     });
-    expenses.forEach((d) => { const e = d.data(); if (e.voided) return; post(e.at, d.id, 'Expense: ' + (e.note || e.kind), [[EXPENSE_ACCOUNT[e.kind] || 6900, e.amountKobo || 0, 0], [moneyAccount(e.method), 0, e.amountKobo || 0]]); });
+    // (an expense that waits for the owner, or that the owner refused, is not in the accounts)
+    expenses.forEach((d) => { const e = d.data(); if (e.voided || e.state === 'PENDING' || e.state === 'REJECTED') return; post(e.at, d.id, 'Expense: ' + (e.note || e.kind), [[EXPENSE_ACCOUNT[e.kind] || 6900, e.amountKobo || 0, 0], [moneyAccount(e.method), 0, e.amountKobo || 0]]); });
     funds.forEach((d) => {
       const f = d.data(), a = f.amountKobo || 0, money = moneyAccount(f.method);
       if (f.voided) return;
@@ -245,7 +246,7 @@ function createBooks(deps) {
     });
 
     // ---- suppliers, and goods bought from them
-    const purchaseView = (id, p) => ({ id, supplierId: p.supplierId || '', supplierName: p.supplierName || '', invoiceRef: p.invoiceRef || '', at: p.at || 0, note: p.note || '',
+    const purchaseView = (id, p) => ({ id, grnNo: p.grnNo || '', orderId: p.orderId || '', orderNumber: p.orderNumber || '', byUid: p.byUid || '', supplierId: p.supplierId || '', supplierName: p.supplierName || '', invoiceRef: p.invoiceRef || '', at: p.at || 0, note: p.note || '',
       lines: Array.isArray(p.lines) ? p.lines : [], totalKobo: p.totalKobo || 0, paidKobo: p.paidKobo || 0, owedKobo: Math.max(0, (p.totalKobo || 0) - (p.paidKobo || 0)), payments: Array.isArray(p.payments) ? p.payments : [] });
     app.get('/api/admin/store/suppliers', adminLimit, adminAuth, async (req, res) => {
       try {
@@ -269,6 +270,88 @@ function createBooks(deps) {
         res.json({ id });
       } catch (e) { oops(res, 'admin supplier save', e); }
     });
+    // The goods on a purchase or a purchase order, as sent: [{ productId, qty, unitCostKobo }] - or, in words, what is wrong with them.
+    const goodsLines = (sent) => {
+      const lines = [];
+      for (const l of (Array.isArray(sent) ? sent : []).filter((x) => x && typeof x === 'object').slice(0, 60)) {
+        const qty = wholeKobo(l.qty), cost = wholeKobo(l.unitCostKobo);
+        if (!idOk(String(l.productId || '')) || !(qty >= 1 && qty <= 1000000) || !(cost >= 0 && cost <= 100000000000)) return 'Each line needs a product, how many, and what each cost';
+        if (lines.some((x) => x.productId === l.productId)) return 'A product is on the list twice: put it on one line';
+        lines.push({ productId: l.productId, qty, unitCostKobo: cost, lineKobo: qty * cost });
+      }
+      return lines.length ? lines : 'Add the goods that were bought';
+    };
+    // ---- purchase orders: asking to buy, the decision, and the goods arriving
+    // A PURCHASE ORDER says what the company means to buy from a supplier, before anything arrives or
+    // is owed:   REQUESTED -> APPROVED (it gets its number, PO-000001...) or REJECTED
+    //            APPROVED  -> RECEIVED (the goods came: a purchase is recorded against it - see
+    //                         POST /purchases with `orderId`) or CANCELLED
+    // It moves no stock and no money: only the goods' arrival does (the purchase, which is also the
+    // goods-received note, numbered GRN-000001...). Whoever asked does not decide their own request,
+    // unless they are the owner. With "purchases need an approved order" switched on in the settings,
+    // goods are received only against an approved order - except by the owner.
+    const PO_STATES = ['REQUESTED', 'APPROVED', 'REJECTED', 'RECEIVED', 'CANCELLED'];
+    const poIdOk = (id) => bookId(id) && String(id).startsWith('POR-');
+    const poView = (id, p) => ({ id, number: p.number || '', state: PO_STATES.includes(p.state) ? p.state : 'REQUESTED', supplierId: p.supplierId || '', supplierName: p.supplierName || '',
+      lines: Array.isArray(p.lines) ? p.lines : [], totalKobo: p.totalKobo || 0, note: p.note || '', requestedBy: p.requestedBy || '', requestedAt: p.requestedAt || 0,
+      decidedBy: p.decidedBy || '', decidedAt: p.decidedAt || 0, answer: p.answer || '', purchaseId: p.purchaseId || '', receivedAt: p.receivedAt || 0 });
+    const docNo = (prefix, n) => `${prefix}-${String(n).padStart(6, '0')}`;
+    app.get('/api/admin/store/purchase-orders', adminLimit, adminAuth, async (req, res) => {
+      try { res.json({ orders: (await db.collection('store_purchase_orders').orderBy('requestedAt', 'desc').limit(200).get()).docs.map((d) => poView(d.id, d.data())) }); } catch (e) { oops(res, 'admin purchase orders', e); }
+    });
+    // Asks to buy: { supplierId, lines: [{ productId, qty, unitCostKobo }], note, key }. The cost is what is expected; what is actually paid is written when the goods arrive.
+    app.post('/api/admin/store/purchase-orders', adminLimit, adminAuth, adminAudit, async (req, res) => {
+      try {
+        const sid = String(req.body.supplierId || '');
+        if (!(bookId(sid) && sid.startsWith('SUP-'))) return fail(res, 400, 'Choose the supplier');
+        const lines = goodsLines(req.body.lines);
+        if (typeof lines === 'string') return fail(res, 400, lines);
+        const key = /^[0-9a-f]{8,32}$/.test(String(req.body.key || '')) ? String(req.body.key) : crypto.randomBytes(8).toString('hex');
+        const id = `POR-${key.slice(0, 8).toUpperCase().padEnd(8, '0')}-${crypto.createHash('sha256').update('POR' + sid + key).digest('hex').slice(0, 8).toUpperCase()}`;
+        const ref = db.doc(`store_purchase_orders/${id}`), sRef = db.doc(`store_suppliers/${sid}`);
+        const refs = lines.map((l) => db.doc(`store_products/${l.productId}`));
+        const out = await db.runTransaction(async (tx) => {
+          const had = await tx.get(ref), sup = await tx.get(sRef);
+          const snaps = [];
+          for (const r of refs) snaps.push(await tx.get(r));
+          if (had.exists) return '';   // this very request, sent again
+          if (!sup.exists) return 'Choose the supplier';
+          if (snaps.some((s) => !s.exists)) return 'A product on the list no longer exists';
+          lines.forEach((l, i) => { l.title = clip(snaps[i].data().title, 140); l.unit = snaps[i].data().unit || 'piece'; });
+          tx.set(ref, { state: 'REQUESTED', supplierId: sid, supplierName: sup.data().name || '', lines, totalKobo: lines.reduce((s, l) => s + l.lineKobo, 0), note: clip(req.body.note, 300), requestedBy: req.uid, requestedAt: nowMs() });
+          return '';
+        });
+        if (out) return fail(res, 400, out);
+        res.json({ id });
+      } catch (e) { oops(res, 'admin purchase order', e); }
+    });
+    // The decision: { action: 'approve' | 'reject' | 'cancel', note }. A refusal says why. `cancel` withdraws an approved order nothing has arrived for.
+    app.post('/api/admin/store/purchase-orders/:id/decide', adminLimit, adminAuth, adminAudit, async (req, res) => {
+      try {
+        if (!poIdOk(req.params.id)) return fail(res, 404, 'Purchase order not found');
+        const action = String(req.body.action || ''), note = clip(req.body.note, 300);
+        if (!['approve', 'reject', 'cancel'].includes(action)) return fail(res, 400, 'Choose to approve, to refuse or to cancel');
+        if (action !== 'approve' && note.length < 3) return fail(res, 400, 'Say why');
+        const ref = db.doc(`store_purchase_orders/${req.params.id}`), cRef = db.doc('store_counters/documents');
+        const owner = deps.roleOf(req) === 'OWNER';
+        const out = await db.runTransaction(async (tx) => {
+          const snap = await tx.get(ref), counters = await tx.get(cRef);
+          if (!snap.exists) return 'missing';
+          const p = snap.data(), to = action === 'approve' ? 'APPROVED' : (action === 'reject' ? 'REJECTED' : 'CANCELLED');
+          if (p.state === to) return '';   // said twice
+          if (!((p.state === 'REQUESTED' && to !== 'CANCELLED') || (p.state === 'APPROVED' && to === 'CANCELLED'))) return 'This purchase order has already been dealt with';
+          // nobody approves what they asked for themselves - except the owner, who answers to nobody here
+          if (to === 'APPROVED' && p.requestedBy === req.uid && !owner) return 'You asked for this yourself: someone else has to approve it';
+          const change = { state: to, answer: note, decidedBy: req.uid, decidedAt: nowMs() };
+          if (to === 'APPROVED') { const n = (Math.max(0, Math.floor(Number(counters.exists && counters.data().po)) || 0)) + 1; change.number = docNo('PO', n); tx.set(cRef, { po: n }, { merge: true }); }
+          tx.update(ref, change);
+          return '';
+        });
+        if (out === 'missing') return fail(res, 404, 'Purchase order not found');
+        if (out) return fail(res, 400, out);
+        res.json({ ok: true });
+      } catch (e) { oops(res, 'admin purchase order decide', e); }
+    });
     app.get('/api/admin/store/purchases', adminLimit, adminAuth, async (req, res) => {
       try {
         const sid = String(req.query.supplierId || '');
@@ -284,34 +367,44 @@ function createBooks(deps) {
       try {
         const sid = String(req.body.supplierId || '');
         if (!(bookId(sid) && sid.startsWith('SUP-'))) return fail(res, 400, 'Choose the supplier');
-        const asked = (Array.isArray(req.body.lines) ? req.body.lines : []).filter((l) => l && typeof l === 'object').slice(0, 60);
-        const lines = [];
-        for (const l of asked) {
-          const qty = wholeKobo(l.qty), cost = wholeKobo(l.unitCostKobo);
-          if (!idOk(String(l.productId || '')) || !(qty >= 1 && qty <= 1000000) || !(cost >= 0 && cost <= 100000000000)) return fail(res, 400, 'Each line needs a product, how many, and what each cost');
-          if (lines.some((x) => x.productId === l.productId)) return fail(res, 400, 'A product is on the list twice: put it on one line');
-          lines.push({ productId: l.productId, qty, unitCostKobo: cost, lineKobo: qty * cost });
-        }
-        if (!lines.length) return fail(res, 400, 'Add the goods that were bought');
+        const lines = goodsLines(req.body.lines);
+        if (typeof lines === 'string') return fail(res, 400, lines);
+        // AGAINST A PURCHASE ORDER (orderId), or not. With "purchases need an approved order" on, only the owner receives goods without one.
+        const orderId = String(req.body.orderId || '');
+        if (orderId && !poIdOk(orderId)) return fail(res, 404, 'Purchase order not found');
+        if (!orderId && (await getStoreSettings()).approvals.purchaseOrders && deps.roleOf(req) !== 'OWNER') return fail(res, 400, 'Goods are received against an approved purchase order. Ask for one first.');
+        const oRef = orderId ? db.doc(`store_purchase_orders/${orderId}`) : null, cRef = db.doc('store_counters/documents');
         const key = /^[0-9a-f]{8,32}$/.test(String(req.body.key || '')) ? String(req.body.key) : crypto.randomBytes(8).toString('hex');
         const id = `PUR-${key.slice(0, 8).toUpperCase().padEnd(8, '0')}-${crypto.createHash('sha256').update(sid + key).digest('hex').slice(0, 8).toUpperCase()}`;
         const pRef = db.doc(`store_purchases/${id}`), sRef = db.doc(`store_suppliers/${sid}`);
         const refs = lines.map((l) => db.doc(`store_products/${l.productId}`));
         const out = await db.runTransaction(async (tx) => {
-          const had = await tx.get(pRef), sup = await tx.get(sRef);
+          const had = await tx.get(pRef), sup = await tx.get(sRef), order = oRef ? await tx.get(oRef) : null, counters = await tx.get(cRef);
           const snaps = [];
           for (const r of refs) snaps.push(await tx.get(r));
           if (had.exists) return '';   // this very entry, sent again
           if (!sup.exists) return 'Choose the supplier';
           if (snaps.some((s) => !s.exists)) return 'A product on the list no longer exists';
+          if (oRef) {
+            if (!order.exists) return 'Purchase order not found';
+            const po = order.data();
+            if (po.state !== 'APPROVED') return po.state === 'RECEIVED' ? 'The goods of this purchase order have already been received' : 'Only an approved purchase order can be received against';
+            if (po.supplierId !== sid) return 'This purchase order is for another supplier';
+            const ordered = (Array.isArray(po.lines) ? po.lines : []).map((l) => l.productId);
+            if (lines.some((l) => !ordered.includes(l.productId))) return 'Something on the list was not on the purchase order';
+          }
           const at = nowMs();
-          lines.forEach((l, i) => { l.title = clip(snaps[i].data().title, 140); });
+          lines.forEach((l, i) => { l.title = clip(snaps[i].data().title, 140); l.unit = snaps[i].data().unit || 'piece'; });
+          // the goods-received note's number: one unbroken run, given with the purchase
+          const grn = (Math.max(0, Math.floor(Number(counters.exists && counters.data().grn)) || 0)) + 1;
+          tx.set(cRef, { grn }, { merge: true });
+          if (oRef) tx.update(oRef, { state: 'RECEIVED', purchaseId: id, receivedAt: at, receivedBy: req.uid });
           logMoves(tx, lines, snaps, 'PURCHASED', 1, id, req.uid);
           snaps.forEach((s, i) => {
             const before = Math.max(0, Number(s.data().stock) || 0), old = Math.max(0, wholeKobo(s.data().costKobo) || 0), l = lines[i];
             tx.update(refs[i], { stock: before + l.qty, costKobo: before > 0 && old > 0 ? Math.round((before * old + l.qty * l.unitCostKobo) / (before + l.qty)) : l.unitCostKobo, updatedAt: at });
           });
-          tx.set(pRef, { supplierId: sid, supplierName: sup.data().name || '', invoiceRef: clip(req.body.invoiceRef, 60), note: clip(req.body.note, 300), lines,
+          tx.set(pRef, { supplierId: sid, supplierName: sup.data().name || '', invoiceRef: clip(req.body.invoiceRef, 60), note: clip(req.body.note, 300), lines, grnNo: docNo('GRN', grn), orderId, orderNumber: oRef ? (order.data().number || '') : '',
             totalKobo: lines.reduce((s, l) => s + l.lineKobo, 0), paidKobo: 0, payments: [], at: dayOf(req.body.date), createdAt: at, byUid: req.uid });
           return '';
         });
@@ -350,7 +443,7 @@ function createBooks(deps) {
       app.get(`/api/admin/store/${name}`, adminLimit, adminAuth, async (req, res) => {
         try {
           const rows = (await db.collection(col).orderBy('at', 'desc').limit(300).get()).docs.map((d) => Object.assign({ id: d.id }, d.data()));
-          res.json({ [name]: rows.map((r) => ({ id: r.id, kind: r.kind || '', amountKobo: r.amountKobo || 0, feeKobo: r.feeKobo || 0, method: r.method || '', reference: r.reference || '', note: r.note || '', at: r.at || 0, voided: r.voided === true, voidReason: r.voidReason || '' })), kinds });
+          res.json({ [name]: rows.map((r) => ({ id: r.id, kind: r.kind || '', amountKobo: r.amountKobo || 0, feeKobo: r.feeKobo || 0, method: r.method || '', reference: r.reference || '', note: r.note || '', at: r.at || 0, voided: r.voided === true, state: r.state === 'PENDING' || r.state === 'REJECTED' ? r.state : 'APPROVED', voidReason: r.voidReason || '' })), kinds });
         } catch (e) { oops(res, 'admin ' + name, e); }
       });
       // { kind, amountKobo, method, reference, note, date, feeKobo (a Paystack settlement's charge), key }
@@ -366,14 +459,18 @@ function createBooks(deps) {
           if (typeof how === 'string') return fail(res, 400, how.replace('the payment was received', 'the money moved').replace('was received', 'moved'));
           const fee = kind === 'PAYSTACK_SETTLEMENT' && req.body.feeKobo !== undefined && req.body.feeKobo !== '' ? wholeKobo(req.body.feeKobo) : 0;
           if (!(fee >= 0 && fee <= amount)) return fail(res, 400, 'The charge is not an amount');
+          // AN EXPENSE THAT WAITS FOR THE OWNER: with a limit set in the settings, one of that size or more, recorded by anyone but the
+          // owner, is not in the accounts until the owner has approved it (POST /expenses/:id/decide)
+          const limit = name === 'expenses' ? (await getStoreSettings()).approvals.expensesAboveKobo : null;
+          const waits = limit !== null && amount >= limit && deps.roleOf(req) !== 'OWNER';
           const key = /^[0-9a-f]{8,32}$/.test(String(req.body.key || '')) ? String(req.body.key) : crypto.randomBytes(8).toString('hex');
           const id = `${prefix}-${key.slice(0, 8).toUpperCase().padEnd(8, '0')}-${crypto.createHash('sha256').update(prefix + key).digest('hex').slice(0, 8).toUpperCase()}`;
           const ref = db.doc(`${col}/${id}`);
           await db.runTransaction(async (tx) => {
             if ((await tx.get(ref)).exists) return;   // this very entry, sent again
-            tx.set(ref, { kind, amountKobo: amount, feeKobo: fee, method: how.method, reference: how.reference, note, at: dayOf(req.body.date), createdAt: nowMs(), byUid: req.uid, voided: false });
+            tx.set(ref, { kind, amountKobo: amount, feeKobo: fee, method: how.method, reference: how.reference, note, at: dayOf(req.body.date), createdAt: nowMs(), byUid: req.uid, voided: false, state: waits ? 'PENDING' : 'APPROVED' });
           });
-          res.json({ id });
+          res.json({ id, state: waits ? 'PENDING' : 'APPROVED' });
         } catch (e) { oops(res, 'admin ' + name + ' add', e); }
       });
       // A mistake is not deleted: it is voided, with the reason, and stays on record: { note }.
@@ -390,6 +487,27 @@ function createBooks(deps) {
       });
     };
     moneyRoutes('expenses', 'store_expenses', 'EXP', EXPENSE_KINDS);
+    // The owner's answer to an expense that waits: { action: 'approve' | 'reject', note }. (Placed under no permission: the owner's alone.)
+    app.post('/api/admin/store/expenses/:id/decide', adminLimit, adminAuth, adminAudit, async (req, res) => {
+      try {
+        if (!(bookId(req.params.id) && req.params.id.startsWith('EXP-'))) return fail(res, 404, 'Entry not found');
+        const action = String(req.body.action || ''), note = clip(req.body.note, 300);
+        if (action !== 'approve' && action !== 'reject') return fail(res, 400, 'Choose to approve or to refuse');
+        if (action === 'reject' && note.length < 3) return fail(res, 400, 'Say why');
+        const ref = db.doc(`store_expenses/${req.params.id}`), to = action === 'approve' ? 'APPROVED' : 'REJECTED';
+        const out = await db.runTransaction(async (tx) => {
+          const snap = await tx.get(ref);
+          if (!snap.exists) return 'missing';
+          if (snap.data().state === to) return '';
+          if (snap.data().state !== 'PENDING') return 'This expense is not waiting for a decision';
+          tx.update(ref, { state: to, decidedBy: req.uid, decidedAt: nowMs(), answer: note });
+          return '';
+        });
+        if (out === 'missing') return fail(res, 404, 'Entry not found');
+        if (out) return fail(res, 400, out);
+        res.json({ ok: true });
+      } catch (e) { oops(res, 'admin expense decide', e); }
+    });
     moneyRoutes('funds', 'store_funds', 'FND', FUND_KINDS);
 
     // ---- the accounts: ?from=YYYY-MM-DD&to=YYYY-MM-DD (to: the last day included). With none, this year to today.
