@@ -494,7 +494,7 @@ describe('The company\'s own shop', () => {
   it('STORE-13: every route for buyers needs a signed-in person, every admin route an admin; every change by an admin is logged', async () => {
     const { guards } = build();
     const names = Object.keys(guards);
-    assert.strictEqual(names.length, 71, names.join(' | '));
+    assert.strictEqual(names.length, 75, names.join(' | '));
     // ONE route is open to anyone: the page Paystack sends a buyer to after paying, opened by a browser
     // that has no sign-in. It is limited, and STORE-26 shows it reads and changes nothing.
     assert.deepStrictEqual(guards['GET /store/paid'], ['readLimit']);
@@ -1419,20 +1419,21 @@ describe('The company\'s own shop', () => {
     }
     // what each role is shut out of - every admin route is in exactly the lists it should be
     const shut = async (role) => { const out = []; for (const route of adminRoutes) if ((await as(route, role)).status === 403) out.push(route.replace('/api/admin/store', '')); return out.sort(); };
-    const ownerOnly = ['DELETE /staff/:uid', 'GET /activity', 'GET /staff', 'POST /staff', 'POST /staff/:uid/active', 'PUT /settings'];
+    const ownerOnly = ['POST /expenses/:id/decide', 'DELETE /staff/:uid', 'GET /activity', 'GET /staff', 'POST /staff', 'POST /staff/:uid/active', 'PUT /settings'];
     const money = ['GET /returns', 'POST /goods-returns/:id/received', 'POST /goods-returns/:id/refunded', 'POST /orders/:id/paid-by-hand', 'POST /orders/:id/refund-retry', 'POST /orders/:id/settle', 'POST /purchases/:id/pay', 'POST /returns/:ref/retry'];
     // keeping the books: writing an expense or a fund entry, voiding one, setting what a product costs; reading them; and buying goods in
     const booksWrite = ['POST /expenses', 'POST /expenses/:id/void', 'POST /funds', 'POST /funds/:id/void', 'POST /products/:id/books'];
     const booksRead = ['GET /books', 'GET /expenses', 'GET /funds'];
-    const buying = ['POST /products/:id/stock', 'POST /purchases', 'POST /suppliers'];
-    const buyingRead = ['GET /purchases', 'GET /stock-moves', 'GET /suppliers'];
+    const buying = ['POST /products/:id/stock', 'POST /purchase-orders', 'POST /purchases', 'POST /suppliers'];
+    const approving = ['POST /purchase-orders/:id/decide'];   // deciding a purchase order: the manager (and the owner)
+    const buyingRead = ['GET /purchase-orders', 'GET /purchases', 'GET /stock-moves', 'GET /suppliers'];
     const goodsWrite = ['DELETE /products/:id', 'POST /image', 'POST /products', 'PUT /products/:id'];
     const till = ['POST /counter-quote', 'POST /counter-sale'];   // selling at the counter: the manager and the sales officer
     assert.deepStrictEqual(await shut('MANAGER'), [...ownerOnly, ...booksWrite].sort());
-    assert.deepStrictEqual(await shut('SALES'), [...ownerOnly, ...money, ...goodsWrite, ...booksWrite, ...booksRead, ...buying, ...buyingRead, 'GET /report', 'GET /settings', 'POST /buyers/:uid/credit', 'POST /goods-returns/:id/decide', 'POST /orders/:id/cancel'].sort());
-    assert.deepStrictEqual(await shut('INVENTORY'), [...till, ...ownerOnly, ...money, ...booksWrite, ...booksRead, 'GET /buyers', 'GET /goods-returns', 'GET /report', 'GET /settings', 'POST /buyers/:uid/credit', 'POST /goods-returns/:id/decide', 'POST /orders/:id/cancel', 'POST /orders/:id/status'].sort());
-    assert.deepStrictEqual(await shut('ACCOUNTANT'), [...till, ...ownerOnly, ...goodsWrite, ...buying, 'GET /settings', 'POST /buyers/:uid/credit', 'POST /goods-returns/:id/decide', 'POST /orders/:id/cancel', 'POST /orders/:id/status'].sort());
-    assert.deepStrictEqual(await shut('SUPPORT'), [...till, ...ownerOnly, ...money, ...goodsWrite, ...booksWrite, ...booksRead, ...buying, ...buyingRead, 'GET /products', 'GET /report', 'GET /settings', 'POST /buyers/:uid/credit', 'POST /orders/:id/cancel', 'POST /orders/:id/status'].sort());
+    assert.deepStrictEqual(await shut('SALES'), [...approving, ...ownerOnly, ...money, ...goodsWrite, ...booksWrite, ...booksRead, ...buying, ...buyingRead, 'GET /report', 'GET /settings', 'POST /buyers/:uid/credit', 'POST /goods-returns/:id/decide', 'POST /orders/:id/cancel'].sort());
+    assert.deepStrictEqual(await shut('INVENTORY'), [...approving, ...till, ...ownerOnly, ...money, ...booksWrite, ...booksRead, 'GET /buyers', 'GET /goods-returns', 'GET /report', 'GET /settings', 'POST /buyers/:uid/credit', 'POST /goods-returns/:id/decide', 'POST /orders/:id/cancel', 'POST /orders/:id/status'].sort());
+    assert.deepStrictEqual(await shut('ACCOUNTANT'), [...approving, ...till, ...ownerOnly, ...goodsWrite, ...buying, 'GET /settings', 'POST /buyers/:uid/credit', 'POST /goods-returns/:id/decide', 'POST /orders/:id/cancel', 'POST /orders/:id/status'].sort());
+    assert.deepStrictEqual(await shut('SUPPORT'), [...approving, ...till, ...ownerOnly, ...money, ...goodsWrite, ...booksWrite, ...booksRead, ...buying, ...buyingRead, 'GET /products', 'GET /report', 'GET /settings', 'POST /buyers/:uid/credit', 'POST /orders/:id/cancel', 'POST /orders/:id/status'].sort());
     for (const route of adminRoutes) assert.notStrictEqual((await b.call(route, 'boss', {}, { params })).status, 403, route + ': the owner is never shut out');
     // a refusal is a refusal BEFORE the work: a sales officer cannot mark an order paid, and nothing about it changes
     const id = await checkout(b, [{ productId: 'p1', qty: 1 }]);
@@ -1701,5 +1702,74 @@ describe('The company\'s own shop', () => {
     await inApp.store.onPaid(paid(appId, 5000000));
     for (const to of ['PROCESSING', 'READY_FOR_PICKUP', 'DELIVERED']) await inApp.call('POST /api/admin/store/orders/:id/status', 'boss', { status: to }, { params: { id: appId } });
     assert.deepStrictEqual([(await inApp.call('POST /api/admin/store/orders/:id/cancel', 'boss', { note: 'The buyer changed their mind' }, { params: { id: appId } })).status, inApp.order(appId).status, inApp.calls.refunds.length], [400, 'DELIVERED', 0]);
+  });
+  it('STORE-38: buying with a second pair of eyes - a purchase order asked for, decided by someone else, and received against; an expense that waits for the owner', async () => {
+    const ON = Object.assign({}, CREDIT_ON, { approvals: { purchaseOrders: true, expensesAboveKobo: 5000000 } });
+    const b = build({ 'store_products/p1': product({ title: 'Rice', stock: 0, unit: 'bag' }), 'store_products/p2': product({ title: 'Sugar', stock: 0 }) }, { settings: ON });
+    const as = (who, route, body, params) => b.call(route, who === 'boss' ? 'boss' : 'u_' + who.toLowerCase(), body || {}, Object.assign(params ? { params } : {}, who === 'boss' ? {} : { role: who }));
+    const sid = (await as('boss', 'POST /api/admin/store/suppliers', { name: 'Kano Grains Ltd' })).body.id;
+    const other = (await as('boss', 'POST /api/admin/store/suppliers', { name: 'Another Supplier' })).body.id;
+    const po = (id) => b.db._store.get(`store_purchase_orders/${id}`);
+    const want = { supplierId: sid, lines: [{ productId: 'p1', qty: 20, unitCostKobo: 900000 }], note: 'Stock for January', key: 'a1a1a1a1' };
+    // ASKED FOR: nothing moves - no stock, nothing owed, no number yet
+    const asked = await as('INVENTORY', 'POST /api/admin/store/purchase-orders', want);
+    const id = asked.body.id;
+    assert.deepStrictEqual([asked.status, po(id).state, po(id).number, po(id).requestedBy, po(id).totalKobo, po(id).lines[0].title, b.stock('p1')], [200, 'REQUESTED', undefined, 'u_inventory', 18000000, 'Rice', 0]);
+    assert.strictEqual((await as('INVENTORY', 'POST /api/admin/store/purchase-orders', want)).body.id, id, 'the same request sent again is the same request');
+    assert.strictEqual((await as('INVENTORY', 'POST /api/admin/store/purchase-orders', Object.assign({}, want, { lines: [], key: 'a2a2a2a2' }))).status, 400);
+    // with the rule on, goods are not received without an approved order (by anyone but the owner) - and not against one still waiting
+    const receive = (who, body) => as(who, 'POST /api/admin/store/purchases', Object.assign({ supplierId: sid, invoiceRef: 'KG-0091', lines: [{ productId: 'p1', qty: 18, unitCostKobo: 950000 }] }, body));
+    assert.match((await receive('INVENTORY', { key: 'b1b1b1b1' })).body.message, /received against an approved purchase order/);
+    assert.match((await receive('INVENTORY', { key: 'b1b1b1b1', orderId: id })).body.message, /Only an approved purchase order/);
+    assert.strictEqual(b.stock('p1'), 0);
+    // DECIDED BY SOMEONE ELSE: the stock keeper cannot decide at all; a manager cannot approve what they asked for themselves; a refusal says why
+    assert.strictEqual((await as('INVENTORY', 'POST /api/admin/store/purchase-orders/:id/decide', { action: 'approve' }, { id })).status, 403);
+    const own = (await as('MANAGER', 'POST /api/admin/store/purchase-orders', Object.assign({}, want, { key: 'c1c1c1c1' }))).body.id;
+    assert.match((await as('MANAGER', 'POST /api/admin/store/purchase-orders/:id/decide', { action: 'approve' }, { id: own })).body.message, /someone else has to approve it/);
+    assert.strictEqual((await as('MANAGER', 'POST /api/admin/store/purchase-orders/:id/decide', { action: 'reject', note: '' }, { id })).status, 400);
+    assert.strictEqual((await as('MANAGER', 'POST /api/admin/store/purchase-orders/:id/decide', { action: 'approve' }, { id })).status, 200);
+    assert.strictEqual((await as('MANAGER', 'POST /api/admin/store/purchase-orders/:id/decide', { action: 'approve' }, { id })).status, 200, 'said twice');
+    assert.deepStrictEqual([po(id).state, po(id).number, po(id).decidedBy, b.db._store.get('store_counters/documents').po, b.stock('p1')], ['APPROVED', 'PO-000001', 'u_manager', 1, 0], 'approved: it has its number; still nothing has moved');
+    assert.strictEqual((await as('boss', 'POST /api/admin/store/purchase-orders/:id/decide', { action: 'approve' }, { id: own })).status, 200, 'the owner approves the manager\'s');
+    assert.strictEqual(po(own).number, 'PO-000002');
+    // THE GOODS ARRIVE: received against the order - what actually came, at what it actually cost - once
+    assert.match((await receive('INVENTORY', { key: 'b2b2b2b2', orderId: id, supplierId: other })).body.message, /for another supplier/);
+    assert.match((await receive('INVENTORY', { key: 'b2b2b2b2', orderId: id, lines: [{ productId: 'p2', qty: 1, unitCostKobo: 1 }] })).body.message, /not on the purchase order/);
+    const got = await receive('INVENTORY', { key: 'b3b3b3b3', orderId: id });
+    const pur = b.db._store.get(`store_purchases/${got.body.id}`);
+    assert.deepStrictEqual([got.status, po(id).state, po(id).purchaseId, pur.grnNo, pur.orderId, pur.orderNumber, pur.totalKobo, pur.byUid, b.stock('p1'), b.db._store.get('store_products/p1').costKobo],
+      [200, 'RECEIVED', got.body.id, 'GRN-000001', id, 'PO-000001', 17100000, 'u_inventory', 18, 950000], '18 of the 20 came, at 9,500 each: that is what is in stock and what is owed');
+    assert.strictEqual((await receive('INVENTORY', { key: 'b3b3b3b3', orderId: id })).body.id, got.body.id, 'the same entry again');
+    assert.match((await receive('INVENTORY', { key: 'b4b4b4b4', orderId: id })).body.message, /already been received/);
+    assert.strictEqual(b.stock('p1'), 18);
+    // an approved order nothing came for can be cancelled, with the reason; the owner may still receive without an order
+    assert.strictEqual((await as('MANAGER', 'POST /api/admin/store/purchase-orders/:id/decide', { action: 'cancel', note: 'Supplier has none' }, { id: own })).status, 200);
+    assert.match((await receive('INVENTORY', { key: 'b5b5b5b5', orderId: own })).body.message, /Only an approved purchase order/);
+    assert.strictEqual((await receive('boss', { key: 'b6b6b6b6', lines: [{ productId: 'p2', qty: 5, unitCostKobo: 400000 }] })).status, 200);
+    assert.deepStrictEqual((await as('ACCOUNTANT', 'GET /api/admin/store/purchase-orders')).body.orders.map((o) => [o.number, o.state]).sort(), [['PO-000001', 'RECEIVED'], ['PO-000002', 'CANCELLED']]);
+
+    // AN EXPENSE THAT WAITS: from 50,000 naira up, recorded by the accountant, it is not in the accounts until the owner approves it
+    const spend = (who, body) => as(who, 'POST /api/admin/store/expenses', Object.assign({ kind: 'RENT', method: 'CASH', note: 'Shop rent' }, body));
+    const booksOf = async () => { const r = await b.call('GET /api/admin/store/books', 'boss', {}, { query: {} }); return [r.body.balanced, r.body.trial.filter((x) => x.code >= 6000 && x.code < 7000).reduce((s, x) => s + x.debitKobo, 0)]; };
+    const small = await spend('ACCOUNTANT', { amountKobo: 4999900, key: 'e1e1e1e1' });
+    const big = await spend('ACCOUNTANT', { amountKobo: 5000000, key: 'e2e2e2e2' });
+    const mine = await spend('boss', { amountKobo: 9000000, key: 'e3e3e3e3' });
+    assert.deepStrictEqual([small.body.state, big.body.state, mine.body.state], ['APPROVED', 'PENDING', 'APPROVED'], 'under the limit, or the owner\'s own: at once');
+    assert.deepStrictEqual(await booksOf(), [true, 13999900], 'the one that waits is not counted');
+    assert.strictEqual((await as('ACCOUNTANT', 'POST /api/admin/store/expenses/:id/decide', { action: 'approve' }, { id: big.body.id })).status, 403, 'not by the one who recorded it - the owner\'s alone');
+    assert.strictEqual((await as('MANAGER', 'POST /api/admin/store/expenses/:id/decide', { action: 'approve' }, { id: big.body.id })).status, 403);
+    assert.strictEqual((await as('boss', 'POST /api/admin/store/expenses/:id/decide', { action: 'reject', note: '' }, { id: big.body.id })).status, 400);
+    assert.strictEqual((await as('boss', 'POST /api/admin/store/expenses/:id/decide', { action: 'approve' }, { id: big.body.id })).status, 200);
+    assert.deepStrictEqual(await booksOf(), [true, 18999900], 'approved: now it is');
+    assert.strictEqual((await as('boss', 'POST /api/admin/store/expenses/:id/decide', { action: 'reject', note: 'No' }, { id: small.body.id })).status, 400, 'one that was never waiting is not decided');
+    const no = await spend('ACCOUNTANT', { amountKobo: 7000000, key: 'e4e4e4e4' });
+    await as('boss', 'POST /api/admin/store/expenses/:id/decide', { action: 'reject', note: 'Not agreed' }, { id: no.body.id });
+    assert.deepStrictEqual([b.db._store.get(`store_expenses/${no.body.id}`).state, (await booksOf())[1], (await as('ACCOUNTANT', 'GET /api/admin/store/expenses')).body.expenses.map((e) => e.state).sort()], ['REJECTED', 18999900, ['APPROVED', 'APPROVED', 'APPROVED', 'REJECTED']]);
+    // with neither rule set (as a shop starts), nothing waits and goods are received as before
+    const plain = build({ 'store_products/p1': product({ stock: 0 }) }, { settings: CREDIT_ON });
+    const s2 = (await plain.call('POST /api/admin/store/suppliers', 'boss', { name: 'Plain Supplier' })).body.id;
+    assert.strictEqual((await plain.call('POST /api/admin/store/purchases', 'u_inventory', { supplierId: s2, lines: [{ productId: 'p1', qty: 1, unitCostKobo: 100 }], key: 'f1f1f1f1' }, { role: 'INVENTORY' })).status, 200);
+    assert.strictEqual((await plain.call('POST /api/admin/store/expenses', 'u_accountant', { kind: 'RENT', method: 'CASH', note: 'Shop rent', amountKobo: 900000000, key: 'f2f2f2f2' }, { role: 'ACCOUNTANT' })).body.state, 'APPROVED');
+    assert.deepStrictEqual(plain.store._.cleanSettings({}).approvals, { purchaseOrders: false, expensesAboveKobo: null });
   });
 });

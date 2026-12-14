@@ -335,3 +335,25 @@ with who gave it. A mistake at the till is undone with the shop's cancel (allowe
 after delivery; not for an app order): goods back into stock, and the money to hand back said.
 The customer's name and phone are optional; with none the receipt says "Walk-in customer".
 Not built: barcode/SKU scanning, a thermal-printer layout, working with no network.
+
+## Purchase orders, goods-received notes and expense approval (14 December 2026)
+
+Both rules are settings, off until the company sets them (`approvals`).
+
+**Purchase orders** (`store_purchase_orders/POR-...`, server only). `REQUESTED` (asked for by anyone
+who may buy: manager, stock keeper) -> `APPROVED` (it gets its number, `PO-000001`...) or `REJECTED`
+(with the reason) -> `RECEIVED` or `CANCELLED`. Deciding is permission `purchases.approve` (manager,
+owner), and never one's own request unless the owner. An order moves no stock and no money. The goods'
+arrival does: `POST /purchases` with `orderId` records what actually came at what it actually cost
+(it may differ from the order; only products on the order; same supplier; once), and that purchase is
+the goods-received note, numbered `GRN-000001`... With `approvals.purchaseOrders` on, goods are
+received only against an approved order - the owner excepted.
+
+**Expenses.** With `approvals.expensesAboveKobo` set, an expense of that much or more recorded by
+anyone but the owner is `PENDING`: it is on record but not in the accounts until the owner approves
+it (`POST /expenses/:id/decide`, placed under no permission - the owner's alone); a refused one stays
+on record as `REJECTED` and is never counted.
+
+The admin page prints a purchase order and a goods-received note (English, the company's letterhead).
+Not built: purchase requests as a step separate from the order, part deliveries against one order,
+matching a supplier's invoice to the note.

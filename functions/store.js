@@ -95,6 +95,10 @@ const DEFAULT_SETTINGS = {
   // VAT (not on goods marked zero-rated; on the delivery fee only if said), its invoice says so, and
   // the books keep that part apart from sales. vatBp: the rate in hundredths of a percent (750 = 7.5%).
   tax: { vatEnabled: false, vatBp: 750, vatOnDelivery: false },
+  // What waits for a second person. purchaseOrders: goods are received only against an approved purchase order (the owner
+  // excepted). expensesAboveKobo: an expense of this much or more, recorded by anyone but the owner, waits for the owner -
+  // null: none waits. Both off until the company wants them.
+  approvals: { purchaseOrders: false, expensesAboveKobo: null },
 };
 // The longest each written setting may be, and what the admin page calls it (for "... is too long").
 const SETTING_LENGTHS = {
@@ -168,6 +172,8 @@ function createStore(deps) {
       salog: { showShelf: obj(r.salog).showShelf === true },
       tax: { vatEnabled: obj(r.tax).vatEnabled === true, vatBp: within(obj(r.tax).vatBp, 1, 5000, DEFAULT_SETTINGS.tax.vatBp), vatOnDelivery: obj(r.tax).vatOnDelivery === true },
       returns: { enabled: obj(r.returns).enabled === true, days: within(obj(r.returns).days, 1, 90, DEFAULT_SETTINGS.returns.days) },
+      approvals: { purchaseOrders: obj(r.approvals).purchaseOrders === true,
+        expensesAboveKobo: obj(r.approvals).expensesAboveKobo === null || obj(r.approvals).expensesAboveKobo === undefined || obj(r.approvals).expensesAboveKobo === '' || !(wholeKobo(obj(r.approvals).expensesAboveKobo) >= 0) ? null : wholeKobo(obj(r.approvals).expensesAboveKobo) },
       invoice: { legalName: clip(obj(r.invoice).legalName, 120), address: clip(obj(r.invoice).address, 200), taxId: clip(obj(r.invoice).taxId, 40), footer: clip(obj(r.invoice).footer, 200),
         payInstructions: clip(obj(r.invoice).payInstructions, 400), returnPolicy: clip(obj(r.invoice).returnPolicy, 400) },
       profile: { rcNo: clip(obj(r.profile).rcNo, 30), businessAddress: clip(obj(r.profile).businessAddress, 200), state: clip(obj(r.profile).state, 60), country: clip(obj(r.profile).country, 60),
@@ -1244,7 +1250,7 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
   // returned is open to a role that does not handle money. An admin route that is not placed in
   // permOf() below is the owner's alone - so a route added later is closed until someone decides.
   const PERMISSIONS = {
-    MANAGER: ['orders.read', 'orders', 'orders.cancel', 'payments', 'goods.read', 'goods', 'traders.read', 'credit', 'returns.read', 'returns', 'report', 'settings.read', 'stock.read', 'stock', 'suppliers.read', 'purchases', 'books.read', 'counter', 'counter.discount'],
+    MANAGER: ['orders.read', 'orders', 'orders.cancel', 'payments', 'goods.read', 'goods', 'traders.read', 'credit', 'returns.read', 'returns', 'report', 'settings.read', 'stock.read', 'stock', 'suppliers.read', 'purchases', 'purchases.approve', 'books.read', 'counter', 'counter.discount'],
     SALES: ['orders.read', 'orders', 'goods.read', 'traders.read', 'returns.read', 'counter'],
     INVENTORY: ['orders.read', 'goods.read', 'goods', 'stock.read', 'stock', 'suppliers.read', 'purchases'],
     ACCOUNTANT: ['orders.read', 'payments', 'goods.read', 'traders.read', 'returns.read', 'report', 'stock.read', 'suppliers.read', 'books.read', 'books'],
@@ -1272,7 +1278,8 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
     // goods cost the company, and its accounts, are for those who keep the books.
     if (p === '/stock-moves') return 'stock.read';
     if (p === '/products/:id/stock') return 'stock';
-    if (p === '/suppliers' || p === '/purchases') return get ? 'suppliers.read' : 'purchases';
+    if (p === '/suppliers' || p === '/purchases' || p === '/purchase-orders') return get ? 'suppliers.read' : 'purchases';
+    if (p === '/purchase-orders/:id/decide') return 'purchases.approve';   // (and never one's own request, unless the owner: checked in the route)
     if (p === '/purchases/:id/pay') return 'payments';
     if (p === '/expenses' || p === '/funds' || p === '/books') return get ? 'books.read' : 'books';
     if (p === '/expenses/:id/void' || p === '/funds/:id/void' || p === '/products/:id/books') return 'books';
@@ -1298,7 +1305,7 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
   }
   const staffView = (uid, s) => ({ uid, name: s.name || '', email: s.email || '', role: STAFF_ROLES.includes(s.role) ? s.role : '', active: s.active !== false, addedAt: s.addedAt || 0, lastSeenAt: s.lastSeenAt || 0 });
 
-  const books = require('./storeBooks').createBooks({ db, crypto, nowMs, clip, fail, log, wholeKobo, idOk, naira, logMoves, moveId, forgetProducts, getStoreSettings, handHow, paidOf, HAND_METHODS });
+  const books = require('./storeBooks').createBooks({ db, crypto, nowMs, clip, fail, log, wholeKobo, idOk, naira, logMoves, moveId, forgetProducts, getStoreSettings, handHow, paidOf, HAND_METHODS, roleOf: (req) => roleOf(req) });
 
   // ---------------------------------------------------------------- routes
   // mw: { auth, adminAuth, adminAudit, adminLimit, readLimit, payLimit, rawImage }
