@@ -74,7 +74,7 @@ label.f{display:block;font-size:13.5px;font-weight:650;color:var(--mut);margin:1
 .top .mark{flex:1;min-width:0}
 .main{padding:16px 16px calc(var(--nav) + 32px + env(safe-area-inset-bottom));max-width:1180px}
 .bottom{position:fixed;left:0;right:0;bottom:0;z-index:30;height:calc(var(--nav) + env(safe-area-inset-bottom));padding-bottom:env(safe-area-inset-bottom);background:var(--card);border-top:1px solid var(--line);display:flex}
-.bottom button{flex:1;flex-direction:column;gap:2px;min-height:0;padding:6px 2px;border:0;border-radius:0;background:none;color:var(--mut);font-size:12px;font-weight:650;position:relative}
+.bottom button{flex:1;flex-direction:column;gap:2px;min-height:0;padding:6px 2px;border:0;border-radius:0;background:none;color:var(--mut);font-size:11px;letter-spacing:-.2px;font-weight:650;position:relative;min-width:0;overflow-wrap:normal;word-break:keep-all}
 .bottom button.on{color:var(--green)}
 .bottom button.on::before{content:"";position:absolute;top:0;left:22%;right:22%;height:3px;border-radius:0 0 3px 3px;background:var(--green)}
 .count{min-width:20px;height:20px;padding:0 6px;border-radius:10px;background:var(--carton);color:#3A2A00;font-size:12px;font-weight:800;display:inline-grid;place-items:center;line-height:1}
@@ -121,6 +121,13 @@ label.f{display:block;font-size:13.5px;font-weight:650;color:var(--mut);margin:1
 @media (max-width:560px){.paper .w{display:none}.paper .nrw{display:block}}
 .paper .logo{display:block;max-height:54px;max-width:180px;margin-bottom:8px}.paper .sample{background:#FEF3C7;color:#92400E;font-weight:700;font-size:12px;text-align:center;padding:6px;border-radius:6px;margin-bottom:14px}
 .paper .say{margin-top:18px;font-size:12.5px;white-space:pre-line}.paper .sign{margin-top:22px;font-size:13px;font-weight:650}.paper .sign .lbl{font-weight:700}
+.talk{display:flex;flex-direction:column;gap:8px;margin:12px 0}
+.msg{max-width:86%;align-self:flex-start;padding:9px 12px;border-radius:14px;background:var(--sunk);white-space:pre-wrap;overflow-wrap:anywhere}
+.msg.us{align-self:flex-end;background:var(--green-soft)}
+.msg.sys{align-self:stretch;max-width:none;background:var(--carton-soft);color:var(--carton-ink)}
+.msg small{display:block;margin-top:4px;color:var(--mut);font-size:11.5px}.msg.sys small{color:inherit;opacity:.8}
+.ticket{display:flex;flex-direction:column;gap:6px;width:100%;text-align:left;align-items:stretch;font-weight:400;cursor:pointer}
+.ticket .last{color:var(--mut);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .shots{display:flex;gap:8px;flex-wrap:wrap}.shots img{width:76px;height:76px;object-fit:cover;border-radius:10px;border:1px solid var(--line)}
 .logobox{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.logobox img{max-height:54px;max-width:180px;background:#fff;border:1px solid var(--line);border-radius:8px;padding:4px}
 .settings h3{font-size:14px;margin:14px 0 2px}.two{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}@media (max-width:560px){.two{grid-template-columns:1fr}}
@@ -423,8 +430,8 @@ drawLogin();
 let tab='orders', sum=null, me={role:'',can:[]};
 // what this person's role may use (the server checks each request all the same: this only keeps what they cannot use out of their way)
 const can=p=>me.can.includes('*')||me.can.includes(p);
-const PLACES=()=>[['orders',t('Orders','Oda'),'orders','orders.read'],['counter',t('Sell','Sayar'),'box','counter'],['products',t('Goods','Kaya'),'goods','goods.read'],['traders',t('Traders','\'Yan kasuwa'),'people','traders.read'],['report',t('Report','Rahoto'),'chart','report'],['books',t('Books','Lissafi'),'box','books.read|suppliers.read|stock.read'],['settings',t('Settings','Saituna'),'settings','settings.read']].filter(p=>p[3].split('|').some(can));
-const waiting=k=>!sum?0:k==='orders'?(sum.orders.PAID||0):k==='traders'?(sum.creditRequests||0):0;
+const PLACES=()=>[['orders',t('Orders','Oda'),'orders','orders.read'],['counter',t('Sell','Sayar'),'box','counter'],['products',t('Goods','Kaya'),'goods','goods.read'],['traders',t('Traders','\'Yan kasuwa'),'people','traders.read'],['care',t('Service','Kula'),'phone','support.read'],['report',t('Report','Rahoto'),'chart','report'],['books',t('Books','Lissafi'),'box','books.read|suppliers.read|stock.read'],['settings',t('Settings','Saituna'),'settings','settings.read']].filter(p=>p[3].split('|').some(can));
+const waiting=k=>!sum?0:k==='orders'?(sum.orders.PAID||0):k==='traders'?(sum.creditRequests||0):k==='care'?(careSum?careSum.unanswered+(can('returns')?careSum.returnsToAnswer:0):0):0;
 function drawChrome(){
   const mark=()=>el('div',{class:'mark'},el('i',null,icon('box',22)),el('div',null,el('b',null,'Salog Store'),el('small',null,t('Shop admin','Shafin gudanarwa'))));
   const nav=()=>PLACES().map(([k,name,ic])=>el('button',{class:k===tab?'on':'','aria-current':k===tab?'page':null,onclick:()=>show(k)},icon(ic),name,waiting(k)?el('span',{class:'count'},waiting(k)):null));
@@ -433,8 +440,8 @@ function drawChrome(){
   put($('top'),mark(),lang(),el('button',{class:'quiet small','aria-label':t('Sign out','Fita'),onclick:()=>auth.signOut()},icon('out',20)));
   put($('bottom'),nav());
 }
-async function loadSum(){ try{ sum=await get('/api/admin/store/summary'); drawChrome(); }catch(e){} return sum; }
-function show(k){ tab=k; drawChrome(); scrollTo(0,0); ({orders:drawOrders,counter:drawCounter,products:drawProducts,traders:drawTraders,report:drawReport,books:drawBooks,settings:drawSettings})[k](); }
+async function loadSum(){ try{ sum=await get('/api/admin/store/summary'); if(can('support.read'))careSum=await get('/api/admin/store/care'); drawChrome(); }catch(e){} return sum; }
+function show(k){ tab=k; drawChrome(); scrollTo(0,0); ({orders:drawOrders,counter:drawCounter,products:drawProducts,traders:drawTraders,report:drawReport,books:drawBooks,settings:drawSettings,care:drawCare})[k](); }
 setInterval(()=>{ if(auth.currentUser&&!document.hidden&&!document.querySelector('.scrim'))loadSum(); },60000);
 
 const UNITS={piece:['piece','pieces','guda'],carton:['carton','cartons','katan'],dozen:['dozen','dozens','dozin'],pack:['pack','packs','fakiti'],bag:['bag','bags','buhu'],bundle:['bundle','bundles','dami'],roll:['roll','rolls','nadi'],crate:['crate','crates','kireti']};
@@ -589,8 +596,22 @@ function orderCard(o){
   const move=(status,label,tracking)=>el('button',{class:'pri',onclick:async e=>{
     let number=''; if(tracking){ number=await ask({title:label,text:t('If the carrier gave a tracking or waybill number, write it so the buyer can follow the order.','Idan mai kawowa ya ba da lambar bin sawu ko waybill, rubuta ta don mai saye ya bi sawun odarsa.'),label:t('Tracking number (optional)','Lambar bin sawu (ba dole ba)'),ok:label}); if(number===null)return; }
     if(await act(e.target,()=>call('/api/admin/store/orders/'+o.id+'/status',{status,tracking:number}),t('Done','An yi')))again(); }},label);
+  const stageWord=k=>({PACKED:t('Packed','An ɗaure'),OUT_FOR_DELIVERY:t('Out for delivery','Tana hanyar isowa')}[k]||'');
+  const whereItIs=()=>{ const tr=o.track||{}, carrier=el('input',{maxLength:60,value:tr.carrier||''}), number=el('input',{maxLength:120,value:o.tracking||''}), eta=el('input',{type:'date',value:tr.etaAt?new Date(tr.etaAt).toISOString().slice(0,10):''}), note=el('input',{maxLength:300,value:tr.note||''}), err=el('div',{class:'err'});
+    const stage=o.status==='PROCESSING'?'PACKED':o.status==='SHIPPED'?'OUT_FOR_DELIVERY':'', mark=stage&&o.stage!==stage?el('input',{type:'checkbox'}):null;
+    const file=o.status==='DELIVERED'?el('input',{type:'file',accept:'image/*'}):null, shown=el('div',{class:'shots'},tr.proof?el('a',{href:tr.proof,target:'_blank',rel:'noopener'},el('img',{src:tr.proof,alt:t('Proof of delivery','Shaidar kaiwa')})):null); let proof='';
+    if(file)file.onchange=async()=>{ if(!file.files[0])return; err.textContent=''; try{ proof=await send(await shrink(file.files[0]),'/api/admin/store/proof'); put(shown,el('img',{src:proof,alt:t('Proof of delivery','Shaidar kaiwa')})); }catch(e){ err.textContent=e.message; } };
+    sheet(t('Where this order is','Inda wannan odar take'),[
+      mark?el('label',{class:'switch'},stage==='PACKED'?t('Packed: tell the buyer','An ɗaure: a gaya wa mai saye'):t('Out for delivery: tell the buyer','Tana hanyar isowa: a gaya wa mai saye'),mark):null,
+      el('label',{class:'f'},t('Delivery company','Kamfanin kawowa')),carrier,el('label',{class:'f'},t('Tracking number','Lambar bin sawu')),number,
+      el('label',{class:'f'},t('Expected on','Ana sa ran isowa')),eta,el('label',{class:'f'},t('Delivery note','Bayanin kawowa')),note,
+      file?el('label',{class:'f'},t('Proof of delivery (picture)','Shaidar kaiwa (hoto)')):null,file,shown,err],
+      close=>{ const ok=el('button',{class:'pri',onclick:async()=>{ const body={carrier:carrier.value,tracking:number.value,note:note.value}; if(mark&&mark.checked)body.stage=stage; if(eta.value)body.etaAt=new Date(eta.value+'T12:00:00').getTime(); if(proof)body.proof=proof;
+          if(await act(ok,()=>call('/api/admin/store/orders/'+o.id+'/track',body),t('Saved','An adana'))){close();again();} }},t('Save','Adana'));
+        return [el('button',{onclick:close},t('Back','Koma')),ok]; }); };
   const acts=[];
   if(o.status==='PAID'&&can('orders'))acts.push(move('PROCESSING',t('Start preparing','Fara shiryawa')));
+  if(['PROCESSING','SHIPPED','READY_FOR_PICKUP','DELIVERED'].includes(o.status)&&o.channel!=='COUNTER'&&can('orders'))acts.push(el('button',{class:'quiet',onclick:whereItIs},t('Where it is','Inda take')+(o.stage?' · '+stageWord(o.stage):'')));
   if(invoiceButton())acts.push(invoiceButton());
   if(o.status==='PROCESSING'&&can('orders'))acts.push(pickup?move('READY_FOR_PICKUP',t('Ready to collect','A shirye take')):move('SHIPPED',t('Sent out','An aika'),true));
   if((o.status==='SHIPPED'||o.status==='READY_FOR_PICKUP')&&can('orders'))acts.push(move('DELIVERED',pickup?t('Collected','An ɗauka'):t('Delivered','An kai')));
@@ -659,34 +680,45 @@ function recordPayment(o,then){
 // ---------------- goods a buyer wants to return
 // One card for each request: what, why, the buyer's pictures - and the one thing to do next.
 // How the money will go back is said before the admin decides; the server decides it from the order.
-const returnReason=k=>({DAMAGED:t('Damaged','Sun lalace'),WRONG_ITEM:t('Not what was ordered','Ba abin da aka yi oda ba'),NOT_AS_DESCRIBED:t('Not as described','Ba kamar yadda aka bayyana ba'),CHANGED_MIND:t('Changed their mind','Ya canza ra\'ayi'),OTHER:t('Another reason','Wani dalili')}[k]||k);
-const returnState=k=>({REQUESTED:t('To answer','Na amsawa'),APPROVED:t('Waiting for the goods','Ana jiran kayan'),REJECTED:t('Refused','An ƙi'),REFUNDING:t('Refund on its way','Kuɗi suna komawa'),REFUND_DUE:t('Refund to hand back','Kuɗin da za a mayar da hannu'),REFUNDED:t('Done','An gama')}[k]||k);
+const returnReason=k=>({DAMAGED:t('Damaged','Sun lalace'),WRONG_ITEM:t('Not what was ordered','Ba abin da aka yi oda ba'),NOT_AS_DESCRIBED:t('Not as described','Ba kamar yadda aka bayyana ba'),WRONG_SIZE:t('Wrong size','Girma ba daidai ba'),MISSING_ITEMS:t('Some are missing','Wasu sun ɓace'),NOT_WORKING:t('Does not work','Ba ya aiki'),CHANGED_MIND:t('Changed their mind','Ya canza ra\'ayi'),OTHER:t('Another reason','Wani dalili')}[k]||k);
+const returnState=k=>({REQUESTED:t('To answer','Na amsawa'),APPROVED:t('Waiting for the goods','Ana jiran kayan'),REJECTED:t('Refused','An ƙi'),REFUNDING:t('Refund on its way','Kuɗi suna komawa'),REFUND_DUE:t('Refund to hand back','Kuɗin da za a mayar da hannu'),REFUNDED:t('Done','An gama'),CANCELLED:t('Taken back by the buyer','Mai saye ya janye')}[k]||k);
 const moneyBack=r=>r.paidHow==='PAYSTACK'?t('Paid in the app: the refund goes back through Paystack by itself.','An biya a app: kuɗin zai koma ta Paystack da kansa.')
   :r.paidHow==='HAND'?t('Paid to the company by hand: you will return the money yourself, then record it here.','An biya wa kamfani da hannu: kai ne za ka mayar da kuɗin, sannan ka rubuta a nan.')
   :t('Taken on credit: it comes off what is owed. Anything already paid beyond that you return yourself.','An ɗauka a bashi: za a rage daga abin da ake bi. Abin da aka riga aka biya fiye da haka kai ne za ka mayar.');
 function goodsReturnCard(r){
-  const again=()=>drawOrders();
+  const again=()=>tab==='care'?drawCare():drawOrders();
   const decide=(action)=>async e=>{
     const note=await ask(action==='approve'?{title:t('Approve this return?','A amince da wannan mayarwa?'),text:t('The buyer is told to send or bring the goods back. Nothing is refunded until you have them and have looked at them.','Za a gaya wa mai saye ya aiko ko ya kawo kayan. Ba a mayar da komai sai kayan sun iso ka duba su.'),label:t('Message for the buyer (optional): where to bring them','Saƙo ga mai saye (ba dole ba): inda zai kawo su'),ok:t('Approve','Amince')}
       :{title:t('Refuse this return?','A ƙi wannan mayarwa?'),text:t('The buyer reads your reason.','Mai saye zai karanta dalilinka.'),label:t('Why is it refused?','Me ya sa aka ƙi?'),required:true,ok:t('Refuse','Ƙi'),danger:true});
     if(note===null)return;
     if(await act(e.target,()=>call('/api/admin/store/goods-returns/'+r.id+'/decide',{action,note}),t('Done','An yi')))again(); };
   const received=()=>{ const amount=el('input',{inputMode:'decimal',value:r.valueKobo/100}), stock=el('input',{type:'checkbox',checked:r.reason!=='DAMAGED'}), note=el('input',{maxLength:300,placeholder:t('What you found when you looked at them','Abin da ka gani da ka duba su')}), err=el('div',{class:'err'});
+    const how=r.paidHow==='PAYSTACK'?el('select',null,el('option',{value:''},t('Through Paystack (the way it was paid)','Ta Paystack (yadda aka biya)')),el('option',{value:'HAND'},t('By the shop itself: bank transfer or cash','Shago da kansa: transfer ko kuɗi a hannu'))):null;
     sheet(t('The goods are back','Kayan sun dawo'),[el('p',null,moneyBack(r)),
+      how?el('label',{class:'f'},t('How the money goes back','Yadda kuɗin zai koma')):null,how,how?el('div',{class:'hint'},t('If the shop returns it itself, you record the transfer or the cash afterwards, with its evidence.','Idan shago ne zai mayar da kansa, daga baya za ka rubuta transfer ko kuɗin, tare da shaidarsa.')):null,
       el('label',{class:'f'},t('Amount to give back (₦)','Adadin da za a mayar (₦)')),amount,
       el('div',{class:'hint'},t('The goods cost '+naira(r.valueKobo)+' on the order.'+(r.deliveryKobo?' You may add the delivery fee of '+naira(r.deliveryKobo)+' if the fault was the shop\'s.':''),'Kayan sun kai '+naira(r.valueKobo)+' a odar.'+(r.deliveryKobo?' Za ka iya ƙara kuɗin kawowa na '+naira(r.deliveryKobo)+' idan laifin shago ne.':''))),
-      el('label',{class:'switch'},t('Put the goods back into stock','A mayar da kayan cikin stock'),stock),
+      el('label',{class:'switch'},t('Fit to sell: put the goods back into stock','Sun dace a sayar: a mayar da su cikin stock'),stock),
+      el('div',{class:'hint'},t('Leave it off for goods that are damaged or cannot be sold again: they are written down apart and stock does not change.','Ka bar shi a kashe idan kayan sun lalace ko ba za a sake sayar da su ba: za a rubuta su dabam, stock ba zai canza ba.')),
       el('label',{class:'f'},t('Note','Bayani')),note,err],
       close=>{ const ok=el('button',{class:'pri',onclick:async()=>{ const k=toKobo(amount.value); if(!(k>=0)){err.textContent=t('Write the amount to give back.','Rubuta adadin da za a mayar.');return;}
-          if(await act(ok,async()=>{ const a=await call('/api/admin/store/goods-returns/'+r.id+'/received',{restock:stock.checked,refundKobo:k,note:note.value});
+          if(await act(ok,async()=>{ const a=await call('/api/admin/store/goods-returns/'+r.id+'/received',{restock:stock.checked,refundKobo:k,note:note.value,refundBy:how?how.value:''});
             toast(a.way==='PAYSTACK'?t(naira(a.refundKobo)+' is going back through Paystack.',naira(a.refundKobo)+' yana komawa ta Paystack.'):a.way==='HAND'?t('Return '+naira(a.handKobo)+' to the buyer yourself, then record it.','Ka mayar wa mai saye '+naira(a.handKobo)+' da kanka, sannan ka rubuta.'):t('Done','An yi'),a.way==='HAND'?'err':undefined); })){close();again();} }},t('Complete the return','Kammala mayarwa'));
         return [el('button',{onclick:close},t('Back','Koma')),ok]; }); };
-  const handed=()=>{ const method=el('select',null,el('option',{value:''},t('Choose…','Zaɓi…')),el('option',{value:'CASH'},t('Cash','Kuɗi a hannu')),el('option',{value:'TRANSFER'},t('Bank transfer','Transfer na banki')),el('option',{value:'POS'},'POS')), reference=el('input',{maxLength:60}), note=el('input',{maxLength:300}), err=el('div',{class:'err'});
+  const handed=()=>{ const method=el('select',null,el('option',{value:''},t('Choose…','Zaɓi…')),el('option',{value:'TRANSFER'},t('Bank transfer','Transfer na banki')),el('option',{value:'CASH'},t('Cash','Kuɗi a hannu'))), reference=el('input',{maxLength:60}), note=el('input',{maxLength:300}), err=el('div',{class:'err'});
+    const bank=el('input',{maxLength:60}), acName=el('input',{maxLength:80}), acNo=el('input',{inputMode:'numeric',maxLength:12,autocomplete:'off'}), toWhom=el('input',{maxLength:80}), day=el('input',{type:'date',value:new Date().toISOString().slice(0,10),max:new Date().toISOString().slice(0,10)});
+    const sure=el('input',{type:'checkbox'}), file=el('input',{type:'file',accept:'image/*'}), shown=el('div',{class:'shots'}); let proof='';
+    file.onchange=async()=>{ if(!file.files[0])return; err.textContent=''; try{ proof=await send(await shrink(file.files[0]),'/api/admin/store/proof'); put(shown,el('img',{src:proof,alt:t('Proof','Shaida')})); }catch(e){ err.textContent=e.message; } };
+    const forBank=el('div',null,el('label',{class:'f'},t('Bank','Banki')),bank,el('label',{class:'f'},t('Account name','Sunan asusu')),acName,el('label',{class:'f'},t('Account number','Lambar asusu')),acNo,el('div',{class:'hint'},t('Only its last four digits are kept.','Lambobi huɗu na ƙarshe kaɗai ake ajiyewa.')),el('label',{class:'f'},t('Transfer reference','Lambar shaidar transfer')),reference);
+    const forCash=el('div',null,el('label',{class:'f'},t('Handed to (name)','An ba wa (suna)')),toWhom);
+    const fit=()=>{ forBank.hidden=method.value!=='TRANSFER'; forCash.hidden=method.value!=='CASH'; }; method.onchange=fit; fit();
     sheet(t('Refund given back','An mayar da kuɗin'),[el('p',null,t('Record this only after '+naira(r.handKobo)+' has reached the buyer.','Rubuta wannan ne kawai bayan '+naira(r.handKobo)+' ya isa hannun mai saye.')),
-      el('label',{class:'f'},t('How it was returned','Yadda aka mayar')),method,el('label',{class:'f'},t('Reference (for a transfer or POS)','Lambar shaida (na transfer ko POS)')),reference,el('label',{class:'f'},t('Note','Bayani')),note,err],
+      el('label',{class:'f'},t('How it was returned','Yadda aka mayar')),method,forBank,forCash,el('label',{class:'f'},t('Day it was returned','Ranar da aka mayar')),day,
+      el('label',{class:'f'},t('Proof (optional): transfer slip or signed note','Shaida (ba dole ba): takardar transfer ko rubutu da sa hannu')),file,shown,el('label',{class:'f'},t('Note','Bayani')),note,
+      el('label',{class:'switch'},t('I confirm that '+naira(r.handKobo)+' has reached the buyer','Na tabbatar '+naira(r.handKobo)+' ya isa hannun mai saye'),sure),err],
       close=>{ const ok=el('button',{class:'pri',onclick:async()=>{ if(!method.value){err.textContent=t('Choose how it was returned.','Zaɓi yadda aka mayar.');return;}
-          if(method.value!=='CASH'&&reference.value.trim().length<3){err.textContent=t('Write the reference.','Rubuta lambar shaida.');return;}
-          if(await act(ok,()=>call('/api/admin/store/goods-returns/'+r.id+'/refunded',{method:method.value,reference:reference.value,note:note.value}),t('Recorded','An rubuta'))){close();again();} }},t('Record refund','Rubuta mayarwa'));
+          if(!sure.checked){err.textContent=t('Confirm that the money has reached the buyer.','Tabbatar cewa kuɗin ya isa hannun mai saye.');return;}
+          if(await act(ok,()=>call('/api/admin/store/goods-returns/'+r.id+'/refunded',{method:method.value,reference:reference.value,note:note.value,confirmed:true,bankName:bank.value,accountName:acName.value,accountNumber:acNo.value,receivedBy:toWhom.value,paidOn:day.value,proof}),t('Recorded','An rubuta'))){close();again();} }},t('Record refund','Rubuta mayarwa'));
         return [el('button',{onclick:close},t('Back','Koma')),ok]; }); };
   const acts=[];
   if(r.status==='REQUESTED'&&can('returns'))acts.push(el('button',{class:'pri',onclick:decide('approve')},t('Approve','Amince')));
@@ -699,12 +731,119 @@ function goodsReturnCard(r){
     el('div',{class:'lines'},r.items.map(i=>el('div',null,el('span',null,i.qty+' '+unitWord(i.unit,i.qty)+' · '+i.title),el('span',null,naira(i.lineKobo))))),
     el('div',null,el('b',null,returnReason(r.reason)),el('div',null,r.note)),
     r.photos.length?el('div',{class:'shots'},r.photos.map(u=>el('a',{href:u,target:'_blank',rel:'noopener'},el('img',{src:u,alt:t('Picture from the buyer','Hoto daga mai saye'),loading:'lazy'})))):null,
+    (r.videos||[]).map(u=>el('div',null,el('a',{href:u,target:'_blank',rel:'noopener'},t('Watch the buyer\'s video','Kalli bidiyon mai saye')))),
+    r.sentBack?el('div',{class:'fact'},icon('truck'),el('span',null,t('Buyer says sent back: ','Mai saye ya ce ya aiko: ')+[r.sentBack.carrier,r.sentBack.tracking,r.sentBack.note].filter(Boolean).join(' · '))):null,
     r.buyerPhone?el('div',{class:'fact'},icon('phone'),el('a',{href:'tel:'+r.buyerPhone},r.buyerPhone)):null,
     r.status==='REQUESTED'||r.status==='APPROVED'?el('div',{class:'hint'},moneyBack(r)):null,
     r.status==='REFUND_DUE'?el('div',{class:'err'},t('To return by hand: ','A mayar da hannu: ')+naira(r.handKobo)):null,
     r.answer?el('div',{class:'mut'},t('Your answer: ','Amsarka: ')+r.answer):null,
-    r.given?el('div',{class:'mut'},t('Returned: ','An mayar: ')+handWord(r.given.method)+(r.given.reference?' · '+r.given.reference:'')):null,
+    r.given?el('div',{class:'mut'},t('Returned: ','An mayar: ')+handWord(r.given.method)+(r.given.reference?' · '+r.given.reference:'')+(r.given.bankName?' · '+r.given.bankName+' ····'+(r.given.accountLast4||''):'')+(r.given.receivedBy?' · '+r.given.receivedBy:'')+(r.given.paidOn?' · '+r.given.paidOn:''),r.given.proof?[' · ',el('a',{href:r.given.proof,target:'_blank',rel:'noopener'},t('proof','shaida'))]:null):null,
     acts.length?el('div',{class:'acts'},acts):null);
+}
+// ---------------- customer service: complaints, reports of orders, writing to support (storeCare.js)
+// One list. A ticket is opened by a buyer in the app; here it is read, answered, given to someone,
+// and settled - saying how. Not live: the list and an open ticket show what was there when they were
+// drawn; "Refresh" asks again. Nothing here gives money back: that is done on a return, or by cancelling an order.
+let careSum=null, careState='', careQuery='', careMine=false, carePage=0, careFrom='', careTo='';
+const ticketState=k=>({OPEN:t('New','Sabo'),UNDER_REVIEW:t('Being looked into','Ana dubawa'),WAITING_FOR_CUSTOMER:t('Waiting for the buyer','Ana jiran mai saye'),WAITING_FOR_ADMIN:t('Waiting for us','Yana jiranmu'),RESOLVED:t('Settled','An warware'),CLOSED:t('Closed','An rufe')}[k]||k);
+const ticketAbout=k=>({PAYMENT:t('Payment','Biya'),NOT_RECEIVED:t('Order not received','Oda ba ta iso ba'),WRONG_PRODUCT:t('Wrong product','Kaya ba daidai ba'),DAMAGED:t('Damaged','Sun lalace'),MISSING_ITEMS:t('Missing items','Wasu sun ɓace'),NOT_AS_DESCRIBED:t('Not as described','Ba kamar yadda aka bayyana ba'),DELIVERY:t('Delivery','Kawowa'),REFUND:t('Refund','Mayar da kuɗi'),RETURN:t('Return','Mayar da kaya'),ACCOUNT:t('Account','Asusu'),OTHER:t('Something else','Wani abu')}[k]||k);
+const priorityWord=k=>({LOW:t('Low','Ƙasa'),NORMAL:t('Normal','Na yau da kullum'),HIGH:t('High','Babba'),URGENT:t('Urgent','Na gaggawa')}[k]||k);
+const outcomeWord=k=>({REFUND:t('Money to be returned','Za a mayar da kuɗi'),REPLACEMENT:t('Goods to be replaced','Za a canza kayan'),RETURN:t('Goods to come back','Kayan za su dawo'),NO_ACTION:t('Nothing more to do','Babu abin da ya rage'),OTHER:t('Something else','Wani abu')}[k]||k);
+const ticketPill=T=>el('span',{class:'pill '+(T.status==='RESOLVED'||T.status==='CLOSED'?'ok':T.lastFrom==='BUYER'?'bad':'wait')},ticketState(T.status));
+async function drawCare(){
+  const pick=k=>{careState=k;carePage=0;drawCare();};
+  const box=el('input',{type:'search',value:careQuery,maxLength:80,placeholder:t('Find: ticket, name, phone, order','Nemo: tikiti, suna, waya, oda'),'aria-label':t('Find a ticket','Nemo tikiti'),style:'max-width:20rem'});
+  box.addEventListener('keydown',e=>{ if(e.key==='Enter'){ careQuery=box.value.trim(); carePage=0; drawCare(); } });
+  box.addEventListener('search',()=>{ if(!box.value&&careQuery){ careQuery=''; drawCare(); } });
+  const from=el('input',{type:'date',value:careFrom,'aria-label':t('From','Daga'),style:'width:auto;flex:1 1 9rem;max-width:12rem'}), to=el('input',{type:'date',value:careTo,'aria-label':t('To','Zuwa'),style:'width:auto;flex:1 1 9rem;max-width:12rem'}), mine=el('input',{type:'checkbox',checked:careMine});
+  from.onchange=()=>{careFrom=from.value;carePage=0;drawCare();}; to.onchange=()=>{careTo=to.value;carePage=0;drawCare();}; mine.onchange=()=>{careMine=mine.checked;carePage=0;drawCare();};
+  const chips=[['',t('Open','Buɗaɗɗu')],['DISPUTE',t('Orders reported','Odar da aka kai ƙara')],can('returns.read')?['RETURNS',t('Returns and refunds','Mayar da kaya da kuɗi')]:null,['RESOLVED',t('Settled','An warware')],['CLOSED',t('Closed','An rufe')],['ALL',t('All','Duka')]].filter(Boolean);
+  const head=()=>{ const c=careSum; return [
+    el('div',{class:'pagehead'},el('h1',null,t('Customer service','Kula da kwastoma')),box,el('button',{class:'quiet small',onclick:()=>drawCare()},t('Refresh','Sabunta'))),
+    c?el('div',{class:'stats'},
+      el('button',{class:'stat'+(c.unanswered?' hot':''),onclick:()=>pick('')},el('b',null,c.unanswered),el('span',null,t('waiting for an answer','suna jiran amsa'))),
+      el('button',{class:'stat'+(c.disputesOpen?' alarm':''),onclick:()=>pick('DISPUTE')},el('b',null,c.disputesOpen),el('span',null,t('orders reported','odar da aka kai ƙara'))),
+      can('returns.read')?el('button',{class:'stat'+(c.returnsToAnswer?' hot':''),onclick:()=>pick('RETURNS')},el('b',null,c.returnsToAnswer),el('span',null,t('returns to answer','mayarwa na amsawa'))):null,
+      can('returns.read')?el('button',{class:'stat',onclick:()=>pick('RETURNS')},el('b',null,naira(c.refundsPendingKobo)),el('span',null,t(c.refundsPending+' refund(s) not yet complete','mayar da kuɗi '+c.refundsPending+' ba a kammala ba'))):null,
+      el('div',{class:'stat'},el('b',null,c.deliveryIssues),el('span',null,t('orders with a delivery problem','oda masu matsalar kawowa'))),
+      el('button',{class:'stat',onclick:()=>pick('RESOLVED')},el('b',null,c.resolved30),el('span',null,t('settled in 30 days','an warware a kwana 30')))):null,
+    el('div',{class:'chips',role:'tablist'},chips.map(([k,n])=>el('button',{class:'chip'+(k===careState?' on':''),role:'tab','aria-selected':k===careState,onclick:()=>pick(k)},n))),
+    careState==='RETURNS'?null:el('div',{class:'rowx',style:'flex-wrap:wrap;gap:8px;margin-bottom:12px'},from,to,el('label',{class:'switch',style:'flex:none;margin:0'},t('Only mine','Nawa kaɗai'),mine))]; };
+  const state=careState, still=()=>tab==='care'&&careState===state;
+  put($('view'),head(),el('div',{class:'mut'},t('Loading…','Ana lodawa…')));
+  try{
+    careSum=await get('/api/admin/store/care');
+    if(state==='RETURNS'){
+      const {returns}=await get('/api/admin/store/goods-returns?status=ALL'); if(!still())return;
+      const open=returns.filter(r=>['REQUESTED','APPROVED','REFUNDING','REFUND_DUE'].includes(r.status)), rest=returns.filter(r=>!open.includes(r));
+      put($('view'),head(),returns.length?el('div',{class:'grid orders'},open.map(goodsReturnCard),rest.map(goodsReturnCard)):blank(t('No returns','Babu mayar da kaya'),t('When a buyer asks in the app to return goods, the request appears here.','Idan mai saye ya nemi mayar da kaya a manhaja, buƙatar za ta bayyana a nan.')));
+      drawChrome(); return;
+    }
+    const qs=new URLSearchParams({page:String(carePage)}); if(state==='DISPUTE')qs.set('kind','DISPUTE'); else if(state)qs.set('status',state);
+    if(careQuery)qs.set('q',careQuery); if(careMine)qs.set('mine','1'); if(careFrom)qs.set('from',careFrom); if(careTo)qs.set('to',careTo);
+    const r=await get('/api/admin/store/tickets?'+qs); if(!still())return;
+    const row=T=>el('button',{class:'card ticket',onclick:()=>showTicket(T.id)},
+      el('div',{class:'rowx',style:'flex-wrap:wrap;gap:6px'},ticketPill(T),T.kind==='DISPUTE'?el('span',{class:'pill bad'},t('Order reported','An kai ƙarar oda')):null,T.priority==='HIGH'||T.priority==='URGENT'?el('span',{class:'pill wait'},priorityWord(T.priority)):null,el('span',{class:'mut',style:'margin-left:auto;white-space:nowrap'},when(T.lastMessageAt)),T.unread?el('span',{class:'count'},T.unread):null),
+      el('div',null,el('b',null,T.subject),el('span',{class:'mut'},'  '+T.id)),
+      el('div',{class:'mut'},[T.shopName||T.buyerName||T.buyerPhone,ticketAbout(T.category),T.orderId?t('Order ','Oda ')+T.orderId:'',T.assignedName?t('Held by ','A hannun ')+T.assignedName:t('Nobody holds it','Babu mai riƙe da shi')].filter(Boolean).join(' · ')),
+      el('div',{class:'last'},T.last));
+    const pager=r.total>30?el('div',{class:'rowx',style:'justify-content:center;gap:10px;margin-top:14px'},el('button',{class:'quiet',disabled:carePage===0,onclick:()=>{carePage--;drawCare();}},t('Newer','Na baya-bayan nan')),el('span',{class:'mut'},(carePage*30+1)+' - '+Math.min(r.total,carePage*30+30)+' / '+r.total),el('button',{class:'quiet',disabled:!r.more,onclick:()=>{carePage++;drawCare();}},t('Older','Na da'))):null;
+    put($('view'),head(),r.tickets.length?[el('div',{class:'grid orders'},r.tickets.map(row)),pager]:blank(careQuery||careFrom||careTo||careMine?t('Nothing matches','Ba a sami komai ba'):t('No complaints here','Babu ƙorafi a nan'),careQuery||careFrom||careTo||careMine?t('Try another word, other days, or another list.','Gwada wata kalma, wasu ranaku, ko wani jeri.'):t('When a buyer writes to support or reports an order in the app, it appears here.','Idan mai saye ya rubuta wa support ko ya kai ƙarar oda a manhaja, zai bayyana a nan.')));
+    drawChrome();
+  }catch(e){ if(still())failed(e); }
+}
+async function showTicket(id){
+  let d; try{ d=await get('/api/admin/store/tickets/'+id); }catch(e){ toast(e.message,'err'); return; }
+  const T=d.ticket, done=T.status==='RESOLVED'||T.status==='CLOSED', mayAct=can('support');
+  let shut=()=>{};
+  const again=()=>{ shut(); showTicket(id); if(tab==='care')drawCare(); };
+  const upd=async(body,btn)=>{ if(await act(btn,()=>call('/api/admin/store/tickets/'+id+'/update',body),t('Saved','An adana')))again(); };
+  const settle=(to)=>{ const how=el('textarea',{rows:3,maxLength:600,placeholder:t('What was done about it. The buyer reads this.','Abin da aka yi a kai. Mai saye zai karanta.')}), out=T.kind==='DISPUTE'?el('select',null,el('option',{value:''},t('Choose…','Zaɓi…')),['REFUND','REPLACEMENT','RETURN','NO_ACTION','OTHER'].map(k=>el('option',{value:k},outcomeWord(k)))):null, err=el('div',{class:'err'});
+    sheet(to==='CLOSED'?t('Close this ticket','Rufe wannan tikiti'):t('Settle this ticket','Warware wannan tikiti'),[
+      out?el('label',{class:'f'},t('What was decided about the order','Abin da aka yanke game da odar')):null,out,
+      out?el('div',{class:'hint'},t('This records the decision only. Money goes back through a return, or by cancelling the order.','Wannan yana rubuta hukuncin ne kawai. Kuɗi yana komawa ta mayar da kaya, ko ta soke odar.')):null,
+      el('label',{class:'f'},t('How it was settled','Yadda aka warware')),how,err],
+      close=>{ const ok=el('button',{class:'pri',onclick:async()=>{ if(how.value.trim().length<5){err.textContent=t('Write how it was settled.','Rubuta yadda aka warware.');return;} if(out&&!out.value){err.textContent=t('Choose what was decided.','Zaɓi abin da aka yanke.');return;}
+          if(await act(ok,()=>call('/api/admin/store/tickets/'+id+'/update',{status:to,resolution:how.value,outcome:out?out.value:''}),t('Saved','An adana'))){close();again();} }},to==='CLOSED'?t('Close','Rufe'):t('Settle','Warware'));
+        return [el('button',{onclick:close},t('Back','Koma')),ok]; }); };
+  const priority=el('select',{style:'width:auto',disabled:!mayAct,'aria-label':t('Priority','Muhimmanci')},['LOW','NORMAL','HIGH','URGENT'].map(k=>el('option',{value:k,selected:k===T.priority},priorityWord(k))));
+  priority.onchange=()=>upd({priority:priority.value});
+  const holder=el('select',{style:'min-width:0',disabled:!mayAct,'aria-label':t('Held by','A hannun')},el('option',{value:''},t('Nobody','Babu kowa')),el('option',{value:'me',selected:auth.currentUser&&T.assignedTo===auth.currentUser.uid},t('Me','Ni')),d.staff.filter(x=>!auth.currentUser||x.uid!==auth.currentUser.uid).map(x=>el('option',{value:x.uid,selected:x.uid===T.assignedTo},x.name+' · '+roleWord(x.role))));
+  holder.onchange=()=>upd({assignTo:holder.value});
+  const text=el('textarea',{rows:3,maxLength:2000,placeholder:t('Write an answer, or ask the buyer for what you need','Rubuta amsa, ko ka tambayi mai saye abin da kake buƙata')}), file=el('input',{type:'file',accept:'image/*'}), shown=el('div',{class:'shots'}), err=el('div',{class:'err'}); let files=[];
+  file.onchange=async()=>{ if(!file.files[0])return; err.textContent=''; if(files.length>=3){err.textContent=t('Three pictures at most.','Hoto uku ne iyaka.');return;} try{ files.push(await send(await shrink(file.files[0]),'/api/admin/store/tickets-file')); put(shown,files.map(u=>el('img',{src:u,alt:''}))); }catch(e){ err.textContent=e.message; } file.value=''; };
+  const key=Date.now().toString(36)+Math.random().toString(36).slice(2,8);
+  const bubble=m=>el('div',{class:'msg '+(m.from==='BUYER'?'them':m.from==='SYSTEM'?'sys':'us')},m.from==='SYSTEM'?el('b',null,t('Settled: ','An warware: ')):null,m.text,
+    m.files.length?el('div',{class:'shots',style:'margin-top:6px'},m.files.map(u=>el('a',{href:u,target:'_blank',rel:'noopener'},el('img',{src:u,alt:t('Picture','Hoto'),loading:'lazy'})))):null,
+    el('small',null,(m.from==='BUYER'?(T.shopName||T.buyerName||t('Buyer','Mai saye')):m.by||t('Staff','Ma\'aikaci'))+' · '+when(m.at)+(m.from!=='BUYER'&&m.read?' · '+t('read','an karanta'):'')));
+  shut=sheet(T.id+' · '+T.subject,[
+    el('div',{class:'rowx',style:'flex-wrap:wrap;gap:6px'},ticketPill(T),el('span',{class:'pill'},ticketAbout(T.category)),T.kind==='DISPUTE'?el('span',{class:'pill bad'},t('Order reported','An kai ƙarar oda')):null),
+    el('div',{class:'mut',style:'margin-top:8px'},[T.shopName,T.buyerName,T.orderId?t('Order ','Oda ')+T.orderId:'',t('Opened ','An buɗe ')+when(T.createdAt)].filter(Boolean).join(' · ')),
+    T.buyerPhone?el('div',{class:'fact'},icon('phone'),el('a',{href:'tel:'+T.buyerPhone},T.buyerPhone)):null,
+    T.resolution?el('div',{class:'hint'},(T.outcome?outcomeWord(T.outcome)+': ':'')+T.resolution):null,
+    el('div',{class:'rowx',style:'flex-wrap:wrap;gap:8px;margin-top:10px'},el('label',{class:'rowx',style:'gap:6px;white-space:nowrap;flex:none'},t('Priority','Muhimmanci'),priority),el('label',{class:'rowx',style:'gap:6px;white-space:nowrap;flex:1 1 14rem;min-width:0'},t('Held by','A hannun'),holder)),
+    el('div',{class:'talk'},d.messages.map(bubble)),
+    mayAct&&!done?[text,el('label',{class:'f'},t('Add a picture (optional)','Ƙara hoto (ba dole ba)')),file,shown,err]:null,
+    done?el('div',{class:'hint'},t('This ticket is '+(T.status==='CLOSED'?'closed':'settled')+'. Open it again to write in it.','An '+(T.status==='CLOSED'?'rufe':'warware')+' wannan tikiti. Sake buɗe shi don rubutu a ciki.')):null,
+    el('details',{style:'margin-top:12px'},el('summary',{class:'mut'},t('Everything done to this ticket','Duk abin da aka yi wa wannan tikiti')),T.history.map(h=>el('div',{class:'rowx',style:'padding:5px 0;border-bottom:1px solid var(--line)'},el('span',{class:'mut',style:'flex:none'},when(h.at)),el('span',{class:'grow'},h.what))))],
+    close=>{ const b=[el('button',{onclick:close},t('Back','Koma')),el('button',{class:'quiet',onclick:()=>showCustomer(T.buyerId)},t('This buyer','Wannan mai saye'))];
+      if(mayAct&&done)b.push(el('button',{class:'pri',onclick:e=>upd({status:'UNDER_REVIEW'},e.target)},t('Open again','Sake buɗewa')));
+      if(mayAct&&T.status==='RESOLVED')b.push(el('button',{onclick:e=>upd({status:'CLOSED'},e.target)},t('Close','Rufe')));
+      if(mayAct&&!done){ b.push(el('button',{onclick:()=>settle('RESOLVED')},t('Settle','Warware')));
+        const go=el('button',{class:'pri',onclick:async()=>{ if(!text.value.trim()&&!files.length){err.textContent=t('Write an answer.','Rubuta amsa.');return;} if(await act(go,()=>call('/api/admin/store/tickets/'+id+'/reply',{text:text.value,files,key}),t('Sent','An aika')))again(); }},t('Send answer','Aika amsa')); b.push(go); }
+      return b; });
+}
+// Everything the shop knows of one buyer, beside the ticket being answered.
+async function showCustomer(uid){
+  let h; try{ h=await get('/api/admin/store/customers/'+uid+'/history'); }catch(e){ toast(e.message,'err'); return; }
+  const line=(a,b,c)=>el('div',{class:'rowx',style:'padding:6px 0;border-bottom:1px solid var(--line)'},el('span',{class:'grow'},a),el('span',{class:'mut'},b),c?el('span',null,c):null);
+  const none=()=>el('div',{class:'mut'},t('None','Babu'));
+  sheet(h.buyer.shopName||h.buyer.name||t('Buyer','Mai saye'),[
+    el('div',{class:'mut'},[h.buyer.name,h.buyer.phone,h.buyer.market,h.buyer.state].filter(Boolean).join(' · ')),
+    el('h3',null,t('Newest orders','Odar baya-bayan nan')),h.orders.length?h.orders.map(o=>line(o.id,when(o.createdAt)+' · '+o.status,naira(o.totalKobo))):none(),
+    el('h3',null,t('Returns','Mayar da kaya')),h.returns.length?h.returns.map(r=>line(r.orderId,when(r.createdAt)+' · '+returnState(r.status),r.refundKobo?naira(r.refundKobo):'')):none(),
+    el('h3',null,t('Complaints','Ƙorafe-ƙorafe')),h.tickets.length?h.tickets.map(T=>line(T.id+' · '+T.subject,when(T.createdAt),ticketState(T.status))):none()],
+    close=>[el('button',{onclick:close},t('Back','Koma'))]);
 }
 // ---------------- the company's staff (the owner's alone: Settings)
 // Who else may use this page, and as what. The server holds the list and checks every request
@@ -955,8 +1094,8 @@ async function shrink(file,most=1600,quality=0.86){
   c.getContext('2d').drawImage(pic,0,0,c.width,c.height); if(pic.close)pic.close();
   return new Promise((resolve,reject)=>c.toBlob(b=>b?resolve(b):reject(bad()),'image/jpeg',quality));
 }
-async function send(blob){ const tok=await auth.currentUser.getIdToken();
-  const r=await fetch('/api/admin/store/image',{method:'POST',headers:{'Authorization':'Bearer '+tok,'Content-Type':'image/jpeg'},body:blob});
+async function send(blob,path){ const tok=await auth.currentUser.getIdToken();
+  const r=await fetch(path||'/api/admin/store/image',{method:'POST',headers:{'Authorization':'Bearer '+tok,'Content-Type':'image/jpeg'},body:blob});
   const j=await r.json().catch(()=>({})); if(!r.ok) throw new Error(j.error||('HTTP '+r.status)); return j.url; }
 // The small copy of each picture, by the picture's address: made when the picture is added, sent with the product when it is saved.
 const smallOf={};
