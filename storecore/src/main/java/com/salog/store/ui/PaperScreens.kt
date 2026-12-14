@@ -164,6 +164,7 @@ fun InvoiceScreen(state: AppState, orderId: String) {
                         }
                         Spacer(Modifier.height(6.dp))
                         MoneyRow("Subtotal", Pricing.naira(inv.subtotalKobo))
+                        if (inv.discountKobo > 0) MoneyRow("Discount", "-" + Pricing.naira(inv.discountKobo))
                         MoneyRow("Delivery", if (inv.deliveryKobo == 0L) "Free" else Pricing.naira(inv.deliveryKobo))
                         MoneyRow("Total", Pricing.naira(inv.totalKobo), strong = true)
                         if (inv.vatKobo > 0) MoneyRow("Includes VAT", Pricing.naira(inv.vatKobo))
