@@ -1171,11 +1171,65 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
   // second sees what the first did - a debt, a deletion under way, or no record at all - and stops.
   const ABANDONED_MS = 24 * 3600000;
   const deletingNow = (b) => !!(b && b.deleting && b.deleting.at > 0 && nowMs() - b.deleting.at < ABANDONED_MS);
-  // The deletion did not happen: the account is an ordinary account again.
-  async function accountKeep(uid) {
+  // WHAT IF THE DELETION FAILS AFTER THE SHOP HAS DONE ITS PART? The trader's record - the shop's name, the
+  // phone, and above all the credit the company allowed - would be gone from an account that still exists.
+  // So the record is not thrown away when it is removed: it is set aside (store_buyers_gone/<uid>, the
+  // server's alone) in the same transaction, and
+  //   - accountKeep() puts it back, exactly as it was, when the deletion stops short;
+  //   - accountGone() destroys it when the deletion has really finished (the route calls it last);
+  //   - if neither was called (the server died; accountKeep itself failed): the account's own next visit
+  //     to the shop puts it back (accountHeal - not in the first quarter of an hour, while a deletion may
+  //     still be finishing; and STILL MARKED as being deleted, so that it buys nothing on credit until that
+  //     mark is a day old: a deletion that is, after all, still running cannot be overtaken by a debt),
+  //     and after a week the job destroys what nobody came back for.
+  // A record is only ever set aside for an account that owed nothing, so putting one back restores no debt and hides none.
+  const goneRef = (uid) => db.doc(`store_buyers_gone/${uid}`);
+  const GONE_KEEP_MS = 7 * 86400000, HEAL_AFTER_MS = 15 * 60000;
+  // The deletion did not happen: the account is an ordinary account again. Answers whether anything had to be put right.
+  //   healing: true - nobody SAID the deletion stopped (see accountHeal): the record comes back still marked as being deleted.
+  async function accountKeep(uid, healing) {
     if (!idOk(uid)) return false;
-    const ref = buyerRef(uid);
-    return db.runTransaction(async (tx) => { const snap = await tx.get(ref); if (!snap.exists || !snap.data().deleting) return false; tx.update(ref, { deleting: null }); return true; });
+    const ref = buyerRef(uid), gRef = goneRef(uid);
+    return db.runTransaction(async (tx) => {
+      const snap = await tx.get(ref), gone = await tx.get(gRef);
+      if (snap.exists) {
+        if (gone.exists) tx.delete(gRef);                 // (a copy set aside by an earlier attempt: the live record is the one that counts)
+        if (!snap.data().deleting || healing === true) return gone.exists;
+        tx.update(ref, { deleting: null });
+        return true;
+      }
+      if (!gone.exists) return false;
+      const was = Object.assign({}, gone.data(), healing === true ? {} : { deleting: null }, { updatedAt: nowMs() });
+      delete was.goneAt;
+      tx.set(ref, was);
+      tx.delete(gRef);
+      return true;
+    });
+  }
+  // The deletion finished: nothing of the trader is kept.
+  // (If the record had meanwhile been put back by a visit of the account - see accountHeal - it goes too: unless
+  // it shows a debt, which is kept and reported. The mark it came back with has let it take none.)
+  async function accountGone(uid) {
+    if (!idOk(uid)) return;
+    const ref = buyerRef(uid), gRef = goneRef(uid);
+    const owed = await db.runTransaction(async (tx) => {
+      const snap = await tx.get(ref), gone = await tx.get(gRef);
+      if (gone.exists) tx.delete(gRef);
+      if (!snap.exists) return 0;
+      if (owedOf(snap.data()) > 0) return owedOf(snap.data());
+      tx.delete(ref);
+      return 0;
+    });
+    if (owed > 0) await trouble('account gone with a debt', new Error(`${uid}: ${naira(owed)}`));
+  }
+  // The account is here, signed in, and its record was set aside by a deletion that never finished and never said so.
+  async function accountHeal(uid) {
+    try {
+      if (!idOk(uid)) return false;
+      const gone = await goneRef(uid).get();
+      if (!gone.exists || nowMs() - (gone.data().goneAt || 0) < HEAL_AFTER_MS) return false;
+      return await accountKeep(uid, true);
+    } catch (e) { log.error('store: account heal', e && e.message); return false; }
   }
   async function accountBlock(uid) {
     const debt = await debtOf(uid), orders = debt.all;
@@ -1223,6 +1277,7 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
       const snap = await tx.get(ref);
       if (!snap.exists) return 0;                       // (done before: this is a second attempt, which carries on below)
       if (owedOf(snap.data()) > 0) return owedOf(snap.data());
+      tx.set(goneRef(uid), Object.assign({}, snap.data(), { goneAt: nowMs() }));   // set aside, not thrown away (see accountKeep)
       tx.delete(ref);
       return 0;
     });
@@ -1329,6 +1384,9 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
       if (mine) await refundNews({ kind: 'slow', orderId: d.id, buyerId: o.buyerId || '', amountKobo: o.paidKobo || 0, reference: r.reference || '' });
     }
     await care.remind().catch((e) => log.error('store: sweep support', e.message));
+    // a trader's record set aside by a deletion that finished without saying so (or never finished, and nobody came back): destroyed after a week
+    const aside = await db.collection('store_buyers_gone').limit(300).get();
+    for (const d of aside.docs) if ((d.data().goneAt || 0) < nowMs() - GONE_KEEP_MS) await d.ref.delete();
     // what a buyer was told and has read is kept three months, then goes (a few hundred at a time)
     const old = await db.collection('store_notices').where('read', '==', true).limit(300).get();
     for (const d of old.docs) if ((d.data().at || 0) < nowMs() - 90 * 86400000) await d.ref.delete();
@@ -2034,6 +2092,7 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
           // has allowed this trader credit, the total fits in what is left of their limit, and they
           // have no order whose day to pay has passed.
           if (!settings.credit.enabled) return fail(res, 400, 'Buying on credit is not available right now');
+          await accountHeal(req.uid);
           if ((await overdueOrders(req.uid)).length) return fail(res, 400, 'You have an order whose payment is overdue. Pay for it before taking more on credit.');
           const out = await db.runTransaction(async (tx) => {
             const bSnap = await tx.get(buyerRef(req.uid));
@@ -2183,6 +2242,7 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
     // ---- the trader's own details, and credit
     app.get('/api/store/me', readLimit, auth, async (req, res) => {
       try {
+        await accountHeal(req.uid);
         const snap = await buyerRef(req.uid).get();
         const v = buyerView(snap.exists ? snap.data() : {});
         // admin / alerts: for the company's own people, whether this account is told about new orders (see tellCompany)
@@ -3345,7 +3405,7 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
     });
   }
 
-  return { register, staffRole, onPaid, onRefundEvent, webhook, sweep, accountBlock: accountBlockIn, accountErase, accountKeep, knowsPayment, moneyOnItsWayBack, _: { books, publishCatalogue, paidPage, cleanSettings, publicSettings, cleanProduct, priceBasket, requestRefund, settleRefund, imageKind, uploadImage, getStoreSettings, forgetProducts, unitPriceFor, returnPayment, buyerView, tell, trouble, permOf, SECOND_STEP, debtOf } };
+  return { register, staffRole, onPaid, onRefundEvent, webhook, sweep, accountBlock: accountBlockIn, accountErase, accountKeep, accountGone, accountHeal, knowsPayment, moneyOnItsWayBack, _: { books, publishCatalogue, paidPage, cleanSettings, publicSettings, cleanProduct, priceBasket, requestRefund, settleRefund, imageKind, uploadImage, getStoreSettings, forgetProducts, unitPriceFor, returnPayment, buyerView, tell, trouble, permOf, SECOND_STEP, debtOf } };
 }
 
 module.exports = { createStore, STATUSES, NEXT, DEFAULT_SETTINGS, UNITS, CREDIT_STATES, REPAY };

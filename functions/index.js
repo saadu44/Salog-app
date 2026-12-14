@@ -505,7 +505,7 @@ app.get('/health', (req, res) => res.json({ ok: true }));
 // knowsPayment / moneyBack: the shop's payments arrive in the SAME Paystack account as the
 // marketplace's, so the marketplace's money pages (the reconciliation report, "money owed") ask the
 // shop which of what they see is its own - see those two places.
-const storeHooks = { paid: async () => false, refund: async () => false, accountBlock: async () => '', accountErase: async () => {}, accountKeep: async () => false,
+const storeHooks = { paid: async () => false, refund: async () => false, accountBlock: async () => '', accountErase: async () => {}, accountKeep: async () => false, accountGone: async () => {},
   knowsPayment: async () => null, moneyBack: async () => ({ kobo: 0, count: 0 }),
   // webhook: set only when the shop has a Paystack account of its own (STORE_PAYSTACK_SECRET_KEY, at
   // the bottom of this file). Until then the address below answers 404, as if it were not there.
@@ -10086,7 +10086,11 @@ app.post('/api/account/delete', deleteAccountLimit, auth, async (req, res) => {
     // (A fault at the shop that is not a debt does not stop the deletion, as before.)
     let shopKept = '';
     try { shopKept = await storeHooks.accountErase(uid); } catch (e) { console.warn('account delete: shop record', e.message); }
-    if (shopKept === 'DEBT') return fail(res, 409, 'You still owe money on Salog Store. Pay it in full first, then delete your account.');
+    if (shopKept === 'DEBT') {
+      // (the shop has already put the account back as an ordinary one; said again here so that this way out does not depend on that having worked)
+      try { await storeHooks.accountKeep(uid); } catch (x) { console.warn('account delete: shop state', x.message); }
+      return fail(res, 409, 'You still owe money on Salog Store. Pay it in full first, then delete your account.');
+    }
     await deleteWhere(db.collection('payout_destinations').where('uid', '==', uid));
     const uDoc = (await db.doc(`users/${uid}`).get()).data() || {};
     const uname = String(uDoc.username || '').toLowerCase();
@@ -10132,10 +10136,13 @@ app.post('/api/account/delete', deleteAccountLimit, auth, async (req, res) => {
 
     // 3. Finally remove the sign-in account itself.
     try { await getAuth().deleteUser(uid); } catch (e) { if (e.code !== 'auth/user-not-found') throw e; }
+    // the account is gone for good: the copy of the trader's record the shop had set aside, in case this failed, is destroyed
+    try { await storeHooks.accountGone(uid); } catch (x) { console.warn('account delete: shop copy', x.message); }
     res.json({ ok: true });
   } catch (e) {
     console.error('account delete', e.message);
-    // the deletion did not happen: the account is no longer "being deleted" at the shop (it may buy on credit again)
+    // the deletion did not happen: at the shop the account is no longer "being deleted", and its trader's record - if the
+    // shop had already removed it - is put back as it was. If THIS fails too, the shop puts it right at the account's next visit.
     try { await storeHooks.accountKeep(req.uid); } catch (x) { console.warn('account delete: shop state', x.message); }
     fail(res, 500, 'Could not delete the account right now. Please try again.');
   }
@@ -10644,6 +10651,7 @@ if (shopHasOwnPaystack) {
 storeHooks.accountBlock = store.accountBlock;
 storeHooks.accountErase = store.accountErase;
 storeHooks.accountKeep = store.accountKeep;
+storeHooks.accountGone = store.accountGone;
 storeHooks.knowsPayment = store.knowsPayment;
 store.register(app, {
   // (the shop's admin routes let its staff in as well as administrators - storeStaffAuth; each route then checks the role)

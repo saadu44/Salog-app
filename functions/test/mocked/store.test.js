@@ -2799,4 +2799,52 @@ describe('The company\'s own shop', () => {
     t.tick(60000);
     assert.deepStrictEqual([await t.store.accountErase('amina'), JSON.stringify(all(t, 'store_')), t.db._store.has('store_ops/state')], [undefined, once, false], 'nothing more, and nothing reported');
   });
+  it('STORE-56: a deletion that stops after the shop has done its part loses nothing - the trader\'s record is set aside, put back when the deletion stops, destroyed when it finishes, and found again if nobody said either', async () => {
+    const seed = () => ({ 'store_products/p1': product({ priceKobo: 1000000, stock: 20 }), 'store_buyers/amina': trader({ creditLimitKobo: 7500000, market: 'Kantin Kwari' }) });
+    const start = async (b) => { assert.strictEqual(await b.store.accountBlock('amina'), ''); assert.strictEqual(await b.store.accountErase('amina'), undefined); };
+    const live = (b) => b.db._store.get('store_buyers/amina'), aside = (b) => b.db._store.get('store_buyers_gone/amina');
+    const credit = (b) => onCredit(b, [{ productId: 'p1', qty: 1 }]);
+    // the shop's part done: the record is not live, and not lost
+    const b = build(seed(), { settings: CREDIT_ON }), was = Object.assign({}, live(b));
+    await start(b);
+    assert.deepStrictEqual([live(b), aside(b).creditState, aside(b).creditLimitKobo, aside(b).goneAt, (await credit(b)).status], [undefined, 'APPROVED', 7500000, b.now(), 400]);
+    // THE DELETION STOPPED (the route says so): the record is back exactly as it was, an ordinary account, and it buys on credit at once
+    assert.strictEqual(await b.store.accountKeep('amina'), true);
+    const back = Object.assign({}, live(b)); delete back.updatedAt; delete back.deleting;
+    assert.deepStrictEqual([back, live(b).deleting, aside(b), await b.store.accountKeep('amina'), (await credit(b)).status, live(b).owedKobo], [was, null, undefined, false, 200, 1000000]);
+    // THE DELETION FINISHED: nothing of the trader is kept anywhere
+    const f = build(seed(), { settings: CREDIT_ON });
+    await start(f); await f.store.accountGone('amina');
+    assert.deepStrictEqual([live(f), aside(f), await f.store.accountKeep('amina'), await f.store.accountHeal('amina')], [undefined, undefined, false, false]);
+    // NOBODY SAID EITHER (the server died; putting it back failed): the account's own next visit puts it back -
+    // not in the first quarter of an hour, and still marked as being deleted, so that a deletion still running cannot be overtaken by a debt
+    const h = build(seed(), { settings: CREDIT_ON });
+    await start(h);
+    h.tick(14 * 60000);
+    assert.deepStrictEqual([(await h.call('GET /api/store/me', 'amina')).status, live(h)], [200, undefined], 'too soon: a deletion may still be finishing');
+    h.tick(2 * 60000);
+    const me = (await h.call('GET /api/store/me', 'amina')).body;
+    assert.deepStrictEqual([me.profile.shopName, live(h).creditState, live(h).creditLimitKobo, live(h).deleting.at > 0, aside(h), (await credit(h)).status, live(h).owedKobo], ['Bello Stores', 'APPROVED', 7500000, true, undefined, 400, 0], 'back, with its credit as it was allowed - and shut to credit until the mark is a day old');
+    h.tick(24 * 3600000);
+    assert.deepStrictEqual([(await credit(h)).status, live(h).deleting, live(h).owedKobo], [200, null, 1000000]);
+    // ...and if that deletion WAS still running and now finishes: the record that had come back goes with it
+    const late = build(seed(), { settings: CREDIT_ON });
+    await start(late); late.tick(16 * 60000); await late.call('GET /api/store/me', 'amina');
+    assert.ok(live(late) && live(late).deleting);
+    await late.store.accountGone('amina');
+    assert.deepStrictEqual([live(late), aside(late)], [undefined, undefined]);
+    // a record that shows a debt is never destroyed by "it is gone" either: kept, and reported
+    const owing = build({ 'store_buyers/amina': trader({ owedKobo: 300000 }) }, { settings: CREDIT_ON });
+    await owing.store.accountGone('amina');
+    assert.deepStrictEqual([live(owing).owedKobo, owing.db._store.get('store_ops/state').problems.map((x) => x.where)], [300000, ['account gone with a debt']]);
+    // what nobody came back for is destroyed after a week - not before
+    const w = build(seed(), { settings: CREDIT_ON });
+    await start(w); w.tick(6 * 86400000); await w.store.sweep();
+    assert.ok(aside(w), 'six days: still set aside');
+    w.tick(2 * 86400000); await w.store.sweep();
+    assert.deepStrictEqual([aside(w), live(w)], [undefined, undefined]);
+    // the debt protection is as it was: an account that owes is never set aside at all
+    const d = build({ 'store_buyers/amina': trader({ owedKobo: 500000 }) }, { settings: CREDIT_ON });
+    assert.deepStrictEqual([await d.store.accountErase('amina'), aside(d), live(d).owedKobo], ['DEBT', undefined, 500000]);
+  });
 });

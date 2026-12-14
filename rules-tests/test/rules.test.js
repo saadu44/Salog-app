@@ -917,7 +917,7 @@ describe('the server-only places stay closed to every client', () => {
       await assertFails(setDoc(doc(db, 'store_public/config'), { json: '{}' }));
       await assertFails(deleteDoc(doc(db, 'store_public/goods')));
       // the company's books - what its goods cost, who it buys from, what it spends and is lent - are no client's to read or write
-      for (const path of ['store_stock_moves/m1', 'store_suppliers/SUP-A', 'store_purchases/PUR-A', 'store_expenses/EXP-A', 'store_funds/FND-A', 'store_purchase_orders/POR-A', 'store_coupons/JAN10', 'store_coupon_uses/STO-A', 'store_bank_seen/k1', 'store_tickets/TKT-000001', 'store_ticket_messages/TKT-000001-0', 'store_notices/N1', 'store_chargebacks/624', 'store_periods/2026-11', 'store_ops/state']) {
+      for (const path of ['store_stock_moves/m1', 'store_suppliers/SUP-A', 'store_purchases/PUR-A', 'store_expenses/EXP-A', 'store_funds/FND-A', 'store_purchase_orders/POR-A', 'store_coupons/JAN10', 'store_coupon_uses/STO-A', 'store_bank_seen/k1', 'store_tickets/TKT-000001', 'store_ticket_messages/TKT-000001-0', 'store_notices/N1', 'store_chargebacks/624', 'store_periods/2026-11', 'store_ops/state', 'store_buyers_gone/amina', 'store_evidence_moves/m1']) {
         await assertFails(getDoc(doc(db, path)));
         await assertFails(setDoc(doc(db, path), { amountKobo: 1 }));
       }
