@@ -10657,7 +10657,16 @@ storeHooks.accountGone = store.accountGone;
 storeHooks.knowsPayment = store.knowsPayment;
 store.register(app, {
   // (the shop's admin routes let its staff in as well as administrators - storeStaffAuth; each route then checks the role)
-  auth: storeBuyerAuth, adminAuth: storeStaffAuth, adminAudit, adminLimit,
+  auth: storeBuyerAuth, adminAuth: storeStaffAuth, adminAudit,
+  // THE SHOP'S ADMIN PAGE HAS ITS OWN BUDGET, and looking is counted apart from doing. It used to share Salog's
+  // 20 a minute for everything: one tab of the page reads two to five things, so a person walking through a
+  // few tabs was told "Too many admin actions" having done nothing. Reading: 180 a minute. Changing something
+  // (a sale at the counter is two): 60 a minute. Each per signed-in person, as before.
+  adminLimit: /*shop-admin-limit*/(() => {
+    const reads = rateLimit({ windowMs: 60_000, limit: 180, standardHeaders: true, legacyHeaders: false, keyGenerator: userKey, message: ADMIN_RATE_MSG });
+    const changes = rateLimit({ windowMs: 60_000, limit: 60, standardHeaders: true, legacyHeaders: false, keyGenerator: userKey, message: ADMIN_RATE_MSG });
+    return (req, res, next) => (req.method === 'GET' ? reads : changes)(req, res, next);
+  })()/*end*/,
   readLimit: rateLimit({ windowMs: 60_000, limit: dynLimit(120), standardHeaders: true, legacyHeaders: false, keyGenerator: userKey }),
   payLimit: rateLimit({ windowMs: 60_000, limit: dynLimit(15), standardHeaders: true, legacyHeaders: false, keyGenerator: userKey }),
   // a product's picture arrives as the body of the request (see uploadImage); JSON bodies are capped far lower
