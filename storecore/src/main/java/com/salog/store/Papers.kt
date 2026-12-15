@@ -49,6 +49,7 @@ object Papers {
     private const val LINE = 0xFFE5E7EB.toInt()
     private const val SUNK = 0xFFF3F4F6.toInt()
     private const val WHITE = 0xFFFFFFFF.toInt()
+    private const val BLACK = 0xFF000000.toInt()
     private const val GREEN = 0xFF15803D.toInt()
     private const val AMBER = 0xFFB45309.toInt()
     private const val RED = 0xFFDC2626.toInt()
@@ -321,11 +322,31 @@ object Papers {
 
         say(s, "How to pay", inv.payInstructions)
         say(s, "Returns and refunds", inv.returnPolicy)
-        if (inv.officer.isNotEmpty()) {
-            s.need(44f); s.gap(26f)
-            s.put("Authorised by", M, s.y, 8.5f, GREY, bold = true)
-            s.gap(15f)
-            s.put(inv.officer, M, s.y, 10.5f, INK, bold = true, maxW = RIGHT - M)
+        // The foot: who stands behind the paper - the company's seal over the authorised officer's name - and, on the
+        // right, the code that leads to the page where the paper can be checked (the server made its pattern; here its
+        // squares are drawn, with the white a reader needs round them). A pattern that is not a square is not drawn.
+        val seal = if (inv.seller.seal.isNotEmpty()) logoOf(inv.seller.seal) else null
+        val code = inv.qr.takeIf { rows -> rows.size >= 21 && rows.all { it.length == rows.size } }
+        val signed = inv.officer.isNotEmpty() || seal != null
+        if (signed || code != null) {
+            val qrSide = 84f
+            val tall = maxOf(if (code != null) qrSide + 4f else 0f, (if (seal != null) 62f else 0f) + (if (signed) 22f else 0f))
+            s.need(tall + 34f); s.gap(26f)
+            val top = s.y
+            if (signed) {
+                s.put("Authorised by", M, top, 8.5f, GREY, bold = true)
+                var at = top + 6f
+                if (seal != null) at += s.picture(seal, M, at, 110f, 56f) + 2f
+                if (inv.officer.isNotEmpty()) s.put(inv.officer, M, at + 11f, 10.5f, INK, bold = true, maxW = 280f)
+            }
+            if (code != null) {
+                val left = RIGHT - qrSide; val up = top - 9f; val cell = qrSide / (code.size + 8)
+                s.fill(left, up, RIGHT, up + qrSide, WHITE)
+                for ((r, row) in code.withIndex()) for (col in row.indices) if (row[col] == '1')
+                    s.fill(left + (col + 4) * cell, up + (r + 4) * cell, left + (col + 5) * cell + 0.06f, up + (r + 5) * cell + 0.06f, BLACK)
+                s.put("Scan to check this paper", RIGHT, up + qrSide + 7f, 7.5f, GREY, right = true)
+            }
+            s.gap(tall)
         }
 
         if (inv.footer.isNotEmpty()) {

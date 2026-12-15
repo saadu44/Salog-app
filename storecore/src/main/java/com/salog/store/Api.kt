@@ -346,7 +346,7 @@ object Api {
     suspend fun received(id: String): Order = order(call("POST", "/api/store/orders/${enc(id)}/received").part("order"))
     // ---- invoices, receipts, the statement
     private fun party(o: JSONObject?): Party = if (o == null) Party() else Party(o.optString("name"), o.optString("legalName"), o.optString("address"), o.optString("taxId"), o.optString("phone"), o.optString("shopName"),
-        rcNo = o.optString("rcNo"), businessAddress = o.optString("businessAddress"), state = o.optString("state"), country = o.optString("country"), email = o.optString("email"), website = o.optString("website"), logo = o.optString("logo"))
+        rcNo = o.optString("rcNo"), businessAddress = o.optString("businessAddress"), state = o.optString("state"), country = o.optString("country"), email = o.optString("email"), website = o.optString("website"), logo = o.optString("logo"), seal = o.optString("seal"))
     /** The invoice of one of one's own orders, with the receipts of what has been paid on it. */
     suspend fun invoice(id: String): Invoice {
         val o = call("GET", "/api/store/orders/${enc(id)}/invoice").part("invoice")
@@ -358,6 +358,7 @@ object Api {
             paidKobo = o.long("paidKobo"), balanceKobo = o.long("balanceKobo"),
             receipts = o.optJSONArray("receipts").objects().map { Receipt(it.optString("number"), it.long("at"), it.long("amountKobo"), it.optString("by"), it.optString("method"), it.optString("reference")) }, footer = o.optString("footer"),
             payInstructions = o.optString("payInstructions"), returnPolicy = o.optString("returnPolicy"), officer = o.optString("officer"), returnedKobo = o.long("returnedKobo"), vatKobo = o.long("vatKobo"), vatBp = o.optInt("vatBp", 0), discountKobo = o.long("discountKobo"),
+            verifyUrl = o.optString("verifyUrl"), qr = o.optJSONArray("qr")?.let { rows -> (0 until rows.length()).map { i -> rows.optString(i) } } ?: emptyList(),
         )
     }
     /** One's account with the shop: what was taken on credit, what was paid, and what is owed. */

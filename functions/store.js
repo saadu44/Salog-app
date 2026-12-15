@@ -1,4 +1,5 @@
 'use strict';
+const { qrRows } = require('./qr');
 // THE COMPANY'S OWN SHOP ("Salog Store"), 10 December 2026.
 //
 // A second app, on the same accounts as Salog, in which only the company sells. That makes it a
@@ -86,7 +87,7 @@ const DEFAULT_SETTINGS = {
   // The rest of who the company is, as it stands on its papers. Every word of it is the
   // administrator's: nothing here has a value until one is typed. `logo`: the address of a picture
   // sent through the shop's own image upload. `officer`: the name printed under "Authorised by".
-  profile: { rcNo: '', businessAddress: '', state: '', country: '', email: '', website: '', logo: '', officer: '' },
+  profile: { rcNo: '', businessAddress: '', state: '', country: '', email: '', website: '', logo: '', seal: '', officer: '' },
   // Returns asked for in the app. Off until the company switches it on; `days`: how long after an
   // order was delivered its buyer may still ask to return goods from it. Both are the company's to set.
   returns: { enabled: false, days: 7 },
@@ -112,7 +113,7 @@ const SETTING_LENGTHS = {
   'invoice.legalName': [120, 'The registered company name'], 'invoice.address': [200, 'The registered office address'], 'invoice.taxId': [40, 'The TIN'],
   'invoice.footer': [200, 'The invoice footer'], 'invoice.payInstructions': [400, 'The payment instructions'], 'invoice.returnPolicy': [400, 'The return and refund policy'],
   'profile.rcNo': [30, 'The registration number (RC)'], 'profile.businessAddress': [200, 'The business address'], 'profile.state': [60, 'The state'], 'profile.country': [60, 'The country'],
-  'profile.email': [120, 'The e-mail address'], 'profile.website': [120, 'The website'], 'profile.logo': [400, 'The logo'], 'profile.officer': [80, 'The authorised officer\'s name'],
+  'profile.email': [120, 'The e-mail address'], 'profile.website': [120, 'The website'], 'profile.logo': [400, 'The logo'], 'profile.seal': [400, 'The company seal'], 'profile.officer': [80, 'The authorised officer\'s name'],
   'contact.phone': [20, 'The telephone number'], 'contact.whatsapp': [20, 'The WhatsApp number'],
   'pickup.address': [300, 'The pickup address'], 'pickup.note': [300, 'The pickup note'], 'company.note': [300, 'The delivery note'],
 };
@@ -198,7 +199,9 @@ function createStore(deps) {
       profile: { rcNo: clip(obj(r.profile).rcNo, 30), businessAddress: clip(obj(r.profile).businessAddress, 200), state: clip(obj(r.profile).state, 60), country: clip(obj(r.profile).country, 60),
         email: EMAIL.test(clip(obj(r.profile).email, 120)) ? clip(obj(r.profile).email, 120) : '', website: WEBSITE.test(clip(obj(r.profile).website, 120)) ? clip(obj(r.profile).website, 120) : '',
         // (whether the picture is one of the shop's own uploads is asked when it is saved - settingsProblem)
-        logo: /^https:\/\/[^\s"'<>]+$/.test(clip(obj(r.profile).logo, 400)) ? clip(obj(r.profile).logo, 400) : '', officer: clip(obj(r.profile).officer, 80) },
+        logo: /^https:\/\/[^\s"'<>]+$/.test(clip(obj(r.profile).logo, 400)) ? clip(obj(r.profile).logo, 400) : '',
+        // the company's seal (its stamp): a picture, kept as the logo is, and set on an invoice beside the officer's name
+        seal: /^https:\/\/[^\s"'<>]+$/.test(clip(obj(r.profile).seal, 400)) ? clip(obj(r.profile).seal, 400) : '', officer: clip(obj(r.profile).officer, 80) },
       // only what a phone number is made of is kept: these become "tel:" and "wa.me/" links in the app
       contact: { phone: clip(obj(r.contact).phone, 20).replace(/[^0-9+]/g, ''), whatsapp: clip(obj(r.contact).whatsapp, 20).replace(/[^0-9]/g, '') },
     };
@@ -222,6 +225,8 @@ function createStore(deps) {
     if (text('contact.whatsapp') && !/^[0-9]{10,15}$/.test(digits('contact.whatsapp'))) return 'Write the WhatsApp number in digits only, with the country code and no + (like 2348012345678)';
     const logo = text('profile.logo'), base = cfg && cfg.publicUrl ? cfg.publicUrl + '/store/' : null;
     if (logo && !(base && logo.startsWith(base) && /^[A-Za-z0-9._/-]+$/.test(logo.slice(base.length)))) return 'The logo has to be a picture uploaded from this page';
+    const seal = text('profile.seal');
+    if (seal && !(base && seal.startsWith(base) && /^[A-Za-z0-9._/-]+$/.test(seal.slice(base.length)))) return 'The company seal has to be a picture uploaded from this page';
     return '';
   }
   // What was sent, laid over what is saved: a section that was sent replaces only the parts of it
@@ -740,13 +745,17 @@ function createStore(deps) {
       vatKobo: Math.max(0, wholeKobo(o.vatKobo) || 0), vatBp: Math.max(0, wholeKobo(o.vatBp) || 0),
       // how to pay is said only while there is something to pay
       payInstructions: !undone && covered < total ? s.invoice.payInstructions : '', returnPolicy: s.invoice.returnPolicy, officer: s.profile.officer,
+      // WHERE THIS PAPER CAN BE CHECKED, and that address as a QR code (its squares, row by row: the phone and the
+      // admin page only draw them). Whoever is handed the paper scans it and is shown, by the shop's own server,
+      // what the paper should say - so a paper that was altered, or made up, shows itself. See checkPage.
+      verifyUrl: o.invoiceNo ? checkUrl(id) : '', qr: o.invoiceNo ? (qrRows(checkUrl(id)) || []) : [],
     };
   }
   // The company, as it heads a paper. All of it is what the administrator wrote in the settings;
   // what was left empty is empty here, and the paper leaves that line out.
   function sellerOf(s) {
     return { name: s.storeName, legalName: s.invoice.legalName, address: s.invoice.address, taxId: s.invoice.taxId, phone: s.contact.phone,
-      rcNo: s.profile.rcNo, businessAddress: s.profile.businessAddress, state: s.profile.state, country: s.profile.country, email: s.profile.email, website: s.profile.website, logo: s.profile.logo };
+      rcNo: s.profile.rcNo, businessAddress: s.profile.businessAddress, state: s.profile.state, country: s.profile.country, email: s.profile.email, website: s.profile.website, logo: s.profile.logo, seal: s.profile.seal || '' };
   }
   // What a trader has taken on credit and paid, in order of time, with what was owed after each:
   // the statement of their account. Cancelled orders are left out - their payments went back.
@@ -801,6 +810,41 @@ function createStore(deps) {
   // The page learns nothing and changes nothing: whether a payment counted is decided by Paystack's
   // own notice and by asking Paystack, never by anyone arriving here.
   const PUBLIC_BASE = String(deps.publicBase || 'https://api.salogapp.com').replace(/\/+$/, '');
+  // THE PAGE A PAPER'S QR CODE LEADS TO. Public: it is opened by whoever was handed the paper - a customer's
+  // accountant, a bank, a buyer of the buyer. The address holds the order's own name, which nobody can guess
+  // (ten random hex digits and the moment it was made) - and the page says only what the paper itself says:
+  // whose it is, its number and date, the customer's name, what it came to, what has been paid. No phone number,
+  // no address, no goods. A name that is not an order's, or an order with no invoice, is "not known": the same
+  // answer for both, so that nothing is learned by trying names.
+  const checkUrl = (id) => `${PUBLIC_BASE}/store/check/${id}`;
+  const CHECK_ID = /^STO-[0-9A-Z]{1,20}-[0-9A-F]{10}$/;
+  const web = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+  async function checkPage(id) {
+    let v = null;
+    if (typeof id === 'string' && CHECK_ID.test(id)) {
+      const snap = await db.collection('store_orders').doc(id).get();
+      if (snap.exists && snap.data().invoiceNo) v = invoiceOf(id, snap.data(), await getStoreSettings());
+    }
+    const day = (at) => (at ? new Date(at + 3600000).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) : '');
+    const state = v ? { PAID: ['Paid in full', '#15803d'], PART_PAID: ['Part paid', '#b45309'], CANCELLED: ['Cancelled', '#b91c1c'], UNPAID: ['Not yet paid', '#b45309'] }[v.status] : null;
+    const row = (k, val) => (val ? `<div><span>${web(k)}</span><b>${web(val)}</b></div>` : '');
+    const body = v
+      ? `<p class="ok">Genuine</p><h1>This paper was issued by ${web(v.seller.legalName || v.seller.name || 'Salog Store')}</h1>
+<p>Compare what is written here with the paper in your hand. If they differ, the paper has been changed.</p>
+<div class="f">${row('Invoice number', v.number)}${row('Date', day(v.date))}${row('Customer', v.buyer.shopName || v.buyer.name)}${row('Total', naira(v.totalKobo))}${row('Paid', naira(v.paidKobo))}${row('Balance due', v.balanceKobo > 0 ? naira(v.balanceKobo) : '')}
+<div><span>Status</span><b style="color:${state[1]}">${state[0]}</b></div></div>
+<p class="ha">Ka kwatanta abin da ke nan da takardar da ke hannunka. Idan sun bambanta, an canza takardar.</p>`
+      : `<p class="no">Not known</p><h1>This paper is not known to Salog Store</h1>
+<p>No invoice of ours has this code. Do not rely on the paper; ask the shop.</p><p class="ha">Babu takardarmu mai wannan lambar. Kada ka dogara da ita; ka tambayi shagon.</p>`;
+    return { found: !!v, html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Salog Store - check a paper</title>
+<style>body{margin:0;font:16px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:#14171a;background:#f9fafb}
+main{max-width:28rem;margin:0 auto;padding:2rem 1.25rem}h1{font-size:1.3rem;line-height:1.3;margin:.5rem 0 .6rem}p{color:#657786;margin:0 0 1.1rem}
+.ok,.no{display:inline-block;font-weight:700;font-size:.85rem;padding:.25rem .7rem;border-radius:999px;margin:0;color:#fff}.ok{background:#15803d}.no{background:#b91c1c}
+.f{background:#fff;border:1px solid #e5e7eb;border-radius:14px;padding:.4rem 1rem;margin:0 0 1.1rem}.f div{display:flex;justify-content:space-between;gap:1rem;padding:.6rem 0;border-bottom:1px solid #e5e7eb}
+.f div:last-child{border-bottom:0}.f span{color:#657786}.f b{text-align:right;overflow-wrap:anywhere}.ha{font-size:.9rem}
+@media(prefers-color-scheme:dark){body{background:#0a0a0a;color:#f8fafc}p,.f span{color:#cbd5e1}.f{background:#141414;border-color:#2a2a2a}.f div{border-color:#2a2a2a}}</style></head>
+<body><main>${body}</main></body></html>` };
+  }
   const backTo = (req, res) => `${PUBLIC_BASE}/store/paid?app=${req.body && req.body.from === 'salog' ? 'salog' : 'store'}&lang=${speaksHausa(res) ? 'ha' : 'en'}`;
   const PAID_REF = /^(STO-[0-9A-Z]{1,20}-[0-9A-F]{10})(-R[0-9a-f]{8})?$/;
   function paidPage(query) {
@@ -1931,6 +1975,13 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
     app.get('/store/paid', readLimit, (req, res) => {
       res.set({ 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'", 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', 'X-Content-Type-Options': 'nosniff' });
       res.type('html').send(paidPage(req.query));
+    });
+
+    // Where the QR code on a paper leads (see checkPage). Public; it reads one order and changes nothing.
+    app.get('/store/check/:id', readLimit, async (req, res) => {
+      res.set({ 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'", 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', 'X-Content-Type-Options': 'nosniff' });
+      try { const page = await checkPage(req.params.id); res.status(page.found ? 200 : 404).type('html').send(page.html); }
+      catch (e) { log.error('store: check page', e && e.message); res.status(500).type('text').send('Something went wrong. Please try again.'); }
     });
 
     // The invoice of one's own order, with the receipts of what has been paid on it. The app draws

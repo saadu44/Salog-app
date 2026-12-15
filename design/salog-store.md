@@ -559,3 +559,11 @@ The Android build workflow runs only when the apps' own files change (`app/`, `s
 
 Under an invoice or a statement the person chooses the format. In the app: "PDF" or "Picture" above Save and Share; the picture (PNG) is made from the PDF just drawn (`Papers.picture`, the phone's own PDF reader), pages one under another at twice the size, the empty foot of the last page cut off; a paper longer than six pages stays a PDF. In the admin page: "Picture" beside "Print or PDF" under every paper; the paper on the screen is drawn into a PNG in the browser (nothing is sent anywhere). A logo the file server will not hand over as data is left out of the admin's picture. The admin's picture was checked in Chromium; the app's part has not been compiled or seen (Actions is not running).
 
+## A QR code and the company's seal on an invoice (16 December 2026)
+
+Every invoice carries, at its foot, a QR code that leads to `https://api.salogapp.com/store/check/<order id>`: a public page of the shop's server that says what the paper should say - whose it is, its number and date, the customer's name, total, paid, balance, state - so that an altered or made-up paper shows itself. No sign-in; no telephone, address or goods on it. The address holds the order's own id, which cannot be guessed (ten random hex digits and its moment); an id that is not an order's, or an order never invoiced, gets one and the same "not known" answer (404). Rate-limited as the other public page is.
+
+The pattern is made by the server's own code (`functions/qr.js`: byte mode, level M, versions 1 to 6, mask by the standard's penalty rules; no package) and sent with the invoice as rows of 0 and 1 (`invoice.qr`); the admin page and the app only draw its squares. When the maker was written, 21 patterns of every size it makes were read back with OpenCV's QR reader; two are pinned by fingerprint in `test/mocked/qr.test.js`. The admin page's picture and print rendering of an invoice were also read back with the reader.
+
+The seal: Settings, beside the logo - "Company seal (stamp)". Kept as the logo is (a picture uploaded from that page only, laid on white), sent as `seller.seal`, and drawn over the authorised officer's name on the invoice in the admin page and in the app's PDF and picture.
+
