@@ -295,9 +295,20 @@ const toKobo=v=>{const s=String(v==null?'':v).replace(/,/g,'').trim(); const n=N
 const when=x=>x?new Date(x).toLocaleString([], {day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}):'';
 const day=x=>x?new Date(x).toLocaleDateString([], {day:'numeric',month:'short',year:'numeric'}):'';
 function toast(msg,kind){const n=el('div',{class:'toast '+(kind||'')},msg);$('toasts').append(n);setTimeout(()=>n.remove(),kind==='err'?6500:2600);}
+// ASKED TOO OFTEN (429): the server did nothing with the request - so it is never an error on the screen. The page
+// waits as long as the server says (RateLimit-Reset / Retry-After, in seconds) and asks again, by itself, up to four times.
+/*patient*/let waitSaid=0;
+async function patient(ask){
+  for(let n=0;;n++){
+    const r=await ask(); if(r.status!==429||n>=4) return r;
+    const s=Number(r.headers.get('RateLimit-Reset')||r.headers.get('Retry-After'))||0;
+    if(Date.now()-waitSaid>20000){ waitSaid=Date.now(); toast(t('The server is busy - carrying on in a moment…','Sabar na da aiki da yawa - za a ci gaba nan da ɗan lokaci…')); }
+    await new Promise(done=>setTimeout(done,Math.min(Math.max(s+1,3+n*4),62)*1000));
+  }
+}/*end*/
 async function call(path,body,method){
-  const tok=await auth.currentUser.getIdToken(); const m=method||'POST';
-  const r=await fetch(path,{method:m,headers:Object.assign({'Authorization':'Bearer '+tok},m==='GET'?{}:{'Content-Type':'application/json'}),body:m==='GET'?undefined:JSON.stringify(body||{})});
+  const m=method||'POST';
+  const r=await patient(async()=>{ const tok=await auth.currentUser.getIdToken(); return fetch(path,{method:m,headers:Object.assign({'Authorization':'Bearer '+tok},m==='GET'?{}:{'Content-Type':'application/json'}),body:m==='GET'?undefined:JSON.stringify(body||{})}); });
   const j=await r.json().catch(()=>({})); if(!r.ok) throw new Error(j.error||('HTTP '+r.status)); return j;
 }
 const get=p=>call(p,null,'GET');
@@ -889,8 +900,8 @@ async function showTicket(id){
       return b; });
 }
 // A document of a ticket: asked of the server as the signed-in member of staff, and kept as a file (never opened as a page).
-async function saveDoc(ticket,message,n){ const tok=await auth.currentUser.getIdToken();
-  const r=await fetch('/api/admin/store/tickets/'+ticket+'/messages/'+message+'/docs/'+n,{headers:{'Authorization':'Bearer '+tok}}); if(!r.ok) throw new Error(t('The document could not be fetched.','Ba a iya ɗauko takardar ba.'));
+async function saveDoc(ticket,message,n){
+  const r=await patient(async()=>{ const tok=await auth.currentUser.getIdToken(); return fetch('/api/admin/store/tickets/'+ticket+'/messages/'+message+'/docs/'+n,{headers:{'Authorization':'Bearer '+tok}}); }); if(!r.ok) throw new Error(t('The document could not be fetched.','Ba a iya ɗauko takardar ba.'));
   const blob=await r.blob(), href=await new Promise((resolve,reject)=>{ const fr=new FileReader(); fr.onload=()=>resolve(String(fr.result).replace(/^data:[^;,]*/,'data:application/pdf')); fr.onerror=()=>reject(new Error(t('The document could not be read.','Ba a iya karanta takardar ba.'))); fr.readAsDataURL(blob); });
   const a=el('a',{href,download:ticket+'-document-'+(n+1)+'.pdf'}); document.body.append(a); a.click(); a.remove(); }
 // Everything the shop knows of one buyer, beside the ticket being answered.
@@ -1171,8 +1182,8 @@ async function shrink(file,most=1600,quality=0.86){
   c.getContext('2d').drawImage(pic,0,0,c.width,c.height); if(pic.close)pic.close();
   return new Promise((resolve,reject)=>c.toBlob(b=>b?resolve(b):reject(bad()),'image/jpeg',quality));
 }
-async function send(blob,path){ const tok=await auth.currentUser.getIdToken();
-  const r=await fetch(path||'/api/admin/store/image',{method:'POST',headers:{'Authorization':'Bearer '+tok,'Content-Type':'image/jpeg'},body:blob});
+async function send(blob,path){
+  const r=await patient(async()=>{ const tok=await auth.currentUser.getIdToken(); return fetch(path||'/api/admin/store/image',{method:'POST',headers:{'Authorization':'Bearer '+tok,'Content-Type':'image/jpeg'},body:blob}); });
   const j=await r.json().catch(()=>({})); if(!r.ok) throw new Error(j.error||('HTTP '+r.status)); return j.url; }
 // The small copy of each picture, by the picture's address: made when the picture is added, sent with the product when it is saved.
 const smallOf={};
