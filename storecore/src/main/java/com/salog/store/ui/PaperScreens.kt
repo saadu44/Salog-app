@@ -3,6 +3,7 @@ package com.salog.store.ui
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -29,6 +30,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -77,7 +79,11 @@ private fun Band(text: String) {
         modifier = Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 10.dp).background(MaterialTheme.colorScheme.primary, RoundedCornerShape(8.dp)).padding(horizontal = 12.dp, vertical = 8.dp))
 }
 
-/** "Save PDF" and "Share" at the foot of a paper. [make] draws the PDF; it is made only when one of the two is pressed. */
+/**
+ * "Save" and "Share" at the foot of a paper, and over them the choice of what it is saved or shared AS: a PDF (a file
+ * to keep, to print) or a picture (seen at once in a chat). [make] draws the PDF; it is made only when one of the two is
+ * pressed, and the picture is made from that PDF.
+ */
 @Composable
 private fun PaperActions(name: String, make: () -> File) {
     val context = LocalContext.current
@@ -85,30 +91,53 @@ private fun PaperActions(name: String, make: () -> File) {
     var busy by remember { mutableStateOf(false) }
     var said by remember { mutableStateOf("") }
     var pending by remember { mutableStateOf<File?>(null) }
+    var asPicture by remember { mutableStateOf(false) }
     // the phone's own "save as" screen: the person chooses where the file goes, and no permission is asked of them
-    val saver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { to ->
+    val saved: (android.net.Uri?) -> Unit = { to ->
         val file = pending
         pending = null
         if (to != null && file != null) scope.launch {
             said = try { withContext(Dispatchers.IO) { Papers.saveTo(context, file, to) }; T.t("Saved.", "An adana.") } catch (e: Exception) { T.t("It could not be saved there.", "Ba a iya adanawa a wurin ba.") }
         }
     }
+    val saver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf"), saved)
+    val pictureSaver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("image/png"), saved)
     fun withFile(then: (File) -> Unit) {
         busy = true; said = ""
         scope.launch {
-            try { then(withContext(Dispatchers.IO) { make() }) } catch (e: Exception) { said = T.t("The PDF could not be made.", "Ba a iya yin PDF ɗin ba.") }
+            val picture = asPicture
+            try { then(withContext(Dispatchers.IO) { val pdf = make(); if (picture) Papers.picture(pdf) else pdf }) }
+            catch (e: Exception) { said = if (picture) T.t("The picture could not be made. Choose PDF.", "Ba a iya yin hoton ba. Zaɓi PDF.") else T.t("The PDF could not be made.", "Ba a iya yin PDF ɗin ba.") }
             busy = false
         }
     }
     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
     Column(Modifier.background(MaterialTheme.colorScheme.surface).padding(horizontal = 16.dp, vertical = 12.dp)) {
         if (said.isNotEmpty()) Text(said, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 8.dp))
+        // what it is saved or shared as: the person's choice
+        Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(T.t("Format", "Tsari"), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.width(12.dp))
+            FormatChoice("PDF", !asPicture) { asPicture = false }
+            Spacer(Modifier.width(8.dp))
+            FormatChoice(T.t("Picture", "Hoto"), asPicture) { asPicture = true }
+        }
         Row {
-            OutlinedButton(enabled = !busy, modifier = Modifier.weight(1f).height(50.dp), shape = RoundedCornerShape(12.dp), onClick = { withFile { file -> pending = file; try { saver.launch(name) } catch (e: Exception) { said = T.t("This phone has nowhere to save it. Use Share.", "Wannan wayar ba ta da wurin adanawa. Yi amfani da Tura.") } } }) { Text(T.t("Save PDF", "Adana PDF")) }
+            OutlinedButton(enabled = !busy, modifier = Modifier.weight(1f).height(50.dp), shape = RoundedCornerShape(12.dp), onClick = { withFile { file -> pending = file; try { if (file.name.endsWith(".png")) pictureSaver.launch(name.removeSuffix(".pdf") + ".png") else saver.launch(name) } catch (e: Exception) { said = T.t("This phone has nowhere to save it. Use Share.", "Wannan wayar ba ta da wurin adanawa. Yi amfani da Tura.") } } }) { Text(T.t("Save", "Adana")) }
             Spacer(Modifier.width(10.dp))
             Button(enabled = !busy, modifier = Modifier.weight(1f).height(50.dp), shape = RoundedCornerShape(12.dp), onClick = { withFile { file -> try { Papers.share(context, file) } catch (e: Exception) { said = T.t("No app on this phone can take it.", "Babu manhajar da za ta karɓa a wannan wayar.") } } }) { Text(T.t("Share", "Tura"), fontWeight = FontWeight.Bold) }
         }
     }
+}
+
+/** One of the two formats: filled in the brand's colour when it is the one chosen. */
+@Composable
+private fun FormatChoice(text: String, chosen: Boolean, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(50)
+    Text(text, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold,
+        color = if (chosen) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+        modifier = Modifier.clip(shape).background(if (chosen) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant, shape)
+            .clickable(onClick = onClick).padding(horizontal = 18.dp, vertical = 9.dp))
 }
 
 private fun invoiceStatus(status: String) = when (status) {

@@ -9,6 +9,8 @@ import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
+import android.graphics.pdf.PdfRenderer
+import android.os.ParcelFileDescriptor
 import android.net.Uri
 import androidx.core.content.FileProvider
 import java.io.File
@@ -365,10 +367,63 @@ object Papers {
         return file
     }
 
+    /**
+     * THE SAME PAPER AS A PICTURE (PNG), for where a picture serves better than a file to open - a chat, a status.
+     * Nothing is drawn a second time: the PDF that was just made is read back and its pages are set one under
+     * another, at twice their size so that the small print stays sharp, on white. The empty foot of the last page
+     * is cut off (a receipt fills a third of a sheet). At most six pages: a statement longer than that stays a PDF.
+     */
+    fun picture(pdf: File): File {
+        val out = File(pdf.parentFile, pdf.nameWithoutExtension + ".png")
+        val pages = ArrayList<Bitmap>()
+        try {
+            val fd = ParcelFileDescriptor.open(pdf, ParcelFileDescriptor.MODE_READ_ONLY)
+            try {
+                val reader = PdfRenderer(fd)
+                try {
+                    if (reader.pageCount > 6) throw IllegalStateException("too long for a picture")
+                    for (i in 0 until reader.pageCount) {
+                        val page = reader.openPage(i)
+                        try {
+                            val bmp = Bitmap.createBitmap(page.width * 2, page.height * 2, Bitmap.Config.ARGB_8888)
+                            bmp.eraseColor(WHITE)
+                            page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                            pages.add(bmp)
+                        } finally { page.close() }
+                    }
+                } finally { reader.close() }
+            } finally { fd.close() }
+            if (pages.isEmpty()) throw IllegalStateException("no page")
+            // the last page, down to its last line that is not white - and a margin under it
+            val last = pages[pages.size - 1]
+            val row = IntArray(last.width)
+            var used = last.height
+            while (used > 1) {
+                last.getPixels(row, 0, last.width, 0, used - 1, last.width, 1)
+                if (row.any { it != WHITE }) break
+                used--
+            }
+            val lastHeight = minOf(last.height, used + 72)
+            val width = pages.maxOf { it.width }
+            val height = pages.dropLast(1).sumOf { it.height } + lastHeight
+            val whole = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+            whole.eraseColor(WHITE)
+            val canvas = Canvas(whole)
+            var top = 0f
+            for (p in pages) { canvas.drawBitmap(p, 0f, top, null); top += p.height }
+            FileOutputStream(out).use { whole.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            whole.recycle()
+        } finally { for (p in pages) p.recycle() }
+        return out
+    }
+
+    /** What kind of file a paper is, by its name: a picture or a PDF. */
+    fun kindOf(file: File): String = if (file.name.endsWith(".png", ignoreCase = true)) "image/png" else "application/pdf"
+
     /** Hands a paper to another app - WhatsApp, e-mail, a printer - without giving that app anything else of ours. */
     fun share(context: Context, file: File) {
         val uri: Uri = FileProvider.getUriForFile(context, context.packageName + ".storepapers", file)
-        val send = Intent(Intent.ACTION_SEND).setType("application/pdf").putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        val send = Intent(Intent.ACTION_SEND).setType(kindOf(file)).putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         context.startActivity(Intent.createChooser(send, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION))
     }
 

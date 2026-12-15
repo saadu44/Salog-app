@@ -555,3 +555,7 @@ A day, a month and a year in the accounts, in a closed period and in a coupon's 
 
 The Android build workflow runs only when the apps' own files change (`app/`, `store/`, `storecore/`, Gradle files); a server-only change no longer spends about 35 minutes of Actions time.
 
+## A paper as a picture or as a PDF (15 December 2026)
+
+Under an invoice or a statement the person chooses the format. In the app: "PDF" or "Picture" above Save and Share; the picture (PNG) is made from the PDF just drawn (`Papers.picture`, the phone's own PDF reader), pages one under another at twice the size, the empty foot of the last page cut off; a paper longer than six pages stays a PDF. In the admin page: "Picture" beside "Print or PDF" under every paper; the paper on the screen is drawn into a PNG in the browser (nothing is sent anywhere). A logo the file server will not hand over as data is left out of the admin's picture. The admin's picture was checked in Chromium; the app's part has not been compiled or seen (Actions is not running).
+
