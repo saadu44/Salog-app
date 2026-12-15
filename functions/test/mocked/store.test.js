@@ -2825,7 +2825,7 @@ describe('The company\'s own shop', () => {
     assert.deepStrictEqual([(await h.call('GET /api/store/me', 'amina')).status, live(h)], [200, undefined], 'too soon: a deletion may still be finishing');
     h.tick(2 * 60000);
     const me = (await h.call('GET /api/store/me', 'amina')).body;
-    assert.deepStrictEqual([me.profile.shopName, live(h).creditState, live(h).creditLimitKobo, live(h).deleting.at > 0, aside(h), (await credit(h)).status, live(h).owedKobo], ['Bello Stores', 'APPROVED', 7500000, true, undefined, 400, 0], 'back, with its credit as it was allowed - and shut to credit until the mark is a day old');
+    assert.deepStrictEqual([me.profile.shopName, live(h).creditState, live(h).creditLimitKobo, live(h).deleting.at === h.now(), aside(h), (await credit(h)).status, live(h).owedKobo], ['Bello Stores', 'APPROVED', 7500000, true, undefined, 400, 0], 'back, with its credit as it was allowed - and shut to credit until the mark is a day old');
     h.tick(24 * 3600000);
     assert.deepStrictEqual([(await credit(h)).status, live(h).deleting, live(h).owedKobo], [200, null, 1000000]);
     // ...and if that deletion WAS still running and now finishes: the record that had come back goes with it
@@ -2848,16 +2848,38 @@ describe('The company\'s own shop', () => {
       w.tick(365 * 86400000); await w.store.sweep();
       const me = (await w.call('GET /api/store/me', 'amina')).body;
       assert.deepStrictEqual([me.profile.shopName, live(w).creditState, live(w).creditLimitKobo, aside(w)], ['Bello Stores', 'APPROVED', 7500000, undefined], name + ': back, shop and credit');
-      w.tick(24 * 3600000);
-      assert.deepStrictEqual([(await credit(w)).status, live(w).owedKobo], [200, 1000000], name + ': and buys on credit again');
+      // set aside for more than a year - and STILL nothing on credit the moment it is back: the mark is of now, not of then
+      const atOnce = await credit(w);
+      assert.deepStrictEqual([atOnce.status, live(w).deleting.at, live(w).owedKobo, [...w.db._store.keys()].filter((k) => k.startsWith('store_orders/')).length], [400, w.now(), 0, 0], name + ': nothing on credit at once');
+      w.tick(24 * 3600000 - 60000);
+      assert.deepStrictEqual([(await credit(w)).status, live(w).owedKobo], [400, 0], name + ': nor a minute before the day is out');
+      w.tick(2 * 60000);
+      assert.deepStrictEqual([(await credit(w)).status, live(w).deleting, live(w).owedKobo], [200, null, 1000000], name + ': and buys on credit again after a day with no new deletion');
     }
+    // the very first thing the returning account does is a credit checkout (no other visit before it): refused all the same
+    const first = build(seed(), { settings: CREDIT_ON });
+    await start(first); first.tick(400 * 86400000);
+    assert.deepStrictEqual([(await credit(first)).status, live(first).creditState, live(first).deleting.at, live(first).owedKobo, aside(first)], [400, 'APPROVED', first.now(), 0, undefined]);
+    first.tick(24 * 3600000 + 60000);
+    assert.deepStrictEqual([(await credit(first)).status, live(first).owedKobo], [200, 1000000]);
     // the service says the account STILL EXISTS: the job itself puts the record back (not on the first day, while a deletion may be running)
     const asked = [];
     const s = build(seed(), { settings: CREDIT_ON, accountLookup: async (uid) => { asked.push(uid); return { uid }; } });
     await start(s); s.tick(23 * 3600000); await s.store.sweep();
     assert.deepStrictEqual([asked, live(s), !!aside(s)], [[], undefined, true], 'not asked on the first day');
     s.tick(2 * 3600000); await s.store.sweep();
-    assert.deepStrictEqual([asked, live(s).creditState, live(s).creditLimitKobo, live(s).deleting.at > 0, aside(s)], [['amina'], 'APPROVED', 7500000, true, undefined]);
+    assert.deepStrictEqual([asked, live(s).creditState, live(s).creditLimitKobo, live(s).deleting.at, aside(s)], [['amina'], 'APPROVED', 7500000, s.now(), undefined]);
+    // put back by the job a day after the deletion began: the old mark would be over by now - nothing on credit at once, all the same
+    assert.deepStrictEqual([(await credit(s)).status, live(s).owedKobo], [400, 0], 'put back by the job: nothing on credit at once');
+    s.tick(23 * 3600000);
+    assert.deepStrictEqual([(await credit(s)).status, live(s).owedKobo], [400, 0]);
+    s.tick(2 * 3600000);
+    assert.deepStrictEqual([(await credit(s)).status, live(s).deleting, live(s).owedKobo], [200, null, 1000000], 'a day after coming back, with no new deletion');
+    // ...and a NEW deletion asked for in that day starts a new one (the debt check, the mark) as for any account
+    const again = build(seed(), { settings: CREDIT_ON, accountLookup: async (uid) => ({ uid }) });
+    await start(again); again.tick(25 * 3600000); await again.store.sweep();
+    again.tick(3600000);
+    assert.deepStrictEqual([await again.store.accountBlock('amina'), live(again).deleting.at, await again.store.accountErase('amina'), live(again), aside(again).creditState], ['', again.now(), undefined, undefined, 'APPROVED']);
     // only the service saying the account is GONE destroys what was set aside
     const g = build(seed(), { settings: CREDIT_ON, accountLookup: async () => { throw Object.assign(new Error('no user'), { code: 'auth/user-not-found' }); } });
     await start(g); g.tick(23 * 3600000); await g.store.sweep();

@@ -1179,8 +1179,8 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
   //   - accountGone() destroys it when the deletion has really finished (the route calls it last);
   //   - if neither was called (the server died; accountKeep itself failed): the account's own next visit
   //     to the shop puts it back (accountHeal - not in the first quarter of an hour, while a deletion may
-  //     still be finishing; and STILL MARKED as being deleted, so that it buys nothing on credit until that
-  //     mark is a day old: a deletion that is, after all, still running cannot be overtaken by a debt),
+  //     still be finishing; and MARKED as being deleted from the moment it comes back, so that it buys nothing
+  //     on credit for a day from then: a deletion that is, after all, still running cannot be overtaken by a debt),
   //     however long it is until that visit. TIME ALONE NEVER DESTROYS what was set aside: once a day old, the
   //     job asks the sign-in service whether the account still exists (deps.accountLookup) - gone: destroyed
   //     (accountGone); still there: put back (marked, as above); the service could not say: kept, asked again later.
@@ -1201,7 +1201,9 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
         return true;
       }
       if (!gone.exists) return false;
-      const was = Object.assign({}, gone.data(), healing === true ? {} : { deleting: null }, { updatedAt: nowMs() });
+      // healing: the mark is made NOW, not when the deletion began - what was set aside may be a day or a year old, and a
+      // mark that old would already have run out (deletingNow): the record would come back able to buy on credit at once.
+      const was = Object.assign({}, gone.data(), { deleting: healing === true ? { at: nowMs() } : null, updatedAt: nowMs() });
       delete was.goneAt;
       tx.set(ref, was);
       tx.delete(gRef);
