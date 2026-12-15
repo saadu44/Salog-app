@@ -6717,7 +6717,10 @@ app.get('/admin', (req, res) => {
 // limit hit without this used to surface to the admin as a bare, unexplained "HTTP 429" instead of a real
 // sentence.
 const ADMIN_RATE_MSG = { error: 'Too many admin actions at once - please wait a moment and try again.' };
-const adminLimit = rateLimit({ windowMs: 60_000, limit: 20, standardHeaders: true, legacyHeaders: false, keyGenerator: userKey, message: ADMIN_RATE_MSG });
+// 20 a minute is for DOING something (money moves behind most of these). Looking (GET) is counted with the other
+// admin reads (adminReadLimit, below): opening pages must not use up what there is for acting.
+const adminActLimit = rateLimit({ windowMs: 60_000, limit: 20, standardHeaders: true, legacyHeaders: false, keyGenerator: userKey, message: ADMIN_RATE_MSG });
+const adminLimit = (req, res, next) => (req.method === 'GET' ? adminReadLimit : adminActLimit)(req, res, next);
 // The old-posts clean-up calls itself in a tight loop, one page of 25 at a time, by design (see bulk-delete below) -
 // sharing the normal 20/min admin budget meant cleaning a few hundred posts in one sitting ran straight into the
 // limit it was never meant to be measured against, and failed with a confusing, unlabelled "HTTP 429".
@@ -7421,7 +7424,7 @@ app.post('/api/admin/jobs/escrow-check', adminLimit, adminAuth, adminAudit, asyn
 // 9. ADMIN TOOLS: overview, reports, posts, users (ban), orders, logs
 //    Every route needs the admin claim. Writes are written to admin_logs.
 // ---------------------------------------------------------------
-const adminReadLimit = rateLimit({ windowMs: 60_000, limit: 60, standardHeaders: true, legacyHeaders: false, keyGenerator: userKey, message: ADMIN_RATE_MSG });
+const adminReadLimit = rateLimit({ windowMs: 60_000, limit: 180, standardHeaders: true, legacyHeaders: false, keyGenerator: userKey, message: ADMIN_RATE_MSG });
 const okId = (s) => typeof s === 'string' && /^[A-Za-z0-9_\-:.]{1,200}$/.test(s);
 const countOf = async (q) => (await q.count().get()).data().count;
 // firstMediaUrl/allMediaUrls/firstStoredDataPhoto/allStoredDataPhotos are defined earlier, next to
@@ -10660,11 +10663,12 @@ store.register(app, {
   auth: storeBuyerAuth, adminAuth: storeStaffAuth, adminAudit,
   // THE SHOP'S ADMIN PAGE HAS ITS OWN BUDGET, and looking is counted apart from doing. It used to share Salog's
   // 20 a minute for everything: one tab of the page reads two to five things, so a person walking through a
-  // few tabs was told "Too many admin actions" having done nothing. Reading: 180 a minute. Changing something
-  // (a sale at the counter is two): 60 a minute. Each per signed-in person, as before.
+  // few tabs was told "Too many admin actions" having done nothing. Reading: 300 a minute. Changing something
+  // (a sale at the counter is two): 120 a minute. Each per signed-in person, as before. (And the page itself
+  // waits and asks again when it is told 429 - see `patient` in store-admin.html.)
   adminLimit: /*shop-admin-limit*/(() => {
-    const reads = rateLimit({ windowMs: 60_000, limit: 180, standardHeaders: true, legacyHeaders: false, keyGenerator: userKey, message: ADMIN_RATE_MSG });
-    const changes = rateLimit({ windowMs: 60_000, limit: 60, standardHeaders: true, legacyHeaders: false, keyGenerator: userKey, message: ADMIN_RATE_MSG });
+    const reads = rateLimit({ windowMs: 60_000, limit: 300, standardHeaders: true, legacyHeaders: false, keyGenerator: userKey, message: ADMIN_RATE_MSG });
+    const changes = rateLimit({ windowMs: 60_000, limit: 120, standardHeaders: true, legacyHeaders: false, keyGenerator: userKey, message: ADMIN_RATE_MSG });
     return (req, res, next) => (req.method === 'GET' ? reads : changes)(req, res, next);
   })()/*end*/,
   readLimit: rateLimit({ windowMs: 60_000, limit: dynLimit(120), standardHeaders: true, legacyHeaders: false, keyGenerator: userKey }),
