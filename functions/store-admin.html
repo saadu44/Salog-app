@@ -303,6 +303,8 @@ const naira=k=>(Number(k||0)<0?'−':'')+'₦'+(Math.abs(Number(k||0))/100).toLo
 const toKobo=v=>{const s=String(v==null?'':v).replace(/,/g,'').trim(); const n=Number(s); return s!==''&&Number.isFinite(n)?Math.round(n*100):NaN;};
 // a day to choose, with what it is the day OF written over it (an empty date box says only "mm/dd/yyyy")
 const dated=(label,input)=>el('label',{class:'dated'},el('span',null,label),input);
+// The shop's day is Nigeria's (UTC+1): a time, as the day it falls on there - whatever clock the browser keeps.
+const lagosDay=at=>new Date(at+3600000).toISOString().slice(0,10);
 const when=x=>x?new Date(x).toLocaleString([], {day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}):'';
 const day=x=>x?new Date(x).toLocaleDateString([], {day:'numeric',month:'short',year:'numeric'}):'';
 function toast(msg,kind){const n=el('div',{class:'toast '+(kind||'')},msg);$('toasts').append(n);setTimeout(()=>n.remove(),kind==='err'?6500:2600);}
@@ -784,7 +786,7 @@ function goodsReturnCard(r){
             toast(a.way==='PAYSTACK'?t(naira(a.refundKobo)+' is going back through Paystack.',naira(a.refundKobo)+' yana komawa ta Paystack.'):a.way==='HAND'?t('Return '+naira(a.handKobo)+' to the buyer yourself, then record it.','Ka mayar wa mai saye '+naira(a.handKobo)+' da kanka, sannan ka rubuta.'):t('Done','An yi'),a.way==='HAND'?'err':undefined); })){close();again();} }},t('Complete the return','Kammala mayarwa'));
         return [el('button',{onclick:close},t('Back','Koma')),ok]; }); };
   const handed=()=>{ const method=el('select',null,el('option',{value:''},t('Choose…','Zaɓi…')),el('option',{value:'TRANSFER'},t('Bank transfer','Transfer na banki')),el('option',{value:'CASH'},t('Cash','Kuɗi a hannu'))), reference=el('input',{maxLength:60}), note=el('input',{maxLength:300}), err=el('div',{class:'err'});
-    const bank=el('input',{maxLength:60}), acName=el('input',{maxLength:80}), acNo=el('input',{inputMode:'numeric',maxLength:12,autocomplete:'off'}), toWhom=el('input',{maxLength:80}), day=el('input',{type:'date',value:new Date().toISOString().slice(0,10),max:new Date().toISOString().slice(0,10)});
+    const bank=el('input',{maxLength:60}), acName=el('input',{maxLength:80}), acNo=el('input',{inputMode:'numeric',maxLength:12,autocomplete:'off'}), toWhom=el('input',{maxLength:80}), day=el('input',{type:'date',value:lagosDay(Date.now()),max:lagosDay(Date.now())});
     const sure=el('input',{type:'checkbox'}), file=el('input',{type:'file',accept:'image/*'}), shown=el('div',{class:'shots'}); let proof='';
     file.onchange=async()=>{ if(!file.files[0])return; err.textContent=''; try{ proof=await send(await shrink(file.files[0]),'/api/admin/store/proof'); put(shown,el('img',{src:proof,alt:t('Proof','Shaida')})); }catch(e){ err.textContent=e.message; } };
     const forBank=el('div',null,el('label',{class:'f'},t('Bank','Banki')),bank,el('label',{class:'f'},t('Account name','Sunan asusu')),acName,el('label',{class:'f'},t('Account number','Lambar asusu')),acNo,el('div',{class:'hint'},t('Only its last four digits are kept.','Lambobi huɗu na ƙarshe kaɗai ake ajiyewa.')),el('label',{class:'f'},t('Transfer reference','Lambar shaidar transfer')),reference);
@@ -1014,7 +1016,7 @@ async function drawBooks(){
       const pl=b.profitAndLoss, bs=b.balanceSheet;
       put($('view'),head(),
         el('div',{class:'rowx',style:'flex-wrap:wrap;gap:8px;margin-bottom:12px;align-items:flex-end'},dated(t('First day','Ranar farko'),f.from),dated(t('Last day','Ranar ƙarshe'),f.to),el('button',{onclick:()=>{ if(!f.from.value||!f.to.value){toast(t('Choose both days.','Zaɓi ranakun biyu.'),'err');return;} booksFrom=f.from.value;booksTo=f.to.value;drawBooks(); }},t('Show','Nuna')),
-          el('button',{class:'quiet',onclick:()=>csvSave('salog-store-journal.csv',[['Date','Reference','Memo','Account code','Account','Debit (NGN)','Credit (NGN)']].concat(b.entries.flatMap(e=>e.lines.map(l=>[new Date(e.at).toISOString().slice(0,10),e.ref,e.memo,l.code,l.name,(l.debitKobo/100).toFixed(2),(l.creditKobo/100).toFixed(2)]))))},t('Journal (CSV)','Jadawalin shigarwa (CSV)')),
+          el('button',{class:'quiet',onclick:()=>csvSave('salog-store-journal.csv',[['Date','Reference','Memo','Account code','Account','Debit (NGN)','Credit (NGN)']].concat(b.entries.flatMap(e=>e.lines.map(l=>[lagosDay(e.at),e.ref,e.memo,l.code,l.name,(l.debitKobo/100).toFixed(2),(l.creditKobo/100).toFixed(2)]))))},t('Journal (CSV)','Jadawalin shigarwa (CSV)')),
           el('button',{class:'quiet',onclick:()=>csvSave('salog-store-trial-balance.csv',[['Code','Account','Debit (NGN)','Credit (NGN)']].concat(b.trial.map(r=>[r.code,r.name,(r.debitKobo/100).toFixed(2),(r.creditKobo/100).toFixed(2)])))},t('Trial balance (CSV)','Trial balance (CSV)'))),
         b.notes.map(n=>el('div',{class:'hint',style:'margin-bottom:8px'},n)),
         b.balanced?null:el('div',{class:'err'},t('The accounts do not balance. Tell a developer.','Lissafin bai daidaita ba. Gaya wa developer.')),
@@ -1034,7 +1036,7 @@ async function drawBooks(){
       // Closing a month keeps its figures and shuts it to dated entries (the owner's act). "Changed since" shows what the
       // month would come to now less what was kept: anything but zero means a record of that month has changed.
       const r=await get('/api/admin/store/periods'); if(!still())return;
-      const owner=me.role==='OWNER', last=new Date(Date.UTC(new Date().getUTCFullYear(),new Date().getUTCMonth()-1,1)).toISOString().slice(0,7), pick=el('input',{type:'month',value:last,max:last,style:'max-width:12rem'});
+      const owner=me.role==='OWNER', last=(()=>{ const n=new Date(Date.now()+3600000); return new Date(Date.UTC(n.getUTCFullYear(),n.getUTCMonth()-1,1)).toISOString().slice(0,7); })(), pick=el('input',{type:'month',value:last,max:last,style:'max-width:12rem'});
       const close=async e=>{ if(!pick.value)return; const why=await ask({title:t('Close '+pick.value+'?','A rufe '+pick.value+'?'),text:t('Its figures are kept as they stand, and no expense, fund entry or purchase can be dated into it until you open it again.','Za a ajiye adadinsa yadda yake, kuma ba za a iya saka kashe kuɗi, shigar kuɗi ko saye a cikinsa ba sai ka sake buɗe shi.'),label:t('Note (optional)','Bayani (ba dole ba)'),ok:t('Close the month','Rufe watan')}); if(why===null)return;
         if(await act(e.target,()=>call('/api/admin/store/periods/'+pick.value+'/close',{note:why}),t('Closed','An rufe')))again(); };
       const reopen=m=>async e=>{ const why=await ask({title:t('Open '+m+' again?','A sake buɗe '+m+'?'),text:t('Say why. It is kept with the month.','Faɗi dalili. Za a ajiye shi tare da watan.'),label:t('Why?','Me ya sa?'),required:true,ok:t('Open again','Sake buɗewa'),danger:true}); if(why===null)return;
@@ -1154,7 +1156,7 @@ async function drawProducts(){
 // A code off the goods of an order made in the app. The server works every discount out; this makes and switches the codes.
 async function showCoupons(){
   let list; try{ list=(await get('/api/admin/store/coupons')).coupons; }catch(e){ toast(e.message,'err'); return; }
-  const dayIn=at=>at?new Date(at).toISOString().slice(0,10):'';
+  const dayIn=at=>at?lagosDay(at):'';
   let shut=()=>{};   // closes the list, so that the form for one code is not opened on top of a list that will then be out of date
   const edit=c=>()=>{ const f={code:el('input',{value:c?c.code:'',maxLength:20,autocapitalize:'characters',disabled:!!c,placeholder:'JAN10'}),kind:el('select',null,el('option',{value:'PERCENT'},t('Per cent off','Kashi cikin ɗari')),el('option',{value:'AMOUNT'},t('An amount off (₦)','Adadin kuɗi (₦)'))),
       value:el('input',{inputMode:'decimal',value:c?(c.kind==='AMOUNT'?c.value/100:c.value):''}),min:el('input',{inputMode:'decimal',value:c&&c.minSubtotalKobo?c.minSubtotalKobo/100:''}),most:el('input',{inputMode:'decimal',value:c&&c.maxDiscountKobo?c.maxDiscountKobo/100:''}),

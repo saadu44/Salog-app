@@ -3,8 +3,34 @@ name: Build Salog Android APK
 on:
   push:
     branches: [ main ]
+    # Only when something the apps are built from has changed. A build takes about 35 minutes of the account's
+    # Actions minutes; a change to the server, the admin pages, the website or a document builds nothing new, and
+    # used to spend them all the same. (To build without such a change: "Run workflow", below.)
+    paths:
+      - 'app/**'
+      - 'store/**'
+      - 'storecore/**'
+      - 'gradle/**'
+      - '*.gradle.kts'
+      - 'gradle.properties'
+      - 'gradlew'
+      - 'gradlew.bat'
+      - '.github/workflows/build-apk.yml'
   pull_request:
     branches: [ main ]
+    # Only when something the apps are built from has changed. A build takes about 35 minutes of the account's
+    # Actions minutes; a change to the server, the admin pages, the website or a document builds nothing new, and
+    # used to spend them all the same. (To build without such a change: "Run workflow", below.)
+    paths:
+      - 'app/**'
+      - 'store/**'
+      - 'storecore/**'
+      - 'gradle/**'
+      - '*.gradle.kts'
+      - 'gradle.properties'
+      - 'gradlew'
+      - 'gradlew.bat'
+      - '.github/workflows/build-apk.yml'
   workflow_dispatch:
 
 jobs:
