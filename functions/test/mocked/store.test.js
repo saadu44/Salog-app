@@ -2905,4 +2905,33 @@ describe('The company\'s own shop', () => {
     const d = build({ 'store_buyers/amina': trader({ owedKobo: 500000 }) }, { settings: CREDIT_ON });
     assert.deepStrictEqual([await d.store.accountErase('amina'), aside(d), live(d).owedKobo], ['DEBT', undefined, 500000]);
   });
+  it('STORE-57: the shop\'s day, month and year are Nigeria\'s - what happens in the first hour after midnight in Lagos belongs to the day that has just begun, in the accounts, in a closed month and in a coupon\'s days', async () => {
+    // Two expenses an hour apart across midnight in Lagos between October and November 2025 (which is 23:00 UTC on 31 October),
+    // and one recorded long ago, when a day was stamped with midnight UTC (one o'clock in Lagos, the same day).
+    const novFirstLagos = Date.UTC(2025, 9, 31, 23, 0, 0);
+    const exp = (at, amountKobo) => ({ kind: 'OTHER', amountKobo, method: 'CASH', reference: '', note: 'x', at, createdAt: 1, byUid: 'boss', voided: false, state: 'APPROVED' });
+    const b = build({ 'store_products/p1': product({ stock: 5 }),
+      'store_expenses/EXP-00000001-AAAAAAAA': exp(novFirstLagos - 30 * 60000, 1000),    // 11:30 at night, 31 October, in Lagos
+      'store_expenses/EXP-00000002-AAAAAAAA': exp(novFirstLagos + 30 * 60000, 20000),   // half past midnight, 1 November, in Lagos (still 31 October in UTC)
+      'store_expenses/EXP-00000003-AAAAAAAA': exp(Date.UTC(2025, 9, 1), 300000) });     // an old record: "1 October", stamped midnight UTC
+    const boss = (route, body, extra) => b.call(route, 'boss', body || {}, extra);
+    const spent = async (from, to) => (await boss('GET /api/admin/store/books', {}, { query: { from, to } })).body.profitAndLoss.expensesKobo;
+    assert.deepStrictEqual([await spent('2025-10-01', '2025-10-31'), await spent('2025-11-01', '2025-11-30'), await spent('2025-10-31', '2025-10-31'), await spent('2025-11-01', '2025-11-01'), await spent('2025-09-01', '2025-09-30')],
+      [301000, 20000, 1000, 20000, 0], 'October has the old record and the one before midnight; November the one after');
+    // closing October takes the two that are October's - and November's first half-hour stays open
+    const closed = await boss('POST /api/admin/store/periods/:id/close', { note: 'Month end' }, { params: { id: '2025-10' } });
+    assert.deepStrictEqual([closed.status, closed.body.period.profitKobo], [200, -301000], 'October\'s loss is its two expenses - not November\'s first half-hour');
+    const add = (date) => boss('POST /api/admin/store/expenses', { kind: 'OTHER', amountKobo: 5000, method: 'CASH', note: 'Late entry', date, key: 'k-' + date });
+    const refusedOct = await add('2025-10-31'), okNov = await add('2025-11-01');
+    assert.deepStrictEqual([refusedOct.status, okNov.status], [400, 200], 'a day of the closed month is shut; the first day of the next is not');
+    const made = [...b.db._store.entries()].find(([k, v]) => k.startsWith('store_expenses/') && v.note === 'Late entry')[1];
+    assert.strictEqual(made.at, novFirstLagos, 'a chosen day begins at midnight in Lagos');
+    // the year, when no first day is given, begins at midnight in Lagos on 1 January: an expense at half past midnight that day is this year's
+    const y = build({ 'store_expenses/EXP-00000004-AAAAAAAA': exp(Date.UTC(2024, 11, 31, 23, 30), 7000), 'store_expenses/EXP-00000005-AAAAAAAA': exp(Date.UTC(2024, 11, 31, 22, 30), 900) });
+    assert.strictEqual((await y.call('GET /api/admin/store/books', 'boss', {})).body.profitAndLoss.expensesKobo, 7000);
+    // a coupon's days are Lagos days: it begins at midnight there on its first day and lasts to the end of its last
+    await boss('POST /api/admin/store/coupons', { code: 'LAGOS5', kind: 'PERCENT', value: 5, startsOn: '2025-12-10', endsOn: '2025-12-11', active: true });
+    const c = b.db._store.get('store_coupons/LAGOS5');
+    assert.deepStrictEqual([c.startsAt, c.endsAt], [Date.UTC(2025, 11, 9, 23), Date.UTC(2025, 11, 11, 23)]);
+  });
 });

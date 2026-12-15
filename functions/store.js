@@ -2801,7 +2801,8 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
         const whole = (v) => (v === undefined || v === null || v === '' ? 0 : wholeKobo(v));
         const min = whole(req.body.minSubtotalKobo), most = whole(req.body.maxDiscountKobo), uses = whole(req.body.maxUses);
         if (!(min >= 0) || !(most >= 0) || !(uses >= 0)) return fail(res, 400, 'The limits are not amounts');
-        const dayAt = (v, end) => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? Date.parse(v + 'T00:00:00Z') + (end ? DAY_MS : 0) : 0);
+        // (the shop's day is Nigeria's: it begins at midnight in Lagos, an hour before midnight UTC)
+        const dayAt = (v, end) => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? Date.parse(v + 'T00:00:00Z') - 3600000 + (end ? DAY_MS : 0) : 0);
         const startsAt = dayAt(req.body.startsOn, false), endsAt = dayAt(req.body.endsOn, true);   // (the last day is included)
         if (startsAt && endsAt && !(startsAt < endsAt)) return fail(res, 400, 'The first day must be before the last');
         const ref = db.doc(`store_coupons/${code}`), had = await ref.get();

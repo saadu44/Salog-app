@@ -55,8 +55,14 @@ function createBooks(deps) {
   const bookId = (id) => typeof id === 'string' && /^(SUP|PUR|EXP|FND|POR)-[0-9A-Z]{6,14}-[0-9A-F]{8}$/.test(id);
   // where money received or paid by hand sits: cash in the till, or the bank (a transfer, or the POS machine)
   const moneyAccount = (method) => (method === 'CASH' ? 1000 : 1010);
+  // THE SHOP'S DAY IS NIGERIA'S (UTC+1, the whole year): a day begins at midnight in Lagos, and so does a month and a
+  // year. (They used to begin at midnight UTC - one in the morning in Lagos - so that what was sold in the first hour
+  // of a day was counted with the day, the month and the closed period before it.) Records made before this was so
+  // carry midnight UTC as the time of their day: that is one o'clock of the same Lagos day, and they stay where they were.
+  const LAGOS_MS = 3600000;
+  const dayStart = (v) => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? Date.parse(v + 'T00:00:00Z') - LAGOS_MS : NaN);
   // a day the admin chose ("2026-12-13"), as the time it began - or now, if none was given; never in the future
-  const dayOf = (v) => { const t = typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? Date.parse(v + 'T00:00:00Z') : NaN; return Number.isFinite(t) && t <= nowMs() + 86400000 ? t : nowMs(); };
+  const dayOf = (v) => { const t = dayStart(v); return Number.isFinite(t) && t <= nowMs() + 86400000 ? t : nowMs(); };
 
   // ---------------------------------------------------------------- the accounts
   // Every event the shop has on record, as a journal entry: { at, ref, memo, lines: [[account, debit, credit]] }.
@@ -170,8 +176,8 @@ function createBooks(deps) {
   // A record of a sale cannot be shut this way (an order of last month may be returned this month); what
   // such a change does to a closed month is SHOWN: the month's figures worked out afresh beside the kept ones (driftKobo).
   const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
-  const monthOf = (at) => new Date(at).toISOString().slice(0, 7);
-  const monthRange = (m) => { const y = Number(m.slice(0, 4)), mo = Number(m.slice(5, 7)); return [Date.UTC(y, mo - 1, 1), Date.UTC(y, mo, 1)]; };
+  const monthOf = (at) => new Date(at + LAGOS_MS).toISOString().slice(0, 7);
+  const monthRange = (m) => { const y = Number(m.slice(0, 4)), mo = Number(m.slice(5, 7)); return [Date.UTC(y, mo - 1, 1) - LAGOS_MS, Date.UTC(y, mo, 1) - LAGOS_MS]; };
   let closedSeen = null;
   async function closedMonths() {
     if (closedSeen && nowMs() - closedSeen.at < 15000) return closedSeen.set;
@@ -565,7 +571,7 @@ function createBooks(deps) {
     const bankKey = (e, i) => crypto.createHash('sha256').update([e.ref, e.at, e.memo, i].join('|')).digest('hex').slice(0, 32);
     app.get('/api/admin/store/bank', adminLimit, adminAuth, async (req, res) => {
       try {
-        const day = (v) => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? Date.parse(v + 'T00:00:00Z') : NaN);
+        const day = dayStart;
         const to = Number.isFinite(day(req.query.to)) ? day(req.query.to) + 86400000 : nowMs() + 1;
         const { entries } = await journal();
         const rows = [];
@@ -595,8 +601,8 @@ function createBooks(deps) {
     // ---- the accounts: ?from=YYYY-MM-DD&to=YYYY-MM-DD (to: the last day included). With none, this year to today.
     app.get('/api/admin/store/books', adminLimit, adminAuth, async (req, res) => {
       try {
-        const day = (v) => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? Date.parse(v + 'T00:00:00Z') : NaN);
-        const now = nowMs(), yearStart = Date.UTC(new Date(now).getUTCFullYear(), 0, 1);
+        const day = dayStart;
+        const now = nowMs(), yearStart = Date.UTC(new Date(now + LAGOS_MS).getUTCFullYear(), 0, 1) - LAGOS_MS;
         const from = Number.isFinite(day(req.query.from)) ? day(req.query.from) : yearStart;
         const to = Number.isFinite(day(req.query.to)) ? day(req.query.to) + 86400000 : now + 1;
         if (!(from < to)) return fail(res, 400, 'The first day must be before the last');
