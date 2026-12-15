@@ -84,7 +84,7 @@ fun OrdersScreen(state: AppState) {
     val list = orders
     Column(Modifier.fillMaxSize()) {
         // (the way to help, and to what the shop has said, is here too: inside Salog the shop has no account page of its own)
-        Header(T.t("My orders", "Odar da na yi"), trailing = {
+        Header(T.t("My orders", "Odar da na yi"), onBack = { state.back() }, trailing = {
             TextButton(onClick = { state.open(Screen.NoticesPage) }) { Text(T.t("Notices", "Sanarwa")) }
             TextButton(onClick = { state.open(Screen.SupportPage) }) { Text(T.t("Help", "Taimako")) }
         })

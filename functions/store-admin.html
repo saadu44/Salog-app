@@ -95,7 +95,7 @@ label.f{display:block;font-size:13.5px;font-weight:650;color:var(--mut);margin:1
 .pagehead{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px;flex-wrap:wrap}
 
 /* what needs doing: a row of numbers that are also the way into each list */
-.stats{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(138px,1fr);gap:10px;overflow-x:auto;padding-bottom:4px;margin-bottom:14px;scrollbar-width:none}
+.stats{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(138px,max-content);gap:10px;overflow-x:auto;padding-bottom:4px;margin-bottom:14px;scrollbar-width:none}
 .stats::-webkit-scrollbar{display:none}
 /* An invoice, on the screen and on paper. A business paper: always in English, whatever language
    the page is in, and always dark ink on white - it is printed, sent and kept. */
@@ -140,7 +140,7 @@ label.f{display:block;font-size:13.5px;font-weight:650;color:var(--mut);margin:1
 .stats.money{grid-auto-columns:minmax(178px,1fr)}.stats.money .stat b{font-size:19px;white-space:nowrap}
 .stat{display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-start;gap:0;text-align:left;min-height:0;padding:12px 14px;border-radius:var(--r);background:var(--card);border:1px solid var(--line);box-shadow:var(--shadow)}
 .stat b{display:block;font-size:26px;font-weight:800;letter-spacing:-.02em;line-height:1.1}
-.stat span{display:block;font-size:13px;font-weight:600;color:var(--mut);margin-top:2px}
+.stat span{display:block;font-size:13px;font-weight:600;color:var(--mut);margin-top:2px;white-space:nowrap}
 .stat.hot{border-color:var(--carton);background:var(--carton-soft)}
 .stat.hot b,.stat.hot span{color:var(--carton-ink)}
 .stat.alarm b{color:var(--bad)}
@@ -218,6 +218,12 @@ label.f{display:block;font-size:13.5px;font-weight:650;color:var(--mut);margin:1
 .sheet{background:var(--card);width:100%;max-width:580px;max-height:94vh;border-radius:20px 20px 0 0;display:flex;flex-direction:column}
 .sheet header{display:flex;align-items:center;gap:10px;padding:16px 16px 10px}
 .sheet header h2{flex:1}
+.sheet header .back{display:none;margin-left:-8px}
+@media (max-width:699px){.sheet header .back{display:inline-flex}.sheet header .shut{display:none}}
+.more button{width:100%;justify-content:flex-start;gap:14px;min-height:56px;padding:12px 6px;border:0;border-bottom:1px solid var(--line);border-radius:0;background:none;font-size:16px}
+.more button:last-child{border-bottom:0}.more button.on{color:var(--green)}.more button .grow{flex:1;text-align:left}.more button .go{color:var(--mut)}
+.alert{display:flex;gap:10px;align-items:flex-start;padding:12px 14px;margin-bottom:12px;border-radius:var(--r);border:1px solid color-mix(in srgb,var(--bad) 35%,var(--line));background:color-mix(in srgb,var(--bad) 8%,var(--card));color:var(--bad);font-size:14px;font-weight:600;line-height:1.4}
+.alert svg{flex:none;margin-top:1px}
 .sheet .in{padding:0 16px 16px;overflow:auto}
 .sheet footer{display:flex;gap:10px;padding:12px 16px calc(12px + env(safe-area-inset-bottom));border-top:1px solid var(--line)}
 .sheet footer button{flex:1}
@@ -274,6 +280,7 @@ function el(tag,props,...kids){const e=document.createElement(tag);
 function put(node,...kids){ node.replaceChildren(...kids.flat(3).filter(c=>c!=null&&c!==false&&c!=='')); }
 const SVG='http://www.w3.org/2000/svg';
 const ICONS={
+  back:['M19 12H5','M11 6l-6 6 6 6'],more:['M4 12a1.2 1.2 0 102.4 0 1.2 1.2 0 10-2.4 0','M10.8 12a1.2 1.2 0 102.4 0 1.2 1.2 0 10-2.4 0','M17.6 12a1.2 1.2 0 102.4 0 1.2 1.2 0 10-2.4 0'],chev:['M9 6l6 6-6 6'],warn:['M12 4l9 16H3z','M12 10v4','M12 17h.01'],
   orders:['M3 8l9-5 9 5v8l-9 5-9-5z','M3 8l9 5 9-5','M12 13v8'],
   goods:['M4 4h7l9 9-7 7-9-9z','M8.5 8.5h.01'],
   people:['M9 11a3.5 3.5 0 100-7 3.5 3.5 0 000 7z','M2.5 20c.6-3.6 3.2-5.5 6.5-5.5s5.9 1.9 6.5 5.5','M16 4.6a3.5 3.5 0 010 6.8','M18.5 14.7c1.7.7 2.8 2.4 3 5.3'],
@@ -389,12 +396,24 @@ async function logoBlob(file){
   return new Promise((resolve,reject)=>c.toBlob(b=>b?resolve(b):reject(bad()),'image/jpeg',0.92));
 }
 
+// THE PHONE'S OWN "BACK" (and the browser's): it closes what is open on top - a sheet - and then leads to the first
+// place; it does not walk out of the page with work half done. Each thing that can be gone back from registers how.
+// How: while there is anything to go back from, ONE extra step is kept in the browser's history. "Back" uses that step up:
+// the newest thing is undone, and the step is put again if more remains. Closing something on the page itself only takes it
+// off the list - the history is never moved by the page (two moves asked for at once are how pages lose their place).
+// A step left over with nothing to undo passes "back" on, out of the page.
+const backs=[]; let armed=false;
+const arm=()=>{ if(!armed&&backs.length){ try{history.pushState({salog:1},'');armed=true;}catch(e){} } };
+function onBack(fn){ backs.push(fn); arm(); return ()=>{ const i=backs.indexOf(fn); if(i>=0)backs.splice(i,1); }; }
+addEventListener('popstate',()=>{ armed=false; const fn=backs.pop(); if(fn){ fn(); arm(); } else { try{history.back();}catch(e){} } });
 function sheet(title,body,foot){
-  const close=()=>{scrim.remove();removeEventListener('keydown',onKey);};
+  const shut=()=>{scrim.remove();removeEventListener('keydown',onKey);};
+  const done=onBack(shut);
+  const close=()=>{shut();done();};
   const onKey=e=>{if(e.key==='Escape')close();};
   const scrim=el('div',{class:'scrim',onclick:e=>{if(e.target===scrim)close();}},
     el('div',{class:'sheet',role:'dialog','aria-modal':'true','aria-label':title},
-      el('header',null,el('h2',null,title),el('button',{class:'quiet small','aria-label':t('Close','Rufe'),onclick:close},icon('x'))),
+      el('header',null,el('button',{class:'quiet small back','aria-label':t('Back','Koma baya'),onclick:close},icon('back')),el('h2',null,title),el('button',{class:'quiet small shut','aria-label':t('Close','Rufe'),onclick:close},icon('x'))),
       el('div',{class:'in'},body), foot?el('footer',null,foot(close)):null));
   document.body.append(scrim); addEventListener('keydown',onKey);
   const first=scrim.querySelector('.in input,.in textarea,.in select'); if(first&&matchMedia('(min-width:700px)').matches)first.focus();
@@ -470,19 +489,32 @@ const PLACES=()=>[['orders',t('Orders','Oda'),'orders','orders.read'],['counter'
 const waiting=k=>!sum?0:k==='orders'?(sum.orders.PAID||0):k==='traders'?(sum.creditRequests||0):k==='care'?(careSum?careSum.unanswered+(can('returns')?careSum.returnsToAnswer:0):0):0;
 function drawChrome(){
   const mark=()=>el('div',{class:'mark'},el('i',null,icon('box',22)),el('div',null,el('b',null,'Salog Store'),el('small',null,t('Shop admin','Shafin gudanarwa'))));
-  const nav=()=>PLACES().map(([k,name,ic])=>el('button',{class:k===tab?'on':'','aria-current':k===tab?'page':null,onclick:()=>show(k)},icon(ic),name,waiting(k)?el('span',{class:'count'},waiting(k)):null));
+  const place=([k,name,ic])=>el('button',{class:k===tab?'on':'','aria-current':k===tab?'page':null,onclick:()=>show(k)},icon(ic),name,waiting(k)?el('span',{class:'count'},waiting(k)):null);
+  const nav=()=>PLACES().map(place);
   const lang=()=>el('button',{class:'quiet small',onclick:()=>setLang(!HAUSA),'aria-label':t('Change language','Canza harshe')},icon('globe',18),HAUSA?'English':'Hausa');
   put($('side'),mark(),nav(),el('div',{class:'grow'}),el('div',{class:'who'},(auth.currentUser?auth.currentUser.email:'')+(me.role&&me.role!=='OWNER'?' · '+roleWord(me.role):'')),lang(),el('button',{class:'quiet small',onclick:()=>auth.signOut()},icon('out',18),t('Sign out','Fita')));
   put($('top'),mark(),lang(),el('button',{class:'quiet small','aria-label':t('Sign out','Fita'),onclick:()=>auth.signOut()},icon('out',20)));
-  put($('bottom'),nav());
+  // at the foot of a phone: the four places of every day, and "More" for the rest - eight in a row could not be read or hit
+  const all=PLACES(), daily=['orders','counter','products','care'];
+  if(all.length<=5){ put($('bottom'),nav()); return; }
+  const first=all.filter(p=>daily.includes(p[0])).slice(0,4), rest=all.filter(p=>!first.includes(p));
+  const n=rest.reduce((a,p)=>a+waiting(p[0]),0), inRest=rest.some(p=>p[0]===tab);
+  put($('bottom'),first.map(place),el('button',{class:inRest?'on':'',id:'more','aria-label':t('More places','Sauran wurare'),onclick:()=>{
+    const close=sheet(t('More','Ƙari'),el('div',{class:'more'},rest.map(([k,name,ic])=>el('button',{class:k===tab?'on':'',onclick:()=>{close();show(k);}},icon(ic),el('span',{class:'grow'},name),waiting(k)?el('span',{class:'count'},waiting(k)):null,el('span',{class:'go'},icon('chev',18))))));
+  }},icon('more'),t('More','Ƙari'),n?el('span',{class:'count'},n):null));
 }
 let ops=null;
 async function loadSum(){ try{ sum=await get('/api/admin/store/summary'); if(can('support.read'))careSum=await get('/api/admin/store/care'); if(can('settings.read'))ops=await get('/api/admin/store/ops'); drawChrome(); }catch(e){} return sum; }
 // What the owner has to know about the server itself, said at the top of the first page: the ten-minute job not running, or something that failed today.
 function opsNote(){ if(!ops)return null; const today=ops.problems.filter(x=>x.at>ops.now-86400000);
   if(!ops.late&&!today.length)return null;
-  return el('div',{class:'err',style:'margin-bottom:12px'},ops.late?t('The server\'s ten-minute job has not finished in the last half hour'+(ops.sweepAt?' (last: '+when(ops.sweepAt)+')':'')+'. Refunds are not being followed up and reminders are not going out. ','Aikin server na minti goma bai kammala ba a rabin awa da ya wuce'+(ops.sweepAt?' (na ƙarshe: '+when(ops.sweepAt)+')':'')+'. Ba a bin sawun mayar da kuɗi, tunatarwa ma ba sa fita. '):'',today.length?t(today.length+' problem(s) on the server in the last day. See Settings.',today.length+' matsala a server a kwana ɗaya da ya wuce. Duba Settings.'):''); }
-function show(k){ tab=k; drawChrome(); scrollTo(0,0); ({orders:drawOrders,counter:drawCounter,products:drawProducts,traders:drawTraders,report:drawReport,books:drawBooks,settings:drawSettings,care:drawCare})[k](); }
+  return el('div',{class:'alert',role:'status'},icon('warn',20),el('span',null,ops.late?t('The server\'s ten-minute job has not finished in the last half hour'+(ops.sweepAt?' (last: '+when(ops.sweepAt)+')':'')+'. Refunds are not being followed up and reminders are not going out. ','Aikin server na minti goma bai kammala ba a rabin awa da ya wuce'+(ops.sweepAt?' (na ƙarshe: '+when(ops.sweepAt)+')':'')+'. Ba a bin sawun mayar da kuɗi, tunatarwa ma ba sa fita. '):'',today.length?t(today.length+' problem(s) on the server in the last day. See Settings.',today.length+' matsala a server a kwana ɗaya da ya wuce. Duba Settings.'):'')); }
+let tabBack=null;
+function show(k,viaBack){
+  // "back" from any other place leads to the first one (and from there, out)
+  const home=(PLACES()[0]||[])[0];
+  if(!viaBack){ if(k!==home&&!tabBack) tabBack=onBack(()=>{tabBack=null;show(home,true);}); else if(k===home&&tabBack){ const d=tabBack; tabBack=null; d(); } }
+  tab=k; drawChrome(); scrollTo(0,0); ({orders:drawOrders,counter:drawCounter,products:drawProducts,traders:drawTraders,report:drawReport,books:drawBooks,settings:drawSettings,care:drawCare})[k](); }
 setInterval(()=>{ if(auth.currentUser&&!document.hidden&&!document.querySelector('.scrim'))loadSum(); },60000);
 
 const UNITS={piece:['piece','pieces','guda'],carton:['carton','cartons','katan'],dozen:['dozen','dozens','dozin'],pack:['pack','packs','fakiti'],bag:['bag','bags','buhu'],bundle:['bundle','bundles','dami'],roll:['roll','rolls','nadi'],crate:['crate','crates','kireti']};

@@ -91,7 +91,7 @@ fun AccountScreen(state: AppState, onSignOut: () -> Unit, onLanguage: (Boolean?)
 
     val m = me
     Column(Modifier.fillMaxSize().imePadding()) {
-        Header(T.t("Me", "Ni"))
+        Header(T.t("My account", "Asusuna"), onBack = { state.back() })
         if (m == null) { if (error.isNotEmpty()) Failed(error) { attempt++ } else Loading() }
         else Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 12.dp)) {
             // Who this is, at the top, as every app's own page has it: a round mark with the first

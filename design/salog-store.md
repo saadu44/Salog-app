@@ -530,3 +530,18 @@ Found NOT to be faults: expenses and fund entries already had repeat-protection 
   Reading is never held back. Enrolment happens between the browser and Firebase, so someone without a
   second step can always set one up; the requirement is switched off only by someone who has one. An
   owner who loses the authenticator removes that factor in the Firebase console and enrols again.
+
+## The shop app's screens and the admin page on a phone (15 December 2026)
+
+The buyer's screens follow what large shopping apps do, with the shop's own facts only:
+
+- Front: a top in the brand's colour (the status strip with it) holding the search box, which searches as words are typed; a strip of what the shop offers, read from its settings (delivery ways, return days, credit) - never a promise the settings do not make; categories to tap; shelves (prices cut, buy again, picked); then every product, more fetched as the end comes into view.
+- A product in a list can be put in the basket there ("+", which becomes "− n +"). The least that can be ordered goes in; below it, it comes out.
+- Product page: pictures swiped one at a time with a counter; the way back and the basket stay over the picture; adding does not close the page; other goods of the category under the description.
+- Foot of the screen: Home, Categories, Basket, Orders, Account. Every screen but the front has a back arrow; the phone's Back leads to the front before it leaves the app.
+- Checkout: the four parts are numbered, a choice is a box drawn round when chosen, the total stays beside the pay button. What is priced and how is unchanged (the server).
+
+The admin page on a phone: four places at the foot (Orders, Sell, Goods, Service) and "More" for the rest; a sheet has a back arrow; the phone's Back closes the sheet on top, then leads to the first place (one extra history step is kept while there is something to go back from; the page never moves the history itself). The server's trouble note is a boxed alert.
+
+Not seen on a real phone by the author: the app's screens were written without an emulator. The admin page was rendered in a browser at phone and desktop sizes.
+
