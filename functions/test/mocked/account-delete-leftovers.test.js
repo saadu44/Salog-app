@@ -191,7 +191,9 @@ describe('POST /api/account/delete - and the company\'s shop', () => {
 
   it('AD-11: what must be finished first - a debt to the shop, an order on its way, money coming back - each refuses, and nothing is deleted', async () => {
     const cases = [
-      [{ 'store_orders/STO-1': order('DELIVERED', { pay: 'CREDIT', creditState: 'OWED' }) }, /owe money on a Salog Store order/],
+      // (the route itself, called directly: a debt refuses with the figure still owed - here all of the order, then what is left after a part payment)
+      [{ 'store_orders/STO-1': order('DELIVERED', { pay: 'CREDIT', creditState: 'OWED' }) }, /^You still owe ₦10,000 on Salog Store\. Pay it in full first, then delete your account\.$/],
+      [{ 'store_orders/STO-1': order('DELIVERED', { pay: 'CREDIT', creditState: 'OWED', creditPaidKobo: 400000 }) }, /^You still owe ₦6,000 on Salog Store\./],
       [{ 'store_orders/STO-1': order('PAID') }, /order on its way/],
       [{ 'store_orders/STO-1': order('SHIPPED') }, /order on its way/],
       [{ 'store_orders/STO-1': order('REFUND_PENDING') }, /refund is still on its way/],
@@ -222,6 +224,68 @@ describe('POST /api/account/delete - and the company\'s shop', () => {
     assert.deepStrictEqual([s.db._store.has('store_buyers/musa'), s.db._store.get('store_orders/STO-9').status], [true, 'AWAITING_PAYMENT']);
   });
 
+  it('AD-14: if the shop finds a debt at the last moment the deletion stops - the sign-in stays; and a deletion that fails puts the account back as an ordinary one at the shop', async () => {
+    const make = (hooks) => { const db = makeMockFirestore(base()); const deletedAuth = [], kept = [];
+      const { handler } = buildAccountDeleteModule(db, Object.assign(realHelpers(db), { usernameOk: () => true, getAuth: () => ({ deleteUser: async (uid) => { if (hooks.authFails) throw new Error('auth is down'); deletedAuth.push(uid); } }),
+        storeHooks: Object.assign({ accountBlock: async () => '', accountErase: async () => undefined, accountKeep: async (uid) => { kept.push(uid); return true; } }, hooks.shop) }));
+      return { db, deletedAuth, kept, run: async () => { const res = makeRes(); await handler(makeReq('amina', {}), res); return res; } }; };
+    const debt = make({ shop: { accountErase: async () => 'DEBT' } }), a = await debt.run();
+    assert.deepStrictEqual([a._status, /^You still owe money on Salog Store\./.test(a._body.message), debt.deletedAuth], [409, true, []], 'the account is not deleted');
+    const fault = make({ authFails: true }), f = await fault.run();
+    assert.deepStrictEqual([f._status, fault.deletedAuth, fault.kept], [500, [], ['amina']], 'it failed: the shop is told the account stays');
+    const fine = make({}), ok = await fine.run();
+    assert.deepStrictEqual([ok._body, fine.deletedAuth, fine.kept], [{ ok: true }, ['amina'], []]);
+  });
+  // EVERY WAY OUT of the route after the shop has marked the account as being deleted, with the real shop and a
+  // fault put in at each step. `breakAt`: which step throws. The trader had credit of 75,000 allowed.
+  function faulty(breakAt, more) {
+    const seed = Object.assign({ 'store_buyers/amina': { shopName: 'Bello Stores', phone: '08031234567', creditState: 'APPROVED', creditLimitKobo: 7500000, owedKobo: 0 },
+      'payout_destinations/pd1': { uid: 'amina' }, 'posts/p1': { authorId: 'amina' } }, more);
+    const db = makeMockFirestore(base(seed)); db.realOrder = true;
+    const shop = createStore({ db, crypto: require('crypto'), nowMs: () => Date.now(), clip: (v, n) => String(v == null ? '' : v).trim().slice(0, n), fail: () => {}, log: { error: () => {} },
+      listInOrder: async (col, field, value, by, dir, limit) => (await db.collection(col).where(field, '==', value).orderBy(by, dir).limit(limit).get()).docs });
+    const collection = db.collection.bind(db), recursiveDelete = db.recursiveDelete.bind(db);
+    db.collection = (name) => { if (breakAt === name) throw new Error(name + ' is unwell'); return collection(name); };
+    db.recursiveDelete = async (ref) => { if (breakAt === 'profile' && ref.__path === 'users/amina') throw new Error('the profile is unwell'); return recursiveDelete(ref); };
+    const deletedAuth = [], calls = [];
+    const hooks = { accountBlock: shop.accountBlock,
+      accountErase: async (uid) => { if (breakAt === 'debt at the last moment') db._store.set('store_orders/STO-LATE', { buyerId: 'amina', status: 'DELIVERED', pay: 'CREDIT', creditState: 'OWED', totalKobo: 900000, creditPaidKobo: 0, createdAt: 9 }); return shop.accountErase(uid); },
+      accountKeep: async (uid) => { calls.push('keep'); if (breakAt === 'keep' || (more && more.keepFails)) throw new Error('keep is unwell'); return shop.accountKeep(uid); },
+      accountGone: async (uid) => { calls.push('gone'); return shop.accountGone(uid); } };
+    const { handler } = buildAccountDeleteModule(db, Object.assign(realHelpers(db), { usernameOk: (u) => /^[a-z0-9_.]{3,20}$/.test(u),
+      getAuth: () => ({ deleteUser: async (uid) => { if (breakAt === 'auth') throw new Error('auth is down'); deletedAuth.push(uid); } }), storeHooks: hooks }));
+    const run = async () => { const res = makeRes(); await handler(makeReq('amina', {}), res); return res; };
+    const trader = () => db._store.get('store_buyers/amina');
+    return { db, shop, run, deletedAuth, calls, trader, aside: () => db._store.get('store_buyers_gone/amina'), heal: () => { breakAt = ''; } };
+  }
+  const ordinary = (t) => [t.creditState, t.creditLimitKobo, t.shopName, t.deleting || null];
+  it('AD-15: every way out of a deletion after the shop marked the account - whichever step fails, the account is not deleted and is an ordinary account at the shop again, its credit as it was', async () => {
+    // before the shop has done its part (the account's posts; its goods on the marketplace), and after it (payout destinations; the profile; the sign-in itself)
+    for (const step of ['posts', 'products', 'payout_destinations', 'profile', 'auth']) {
+      const f = faulty(step), res = await f.run();
+      assert.deepStrictEqual([res._status, f.deletedAuth, f.calls, ordinary(f.trader()), f.aside()], [500, [], ['keep'], ['APPROVED', 7500000, 'Bello Stores', null], undefined], step + ': failed, said so, and put back');
+      // ...and asked again once the fault is gone, the deletion goes through to the end
+      f.heal();
+      const again = await f.run();
+      assert.deepStrictEqual([again._body, f.deletedAuth, f.trader(), f.aside(), f.calls.slice(-1)], [{ ok: true }, ['amina'], undefined, undefined, ['gone']], step + ': retried, and complete');
+    }
+    // the shop finds a debt at the last moment: the deletion stops, the debt and its account stay, and the account is ordinary again
+    const late = faulty('debt at the last moment'), a = await late.run();
+    assert.deepStrictEqual([a._status, /^You still owe money on Salog Store\./.test(a._body.message), late.deletedAuth, ordinary(late.trader()), late.db._store.get('store_orders/STO-LATE').creditState, late.aside(), late.calls], [409, true, [], ['APPROVED', 7500000, 'Bello Stores', null], 'OWED', undefined, ['keep']]);
+    // nothing went wrong: the account is gone, and so is everything of the trader
+    const fine = faulty(''), ok = await fine.run();
+    assert.deepStrictEqual([ok._body, fine.deletedAuth, fine.trader(), fine.aside(), fine.calls], [{ ok: true }, ['amina'], undefined, undefined, ['gone']]);
+  });
+  it('AD-16: when putting the account back fails as well - it is still not lost: the mark runs out, or the account\'s next visit to the shop finds what was set aside', async () => {
+    // a fault BEFORE the shop's part, and "keep" fails too: the record is there, marked - a state with a defined end (a day; STORE-55)
+    const early = faulty('posts', { keepFails: true }), r1 = await early.run();
+    assert.deepStrictEqual([r1._status, early.deletedAuth, early.calls, early.trader().creditState, early.trader().deleting.at > 0, early.aside()], [500, [], ['keep'], 'APPROVED', true, undefined]);
+    // a fault AFTER the shop's part, and "keep" fails too: the record is set aside, whole - what the account's next visit puts back (STORE-56)
+    const after = faulty('auth', { keepFails: true }), r2 = await after.run();
+    assert.deepStrictEqual([r2._status, after.deletedAuth, after.trader(), after.aside().creditState, after.aside().creditLimitKobo], [500, [], undefined, 'APPROVED', 7500000]);
+    assert.strictEqual(await after.shop.accountKeep('amina'), true, 'and it can be put back');
+    assert.deepStrictEqual([ordinary(after.trader()), after.aside()], [['APPROVED', 7500000, 'Bello Stores', null], undefined]);
+  });
   it('AD-13: a problem at the shop while erasing never stops the account itself from being deleted', async () => {
     const db = makeMockFirestore(base());
     const deletedAuth = [];

@@ -33,7 +33,7 @@ const HISTORY = { opened: 'Opened by the buyer', reported: 'Order reported by th
 const MAX_OPEN = 5, MAX_MESSAGES = 400, PAGE = 30;
 
 function createCare(deps) {
-  const { db, crypto, nowMs, clip, fail, log, idOk, tell, tellStaff, uploadImage, r2Config, listInOrder, getStoreSettings, presign, fetchFn, r2PrivateConfig } = deps;
+  const { db, crypto, nowMs, clip, fail, log, idOk, tell, tellStaff, uploadImage, r2Config, listInOrder, getStoreSettings, presign, fetchFn, r2PrivateConfig, keepFile, showFile } = deps;
   // HOW LONG A BUYER MAY BE LEFT WAITING: the company's own targets, by priority (settings.support, in hours).
   // A ticket is "waiting" from the moment its buyer wrote and nobody has answered since (waitingSince);
   // past its target it is OVERDUE: marked on the page, counted, and said to the company's people once.
@@ -81,10 +81,7 @@ function createCare(deps) {
   const ticketOk = (id) => typeof id === 'string' && /^TKT-\d{6,9}$/.test(id);
   const short = (s) => crypto.createHash('sha256').update(String(s)).digest('hex').slice(0, 20);
   // pictures: only ones this server stored for support (never an address someone typed)
-  const filesOf = (list) => {
-    const cfg = r2Config(), base = cfg && cfg.publicUrl ? cfg.publicUrl + '/store/support/' : null;
-    return [...new Set((Array.isArray(list) ? list : []).filter((u) => typeof u === 'string' && base && u.startsWith(base) && /^[A-Za-z0-9._/-]+$/.test(u.slice(base.length))))].slice(0, 3);
-  };
+  const filesOf = (list) => [...new Set((Array.isArray(list) ? list : []).map((u) => keepFile(u, 'support')).filter(Boolean))].slice(0, 3);
   const note = (t, by, what) => (Array.isArray(t.history) ? t.history : []).concat([{ at: nowMs(), by: by || '', what: clip(what, 160) }]).slice(-60);
   // What a buyer is shown of their ticket: nothing of who in the company holds it, its priority, or its notes.
   const forBuyer = (id, t) => ({
@@ -100,7 +97,7 @@ function createCare(deps) {
     history: Array.isArray(t.history) ? t.history : [], resolvedBy: t.resolvedBy || '',
   });
   // (a buyer is not told which member of staff wrote: the company answers as one)
-  const messageView = (id, m, buyer) => ({ id, from: m.from || 'BUYER', by: buyer ? '' : (m.byName || ''), text: m.text || '', files: Array.isArray(m.files) ? m.files : [], docs: docsOf(m.docs).length, at: m.at || 0, read: (m.readAt || 0) > 0 });
+  const messageView = (id, m, buyer) => ({ id, from: m.from || 'BUYER', by: buyer ? '' : (m.byName || ''), text: m.text || '', files: (Array.isArray(m.files) ? m.files : []).map(showFile).filter(Boolean), docs: docsOf(m.docs).length, at: m.at || 0, read: (m.readAt || 0) > 0 });
   const messagesOf = async (id) => (await listInOrder('store_ticket_messages', 'ticketId', id, 'at', 'asc', MAX_MESSAGES + 50, MAX_MESSAGES + 50));
   // what was written is marked read by the other side when they open the conversation
   async function markRead(id, docs, from, field) {
@@ -112,6 +109,20 @@ function createCare(deps) {
     if (req.isAdmin === true) return 'Admin';
     const s = await db.doc(`store_staff/${req.uid}`).get();
     return (s.exists && clip(s.data().name, 60)) || 'Staff';
+  };
+
+  const OPEN_STATES = TICKET_STATES.filter((x) => !DONE.includes(x));
+  // every one that is open, a thousand at a time in the order of their names - not the first few thousand
+  const openDocs = async () => {
+    const out = []; let last = null;
+    for (;;) {
+      let q = db.collection('store_tickets').where('status', 'in', OPEN_STATES).orderBy('__name__').limit(1000);
+      if (last) q = q.startAfter(last);
+      const docs = (await q.get()).docs;
+      out.push(...docs);
+      if (docs.length < 1000) return out;
+      last = docs[docs.length - 1];
+    }
   };
 
   function registerBuyers(app, mw) {
@@ -126,7 +137,7 @@ function createCare(deps) {
     // A picture to go with a complaint or a message (at most three with each).
     app.post('/api/store/support-file', payLimit, auth, rawImage, async (req, res) => {
       try {
-        const r = await uploadImage(req.body, 'support');
+        const r = await uploadImage(req.body, 'support', true);
         if (r.error) return fail(res, r.status, r.error);
         res.json({ url: r.url });
       } catch (e) { oops(res, 'file', e); }
@@ -251,11 +262,15 @@ function createCare(deps) {
     const dayStart = (s, end) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(s || '')); return m ? Date.UTC(+m[1], +m[2] - 1, +m[3]) - 3600000 + (end ? 86400000 : 0) : 0; };   // (the company's day: Lagos, an hour ahead of UTC)
     const sla = async () => (await getStoreSettings()).support;
     const recent = async () => (await db.collection('store_tickets').orderBy('createdAt', 'desc').limit(600).get()).docs;
+    // EVERY ticket that is not yet settled, however old - and, beside them, the newest six hundred of all
+    // (for the settled ones, which are looked up by search and by day). Until 14 December 2026 only the
+    // newest six hundred were read at all, so an old open ticket could drop out of sight.
+    const openAndRecent = async () => { const seen = new Map(); for (const d of (await openDocs()).concat(await recent())) seen.set(d.id, d); return [...seen.values()]; };
 
     // What waits for customer service right now, as numbers.
     app.get('/api/admin/store/care', adminLimit, adminAuth, async (req, res) => {
       try {
-        const tickets = (await recent()).map((d) => d.data()), open = tickets.filter((t) => !DONE.includes(t.status)), s = await sla();
+        const tickets = (await openAndRecent()).map((d) => d.data()), open = tickets.filter((t) => !DONE.includes(t.status)), s = await sla();
         const returns = (await db.collection('store_returns').orderBy('createdAt', 'desc').limit(300).get()).docs.map((d) => d.data());
         const due = returns.filter((r) => r.status === 'REFUNDING' || r.status === 'REFUND_DUE');
         const late = open.filter((t) => t.kind === 'DISPUTE' || t.category === 'NOT_RECEIVED' || t.category === 'DELIVERY');
@@ -277,7 +292,7 @@ function createCare(deps) {
         const q = req.query || {}, want = String(q.status || ''), words = fold(clip(q.q, 80)).split(/\s+/).filter(Boolean);
         const from = dayStart(q.from), to = dayStart(q.to, true), page = Math.max(0, Math.min(50, parseInt(q.page, 10) || 0));
         const s = await sla();
-        const all = (await recent()).map((d) => forStaff(d.id, d.data(), s)).filter((t) => {
+        const all = (await openAndRecent()).map((d) => forStaff(d.id, d.data(), s)).filter((t) => {
           if (want === 'ALL') { /* every one */ } else if (TICKET_STATES.includes(want)) { if (t.status !== want) return false; } else if (DONE.includes(t.status)) return false;
           if (q.kind && t.kind !== q.kind) return false;
           if (q.category && t.category !== q.category) return false;
@@ -316,7 +331,7 @@ function createCare(deps) {
     });
     app.post('/api/admin/store/tickets-file', adminLimit, adminAuth, adminAudit, rawImage, async (req, res) => {
       try {
-        const r = await uploadImage(req.body, 'support');
+        const r = await uploadImage(req.body, 'support', true);
         if (r.error) return fail(res, r.status, r.error);
         res.json({ url: r.url });
       } catch (e) { oops(res, 'staff file', e); }
@@ -441,7 +456,7 @@ function createCare(deps) {
   // company's people - once for each time it comes to be waiting (marked before it is said).
   async function remind() {
     const sla = (await getStoreSettings()).support;
-    const docs = (await db.collection('store_tickets').orderBy('createdAt', 'desc').limit(600).get()).docs;
+    const docs = await openDocs();
     let said = 0;
     for (const d of docs) {
       const t = d.data(), w = waitingOf(t);

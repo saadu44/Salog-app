@@ -101,6 +101,10 @@ const DEFAULT_SETTINGS = {
   approvals: { purchaseOrders: false, expensesAboveKobo: null },
   // CUSTOMER SERVICE: within how many hours a buyer who is waiting should have an answer, by the ticket's priority (storeCare.js)
   support: { urgentHours: 1, highHours: 2, normalHours: 24, lowHours: 48 },
+  // WHO MAY MOVE MONEY, AND HOW SURELY IT IS THEM (see "the second step", at the gate):
+  //   require2fa: every change that touches money or the shop's settings needs a sign-in with a second step;
+  //   twoPeopleAboveKobo: a hand-back of this much or more is recorded by someone OTHER than whoever completed the return (null: no such rule).
+  security: { require2fa: false, twoPeopleAboveKobo: null },
 };
 // The longest each written setting may be, and what the admin page calls it (for "... is too long").
 const SETTING_LENGTHS = {
@@ -184,6 +188,7 @@ function createStore(deps) {
       salog: { showShelf: obj(r.salog).showShelf === true },
       tax: { vatEnabled: obj(r.tax).vatEnabled === true, vatBp: within(obj(r.tax).vatBp, 1, 5000, DEFAULT_SETTINGS.tax.vatBp), vatOnDelivery: obj(r.tax).vatOnDelivery === true },
       returns: { enabled: obj(r.returns).enabled === true, days: within(obj(r.returns).days, 1, 90, DEFAULT_SETTINGS.returns.days) },
+      security: { require2fa: obj(r.security).require2fa === true, twoPeopleAboveKobo: wholeKobo(obj(r.security).twoPeopleAboveKobo) > 0 ? wholeKobo(obj(r.security).twoPeopleAboveKobo) : null },
       support: (() => { const g = obj(r.support), d = DEFAULT_SETTINGS.support, h = (v, was) => { const n = Math.round(Number(v)); return Number.isFinite(n) && n >= 1 && n <= 720 ? n : was; };
         return { urgentHours: h(g.urgentHours, d.urgentHours), highHours: h(g.highHours, d.highHours), normalHours: h(g.normalHours, d.normalHours), lowHours: h(g.lowHours, d.lowHours) }; })(),
       approvals: { purchaseOrders: obj(r.approvals).purchaseOrders === true,
@@ -478,8 +483,9 @@ function createStore(deps) {
     try {
       if (event && event.event === 'charge.success') await onPaid(event.data);
       else if (event && (event.event === 'refund.processed' || event.event === 'refund.failed')) await onRefundEvent(event.data);
+      else if (event && /^charge\.dispute\.(create|remind|resolve)$/.test(String(event.event))) await onDispute(String(event.event).split('.')[2], event.data || {});
       return 200;
-    } catch (e) { log.error('store: webhook', event && event.event, e.message); return 500; }   // Paystack sends it again; every handler is safe to repeat
+    } catch (e) { log.error('store: webhook', event && event.event, e.message); await trouble('Paystack notice ' + clip(event && event.event, 30), e); return 500; }   // Paystack sends it again; every handler is safe to repeat
   }
 
   // ---------------------------------------------------------------- orders
@@ -511,7 +517,7 @@ function createStore(deps) {
     ret: o.returnId ? { id: o.returnId, status: RETURN_STATES.includes(o.returnStatus) ? o.returnStatus : 'REQUESTED', refundKobo: o.returnRefundKobo || 0, note: o.returnNote || '', sentBack: o.returnSentAt > 0 } : null,
     // WHERE IT IS: stage (packed / out for delivery), who carries it, when it is expected, and the picture taken when it was handed over
     stage: STAGES.includes(o.stage) ? o.stage : '',
-    track: { carrier: (o.track && o.track.carrier) || '', etaAt: (o.track && o.track.etaAt) || 0, note: (o.track && o.track.note) || '', proof: (o.track && o.track.proof) || '' },
+    track: { carrier: (o.track && o.track.carrier) || '', etaAt: (o.track && o.track.etaAt) || 0, note: (o.track && o.track.note) || '', proof: showFile((o.track && o.track.proof) || '') },
     // the report made of this order (storeCare.js), if there is one, and whether it is still open
     disputeId: o.disputeId || '', disputeOpen: o.disputeOpen === true,
   });
@@ -1044,6 +1050,38 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
     if (returned) await tellOrder(id, 'REFUNDED');
     return state;
   }
+  // A CHARGEBACK: the buyer's bank is disputing a payment (Paystack: charge.dispute.create, .remind every
+  // few hours while it is open, .resolve). It is written down (store_chargebacks/<Paystack's id of it>),
+  // marked on its order, and said to the company's people when it opens and when it is resolved - not at
+  // every reminder. Paystack is where it is ANSWERED (with evidence, before its date): nothing here answers
+  // it. While one is open, no money goes back on that order through a return - the bank may be about to
+  // take it. What it cost is not guessed from Paystack's words: a person records how it ended
+  // (POST /chargebacks/:id/outcome), and only a LOST one is posted to the accounts.
+  const cbIdOk = (id) => typeof id === 'string' && /^[A-Za-z0-9_-]{1,40}$/.test(id);
+  async function onDispute(kind, data) {
+    const reference = String((data.transaction && data.transaction.reference) || data.transaction_reference || '');
+    const m = REPAY.exec(reference), orderId = m ? m[1] : reference, id = String(data.id || '');
+    if (!reference.startsWith('STO-') || !idOk(orderId) || !cbIdOk(id)) return false;
+    const cRef = db.doc(`store_chargebacks/${id}`), oRef = db.doc(`store_orders/${orderId}`);
+    const amount = wholeKobo(data.refund_amount) > 0 ? wholeKobo(data.refund_amount) : (wholeKobo(data.transaction && data.transaction.amount) > 0 ? wholeKobo(data.transaction.amount) : 0);
+    let news = '';
+    await db.runTransaction(async (tx) => {
+      news = '';
+      const cs = await tx.get(cRef), os = await tx.get(oRef), had = cs.exists ? cs.data() : null;
+      const state = kind === 'resolve' ? 'RESOLVED' : (had && had.state === 'RESOLVED' ? 'RESOLVED' : 'OPEN');   // (a reminder that arrives late does not open it again)
+      if (!had) news = state === 'RESOLVED' ? 'CHARGEBACK_RESOLVED' : 'CHARGEBACK_OPENED';
+      else if (had.state !== 'RESOLVED' && state === 'RESOLVED') news = 'CHARGEBACK_RESOLVED';
+      // (one that has ended is not written over by a reminder that arrives late)
+      if (had && had.state === 'RESOLVED' && kind !== 'resolve') { tx.update(cRef, { remindedAt: nowMs() }); return; }
+      tx.set(cRef, Object.assign({}, had || { orderId, reference, at: nowMs(), outcome: '' }, { state, amountKobo: amount || (had && had.amountKobo) || 0, paystackStatus: clip(data.status, 40), paystackResolution: clip(data.resolution, 60),
+        category: clip(data.category, 40), dueAt: Date.parse(data.due_at || '') || (had && had.dueAt) || 0, updatedAt: nowMs() }, kind === 'remind' ? { remindedAt: nowMs() } : {}, state === 'RESOLVED' && !(had && had.resolvedAt) ? { resolvedAt: nowMs() } : {}));
+      if (os.exists) tx.update(oRef, { chargebackId: id, chargebackOpen: state === 'OPEN', updatedAt: nowMs() });
+    });
+    if (news) await tellAdmins(news, { ref: orderId, amount: naira(amount) });
+    return true;
+  }
+  const chargebackView = (id, c) => ({ id, orderId: c.orderId || '', reference: c.reference || '', state: c.state === 'RESOLVED' ? 'RESOLVED' : 'OPEN', amountKobo: c.amountKobo || 0, paystackStatus: c.paystackStatus || '', paystackResolution: c.paystackResolution || '',
+    category: c.category || '', dueAt: c.dueAt || 0, at: c.at || 0, resolvedAt: c.resolvedAt || 0, outcome: c.outcome || '', outcomeNote: c.outcomeNote || '', decidedAt: c.decidedAt || 0, decidedBy: c.decidedBy || '' });
   // Paystack says something happened to a refund of `data`'s payment. Answers whether it was one of ours.
   async function onRefundEvent(data) {
     const id = String((data && (data.transaction_reference || (data.transaction && data.transaction.reference))) || '');
@@ -1096,14 +1134,129 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
   // May it go? Not while the person owes the shop money, has an order on its way to them, or has
   // money on its way back to them: each of those needs the account to finish. Answers '' for yes,
   // or the sentence to show.
+  // WHAT AN ACCOUNT OWES THE SHOP, from the shop's own records - the same figures a repayment pays down, the
+  // app shows and the books carry as trade debtors; nothing is worked out afresh here:
+  //   - every order of theirs taken on credit that is still OWED, and what is left on each
+  //     (remainingOf: the order's total less what has been paid towards it);
+  //   - beside it the trader's running total (store_buyers.owedKobo), which every credit sale and every
+  //     repayment changes in the same transaction as the order.
+  // If either says money is owed, it is owed; the figure shown is the larger. EVERY order is read (five
+  // hundred at a time), not the newest few hundred. An order merely waiting to be paid for is not a debt.
+  async function debtOf(uid) {
+    let owed = 0, orders = 0, last = null;
+    const all = [];
+    for (;;) {
+      let q = db.collection('store_orders').where('buyerId', '==', uid).orderBy('__name__').limit(500);
+      if (last) q = q.startAfter(last);
+      const docs = (await q.get()).docs;
+      docs.forEach((d) => { const o = d.data(); all.push(o); if (o.pay === 'CREDIT' && o.creditState === 'OWED') { owed += remainingOf(o); orders++; } });
+      if (docs.length < 500) break;
+      last = docs[docs.length - 1];
+    }
+    const b = await buyerRef(uid).get();
+    return { owedKobo: Math.max(owed, b.exists ? owedOf(b.data()) : 0), orders, all };
+  }
+  // BEING DELETED is a STATE of the trader's record (`deleting: { at }`), not a length of time. It is set in
+  // the transaction that answers "nothing is owed", and while it stands the account takes nothing on credit -
+  // however long the deletion takes. It ends in one of three ways, and no other:
+  //   - the deletion finishes: the record itself is removed (accountErase), and with it any way to buy on credit;
+  //   - the deletion is refused, called off or fails: accountKeep() takes the state off (the route that
+  //     deletes accounts calls it wherever it stops short);
+  //   - the server died in the middle and nobody called either: a state a whole day old belongs to no
+  //     deletion still running (one is a single request), so the next purchase on credit takes it off -
+  //     in its own transaction on this same record.
+  // THE LOCK is that record. A purchase on credit reads it and writes the new total owed to it in one
+  // transaction; so do the answer above and the removal below. The database lets only one of two such
+  // transactions through at a time and makes the other read again, so they cannot cross: whichever comes
+  // second sees what the first did - a debt, a deletion under way, or no record at all - and stops.
+  const ABANDONED_MS = 24 * 3600000;
+  const deletingNow = (b) => !!(b && b.deleting && b.deleting.at > 0 && nowMs() - b.deleting.at < ABANDONED_MS);
+  // WHAT IF THE DELETION FAILS AFTER THE SHOP HAS DONE ITS PART? The trader's record - the shop's name, the
+  // phone, and above all the credit the company allowed - would be gone from an account that still exists.
+  // So the record is not thrown away when it is removed: it is set aside (store_buyers_gone/<uid>, the
+  // server's alone) in the same transaction, and
+  //   - accountKeep() puts it back, exactly as it was, when the deletion stops short;
+  //   - accountGone() destroys it when the deletion has really finished (the route calls it last);
+  //   - if neither was called (the server died; accountKeep itself failed): the account's own next visit
+  //     to the shop puts it back (accountHeal - not in the first quarter of an hour, while a deletion may
+  //     still be finishing; and MARKED as being deleted from the moment it comes back, so that it buys nothing
+  //     on credit for a day from then: a deletion that is, after all, still running cannot be overtaken by a debt),
+  //     however long it is until that visit. TIME ALONE NEVER DESTROYS what was set aside: once a day old, the
+  //     job asks the sign-in service whether the account still exists (deps.accountLookup) - gone: destroyed
+  //     (accountGone); still there: put back (marked, as above); the service could not say: kept, asked again later.
+  // A record is only ever set aside for an account that owed nothing, so putting one back restores no debt and hides none.
+  const goneRef = (uid) => db.doc(`store_buyers_gone/${uid}`);
+  const GONE_ASK_MS = 86400000, HEAL_AFTER_MS = 15 * 60000;
+  // The deletion did not happen: the account is an ordinary account again. Answers whether anything had to be put right.
+  //   healing: true - nobody SAID the deletion stopped (see accountHeal): the record comes back still marked as being deleted.
+  async function accountKeep(uid, healing) {
+    if (!idOk(uid)) return false;
+    const ref = buyerRef(uid), gRef = goneRef(uid);
+    return db.runTransaction(async (tx) => {
+      const snap = await tx.get(ref), gone = await tx.get(gRef);
+      if (snap.exists) {
+        if (gone.exists) tx.delete(gRef);                 // (a copy set aside by an earlier attempt: the live record is the one that counts)
+        if (!snap.data().deleting || healing === true) return gone.exists;
+        tx.update(ref, { deleting: null });
+        return true;
+      }
+      if (!gone.exists) return false;
+      // healing: the mark is made NOW, not when the deletion began - what was set aside may be a day or a year old, and a
+      // mark that old would already have run out (deletingNow): the record would come back able to buy on credit at once.
+      const was = Object.assign({}, gone.data(), { deleting: healing === true ? { at: nowMs() } : null, updatedAt: nowMs() });
+      delete was.goneAt;
+      tx.set(ref, was);
+      tx.delete(gRef);
+      return true;
+    });
+  }
+  // The deletion finished: nothing of the trader is kept.
+  // (If the record had meanwhile been put back by a visit of the account - see accountHeal - it goes too: unless
+  // it shows a debt, which is kept and reported. The mark it came back with has let it take none.)
+  async function accountGone(uid) {
+    if (!idOk(uid)) return;
+    const ref = buyerRef(uid), gRef = goneRef(uid);
+    const owed = await db.runTransaction(async (tx) => {
+      const snap = await tx.get(ref), gone = await tx.get(gRef);
+      if (gone.exists) tx.delete(gRef);
+      if (!snap.exists) return 0;
+      if (owedOf(snap.data()) > 0) return owedOf(snap.data());
+      tx.delete(ref);
+      return 0;
+    });
+    if (owed > 0) await trouble('account gone with a debt', new Error(`${uid}: ${naira(owed)}`));
+  }
+  // The account is here, signed in, and its record was set aside by a deletion that never finished and never said so.
+  async function accountHeal(uid) {
+    try {
+      if (!idOk(uid)) return false;
+      const gone = await goneRef(uid).get();
+      if (!gone.exists || nowMs() - (gone.data().goneAt || 0) < HEAL_AFTER_MS) return false;
+      return await accountKeep(uid, true);
+    } catch (e) { log.error('store: account heal', e && e.message); return false; }
+  }
   async function accountBlock(uid) {
-    const docs = await listInOrder('store_orders', 'buyerId', uid, 'createdAt', 'desc', 300, 400);
-    const orders = docs.map((d) => d.data());
-    if (orders.some((o) => o.creditState === 'OWED')) return 'You still owe money on a Salog Store order. Pay it first, then delete your account.';
+    const debt = await debtOf(uid), orders = debt.all;
+    // A DEBT STAYS WITH ITS ACCOUNT. While anything is owed the account cannot be deleted - it stays open, with
+    // its invoices, its payments and what is left to pay, until the last kobo is in. Nothing of the debt is touched by asking.
+    if (debt.owedKobo > 0 || debt.orders > 0) return `You still owe ${naira(debt.owedKobo)} on Salog Store. Pay it in full first, then delete your account.`;
     if (orders.some((o) => ['PAID', 'PROCESSING', 'SHIPPED', 'READY_FOR_PICKUP'].includes(o.status))) return 'You still have a Salog Store order on its way. Wait until it is delivered or cancelled, then delete your account.';
     if (orders.some((o) => o.status === 'REFUND_PENDING')) return 'A Salog Store refund is still on its way to you. Try again once it has arrived.';
     const paying = await db.collection('store_payments').where('buyerId', '==', uid).limit(200).get();
     if (paying.docs.some((d) => d.data().open === true)) return 'A Salog Store payment is still being returned to you. Try again once it has arrived.';
+    // THE ANSWER AND THE DOOR, TOGETHER: in one transaction the trader's running total is read again and - only
+    // if it is still nothing - the account is marked as going, which shuts it to credit (checkout reads the same
+    // record in its own transaction). So a purchase on credit made at the same moment either comes first, and
+    // deletion is refused, or comes second, and is refused itself. A payment arriving meanwhile only lowers a debt.
+    const ref = buyerRef(uid);
+    const owes = await db.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      if (!snap.exists) return 0;
+      if (owedOf(snap.data()) > 0) return owedOf(snap.data());
+      tx.update(ref, { deleting: { at: nowMs() } });
+      return 0;
+    });
+    if (owes > 0) return `You still owe ${naira(owes)} on Salog Store. Pay it in full first, then delete your account.`;
     return '';
   }
   // (said in the language the app that asked is showing: the account screen of Salog Store has two)
@@ -1111,27 +1264,93 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
   // What goes with it: the trader's own record (shop name, market, phone, credit) is deleted, and
   // orders never paid for are closed so that nothing can be paid into them afterwards. Finished
   // orders are kept, as the marketplace's are: they are the company's sales records.
+  // Answers 'DEBT' - and removes NOTHING, of any kind - if the account owes the shop; otherwise removes what is the person's.
   async function accountErase(uid) {
+    // THE LAST CHECK IS THE SAME CHECK: every order of the account (all of them, by pages) and the trader's
+    // running total, exactly as accountBlock() asked (debtOf). If either says money is owed, nothing here is
+    // removed or changed - not the trader's record, not an order, a payment, a notice, a complaint or a return -
+    // the account is put back to an ordinary one, and it is written down and said to the company's people.
+    const owes = async (why, kobo) => { log.error('store: account erase refused -', why, uid); await trouble('account erase with a debt', new Error(`${uid}: ${why}, ${naira(kobo)}`)); await accountKeep(uid).catch(() => {}); return 'DEBT'; };
+    const debt = await debtOf(uid);
+    if (debt.owedKobo > 0 || debt.orders > 0) return owes('an order on credit is still owed, or the running total says so', debt.owedKobo);
+    // ...and the removal itself reads the record once more, in the transaction that removes it: a purchase on
+    // credit that got in after the reading above has written its debt to this record (it can do so nowhere
+    // else), and is seen here. Whichever of the two transactions is second sees the other's work.
+    const ref = buyerRef(uid);
+    const late = await db.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      if (!snap.exists) return 0;                       // (done before: this is a second attempt, which carries on below)
+      if (owedOf(snap.data()) > 0) return owedOf(snap.data());
+      tx.set(goneRef(uid), Object.assign({}, snap.data(), { goneAt: nowMs() }));   // set aside, not thrown away (see accountKeep)
+      tx.delete(ref);
+      return 0;
+    });
+    if (late > 0) return owes('a debt was taken on while the account was being deleted', late);
     const waiting = await listInOrder('store_orders', 'buyerId', uid, 'createdAt', 'desc', 300, 400);
     for (const d of waiting) {
       if (d.data().status !== 'AWAITING_PAYMENT') continue;
-      const ref = db.doc(`store_orders/${d.id}`);
+      const oRef = db.doc(`store_orders/${d.id}`);
       await db.runTransaction(async (tx) => {
-        const s = await tx.get(ref);
-        if (s.exists && s.data().status === 'AWAITING_PAYMENT') tx.update(ref, { status: 'CANCELLED', updatedAt: nowMs(), timeline: step(s.data(), 'CANCELLED', 'Account deleted') });
+        const os = await tx.get(oRef);
+        if (os.exists && os.data().status === 'AWAITING_PAYMENT') tx.update(oRef, { status: 'CANCELLED', updatedAt: nowMs(), timeline: step(os.data(), 'CANCELLED', 'Account deleted') });
       });
     }
-    await buyerRef(uid).delete();
     await db.doc(`store_alerts/${uid}`).delete();
     // what the account was told is its own, and goes with it (its complaints stay: they are the company's record of what was said and decided)
-    const told = await db.collection('store_notices').where('uid', '==', uid).limit(400).get();
-    for (const d of told.docs) await d.ref.delete();
-    const phones = await db.collection('store_device_tokens').where('uid', '==', uid).limit(50).get();
-    for (const d of phones.docs) await d.ref.delete();
+    // EVERY one, however many: read a few hundred at a time until none is left. Done again after a failure
+    // half-way, it carries on - what is already gone or already cleaned is simply not there to do.
+    for (;;) {
+      const told = await db.collection('store_notices').where('uid', '==', uid).limit(300).get();
+      if (!told.docs.length) break;
+      for (const d of told.docs) await d.ref.delete();
+    }
+    // COMPLAINTS AND RETURNS are the company's record of what was said, decided and paid: they stay. WHO the
+    // buyer was does not: the name, the shop's name and the phone number are taken off each, and it is marked.
+    for (const col of ['store_tickets', 'store_returns']) {
+      let last = null;
+      for (;;) {
+        let q = db.collection(col).where('buyerId', '==', uid).orderBy('__name__').limit(300);
+        if (last) q = q.startAfter(last);
+        const docs = (await q.get()).docs;
+        for (const d of docs) if (d.data().erased !== true) await d.ref.update({ buyerName: '', shopName: '', buyerPhone: '', erased: true, erasedAt: nowMs() });
+        if (docs.length < 300) break;
+        last = docs[docs.length - 1];
+      }
+    }
+    // (an account keeps a handful of phones at most - rememberPhone() - but every one is removed, however many there are)
+    for (;;) {
+      const phones = await db.collection('store_device_tokens').where('uid', '==', uid).limit(100).get();
+      if (!phones.docs.length) break;
+      for (const d of phones.docs) await d.ref.delete();
+    }
   }
 
   // Every ten minutes (index.js): orders nobody paid for are closed, and refunds still open are followed up.
+  // WHEN SOMETHING GOES WRONG WHERE NOBODY IS LOOKING - the ten-minute job, a notice from Paystack, a route
+  // that failed - it is written down (store_ops/state: the newest forty) and said to the company's people,
+  // at most once an hour for each kind of trouble. The job also writes when it last ran to the end: the admin
+  // page shows it, and says so when that was too long ago (a server asleep does no work).
+  async function trouble(where, e) {
+    try {
+      const ref = db.doc('store_ops/state');
+      let say = false;
+      await db.runTransaction(async (tx) => {
+        say = false;
+        const snap = await tx.get(ref), had = snap.exists ? snap.data() : {}, told = Object.assign({}, had.told || {}), kind = clip(where, 60).replace(/[^A-Za-z0-9 _-]/g, '_');
+        if (!(told[kind] > nowMs() - 3600000)) { told[kind] = nowMs(); say = true; }
+        tx.set(ref, Object.assign({}, had, { told, problems: (Array.isArray(had.problems) ? had.problems : []).concat([{ at: nowMs(), where: clip(where, 60), what: clip(e && e.message, 200) }]).slice(-40) }));
+      });
+      if (say) await tellAdmins('OPS_ALERT', { ref: clip(where, 40) });
+    } catch (x) { log.error('store: trouble', where, x && x.message); }
+  }
   async function sweep() {
+    try {
+      await sweepWork();
+      const ref = db.doc('store_ops/state');
+      await db.runTransaction(async (tx) => { const snap = await tx.get(ref); tx.set(ref, Object.assign({}, snap.exists ? snap.data() : {}, { sweepAt: nowMs() })); });
+    } catch (e) { await trouble('scheduled job', e); throw e; }
+  }
+  async function sweepWork() {
     const settings = await getStoreSettings();
     const waiting = await db.collection('store_orders').where('status', '==', 'AWAITING_PAYMENT').limit(300).get();
     for (const d of waiting.docs) {
@@ -1169,6 +1388,23 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
       if (mine) await refundNews({ kind: 'slow', orderId: d.id, buyerId: o.buyerId || '', amountKobo: o.paidKobo || 0, reference: r.reference || '' });
     }
     await care.remind().catch((e) => log.error('store: sweep support', e.message));
+    // a trader's record set aside by a deletion nobody reported the end of: never destroyed for its age. The sign-in
+    // service is asked - the account is gone (exactly false): destroyed; it exists: put back; no answer: kept.
+    const aside = await db.collection('store_buyers_gone').limit(300).get();
+    for (const d of aside.docs) {
+      if ((d.data().goneAt || 0) >= nowMs() - GONE_ASK_MS || !deps.accountLookup) continue;
+      try {
+        // gone: ONLY the service's own "there is no such user". Any other failure says nothing about the account.
+        let there = null;
+        try { const u = await deps.accountLookup(d.id); if (u && u.uid === d.id) there = true; }
+        catch (e) { if (e && e.code === 'auth/user-not-found') there = false; else throw e; }
+        if (there === false) await accountGone(d.id);
+        else if (there === true) await accountKeep(d.id, true);
+      } catch (e) { log.error('store: sweep set-aside', d.id, e.message); }
+    }
+    // what a buyer was told and has read is kept three months, then goes (a few hundred at a time)
+    const old = await db.collection('store_notices').where('read', '==', true).limit(300).get();
+    for (const d of old.docs) if ((d.data().at || 0) < nowMs() - 90 * 86400000) await d.ref.delete();
     if (catalogueDirty) await publishCatalogue();
     await remindDebts().catch((e) => log.error('store: sweep reminders', e.message));
   }
@@ -1183,8 +1419,166 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
     return '';
   }
   // `folder`: '' for the shop's own pictures; 'returns' for a buyer's pictures of goods being returned (kept apart)
-  async function uploadImage(buf, folder) {
-    const cfg = r2Config();
+  // EVIDENCE IS KEPT WHERE ONLY THIS SERVER CAN FETCH IT, when the company has a bucket with no public
+  // address (R2_PRIVATE_BUCKET): pictures and videos of returned goods, pictures sent with a complaint,
+  // proofs of a refund or a delivery. The app and the admin page are not changed by this: after an upload
+  // they are handed an address that works for an hour (signed by this server); they send it back with the
+  // request as before; what is KEPT is the object's name ("r2key:..."), and whoever is later allowed to see
+  // the record is handed a fresh address that works for fifteen minutes. Evidence kept before the private
+  // bucket was set stays where it was put, at its public address. The shop's own product pictures are public, as they must be.
+  const privCfg = () => (deps.r2PrivateConfig ? deps.r2PrivateConfig() : null);
+  const SAFE_NAME = /^[A-Za-z0-9._/-]+$/;
+  function keepFile(u, folder) {
+    if (typeof u !== 'string' || !u || u.length > 2000) return '';
+    const under = `store/${folder ? folder + '/' : ''}`, cfg = r2Config(), base = cfg && cfg.publicUrl ? `${cfg.publicUrl}/${under}` : null;
+    const p = privCfg();
+    // (once there is a private bucket, a new record is never given - and never keeps - a PUBLIC address of evidence:
+    //  every upload since then answers with a private one. That is what lets old public copies be removed safely.)
+    if (!p) return base && u.startsWith(base) && SAFE_NAME.test(u.slice(base.length)) && !u.includes('..') ? u : '';
+    try {
+      const path = decodeURIComponent(new URL(u).pathname), lead = `/${p.bucket}/${under}`;
+      return path.startsWith(lead) && SAFE_NAME.test(path.slice(lead.length)) && !path.includes('..') ? 'r2key:' + path.slice(p.bucket.length + 2) : '';
+    } catch (e) { return ''; }
+  }
+  const showFile = (v) => {
+    if (typeof v !== 'string' || !v.startsWith('r2key:')) return typeof v === 'string' ? v : '';
+    const p = privCfg();
+    return p && SAFE_NAME.test(v.slice(6)) ? presign(p, { method: 'GET', key: v.slice(6), expires: 900, headers: {} }) : '';
+  };
+  // EVIDENCE STORED BEFORE THE PRIVATE BUCKET EXISTED is still at its public address. Moving it is the
+  // owner's act, a few at a time, and never loses anything:
+  //   1. the file is read from its public address, written to the private bucket under the same name,
+  //      and read back from there - its size and SHA-256 must be the same, or nothing else is done;
+  //   2. only then is the record changed to name the private copy (in a transaction: only that address,
+  //      wherever it stands in the record), and the move is written down (store_evidence_moves);
+  //   3. the public copy is LEFT. It is removed separately (purge), not before a week has passed, and only
+  //      after the private copy has been read again and found the same, and the record seen to no longer use it.
+  // A file that cannot be read, is not a picture or a video, or does not come back the same is left exactly as it was, and said.
+  const EVIDENCE_FOLDERS = ['returns', 'return-videos', 'support', 'proofs'];
+  // WHAT A FILE IS, is decided by WHERE A RECORD USES IT - not only by the folder it sits in. The admin page
+  // has always stored a proof of a refund or of a delivery under store/proofs/; but until 14 December 2026
+  // the server took, as a proof, any address of this shop's storage - so a proof may sit elsewhere (under
+  // store/products/, say). A file named in a record's PROOF field is a proof wherever it sits, and is moved.
+  // A picture that only a PRODUCT uses is never looked at by this tool at all: no record of evidence names it.
+  const inEvidenceFolder = (key) => EVIDENCE_FOLDERS.some((f) => key.startsWith(`store/${f}/`));
+  const publicEvidenceKey = (u, isProof) => {
+    const cfg = r2Config(), base = cfg && cfg.publicUrl ? cfg.publicUrl + '/' : null;
+    if (typeof u !== 'string' || !base || !u.startsWith(base)) return '';
+    const key = u.slice(base.length);
+    return SAFE_NAME.test(key) && !key.includes('..') && (inEvidenceFolder(key) || (isProof === true && key.startsWith('store/'))) ? key : '';
+  };
+  const sha256 = (buf) => crypto.createHash('sha256').update(buf).digest('hex');
+  // where a record keeps addresses of evidence: [collection, (data) => addresses, (data, from, to) => the fields to write, (data) => which of them are PROOFS]
+  const swap = (list, from, to) => (Array.isArray(list) ? list : []).map((x) => (x === from ? to : x));
+  const EVIDENCE_PLACES = [
+    ['store_returns', (r) => [].concat(r.photos || [], r.videos || [], r.given && r.given.proof ? [r.given.proof] : []),
+      (r, from, to) => Object.assign({ photos: swap(r.photos, from, to), videos: swap(r.videos, from, to) }, r.given && r.given.proof === from ? { given: Object.assign({}, r.given, { proof: to }) } : {}), (r) => (r.given && r.given.proof ? [r.given.proof] : [])],
+    ['store_ticket_messages', (m) => [].concat(m.files || []), (m, from, to) => ({ files: swap(m.files, from, to) }), () => []],
+    ['store_orders', (o) => (o.track && o.track.proof ? [o.track.proof] : []), (o, from, to) => (o.track && o.track.proof === from ? { track: Object.assign({}, o.track, { proof: to }) } : {}), (o) => (o.track && o.track.proof ? [o.track.proof] : [])],
+  ];
+  async function eachDoc(col, fn) {
+    let last = null;
+    for (;;) {
+      let q = db.collection(col).orderBy('__name__').limit(500);
+      if (last) q = q.startAfter(last);
+      const docs = (await q.get()).docs;
+      for (const d of docs) if ((await fn(d)) === false) return;
+      if (docs.length < 500) return;
+      last = docs[docs.length - 1];
+    }
+  }
+  // What there is: how many addresses are still public, already private, or not evidence this tool moves.
+  async function evidenceCount() {
+    const n = { toMove: 0, alreadyPrivate: 0, elsewhere: 0 };
+    for (const [col, find, , proofs] of EVIDENCE_PLACES) await eachDoc(col, (d) => { const isProof = proofs(d.data()); find(d.data()).forEach((u) => { if (typeof u === 'string' && u.startsWith('r2key:')) n.alreadyPrivate++; else if (publicEvidenceKey(u, isProof.includes(u))) n.toMove++; else if (u) n.elsewhere++; }); });
+    return n;
+  }
+  async function evidenceMove(limit, uid) {
+    const hidden = privCfg(), out = { moved: 0, failed: [] };
+    if (!hidden) return Object.assign(out, { error: 'There is no private bucket: set R2_PRIVATE_BUCKET first' });
+    let tried = 0;
+    for (const [col, find, write, proofs] of EVIDENCE_PLACES) {
+      await eachDoc(col, async (d) => {
+        const isProof = proofs(d.data());
+        for (const url of [...new Set(find(d.data()))]) {
+          const key = publicEvidenceKey(url, isProof.includes(url));
+          if (!key) continue;
+          if (tried >= limit) return false;
+          tried++;
+          try {
+            const got = await fetchFn(url, { method: 'GET', headers: {} });
+            if (!got.ok) throw new Error('it could not be read at its public address');
+            const bytes = Buffer.from(await got.arrayBuffer()), type = imageKind(bytes) || videoKind(bytes);
+            if (!bytes.length || bytes.length > 20 * 1024 * 1024 || !type) throw new Error('it is not a picture or a video this tool can move');
+            const headers = { 'content-type': type, 'content-length': String(bytes.length) }, sum = sha256(bytes);
+            const put = await fetchFn(presign(hidden, { method: 'PUT', key, expires: 300, headers }), { method: 'PUT', headers, body: bytes });
+            if (!put.ok) throw new Error('the private bucket did not take it');
+            const back = await fetchFn(presign(hidden, { method: 'GET', key, expires: 60, headers: {} }), { method: 'GET', headers: {} });
+            const copy = back.ok ? Buffer.from(await back.arrayBuffer()) : null;
+            if (!copy || copy.length !== bytes.length || sha256(copy) !== sum) throw new Error('the private copy did not come back the same');
+            // only now is the record changed - and only where it still names that very address
+            const ref = db.doc(`${col}/${d.id}`), to = 'r2key:' + key;
+            const changed = await db.runTransaction(async (tx) => {
+              const s = await tx.get(ref);
+              if (!s.exists || !find(s.data()).includes(url)) return false;
+              tx.update(ref, write(s.data(), url, to));
+              tx.set(db.doc(`store_evidence_moves/${sha256(col + '/' + d.id + '|' + url).slice(0, 40)}`), { url, key, bytes: bytes.length, sha256: sum, doc: `${col}/${d.id}`, proof: isProof.includes(url), at: nowMs(), by: uid || '', purgedAt: 0 });
+              return true;
+            });
+            if (changed) out.moved++;
+          } catch (e) { out.failed.push({ doc: `${col}/${d.id}`, why: clip(e && e.message, 120) }); }
+        }
+        return true;
+      });
+    }
+    return out;
+  }
+  const PURGE_AFTER_MS = 7 * 86400000;
+  async function evidencePurge(limit) {
+    const hidden = privCfg(), pub = r2Config(), out = { removed: 0, kept: [] };
+    if (!hidden || !pub) return Object.assign(out, { error: 'There is no private bucket: set R2_PRIVATE_BUCKET first' });
+    const pending = (await db.collection('store_evidence_moves').where('purgedAt', '==', 0).limit(Math.max(1, limit) * 20).get()).docs;
+    // ONE FILE MAY BE NAMED BY MORE THAN ONE RECORD (the same picture sent with two returns, one slip used as
+    // the proof of two refunds), and each record's move is written down on its own. So the work here is done
+    // FILE BY FILE, not move by move:
+    //   - every record that can hold evidence is read first, and a public copy goes only when no record
+    //     anywhere still names its public address - not merely the record whose move is being looked at;
+    //   - the week is counted from the LAST move of that file, not the first;
+    //   - the file is removed ONCE, and then every move of it is marked done together; if removing fails,
+    //     none is marked, and it is tried again next time;
+    //   - a move of a file that was already removed (a mark that did not get written) is marked without asking again.
+    // CAN A RECORD COME TO NAME THE PUBLIC ADDRESS between that reading and the removing? No: from the moment
+    // there is a private bucket - and nothing is purged without one - no new record is given a public
+    // address of evidence, and none sent in is kept (keepFile). Records only ever LEAVE the public address.
+    const stillPublic = new Set();
+    for (const [col, find] of EVIDENCE_PLACES) await eachDoc(col, (d) => { find(d.data()).forEach((u) => { if (typeof u === 'string' && u && !u.startsWith('r2key:')) stillPublic.add(u); }); });
+    const keys = [...new Set(pending.map((m) => m.data().key))];
+    for (const key of keys) {
+      if (out.removed >= limit) break;
+      const all = (await db.collection('store_evidence_moves').where('key', '==', key).limit(500).get()).docs, v = all[0].data();
+      const mark = async (at) => { for (const m of all) if (!(m.data().purgedAt > 0)) await m.ref.update({ purgedAt: at }); };
+      const before = all.map((m) => m.data().purgedAt || 0).filter((x) => x > 0)[0];
+      if (before) { await mark(before); continue; }                                              // removed already: nothing is asked of the storage again
+      if (all.some((m) => nowMs() - (m.data().at || 0) < PURGE_AFTER_MS)) continue;               // a week from the last move of it
+      try {
+        const back = await fetchFn(presign(hidden, { method: 'GET', key, expires: 60, headers: {} }), { method: 'GET', headers: {} });
+        const copy = back.ok ? Buffer.from(await back.arrayBuffer()) : null;
+        if (!copy || copy.length !== v.bytes || sha256(copy) !== v.sha256) throw new Error('the private copy is not there, or not the same');
+        if (all.some((m) => m.data().url !== v.url || m.data().sha256 !== v.sha256)) throw new Error('the moves of this file do not agree');
+        if (stillPublic.has(v.url)) throw new Error('a record still uses the public address');
+        // a proof that sat outside the evidence folders: its public copy goes only if no product shows that very picture
+        if (!inEvidenceFolder(key)) { forgetProducts(); if ((await allProducts()).some((p) => [].concat(p.images || [], p.thumbs || []).includes(v.url))) throw new Error('a product still shows this picture'); }
+        const gone = await fetchFn(presign(pub, { method: 'DELETE', key, expires: 60 }), { method: 'DELETE' });
+        if (!gone.ok) throw new Error('the public copy could not be removed');
+        await mark(nowMs());
+        out.removed++;
+      } catch (e) { out.kept.push({ doc: all.map((m) => m.data().doc).join(', '), why: clip(e && e.message, 120) }); }
+    }
+    return out;
+  }
+  async function uploadImage(buf, folder, secret) {
+    const hidden = secret ? privCfg() : null;
+    const cfg = hidden || r2Config();
     if (!cfg) return { status: 503, error: 'Photo upload is not available right now' };
     // what the bytes ARE decides what it is stored as - not what the request said it was
     const type = imageKind(buf);
@@ -1194,13 +1588,13 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
     const headers = { 'content-type': type, 'content-length': String(buf.length) };
     const put = await fetchFn(presign(cfg, { method: 'PUT', key, expires: 120, headers }), { method: 'PUT', headers, body: buf });
     if (!put.ok) { log.error('store: image upload', put.status); return { status: 502, error: 'The picture could not be stored. Try again.' }; }
-    return { url: `${cfg.publicUrl}/${key}` };
+    return { url: hidden ? presign(hidden, { method: 'GET', key, expires: 3600, headers: {} }) : `${cfg.publicUrl}/${key}` };
   }
   // A short video of goods being returned. As for a picture: what the bytes are decides what it is
   // (an MP4 file says "ftyp" from its fifth byte; a WebM one begins 1A 45 DF A3), and its size is limited.
   const videoKind = (buf) => (!Buffer.isBuffer(buf) || buf.length < 16 ? '' : (buf.slice(4, 8).toString('latin1') === 'ftyp' ? 'video/mp4' : (buf[0] === 0x1A && buf[1] === 0x45 && buf[2] === 0xDF && buf[3] === 0xA3 ? 'video/webm' : '')));
   async function uploadVideo(buf, folder) {
-    const cfg = r2Config();
+    const hidden = privCfg(), cfg = hidden || r2Config();
     if (!cfg) return { status: 503, error: 'Video upload is not available right now' };
     const type = videoKind(buf);
     if (!type) return { status: 400, error: 'Send an MP4 or WebM video' };
@@ -1209,7 +1603,7 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
     const headers = { 'content-type': type, 'content-length': String(buf.length) };
     const put = await fetchFn(presign(cfg, { method: 'PUT', key, expires: 300, headers }), { method: 'PUT', headers, body: buf });
     if (!put.ok) { log.error('store: video upload', put.status); return { status: 502, error: 'The video could not be stored. Try again.' }; }
-    return { url: `${cfg.publicUrl}/${key}` };
+    return { url: hidden ? presign(hidden, { method: 'GET', key, expires: 3600, headers: {} }) : `${cfg.publicUrl}/${key}` };
   }
 
   // ---------------------------------------------------------------- the catalogue on the phone
@@ -1386,9 +1780,9 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
     id, orderId: r.orderId || '', status: RETURN_STATES.includes(r.status) ? r.status : 'REQUESTED', createdAt: r.createdAt || 0,
     shopName: r.shopName || '', buyerName: r.buyerName || '', buyerPhone: r.buyerPhone || '', buyerId: r.buyerId || '',
     items: Array.isArray(r.items) ? r.items : [], valueKobo: (Array.isArray(r.items) ? r.items : []).reduce((sum, it) => sum + (it.lineKobo || 0), 0),
-    reason: RETURN_REASONS.includes(r.reason) ? r.reason : 'OTHER', note: r.note || '', photos: Array.isArray(r.photos) ? r.photos : [],
+    reason: RETURN_REASONS.includes(r.reason) ? r.reason : 'OTHER', note: r.note || '', photos: (Array.isArray(r.photos) ? r.photos : []).map(showFile).filter(Boolean),
     answer: r.answer || '', way: r.way || '', refundKobo: r.refundKobo || 0, offDebtKobo: r.offDebtKobo || 0, handKobo: r.handKobo || 0, restocked: r.restocked === true,
-    inspectNote: r.inspectNote || '', given: r.given || null, log: Array.isArray(r.log) ? r.log : [], videos: Array.isArray(r.videos) ? r.videos : [], sentBack: r.sentBack || null, refundBy: r.refundBy || '',
+    inspectNote: r.inspectNote || '', given: r.given ? Object.assign({}, r.given, { proof: showFile(r.given.proof || '') }) : null, log: Array.isArray(r.log) ? r.log : [], videos: (Array.isArray(r.videos) ? r.videos : []).map(showFile).filter(Boolean), sentBack: r.sentBack || null, refundBy: r.refundBy || '',
     // of the order: how it was paid for, so that the admin sees how the money will go back before deciding
     paidHow: r.paidHow || '', deliveryKobo: r.deliveryKobo || 0,
   });
@@ -1434,6 +1828,12 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
     SUPPORT: ['orders.read', 'traders.read', 'returns.read', 'returns', 'support.read', 'support'],
   };
   const STAFF_ROLES = Object.keys(PERMISSIONS);
+  // Every permission under which a change moves money, or changes what money is owed, counted or charged:
+  // taking and returning payments, the books, credit, buying in, stock, discount codes, PRICES (goods),
+  // SALES AT THE COUNTER (money taken by hand), CANCELLING A PAID ORDER (its money goes back), the settings,
+  // and everything that is the owner's alone. Not: moving an order along, answering a return or a complaint.
+  const SECOND_STEP = ['payments', 'books', 'settings', 'credit', 'purchases', 'purchases.approve', 'stock', 'promos', 'goods', 'counter', 'orders.cancel', 'owner'];
+  const secondStep = (req) => !!(req && req.claims && req.claims.firebase && req.claims.firebase.sign_in_second_factor);
   function permOf(method, path) {
     const p = String(path).replace('/api/admin/store', ''), get = String(method).toLowerCase() === 'get';
     if (p === '/who' || p === '/summary' || p === '/alerts' || p === '/proof') return 'any';   // (/proof: a picture kept as evidence - a transfer slip, goods handed over - by whoever of the staff is recording it)
@@ -1452,7 +1852,10 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
     if (p === '/goods-returns') return 'returns.read';
     if (p === '/goods-returns/:id/decide') return 'returns';
     if (p === '/report') return 'report';
-    if (p === '/coupons') return 'promos';   // discount codes: the manager's (and the owner's)
+    if (p === '/coupons') return 'promos';
+    if (p === '/chargebacks' || p === '/chargebacks/:id/outcome') return 'payments';
+    if (p === '/periods') return 'books.read';   // (closing and opening a month are placed nowhere: the owner's alone)
+    if (p === '/ops') return 'settings.read';   // discount codes: the manager's (and the owner's)
     // selling at the counter takes money by hand: the manager's and the sales officer's (a discount: the manager's - checked in the route)
     if (p === '/counter-quote' || p === '/counter-sale') return 'counter';
     // stock, suppliers and the books (storeBooks.js). Paying a supplier is handling money; what the
@@ -1489,14 +1892,14 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
 
   const books = require('./storeBooks').createBooks({ db, crypto, nowMs, clip, fail, log, wholeKobo, idOk, naira, logMoves, moveId, forgetProducts, getStoreSettings, handHow, paidOf, HAND_METHODS, roleOf: (req) => roleOf(req) });
 
-  const care = require('./storeCare').createCare({ db, crypto, nowMs, clip, fail, log, idOk, tell, tellStaff: tellAdmins, uploadImage, r2Config, listInOrder, getStoreSettings, presign, fetchFn, r2PrivateConfig: deps.r2PrivateConfig || (() => null) });
+  const care = require('./storeCare').createCare({ db, crypto, nowMs, clip, fail, log, idOk, tell, tellStaff: tellAdmins, uploadImage, r2Config, listInOrder, getStoreSettings, presign, fetchFn, r2PrivateConfig: deps.r2PrivateConfig || (() => null), keepFile, showFile });
 
   // ---------------------------------------------------------------- routes
   // mw: { auth, adminAuth, adminAudit, adminLimit, readLimit, payLimit, rawImage }
   function register(app, mw) {
     const { auth, adminAuth, adminAudit, adminLimit, readLimit, payLimit, rawImage } = mw;
     const rawVideo = mw.rawVideo || rawImage;
-    const oops = (res, where, e) => { log.error('store:', where, e && e.message); fail(res, 500, 'Something went wrong. Please try again.'); };
+    const oops = (res, where, e) => { log.error('store:', where, e && e.message); trouble('route ' + where, e); fail(res, 500, 'Something went wrong. Please try again.'); };
     // THE GATE. Every admin route of the shop is registered through this: its work is wrapped so
     // that it begins only if the caller's role holds the permission the route is placed under
     // (permOf). The routes below are written as before - app.get(...), app.post(...) - and none of
@@ -1505,7 +1908,16 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
     const gate = (method) => (path, ...handlers) => {
       if (!String(path).startsWith('/api/admin/store/')) return real[method](path, ...handlers);
       const work = handlers.pop(), perm = permOf(method, path);
-      return real[method](path, ...handlers, (req, res) => (may(req, perm) ? work(req, res) : fail(res, 403, 'Your role does not allow this')));
+      // THE SECOND STEP. With "require2fa" on (the owner's switch), every CHANGE under a permission that
+      // touches money or the shop's settings is refused unless this very sign-in passed a second step
+      // (an authenticator code: Firebase puts that in the token, where no client can write it). Reading is not held back.
+      const guarded = method !== 'get' && SECOND_STEP.includes(perm);
+      return real[method](path, ...handlers, async (req, res) => {
+        if (!may(req, perm)) return fail(res, 403, 'Your role does not allow this');
+        try { if (guarded && (await getStoreSettings()).security.require2fa && !secondStep(req)) return fail(res, 403, 'This needs a sign-in with your second step (authenticator code). Sign out, sign in with the code, and try again.'); }
+        catch (e) { return fail(res, 500, 'Something went wrong. Please try again.'); }
+        return work(req, res);
+      });
     };
     app = { get: gate('get'), post: gate('post'), put: gate('put'), delete: gate('delete') };
 
@@ -1695,6 +2107,7 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
           // has allowed this trader credit, the total fits in what is left of their limit, and they
           // have no order whose day to pay has passed.
           if (!settings.credit.enabled) return fail(res, 400, 'Buying on credit is not available right now');
+          await accountHeal(req.uid);
           if ((await overdueOrders(req.uid)).length) return fail(res, 400, 'You have an order whose payment is overdue. Pay for it before taking more on credit.');
           const out = await db.runTransaction(async (tx) => {
             const bSnap = await tx.get(buyerRef(req.uid));
@@ -1702,6 +2115,7 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
             const refs = order.items.map((it) => db.doc(`store_products/${it.productId}`));
             const snaps = [];
             for (const r of refs) snaps.push(await tx.get(r));
+            if (deletingNow(b)) return 'Your account is being deleted, so it cannot buy on credit now. Try again later if you keep the account.';
             if (creditStateOf(b) !== 'APPROVED') return 'You have not been allowed to buy on credit';
             const limit = Math.max(0, wholeKobo(b.creditLimitKobo) || 0), owed = owedOf(b);
             if (owed + order.totalKobo > limit) return `This order is more than the credit you have left (${Math.floor(Math.max(0, limit - owed) / 100)} naira)`;
@@ -1711,7 +2125,7 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
             logMoves(tx, order.items, snaps, 'SOLD', -1, id, '');
             tx.set(db.doc(`store_orders/${id}`), Object.assign({}, order, { status: 'PAID', pay: 'CREDIT', creditState: 'OWED', creditDueAt: at + days * 86400000, creditTermDays: days, creditPaidKobo: 0, creditPayments: [], stockTaken: true, payBy: 0,
               timeline: [{ status: 'PAID', text: `Order accepted on credit. To be paid within ${days} days.`, at }] }));
-            tx.update(buyerRef(req.uid), { owedKobo: owed + order.totalKobo, updatedAt: at });
+            tx.update(buyerRef(req.uid), Object.assign({ owedKobo: owed + order.totalKobo, updatedAt: at }, b.deleting ? { deleting: null } : {}));   // (a deletion that was abandoned a day ago is over)
             return '';
           });
           if (out) return fail(res, 400, out);
@@ -1843,6 +2257,7 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
     // ---- the trader's own details, and credit
     app.get('/api/store/me', readLimit, auth, async (req, res) => {
       try {
+        await accountHeal(req.uid);
         const snap = await buyerRef(req.uid).get();
         const v = buyerView(snap.exists ? snap.data() : {});
         // admin / alerts: for the company's own people, whether this account is told about new orders (see tellCompany)
@@ -1889,7 +2304,7 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
     app.post('/api/store/return-photo', payLimit, auth, rawImage, async (req, res) => {
       try {
         if (!(await getStoreSettings()).returns.enabled) return fail(res, 400, 'The shop is not taking returns in the app. Contact the shop.');
-        const r = await uploadImage(req.body, 'returns');
+        const r = await uploadImage(req.body, 'returns', true);
         if (r.error) return fail(res, r.status, r.error);
         res.json({ url: r.url });
       } catch (e) { oops(res, 'return photo', e); }
@@ -1908,10 +2323,8 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
         if (!RETURN_REASONS.includes(reason)) return fail(res, 400, 'Choose why you are returning the goods');
         const note = clip(req.body.note, 500);
         if (note.length < 5) return fail(res, 400, 'Describe what is wrong with the goods');
-        const cfg = r2Config(), base = cfg && cfg.publicUrl ? cfg.publicUrl + '/store/returns/' : null;
-        const photos = [...new Set((Array.isArray(req.body.photos) ? req.body.photos : []).filter((u) => typeof u === 'string' && base && u.startsWith(base) && /^[A-Za-z0-9._/-]+$/.test(u.slice(base.length))))].slice(0, 3);
-        const vBase = cfg && cfg.publicUrl ? cfg.publicUrl + '/store/return-videos/' : null;
-        const videos = (Array.isArray(req.body.videos) ? req.body.videos : []).filter((u) => typeof u === 'string' && vBase && u.startsWith(vBase) && /^[A-Za-z0-9._/-]+$/.test(u.slice(vBase.length))).slice(0, 1);
+        const photos = [...new Set((Array.isArray(req.body.photos) ? req.body.photos : []).map((u) => keepFile(u, 'returns')).filter(Boolean))].slice(0, 3);
+        const videos = (Array.isArray(req.body.videos) ? req.body.videos : []).map((u) => keepFile(u, 'return-videos')).filter(Boolean).slice(0, 1);
         const asked = (Array.isArray(req.body.items) ? req.body.items : []).filter((x) => x && typeof x === 'object');
         const id = `RET-${nowMs().toString(36).toUpperCase()}-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
         const oRef = db.doc(`store_orders/${mine.id}`);
@@ -2058,6 +2471,8 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
         // last word, or an e-mail address that was never one, would otherwise be printed on every invoice.
         const wrong = settingsProblem(given, r2Config());
         if (wrong) return fail(res, 400, wrong);
+        // (turned on only by someone who has themselves just used a second step: nobody shuts everyone out, themselves included)
+        if (given.security && given.security.require2fa === true && !(await getStoreSettings()).security.require2fa && !secondStep(req)) return fail(res, 400, 'Set up your own second step and sign in with it before requiring it of everyone');
         // ONLY WHAT WAS SENT CHANGES. A page that sends one section (the company's profile, say)
         // must not put delivery, pickup, credit and the rest back to what they were on the first
         // day - so what is sent is laid over what is saved, section by section, and the whole is
@@ -2135,7 +2550,7 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
     });
     app.post('/api/admin/store/proof', adminLimit, adminAuth, adminAudit, rawImage, async (req, res) => {
       try {
-        const r = await uploadImage(req.body, 'proofs');
+        const r = await uploadImage(req.body, 'proofs', true);
         if (r.error) return fail(res, r.status, r.error);
         res.json({ url: r.url });
       } catch (e) { oops(res, 'admin proof', e); }
@@ -2150,6 +2565,75 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
 
     // ---- stock, suppliers, expenses and the accounts (storeBooks.js) - through the same gate as every admin route here
     books.register(app, { adminAuth, adminAudit, adminLimit, oops });
+    books.registerPeriods(app, { adminAuth, adminAudit, adminLimit, oops });
+    // ---- chargebacks (see "a chargeback", above): the newest 200, those still open first
+    app.get('/api/admin/store/chargebacks', adminLimit, adminAuth, async (req, res) => {
+      try {
+        const list = (await db.collection('store_chargebacks').orderBy('at', 'desc').limit(200).get()).docs.map((d) => chargebackView(d.id, d.data()));
+        res.json({ chargebacks: list.sort((a, b) => Number(b.state === 'OPEN') - Number(a.state === 'OPEN') || b.at - a.at) });
+      } catch (e) { oops(res, 'admin chargebacks', e); }
+    });
+    // How one ended, as Paystack's dashboard shows it: { outcome: 'WON' | 'LOST', note }. LOST is posted to the accounts
+    // (the bank took the money back out of what Paystack holds); WON posts nothing. Said once; changed only by saying it again with a note.
+    app.post('/api/admin/store/chargebacks/:id/outcome', adminLimit, adminAuth, adminAudit, async (req, res) => {
+      try {
+        const outcome = String(req.body.outcome || ''), note = clip(req.body.note, 300);
+        if (!cbIdOk(req.params.id)) return fail(res, 404, 'Chargeback not found');
+        if (outcome !== 'WON' && outcome !== 'LOST') return fail(res, 400, 'Choose how it ended: won or lost');
+        if (note.length < 3) return fail(res, 400, 'Write what Paystack decided');
+        const cRef = db.doc(`store_chargebacks/${req.params.id}`);
+        const out = await db.runTransaction(async (tx) => {
+          const cs = await tx.get(cRef);
+          if (!cs.exists) return 'missing';
+          const c = cs.data(), os = idOk(c.orderId) ? await tx.get(db.doc(`store_orders/${c.orderId}`)) : null;
+          if (await books.locked(c.decidedAt || 0) && c.outcome) return 'The month this was recorded in is closed. Ask the owner to open it again.';
+          tx.update(cRef, { outcome, outcomeNote: note, decidedAt: c.outcome ? (c.decidedAt || nowMs()) : nowMs(), decidedBy: req.uid, state: 'RESOLVED', resolvedAt: c.resolvedAt || nowMs(), updatedAt: nowMs(),
+            log: (Array.isArray(c.log) ? c.log : []).concat([{ at: nowMs(), by: req.uid, from: c.outcome || '', to: outcome, why: note }]).slice(-20) });
+          if (os && os.exists) tx.update(db.doc(`store_orders/${c.orderId}`), { chargebackOpen: false, chargebackOutcome: outcome, updatedAt: nowMs() });
+          return '';
+        });
+        if (out === 'missing') return fail(res, 404, 'Chargeback not found');
+        if (out) return fail(res, 400, out);
+        res.json({ chargeback: chargebackView(req.params.id, (await cRef.get()).data()) });
+      } catch (e) { oops(res, 'admin chargeback outcome', e); }
+    });
+    // ---- how the server itself is doing: when the ten-minute job last finished, and what went wrong lately
+    app.get('/api/admin/store/ops', adminLimit, adminAuth, async (req, res) => {
+      try {
+        const snap = await db.doc('store_ops/state').get(), o = snap.exists ? snap.data() : {};
+        res.json({ sweepAt: o.sweepAt || 0, late: !(o.sweepAt > nowMs() - 30 * 60000), now: nowMs(), problems: (Array.isArray(o.problems) ? o.problems : []).filter((x) => x.at > nowMs() - 7 * 86400000).reverse() });
+      } catch (e) { oops(res, 'admin ops', e); }
+    });
+    // ---- evidence stored before the private bucket (see "evidence stored before", above). All three are placed
+    // under no permission: the owner's alone. Looking changes nothing; moving copies and re-points, a few at a
+    // time; purging removes public copies of what was moved at least a week ago - and has to be asked for in a word.
+    app.get('/api/admin/store/evidence', adminLimit, adminAuth, async (req, res) => {
+      try { res.json(Object.assign(await evidenceCount(), { privateBucket: !!privCfg() })); } catch (e) { oops(res, 'admin evidence', e); }
+    });
+    app.post('/api/admin/store/evidence/move', adminLimit, adminAuth, adminAudit, async (req, res) => {
+      try {
+        const r = await evidenceMove(Math.max(1, Math.min(50, parseInt(req.body.limit, 10) || 10)), req.uid);
+        if (r.error) return fail(res, 400, r.error);
+        res.json(Object.assign(r, { left: (await evidenceCount()).toMove }));
+      } catch (e) { oops(res, 'admin evidence move', e); }
+    });
+    app.post('/api/admin/store/evidence/purge', adminLimit, adminAuth, adminAudit, async (req, res) => {
+      try {
+        if (req.body.confirm !== 'DELETE') return fail(res, 400, 'To remove public copies, send confirm: DELETE');
+        const r = await evidencePurge(Math.max(1, Math.min(50, parseInt(req.body.limit, 10) || 10)));
+        if (r.error) return fail(res, 400, r.error);
+        res.json(r);
+      } catch (e) { oops(res, 'admin evidence purge', e); }
+    });
+    // Lets accounts of this project use an authenticator app as a second step (a setting of the project's
+    // sign-in, changed once). The owner's alone, and only when the owner presses it.
+    app.post('/api/admin/store/security/totp', adminLimit, adminAuth, adminAudit, async (req, res) => {
+      try {
+        if (!deps.enableTotp) return fail(res, 503, 'This server cannot change the sign-in settings');
+        try { await deps.enableTotp(); } catch (e) { return fail(res, 400, 'Firebase refused: ' + clip(e && e.message, 200)); }
+        res.json({ ok: true });
+      } catch (e) { oops(res, 'admin totp', e); }
+    });
     care.registerCompany(app, { adminAuth, adminAudit, adminLimit, rawImage });
 
     // ---- the company's staff (see "the company's staff", above)
@@ -2162,7 +2646,7 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
           const ref = db.doc(`store_staff/${req.uid}`), snap = await ref.get();
           if (snap.exists && nowMs() - (snap.data().lastSeenAt || 0) > 600000) await ref.update({ lastSeenAt: nowMs() });
         }
-        res.json({ uid: req.uid, role, can: role === 'OWNER' ? ['*'] : (PERMISSIONS[role] || []), roles: STAFF_ROLES });
+        res.json({ uid: req.uid, role, can: role === 'OWNER' ? ['*'] : (PERMISSIONS[role] || []), roles: STAFF_ROLES, secondStep: secondStep(req), require2fa: (await getStoreSettings()).security.require2fa });
       } catch (e) { oops(res, 'admin who', e); }
     });
     app.get('/api/admin/store/staff', adminLimit, adminAuth, async (req, res) => {
@@ -2399,6 +2883,7 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
           const r = rs.data();
           if (r.status !== 'APPROVED') return 'Only a return that was approved, and whose goods have come back, can be completed';
           if (!os.exists) return 'The order of this return is missing';
+          if (os.data().chargebackOpen === true) return 'The buyer\'s bank is disputing this order\'s payment at Paystack. Answer the dispute there first: no money goes back here while it is open.';
           const o = os.data(), items = Array.isArray(r.items) ? r.items : [];
           // the delivery fee may be given back with the goods - once: what an earlier return of this order gave of it is not given again
           const value = items.reduce((sum, it) => sum + (it.lineKobo || 0), 0), most = value + Math.max(0, (o.deliveryKobo || 0) - (o.returnDeliveryKobo || 0));
@@ -2500,9 +2985,10 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
         }
         const today = new Date(nowMs() + 3600000).toISOString().slice(0, 10), paidOn = String(req.body.paidOn || today);
         if (!/^\d{4}-\d{2}-\d{2}$/.test(paidOn) || paidOn > today) return fail(res, 400, 'The day the money was returned is not a day up to today');
-        const cfg = r2Config(), proof = String(req.body.proof || '');
-        if (proof && !(cfg && cfg.publicUrl && proof.startsWith(cfg.publicUrl + '/store/') && /^[A-Za-z0-9._/-]+$/.test(proof.slice(cfg.publicUrl.length)))) return fail(res, 400, 'The proof must be a picture uploaded from this page');
+        const proof = keepFile(String(req.body.proof || ''), '');
+        if (req.body.proof && !proof) return fail(res, 400, 'The proof must be a picture uploaded from this page');
         Object.assign(ev, { paidOn, proof });
+        const twoAbove = (await getStoreSettings()).security.twoPeopleAboveKobo;
         const rRef = db.doc(`store_returns/${req.params.id}`);
         const first = await rRef.get();
         if (!first.exists) return fail(res, 404, 'Return not found');
@@ -2512,6 +2998,8 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
           const r = rs.data();
           if (r.status === 'REFUNDED' && r.given) return '';   // said twice
           if (r.status !== 'REFUND_DUE') return 'There is no refund to hand back on this return';
+          // TWO PEOPLE for a large one: whoever completed the return (and so decided the amount) does not also record that it was paid
+          if (twoAbove !== null && (r.handKobo || 0) >= twoAbove && r.receivedBy === req.uid) return 'A hand-back of this size is recorded by someone other than the person who completed the return';
           tx.update(rRef, { log: did(r, req.uid, 'REFUND_RECORDED', 'REFUND_DUE', 'REFUNDED', `${how.method} ${naira(r.handKobo || 0)}${note ? ': ' + note : ''}`), status: 'REFUNDED', refundedAt: nowMs(), updatedAt: nowMs(), given: Object.assign({ method: how.method, reference: how.reference, note, byUid: req.uid, at: nowMs(), amountKobo: r.handKobo || 0 }, ev) });
           if (os.exists) tx.update(oRef, { returnStatus: 'REFUNDED', updatedAt: nowMs(), timeline: step(os.data(), os.data().status, 'The shop has returned your money for the goods you sent back') });
           return 'done';
@@ -2652,8 +3140,8 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
         if (stage && !STAGES.includes(stage)) return fail(res, 400, 'Choose packed or out for delivery');
         const eta = req.body.etaAt === undefined || req.body.etaAt === null || req.body.etaAt === '' ? null : Number(req.body.etaAt);
         if (eta !== null && !(Number.isFinite(eta) && eta > nowMs() - 86400000 && eta < nowMs() + 90 * 86400000)) return fail(res, 400, 'The day it is expected is not a day in the next three months');
-        const cfg = r2Config(), proof = String(req.body.proof || '');
-        if (proof && !(cfg && cfg.publicUrl && proof.startsWith(cfg.publicUrl + '/store/') && /^[A-Za-z0-9._/-]+$/.test(proof.slice(cfg.publicUrl.length)))) return fail(res, 400, 'The proof of delivery must be a picture uploaded from this page');
+        const proof = keepFile(String(req.body.proof || ''), '');
+        if (req.body.proof && !proof) return fail(res, 400, 'The proof of delivery must be a picture uploaded from this page');
         if (!stage && !carrier && !tracking && eta === null && !note && !proof) return fail(res, 400, 'There is nothing to save');
         const ref = db.doc(`store_orders/${req.params.id}`);
         let told = '';
@@ -2932,7 +3420,7 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
     });
   }
 
-  return { register, staffRole, onPaid, onRefundEvent, webhook, sweep, accountBlock: accountBlockIn, accountErase, knowsPayment, moneyOnItsWayBack, _: { books, publishCatalogue, paidPage, cleanSettings, publicSettings, cleanProduct, priceBasket, requestRefund, settleRefund, imageKind, uploadImage, getStoreSettings, forgetProducts, unitPriceFor, returnPayment, buyerView, tell } };
+  return { register, staffRole, onPaid, onRefundEvent, webhook, sweep, accountBlock: accountBlockIn, accountErase, accountKeep, accountGone, accountHeal, knowsPayment, moneyOnItsWayBack, _: { books, publishCatalogue, paidPage, cleanSettings, publicSettings, cleanProduct, priceBasket, requestRefund, settleRefund, imageKind, uploadImage, getStoreSettings, forgetProducts, unitPriceFor, returnPayment, buyerView, tell, trouble, permOf, SECOND_STEP, debtOf } };
 }
 
 module.exports = { createStore, STATUSES, NEXT, DEFAULT_SETTINGS, UNITS, CREDIT_STATES, REPAY };

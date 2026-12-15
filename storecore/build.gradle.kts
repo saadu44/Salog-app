@@ -54,6 +54,8 @@ dependencies {
   implementation(libs.firebase.firestore)
   // notices from the shop (Push.kt). Used by the Salog Store app only; Salog has this library already.
   implementation(libs.firebase.messaging)
+  // App Check: proof to the shop's server that a request comes from this app on a real phone (the server decides whether to insist: STORE_APP_CHECK)
+  implementation(libs.firebase.appcheck.playintegrity)
   implementation(libs.kotlinx.coroutines.android)
   implementation(libs.kotlinx.coroutines.core)
   implementation(libs.okhttp)

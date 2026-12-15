@@ -30,6 +30,15 @@ object Api {
         .build()
     private val json = "application/json; charset=utf-8".toMediaType()
 
+    /** Firebase's App Check token for this app on this phone, or "" if there is none to be had (no Play services, no connection): the request goes without it, and the server decides. */
+    private suspend fun appCheck(): String = suspendCancellableCoroutine { cont ->
+        try {
+            com.google.firebase.appcheck.FirebaseAppCheck.getInstance().getAppCheckToken(false).addOnCompleteListener { task ->
+                val t = try { if (task.isSuccessful) task.result?.token ?: "" else "" } catch (e: Exception) { "" }
+                if (cont.isActive) cont.resume(t)
+            }
+        } catch (e: Exception) { if (cont.isActive) cont.resume("") }
+    }
     private suspend fun token(): String = suspendCancellableCoroutine { cont ->
         val user = FirebaseAuth.getInstance().currentUser
         if (user == null) { cont.resume(""); return@suspendCancellableCoroutine }
@@ -111,8 +120,9 @@ object Api {
     private suspend fun call(method: String, path: String, body: JSONObject? = null): JSONObject = withContext(Dispatchers.IO) {
         val t = token()
         if (t.isEmpty()) throw ApiError(401, T.t("Please sign in again.", "Don Allah ka sake shiga."))
+        val check = kotlinx.coroutines.withTimeoutOrNull(1500) { appCheck() } ?: ""   // (never holds a request up for long: without it the request goes as before)
         // X-Lang: which of the app's two languages is showing, so that what the server says back is said in it
-        val builder = Request.Builder().url(BASE_URL + path).header("Authorization", "Bearer $t").header("X-Lang", if (T.hausa) "ha" else "en")
+        val builder = Request.Builder().url(BASE_URL + path).header("Authorization", "Bearer $t").header("X-Firebase-AppCheck", check).header("X-Lang", if (T.hausa) "ha" else "en")
         when (method) {
             "GET" -> builder.get()
             else -> builder.method(method, (body ?: JSONObject()).toString().toRequestBody(json))
@@ -275,7 +285,8 @@ object Api {
     suspend fun ticketDoc(id: String, messageId: String, n: Int): ByteArray = withContext(Dispatchers.IO) {
         val t = token()
         if (t.isEmpty()) throw ApiError(401, T.t("Please sign in again.", "Don Allah ka sake shiga."))
-        val request = Request.Builder().url("$BASE_URL/api/store/tickets/${enc(id)}/messages/${enc(messageId)}/docs/$n").header("Authorization", "Bearer $t").header("X-Lang", if (T.hausa) "ha" else "en").get().build()
+        val check = kotlinx.coroutines.withTimeoutOrNull(1500) { appCheck() } ?: ""   // (never holds a request up for long: without it the request goes as before)
+        val request = Request.Builder().url("$BASE_URL/api/store/tickets/${enc(id)}/messages/${enc(messageId)}/docs/$n").header("Authorization", "Bearer $t").header("X-Firebase-AppCheck", check).header("X-Lang", if (T.hausa) "ha" else "en").get().build()
         val response = try { http.newCall(request).execute() } catch (e: Exception) {
             throw ApiError(0, T.t("No connection. Check your internet and try again.", "Babu haɗi. Duba intanet ɗinka ka sake gwadawa."))
         }
@@ -288,7 +299,8 @@ object Api {
     private suspend fun upload(path: String, jpeg: ByteArray, mime: String, field: String = "url"): String = withContext(Dispatchers.IO) {
         val t = token()
         if (t.isEmpty()) throw ApiError(401, T.t("Please sign in again.", "Don Allah ka sake shiga."))
-        val request = Request.Builder().url("$BASE_URL$path").header("Authorization", "Bearer $t").header("X-Lang", if (T.hausa) "ha" else "en")
+        val check = kotlinx.coroutines.withTimeoutOrNull(1500) { appCheck() } ?: ""   // (never holds a request up for long: without it the request goes as before)
+        val request = Request.Builder().url("$BASE_URL$path").header("Authorization", "Bearer $t").header("X-Firebase-AppCheck", check).header("X-Lang", if (T.hausa) "ha" else "en")
             .post(jpeg.toRequestBody(mime.toMediaType())).build()
         val response = try { http.newCall(request).execute() } catch (e: Exception) {
             throw ApiError(0, T.t("No connection. Check your internet and try again.", "Babu haɗi. Duba intanet ɗinka ka sake gwadawa."))

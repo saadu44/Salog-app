@@ -505,7 +505,7 @@ app.get('/health', (req, res) => res.json({ ok: true }));
 // knowsPayment / moneyBack: the shop's payments arrive in the SAME Paystack account as the
 // marketplace's, so the marketplace's money pages (the reconciliation report, "money owed") ask the
 // shop which of what they see is its own - see those two places.
-const storeHooks = { paid: async () => false, refund: async () => false, accountBlock: async () => '', accountErase: async () => {},
+const storeHooks = { paid: async () => false, refund: async () => false, accountBlock: async () => '', accountErase: async () => {}, accountKeep: async () => false, accountGone: async () => {},
   knowsPayment: async () => null, moneyBack: async () => ({ kobo: 0, count: 0 }),
   // webhook: set only when the shop has a Paystack account of its own (STORE_PAYSTACK_SECRET_KEY, at
   // the bottom of this file). Until then the address below answers 404, as if it were not there.
@@ -6700,6 +6700,8 @@ function adminPageHeaders() {
   const r2 = r2Config();
   let imgSrc = "'self' data:";
   try { if (r2 && r2.publicUrl) imgSrc += ' ' + new URL(r2.publicUrl).origin; } catch (_) {}   // evidence photos live on the public storage address
+  // ...and, once there is a bucket with no public address, evidence is shown from addresses this server signs for it
+  try { const hidden = r2PrivateConfig(); if (hidden) imgSrc += ' ' + new URL(presign(hidden, { method: 'GET', key: 'x', expires: 60, headers: {} })).origin; } catch (_) {}
   return {
     'Content-Security-Policy': "default-src 'self'; script-src 'self' 'unsafe-inline' https://www.gstatic.com; connect-src 'self' https://*.googleapis.com https://*.firebaseio.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com wss://*.firebaseio.com; style-src 'self' 'unsafe-inline'; img-src " + imgSrc + "; frame-ancestors 'none'",
     'X-Frame-Options': 'DENY', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'Cache-Control': 'no-store',
@@ -6745,6 +6747,10 @@ async function adminAuth(req, res, next) {
 // suspended. Such a person is NOT an administrator (req.isAdmin stays false, and no other admin
 // route of this server lets them in); they carry a role, and store.js checks on each of the shop's
 // routes that the role may use it. Anyone else is refused, with no word of why.
+// App Check in front of the shop's buyers' routes (appCheckGate.js: not set / report / enforce - the owner's
+// setting on Render, STORE_APP_CHECK). The standalone app and the shop inside Salog both come through it.
+const storeBuyerAuth = require('./appCheckGate').makeGate({ mode: process.env.STORE_APP_CHECK, auth, fail, log: (line) => console.error(line),
+  verify: (token) => require('firebase-admin/app-check').getAppCheck().verifyToken(token) });
 async function storeStaffAuth(req, res, next) {
   await auth(req, res, async () => {
     if (req.isAdmin) { req.storeRole = 'OWNER'; return next(); }
@@ -10075,7 +10081,16 @@ app.post('/api/account/delete', deleteAccountLimit, auth, async (req, res) => {
     await deleteWhere(db.collection('products').where('sellerId', '==', uid));
     await deleteWhere(db.collection('device_tokens').where('uid', '==', uid));
     // the person's record at the shop (shop name, market, phone), and their unpaid shop orders closed
-    try { await storeHooks.accountErase(uid); } catch (e) { console.warn('account delete: shop record', e.message); }
+    // If the shop finds, at this last moment, that the account owes it money, the deletion STOPS HERE: the sign-in
+    // is not removed, the debt keeps its account, and the shop has already put the account back as an ordinary one.
+    // (A fault at the shop that is not a debt does not stop the deletion, as before.)
+    let shopKept = '';
+    try { shopKept = await storeHooks.accountErase(uid); } catch (e) { console.warn('account delete: shop record', e.message); }
+    if (shopKept === 'DEBT') {
+      // (the shop has already put the account back as an ordinary one; said again here so that this way out does not depend on that having worked)
+      try { await storeHooks.accountKeep(uid); } catch (x) { console.warn('account delete: shop state', x.message); }
+      return fail(res, 409, 'You still owe money on Salog Store. Pay it in full first, then delete your account.');
+    }
     await deleteWhere(db.collection('payout_destinations').where('uid', '==', uid));
     const uDoc = (await db.doc(`users/${uid}`).get()).data() || {};
     const uname = String(uDoc.username || '').toLowerCase();
@@ -10121,8 +10136,16 @@ app.post('/api/account/delete', deleteAccountLimit, auth, async (req, res) => {
 
     // 3. Finally remove the sign-in account itself.
     try { await getAuth().deleteUser(uid); } catch (e) { if (e.code !== 'auth/user-not-found') throw e; }
+    // the account is gone for good: the copy of the trader's record the shop had set aside, in case this failed, is destroyed
+    try { await storeHooks.accountGone(uid); } catch (x) { console.warn('account delete: shop copy', x.message); }
     res.json({ ok: true });
-  } catch (e) { console.error('account delete', e.message); fail(res, 500, 'Could not delete the account right now. Please try again.'); }
+  } catch (e) {
+    console.error('account delete', e.message);
+    // the deletion did not happen: at the shop the account is no longer "being deleted", and its trader's record - if the
+    // shop had already removed it - is put back as it was. If THIS fails too, the shop puts it right at the account's next visit.
+    try { await storeHooks.accountKeep(req.uid); } catch (x) { console.warn('account delete: shop state', x.message); }
+    fail(res, 500, 'Could not delete the account right now. Please try again.');
+  }
 });
 
 // ---- ONE-TIME MIGRATION (security audit finding, task #154; batch-limit fix, task #162) ----
@@ -10586,6 +10609,12 @@ const shopPaystack = shopHasOwnPaystack ? (method, path, body) => paystackWithKe
 const store = require('./store').createStore({
   db, paystack: shopPaystack, askForRefund: (body) => askForRefund(body, shopPaystack), verifyRefundByReference: (reference) => verifyRefundByReference(reference, shopPaystack),
   refundRowState, quoteGiglDelivery, listInOrder, r2Config, r2PrivateConfig, presign, crypto, nowMs, clip, fail,
+  // Lets this project's accounts use an authenticator app as a second step at sign-in (the shop's admin
+  // page: Settings, pressed by the owner). A setting of the project's sign-in, changed once; it needs
+  // "Firebase Authentication with Identity Platform" on the project, and says so if that is missing.
+  // the sign-in of this uid, as the service gives it (it throws 'auth/user-not-found' when there is none): the shop reads the answer itself
+  accountLookup: (uid) => getAuth().getUser(uid),
+  enableTotp: async () => { await getAuth().projectConfigManager().updateProjectConfig({ multiFactorConfig: { state: 'ENABLED', providerConfigs: [{ state: 'ENABLED', totpProviderConfig: { adjacentIntervals: 5 } }] } }); },
   // One notice to one phone that has the Salog Store app. 'ok', 'dead' (that phone is gone - the shop
   // forgets it) or why it was not sent. Data only, as the marketplace's are: the app draws the notice.
   // an account by the e-mail address it signs in with (to put someone on the shop's staff list): { uid, email } or null
@@ -10623,10 +10652,12 @@ if (shopHasOwnPaystack) {
 }
 storeHooks.accountBlock = store.accountBlock;
 storeHooks.accountErase = store.accountErase;
+storeHooks.accountKeep = store.accountKeep;
+storeHooks.accountGone = store.accountGone;
 storeHooks.knowsPayment = store.knowsPayment;
 store.register(app, {
   // (the shop's admin routes let its staff in as well as administrators - storeStaffAuth; each route then checks the role)
-  auth, adminAuth: storeStaffAuth, adminAudit, adminLimit,
+  auth: storeBuyerAuth, adminAuth: storeStaffAuth, adminAudit, adminLimit,
   readLimit: rateLimit({ windowMs: 60_000, limit: dynLimit(120), standardHeaders: true, legacyHeaders: false, keyGenerator: userKey }),
   payLimit: rateLimit({ windowMs: 60_000, limit: dynLimit(15), standardHeaders: true, legacyHeaders: false, keyGenerator: userKey }),
   // a product's picture arrives as the body of the request (see uploadImage); JSON bodies are capped far lower
