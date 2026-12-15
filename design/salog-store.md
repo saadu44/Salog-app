@@ -549,3 +549,9 @@ Not seen on a real phone by the author: the app's screens were written without a
 
 Buying on credit is shown at checkout only to a trader the company has allowed it to; nobody else is told there that such a way to pay exists, and the shop's front does not advertise it. A trader gets it in one of two ways: they ask on their account page and the company answers; or the company gives it of its own accord - on the admin's Traders page a trader is found by the phone number of their shop (`GET /api/admin/store/buyers?phone=`) and given a limit and days to pay. Only a trader who has filled in their shop details can be given credit. The server has always refused a credit order from anyone not allowed.
 
+## The shop's day is Nigeria's (15 December 2026)
+
+A day, a month and a year in the accounts, in a closed period and in a coupon's dates begin at midnight in Lagos (UTC+1 all year), not at midnight UTC. Before this, what happened between midnight and one in the morning in Lagos was counted with the day, month or closed period before. Records made earlier carry midnight UTC as the time of their day, which is one o'clock of the same Lagos day, so they stay in the day and month they were in. A month closed before this change was summed over the UTC month; if it had entries in that first hour its "what changed" figure will show them (none is known: no month has been closed in production to the author's knowledge, which the author cannot see). The admin page turns a stored time into a date the same way (`lagosDay`), whatever clock the browser keeps.
+
+The Android build workflow runs only when the apps' own files change (`app/`, `store/`, `storecore/`, Gradle files); a server-only change no longer spends about 35 minutes of Actions time.
+
