@@ -197,12 +197,13 @@ fun CheckoutScreen(state: AppState) {
 
                 Section(T.t("3. How you pay", "3. Yadda za ka biya")) {
                 Choice(!onCredit, T.t("Pay now", "Biya yanzu"), T.t("Card, bank transfer or USSD, through Paystack", "Kati, transfer ko USSD, ta Paystack")) { onCredit = false }
-                // credit is neither offered nor mentioned inside Salog: there, an order is paid for when it is made
+                // credit is neither offered nor mentioned inside Salog: there, an order is paid for when it is made.
+                // And in the shop's own app it is not mentioned HERE to anyone the company has not allowed it to: only a
+                // trader with credit sees that there is such a way to pay. (Asking for it is on the account page.)
                 val creditHere = c.credit && state.options.offerCredit
                 val canCredit = creditHere && m.credit.state == "APPROVED"
                 if (canCredit) Choice(onCredit, T.t("On credit", "Bashi"), T.t("You can take up to ${Pricing.naira(m.credit.availableKobo)} more. Pay within ${m.credit.termDays} days, in parts if you like.",
                     "Za ka iya ɗaukar har ${Pricing.naira(m.credit.availableKobo)}. Ka biya cikin kwana ${m.credit.termDays}, ko kaɗan-kaɗan.")) { onCredit = true }
-                else if (creditHere) Text(T.t("To buy on credit, ask for it under \"Account\".", "Don sayen bashi, ka nemi dama a shafin \"Asusu\"."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 12.dp))
                 }
 
                 Section(T.t("4. Your order", "4. Odarka")) {
