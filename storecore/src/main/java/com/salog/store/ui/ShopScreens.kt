@@ -137,7 +137,7 @@ fun HomeScreen(state: AppState) {
                 return@GoodsGrid
             }
             // what this shop offers, in its own facts - never a promise nobody made
-            if (shop != null) item(span = { GridItemSpan(maxLineSpan) }, key = "top:offers") { Offers(shop, state.options.offerCredit) }
+            if (shop != null) item(span = { GridItemSpan(maxLineSpan) }, key = "top:offers") { Offers(shop) }
             val cats = (shop?.categories ?: emptyList()).distinct()
             if (cats.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }, key = "top:cats") {
                 Column {
@@ -188,16 +188,15 @@ private fun SectionTitle(title: String, more: String = "", onMore: () -> Unit = 
 
 /**
  * What this shop offers, as a strip under the top: only what its own settings say - how goods reach the buyer,
- * for how long they may be returned, whether traders may buy on credit.
+ * for how long they may be returned. (Not credit: that is shown only to a trader the company has allowed it to.)
  */
 @Composable
-private fun Offers(shop: ShopConfig, credit: Boolean) {
+private fun Offers(shop: ShopConfig) {
     val words = buildList {
         add(T.t("Wholesale prices", "Farashin sari"))
         if ("COMPANY" in shop.methods || "GIGL" in shop.methods) add(T.t("Delivered to you", "Ana kawo maka"))
         if ("PICKUP" in shop.methods) add(T.t("Collect at the shop", "Ɗauka a shago"))
         if (shop.returnDays > 0) add(T.t("Returns in ${shop.returnDays} days", "Mayarwa cikin kwana ${shop.returnDays}"))
-        if (shop.credit && credit) add(T.t("Credit for traders", "Bashi ga 'yan kasuwa"))
     }
     LazyRow(Modifier.fillMaxWidth().padding(top = 10.dp), contentPadding = PaddingValues(horizontal = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         items(words.size) { i ->

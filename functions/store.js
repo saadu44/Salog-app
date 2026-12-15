@@ -3370,8 +3370,21 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
     });
 
     // ?credit=REQUESTED (or APPROVED, SUSPENDED, REFUSED): the traders in that state, up to 200
+    // ?phone=0803...: the trader(s) who gave that phone number with their shop's details, whatever their credit - how
+    // the company finds a trader who has NOT asked, to give them credit of its own accord.
     app.get('/api/admin/store/buyers', adminLimit, adminAuth, async (req, res) => {
       try {
+        if (req.query.phone !== undefined) {
+          const digits = String(req.query.phone).replace(/\D/g, '').slice(0, 15);
+          if (digits.length < 10) return fail(res, 400, 'Write the whole phone number');
+          // the number as it may have been written: 0803..., 234803..., +234803...
+          const tail = digits.slice(-10), found = new Map();
+          for (const form of ['0' + tail, '234' + tail, '+234' + tail]) {
+            const s = await db.collection('store_buyers').where('phone', '==', form).limit(5).get();
+            for (const d of s.docs) found.set(d.id, adminBuyerView(d.id, d.data()));
+          }
+          return res.json({ buyers: [...found.values()] });
+        }
         const want = CREDIT_STATES.includes(String(req.query.credit)) && req.query.credit !== 'NONE' ? String(req.query.credit) : 'REQUESTED';
         const snap = await db.collection('store_buyers').where('creditState', '==', want).limit(200).get();
         res.json({ buyers: snap.docs.map((d) => adminBuyerView(d.id, d.data())).sort((a, b) => b.creditRequestedAt - a.creditRequestedAt) });
@@ -3393,7 +3406,8 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
           const state = creditStateOf(snap.data());
           if (action === 'refuse' && state !== 'REQUESTED') return 'There is no request from this trader to refuse';
           if (action === 'suspend' && state !== 'APPROVED') return 'This trader has no credit to put on hold';
-          if (action === 'approve' && state === 'NONE') return 'This trader has not asked for credit';
+          // (a trader who has not asked may be GIVEN credit, when the company itself sees fit - but only one whose shop it knows)
+          if (action === 'approve' && state === 'NONE' && !(snap.data().shopName && snap.data().phone)) return 'This trader has not given their shop details yet';
           const base = { creditDecidedAt: nowMs(), creditDecidedBy: req.uid, creditNote: note, updatedAt: nowMs() };
           tx.update(buyerRef(req.params.uid), Object.assign(base, action === 'approve' ? { creditState: 'APPROVED', creditLimitKobo: limitKobo, creditTermDays: termDays }
             : { creditState: action === 'refuse' ? 'REFUSED' : 'SUSPENDED' }));

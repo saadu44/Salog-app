@@ -578,6 +578,21 @@ describe('The company\'s own shop', () => {
     assert.strictEqual((await decide({ action: 'suspend', note: 'late twice' })).status, 200);
     assert.deepStrictEqual([(await b.call('GET /api/store/me', 'amina')).body.credit.state, (await b.call('GET /api/store/me', 'amina')).body.credit.availableKobo], ['SUSPENDED', 0]);
     assert.strictEqual((await b.call('POST /api/store/credit/request', 'amina', {})).status, 400);
+    // THE COMPANY GIVES CREDIT OF ITS OWN ACCORD: to a trader who never asked - found by the phone number of their shop
+    const g = build({ 'store_products/p1': product({ priceKobo: 1000000, stock: 20 }), 'store_buyers/sani': { shopName: 'Sani Shoes', market: 'Sabon Gari', state: 'Kano', phone: '08055550001' },
+      'store_buyers/other': { shopName: 'Other', phone: '+2348055550002' }, 'store_buyers/bare': { email: 'x@y.z' } }, { settings: CREDIT_ON });
+    const find = (phone) => g.call('GET /api/admin/store/buyers', 'admin', {}, { query: { phone } });
+    assert.deepStrictEqual((await find('0805 555 0001')).body.buyers.map((x) => [x.uid, x.profile.shopName, x.credit.state]), [['sani', 'Sani Shoes', 'NONE']]);
+    assert.deepStrictEqual([(await find('+234 805 555 0001')).body.buyers.map((x) => x.uid), (await find('08055550002')).body.buyers.map((x) => x.uid), (await find('08099999999')).body.buyers, (await find('0805')).status], [['sani'], ['other'], [], 400]);
+    assert.strictEqual((await g.call('GET /api/admin/store/buyers', 'clerk', {}, { query: { phone: '08055550001' }, role: 'INVENTORY' })).status, 403, 'not for a role without the traders');
+    assert.strictEqual((await onCredit(g, [{ productId: 'p1', qty: 1 }], 'sani')).status, 400, 'nothing on credit before the company allows it');
+    const give = (uid, body) => g.call('POST /api/admin/store/buyers/:uid/credit', 'admin', body, { params: { uid } });
+    assert.deepStrictEqual([(await give('bare', { action: 'approve', limitKobo: 5000000, termDays: 14 })).body.error, (await give('sani', { action: 'refuse' })).status, (await give('sani', { action: 'suspend' })).status],
+      ['This trader has not given their shop details yet', 400, 400], 'only a trader whose shop is known; and there is nothing to refuse or hold');
+    assert.strictEqual((await give('sani', { action: 'approve', limitKobo: 5000000, termDays: 21 })).status, 200);
+    const given = (await g.call('GET /api/store/me', 'sani')).body;
+    assert.deepStrictEqual([given.credit.state, given.credit.limitKobo, given.credit.termDays, g.db._store.get('store_buyers/sani').creditDecidedBy], ['APPROVED', 5000000, 21, 'admin']);
+    assert.deepStrictEqual([(await onCredit(g, [{ productId: 'p1', qty: 1 }], 'sani')).status, g.db._store.get('store_buyers/sani').owedKobo], [200, 1000000]);
     const b2 = build({ 'store_buyers/musa': trader({ creditState: 'REQUESTED' }) }, { settings: CREDIT_ON });
     assert.strictEqual((await b2.call('POST /api/admin/store/buyers/:uid/credit', 'admin', { action: 'refuse', note: 'new customer' }, { params: { uid: 'musa' } })).status, 200);
     assert.strictEqual((await b2.call('POST /api/store/credit/request', 'musa', {})).status, 400);

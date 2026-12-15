@@ -1330,11 +1330,20 @@ let creditTab='REQUESTED';
 async function drawTraders(){
   const tabs=()=>el('div',{class:'chips'},[['REQUESTED',t('Asking for credit','Masu neman bashi')],['APPROVED',t('Have credit','Masu bashi')],['SUSPENDED',t('On hold','An dakatar')],['REFUSED',t('Refused','An ƙi')]].map(([k,n])=>
     el('button',{class:'chip'+(k===creditTab?' on':''),onclick:()=>{creditTab=k;drawTraders();}},n,k==='REQUESTED'&&sum&&sum.creditRequests?el('span',{class:'count'},sum.creditRequests):null)));
-  put($('view'),el('div',{class:'pagehead'},el('h1',null,t('Traders','\'Yan kasuwa'))),tabs(),skeleton(2));
+  // A trader who has NOT asked: found by the phone number of their shop, to be given credit when the company sees fit.
+  const phone=el('input',{type:'search',inputMode:'tel',placeholder:t('Find a trader: phone number','Nemo ɗan kasuwa: lambar waya'),'aria-label':t('Find a trader by phone number','Nemo ɗan kasuwa da lambar waya')}), found=el('div');
+  const find=async()=>{ const v=phone.value.replace(/\D/g,''); if(v.length<10){put(found,v?el('div',{class:'hint'},t('Write the whole phone number.','Rubuta cikakkiyar lambar waya.')):null);return;}
+    put(found,skeleton(1));
+    try{ const {buyers:got}=await get('/api/admin/store/buyers?phone='+encodeURIComponent(v));
+      put(found,got.length?el('div',{class:'grid people',style:'margin-bottom:16px'},got.map(traderCard)):el('div',{class:'hint',style:'margin-bottom:12px'},t('No trader has given this number. They must first fill in their shop details in the app.','Babu ɗan kasuwar da ya ba da wannan lamba. Sai ya fara cika bayanan shagonsa a app.'))); }
+    catch(e){ put(found,el('div',{class:'err'},e.message)); } };
+  phone.onkeydown=e=>{ if(e.key==='Enter')find(); }; phone.onsearch=find;
+  const finder=el('div',{class:'toolbar'},phone,el('button',{style:'flex:none;white-space:nowrap',onclick:find},t('Find','Nemo')));
+  put($('view'),el('div',{class:'pagehead'},el('h1',null,t('Traders','\'Yan kasuwa'))),finder,found,tabs(),skeleton(2));
   try{
     const [{buyers}]=await Promise.all([get('/api/admin/store/buyers?credit='+creditTab),loadSum()]);
     if(tab!=='traders')return;
-    put($('view'),el('div',{class:'pagehead'},el('h1',null,t('Traders','\'Yan kasuwa'))),tabs(),buyers.length?el('div',{class:'grid people'},buyers.map(traderCard)):
+    put($('view'),el('div',{class:'pagehead'},el('h1',null,t('Traders','\'Yan kasuwa'))),finder,found,tabs(),buyers.length?el('div',{class:'grid people'},buyers.map(traderCard)):
       blank(creditTab==='REQUESTED'?t('Nobody is asking','Babu mai nema'):t('Nobody here','Babu kowa a nan'),creditTab==='REQUESTED'?t('When a trader asks to buy on credit in the app, the request appears here for you to answer.','Idan ɗan kasuwa ya nemi sayen bashi a app, buƙatar za ta bayyana a nan don ka amsa.'):''));
   }catch(e){ if(tab==='traders')failed(e); }
 }
@@ -1353,6 +1362,8 @@ function traderCard(b){
   if(c.state==='REQUESTED'){acts.push(el('button',{class:'pri',onclick:allow},t('Allow credit','Amince da bashi')));acts.push(el('button',{class:'quiet',onclick:decide('refuse',t('Refuse this request?','A ƙi wannan buƙata?'),t('Refuse','Ƙi'))},t('Refuse','Ƙi')));}
   if(c.state==='APPROVED'){acts.push(el('button',{onclick:allow},t('Change limit','Canza iyaka')));acts.push(el('button',{class:'quiet',onclick:decide('suspend',t('Put this credit on hold?','A dakatar da wannan bashi?'),t('Put on hold','Dakatar'))},t('Put on hold','Dakatar')));}
   if(c.state==='SUSPENDED'||c.state==='REFUSED')acts.push(el('button',{onclick:allow},t('Allow credit','Amince da bashi')));
+  // has not asked: the company may give it of its own accord
+  if(c.state==='NONE')acts.push(el('button',{class:'pri',onclick:allow},t('Give credit','Ba shi damar bashi')));
   return el('article',{class:'card'},
     el('div',{class:'rowx top0'},el('div',{class:'grow'},el('div',{class:'who'},name),el('div',{class:'mut'},[b.profile.market,b.profile.state].filter(Boolean).join(' · '))),c.owedKobo?el('div',{style:'text-align:right'},el('div',{class:'amount'},naira(c.owedKobo)),el('div',{class:'mut'},t('owes','ana binsa'))):null),
     b.profile.phone?el('div',{class:'fact'},icon('phone'),el('a',{href:'tel:'+b.profile.phone},b.profile.phone)):null,

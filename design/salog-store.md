@@ -545,3 +545,7 @@ The admin page on a phone: four places at the foot (Orders, Sell, Goods, Service
 
 Not seen on a real phone by the author: the app's screens were written without an emulator. The admin page was rendered in a browser at phone and desktop sizes.
 
+## Who sees credit (15 December 2026)
+
+Buying on credit is shown at checkout only to a trader the company has allowed it to; nobody else is told there that such a way to pay exists, and the shop's front does not advertise it. A trader gets it in one of two ways: they ask on their account page and the company answers; or the company gives it of its own accord - on the admin's Traders page a trader is found by the phone number of their shop (`GET /api/admin/store/buyers?phone=`) and given a limit and days to pay. Only a trader who has filled in their shop details can be given credit. The server has always refused a credit order from anyone not allowed.
+
