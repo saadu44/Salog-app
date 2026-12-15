@@ -95,7 +95,7 @@ label.f{display:block;font-size:13.5px;font-weight:650;color:var(--mut);margin:1
 .pagehead{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px;flex-wrap:wrap}
 
 /* what needs doing: a row of numbers that are also the way into each list */
-.stats{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(138px,max-content);gap:10px;overflow-x:auto;padding-bottom:4px;margin-bottom:14px;scrollbar-width:none}
+.stats{display:grid;align-items:start;grid-auto-flow:column;grid-auto-columns:minmax(138px,max-content);gap:10px;overflow-x:auto;padding-bottom:4px;margin-bottom:14px;scrollbar-width:none}
 .stats::-webkit-scrollbar{display:none}
 /* An invoice, on the screen and on paper. A business paper: always in English, whatever language
    the page is in, and always dark ink on white - it is printed, sent and kept. */
@@ -139,7 +139,7 @@ label.f{display:block;font-size:13.5px;font-weight:650;color:var(--mut);margin:1
 /* amounts of money are long: smaller figures that stay on one line, in wider boxes */
 .stats.money{grid-auto-columns:minmax(178px,1fr)}.stats.money .stat b{font-size:19px;white-space:nowrap}
 .stat{display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-start;gap:0;text-align:left;min-height:0;padding:12px 14px;border-radius:var(--r);background:var(--card);border:1px solid var(--line);box-shadow:var(--shadow)}
-.stat b{display:block;font-size:26px;font-weight:800;letter-spacing:-.02em;line-height:1.1}
+.stat b{display:block;font-size:26px;font-weight:800;letter-spacing:-.02em;line-height:1.1;white-space:nowrap}
 .stat span{display:block;font-size:13px;font-weight:600;color:var(--mut);margin-top:2px;white-space:nowrap}
 .stat.hot{border-color:var(--carton);background:var(--carton-soft)}
 .stat.hot b,.stat.hot span{color:var(--carton-ink)}
@@ -167,6 +167,7 @@ label.f{display:block;font-size:13.5px;font-weight:650;color:var(--mut);margin:1
 .who{font-weight:750;font-size:16.5px;line-height:1.25}
 .amount{font-weight:800;font-size:18px;white-space:nowrap}
 .lines{border-top:1px solid var(--line);border-bottom:1px solid var(--line);padding:8px 0;display:grid;gap:4px;font-size:14.5px}
+.lines:empty{display:none}
 .lines div{display:flex;gap:10px;justify-content:space-between}
 .lines div span:last-child{white-space:nowrap;font-weight:600}
 .fact{display:flex;gap:8px;align-items:flex-start;font-size:14.5px}
@@ -189,6 +190,7 @@ label.f{display:block;font-size:13.5px;font-weight:650;color:var(--mut);margin:1
 .good .price{font-weight:800}
 .good.off{opacity:.62}
 .toolbar{display:flex;gap:10px;margin-bottom:12px}
+.dated{display:flex;flex-direction:column;gap:4px;flex:1 1 8.5rem;min-width:0;max-width:12rem;font-size:13px;font-weight:600;color:var(--mut)}.dated input{width:100%}
 .toolbar .search{position:relative;flex:1}
 .toolbar .search .ic{position:absolute;left:13px;top:13px;color:var(--mut)}
 .toolbar .search input{padding-left:44px}
@@ -226,11 +228,11 @@ label.f{display:block;font-size:13.5px;font-weight:650;color:var(--mut);margin:1
 .alert svg{flex:none;margin-top:1px}
 .sheet .in{padding:0 16px 16px;overflow:auto}
 .sheet footer{display:flex;gap:10px;padding:12px 16px calc(12px + env(safe-area-inset-bottom));border-top:1px solid var(--line)}
-.sheet footer button{flex:1}
+.sheet footer button{flex:1 1 auto;white-space:nowrap;padding-left:12px;padding-right:12px}
 .sheet .err{color:var(--bad);font-weight:600;font-size:14px;min-height:20px;margin-top:8px}
 @media (min-width:700px){.scrim{align-items:center}.sheet{border-radius:20px}}
-.savebar{position:sticky;bottom:calc(var(--nav) + 12px + env(safe-area-inset-bottom));z-index:5;margin-top:14px}
-@media (min-width:900px){.savebar{bottom:16px;max-width:320px}}
+.savebar{position:sticky;bottom:calc(var(--nav) + env(safe-area-inset-bottom));z-index:5;margin-top:14px;padding:18px 0 12px;background:linear-gradient(to bottom,transparent,var(--paper) 38%)}
+@media (min-width:900px){.savebar{bottom:0;padding-bottom:16px}.savebar button{max-width:320px}}
 .settings{display:grid;gap:14px;max-width:720px}
 #toasts{position:fixed;left:0;right:0;top:12px;z-index:60;display:grid;justify-items:center;gap:8px;pointer-events:none;padding:0 12px}
 .toast{background:var(--ink);color:var(--paper);padding:11px 16px;border-radius:12px;font-weight:650;max-width:520px;box-shadow:0 6px 20px rgba(0,0,0,.25)}
@@ -299,6 +301,8 @@ function icon(name,size){const s=document.createElementNS(SVG,'svg');s.setAttrib
 
 const naira=k=>(Number(k||0)<0?'−':'')+'₦'+(Math.abs(Number(k||0))/100).toLocaleString('en-NG',{maximumFractionDigits:2});
 const toKobo=v=>{const s=String(v==null?'':v).replace(/,/g,'').trim(); const n=Number(s); return s!==''&&Number.isFinite(n)?Math.round(n*100):NaN;};
+// a day to choose, with what it is the day OF written over it (an empty date box says only "mm/dd/yyyy")
+const dated=(label,input)=>el('label',{class:'dated'},el('span',null,label),input);
 const when=x=>x?new Date(x).toLocaleString([], {day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}):'';
 const day=x=>x?new Date(x).toLocaleDateString([], {day:'numeric',month:'short',year:'numeric'}):'';
 function toast(msg,kind){const n=el('div',{class:'toast '+(kind||'')},msg);$('toasts').append(n);setTimeout(()=>n.remove(),kind==='err'?6500:2600);}
@@ -833,7 +837,7 @@ async function drawCare(){
   const box=el('input',{type:'search',value:careQuery,maxLength:80,placeholder:t('Find: ticket, name, phone, order','Nemo: tikiti, suna, waya, oda'),'aria-label':t('Find a ticket','Nemo tikiti'),style:'max-width:20rem'});
   box.addEventListener('keydown',e=>{ if(e.key==='Enter'){ careQuery=box.value.trim(); carePage=0; drawCare(); } });
   box.addEventListener('search',()=>{ if(!box.value&&careQuery){ careQuery=''; drawCare(); } });
-  const from=el('input',{type:'date',value:careFrom,'aria-label':t('From','Daga'),style:'width:auto;flex:1 1 9rem;max-width:12rem'}), to=el('input',{type:'date',value:careTo,'aria-label':t('To','Zuwa'),style:'width:auto;flex:1 1 9rem;max-width:12rem'}), mine=el('input',{type:'checkbox',checked:careMine});
+  const from=el('input',{type:'date',value:careFrom}), to=el('input',{type:'date',value:careTo}), mine=el('input',{type:'checkbox',checked:careMine});
   from.onchange=()=>{careFrom=from.value;carePage=0;drawCare();}; to.onchange=()=>{careTo=to.value;carePage=0;drawCare();}; mine.onchange=()=>{careMine=mine.checked;carePage=0;drawCare();};
   const chips=[['',t('Open','Buɗaɗɗu')],['OVERDUE',t('Overdue','Sun makara')],['DISPUTE',t('Orders reported','Odar da aka kai ƙara')],can('returns.read')?['RETURNS',t('Returns and refunds','Mayar da kaya da kuɗi')]:null,can('payments')?['CHARGEBACKS',t('Chargebacks','Chargeback')]:null,['RESOLVED',t('Settled','An warware')],['CLOSED',t('Closed','An rufe')],['ALL',t('All','Duka')]].filter(Boolean);
   const head=()=>{ const c=careSum; return [
@@ -847,7 +851,7 @@ async function drawCare(){
       el('div',{class:'stat'},el('b',null,c.deliveryIssues),el('span',null,t('orders with a delivery problem','oda masu matsalar kawowa'))),
       el('button',{class:'stat',onclick:()=>pick('RESOLVED')},el('b',null,c.resolved30),el('span',null,t('settled in 30 days','an warware a kwana 30')))):null,
     el('div',{class:'chips',role:'tablist'},chips.map(([k,n])=>el('button',{class:'chip'+(k===careState?' on':''),role:'tab','aria-selected':k===careState,onclick:()=>pick(k)},n))),
-    careState==='RETURNS'||careState==='CHARGEBACKS'?null:el('div',{class:'rowx',style:'flex-wrap:wrap;gap:8px;margin-bottom:12px'},from,to,el('label',{class:'switch',style:'flex:none;margin:0'},t('Only mine','Nawa kaɗai'),mine))]; };
+    careState==='RETURNS'||careState==='CHARGEBACKS'?null:el('div',{class:'rowx',style:'flex-wrap:wrap;gap:8px;margin-bottom:12px;align-items:flex-end'},dated(t('From','Daga'),from),dated(t('To','Zuwa'),to),el('label',{class:'switch',style:'flex:1 1 100%;margin:0'},t('Only mine','Nawa kaɗai'),mine))]; };
   const state=careState, still=()=>tab==='care'&&careState===state;
   put($('view'),head(),el('div',{class:'mut'},t('Loading…','Ana lodawa…')));
   try{
@@ -1004,12 +1008,12 @@ async function drawBooks(){
       !r.voided&&can('books')?el('div',{class:'acts'},el('button',{class:'quiet',onclick:async e=>{ const why=await ask({title:t('Void this entry?','A soke wannan shigarwa?'),text:t('It stays on record, marked as voided, and is left out of the accounts.','Zai ci gaba da kasancewa a rubuce a matsayin sokakke, ba zai shiga lissafi ba.'),label:t('Why?','Me ya sa?'),required:true,ok:t('Void','Soke'),danger:true}); if(why===null)return; if(await act(e.target,()=>call(path+'/'+r.id+'/void',{note:why}),t('Voided','An soke')))again(); }},t('Void','Soke'))):null))):blank(t('Nothing recorded yet','Babu abin da aka rubuta tukuna'),'');
   try{
     if(part==='accounts'){
-      const f={from:el('input',{type:'date',value:booksFrom,'aria-label':t('First day','Ranar farko')}),to:el('input',{type:'date',value:booksTo,'aria-label':t('Last day','Ranar ƙarshe')})};
+      const f={from:el('input',{type:'date',value:booksFrom}),to:el('input',{type:'date',value:booksTo})};
       const b=await get('/api/admin/store/books'+(booksFrom&&booksTo?'?from='+booksFrom+'&to='+booksTo:'')); if(!still())return;
       const tbl=(rows,totalName,total)=>el('div',{class:'lines'},rows.map(r=>el('div',null,el('span',null,r.name),el('span',null,naira(r.kobo)))),el('div',null,el('b',null,totalName),el('b',null,naira(total))));
       const pl=b.profitAndLoss, bs=b.balanceSheet;
       put($('view'),head(),
-        el('div',{class:'rowx',style:'flex-wrap:wrap;gap:8px;margin-bottom:12px'},f.from,f.to,el('button',{onclick:()=>{ if(!f.from.value||!f.to.value){toast(t('Choose both days.','Zaɓi ranakun biyu.'),'err');return;} booksFrom=f.from.value;booksTo=f.to.value;drawBooks(); }},t('Show','Nuna')),
+        el('div',{class:'rowx',style:'flex-wrap:wrap;gap:8px;margin-bottom:12px;align-items:flex-end'},dated(t('First day','Ranar farko'),f.from),dated(t('Last day','Ranar ƙarshe'),f.to),el('button',{onclick:()=>{ if(!f.from.value||!f.to.value){toast(t('Choose both days.','Zaɓi ranakun biyu.'),'err');return;} booksFrom=f.from.value;booksTo=f.to.value;drawBooks(); }},t('Show','Nuna')),
           el('button',{class:'quiet',onclick:()=>csvSave('salog-store-journal.csv',[['Date','Reference','Memo','Account code','Account','Debit (NGN)','Credit (NGN)']].concat(b.entries.flatMap(e=>e.lines.map(l=>[new Date(e.at).toISOString().slice(0,10),e.ref,e.memo,l.code,l.name,(l.debitKobo/100).toFixed(2),(l.creditKobo/100).toFixed(2)]))))},t('Journal (CSV)','Jadawalin shigarwa (CSV)')),
           el('button',{class:'quiet',onclick:()=>csvSave('salog-store-trial-balance.csv',[['Code','Account','Debit (NGN)','Credit (NGN)']].concat(b.trial.map(r=>[r.code,r.name,(r.debitKobo/100).toFixed(2),(r.creditKobo/100).toFixed(2)])))},t('Trial balance (CSV)','Trial balance (CSV)'))),
         b.notes.map(n=>el('div',{class:'hint',style:'margin-bottom:8px'},n)),
