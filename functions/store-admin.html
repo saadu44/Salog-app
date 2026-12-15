@@ -372,10 +372,32 @@ function paperOf(v,sample){
     v.officer?el('div',{class:'sign'},el('div',{class:'lbl'},'Authorised by'),v.officer):null,
     el('div',{class:'foot'},v.footer?el('div',null,v.footer):null,el('div',null,'This is a computer-generated document. No signature is required.')));
 }
-const printButton=()=>el('button',{class:'pri wide',onclick:()=>{document.body.classList.add('printing');const done=()=>{document.body.classList.remove('printing');removeEventListener('afterprint',done);};addEventListener('afterprint',done);print();}},t('Print','Buga'));
+const printButton=()=>el('button',{class:'pri',onclick:()=>{document.body.classList.add('printing');const done=()=>{document.body.classList.remove('printing');removeEventListener('afterprint',done);};addEventListener('afterprint',done);print();}},t('Print or PDF','Buga ko PDF'));
+// THE SAME PAPER AS A PICTURE (PNG): for sending by WhatsApp, where a PDF is a file to open and a picture is simply seen.
+// The paper on the screen is drawn again, at a fixed width and twice the size for sharpness, into a picture the browser
+// saves. (Its logo is taken in as data first; a logo the store's file server will not give that way is left out of the picture.)
+const asData=src=>new Promise((ok,no)=>{ const i=new Image(); i.crossOrigin='anonymous'; i.onload=()=>{ try{ const c=document.createElement('canvas'); c.width=i.naturalWidth; c.height=i.naturalHeight; c.getContext('2d').drawImage(i,0,0); ok(c.toDataURL('image/png')); }catch(e){no(e);} }; i.onerror=()=>no(new Error('logo')); i.src=src; });
+async function paperPicture(paper){
+  const W=720, copy=paper.cloneNode(true);
+  for(const im of [...copy.querySelectorAll('img')]){ if(/^data:/.test(im.src))continue; try{ im.src=await asData(im.src); }catch(e){ im.remove(); } }
+  const holder=el('div',{style:'position:fixed;left:-20000px;top:0;width:'+W+'px;font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans",sans-serif'},copy);
+  copy.style.borderRadius='0'; copy.style.padding='28px 26px';
+  document.body.append(holder); const H=Math.ceil(copy.getBoundingClientRect().height); holder.remove();
+  const css=[...document.querySelectorAll('style')].map(x=>x.textContent).join('\n').replace(/&/g,'&amp;').replace(/</g,'&lt;');
+  const svg='<svg xmlns="http://www.w3.org/2000/svg" width="'+W*2+'" height="'+H*2+'" viewBox="0 0 '+W+' '+H+'"><foreignObject x="0" y="0" width="'+W+'" height="'+H+'"><div xmlns="http://www.w3.org/1999/xhtml" style="width:'+W+'px;background:#fff;font:16px/1.45 system-ui,-apple-system,Segoe UI,Roboto,Noto Sans,sans-serif"><style>'+css+'</style>'+new XMLSerializer().serializeToString(copy)+'</div></foreignObject></svg>';
+  const pic=new Image(); pic.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(svg); await pic.decode();
+  const c=document.createElement('canvas'); c.width=W*2; c.height=H*2; const g=c.getContext('2d'); g.fillStyle='#fff'; g.fillRect(0,0,c.width,c.height); g.drawImage(pic,0,0,c.width,c.height);
+  return c.toDataURL('image/png');
+}
+const pictureButton=name=>{ const b=el('button',{onclick:async()=>{ const paper=document.querySelector('.sheet .paper'); if(!paper)return; b.disabled=true;
+  try{ const a=el('a',{href:await paperPicture(paper),download:(name||'salog-store')+'.png'}); document.body.append(a); a.click(); a.remove(); toast(t('Saved as a picture.','An adana a matsayin hoto.')); }
+  catch(e){ toast(t('This browser could not make the picture. Use "Print or PDF".','Wannan browser ba ta iya yin hoton ba. Yi amfani da "Buga ko PDF".'),'err'); }
+  b.disabled=false; }},t('Picture','Hoto')); return b; };
+// under a paper: the person chooses how they want it - printed or as a PDF (the browser's own), or as a picture
+const paperButtons=name=>()=>[pictureButton(name),printButton()];
 async function showInvoice(id){
   let v; try{ v=(await get('/api/admin/store/orders/'+encodeURIComponent(id)+'/invoice')).invoice; }catch(e){ toast(e.message||t('No invoice','Babu takarda'),'err'); return; }
-  sheet(t('Invoice','Takardar oda')+' '+v.number,paperOf(v),printButton);
+  sheet(t('Invoice','Takardar oda')+' '+v.number,paperOf(v),paperButtons(v.number));
 }
 // HOW AN INVOICE WILL LOOK with what is in the settings form now - before it is saved. The company
 // is whatever has been typed; the customer, the goods and the payment are made up and say so
@@ -388,7 +410,7 @@ function previewInvoice(seller,words){
     lines:[{title:'Sample product A',qty:10,unit:'bag',unitPriceKobo:5000000,lineKobo:50000000},{title:'Sample product B',qty:2,unit:'carton',unitPriceKobo:2500000,lineKobo:5000000}],
     subtotalKobo:55000000,deliveryKobo:500000,deliveryMethod:'',totalKobo:55500000,paidKobo:20000000,balanceKobo:35500000,
     receipts:[{number:'RCT-000000',at:now,amountKobo:20000000,by:'HAND',method:'TRANSFER',reference:'SAMPLE-REF'}],
-    footer:words.footer,payInstructions:words.payInstructions,returnPolicy:words.returnPolicy,officer:words.officer},true),printButton);
+    footer:words.footer,payInstructions:words.payInstructions,returnPolicy:words.returnPolicy,officer:words.officer},true),paperButtons('sample-invoice'));
 }
 // A logo as it is sent: made small, and laid on white (a logo with a see-through ground would
 // otherwise come out on black - the picture is stored as a JPEG, like every picture of the shop's).
@@ -1094,7 +1116,7 @@ async function drawBooks(){
           el('div',{class:'meta'},el('div',{class:'bill'},el('div',{class:'lbl'},'Supplier'),el('b',null,supplierName)),el('div',{class:'kv'},[['Number',number],['Date',dayEn(dateAt)]].concat(facts).map(r=>[el('span',null,r[0]),el('span',null,r[1])]))),
           el('table',null,el('thead',null,el('tr',null,el('th',null,'#'),el('th',null,'Description'),el('th',{class:'n'},'Qty'),el('th',{class:'n'},'Unit cost'),el('th',{class:'n'},'Amount'))),el('tbody',null,rows.map((l,i)=>el('tr',null,el('td',{class:'i'},String(i+1)),el('td',null,l.title||l.productId),el('td',{class:'n'},String(l.qty)),el('td',{class:'n'},naira(l.unitCostKobo)),el('td',{class:'n'},naira(l.lineKobo)))))),
           el('div',{class:'sum'},el('div',{class:'tot'},el('span',null,'Total'),el('span',null,naira(total)))),
-          el('div',{class:'foot'},'This is a computer-generated document.')),printButton); };
+          el('div',{class:'foot'},'This is a computer-generated document.')),paperButtons(number)); };
       const decidePo=(p,action)=>async e=>{ const need=action!=='approve';
         const why=need?await ask({title:action==='reject'?t('Refuse this request?','A ƙi wannan buƙata?'):t('Cancel this purchase order?','A soke wannan odar saye?'),text:'',label:t('Why?','Me ya sa?'),required:true,ok:action==='reject'?t('Refuse','Ƙi'):t('Cancel it','Soke'),danger:true}):'';
         if(why===null)return; if(await act(e.target,()=>call('/api/admin/store/purchase-orders/'+p.id+'/decide',{action,note:why}),t('Done','An yi')))again(); };

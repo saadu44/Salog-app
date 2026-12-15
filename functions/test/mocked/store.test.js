@@ -2934,4 +2934,17 @@ describe('The company\'s own shop', () => {
     const c = b.db._store.get('store_coupons/LAGOS5');
     assert.deepStrictEqual([c.startsAt, c.endsAt], [Date.UTC(2025, 11, 9, 23), Date.UTC(2025, 11, 11, 23)]);
   });
+  it('STORE-58: under every paper the admin page shows, the person chooses - a picture, or print / PDF - and the picture is made on the page itself, with nothing sent anywhere', () => {
+    const html = require('fs').readFileSync(require('path').join(__dirname, '..', '..', 'store-admin.html'), 'utf8');
+    assert.strictEqual((html.match(/,paperButtons\(/g) || []).length, 3, 'the invoice, the sample invoice and the purchase paper');
+    assert.ok(!/,printButton\);/.test(html), 'no paper is left with print alone');
+    const made = html.slice(html.indexOf('async function paperPicture('), html.indexOf('const paperButtons='));
+    assert.ok(/download:\(name\|\|'salog-store'\)\+'\.png'/.test(made) && /toDataURL\('image\/png'\)/.test(made));
+    assert.ok(!/fetch\(|createObjectURL|blob:/.test(made), 'made in the browser: no request, no blob: address (the page\'s own rules refuse those)');
+    // and the app: the same choice, the picture made from the PDF that was just drawn
+    const kt = (f) => require('fs').readFileSync(require('path').join(__dirname, '..', '..', '..', 'storecore', 'src', 'main', 'java', 'com', 'salog', 'store', f), 'utf8');
+    assert.ok(/fun picture\(pdf: File\): File/.test(kt('Papers.kt')) && /setType\(kindOf\(file\)\)/.test(kt('Papers.kt')));
+    assert.ok(/if \(picture\) Papers\.picture\(pdf\) else pdf/.test(kt('ui/PaperScreens.kt')) && /CreateDocument\("image\/png"\)/.test(kt('ui/PaperScreens.kt')));
+    assert.strictEqual((kt('Papers.kt').match(/const val WHITE/g) || []).length, 1);
+  });
 });
