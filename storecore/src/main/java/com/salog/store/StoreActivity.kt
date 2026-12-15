@@ -16,11 +16,16 @@ import kotlinx.coroutines.launch
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.windowInsetsTopHeight
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.List
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.ShoppingCart
 import androidx.compose.material3.Badge
@@ -60,6 +65,10 @@ import com.salog.store.ui.VerifyEmailScreen
 /** Where the person is. The tabs are roots; a product, the checkout and one order open on top of them. */
 sealed class Screen {
     data object Home : Screen()
+    /** Every category of the shop: the second place at the foot of the screen. */
+    data object Categories : Screen()
+    /** The goods of one category. */
+    data class Listing(val category: String) : Screen()
     data object Basket : Screen()
     data object Orders : Screen()
     data object Account : Screen()
@@ -100,10 +109,11 @@ class AppState(context: Context, val options: StoreOptions = StoreOptions()) {
     val basket = BasketStore(context)
     private val stack = mutableStateListOf<Screen>(Screen.Home)
     val current: Screen get() = stack.last()
-    val canGoBack: Boolean get() = stack.size > 1
+    // "back" always leads somewhere inside the shop until its front is reached: from a place at the foot of the screen, to the front
+    val canGoBack: Boolean get() = stack.size > 1 || stack.last() !is Screen.Home
 
     fun open(screen: Screen) { stack.add(screen) }
-    fun back() { if (stack.size > 1) stack.removeAt(stack.size - 1) }
+    fun back() { if (stack.size > 1) stack.removeAt(stack.size - 1) else if (stack.last() !is Screen.Home) tab(Screen.Home) }
     /** A tab: everything opened on top is closed. */
     fun tab(screen: Screen) { stack.clear(); stack.add(screen) }
     /** After an order is made: the checkout is gone from "back", and the order is what is showing. */
@@ -329,8 +339,21 @@ private fun Shop(state: AppState) {
         return
     }
     val current = state.current
-    val showTabs = current is Screen.Home || current is Screen.Basket || current is Screen.Orders || current is Screen.Account
+    val showTabs = current is Screen.Home || current is Screen.Categories || current is Screen.Listing || current is Screen.Basket || current is Screen.Orders || current is Screen.Account
+    // The strip behind the clock and the battery wears the colour of what is under it: the brand's on the shop's
+    // front (whose top is that colour), white elsewhere (where the top is a white bar) - and its marks are drawn
+    // light or dark to be read on it.
+    val onFront = current is Screen.Home
+    val dark = androidx.compose.foundation.isSystemInDarkTheme()
+    val view = androidx.compose.ui.platform.LocalView.current
+    androidx.compose.runtime.SideEffect {
+        (view.context as? android.app.Activity)?.window?.let { w -> androidx.core.view.WindowCompat.getInsetsController(w, view).isAppearanceLightStatusBars = !dark && !onFront }
+    }
     Scaffold(
+        topBar = {
+            Box(Modifier.fillMaxWidth().windowInsetsTopHeight(androidx.compose.foundation.layout.WindowInsets.statusBars)
+                .background(if (onFront) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface))
+        },
         bottomBar = {
             // As Salog's own bar at the foot: white, a hairline above it, and the chosen place marked by
             // the brand's colour on its icon and name - no coloured blob behind the icon.
@@ -339,18 +362,21 @@ private fun Shop(state: AppState) {
                 unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant, unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant)
             if (showTabs) androidx.compose.foundation.layout.Column { androidx.compose.material3.HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
               NavigationBar(containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 0.dp) {
-                NavigationBarItem(colors = navColors, selected =current is Screen.Home, onClick = { state.tab(Screen.Home) }, icon = { Icon(Icons.Filled.Home, null) }, label = { Text(T.t("Shop", "Shago")) })
-                NavigationBarItem(colors = navColors, selected =current is Screen.Basket, onClick = { state.tab(Screen.Basket) }, label = { Text(T.t("Basket", "Kwando")) }, icon = {
+                NavigationBarItem(colors = navColors, selected =current is Screen.Home, onClick = { state.tab(Screen.Home) }, icon = { Icon(Icons.Filled.Home, null) }, label = { Text(T.t("Home", "Gida"), maxLines = 1) })
+                NavigationBarItem(colors = navColors, selected =current is Screen.Categories || current is Screen.Listing, onClick = { state.tab(Screen.Categories) }, icon = { Icon(Icons.Filled.Menu, null) }, label = { Text(T.t("Categories", "Rukunai"), maxLines = 1) })
+                NavigationBarItem(colors = navColors, selected =current is Screen.Basket, onClick = { state.tab(Screen.Basket) }, label = { Text(T.t("Basket", "Kwando"), maxLines = 1) }, icon = {
                     BadgedBox(badge = { if (state.basket.count > 0) Badge { Text(state.basket.count.toString()) } }) { Icon(Icons.Filled.ShoppingCart, null) }
                 })
-                NavigationBarItem(colors = navColors, selected =current is Screen.Orders, onClick = { state.tab(Screen.Orders) }, icon = { Icon(Icons.Filled.List, null) }, label = { Text(T.t("Orders", "Oda")) })
-                if (state.options.ownPage) NavigationBarItem(colors = navColors, selected =current is Screen.Account, onClick = { state.tab(Screen.Account) }, icon = { Icon(Icons.Filled.Person, null) }, label = { Text(T.t("Me", "Ni")) })
+                NavigationBarItem(colors = navColors, selected =current is Screen.Orders, onClick = { state.tab(Screen.Orders) }, icon = { Icon(Icons.Filled.List, null) }, label = { Text(T.t("Orders", "Oda"), maxLines = 1) })
+                if (state.options.ownPage) NavigationBarItem(colors = navColors, selected =current is Screen.Account, onClick = { state.tab(Screen.Account) }, icon = { Icon(Icons.Filled.Person, null) }, label = { Text(T.t("Account", "Asusu"), maxLines = 1) })
             } }
         },
     ) { inner ->
         Box(Modifier.fillMaxSize().padding(inner)) {
             when (current) {
                 is Screen.Home -> HomeScreen(state)
+                is Screen.Categories -> com.salog.store.ui.CategoriesScreen(state)
+                is Screen.Listing -> com.salog.store.ui.ListingScreen(state, current.category)
                 is Screen.Basket -> BasketScreen(state)
                 is Screen.Orders -> OrdersScreen(state)
                 is Screen.Account -> AccountScreen(state, onSignOut = { scope.launch { Push.forget(); Api.forgetSeen(); state.config = null; FirebaseAuth.getInstance().signOut() } }, onLanguage = { T.choose(context, it) })

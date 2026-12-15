@@ -1,6 +1,7 @@
 package com.salog.store.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
@@ -58,13 +59,17 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-/** A choice in a list: the whole row is the button. */
+/** A choice in a list: the whole box is the button, and the one chosen is drawn round in the brand's colour. */
 @Composable
 private fun Choice(selected: Boolean, title: String, detail: String = "", onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+    val shape = RoundedCornerShape(12.dp)
+    Row(Modifier.fillMaxWidth().padding(top = 8.dp).clip(shape)
+        .background(if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f) else MaterialTheme.colorScheme.surface)
+        .border(if (selected) 2.dp else 1.dp, if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant, shape)
+        .clickable(onClick = onClick).padding(start = 2.dp, end = 12.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         RadioButton(selected = selected, onClick = onClick)
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge)
+            Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
             if (detail.isNotEmpty()) Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
@@ -157,19 +162,19 @@ fun CheckoutScreen(state: AppState) {
         if (c == null || m == null) { if (loadError.isNotEmpty()) Failed(loadError) { attempt++ } else Loading() }
         else if (lines.isEmpty()) Empty(T.t("Your basket is empty.", "Kwandonka babu komai."))
         else {
-            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 10.dp)) {
                 // A closed shop says so in plain words, with the company's own note after them - at the top
                 // and again beside the button. (11 December 2026: a note that read "Salog" was shown by
                 // itself under the total, and the button said "Try again".)
                 val closedWords = T.t("The shop is not taking orders right now.", "Shagon ba ya karɓar oda a yanzu.") + if (c.closedNote.isNotEmpty()) " " + c.closedNote else ""
                 if (!c.open) Notice(closedWords)
-                Section(T.t("Who is ordering", "Mai oda")) {
+                Section(T.t("1. Who is ordering", "1. Mai oda")) {
                 OutlinedTextField(name, { name = it }, label = { Text(T.t("Name or shop name", "Suna ko sunan shago")) }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 6.dp))
                 OutlinedTextField(phone, { phone = it }, label = { Text(T.t("Phone number", "Lambar waya")) }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone))
                 }
 
-                Section(T.t("How you receive it", "Yadda za ka karɓa")) {
+                Section(T.t("2. How you receive it", "2. Yadda za ka karɓa")) {
                 if (c.methods.isEmpty()) Text(T.t("The shop has not set up delivery yet. Please check back later.", "Shagon bai shirya hanyar kawowa ba tukuna. Ka dawo anjima."), color = MaterialTheme.colorScheme.error)
                 if ("PICKUP" in c.methods) Choice(delivery.method == "PICKUP", T.t("I will collect it", "Zan zo in ɗauka"), listOf(c.pickupAddress, c.pickupNote).filter { it.isNotEmpty() }.joinToString(" · ")) { changed(Delivery(method = "PICKUP")) }
                 if ("COMPANY" in c.methods) Choice(delivery.method == "COMPANY", T.t("The shop delivers to me", "Shago ya kawo min"), c.companyNote) { changed(Delivery(method = "COMPANY", state = m.profile.state)) }
@@ -190,17 +195,17 @@ fun CheckoutScreen(state: AppState) {
                 }
                 }
 
-                Section(T.t("How you pay", "Yadda za ka biya")) {
+                Section(T.t("3. How you pay", "3. Yadda za ka biya")) {
                 Choice(!onCredit, T.t("Pay now", "Biya yanzu"), T.t("Card, bank transfer or USSD, through Paystack", "Kati, transfer ko USSD, ta Paystack")) { onCredit = false }
                 // credit is neither offered nor mentioned inside Salog: there, an order is paid for when it is made
                 val creditHere = c.credit && state.options.offerCredit
                 val canCredit = creditHere && m.credit.state == "APPROVED"
                 if (canCredit) Choice(onCredit, T.t("On credit", "Bashi"), T.t("You can take up to ${Pricing.naira(m.credit.availableKobo)} more. Pay within ${m.credit.termDays} days, in parts if you like.",
                     "Za ka iya ɗaukar har ${Pricing.naira(m.credit.availableKobo)}. Ka biya cikin kwana ${m.credit.termDays}, ko kaɗan-kaɗan.")) { onCredit = true }
-                else if (creditHere) Text(T.t("To buy on credit, ask for it under \"Me\".", "Don sayen bashi, ka nemi dama a shafin \"Ni\"."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 12.dp))
+                else if (creditHere) Text(T.t("To buy on credit, ask for it under \"Account\".", "Don sayen bashi, ka nemi dama a shafin \"Asusu\"."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 12.dp))
                 }
 
-                Section(T.t("Your order", "Odarka")) {
+                Section(T.t("4. Your order", "4. Odarka")) {
                 val q = quote
                 // a price for delivery is shown only once there is one: with nothing chosen, or with something
                 // wrong, "Free" would be a promise nobody made
@@ -232,12 +237,17 @@ fun CheckoutScreen(state: AppState) {
             }
             HorizontalDivider()
             val q = quote
-            Column(Modifier.background(MaterialTheme.colorScheme.surface).padding(16.dp)) {
+            Column(Modifier.background(MaterialTheme.colorScheme.surface).padding(horizontal = 14.dp, vertical = 10.dp)) {
+                // the one figure, beside the one button, wherever the page has been scrolled to
+                if (q != null && q.problems.isEmpty()) Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(T.t("Total to pay", "Jimillar da za a biya"), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                    Text(Pricing.naira(q.totalKobo), style = MaterialTheme.typography.titleLarge)
+                }
                 // until there is a price, the button says what is still needed; if the price could not be had, it asks again
-                if (q == null || q.problems.isNotEmpty()) Button(enabled = !quoting && missing.isEmpty() && c.open, modifier = Modifier.fillMaxWidth().height(52.dp), onClick = { message = ""; quote = null; asks++ }) {
+                if (q == null || q.problems.isNotEmpty()) Button(enabled = !quoting && missing.isEmpty() && c.open, modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(12.dp), onClick = { message = ""; quote = null; asks++ }) {
                     Text(when { !c.open -> T.t("The shop is closed", "An rufe shagon"); missing.isNotEmpty() -> missing; quoting || (q == null && message.isEmpty()) -> T.t("Working it out...", "Ana lissafi..."); else -> T.t("Try again", "Sake gwadawa") })
                 }
-                else Button(enabled = !busy && c.open, modifier = Modifier.fillMaxWidth().height(52.dp), onClick = {
+                else Button(enabled = !busy && c.open, modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(12.dp), onClick = {
                     if (name.trim().length < 2) { message = T.t("Write your name.", "Rubuta sunanka."); return@Button }
                     if (phone.filter { it.isDigit() }.length < 10) { message = T.t("Write a phone number we can reach you on.", "Rubuta lambar wayar da za a same ka."); return@Button }
                     busy = true; message = ""
@@ -255,7 +265,7 @@ fun CheckoutScreen(state: AppState) {
                         }
                         busy = false
                     }
-                }) { Text(if (busy) T.t("One moment...", "Jira kaɗan...") else if (onCredit) T.t("Take on credit · ", "Ɗauka bashi · ") + Pricing.naira(q.totalKobo) else T.t("Pay ", "Biya ") + Pricing.naira(q.totalKobo)) }
+                }) { Text(fontWeight = FontWeight.Bold, text = if (busy) T.t("One moment...", "Jira kaɗan...") else if (onCredit) T.t("Take on credit · ", "Ɗauka bashi · ") + Pricing.naira(q.totalKobo) else T.t("Pay ", "Biya ") + Pricing.naira(q.totalKobo)) }
             }
         }
     }

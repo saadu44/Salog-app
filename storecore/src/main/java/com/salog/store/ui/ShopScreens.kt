@@ -1,14 +1,9 @@
 package com.salog.store.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.ui.draw.clip
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -20,24 +15,36 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.ShoppingCart
 import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -45,186 +52,384 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.salog.store.Api
 import com.salog.store.ApiError
 import com.salog.store.AppState
+import com.salog.store.BasketLine
 import com.salog.store.Pricing
 import com.salog.store.Product
 import com.salog.store.Screen
 import com.salog.store.ShopConfig
 import com.salog.store.T
 import com.salog.store.unitWord
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
+
+// THE SHOP'S FRONT, A LIST OF GOODS, ONE PRODUCT AND THE BASKET - laid out as the large shopping apps lay
+// theirs out (15 December 2026): a coloured top with the search box in it, categories to tap, shelves that
+// move sideways, goods two to a row that can be put in the basket without leaving the list, a product's
+// pictures to swipe through with the way back always on the screen, and a basket that says what it comes to.
 
 /** "₦12,000 a carton" */
 private fun pricePer(p: Product, priceKobo: Long = p.priceKobo): String = Pricing.naira(priceKobo) + T.t(" a ", " kowane ") + unitWord(p.unit, 1)
 
-/** The shop's front: search, categories, and the goods two to a row. */
+/** How much less than the shop's earlier price this is, in whole percent; 0 when the shop named no earlier price. */
+private fun percentOff(p: Product): Int =
+    if (p.compareAtKobo > p.priceKobo && p.compareAtKobo > 0) (((p.compareAtKobo - p.priceKobo) * 100) / p.compareAtKobo).toInt() else 0
+
+/** The shop's front: search, what the shop offers, categories, this buyer's own shelves, and every product. */
 @Composable
 fun HomeScreen(state: AppState) {
-    val scope = rememberCoroutineScope()
     val focus = LocalFocusManager.current
     // what was last seen is on the screen at once; the fresh answer replaces it when it comes (Api: "what was last seen")
     var config by remember { mutableStateOf(state.config ?: Api.configSeen()) }
-    val first = remember { Api.productsSeen("", "") }
     var typed by remember { mutableStateOf("") }
     var query by remember { mutableStateOf("") }
-    var category by remember { mutableStateOf("") }
-    var products by remember { mutableStateOf<List<Product>>(first?.first ?: emptyList()) }
-    var page by remember { mutableIntStateOf(0) }
-    var more by remember { mutableStateOf(first?.second ?: false) }
-    var loading by remember { mutableStateOf(first == null) }
-    var loadingMore by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf("") }
-    var attempt by remember { mutableIntStateOf(0) }
-    // pulled down to fetch again: the goods stay on the screen while the new list is on its way
-    var refreshing by remember { mutableStateOf(false) }
-
     // goods for this buyer (what they buy again; what else they may want): theirs alone, so from the server - shown
     // from what was last answered, and asked again behind it
     var forYou by remember { mutableStateOf(Api.forYouSeen()) }
-    LaunchedEffect(attempt, state.resumes) { try { forYou = Api.forYou() } catch (e: Exception) { /* the rows simply stay as they were */ } }
-    // the shop's settings and its goods are asked for side by side, not one after the other
+    LaunchedEffect(state.resumes) { try { forYou = Api.forYou() } catch (e: Exception) { /* the rows simply stay as they were */ } }
     LaunchedEffect(Unit) { try { config = state.shop() } catch (e: ApiError) { /* the goods say what is wrong, if anything is */ } }
-    // (Catalogue.version: the goods on the phone changed - a price, the stock after a sale - so the list is read again, by itself)
-    LaunchedEffect(query, category, attempt, com.salog.store.Catalogue.version.intValue) {
-        // a list seen before (this category, this search) is shown while the new one is fetched; only a list never seen waits on a circle
-        val had = Api.productsSeen(category, query)
-        if (had != null) { products = had.first; more = had.second; page = 0; loading = false } else if (!refreshing) loading = true
-        error = ""
-        try {
-            val (list, hasMore) = Api.products(category, query, 0)
-            products = list; more = hasMore; page = 0
-        } catch (e: ApiError) { if (had == null) error = e.message }   // with goods on the screen, a failed refresh leaves them there
-        loading = false; refreshing = false
-    }
+    // searching as the words are typed: a moment after the last letter, not at every one
+    LaunchedEffect(typed) { if (typed.trim() != query) { delay(400); query = typed.trim() } }
 
     Column(Modifier.fillMaxSize()) {
-        // inside Salog the shop's front page has a way back to Salog's marketplace
-        Header(config?.storeName ?: "Salog Store", onBack = state.options.onClose, brand = true)
-        Spacer(Modifier.height(10.dp))
-        // As in Salog's marketplace (13 December 2026, from a recording of it): a white search box with
-        // a hairline round it and the brand's colour on its icon; categories as pills, the chosen one
-        // filled; then the page's name and how many goods there are.
-        OutlinedTextField(typed, { typed = it }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp), shape = RoundedCornerShape(14.dp),
-            colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant, focusedBorderColor = MaterialTheme.colorScheme.primary,
-                unfocusedContainerColor = MaterialTheme.colorScheme.surface, focusedContainerColor = MaterialTheme.colorScheme.surface),
-            placeholder = { Text(T.t("Search products", "Nemo kaya"), color = MaterialTheme.colorScheme.onSurfaceVariant) }, leadingIcon = { Icon(Icons.Filled.Search, null, tint = MaterialTheme.colorScheme.primary) },
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { query = typed.trim(); focus.clearFocus() }))
-        val cats = config?.categories ?: emptyList()
-        if (cats.isNotEmpty()) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Pill(T.t("All", "Duka"), category.isEmpty()) { category = "" }
-            cats.forEach { c -> Pill(c, category == c) { category = if (category == c) "" else c } }
-        } else Spacer(Modifier.height(10.dp))
-        Column(Modifier.padding(horizontal = 12.dp).padding(bottom = 6.dp)) {
-            Text(if (category.isEmpty()) T.t("All goods", "Duk kaya") else category, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-            if (!loading && error.isEmpty()) Text(T.t("${products.size}${if (more) "+" else ""} items", "Kaya ${products.size}${if (more) "+" else ""}"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        // the coloured top: the shop's mark and name, what the shop has told this buyer, and the search box
+        Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.primary).padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 12.dp)) {
+            Row(Modifier.fillMaxWidth().height(44.dp), verticalAlignment = Alignment.CenterVertically) {
+                val close = state.options.onClose
+                // inside Salog the shop's front page has a way back to Salog's marketplace
+                if (close != null) Icon(Icons.AutoMirrored.Filled.ArrowBack, T.t("Back", "Koma baya"), tint = MaterialTheme.colorScheme.onPrimary,
+                    modifier = Modifier.clip(CircleShape).clickable(onClick = close).padding(8.dp))
+                else Box(Modifier.size(30.dp).clip(RoundedCornerShape(9.dp)).background(MaterialTheme.colorScheme.onPrimary), contentAlignment = Alignment.Center) {
+                    Text("S", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                }
+                Spacer(Modifier.width(10.dp))
+                Text(config?.storeName ?: "Salog Store", color = MaterialTheme.colorScheme.onPrimary, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                if (state.options.ownPage) Icon(Icons.Filled.Notifications, T.t("Notifications", "Sanarwa"), tint = MaterialTheme.colorScheme.onPrimary,
+                    modifier = Modifier.clip(CircleShape).clickable { state.open(Screen.NoticesPage) }.padding(8.dp))
+            }
+            Spacer(Modifier.height(6.dp))
+            SearchBox(typed, { typed = it }) { query = typed.trim(); focus.clearFocus() }
         }
         val shop = config
         if (shop != null && !shop.open) Text(shop.closedNote.ifEmpty { T.t("The shop is not taking orders right now.", "Shagon ba ya karɓar oda a yanzu.") },
-            color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
-        when {
-            loading -> Loading()
-            error.isNotEmpty() -> Failed(error) { attempt++ }
-            products.isEmpty() -> Empty(if (query.isEmpty() && category.isEmpty()) T.t("Nothing is on sale yet. Come back soon.", "Babu kaya a yanzu. Ka dawo anjima.")
-                else T.t("Nothing matches. Try another word.", "Ba a sami komai ba. Gwada wata kalma."))
-            else -> Refreshable(refreshing, { refreshing = true; attempt++ }) { LazyVerticalGrid(GridCells.Fixed(2), Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 4.dp, bottom = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                // on the shop's front (no search, no category): this buyer's own rows first, then all the goods
-                val mine = forYou
-                if (query.isEmpty() && category.isEmpty() && mine != null && (mine.again.isNotEmpty() || mine.picked.isNotEmpty())) {
-                    if (mine.again.isNotEmpty()) item(span = { GridItemSpan(2) }, key = "row:again") { Shelf(T.t("Buy again", "Sake saya"), mine.again) { id -> state.open(Screen.ProductPage(id)) } }
-                    if (mine.picked.isNotEmpty()) item(span = { GridItemSpan(2) }, key = "row:picked") {
-                        Shelf(if (mine.popular) T.t("Popular in the shop", "Waɗanda suka fi tafiya") else T.t("Picked for you", "An zaɓa maka"), mine.picked) { id -> state.open(Screen.ProductPage(id)) }
+            color = MaterialTheme.colorScheme.onErrorContainer, style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.errorContainer).padding(horizontal = 16.dp, vertical = 8.dp))
+        val searching = query.isNotEmpty()
+        GoodsGrid(state, category = "", query = query,
+            emptyWords = if (searching) T.t("Nothing matches \"$query\". Try another word.", "Ba a sami \"$query\" ba. Gwada wata kalma.") else T.t("Nothing is on sale yet. Come back soon.", "Babu kaya a yanzu. Ka dawo anjima."),
+        ) { products ->
+            if (searching) {
+                item(span = { GridItemSpan(maxLineSpan) }, key = "top:found") { SectionTitle(T.t("Results for \"$query\"", "Sakamakon \"$query\"")) }
+                return@GoodsGrid
+            }
+            // what this shop offers, in its own facts - never a promise nobody made
+            if (shop != null) item(span = { GridItemSpan(maxLineSpan) }, key = "top:offers") { Offers(shop, state.options.offerCredit) }
+            val cats = (shop?.categories ?: emptyList()).distinct()
+            if (cats.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }, key = "top:cats") {
+                Column {
+                    SectionTitle(T.t("Categories", "Rukunai"), T.t("See all", "Duba duka")) { state.tab(Screen.Categories) }
+                    LazyRow(contentPadding = PaddingValues(horizontal = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        items(cats.size, key = { i -> cats[i] }) { i -> CategoryDisc(cats[i]) { state.open(Screen.Listing(cats[i])) } }
                     }
-                    item(span = { GridItemSpan(2) }, key = "row:all") { Text(T.t("All goods", "Duk kaya"), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(start = 8.dp, top = 4.dp)) }
                 }
-                items(products, key = { it.id }) { p -> ProductTile(p) { state.open(Screen.ProductPage(p.id)) } }
-                if (more) item(span = { GridItemSpan(2) }) {
-                    OutlinedButton(enabled = !loadingMore, modifier = Modifier.fillMaxWidth(), onClick = {
-                        loadingMore = true
-                        scope.launch {
-                            try { val (list, hasMore) = Api.products(category, query, page + 1); products = products + list.filter { n -> products.none { it.id == n.id } }; more = hasMore; page += 1 } catch (e: ApiError) { error = e.message }
-                            loadingMore = false
-                        }
-                    }) { Text(if (loadingMore) T.t("Loading...", "Ana ɗaukowa...") else T.t("Show more", "Nuna ƙari")) }
-                }
-            } }
+            }
+            val cut = products.filter { percentOff(it) > 0 && it.stock >= it.minQty }.sortedByDescending { percentOff(it) }.take(12)
+            if (cut.size >= 2) item(span = { GridItemSpan(maxLineSpan) }, key = "top:cut") { Shelf(state, T.t("Prices cut", "An rage farashi"), cut) }
+            val mine = forYou
+            if (mine != null && mine.again.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }, key = "top:again") { Shelf(state, T.t("Buy again", "Sake saya"), mine.again) }
+            if (mine != null && mine.picked.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }, key = "top:picked") {
+                Shelf(state, if (mine.popular) T.t("Popular in the shop", "Waɗanda suka fi tafiya") else T.t("Picked for you", "An zaɓa maka"), mine.picked)
+            }
+            item(span = { GridItemSpan(maxLineSpan) }, key = "top:all") { SectionTitle(T.t("All goods", "Duk kaya")) }
         }
     }
 }
 
-/** A category, as Salog draws one: a pill, filled with the brand's colour when it is the one chosen. */
+/** The search box of the coloured top: white, with what to do written in it until something is typed, and a way to clear it. */
 @Composable
-private fun Pill(text: String, selected: Boolean, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(50)
-    Text(text, maxLines = 1, style = MaterialTheme.typography.labelLarge, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-        color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.clip(shape).background(if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface)
-            .border(1.dp, if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant, shape)
-            .clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 9.dp))
+private fun SearchBox(value: String, onChange: (String) -> Unit, onSearch: () -> Unit) {
+    Row(Modifier.fillMaxWidth().height(46.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surface).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(Icons.Filled.Search, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(22.dp))
+        Spacer(Modifier.width(8.dp))
+        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+            if (value.isEmpty()) Text(T.t("Search the shop", "Nemo kaya a shago"), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge, maxLines = 1)
+            BasicTextField(value, onChange, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface), cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { onSearch() }))
+        }
+        if (value.isNotEmpty()) Icon(Icons.Filled.Close, T.t("Clear", "Share"), tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.clip(CircleShape).clickable { onChange("") }.padding(6.dp).size(20.dp))
+    }
+}
+
+/** A heading over a part of the page, with - where there is more to see - the way to it on the right. */
+@Composable
+private fun SectionTitle(title: String, more: String = "", onMore: () -> Unit = {}) {
+    Row(Modifier.fillMaxWidth().padding(start = 6.dp, end = 2.dp, top = 12.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (more.isNotEmpty()) Text(more, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onMore).padding(horizontal = 8.dp, vertical = 6.dp))
+    }
 }
 
 /**
- * One product in the grid, drawn as Salog's marketplace draws one: the picture to the card's edges
- * with the price in a white pill on its corner, the name, a line about it with "In stock" in green,
- * and one full-width button in the brand's colour.
+ * What this shop offers, as a strip under the top: only what its own settings say - how goods reach the buyer,
+ * for how long they may be returned, whether traders may buy on credit.
  */
-/** A row of goods under a heading, moved sideways with a finger: the buyer's own shelves on the shop's front. */
 @Composable
-private fun Shelf(title: String, goods: List<Product>, onOpen: (String) -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
-        Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(start = 8.dp, top = 4.dp, bottom = 8.dp))
-        LazyRow(contentPadding = PaddingValues(horizontal = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(goods.size, key = { i -> goods[i].id }) { i -> Box(Modifier.width(156.dp)) { ProductTile(goods[i]) { onOpen(goods[i].id) } } }
+private fun Offers(shop: ShopConfig, credit: Boolean) {
+    val words = buildList {
+        add(T.t("Wholesale prices", "Farashin sari"))
+        if ("COMPANY" in shop.methods || "GIGL" in shop.methods) add(T.t("Delivered to you", "Ana kawo maka"))
+        if ("PICKUP" in shop.methods) add(T.t("Collect at the shop", "Ɗauka a shago"))
+        if (shop.returnDays > 0) add(T.t("Returns in ${shop.returnDays} days", "Mayarwa cikin kwana ${shop.returnDays}"))
+        if (shop.credit && credit) add(T.t("Credit for traders", "Bashi ga 'yan kasuwa"))
+    }
+    LazyRow(Modifier.fillMaxWidth().padding(top = 10.dp), contentPadding = PaddingValues(horizontal = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        items(words.size) { i ->
+            Row(Modifier.clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.primaryContainer).padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Filled.Check, null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(words[i], style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onPrimaryContainer, maxLines = 1)
+            }
         }
     }
 }
 
+/** A category to tap: a disc with its first letter, and its name under it. */
 @Composable
-private fun ProductTile(p: Product, onOpen: () -> Unit) {
-    val shape = RoundedCornerShape(16.dp)
-    val out = p.stock < p.minQty
-    Column(Modifier.clip(shape).background(MaterialTheme.colorScheme.surface).border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape).clickable(onClick = onOpen)) {
-        Box {
-            ProductImage(p.listImage, Modifier.fillMaxWidth().aspectRatio(0.95f), corner = 0.dp)
-            Text(Pricing.naira(p.priceKobo), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp).clip(RoundedCornerShape(50)).background(MaterialTheme.colorScheme.surface).padding(horizontal = 10.dp, vertical = 4.dp))
-            // the one thing a wholesale buyer looks for that Salog's cards have no place for
-            if (p.tiers.isNotEmpty() && !out) Text(T.t("Less in bulk", "Rangwamen sari"), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onTertiaryContainer,
-                modifier = Modifier.align(Alignment.TopStart).padding(8.dp).clip(RoundedCornerShape(50)).background(MaterialTheme.colorScheme.tertiaryContainer).padding(horizontal = 8.dp, vertical = 3.dp))
+private fun CategoryDisc(name: String, onClick: () -> Unit) {
+    Column(Modifier.width(78.dp).clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick).padding(vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Letter(name, 54)
+        Spacer(Modifier.height(6.dp))
+        Text(name, style = MaterialTheme.typography.labelMedium, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+    }
+}
+
+@Composable
+private fun Letter(name: String, size: Int) {
+    Box(Modifier.size(size.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer), contentAlignment = Alignment.Center) {
+        Text(name.trim().take(1).uppercase(), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer)
+    }
+}
+
+/** Every category of the shop, one to a line: the second place at the foot of the screen. */
+@Composable
+fun CategoriesScreen(state: AppState) {
+    var config by remember { mutableStateOf(state.config ?: Api.configSeen()) }
+    var error by remember { mutableStateOf("") }
+    var attempt by remember { mutableIntStateOf(0) }
+    LaunchedEffect(attempt) { error = ""; try { config = state.shop() } catch (e: ApiError) { if (config == null) error = e.message } }
+    Column(Modifier.fillMaxSize()) {
+        Header(T.t("Categories", "Rukunai"), onBack = { state.back() }, trailing = { BasketButton(state) })
+        val c = config
+        when {
+            c == null && error.isNotEmpty() -> Failed(error) { attempt++ }
+            c == null -> Loading()
+            c.categories.isEmpty() -> Empty(T.t("The shop has not sorted its goods into categories yet.", "Shagon bai raba kayansa zuwa rukunai ba tukuna."), T.t("See all goods", "Duba duk kaya")) { state.tab(Screen.Home) }
+            else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                val names = c.categories.distinct()
+                items(names.size, key = { i -> names[i] }) { i ->
+                    val name = names[i]
+                    Card(onClick = { state.open(Screen.Listing(name)) }) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Letter(name, 44)
+                            Spacer(Modifier.width(12.dp))
+                            Text(name, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            Text("›", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.outline)
+                        }
+                    }
+                }
+            }
         }
-        Column(Modifier.padding(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 10.dp)) {
-            Text(p.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+/** The goods of one category. */
+@Composable
+fun ListingScreen(state: AppState, category: String) {
+    Column(Modifier.fillMaxSize()) {
+        Header(category, onBack = { state.back() }, trailing = { BasketButton(state) })
+        GoodsGrid(state, category = category, query = "", emptyWords = T.t("Nothing is on sale here right now.", "Babu kaya a nan a yanzu."))
+    }
+}
+
+/** The basket, as a mark at the top of a screen: how many different goods are in it, and the way to it. */
+@Composable
+fun BasketButton(state: AppState, onImage: Boolean = false) {
+    Box(Modifier.padding(end = 4.dp).then(if (onImage) Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.surface.copy(alpha = 0.92f)) else Modifier.clip(CircleShape))
+        .clickable { state.tab(Screen.Basket) }.padding(9.dp)) {
+        Icon(Icons.Filled.ShoppingCart, T.t("Basket", "Kwando"), tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(24.dp))
+        val n = state.basket.count
+        if (n > 0) Text(if (n > 99) "99+" else n.toString(), color = MaterialTheme.colorScheme.onPrimary, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold,
+            modifier = Modifier.align(Alignment.TopEnd).clip(CircleShape).background(MaterialTheme.colorScheme.primary).padding(horizontal = 5.dp, vertical = 1.dp))
+    }
+}
+
+/**
+ * Goods two to a row, with whatever [top] puts above them. More are fetched as the end of the list comes
+ * into view - nothing to press. A list seen before is on the screen at once; one never seen shows the
+ * shapes of what is coming, not a turning circle.
+ */
+@Composable
+private fun GoodsGrid(state: AppState, category: String, query: String, emptyWords: String, top: LazyGridScope.(List<Product>) -> Unit = {}) {
+    val first = remember(category, query) { Api.productsSeen(category, query) }
+    var products by remember(category, query) { mutableStateOf<List<Product>>(first?.first ?: emptyList()) }
+    var page by remember(category, query) { mutableIntStateOf(0) }
+    var more by remember(category, query) { mutableStateOf(first?.second ?: false) }
+    var loading by remember(category, query) { mutableStateOf(first == null) }
+    var error by remember(category, query) { mutableStateOf("") }
+    var attempt by remember { mutableIntStateOf(0) }
+    var refreshing by remember { mutableStateOf(false) }
+    var moreFailed by remember(category, query) { mutableStateOf(false) }
+    var moreTries by remember { mutableIntStateOf(0) }
+    // (Catalogue.version: the goods on the phone changed - a price, the stock after a sale - so the list is read again, by itself)
+    LaunchedEffect(query, category, attempt, com.salog.store.Catalogue.version.intValue) {
+        error = ""
+        try {
+            val (list, hasMore) = Api.products(category, query, 0)
+            products = list; more = hasMore; page = 0; moreFailed = false
+        } catch (e: ApiError) { if (products.isEmpty()) error = e.message }   // with goods on the screen, a failed refresh leaves them there
+        loading = false; refreshing = false
+    }
+    when {
+        loading -> GridShapes()
+        error.isNotEmpty() -> Failed(error) { loading = true; attempt++ }
+        products.isEmpty() -> Empty(emptyWords)
+        else -> Refreshable(refreshing, { refreshing = true; attempt++ }) {
+            LazyVerticalGrid(GridCells.Fixed(2), Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 2.dp, bottom = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                top(products)
+                items(products, key = { it.id }) { p -> ProductTile(state, p) }
+                if (more) item(span = { GridItemSpan(maxLineSpan) }, key = "end:more") {
+                    // this line coming into view IS the asking for more
+                    LaunchedEffect(page, moreTries) {
+                        try {
+                            val (list, hasMore) = Api.products(category, query, page + 1)
+                            products = products + list.filter { n -> products.none { it.id == n.id } }; more = hasMore; page += 1; moreFailed = false
+                        } catch (e: ApiError) { moreFailed = true }
+                    }
+                    Box(Modifier.fillMaxWidth().padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
+                        if (moreFailed) OutlinedButton(onClick = { moreFailed = false; moreTries++ }) { Text(T.t("Show more", "Nuna ƙari")) }
+                        else CircularProgressIndicator(modifier = Modifier.size(26.dp), strokeWidth = 3.dp)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** The shapes of goods that are on their way: where a list never seen before will appear. */
+@Composable
+private fun GridShapes() {
+    val grey = MaterialTheme.colorScheme.surfaceVariant
+    Column(Modifier.fillMaxSize().padding(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        repeat(3) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                repeat(2) {
+                    Column(Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.surface)) {
+                        Box(Modifier.fillMaxWidth().aspectRatio(1f).background(grey))
+                        Column(Modifier.padding(10.dp)) {
+                            Box(Modifier.fillMaxWidth(0.85f).height(12.dp).clip(RoundedCornerShape(6.dp)).background(grey))
+                            Spacer(Modifier.height(8.dp))
+                            Box(Modifier.fillMaxWidth(0.5f).height(14.dp).clip(RoundedCornerShape(6.dp)).background(grey))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** A row of goods under a heading, moved sideways with a finger. */
+@Composable
+private fun Shelf(state: AppState, title: String, goods: List<Product>) {
+    Column(Modifier.fillMaxWidth()) {
+        SectionTitle(title)
+        LazyRow(contentPadding = PaddingValues(horizontal = 2.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(goods.size, key = { i -> goods[i].id }) { i -> Box(Modifier.width(150.dp)) { ProductTile(state, goods[i]) } }
+        }
+    }
+}
+
+/**
+ * One product in a list: its picture (how much the price was cut, on its corner), its name, the price - large,
+ * with the earlier one struck through beside it - what the price buys, and the basket: "+" puts the least that
+ * can be ordered into it, there in the list, and turns into "− n +".
+ */
+@Composable
+private fun ProductTile(state: AppState, p: Product) {
+    val shape = RoundedCornerShape(14.dp)
+    val out = p.stock < p.minQty
+    val off = percentOff(p)
+    val have = state.basket.qtyOf(p.id)
+    val open = { state.open(Screen.ProductPage(p.id)) }
+    Column(Modifier.clip(shape).background(MaterialTheme.colorScheme.surface).clickable(onClick = open)) {
+        Box {
+            ProductImage(p.listImage, Modifier.fillMaxWidth().aspectRatio(1f), corner = 0.dp)
+            if (out) Text(T.t("Sold out", "Ya ƙare"), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = Color.White,
+                modifier = Modifier.align(Alignment.Center).clip(RoundedCornerShape(50)).background(Color(0xB3000000)).padding(horizontal = 12.dp, vertical = 6.dp))
+            else if (off > 0) Text("−$off%", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onError,
+                modifier = Modifier.align(Alignment.TopStart).padding(8.dp).clip(RoundedCornerShape(6.dp)).background(MaterialTheme.colorScheme.error).padding(horizontal = 6.dp, vertical = 2.dp))
+            // the one thing a wholesale buyer looks for: the price falls with the quantity
+            else if (p.tiers.isNotEmpty()) Text(T.t("Less in bulk", "Rangwamen sari"), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onTertiaryContainer,
+                modifier = Modifier.align(Alignment.TopStart).padding(8.dp).clip(RoundedCornerShape(6.dp)).background(MaterialTheme.colorScheme.tertiaryContainer).padding(horizontal = 6.dp, vertical = 2.dp))
+        }
+        Column(Modifier.padding(start = 10.dp, end = 8.dp, top = 8.dp, bottom = 8.dp)) {
+            Text(p.title, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+            Spacer(Modifier.height(4.dp))
+            Text(Pricing.naira(p.priceKobo), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 1)
+            if (off > 0) Text(Pricing.naira(p.compareAtKobo), textDecoration = TextDecoration.LineThrough, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 // what the price buys: "a carton of 24", and the least that can be ordered when it is more than one
-                Text((if (p.sizes.isNotEmpty()) p.sizes + " · " else "") + T.t("a ", "kowane ") + unitWord(p.unit, 1) + (if (p.unitSize > 1) T.t(" of ${p.unitSize}", " na ${p.unitSize}") else "") + (if (p.minQty > 1) T.t(" · from ${p.minQty}", " · daga ${p.minQty}") else ""),
-                    maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
-                Text(if (out) T.t("Sold out", "Ya ƙare") else T.t("In stock", "Akwai"), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold,
-                    color = if (out) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.tertiary, modifier = Modifier.padding(start = 6.dp))
+                Text(T.t("a ", "kowane ") + unitWord(p.unit, 1) + (if (p.unitSize > 1) T.t(" of ${p.unitSize}", " na ${p.unitSize}") else "") + (if (p.minQty > 1) T.t(" · from ${p.minQty}", " · daga ${p.minQty}") else ""),
+                    maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f).padding(end = 4.dp))
+                if (!out && have == 0) Box(Modifier.size(36.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary).clickable { state.basket.put(p, p.minQty) }, contentAlignment = Alignment.Center) {
+                    Icon(Icons.Filled.Add, T.t("Add to basket", "Saka a kwando"), tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(22.dp))
+                }
             }
-            Spacer(Modifier.height(8.dp))
-            Button(onClick = onOpen, enabled = !out, modifier = Modifier.fillMaxWidth().height(40.dp), shape = RoundedCornerShape(10.dp), contentPadding = PaddingValues(horizontal = 4.dp)) {
-                Text(if (out) T.t("Sold out", "Ya ƙare") else T.t("Buy now", "Saya yanzu"), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, maxLines = 1)
+            if (!out && have > 0) {
+                Spacer(Modifier.height(6.dp))
+                // in the basket already: how many, changed here; below the least that can be ordered, it comes out
+                SmallStepper(have, canMore = have < p.stock, onLess = { if (have - 1 < p.minQty) state.basket.remove(p.id) else state.basket.setQty(p.id, have - 1) }, onMore = { state.basket.setQty(p.id, have + 1) })
             }
         }
     }
 }
 
-/** A boxed part of the product's page, as Salog's has them: a hairline round it, rounded corners. */
+/** "− n +" across a tile, in the brand's colour: this product is in the basket. */
+@Composable
+private fun SmallStepper(qty: Int, canMore: Boolean, onLess: () -> Unit, onMore: () -> Unit) {
+    val shape = RoundedCornerShape(50)
+    Row(Modifier.fillMaxWidth().height(36.dp).clip(shape).background(MaterialTheme.colorScheme.primaryContainer), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(36.dp).clip(CircleShape).clickable(onClick = onLess), contentAlignment = Alignment.Center) {
+            Text("−", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onPrimaryContainer)
+        }
+        Text(qty.toString(), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer, textAlign = TextAlign.Center, modifier = Modifier.weight(1f), maxLines = 1)
+        Box(Modifier.size(36.dp).clip(CircleShape).clickable(enabled = canMore, onClick = onMore), contentAlignment = Alignment.Center) {
+            Text("+", style = MaterialTheme.typography.titleLarge, color = if (canMore) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.outline)
+        }
+    }
+}
+
+/** A boxed part of the product's page: white, rounded, on the grey page. */
 @Composable
 private fun Boxed(content: @Composable () -> Unit) {
-    val shape = RoundedCornerShape(14.dp)
-    Box(Modifier.fillMaxWidth().padding(top = 10.dp).clip(shape).background(MaterialTheme.colorScheme.surface).border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape).padding(14.dp)) { content() }
+    Box(Modifier.fillMaxWidth().padding(top = 8.dp).clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.surface).padding(14.dp)) { content() }
 }
 
 /** One product: its pictures, what it costs at each quantity, and adding it to the basket. */
@@ -238,13 +443,10 @@ fun ProductScreen(state: AppState, id: String) {
         try { product = Api.product(id) } catch (e: ApiError) { if (product == null) error = e.message }
     }
     val p = product
-    Column(Modifier.fillMaxSize()) {
-        Header(p?.title ?: "", onBack = { state.back() })
-        when {
-            p == null && error.isNotEmpty() -> Failed(error) { attempt++ }
-            p == null -> Loading()
-            else -> ProductBody(state, p)
-        }
+    if (p != null) ProductBody(state, p)
+    else Column(Modifier.fillMaxSize()) {
+        Header("", onBack = { state.back() })
+        if (error.isNotEmpty()) Failed(error) { attempt++ } else Loading()
     }
 }
 
@@ -252,90 +454,120 @@ fun ProductScreen(state: AppState, id: String) {
 private fun ProductBody(state: AppState, p: Product) {
     val inBasket = state.basket.qtyOf(p.id)
     var qty by remember(p.id) { mutableIntStateOf(if (inBasket > 0) inBasket else p.minQty) }
+    var added by remember(p.id) { mutableStateOf(false) }
     val soldOut = p.stock < p.minQty
     val unitNow = Pricing.unitPrice(p.priceKobo, p.tiers, qty)
+    val off = percentOff(p)
+    // other goods of the same category, under the description: asked for behind the page, and simply absent if that fails
+    var alike by remember(p.id) { mutableStateOf<List<Product>>(emptyList()) }
+    LaunchedEffect(p.id, p.category) {
+        if (p.category.isNotEmpty()) try { alike = Api.products(p.category, "", 0).first.filter { it.id != p.id }.take(10) } catch (e: Exception) { }
+    }
     Column(Modifier.fillMaxSize()) {
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-            // As Salog's product page: the picture edge to edge (several: side by side, to swipe through),
-            // then the name, then boxes - price and stock, the wholesale prices, quantity - then the description.
-            if (p.images.size <= 1) ProductImage(p.images.firstOrNull() ?: "", Modifier.fillMaxWidth().aspectRatio(1.1f), corner = 0.dp)
-            else Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                p.images.forEach { ProductImage(it, Modifier.size(330.dp), corner = 0.dp) }
-            }
-            Column(Modifier.padding(horizontal = 12.dp, vertical = 12.dp)) {
-                if (p.category.isNotEmpty()) Text(p.category, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceVariant).border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(8.dp)).padding(horizontal = 8.dp, vertical = 4.dp))
-                Spacer(Modifier.height(8.dp))
-                Text(p.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                Boxed {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(T.t("Price", "Farashi"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Row(verticalAlignment = Alignment.Bottom) {
-                                Text(pricePer(p, unitNow), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                                if (p.compareAtKobo > p.priceKobo) { Spacer(Modifier.width(8.dp)); Text(Pricing.naira(p.compareAtKobo), textDecoration = TextDecoration.LineThrough, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        Box(Modifier.weight(1f)) {
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                // the pictures, edge to edge, one at a time: swiped through, with which one this is marked on them
+                val count = p.images.size.coerceAtLeast(1)
+                val pager = rememberPagerState(pageCount = { count })
+                Box {
+                    HorizontalPager(state = pager) { i -> ProductImage(p.images.getOrNull(i) ?: "", Modifier.fillMaxWidth().aspectRatio(1f), corner = 0.dp) }
+                    if (count > 1) {
+                        Row(Modifier.align(Alignment.BottomCenter).padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            repeat(count) { i -> Box(Modifier.size(if (i == pager.currentPage) 8.dp else 6.dp).clip(CircleShape).background(if (i == pager.currentPage) MaterialTheme.colorScheme.primary else Color(0x66000000))) }
+                        }
+                        Text("${pager.currentPage + 1}/$count", color = Color.White, style = MaterialTheme.typography.labelMedium,
+                            modifier = Modifier.align(Alignment.BottomEnd).padding(10.dp).clip(RoundedCornerShape(50)).background(Color(0x99000000)).padding(horizontal = 8.dp, vertical = 3.dp))
+                    }
+                }
+                Column(Modifier.padding(horizontal = 10.dp).padding(bottom = 12.dp)) {
+                    Boxed {
+                        Column {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(Pricing.naira(unitNow), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                                Text(T.t(" a ", " kowane ") + unitWord(p.unit, 1), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                                if (off > 0) Text("−$off%", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onError,
+                                    modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(MaterialTheme.colorScheme.error).padding(horizontal = 8.dp, vertical = 3.dp))
+                            }
+                            if (off > 0) Text(Pricing.naira(p.compareAtKobo), textDecoration = TextDecoration.LineThrough, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Spacer(Modifier.height(8.dp))
+                            Text(p.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                            Spacer(Modifier.height(8.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text(if (soldOut) T.t("Sold out", "Ya ƙare") else T.t("In stock: ${p.stock} ${unitWord(p.unit, p.stock)}", "Akwai: ${unitWord(p.unit, p.stock)} ${p.stock}"), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold,
+                                    color = if (soldOut) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onTertiaryContainer,
+                                    modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(if (soldOut) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.tertiaryContainer).padding(horizontal = 8.dp, vertical = 4.dp))
+                                if (p.category.isNotEmpty()) Text(p.category, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceVariant).clickable { state.open(Screen.Listing(p.category)) }.padding(horizontal = 8.dp, vertical = 4.dp))
                             }
                         }
-                        Column(horizontalAlignment = Alignment.End) {
-                            Text(T.t("Available stock", "Abin da ke akwai"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    // what is in the pack: its sizes and its colours, as the shop wrote them; what one piece comes to; the least that is sold
+                    if (p.sizes.isNotEmpty() || p.colours.isNotEmpty() || p.unitSize > 1 || p.minQty > 1) Boxed {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            if (p.sizes.isNotEmpty()) Text(T.t("Sizes: ", "Girma: ") + p.sizes, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
+                            if (p.colours.isNotEmpty()) Text(T.t("Colours: ", "Kaloli: ") + p.colours.joinToString(", "), style = MaterialTheme.typography.bodyMedium)
+                            if (p.unitSize > 1) Text(T.t("One ${unitWord(p.unit, 1)} holds ${p.unitSize} pieces: ${Pricing.naira(p.priceKobo / p.unitSize)} a piece.",
+                                "${unitWord(p.unit, 1)} ɗaya yana da guda ${p.unitSize}: ${Pricing.naira(p.priceKobo / p.unitSize)} kowane guda."), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            if (p.minQty > 1) Text(T.t("Sold from ${p.minQty} ${unitWord(p.unit, p.minQty)} up.", "Ana sayarwa daga ${unitWord(p.unit, p.minQty)} ${p.minQty} zuwa sama."), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                    if (p.tiers.isNotEmpty()) Boxed {
+                        Column {
+                            Text(T.t("Buy more, pay less", "Ka sayi da yawa, ka biya ƙasa"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                             Spacer(Modifier.height(4.dp))
-                            Text(if (soldOut) T.t("Sold out", "Ya ƙare") else "${p.stock} ${unitWord(p.unit, p.stock)}", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold,
-                                color = if (soldOut) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onTertiaryContainer,
-                                modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(if (soldOut) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.tertiaryContainer).padding(horizontal = 8.dp, vertical = 4.dp))
+                            // the price list a trader reads first: every quantity at which the price of one changes
+                            val rows = listOf(p.minQty to p.priceKobo) + p.tiers.map { it.minQty to it.priceKobo }
+                            rows.forEachIndexed { i, (from, price) ->
+                                val to = if (i + 1 < rows.size) rows[i + 1].first - 1 else null
+                                val mine = unitNow == price
+                                MoneyRow(if (to == null) T.t("$from and more", "$from zuwa sama") else if (to == from) "$from" else "$from – $to", pricePer(p, price), strong = mine)
+                                if (i + 1 < rows.size) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                            }
+                            val next = Pricing.nextTier(p.priceKobo, p.tiers, qty)
+                            if (!soldOut && next != null && next.minQty <= p.stock) Text(T.t("Add ${next.minQty - qty} more and each costs ${Pricing.naira(next.priceKobo)}.", "Ka ƙara ${next.minQty - qty}, kowanne zai zama ${Pricing.naira(next.priceKobo)}."),
+                                color = MaterialTheme.colorScheme.tertiary, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp))
                         }
                     }
-                }
-                Spacer(Modifier.height(8.dp))
-                // what is in the pack: its sizes and its colours, as the shop wrote them
-                if (p.sizes.isNotEmpty()) Text(T.t("Sizes: ", "Girma: ") + p.sizes, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
-                if (p.colours.isNotEmpty()) Text(T.t("Colours: ", "Kaloli: ") + p.colours.joinToString(", "), style = MaterialTheme.typography.bodyMedium)
-                if (p.unitSize > 1) Text(T.t("One ${unitWord(p.unit, 1)} holds ${p.unitSize} pieces: ${Pricing.naira(p.priceKobo / p.unitSize)} a piece.",
-                    "${unitWord(p.unit, 1)} ɗaya yana da guda ${p.unitSize}: ${Pricing.naira(p.priceKobo / p.unitSize)} kowane guda."), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (p.minQty > 1) Text(T.t("Sold from ${p.minQty} ${unitWord(p.unit, p.minQty)} up.", "Ana sayarwa daga ${unitWord(p.unit, p.minQty)} ${p.minQty} zuwa sama."), color = MaterialTheme.colorScheme.onSurfaceVariant)
-
-                if (p.tiers.isNotEmpty()) Boxed {
-                    Column {
-                        Text(T.t("Buy more, pay less", "Ka sayi da yawa, ka biya ƙasa"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                        Spacer(Modifier.height(4.dp))
-                        // the price list a trader reads first: every quantity at which the price of one changes
-                        val rows = listOf(p.minQty to p.priceKobo) + p.tiers.map { it.minQty to it.priceKobo }
-                        rows.forEachIndexed { i, (from, price) ->
-                            val to = if (i + 1 < rows.size) rows[i + 1].first - 1 else null
-                            val mine = unitNow == price
-                            MoneyRow(if (to == null) T.t("$from and more", "$from zuwa sama") else if (to == from) "$from" else "$from – $to", pricePer(p, price), strong = mine)
-                            if (i + 1 < rows.size) HorizontalDivider()
+                    if (p.description.isNotEmpty()) Boxed {
+                        Column {
+                            Text(T.t("Description", "Bayani"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                            Spacer(Modifier.height(4.dp))
+                            Text(p.description, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
+                    if (alike.isNotEmpty()) Shelf(state, T.t("More in ${p.category}", "Ƙari a ${p.category}"), alike)
                 }
-                if (!soldOut) Boxed {
-                    Column {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(T.t("Select quantity:", "Zaɓi adadi:"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                            QtyStepper(qty, { qty = Pricing.clampQty(it, p.minQty, p.stock) }, canLess = qty > p.minQty, canMore = qty < p.stock)
-                        }
-                        val next = Pricing.nextTier(p.priceKobo, p.tiers, qty)
-                        if (next != null && next.minQty <= p.stock) Text(T.t("Add ${next.minQty - qty} more and each costs ${Pricing.naira(next.priceKobo)}.", "Ka ƙara ${next.minQty - qty}, kowanne zai zama ${Pricing.naira(next.priceKobo)}."),
-                            color = MaterialTheme.colorScheme.tertiary, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp))
-                    }
+            }
+            // always on the screen, over the picture: the way back, and the basket
+            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.surface.copy(alpha = 0.92f)).clickable { state.back() }.padding(9.dp)) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, T.t("Back", "Koma baya"), tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(24.dp))
                 }
-                if (p.description.isNotEmpty()) {
-                    Spacer(Modifier.height(16.dp))
-                    Text(T.t("Description", "Bayani"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    Spacer(Modifier.height(4.dp))
-                    Text(p.description, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.weight(1f))
+                BasketButton(state, onImage = true)
             }
         }
-        // the bar at the foot, as Salog's: what it comes to on the left, the one button on the right
+        // it is in the basket: said where it was done, with the way on - the page is not closed under the buyer
+        if (added) Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.tertiaryContainer).padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Filled.Check, null, tint = MaterialTheme.colorScheme.onTertiaryContainer, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(T.t("In your basket", "Yana cikin kwandonka"), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onTertiaryContainer, modifier = Modifier.weight(1f))
+            Text(T.t("View basket", "Duba kwando"), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onTertiaryContainer,
+                modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { state.tab(Screen.Basket) }.padding(horizontal = 10.dp, vertical = 12.dp))
+        }
+        // the bar at the foot: how many, and the one button - with what it comes to written on it
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-        Row(Modifier.background(MaterialTheme.colorScheme.surface).padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(T.t("Price (${qty}x)", "Farashi (${qty}x)"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(Pricing.naira(unitNow * qty), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 1)
+        Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (!soldOut) {
+                QtyStepper(qty, { qty = Pricing.clampQty(it, p.minQty, p.stock); added = false }, canLess = qty > p.minQty, canMore = qty < p.stock)
+                Spacer(Modifier.width(10.dp))
             }
-            Button(enabled = !soldOut, onClick = { state.basket.put(p, qty); state.back() }, modifier = Modifier.height(50.dp), shape = RoundedCornerShape(12.dp)) {
-                Text(if (soldOut) T.t("Sold out", "Ya ƙare") else if (inBasket > 0) T.t("Update basket", "Sabunta kwando") else T.t("Add to basket", "Saka a kwando"), fontWeight = FontWeight.Bold, maxLines = 1)
+            Button(enabled = !soldOut, onClick = { state.basket.put(p, qty); added = true }, modifier = Modifier.weight(1f).height(52.dp), shape = RoundedCornerShape(12.dp), contentPadding = PaddingValues(horizontal = 8.dp)) {
+                if (soldOut) Text(T.t("Sold out", "Ya ƙare"), fontWeight = FontWeight.Bold)
+                else Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(if (inBasket > 0) T.t("Update basket", "Sabunta kwando") else T.t("Add to basket", "Saka a kwando"), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, maxLines = 1)
+                    Text(Pricing.naira(unitNow * qty), style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                }
             }
         }
     }
@@ -346,55 +578,76 @@ private fun ProductBody(state: AppState, p: Product) {
 fun BasketScreen(state: AppState) {
     val lines = state.basket.lines
     Column(Modifier.fillMaxSize()) {
-        Header(T.t("Basket", "Kwando"))
-        if (lines.isEmpty()) Empty(T.t("Your basket is empty. Add goods from the shop.", "Kwandonka babu komai. Saka kaya daga shago."), T.t("Go to the shop", "Je shago")) { state.tab(Screen.Home) }
+        Header(if (lines.isEmpty()) T.t("Basket", "Kwando") else T.t("Basket (${lines.size})", "Kwando (${lines.size})"), onBack = { state.back() })
+        if (lines.isEmpty()) Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(Modifier.size(88.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer), contentAlignment = Alignment.Center) {
+                Icon(Icons.Filled.ShoppingCart, null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(40.dp))
+            }
+            Spacer(Modifier.height(16.dp))
+            Text(T.t("Your basket is empty", "Kwandonka babu komai"), style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
+            Spacer(Modifier.height(6.dp))
+            Text(T.t("Goods you add from the shop wait for you here.", "Kayan da ka saka daga shago za su jira ka a nan."), textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.height(20.dp))
+            Button(onClick = { state.tab(Screen.Home) }, modifier = Modifier.height(50.dp), shape = RoundedCornerShape(12.dp)) { Text(T.t("Start shopping", "Fara sayayya"), fontWeight = FontWeight.Bold) }
+        }
         else BasketBody(state, lines)
     }
 }
 
 @Composable
-private fun BasketBody(state: AppState, lines: List<com.salog.store.BasketLine>) {
+private fun BasketBody(state: AppState, lines: List<BasketLine>) {
+    val goods = Pricing.subtotal(lines)
+    // what buying in quantity took off: the price of one at the least quantity, less the price of one at this quantity
+    val saved = lines.sumOf { l -> (l.priceKobo - Pricing.unitPrice(l.priceKobo, l.tiers, l.qty)).coerceAtLeast(0) * l.qty }
     Column(Modifier.fillMaxSize()) {
-        // each thing chosen is a card of its own: picture, name and price a unit, what it comes to on
-        // the right; under them the quantity and, small and quiet, the way to take it out
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 10.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             lines.forEach { l ->
                 val unit = Pricing.unitPrice(l.priceKobo, l.tiers, l.qty)
-                Card {
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.surface).padding(12.dp)) {
                     Row(verticalAlignment = Alignment.Top) {
-                        ProductImage(l.image, Modifier.size(76.dp).clickable { state.open(Screen.ProductPage(l.productId)) }, corner = 12.dp)
+                        ProductImage(l.image, Modifier.size(84.dp).clickable { state.open(Screen.ProductPage(l.productId)) }, corner = 10.dp)
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
-                            Text(l.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
-                            Text(Pricing.naira(unit) + T.t(" a ", " kowane ") + unitWord(l.unit, 1), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Spacer(Modifier.height(6.dp))
+                            Text(l.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+                            Spacer(Modifier.height(4.dp))
                             Text(Pricing.naira(unit * l.qty), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                            Text(Pricing.naira(unit) + T.t(" a ", " kowane ") + unitWord(l.unit, 1), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                     val next = Pricing.nextTier(l.priceKobo, l.tiers, l.qty)
                     if (next != null && next.minQty <= l.stock) Text(T.t("Add ${next.minQty - l.qty} more and each costs ${Pricing.naira(next.priceKobo)}", "Ka ƙara ${next.minQty - l.qty}, kowanne zai zama ${Pricing.naira(next.priceKobo)}"),
                         style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onTertiaryContainer,
                         modifier = Modifier.padding(top = 10.dp).fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.tertiaryContainer).padding(horizontal = 10.dp, vertical = 6.dp))
-                    Spacer(Modifier.height(10.dp))
+                    Spacer(Modifier.height(8.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(T.t("Remove", "Cire"), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelLarge, modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { state.basket.remove(l.productId) }.padding(horizontal = 4.dp, vertical = 8.dp))
+                        Text(T.t("Remove", "Cire"), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelLarge, modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { state.basket.remove(l.productId) }.padding(horizontal = 6.dp, vertical = 10.dp))
                         Spacer(Modifier.weight(1f))
                         QtyStepper(l.qty, { state.basket.setQty(l.productId, it) }, canLess = l.qty > l.minQty, canMore = l.qty < l.stock)
                     }
                 }
             }
+            // what it comes to, line by line - before the one figure at the foot
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.surface).padding(14.dp)) {
+                Text(T.t("Summary", "Taƙaitawa"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(4.dp))
+                MoneyRow(T.t("Goods (${lines.size})", "Kaya (${lines.size})"), Pricing.naira(goods))
+                if (saved > 0) Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                    Text(T.t("Saved by buying in bulk", "Rangwamen sayen sari"), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.tertiary)
+                    Text(Pricing.naira(saved), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.tertiary)
+                }
+                MoneyRow(T.t("Delivery", "Kawowa"), T.t("At the next step", "A mataki na gaba"))
+            }
+            Text(T.t("Continue shopping", "Ci gaba da sayayya"), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { state.tab(Screen.Home) }.padding(vertical = 12.dp))
         }
         // the foot: what the goods come to, and the one way on
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-        Column(Modifier.background(MaterialTheme.colorScheme.surface).padding(horizontal = 16.dp, vertical = 12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(T.t("Goods (${lines.size})", "Kaya (${lines.size})"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(Pricing.naira(Pricing.subtotal(lines)), style = MaterialTheme.typography.titleLarge)
-                }
-                Button(onClick = { state.open(Screen.Checkout) }, modifier = Modifier.height(50.dp), shape = RoundedCornerShape(12.dp)) { Text(T.t("Checkout", "Kammala oda"), fontWeight = FontWeight.Bold) }
+        Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(T.t("Total of goods", "Jimillar kaya"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(Pricing.naira(goods), style = MaterialTheme.typography.titleLarge, maxLines = 1)
             }
-            Text(T.t("Delivery is added at the next step.", "Za a ƙara kuɗin kawowa a mataki na gaba."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
+            Button(onClick = { state.open(Screen.Checkout) }, modifier = Modifier.height(52.dp), shape = RoundedCornerShape(12.dp)) { Text(T.t("Checkout", "Kammala oda"), fontWeight = FontWeight.Bold) }
         }
     }
 }
