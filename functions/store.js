@@ -1462,6 +1462,30 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
     if (buf.slice(0, 4).toString('latin1') === 'RIFF' && buf.slice(8, 12).toString('latin1') === 'WEBP') return 'image/webp';
     return '';
   }
+  // THE COMPANY'S LOGO AND SEAL, AS DATA, for the admin page to draw into the PICTURE of a paper. A browser may show
+  // a picture from the file server but may not copy it into a picture of its own unless that server says so (it does
+  // not) - so the seal and the logo were missing from every paper saved as a picture. The server fetches the two
+  // itself and hands them over: only those two addresses, from the saved settings, and only if they are the shop's
+  // own uploads and really pictures (by their bytes), of at most 2 MB each. Kept in memory once fetched.
+  const pictureData = new Map();
+  async function paperPictures(s) {
+    const cfg = r2Config(), base = cfg && cfg.publicUrl ? cfg.publicUrl + '/store/' : null, out = {};
+    for (const url of [s.profile.logo, s.profile.seal]) {
+      if (!url || !base || !url.startsWith(base) || !/^[A-Za-z0-9._/-]+$/.test(url.slice(base.length)) || url.includes('..')) continue;
+      if (!pictureData.has(url)) {
+        try {
+          const got = await fetchFn(url, { method: 'GET', headers: {} });
+          if (!got.ok) continue;
+          const bytes = Buffer.from(await got.arrayBuffer()), kind = imageKind(bytes);
+          if (!kind || bytes.length > 2 * 1024 * 1024) continue;
+          if (pictureData.size >= 8) pictureData.clear();
+          pictureData.set(url, `data:${kind};base64,${bytes.toString('base64')}`);
+        } catch (e) { log.error('store: paper picture', e && e.message); continue; }
+      }
+      out[url] = pictureData.get(url);
+    }
+    return out;
+  }
   // `folder`: '' for the shop's own pictures; 'returns' for a buyer's pictures of goods being returned (kept apart)
   // EVIDENCE IS KEPT WHERE ONLY THIS SERVER CAN FETCH IT, when the company has a bucket with no public
   // address (R2_PRIVATE_BUCKET): pictures and videos of returned goods, pictures sent with a complaint,
@@ -2011,7 +2035,9 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
         const o = await numberQuietly(req.params.id);
         if (!o) return fail(res, 404, 'Order not found');
         if (!o.invoiceNo) return fail(res, 400, 'There is no invoice for an order that has not been paid for');
-        res.json({ invoice: invoiceOf(req.params.id, o, await getStoreSettings()) });
+        // ?pictures=1: with the logo and seal as data (paperPictures), for the paper saved as a picture
+        const s = await getStoreSettings(), invoice = invoiceOf(req.params.id, o, s);
+        res.json(req.query.pictures === '1' ? { invoice, pictures: await paperPictures(s) } : { invoice });
       } catch (e) { oops(res, 'admin invoice', e); }
     });
 
@@ -2512,7 +2538,8 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
 
     // ---- for the company (the admin page)
     app.get('/api/admin/store/settings', adminLimit, adminAuth, async (req, res) => {
-      try { res.json({ settings: await getStoreSettings(true) }); } catch (e) { oops(res, 'admin settings', e); }
+      // ?pictures=1: with the saved logo and seal as data (paperPictures), for a paper saved as a picture
+      try { const settings = await getStoreSettings(true); res.json(req.query.pictures === '1' ? { settings, pictures: await paperPictures(settings) } : { settings }); } catch (e) { oops(res, 'admin settings', e); }
     });
     app.put('/api/admin/store/settings', adminLimit, adminAuth, adminAudit, async (req, res) => {
       try {

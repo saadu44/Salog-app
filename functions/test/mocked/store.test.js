@@ -2986,6 +2986,22 @@ describe('The company\'s own shop', () => {
     await c.call('GET /api/store/orders/:id/invoice', 'amina', {}, { params: { id: owed } });
     const owing = (await c.call('GET /store/check/:id', null, {}, { params: { id: owed } })).body;
     assert.ok(/Not yet paid/.test(owing) && /Balance due/.test(owing) && owing.includes('₦20,000'));
+    // THE SEAL AND THE LOGO AS DATA, for the admin page's picture of a paper (a browser may not copy them from the file server):
+    // only the two saved in the settings, only the shop's own uploads, only real pictures - and only when asked for
+    const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(40, 7)]);
+    b.calls.stored['https://pub-x.r2.dev/store/seal-1.png'] = png;
+    const asked = (await b.call('GET /api/admin/store/orders/:id/invoice', 'boss', {}, { params: { id }, query: { pictures: '1' } })).body;
+    assert.deepStrictEqual([asked.invoice.number, asked.pictures], [inv.number, { 'https://pub-x.r2.dev/store/seal-1.png': 'data:image/png;base64,' + png.toString('base64') }]);
+    assert.deepStrictEqual((await b.call('GET /api/admin/store/settings', 'boss', {}, { query: { pictures: '1' } })).body.pictures, asked.pictures, 'for the other papers: with the settings');
+    assert.deepStrictEqual([Object.keys((await b.call('GET /api/admin/store/orders/:id/invoice', 'boss', {}, { params: { id } })).body), Object.keys((await b.call('GET /api/admin/store/settings', 'boss', {})).body)], [['invoice'], ['settings']], 'not unless asked for');
+    assert.strictEqual((await b.call('GET /api/store/orders/:id/invoice', 'amina', {}, { params: { id }, query: { pictures: '1' } })).body.pictures, undefined, 'the buyer\'s route hands over no such thing');
+    // not a picture at its address (an error page; a file too large), or an address that is not the shop's own upload: left out, nothing else fetched
+    const odd = build({ 'store_buyers/amina': trader() }, { settings: Object.assign({}, CREDIT_ON, { profile: { logo: 'https://pub-x.r2.dev/store/logo-1.png', seal: 'https://pub-x.r2.dev/store/seal-2.png' } }) });
+    odd.calls.stored['https://pub-x.r2.dev/store/logo-1.png'] = Buffer.from('<html>Not found</html>');
+    odd.calls.stored['https://pub-x.r2.dev/store/seal-2.png'] = Buffer.concat([png, Buffer.alloc(2 * 1024 * 1024)]);
+    assert.deepStrictEqual((await odd.call('GET /api/admin/store/settings', 'boss', {}, { query: { pictures: '1' } })).body.pictures, {});
+    const far = build({ 'store_buyers/amina': trader(), 'store_settings/main': { profile: { logo: 'https://elsewhere.example/logo.png', seal: 'https://pub-x.r2.dev/private/x.png' } } }, {});
+    assert.deepStrictEqual([(await far.call('GET /api/admin/store/settings', 'boss', {}, { query: { pictures: '1' } })).body.pictures, far.calls.gets], [{}, []]);
     // looking changes nothing
     const before = JSON.stringify([...b.db._store.entries()]);
     await b.call('GET /store/check/:id', null, {}, { params: { id } }); await b.call('GET /store/check/:id', null, {}, { params: { id: unpaid } });

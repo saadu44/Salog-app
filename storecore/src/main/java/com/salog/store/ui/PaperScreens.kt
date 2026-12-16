@@ -2,6 +2,7 @@ package com.salog.store.ui
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
@@ -11,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -31,10 +33,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
 import com.salog.store.Api
 import com.salog.store.ApiError
 import com.salog.store.AppState
@@ -225,6 +231,20 @@ fun InvoiceScreen(state: AppState, orderId: String) {
                         Card {
                             Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Text(words, style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
+                    // the foot of the paper, as it will be saved: the company's seal, and the code that leads to where the paper can be checked
+                    val code = inv.qr.takeIf { rows -> rows.size >= 21 && rows.all { it.length == rows.size } }
+                    if (inv.seller.seal.isNotEmpty() || code != null) Row(Modifier.fillMaxWidth().padding(top = 14.dp, start = 4.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        if (inv.seller.seal.isNotEmpty()) AsyncImage(model = inv.seller.seal, contentDescription = "Company seal", contentScale = ContentScale.Fit, modifier = Modifier.size(84.dp))
+                        Spacer(Modifier.weight(1f))
+                        if (code != null) Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Canvas(Modifier.size(96.dp).background(Color.White)) {
+                                val cell = size.width / (code.size + 8)
+                                for ((r, row) in code.withIndex()) for (c in row.indices) if (row[c] == '1')
+                                    drawRect(Color.Black, topLeft = Offset((c + 4) * cell, (r + 4) * cell), size = Size(cell + 0.5f, cell + 0.5f))
+                            }
+                            Text("Scan to check this paper", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
                         }
                     }
                     if (inv.footer.isNotEmpty()) Text(inv.footer, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 12.dp, start = 4.dp))
