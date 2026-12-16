@@ -187,7 +187,7 @@ object Api {
         creditPaidKobo = o.long("creditPaidKobo"), creditRemainingKobo = o.long("creditRemainingKobo"), minPartKobo = o.long("minPartKobo"),
         payments = o.optJSONArray("creditPayments").objects().map { Payment(it.long("amountKobo"), it.optString("by"), it.long("at")) },
         payUrl = o.optString("payUrl"), cancelReason = o.optString("cancelReason"), invoiceNo = o.optString("invoiceNo"),
-        discountKobo = o.long("discountKobo"), returnBy = o.long("returnBy"), ret = o.optJSONObject("ret")?.let { ReturnInfo(it.optString("id"), it.optString("status"), it.long("refundKobo"), it.optString("note"), it.optBoolean("sentBack")) },
+        discountKobo = o.long("discountKobo"), returnBy = o.long("returnBy"), ret = o.optJSONObject("ret")?.let { ReturnInfo(it.optString("id"), it.optString("status"), it.long("refundKobo"), it.optString("note"), it.optBoolean("sentBack"), it.optString("noteNo")) },
         track = (o.optJSONObject("track") ?: JSONObject()).let { Track(o.optString("stage"), it.optString("carrier"), it.long("etaAt"), it.optString("note"), it.optString("proof")) },
         disputeId = o.optString("disputeId"),
     )
@@ -348,8 +348,10 @@ object Api {
     private fun party(o: JSONObject?): Party = if (o == null) Party() else Party(o.optString("name"), o.optString("legalName"), o.optString("address"), o.optString("taxId"), o.optString("phone"), o.optString("shopName"),
         rcNo = o.optString("rcNo"), businessAddress = o.optString("businessAddress"), state = o.optString("state"), country = o.optString("country"), email = o.optString("email"), website = o.optString("website"), logo = o.optString("logo"), seal = o.optString("seal"))
     /** The invoice of one of one's own orders, with the receipts of what has been paid on it. */
-    suspend fun invoice(id: String): Invoice {
-        val o = call("GET", "/api/store/orders/${enc(id)}/invoice").part("invoice")
+    suspend fun invoice(id: String): Invoice = paper(call("GET", "/api/store/orders/${enc(id)}/invoice").part("invoice"))
+    /** The credit note of a return of one's own whose goods the shop has taken back: a paper of an invoice's shape. */
+    suspend fun creditNote(returnId: String): Invoice = paper(call("GET", "/api/store/returns/${enc(returnId)}/credit-note").part("invoice"))
+    private fun paper(o: JSONObject): Invoice {
         return Invoice(
             number = o.optString("number"), orderId = o.optString("orderId"), date = o.long("date"), status = o.optString("status"), onCredit = o.optBoolean("onCredit"), dueAt = o.long("dueAt"),
             seller = party(o.optJSONObject("seller")), buyer = party(o.optJSONObject("buyer")),
@@ -358,7 +360,10 @@ object Api {
             paidKobo = o.long("paidKobo"), balanceKobo = o.long("balanceKobo"),
             receipts = o.optJSONArray("receipts").objects().map { Receipt(it.optString("number"), it.long("at"), it.long("amountKobo"), it.optString("by"), it.optString("method"), it.optString("reference")) }, footer = o.optString("footer"),
             payInstructions = o.optString("payInstructions"), returnPolicy = o.optString("returnPolicy"), officer = o.optString("officer"), returnedKobo = o.long("returnedKobo"), vatKobo = o.long("vatKobo"), vatBp = o.optInt("vatBp", 0), discountKobo = o.long("discountKobo"),
-            title = if (o.optString("title") == "SALES RECEIPT") "SALES RECEIPT" else "INVOICE",
+            title = when (o.optString("title")) { "SALES RECEIPT" -> "SALES RECEIPT"; "CREDIT NOTE" -> "CREDIT NOTE"; else -> "INVOICE" },
+            kind = if (o.optString("kind") == "CREDIT_NOTE") "CREDIT_NOTE" else "INVOICE", words = o.optString("words"), against = o.optString("against"), reason = o.optString("reason"),
+            settled = o.optJSONArray("settled").objects().map { Settled(it.optString("label"), it.long("amountKobo")) },
+            creditNotes = o.optJSONArray("creditNotes").objects().map { it.optString("number") }.filter { it.isNotEmpty() },
             verifyUrl = o.optString("verifyUrl"), qr = o.optJSONArray("qr")?.let { rows -> (0 until rows.length()).map { i -> rows.optString(i) } } ?: emptyList(),
         )
     }

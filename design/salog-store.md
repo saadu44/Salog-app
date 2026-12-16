@@ -610,3 +610,40 @@ The admin page's picture of an old invoice is handed the logo and seal that invo
 On the app's paper a name in the sums ("Delivery (collected at the shop)") was cut with "..." where the admin page's
 paper breaks it on to a second line. The app now does as the admin page does: the name takes the room the amount
 leaves, and what does not fit goes underneath, the amount staying on the first line.
+
+### Credit notes, the amount in words, the small receipt, papers by e-mail (16 December 2026)
+
+**Credit note.** Goods taken back get a paper of their own: `CN-000001`, in its own unbroken row (the count `note` in
+`store_counters/documents`, beside `invoice` and `receipt`). The number is given once, by `numberNote`, when the goods
+have come back and what is given for them is fixed (the return is REFUNDING, REFUND_DUE or REFUNDED, for more than
+nothing) - never for a return only asked for or approved, never for one that gave nothing back. Like an invoice it keeps
+who issued it (`paper` on the return). The order is told the number (`creditNotes`), so its invoice names it
+("Refunded for goods returned (CN-000001)") and the app can open it. `noteOf` gives it THE SHAPE OF AN INVOICE with
+`kind: 'CREDIT_NOTE'`, so the admin page and the app draw it with the drawing they already have, in other words:
+Goods returned / Deduction / Delivery fee returned / Total credit, then what became of the money (`settled`).
+Its QR code leads to the same public page (`/store/check/RET-...`). Not covered: an order cancelled and refunded whole -
+its invoice says "Cancelled" itself.
+
+**Amount in words.** `functions/words.js` (`nairaWords`): the total of an invoice and of a credit note, written out
+("One hundred and thirty thousand, one hundred naira only"). The server writes it (`words`); the papers only show it.
+
+**Small receipt.** The admin page's "Small receipt" sets the same paper out for a receipt printer's roll and prints it
+through the browser. The roll's width is the company's setting (`invoice.rollMm`: 80 or 58), so buying a printer needs
+no change of code. It prints through the computer's or phone's own printing; the app does not talk to a printer itself.
+
+**E-mail.** `functions/storeMail.js`. `POST /api/admin/store/orders/:id/email { to, returnId? }` sends the invoice (or
+that return's credit note) to an address typed on the admin page. OFF until the server has `BREVO_API_KEY` and
+`STORE_MAIL_FROM` in its environment (Render only - never an admin page, Firestore or git); until then the route says
+"not set up" and sends nothing. Never run against the real service: only against a stand-in.
+
+**The app's drawing is tested.** `PaperDrawingTest` draws the invoice and a credit note on a picture under Robolectric's
+real graphics and examines it: nothing in the margins, nothing under the paper's end, and each added part (the amount in
+words, a second line of a product's name, a wrapped name in the sums, a line of `settled`) makes the paper longer by
+exactly its height. `Papers.Sheet` draws through `Pages` (a PDF on a phone, a picture in the test).
+
+**Any printer.** The company is not tied to one size of printer. An ordinary printer prints the full page ("Print or PDF");
+a receipt printer prints the small receipt, on a roll of ANY width from 40 to 120 mm (`invoice.rollMm`; 80 when not said).
+`invoice.printAs` ('PAGE' or 'ROLL') says which of the two a sale at the counter opens on - the other stays one press away.
+WHICH PRINTER is not the page's to choose: a web page cannot pick or remember a printer. The browser's print window does
+(it remembers the last one used), and the device's default printer is set in the device's own settings.
+

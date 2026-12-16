@@ -1,5 +1,7 @@
 'use strict';
 const { qrRows } = require('./qr');
+const { nairaWords } = require('./words');
+const { paperMail, ADDRESS: MAIL_ADDRESS } = require('./storeMail');
 // THE COMPANY'S OWN SHOP ("Salog Store"), 10 December 2026.
 //
 // A second app, on the same accounts as Salog, in which only the company sells. That makes it a
@@ -83,7 +85,11 @@ const DEFAULT_SETTINGS = {
   // its address, its tax number if it has one, and a closing line ("Goods sold are not returnable")
   // payInstructions: how to pay what is owed (printed only while something is owed);
   // returnPolicy: the company's words on returns and refunds
-  invoice: { legalName: '', address: '', taxId: '', footer: '', payInstructions: '', returnPolicy: '' },
+  // rollMm: how wide the paper of the shop's receipt printer is, in millimetres - ANY width from 40 to 120 (58 and 80 are the
+  //   common ones; the company is not tied to either) - for the small receipt printed at the counter.
+  // printAs: which paper a sale at the counter opens on, ready to print: 'ROLL' (the small receipt) or 'PAGE' (the full page,
+  //   for an ordinary printer). Both can always be printed, whichever this says.
+  invoice: { legalName: '', address: '', taxId: '', footer: '', payInstructions: '', returnPolicy: '', rollMm: 80, printAs: 'PAGE' },
   // The rest of who the company is, as it stands on its papers. Every word of it is the
   // administrator's: nothing here has a value until one is typed. `logo`: the address of a picture
   // sent through the shop's own image upload. `officer`: the name printed under "Authorised by".
@@ -195,7 +201,7 @@ function createStore(deps) {
       approvals: { purchaseOrders: obj(r.approvals).purchaseOrders === true,
         expensesAboveKobo: obj(r.approvals).expensesAboveKobo === null || obj(r.approvals).expensesAboveKobo === undefined || obj(r.approvals).expensesAboveKobo === '' || !(wholeKobo(obj(r.approvals).expensesAboveKobo) >= 0) ? null : wholeKobo(obj(r.approvals).expensesAboveKobo) },
       invoice: { legalName: clip(obj(r.invoice).legalName, 120), address: clip(obj(r.invoice).address, 200), taxId: clip(obj(r.invoice).taxId, 40), footer: clip(obj(r.invoice).footer, 200),
-        payInstructions: clip(obj(r.invoice).payInstructions, 400), returnPolicy: clip(obj(r.invoice).returnPolicy, 400) },
+        payInstructions: clip(obj(r.invoice).payInstructions, 400), returnPolicy: clip(obj(r.invoice).returnPolicy, 400), rollMm: within(obj(r.invoice).rollMm, 40, 120, 80), printAs: obj(r.invoice).printAs === 'ROLL' ? 'ROLL' : 'PAGE' },
       profile: { rcNo: clip(obj(r.profile).rcNo, 30), businessAddress: clip(obj(r.profile).businessAddress, 200), state: clip(obj(r.profile).state, 60), country: clip(obj(r.profile).country, 60),
         email: EMAIL.test(clip(obj(r.profile).email, 120)) ? clip(obj(r.profile).email, 120) : '', website: WEBSITE.test(clip(obj(r.profile).website, 120)) ? clip(obj(r.profile).website, 120) : '',
         // (whether the picture is one of the shop's own uploads is asked when it is saved - settingsProblem)
@@ -519,7 +525,9 @@ function createStore(deps) {
     // cannot - not delivered, returns are off, the time has passed, or one was already asked for).
     // ret: the return asked for on this order, if there is one, and where it stands.
     returnBy: settingsCache ? returnableUntil(o, settingsCache) : 0,
-    ret: o.returnId ? { id: o.returnId, status: RETURN_STATES.includes(o.returnStatus) ? o.returnStatus : 'REQUESTED', refundKobo: o.returnRefundKobo || 0, note: o.returnNote || '', sentBack: o.returnSentAt > 0 } : null,
+    ret: o.returnId ? { id: o.returnId, status: RETURN_STATES.includes(o.returnStatus) ? o.returnStatus : 'REQUESTED', refundKobo: o.returnRefundKobo || 0, note: o.returnNote || '', sentBack: o.returnSentAt > 0,
+      // the number of the credit note given for it, once its goods are back ("CN-000004"; '' before that, or when nothing was given back)
+      noteNo: ((Array.isArray(o.creditNotes) ? o.creditNotes : []).find((n) => n && n.returnId === o.returnId) || {}).no || '' } : null,
     // WHERE IT IS: stage (packed / out for delivery), who carries it, when it is expected, and the picture taken when it was handed over
     stage: STAGES.includes(o.stage) ? o.stage : '',
     track: { carrier: (o.track && o.track.carrier) || '', etaAt: (o.track && o.track.etaAt) || 0, note: (o.track && o.track.note) || '', proof: showFile((o.track && o.track.proof) || '') },
@@ -610,6 +618,8 @@ function createStore(deps) {
   // it did. `deps.sendPush(token, data)` answers 'ok', 'dead' (that phone is gone: forget it) or
   // anything else (not sent this time). Without it - as in most tests - nothing is sent.
   const sendPush = deps.sendPush || null;
+  // sends one e-mail (storeMail.js) - or null: the server has no e-mail service set up, and the shop says so
+  const mail = typeof deps.mail === 'function' ? deps.mail : null;
   const tokenId = (token) => crypto.createHash('sha256').update(String(token)).digest('hex').slice(0, 40);
   const tokenOk = (t) => typeof t === 'string' && t.length >= 20 && t.length <= 4096 && !/\s/.test(t);
   const MAX_PHONES = 5;
@@ -714,7 +724,8 @@ function createStore(deps) {
       // (with the number, or - for an invoice numbered before this was kept - now: once, and never again)
       if (!paperKept(o)) change.paper = paperNow(settings);
       if (!Object.keys(change).length) return o;
-      if (change.invoiceNo || change.receiptNo || change.creditPayments) tx.set(cRef, { invoice: inv, receipt: rct, updatedAt: nowMs() });
+      // (the whole record is written: the count of credit notes - numberNote - is carried over, never dropped)
+      if (change.invoiceNo || change.receiptNo || change.creditPayments) tx.set(cRef, Object.assign({ invoice: inv, receipt: rct, updatedAt: nowMs() }, Number.isInteger(c.note) && c.note > 0 ? { note: c.note } : {}));
       tx.update(oRef, change);
       return Object.assign({}, o, change);
     });
@@ -724,6 +735,63 @@ function createStore(deps) {
     await couponUsed(orderId).catch((e) => log.error('store: coupon use', orderId, e && e.message));
     return numberDocs(orderId).catch((e) => { log.error('store: numbering', orderId, e && e.message); return null; });
   };
+  // A CREDIT NOTE: the paper a company gives when it takes goods back - what came back, what it was worth, and what
+  // became of the money (taken off the debt, refunded, or still to be refunded). It has a number of its own, in its
+  // own unbroken row (CN-000001, ...), given ONCE - when the goods have come back and what is given for them is
+  // fixed (the return is REFUNDING, REFUND_DUE or REFUNDED, for more than nothing). Like an invoice it keeps who
+  // issued it (`paper`). The order is told the number too (`creditNotes`), so that its invoice can name it.
+  // Nothing here moves money or changes what was given back: only the number and the names are written.
+  const NOTE_STATES = ['REFUNDING', 'REFUND_DUE', 'REFUNDED'];
+  async function numberNote(returnId) {
+    const rRef = db.doc(`store_returns/${returnId}`), cRef = db.doc('store_counters/documents');
+    const first = await rRef.get();
+    if (!first.exists) return null;
+    if (first.data().noteNo) return first.data();
+    const oRef = db.doc(`store_orders/${first.data().orderId}`);
+    const settings = await getStoreSettings();
+    return db.runTransaction(async (tx) => {
+      const rs = await tx.get(rRef), os = await tx.get(oRef), cs = await tx.get(cRef);
+      if (!rs.exists) return null;
+      const r = rs.data();
+      if (r.noteNo || !NOTE_STATES.includes(r.status) || !(r.receivedAt > 0) || !(wholeKobo(r.refundKobo) > 0)) return r;
+      const c = cs.exists ? cs.data() : {};
+      const n = (Number.isInteger(c.note) && c.note > 0 ? c.note : 0) + 1;
+      const change = { noteNo: docNo('CN', n), paper: paperNow(settings) };
+      tx.set(cRef, { invoice: Number.isInteger(c.invoice) && c.invoice > 0 ? c.invoice : 0, receipt: Number.isInteger(c.receipt) && c.receipt > 0 ? c.receipt : 0, note: n, updatedAt: nowMs() });
+      tx.update(rRef, change);
+      if (os.exists) tx.update(oRef, { creditNotes: (Array.isArray(os.data().creditNotes) ? os.data().creditNotes : []).concat([{ no: change.noteNo, at: r.receivedAt, amountKobo: r.refundKobo, returnId }]).slice(-20) });
+      return Object.assign({}, r, change);
+    });
+  }
+  const noteQuietly = (returnId) => numberNote(returnId).catch((e) => { log.error('store: credit note', returnId, e && e.message); return null; });
+  const REASON_WORDS = { DAMAGED: 'Damaged goods', WRONG_ITEM: 'Wrong item sent', NOT_AS_DESCRIBED: 'Not as described', WRONG_SIZE: 'Wrong size', MISSING_ITEMS: 'Items missing', NOT_WORKING: 'Not working', CHANGED_MIND: 'Customer changed their mind', OTHER: 'Other' };
+  // Who a paper of an order is made out to.
+  const billedTo = (o) => { const d = o.delivery || {}; return o.channel === 'COUNTER' ? { name: o.buyerName || 'Walk-in customer', shopName: '', phone: o.buyerPhone || '', address: '' }
+    : { name: o.buyerName || '', shopName: o.shopName || '', phone: o.buyerPhone || '', address: [d.address, d.city, d.state].filter(Boolean).join(', ') }; };
+  // The credit note of a return (`r`), of the order `o`. IT HAS THE SHAPE OF AN INVOICE (invoiceOf), so that the
+  // admin page and the app draw it with the drawing they already have - `kind` tells them which words to use:
+  //   subtotalKobo  what the goods that came back were worth        discountKobo  taken off that by the company (it gave back less)
+  //   deliveryKobo  the delivery fee given back with them           totalKobo     what was given back in all
+  //   settled       what became of it, line by line: taken off the debt, refunded, or still to be refunded
+  function noteOf(id, r, o, s) {
+    const kept = paperKept(r);
+    const lines = (Array.isArray(r.items) ? r.items : []).map((it) => ({ title: it.title || '', qty: it.qty || 0, unit: UNITS.includes(it.unit) ? it.unit : 'piece', unitPriceKobo: it.unitPriceKobo || 0, lineKobo: it.lineKobo || 0 }));
+    const goods = lines.reduce((sum, l) => sum + l.lineKobo, 0), total = Math.max(0, wholeKobo(r.refundKobo) || 0);
+    const offDebt = Math.min(total, Math.max(0, wholeKobo(r.offDebtKobo) || 0)), back = total - offDebt, done = r.status === 'REFUNDED';
+    const settled = [];
+    if (offDebt > 0) settled.push({ label: 'Taken off what is owed', amountKobo: offDebt });
+    if (back > 0) settled.push({ label: r.way === 'PAYSTACK' ? (done ? 'Refunded through Paystack' : 'Being refunded through Paystack') : (done ? 'Refunded by the company' : 'To be refunded by the company'), amountKobo: back });
+    return {
+      kind: 'CREDIT_NOTE', title: 'CREDIT NOTE', number: r.noteNo || '', orderId: r.orderId || '', returnId: id, against: o.invoiceNo || '', date: r.receivedAt || 0,
+      // CREDITED: all of it came off the debt. REFUNDED: the money has gone back. REFUNDING / REFUND_DUE: it is on its way / the company has still to hand it back.
+      status: done ? (back > 0 ? 'REFUNDED' : 'CREDITED') : (r.way === 'PAYSTACK' ? 'REFUNDING' : 'REFUND_DUE'),
+      onCredit: o.pay === 'CREDIT', dueAt: 0, seller: kept ? kept.seller : sellerOf(s), buyer: billedTo(o), lines,
+      subtotalKobo: goods, discountKobo: Math.max(0, goods - total), deliveryKobo: Math.max(0, total - goods), deliveryMethod: '', totalKobo: total,
+      paidKobo: 0, balanceKobo: 0, returnedKobo: 0, receipts: [], settled, reason: REASON_WORDS[r.reason] || '', words: nairaWords(total), creditNotes: [],
+      footer: kept ? kept.footer || '' : s.invoice.footer, vatKobo: 0, vatBp: 0, payInstructions: '', returnPolicy: '', officer: kept ? kept.officer || '' : s.profile.officer,
+      verifyUrl: r.noteNo ? checkUrl(id) : '', qr: r.noteNo ? (qrRows(checkUrl(id)) || []) : [],
+    };
+  }
   // The VAT inside a priced basket's total, when the company charges it: prices include it, so of
   // what is taxable (goods not zero-rated; delivery only if the company says so) it is rate/(100+rate).
   function vatIn(q, settings) {
@@ -758,13 +826,17 @@ function createStore(deps) {
       // WHAT THE PAPER IS CALLED. Goods paid for in full when they were sold (in the app, or at the counter): the paper is
       // the buyer's proof of having paid - a SALES RECEIPT. Goods on credit: an INVOICE, which asks for payment and lists
       // what has come in - and stays one when the last of it is paid. An order undone: an invoice, marked cancelled.
-      title: !credit && !undone && covered >= total ? 'SALES RECEIPT' : 'INVOICE',
+      title: !credit && !undone && covered >= total ? 'SALES RECEIPT' : 'INVOICE', kind: 'INVOICE',
+      // THE TOTAL IN WORDS, beside its figures - figures can be altered with a stroke; the words say what was meant
+      words: nairaWords(total),
+      // the credit notes given for goods returned from this order: their numbers, so that the invoice names them
+      creditNotes: undone ? [] : (Array.isArray(o.creditNotes) ? o.creditNotes : []).filter((n) => n && n.no).map((n) => ({ number: String(n.no), at: n.at || 0, amountKobo: wholeKobo(n.amountKobo) || 0 })),
+      against: '', settled: [], reason: '',
       // CANCELLED: undone, nothing was kept. Otherwise by what has been paid of it.
       status: undone ? 'CANCELLED' : (covered >= total ? 'PAID' : (covered > 0 ? 'PART_PAID' : 'UNPAID')),
       onCredit: credit, dueAt: credit && !undone && covered < total ? (o.creditDueAt || 0) : 0,
       seller: kept ? kept.seller : sellerOf(s),
-      buyer: o.channel === 'COUNTER' ? { name: o.buyerName || 'Walk-in customer', shopName: '', phone: o.buyerPhone || '', address: '' }
-        : { name: o.buyerName || '', shopName: o.shopName || '', phone: o.buyerPhone || '', address: [d.address, d.city, d.state].filter(Boolean).join(', ') },
+      buyer: billedTo(o),
       lines: (Array.isArray(o.items) ? o.items : []).map((it) => ({ title: it.title || '', qty: it.qty || 0, unit: UNITS.includes(it.unit) ? it.unit : 'piece', unitPriceKobo: it.unitPriceKobo || 0, lineKobo: it.lineKobo || 0 })),
       // (sold at the counter: nothing was delivered, and a discount may have been given)
       subtotalKobo: o.subtotalKobo || 0, discountKobo: Math.max(0, wholeKobo(o.discountKobo) || 0), deliveryKobo: o.deliveryKobo || 0, deliveryMethod: o.channel === 'COUNTER' ? 'COUNTER' : (d.method || ''), totalKobo: total,
@@ -852,14 +924,23 @@ function createStore(deps) {
     if (typeof id === 'string' && CHECK_ID.test(id)) {
       const snap = await db.collection('store_orders').doc(id).get();
       if (snap.exists && snap.data().invoiceNo) v = invoiceOf(id, snap.data(), await getStoreSettings());
+    } else if (retIdOk(id)) {
+      // a credit note's code holds its return's name - as hard to guess as an order's
+      const snap = await db.collection('store_returns').doc(id).get();
+      if (snap.exists && snap.data().noteNo) {
+        const o = await db.collection('store_orders').doc(String(snap.data().orderId || '')).get();
+        if (o.exists) v = noteOf(id, snap.data(), o.data(), await getStoreSettings());
+      }
     }
+    const note = !!v && v.kind === 'CREDIT_NOTE';
     const day = paperDay;
-    const state = v ? { PAID: ['Paid in full', '#15803d'], PART_PAID: ['Part paid', '#b45309'], CANCELLED: ['Cancelled', '#b91c1c'], UNPAID: ['Not yet paid', '#b45309'] }[v.status] : null;
+    const state = v ? { PAID: ['Paid in full', '#15803d'], PART_PAID: ['Part paid', '#b45309'], CANCELLED: ['Cancelled', '#b91c1c'], UNPAID: ['Not yet paid', '#b45309'],
+      CREDITED: ['Taken off what is owed', '#15803d'], REFUNDED: ['Refunded', '#15803d'], REFUNDING: ['Refund on its way', '#b45309'], REFUND_DUE: ['Refund not yet paid', '#b45309'] }[v.status] : null;
     const row = (k, val) => (val ? `<div><span>${web(k)}</span><b>${web(val)}</b></div>` : '');
     const body = v
       ? `<p class="ok">Genuine</p><h1>This paper was issued by ${web(v.seller.legalName || v.seller.name || 'Salog Store')}</h1>
 <p>Compare what is written here with the paper in your hand. If they differ, the paper has been changed.</p>
-<div class="f">${row('Invoice number', v.number)}${row('Date', day(v.date))}${row('Customer', v.buyer.shopName || v.buyer.name)}${row('Total', naira(v.totalKobo))}${row('Paid', naira(v.paidKobo))}${row(v.onCredit ? 'Goods returned' : 'Refunded for goods returned', v.returnedKobo > 0 ? naira(v.returnedKobo) : '')}${row('Balance due', v.balanceKobo > 0 ? naira(v.balanceKobo) : '')}
+<div class="f">${note ? row('Credit note number', v.number) + row('Date', day(v.date)) + row('Customer', v.buyer.shopName || v.buyer.name) + row('Against invoice', v.against) + row('Total credit', naira(v.totalKobo)) : ''}${note ? '' : row('Invoice number', v.number) + row('Date', day(v.date)) + row('Customer', v.buyer.shopName || v.buyer.name) + row('Total', naira(v.totalKobo)) + row('Paid', naira(v.paidKobo))}${row(v.onCredit ? 'Goods returned' : 'Refunded for goods returned', v.returnedKobo > 0 ? naira(v.returnedKobo) : '')}${row('Balance due', v.balanceKobo > 0 ? naira(v.balanceKobo) : '')}
 <div><span>Status</span><b style="color:${state[1]}">${state[0]}</b></div></div>
 <p class="ha">Ka kwatanta abin da ke nan da takardar da ke hannunka. Idan sun bambanta, an canza takardar.</p>`
       : `<p class="no">Not known</p><h1>This paper is not known to Salog Store</h1>
@@ -1878,7 +1959,7 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
     shopName: r.shopName || '', buyerName: r.buyerName || '', buyerPhone: r.buyerPhone || '', buyerId: r.buyerId || '',
     items: Array.isArray(r.items) ? r.items : [], valueKobo: (Array.isArray(r.items) ? r.items : []).reduce((sum, it) => sum + (it.lineKobo || 0), 0),
     reason: RETURN_REASONS.includes(r.reason) ? r.reason : 'OTHER', note: r.note || '', photos: (Array.isArray(r.photos) ? r.photos : []).map(showFile).filter(Boolean),
-    answer: r.answer || '', way: r.way || '', refundKobo: r.refundKobo || 0, offDebtKobo: r.offDebtKobo || 0, handKobo: r.handKobo || 0, restocked: r.restocked === true,
+    answer: r.answer || '', way: r.way || '', noteNo: r.noteNo || '', refundKobo: r.refundKobo || 0, offDebtKobo: r.offDebtKobo || 0, handKobo: r.handKobo || 0, restocked: r.restocked === true,
     inspectNote: r.inspectNote || '', given: r.given ? Object.assign({}, r.given, { proof: showFile(r.given.proof || '') }) : null, log: Array.isArray(r.log) ? r.log : [], videos: (Array.isArray(r.videos) ? r.videos : []).map(showFile).filter(Boolean), sentBack: r.sentBack || null, refundBy: r.refundBy || '',
     // of the order: how it was paid for, so that the admin sees how the money will go back before deciding
     paidHow: r.paidHow || '', deliveryKobo: r.deliveryKobo || 0,
@@ -1936,7 +2017,8 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
     if (p === '/who' || p === '/summary' || p === '/alerts' || p === '/proof') return 'any';   // (/proof: a picture kept as evidence - a transfer slip, goods handed over - by whoever of the staff is recording it)
     if (p === '/settings') return get ? 'settings.read' : 'settings';
     if (p === '/orders' || p === '/orders/:id/invoice') return 'orders.read';
-    if (p === '/orders/:id/status' || p === '/orders/:id/track') return 'orders';
+    // (sending a paper by e-mail speaks for the company to a customer: for those who work the orders)
+    if (p === '/orders/:id/status' || p === '/orders/:id/track' || p === '/orders/:id/email') return 'orders';
     // customer service (storeCare.js): reading the tickets and a buyer's history; answering and deciding
     if (p === '/care' || p === '/tickets' || p === '/tickets/:id' || p === '/customers/:id/history' || p === '/tickets/:id/messages/:mid/docs/:n') return 'support.read';
     if (p === '/tickets/:id/reply' || p === '/tickets/:id/update' || p === '/tickets-file') return 'support';
@@ -1946,7 +2028,7 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
     if (p === '/products/:id' || p === '/image') return 'goods';
     if (p === '/buyers') return 'traders.read';
     if (p === '/buyers/:uid/credit') return 'credit';
-    if (p === '/goods-returns') return 'returns.read';
+    if (p === '/goods-returns' || p === '/goods-returns/:id/credit-note') return 'returns.read';
     if (p === '/goods-returns/:id/decide') return 'returns';
     if (p === '/report') return 'report';
     if (p === '/coupons') return 'promos';
@@ -2066,10 +2148,24 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
         if (!o.invoiceNo) return fail(res, 400, 'There is no invoice for an order that has not been paid for');
         // ?pictures=1: with the logo and seal as data (paperPictures), for the paper saved as a picture
         const s = await getStoreSettings(), invoice = invoiceOf(req.params.id, o, s);
-        res.json(req.query.pictures === '1' ? { invoice, pictures: await paperPictures(s, [invoice.seller.logo, invoice.seller.seal]) } : { invoice });
+        // rollMm: how wide the shop's receipt printer's paper is; mail: whether this server can send a paper by e-mail
+        res.json(Object.assign({ invoice, rollMm: s.invoice.rollMm, printAs: s.invoice.printAs, mail: !!mail }, req.query.pictures === '1' ? { pictures: await paperPictures(s, [invoice.seller.logo, invoice.seller.seal]) } : {}));
       } catch (e) { oops(res, 'admin invoice', e); }
     });
 
+    // THE CREDIT NOTE of a return of one's own (the paper for goods taken back): the app draws it as it draws an invoice.
+    app.get('/api/store/returns/:id/credit-note', readLimit, auth, async (req, res) => {
+      try {
+        if (!retIdOk(req.params.id)) return fail(res, 404, 'Return not found');
+        const snap = await db.doc(`store_returns/${req.params.id}`).get();
+        if (!snap.exists || snap.data().buyerId !== req.uid) return fail(res, 404, 'Return not found');
+        const r = (await noteQuietly(req.params.id)) || snap.data();
+        if (!r.noteNo) return fail(res, 400, 'There is no credit note for this return yet');
+        const o = await db.doc(`store_orders/${r.orderId}`).get();
+        if (!o.exists) return fail(res, 404, 'Return not found');
+        res.json({ invoice: noteOf(req.params.id, r, o.data(), await getStoreSettings()) });
+      } catch (e) { oops(res, 'credit note', e); }
+    });
     // The buyer says the goods are in their hands. Only for an order that has been sent or is ready
     // to collect: it closes the order, exactly as the company marking it delivered does.
     app.post('/api/store/orders/:id/received', payLimit, auth, async (req, res) => {
@@ -2566,6 +2662,51 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
     care.registerBuyers(app, { auth, readLimit, payLimit, rawImage, rawDoc: mw.rawDoc });
 
     // ---- for the company (the admin page)
+    // The same credit note, for the company: to print, save or send.
+    app.get('/api/admin/store/goods-returns/:id/credit-note', adminLimit, adminAuth, async (req, res) => {
+      try {
+        if (!retIdOk(req.params.id)) return fail(res, 404, 'Return not found');
+        const r = await noteQuietly(req.params.id);
+        if (!r) return fail(res, 404, 'Return not found');
+        if (!r.noteNo) return fail(res, 400, 'There is no credit note for this return: its goods have not come back, or nothing was given back for them');
+        const o = await db.doc(`store_orders/${r.orderId}`).get();
+        if (!o.exists) return fail(res, 404, 'The order of this return is missing');
+        const s = await getStoreSettings(), invoice = noteOf(req.params.id, r, o.data(), s);
+        res.json(Object.assign({ invoice, rollMm: s.invoice.rollMm, printAs: s.invoice.printAs, mail: !!mail }, req.query.pictures === '1' ? { pictures: await paperPictures(s, [invoice.seller.logo, invoice.seller.seal]) } : {}));
+      } catch (e) { oops(res, 'admin credit note', e); }
+    });
+    // A PAPER SENT BY E-MAIL to an address the company types: { to } - the order's invoice (or sales receipt); with
+    // { returnId }, that return's credit note. Works only when the server has an e-mail service set up (storeMail.js);
+    // until then it says so and sends nothing. Who sent what, to where, is in the log of admin actions.
+    app.post('/api/admin/store/orders/:id/email', adminLimit, adminAuth, adminAudit, async (req, res) => {
+      try {
+        if (!idOk(req.params.id)) return fail(res, 404, 'Order not found');
+        const to = clip(req.body.to, 120).toLowerCase();
+        if (!MAIL_ADDRESS.test(to)) return fail(res, 400, 'Write the e-mail address to send it to (like name@company.com)');
+        if (!mail) return fail(res, 400, 'E-mail is not set up on the server yet. Until it is, send the paper as a picture or a PDF.');
+        const s = await getStoreSettings();
+        let paper;
+        if (req.body.returnId) {
+          if (!retIdOk(req.body.returnId)) return fail(res, 404, 'Return not found');
+          const r = await noteQuietly(req.body.returnId);
+          if (!r || r.orderId !== req.params.id) return fail(res, 404, 'Return not found');
+          if (!r.noteNo) return fail(res, 400, 'There is no credit note for this return yet');
+          const o = await db.doc(`store_orders/${req.params.id}`).get();
+          if (!o.exists) return fail(res, 404, 'Order not found');
+          paper = noteOf(req.body.returnId, r, o.data(), s);
+        } else {
+          const o = await numberQuietly(req.params.id);
+          if (!o) return fail(res, 404, 'Order not found');
+          if (!o.invoiceNo) return fail(res, 400, 'There is no invoice for an order that has not been paid for');
+          paper = invoiceOf(req.params.id, o, s);
+        }
+        const m = paperMail(paper, { naira, day: paperDay });
+        const sent = await mail({ to, subject: m.subject, html: m.html, text: m.text, name: paper.seller.legalName || paper.seller.name });
+        if (!sent.ok) return fail(res, 502, `The e-mail was not sent: ${sent.why}. Try again, or send the paper as a picture or a PDF.`);
+        res.json({ ok: true, number: paper.number });
+      } catch (e) { oops(res, 'admin paper e-mail', e); }
+    });
+
     app.get('/api/admin/store/settings', adminLimit, adminAuth, async (req, res) => {
       // ?pictures=1: with the saved logo and seal as data (paperPictures), for a paper saved as a picture
       try { const settings = await getStoreSettings(true); res.json(req.query.pictures === '1' ? { settings, pictures: await paperPictures(settings) } : { settings }); } catch (e) { oops(res, 'admin settings', e); }
@@ -3061,6 +3202,8 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
         if (out) return fail(res, 400, out);
         if (restock) forgetProducts();
         if (way === 'CREDIT' || (way === 'HAND' && amount > hand)) await numberQuietly(orderId);
+        // the goods are back and what is given for them is fixed: the credit note gets its number
+        if (amount > 0) await noteQuietly(req.params.id);
         if (way === 'PAYSTACK') { await returnPayment(orderId).catch((e) => log.error('store: return refund', orderId, e.message)); await syncReturn(req.params.id).catch(() => {}); }
         else await tell(first.data().buyerId, 'RETURN_RECEIVED', { amount: naira(amount), hand: way === 'HAND' }, orderId);
         res.json({ ok: true, status: state, way, handKobo: hand, refundKobo: amount });

@@ -63,6 +63,32 @@ object Papers {
     /** Where the foot of a letter stands, in a line that begins at [top]: letters of [size] in a line [lh] times as tall. */
     private fun base(top: Float, size: Float, lh: Float = 1.5f): Float = top + size * (lh / 2f + 0.345f)
 
+    /**
+     * WHERE A PAPER'S PAGES ARE DRAWN. On a phone: the pages of a PDF. In the test of the drawing (PaperDrawingTest): one
+     * picture - so that what is drawn can be looked at, dot by dot, without a PDF being written and read back.
+     */
+    private interface Pages { fun start(w: Int, h: Int, no: Int): Canvas; fun finish() }
+    private class PdfPages(private val doc: PdfDocument) : Pages {
+        private var page: PdfDocument.Page? = null
+        override fun start(w: Int, h: Int, no: Int): Canvas { val pg = doc.startPage(PdfDocument.PageInfo.Builder(w, h, no).create()); page = pg; return pg.canvas }
+        override fun finish() { page?.let { doc.finishPage(it) }; page = null }
+    }
+    /**
+     * FOR THE TEST OF THE DRAWING: the invoice (or credit note) drawn on [canvas] as on one long page - exactly the drawing
+     * a saved picture is made from. Answers how far down the page the paper reached. Nothing in the app calls this.
+     */
+    internal fun drawOn(canvas: Canvas, inv: Invoice, logo: Bitmap? = null, seal: Bitmap? = null): Float {
+        val sheet = Sheet(object : Pages { override fun start(w: Int, h: Int, no: Int) = canvas; override fun finish() {} }, 20000, breaks = false)
+        drawInvoice(sheet, inv, logo, seal)
+        val end = sheet.y
+        sheet.finish()
+        return end
+    }
+    /** The paper's own measures, for the test of the drawing: how wide a page is, its side margin, and where the sums begin. */
+    internal const val PAGE_W = W
+    internal const val SIDE = M
+    internal const val SUMS_X = SX
+
     /** A column of a table: where its words start (or end, if [right]) and how wide they may be. */
     private class Col(val x: Float, val w: Float, val right: Boolean = false)
 
@@ -70,8 +96,9 @@ object Papers {
      * One document being drawn: where the pen is, and a new page when it runs off the foot of this one.
      * [breaks] false: one page as long as the paper, for a picture - nothing is ever carried over.
      */
-    private class Sheet(private val doc: PdfDocument, private val pageH: Int, private val breaks: Boolean) {
-        private var page: PdfDocument.Page? = null
+    private class Sheet(private val pages: Pages, private val pageH: Int, private val breaks: Boolean) {
+        constructor(doc: PdfDocument, pageH: Int, breaks: Boolean) : this(PdfPages(doc), pageH, breaks)
+        private var open = false
         private var no = 0
         private lateinit var c: Canvas
         var y = TOP
@@ -82,16 +109,15 @@ object Papers {
         private fun next() {
             close(false)
             no++
-            val pg = doc.startPage(PdfDocument.PageInfo.Builder(W, pageH, no).create())
-            page = pg; c = pg.canvas
+            c = pages.start(W, pageH, no); open = true
             fill(M, TOP, RIGHT, TOP + 6f, BRAND, 3f)
             y = TOP + 6f + 18f
         }
         /** [last]: no page follows. A paper of one page carries no page number (the admin page's has none); one of several numbers each. */
         private fun close(last: Boolean) {
-            val pg = page ?: return
+            if (!open) return
             if (no > 1 || !last) centre("Page $no", (M + RIGHT) / 2f, pageH - 16f, 10f, GREY)
-            doc.finishPage(pg); page = null
+            pages.finish(); open = false
         }
         fun finish() = close(true)
 
@@ -135,6 +161,15 @@ object Papers {
             }
             if (cur.isNotEmpty()) out.add(cur)
             return if (out.size <= most) out else out.take(most - 1) + out.drop(most - 1).joinToString(" ")
+        }
+        /**
+         * A square of a QR code: filled to whole dots, with no soft edge. Squares that touch must make one solid dark
+         * area - with soft edges, the dots where two of them meet come out grey, and the code is crossed by pale lines.
+         */
+        fun block(l: Float, t: Float, r: Float, b: Float, color: Int) {
+            p.style = Paint.Style.FILL; p.color = color; p.isAntiAlias = false
+            c.drawRect(l, t, r, b, p)
+            p.isAntiAlias = true
         }
         fun fill(l: Float, t: Float, r: Float, b: Float, color: Int, radius: Float = 0f) {
             p.style = Paint.Style.FILL; p.color = color
@@ -310,8 +345,11 @@ object Papers {
         s.gap(16f)
     }
 
-    private fun stateWord(status: String) = when (status) { "PAID" -> "Paid"; "PART_PAID" -> "Part paid"; "CANCELLED" -> "Cancelled"; else -> "Unpaid" }
-    private fun stateColor(status: String) = when (status) { "PAID" -> GREEN; "CANCELLED" -> RED; else -> AMBER }
+    /** The word in the oval at the head of a paper: where an invoice stands - or, for a credit note, what became of its money. */
+    fun stateWord(status: String) = when (status) { "PAID" -> "Paid"; "PART_PAID" -> "Part paid"; "CANCELLED" -> "Cancelled"; "CREDITED" -> "Credited"; "REFUNDED" -> "Refunded"; "REFUNDING" -> "Refund on its way"; "REFUND_DUE" -> "Refund due"; else -> "Unpaid" }
+    private fun stateColor(status: String) = when (status) { "PAID", "CREDITED", "REFUNDED" -> GREEN; "CANCELLED" -> RED; else -> AMBER }
+    /** " (CN-000004, CN-000009)": the credit notes given for goods returned from an invoice, named where it speaks of them. */
+    fun notesOf(inv: Invoice): String = if (inv.creditNotes.isEmpty()) "" else " (" + inv.creditNotes.joinToString(", ") + ")"
     private fun deliveryWord(method: String) = when (method) { "PICKUP" -> "Delivery (collected at the shop)"; "GIGL" -> "Delivery (GIG Logistics)"; else -> "Delivery" }
 
     /** How a payment came, as its receipt says it: in the app, or to the company - in cash, by a transfer, on its POS machine - with the reference if one was written. */
@@ -363,11 +401,14 @@ object Papers {
     }
 
     private fun drawInvoice(s: Sheet, inv: Invoice, logo: Bitmap?, seal: Bitmap?) {
-        head(s, inv.seller, logo, if (inv.title == "SALES RECEIPT") "SALES RECEIPT" else "INVOICE", stateWord(inv.status), stateColor(inv.status))
-        val facts = arrayListOf("Invoice no" to inv.number, "Date" to day(inv.date), "Order ref" to inv.orderId,
-            "Terms" to (if (inv.deliveryMethod == "COUNTER") "Paid at the counter" else if (inv.onCredit) "Credit" else "Paid in advance"))
+        // A CREDIT NOTE (the paper for goods taken back) has an invoice's shape and is drawn here too: only its words differ
+        val note = inv.isNote
+        head(s, inv.seller, logo, if (note) "CREDIT NOTE" else if (inv.title == "SALES RECEIPT") "SALES RECEIPT" else "INVOICE", stateWord(inv.status), stateColor(inv.status))
+        val facts = if (note) arrayListOf("Credit note no" to inv.number, "Date" to day(inv.date)).also { if (inv.against.isNotEmpty()) it.add("Against invoice" to inv.against); it.add("Order ref" to inv.orderId) }
+            else arrayListOf("Invoice no" to inv.number, "Date" to day(inv.date), "Order ref" to inv.orderId,
+                "Terms" to (if (inv.deliveryMethod == "COUNTER") "Paid at the counter" else if (inv.onCredit) "Credit" else "Paid in advance"))
         if (inv.dueAt > 0) facts.add("Due date" to day(inv.dueAt))
-        parties(s, "Billed to", inv.buyer, facts)
+        parties(s, if (note) "Credited to" else "Billed to", inv.buyer, facts)
 
         val heads = listOf("#", "Description", "Qty", "Unit price", "Amount")
         val cells = inv.lines.mapIndexed { i, l -> listOf("${i + 1}", l.title, "${l.qty} ${unit(l.unit, l.qty)}", Pricing.naira(l.unitPriceKobo), Pricing.naira(l.lineKobo)) }
@@ -380,6 +421,13 @@ object Papers {
         }
 
         s.gap(10f)
+        if (note) {
+            s.sum("Goods returned", Pricing.naira(inv.subtotalKobo))
+            if (inv.discountKobo > 0) s.sum("Deduction", "−" + Pricing.naira(inv.discountKobo))
+            if (inv.deliveryKobo > 0) s.sum("Delivery fee returned", Pricing.naira(inv.deliveryKobo))
+            s.total("Total credit", Pricing.naira(inv.totalKobo))
+            inv.settled.forEach { s.sum(it.label, Pricing.naira(it.amountKobo)) }
+        } else {
         s.sum("Subtotal", Pricing.naira(inv.subtotalKobo))
         if (inv.discountKobo > 0) s.sum("Discount", "−" + Pricing.naira(inv.discountKobo))
         // (sold at the counter: nothing was delivered, and the paper does not speak of delivery)
@@ -388,15 +436,19 @@ object Papers {
         // prices include VAT when the company charges it: the invoice says how much of the total it is
         if (inv.vatKobo > 0) s.sum("Includes VAT" + (if (inv.vatBp > 0) " (${(inv.vatBp / 100.0).toString().removeSuffix(".0")}%)" else ""), Pricing.naira(inv.vatKobo))
         if (inv.status != "CANCELLED") {
-            if (inv.returnedKobo > 0 && inv.onCredit) s.sum("Goods returned", "−" + Pricing.naira(inv.returnedKobo))
+            if (inv.returnedKobo > 0 && inv.onCredit) s.sum("Goods returned" + notesOf(inv), "−" + Pricing.naira(inv.returnedKobo))
             s.sum("Amount paid", Pricing.naira(inv.paidKobo))
-            if (inv.returnedKobo > 0 && !inv.onCredit) s.sum("Refunded for goods returned", Pricing.naira(inv.returnedKobo))
+            if (inv.returnedKobo > 0 && !inv.onCredit) s.sum("Refunded for goods returned" + notesOf(inv), Pricing.naira(inv.returnedKobo))
             s.bar("Balance due", Pricing.naira(inv.balanceKobo))
         } else {
             s.need(30f); s.gap(8f)
             s.put("This invoice was cancelled. Nothing is owed on it.", RIGHT, base(s.y, 13.5f), 13.5f, RED, bold = true, right = true)
             s.gap(20.25f)
         }
+        }
+        // the total again, in words: figures can be altered with a stroke, the words say what was meant
+        say(s, "Amount in words", inv.words)
+        if (note) say(s, "Reason for credit", inv.reason)
 
         if (inv.receipts.isNotEmpty()) {
             s.need(22f + 28.25f + 31.25f + 38f)
@@ -441,7 +493,7 @@ object Papers {
                 val left = cx - 46f; val up = bottom - qrH; val cell = 92f / (code.size + 8)
                 s.fill(left, up, left + 92f, up + 92f, WHITE)
                 for ((r, row) in code.withIndex()) for (col in row.indices) if (row[col] == '1')
-                    s.fill(left + (col + 4) * cell, up + (r + 4) * cell, left + (col + 5) * cell + 0.06f, up + (r + 5) * cell + 0.06f, BLACK)
+                    s.block(left + (col + 4) * cell, up + (r + 4) * cell, left + (col + 5) * cell + 0.06f, up + (r + 5) * cell + 0.06f, BLACK)
                 s.centre(words, cx, base(up + 96f, 10.5f, 1.3f), 10.5f, GREY)
             }
             s.y = bottom
