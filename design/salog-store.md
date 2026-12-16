@@ -605,3 +605,8 @@ They are now written onto the order (`paper`: `at`, `seller`, `officer`, `return
 
 The admin page's picture of an old invoice is handed the logo and seal that invoice was issued with (`paperPictures`, second argument). A logo or seal file is not deleted when it is replaced in the settings, so the kept addresses go on working.
 
+### A long name in the sums goes on to a second line
+
+On the app's paper a name in the sums ("Delivery (collected at the shop)") was cut with "..." where the admin page's
+paper breaks it on to a second line. The app now does as the admin page does: the name takes the room the amount
+leaves, and what does not fit goes underneath, the amount staying on the first line.

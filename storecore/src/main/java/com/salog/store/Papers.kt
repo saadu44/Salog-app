@@ -188,12 +188,18 @@ object Papers {
             y += h
             rule()
         }
-        /** One line of the sums at the right: what it is, and the amount. */
+        /**
+         * One line of the sums at the right: what it is, and the amount. A name too long for the room the amount leaves
+         * goes on to a second line, as the admin page's paper does - never cut short ("Delivery (collected at th...").
+         */
         fun sum(label: String, amount: String, strong: Boolean = false) {
-            need(27f)
-            put(label, SX + 8f, base(y + 3f, 13.5f), 13.5f, if (strong) INK else GREY, bold = strong, maxW = 170f)
+            val room = (RIGHT - 8f) - (SX + 8f) - 14f - width(amount, 13.5f, strong)
+            val parts = wrap(label, 13.5f, room, most = 3, bold = strong)
+            val more = 20.25f * (parts.size - 1).coerceAtLeast(0)
+            need(27f + more)
+            parts.forEachIndexed { i, part -> put(part, SX + 8f, base(y + 3f + 20.25f * i, 13.5f), 13.5f, if (strong) INK else GREY, bold = strong, maxW = room) }
             put(amount, RIGHT - 8f, base(y + 3f, 13.5f), 13.5f, INK, bold = strong, right = true)
-            y += 26.25f
+            y += 26.25f + more
         }
         /** The total: under a dark line, larger and bold. */
         fun total(label: String, amount: String) {
