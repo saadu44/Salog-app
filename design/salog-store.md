@@ -597,3 +597,8 @@ The app drew its invoice on an A4 page with measures of its own (smaller letters
 
 How it was checked: the new drawing was first written for a browser canvas with the same numbers and laid beside the admin page's picture of the same invoice (two invoices: short names, and a long name that wraps) until they agreed to within a few pixels; the Kotlin is a transcription of that. It has been compiled, not seen on a phone. The letters themselves differ by device (the phone's Roboto; the browser's own face).
 
+### A long name in the sums goes on to a second line
+
+On the app's paper a name in the sums ("Delivery (collected at the shop)") was cut with "..." where the admin page's
+paper breaks it on to a second line. The app now does as the admin page does: the name takes the room the amount
+leaves, and what does not fit goes underneath, the amount staying on the first line.
