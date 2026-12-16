@@ -1000,7 +1000,9 @@ function createStore(deps) {
   // no address, no goods. A name that is not an order's, or an order with no invoice, is "not known": the same
   // answer for both, so that nothing is learned by trying names.
   const checkUrl = (id) => `${PUBLIC_BASE}/store/check/${id}`;
-  const CHECK_ID = /^STO-[0-9A-Z]{1,20}-[0-9A-F]{10}$/;
+  // (an order made in the app: STO-<time>-<10 random hex>. A SALE AT THE COUNTER has a name of another make - STO-C<16 to 32
+  // random hex>, see counter-sale - and its paper carries the same code: it is checked here like any other.)
+  const CHECK_ID = /^STO-(?:[0-9A-Z]{1,20}-[0-9A-F]{10}|C[0-9A-F]{16,32})$/;
   const web = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
   async function checkPage(id) {
     let v = null, cancelledBy = '';

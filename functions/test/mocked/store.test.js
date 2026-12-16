@@ -1698,6 +1698,12 @@ describe('The company\'s own shop', () => {
     const done = await sell(Object.assign({}, sale, { customerName: 'Malam Garba', customerPhone: '0803 555 0000', expectTotalKobo: 11500000 }));
     const id = done.body.orderId, o = b.order(id);
     assert.deepStrictEqual([done.status, id, done.body.totalKobo], [200, 'STO-C00AA11BB22CC33DD', 11500000]);
+    // THE PAPER OF A SALE AT THE COUNTER IS CHECKED LIKE ANY OTHER: its code leads to a page that knows it (its name is of another make than an app order's)
+    const counterPaper = (await b.call('GET /api/admin/store/orders/:id/invoice', 'boss', {}, { params: { id } })).body.invoice;
+    const counterPage = await b.call('GET /store/check/:id', null, {}, { params: { id: counterPaper.verifyUrl.split('/').pop() } });
+    assert.deepStrictEqual([counterPaper.verifyUrl.endsWith('/store/check/' + id), counterPaper.qr.length >= 21, counterPage.status, String(counterPage.body).includes('Genuine'), String(counterPage.body).includes(counterPaper.number)], [true, true, 200, true, true]);
+    // the longest name a sale at the counter can have still fits in the code; a name of neither make is told nothing
+    for (const bad of ['STO-C00AA11BB22CC33D', 'STO-C00AA11BB22CC33DG', 'STO-C' + '0'.repeat(33), 'STO-c00aa11bb22cc33dd']) assert.strictEqual((await b.call('GET /store/check/:id', null, {}, { params: { id: bad } })).status, 404, bad);
     assert.deepStrictEqual([o.channel, o.status, o.buyerId, o.buyerName, o.buyerPhone, o.totalKobo, o.paidKobo, o.paidBy, o.paidMethod, o.soldByUid, o.stockTaken, o.paidAt, o.deliveredAt, b.stock('p1'), b.stock('p2')],
       ['COUNTER', 'DELIVERED', '', 'Malam Garba', '08035550000', 11500000, 11500000, 'HAND', 'CASH', 'boss', true, b.now(), b.now(), 90, 2]);
     const rec = b.db._store.get(`store_payments/HAND-${id}-00aa11bb22cc33dd`);
