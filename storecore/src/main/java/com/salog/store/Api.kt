@@ -187,6 +187,7 @@ object Api {
         creditPaidKobo = o.long("creditPaidKobo"), creditRemainingKobo = o.long("creditRemainingKobo"), minPartKobo = o.long("minPartKobo"),
         payments = o.optJSONArray("creditPayments").objects().map { Payment(it.long("amountKobo"), it.optString("by"), it.long("at")) },
         payUrl = o.optString("payUrl"), cancelReason = o.optString("cancelReason"), invoiceNo = o.optString("invoiceNo"),
+        creditNotes = o.optJSONArray("creditNotes").objects().map { OrderNote(it.optString("number"), it.optString("returnId")) }.filter { it.number.isNotEmpty() }, cancelNote = o.optBoolean("cancelNote"),
         discountKobo = o.long("discountKobo"), returnBy = o.long("returnBy"), ret = o.optJSONObject("ret")?.let { ReturnInfo(it.optString("id"), it.optString("status"), it.long("refundKobo"), it.optString("note"), it.optBoolean("sentBack"), it.optString("noteNo")) },
         track = (o.optJSONObject("track") ?: JSONObject()).let { Track(o.optString("stage"), it.optString("carrier"), it.long("etaAt"), it.optString("note"), it.optString("proof")) },
         disputeId = o.optString("disputeId"),
@@ -351,6 +352,8 @@ object Api {
     suspend fun invoice(id: String): Invoice = paper(call("GET", "/api/store/orders/${enc(id)}/invoice").part("invoice"))
     /** The credit note of a return of one's own whose goods the shop has taken back: a paper of an invoice's shape. */
     suspend fun creditNote(returnId: String): Invoice = paper(call("GET", "/api/store/returns/${enc(returnId)}/credit-note").part("invoice"))
+    /** The credit note that cancels the invoice of one's own cancelled order. */
+    suspend fun cancelNote(orderId: String): Invoice = paper(call("GET", "/api/store/orders/${enc(orderId)}/credit-note").part("invoice"))
     private fun paper(o: JSONObject): Invoice {
         return Invoice(
             number = o.optString("number"), orderId = o.optString("orderId"), date = o.long("date"), status = o.optString("status"), onCredit = o.optBoolean("onCredit"), dueAt = o.long("dueAt"),
@@ -364,6 +367,7 @@ object Api {
             kind = if (o.optString("kind") == "CREDIT_NOTE") "CREDIT_NOTE" else "INVOICE", words = o.optString("words"), against = o.optString("against"), reason = o.optString("reason"),
             settled = o.optJSONArray("settled").objects().map { Settled(it.optString("label"), it.long("amountKobo")) },
             creditNotes = o.optJSONArray("creditNotes").objects().map { it.optString("number") }.filter { it.isNotEmpty() },
+            receiptNo = o.optString("receiptNo"), sumLabels = o.optJSONArray("sumLabels").let { a -> if (a == null) emptyList() else (0 until a.length()).map { a.optString(it) } },
             verifyUrl = o.optString("verifyUrl"), qr = o.optJSONArray("qr")?.let { rows -> (0 until rows.length()).map { i -> rows.optString(i) } } ?: emptyList(),
         )
     }

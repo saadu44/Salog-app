@@ -346,8 +346,10 @@ object Papers {
     }
 
     /** The word in the oval at the head of a paper: where an invoice stands - or, for a credit note, what became of its money. */
-    fun stateWord(status: String) = when (status) { "PAID" -> "Paid"; "PART_PAID" -> "Part paid"; "CANCELLED" -> "Cancelled"; "CREDITED" -> "Credited"; "REFUNDED" -> "Refunded"; "REFUNDING" -> "Refund on its way"; "REFUND_DUE" -> "Refund due"; else -> "Unpaid" }
-    private fun stateColor(status: String) = when (status) { "PAID", "CREDITED", "REFUNDED" -> GREEN; "CANCELLED" -> RED; else -> AMBER }
+    fun stateWord(status: String) = when (status) { "PAID" -> "Paid"; "PART_PAID" -> "Part paid"; "CANCELLED" -> "Cancelled"; "CREDITED" -> "Credited"; "REFUNDED" -> "Refunded"; "REFUNDING" -> "Refund on its way"; "REFUND_DUE" -> "Refund due"; "VOIDED" -> "Invoice cancelled"; else -> "Unpaid" }
+    private fun stateColor(status: String) = when (status) { "PAID", "CREDITED", "REFUNDED" -> GREEN; "CANCELLED", "VOIDED" -> RED; else -> AMBER }
+    /** What a cancelled invoice says of itself - and, when there is one, the number of the credit note that cancelled it. */
+    fun cancelledWords(inv: Invoice): String = "This invoice was cancelled. Nothing is owed on it." + (if (inv.creditNotes.isEmpty()) "" else " Credit note: " + inv.creditNotes.joinToString(", ") + ".")
     /** " (CN-000004, CN-000009)": the credit notes given for goods returned from an invoice, named where it speaks of them. */
     fun notesOf(inv: Invoice): String = if (inv.creditNotes.isEmpty()) "" else " (" + inv.creditNotes.joinToString(", ") + ")"
     private fun deliveryWord(method: String) = when (method) { "PICKUP" -> "Delivery (collected at the shop)"; "GIGL" -> "Delivery (GIG Logistics)"; else -> "Delivery" }
@@ -381,8 +383,9 @@ object Papers {
     }
 
     /** The foot of every paper: the company's own closing words, if it wrote any, and what kind of document this is - under a line, in the middle. */
-    private fun foot(s: Sheet, words: String) {
-        val lines = (if (words.isNotEmpty()) s.wrap(words, 11.5f, RIGHT - M, most = 3) else emptyList()) + "This is a computer-generated document. No signature is required."
+    private fun foot(s: Sheet, words: String, signed: Boolean = false) {
+        // (a paper that names who authorised it, or bears the company's seal, does not go on to say that nobody need sign it)
+        val lines = (if (words.isNotEmpty()) s.wrap(words, 11.5f, RIGHT - M, most = 3) else emptyList()) + (if (signed) "This is a computer-generated document." else "This is a computer-generated document. No signature is required.")
         s.need(24f + 12f + 17.25f * lines.size)
         s.gap(24f)
         s.line(M, s.y + 0.5f, RIGHT, s.y + 0.5f, LINE)
@@ -405,8 +408,9 @@ object Papers {
         val note = inv.isNote
         head(s, inv.seller, logo, if (note) "CREDIT NOTE" else if (inv.title == "SALES RECEIPT") "SALES RECEIPT" else "INVOICE", stateWord(inv.status), stateColor(inv.status))
         val facts = if (note) arrayListOf("Credit note no" to inv.number, "Date" to day(inv.date)).also { if (inv.against.isNotEmpty()) it.add("Against invoice" to inv.against); it.add("Order ref" to inv.orderId) }
-            else arrayListOf("Invoice no" to inv.number, "Date" to day(inv.date), "Order ref" to inv.orderId,
-                "Terms" to (if (inv.deliveryMethod == "COUNTER") "Paid at the counter" else if (inv.onCredit) "Credit" else "Paid in advance"))
+            // (a sales receipt paid by one payment says that payment's receipt number first: it IS that receipt)
+            else (if (inv.receiptNo.isNotEmpty()) arrayListOf("Receipt no" to inv.receiptNo) else arrayListOf<Pair<String, String>>()).also { it.addAll(listOf("Invoice no" to inv.number, "Date" to day(inv.date), "Order ref" to inv.orderId,
+                "Terms" to (if (inv.deliveryMethod == "COUNTER") "Paid at the counter" else if (inv.onCredit) "Credit" else "Paid in advance"))) }
         if (inv.dueAt > 0) facts.add("Due date" to day(inv.dueAt))
         parties(s, if (note) "Credited to" else "Billed to", inv.buyer, facts)
 
@@ -422,9 +426,9 @@ object Papers {
 
         s.gap(10f)
         if (note) {
-            s.sum("Goods returned", Pricing.naira(inv.subtotalKobo))
-            if (inv.discountKobo > 0) s.sum("Deduction", "−" + Pricing.naira(inv.discountKobo))
-            if (inv.deliveryKobo > 0) s.sum("Delivery fee returned", Pricing.naira(inv.deliveryKobo))
+            s.sum(inv.noteLabels[0], Pricing.naira(inv.subtotalKobo))
+            if (inv.discountKobo > 0) s.sum(inv.noteLabels[1], "−" + Pricing.naira(inv.discountKobo))
+            if (inv.deliveryKobo > 0) s.sum(inv.noteLabels[2], Pricing.naira(inv.deliveryKobo))
             s.total("Total credit", Pricing.naira(inv.totalKobo))
             inv.settled.forEach { s.sum(it.label, Pricing.naira(it.amountKobo)) }
         } else {
@@ -442,7 +446,7 @@ object Papers {
             s.bar("Balance due", Pricing.naira(inv.balanceKobo))
         } else {
             s.need(30f); s.gap(8f)
-            s.put("This invoice was cancelled. Nothing is owed on it.", RIGHT, base(s.y, 13.5f), 13.5f, RED, bold = true, right = true)
+            s.put(cancelledWords(inv), RIGHT, base(s.y, 13.5f), 13.5f, RED, bold = true, right = true)
             s.gap(20.25f)
         }
         }
@@ -498,7 +502,7 @@ object Papers {
             }
             s.y = bottom
         }
-        foot(s, inv.footer)
+        foot(s, inv.footer, signed = inv.officer.isNotEmpty() || inv.seller.seal.isNotEmpty())
     }
 
     /** The statement of a trader's account as a PDF file. [long]: on one page as long as the paper, for its picture. */

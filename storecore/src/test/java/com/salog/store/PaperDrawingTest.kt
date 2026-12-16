@@ -114,4 +114,21 @@ class PaperDrawingTest {
         assertEquals("Refund due", Papers.stateWord("REFUND_DUE"))
         assertEquals(" (CN-000004, CN-000009)", Papers.notesOf(invoice(creditNotes = listOf("CN-000004", "CN-000009"))))
     }
+
+    @Test fun `a credit note that cancels an invoice uses the names the server gives its lines - and a receipt says its own number`() {
+        val cancel = Invoice(number = "CN-000002", orderId = "STO-MJ2K9X1-0A1B2C3D4E", date = 1765600000000L, status = "VOIDED", onCredit = false, dueAt = 0, seller = seller, buyer = buyer,
+            lines = listOf(InvoiceLine("Sugar 50kg", 1, "bag", 7800000, 7800000)), subtotalKobo = 7800000, deliveryKobo = 150000, deliveryMethod = "PICKUP", totalKobo = 7950000, paidKobo = 0, balanceKobo = 0,
+            receipts = emptyList(), footer = "", title = "CREDIT NOTE", kind = "CREDIT_NOTE", words = "Seventy-nine thousand, five hundred naira only", against = "INV-000012", reason = "Out of stock after all",
+            settled = listOf(Settled("Amount paid, for the company to return", 7950000)), sumLabels = listOf("Goods", "Discount", "Delivery"), officer = "Amina Bello")
+        clean(draw(cancel), "a credit note that cancels an invoice")
+        assertEquals(listOf("Goods", "Discount", "Delivery"), cancel.noteLabels)
+        assertEquals(listOf("Goods returned", "Deduction", "Delivery fee returned"), cancel.copy(sumLabels = listOf("only one")).noteLabels)
+        assertEquals("Invoice cancelled", Papers.stateWord("VOIDED"))
+        assertEquals("This invoice was cancelled. Nothing is owed on it.", Papers.cancelledWords(invoice()))
+        assertEquals("This invoice was cancelled. Nothing is owed on it. Credit note: CN-000002.", Papers.cancelledWords(invoice(creditNotes = listOf("CN-000002"))))
+        // the receipt's number is one more line among the paper's facts: drawn, and inside the page
+        clean(draw(invoice().copy(receiptNo = "RCT-000031")), "a receipt with its number")
+        // a cancelled invoice names the note that cancelled it, on one line, inside the page
+        clean(draw(invoice(creditNotes = listOf("CN-000002")).copy(status = "CANCELLED")), "a cancelled invoice")
+    }
 }

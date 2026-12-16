@@ -647,3 +647,21 @@ a receipt printer prints the small receipt, on a roll of ANY width from 40 to 12
 WHICH PRINTER is not the page's to choose: a web page cannot pick or remember a printer. The browser's print window does
 (it remembers the last one used), and the device's default printer is set in the device's own settings.
 
+### What was left of the papers (16 December 2026, second round)
+
+- **A cancelled invoice gets a credit note** (`numberCancelNote`, `cancelNoteOf`): for the whole of it, in the same row of
+  numbers, once, at the moment of cancelling (or when first asked for) - only where the order HAD an invoice. Kept on the
+  order as `cancelNote`. What became of the money is said as far as the shop knows it: off the debt; through Paystack,
+  "being refunded" or "refunded"; paid by hand, only "for the company to return" - NOTHING RECORDS the handing back of a
+  cancelled order's money, so the note does not claim it happened (status VOIDED: "Invoice cancelled").
+- **Numbers follow the days**: a return from before credit notes had numbers is numbered when first asked for, after
+  every older one that is still due a number (`numberNoteInOrder`).
+- **Every note of an order** is on the order's view (`creditNotes`) and opens in the app; the trader's statement names the
+  note on the row of goods returned (`creditPayments[].note`).
+- **A sales receipt says its own number**: paid in full by one payment, the paper shows "Receipt no" (that payment's RCT
+  number) above "Invoice no" (`receiptNo`). Paid in parts, the receipts are listed and none stands for the whole.
+- **"No signature is required"** is no longer said on a paper that names who authorised it or bears the seal.
+- **The small receipt** carries the company's logo, in black and white.
+- NOT DONE: a file attached to the e-mail. The paper is in the message itself. Attaching the picture would need the server
+  to accept a large upload on that route (the server takes 50 kB of JSON at most, everywhere, on purpose).
+

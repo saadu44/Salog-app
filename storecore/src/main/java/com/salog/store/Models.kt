@@ -96,11 +96,19 @@ data class Invoice(
     val words: String = "",
     /** On a credit note: the number of the invoice it is given against, why, and what became of the money - line by line. */
     val against: String = "", val reason: String = "", val settled: List<Settled> = emptyList(),
-    /** On an invoice: the numbers of the credit notes given for goods returned from it. */
+    /** On an invoice: the numbers of the credit notes given for goods returned from it - or of the one that cancelled it. */
     val creditNotes: List<String> = emptyList(),
+    /** On a sales receipt paid by one payment: that payment's receipt number ("RCT-000010") - the paper is that receipt. "" otherwise. */
+    val receiptNo: String = "",
+    /** On a credit note: what the three lines above its total are called (goods, what was kept or discounted, delivery). */
+    val sumLabels: List<String> = emptyList(),
 ) {
+    /** The names of a credit note's three lines above its total, as the server gave them - or those of a note for goods returned. */
+    val noteLabels: List<String> get() = if (sumLabels.size == 3) sumLabels else listOf("Goods returned", "Deduction", "Delivery fee returned")
     val isNote: Boolean get() = kind == "CREDIT_NOTE"
 }
+/** A credit note of an order: its number, and the return it is for ("" for the one that cancels the order's invoice). */
+data class OrderNote(val number: String, val returnId: String)
 /** One line of what became of a credit note's money: "Taken off what is owed", "Refunded by the company" - in the server's words. */
 data class Settled(val label: String, val amountKobo: Long)
 /** One line of a statement: an invoice (what was taken) or a payment, and what was owed after it. */
@@ -137,6 +145,10 @@ data class Order(
     val returnBy: Long = 0,
     /** The return asked for on this order, if any, and where it stands. */
     val ret: ReturnInfo? = null,
+    /** Every credit note given on this order: for goods returned ([OrderNote.returnId]) - or, with none, the one that cancelled its invoice. */
+    val creditNotes: List<OrderNote> = emptyList(),
+    /** A cancelled order that had an invoice: there is a credit note that cancels it, to open. */
+    val cancelNote: Boolean = false,
     /** Where it is between its states, and what is known of its journey. */
     val track: Track = Track(),
     /** The report made of this order (a ticket's number), if there is one. */
