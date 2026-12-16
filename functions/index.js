@@ -6725,10 +6725,17 @@ const adminLimit = (req, res, next) => (req.method === 'GET' ? adminReadLimit : 
 // sharing the normal 20/min admin budget meant cleaning a few hundred posts in one sitting ran straight into the
 // limit it was never meant to be measured against, and failed with a confusing, unlabelled "HTTP 429".
 const bulkAdminLimit = rateLimit({ windowMs: 60_000, limit: 120, standardHeaders: true, legacyHeaders: false, keyGenerator: userKey, message: ADMIN_RATE_MSG });
+// The line says what was asked - and, for money, how much: every whole-number "...Kobo" the request carried (an amount
+// paid, a credit limit, a discount), so that the owner reading a member of staff's activity sees the sums, not only
+// the address. When the answer has gone out, the line is given its status: whether it was done or refused.
 async function adminAudit(req, res, next) {
   try {
-    await db.collection('admin_logs').add({ uid: req.uid, method: req.method, path: req.originalUrl.split('?')[0],
-      orderId: req.params.id || null, target: req.params.id || req.params.uid || null, note: clip(req.body && req.body.note, 300), at: nowMs(), ip: req.ip || null });
+    const body = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {}, sums = {};
+    for (const k of Object.keys(body)) if (/^[a-zA-Z]{1,40}Kobo$/.test(k) && Number.isSafeInteger(body[k]) && Object.keys(sums).length < 6) sums[k] = body[k];
+    const ref = await db.collection('admin_logs').add(Object.assign({ uid: req.uid, method: req.method, path: req.originalUrl.split('?')[0],
+      orderId: req.params.id || null, target: req.params.id || req.params.uid || null, note: clip(req.body && req.body.note, 300), at: nowMs(), ip: req.ip || null },
+      Object.keys(sums).length ? { sums } : {}));
+    if (ref && typeof ref.update === 'function') res.on('finish', () => { ref.update({ status: res.statusCode }).catch((e) => console.warn('admin_log status', e.message)); });
   } catch (e) { console.error('admin_log failed', e.message); }
   next();
 }

@@ -55,7 +55,12 @@ android {
 
   buildTypes {
     release {
-      isMinifyEnabled = false
+      // R8 on, as for :app: code never reached is left out and names are shortened - a smaller app, and one not laid
+      // open to whoever unpacks it. Nothing in :store or :storecore looks anything up by name (org.json is read field by
+      // field; no reflection, no JSON-to-class mapping; the manifest's classes are kept by the build itself), and the
+      // libraries bring their own rules. store/proguard-rules.pro keeps what crash reports need.
+      isMinifyEnabled = true
+      proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
       signingConfig = signingConfigs.getByName("release")
     }
   }

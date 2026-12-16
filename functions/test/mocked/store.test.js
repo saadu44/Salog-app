@@ -2974,7 +2974,9 @@ describe('The company\'s own shop', () => {
     // THE PAGE: no sign-in. It says whose paper it is, its number, the customer's name, what it came to and what is paid
     const page = await b.call('GET /store/check/:id', null, {}, { params: { id } });
     assert.strictEqual(page.status, 200);
-    for (const word of ['Genuine', 'Salog Technologies and Commerce Limited', inv.number, '₦100,000', 'Paid in full', 'Bello &lt;b&gt;Stores&lt;/b&gt; &amp; Sons']) assert.ok(page.body.includes(word), word);
+    for (const word of ['Genuine', 'Salog Technologies and Commerce Limited', inv.number, '₦100,000', 'Paid in full', 'Be••• &lt;b••• &amp; So••']) assert.ok(page.body.includes(word), word);
+    // the customer's name only as far as needed to compare it with the paper
+    assert.ok(!page.body.includes('Bello') && !page.body.includes('Sons'));
     // ...as text: what a customer named their shop cannot become part of the page
     assert.ok(!page.body.includes('<b>Stores</b>'));
     // ...and nothing the paper's holder has no need of: no telephone, no address, no goods, no way into the app
@@ -3157,7 +3159,7 @@ describe('The company\'s own shop', () => {
     // the page its code leads to: open to anyone, says what the note says - and no phone number, no goods
     const page = await b.call('GET /store/check/:id', null, {}, { params: { id: rid } });
     assert.strictEqual(page.status, 200);
-    for (const must of ['Genuine', 'Credit note number', 'CN-000001', 'Against invoice', 'INV-000001', 'Bello Stores', '₦50,000', 'Refunded']) assert.ok(String(page.body).includes(must), must);
+    for (const must of ['Genuine', 'Credit note number', 'CN-000001', 'Against invoice', 'INV-000001', 'Be••• St•••', '₦50,000', 'Refunded']) assert.ok(String(page.body).includes(must), must);
     for (const not of ['08031234567', 'Rice 50kg', 'Invoice number']) assert.ok(!String(page.body).includes(not), not);
     assert.strictEqual((await b.call('GET /store/check/:id', null, {}, { params: { id: 'RET-ABCDEFGH-0123ABCD' } })).status, 404);
 
@@ -3656,5 +3658,48 @@ describe('The company\'s own shop', () => {
     assert.deepStrictEqual(r.total, { NOT_DUE: 1000000, D1_30: 1600000, D31_60: 2000000, D61_90: 0, D90_PLUS: 1000000 });
     assert.deepStrictEqual(r.customers.map((c) => [c.uid, c.name, c.owedKobo, c.orders]), [['garba', 'Garba Musa', 2000000, 2], ['amina', 'Amina Bello', 3600000, 4]]);
     assert.strictEqual((await b.call('GET /api/admin/store/credit-ageing', 'u_i', {}, { role: 'INVENTORY' })).status, 403);
+  });
+
+  it('STORE-73: a member of staff\'s activity says the sums and whether it was done; a shop customer\'s account code finds their record; the day in one line to the owner, once, from 8 in the evening', async () => {
+    const DAY = 86400000, now = 1765000000000;   // 06:46 in Lagos
+    const b = build({ 'store_products/p1': product({ title: 'Rice 50kg', stock: 50 }), 'store_buyers/amina': trader({ creditState: 'NONE', creditLimitKobo: 0 }),
+      'store_buyers/SHOP-0123456789ABCDEF0123': { offline: true, name: 'Malam Garba', shopName: 'Garba Provisions', phone: '07051112222', creditState: 'APPROVED', creditLimitKobo: 15000000, creditTermDays: 14, owedKobo: 0 },
+      'store_buyers/SHOP-FEDCBA98765432100000': { offline: true, name: 'Hauwa', phone: '07099990000', creditState: 'APPROVED', creditLimitKobo: 5000000, owedKobo: 0 },
+      'admin_logs/l1': { uid: 'u_m', method: 'POST', path: '/api/admin/store/orders/STO-1/paid-by-hand', target: 'STO-1', note: 'Cash', at: now - 10, sums: { amountKobo: 5000000 }, status: 200 },
+      'admin_logs/l2': { uid: 'u_m', method: 'POST', path: '/api/admin/store/buyers/amina/credit', at: now - 5, status: 403 },
+      'admin_logs/l3': { uid: 'u_m', method: 'POST', path: '/api/admin/posts/1', at: now } }, { push: () => 'ok', settings: CREDIT_ON });
+    // ACTIVITY: the owner reads what was asked, how much, and whether it was done (the shop's lines alone)
+    const log = (await b.call('GET /api/admin/store/activity', 'boss', {}, { query: { uid: 'u_m' } })).body.activity;
+    assert.deepStrictEqual(log.map((l) => [l.path, l.target, l.sums, l.status]), [['/api/admin/store/buyers/amina/credit', '', {}, 403], ['/api/admin/store/orders/STO-1/paid-by-hand', 'STO-1', { amountKobo: 5000000 }, 200]]);
+    // ACCOUNT CODE: on a shop customer's statement; it finds that record and no other, written either way
+    const st = (await b.call('GET /api/admin/store/buyers/:uid/statement', 'boss', {}, { params: { uid: 'SHOP-0123456789ABCDEF0123' } })).body.statement;
+    assert.strictEqual(st.accountCode, '0123-4567');
+    assert.strictEqual((await b.call('GET /api/admin/store/buyers/:uid/statement', 'boss', {}, { params: { uid: 'amina' } })).body.statement.accountCode, '', 'an app trader has none');
+    for (const q of ['0123-4567', '01234567', '0123-4567'.toLowerCase()]) {
+      const found = (await b.call('GET /api/admin/store/buyers/:uid/alike', 'boss', {}, { params: { uid: 'amina' }, query: { q } })).body.alike;
+      assert.deepStrictEqual(found.map((x) => [x.uid, x.why, x.code]), [['SHOP-0123456789ABCDEF0123', 'CODE', '0123-4567']], q);
+    }
+    assert.deepStrictEqual((await b.call('GET /api/admin/store/buyers/:uid/alike', 'boss', {}, { params: { uid: 'amina' }, query: { q: '0123-4568' } })).body.alike, []);
+    // THE DAY IN ONE LINE: to whoever asked to be told; not before 8 in the evening, and once a day
+    await b.call('POST /api/store/device', 'boss', { token: 'phone-token-of-the-boss-0001', lang: 'en' });
+    await b.call('POST /api/admin/store/alerts', 'boss', { on: true });
+    await b.call('POST /api/admin/store/counter-sale', 'boss', { items: [{ productId: 'p1', qty: 1 }], method: 'CASH', key: '1'.repeat(16) });
+    assert.strictEqual((await b.call('POST /api/admin/store/counter-sale', 'boss', { items: [{ productId: 'p1', qty: 2 }], pay: 'CREDIT', buyerId: 'SHOP-0123456789ABCDEF0123', collectedBy: 'Malam Garba', key: '2'.repeat(16) })).status, 200, 'owed, not yet due: not late');
+    const one = b.order('STO-C' + '1'.repeat(16)).totalKobo;
+    b.db._store.set('store_payments/PAY-1', { by: 'PAYSTACK', at: now + 1000, amountKobo: 900000, appliedKobo: 700000 });
+    b.db._store.set('store_payments/PAY-old', { by: 'PAYSTACK', at: now - DAY, amountKobo: 1, appliedKobo: 1 });
+    b.db._store.set('store_payments/PAY-next', { by: 'PAYSTACK', at: now + DAY, amountKobo: 1, appliedKobo: 1 });   // (the next day's)
+    b.db._store.set('store_orders/late', { buyerId: 'amina', status: 'DELIVERED', pay: 'CREDIT', creditState: 'OWED', totalKobo: 400000, creditDueAt: now - DAY });
+    b.db._store.set('store_tills/2025-12-06_u_s', { day: '2025-12-06', uid: 'u_s', difference: { CASH: -500, TRANSFER: 0, POS: 0 } });
+    const said = () => b.calls.pushes.filter((p) => p.kind === 'DAY_SUMMARY');
+    await b.store.sweep();
+    assert.strictEqual(said().length, 0, 'not in the morning');
+    b.tick(13 * 3600000 + 20 * 60000);   // 20:06 in Lagos
+    await b.store.sweep(); await b.store.sweep();
+    const naira = (k) => '₦' + (k / 100).toLocaleString('en-NG');
+    assert.deepStrictEqual(said().map((p) => [p.token, p.title, p.body]), [['phone-token-of-the-boss-0001', 'The day at the shop',
+      `2025-12-06: ${naira(one + 700000)} received (${naira(one)} by hand, ₦7,000 in the app). Sales at the counter: 1. Past its day on credit: ₦4,000. 1 till(s) closed with a gap.`]], 'once');
+    b.tick(DAY); await b.store.sweep();
+    assert.strictEqual(said().length, 2, 'and again the next evening');
   });
 });

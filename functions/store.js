@@ -1018,6 +1018,10 @@ function createStore(deps) {
   // random hex>, see counter-sale - and its paper carries the same code: it is checked here like any other.)
   const CHECK_ID = /^STO-(?:[0-9A-Z]{1,20}-[0-9A-F]{10}|C[0-9A-F]{16,32})$/;
   const web = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+  // The customer's name on the public check page, only enough of it to compare with the paper: the first two letters
+  // of each word ("Be••• St•••"). Whoever holds the paper reads the whole name on it; whoever has only a photograph
+  // of a QR code learns no more than that a paper of this shop is genuine.
+  const hideName = (v) => String(v || '').split(/\s+/).filter(Boolean).map((w) => { const c = Array.from(w); return c.length <= 2 ? w : c.slice(0, 2).join('') + '•'.repeat(Math.min(3, c.length - 2)); }).join(' ');
   async function checkPage(id) {
     let v = null, cancelledBy = '';
     if (typeof id === 'string' && CHECK_ID.test(id)) {
@@ -1040,7 +1044,7 @@ function createStore(deps) {
     const body = v
       ? `<p class="ok">Genuine</p><h1>This paper was issued by ${web(v.seller.legalName || v.seller.name || 'Salog Store')}</h1>
 <p>Compare what is written here with the paper in your hand. If they differ, the paper has been changed.</p>
-<div class="f">${note ? row('Credit note number', v.number) + row('Date', day(v.date)) + row('Customer', v.buyer.shopName || v.buyer.name) + row('Against invoice', v.against) + row('Total credit', naira(v.totalKobo)) : ''}${note ? '' : row('Invoice number', v.number) + row('Date', day(v.date)) + row('Customer', v.buyer.shopName || v.buyer.name) + row('Total', naira(v.totalKobo)) + row('Paid', naira(v.paidKobo))}${row(v.onCredit ? 'Goods returned' : 'Refunded for goods returned', v.returnedKobo > 0 ? naira(v.returnedKobo) : '')}${row('Balance due', v.balanceKobo > 0 ? naira(v.balanceKobo) : '')}
+<div class="f">${note ? row('Credit note number', v.number) + row('Date', day(v.date)) + row('Customer', hideName(v.buyer.shopName || v.buyer.name)) + row('Against invoice', v.against) + row('Total credit', naira(v.totalKobo)) : ''}${note ? '' : row('Invoice number', v.number) + row('Date', day(v.date)) + row('Customer', hideName(v.buyer.shopName || v.buyer.name)) + row('Total', naira(v.totalKobo)) + row('Paid', naira(v.paidKobo))}${row(v.onCredit ? 'Goods returned' : 'Refunded for goods returned', v.returnedKobo > 0 ? naira(v.returnedKobo) : '')}${row('Balance due', v.balanceKobo > 0 ? naira(v.balanceKobo) : '')}
 ${row('Cancelled by credit note', cancelledBy)}<div><span>Status</span><b style="color:${state[1]}">${state[0]}</b></div></div>
 <p class="ha">Ka kwatanta abin da ke nan da takardar da ke hannunka. Idan sun bambanta, an canza takardar.</p>`
       : `<p class="no">Not known</p><h1>This paper is not known to Salog Store</h1>
@@ -1660,6 +1664,28 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
     for (const d of old.docs) if ((d.data().at || 0) < nowMs() - 90 * 86400000) await d.ref.delete();
     if (catalogueDirty) await publishCatalogue();
     await remindDebts().catch((e) => log.error('store: sweep reminders', e.message));
+    await daySummary().catch((e) => log.error('store: sweep day summary', e.message));
+  }
+  // THE DAY IN ONE LINE, to whoever at the company asked to be told (store_alerts): once a Lagos day, from eight in the
+  // evening - what came in (by hand and in the app), how many sales at the counter, what owed on credit is past its
+  // day, and the tills closed with a gap. Worked out from what is recorded; nothing new is kept but the day it was said.
+  const SUMMARY_HOUR = 20;
+  async function daySummary() {
+    const now = nowMs(), lagos = new Date(now + 3600000), day = lagos.toISOString().slice(0, 10);
+    if (lagos.getUTCHours() < SUMMARY_HOUR) return false;
+    const ref = db.doc('store_ops/state');
+    const mine = await db.runTransaction(async (tx) => { const s = await tx.get(ref); if (s.exists && s.data().summaryDay === day) return false; tx.set(ref, Object.assign({}, s.exists ? s.data() : {}, { summaryDay: day })); return true; });
+    if (!mine) return false;
+    const from = Date.parse(day + 'T00:00:00Z') - 3600000;
+    const [pays, owed, tills] = await Promise.all([db.collection('store_payments').where('at', '>=', from).limit(5000).get(),
+      db.collection('store_orders').where('creditState', '==', 'OWED').limit(5000).get(), db.collection('store_tills').where('day', '==', day).limit(200).get()]);
+    let hand = 0, app = 0, sales = 0, late = 0, gaps = 0;
+    pays.docs.forEach((d) => { const p = d.data(); if (!(p.at >= from && p.at < from + 86400000)) return; const k = wholeKobo(p.appliedKobo) || 0;
+      if (p.by === 'ADMIN') { hand += k; if (p.note === 'Sold at the counter') sales += 1; } else if (p.by === 'PAYSTACK') app += k; });
+    owed.docs.forEach((d) => { const o = d.data(); if (o.pay === 'CREDIT' && (o.creditDueAt || 0) < now) late += remainingOf(o); });
+    tills.docs.forEach((d) => { const g = d.data().difference || {}; if (Object.values(g).some((x) => x !== 0)) gaps += 1; });
+    await tellAdmins('DAY_SUMMARY', { day, amount: naira(hand + app), hand: naira(hand), app: naira(app), sales, late: naira(late), gaps });
+    return true;
   }
 
   // A picture for a product, sent by an admin as the body of the request. Stored by this server (the
@@ -3172,7 +3198,7 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
         if (!idOk(String(req.query.uid || ''))) return fail(res, 400, 'Say whose activity to show');
         const snap = await db.collection('admin_logs').where('uid', '==', String(req.query.uid)).limit(300).get();
         const rows = snap.docs.map((d) => d.data()).filter((l) => String(l.path || '').startsWith('/api/admin/store/'))
-          .map((l) => ({ at: l.at || 0, method: l.method || '', path: l.path || '', note: l.note || '' })).sort((a, b) => b.at - a.at).slice(0, 100);
+          .map((l) => ({ at: l.at || 0, method: l.method || '', path: l.path || '', note: l.note || '', target: l.target || '', sums: l.sums && typeof l.sums === 'object' ? l.sums : {}, status: Number.isInteger(l.status) ? l.status : 0 })).sort((a, b) => b.at - a.at).slice(0, 100);
         res.json({ activity: rows });
       } catch (e) { oops(res, 'admin activity', e); }
     });
@@ -3590,6 +3616,11 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
     // Joining is never done by itself: someone could write another's number in the app to take their record. The company
     // does it, by hand, having seen that it is the same person.
     const COMMON = new Set(['and', 'the', 'sons', 'son', 'store', 'stores', 'shop', 'enterprise', 'enterprises', 'ventures', 'venture', 'global', 'nigeria', 'nig', 'ltd', 'limited', 'company', 'co', 'int', 'international', 'trading', 'general', 'merchant', 'merchants', 'alhaji', 'alh', 'hajiya', 'malam', 'mallam', 'mr', 'mrs', 'dr', 'chief', 'mama', 'baba']);
+    // A shop customer's ACCOUNT CODE, printed on their statement: the first eight of their record's hex, "ABCD-1234". A
+    // customer who later opens the app says it (or shows the paper), and the company finds that very record by it. It
+    // finds; it joins nothing - joining is still done by hand, as below.
+    const codeOf = (uid) => (shopOnly(uid) ? uid.slice(5, 9).toUpperCase() + '-' + uid.slice(9, 13).toUpperCase() : '');
+    const CODE = /^[0-9A-F]{4}-?[0-9A-F]{4}$/i;
     const wordsOf = (...xs) => new Set(xs.join(' ').toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').split(/\s+/).filter((w) => w.length >= 3 && !COMMON.has(w)));
     app.get('/api/admin/store/buyers/:uid/alike', adminLimit, adminAuth, async (req, res) => {
       try {
@@ -3598,17 +3629,19 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
         if (!snap.exists) return fail(res, 404, 'Trader not found');
         const b = snap.data(), q = clip(req.query.q, 80);
         // asked by the company (a name or a number it types), or else: the trader's own numbers and names
-        const phones = q ? [phoneOf(q)].filter(Boolean) : phonesOf(b), words = q ? (phoneOf(q) ? new Set() : wordsOf(q)) : wordsOf(b.name || '', b.shopName || '');
+        const code = q && CODE.test(q) ? (q.slice(0, 4) + '-' + q.slice(-4)).toUpperCase() : '';
+        const phones = q ? [phoneOf(q)].filter(Boolean) : phonesOf(b), words = q ? (phoneOf(q) || code ? new Set() : wordsOf(q)) : wordsOf(b.name || '', b.shopName || '');
         const all = await db.collection('store_buyers').where('offline', '==', true).limit(1000).get();
         const found = [];
         all.docs.forEach((d) => {
           const x = d.data();
           if (x.joinedTo) return;
-          const byNumber = phonesOf(x).some((p) => phones.includes(p)), mine = wordsOf(x.name || '', x.shopName || '');
+          const byCode = !!code && codeOf(d.id) === code, byNumber = phonesOf(x).some((p) => phones.includes(p)), mine = wordsOf(x.name || '', x.shopName || '');
           const same = [...words].filter((w) => mine.has(w));
-          if (byNumber || same.length) found.push(Object.assign(adminBuyerView(d.id, x), { why: byNumber ? 'NUMBER' : 'NAME', alike: same }));
+          if (byCode || byNumber || same.length) found.push(Object.assign(adminBuyerView(d.id, x), { why: byCode ? 'CODE' : byNumber ? 'NUMBER' : 'NAME', alike: same, code: codeOf(d.id) }));
         });
-        found.sort((a, b2) => (a.why === b2.why ? b2.alike.length - a.alike.length : a.why === 'NUMBER' ? -1 : 1));
+        const rank = { CODE: 0, NUMBER: 1, NAME: 2 };
+        found.sort((a, b2) => (a.why === b2.why ? b2.alike.length - a.alike.length : rank[a.why] - rank[b2.why]));
         res.json({ alike: found.slice(0, 20) });
       } catch (e) { oops(res, 'admin alike', e); }
     });
@@ -3696,7 +3729,7 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
         const st = await statementOf(req.params.uid), s = await getStoreSettings(), x = b.data();
         const seller = sellerOf(s);
         res.json(Object.assign({ statement: Object.assign(st, { at: nowMs(), seller,
-          buyer: { name: x.name || '', shopName: x.shopName || '', phone: x.phone || '', address: x.address || '' }, limitKobo: wholeKobo(x.creditLimitKobo) || 0, termDays: x.creditTermDays || 0, officer: s.profile.officer || '' }) },
+          buyer: { name: x.name || '', shopName: x.shopName || '', phone: x.phone || '', address: x.address || '' }, limitKobo: wholeKobo(x.creditLimitKobo) || 0, termDays: x.creditTermDays || 0, officer: s.profile.officer || '', accountCode: codeOf(req.params.uid) }) },
           req.query.pictures === '1' ? { pictures: await paperPictures(s, [seller.logo, seller.seal]) } : {}));
       } catch (e) { oops(res, 'admin statement', e); }
     });

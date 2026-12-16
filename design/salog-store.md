@@ -736,3 +736,22 @@ WHICH PRINTER is not the page's to choose: a web page cannot pick or remember a 
   number. On the admin page each late customer has a WhatsApp link (`wa.me`, a message written ready in the page's
   language) and a call link: nothing is sent by the server, and a customer of the shop alone is reached too.
 
+### The rest of the third audit: the activity log, the check page, account codes, the day in one line, the build (T2, T3, F6, F8, S9, S11, S12)
+
+- **Activity with sums (T2):** `adminAudit` (index.js) keeps every whole-number `...Kobo` a request carried (up to
+  six) as `sums`, and the answer's status once it has gone out. The owner's view of a member of staff's activity shows
+  the address, the note, the sums, and "Done" or "Refused".
+- **The check page shows only part of the customer's name (T3):** the first two letters of each word ("Be••• St•••").
+  Whoever holds the paper can compare it; whoever has only a photo of the QR code learns no more than that the paper
+  is genuine.
+- **Account code (F6):** a shop customer's statement shows `ABCD-1234`, the first eight characters of their record's
+  name. The company types it into "Join a shop record" to find that exact record (`why: 'CODE'`, listed first).
+  Finding it joins nothing: joining is still done by hand.
+- **The day in one line (F8):** once a Lagos day, from 20:00, `DAY_SUMMARY` goes to whoever turned on alerts. It
+  gives what came in (by hand and in the app), sales at the counter, overdue credit, and tills closed with a gap.
+  `store_ops/state.summaryDay` makes sure it is sent only once.
+- **The build (S9, S11, S12):** R8 is on for the Store APK (`store/proguard-rules.pro`). Every GitHub Action is
+  pinned to a commit, with its version tag in a comment. The server is installed with `npm ci --omit=dev`, using
+  exactly the lockfile's versions (render.yaml, Dockerfile). A service made by hand in Render needs the same Build
+  Command set in its dashboard.
+

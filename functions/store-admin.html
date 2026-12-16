@@ -1238,7 +1238,9 @@ async function drawStaff(box){
   role.onchange=()=>{does.textContent=roleDoes(role.value);};
   const add=el('button',{class:'pri',onclick:async()=>{ if(await act(add,()=>call('/api/admin/store/staff',{name:name.value,email:email.value,role:role.value}),t('Saved','An adana')))again(); }},t('Add to staff','Ƙara ma\'aikaci'));
   const showLog=async s=>{ let rows=[]; try{ rows=(await get('/api/admin/store/activity?uid='+encodeURIComponent(s.uid))).activity; }catch(e){ toast(e.message,'err'); return; }
-    sheet(t('What '+s.name+' has done','Abin da '+s.name+' ya yi'),rows.length?rows.map(l=>el('div',{class:'rowx',style:'padding:6px 0;border-bottom:1px solid var(--line)'},el('span',{class:'mut',style:'flex:none'},when(l.at)),el('span',{class:'grow',style:'word-break:break-all'},l.method+' /'+l.path.split('/store/').slice(1).join('/store/'))) ):el('p',{class:'mut'},t('Nothing recorded yet.','Babu abin da aka rubuta tukuna.')),close=>el('button',{onclick:close},t('Close','Rufe'))); };
+    sheet(t('What '+s.name+' has done','Abin da '+s.name+' ya yi'),rows.length?rows.map(l=>el('div',{class:'rowx',style:'padding:6px 0;border-bottom:1px solid var(--line)'},el('span',{class:'mut',style:'flex:none'},when(l.at)),el('span',{class:'grow',style:'word-break:break-all'},l.method+' /'+l.path.split('/store/').slice(1).join('/store/'),
+      Object.keys(l.sums||{}).length?el('b',null,' · '+Object.entries(l.sums).map(([k,v])=>k.replace(/Kobo$/,'')+' '+naira(v)).join(', ')):null,l.note?el('div',{class:'mut'},l.note):null),
+      l.status?el('span',{class:'pill '+(l.status<400?'ok':'bad'),style:'flex:none'},l.status<400?t('Done','An yi'):t('Refused','An ƙi')):null) ):el('p',{class:'mut'},t('Nothing recorded yet.','Babu abin da aka rubuta tukuna.')),close=>el('button',{onclick:close},t('Close','Rufe'))); };
   put(box,
     data.staff.length?data.staff.map(s=>el('div',{style:'padding:10px 0;border-bottom:1px solid var(--line)'},
       el('div',null,el('b',null,s.name),' ',el('div',{class:'mut'},roleWord(s.role)+' · '+s.email+(s.lastSeenAt?' · '+t('last here ','ya zo ')+when(s.lastSeenAt):'')),s.active?null:el('span',{class:'pill bad'},t('Suspended','An dakatar'))),
@@ -1641,7 +1643,7 @@ function statementPaperOf(st){
       el('div',{class:'ttl'},el('h2',null,'STATEMENT'),el('span',{class:'pill '+(st.owedKobo>0?'UNPAID':'PAID')},st.owedKobo>0?'Owing':'Nothing owed'))),
     el('div',{class:'meta'},
       el('div',{class:'bill'},el('div',{class:'lbl'},'Customer'),el('b',null,st.buyer.shopName||st.buyer.name),st.buyer.shopName&&st.buyer.name?el('div',null,st.buyer.name):null,st.buyer.phone?el('div',null,st.buyer.phone):null,st.buyer.address?el('div',null,st.buyer.address):null),
-      el('div',{class:'kv'},[['Date',day(st.at)],['Credit limit',naira(st.limitKobo)],st.termDays?['Days to pay',String(st.termDays)]:null].filter(Boolean).map(r=>[el('span',null,r[0]),el('span',null,r[1])]))),
+      el('div',{class:'kv'},[['Date',day(st.at)],st.accountCode?['Account code',st.accountCode]:null,['Credit limit',naira(st.limitKobo)],st.termDays?['Days to pay',String(st.termDays)]:null].filter(Boolean).map(r=>[el('span',null,r[0]),el('span',null,r[1])]))),
     el('table',null,el('thead',null,el('tr',null,el('th',null,'Date'),el('th',null,'Description'),el('th',{class:'w'},'Ref'),el('th',{class:'n'},'Debit'),el('th',{class:'n'},'Credit'),el('th',{class:'n'},'Balance'))),
       el('tbody',null,st.rows.length?st.rows.map(r=>el('tr',null,el('td',null,day(r.at)),el('td',null,what[r.kind]||r.kind,el('span',{class:'nrw'},r.number||'')),el('td',{class:'w'},r.number||''),
         el('td',{class:'n'},r.kind==='INVOICE'?naira(r.amountKobo):''),el('td',{class:'n'},r.kind==='INVOICE'?'':naira(r.amountKobo)),el('td',{class:'n'},naira(r.balanceKobo))))
@@ -1727,13 +1729,13 @@ function traderCard(b){
 function alikeList(b,list,outer){
   return el('div',{style:'margin:8px 0'},el('div',{class:'lbl',style:'margin-bottom:6px'},t('Shop customers who may be the same person','Abokan cinikin shago da za su iya zama mutum ɗaya')),
     list.map(x=>el('div',{class:'card',style:'padding:10px;margin:6px 0'},el('div',{class:'rowx top0'},
-      el('div',{class:'grow'},el('b',null,x.profile.shopName||x.name),el('div',{class:'mut'},[x.name&&x.profile.shopName?x.name:null,[x.profile.phone].concat(x.otherPhones||[]).join(', '),x.why==='NUMBER'?t('same number','lamba ɗaya'):t('name alike','suna mai kama')].filter(Boolean).join(' · ')),
+      el('div',{class:'grow'},el('b',null,x.profile.shopName||x.name),el('div',{class:'mut'},[x.name&&x.profile.shopName?x.name:null,[x.profile.phone].concat(x.otherPhones||[]).join(', '),x.why==='CODE'?t('account code '+x.code,'lambar asusu '+x.code):x.why==='NUMBER'?t('same number','lamba ɗaya'):t('name alike','suna mai kama')].filter(Boolean).join(' · ')),
         x.credit.owedKobo?el('div',{class:'mut'},t('Owes ','Ana bin sa ')+naira(x.credit.owedKobo)):null),
       can('credit')?el('button',{class:'small',onclick:()=>joinTo(b,x,outer)},t('Join','Haɗa')):null))));
 }
 // Find a shop record to join to the app account [b]: the ones the server thinks alike, or by a name or number typed here.
 function findToJoin(b){
-  const q=el('input',{type:'search',placeholder:t('Name or phone number','Suna ko lambar waya')}), list=el('div'), outer={};
+  const q=el('input',{type:'search',placeholder:t('Name, phone number or account code','Suna, lambar waya ko lambar asusu')}), list=el('div'), outer={};
   const look=async v=>{ put(list,el('div',{class:'mut'},t('Looking…','Ana nema…')));
     try{ const r=await get('/api/admin/store/buyers/'+encodeURIComponent(b.uid)+'/alike'+(v?'?q='+encodeURIComponent(v):''));
       put(list,r.alike.length?alikeList(b,r.alike,outer):el('div',{class:'hint'},t('No shop customer found.','Ba a sami abokin cinikin shago ba.'))); }catch(e){ put(list,el('div',{class:'err'},e.message)); } };
