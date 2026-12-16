@@ -258,8 +258,6 @@ fun OrderScreen(state: AppState, id: String) {
                     Text(returnWord(r.status), style = MaterialTheme.typography.titleSmall)
                     if (r.refundKobo > 0) Text(T.t("For the goods returned: ", "Na kayan da aka mayar: ") + Pricing.naira(r.refundKobo), style = MaterialTheme.typography.bodyMedium)
                     if (r.note.isNotEmpty()) Text(T.t("The shop says: ", "Shago ya ce: ") + r.note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    // the goods are back with the shop: its paper for them, to read, save or send
-                    if (r.noteNo.isNotEmpty()) OutlinedButton(modifier = Modifier.padding(top = 6.dp), onClick = { state.open(Screen.CreditNotePage(o.id, r.id)) }) { Text("Credit note · " + r.noteNo, maxLines = 1) }
                     // not yet answered: it can be taken back
                     if (r.status == "REQUESTED") TextButton(enabled = !busy, onClick = { act { order = Api.cancelReturn(o.id) } }) { Text(T.t("Cancel this request", "Soke wannan buƙatar")) }
                     // approved: say how the goods were sent, so the shop knows what to look for
@@ -278,6 +276,12 @@ fun OrderScreen(state: AppState, id: String) {
             if (o.disputeId.isNotEmpty()) OutlinedButton(modifier = Modifier.fillMaxWidth().padding(top = 8.dp), onClick = { state.open(Screen.TicketPage(o.disputeId)) }) { Text(T.t("Your report of this order", "Ƙarar da ka kai kan wannan oda") + " · " + o.disputeId) }
             else if (o.status in listOf("PAID", "PROCESSING", "SHIPPED", "READY_FOR_PICKUP", "DELIVERED")) OutlinedButton(modifier = Modifier.fillMaxWidth().padding(top = 8.dp), onClick = { state.open(Screen.NewTicketPage(o.id, true)) }) { Text(T.t("Report a problem with this order", "Kai ƙarar matsalar wannan oda")) }
             // a sold order has an invoice, with a receipt for each payment: to read, save as PDF, or send
+            // EVERY CREDIT NOTE of this order, to read, save or send: one for each lot of goods the shop took back - and, for a
+            // cancelled order that had an invoice, the one that cancels it (numbered when first opened, if it was not yet)
+            o.creditNotes.forEach { n ->
+                OutlinedButton(modifier = Modifier.fillMaxWidth().padding(top = 8.dp), onClick = { state.open(Screen.CreditNotePage(o.id, n.returnId)) }) { Text("Credit note · " + n.number, maxLines = 1) }
+            }
+            if (o.cancelNote && o.creditNotes.none { it.returnId.isEmpty() }) OutlinedButton(modifier = Modifier.fillMaxWidth().padding(top = 8.dp), onClick = { state.open(Screen.CreditNotePage(o.id, "")) }) { Text("Credit note", maxLines = 1) }
             if (o.invoiceNo.isNotEmpty()) Button(modifier = Modifier.fillMaxWidth().padding(top = 8.dp).height(50.dp), shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp), onClick = { state.open(Screen.InvoicePage(o.id)) }) {
                 Text(T.t("Invoice and receipts", "Takardar oda da rasit") + " · " + o.invoiceNo, fontWeight = FontWeight.Bold, maxLines = 1)
             }

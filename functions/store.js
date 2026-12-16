@@ -140,6 +140,7 @@ const RETURN_OVER = ['REJECTED', 'CANCELLED'], MAX_RETURN_TRIES = 3;
 // order may be asked about again - never more of anything, in all, than was bought (order.returnedQty counts
 // what has come back), and never more money, in all, than was paid. One return is open at a time.
 const RETURN_DONE = ['REJECTED', 'CANCELLED', 'REFUNDED'], MAX_RETURNS = 12;
+const UNDONE_STATES = ['CANCELLED', 'REFUND_PENDING', 'REFUNDED'];   // an order that was cancelled: its money goes back, or has
 // a refund through Paystack still not arrived after this long is said to the company's people (once)
 const REFUND_SLOW_MS = 48 * 3600000;
 // WHERE AN ORDER IS, between two of its states: packed (while being prepared), out for delivery (once sent).
@@ -507,6 +508,10 @@ function createStore(deps) {
     delivery: o.delivery || null, tracking: o.tracking || '', buyerName: o.buyerName || '', buyerPhone: o.buyerPhone || '',
     timeline: Array.isArray(o.timeline) ? o.timeline : [], refundState: (o.refund && o.refund.state) || '',
     invoiceNo: o.invoiceNo || '',   // '' until the order is sold: there is an invoice to open only when this is set
+    // every credit note given on it: for goods returned (returnId) - and, returnId '', the one that cancels its invoice
+    creditNotes: (Array.isArray(o.creditNotes) ? o.creditNotes : []).filter((n) => n && n.no).map((n) => ({ number: String(n.no), returnId: n.returnId || '' })),
+    // a cancelled order that HAD an invoice has a credit note to open (numbered when first asked for, if not yet)
+    cancelNote: UNDONE_STATES.includes(o.status) && !!o.invoiceNo,
     // why the company cancelled it, in the company's words - or the buyer is left to guess (the app shows a state's name, not the history's text)
     cancelReason: (o.status === 'CANCELLED' || o.status === 'REFUND_PENDING' || o.status === 'REFUNDED') && typeof o.note === 'string' ? o.note : '',
     payBy: o.status === 'AWAITING_PAYMENT' ? (o.payBy || 0) : 0,
@@ -759,11 +764,64 @@ function createStore(deps) {
       const change = { noteNo: docNo('CN', n), paper: paperNow(settings) };
       tx.set(cRef, { invoice: Number.isInteger(c.invoice) && c.invoice > 0 ? c.invoice : 0, receipt: Number.isInteger(c.receipt) && c.receipt > 0 ? c.receipt : 0, note: n, updatedAt: nowMs() });
       tx.update(rRef, change);
-      if (os.exists) tx.update(oRef, { creditNotes: (Array.isArray(os.data().creditNotes) ? os.data().creditNotes : []).concat([{ no: change.noteNo, at: r.receivedAt, amountKobo: r.refundKobo, returnId }]).slice(-20) });
+      if (os.exists) {
+        const o = os.data(), more = { creditNotes: (Array.isArray(o.creditNotes) ? o.creditNotes : []).concat([{ no: change.noteNo, at: r.receivedAt, amountKobo: r.refundKobo, returnId }]).slice(-20) };
+        // what came off the debt for these goods is a row of the trader's account: it is told the note's number too, so that
+        // the statement can name it (the newest such row of that amount not yet named - nothing else of the row is touched)
+        const parts = Array.isArray(o.creditPayments) ? o.creditPayments : [], off = wholeKobo(r.offDebtKobo) || 0;
+        let at = -1;
+        if (off > 0) parts.forEach((p, i) => { if (p && p.by === 'RETURN' && !p.note && p.amountKobo === off) at = i; });
+        if (at >= 0) more.creditPayments = parts.map((p, i) => (i === at ? Object.assign({}, p, { note: change.noteNo }) : p));
+        tx.update(oRef, more);
+      }
       return Object.assign({}, r, change);
     });
   }
-  const noteQuietly = (returnId) => numberNote(returnId).catch((e) => { log.error('store: credit note', returnId, e && e.message); return null; });
+  const noteDue = (r) => !!r && !r.noteNo && NOTE_STATES.includes(r.status) && r.receivedAt > 0 && wholeKobo(r.refundKobo) > 0;
+  // IN ORDER OF TIME. A note is numbered the moment its goods come back - but a return from before credit notes had
+  // numbers gets its number when it is first asked for. So that the row of numbers still follows the days, every
+  // older return that is due a number is given one first, oldest first.
+  async function numberNoteInOrder(returnId) {
+    const first = await db.doc(`store_returns/${returnId}`).get();
+    if (!first.exists) return null;
+    if (noteDue(first.data())) {
+      const older = [];
+      for (const state of NOTE_STATES) (await db.collection('store_returns').where('status', '==', state).limit(300).get()).docs.forEach((d) => { if (d.id !== returnId && noteDue(d.data()) && d.data().receivedAt < first.data().receivedAt) older.push({ id: d.id, at: d.data().receivedAt }); });
+      older.sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1));
+      for (const one of older) await numberNote(one.id);
+    }
+    return numberNote(returnId);
+  }
+  const noteQuietly = (returnId) => numberNoteInOrder(returnId).catch((e) => { log.error('store: credit note', returnId, e && e.message); return null; });
+
+  // THE CREDIT NOTE OF A CANCELLED ORDER. An invoice that was issued and then undone (the order cancelled, its money
+  // going back or its debt wiped) is answered by a credit note for the whole of it - so the books show the invoice AND
+  // the paper that cancels it, not an invoice that simply stops. Numbered in the same row as the other credit notes,
+  // once; only for an order that HAS an invoice (one never sold has nothing to cancel). Kept on the order
+  // (`cancelNote`: its number, the day of the cancelling, who issued it) and named in `creditNotes` like the others.
+  const UNDONE = UNDONE_STATES;
+  async function numberCancelNote(orderId) {
+    const oRef = db.doc(`store_orders/${orderId}`), cRef = db.doc('store_counters/documents');
+    const first = await oRef.get();
+    if (!first.exists) return null;
+    if (first.data().cancelNote && first.data().cancelNote.no) return first.data();
+    const settings = await getStoreSettings();
+    return db.runTransaction(async (tx) => {
+      const os = await tx.get(oRef), cs = await tx.get(cRef);
+      if (!os.exists) return null;
+      const o = os.data();
+      if ((o.cancelNote && o.cancelNote.no) || !UNDONE.includes(o.status) || !o.invoiceNo || !(wholeKobo(o.totalKobo) > 0)) return o;
+      const c = cs.exists ? cs.data() : {};
+      const n = (Number.isInteger(c.note) && c.note > 0 ? c.note : 0) + 1, no = docNo('CN', n);
+      // the day it was cancelled: the first step of its story that says so
+      const when = ((Array.isArray(o.timeline) ? o.timeline : []).find((t) => t && UNDONE.includes(t.status)) || {}).at || nowMs();
+      const change = { cancelNote: { no, at: when, paper: paperNow(settings) }, creditNotes: (Array.isArray(o.creditNotes) ? o.creditNotes : []).concat([{ no, at: when, amountKobo: o.totalKobo, returnId: '' }]).slice(-20) };
+      tx.set(cRef, { invoice: Number.isInteger(c.invoice) && c.invoice > 0 ? c.invoice : 0, receipt: Number.isInteger(c.receipt) && c.receipt > 0 ? c.receipt : 0, note: n, updatedAt: nowMs() });
+      tx.update(oRef, change);
+      return Object.assign({}, o, change);
+    });
+  }
+  const cancelNoteQuietly = (orderId) => numberCancelNote(orderId).catch((e) => { log.error('store: cancel note', orderId, e && e.message); return null; });
   const REASON_WORDS = { DAMAGED: 'Damaged goods', WRONG_ITEM: 'Wrong item sent', NOT_AS_DESCRIBED: 'Not as described', WRONG_SIZE: 'Wrong size', MISSING_ITEMS: 'Items missing', NOT_WORKING: 'Not working', CHANGED_MIND: 'Customer changed their mind', OTHER: 'Other' };
   // Who a paper of an order is made out to.
   const billedTo = (o) => { const d = o.delivery || {}; return o.channel === 'COUNTER' ? { name: o.buyerName || 'Walk-in customer', shopName: '', phone: o.buyerPhone || '', address: '' }
@@ -787,7 +845,9 @@ function createStore(deps) {
       status: done ? (back > 0 ? 'REFUNDED' : 'CREDITED') : (r.way === 'PAYSTACK' ? 'REFUNDING' : 'REFUND_DUE'),
       onCredit: o.pay === 'CREDIT', dueAt: 0, seller: kept ? kept.seller : sellerOf(s), buyer: billedTo(o), lines,
       subtotalKobo: goods, discountKobo: Math.max(0, goods - total), deliveryKobo: Math.max(0, total - goods), deliveryMethod: '', totalKobo: total,
-      paidKobo: 0, balanceKobo: 0, returnedKobo: 0, receipts: [], settled, reason: REASON_WORDS[r.reason] || '', words: nairaWords(total), creditNotes: [],
+      paidKobo: 0, balanceKobo: 0, returnedKobo: 0, receipts: [], settled, reason: REASON_WORDS[r.reason] || '', words: nairaWords(total), creditNotes: [], receiptNo: '',
+      // what the three lines above its total are called on this note
+      sumLabels: ['Goods returned', 'Deduction', 'Delivery fee returned'],
       footer: kept ? kept.footer || '' : s.invoice.footer, vatKobo: 0, vatBp: 0, payInstructions: '', returnPolicy: '', officer: kept ? kept.officer || '' : s.profile.officer,
       verifyUrl: r.noteNo ? checkUrl(id) : '', qr: r.noteNo ? (qrRows(checkUrl(id)) || []) : [],
     };
@@ -798,6 +858,26 @@ function createStore(deps) {
     if (!settings.tax.vatEnabled) return 0;
     const taxable = q.lines.filter((l) => !l.gone && !l.vatZero).reduce((sum, l) => sum + (l.lineKobo || 0), 0) + (settings.tax.vatOnDelivery ? (q.deliveryKobo || 0) : 0);
     return Math.round(taxable * settings.tax.vatBp / (10000 + settings.tax.vatBp));
+  }
+  // The credit note of a cancelled order (numberCancelNote): the whole invoice, undone. An invoice's shape, as noteOf's.
+  //   settled: what became of the money - what was still owed is taken off the debt; what had been paid goes back.
+  //   Through Paystack the shop knows whether it HAS gone back. By hand it does not (nothing records the handing
+  //   back of a cancelled order's money), so the note says only that it is the company's to return.
+  function cancelNoteOf(id, o, s) {
+    const inv = invoiceOf(id, o, s), kept = o.cancelNote && paperKept(o.cancelNote), total = inv.totalKobo;
+    const credit = o.pay === 'CREDIT', paystack = !credit && o.paidBy !== 'HAND';
+    const paid = credit ? Math.min(total, Math.max(0, wholeKobo(o.creditReturnedKobo) || 0)) : total, off = total - paid;
+    const settled = [];
+    if (off > 0) settled.push({ label: 'Taken off what is owed', amountKobo: off });
+    if (paid > 0) settled.push({ label: paystack ? (o.status === 'REFUNDED' ? 'Refunded through Paystack' : 'Being refunded through Paystack') : 'Amount paid, for the company to return', amountKobo: paid });
+    return Object.assign({}, inv, {
+      kind: 'CREDIT_NOTE', title: 'CREDIT NOTE', number: (o.cancelNote && o.cancelNote.no) || '', returnId: '', against: inv.number, date: (o.cancelNote && o.cancelNote.at) || 0,
+      // VOIDED: the invoice is cancelled and nothing more is said of the money here (see `settled`)
+      status: paid === 0 ? 'CREDITED' : (paystack ? (o.status === 'REFUNDED' ? 'REFUNDED' : 'REFUNDING') : 'VOIDED'),
+      dueAt: 0, paidKobo: 0, balanceKobo: 0, returnedKobo: 0, receipts: [], settled, reason: clip(o.note, 200) || 'Order cancelled', creditNotes: [], receiptNo: '',
+      sumLabels: ['Goods', 'Discount', 'Delivery'], payInstructions: '', returnPolicy: '',
+      seller: kept ? kept.seller : inv.seller, officer: kept ? kept.officer || '' : inv.officer, footer: kept ? kept.footer || '' : inv.footer,
+    });
   }
   // The invoice of an order, as it stands now. `s`: the shop's settings (whose name and address head it).
   function invoiceOf(id, o, s) {
@@ -830,8 +910,11 @@ function createStore(deps) {
       // THE TOTAL IN WORDS, beside its figures - figures can be altered with a stroke; the words say what was meant
       words: nairaWords(total),
       // the credit notes given for goods returned from this order: their numbers, so that the invoice names them
-      creditNotes: undone ? [] : (Array.isArray(o.creditNotes) ? o.creditNotes : []).filter((n) => n && n.no).map((n) => ({ number: String(n.no), at: n.at || 0, amountKobo: wholeKobo(n.amountKobo) || 0 })),
-      against: '', settled: [], reason: '',
+      creditNotes: (Array.isArray(o.creditNotes) ? o.creditNotes : []).filter((n) => n && n.no).map((n) => ({ number: String(n.no), at: n.at || 0, amountKobo: wholeKobo(n.amountKobo) || 0 })),
+      against: '', settled: [], reason: '', sumLabels: [],
+      // A SALES RECEIPT'S OWN NUMBER: paid in full by ONE payment, the paper is that payment's receipt - and says its number first
+      // (the invoice's follows). Paid in parts, each part has a receipt of its own, listed on the paper: none stands for the whole.
+      receiptNo: !credit && !undone && covered >= total && receipts.length === 1 && receipts[0].number ? receipts[0].number : '',
       // CANCELLED: undone, nothing was kept. Otherwise by what has been paid of it.
       status: undone ? 'CANCELLED' : (covered >= total ? 'PAID' : (covered > 0 ? 'PART_PAID' : 'UNPAID')),
       onCredit: credit, dueAt: credit && !undone && covered < total ? (o.creditDueAt || 0) : 0,
@@ -866,7 +949,7 @@ function createStore(deps) {
       const o = d.data();
       if (o.pay !== 'CREDIT' || o.creditState === 'VOID' || !SOLD_STATES.includes(o.status)) return;
       rows.push({ at: o.createdAt || 0, kind: 'INVOICE', number: o.invoiceNo || '', orderId: d.id, amountKobo: o.totalKobo || 0 });
-      (Array.isArray(o.creditPayments) ? o.creditPayments : []).forEach((p) => rows.push({ at: p.at || 0, kind: p.by === 'RETURN' ? 'RETURN' : 'PAYMENT', number: p.no || '', orderId: d.id, amountKobo: p.amountKobo || 0 }));
+      (Array.isArray(o.creditPayments) ? o.creditPayments : []).forEach((p) => rows.push({ at: p.at || 0, kind: p.by === 'RETURN' ? 'RETURN' : 'PAYMENT', number: p.by === 'RETURN' ? (p.note || '') : (p.no || ''), orderId: d.id, amountKobo: p.amountKobo || 0 }));
     });
     rows.sort((a, b) => a.at - b.at || (a.kind === 'INVOICE' ? -1 : 1));
     let balance = 0;
@@ -917,13 +1000,16 @@ function createStore(deps) {
   // no address, no goods. A name that is not an order's, or an order with no invoice, is "not known": the same
   // answer for both, so that nothing is learned by trying names.
   const checkUrl = (id) => `${PUBLIC_BASE}/store/check/${id}`;
-  const CHECK_ID = /^STO-[0-9A-Z]{1,20}-[0-9A-F]{10}$/;
+  // (an order made in the app: STO-<time>-<10 random hex>. A SALE AT THE COUNTER has a name of another make - STO-C<16 to 32
+  // random hex>, see counter-sale - and its paper carries the same code: it is checked here like any other.)
+  const CHECK_ID = /^STO-(?:[0-9A-Z]{1,20}-[0-9A-F]{10}|C[0-9A-F]{16,32})$/;
   const web = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
   async function checkPage(id) {
-    let v = null;
+    let v = null, cancelledBy = '';
     if (typeof id === 'string' && CHECK_ID.test(id)) {
       const snap = await db.collection('store_orders').doc(id).get();
       if (snap.exists && snap.data().invoiceNo) v = invoiceOf(id, snap.data(), await getStoreSettings());
+      if (v && snap.data().cancelNote && snap.data().cancelNote.no) cancelledBy = String(snap.data().cancelNote.no);
     } else if (retIdOk(id)) {
       // a credit note's code holds its return's name - as hard to guess as an order's
       const snap = await db.collection('store_returns').doc(id).get();
@@ -935,13 +1021,13 @@ function createStore(deps) {
     const note = !!v && v.kind === 'CREDIT_NOTE';
     const day = paperDay;
     const state = v ? { PAID: ['Paid in full', '#15803d'], PART_PAID: ['Part paid', '#b45309'], CANCELLED: ['Cancelled', '#b91c1c'], UNPAID: ['Not yet paid', '#b45309'],
-      CREDITED: ['Taken off what is owed', '#15803d'], REFUNDED: ['Refunded', '#15803d'], REFUNDING: ['Refund on its way', '#b45309'], REFUND_DUE: ['Refund not yet paid', '#b45309'] }[v.status] : null;
+      CREDITED: ['Taken off what is owed', '#15803d'], REFUNDED: ['Refunded', '#15803d'], REFUNDING: ['Refund on its way', '#b45309'], REFUND_DUE: ['Refund not yet paid', '#b45309'], VOIDED: ['Invoice cancelled', '#b91c1c'] }[v.status] : null;
     const row = (k, val) => (val ? `<div><span>${web(k)}</span><b>${web(val)}</b></div>` : '');
     const body = v
       ? `<p class="ok">Genuine</p><h1>This paper was issued by ${web(v.seller.legalName || v.seller.name || 'Salog Store')}</h1>
 <p>Compare what is written here with the paper in your hand. If they differ, the paper has been changed.</p>
 <div class="f">${note ? row('Credit note number', v.number) + row('Date', day(v.date)) + row('Customer', v.buyer.shopName || v.buyer.name) + row('Against invoice', v.against) + row('Total credit', naira(v.totalKobo)) : ''}${note ? '' : row('Invoice number', v.number) + row('Date', day(v.date)) + row('Customer', v.buyer.shopName || v.buyer.name) + row('Total', naira(v.totalKobo)) + row('Paid', naira(v.paidKobo))}${row(v.onCredit ? 'Goods returned' : 'Refunded for goods returned', v.returnedKobo > 0 ? naira(v.returnedKobo) : '')}${row('Balance due', v.balanceKobo > 0 ? naira(v.balanceKobo) : '')}
-<div><span>Status</span><b style="color:${state[1]}">${state[0]}</b></div></div>
+${row('Cancelled by credit note', cancelledBy)}<div><span>Status</span><b style="color:${state[1]}">${state[0]}</b></div></div>
 <p class="ha">Ka kwatanta abin da ke nan da takardar da ke hannunka. Idan sun bambanta, an canza takardar.</p>`
       : `<p class="no">Not known</p><h1>This paper is not known to Salog Store</h1>
 <p>No invoice of ours has this code. Do not rely on the paper; ask the shop.</p><p class="ha">Babu takardarmu mai wannan lambar. Kada ka dogara da ita; ka tambayi shagon.</p>`;
@@ -2016,7 +2102,7 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
     const p = String(path).replace('/api/admin/store', ''), get = String(method).toLowerCase() === 'get';
     if (p === '/who' || p === '/summary' || p === '/alerts' || p === '/proof') return 'any';   // (/proof: a picture kept as evidence - a transfer slip, goods handed over - by whoever of the staff is recording it)
     if (p === '/settings') return get ? 'settings.read' : 'settings';
-    if (p === '/orders' || p === '/orders/:id/invoice') return 'orders.read';
+    if (p === '/orders' || p === '/orders/:id/invoice' || p === '/orders/:id/credit-note') return 'orders.read';
     // (sending a paper by e-mail speaks for the company to a customer: for those who work the orders)
     if (p === '/orders/:id/status' || p === '/orders/:id/track' || p === '/orders/:id/email') return 'orders';
     // customer service (storeCare.js): reading the tickets and a buyer's history; answering and deciding
@@ -2129,6 +2215,16 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
         if (!o.invoiceNo) return fail(res, 400, 'There is no invoice for an order that has not been paid for');
         res.json({ invoice: invoiceOf(s.id, o, await getStoreSettings()) });
       } catch (e) { oops(res, 'invoice', e); }
+    });
+    // The credit note that cancels the invoice of one's own cancelled order.
+    app.get('/api/store/orders/:id/credit-note', readLimit, auth, async (req, res) => {
+      try {
+        const s = await myOrder(req);
+        if (!s) return fail(res, 404, 'Order not found');
+        const o = (await cancelNoteQuietly(s.id)) || s.data();
+        if (!o.cancelNote || !o.cancelNote.no) return fail(res, 400, 'There is no credit note for this order');
+        res.json({ invoice: cancelNoteOf(s.id, o, await getStoreSettings()) });
+      } catch (e) { oops(res, 'order credit note', e); }
     });
     // One's account with the shop: every order taken on credit and every payment, and what is owed.
     app.get('/api/store/statement', readLimit, auth, async (req, res) => {
@@ -2430,6 +2526,7 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
         if (done === 'hand') return fail(res, 400, 'This order was paid to the shop directly. Contact the shop to cancel it.');
         if (!done) return fail(res, 400, 'This order can no longer be cancelled here. Contact us for help.');
         if (done === 'refund') await requestRefund(s.id).catch((e) => log.error('store: buyer cancel refund', s.id, e.message));   // not asked now: the sweep asks
+        await cancelNoteQuietly(s.id);
         res.json({ ok: true, refunding: done === 'refund' });
       } catch (e) { oops(res, 'cancel', e); }
     });
@@ -2675,8 +2772,19 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
         res.json(Object.assign({ invoice, rollMm: s.invoice.rollMm, printAs: s.invoice.printAs, mail: !!mail }, req.query.pictures === '1' ? { pictures: await paperPictures(s, [invoice.seller.logo, invoice.seller.seal]) } : {}));
       } catch (e) { oops(res, 'admin credit note', e); }
     });
+    // The credit note that cancels a cancelled order's invoice, for the company.
+    app.get('/api/admin/store/orders/:id/credit-note', adminLimit, adminAuth, async (req, res) => {
+      try {
+        if (!idOk(req.params.id)) return fail(res, 404, 'Order not found');
+        const o = await cancelNoteQuietly(req.params.id);
+        if (!o) return fail(res, 404, 'Order not found');
+        if (!o.cancelNote || !o.cancelNote.no) return fail(res, 400, 'There is no credit note for this order: it was not cancelled, or it never had an invoice');
+        const s = await getStoreSettings(), invoice = cancelNoteOf(req.params.id, o, s);
+        res.json(Object.assign({ invoice, rollMm: s.invoice.rollMm, printAs: s.invoice.printAs, mail: !!mail }, req.query.pictures === '1' ? { pictures: await paperPictures(s, [invoice.seller.logo, invoice.seller.seal]) } : {}));
+      } catch (e) { oops(res, 'admin order credit note', e); }
+    });
     // A PAPER SENT BY E-MAIL to an address the company types: { to } - the order's invoice (or sales receipt); with
-    // { returnId }, that return's credit note. Works only when the server has an e-mail service set up (storeMail.js);
+    // { returnId }, that return's credit note; with { cancel: true }, the credit note that cancels the order's invoice. Works only when the server has an e-mail service set up (storeMail.js);
     // until then it says so and sends nothing. Who sent what, to where, is in the log of admin actions.
     app.post('/api/admin/store/orders/:id/email', adminLimit, adminAuth, adminAudit, async (req, res) => {
       try {
@@ -2694,6 +2802,11 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
           const o = await db.doc(`store_orders/${req.params.id}`).get();
           if (!o.exists) return fail(res, 404, 'Order not found');
           paper = noteOf(req.body.returnId, r, o.data(), s);
+        } else if (req.body.cancel === true) {
+          const o = await cancelNoteQuietly(req.params.id);
+          if (!o) return fail(res, 404, 'Order not found');
+          if (!o.cancelNote || !o.cancelNote.no) return fail(res, 400, 'There is no credit note for this order');
+          paper = cancelNoteOf(req.params.id, o, s);
         } else {
           const o = await numberQuietly(req.params.id);
           if (!o) return fail(res, 404, 'Order not found');
@@ -3500,6 +3613,7 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
         forgetProducts();
         const state = out === 'refund' ? await requestRefund(req.params.id).catch((e) => { log.error('store: cancel refund', e.message); return ''; }) : '';
         if (out === 'credit') for (const id of payIds) await returnPayment(id).catch((e) => log.error('store: cancel return', id, e.message));
+        await cancelNoteQuietly(req.params.id);   // an invoice that was issued is answered by its credit note, there and then
         await tellOrder(req.params.id, 'CANCELLED');
         res.json({ ok: true, refundState: state, returnByHandKobo: out === 'credit' || out === 'hand' ? byHandKobo : 0, returningKobo: out === 'credit' ? returningKobo : 0 });
       } catch (e) { oops(res, 'admin order cancel', e); }

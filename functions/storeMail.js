@@ -48,9 +48,10 @@ function paperMail(v, { naira, day }) {
   const sum = (k, val, strong) => `<tr><td style="padding:4px 6px;font-size:14px;color:${strong ? '#14171a' : '#657786'};${strong ? 'font-weight:700;' : ''}">${esc(k)}</td><td style="padding:4px 6px;font-size:14px;text-align:right;white-space:nowrap;${strong ? 'font-weight:700;' : ''}">${esc(val)}</td></tr>`;
   const sums = [];
   if (note) {
-    sums.push(sum('Goods returned', naira(v.subtotalKobo)));
-    if (v.discountKobo > 0) sums.push(sum('Deduction', '−' + naira(v.discountKobo)));
-    if (v.deliveryKobo > 0) sums.push(sum('Delivery fee returned', naira(v.deliveryKobo)));
+    const L = Array.isArray(v.sumLabels) && v.sumLabels.length === 3 ? v.sumLabels : ['Goods returned', 'Deduction', 'Delivery fee returned'];
+    sums.push(sum(L[0], naira(v.subtotalKobo)));
+    if (v.discountKobo > 0) sums.push(sum(L[1], '−' + naira(v.discountKobo)));
+    if (v.deliveryKobo > 0) sums.push(sum(L[2], naira(v.deliveryKobo)));
     sums.push(sum('Total credit', naira(v.totalKobo), true));
     (v.settled || []).forEach((r) => sums.push(sum(r.label, naira(r.amountKobo))));
   } else {
@@ -64,13 +65,13 @@ function paperMail(v, { naira, day }) {
       sums.push(sum('Balance due', naira(v.balanceKobo), true));
     }
   }
-  const facts = [[note ? 'Credit note no' : 'Invoice no', v.number], ['Date', day(v.date)], note && v.against ? ['Against invoice', v.against] : null, ['Order ref', v.orderId], !note && v.dueAt ? ['Due date', day(v.dueAt)] : null].filter(Boolean);
+  const facts = [!note && v.receiptNo ? ['Receipt no', v.receiptNo] : null, [note ? 'Credit note no' : 'Invoice no', v.number], ['Date', day(v.date)], note && v.against ? ['Against invoice', v.against] : null, ['Order ref', v.orderId], !note && v.dueAt ? ['Due date', day(v.dueAt)] : null].filter(Boolean);
   const who = v.buyer.shopName || v.buyer.name || 'Customer';
   const html = `<!doctype html><html><body style="margin:0;background:#f3f4f6;font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif;color:#14171a">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:24px 12px">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#ffffff;border-radius:10px;border-top:6px solid #6d28d9">
 <tr><td style="padding:22px 22px 6px"><div style="font-size:18px;font-weight:700">${esc(company)}</div><div style="font-size:22px;font-weight:800;color:#6d28d9;margin-top:10px">${esc(what.toUpperCase())}</div></td></tr>
-<tr><td style="padding:6px 22px"><p style="font-size:14px;margin:8px 0">Dear ${esc(who)},</p><p style="font-size:14px;margin:8px 0">${note ? 'Here is your credit note for goods returned.' : (v.title === 'SALES RECEIPT' ? 'Thank you for your payment. Here is your receipt.' : 'Here is your invoice.')}</p>
+<tr><td style="padding:6px 22px"><p style="font-size:14px;margin:8px 0">Dear ${esc(who)},</p><p style="font-size:14px;margin:8px 0">${note ? (v.returnId ? 'Here is your credit note for goods returned.' : 'Here is the credit note that cancels your invoice.') : (v.title === 'SALES RECEIPT' ? 'Thank you for your payment. Here is your receipt.' : 'Here is your invoice.')}</p>
 <table role="presentation" cellpadding="0" cellspacing="0" style="margin:10px 0">${facts.map((f) => `<tr><td style="padding:2px 14px 2px 0;font-size:13px;color:#657786">${esc(f[0])}</td><td style="padding:2px 0;font-size:13px;font-weight:700">${esc(f[1])}</td></tr>`).join('')}</table></td></tr>
 <tr><td style="padding:6px 22px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0">${rows}</table></td></tr>
 <tr><td style="padding:6px 22px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0">${sums.join('')}</table>

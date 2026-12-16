@@ -25,6 +25,7 @@ const SAME = {
   'Payment could not be started. Please try again.': 'Ba a iya fara biyan ba. Don Allah ka sake gwadawa.',
   'Order not found': 'Ba a sami odar ba',
   'Return not found': 'Ba a sami mayarwar ba',
+  'There is no credit note for this order': 'Babu takardar credit note ta wannan odar',
   'There is no credit note for this return yet': 'Babu takardar credit note ta wannan mayarwar tukuna',
   'This order has not been sent yet': 'Ba a aika wannan odar ba tukuna',
   'There is no invoice for an order that has not been paid for': 'Babu takardar oda ga odar da ba a biya ba',

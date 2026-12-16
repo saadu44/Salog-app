@@ -110,7 +110,7 @@ label.f{display:block;font-size:13.5px;font-weight:650;color:var(--mut);margin:1
 /* the small receipt, for a receipt printer's roll: black on white, one narrow column */
 .roll{background:#fff;color:#000;margin:0 auto;padding:3mm 2mm;font:12px/1.35 system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans",sans-serif;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 .roll .c{text-align:center}.roll b{font-weight:700}.roll .big{font-size:14px;font-weight:800}.roll hr{border:0;border-top:1px dashed #000;margin:5px 0}.roll .r{display:flex;justify-content:space-between;gap:8px}.roll .r span:last-child{text-align:right;white-space:nowrap}
-.roll .sm{font-size:10.5px}.roll img.qr{display:block;width:30mm;height:30mm;margin:4px auto 2px;image-rendering:pixelated}.roll .it{margin:3px 0}
+.roll .sm{font-size:10.5px}.roll img.lg{display:block;max-width:22mm;max-height:16mm;margin:0 auto 3px;filter:grayscale(1) contrast(1.4)}.roll img.qr{display:block;width:30mm;height:30mm;margin:4px auto 2px;image-rendering:pixelated}.roll .it{margin:3px 0}
 .paper .meta{display:grid;grid-template-columns:1fr auto;gap:18px;margin:18px 0 16px;padding:14px 0;border-top:1px solid var(--pl);border-bottom:1px solid var(--pl)}
 .paper .lbl{font-size:11px;color:var(--pm);font-weight:700;margin-bottom:3px}.paper .bill b{display:block;font-size:14.5px;color:var(--pk)}.paper .bill{color:var(--pm);font-size:12.5px;min-width:0;font-weight:400}
 .paper .kv{display:grid;grid-template-columns:auto auto;gap:3px 16px;font-size:12.5px;align-content:start}.paper .kv span:nth-child(odd){color:var(--pm)}.paper .kv span:nth-child(even){text-align:right;font-weight:650}
@@ -351,7 +351,9 @@ function paperOf(v,sample){
   const day=paperDay;
   // a credit note (the paper for goods taken back) has an invoice's shape: only its words differ
   const note=v.kind==='CREDIT_NOTE';
-  const word={PAID:'Paid',PART_PAID:'Part paid',UNPAID:'Unpaid',CANCELLED:'Cancelled',CREDITED:'Credited',REFUNDED:'Refunded',REFUNDING:'Refund on its way',REFUND_DUE:'Refund due'}[v.status]||v.status;
+  const word={PAID:'Paid',PART_PAID:'Part paid',UNPAID:'Unpaid',CANCELLED:'Cancelled',CREDITED:'Credited',REFUNDED:'Refunded',REFUNDING:'Refund on its way',REFUND_DUE:'Refund due',VOIDED:'Invoice cancelled'}[v.status]||v.status;
+  // what the three lines above a credit note's total are called (a note for goods returned, or one that cancels an invoice)
+  const L=Array.isArray(v.sumLabels)&&v.sumLabels.length===3?v.sumLabels:['Goods returned','Deduction','Delivery fee returned'];
   // the credit notes given for goods returned from this order, named where the invoice speaks of them
   const notes=v.creditNotes&&v.creditNotes.length?' ('+v.creditNotes.map(n=>n.number).join(', ')+')':'';
   const units={carton:'cartons',dozen:'dozens',pack:'packs',bag:'bags',bundle:'bundles',roll:'rolls',piece:'pcs'};
@@ -360,7 +362,8 @@ function paperOf(v,sample){
   // how a payment came: what the receipt is a receipt OF
   const paidHow=r=>r.by==='PAYSTACK'?'Paid online (Paystack)':(({CASH:'Cash',TRANSFER:'Bank transfer',POS:'POS'}[r.method]||'Paid to the company')+(r.reference?' · Ref '+r.reference:''));
   const kv=note?[['Credit note no',v.number],['Date',day(v.date)],v.against?['Against invoice',v.against]:null,['Order ref',v.orderId]].filter(Boolean)
-    :[['Invoice no',v.number],['Date',day(v.date)],['Order ref',v.orderId],['Terms',v.deliveryMethod==='COUNTER'?'Paid at the counter':v.onCredit?'Credit':'Paid in advance']];
+    // (a sales receipt paid by one payment says that payment's receipt number first: it IS that receipt)
+    :[v.receiptNo?['Receipt no',v.receiptNo]:null,['Invoice no',v.number],['Date',day(v.date)],['Order ref',v.orderId],['Terms',v.deliveryMethod==='COUNTER'?'Paid at the counter':v.onCredit?'Credit':'Paid in advance']].filter(Boolean);
   if(v.dueAt)kv.push(['Due date',day(v.dueAt)]);
   const sum=(a,b,cls)=>el('div',cls?{class:cls}:null,el('span',null,a),el('span',null,b));
   const S=v.seller, name=S.legalName||S.name, place=[S.state,S.country].filter(Boolean).join(', ');
@@ -380,10 +383,10 @@ function paperOf(v,sample){
       el('div',{class:'kv'},kv.map(r=>[el('span',null,r[0]),el('span',null,r[1])]))),
     el('table',null,el('thead',null,el('tr',null,el('th',{class:'w'},'#'),el('th',null,'Description'),el('th',{class:'n w'},'Qty'),el('th',{class:'n w'},'Unit price'),el('th',{class:'n'},'Amount'))),
       el('tbody',null,v.lines.map((l,i)=>el('tr',null,el('td',{class:'i w'},String(i+1)),el('td',null,l.title,el('span',{class:'nrw'},l.qty+' '+unit(l.unit,l.qty)+' × '+naira(l.unitPriceKobo))),el('td',{class:'n w'},l.qty+' '+unit(l.unit,l.qty)),el('td',{class:'n w'},naira(l.unitPriceKobo)),el('td',{class:'n'},naira(l.lineKobo)))))),
-    note?el('div',{class:'sum'},sum('Goods returned',naira(v.subtotalKobo)),v.discountKobo>0?sum('Deduction','−'+naira(v.discountKobo)):null,v.deliveryKobo>0?sum('Delivery fee returned',naira(v.deliveryKobo)):null,sum('Total credit',naira(v.totalKobo),'tot'),(v.settled||[]).map(r=>sum(r.label,naira(r.amountKobo)))):
+    note?el('div',{class:'sum'},sum(L[0],naira(v.subtotalKobo)),v.discountKobo>0?sum(L[1],'−'+naira(v.discountKobo)):null,v.deliveryKobo>0?sum(L[2],naira(v.deliveryKobo)):null,sum('Total credit',naira(v.totalKobo),'tot'),(v.settled||[]).map(r=>sum(r.label,naira(r.amountKobo)))):
     el('div',{class:'sum'},sum('Subtotal',naira(v.subtotalKobo)),v.discountKobo>0?sum('Discount','−'+naira(v.discountKobo)):null,v.deliveryMethod==='COUNTER'?null:sum(delivery,v.deliveryKobo?naira(v.deliveryKobo):'Free'),sum('Total',naira(v.totalKobo),'tot'),v.vatKobo>0?sum('Includes VAT'+(v.vatBp?' ('+(v.vatBp/100)+'%)':''),naira(v.vatKobo)):null,
       v.status==='CANCELLED'?null:[v.returnedKobo>0&&v.onCredit?sum('Goods returned'+notes,'−'+naira(v.returnedKobo)):null,sum('Amount paid',naira(v.paidKobo)),v.returnedKobo>0&&!v.onCredit?sum('Refunded for goods returned'+notes,naira(v.returnedKobo)):null,sum('Balance due',naira(v.balanceKobo),'due')]),
-    v.status==='CANCELLED'?el('div',{class:'void'},'This invoice was cancelled. Nothing is owed on it.'):null,
+    v.status==='CANCELLED'?el('div',{class:'void'},'This invoice was cancelled. Nothing is owed on it.'+(v.creditNotes&&v.creditNotes.length?' Credit note: '+v.creditNotes.map(n=>n.number).join(', ')+'.':'')):null,
     // the total again, in words: figures can be altered with a stroke, the words say what was meant
     v.words?el('div',{class:'say'},el('div',{class:'lbl'},'Amount in words'),v.words):null,
     note&&v.reason?el('div',{class:'say'},el('div',{class:'lbl'},'Reason for credit'),v.reason):null,
@@ -396,7 +399,8 @@ function paperOf(v,sample){
     v.officer||S.seal||(v.qr&&v.qr.length)?el('div',{class:'endrow'},
       v.officer||S.seal?el('div',{class:'sign'},el('div',{class:'lbl'},'Authorised by'),S.seal?el('img',{class:'seal',src:S.seal,alt:'Company seal'}):null,v.officer||null):null,
       v.qr&&v.qr.length?el('div',{class:'qrbox'},qrImage(v.qr),'Scan to check this paper'):null):null,
-    el('div',{class:'foot'},v.footer?el('div',null,v.footer):null,el('div',null,'This is a computer-generated document. No signature is required.')));
+    el('div',{class:'foot'},v.footer?el('div',null,v.footer):null,// (a paper that names who authorised it, or bears the company's seal, does not go on to say that nobody need sign it)
+      el('div',null,v.officer||v.seller.seal?'This is a computer-generated document.':'This is a computer-generated document. No signature is required.')));
 }
 // A QR code from its squares (the server made the pattern: functions/qr.js), with the four squares of white round it that a reader needs.
 function qrImage(rows){ const n=rows.length, k=6, q=4, c=document.createElement('canvas'); c.width=c.height=(n+2*q)*k; const g=c.getContext('2d'); g.fillStyle='#fff'; g.fillRect(0,0,c.width,c.height); g.fillStyle='#000';
@@ -436,15 +440,18 @@ const paperButtons=(name,from,more)=>close=>[pictureButton(name,from),more?rollB
 const rollMmOf=mm=>Number.isInteger(mm)&&mm>=40&&mm<=120?mm:80, rollWide=mm=>{ const w=rollMmOf(mm); return w-(w<=60?10:8); };
 function rollOf(v,mm){
   const note=v.kind==='CREDIT_NOTE', S=v.seller, day=paperDay, wide=rollWide(mm);
+  const L=Array.isArray(v.sumLabels)&&v.sumLabels.length===3?v.sumLabels:['Goods returned','Deduction','Delivery returned'];
   const row=(a,b,cls)=>el('div',{class:'r'+(cls?' '+cls:'')},el('span',null,a),el('span',null,b));
   const paidHow=r=>r.by==='PAYSTACK'?'Paystack':(({CASH:'Cash',TRANSFER:'Transfer',POS:'POS'}[r.method])||'Paid');
-  const state={PAID:'PAID',PART_PAID:'PART PAID',UNPAID:'UNPAID',CANCELLED:'CANCELLED',CREDITED:'CREDITED',REFUNDED:'REFUNDED',REFUNDING:'REFUND ON ITS WAY',REFUND_DUE:'REFUND DUE'}[v.status]||v.status;
+  const state={PAID:'PAID',PART_PAID:'PART PAID',UNPAID:'UNPAID',CANCELLED:'CANCELLED',CREDITED:'CREDITED',REFUNDED:'REFUNDED',REFUNDING:'REFUND ON ITS WAY',REFUND_DUE:'REFUND DUE',VOIDED:'INVOICE CANCELLED'}[v.status]||v.status;
   return el('div',{class:'roll',style:'width:'+wide+'mm'},
+    // the company's mark at the head, as on the full paper (a receipt printer prints it in black and white)
+    S.logo?el('img',{class:'lg',src:S.logo,alt:''}):null,
     el('div',{class:'c big'},S.legalName||S.name),[S.address,[S.state,S.country].filter(Boolean).join(', '),S.phone?'Tel: '+S.phone:'',[S.rcNo?'RC: '+S.rcNo:'',S.taxId?'TIN: '+S.taxId:''].filter(Boolean).join('  ')].filter(Boolean).map(x=>el('div',{class:'c sm'},x)),
     el('hr'),el('div',{class:'c'},el('b',null,note?'CREDIT NOTE':v.title==='SALES RECEIPT'?'SALES RECEIPT':'INVOICE')),
-    row(note?'Credit note':'No',v.number),row('Date',day(v.date)),note&&v.against?row('Invoice',v.against):null,row('Customer',v.buyer.shopName||v.buyer.name),
+    !note&&v.receiptNo?row('Receipt',v.receiptNo):null,row(note?'Credit note':v.receiptNo?'Invoice':'No',v.number),row('Date',day(v.date)),note&&v.against?row('Invoice',v.against):null,row('Customer',v.buyer.shopName||v.buyer.name),
     el('hr'),v.lines.map(l=>el('div',{class:'it'},el('div',null,l.title),row(l.qty+' × '+naira(l.unitPriceKobo),naira(l.lineKobo)))),el('hr'),
-    note?[row('Goods returned',naira(v.subtotalKobo)),v.discountKobo>0?row('Deduction','−'+naira(v.discountKobo)):null,v.deliveryKobo>0?row('Delivery returned',naira(v.deliveryKobo)):null,row('TOTAL CREDIT',naira(v.totalKobo),'big'),(v.settled||[]).map(r=>row(r.label,naira(r.amountKobo)))]
+    note?[row(L[0],naira(v.subtotalKobo)),v.discountKobo>0?row(L[1],'−'+naira(v.discountKobo)):null,v.deliveryKobo>0?row(L[2],naira(v.deliveryKobo)):null,row('TOTAL CREDIT',naira(v.totalKobo),'big'),(v.settled||[]).map(r=>row(r.label,naira(r.amountKobo)))]
       :[row('Subtotal',naira(v.subtotalKobo)),v.discountKobo>0?row('Discount','−'+naira(v.discountKobo)):null,v.deliveryMethod==='COUNTER'?null:row('Delivery',v.deliveryKobo?naira(v.deliveryKobo):'Free'),row('TOTAL',naira(v.totalKobo),'big'),
         v.status==='CANCELLED'?null:[row('Paid',naira(v.paidKobo)),v.returnedKobo>0?row(v.onCredit?'Goods returned':'Refunded',naira(v.returnedKobo)):null,row('Balance due',naira(v.balanceKobo))]],
     v.words?el('div',{class:'sm',style:'margin-top:3px'},v.words):null,
@@ -468,7 +475,7 @@ const mailButton=m=>{ const b=el('button',{onclick:async()=>{
   if(!m.mail){ toast(t('E-mail is not set up on the server yet. Send the paper as a picture or a PDF.','Ba a saita imel a server ba tukuna. Aika takardar a matsayin hoto ko PDF.'),'err'); return; }
   const to=await ask({title:t('Send by e-mail','Aika ta imel'),text:t('The paper is sent to this address from the company\'s own.','Za a aika takardar zuwa wannan adireshin daga na kamfanin.'),label:t('E-mail address','Adireshin imel'),placeholder:'name@company.com',required:true,ok:t('Send','Aika')});
   if(to===null)return;
-  await act(b,()=>call('/api/admin/store/orders/'+encodeURIComponent(m.orderId)+'/email',m.returnId?{to,returnId:m.returnId}:{to}),t('Sent.','An aika.')); }},t('E-mail','Imel')); return b; };
+  await act(b,()=>call('/api/admin/store/orders/'+encodeURIComponent(m.orderId)+'/email',m.returnId?{to,returnId:m.returnId}:m.cancel?{to,cancel:true}:{to}),t('Sent.','An aika.')); }},t('E-mail','Imel')); return b; };
 // [sale]: straight after a sale at the counter - opened on the paper the company prints its sales on (Settings): the small receipt, or the full page
 async function showInvoice(id,sale){
   let got; try{ got=await get('/api/admin/store/orders/'+encodeURIComponent(id)+'/invoice'); }catch(e){ toast(e.message||t('No invoice','Babu takarda'),'err'); return; }
@@ -476,12 +483,13 @@ async function showInvoice(id,sale){
   if(sale&&got.printAs==='ROLL'){ showRoll(v,got.rollMm,()=>showInvoice(id)); return; }
   sheet(t('Invoice','Takardar oda')+' '+v.number,paperOf(v),paperButtons(v.number,'/api/admin/store/orders/'+encodeURIComponent(id)+'/invoice?pictures=1',{v,rollMm:got.rollMm,mail:got.mail===true,orderId:id}));
 }
-// The credit note of a return whose goods have come back: the same sheet, the same ways to hand it over.
-async function showNote(returnId){
-  const from='/api/admin/store/goods-returns/'+encodeURIComponent(returnId)+'/credit-note';
+// The credit note of a return whose goods have come back - or, with [orderId] alone, the one that cancels a cancelled order's invoice:
+// the same sheet, the same ways to hand it over.
+async function showNote(returnId,orderId){
+  const from=returnId?'/api/admin/store/goods-returns/'+encodeURIComponent(returnId)+'/credit-note':'/api/admin/store/orders/'+encodeURIComponent(orderId)+'/credit-note';
   let got; try{ got=await get(from); }catch(e){ toast(e.message||t('No credit note','Babu credit note'),'err'); return; }
   const v=got.invoice;
-  sheet(t('Credit note','Credit note')+' '+v.number,paperOf(v),paperButtons(v.number,from+'?pictures=1',{v,rollMm:got.rollMm,mail:got.mail===true,orderId:v.orderId,returnId}));
+  sheet(t('Credit note','Credit note')+' '+v.number,paperOf(v),paperButtons(v.number,from+'?pictures=1',{v,rollMm:got.rollMm,mail:got.mail===true,orderId:v.orderId,returnId,cancel:!returnId}));
 }
 // HOW AN INVOICE WILL LOOK with what is in the settings form now - before it is saved. The company
 // is whatever has been typed; the customer, the goods and the payment are made up and say so
@@ -780,7 +788,9 @@ function orderCard(o){
   const credit=o.pay==='CREDIT', owes=credit&&o.creditState==='OWED', late=owes&&o.creditDueAt<Date.now(), paidOnCredit=credit?o.creditPaidKobo:0, pickup=o.delivery&&o.delivery.method==='PICKUP';
   const again=()=>drawOrders();
   // a sold order has an invoice: to read, and to print and send with the goods
-  const invoiceButton=()=>o.invoiceNo?el('button',{class:'quiet',onclick:()=>showInvoice(o.id)},t('Invoice','Takarda')+' '+o.invoiceNo):null;
+  const invoiceButton=()=>o.invoiceNo?[el('button',{class:'quiet',onclick:()=>showInvoice(o.id)},t('Invoice','Takarda')+' '+o.invoiceNo),
+    // a cancelled order that had an invoice: the credit note that cancels it
+    o.cancelNote?el('button',{class:'quiet',onclick:()=>showNote('',o.id)},t('Credit note','Credit note')):null]:null;
   const move=(status,label,tracking)=>el('button',{class:'pri',onclick:async e=>{
     let number=''; if(tracking){ number=await ask({title:label,text:t('If the carrier gave a tracking or waybill number, write it so the buyer can follow the order.','Idan mai kawowa ya ba da lambar bin sawu ko waybill, rubuta ta don mai saye ya bi sawun odarsa.'),label:t('Tracking number (optional)','Lambar bin sawu (ba dole ba)'),ok:label}); if(number===null)return; }
     if(await act(e.target,()=>call('/api/admin/store/orders/'+o.id+'/status',{status,tracking:number}),t('Done','An yi')))again(); }},label);
@@ -800,7 +810,7 @@ function orderCard(o){
   const acts=[];
   if(o.status==='PAID'&&can('orders'))acts.push(move('PROCESSING',t('Start preparing','Fara shiryawa')));
   if(['PROCESSING','SHIPPED','READY_FOR_PICKUP','DELIVERED'].includes(o.status)&&o.channel!=='COUNTER'&&can('orders'))acts.push(el('button',{class:'quiet',onclick:whereItIs},t('Where it is','Inda take')+(o.stage?' · '+stageWord(o.stage):'')));
-  if(invoiceButton())acts.push(invoiceButton());
+  { const ib=invoiceButton(); if(ib)acts.push(...ib.filter(Boolean)); }
   if(o.status==='PROCESSING'&&can('orders'))acts.push(pickup?move('READY_FOR_PICKUP',t('Ready to collect','A shirye take')):move('SHIPPED',t('Sent out','An aika'),true));
   if((o.status==='SHIPPED'||o.status==='READY_FOR_PICKUP')&&can('orders'))acts.push(move('DELIVERED',pickup?t('Collected','An ɗauka'):t('Delivered','An kai')));
   if(owes&&can('payments'))acts.push(el('button',{onclick:()=>recordPayment(o,again)},t('Record payment','Rubuta biya')));
