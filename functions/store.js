@@ -558,6 +558,8 @@ function createStore(deps) {
     // sold at the counter (not through the app): who sold it, and any discount given
     channel: o.channel === 'COUNTER' ? 'COUNTER' : '', soldByUid: o.soldByUid || '', discountKobo: o.discountKobo || 0,
     paidBy: o.paidBy === 'HAND' ? 'HAND' : '', paidMethod: o.paidMethod || '', paidReference: o.paidReference || '', paidNote: o.paidNote || '', returnByHandKobo: o.returnByHandKobo || 0,
+    // what has come back of each line already, and whether a return is open on it now (for goods brought back to the shop)
+    returnedQty: o.returnedQty || {}, returnOpen: !!o.returnId && !RETURN_DONE.includes(o.returnStatus), handedBack: o.handedBack && o.handedBack.at ? { at: o.handedBack.at, amountKobo: o.handedBack.amountKobo || 0, method: o.handedBack.method || '' } : null,
     creditSettledBy: o.creditSettledBy || '', market: o.market || '' });
 
   // ---------------------------------------------------------------- the trader, and credit
@@ -880,11 +882,12 @@ function createStore(deps) {
     const paid = credit ? Math.min(total, Math.max(0, wholeKobo(o.creditReturnedKobo) || 0)) : total, off = total - paid;
     const settled = [];
     if (off > 0) settled.push({ label: 'Taken off what is owed', amountKobo: off });
-    if (paid > 0) settled.push({ label: paystack ? (o.status === 'REFUNDED' ? 'Refunded through Paystack' : 'Being refunded through Paystack') : 'Amount paid, for the company to return', amountKobo: paid });
+    const handed = !paystack && !!(o.handedBack && o.handedBack.at);
+    if (paid > 0) settled.push({ label: paystack ? (o.status === 'REFUNDED' ? 'Refunded through Paystack' : 'Being refunded through Paystack') : (handed ? 'Refunded by the company' : 'Amount paid, for the company to return'), amountKobo: paid });
     return Object.assign({}, inv, {
       kind: 'CREDIT_NOTE', title: 'CREDIT NOTE', number: (o.cancelNote && o.cancelNote.no) || '', returnId: '', against: inv.number, date: (o.cancelNote && o.cancelNote.at) || 0,
       // VOIDED: the invoice is cancelled and nothing more is said of the money here (see `settled`)
-      status: paid === 0 ? 'CREDITED' : (paystack ? (o.status === 'REFUNDED' ? 'REFUNDED' : 'REFUNDING') : 'VOIDED'),
+      status: paid === 0 ? 'CREDITED' : (paystack ? (o.status === 'REFUNDED' ? 'REFUNDED' : 'REFUNDING') : (handed ? 'REFUNDED' : 'VOIDED')),
       dueAt: 0, paidKobo: 0, balanceKobo: 0, returnedKobo: 0, receipts: [], settled, reason: clip(o.note, 200) || 'Order cancelled', creditNotes: [], receiptNo: '',
       sumLabels: ['Goods', 'Discount', 'Delivery'], payInstructions: '', returnPolicy: '',
       seller: kept ? kept.seller : inv.seller, officer: kept ? kept.officer || '' : inv.officer, footer: kept ? kept.footer || '' : inv.footer,
@@ -2051,6 +2054,21 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
   // WHO DID WHAT to a return, kept on it: who, when, what, from which state to which, and the reason given.
   const did = (r, uid, what, from, to, why) => (Array.isArray(r.log) ? r.log : []).concat([{ at: nowMs(), by: uid || '', what, from: from || '', to: to || '', why: clip(why, 200) }]).slice(-40);
   const retIdOk = (id) => typeof id === 'string' && /^RET-[0-9A-Z]{6,14}-[0-9A-F]{8}$/.test(id);
+  // The goods of order [o] that [asked] ([{ productId, qty }]) says are coming back, each at what was paid for it - or what
+  // is wrong. [back]: how many of each have come back already. (An order with a discount: what goes back for its goods
+  // is what was paid for them - the discount spread over the goods.)
+  function linesBack(o, asked, back) {
+    const lines = [];
+    const paidShare = (o.subtotalKobo || 0) > 0 && (o.discountKobo || 0) > 0 ? Math.max(0, (o.subtotalKobo - o.discountKobo) / o.subtotalKobo) : 1;
+    for (const it of (Array.isArray(o.items) ? o.items : [])) {
+      const want = asked.find((x) => x.productId === it.productId);
+      if (!want) continue;
+      const qty = wholeKobo(want.qty);
+      if (!(qty >= 1 && qty <= it.qty - ((back || {})[it.productId] || 0))) return 'You cannot return more of something than you bought';
+      lines.push({ productId: it.productId, title: it.title || '', unit: it.unit || 'piece', qty, unitPriceKobo: it.unitPriceKobo || 0, lineKobo: Math.round((it.lineKobo || 0) * qty / it.qty * paidShare) });
+    }
+    return lines.length ? lines : 'Choose the goods you are returning';
+  }
   const returnView = (id, r) => ({
     id, orderId: r.orderId || '', status: RETURN_STATES.includes(r.status) ? r.status : 'REQUESTED', createdAt: r.createdAt || 0,
     shopName: r.shopName || '', buyerName: r.buyerName || '', buyerPhone: r.buyerPhone || '', buyerId: r.buyerId || '',
@@ -2129,6 +2147,8 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
     // a customer of the shop who has no app account: making one, or changing their details, is giving credit
     if (p === '/shop-customers' || p === '/shop-customers/:uid') return 'credit';
     if (p === '/goods-returns' || p === '/goods-returns/:id/credit-note') return 'returns.read';
+    if (p === '/orders/:id/take-back') return 'returns';
+    if (p === '/orders/:id/handed-back') return 'payments';
     if (p === '/goods-returns/:id/decide') return 'returns';
     if (p === '/report') return 'report';
     if (p === '/coupons') return 'promos';
@@ -2663,17 +2683,8 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
           const back = o.returnedQty || {};
           if (o.status !== 'DELIVERED') return 'Only an order that has been delivered can be returned';
           if (!returnableUntil(o, settings)) return 'The time for returning goods from this order has passed';
-          const lines = [];
-          // (an order with a discount: what goes back for its goods is what was paid for them - the discount spread over the goods)
-          const paidShare = (o.subtotalKobo || 0) > 0 && (o.discountKobo || 0) > 0 ? Math.max(0, (o.subtotalKobo - o.discountKobo) / o.subtotalKobo) : 1;
-          for (const it of (Array.isArray(o.items) ? o.items : [])) {
-            const want = asked.find((x) => x.productId === it.productId);
-            if (!want) continue;
-            const qty = wholeKobo(want.qty);
-            if (!(qty >= 1 && qty <= it.qty - (back[it.productId] || 0))) return 'You cannot return more of something than you bought';
-            lines.push({ productId: it.productId, title: it.title || '', unit: it.unit || 'piece', qty, unitPriceKobo: it.unitPriceKobo || 0, lineKobo: Math.round((it.lineKobo || 0) * qty / it.qty * paidShare) });
-          }
-          if (!lines.length) return 'Choose the goods you are returning';
+          const lines = linesBack(o, asked, back);
+          if (typeof lines === 'string') return lines;
           tx.set(db.doc(`store_returns/${id}`), { orderId: mine.id, buyerId: req.uid, shopName: o.shopName || '', buyerName: o.buyerName || '', buyerPhone: o.buyerPhone || '',
             items: lines, reason, note, photos, videos, status: 'REQUESTED', createdAt: nowMs(), updatedAt: nowMs(),
             paidHow: o.pay === 'CREDIT' ? 'CREDIT' : (o.paidBy === 'HAND' ? 'HAND' : 'PAYSTACK'), deliveryKobo: o.deliveryKobo || 0 });
@@ -2784,6 +2795,76 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
     care.registerBuyers(app, { auth, readLimit, payLimit, rawImage, rawDoc: mw.rawDoc });
 
     // ---- for the company (the admin page)
+    // GOODS BROUGHT BACK TO THE SHOP - by anyone who bought: a walk-in customer, a customer of the shop alone, or a trader
+    // of the app who came in person. { items: [{ productId, qty }], reason, note }. The company itself takes the request
+    // down, already APPROVED (the goods are on the counter): what follows is the return as any other - the goods looked
+    // at and taken in (/received: stock, and what is given back, by the way the order was paid), the money handed back
+    // (/refunded), the credit note. ONLY an order handed over (DELIVERED). Past the days the shop allows for returns, the
+    // owner's alone. One return at a time on an order, as in the app.
+    app.post('/api/admin/store/orders/:id/take-back', adminLimit, adminAuth, adminAudit, async (req, res) => {
+      try {
+        if (!idOk(req.params.id)) return fail(res, 404, 'Order not found');
+        const reason = String(req.body.reason || '');
+        if (!RETURN_REASONS.includes(reason)) return fail(res, 400, 'Choose why the goods are coming back');
+        const note = clip(req.body.note, 500);
+        if (note.length < 3) return fail(res, 400, 'Say what is wrong with the goods');
+        const asked = (Array.isArray(req.body.items) ? req.body.items : []).filter((x) => x && typeof x === 'object');
+        const settings = await getStoreSettings();
+        const key = /^[0-9a-f]{16,32}$/.test(String(req.body.key || '')) ? String(req.body.key) : crypto.randomBytes(8).toString('hex');
+        // (named as any return - RET-<letters>-<8 hex> - from the key, so that the same request sent twice is one return)
+        const id = `RET-S${key.slice(0, 8).toUpperCase()}-${key.slice(8, 16).toUpperCase()}`, oRef = db.doc(`store_orders/${req.params.id}`), rRef = db.doc(`store_returns/${id}`);
+        const out = await db.runTransaction(async (tx) => {
+          const snap = await tx.get(oRef), had = await tx.get(rRef);
+          if (!snap.exists) return 'Order not found';
+          if (had.exists) return had.data().orderId === req.params.id ? '' : 'This was already recorded another way. Start again.';   // sent twice
+          const o = snap.data();
+          if (o.status !== 'DELIVERED') return 'Only goods that were handed over can be brought back';
+          if (o.returnId && !RETURN_DONE.includes(o.returnStatus)) return 'A return is already open on this order. Finish it first.';
+          // (past the days the shop allows - or with returns switched off in the app - the owner may still take goods back)
+          if (!may(req, 'owner') && !returnableUntil(Object.assign({}, o, { returnId: '' }), Object.assign({}, settings, { returns: Object.assign({}, settings.returns, { enabled: true }) }))) return 'The days for returning goods from this order have passed. Only the owner can take them back now.';
+          const lines = linesBack(o, asked, o.returnedQty || {});
+          if (typeof lines === 'string') return lines === 'You cannot return more of something than you bought' ? 'That is more of something than was bought, or than is left to return' : 'Choose the goods that came back';
+          const at = nowMs();
+          tx.set(rRef, { orderId: req.params.id, buyerId: o.buyerId || '', shopName: o.shopName || '', buyerName: o.buyerName || '', buyerPhone: o.buyerPhone || '',
+            items: lines, reason, note, photos: [], videos: [], status: 'APPROVED', atShop: true, takenBy: req.uid, decidedAt: at, decidedBy: req.uid, answer: 'Brought back to the shop', createdAt: at, updatedAt: at,
+            paidHow: o.pay === 'CREDIT' ? 'CREDIT' : (o.paidBy === 'HAND' ? 'HAND' : 'PAYSTACK'), deliveryKobo: o.deliveryKobo || 0 });
+          tx.update(oRef, { returnId: id, returnStatus: 'APPROVED', returnNote: 'Brought back to the shop', returnSentAt: at, returnTries: (o.returnTries || (o.returnId ? 1 : 0)) + 1, updatedAt: at,
+            timeline: step(o, o.status, 'Goods brought back to the shop') });
+          return '';
+        });
+        if (out === 'Order not found') return fail(res, 404, out);
+        if (out) return fail(res, 400, out);
+        res.json({ ret: returnView(id, (await rRef.get()).data()) });
+      } catch (e) { oops(res, 'take back', e); }
+    });
+    // THE MONEY OF A CANCELLED ORDER, HANDED BACK. An order paid to the company by hand and then cancelled leaves money
+    // the company must return itself (`returnByHandKobo`); nothing recorded that it had - so the books kept it owed for
+    // ever, and its credit note could not say it was returned. { method, reference, receivedBy, note, confirmed }. Once.
+    // A large sum is recorded by someone other than whoever cancelled the order (the two-people rule, as for returns).
+    app.post('/api/admin/store/orders/:id/handed-back', adminLimit, adminAuth, adminAudit, async (req, res) => {
+      try {
+        if (!idOk(req.params.id)) return fail(res, 404, 'Order not found');
+        if (req.body.confirmed !== true) return fail(res, 400, 'Confirm that the money has reached the customer');
+        const how = handHow(req.body);
+        if (typeof how === 'string') return fail(res, 400, how);
+        const twoAbove = (await getStoreSettings()).security.twoPeopleAboveKobo, ref = db.doc(`store_orders/${req.params.id}`);
+        const out = await db.runTransaction(async (tx) => {
+          const snap = await tx.get(ref);
+          if (!snap.exists) return 'Order not found';
+          const o = snap.data(), amount = wholeKobo(o.returnByHandKobo) || 0;
+          if (o.handedBack && o.handedBack.at) return '';   // said twice
+          if (o.status !== 'CANCELLED' || !(amount > 0)) return 'There is no money of this order for the company to hand back';
+          if (twoAbove !== null && amount >= twoAbove && o.cancelledByUid === req.uid) return 'A hand-back of this size is recorded by someone other than the person who cancelled the order';
+          const at = nowMs();
+          tx.update(ref, { handedBack: { at, byUid: req.uid, amountKobo: amount, method: how.method, reference: how.reference, receivedBy: clip(req.body.receivedBy, 80), note: clip(req.body.note, 300) }, updatedAt: at,
+            timeline: step(o, o.status, `${naira(amount)} handed back to the customer`) });
+          return '';
+        });
+        if (out === 'Order not found') return fail(res, 404, out);
+        if (out) return fail(res, 400, out);
+        res.json({ ok: true });
+      } catch (e) { oops(res, 'handed back', e); }
+    });
     // The same credit note, for the company: to print, save or send.
     app.get('/api/admin/store/goods-returns/:id/credit-note', adminLimit, adminAuth, async (req, res) => {
       try {
@@ -3955,7 +4036,7 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
           // admin is told how much - as for a payment by hand towards credit, above.
           if (o.paidBy === 'HAND') {
             byHandKobo = o.totalKobo || 0;
-            tx.update(ref, { status: 'CANCELLED', stockTaken: false, updatedAt: nowMs(), note: reason, returnByHandKobo: byHandKobo,
+            tx.update(ref, { status: 'CANCELLED', stockTaken: false, updatedAt: nowMs(), note: reason, returnByHandKobo: byHandKobo, cancelledByUid: req.uid,
               timeline: step(o, 'CANCELLED', 'Cancelled by the shop: ' + reason + '. The shop will return what you paid.') });
             return 'hand';
           }

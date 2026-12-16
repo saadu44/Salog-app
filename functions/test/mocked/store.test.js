@@ -507,7 +507,7 @@ describe('The company\'s own shop', () => {
   it('STORE-13: every route for buyers needs a signed-in person, every admin route an admin; every change by an admin is logged', async () => {
     const { guards } = build();
     const names = Object.keys(guards);
-    assert.strictEqual(names.length, 123, names.join(' | '));
+    assert.strictEqual(names.length, 125, names.join(' | '));
     // ONE route is open to anyone: the page Paystack sends a buyer to after paying, opened by a browser
     // that has no sign-in. It is limited, and STORE-26 shows it reads and changes nothing.
     assert.deepStrictEqual(guards['GET /store/paid'], ['readLimit']);
@@ -1455,7 +1455,7 @@ describe('The company\'s own shop', () => {
     // what each role is shut out of - every admin route is in exactly the lists it should be
     const shut = async (role) => { const out = []; for (const route of adminRoutes) if ((await as(route, role)).status === 403) out.push(route.replace('/api/admin/store', '')); return out.sort(); };
     const ownerOnly = ['GET /evidence', 'POST /evidence/move', 'POST /evidence/purge', 'POST /expenses/:id/decide', 'POST /periods/:id/close', 'POST /periods/:id/reopen', 'POST /security/totp', 'DELETE /staff/:uid', 'GET /activity', 'GET /staff', 'POST /staff', 'POST /staff/:uid/active', 'PUT /settings'];
-    const money = ['GET /chargebacks', 'POST /chargebacks/:id/outcome', 'GET /returns', 'POST /goods-returns/:id/received', 'POST /goods-returns/:id/refunded', 'POST /orders/:id/paid-by-hand', 'POST /orders/:id/refund-retry', 'POST /orders/:id/settle', 'POST /purchases/:id/pay', 'POST /returns/:ref/retry'];
+    const money = ['GET /chargebacks', 'POST /orders/:id/handed-back', 'POST /chargebacks/:id/outcome', 'GET /returns', 'POST /goods-returns/:id/received', 'POST /goods-returns/:id/refunded', 'POST /orders/:id/paid-by-hand', 'POST /orders/:id/refund-retry', 'POST /orders/:id/settle', 'POST /purchases/:id/pay', 'POST /returns/:ref/retry'];
     // keeping the books: writing an expense or a fund entry, voiding one, setting what a product costs; reading them; and buying goods in
     const booksWrite = ['POST /bank/tick', 'POST /expenses', 'POST /expenses/:id/void', 'POST /funds', 'POST /funds/:id/void', 'POST /products/:id/books'];
     const booksRead = ['GET /bank', 'GET /books', 'GET /expenses', 'GET /funds', 'GET /periods'];
@@ -1468,9 +1468,9 @@ describe('The company\'s own shop', () => {
     const careWrite = ['POST /tickets-file', 'POST /tickets/:id/reply', 'POST /tickets/:id/update'];
     const careRead = ['GET /care', 'GET /customers/:id/history', 'GET /tickets', 'GET /tickets/:id', 'GET /tickets/:id/messages/:mid/docs/:n'];
     assert.deepStrictEqual(await shut('MANAGER'), [...ownerOnly, ...booksWrite].sort());
-    assert.deepStrictEqual(await shut('SALES'), [...approving, ...ownerOnly, ...money, ...goodsWrite, ...booksWrite, ...booksRead, ...buying, ...buyingRead, 'GET /ops', 'GET /report', 'GET /settings', 'POST /buyers/:uid/credit', 'POST /buyers/:uid/join', 'POST /shop-customers', 'POST /shop-customers/:uid', 'POST /goods-returns/:id/decide', 'POST /orders/:id/cancel', ...careWrite].sort());
-    assert.deepStrictEqual(await shut('INVENTORY'), [...approving, ...till, ...ownerOnly, ...money, ...booksWrite, ...booksRead, 'GET /buyers', 'GET /buyers/:uid/alike', 'GET /buyers/:uid/statement', 'GET /goods-returns', 'GET /goods-returns/:id/credit-note', 'GET /ops', 'GET /report', 'GET /settings', 'POST /buyers/:uid/credit', 'POST /buyers/:uid/join', 'POST /shop-customers', 'POST /shop-customers/:uid', 'POST /goods-returns/:id/decide', 'POST /orders/:id/cancel', 'POST /orders/:id/email', 'POST /orders/:id/status', 'POST /orders/:id/track', ...careWrite, ...careRead].sort());
-    assert.deepStrictEqual(await shut('ACCOUNTANT'), [...approving, ...till, ...ownerOnly, ...goodsWrite, ...buying, 'GET /ops', 'GET /settings', 'POST /buyers/:uid/credit', 'POST /buyers/:uid/join', 'POST /shop-customers', 'POST /shop-customers/:uid', 'POST /goods-returns/:id/decide', 'POST /orders/:id/cancel', 'POST /orders/:id/email', 'POST /orders/:id/status', 'POST /orders/:id/track', ...careWrite, ...careRead].sort());
+    assert.deepStrictEqual(await shut('SALES'), [...approving, ...ownerOnly, ...money, ...goodsWrite, ...booksWrite, ...booksRead, ...buying, ...buyingRead, 'GET /ops', 'GET /report', 'GET /settings', 'POST /buyers/:uid/credit', 'POST /buyers/:uid/join', 'POST /shop-customers', 'POST /shop-customers/:uid', 'POST /goods-returns/:id/decide', 'POST /orders/:id/take-back', 'POST /orders/:id/cancel', ...careWrite].sort());
+    assert.deepStrictEqual(await shut('INVENTORY'), [...approving, ...till, ...ownerOnly, ...money, ...booksWrite, ...booksRead, 'GET /buyers', 'GET /buyers/:uid/alike', 'GET /buyers/:uid/statement', 'GET /goods-returns', 'GET /goods-returns/:id/credit-note', 'GET /ops', 'GET /report', 'GET /settings', 'POST /buyers/:uid/credit', 'POST /buyers/:uid/join', 'POST /shop-customers', 'POST /shop-customers/:uid', 'POST /goods-returns/:id/decide', 'POST /orders/:id/take-back', 'POST /orders/:id/cancel', 'POST /orders/:id/email', 'POST /orders/:id/status', 'POST /orders/:id/track', ...careWrite, ...careRead].sort());
+    assert.deepStrictEqual(await shut('ACCOUNTANT'), [...approving, ...till, ...ownerOnly, ...goodsWrite, ...buying, 'GET /ops', 'GET /settings', 'POST /buyers/:uid/credit', 'POST /buyers/:uid/join', 'POST /shop-customers', 'POST /shop-customers/:uid', 'POST /goods-returns/:id/decide', 'POST /orders/:id/take-back', 'POST /orders/:id/cancel', 'POST /orders/:id/email', 'POST /orders/:id/status', 'POST /orders/:id/track', ...careWrite, ...careRead].sort());
     assert.deepStrictEqual(await shut('SUPPORT'), [...approving, ...till, ...ownerOnly, ...money, ...goodsWrite, ...booksWrite, ...booksRead, ...buying, ...buyingRead, 'GET /ops', 'GET /products', 'GET /report', 'GET /settings', 'POST /buyers/:uid/credit', 'POST /buyers/:uid/join', 'POST /shop-customers', 'POST /shop-customers/:uid', 'POST /orders/:id/cancel', 'POST /orders/:id/email', 'POST /orders/:id/status', 'POST /orders/:id/track'].sort());
     for (const route of adminRoutes) assert.notStrictEqual((await b.call(route, 'boss', {}, { params })).status, 403, route + ': the owner is never shut out');
     // a refusal is a refusal BEFORE the work: a sales officer cannot mark an order paid, and nothing about it changes
@@ -3544,5 +3544,72 @@ describe('The company\'s own shop', () => {
     const over = await mJoin(90000000);
     assert.deepStrictEqual([over.status, /Only the owner can give more credit by joining than either record already had \(₦200,000\)/.test(over.body.message)], [403, true], 'a shop record still waiting for the owner brings no credit');
     assert.strictEqual((await mJoin(20000000)).status, 200);
+  });
+
+  it('STORE-69: goods brought back to the shop - from a walk-in sale, a shop customer\'s credit, anyone - are taken down by the company and then go the way of any return; past the days allowed, the owner\'s alone', async () => {
+    const SHOP = 'SHOP-0123456789ABCDEF0123';
+    const ON = Object.assign({}, CREDIT_ON, { returns: { enabled: false, days: 7 }, invoice: { legalName: 'Salog Store Limited' } });
+    const b = build({ 'store_products/p1': product({ title: 'Rice 50kg', stock: 50 }),
+      [`store_buyers/${SHOP}`]: { offline: true, name: 'Malam Garba', phone: '07051112222', creditState: 'APPROVED', creditLimitKobo: 30000000, creditTermDays: 10, owedKobo: 0, updatedAt: 1 } }, { settings: ON });
+    const back = (id, body, who = 'boss', o = {}) => b.call('POST /api/admin/store/orders/:id/take-back', who, Object.assign({ items: [{ productId: 'p1', qty: 1 }], reason: 'DAMAGED', note: 'Bag torn at the seam' }, body), Object.assign({ params: { id } }, o));
+    const ret = (rid) => b.db._store.get(`store_returns/${rid}`);
+    const done = (rid, route, body) => b.call(`POST /api/admin/store/goods-returns/:id/${route}`, 'boss', body, { params: { id: rid } });
+    assert.deepStrictEqual(b.guards['POST /api/admin/store/orders/:id/take-back'], ['adminLimit', 'adminAuth', 'adminAudit']);
+
+    // A WALK-IN SALE, paid in cash; one bag brought back - even with returns switched off in the app (the shop itself takes it)
+    const sale = await b.call('POST /api/admin/store/counter-sale', 'boss', { items: [{ productId: 'p1', qty: 2 }], method: 'CASH', key: 'a'.repeat(16) });
+    const id = sale.body.orderId;
+    assert.deepStrictEqual([(await back(id, { reason: 'NONSENSE' })).status, (await back(id, { note: '' })).status, (await back(id, { items: [{ productId: 'p1', qty: 3 }] })).status, (await back(id, { items: [] })).status], [400, 400, 400, 400]);
+    assert.strictEqual((await back(id, {}, 'u_sales', { role: 'SALES' })).status, 403, 'the sales officer does not take goods back');
+    const taken = await back(id, { key: 'b'.repeat(16) });
+    const rid = taken.body.ret.id;
+    assert.deepStrictEqual([taken.status, rid, ret(rid).status, ret(rid).atShop, ret(rid).paidHow, ret(rid).items.map((x) => [x.qty, x.lineKobo]), b.order(id).returnStatus], [200, 'RET-SBBBBBBBB-BBBBBBBB', 'APPROVED', true, 'HAND', [[1, 5000000]], 'APPROVED']);
+    assert.strictEqual((await back(id, { key: 'b'.repeat(16) })).body.ret.id, rid, 'sent twice, one return');
+    assert.match((await back(id, { key: 'c'.repeat(16) })).body.message, /A return is already open on this order/);
+    // then as any return: taken in, money handed back, a credit note
+    assert.deepStrictEqual([(await done(rid, 'received', { restock: true })).body.way, ret(rid).status, b.stock('p1')], ['HAND', 'REFUND_DUE', 49]);
+    assert.strictEqual((await done(rid, 'refunded', { method: 'CASH', confirmed: true, receivedBy: 'The customer' })).status, 200);
+    assert.deepStrictEqual([ret(rid).status, ret(rid).noteNo], ['REFUNDED', 'CN-000001']);
+    // the other bag can be brought back later; there is no third
+    const r2 = (await back(id, { key: 'd'.repeat(16) })).body.ret.id;
+    await done(r2, 'received', { restock: true });
+    assert.match((await back(id, { key: 'e'.repeat(16) })).body.message, /A return is already open|more of something than was bought/);
+
+    // A SHOP CUSTOMER'S CREDIT: what comes back is taken off what they owe
+    const cid = (await b.call('POST /api/admin/store/counter-sale', 'boss', { items: [{ productId: 'p1', qty: 2 }], pay: 'CREDIT', buyerId: SHOP, key: 'f'.repeat(16) })).body.orderId;
+    const cr = (await back(cid, { reason: 'WRONG_ITEM', note: 'Wanted the 25kg', key: '1'.repeat(16) })).body.ret.id;
+    assert.deepStrictEqual([ret(cr).paidHow, ret(cr).buyerId], ['CREDIT', SHOP]);
+    await done(cr, 'received', { restock: true });
+    assert.deepStrictEqual([ret(cr).status, b.db._store.get(`store_buyers/${SHOP}`).owedKobo], ['REFUNDED', 5000000]);
+
+    // PAST THE DAYS ALLOWED: the manager is refused; the owner may still take them back
+    const old = (await b.call('POST /api/admin/store/counter-sale', 'boss', { items: [{ productId: 'p1', qty: 1 }], method: 'CASH', key: '2'.repeat(16) })).body.orderId;
+    b.tick(8 * 86400000);
+    assert.match((await back(old, { key: '3'.repeat(16) }, 'u_m', { role: 'MANAGER' })).body.message, /Only the owner can take them back now/);
+    assert.strictEqual((await back(old, { key: '3'.repeat(16) })).status, 200);
+    // only goods that were handed over
+    const unpaid = await checkout(b, [{ productId: 'p1', qty: 1 }]);
+    assert.match((await back(unpaid, { key: '4'.repeat(16) })).body.message, /Only goods that were handed over/);
+    assert.strictEqual((await back('STO-NOPE', {})).status, 404);
+  });
+
+  it('STORE-70: the money of a cancelled order paid by hand is recorded as handed back - once, by someone other than whoever cancelled it when it is large; the books and the credit note then say it went', async () => {
+    const b = build({ 'store_products/p1': product({ title: 'Rice 50kg', stock: 50 }), 'store_buyers/amina': trader() }, { settings: Object.assign({}, SETTINGS, { security: { require2fa: false, twoPeopleAboveKobo: 1000000 } }) });
+    const acc = async () => { const books = (await b.call('GET /api/admin/store/books', 'boss')).body; assert.strictEqual(books.balanced, true); return { a: (code) => { const r = books.trial.find((x) => x.code === code) || { debitKobo: 0, creditKobo: 0 }; return r.debitKobo - r.creditKobo; }, notes: books.notes || [] }; };
+    const hand = (who, body, o = {}) => b.call('POST /api/admin/store/orders/:id/handed-back', who, Object.assign({ method: 'CASH', receivedBy: 'Amina Bello', confirmed: true }, body), Object.assign({ params: { id } }, o));
+    const id = await checkout(b, [{ productId: 'p1', qty: 2 }]);
+    assert.strictEqual((await b.call('POST /api/admin/store/orders/:id/paid-by-hand', 'boss', { amountKobo: 10000000, method: 'CASH', note: 'Cash at the shop', key: 'aaaaaaaa' }, { params: { id } })).status, 200);
+    assert.strictEqual((await hand('boss', {})).status, 400, 'not cancelled: nothing to hand back');
+    assert.strictEqual((await b.call('POST /api/admin/store/orders/:id/cancel', 'u_m', { note: 'Out of stock after all' }, { params: { id }, role: 'MANAGER' })).status, 200);
+    let books = await acc();
+    assert.deepStrictEqual([books.a(2100), books.notes.some((n) => /not yet recorded as handed back/.test(n))], [-10000000, true], 'owed back, and said so');
+    assert.deepStrictEqual([(await hand('boss', { confirmed: false })).status, (await hand('boss', { method: '' })).status, (await hand('u_sales', {}, { role: 'SALES' })).status], [400, 400, 403]);
+    assert.match((await hand('u_m', {}, { role: 'MANAGER' })).body.message, /someone other than the person who cancelled the order/);
+    assert.strictEqual((await hand('boss', {})).status, 200);
+    assert.deepStrictEqual([b.order(id).handedBack.amountKobo, b.order(id).handedBack.byUid, (await hand('boss', { method: 'TRANSFER', reference: 'GTB-0001' })).status, b.order(id).handedBack.method], [10000000, 'boss', 200, 'CASH'], 'said twice, recorded once');
+    books = await acc();
+    assert.deepStrictEqual([books.a(2100), books.notes.some((n) => /not yet recorded as handed back/.test(n))], [0, false], 'owed no more');
+    const cn = (await b.call('GET /api/admin/store/orders/:id/credit-note', 'boss', {}, { params: { id } })).body.invoice;
+    assert.deepStrictEqual([cn.status, cn.settled], ['REFUNDED', [{ label: 'Refunded by the company', amountKobo: 10000000 }]]);
   });
 });

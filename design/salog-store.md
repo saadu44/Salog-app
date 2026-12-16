@@ -709,3 +709,16 @@ WHICH PRINTER is not the page's to choose: a web page cannot pick or remember a 
   or raised - waits for the OWNER; made by staff it is a REQUEST. A manager may join two records, but at no more than
   the larger limit either already had. A joined shop record is given no credit again.
 
+### Goods brought back to the shop; a cancelled order's money handed back (third audit, F1 and F2)
+
+- **Take-back** (`POST /orders/:id/take-back`, permission `returns`): goods brought to the shop by anyone who bought - a
+  walk-in sale, a shop customer, an app trader in person. The company takes it down already APPROVED (the goods are on
+  the counter) and it then goes the way of any return (/received, /refunded, the credit note). Only a DELIVERED order;
+  one open return at a time; past the days allowed for returns (or with returns off in the app), the owner's alone.
+  Named `RET-S<8 hex>-<8 hex>` from the request's key, so the same request sent twice is one return.
+- **Handed back** (`POST /orders/:id/handed-back`, permission `payments`): an order paid by hand and then cancelled
+  leaves `returnByHandKobo` for the company to return itself. Recorded once, after it reached the customer; a sum at or
+  above `twoPeopleAboveKobo` by someone other than whoever cancelled (`cancelledByUid`). The books then move it out of
+  "Refunds owed to customers" and out of the till or the bank; the cancelled order's credit note says "Refunded by the
+  company".
+

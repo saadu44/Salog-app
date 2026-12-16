@@ -863,6 +863,10 @@ function orderCard(o){
   if(owes&&can('payments'))acts.push(el('button',{onclick:()=>recordPayment(o,again)},t('Record payment','Rubuta biya')));
   // not on credit and not yet paid: the buyer may have paid the company itself instead of in the app
   if(!credit&&o.status==='AWAITING_PAYMENT'&&can('payments'))acts.push(el('button',{onclick:()=>recordPayment(o,again)},t('Paid outside the app','An biya a wajen app')));
+  // goods brought back to the shop, by whoever bought them: taken down here, then finished as any return
+  if(o.status==='DELIVERED'&&!o.returnOpen&&can('returns')&&o.items.some(i=>i.qty>((o.returnedQty||{})[i.productId]||0)))acts.push(el('button',{class:'quiet',onclick:()=>takeBack(o,again)},t('Goods brought back','An dawo da kaya')));
+  // a cancelled order's money the company must return itself: recorded once it has
+  if(o.status==='CANCELLED'&&o.returnByHandKobo>0&&!o.handedBack&&can('payments'))acts.push(el('button',{onclick:()=>handBack(o,again)},t('Money handed back','An mayar da kuɗin')));
   if(o.status==='REFUND_PENDING'&&can('payments'))acts.push(el('button',{onclick:async e=>{ await act(e.target,async()=>{const r=await call('/api/admin/store/orders/'+o.id+'/refund-retry',{});toast(t('Paystack says: ','Paystack ya ce: ')+(r.refundState||t('no answer yet','babu amsa tukuna')));}); again(); }},t('Ask Paystack again','Sake tambayar Paystack')));
   // (a sale at the counter is delivered the moment it is made: undoing a mistake at the till is cancelling that)
   if((['AWAITING_PAYMENT','PAID','PROCESSING','READY_FOR_PICKUP'].includes(o.status)||(o.channel==='COUNTER'&&o.status==='DELIVERED'))&&can('orders.cancel')){
@@ -883,7 +887,7 @@ function orderCard(o){
     deliveryFact(o.delivery),
     o.tracking?el('div',{class:'fact'},icon('box'),el('span',null,t('Tracking: ','Bin sawu: ')+o.tracking)):null,
     o.paidBy==='HAND'?el('div',{class:'hint'},t('Paid outside the app: ','An biya a wajen app: ')+handWord(o.paidMethod)+(o.paidReference?' · '+o.paidReference:'')+(o.paidNote?' · '+o.paidNote:'')):null,
-    o.returnByHandKobo>0?el('div',{class:'err'},t('To return by hand: ','A mayar da hannu: ')+naira(o.returnByHandKobo)):null,
+    o.returnByHandKobo>0?(o.handedBack?el('div',{class:'hint'},t('Handed back: ','An mayar: ')+naira(o.handedBack.amountKobo)+' · '+handWord(o.handedBack.method)+' · '+day(o.handedBack.at)):el('div',{class:'err'},t('To return by hand: ','A mayar da hannu: ')+naira(o.returnByHandKobo))):null,
     credit?el('div',null,
       el('div',{class:'rowx'},el('span',{class:'pill '+(late?'bad':owes?'wait':'ok')},owes?(late?t('Credit, overdue','Bashi, ya makara'):t('On credit','Bashi')):o.creditState==='SETTLED'?t('Credit, paid in full','Bashi, an biya duka'):t('Credit, nothing owed','Bashi, ba a bin komai')),
         owes?el('span',{class:'mut grow'},t('due ','kafin ')+day(o.creditDueAt)):null, owes?el('b',null,naira(o.creditRemainingKobo)):null),
@@ -922,6 +926,40 @@ function recordPayment(o,then){
         if(await act(ok,()=>call(credit?'/api/admin/store/orders/'+o.id+'/settle':'/api/admin/store/orders/'+o.id+'/paid-by-hand',body),t('Payment recorded','An rubuta biyan'))){close();then();} }},t('Record payment','Rubuta biya'));
       return [el('button',{onclick:close},t('Back','Koma')),ok]; });
 }
+// ---------------- goods brought back to the shop
+// What came back (how many of each line), why, and what was found: the company takes it down, and it is then a
+// return like any other - the card opens next, to take the goods in and give back what is due.
+function takeBack(o,again){
+  const qty=o.items.map(i=>{ const left=i.qty-((o.returnedQty||{})[i.productId]||0); return {i,left,box:el('input',{inputMode:'numeric',value:'0',style:'max-width:90px'})}; }).filter(x=>x.left>0);
+  const reason=el('select',null,el('option',{value:''},t('Why?','Me ya sa?')),['DAMAGED','WRONG_ITEM','NOT_AS_DESCRIBED','WRONG_SIZE','MISSING_ITEMS','NOT_WORKING','CHANGED_MIND','OTHER'].map(k=>el('option',{value:k},returnReason(k))));
+  const note=el('input',{maxLength:300,placeholder:t('What is wrong with them','Me ya same su')}), err=el('div',{class:'err'}), key=randomKey()+randomKey();
+  sheet(t('Goods brought back','An dawo da kaya'),[
+    el('div',{class:'hint'},t('How many of each came back. Then you look at them and decide what is given back.','Nawa ne ya dawo daga kowanne. Sannan ka duba su ka yanke abin da za a mayar.')),
+    qty.map(x=>el('div',{class:'rowx',style:'margin:8px 0'},el('span',{class:'grow'},x.i.title,el('div',{class:'mut'},t('up to ','har ')+x.left+' '+unitWord(x.i.unit,x.left))),x.box)),
+    el('label',{class:'f'},t('Reason','Dalili')),reason,el('label',{class:'f'},t('Note','Bayani')),note,err],
+    close=>{ const ok=el('button',{class:'pri',onclick:async()=>{ err.textContent='';
+        const items=qty.map(x=>({productId:x.i.productId,qty:Math.floor(Number(x.box.value))||0})).filter(x=>x.qty>0);
+        if(!items.length){err.textContent=t('Write how many came back.','Rubuta nawa ne ya dawo.');return;}
+        if(!reason.value){err.textContent=t('Choose why.','Zaɓi dalili.');return;}
+        let got=null;
+        if(await act(ok,async()=>{ got=await call('/api/admin/store/orders/'+encodeURIComponent(o.id)+'/take-back',{items,reason:reason.value,note:note.value,key}); },t('Taken down','An rubuta'))){
+          close(); again(); if(got&&got.ret)sheet(t('Return ','Mayarwa ')+got.ret.id,[goodsReturnCard(got.ret)],c2=>[el('button',{onclick:c2},t('Close','Rufe'))]); } }},t('Take them back','Karɓe su'));
+      return [el('button',{onclick:close},t('Back','Koma')),ok]; });
+}
+// The money of a cancelled order, recorded as handed back to the customer - only once it has reached them.
+function handBack(o,again){
+  const method=el('select',null,el('option',{value:''},t('Choose…','Zaɓi…')),el('option',{value:'CASH'},t('Cash','Kuɗi a hannu')),el('option',{value:'TRANSFER'},t('Bank transfer','Transfer na banki')),el('option',{value:'POS'},'POS'));
+  const reference=el('input',{maxLength:60,placeholder:t('Transfer or POS reference','Lambar shaidar transfer ko POS')}), toWhom=el('input',{maxLength:80,value:o.shopName||o.buyerName||''}), note=el('input',{maxLength:300}), sure=el('input',{type:'checkbox'}), err=el('div',{class:'err'});
+  sheet(t('Money handed back','An mayar da kuɗin'),[el('p',null,t('Record this only after '+naira(o.returnByHandKobo)+' has reached the customer.','Rubuta wannan ne kawai bayan '+naira(o.returnByHandKobo)+' ya isa hannun abokin ciniki.')),
+    el('label',{class:'f'},t('How it was returned','Yadda aka mayar')),method,el('label',{class:'f'},t('Reference','Lambar shaida')),reference,el('label',{class:'f'},t('Handed to','An ba wa')),toWhom,el('label',{class:'f'},t('Note','Bayani')),note,
+    el('label',{class:'switch'},t('I confirm that '+naira(o.returnByHandKobo)+' has reached the customer','Na tabbatar '+naira(o.returnByHandKobo)+' ya isa hannun abokin ciniki'),sure),err],
+    close=>{ const ok=el('button',{class:'pri',onclick:async()=>{ err.textContent='';
+        if(!method.value){err.textContent=t('Choose how it was returned.','Zaɓi yadda aka mayar.');return;}
+        if(!sure.checked){err.textContent=t('Confirm that the money has reached the customer.','Tabbatar cewa kuɗin ya isa hannun abokin ciniki.');return;}
+        if(await act(ok,()=>call('/api/admin/store/orders/'+encodeURIComponent(o.id)+'/handed-back',{method:method.value,reference:reference.value,receivedBy:toWhom.value,note:note.value,confirmed:true}),t('Recorded','An rubuta'))){ close(); again(); } }},t('Record','Rubuta'));
+      return [el('button',{onclick:close},t('Back','Koma')),ok]; });
+}
+
 // ---------------- goods a buyer wants to return
 // One card for each request: what, why, the buyer's pictures - and the one thing to do next.
 // How the money will go back is said before the admin decides; the server decides it from the order.
