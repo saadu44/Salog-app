@@ -3015,6 +3015,8 @@ describe('The company\'s own shop', () => {
     const inv = async () => (await b.call('GET /api/store/orders/:id/invoice', 'amina', {}, { params: { id } })).body.invoice;
     const page = async () => (await b.call('GET /store/check/:id', null, {}, { params: { id } })).body;
     const taken = (await inv()).date;
+    // on credit: an INVOICE - it asks for payment - and it stays one when the last of the debt is paid
+    assert.strictEqual((await inv()).title, 'INVOICE');
     assert.deepStrictEqual([taken, new Date(taken).toISOString().slice(0, 10)], [b.now(), '2025-12-06']);
     // the page a paper is checked on writes that day as it is in Nigeria, with both digits - as the papers do
     assert.ok((await page()).includes('<b>07 Dec 2025</b>'), 'the 7th in Lagos, though still the 6th in UTC');
@@ -3024,14 +3026,20 @@ describe('The company\'s own shop', () => {
     b.tick(5 * 86400000);
     assert.strictEqual((await b.call('POST /api/admin/store/orders/:id/settle', 'admin', { note: 'cash at the shop', method: 'CASH' }, { params: { id } })).status, 200);
     const after = await inv();
-    assert.deepStrictEqual([after.status, after.date, after.receipts.length, after.receipts[0].at > taken], ['PAID', taken, 1, true]);
+    assert.deepStrictEqual([after.status, after.title, after.date, after.receipts.length, after.receipts[0].at > taken], ['PAID', 'INVOICE', taken, 1, true]);
     assert.ok((await page()).includes('<b>07 Dec 2025</b>') && (await page()).includes('Paid in full'));
     // paid for at once: the day it was paid (which is when the invoice came to be)
     const c = build({ 'store_products/p1': product({ stock: 20 }), 'store_buyers/amina': trader() }, { settings: CREDIT_ON });
     const now = await checkout(c, [{ productId: 'p1', qty: 2 }]);
     c.tick(3 * 3600000);
     await c.store.onPaid(paid(now, 10000000));
-    assert.strictEqual((await c.call('GET /api/store/orders/:id/invoice', 'amina', {}, { params: { id: now } })).body.invoice.date, c.now());
+    const sold = (await c.call('GET /api/store/orders/:id/invoice', 'amina', {}, { params: { id: now } })).body.invoice;
+    // ...and paid in full when sold, the paper is the buyer's proof of having paid: a SALES RECEIPT
+    assert.deepStrictEqual([sold.date, sold.title, sold.status], [c.now(), 'SALES RECEIPT', 'PAID']);
+    // undone, it is an invoice again, marked cancelled
+    assert.strictEqual((await c.call('POST /api/store/orders/:id/cancel', 'amina', {}, { params: { id: now } })).status, 200);
+    const undone = (await c.call('GET /api/store/orders/:id/invoice', 'amina', {}, { params: { id: now } })).body.invoice;
+    assert.deepStrictEqual([undone.title, undone.status], ['INVOICE', 'CANCELLED']);
     // whole naira stay whole
     assert.ok((await c.call('GET /store/check/:id', null, {}, { params: { id: now } })).body.includes('<b>₦100,000</b>'));
   });

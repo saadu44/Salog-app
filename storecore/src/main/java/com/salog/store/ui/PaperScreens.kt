@@ -170,7 +170,7 @@ fun InvoiceScreen(state: AppState, orderId: String) {
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(12.dp)) {
                     Card {
                         Letterhead(inv.seller)
-                        Band("INVOICE")
+                        Band(inv.title)
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(inv.number, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
                             // the same colours as an order's own label: green done, amber owing, red undone
@@ -235,7 +235,7 @@ fun InvoiceScreen(state: AppState, orderId: String) {
                     // the foot of the paper, as it will be saved: the company's seal, and the code that leads to where the paper can be checked
                     val code = inv.qr.takeIf { rows -> rows.size >= 21 && rows.all { it.length == rows.size } }
                     if (inv.seller.seal.isNotEmpty() || code != null) Row(Modifier.fillMaxWidth().padding(top = 14.dp, start = 4.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        if (inv.seller.seal.isNotEmpty()) AsyncImage(model = inv.seller.seal, contentDescription = "Company seal", contentScale = ContentScale.Fit, modifier = Modifier.size(84.dp))
+                        if (inv.seller.seal.isNotEmpty()) AsyncImage(model = inv.seller.seal, contentDescription = "Company seal", contentScale = ContentScale.Fit, modifier = Modifier.size(84.dp).background(Color.White))
                         Spacer(Modifier.weight(1f))
                         if (code != null) Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Canvas(Modifier.size(96.dp).background(Color.White)) {

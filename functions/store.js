@@ -740,6 +740,10 @@ function createStore(deps) {
       // taken - not the day the last of the debt came in (that day is the last receipt's). It used to become that day
       // when the debt was settled: the same invoice then carried one date before and another after.
       number: o.invoiceNo || '', orderId: id, date: (credit ? o.createdAt : (o.paidAt || o.createdAt)) || 0,
+      // WHAT THE PAPER IS CALLED. Goods paid for in full when they were sold (in the app, or at the counter): the paper is
+      // the buyer's proof of having paid - a SALES RECEIPT. Goods on credit: an INVOICE, which asks for payment and lists
+      // what has come in - and stays one when the last of it is paid. An order undone: an invoice, marked cancelled.
+      title: !credit && !undone && covered >= total ? 'SALES RECEIPT' : 'INVOICE',
       // CANCELLED: undone, nothing was kept. Otherwise by what has been paid of it.
       status: undone ? 'CANCELLED' : (covered >= total ? 'PAID' : (covered > 0 ? 'PART_PAID' : 'UNPAID')),
       onCredit: credit, dueAt: credit && !undone && covered < total ? (o.creditDueAt || 0) : 0,

@@ -582,5 +582,12 @@ An audit of the invoice as it is produced in four places (the admin page's paper
 - A long product name was cut short in the app's PDF; it is carried onto a second line.
 - The check page left out what was returned or refunded for returned goods; it shows it.
 
-Known and left as it is: the paper is always titled INVOICE (a paid one carries "Paid" and its receipts; there is no separate RECEIPT paper); the statement carries no seal or code; a seal is laid on white when uploaded; the app's papers have no automatic test (they are drawn on the phone).
+Then, the same day:
+
+- What the paper is called is the server's word (`invoice.title`): SALES RECEIPT when the goods were paid for in full as they were sold (in the app or at the counter); INVOICE on credit - also once the debt is paid - and for an order undone. Its number is the invoice number either way.
+- The statement's PDF carries the company's seal at its foot.
+- The seal is kept as a PNG with its see-through ground (a logo is still laid on white as a JPEG).
+- The app's paper wording has a unit test (`PapersTest`: the day in Nigeria from any phone zone; how a payment came). The drawing itself is still untested: it happens on the phone.
+
+Left as it is: no paper is sent by e-mail (the server has no e-mail service; that would need one, with its own key); the statement carries no QR code (there is no page to check a statement on).
 

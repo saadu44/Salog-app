@@ -286,7 +286,7 @@ object Papers {
 
     /** The invoice as a PDF file in the app's own cache, ready to share or to save. Fetches the logo: call off the main thread. */
     fun invoice(context: Context, inv: Invoice): File = write(context, "${inv.number.ifEmpty { "invoice" }}.pdf") { s ->
-        head(s, inv.seller, logoOf(inv.seller.logo), "INVOICE", stateWord(inv.status), stateColor(inv.status))
+        head(s, inv.seller, logoOf(inv.seller.logo), inv.title, stateWord(inv.status), stateColor(inv.status))
         val facts = arrayListOf("Invoice no" to inv.number, "Date" to day(inv.date), "Order ref" to inv.orderId, "Terms" to (if (inv.deliveryMethod == "COUNTER") "Paid at the counter" else if (inv.onCredit) "Credit" else "Paid in advance"))
         if (inv.dueAt > 0) facts.add("Due date" to day(inv.dueAt))
         parties(s, "Billed to", inv.buyer, facts)
@@ -383,6 +383,13 @@ object Papers {
             s.bodyRow(cols, listOf(day(r.at), r.number, if (taken) "Goods on credit" else if (r.kind == "RETURN") "Goods returned" else "Payment", if (taken) Pricing.naira(r.amountKobo) else "", if (taken) "" else Pricing.naira(r.amountKobo), Pricing.naira(r.balanceKobo)))
         }
         s.bar("Amount owed", Pricing.naira(st.owedKobo))
+        // the company's seal under the statement, as under an invoice: whose statement this is
+        val seal = if (st.seller.seal.isNotEmpty()) logoOf(st.seller.seal) else null
+        if (seal != null) {
+            s.need(100f); s.gap(26f)
+            s.put("For " + st.seller.legalName.ifEmpty { st.seller.name.ifEmpty { "Salog Store" } }, M, s.y, 8.5f, GREY, bold = true, maxW = RIGHT - M)
+            s.gap(s.picture(seal, M, s.y + 6f, 110f, 56f) + 12f)
+        }
     }
 
     private fun write(context: Context, name: String, draw: (Sheet) -> Unit): File {

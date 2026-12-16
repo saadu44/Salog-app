@@ -358,6 +358,7 @@ object Api {
             paidKobo = o.long("paidKobo"), balanceKobo = o.long("balanceKobo"),
             receipts = o.optJSONArray("receipts").objects().map { Receipt(it.optString("number"), it.long("at"), it.long("amountKobo"), it.optString("by"), it.optString("method"), it.optString("reference")) }, footer = o.optString("footer"),
             payInstructions = o.optString("payInstructions"), returnPolicy = o.optString("returnPolicy"), officer = o.optString("officer"), returnedKobo = o.long("returnedKobo"), vatKobo = o.long("vatKobo"), vatBp = o.optInt("vatBp", 0), discountKobo = o.long("discountKobo"),
+            title = if (o.optString("title") == "SALES RECEIPT") "SALES RECEIPT" else "INVOICE",
             verifyUrl = o.optString("verifyUrl"), qr = o.optJSONArray("qr")?.let { rows -> (0 until rows.length()).map { i -> rows.optString(i) } } ?: emptyList(),
         )
     }
