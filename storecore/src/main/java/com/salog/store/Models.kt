@@ -58,6 +58,8 @@ data class Credit(val state: String, val limitKobo: Long, val termDays: Int, val
 data class Party(
     val name: String = "", val legalName: String = "", val address: String = "", val taxId: String = "", val phone: String = "", val shopName: String = "",
     val rcNo: String = "", val businessAddress: String = "", val state: String = "", val country: String = "", val email: String = "", val website: String = "", val logo: String = "",
+    /** The company's seal (its stamp): the address of a picture, or "". It stands on an invoice over the authorised officer's name. */
+    val seal: String = "",
 )
 data class InvoiceLine(val title: String, val qty: Int, val unit: String, val unitPriceKobo: Long, val lineKobo: Long)
 /** One payment towards an invoice, with the number of its receipt ("RCT-000045"). [by]: "PAYSTACK", or "HAND" for one the company took itself. */
@@ -78,6 +80,8 @@ data class Invoice(
     val returnedKobo: Long = 0,
     /** VAT inside the total, as fixed when the order was made (0: none was charged), and its rate in hundredths of a percent. */
     val vatKobo: Long = 0, val vatBp: Int = 0,
+    /** Where this paper can be checked by whoever is handed it, and that address as a QR code: its squares, row by row, '1' for dark (the server makes it). */
+    val verifyUrl: String = "", val qr: List<String> = emptyList(),
     /** What was taken off the goods by a discount. */
     val discountKobo: Long = 0,
 )

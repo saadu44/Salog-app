@@ -506,11 +506,13 @@ describe('The company\'s own shop', () => {
   it('STORE-13: every route for buyers needs a signed-in person, every admin route an admin; every change by an admin is logged', async () => {
     const { guards } = build();
     const names = Object.keys(guards);
-    assert.strictEqual(names.length, 112, names.join(' | '));
+    assert.strictEqual(names.length, 113, names.join(' | '));
     // ONE route is open to anyone: the page Paystack sends a buyer to after paying, opened by a browser
     // that has no sign-in. It is limited, and STORE-26 shows it reads and changes nothing.
     assert.deepStrictEqual(guards['GET /store/paid'], ['readLimit']);
-    for (const n of names.filter((x) => x !== 'GET /store/paid')) {
+    // ...and one more: the page the QR code on a paper leads to, opened by whoever was handed the paper (STORE-59)
+    assert.deepStrictEqual(guards['GET /store/check/:id'], ['readLimit']);
+    for (const n of names.filter((x) => x !== 'GET /store/paid' && x !== 'GET /store/check/:id')) {
       const admin = n.includes('/api/admin/');
       assert.ok(guards[n].includes(admin ? 'adminAuth' : 'auth'), n);
       assert.ok(!guards[n].includes(admin ? 'auth' : 'adminAuth'), n);
@@ -1182,7 +1184,7 @@ describe('The company\'s own shop', () => {
     assert.deepStrictEqual([st.owedKobo, st.buyer.shopName, st.seller.legalName, (await b.call('GET /api/store/statement', 'musa')).body.statement.rows], [0, 'Bello Stores', letterhead.legalName, []]);
     // the letterhead is the company's to set, and is cut to a sensible length
     const clean = b.store._.cleanSettings;
-    assert.deepStrictEqual([clean({}).invoice, clean({}).profile], [{ legalName: '', address: '', taxId: '', footer: '', payInstructions: '', returnPolicy: '' }, { rcNo: '', businessAddress: '', state: '', country: '', email: '', website: '', logo: '', officer: '' }]);
+    assert.deepStrictEqual([clean({}).invoice, clean({}).profile], [{ legalName: '', address: '', taxId: '', footer: '', payInstructions: '', returnPolicy: '' }, { rcNo: '', businessAddress: '', state: '', country: '', email: '', website: '', logo: '', seal: '', officer: '' }]);
     assert.strictEqual(clean({ invoice: { legalName: 'x'.repeat(500) } }).invoice.legalName.length, 120);
   });
 
@@ -1218,7 +1220,7 @@ describe('The company\'s own shop', () => {
     const b = build({ 'store_products/p1': product({ stock: 50 }), 'store_buyers/amina': trader() }, { settings: Object.assign({}, CREDIT_ON, { contact: { phone: '08030000000', whatsapp: '2348030000000' } }) });
     const put = (settings, uid = 'boss') => b.call('PUT /api/admin/store/settings', uid, { settings });
     const saved = () => b.db._store.get('store_settings/main');
-    const profile = { rcNo: 'RC 1234567', businessAddress: '3 Market Road, Kano', state: 'Kano', country: 'Nigeria', email: 'accounts@example.com', website: 'https://example.com', logo: 'https://pub-x.r2.dev/store/logo-1.png', officer: 'A. Bello' };
+    const profile = { rcNo: 'RC 1234567', businessAddress: '3 Market Road, Kano', state: 'Kano', country: 'Nigeria', email: 'accounts@example.com', website: 'https://example.com', logo: 'https://pub-x.r2.dev/store/logo-1.png', seal: 'https://pub-x.r2.dev/store/seal-1.png', officer: 'A. Bello' };
     const invoice = { legalName: 'Example Trading Limited', address: '24 Wambai Road, Kano', taxId: '12345678-0001', footer: 'Thank you.', payInstructions: 'Pay into Example Bank 0123456789.', returnPolicy: 'Goods may be returned within 7 days.' };
     // ONLY the two sections sent change: delivery, pickup, credit and contact are as they were
     assert.strictEqual((await put({ profile, invoice })).status, 200);
@@ -1238,6 +1240,8 @@ describe('The company\'s own shop', () => {
       [{ profile: { email: 'accounts.example.com' } }, /e-mail address is not a complete one/],
       [{ profile: { website: 'example.com' } }, /website in full/],
       [{ profile: { logo: 'https://elsewhere.example/logo.png' } }, /logo has to be a picture uploaded from this page/],
+      [{ profile: { seal: 'https://elsewhere.example/seal.png' } }, /company seal has to be a picture uploaded from this page/],
+      [{ profile: { seal: 'https://pub-x.r2.dev/store/../seal.png?x=1' } }, /company seal has to be a picture uploaded/],
       [{ profile: { logo: 'https://pub-x.r2.dev/store/../secret.png?x=1' } }, /logo has to be a picture uploaded/],
       [{ contact: { phone: 'call me' } }, /telephone number may hold only digits/],
       [{ contact: { whatsapp: '+234 803' } }, /WhatsApp number in digits only/],
@@ -1256,7 +1260,7 @@ describe('The company\'s own shop', () => {
     await b.store.onPaid(paid(id, 5000000));
     const inv = (await b.call('GET /api/store/orders/:id/invoice', 'amina', {}, { params: { id } })).body.invoice;
     assert.deepStrictEqual(inv.seller, { name: 'Salog Store', legalName: 'Example Trading Limited', address: '24 Wambai Road, Kano', taxId: '12345678-0001', phone: '08030000000',
-      rcNo: 'RC 1234567', businessAddress: '3 Market Road, Kano', state: 'Kano', country: 'Nigeria', email: 'accounts@example.com', website: 'https://example.com', logo: 'https://pub-x.r2.dev/store/logo-1.png' });
+      rcNo: 'RC 1234567', businessAddress: '3 Market Road, Kano', state: 'Kano', country: 'Nigeria', email: 'accounts@example.com', website: 'https://example.com', logo: 'https://pub-x.r2.dev/store/logo-1.png', seal: 'https://pub-x.r2.dev/store/seal-1.png' });
     assert.deepStrictEqual([inv.officer, inv.returnPolicy, inv.footer, inv.payInstructions], ['M. Sani', 'Goods may be returned within 7 days.', 'Thank you.', ''], 'paid in full: nothing about how to pay');
     const owing = (await b.call('GET /api/store/orders/:id/invoice', 'amina', {}, { params: { id: (await onCredit(b, [{ productId: 'p1', qty: 1 }])).body.orderId } })).body.invoice;
     assert.deepStrictEqual([owing.status, owing.payInstructions], ['UNPAID', 'Pay into Example Bank 0123456789.'], 'something is owed: how to pay it is said');
@@ -1267,7 +1271,7 @@ describe('The company\'s own shop', () => {
     await bare.store.onPaid(paid(bareId, 5000000));
     const plain = (await bare.call('GET /api/store/orders/:id/invoice', 'amina', {}, { params: { id: bareId } })).body.invoice;
     assert.deepStrictEqual([plain.seller, plain.officer, plain.returnPolicy, plain.payInstructions, plain.footer],
-      [{ name: 'Salog Store', legalName: '', address: '', taxId: '', phone: '', rcNo: '', businessAddress: '', state: '', country: '', email: '', website: '', logo: '' }, '', '', '', '']);
+      [{ name: 'Salog Store', legalName: '', address: '', taxId: '', phone: '', rcNo: '', businessAddress: '', state: '', country: '', email: '', website: '', logo: '', seal: '' }, '', '', '', '']);
   });
 
   it('STORE-31: an order paid to the company by hand - an admin\'s act alone, for the exact total, with how it came; one receipt; a second payment in the app goes back', async () => {
@@ -2946,5 +2950,45 @@ describe('The company\'s own shop', () => {
     assert.ok(/fun picture\(pdf: File\): File/.test(kt('Papers.kt')) && /setType\(kindOf\(file\)\)/.test(kt('Papers.kt')));
     assert.ok(/if \(picture\) Papers\.picture\(pdf\) else pdf/.test(kt('ui/PaperScreens.kt')) && /CreateDocument\("image\/png"\)/.test(kt('ui/PaperScreens.kt')));
     assert.strictEqual((kt('Papers.kt').match(/const val WHITE/g) || []).length, 1);
+  });
+  it('STORE-59: a paper carries where it can be checked, as a QR code, and the company\'s seal - and the page the code leads to says what the paper should say, to anyone, and nothing more', async () => {
+    const { qrRows } = require('../../qr');
+    const b = build({ 'store_products/p1': product({ stock: 50 }), 'store_buyers/amina': trader({ shopName: 'Bello <b>Stores</b> & Sons' }) },
+      { settings: Object.assign({}, CREDIT_ON, { invoice: { legalName: 'Salog Technologies and Commerce Limited', address: '24 Wambai Road, Kano', taxId: '', footer: '' },
+        profile: { seal: 'https://pub-x.r2.dev/store/seal-1.png', officer: 'A. Bello' } }) });
+    const unpaid = await checkout(b, [{ productId: 'p1', qty: 1 }]);
+    const id = await checkout(b, [{ productId: 'p1', qty: 2 }]);
+    await b.store.onPaid(paid(id, 10000000));
+    const inv = (await b.call('GET /api/store/orders/:id/invoice', 'amina', {}, { params: { id } })).body.invoice;
+    // the address is the order's own name on the shop's server; the code is that address, square, in 0 and 1
+    assert.deepStrictEqual([inv.verifyUrl, inv.qr, inv.seller.seal], ['https://api.salogapp.com/store/check/' + id, qrRows('https://api.salogapp.com/store/check/' + id), 'https://pub-x.r2.dev/store/seal-1.png']);
+    assert.ok(inv.qr.length >= 21 && inv.qr.every((r) => r.length === inv.qr.length && /^[01]+$/.test(r)));
+    assert.deepStrictEqual((await b.call('GET /api/admin/store/orders/:id/invoice', 'boss', {}, { params: { id } })).body.invoice.qr, inv.qr, 'the company prints the same code');
+    // THE PAGE: no sign-in. It says whose paper it is, its number, the customer's name, what it came to and what is paid
+    const page = await b.call('GET /store/check/:id', null, {}, { params: { id } });
+    assert.strictEqual(page.status, 200);
+    for (const word of ['Genuine', 'Salog Technologies and Commerce Limited', inv.number, '₦100,000', 'Paid in full', 'Bello &lt;b&gt;Stores&lt;/b&gt; &amp; Sons']) assert.ok(page.body.includes(word), word);
+    // ...as text: what a customer named their shop cannot become part of the page
+    assert.ok(!page.body.includes('<b>Stores</b>'));
+    // ...and nothing the paper's holder has no need of: no telephone, no address, no goods, no way into the app
+    for (const secret of ['08031234567', 'Shago 14', 'Kasuwar Singer', 'Rice', 'salogstore://', id]) assert.ok(!page.body.includes(secret), secret);
+    // not an order's name, an order that was never invoiced, a name of the wrong shape: one answer for all - "not known"
+    const answers = [];
+    for (const other of [unpaid, 'STO-AAAAAAA-0000000000', 'STO-x', '../../etc/passwd', '<script>alert(1)</script>', '']) {
+      const r = await b.call('GET /store/check/:id', null, {}, { params: { id: other } });
+      answers.push(r.status + ':' + r.body);
+      assert.ok(!r.body.includes('<script>alert'), 'the name asked for is never written back');
+    }
+    assert.deepStrictEqual([new Set(answers).size, answers[0].startsWith('404:'), /Not known/.test(answers[0])], [1, true, true]);
+    // part paid, on credit: the page says so, and what is still owed
+    const c = build({ 'store_products/p1': product({ priceKobo: 1000000, stock: 20 }), 'store_buyers/amina': trader({ creditLimitKobo: 7500000 }) }, { settings: CREDIT_ON });
+    const owed = (await onCredit(c, [{ productId: 'p1', qty: 2 }])).body.orderId;
+    await c.call('GET /api/store/orders/:id/invoice', 'amina', {}, { params: { id: owed } });
+    const owing = (await c.call('GET /store/check/:id', null, {}, { params: { id: owed } })).body;
+    assert.ok(/Not yet paid/.test(owing) && /Balance due/.test(owing) && owing.includes('₦20,000'));
+    // looking changes nothing
+    const before = JSON.stringify([...b.db._store.entries()]);
+    await b.call('GET /store/check/:id', null, {}, { params: { id } }); await b.call('GET /store/check/:id', null, {}, { params: { id: unpaid } });
+    assert.strictEqual(JSON.stringify([...b.db._store.entries()]), before);
   });
 });

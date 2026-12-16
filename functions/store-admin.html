@@ -120,6 +120,8 @@ label.f{display:block;font-size:13.5px;font-weight:650;color:var(--mut);margin:1
 .paper h3{font-size:13.5px;margin:22px 0 8px}.paper .nrw{display:none;color:var(--pm);font-size:12px}
 @media (max-width:560px){.paper .w{display:none}.paper .nrw{display:block}}
 .paper .logo{display:block;max-height:54px;max-width:180px;margin-bottom:8px}.paper .sample{background:#FEF3C7;color:#92400E;font-weight:700;font-size:12px;text-align:center;padding:6px;border-radius:6px;margin-bottom:14px}
+.paper .endrow{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;margin-top:22px}.paper .endrow .sign{margin-top:0}.paper .seal{display:block;max-height:84px;max-width:150px;margin:6px 0 4px}
+.paper .qrbox{margin-left:auto;text-align:center;font-size:10.5px;line-height:1.3;color:var(--pm)}.paper .qr{display:block;width:92px;height:92px;image-rendering:pixelated;margin:0 auto 4px}
 .paper .say{margin-top:18px;font-size:12.5px;white-space:pre-line}.paper .sign{margin-top:22px;font-size:13px;font-weight:650}.paper .sign .lbl{font-weight:700}
 .talk{display:flex;flex-direction:column;gap:8px;margin:12px 0}
 .msg{max-width:86%;align-self:flex-start;padding:9px 12px;border-radius:14px;background:var(--sunk);white-space:pre-wrap;overflow-wrap:anywhere}
@@ -369,9 +371,16 @@ function paperOf(v,sample){
       el('tbody',null,v.receipts.map(r=>el('tr',null,el('td',null,r.number,el('span',{class:'nrw'},paidHow(r))),el('td',null,day(r.at)),el('td',{class:'w'},paidHow(r)),el('td',{class:'n'},naira(r.amountKobo))))))]:null,
     v.payInstructions?el('div',{class:'say'},el('div',{class:'lbl'},'How to pay'),v.payInstructions):null,
     v.returnPolicy?el('div',{class:'say'},el('div',{class:'lbl'},'Returns and refunds'),v.returnPolicy):null,
-    v.officer?el('div',{class:'sign'},el('div',{class:'lbl'},'Authorised by'),v.officer):null,
+    // the foot of the paper: who stands behind it - the officer's name under the company's seal - and, on the right, the code
+    // that leads to the page where the paper can be checked
+    v.officer||S.seal||(v.qr&&v.qr.length)?el('div',{class:'endrow'},
+      v.officer||S.seal?el('div',{class:'sign'},el('div',{class:'lbl'},'Authorised by'),S.seal?el('img',{class:'seal',src:S.seal,alt:'Company seal'}):null,v.officer||null):null,
+      v.qr&&v.qr.length?el('div',{class:'qrbox'},qrImage(v.qr),'Scan to check this paper'):null):null,
     el('div',{class:'foot'},v.footer?el('div',null,v.footer):null,el('div',null,'This is a computer-generated document. No signature is required.')));
 }
+// A QR code from its squares (the server made the pattern: functions/qr.js), with the four squares of white round it that a reader needs.
+function qrImage(rows){ const n=rows.length, k=6, q=4, c=document.createElement('canvas'); c.width=c.height=(n+2*q)*k; const g=c.getContext('2d'); g.fillStyle='#fff'; g.fillRect(0,0,c.width,c.height); g.fillStyle='#000';
+  rows.forEach((row,y)=>{ for(let x=0;x<n;x++) if(row[x]==='1') g.fillRect((x+q)*k,(y+q)*k,k,k); }); return el('img',{class:'qr',src:c.toDataURL('image/png'),alt:'QR code'}); }
 const printButton=()=>el('button',{class:'pri',onclick:()=>{document.body.classList.add('printing');const done=()=>{document.body.classList.remove('printing');removeEventListener('afterprint',done);};addEventListener('afterprint',done);print();}},t('Print or PDF','Buga ko PDF'));
 // THE SAME PAPER AS A PICTURE (PNG): for sending by WhatsApp, where a PDF is a file to open and a picture is simply seen.
 // The paper on the screen is drawn again, at a fixed width and twice the size for sharpness, into a picture the browser
@@ -1435,9 +1444,16 @@ async function drawSettings(){
         try{ logo=await send(await logoBlob(file)); drawLogo(); toast(t('Logo added. Save the settings to keep it.','An saka tambari. Adana saituna don ya zauna.')); }catch(x){ toast(x.message,'err'); } }})),
       logo?el('button',{class:'quiet',onclick:()=>{logo='';drawLogo();}},t('Remove','Cire')):null);
     drawLogo();
+    // the company's seal (its stamp): kept and sent as the logo is; it stands on an invoice over the authorised officer's name
+    let seal=pf.seal||''; const sealBox=el('div',{class:'logobox'});
+    const drawSeal=()=>put(sealBox,seal?el('img',{src:seal,alt:t('The company seal','Hatimin kamfani')}):el('span',{class:'mut'},t('No seal yet','Babu hatimi tukuna')),
+      el('label',{class:'btn'},seal?t('Change','Canza'):t('Choose a picture','Zaɓi hoto'),el('input',{type:'file',accept:'image/jpeg,image/png,image/webp',class:'hide',onchange:async e=>{ const file=e.target.files[0]; if(!file)return;
+        try{ seal=await send(await logoBlob(file)); drawSeal(); toast(t('Seal added. Save the settings to keep it.','An saka hatimi. Adana saituna don ya zauna.')); }catch(x){ toast(x.message,'err'); } }})),
+      seal?el('button',{class:'quiet',onclick:()=>{seal='';drawSeal();}},t('Remove','Cire')):null);
+    drawSeal();
     // the company as the form has it now - what a paper would be headed with if this were saved
     const sellerNow=()=>({name:f.name.value.trim(),legalName:f.ivName.value.trim(),address:f.ivAddr.value.trim(),taxId:f.ivTax.value.trim(),phone:f.cPhone.value.trim(),rcNo:f.pfRc.value.trim(),businessAddress:f.pfAddr.value.trim(),
-      state:f.pfState.value.trim(),country:f.pfCountry.value.trim(),email:f.pfEmail.value.trim(),website:f.pfWeb.value.trim(),logo});
+      state:f.pfState.value.trim(),country:f.pfCountry.value.trim(),email:f.pfEmail.value.trim(),website:f.pfWeb.value.trim(),logo,seal});
     const staffBox=el('div',null); if(can('staff'))drawStaff(staffBox);
     const sw=(input,text)=>el('label',{class:'switch'},text,input);
     // what belongs to a way of receiving is shown only while that way is switched on
@@ -1456,7 +1472,7 @@ async function drawSettings(){
       if(minVer>0&&minVer!==((s.app&&s.app.minVersion)||0)&&(await ask({title:t('Lock out older apps?','A kulle tsofaffin app?'),danger:true,text:t('Everyone whose Salog Store app is older than build '+minVer+' will be able to do nothing but update it. Make sure that build is already on Play Store.','Duk wanda app ɗinsa na Salog Store ya girmi sigar '+minVer+' ba zai iya komai ba sai sabuntawa. Ka tabbata wannan sigar tana Play Store tuni.'),ok:t('Save','Adana')}))===null)return;
       if(await act(save,()=>call('/api/admin/store/settings',{settings:{storeName:f.name.value,open:f.open.checked,closedNote:f.closedNote.value,categories:f.cats.value.split('\n'),payWindowHours:Number(f.hours.value),
         pickup:{enabled:f.pickOn.checked,address:f.pickAddr.value,note:f.pickNote.value},company:{enabled:f.coOn.checked,fees:list,otherStatesKobo:other,note:f.coNote.value,includedKg:inclKg,perKgKobo:perKg},gigl:{enabled:f.gOn.checked,sellerUid:f.gUid.value.trim()},credit:{enabled:f.crOn.checked,minPartKobo:minPart},app:{minVersion:minVer},salog:{showShelf:f.shelfOn.checked},approvals:{purchaseOrders:f.apPo.checked,expensesAboveKobo:f.apExp.value.trim()?toKobo(f.apExp.value):null},tax:{vatEnabled:f.vatOn.checked,vatBp:vatBp>=1&&vatBp<=5000?vatBp:750,vatOnDelivery:f.vatDel.checked},returns:{enabled:f.retOn.checked,days:Number.isInteger(retDays)&&retDays>=1&&retDays<=90?retDays:7},security:{require2fa:f.sec2fa.checked,twoPeopleAboveKobo:f.secTwo.value.trim()?toKobo(f.secTwo.value):null},support:{urgentHours:Number(f.spU.value),highHours:Number(f.spH.value),normalHours:Number(f.spN.value),lowHours:Number(f.spL.value)},contact:{phone:f.cPhone.value,whatsapp:f.cWa.value},invoice:{legalName:f.ivName.value,address:f.ivAddr.value,taxId:f.ivTax.value,footer:f.ivFoot.value,payInstructions:f.ivPay.value,returnPolicy:f.ivRet.value},
-        profile:{rcNo:f.pfRc.value,businessAddress:f.pfAddr.value,state:f.pfState.value,country:f.pfCountry.value,email:f.pfEmail.value,website:f.pfWeb.value,logo,officer:f.pfOfficer.value}}},'PUT'),t('Saved','An adana')))drawSettings(); }},t('Save settings','Adana saituna'));
+        profile:{rcNo:f.pfRc.value,businessAddress:f.pfAddr.value,state:f.pfState.value,country:f.pfCountry.value,email:f.pfEmail.value,website:f.pfWeb.value,logo,seal,officer:f.pfOfficer.value}}},'PUT'),t('Saved','An adana')))drawSettings(); }},t('Save settings','Adana saituna'));
     put($('view'),el('div',{class:'pagehead'},el('h1',null,t('Settings','Saituna'))),el('div',{class:'settings'},
       el('section',{class:'card'},el('h2',null,t('The shop','Shagon')),
         el('div',null,el('label',{class:'f'},t('Name','Suna')),f.name),
@@ -1534,6 +1550,7 @@ async function drawSettings(){
         el('div',{class:'hint'},t('The telephone and WhatsApp numbers are also shown to buyers in the app, on every order and on the "Me" page.','Ana nuna lambar waya da ta WhatsApp ga masu saye a app, a kowace oda da a shafin "Ni".')),
         el('div',{class:'two'},el('div',null,el('label',{class:'f'},t('Business e-mail','Imel na kasuwanci')),f.pfEmail),el('div',null,el('label',{class:'f'},t('Website, if any','Shafin yanar gizo, idan akwai')),f.pfWeb)),
         el('div',null,el('label',{class:'f'},t('Company logo','Tambarin kamfani')),logoBox),
+        el('div',null,el('label',{class:'f'},t('Company seal (stamp)','Hatimin kamfani (sitam)')),sealBox,el('div',{class:'hint'},t('A clear photo or scan of the stamp on white paper. It is printed on every invoice, above the authorised officer\'s name.','Hoto ko scan na hatimin a kan farar takarda. Ana buga shi a kowace takardar oda, a saman sunan jami\'in da aka ba izini.'))),
         el('h3',null,t('On invoices and receipts','A kan takardun oda da rasit')),
         el('div',null,el('label',{class:'f'},t('Payment instructions','Umarnin biya')),f.ivPay),
         el('div',{class:'hint'},t('How to pay what is owed - the bank and account to pay into. Printed only on an invoice that still has a balance.','Yadda za a biya abin da ake bi - banki da asusun da za a saka kuɗi. Ana buga shi ne kawai a takardar da har yanzu akwai saura.')),
