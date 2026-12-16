@@ -384,11 +384,13 @@ function qrImage(rows){ const n=rows.length, k=6, q=4, c=document.createElement(
 const printButton=()=>el('button',{class:'pri',onclick:()=>{document.body.classList.add('printing');const done=()=>{document.body.classList.remove('printing');removeEventListener('afterprint',done);};addEventListener('afterprint',done);print();}},t('Print or PDF','Buga ko PDF'));
 // THE SAME PAPER AS A PICTURE (PNG): for sending by WhatsApp, where a PDF is a file to open and a picture is simply seen.
 // The paper on the screen is drawn again, at a fixed width and twice the size for sharpness, into a picture the browser
-// saves. (Its logo is taken in as data first; a logo the store's file server will not give that way is left out of the picture.)
+// saves. (Its logo and seal are taken in as data first - handed over by our own server, see paperPictures in store.js.)
 const asData=src=>new Promise((ok,no)=>{ const i=new Image(); i.crossOrigin='anonymous'; i.onload=()=>{ try{ const c=document.createElement('canvas'); c.width=i.naturalWidth; c.height=i.naturalHeight; c.getContext('2d').drawImage(i,0,0); ok(c.toDataURL('image/png')); }catch(e){no(e);} }; i.onerror=()=>no(new Error('logo')); i.src=src; });
-async function paperPicture(paper){
+async function paperPicture(paper,known){
   const W=720, copy=paper.cloneNode(true);
-  for(const im of [...copy.querySelectorAll('img')]){ if(/^data:/.test(im.src))continue; try{ im.src=await asData(im.src); }catch(e){ im.remove(); } }
+  // the logo and the seal: as the server handed them (it fetches them itself - a browser is not let copy them from the file server); failing that, asked of the file server
+  for(const im of [...copy.querySelectorAll('img')]){ if(/^data:/.test(im.src))continue; if(known&&known[im.src]){ im.src=known[im.src]; continue; } try{ im.src=await asData(im.src); }catch(e){ im.remove(); } }
+  await Promise.all([...copy.querySelectorAll('img')].map(im=>im.decode?im.decode().catch(()=>{}):null));
   const holder=el('div',{style:'position:fixed;left:-20000px;top:0;width:'+W+'px;font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans",sans-serif'},copy);
   copy.style.borderRadius='0'; copy.style.padding='28px 26px';
   document.body.append(holder); const H=Math.ceil(copy.getBoundingClientRect().height); holder.remove();
@@ -398,15 +400,16 @@ async function paperPicture(paper){
   const c=document.createElement('canvas'); c.width=W*2; c.height=H*2; const g=c.getContext('2d'); g.fillStyle='#fff'; g.fillRect(0,0,c.width,c.height); g.drawImage(pic,0,0,c.width,c.height);
   return c.toDataURL('image/png');
 }
-const pictureButton=name=>{ const b=el('button',{onclick:async()=>{ const paper=document.querySelector('.sheet .paper'); if(!paper)return; b.disabled=true;
-  try{ const a=el('a',{href:await paperPicture(paper),download:(name||'salog-store')+'.png'}); document.body.append(a); a.click(); a.remove(); toast(t('Saved as a picture.','An adana a matsayin hoto.')); }
+const pictureButton=(name,from)=>{ const b=el('button',{onclick:async()=>{ const paper=document.querySelector('.sheet .paper'); if(!paper)return; b.disabled=true;
+  let known={}; try{ known=(await get(from||'/api/admin/store/settings?pictures=1')).pictures||{}; }catch(e){ /* a role that may not read the settings: the file server is asked instead */ }
+  try{ const a=el('a',{href:await paperPicture(paper,known),download:(name||'salog-store')+'.png'}); document.body.append(a); a.click(); a.remove(); toast(t('Saved as a picture.','An adana a matsayin hoto.')); }
   catch(e){ toast(t('This browser could not make the picture. Use "Print or PDF".','Wannan browser ba ta iya yin hoton ba. Yi amfani da "Buga ko PDF".'),'err'); }
   b.disabled=false; }},t('Picture','Hoto')); return b; };
 // under a paper: the person chooses how they want it - printed or as a PDF (the browser's own), or as a picture
-const paperButtons=name=>()=>[pictureButton(name),printButton()];
+const paperButtons=(name,from)=>()=>[pictureButton(name,from),printButton()];
 async function showInvoice(id){
   let v; try{ v=(await get('/api/admin/store/orders/'+encodeURIComponent(id)+'/invoice')).invoice; }catch(e){ toast(e.message||t('No invoice','Babu takarda'),'err'); return; }
-  sheet(t('Invoice','Takardar oda')+' '+v.number,paperOf(v),paperButtons(v.number));
+  sheet(t('Invoice','Takardar oda')+' '+v.number,paperOf(v),paperButtons(v.number,'/api/admin/store/orders/'+encodeURIComponent(id)+'/invoice?pictures=1'));
 }
 // HOW AN INVOICE WILL LOOK with what is in the settings form now - before it is saved. The company
 // is whatever has been typed; the customer, the goods and the payment are made up and say so

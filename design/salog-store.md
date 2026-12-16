@@ -567,3 +567,7 @@ The pattern is made by the server's own code (`functions/qr.js`: byte mode, leve
 
 The seal: Settings, beside the logo - "Company seal (stamp)". Kept as the logo is (a picture uploaded from that page only, laid on white), sent as `seller.seal`, and drawn over the authorised officer's name on the invoice in the admin page and in the app's PDF and picture.
 
+### The seal and the logo in a paper saved as a picture (16 December 2026)
+
+A browser may show a picture from the file server but may not copy it into a picture of its own unless that server permits it, so the admin page's "Picture" left the seal and the logo out. The server now hands the two over as data when asked (`?pictures=1` on the admin invoice route and on the admin settings route; `paperPictures` in `store.js`): only the logo and seal saved in the settings, only the shop's own uploads, only real pictures of at most 2 MB. The app was not affected by that (it fetches the pictures itself for the PDF); its on-screen invoice now shows the seal and the code too, which before were only in the saved PDF or picture.
+
