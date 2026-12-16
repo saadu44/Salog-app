@@ -82,6 +82,8 @@ data class Invoice(
     val vatKobo: Long = 0, val vatBp: Int = 0,
     /** Where this paper can be checked by whoever is handed it, and that address as a QR code: its squares, row by row, '1' for dark (the server makes it). */
     val verifyUrl: String = "", val qr: List<String> = emptyList(),
+    /** What the paper is called: "SALES RECEIPT" (paid in full when sold) or "INVOICE". The server says; an older server says nothing, and it is an invoice. */
+    val title: String = "INVOICE",
     /** What was taken off the goods by a discount. */
     val discountKobo: Long = 0,
 )

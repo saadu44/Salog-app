@@ -571,3 +571,23 @@ The seal: Settings, beside the logo - "Company seal (stamp)". Kept as the logo i
 
 A browser may show a picture from the file server but may not copy it into a picture of its own unless that server permits it, so the admin page's "Picture" left the seal and the logo out. The server now hands the two over as data when asked (`?pictures=1` on the admin invoice route and on the admin settings route; `paperPictures` in `store.js`): only the logo and seal saved in the settings, only the shop's own uploads, only real pictures of at most 2 MB. The app was not affected by that (it fetches the pictures itself for the PDF); its on-screen invoice now shows the seal and the code too, which before were only in the saved PDF or picture.
 
+### One invoice, one reading (16 December 2026)
+
+An audit of the invoice as it is produced in four places (the admin page's paper, the app's screen, the app's PDF and picture, the page a paper is checked on) found them disagreeing, which matters now that a paper is compared with that page:
+
+- The date of an invoice on credit became the day the debt was settled. It is the day the goods were taken, and does not move; paid at once, it is the day of payment.
+- A day was written in the device's own time zone and style ("5 Dec", "05 Dec", a phone abroad a day off). Everywhere it is now the day in Nigeria, as "05 Dec 2025" (`paperDay` in `store.js` and the admin page; `Papers.day` in the app).
+- An amount with kobo was "₦1,234.5" on the admin page and the check page and "₦1,234.50" in the app. Both digits everywhere.
+- A sale at the counter said "Paid in advance" and "Delivery: Free" in the app; it says "Paid at the counter" and nothing of delivery, as the admin page does.
+- A long product name was cut short in the app's PDF; it is carried onto a second line.
+- The check page left out what was returned or refunded for returned goods; it shows it.
+
+Then, the same day:
+
+- What the paper is called is the server's word (`invoice.title`): SALES RECEIPT when the goods were paid for in full as they were sold (in the app or at the counter); INVOICE on credit - also once the debt is paid - and for an order undone. Its number is the invoice number either way.
+- The statement's PDF carries the company's seal at its foot.
+- The seal is kept as a PNG with its see-through ground (a logo is still laid on white as a JPEG).
+- The app's paper wording has a unit test (`PapersTest`: the day in Nigeria from any phone zone; how a payment came). The drawing itself is still untested: it happens on the phone.
+
+Left as it is: no paper is sent by e-mail (the server has no e-mail service; that would need one, with its own key); the statement carries no QR code (there is no page to check a statement on).
+

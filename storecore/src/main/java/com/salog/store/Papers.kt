@@ -20,6 +20,7 @@ import java.net.URL
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
 
 /**
  * The shop's papers as PDF: an invoice with its receipts, and the statement of a trader's account.
@@ -145,9 +146,11 @@ object Papers {
             y += 22f
         }
         /** One row of a table, with a hairline under it. */
-        fun bodyRow(cols: List<Col>, words: List<String>, dim: Int = -1) {
-            need(24f)
+        fun bodyRow(cols: List<Col>, words: List<String>, dim: Int = -1, under: String = "") {
+            need(if (under.isEmpty()) 24f else 36f)
             cols.forEachIndexed { i, col -> put(words[i], col.x, y + 15f, 9.5f, if (i == dim) GREY else INK, right = col.right, maxW = col.w) }
+            // [under]: the rest of a long second column, on a line of its own beneath it
+            if (under.isNotEmpty() && cols.size > 1) { put(under, cols[1].x, y + 27f, 9.5f, INK, maxW = cols[1].w); y += 12f }
             y += 23f
             line(M, y, RIGHT, y, LINE)
         }
@@ -183,7 +186,11 @@ object Papers {
         }
     }
 
-    private fun day(at: Long): String = if (at <= 0L) "" else SimpleDateFormat("dd MMM yyyy", Locale.ENGLISH).format(Date(at))
+    /**
+     * A day as a paper writes it: "05 Dec 2025", the day it is in Nigeria - whatever country the phone's clock is set to.
+     * The admin page's paper and the page a paper is checked on write it the same way (store.js, paperDay).
+     */
+    fun day(at: Long): String = if (at <= 0L) "" else SimpleDateFormat("dd MMM yyyy", Locale.ENGLISH).apply { timeZone = TimeZone.getTimeZone("Africa/Lagos") }.format(Date(at))
 
     /** "bags", "cartons" - or "bag", "carton" for one - in English, as on every paper. */
     fun unit(unit: String, count: Int): String {
@@ -279,21 +286,24 @@ object Papers {
 
     /** The invoice as a PDF file in the app's own cache, ready to share or to save. Fetches the logo: call off the main thread. */
     fun invoice(context: Context, inv: Invoice): File = write(context, "${inv.number.ifEmpty { "invoice" }}.pdf") { s ->
-        head(s, inv.seller, logoOf(inv.seller.logo), "INVOICE", stateWord(inv.status), stateColor(inv.status))
-        val facts = arrayListOf("Invoice no" to inv.number, "Date" to day(inv.date), "Order ref" to inv.orderId, "Terms" to (if (inv.onCredit) "Credit" else "Paid in advance"))
+        head(s, inv.seller, logoOf(inv.seller.logo), inv.title, stateWord(inv.status), stateColor(inv.status))
+        val facts = arrayListOf("Invoice no" to inv.number, "Date" to day(inv.date), "Order ref" to inv.orderId, "Terms" to (if (inv.deliveryMethod == "COUNTER") "Paid at the counter" else if (inv.onCredit) "Credit" else "Paid in advance"))
         if (inv.dueAt > 0) facts.add("Due date" to day(inv.dueAt))
         parties(s, "Billed to", inv.buyer, facts)
 
         val cols = listOf(Col(M + 8f, 16f), Col(M + 30f, 232f), Col(M + 350f, 80f, true), Col(M + 432f, 78f, true), Col(RIGHT - 8f, 76f, true))
         s.headRow(cols, listOf("#", "Description", "Qty", "Unit price", "Amount"))
         inv.lines.forEachIndexed { i, l ->
-            s.bodyRow(cols, listOf("${i + 1}", l.title, "${l.qty} ${unit(l.unit, l.qty)}", Pricing.naira(l.unitPriceKobo), Pricing.naira(l.lineKobo)), dim = 0)
+            // a long name is carried onto a second line, not cut short: an invoice says in full what was sold
+            val name = s.wrap(l.title, 9.5f, cols[1].w, most = 2)
+            s.bodyRow(cols, listOf("${i + 1}", name.getOrElse(0) { l.title }, "${l.qty} ${unit(l.unit, l.qty)}", Pricing.naira(l.unitPriceKobo), Pricing.naira(l.lineKobo)), dim = 0, under = name.getOrElse(1) { "" })
         }
 
         s.gap(6f)
         s.sum("Subtotal", Pricing.naira(inv.subtotalKobo))
         if (inv.discountKobo > 0) s.sum("Discount", "-" + Pricing.naira(inv.discountKobo))
-        s.sum(deliveryWord(inv.deliveryMethod), if (inv.deliveryKobo == 0L) "Free" else Pricing.naira(inv.deliveryKobo))
+        // (sold at the counter: nothing was delivered, and the paper does not speak of delivery)
+        if (inv.deliveryMethod != "COUNTER") s.sum(deliveryWord(inv.deliveryMethod), if (inv.deliveryKobo == 0L) "Free" else Pricing.naira(inv.deliveryKobo))
         s.gap(8f)
         s.line(KX - 8f, s.y, RIGHT, s.y, INK, 1.1f)
         s.gap(3f)
@@ -373,6 +383,13 @@ object Papers {
             s.bodyRow(cols, listOf(day(r.at), r.number, if (taken) "Goods on credit" else if (r.kind == "RETURN") "Goods returned" else "Payment", if (taken) Pricing.naira(r.amountKobo) else "", if (taken) "" else Pricing.naira(r.amountKobo), Pricing.naira(r.balanceKobo)))
         }
         s.bar("Amount owed", Pricing.naira(st.owedKobo))
+        // the company's seal under the statement, as under an invoice: whose statement this is
+        val seal = if (st.seller.seal.isNotEmpty()) logoOf(st.seller.seal) else null
+        if (seal != null) {
+            s.need(100f); s.gap(26f)
+            s.put("For " + st.seller.legalName.ifEmpty { st.seller.name.ifEmpty { "Salog Store" } }, M, s.y, 8.5f, GREY, bold = true, maxW = RIGHT - M)
+            s.gap(s.picture(seal, M, s.y + 6f, 110f, 56f) + 12f)
+        }
     }
 
     private fun write(context: Context, name: String, draw: (Sheet) -> Unit): File {
