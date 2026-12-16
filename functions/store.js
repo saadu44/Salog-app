@@ -682,8 +682,20 @@ function createStore(deps) {
   // the order and its payments as they stand; only the numbers are kept.
   const SOLD_STATES = ['PAID', 'PROCESSING', 'SHIPPED', 'READY_FOR_PICKUP', 'DELIVERED'];
   const docNo = (prefix, n) => `${prefix}-${String(n).padStart(6, '0')}`;
+  //
+  // WHO ISSUED IT IS KEPT WITH THE NUMBER (`paper`). An invoice is a paper of the day it was issued: the company's
+  // name, address and registration as they were, the officer who stood behind it, its seal, its words on returns.
+  // These used to be read from the settings each time the invoice was drawn - so the day the company changed its
+  // authorised officer, or moved, every invoice it had ever issued changed with it. They are now written onto the
+  // order once, in the transaction that gives the invoice its number, and read from there ever after (invoiceOf).
+  // An invoice issued before this was so takes them as they are the first time it is asked for, and keeps them:
+  // what they were on its own day was never recorded, and cannot be recovered.
+  // NOT kept: how to pay. That is an instruction for money still owed - it must be the account that is right today.
+  const paperNow = (s) => ({ at: nowMs(), seller: sellerOf(s), officer: s.profile.officer || '', returnPolicy: s.invoice.returnPolicy || '', footer: s.invoice.footer || '' });
+  const paperKept = (o) => (o && o.paper && typeof o.paper === 'object' && o.paper.seller && typeof o.paper.seller === 'object' ? o.paper : null);
   async function numberDocs(orderId) {
     const oRef = db.doc(`store_orders/${orderId}`), cRef = db.doc('store_counters/documents');
+    const settings = await getStoreSettings();
     return db.runTransaction(async (tx) => {
       const snap = await tx.get(oRef), cSnap = await tx.get(cRef);
       if (!snap.exists) return null;
@@ -699,8 +711,10 @@ function createStore(deps) {
       const parts = Array.isArray(o.creditPayments) ? o.creditPayments : [];
       // (goods returned and taken off the debt - by: 'RETURN' - are not money received: no receipt)
       if (o.pay === 'CREDIT' && parts.some((p) => !p.no && p.by !== 'RETURN')) change.creditPayments = parts.map((p) => (p.no || p.by === 'RETURN' ? p : Object.assign({}, p, { no: docNo('RCT', ++rct) })));
+      // (with the number, or - for an invoice numbered before this was kept - now: once, and never again)
+      if (!paperKept(o)) change.paper = paperNow(settings);
       if (!Object.keys(change).length) return o;
-      tx.set(cRef, { invoice: inv, receipt: rct, updatedAt: nowMs() });
+      if (change.invoiceNo || change.receiptNo || change.creditPayments) tx.set(cRef, { invoice: inv, receipt: rct, updatedAt: nowMs() });
       tx.update(oRef, change);
       return Object.assign({}, o, change);
     });
@@ -719,6 +733,7 @@ function createStore(deps) {
   }
   // The invoice of an order, as it stands now. `s`: the shop's settings (whose name and address head it).
   function invoiceOf(id, o, s) {
+    const kept = paperKept(o);   // who issued it, as kept with its number (see numberDocs); null for one not yet asked for since that was kept
     const credit = o.pay === 'CREDIT', total = o.totalKobo || 0;
     const undone = o.status === 'CANCELLED' || o.status === 'REFUND_PENDING' || o.status === 'REFUNDED';
     // goods returned: on credit, what was taken off the debt for them; otherwise what was refunded for them
@@ -747,17 +762,17 @@ function createStore(deps) {
       // CANCELLED: undone, nothing was kept. Otherwise by what has been paid of it.
       status: undone ? 'CANCELLED' : (covered >= total ? 'PAID' : (covered > 0 ? 'PART_PAID' : 'UNPAID')),
       onCredit: credit, dueAt: credit && !undone && covered < total ? (o.creditDueAt || 0) : 0,
-      seller: sellerOf(s),
+      seller: kept ? kept.seller : sellerOf(s),
       buyer: o.channel === 'COUNTER' ? { name: o.buyerName || 'Walk-in customer', shopName: '', phone: o.buyerPhone || '', address: '' }
         : { name: o.buyerName || '', shopName: o.shopName || '', phone: o.buyerPhone || '', address: [d.address, d.city, d.state].filter(Boolean).join(', ') },
       lines: (Array.isArray(o.items) ? o.items : []).map((it) => ({ title: it.title || '', qty: it.qty || 0, unit: UNITS.includes(it.unit) ? it.unit : 'piece', unitPriceKobo: it.unitPriceKobo || 0, lineKobo: it.lineKobo || 0 })),
       // (sold at the counter: nothing was delivered, and a discount may have been given)
       subtotalKobo: o.subtotalKobo || 0, discountKobo: Math.max(0, wholeKobo(o.discountKobo) || 0), deliveryKobo: o.deliveryKobo || 0, deliveryMethod: o.channel === 'COUNTER' ? 'COUNTER' : (d.method || ''), totalKobo: total,
-      paidKobo: undone ? 0 : paid, balanceKobo: undone ? 0 : Math.max(0, total - covered), returnedKobo: undone ? 0 : returned, receipts, footer: s.invoice.footer,
+      paidKobo: undone ? 0 : paid, balanceKobo: undone ? 0 : Math.max(0, total - covered), returnedKobo: undone ? 0 : returned, receipts, footer: kept ? kept.footer || '' : s.invoice.footer,
       // VAT inside the total, as fixed when the order was made (0: none was charged)
       vatKobo: Math.max(0, wholeKobo(o.vatKobo) || 0), vatBp: Math.max(0, wholeKobo(o.vatBp) || 0),
       // how to pay is said only while there is something to pay
-      payInstructions: !undone && covered < total ? s.invoice.payInstructions : '', returnPolicy: s.invoice.returnPolicy, officer: s.profile.officer,
+      payInstructions: !undone && covered < total ? s.invoice.payInstructions : '', returnPolicy: kept ? kept.returnPolicy || '' : s.invoice.returnPolicy, officer: kept ? kept.officer || '' : s.profile.officer,
       // WHERE THIS PAPER CAN BE CHECKED, and that address as a QR code (its squares, row by row: the phone and the
       // admin page only draw them). Whoever is handed the paper scans it and is shown, by the shop's own server,
       // what the paper should say - so a paper that was altered, or made up, shows itself. See checkPage.
@@ -1481,9 +1496,10 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
   // itself and hands them over: only those two addresses, from the saved settings, and only if they are the shop's
   // own uploads and really pictures (by their bytes), of at most 2 MB each. Kept in memory once fetched.
   const pictureData = new Map();
-  async function paperPictures(s) {
+  // [more]: the logo and seal an invoice was ISSUED with, when they are no longer the ones in the settings.
+  async function paperPictures(s, more) {
     const cfg = r2Config(), base = cfg && cfg.publicUrl ? cfg.publicUrl + '/store/' : null, out = {};
-    for (const url of [s.profile.logo, s.profile.seal]) {
+    for (const url of [...new Set([s.profile.logo, s.profile.seal].concat(Array.isArray(more) ? more.slice(0, 2) : []))]) {
       if (!url || !base || !url.startsWith(base) || !/^[A-Za-z0-9._/-]+$/.test(url.slice(base.length)) || url.includes('..')) continue;
       if (!pictureData.has(url)) {
         try {
@@ -2050,7 +2066,7 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
         if (!o.invoiceNo) return fail(res, 400, 'There is no invoice for an order that has not been paid for');
         // ?pictures=1: with the logo and seal as data (paperPictures), for the paper saved as a picture
         const s = await getStoreSettings(), invoice = invoiceOf(req.params.id, o, s);
-        res.json(req.query.pictures === '1' ? { invoice, pictures: await paperPictures(s) } : { invoice });
+        res.json(req.query.pictures === '1' ? { invoice, pictures: await paperPictures(s, [invoice.seller.logo, invoice.seller.seal]) } : { invoice });
       } catch (e) { oops(res, 'admin invoice', e); }
     });
 
