@@ -683,6 +683,19 @@ WHICH PRINTER is not the page's to choose: a web page cannot pick or remember a 
   another shop customer's, is refused; the number is held by `store_shop_phones/<number>` in the same transaction. A name
   no app account can have: notices (`tell`) and the deletion of accounts never reach one.
 - **Statement for the company** (`GET /buyers/:uid/statement`): printed or sent as a picture to a customer with no app.
-- NOT DONE: joining a shop customer's record to an app account if they later install the app; reminders to a shop
-  customer (they have no app - the overdue list on the admin page is where they are seen).
+- **More than one number**: a shop customer's record holds up to three (`phone`, `otherPhones`); every one is held in
+  `store_shop_phones` and checked.
+- **One person, two records** - a shop customer who later opens the app:
+  1. an app account whose number is held by a shop customer cannot be given credit of its own (refused at approval);
+  2. before approving an app account's credit, the admin page asks "do they already have a credit account at our shop?"
+     and shows the shop customers who may be the same person - by a number first, or by a name or shop name alike
+     (`GET /buyers/:uid/alike`; common words of shop names are not counted). By name it is only shown, never refused:
+     many people share a name;
+  3. JOINING (`POST /buyers/:uid/join`, those who give credit, `confirm: true`, the limit stated again): in one
+     transaction every order, payment and return of the shop record becomes the app account's (`joinedFrom` kept on
+     each), what it owes is added, its numbers are held for the account, the shop record is closed (`joinedTo`). Papers
+     already given keep their numbers, dates and names. Never automatic: anyone can write another's number in the app.
+- What no code can stop: a person who gives a different name AND a different number on purpose. That needs the
+  company's knowledge of its customers, or an identity number (BVN/NIN) the shop does not collect.
+- NOT DONE: reminders to a shop customer (they have no app - the overdue list on the admin page is where they are seen).
 
