@@ -85,8 +85,11 @@ const DEFAULT_SETTINGS = {
   // its address, its tax number if it has one, and a closing line ("Goods sold are not returnable")
   // payInstructions: how to pay what is owed (printed only while something is owed);
   // returnPolicy: the company's words on returns and refunds
-  // rollMm: how wide the paper of the shop's receipt printer is, in millimetres (80 or 58) - for the small receipt printed at the counter
-  invoice: { legalName: '', address: '', taxId: '', footer: '', payInstructions: '', returnPolicy: '', rollMm: 80 },
+  // rollMm: how wide the paper of the shop's receipt printer is, in millimetres - ANY width from 40 to 120 (58 and 80 are the
+  //   common ones; the company is not tied to either) - for the small receipt printed at the counter.
+  // printAs: which paper a sale at the counter opens on, ready to print: 'ROLL' (the small receipt) or 'PAGE' (the full page,
+  //   for an ordinary printer). Both can always be printed, whichever this says.
+  invoice: { legalName: '', address: '', taxId: '', footer: '', payInstructions: '', returnPolicy: '', rollMm: 80, printAs: 'PAGE' },
   // The rest of who the company is, as it stands on its papers. Every word of it is the
   // administrator's: nothing here has a value until one is typed. `logo`: the address of a picture
   // sent through the shop's own image upload. `officer`: the name printed under "Authorised by".
@@ -198,7 +201,7 @@ function createStore(deps) {
       approvals: { purchaseOrders: obj(r.approvals).purchaseOrders === true,
         expensesAboveKobo: obj(r.approvals).expensesAboveKobo === null || obj(r.approvals).expensesAboveKobo === undefined || obj(r.approvals).expensesAboveKobo === '' || !(wholeKobo(obj(r.approvals).expensesAboveKobo) >= 0) ? null : wholeKobo(obj(r.approvals).expensesAboveKobo) },
       invoice: { legalName: clip(obj(r.invoice).legalName, 120), address: clip(obj(r.invoice).address, 200), taxId: clip(obj(r.invoice).taxId, 40), footer: clip(obj(r.invoice).footer, 200),
-        payInstructions: clip(obj(r.invoice).payInstructions, 400), returnPolicy: clip(obj(r.invoice).returnPolicy, 400), rollMm: Number(obj(r.invoice).rollMm) === 58 ? 58 : 80 },
+        payInstructions: clip(obj(r.invoice).payInstructions, 400), returnPolicy: clip(obj(r.invoice).returnPolicy, 400), rollMm: within(obj(r.invoice).rollMm, 40, 120, 80), printAs: obj(r.invoice).printAs === 'ROLL' ? 'ROLL' : 'PAGE' },
       profile: { rcNo: clip(obj(r.profile).rcNo, 30), businessAddress: clip(obj(r.profile).businessAddress, 200), state: clip(obj(r.profile).state, 60), country: clip(obj(r.profile).country, 60),
         email: EMAIL.test(clip(obj(r.profile).email, 120)) ? clip(obj(r.profile).email, 120) : '', website: WEBSITE.test(clip(obj(r.profile).website, 120)) ? clip(obj(r.profile).website, 120) : '',
         // (whether the picture is one of the shop's own uploads is asked when it is saved - settingsProblem)
@@ -2146,7 +2149,7 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
         // ?pictures=1: with the logo and seal as data (paperPictures), for the paper saved as a picture
         const s = await getStoreSettings(), invoice = invoiceOf(req.params.id, o, s);
         // rollMm: how wide the shop's receipt printer's paper is; mail: whether this server can send a paper by e-mail
-        res.json(Object.assign({ invoice, rollMm: s.invoice.rollMm, mail: !!mail }, req.query.pictures === '1' ? { pictures: await paperPictures(s, [invoice.seller.logo, invoice.seller.seal]) } : {}));
+        res.json(Object.assign({ invoice, rollMm: s.invoice.rollMm, printAs: s.invoice.printAs, mail: !!mail }, req.query.pictures === '1' ? { pictures: await paperPictures(s, [invoice.seller.logo, invoice.seller.seal]) } : {}));
       } catch (e) { oops(res, 'admin invoice', e); }
     });
 
@@ -2669,7 +2672,7 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
         const o = await db.doc(`store_orders/${r.orderId}`).get();
         if (!o.exists) return fail(res, 404, 'The order of this return is missing');
         const s = await getStoreSettings(), invoice = noteOf(req.params.id, r, o.data(), s);
-        res.json(Object.assign({ invoice, rollMm: s.invoice.rollMm, mail: !!mail }, req.query.pictures === '1' ? { pictures: await paperPictures(s, [invoice.seller.logo, invoice.seller.seal]) } : {}));
+        res.json(Object.assign({ invoice, rollMm: s.invoice.rollMm, printAs: s.invoice.printAs, mail: !!mail }, req.query.pictures === '1' ? { pictures: await paperPictures(s, [invoice.seller.logo, invoice.seller.seal]) } : {}));
       } catch (e) { oops(res, 'admin credit note', e); }
     });
     // A PAPER SENT BY E-MAIL to an address the company types: { to } - the order's invoice (or sales receipt); with

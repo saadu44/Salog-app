@@ -432,8 +432,10 @@ const paperButtons=(name,from,more)=>close=>[pictureButton(name,from),more?rollB
 // THE SMALL RECEIPT: the same paper set out for the narrow roll of a receipt printer (80 mm wide, or 58 - whichever the
 // company has said its printer takes, in the settings). Shown first, as it will print; "Print" sends it to the printer.
 // Its figures and words are the paper's own (what the server said): nothing is worked out here.
+// how wide the receipt is printed on a roll [mm] wide: a receipt printer leaves a few millimetres at each side unprinted
+const rollMmOf=mm=>Number.isInteger(mm)&&mm>=40&&mm<=120?mm:80, rollWide=mm=>{ const w=rollMmOf(mm); return w-(w<=60?10:8); };
 function rollOf(v,mm){
-  const note=v.kind==='CREDIT_NOTE', S=v.seller, day=paperDay, wide=mm===58?48:72;
+  const note=v.kind==='CREDIT_NOTE', S=v.seller, day=paperDay, wide=rollWide(mm);
   const row=(a,b,cls)=>el('div',{class:'r'+(cls?' '+cls:'')},el('span',null,a),el('span',null,b));
   const paidHow=r=>r.by==='PAYSTACK'?'Paystack':(({CASH:'Cash',TRANSFER:'Transfer',POS:'POS'}[r.method])||'Paid');
   const state={PAID:'PAID',PART_PAID:'PART PAID',UNPAID:'UNPAID',CANCELLED:'CANCELLED',CREDITED:'CREDITED',REFUNDED:'REFUNDED',REFUNDING:'REFUND ON ITS WAY',REFUND_DUE:'REFUND DUE'}[v.status]||v.status;
@@ -453,11 +455,11 @@ function rollOf(v,mm){
     v.qr&&v.qr.length?[qrImage(v.qr),el('div',{class:'c sm'},'Scan to check this paper')]:null,
     el('hr'),el('div',{class:'c sm'},v.footer||'Thank you'));
 }
-function showRoll(v,mm){
+function showRoll(v,mm,full){
   const print=()=>el('button',{class:'pri',onclick:()=>{ // the roll has no margins of the page's: the printer's own paper is the page
     const st=el('style',null,'@media print{@page{margin:0}}'); document.head.append(st); document.body.classList.add('printing');
     const done=()=>{document.body.classList.remove('printing');st.remove();removeEventListener('afterprint',done);};addEventListener('afterprint',done);print_();}},t('Print','Buga'));
-  sheet(t('Small receipt','Ƙaramin rasit')+' · '+(mm===58?58:80)+'mm',[rollOf(v,mm),el('div',{class:'hint'},t('For a receipt printer. In the print window choose that printer; the paper width is set in Settings (80 or 58 mm).','Don firintar rasit. A tagar bugawa ka zaɓi wannan firintar; ana saita faɗin takarda a Saituna (80 ko 58 mm).'))],()=>[print()]);
+  sheet(t('Small receipt','Ƙaramin rasit')+' · '+rollMmOf(mm)+'mm',[rollOf(v,mm),el('div',{class:'hint'},t('For a receipt printer. In the print window choose that printer - the browser remembers the one you used last. The paper width is set in Settings.','Don firintar rasit. A tagar bugawa ka zaɓi wannan firintar - browser tana tuna wadda ka yi amfani da ita ƙarshe. Ana saita faɗin takarda a Saituna.'))],close=>[full?el('button',{onclick:()=>{close();full();}},t('Full page','Cikakken shafi')):null,print()]);
 }
 const print_=()=>print();
 const rollButton=(m,close)=>el('button',{onclick:()=>{close();showRoll(m.v,m.rollMm);}},t('Small receipt','Ƙaramin rasit'));
@@ -467,9 +469,11 @@ const mailButton=m=>{ const b=el('button',{onclick:async()=>{
   const to=await ask({title:t('Send by e-mail','Aika ta imel'),text:t('The paper is sent to this address from the company\'s own.','Za a aika takardar zuwa wannan adireshin daga na kamfanin.'),label:t('E-mail address','Adireshin imel'),placeholder:'name@company.com',required:true,ok:t('Send','Aika')});
   if(to===null)return;
   await act(b,()=>call('/api/admin/store/orders/'+encodeURIComponent(m.orderId)+'/email',m.returnId?{to,returnId:m.returnId}:{to}),t('Sent.','An aika.')); }},t('E-mail','Imel')); return b; };
-async function showInvoice(id){
+// [sale]: straight after a sale at the counter - opened on the paper the company prints its sales on (Settings): the small receipt, or the full page
+async function showInvoice(id,sale){
   let got; try{ got=await get('/api/admin/store/orders/'+encodeURIComponent(id)+'/invoice'); }catch(e){ toast(e.message||t('No invoice','Babu takarda'),'err'); return; }
   const v=got.invoice;
+  if(sale&&got.printAs==='ROLL'){ showRoll(v,got.rollMm,()=>showInvoice(id)); return; }
   sheet(t('Invoice','Takardar oda')+' '+v.number,paperOf(v),paperButtons(v.number,'/api/admin/store/orders/'+encodeURIComponent(id)+'/invoice?pictures=1',{v,rollMm:got.rollMm,mail:got.mail===true,orderId:id}));
 }
 // The credit note of a return whose goods have come back: the same sheet, the same ways to hand it over.
@@ -707,7 +711,7 @@ async function drawCounter(){
     let sold=null;
     // (expectTotalKobo: if a price changed since the total was shown, the server says so instead of selling at another total)
     if(await act(sellBtn,async()=>{ sold=await call('/api/admin/store/counter-sale',Object.assign(body(),{method:till.method,reference:till.reference,customerName:till.name,customerPhone:till.phone,key:till.key,expectTotalKobo:quote.totalKobo})); },t('Sold','An sayar'))){
-      till=newTill(); drawCounter(); if(sold&&sold.orderId)showInvoice(sold.orderId); } };
+      till=newTill(); drawCounter(); if(sold&&sold.orderId)showInvoice(sold.orderId,true); } };
   put($('view'),el('h1',null,t('Shop sale','Sayarwa a shago')),
     el('section',{class:'card'},find,scanBtn,found),
     el('section',{class:'card'},el('h2',null,t('Basket','Kwando')),basket,totals),
@@ -1502,7 +1506,7 @@ async function drawSettings(){
       inclKg:el('input',{inputMode:'numeric',value:s.company.includedKg||''}),perKg:el('input',{inputMode:'decimal',value:s.company.perKgKobo?(s.company.perKgKobo/100):''}),
       ivName:el('input',{value:(s.invoice&&s.invoice.legalName)||'',maxLength:120}),ivAddr:el('input',{value:(s.invoice&&s.invoice.address)||'',maxLength:200}),
       ivTax:el('input',{value:(s.invoice&&s.invoice.taxId)||'',maxLength:40}),ivFoot:el('input',{value:(s.invoice&&s.invoice.footer)||'',maxLength:200}),
-      ivPay:el('textarea',{value:(s.invoice&&s.invoice.payInstructions)||'',maxLength:400,rows:3}),ivRet:el('textarea',{value:(s.invoice&&s.invoice.returnPolicy)||'',maxLength:400,rows:3}),ivRoll:el('select',null,el('option',{value:'80'},'80 mm'),el('option',{value:'58',selected:(s.invoice&&s.invoice.rollMm)===58},'58 mm')),
+      ivPay:el('textarea',{value:(s.invoice&&s.invoice.payInstructions)||'',maxLength:400,rows:3}),ivRet:el('textarea',{value:(s.invoice&&s.invoice.returnPolicy)||'',maxLength:400,rows:3}),ivRoll:el('input',{type:'number',inputMode:'numeric',min:40,max:120,step:1,value:String(rollMmOf(s.invoice&&s.invoice.rollMm))}),ivPrintAs:el('select',null,el('option',{value:'PAGE'},t('Full page (ordinary printer)','Cikakken shafi (firinta ta yau da kullum)')),el('option',{value:'ROLL',selected:!!(s.invoice&&s.invoice.printAs==='ROLL')},t('Small receipt (receipt printer)','Ƙaramin rasit (firintar rasit)'))),
       pfRc:el('input',{value:pf.rcNo||'',maxLength:30}),pfAddr:el('input',{value:pf.businessAddress||'',maxLength:200}),pfState:el('input',{value:pf.state||'',maxLength:60}),pfCountry:el('input',{value:pf.country||'',maxLength:60}),
       pfEmail:el('input',{type:'email',inputMode:'email',value:pf.email||'',maxLength:120}),pfWeb:el('input',{inputMode:'url',value:pf.website||'',maxLength:120,placeholder:'https://'}),pfOfficer:el('input',{value:pf.officer||'',maxLength:80}),
       vatOn:box(s.tax&&s.tax.vatEnabled),vatPct:el('input',{inputMode:'decimal',value:((s.tax&&s.tax.vatBp)||750)/100}),vatDel:box(s.tax&&s.tax.vatOnDelivery),
@@ -1546,7 +1550,7 @@ async function drawSettings(){
       const minVer=f.minVer.value.trim()?Number(f.minVer.value):0; if(!Number.isInteger(minVer)||minVer<0){toast(t('The app version is a whole number.','Lambar sigar app cikakkiyar lamba ce.'),'err');return;}
       if(minVer>0&&minVer!==((s.app&&s.app.minVersion)||0)&&(await ask({title:t('Lock out older apps?','A kulle tsofaffin app?'),danger:true,text:t('Everyone whose Salog Store app is older than build '+minVer+' will be able to do nothing but update it. Make sure that build is already on Play Store.','Duk wanda app ɗinsa na Salog Store ya girmi sigar '+minVer+' ba zai iya komai ba sai sabuntawa. Ka tabbata wannan sigar tana Play Store tuni.'),ok:t('Save','Adana')}))===null)return;
       if(await act(save,()=>call('/api/admin/store/settings',{settings:{storeName:f.name.value,open:f.open.checked,closedNote:f.closedNote.value,categories:f.cats.value.split('\n'),payWindowHours:Number(f.hours.value),
-        pickup:{enabled:f.pickOn.checked,address:f.pickAddr.value,note:f.pickNote.value},company:{enabled:f.coOn.checked,fees:list,otherStatesKobo:other,note:f.coNote.value,includedKg:inclKg,perKgKobo:perKg},gigl:{enabled:f.gOn.checked,sellerUid:f.gUid.value.trim()},credit:{enabled:f.crOn.checked,minPartKobo:minPart},app:{minVersion:minVer},salog:{showShelf:f.shelfOn.checked},approvals:{purchaseOrders:f.apPo.checked,expensesAboveKobo:f.apExp.value.trim()?toKobo(f.apExp.value):null},tax:{vatEnabled:f.vatOn.checked,vatBp:vatBp>=1&&vatBp<=5000?vatBp:750,vatOnDelivery:f.vatDel.checked},returns:{enabled:f.retOn.checked,days:Number.isInteger(retDays)&&retDays>=1&&retDays<=90?retDays:7},security:{require2fa:f.sec2fa.checked,twoPeopleAboveKobo:f.secTwo.value.trim()?toKobo(f.secTwo.value):null},support:{urgentHours:Number(f.spU.value),highHours:Number(f.spH.value),normalHours:Number(f.spN.value),lowHours:Number(f.spL.value)},contact:{phone:f.cPhone.value,whatsapp:f.cWa.value},invoice:{legalName:f.ivName.value,address:f.ivAddr.value,taxId:f.ivTax.value,footer:f.ivFoot.value,payInstructions:f.ivPay.value,returnPolicy:f.ivRet.value,rollMm:Number(f.ivRoll.value)===58?58:80},
+        pickup:{enabled:f.pickOn.checked,address:f.pickAddr.value,note:f.pickNote.value},company:{enabled:f.coOn.checked,fees:list,otherStatesKobo:other,note:f.coNote.value,includedKg:inclKg,perKgKobo:perKg},gigl:{enabled:f.gOn.checked,sellerUid:f.gUid.value.trim()},credit:{enabled:f.crOn.checked,minPartKobo:minPart},app:{minVersion:minVer},salog:{showShelf:f.shelfOn.checked},approvals:{purchaseOrders:f.apPo.checked,expensesAboveKobo:f.apExp.value.trim()?toKobo(f.apExp.value):null},tax:{vatEnabled:f.vatOn.checked,vatBp:vatBp>=1&&vatBp<=5000?vatBp:750,vatOnDelivery:f.vatDel.checked},returns:{enabled:f.retOn.checked,days:Number.isInteger(retDays)&&retDays>=1&&retDays<=90?retDays:7},security:{require2fa:f.sec2fa.checked,twoPeopleAboveKobo:f.secTwo.value.trim()?toKobo(f.secTwo.value):null},support:{urgentHours:Number(f.spU.value),highHours:Number(f.spH.value),normalHours:Number(f.spN.value),lowHours:Number(f.spL.value)},contact:{phone:f.cPhone.value,whatsapp:f.cWa.value},invoice:{legalName:f.ivName.value,address:f.ivAddr.value,taxId:f.ivTax.value,footer:f.ivFoot.value,payInstructions:f.ivPay.value,returnPolicy:f.ivRet.value,rollMm:rollMmOf(Math.round(Number(f.ivRoll.value))),printAs:f.ivPrintAs.value==='ROLL'?'ROLL':'PAGE'},
         profile:{rcNo:f.pfRc.value,businessAddress:f.pfAddr.value,state:f.pfState.value,country:f.pfCountry.value,email:f.pfEmail.value,website:f.pfWeb.value,logo,seal,officer:f.pfOfficer.value}}},'PUT'),t('Saved','An adana')))drawSettings(); }},t('Save settings','Adana saituna'));
     put($('view'),el('div',{class:'pagehead'},el('h1',null,t('Settings','Saituna'))),el('div',{class:'settings'},
       el('section',{class:'card'},el('h2',null,t('The shop','Shagon')),
@@ -1631,8 +1635,10 @@ async function drawSettings(){
         el('div',{class:'hint'},t('How to pay what is owed - the bank and account to pay into. Printed only on an invoice that still has a balance.','Yadda za a biya abin da ake bi - banki da asusun da za a saka kuɗi. Ana buga shi ne kawai a takardar da har yanzu akwai saura.')),
         el('div',null,el('label',{class:'f'},t('Return and refund policy','Manufar mayar da kaya da kuɗi')),f.ivRet),
         el('div',null,el('label',{class:'f'},t('Footer message','Saƙon ƙasan takarda')),f.ivFoot),
-        el('div',null,el('label',{class:'f'},t('Receipt printer paper width','Faɗin takardar firintar rasit')),f.ivRoll),
-        el('div',{class:'hint'},t('For the small receipt printed from an invoice ("Small receipt"). Most receipt printers take 80 mm paper; small ones take 58 mm. Change it here when you buy a printer - nothing else needs changing.','Don ƙaramin rasit da ake bugawa daga takardar oda ("Ƙaramin rasit"). Yawancin firintocin rasit suna amfani da takarda 80 mm; ƙanana 58 mm. Ka canza a nan idan kun sayi firinta - babu wani abu da za a canza.')),
+        el('div',null,el('label',{class:'f'},t('Paper a counter sale opens on','Takardar da sayarwar shago take buɗewa a kai')),f.ivPrintAs),
+        el('div',{class:'hint'},t('Any printer can be used. An ordinary printer (A4) prints the full page; a receipt printer prints the small receipt. This only chooses which one opens first after a sale - the other is always one press away.','Ana iya amfani da kowace firinta. Firinta ta yau da kullum (A4) tana buga cikakken shafi; firintar rasit tana buga ƙaramin rasit. Wannan yana zaɓar wadda za ta fara buɗewa ne kawai bayan sayarwa - ɗayar tana nan a danna ɗaya.')),
+        el('div',null,el('label',{class:'f'},t('Receipt printer paper width (mm)','Faɗin takardar firintar rasit (mm)')),f.ivRoll),
+        el('div',{class:'hint'},t('Any width from 40 to 120 mm. The common ones are 58 and 80; write whatever your printer takes. The printer itself is chosen in the print window: the browser remembers the last one used, and the device\'s own default printer can be set in its settings.','Kowane faɗi daga 40 zuwa 120 mm. Waɗanda aka fi sani su ne 58 da 80; rubuta abin da firintarku take ɗauka. Firintar kanta ana zaɓar ta a tagar bugawa: browser tana tuna ta ƙarshe da aka yi amfani da ita, kuma ana iya saita firintar tsoho a saitunan na\'urar.')),
         el('div',null,el('label',{class:'f'},t('Authorised officer\'s name (optional)','Sunan jami\'in da ya amince (ba dole ba)')),f.pfOfficer,
           el('div',{class:'hint'},t('A change here, or to the company\'s details, seal or logo, shows on invoices issued from now on. Invoices already issued keep what they were issued with.','Canji a nan, ko a bayanan kamfani, hatimi ko tambari, zai bayyana a takardun da aka bayar daga yanzu. Takardun da aka riga aka bayar suna riƙe da abin da aka ba su da shi.'))),
         el('div',{class:'hint'},t('Ask your accountant what an invoice of yours must carry.','Tambayi akantanka abin da takardar ku ya kamata ta ƙunsa.')),

@@ -1185,7 +1185,7 @@ describe('The company\'s own shop', () => {
     assert.deepStrictEqual([st.owedKobo, st.buyer.shopName, st.seller.legalName, (await b.call('GET /api/store/statement', 'musa')).body.statement.rows], [0, 'Bello Stores', letterhead.legalName, []]);
     // the letterhead is the company's to set, and is cut to a sensible length
     const clean = b.store._.cleanSettings;
-    assert.deepStrictEqual([clean({}).invoice, clean({}).profile], [{ legalName: '', address: '', taxId: '', footer: '', payInstructions: '', returnPolicy: '', rollMm: 80 }, { rcNo: '', businessAddress: '', state: '', country: '', email: '', website: '', logo: '', seal: '', officer: '' }]);
+    assert.deepStrictEqual([clean({}).invoice, clean({}).profile], [{ legalName: '', address: '', taxId: '', footer: '', payInstructions: '', returnPolicy: '', rollMm: 80, printAs: 'PAGE' }, { rcNo: '', businessAddress: '', state: '', country: '', email: '', website: '', logo: '', seal: '', officer: '' }]);
     assert.strictEqual(clean({ invoice: { legalName: 'x'.repeat(500) } }).invoice.legalName.length, 120);
   });
 
@@ -1222,7 +1222,7 @@ describe('The company\'s own shop', () => {
     const put = (settings, uid = 'boss') => b.call('PUT /api/admin/store/settings', uid, { settings });
     const saved = () => b.db._store.get('store_settings/main');
     const profile = { rcNo: 'RC 1234567', businessAddress: '3 Market Road, Kano', state: 'Kano', country: 'Nigeria', email: 'accounts@example.com', website: 'https://example.com', logo: 'https://pub-x.r2.dev/store/logo-1.png', seal: 'https://pub-x.r2.dev/store/seal-1.png', officer: 'A. Bello' };
-    const invoice = { legalName: 'Example Trading Limited', address: '24 Wambai Road, Kano', taxId: '12345678-0001', footer: 'Thank you.', payInstructions: 'Pay into Example Bank 0123456789.', returnPolicy: 'Goods may be returned within 7 days.', rollMm: 58 };
+    const invoice = { legalName: 'Example Trading Limited', address: '24 Wambai Road, Kano', taxId: '12345678-0001', footer: 'Thank you.', payInstructions: 'Pay into Example Bank 0123456789.', returnPolicy: 'Goods may be returned within 7 days.', rollMm: 58, printAs: 'ROLL' };
     // ONLY the two sections sent change: delivery, pickup, credit and contact are as they were
     assert.strictEqual((await put({ profile, invoice })).status, 200);
     assert.deepStrictEqual([saved().profile, saved().invoice, saved().updatedBy], [profile, invoice, 'boss']);
@@ -2994,7 +2994,7 @@ describe('The company\'s own shop', () => {
     const asked = (await b.call('GET /api/admin/store/orders/:id/invoice', 'boss', {}, { params: { id }, query: { pictures: '1' } })).body;
     assert.deepStrictEqual([asked.invoice.number, asked.pictures], [inv.number, { 'https://pub-x.r2.dev/store/seal-1.png': 'data:image/png;base64,' + png.toString('base64') }]);
     assert.deepStrictEqual((await b.call('GET /api/admin/store/settings', 'boss', {}, { query: { pictures: '1' } })).body.pictures, asked.pictures, 'for the other papers: with the settings');
-    assert.deepStrictEqual([Object.keys((await b.call('GET /api/admin/store/orders/:id/invoice', 'boss', {}, { params: { id } })).body), Object.keys((await b.call('GET /api/admin/store/settings', 'boss', {})).body)], [['invoice', 'rollMm', 'mail'], ['settings']], 'not unless asked for');
+    assert.deepStrictEqual([Object.keys((await b.call('GET /api/admin/store/orders/:id/invoice', 'boss', {}, { params: { id } })).body), Object.keys((await b.call('GET /api/admin/store/settings', 'boss', {})).body)], [['invoice', 'rollMm', 'printAs', 'mail'], ['settings']], 'not unless asked for');
     assert.strictEqual((await b.call('GET /api/store/orders/:id/invoice', 'amina', {}, { params: { id }, query: { pictures: '1' } })).body.pictures, undefined, 'the buyer\'s route hands over no such thing');
     // not a picture at its address (an error page; a file too large), or an address that is not the shop's own upload: left out, nothing else fetched
     const odd = build({ 'store_buyers/amina': trader() }, { settings: Object.assign({}, CREDIT_ON, { profile: { logo: 'https://pub-x.r2.dev/store/logo-1.png', seal: 'https://pub-x.r2.dev/store/seal-2.png' } }) });
@@ -3190,7 +3190,7 @@ describe('The company\'s own shop', () => {
     const id = await sale(b);
     assert.deepStrictEqual(b.guards['POST /api/admin/store/orders/:id/email'], ['adminLimit', 'adminAuth', 'adminAudit'], 'the company\'s alone, and every use is logged');
     const got = await b.call('GET /api/admin/store/orders/:id/invoice', 'boss', {}, { params: { id } });
-    assert.deepStrictEqual([got.body.mail, got.body.rollMm], [true, 80]);
+    assert.deepStrictEqual([got.body.mail, got.body.rollMm, got.body.printAs], [true, 80, 'PAGE']);
     for (const bad of ['', 'not-an-address', 'a@b', 'two@example.com, three@example.com', 'x@example.com\nBcc: y@example.com']) assert.strictEqual((await send(b, id, { to: bad })).status, 400, bad);
     assert.strictEqual(sent.length, 0, 'nothing went anywhere');
     const ok = await send(b, id, { to: ' Buyer@Example.com ' });
@@ -3216,8 +3216,10 @@ describe('The company\'s own shop', () => {
     const cn = await send(b, id, { to: 'buyer@example.com', returnId: rid });
     assert.deepStrictEqual([cn.status, cn.body.number, sent[0].subject, sent[0].html.includes('Total credit'), sent[0].html.includes('To be refunded by the company'), sent[0].html.includes('Balance due')], [200, 'CN-000001', 'Credit note CN-000001 from Salog Store Limited', true, true, false]);
     assert.deepStrictEqual([(await send(b, unpaid, { to: 'buyer@example.com', returnId: rid })).status, (await send(b, id, { to: 'buyer@example.com', returnId: 'RET-NOPE' })).status], [404, 404]);
-    // THE SMALL RECEIPT'S WIDTH: 80 unless the company says its printer takes 58 - and nothing else
+    // THE SMALL RECEIPT'S WIDTH: whatever the company's printer takes, from 40 to 120 mm - 80 when it has not said, or said nonsense.
+    // WHICH PAPER A SALE OPENS ON: the full page unless the company chose the small receipt.
     const clean = b.store._.cleanSettings;
-    assert.deepStrictEqual([clean({}).invoice.rollMm, clean({ invoice: { rollMm: 58 } }).invoice.rollMm, clean({ invoice: { rollMm: '58' } }).invoice.rollMm, clean({ invoice: { rollMm: 57 } }).invoice.rollMm, clean({ invoice: { rollMm: 'wide' } }).invoice.rollMm], [80, 58, 58, 80, 80]);
+    assert.deepStrictEqual([undefined, 58, '58', 76, 110, 40, 120, 39, 121, 57.5, 'wide', -80].map((mm) => clean({ invoice: { rollMm: mm } }).invoice.rollMm), [80, 58, 58, 76, 110, 40, 120, 80, 80, 80, 80, 80]);
+    assert.deepStrictEqual([undefined, 'ROLL', 'PAGE', 'roll', 'A4', true].map((p) => clean({ invoice: { printAs: p } }).invoice.printAs), ['PAGE', 'ROLL', 'PAGE', 'PAGE', 'PAGE', 'PAGE']);
   });
 });

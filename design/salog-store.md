@@ -641,3 +641,9 @@ real graphics and examines it: nothing in the margins, nothing under the paper's
 words, a second line of a product's name, a wrapped name in the sums, a line of `settled`) makes the paper longer by
 exactly its height. `Papers.Sheet` draws through `Pages` (a PDF on a phone, a picture in the test).
 
+**Any printer.** The company is not tied to one size of printer. An ordinary printer prints the full page ("Print or PDF");
+a receipt printer prints the small receipt, on a roll of ANY width from 40 to 120 mm (`invoice.rollMm`; 80 when not said).
+`invoice.printAs` ('PAGE' or 'ROLL') says which of the two a sale at the counter opens on - the other stays one press away.
+WHICH PRINTER is not the page's to choose: a web page cannot pick or remember a printer. The browser's print window does
+(it remembers the last one used), and the device's default printer is set in the device's own settings.
+
