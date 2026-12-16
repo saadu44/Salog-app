@@ -410,7 +410,7 @@ object Papers {
         val facts = if (note) arrayListOf("Credit note no" to inv.number, "Date" to day(inv.date)).also { if (inv.against.isNotEmpty()) it.add("Against invoice" to inv.against); it.add("Order ref" to inv.orderId) }
             // (a sales receipt paid by one payment says that payment's receipt number first: it IS that receipt)
             else (if (inv.receiptNo.isNotEmpty()) arrayListOf("Receipt no" to inv.receiptNo) else arrayListOf<Pair<String, String>>()).also { it.addAll(listOf("Invoice no" to inv.number, "Date" to day(inv.date), "Order ref" to inv.orderId,
-                "Terms" to (if (inv.deliveryMethod == "COUNTER") "Paid at the counter" else if (inv.onCredit) "Credit" else "Paid in advance"))) }
+                "Terms" to (if (inv.onCredit) "Credit" else if (inv.deliveryMethod == "COUNTER") "Paid at the counter" else "Paid in advance"))) }
         if (inv.dueAt > 0) facts.add("Due date" to day(inv.dueAt))
         parties(s, if (note) "Credited to" else "Billed to", inv.buyer, facts)
 

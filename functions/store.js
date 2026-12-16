@@ -558,6 +558,13 @@ function createStore(deps) {
 
   // ---------------------------------------------------------------- the trader, and credit
   const buyerRef = (uid) => db.doc(`store_buyers/${uid}`);
+  // A CUSTOMER OF THE SHOP ALONE: someone who buys at the shop and has no app account - a record the company keeps for
+  // them (store_buyers/SHOP-<20 hex>, `offline: true`), so that what they take on credit is owed, limited, paid off and
+  // shown on a statement exactly as a trader's in the app is. A name an app account can never have (Firebase's are
+  // letters and digits alone): nothing kept for an account - its notices, its deletion - ever reaches one of these.
+  const shopOnly = (uid) => typeof uid === 'string' && /^SHOP-[0-9A-F]{20}$/.test(uid);
+  // A phone number as the shop keeps it: 0 and the last ten digits ("08031234567"), however it was written; '' if it is not one.
+  const phoneOf = (v) => { const d = String(v || '').replace(/\D/g, ''); return d.length >= 10 && d.length <= 13 ? '0' + d.slice(-10) : ''; };
   const creditStateOf = (b) => (b && CREDIT_STATES.includes(b.creditState) ? b.creditState : 'NONE');
   const owedOf = (b) => Math.max(0, wholeKobo(b && b.owedKobo) || 0);
   function buyerView(b) {
@@ -568,7 +575,7 @@ function createStore(deps) {
         availableKobo: state === 'APPROVED' ? Math.max(0, limit - owed) : 0, note: state === 'REFUSED' || state === 'SUSPENDED' ? (x.creditNote || '') : '' },
     };
   }
-  const adminBuyerView = (uid, b) => Object.assign({ uid, email: b.email || '', creditMessage: b.creditMessage || '', creditRequestedAt: b.creditRequestedAt || 0, creditDecidedAt: b.creditDecidedAt || 0,
+  const adminBuyerView = (uid, b) => Object.assign({ uid, offline: b.offline === true && shopOnly(uid), name: b.name || '', address: b.address || '', email: b.email || '', creditMessage: b.creditMessage || '', creditRequestedAt: b.creditRequestedAt || 0, creditDecidedAt: b.creditDecidedAt || 0,
     creditNote: b.creditNote || '', creditLimitKobo: b.creditLimitKobo || 0, creditTermDays: b.creditTermDays || 0 }, buyerView(b));
   // orders this buyer took on credit, has not paid for, and whose day to pay has passed
   async function overdueOrders(uid) {
@@ -662,7 +669,7 @@ function createStore(deps) {
   //   Without one, every telling is its own (a part payment, and the next, are two notices).
   async function tell(uid, kind, v, orderId, key) {
     try {
-      if (!idOk(uid)) return 0;
+      if (!idOk(uid) || shopOnly(uid)) return 0;   // (a customer of the shop alone has no app to be told in)
       const en = talk.notice(kind, 'en', v);
       if (!en) return 0;
       const id = key ? 'N' + crypto.createHash('sha256').update(`${uid}|${kind}|${key}`).digest('hex').slice(0, 32) : `N${nowMs().toString(36)}${crypto.randomBytes(8).toString('hex')}`;
@@ -824,7 +831,7 @@ function createStore(deps) {
   const cancelNoteQuietly = (orderId) => numberCancelNote(orderId).catch((e) => { log.error('store: cancel note', orderId, e && e.message); return null; });
   const REASON_WORDS = { DAMAGED: 'Damaged goods', WRONG_ITEM: 'Wrong item sent', NOT_AS_DESCRIBED: 'Not as described', WRONG_SIZE: 'Wrong size', MISSING_ITEMS: 'Items missing', NOT_WORKING: 'Not working', CHANGED_MIND: 'Customer changed their mind', OTHER: 'Other' };
   // Who a paper of an order is made out to.
-  const billedTo = (o) => { const d = o.delivery || {}; return o.channel === 'COUNTER' ? { name: o.buyerName || 'Walk-in customer', shopName: '', phone: o.buyerPhone || '', address: '' }
+  const billedTo = (o) => { const d = o.delivery || {}; return o.channel === 'COUNTER' && !o.buyerId ? { name: o.buyerName || 'Walk-in customer', shopName: '', phone: o.buyerPhone || '', address: '' }
     : { name: o.buyerName || '', shopName: o.shopName || '', phone: o.buyerPhone || '', address: [d.address, d.city, d.state].filter(Boolean).join(', ') }; };
   // The credit note of a return (`r`), of the order `o`. IT HAS THE SHAPE OF AN INVOICE (invoiceOf), so that the
   // admin page and the app draw it with the drawing they already have - `kind` tells them which words to use:
@@ -2085,7 +2092,7 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
   // returned is open to a role that does not handle money. An admin route that is not placed in
   // permOf() below is the owner's alone - so a route added later is closed until someone decides.
   const PERMISSIONS = {
-    MANAGER: ['orders.read', 'orders', 'orders.cancel', 'payments', 'goods.read', 'goods', 'traders.read', 'credit', 'returns.read', 'returns', 'report', 'settings.read', 'stock.read', 'stock', 'suppliers.read', 'purchases', 'purchases.approve', 'books.read', 'counter', 'counter.discount', 'promos', 'support.read', 'support'],
+    MANAGER: ['orders.read', 'orders', 'orders.cancel', 'payments', 'goods.read', 'goods', 'traders.read', 'credit', 'returns.read', 'returns', 'report', 'settings.read', 'stock.read', 'stock', 'suppliers.read', 'purchases', 'purchases.approve', 'books.read', 'counter', 'counter.discount', 'counter.credit', 'promos', 'support.read', 'support'],
     SALES: ['orders.read', 'orders', 'goods.read', 'traders.read', 'returns.read', 'counter', 'support.read'],
     INVENTORY: ['orders.read', 'goods.read', 'goods', 'stock.read', 'stock', 'suppliers.read', 'purchases'],
     ACCOUNTANT: ['orders.read', 'payments', 'goods.read', 'traders.read', 'returns.read', 'report', 'stock.read', 'suppliers.read', 'books.read', 'books'],
@@ -2112,8 +2119,10 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
     if (['/orders/:id/settle', '/orders/:id/paid-by-hand', '/orders/:id/refund-retry', '/returns', '/returns/:ref/retry', '/goods-returns/:id/received', '/goods-returns/:id/refunded'].includes(p)) return 'payments';
     if (p === '/products') return get ? 'goods.read' : 'goods';
     if (p === '/products/:id' || p === '/image') return 'goods';
-    if (p === '/buyers') return 'traders.read';
+    if (p === '/buyers' || p === '/buyers/:uid/statement') return 'traders.read';
     if (p === '/buyers/:uid/credit') return 'credit';
+    // a customer of the shop who has no app account: making one, or changing their details, is giving credit
+    if (p === '/shop-customers' || p === '/shop-customers/:uid') return 'credit';
     if (p === '/goods-returns' || p === '/goods-returns/:id/credit-note') return 'returns.read';
     if (p === '/goods-returns/:id/decide') return 'returns';
     if (p === '/report') return 'report';
@@ -3092,17 +3101,48 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
       if (asked > q.subtotalKobo) return 'The discount cannot be more than the goods come to';
       return asked;
     };
+    // GOODS TAKEN AT THE COUNTER ON CREDIT - by a trader of the app, or by a customer of the shop alone. Every guard an
+    // order on credit in the app has, it has here too, and the same words: the company's credit switched on, credit
+    // allowed to this customer, nothing of theirs overdue, the total (less what is paid now) within what is left of
+    // their limit, no account being deleted. And one more: a member of staff is giving the company's goods away on
+    // the customer's word - so it is the manager's and the owner's to do ('counter.credit'), never the till's alone.
+    // `paidNowKobo`: part of it paid there and then (how it came is asked, as for any payment by hand).
+    async function creditAtCounter(req, uid, total, settings) {
+      const paidNow = wholeKobo(req.body.paidNowKobo) || 0;
+      if (!may(req, 'counter.credit')) return { problem: 'Only a manager or the owner can sell on credit at the counter' };
+      if (!settings.credit.enabled) return { problem: 'Buying on credit is switched off in the settings' };
+      const snap = await buyerRef(uid).get();
+      if (!snap.exists) return { problem: 'Customer not found' };
+      const b = snap.data(), limit = Math.max(0, wholeKobo(b.creditLimitKobo) || 0), owed = owedOf(b), state = creditStateOf(b);
+      const view = { uid, offline: b.offline === true && shopOnly(uid), name: b.name || '', shopName: b.shopName || '', phone: b.phone || '', state, limitKobo: state === 'APPROVED' ? limit : 0, owedKobo: owed,
+        availableKobo: state === 'APPROVED' ? Math.max(0, limit - owed) : 0, termDays: Math.min(90, Math.max(1, Math.floor(Number(b.creditTermDays)) || 7)) };
+      if (state !== 'APPROVED') return { view, problem: 'This customer has not been allowed credit' };
+      if (deletingNow(b)) return { view, problem: 'This account is being deleted, so it cannot buy on credit now' };
+      if ((await overdueOrders(uid)).length) return { view, problem: 'This customer has an order whose payment is overdue. It must be paid before more is taken on credit.' };
+      if (paidNow > 0 && paidNow >= total) return { view, problem: 'All of it is being paid now: sell it as a paid sale, not on credit' };
+      if (owed + total - paidNow > limit) return { view, problem: `This is more than the credit this customer has left (${naira(Math.max(0, limit - owed))})` };
+      return { view, problem: '' };
+    }
+
     // What the goods on the counter come to - changes nothing. The page asks this as the basket is built.
     app.post('/api/admin/store/counter-quote', adminLimit, adminAuth, adminAudit, async (req, res) => {
       try {
-        const { q } = await counterBasket(req.body);
+        const { q, settings } = await counterBasket(req.body);
         const discount = q.lines.length ? counterDiscount(req, q) : 0;
-        res.json({ lines: q.lines, subtotalKobo: q.subtotalKobo, discountKobo: typeof discount === 'number' ? discount : 0, totalKobo: q.subtotalKobo - (typeof discount === 'number' ? discount : 0),
-          problems: q.problems.concat(typeof discount === 'string' ? [discount] : []) });
+        const total = q.subtotalKobo - (typeof discount === 'number' ? discount : 0), problems = q.problems.concat(typeof discount === 'string' ? [discount] : []);
+        // ON CREDIT: whether this customer may take it - said before the sale, in the words the sale itself would use
+        let credit = null;
+        if (req.body.pay === 'CREDIT' && idOk(String(req.body.buyerId || ''))) {
+          const c = await creditAtCounter(req, String(req.body.buyerId), total, settings);
+          credit = c.view;
+          if (c.problem && q.lines.length) problems.push(c.problem);
+        }
+        res.json({ lines: q.lines, subtotalKobo: q.subtotalKobo, discountKobo: typeof discount === 'number' ? discount : 0, totalKobo: total, problems, credit });
       } catch (e) { oops(res, 'counter quote', e); }
     });
     app.post('/api/admin/store/counter-sale', adminLimit, adminAuth, adminAudit, async (req, res) => {
       try {
+        if (req.body.pay === 'CREDIT') return await counterOnCredit(req, res);
         const how = handHow(req.body);
         if (typeof how === 'string') return fail(res, 400, how);
         const { q, settings } = await counterBasket(req.body);
@@ -3143,6 +3183,172 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
         if (made) { forgetProducts(); await numberQuietly(id); }
         res.json({ ok: true, orderId: id, totalKobo: total });
       } catch (e) { oops(res, 'counter sale', e); }
+    });
+
+    // The sale on credit (see creditAtCounter). The order is like any taken on credit in the app - pay: 'CREDIT', owed
+    // until paid, a day to pay, its total added to what the customer owes, in ONE transaction with the stock - and like
+    // any sale at the counter: handed over at once (DELIVERED), named STO-C<key>, sold by whoever is at the till. What
+    // is paid now is the first payment on it, with a receipt of its own. A trader of the app is told at once, in the app:
+    // goods put on their account that they did not take are seen the same day.
+    async function counterOnCredit(req, res) {
+      const uid = String(req.body.buyerId || '');
+      if (!idOk(uid)) return fail(res, 400, 'Choose the customer who is taking it on credit');
+      const paidNow = req.body.paidNowKobo === undefined || req.body.paidNowKobo === null || req.body.paidNowKobo === '' ? 0 : wholeKobo(req.body.paidNowKobo);
+      if (!(paidNow >= 0)) return fail(res, 400, 'What is paid now is not an amount');
+      const how = paidNow > 0 ? handHow(req.body) : null;
+      if (typeof how === 'string') return fail(res, 400, how);
+      const { q, settings } = await counterBasket(req.body);
+      if (q.problems.length) return fail(res, 400, q.problems[0]);
+      const discount = counterDiscount(req, q);
+      if (typeof discount === 'string') return fail(res, 400, discount);
+      const total = q.subtotalKobo - discount;
+      if (!(total > 0)) return fail(res, 400, 'A sale cannot come to nothing');
+      if (req.body.expectTotalKobo !== undefined && wholeKobo(req.body.expectTotalKobo) !== total) return fail(res, 409, 'The price has changed. Check the new total.');
+      if (!shopOnly(uid)) await accountHeal(uid);
+      const pre = await creditAtCounter(req, uid, total, settings);
+      if (pre.problem) return fail(res, pre.problem === 'Customer not found' ? 404 : (pre.problem.startsWith('Only a manager') ? 403 : 400), pre.problem);
+      const key = /^[0-9a-f]{16,32}$/.test(String(req.body.key || '')) ? String(req.body.key) : crypto.randomBytes(8).toString('hex');
+      const id = `STO-C${key.toUpperCase()}`, at = nowMs();
+      const items = q.lines.map((l) => ({ productId: l.productId, title: l.title, image: l.image, unitPriceKobo: l.unitPriceKobo, qty: l.qty, lineKobo: l.lineKobo, unit: l.unit, unitSize: l.unitSize }));
+      const vat = q.subtotalKobo > 0 ? Math.round(vatIn(q, settings) * total / q.subtotalKobo) : 0;
+      const ref = db.doc(`store_orders/${id}`), pRef = db.doc(`store_payments/HAND-${id}-${key}`);
+      let made = false, days = 7;
+      const out = await db.runTransaction(async (tx) => {
+        made = false;
+        const had = await tx.get(ref);
+        if (had.exists) return had.data().buyerId === uid && had.data().pay === 'CREDIT' ? '' : 'This sale has already been made another way. Start a new sale.';   // this very sale, sent again
+        const bSnap = await tx.get(buyerRef(uid));
+        const refs = items.map((it) => db.doc(`store_products/${it.productId}`));
+        const snaps = [];
+        for (const r of refs) snaps.push(await tx.get(r));
+        // (checked again here, where it counts: what was looked at before may have changed since)
+        if (!bSnap.exists) return 'Customer not found';
+        const b = bSnap.data();
+        if (deletingNow(b)) return 'This account is being deleted, so it cannot buy on credit now';
+        if (creditStateOf(b) !== 'APPROVED') return 'This customer has not been allowed credit';
+        const limit = Math.max(0, wholeKobo(b.creditLimitKobo) || 0), owed = owedOf(b);
+        if (owed + total - paidNow > limit) return `This is more than the credit this customer has left (${naira(Math.max(0, limit - owed))})`;
+        if (snaps.some((sn, i) => !sn.exists || sn.data().active === false || Math.max(0, Number(sn.data().stock) || 0) < items[i].qty)) return 'Some of these goods have just sold out. Check the basket.';
+        days = Math.min(90, Math.max(1, Math.floor(Number(b.creditTermDays)) || 7));
+        snaps.forEach((sn, i) => tx.update(refs[i], { stock: Math.max(0, Number(sn.data().stock) || 0) - items[i].qty, updatedAt: at }));
+        logMoves(tx, items, snaps, 'SOLD', -1, id, req.uid);
+        const order = { channel: 'COUNTER', soldByUid: req.uid, buyerId: uid, buyerEmail: b.email || '', buyerName: clip(b.name, 80) || clip(req.body.customerName, 80), buyerPhone: b.phone || '', shopName: clip(b.shopName, 80), market: clip(b.market, 80),
+          // who carried the goods away, if not the customer themselves (a son, a driver): written on the sale
+          collectedBy: clip(req.body.collectedBy, 80),
+          items, subtotalKobo: q.subtotalKobo, discountKobo: discount, discountByUid: discount > 0 ? req.uid : '', deliveryKobo: 0, totalKobo: total, delivery: { method: 'PICKUP', address: clip(b.address, 200), city: '', state: clip(b.state, 60), note: '' },
+          status: 'DELIVERED', createdAt: at, updatedAt: at, payBy: 0, deliveredAt: at, stockTaken: true,
+          pay: 'CREDIT', creditState: 'OWED', creditDueAt: at + days * 86400000, creditTermDays: days, creditPaidKobo: 0, creditPayments: [],
+          vatKobo: vat, vatBp: settings.tax.vatEnabled ? settings.tax.vatBp : 0,
+          timeline: [{ status: 'DELIVERED', text: `Taken at the shop on credit. To be paid within ${days} days.`, at }] };
+        if (paidNow > 0) {
+          Object.assign(order, afterPayment(order, paidNow, 'ADMIN', how));
+          tx.set(pRef, { orderId: id, buyerId: uid, by: 'ADMIN', byUid: req.uid, note: 'Paid at the counter', method: how.method, reference: how.reference, amountKobo: paidNow, appliedKobo: paidNow, open: false, at });
+        }
+        tx.set(ref, order);
+        tx.update(buyerRef(uid), Object.assign({ owedKobo: owed + total - paidNow, updatedAt: at }, b.deleting ? { deleting: null } : {}));
+        made = true;
+        return '';
+      });
+      if (out) return fail(res, out === 'Customer not found' ? 404 : 400, out);
+      if (made) {
+        forgetProducts();
+        await numberQuietly(id);
+        await tell(uid, 'COUNTER_CREDIT', { amount: naira(total - paidNow), days }, id, id);
+      }
+      res.json({ ok: true, orderId: id, totalKobo: total, onCredit: true });
+    }
+
+    // ---- customers of the shop alone (see shopOnly)
+    // Someone who buys at the shop and has no app: a record is made for them, with the credit the company gives them -
+    // { name, shopName, phone, market, state, address, limitKobo, termDays, note, key }. ONE RECORD A PHONE NUMBER: a number
+    // that is already a trader's in the app, or another shop customer's, is refused (a second record would be a second
+    // limit for one person). The number is held by store_shop_phones/<number> in the same transaction, so two made at
+    // once cannot both take it. `key`: sent twice, it is one customer.
+    const shopCustomerOf = (body) => {
+      const name = clip(body.name, 80), phone = phoneOf(body.phone);
+      if (name.length < 2) return 'Write the customer\'s name';
+      if (!phone) return 'Write the customer\'s phone number (11 digits, like 08031234567)';
+      return { name, phone, shopName: clip(body.shopName, 80), market: clip(body.market, 80), state: clip(body.state, 60), address: clip(body.address, 200) };
+    };
+    // the record that already has this number - an app trader's (as they wrote it) or a shop customer's - or null
+    async function phoneTaken(phone, except) {
+      const tail = phone.slice(-10);
+      for (const form of ['0' + tail, '234' + tail, '+234' + tail]) {
+        const got = await db.collection('store_buyers').where('phone', '==', form).limit(5).get();
+        const other = got.docs.find((d) => d.id !== except);
+        if (other) return adminBuyerView(other.id, other.data());
+      }
+      return null;
+    }
+    const takenWords = (b) => `This phone number is already ${b.offline ? 'a shop customer\'s' : 'a trader\'s in the app'}: ${b.shopName || b.name || b.profile.shopName || 'another customer'}. Use that record.`;
+    app.post('/api/admin/store/shop-customers', adminLimit, adminAuth, adminAudit, async (req, res) => {
+      try {
+        const who = shopCustomerOf(req.body);
+        if (typeof who === 'string') return fail(res, 400, who);
+        const limitKobo = wholeKobo(req.body.limitKobo), termDays = Number(req.body.termDays);
+        if (!(limitKobo > 0 && limitKobo <= MAX_ORDER_KOBO)) return fail(res, 400, 'Give the most this customer may owe at one time');
+        if (!(Number.isInteger(termDays) && termDays >= 1 && termDays <= 90)) return fail(res, 400, 'Give the days allowed to pay (1 to 90)');
+        const key = /^[0-9a-f]{16,32}$/.test(String(req.body.key || '')) ? String(req.body.key) : crypto.randomBytes(10).toString('hex');
+        const uid = 'SHOP-' + crypto.createHash('sha256').update('shop-customer|' + key).digest('hex').slice(0, 20).toUpperCase();
+        const ref = buyerRef(uid), lock = db.doc(`store_shop_phones/${who.phone}`);
+        const first = await ref.get();
+        if (first.exists) return res.json({ customer: adminBuyerView(uid, first.data()) });   // this very customer, sent again
+        const taken = await phoneTaken(who.phone, uid);
+        if (taken) return fail(res, 409, takenWords(taken));
+        const at = nowMs();
+        const out = await db.runTransaction(async (tx) => {
+          const had = await tx.get(ref), held = await tx.get(lock);
+          if (had.exists) return '';
+          if (held.exists && held.data().uid !== uid) return 'This phone number has just been given to another shop customer. Find them by the number.';
+          tx.set(lock, { uid, at });
+          tx.set(ref, Object.assign({}, who, { offline: true, email: '', createdAt: at, createdBy: req.uid, updatedAt: at, owedKobo: 0,
+            creditState: 'APPROVED', creditLimitKobo: limitKobo, creditTermDays: termDays, creditDecidedAt: at, creditDecidedBy: req.uid, creditNote: clip(req.body.note, 300) }));
+          return '';
+        });
+        if (out) return fail(res, 409, out);
+        res.json({ customer: adminBuyerView(uid, (await ref.get()).data()) });
+      } catch (e) { oops(res, 'admin shop customer', e); }
+    });
+    // A shop customer's details, corrected: { name, shopName, phone, market, state, address }. Their credit is changed where
+    // any trader's is (POST /buyers/:uid/credit). Only a record the shop made: an app trader writes their own details.
+    app.post('/api/admin/store/shop-customers/:uid', adminLimit, adminAuth, adminAudit, async (req, res) => {
+      try {
+        if (!shopOnly(req.params.uid)) return fail(res, 404, 'Customer not found');
+        const who = shopCustomerOf(req.body);
+        if (typeof who === 'string') return fail(res, 400, who);
+        const ref = buyerRef(req.params.uid), snap = await ref.get();
+        if (!snap.exists || snap.data().offline !== true) return fail(res, 404, 'Customer not found');
+        const was = snap.data().phone || '';
+        if (who.phone !== was) { const taken = await phoneTaken(who.phone, req.params.uid); if (taken) return fail(res, 409, takenWords(taken)); }
+        const out = await db.runTransaction(async (tx) => {
+          const now = await tx.get(ref);
+          if (!now.exists) return 'Customer not found';
+          if (who.phone !== (now.data().phone || '')) {
+            const lock = db.doc(`store_shop_phones/${who.phone}`), held = await tx.get(lock);
+            if (held.exists && held.data().uid !== req.params.uid) return 'This phone number has just been given to another shop customer. Find them by the number.';
+            tx.set(lock, { uid: req.params.uid, at: nowMs() });
+            if (now.data().phone) tx.delete(db.doc(`store_shop_phones/${now.data().phone}`));
+          }
+          tx.update(ref, Object.assign({}, who, { updatedAt: nowMs(), updatedBy: req.uid }));
+          return '';
+        });
+        if (out) return fail(res, out === 'Customer not found' ? 404 : 409, out);
+        res.json({ customer: adminBuyerView(req.params.uid, (await ref.get()).data()) });
+      } catch (e) { oops(res, 'admin shop customer edit', e); }
+    });
+    // A customer's account with the shop, for the company - every order on credit, every payment, what is owed - to
+    // print or send: a shop customer has no app to read it in.
+    app.get('/api/admin/store/buyers/:uid/statement', adminLimit, adminAuth, async (req, res) => {
+      try {
+        if (!idOk(req.params.uid)) return fail(res, 404, 'Trader not found');
+        const b = await buyerRef(req.params.uid).get();
+        if (!b.exists) return fail(res, 404, 'Trader not found');
+        const st = await statementOf(req.params.uid), s = await getStoreSettings(), x = b.data();
+        const seller = sellerOf(s);
+        res.json(Object.assign({ statement: Object.assign(st, { at: nowMs(), seller,
+          buyer: { name: x.name || '', shopName: x.shopName || '', phone: x.phone || '', address: x.address || '' }, limitKobo: wholeKobo(x.creditLimitKobo) || 0, termDays: x.creditTermDays || 0, officer: s.profile.officer || '' }) },
+          req.query.pictures === '1' ? { pictures: await paperPictures(s, [seller.logo, seller.seal]) } : {}));
+      } catch (e) { oops(res, 'admin statement', e); }
     });
 
     // ---- discount codes (see "discount codes", above)

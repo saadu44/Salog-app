@@ -665,3 +665,24 @@ WHICH PRINTER is not the page's to choose: a web page cannot pick or remember a 
 - NOT DONE: a file attached to the e-mail. The paper is in the message itself. Attaching the picture would need the server
   to accept a large upload on that route (the server takes 50 kB of JSON at most, everywhere, on purpose).
 
+### Credit at the counter, and customers of the shop alone (16 December 2026)
+
+- **Goods taken at the counter on credit** (`counter-sale` with `pay: 'CREDIT'`, `counterOnCredit`): to a trader of the
+  app or to a customer of the shop alone. The order is like any taken on credit in the app (owed until paid, a day to
+  pay, its total added to what the customer owes, one transaction with the stock) and like any sale at the counter
+  (handed over at once, STO-C<key>). EVERY guard of credit in the app holds here too, with the same words: credit switched
+  on, credit allowed, nothing overdue, within the limit (counting what is paid now), no account being deleted - checked
+  before (so the till can say so) and again inside the transaction.
+- **Only the manager and the owner** may sell on credit at the counter (`counter.credit`): a member of staff is giving
+  the company's goods away on the customer's word. The sales officer may still sell for money.
+- **Part paid now** (`paidNowKobo`, with how it came): the first payment on the order, with its own receipt.
+- **A trader of the app is told at once** (notice COUNTER_CREDIT), so goods put on their account that they did not take
+  are seen the same day.
+- **A customer of the shop alone** (`store_buyers/SHOP-<20 hex>`, `offline: true`): made by those who give credit, with a
+  name, a phone number, a limit and days to pay. ONE RECORD A PHONE NUMBER: a number already a trader's in the app, or
+  another shop customer's, is refused; the number is held by `store_shop_phones/<number>` in the same transaction. A name
+  no app account can have: notices (`tell`) and the deletion of accounts never reach one.
+- **Statement for the company** (`GET /buyers/:uid/statement`): printed or sent as a picture to a customer with no app.
+- NOT DONE: joining a shop customer's record to an app account if they later install the app; reminders to a shop
+  customer (they have no app - the overdue list on the admin page is where they are seen).
+
