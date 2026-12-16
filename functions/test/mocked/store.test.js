@@ -3331,8 +3331,24 @@ describe('The company\'s own shop', () => {
     const clash = await make(Object.assign({}, garba, { phone: '+234 803 123 4567', key: 'b'.repeat(16) }));
     assert.deepStrictEqual([clash.status, /already a trader's in the app: Bello Stores/.test(clash.body.message)], [409, true]);
     const made = await make(garba, 'u_m', MGR);
-    const g = made.body.customer, gid = g.uid;
-    assert.deepStrictEqual([made.status, /^SHOP-[0-9A-F]{20}$/.test(gid), g.offline, g.name, g.profile.phone, g.profile.shopName, g.credit.state, g.credit.limitKobo, g.credit.termDays, g.address], [200, true, true, 'Malam Garba Sani', '07051112222', 'Garba & Sons', 'APPROVED', 30000000, 10, 'Shop 4, Kurmi Market']);
+    const g0 = made.body.customer, gid = g0.uid;
+    // MADE BY THE MANAGER, IT WAITS FOR THE OWNER (the security rule; 0: every one): a request, not credit - nobody else may answer it
+    assert.deepStrictEqual([made.status, made.body.waiting, g0.credit.state, /waiting for the owner/.test(g0.creditMessage)], [200, true, 'REQUESTED', true]);
+    const approveG = (uid, o) => b.call('POST /api/admin/store/buyers/:uid/credit', uid, { action: 'approve', limitKobo: 30000000, termDays: 10 }, Object.assign({ params: { uid: gid } }, o));
+    assert.deepStrictEqual([(await approveG('u_m', MGR)).status, (await b.call('POST /api/admin/store/counter-quote', 'u_m', { items: [{ productId: 'p1', qty: 1 }], pay: 'CREDIT', buyerId: gid }, MGR)).body.problems], [403, ['This customer has not been allowed credit']]);
+    assert.strictEqual((await approveG('boss')).status, 200, 'the owner allows it');
+    const g = (await b.call('GET /api/admin/store/buyers', 'boss', {}, { query: { phone: '07051112222' } })).body.buyers[0];
+    assert.deepStrictEqual([/^SHOP-[0-9A-F]{20}$/.test(gid), g.offline, g.name, g.profile.phone, g.profile.shopName, g.credit.state, g.credit.limitKobo, g.credit.termDays, g.address], [true, true, 'Malam Garba Sani', '07051112222', 'Garba & Sons', 'APPROVED', 30000000, 10, 'Shop 4, Kurmi Market']);
+    // the owner may let the manager give small limits alone: below the line set, no wait; at or above it, the owner's again
+    await b.call('PUT /api/admin/store/settings', 'boss', { settings: { security: { ownerCreditAboveKobo: 50000000 } } });
+    const small = await make(Object.assign({}, garba, { phone: '07060000001', key: 'e'.repeat(16) }), 'u_m', MGR);
+    const big = await make(Object.assign({}, garba, { phone: '07060000002', key: 'f'.repeat(16), limitKobo: 50000000 }), 'u_m', MGR);
+    assert.deepStrictEqual([small.body.waiting, small.body.customer.credit.state, big.body.waiting, big.body.customer.credit.state], [false, 'APPROVED', true, 'REQUESTED']);
+    assert.strictEqual((await b.call('POST /api/admin/store/buyers/:uid/credit', 'u_m', { action: 'approve', limitKobo: 60000000, termDays: 10 }, { params: { uid: small.body.customer.uid }, role: 'MANAGER' })).status, 403, 'nor raised past it');
+    // and only the owner sets that line (the settings are the owner's)
+    assert.strictEqual((await b.call('PUT /api/admin/store/settings', 'u_m', { settings: { security: { ownerCreditAboveKobo: null } } }, MGR)).status, 403);
+    assert.deepStrictEqual(b.store._.cleanSettings({}).security.ownerCreditAboveKobo, 0);
+    assert.deepStrictEqual(b.store._.cleanSettings({ security: { ownerCreditAboveKobo: null } }).security.ownerCreditAboveKobo, null);
     assert.deepStrictEqual([(await make(garba)).body.customer.uid, b.db._store.get('store_shop_phones/07051112222').uid], [gid, gid], 'sent twice, one customer; the number is held');
     assert.strictEqual((await make(Object.assign({}, garba, { key: 'c'.repeat(16), phone: '2347051112222' }))).status, 409, 'nor a second shop customer with that number');
     // found by phone, as any trader is
@@ -3481,5 +3497,52 @@ describe('The company\'s own shop', () => {
     // their numbers are theirs now: credit can be changed again, and no shop customer can be made with them
     assert.strictEqual((await approve('garbaApp')).status, 200);
     assert.match((await make({ phone: '07051112222' }, 'c')).body.message, /already a trader's in the app/);
+  });
+
+  it('STORE-68: joining while the shop record changes leaves nothing behind; an app trader cannot take a number the shop holds for another, and a number is kept in one form; a manager may join but not give more credit by it; a joined record is given no credit', async () => {
+    const SHOP = 'SHOP-0123456789ABCDEF0123';
+    const b = build({ 'store_products/p1': product({ title: 'Rice 50kg', stock: 50 }),
+      [`store_buyers/${SHOP}`]: { offline: true, name: 'Malam Garba', phone: '07051112222', creditState: 'APPROVED', creditLimitKobo: 30000000, creditTermDays: 10, owedKobo: 0, updatedAt: 1 },
+      'store_shop_phones/07051112222': { uid: SHOP },
+      'store_buyers/garbaApp': trader({ shopName: 'Garba & Sons', phone: '08060001111', creditState: 'REQUESTED', creditLimitKobo: 0 }) }, { settings: Object.assign({}, CREDIT_ON) });
+    const sell = (k) => b.call('POST /api/admin/store/counter-sale', 'boss', { items: [{ productId: 'p1', qty: 1 }], pay: 'CREDIT', buyerId: SHOP, key: String(k).repeat(16) });
+    const first = (await sell(1)).body.orderId;
+    // A SALE LANDS ON THE SHOP RECORD WHILE THE JOIN IS UNDER WAY (after it gathered the orders, before it wrote): it is gathered again, and nothing is left behind
+    let late = null;
+    b.db.onRead = async (p, attempt) => { if (p === 'store_buyers/garbaApp' && !late) { late = 'pending'; late = (await sell(2)).body.orderId; } };
+    const joined = await b.call('POST /api/admin/store/buyers/:uid/join', 'boss', { shopUid: SHOP, limitKobo: 30000000, termDays: 10, confirm: true }, { params: { uid: 'garbaApp' } });
+    b.db.onRead = null;
+    assert.deepStrictEqual([joined.status, joined.body.orders, b.order(first).buyerId, b.order(late).buyerId, b.db._store.get('store_buyers/garbaApp').owedKobo, b.db._store.get(`store_buyers/${SHOP}`).owedKobo],
+      [200, 2, 'garbaApp', 'garbaApp', 10000000, 0], 'both sales moved, and what is owed for both');
+    // a joined record is given no credit again
+    assert.match((await b.call('POST /api/admin/store/buyers/:uid/credit', 'boss', { action: 'approve', limitKobo: 1000000, termDays: 7 }, { params: { uid: SHOP } })).body.message, /joined to an app account/);
+
+    // AN APP TRADER CANNOT TAKE A NUMBER THE SHOP HOLDS FOR ANOTHER - however it is written; their own stays theirs
+    const me = (uid, phone) => b.call('PUT /api/store/me', uid, { shopName: 'Musa Stores', market: 'Kurmi', state: 'Kano', phone });
+    b.db._store.set('store_buyers/SHOP-AAAAAAAAAAAAAAAAAAAA', { offline: true, name: 'Hauwa', phone: '07099990000', creditState: 'APPROVED', creditLimitKobo: 5000000, owedKobo: 0 });
+    b.db._store.set('store_shop_phones/07099990000', { uid: 'SHOP-AAAAAAAAAAAAAAAAAAAA' });
+    for (const typed of ['07099990000', '+234 709 999 0000', '7099990000']) {
+      const r = await me('musa', typed);
+      assert.deepStrictEqual([r.status, /cannot be used here/.test(r.body.message)], [409, true], typed);
+    }
+    assert.strictEqual((await me('garbaApp', '0705 111 2222')).status, 200, 'a number held for oneself (joined) may be written');
+    // KEPT IN ONE FORM, whichever way it was typed - so the shop's checks find it
+    for (const [typed, kept] of [['+2348031234567', '08031234567'], ['234 803 123 4567', '08031234567'], ['8031234567', '08031234567'], ['0803-123-4567', '08031234567']]) {
+      assert.strictEqual((await me('musa', typed)).status, 200, typed);
+      assert.strictEqual(b.db._store.get('store_buyers/musa').phone, kept, typed);
+    }
+    assert.strictEqual((await me('musa', '12345')).status, 400);
+    // a number saved before it was kept in one form ("8031234567") is still found
+    b.db._store.set('store_buyers/oldOne', trader({ shopName: 'Old Form Stores', phone: '7051119999', creditState: 'NONE', creditLimitKobo: 0 }));
+    assert.match((await b.call('POST /api/admin/store/shop-customers', 'boss', { name: 'Someone', phone: '07051119999', limitKobo: 100000, termDays: 7, key: '9'.repeat(16) })).body.message, /Old Form Stores/);
+
+    // A MANAGER MAY JOIN - but not give more credit by it than either record had
+    const SHOP2 = 'SHOP-BBBBBBBBBBBBBBBBBBBB';
+    b.db._store.set(`store_buyers/${SHOP2}`, { offline: true, name: 'Idris', phone: '07012345678', creditState: 'REQUESTED', creditLimitKobo: 90000000, owedKobo: 0 });
+    b.db._store.set('store_buyers/idrisApp', trader({ shopName: 'Idris Ventures', phone: '09012345678', creditState: 'APPROVED', creditLimitKobo: 20000000, owedKobo: 0 }));
+    const mJoin = (limitKobo) => b.call('POST /api/admin/store/buyers/:uid/join', 'u_m', { shopUid: SHOP2, limitKobo, termDays: 10, confirm: true }, { params: { uid: 'idrisApp' }, role: 'MANAGER' });
+    const over = await mJoin(90000000);
+    assert.deepStrictEqual([over.status, /Only the owner can give more credit by joining than either record already had \(₦200,000\)/.test(over.body.message)], [403, true], 'a shop record still waiting for the owner brings no credit');
+    assert.strictEqual((await mJoin(20000000)).status, 200);
   });
 });

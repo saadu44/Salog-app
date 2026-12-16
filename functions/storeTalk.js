@@ -26,6 +26,8 @@ const SAME = {
   'Order not found': 'Ba a sami odar ba',
   'Return not found': 'Ba a sami mayarwar ba',
   'Customer not found': 'Ba a sami abokin cinikin ba',
+  'Only the owner can give a shop customer this much credit': 'Mai kamfani ne kaɗai zai iya ba abokin cinikin shago wannan yawan bashi',
+  'This phone number cannot be used here. If it is yours, ask the shop to join your records.': 'Ba za a iya amfani da wannan lambar a nan ba. Idan taka ce, ka tambayi shagon ya haɗa rikodinka.',
   'Choose the customer who is taking it on credit': 'Zaɓi abokin cinikin da yake ɗaukar bashin',
   'Only a manager or the owner can sell on credit at the counter': 'Manaja ko mai kamfani ne kaɗai zai iya sayarwa bashi a shago',
   'This customer has not been allowed credit': 'Ba a ba wa wannan abokin cinikin damar bashi ba',

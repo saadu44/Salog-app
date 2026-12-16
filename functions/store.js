@@ -111,7 +111,10 @@ const DEFAULT_SETTINGS = {
   // WHO MAY MOVE MONEY, AND HOW SURELY IT IS THEM (see "the second step", at the gate):
   //   require2fa: every change that touches money or the shop's settings needs a sign-in with a second step;
   //   twoPeopleAboveKobo: a hand-back of this much or more is recorded by someone OTHER than whoever completed the return (null: no such rule).
-  security: { require2fa: false, twoPeopleAboveKobo: null },
+  //   ownerCreditAboveKobo: a customer of the shop alone (no app) given a limit of this much or more - when made, or
+  //     when their credit is given or raised - waits for the OWNER: anyone else's word is not enough (0: every one;
+  //     null: no such rule). Staff could otherwise make up a customer, give them credit and hand the goods out.
+  security: { require2fa: false, twoPeopleAboveKobo: null, ownerCreditAboveKobo: 0 },
 };
 // The longest each written setting may be, and what the admin page calls it (for "... is too long").
 const SETTING_LENGTHS = {
@@ -196,7 +199,8 @@ function createStore(deps) {
       salog: { showShelf: obj(r.salog).showShelf === true },
       tax: { vatEnabled: obj(r.tax).vatEnabled === true, vatBp: within(obj(r.tax).vatBp, 1, 5000, DEFAULT_SETTINGS.tax.vatBp), vatOnDelivery: obj(r.tax).vatOnDelivery === true },
       returns: { enabled: obj(r.returns).enabled === true, days: within(obj(r.returns).days, 1, 90, DEFAULT_SETTINGS.returns.days) },
-      security: { require2fa: obj(r.security).require2fa === true, twoPeopleAboveKobo: wholeKobo(obj(r.security).twoPeopleAboveKobo) > 0 ? wholeKobo(obj(r.security).twoPeopleAboveKobo) : null },
+      security: { require2fa: obj(r.security).require2fa === true, twoPeopleAboveKobo: wholeKobo(obj(r.security).twoPeopleAboveKobo) > 0 ? wholeKobo(obj(r.security).twoPeopleAboveKobo) : null,
+        ownerCreditAboveKobo: obj(r.security).ownerCreditAboveKobo === null ? null : (wholeKobo(obj(r.security).ownerCreditAboveKobo) >= 0 ? wholeKobo(obj(r.security).ownerCreditAboveKobo) : 0) },
       support: (() => { const g = obj(r.support), d = DEFAULT_SETTINGS.support, h = (v, was) => { const n = Math.round(Number(v)); return Number.isFinite(n) && n >= 1 && n <= 720 ? n : was; };
         return { urgentHours: h(g.urgentHours, d.urgentHours), highHours: h(g.highHours, d.highHours), normalHours: h(g.normalHours, d.normalHours), lowHours: h(g.lowHours, d.lowHours) }; })(),
       approvals: { purchaseOrders: obj(r.approvals).purchaseOrders === true,
@@ -2578,10 +2582,21 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
     // { shopName, market, state, phone }: who the company is selling to. Nothing about credit can be set here.
     app.put('/api/store/me', payLimit, auth, async (req, res) => {
       try {
-        const shopName = clip(req.body.shopName, 80), market = clip(req.body.market, 80), state = clip(req.body.state, 60), phone = clip(req.body.phone, 20).replace(/[^0-9+]/g, '');
+        // (the number is kept in ONE form - 0 and ten digits - however it was typed: so that it is found, and matched against
+        // the shop's own customers, whichever way it was written)
+        const shopName = clip(req.body.shopName, 80), market = clip(req.body.market, 80), state = clip(req.body.state, 60), phone = phoneOf(clip(req.body.phone, 24));
         if (shopName.length < 2) return fail(res, 400, 'Write the name of your shop or business');
-        if (phone.replace(/\D/g, '').length < 10) return fail(res, 400, 'Write a phone number we can reach you on');
-        await buyerRef(req.uid).set({ shopName, market, state, phone, email: req.email || '', updatedAt: nowMs() }, { merge: true });
+        if (!phone) return fail(res, 400, 'Write a phone number we can reach you on');
+        // ONE PERSON, ONE LIMIT (B2): a number the shop holds for another of its customers cannot be taken here - else a
+        // trader given credit could move to that customer's number, and one person would have two limits
+        const out = await db.runTransaction(async (tx) => {
+          const held = await tx.get(db.doc(`store_shop_phones/${phone}`)), me = await tx.get(buyerRef(req.uid));
+          const was = me.exists ? phoneOf(me.data().phone) : '';
+          if (phone !== was && held.exists && held.data().uid !== req.uid) return 'This phone number cannot be used here. If it is yours, ask the shop to join your records.';
+          tx.set(buyerRef(req.uid), { shopName, market, state, phone, email: req.email || '', updatedAt: nowMs() }, { merge: true });
+          return '';
+        });
+        if (out) return fail(res, 409, out);
         res.json(buyerView((await buyerRef(req.uid).get()).data()));
       } catch (e) { oops(res, 'me save', e); }
     });
@@ -3269,6 +3284,8 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
     // A PERSON MAY HAVE MORE THAN ONE NUMBER: a shop customer's record holds up to three - `phone`, and `otherPhones`
     // (written one per line, or with commas). Every one of them is held, and every one is checked.
     const MAX_PHONES = 3;
+    // whether giving a shop customer a limit of [kobo] is the owner's alone (the security rule above), for this caller
+    const ownersCall = (req, s, kobo) => !may(req, 'owner') && s.security.ownerCreditAboveKobo !== null && kobo >= s.security.ownerCreditAboveKobo;
     const phonesOf = (b) => [...new Set([phoneOf(b && b.phone)].concat(Array.isArray(b && b.otherPhones) ? b.otherPhones.map(phoneOf) : []).filter(Boolean))];
     const shopCustomerOf = (body) => {
       const name = clip(body.name, 80), phone = phoneOf(body.phone);
@@ -3291,7 +3308,7 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
         const held = await db.doc(`store_shop_phones/${phone}`).get();
         if (held.exists && held.data().uid !== except) { const o = await buyerRef(held.data().uid).get(); if (o.exists) return Object.assign(adminBuyerView(o.id, o.data()), { number: phone }); }
         const tail = phone.slice(-10);
-        for (const form of ['0' + tail, '234' + tail, '+234' + tail]) {
+        for (const form of ['0' + tail, '234' + tail, '+234' + tail, tail]) {
           const got = await db.collection('store_buyers').where('phone', '==', form).limit(5).get();
           const other = got.docs.find((d) => d.id !== except && !d.data().joinedTo);
           if (other) return Object.assign(adminBuyerView(other.id, other.data()), { number: phone });
@@ -3318,7 +3335,7 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
         if (!(Number.isInteger(termDays) && termDays >= 1 && termDays <= 90)) return fail(res, 400, 'Give the days allowed to pay (1 to 90)');
         const key = /^[0-9a-f]{16,32}$/.test(String(req.body.key || '')) ? String(req.body.key) : crypto.randomBytes(10).toString('hex');
         const uid = 'SHOP-' + crypto.createHash('sha256').update('shop-customer|' + key).digest('hex').slice(0, 20).toUpperCase();
-        const ref = buyerRef(uid), phones = phonesOf(who);
+        const ref = buyerRef(uid), phones = phonesOf(who), waits = ownersCall(req, await getStoreSettings(), limitKobo);
         const first = await ref.get();
         if (first.exists) return res.json({ customer: adminBuyerView(uid, first.data()) });   // this very customer, sent again
         const taken = await phoneTaken(phones, uid);
@@ -3330,12 +3347,15 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
           const go = await moveLocks(tx, uid, [], phones);
           if (typeof go === 'string') return go;
           go();
-          tx.set(ref, Object.assign({}, who, { offline: true, email: '', createdAt: at, createdBy: req.uid, updatedAt: at, owedKobo: 0,
-            creditState: 'APPROVED', creditLimitKobo: limitKobo, creditTermDays: termDays, creditDecidedAt: at, creditDecidedBy: req.uid, creditNote: clip(req.body.note, 300) }));
+          // (made by someone other than the owner, with a limit the rule gives the owner: it is a REQUEST, for the owner to
+          // answer as any request for credit - it can buy nothing until then)
+          tx.set(ref, Object.assign({}, who, { offline: true, email: '', createdAt: at, createdBy: req.uid, updatedAt: at, owedKobo: 0 },
+            waits ? { creditState: 'REQUESTED', creditRequestedAt: at, creditLimitKobo: limitKobo, creditTermDays: termDays, creditMessage: `Made at the shop with a limit of ${naira(limitKobo)} and ${termDays} days to pay: waiting for the owner. ${clip(req.body.note, 200)}`.trim() }
+              : { creditState: 'APPROVED', creditLimitKobo: limitKobo, creditTermDays: termDays, creditDecidedAt: at, creditDecidedBy: req.uid, creditNote: clip(req.body.note, 300) }));
           return '';
         });
         if (out) return fail(res, 409, out);
-        res.json({ customer: adminBuyerView(uid, (await ref.get()).data()) });
+        res.json({ customer: adminBuyerView(uid, (await ref.get()).data()), waiting: waits });
       } catch (e) { oops(res, 'admin shop customer', e); }
     });
     // A shop customer's details, corrected: { name, shopName, phone, otherPhones, market, state, address }. Their credit is
@@ -3412,42 +3432,63 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
         const limitKobo = wholeKobo(req.body.limitKobo), termDays = Number(req.body.termDays);
         if (!(limitKobo > 0 && limitKobo <= MAX_ORDER_KOBO)) return fail(res, 400, 'Give the most this trader may owe at one time');
         if (!(Number.isInteger(termDays) && termDays >= 1 && termDays <= 90)) return fail(res, 400, 'Give the days allowed to pay (1 to 90)');
-        const [orders, pays, rets] = await Promise.all([
-          db.collection('store_orders').where('buyerId', '==', shopUid).get(),
-          db.collection('store_payments').where('buyerId', '==', shopUid).get(),
-          db.collection('store_returns').where('buyerId', '==', shopUid).get()]);
-        const refs = [].concat(orders.docs.map((d) => db.doc(`store_orders/${d.id}`)), pays.docs.map((d) => db.doc(`store_payments/${d.id}`)), rets.docs.map((d) => db.doc(`store_returns/${d.id}`)));
-        if (refs.length > 400) return fail(res, 400, 'This record has too much to join in one go. Ask for help.');
-        const aRef = buyerRef(uid), sRef = buyerRef(shopUid);
-        let told = null;
-        const out = await db.runTransaction(async (tx) => {
-          const a = await tx.get(aRef), sh = await tx.get(sRef);
-          const docs = [];
-          for (const r of refs) docs.push(await tx.get(r));
-          if (!a.exists) return 'Trader not found';
-          if (!sh.exists || sh.data().offline !== true) return 'Customer not found';
-          if (sh.data().joinedTo) return 'This shop record has already been joined';
-          if (deletingNow(a.data())) return 'This account is being deleted, so it cannot be joined now';
-          const A = a.data(), S = sh.data(), phones = phonesOf(S), mine = phonesOf(A);
-          // the shop record's numbers, held from now on for the app account (it may not take one held by someone else)
-          const locks = [];
-          for (const p of phones) locks.push(await tx.get(db.doc(`store_shop_phones/${p}`)));
-          const other = locks.find((l) => l.exists && l.data().uid !== shopUid && l.data().uid !== uid);
-          if (other) return `The number ${other.id} is held by another customer`;
-          const at = nowMs();
-          docs.forEach((d, i) => { if (d.exists && d.data().buyerId === shopUid) tx.update(refs[i], { buyerId: uid, joinedFrom: shopUid }); });
-          phones.forEach((p) => tx.set(db.doc(`store_shop_phones/${p}`), { uid, at }));
-          const owed = owedOf(A) + owedOf(S);
-          tx.update(aRef, { owedKobo: owed, otherPhones: phones.filter((p) => !mine.includes(p)).concat(Array.isArray(A.otherPhones) ? A.otherPhones : []).filter((p, i, xs) => xs.indexOf(p) === i).slice(0, MAX_PHONES),
-            creditState: 'APPROVED', creditLimitKobo: limitKobo, creditTermDays: termDays, creditDecidedAt: at, creditDecidedBy: req.uid, creditNote: clip(req.body.note, 300) || `Joined with shop record ${shopUid}`,
-            joined: (Array.isArray(A.joined) ? A.joined : []).concat([{ from: shopUid, at, by: req.uid }]).slice(-10), updatedAt: at });
-          tx.update(sRef, { joinedTo: uid, joinedAt: at, joinedBy: req.uid, owedKobo: 0, creditState: 'NONE', updatedAt: at });
-          told = { amount: naira(owedOf(S)), moved: docs.slice(0, orders.docs.length).filter((d) => d.exists && d.data().buyerId === shopUid).length };
-          return '';
-        });
-        if (out) return fail(res, /not found/.test(out) ? 404 : 409, out);
-        await tell(uid, 'ACCOUNT_JOINED', told);
-        res.json({ ok: true, orders: told.moved });
+        const sRef0 = buyerRef(shopUid);
+        // JOINING GIVES CREDIT too: whoever is not the owner may join the two only at no more than the larger limit either
+        // already had from the company (a shop record still waiting for the owner has none) - else a made-up shop customer,
+        // joined to any app account, would carry credit the owner never gave
+        if (!may(req, 'owner')) {
+          const [s0, a0] = await Promise.all([sRef0.get(), buyerRef(uid).get()]);
+          const had = Math.max(...[s0, a0].map((x) => (x.exists && creditStateOf(x.data()) === 'APPROVED' ? wholeKobo(x.data().creditLimitKobo) || 0 : 0)));
+          if (limitKobo > had) return fail(res, 403, `Only the owner can give more credit by joining than either record already had (${naira(had)})`);
+        }
+        // WHAT WAS GATHERED MUST STILL BE ALL THERE IS. Orders, payments and returns are gathered first, outside the
+        // transaction; a sale or a payment on the shop record between the gathering and the join would be left behind on a
+        // closed record (its debt moved, the order not). So the shop record is looked at first, and the join goes ahead only
+        // if it has not changed since (what it owes, and when it last changed): else everything is gathered again.
+        for (let round = 0; round < 3; round++) {
+          const seen = await sRef0.get();
+          if (!seen.exists) return fail(res, 404, 'Customer not found');
+          const mark = `${owedOf(seen.data())}|${seen.data().updatedAt || 0}`;
+          const [orders, pays, rets] = await Promise.all([
+            db.collection('store_orders').where('buyerId', '==', shopUid).get(),
+            db.collection('store_payments').where('buyerId', '==', shopUid).get(),
+            db.collection('store_returns').where('buyerId', '==', shopUid).get()]);
+          const refs = [].concat(orders.docs.map((d) => db.doc(`store_orders/${d.id}`)), pays.docs.map((d) => db.doc(`store_payments/${d.id}`)), rets.docs.map((d) => db.doc(`store_returns/${d.id}`)));
+          if (refs.length > 400) return fail(res, 400, 'This record has too much to join in one go. Ask for help.');
+          const aRef = buyerRef(uid), sRef = buyerRef(shopUid);
+          let told = null;
+          const out = await db.runTransaction(async (tx) => {
+            const a = await tx.get(aRef), sh = await tx.get(sRef);
+            if (sh.exists && `${owedOf(sh.data())}|${sh.data().updatedAt || 0}` !== mark) return 'CHANGED';
+            const docs = [];
+            for (const r of refs) docs.push(await tx.get(r));
+            if (!a.exists) return 'Trader not found';
+            if (!sh.exists || sh.data().offline !== true) return 'Customer not found';
+            if (sh.data().joinedTo) return 'This shop record has already been joined';
+            if (deletingNow(a.data())) return 'This account is being deleted, so it cannot be joined now';
+            const A = a.data(), S = sh.data(), phones = phonesOf(S), mine = phonesOf(A);
+            // the shop record's numbers, held from now on for the app account (it may not take one held by someone else)
+            const locks = [];
+            for (const p of phones) locks.push(await tx.get(db.doc(`store_shop_phones/${p}`)));
+            const other = locks.find((l) => l.exists && l.data().uid !== shopUid && l.data().uid !== uid);
+            if (other) return `The number ${other.id} is held by another customer`;
+            const at = nowMs();
+            docs.forEach((d, i) => { if (d.exists && d.data().buyerId === shopUid) tx.update(refs[i], { buyerId: uid, joinedFrom: shopUid }); });
+            phones.forEach((p) => tx.set(db.doc(`store_shop_phones/${p}`), { uid, at }));
+            const owed = owedOf(A) + owedOf(S);
+            tx.update(aRef, { owedKobo: owed, otherPhones: phones.filter((p) => !mine.includes(p)).concat(Array.isArray(A.otherPhones) ? A.otherPhones : []).filter((p, i, xs) => xs.indexOf(p) === i).slice(0, MAX_PHONES),
+              creditState: 'APPROVED', creditLimitKobo: limitKobo, creditTermDays: termDays, creditDecidedAt: at, creditDecidedBy: req.uid, creditNote: clip(req.body.note, 300) || `Joined with shop record ${shopUid}`,
+              joined: (Array.isArray(A.joined) ? A.joined : []).concat([{ from: shopUid, at, by: req.uid }]).slice(-10), updatedAt: at });
+            tx.update(sRef, { joinedTo: uid, joinedAt: at, joinedBy: req.uid, owedKobo: 0, creditState: 'NONE', updatedAt: at });
+            told = { amount: naira(owedOf(S)), moved: docs.slice(0, orders.docs.length).filter((d) => d.exists && d.data().buyerId === shopUid).length };
+            return '';
+          });
+          if (out === 'CHANGED') continue;   // something was sold or paid meanwhile: gather it all again
+          if (out) return fail(res, /not found/.test(out) ? 404 : 409, out);
+          await tell(uid, 'ACCOUNT_JOINED', told);
+          return res.json({ ok: true, orders: told.moved });
+        }
+        fail(res, 409, 'This customer\'s record kept changing while it was being joined. Try again in a moment.');
       } catch (e) { oops(res, 'admin join', e); }
     });
 
@@ -4086,9 +4127,12 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
         if (!['approve', 'refuse', 'suspend'].includes(action)) return fail(res, 400, 'Choose what to do');
         if (action === 'approve' && !(limitKobo > 0 && limitKobo <= MAX_ORDER_KOBO)) return fail(res, 400, 'Give the most this trader may owe at one time');
         if (action === 'approve' && !(Number.isInteger(termDays) && termDays >= 1 && termDays <= 90)) return fail(res, 400, 'Give the days allowed to pay (1 to 90)');
+        // a customer of the shop alone given this much: the owner's call (the security rule ownerCreditAboveKobo)
+        if (action === 'approve' && shopOnly(req.params.uid) && ownersCall(req, await getStoreSettings(), limitKobo)) return fail(res, 403, 'Only the owner can give a shop customer this much credit');
         const out = await db.runTransaction(async (tx) => {
           const snap = await tx.get(buyerRef(req.params.uid));
           if (!snap.exists) return 'missing';
+          if (snap.data().joinedTo) return 'This shop record has been joined to an app account: its credit is the app account\'s now';
           const state = creditStateOf(snap.data());
           if (action === 'refuse' && state !== 'REQUESTED') return 'There is no request from this trader to refuse';
           if (action === 'suspend' && state !== 'APPROVED') return 'This trader has no credit to put on hold';

@@ -699,3 +699,13 @@ WHICH PRINTER is not the page's to choose: a web page cannot pick or remember a 
   company's knowledge of its customers, or an identity number (BVN/NIN) the shop does not collect.
 - NOT DONE: reminders to a shop customer (they have no app - the overdue list on the admin page is where they are seen).
 
+### Fixes from the third audit (PR #31, third commit)
+
+- **B1** Joining gathers orders, payments and returns outside the transaction; it now goes ahead only if the shop record
+  is unchanged since (what it owes, and when it last changed), else it gathers again (up to three times).
+- **B2** An app trader cannot save a number the shop holds for another customer (`PUT /api/store/me`, in a transaction).
+- **B3** An app trader's number is kept in one form (0 and ten digits); the bare ten-digit form is also searched.
+- **T1** `security.ownerCreditAboveKobo` (default 0): a shop customer given that much credit or more - when made, given
+  or raised - waits for the OWNER; made by staff it is a REQUEST. A manager may join two records, but at no more than
+  the larger limit either already had. A joined shop record is given no credit again.
+
