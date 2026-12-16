@@ -147,23 +147,26 @@ private fun FormatChoice(text: String, chosen: Boolean, onClick: () -> Unit) {
 }
 
 private fun invoiceStatus(status: String) = when (status) {
-    "PAID" -> "Amount paid"; "PART_PAID" -> "Part paid"; "CANCELLED" -> "Cancelled"; else -> "Unpaid"
+    "PAID" -> "Amount paid"; "PART_PAID" -> "Part paid"; "CANCELLED" -> "Cancelled"; "CREDITED", "REFUNDED", "REFUNDING", "REFUND_DUE" -> Papers.stateWord(status); else -> "Unpaid"
 }
 
-/** The invoice of one order, with the receipts of what has been paid on it. */
+/**
+ * The invoice of one order, with the receipts of what has been paid on it - or, with [returnId], the credit note of that
+ * return (the paper for goods the shop took back): the same paper in other words.
+ */
 @Composable
-fun InvoiceScreen(state: AppState, orderId: String) {
+fun InvoiceScreen(state: AppState, orderId: String, returnId: String = "") {
     val context = LocalContext.current
-    var invoice by remember(orderId) { mutableStateOf<Invoice?>(null) }
-    var error by remember(orderId) { mutableStateOf("") }
+    var invoice by remember(orderId, returnId) { mutableStateOf<Invoice?>(null) }
+    var error by remember(orderId, returnId) { mutableStateOf("") }
     var attempt by remember { mutableIntStateOf(0) }
-    LaunchedEffect(orderId, attempt) {
+    LaunchedEffect(orderId, returnId, attempt) {
         error = ""
-        try { invoice = Api.invoice(orderId) } catch (e: ApiError) { error = e.message }
+        try { invoice = if (returnId.isNotEmpty()) Api.creditNote(returnId) else Api.invoice(orderId) } catch (e: ApiError) { error = e.message }
     }
     val inv = invoice
     Column(Modifier.fillMaxSize()) {
-        Header(T.t("Invoice", "Takardar oda"), onBack = { state.back() })
+        Header(if (returnId.isNotEmpty()) "Credit note" else T.t("Invoice", "Takardar oda"), onBack = { state.back() })
         when {
             inv == null && error.isNotEmpty() -> Failed(error) { attempt++ }
             inv == null -> Loading()
@@ -175,12 +178,13 @@ fun InvoiceScreen(state: AppState, orderId: String) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(inv.number, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
                             // the same colours as an order's own label: green done, amber owing, red undone
-                            StatusChip(invoiceStatus(inv.status), when (inv.status) { "PAID" -> "DELIVERED"; "CANCELLED" -> "CANCELLED"; else -> "AWAITING_PAYMENT" })
+                            StatusChip(invoiceStatus(inv.status), when (inv.status) { "PAID", "CREDITED", "REFUNDED" -> "DELIVERED"; "CANCELLED" -> "CANCELLED"; else -> "AWAITING_PAYMENT" })
                         }
                         Text(Papers.day(inv.date) + " · " + inv.orderId, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (inv.isNote && inv.against.isNotEmpty()) Text("Against invoice: " + inv.against, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         if (inv.dueAt > 0) Text("Due date: " + Papers.day(inv.dueAt), style = MaterialTheme.typography.bodySmall, color = Color(0xFF92400E))
                         Spacer(Modifier.height(12.dp))
-                        Text("Billed to", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(if (inv.isNote) "Credited to" else "Billed to", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Text(inv.buyer.shopName.ifEmpty { inv.buyer.name }, style = MaterialTheme.typography.titleSmall)
                         listOf(inv.buyer.name.takeIf { it != inv.buyer.shopName } ?: "", inv.buyer.phone, inv.buyer.address).filter { it.isNotEmpty() }.forEach {
                             Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -198,16 +202,30 @@ fun InvoiceScreen(state: AppState, orderId: String) {
                             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                         }
                         Spacer(Modifier.height(6.dp))
+                        if (inv.isNote) {
+                            MoneyRow("Goods returned", Pricing.naira(inv.subtotalKobo))
+                            if (inv.discountKobo > 0) MoneyRow("Deduction", "-" + Pricing.naira(inv.discountKobo))
+                            if (inv.deliveryKobo > 0) MoneyRow("Delivery fee returned", Pricing.naira(inv.deliveryKobo))
+                            MoneyRow("Total credit", Pricing.naira(inv.totalKobo), strong = true)
+                            inv.settled.forEach { MoneyRow(it.label, Pricing.naira(it.amountKobo)) }
+                        } else {
                         MoneyRow("Subtotal", Pricing.naira(inv.subtotalKobo))
                         if (inv.discountKobo > 0) MoneyRow("Discount", "-" + Pricing.naira(inv.discountKobo))
                         if (inv.deliveryMethod != "COUNTER") MoneyRow("Delivery", if (inv.deliveryKobo == 0L) "Free" else Pricing.naira(inv.deliveryKobo))
                         MoneyRow("Total", Pricing.naira(inv.totalKobo), strong = true)
                         if (inv.vatKobo > 0) MoneyRow("Includes VAT", Pricing.naira(inv.vatKobo))
                         if (inv.status != "CANCELLED") {
-                            if (inv.returnedKobo > 0) MoneyRow(if (inv.onCredit) "Goods returned" else "Refunded for goods returned", Pricing.naira(inv.returnedKobo))
+                            if (inv.returnedKobo > 0) MoneyRow((if (inv.onCredit) "Goods returned" else "Refunded for goods returned") + Papers.notesOf(inv), Pricing.naira(inv.returnedKobo))
                             MoneyRow("Amount paid", Pricing.naira(inv.paidKobo))
                             MoneyRow("Balance due", Pricing.naira(inv.balanceKobo), strong = true)
                         } else Notice("This invoice was cancelled. Nothing is owed on it.")
+                        }
+                        // the total again, in words - as the saved paper has it
+                        if (inv.words.isNotEmpty()) {
+                            Spacer(Modifier.height(8.dp))
+                            Text("Amount in words", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(inv.words, style = MaterialTheme.typography.bodySmall)
+                        }
                     }
                     if (inv.receipts.isNotEmpty()) {
                         Spacer(Modifier.height(12.dp))
@@ -226,7 +244,7 @@ fun InvoiceScreen(state: AppState, orderId: String) {
                             }
                         }
                     }
-                    listOf("How to pay" to inv.payInstructions, "Returns and refunds" to inv.returnPolicy, "Authorised by" to inv.officer).filter { it.second.isNotEmpty() }.forEach { (label, words) ->
+                    listOf("Reason for credit" to inv.reason, "How to pay" to inv.payInstructions, "Returns and refunds" to inv.returnPolicy, "Authorised by" to inv.officer).filter { it.second.isNotEmpty() }.forEach { (label, words) ->
                         Spacer(Modifier.height(12.dp))
                         Card {
                             Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)

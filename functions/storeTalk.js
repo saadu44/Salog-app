@@ -24,6 +24,8 @@ const SAME = {
   'You have an order whose payment is overdue. Pay for it before taking more on credit.': 'Kana da odar da lokacin biyanta ya wuce. Ka biya ta kafin ka ƙara karɓar bashi.',
   'Payment could not be started. Please try again.': 'Ba a iya fara biyan ba. Don Allah ka sake gwadawa.',
   'Order not found': 'Ba a sami odar ba',
+  'Return not found': 'Ba a sami mayarwar ba',
+  'There is no credit note for this return yet': 'Babu takardar credit note ta wannan mayarwar tukuna',
   'This order has not been sent yet': 'Ba a aika wannan odar ba tukuna',
   'There is no invoice for an order that has not been paid for': 'Babu takardar oda ga odar da ba a biya ba',
   'This order can no longer be cancelled here. Contact us for help.': 'Ba za a iya soke wannan odar a nan ba yanzu. Tuntuɓe mu don taimako.',

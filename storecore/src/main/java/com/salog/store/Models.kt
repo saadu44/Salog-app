@@ -86,7 +86,23 @@ data class Invoice(
     val title: String = "INVOICE",
     /** What was taken off the goods by a discount. */
     val discountKobo: Long = 0,
-)
+    /**
+     * "INVOICE", or "CREDIT_NOTE": the paper for goods taken back. A credit note has an invoice's shape - [subtotalKobo] what the
+     * goods that came back were worth, [discountKobo] what the company kept of that, [deliveryKobo] the delivery fee given back,
+     * [totalKobo] what was given back in all - and [status] "CREDITED", "REFUNDED", "REFUNDING" or "REFUND_DUE".
+     */
+    val kind: String = "INVOICE",
+    /** The total in words ("One hundred thousand naira only"), as the server wrote it; "" from an older server. */
+    val words: String = "",
+    /** On a credit note: the number of the invoice it is given against, why, and what became of the money - line by line. */
+    val against: String = "", val reason: String = "", val settled: List<Settled> = emptyList(),
+    /** On an invoice: the numbers of the credit notes given for goods returned from it. */
+    val creditNotes: List<String> = emptyList(),
+) {
+    val isNote: Boolean get() = kind == "CREDIT_NOTE"
+}
+/** One line of what became of a credit note's money: "Taken off what is owed", "Refunded by the company" - in the server's words. */
+data class Settled(val label: String, val amountKobo: Long)
 /** One line of a statement: an invoice (what was taken) or a payment, and what was owed after it. */
 data class StatementRow(val at: Long, val kind: String, val number: String, val amountKobo: Long, val balanceKobo: Long)
 data class Statement(val at: Long, val seller: Party, val buyer: Party, val limitKobo: Long, val owedKobo: Long, val rows: List<StatementRow>)
@@ -137,7 +153,9 @@ data class Refund(val reference: String, val orderId: String, val why: String, v
 /** Something the shop told this account. [ref]: a ticket's number, when it is about one. */
 data class NoticeItem(val id: String, val kind: String, val title: String, val body: String, val orderId: String, val ref: String, val at: Long, val read: Boolean)
 /** [status]: "REQUESTED", "APPROVED", "REJECTED", "REFUNDING", "REFUND_DUE" or "REFUNDED". [note]: the shop's answer, if it wrote one. */
-data class ReturnInfo(val id: String, val status: String, val refundKobo: Long, val note: String, val sentBack: Boolean = false)
+data class ReturnInfo(val id: String, val status: String, val refundKobo: Long, val note: String, val sentBack: Boolean = false,
+    /** The number of the credit note given for it ("CN-000004"), once its goods are back; "" before that. */
+    val noteNo: String = "")
 
 data class Station(val id: String, val name: String, val stateName: String)
 

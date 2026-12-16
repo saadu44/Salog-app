@@ -63,6 +63,7 @@ function build(docs = {}, opts = {}) {
     // opts.privateBucket: the company has a bucket with no public address (documents go there)
     enableTotp: opts.enableTotp,
     accountLookup: opts.accountLookup,
+    mail: opts.mail,
     r2PrivateConfig: () => (state.privateBucket ? { bucket: state.privateBucket, publicUrl: null } : null),
     presign: (cfg, o) => `https://r2.example/${cfg.bucket ? cfg.bucket + '/' : ''}${o.key}?sig=1`,
     // (what is stored is kept by its address, so that what is asked for again is what was put)
@@ -506,7 +507,7 @@ describe('The company\'s own shop', () => {
   it('STORE-13: every route for buyers needs a signed-in person, every admin route an admin; every change by an admin is logged', async () => {
     const { guards } = build();
     const names = Object.keys(guards);
-    assert.strictEqual(names.length, 113, names.join(' | '));
+    assert.strictEqual(names.length, 116, names.join(' | '));
     // ONE route is open to anyone: the page Paystack sends a buyer to after paying, opened by a browser
     // that has no sign-in. It is limited, and STORE-26 shows it reads and changes nothing.
     assert.deepStrictEqual(guards['GET /store/paid'], ['readLimit']);
@@ -1184,7 +1185,7 @@ describe('The company\'s own shop', () => {
     assert.deepStrictEqual([st.owedKobo, st.buyer.shopName, st.seller.legalName, (await b.call('GET /api/store/statement', 'musa')).body.statement.rows], [0, 'Bello Stores', letterhead.legalName, []]);
     // the letterhead is the company's to set, and is cut to a sensible length
     const clean = b.store._.cleanSettings;
-    assert.deepStrictEqual([clean({}).invoice, clean({}).profile], [{ legalName: '', address: '', taxId: '', footer: '', payInstructions: '', returnPolicy: '' }, { rcNo: '', businessAddress: '', state: '', country: '', email: '', website: '', logo: '', seal: '', officer: '' }]);
+    assert.deepStrictEqual([clean({}).invoice, clean({}).profile], [{ legalName: '', address: '', taxId: '', footer: '', payInstructions: '', returnPolicy: '', rollMm: 80 }, { rcNo: '', businessAddress: '', state: '', country: '', email: '', website: '', logo: '', seal: '', officer: '' }]);
     assert.strictEqual(clean({ invoice: { legalName: 'x'.repeat(500) } }).invoice.legalName.length, 120);
   });
 
@@ -1221,7 +1222,7 @@ describe('The company\'s own shop', () => {
     const put = (settings, uid = 'boss') => b.call('PUT /api/admin/store/settings', uid, { settings });
     const saved = () => b.db._store.get('store_settings/main');
     const profile = { rcNo: 'RC 1234567', businessAddress: '3 Market Road, Kano', state: 'Kano', country: 'Nigeria', email: 'accounts@example.com', website: 'https://example.com', logo: 'https://pub-x.r2.dev/store/logo-1.png', seal: 'https://pub-x.r2.dev/store/seal-1.png', officer: 'A. Bello' };
-    const invoice = { legalName: 'Example Trading Limited', address: '24 Wambai Road, Kano', taxId: '12345678-0001', footer: 'Thank you.', payInstructions: 'Pay into Example Bank 0123456789.', returnPolicy: 'Goods may be returned within 7 days.' };
+    const invoice = { legalName: 'Example Trading Limited', address: '24 Wambai Road, Kano', taxId: '12345678-0001', footer: 'Thank you.', payInstructions: 'Pay into Example Bank 0123456789.', returnPolicy: 'Goods may be returned within 7 days.', rollMm: 58 };
     // ONLY the two sections sent change: delivery, pickup, credit and contact are as they were
     assert.strictEqual((await put({ profile, invoice })).status, 200);
     assert.deepStrictEqual([saved().profile, saved().invoice, saved().updatedBy], [profile, invoice, 'boss']);
@@ -1468,9 +1469,9 @@ describe('The company\'s own shop', () => {
     const careRead = ['GET /care', 'GET /customers/:id/history', 'GET /tickets', 'GET /tickets/:id', 'GET /tickets/:id/messages/:mid/docs/:n'];
     assert.deepStrictEqual(await shut('MANAGER'), [...ownerOnly, ...booksWrite].sort());
     assert.deepStrictEqual(await shut('SALES'), [...approving, ...ownerOnly, ...money, ...goodsWrite, ...booksWrite, ...booksRead, ...buying, ...buyingRead, 'GET /ops', 'GET /report', 'GET /settings', 'POST /buyers/:uid/credit', 'POST /goods-returns/:id/decide', 'POST /orders/:id/cancel', ...careWrite].sort());
-    assert.deepStrictEqual(await shut('INVENTORY'), [...approving, ...till, ...ownerOnly, ...money, ...booksWrite, ...booksRead, 'GET /buyers', 'GET /goods-returns', 'GET /ops', 'GET /report', 'GET /settings', 'POST /buyers/:uid/credit', 'POST /goods-returns/:id/decide', 'POST /orders/:id/cancel', 'POST /orders/:id/status', 'POST /orders/:id/track', ...careWrite, ...careRead].sort());
-    assert.deepStrictEqual(await shut('ACCOUNTANT'), [...approving, ...till, ...ownerOnly, ...goodsWrite, ...buying, 'GET /ops', 'GET /settings', 'POST /buyers/:uid/credit', 'POST /goods-returns/:id/decide', 'POST /orders/:id/cancel', 'POST /orders/:id/status', 'POST /orders/:id/track', ...careWrite, ...careRead].sort());
-    assert.deepStrictEqual(await shut('SUPPORT'), [...approving, ...till, ...ownerOnly, ...money, ...goodsWrite, ...booksWrite, ...booksRead, ...buying, ...buyingRead, 'GET /ops', 'GET /products', 'GET /report', 'GET /settings', 'POST /buyers/:uid/credit', 'POST /orders/:id/cancel', 'POST /orders/:id/status', 'POST /orders/:id/track'].sort());
+    assert.deepStrictEqual(await shut('INVENTORY'), [...approving, ...till, ...ownerOnly, ...money, ...booksWrite, ...booksRead, 'GET /buyers', 'GET /goods-returns', 'GET /goods-returns/:id/credit-note', 'GET /ops', 'GET /report', 'GET /settings', 'POST /buyers/:uid/credit', 'POST /goods-returns/:id/decide', 'POST /orders/:id/cancel', 'POST /orders/:id/email', 'POST /orders/:id/status', 'POST /orders/:id/track', ...careWrite, ...careRead].sort());
+    assert.deepStrictEqual(await shut('ACCOUNTANT'), [...approving, ...till, ...ownerOnly, ...goodsWrite, ...buying, 'GET /ops', 'GET /settings', 'POST /buyers/:uid/credit', 'POST /goods-returns/:id/decide', 'POST /orders/:id/cancel', 'POST /orders/:id/email', 'POST /orders/:id/status', 'POST /orders/:id/track', ...careWrite, ...careRead].sort());
+    assert.deepStrictEqual(await shut('SUPPORT'), [...approving, ...till, ...ownerOnly, ...money, ...goodsWrite, ...booksWrite, ...booksRead, ...buying, ...buyingRead, 'GET /ops', 'GET /products', 'GET /report', 'GET /settings', 'POST /buyers/:uid/credit', 'POST /orders/:id/cancel', 'POST /orders/:id/email', 'POST /orders/:id/status', 'POST /orders/:id/track'].sort());
     for (const route of adminRoutes) assert.notStrictEqual((await b.call(route, 'boss', {}, { params })).status, 403, route + ': the owner is never shut out');
     // a refusal is a refusal BEFORE the work: a sales officer cannot mark an order paid, and nothing about it changes
     const id = await checkout(b, [{ productId: 'p1', qty: 1 }]);
@@ -2940,7 +2941,7 @@ describe('The company\'s own shop', () => {
   });
   it('STORE-58: under every paper the admin page shows, the person chooses - a picture, or print / PDF - and the picture is made on the page itself, with nothing sent anywhere', () => {
     const html = require('fs').readFileSync(require('path').join(__dirname, '..', '..', 'store-admin.html'), 'utf8');
-    assert.strictEqual((html.match(/,paperButtons\(/g) || []).length, 3, 'the invoice, the sample invoice and the purchase paper');
+    assert.strictEqual((html.match(/,paperButtons\(/g) || []).length, 4, 'the invoice, the credit note, the sample invoice and the purchase paper');
     assert.ok(!/,printButton\);/.test(html), 'no paper is left with print alone');
     const made = html.slice(html.indexOf('async function paperPicture('), html.indexOf('const paperButtons='));
     assert.ok(/download:\(name\|\|'salog-store'\)\+'\.png'/.test(made) && /toDataURL\('image\/png'\)/.test(made));
@@ -2993,7 +2994,7 @@ describe('The company\'s own shop', () => {
     const asked = (await b.call('GET /api/admin/store/orders/:id/invoice', 'boss', {}, { params: { id }, query: { pictures: '1' } })).body;
     assert.deepStrictEqual([asked.invoice.number, asked.pictures], [inv.number, { 'https://pub-x.r2.dev/store/seal-1.png': 'data:image/png;base64,' + png.toString('base64') }]);
     assert.deepStrictEqual((await b.call('GET /api/admin/store/settings', 'boss', {}, { query: { pictures: '1' } })).body.pictures, asked.pictures, 'for the other papers: with the settings');
-    assert.deepStrictEqual([Object.keys((await b.call('GET /api/admin/store/orders/:id/invoice', 'boss', {}, { params: { id } })).body), Object.keys((await b.call('GET /api/admin/store/settings', 'boss', {})).body)], [['invoice'], ['settings']], 'not unless asked for');
+    assert.deepStrictEqual([Object.keys((await b.call('GET /api/admin/store/orders/:id/invoice', 'boss', {}, { params: { id } })).body), Object.keys((await b.call('GET /api/admin/store/settings', 'boss', {})).body)], [['invoice', 'rollMm', 'mail'], ['settings']], 'not unless asked for');
     assert.strictEqual((await b.call('GET /api/store/orders/:id/invoice', 'amina', {}, { params: { id }, query: { pictures: '1' } })).body.pictures, undefined, 'the buyer\'s route hands over no such thing');
     // not a picture at its address (an error page; a file too large), or an address that is not the shop's own upload: left out, nothing else fetched
     const odd = build({ 'store_buyers/amina': trader() }, { settings: Object.assign({}, CREDIT_ON, { profile: { logo: 'https://pub-x.r2.dev/store/logo-1.png', seal: 'https://pub-x.r2.dev/store/seal-2.png' } }) });
@@ -3104,5 +3105,119 @@ describe('The company\'s own shop', () => {
     const odd = build({ 'store_buyers/amina': trader(), 'store_orders/STO-ODD0001-AAAAAAAAAA': { buyerId: 'amina', status: 'DELIVERED', pay: 'PAYSTACK', totalKobo: 5000000, subtotalKobo: 5000000, deliveryKobo: 0, method: 'PICKUP', items: [{ productId: 'p1', title: 'Rice', unit: 'bag', qty: 1, unitPriceKobo: 5000000, lineKobo: 5000000 }], name: 'Amina Bello', phone: '08031234567', invoiceNo: 'INV-000009', receiptNo: 'RCT-000009', paidAt: 1764000000000, createdAt: 1764000000000, paper: 'Amina' } }, { settings: Object.assign({}, CREDIT_ON, then) });
     assert.deepStrictEqual(says((await odd.call('GET /api/store/orders/:id/invoice', 'amina', {}, { params: { id: 'STO-ODD0001-AAAAAAAAAA' } })).body.invoice), WAS);
     assert.strictEqual(odd.db._store.get('store_orders/STO-ODD0001-AAAAAAAAAA').paper.officer, 'Amina Bello');
+  });
+
+  it('STORE-62: a credit note - goods taken back get a paper with a number of its own, given once; it says what came back, what it was worth and what became of the money; the invoice names it; anyone handed it can check it', async () => {
+    const ON = Object.assign({}, CREDIT_ON, { returns: { enabled: true, days: 7 }, invoice: { legalName: 'Salog Store Limited', footer: 'Thank you.' }, profile: { officer: 'Amina Bello' } });
+    const b = build({ 'store_products/p1': product({ title: 'Rice 50kg', stock: 20 }), 'store_buyers/amina': trader(), 'store_buyers/zainab': trader() }, { settings: ON });
+    const counter = () => { const c = Object.assign({}, b.db._store.get('store_counters/documents')); delete c.updatedAt; return c; };
+    const deliver = async (id) => { for (const to of ['PROCESSING', 'READY_FOR_PICKUP', 'DELIVERED']) assert.strictEqual((await b.call('POST /api/admin/store/orders/:id/status', 'boss', { status: to }, { params: { id } })).status, 200, to); };
+    const sendBack = async (id, qty = 1) => {
+      assert.strictEqual((await b.call('POST /api/store/orders/:id/return', 'amina', { items: [{ productId: 'p1', qty }], reason: 'DAMAGED', note: 'The bag is torn', photos: [] }, { params: { id } })).status, 200);
+      const rid = b.order(id).returnId;
+      assert.strictEqual((await b.call('POST /api/admin/store/goods-returns/:id/decide', 'boss', { action: 'approve' }, { params: { id: rid } })).status, 200);
+      return rid;
+    };
+    const note = async (rid, who = 'boss') => b.call(who === 'boss' ? 'GET /api/admin/store/goods-returns/:id/credit-note' : 'GET /api/store/returns/:id/credit-note', who, {}, { params: { id: rid } });
+    const inv = async (id) => (await b.call('GET /api/admin/store/orders/:id/invoice', 'boss', {}, { params: { id } })).body.invoice;
+
+    // bought for 100,000 naira and paid in cash; one of the two bags comes back
+    const id = await checkout(b, [{ productId: 'p1', qty: 2 }]);
+    assert.strictEqual((await b.call('POST /api/admin/store/orders/:id/paid-by-hand', 'boss', { amountKobo: 10000000, method: 'CASH', note: 'Cash at the shop', key: 'aaaaaaaa' }, { params: { id } })).status, 200);
+    await deliver(id);
+    assert.deepStrictEqual([(await inv(id)).words, (await inv(id)).kind, (await inv(id)).creditNotes], ['One hundred thousand naira only', 'INVOICE', []], 'the total in words, beside its figures');
+    const rid = await sendBack(id);
+    // NOT BEFORE THE GOODS ARE BACK: an approved return has no credit note, and asking for one gives it no number
+    assert.deepStrictEqual([(await note(rid)).status, (await note(rid, 'amina')).status, b.db._store.get(`store_returns/${rid}`).noteNo, counter().note], [400, 400, undefined, undefined]);
+    assert.strictEqual((await b.call('POST /api/admin/store/goods-returns/:id/received', 'boss', { restock: true }, { params: { id: rid } })).status, 200);
+    const r = () => b.db._store.get(`store_returns/${rid}`);
+    assert.deepStrictEqual([r().status, r().noteNo, r().paper.officer, counter()], ['REFUND_DUE', 'CN-000001', 'Amina Bello', { invoice: 1, receipt: 1, note: 1 }], 'numbered when the goods came back; the other counts untouched');
+    const v = (await note(rid)).body.invoice;
+    assert.deepStrictEqual([v.kind, v.title, v.number, v.against, v.orderId, v.returnId, v.date, v.status], ['CREDIT_NOTE', 'CREDIT NOTE', 'CN-000001', 'INV-000001', id, rid, r().receivedAt, 'REFUND_DUE']);
+    assert.deepStrictEqual([v.lines, v.subtotalKobo, v.discountKobo, v.deliveryKobo, v.totalKobo, v.words, v.reason], [[{ title: 'Rice 50kg', qty: 1, unit: 'piece', unitPriceKobo: 5000000, lineKobo: 5000000 }], 5000000, 0, 0, 5000000, 'Fifty thousand naira only', 'Damaged goods']);
+    assert.deepStrictEqual([v.settled, v.seller.legalName, v.officer, v.footer, v.buyer.shopName, v.receipts, v.balanceKobo], [[{ label: 'To be refunded by the company', amountKobo: 5000000 }], 'Salog Store Limited', 'Amina Bello', 'Thank you.', 'Bello Stores', [], 0]);
+    assert.ok(v.verifyUrl.endsWith('/store/check/' + rid) && v.qr.length >= 21 && v.qr.every((row) => row.length === v.qr.length && /^[01]+$/.test(row)), 'a code that leads to where it is checked');
+    // the invoice names it; the order's own view carries its number for the app
+    assert.deepStrictEqual([(await inv(id)).creditNotes, (await b.call('GET /api/store/orders/:id', 'amina', {}, { params: { id } })).body.order.ret.noteNo], [[{ number: 'CN-000001', at: r().receivedAt, amountKobo: 5000000 }], 'CN-000001']);
+    // IT IS THE BUYER'S ALONE: another trader, and a name that is no return's, are told the same nothing
+    assert.deepStrictEqual([(await note(rid, 'amina')).body.invoice.number, (await note(rid, 'zainab')).status, (await note('RET-NOPE', 'amina')).status, (await note('RET-ABCDEFGH-0123ABCD', 'amina')).status, (await note('RET-ABCDEFGH-0123ABCD')).status], ['CN-000001', 404, 404, 404, 404]);
+    // GIVEN ONCE: asked for again and again, and after the money has gone back, it is the same number - and now says the money went
+    assert.strictEqual((await b.call('POST /api/admin/store/goods-returns/:id/refunded', 'boss', { method: 'CASH', receivedBy: 'Amina Bello', note: 'Handed over at the shop', confirmed: true }, { params: { id: rid } })).status, 200);
+    const after = (await note(rid)).body.invoice;
+    assert.deepStrictEqual([after.number, after.status, after.settled, counter()], ['CN-000001', 'REFUNDED', [{ label: 'Refunded by the company', amountKobo: 5000000 }], { invoice: 1, receipt: 1, note: 1 }]);
+    // IT KEEPS WHO ISSUED IT, as an invoice does
+    assert.strictEqual((await b.call('PUT /api/admin/store/settings', 'boss', { settings: { profile: { officer: 'Someone Else' }, invoice: { legalName: 'Renamed Limited' } } })).status, 200);
+    assert.deepStrictEqual([(await note(rid)).body.invoice.officer, (await note(rid)).body.invoice.seller.legalName], ['Amina Bello', 'Salog Store Limited']);
+    // the page its code leads to: open to anyone, says what the note says - and no phone number, no goods
+    const page = await b.call('GET /store/check/:id', null, {}, { params: { id: rid } });
+    assert.strictEqual(page.status, 200);
+    for (const must of ['Genuine', 'Credit note number', 'CN-000001', 'Against invoice', 'INV-000001', 'Bello Stores', '₦50,000', 'Refunded']) assert.ok(String(page.body).includes(must), must);
+    for (const not of ['08031234567', 'Rice 50kg', 'Invoice number']) assert.ok(!String(page.body).includes(not), not);
+    assert.strictEqual((await b.call('GET /store/check/:id', null, {}, { params: { id: 'RET-ABCDEFGH-0123ABCD' } })).status, 404);
+
+    // ON CREDIT: what comes back is taken off the debt - the note says so, and is the next number; a later invoice does not disturb the count
+    const onTick = (await onCredit(b, [{ productId: 'p1', qty: 2 }])).body.orderId;
+    await deliver(onTick);
+    const rid2 = await sendBack(onTick);
+    assert.strictEqual((await b.call('POST /api/admin/store/goods-returns/:id/received', 'boss', { restock: false }, { params: { id: rid2 } })).status, 200);
+    const second = (await note(rid2)).body.invoice;
+    assert.deepStrictEqual([second.number, second.status, second.settled, second.against, second.officer, counter().note], ['CN-000002', 'CREDITED', [{ label: 'Taken off what is owed', amountKobo: 5000000 }], 'INV-000002', 'Someone Else', 2]);
+    const third = await checkout(b, [{ productId: 'p1', qty: 1 }]);
+    await b.store.onPaid(paid(third, 5000000));
+    assert.deepStrictEqual([(await inv(third)).number, counter().note, counter().invoice], ['INV-000003', 2, 3], 'numbering an invoice keeps the count of credit notes');
+    // NOTHING GIVEN BACK, NO NOTE: goods taken back for nothing get no number
+    await deliver(third);
+    assert.strictEqual((await b.call('POST /api/store/orders/:id/return', 'amina', { items: [{ productId: 'p1', qty: 1 }], reason: 'CHANGED_MIND', note: 'No longer needed', photos: [] }, { params: { id: third } })).status, 200);
+    const rid3 = b.order(third).returnId;
+    await b.call('POST /api/admin/store/goods-returns/:id/decide', 'boss', { action: 'approve' }, { params: { id: rid3 } });
+    assert.strictEqual((await b.call('POST /api/admin/store/goods-returns/:id/received', 'boss', { restock: true, refundKobo: 0 }, { params: { id: rid3 } })).status, 200);
+    assert.deepStrictEqual([(await note(rid3)).status, b.db._store.get(`store_returns/${rid3}`).noteNo, counter().note], [400, undefined, 2]);
+  });
+
+  it('STORE-63: a paper by e-mail - sent only when the server has an e-mail service, only to a real address, and what a customer typed is text in it, never markup; the small receipt\'s width is the company\'s setting', async () => {
+    const ON = Object.assign({}, SETTINGS, { returns: { enabled: true, days: 7 }, invoice: { legalName: 'Salog Store Limited' } });
+    const docs = () => ({ 'store_products/p1': product({ title: 'Rice <b>50kg</b> & beans', stock: 20 }), 'store_buyers/amina': trader() });
+    const sale = async (b) => { const id = await checkout(b, [{ productId: 'p1', qty: 2 }]); await b.store.onPaid(paid(id, 10000000)); return id; };
+    const send = (b, id, body, who = 'boss', role) => b.call('POST /api/admin/store/orders/:id/email', who, body, Object.assign({ params: { id } }, role ? { role } : {}));
+    // NOT SET UP: it says so, and the admin page is told so with the invoice (mail: false)
+    const off = build(docs(), { settings: ON });
+    const idOff = await sale(off);
+    const refused = await send(off, idOff, { to: 'buyer@example.com' });
+    assert.deepStrictEqual([refused.status, /not set up/.test(refused.body.message), (await off.call('GET /api/admin/store/orders/:id/invoice', 'boss', {}, { params: { id: idOff } })).body.mail], [400, true, false]);
+    // SET UP
+    const sent = []; let answer = { ok: true };
+    const b = build(docs(), { settings: ON, mail: async (m) => { sent.push(m); return answer; } });
+    const id = await sale(b);
+    assert.deepStrictEqual(b.guards['POST /api/admin/store/orders/:id/email'], ['adminLimit', 'adminAuth', 'adminAudit'], 'the company\'s alone, and every use is logged');
+    const got = await b.call('GET /api/admin/store/orders/:id/invoice', 'boss', {}, { params: { id } });
+    assert.deepStrictEqual([got.body.mail, got.body.rollMm], [true, 80]);
+    for (const bad of ['', 'not-an-address', 'a@b', 'two@example.com, three@example.com', 'x@example.com\nBcc: y@example.com']) assert.strictEqual((await send(b, id, { to: bad })).status, 400, bad);
+    assert.strictEqual(sent.length, 0, 'nothing went anywhere');
+    const ok = await send(b, id, { to: ' Buyer@Example.com ' });
+    assert.deepStrictEqual([ok.status, ok.body.number, sent.length, sent[0].to, sent[0].subject, sent[0].name], [200, 'INV-000001', 1, 'buyer@example.com', 'Sales receipt INV-000001 from Salog Store Limited', 'Salog Store Limited']);
+    assert.ok(sent[0].html.includes('Rice &lt;b&gt;50kg&lt;/b&gt; &amp; beans') && !sent[0].html.includes('<b>50kg</b>'), 'a product\'s name is text');
+    for (const must of ['INV-000001', '₦100,000', 'One hundred thousand naira only', '/store/check/' + id, 'Bello Stores']) assert.ok(sent[0].html.includes(must) && (must === 'Bello Stores' || sent[0].text.includes(must)), must);
+    // the service refuses: the admin is told, plainly
+    answer = { ok: false, why: 'the e-mail service answered 401' };
+    const failed = await send(b, id, { to: 'buyer@example.com' });
+    assert.deepStrictEqual([failed.status, /was not sent: the e-mail service answered 401/.test(failed.body.message)], [502, true]);
+    answer = { ok: true };
+    // an order with no invoice has nothing to send; a role that does not work the orders is shut out
+    const unpaid = await checkout(b, [{ productId: 'p1', qty: 1 }]);
+    assert.deepStrictEqual([(await send(b, unpaid, { to: 'buyer@example.com' })).status, (await send(b, 'STO-NOPE', { to: 'buyer@example.com' })).status, (await send(b, id, { to: 'buyer@example.com' }, 'u_stock', 'INVENTORY')).status, (await send(b, id, { to: 'buyer@example.com' }, 'u_sales', 'SALES')).status], [400, 404, 403, 200]);
+    // A CREDIT NOTE goes the same way - and only as a paper of the order it belongs to
+    for (const to of ['PROCESSING', 'READY_FOR_PICKUP', 'DELIVERED']) await b.call('POST /api/admin/store/orders/:id/status', 'boss', { status: to }, { params: { id } });
+    await b.call('POST /api/store/orders/:id/return', 'amina', { items: [{ productId: 'p1', qty: 1 }], reason: 'WRONG_ITEM', note: 'Not what was ordered', photos: [] }, { params: { id } });
+    const rid = b.order(id).returnId;
+    await b.call('POST /api/admin/store/goods-returns/:id/decide', 'boss', { action: 'approve' }, { params: { id: rid } });
+    assert.strictEqual((await send(b, id, { to: 'buyer@example.com', returnId: rid })).status, 400, 'no credit note before the goods are back');
+    assert.strictEqual((await b.call('POST /api/admin/store/goods-returns/:id/received', 'boss', { restock: true, refundBy: 'HAND', note: 'Returned in cash at the shop' }, { params: { id: rid } })).status, 200);
+    sent.length = 0;
+    const cn = await send(b, id, { to: 'buyer@example.com', returnId: rid });
+    assert.deepStrictEqual([cn.status, cn.body.number, sent[0].subject, sent[0].html.includes('Total credit'), sent[0].html.includes('To be refunded by the company'), sent[0].html.includes('Balance due')], [200, 'CN-000001', 'Credit note CN-000001 from Salog Store Limited', true, true, false]);
+    assert.deepStrictEqual([(await send(b, unpaid, { to: 'buyer@example.com', returnId: rid })).status, (await send(b, id, { to: 'buyer@example.com', returnId: 'RET-NOPE' })).status], [404, 404]);
+    // THE SMALL RECEIPT'S WIDTH: 80 unless the company says its printer takes 58 - and nothing else
+    const clean = b.store._.cleanSettings;
+    assert.deepStrictEqual([clean({}).invoice.rollMm, clean({ invoice: { rollMm: 58 } }).invoice.rollMm, clean({ invoice: { rollMm: '58' } }).invoice.rollMm, clean({ invoice: { rollMm: 57 } }).invoice.rollMm, clean({ invoice: { rollMm: 'wide' } }).invoice.rollMm], [80, 58, 58, 80, 80]);
   });
 });

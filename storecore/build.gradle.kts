@@ -13,6 +13,19 @@ plugins {
   alias(libs.plugins.kotlin.compose)
 }
 
+// THE TEST OF THE PAPER'S DRAWING (PaperDrawingTest) draws an invoice for real, under Robolectric. As in :app, Robolectric's
+// own downloader of its Android jar hangs in CI - so Gradle fetches that exact jar, and Robolectric is told to read it from disk.
+val robolectricDeps by configurations.creating {
+  isCanBeConsumed = false
+  isCanBeResolved = true
+}
+dependencies.add("robolectricDeps", "org.robolectric:android-all-instrumented:14-robolectric-10818077-i7")
+val robolectricJarsDir = layout.buildDirectory.dir("robolectric-jars")
+val fetchRobolectricJars by tasks.registering(Copy::class) {
+  from(robolectricDeps)
+  into(robolectricJarsDir)
+}
+
 android {
   namespace = "com.salog.store.core"
   compileSdk = 36
@@ -26,6 +39,16 @@ android {
   }
   buildFeatures {
     compose = true
+  }
+  testOptions {
+    unitTests {
+      isIncludeAndroidResources = true
+      all {
+        it.dependsOn(fetchRobolectricJars)
+        it.systemProperty("robolectric.offline", "true")
+        it.systemProperty("robolectric.dependency.dir", robolectricJarsDir.get().asFile.absolutePath)
+      }
+    }
   }
   kotlin {
     compilerOptions {
@@ -60,4 +83,5 @@ dependencies {
   implementation(libs.kotlinx.coroutines.core)
   implementation(libs.okhttp)
   testImplementation(libs.junit)
+  testImplementation(libs.robolectric)
 }

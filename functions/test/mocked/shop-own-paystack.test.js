@@ -61,7 +61,7 @@ function wiring(env) {
   const fn = new Function('process', 'console', 'require', 'storeHooks', 'paystack', 'paystackWithKey', 'askForRefund', 'verifyRefundByReference',
     'db', 'refundRowState', 'quoteGiglDelivery', 'listInOrder', 'r2Config', 'r2PrivateConfig', 'presign', 'crypto', 'nowMs', 'clip', 'fail',
     src + '\nreturn { shopHasOwnPaystack };');
-  const out = fn({ env }, { log: (m) => logs.push(m), error: (m) => logs.push(m) }, () => ({ createStore: (deps) => { given = deps; return fakeStore; } }),
+  const out = fn({ env }, { log: (m) => logs.push(m), error: (m) => logs.push(m) }, () => ({ createStore: (deps) => { given = deps; return fakeStore; }, createMailer: () => null }),
     storeHooks, paystack, paystackWithKey, askForRefund, verifyRefundByReference);
   return { own: out.shopHasOwnPaystack, storeHooks, given, asked, logs, fakeStore };
 }

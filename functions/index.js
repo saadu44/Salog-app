@@ -10617,6 +10617,8 @@ const store = require('./store').createStore({
   // "Firebase Authentication with Identity Platform" on the project, and says so if that is missing.
   // the sign-in of this uid, as the service gives it (it throws 'auth/user-not-found' when there is none): the shop reads the answer itself
   accountLookup: (uid) => getAuth().getUser(uid),
+  // papers by e-mail: off (null) until BREVO_API_KEY and STORE_MAIL_FROM are set in the Render environment - see storeMail.js
+  mail: require('./storeMail').createMailer({ fetch, key: process.env.BREVO_API_KEY, from: process.env.STORE_MAIL_FROM, log: console }),
   enableTotp: async () => { await getAuth().projectConfigManager().updateProjectConfig({ multiFactorConfig: { state: 'ENABLED', providerConfigs: [{ state: 'ENABLED', totpProviderConfig: { adjacentIntervals: 5 } }] } }); },
   // One notice to one phone that has the Salog Store app. 'ok', 'dead' (that phone is gone - the shop
   // forgets it) or why it was not sent. Data only, as the marketplace's are: the app draws the notice.

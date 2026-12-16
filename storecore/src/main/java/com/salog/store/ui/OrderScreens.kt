@@ -258,6 +258,8 @@ fun OrderScreen(state: AppState, id: String) {
                     Text(returnWord(r.status), style = MaterialTheme.typography.titleSmall)
                     if (r.refundKobo > 0) Text(T.t("For the goods returned: ", "Na kayan da aka mayar: ") + Pricing.naira(r.refundKobo), style = MaterialTheme.typography.bodyMedium)
                     if (r.note.isNotEmpty()) Text(T.t("The shop says: ", "Shago ya ce: ") + r.note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    // the goods are back with the shop: its paper for them, to read, save or send
+                    if (r.noteNo.isNotEmpty()) OutlinedButton(modifier = Modifier.padding(top = 6.dp), onClick = { state.open(Screen.CreditNotePage(o.id, r.id)) }) { Text("Credit note · " + r.noteNo, maxLines = 1) }
                     // not yet answered: it can be taken back
                     if (r.status == "REQUESTED") TextButton(enabled = !busy, onClick = { act { order = Api.cancelReturn(o.id) } }) { Text(T.t("Cancel this request", "Soke wannan buƙatar")) }
                     // approved: say how the goods were sent, so the shop knows what to look for
