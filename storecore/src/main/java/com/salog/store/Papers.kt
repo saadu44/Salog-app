@@ -162,6 +162,15 @@ object Papers {
             if (cur.isNotEmpty()) out.add(cur)
             return if (out.size <= most) out else out.take(most - 1) + out.drop(most - 1).joinToString(" ")
         }
+        /**
+         * A square of a QR code: filled to whole dots, with no soft edge. Squares that touch must make one solid dark
+         * area - with soft edges, the dots where two of them meet come out grey, and the code is crossed by pale lines.
+         */
+        fun block(l: Float, t: Float, r: Float, b: Float, color: Int) {
+            p.style = Paint.Style.FILL; p.color = color; p.isAntiAlias = false
+            c.drawRect(l, t, r, b, p)
+            p.isAntiAlias = true
+        }
         fun fill(l: Float, t: Float, r: Float, b: Float, color: Int, radius: Float = 0f) {
             p.style = Paint.Style.FILL; p.color = color
             c.drawRoundRect(l, t, r, b, radius, radius, p)
@@ -484,7 +493,7 @@ object Papers {
                 val left = cx - 46f; val up = bottom - qrH; val cell = 92f / (code.size + 8)
                 s.fill(left, up, left + 92f, up + 92f, WHITE)
                 for ((r, row) in code.withIndex()) for (col in row.indices) if (row[col] == '1')
-                    s.fill(left + (col + 4) * cell, up + (r + 4) * cell, left + (col + 5) * cell + 0.06f, up + (r + 5) * cell + 0.06f, BLACK)
+                    s.block(left + (col + 4) * cell, up + (r + 4) * cell, left + (col + 5) * cell + 0.06f, up + (r + 5) * cell + 0.06f, BLACK)
                 s.centre(words, cx, base(up + 96f, 10.5f, 1.3f), 10.5f, GREY)
             }
             s.y = bottom
