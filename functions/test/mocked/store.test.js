@@ -3007,4 +3007,32 @@ describe('The company\'s own shop', () => {
     await b.call('GET /store/check/:id', null, {}, { params: { id } }); await b.call('GET /store/check/:id', null, {}, { params: { id: unpaid } });
     assert.strictEqual(JSON.stringify([...b.db._store.entries()]), before);
   });
+  it('STORE-60: one invoice says the same thing wherever it is read - its date does not move when a debt is settled, a day is Nigeria\'s and written one way, and money with kobo keeps both digits', async () => {
+    // 6 December 2025, 05:46 UTC when the clock starts. Taken on credit at half past midnight on the 7th in Lagos (23:36 UTC on the 6th).
+    const b = build({ 'store_products/p1': product({ priceKobo: 1234550, stock: 20 }), 'store_buyers/amina': trader({ creditLimitKobo: 7500000 }) }, { settings: CREDIT_ON });
+    b.tick(17 * 3600000 + 50 * 60000);
+    const id = (await onCredit(b, [{ productId: 'p1', qty: 1 }])).body.orderId;
+    const inv = async () => (await b.call('GET /api/store/orders/:id/invoice', 'amina', {}, { params: { id } })).body.invoice;
+    const page = async () => (await b.call('GET /store/check/:id', null, {}, { params: { id } })).body;
+    const taken = (await inv()).date;
+    assert.deepStrictEqual([taken, new Date(taken).toISOString().slice(0, 10)], [b.now(), '2025-12-06']);
+    // the page a paper is checked on writes that day as it is in Nigeria, with both digits - as the papers do
+    assert.ok((await page()).includes('<b>07 Dec 2025</b>'), 'the 7th in Lagos, though still the 6th in UTC');
+    // ...and money with kobo with both digits: 12,345.50 - not "12,345.5"
+    assert.ok((await page()).includes('₦12,345.50') && !/₦12,345\.5</.test(await page()));
+    // five days later the whole debt is paid: the invoice is PAID, the receipt carries that day - and the invoice's own date is the day the goods were taken
+    b.tick(5 * 86400000);
+    assert.strictEqual((await b.call('POST /api/admin/store/orders/:id/settle', 'admin', { note: 'cash at the shop', method: 'CASH' }, { params: { id } })).status, 200);
+    const after = await inv();
+    assert.deepStrictEqual([after.status, after.date, after.receipts.length, after.receipts[0].at > taken], ['PAID', taken, 1, true]);
+    assert.ok((await page()).includes('<b>07 Dec 2025</b>') && (await page()).includes('Paid in full'));
+    // paid for at once: the day it was paid (which is when the invoice came to be)
+    const c = build({ 'store_products/p1': product({ stock: 20 }), 'store_buyers/amina': trader() }, { settings: CREDIT_ON });
+    const now = await checkout(c, [{ productId: 'p1', qty: 2 }]);
+    c.tick(3 * 3600000);
+    await c.store.onPaid(paid(now, 10000000));
+    assert.strictEqual((await c.call('GET /api/store/orders/:id/invoice', 'amina', {}, { params: { id: now } })).body.invoice.date, c.now());
+    // whole naira stay whole
+    assert.ok((await c.call('GET /store/check/:id', null, {}, { params: { id: now } })).body.includes('<b>₦100,000</b>'));
+  });
 });

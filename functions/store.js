@@ -572,7 +572,13 @@ function createStore(deps) {
   // it, if nothing was owed any more - is not ours to keep and is given back (returnPayment).
   const paidOf = (o) => Math.min(o.totalKobo || 0, Math.max(0, wholeKobo(o.creditPaidKobo) || 0));
   const remainingOf = (o) => Math.max(0, (o.totalKobo || 0) - paidOf(o));
-  const naira = (kobo) => '₦' + (kobo / 100).toLocaleString('en-NG', { maximumFractionDigits: 2 });
+  // (an amount with kobo is written with both its digits - "₦1,234.50", as the app's papers write it - never "₦1,234.5")
+  const naira = (kobo) => '₦' + (kobo / 100).toLocaleString('en-NG', kobo % 100 === 0 ? { maximumFractionDigits: 0 } : { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  // A DAY AS A PAPER WRITES IT: "05 Dec 2025", the day it is in Nigeria - the same on the admin page's paper, the app's
+  // and the page a paper is checked on, whatever clock or language the device keeps. (They used to differ: a paper
+  // made near midnight, or read on a phone set to another country, carried another date than the page it is checked against.)
+  const PAPER_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const paperDay = (at) => { if (!(at > 0)) return ''; const d = new Date(at + 3600000); return `${String(d.getUTCDate()).padStart(2, '0')} ${PAPER_MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}`; };
   // what changes on an order when `applied` more is paid on it
   // `how`: for a payment the company received itself, { method, reference } - how it came
   function afterPayment(o, applied, by, how) {
@@ -730,7 +736,10 @@ function createStore(deps) {
       ? (Array.isArray(o.creditPayments) ? o.creditPayments : []).filter((p) => p.by !== 'RETURN').map((p) => Object.assign({ number: p.no || '', at: p.at || 0, amountKobo: p.amountKobo || 0 }, how(p.by, p.method, p.reference)))
       : (o.paidAt ? [Object.assign({ number: o.receiptNo || '', at: o.paidAt, amountKobo: total }, how(o.paidBy === 'HAND' ? 'HAND' : 'PAYSTACK', o.paidMethod, o.paidReference))] : []);
     return {
-      number: o.invoiceNo || '', orderId: id, date: o.paidAt || o.createdAt || 0,
+      // THE DATE OF AN INVOICE DOES NOT MOVE. Paid for at once: the day it was paid. On credit: the day the goods were
+      // taken - not the day the last of the debt came in (that day is the last receipt's). It used to become that day
+      // when the debt was settled: the same invoice then carried one date before and another after.
+      number: o.invoiceNo || '', orderId: id, date: (credit ? o.createdAt : (o.paidAt || o.createdAt)) || 0,
       // CANCELLED: undone, nothing was kept. Otherwise by what has been paid of it.
       status: undone ? 'CANCELLED' : (covered >= total ? 'PAID' : (covered > 0 ? 'PART_PAID' : 'UNPAID')),
       onCredit: credit, dueAt: credit && !undone && covered < total ? (o.creditDueAt || 0) : 0,
@@ -825,13 +834,13 @@ function createStore(deps) {
       const snap = await db.collection('store_orders').doc(id).get();
       if (snap.exists && snap.data().invoiceNo) v = invoiceOf(id, snap.data(), await getStoreSettings());
     }
-    const day = (at) => (at ? new Date(at + 3600000).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) : '');
+    const day = paperDay;
     const state = v ? { PAID: ['Paid in full', '#15803d'], PART_PAID: ['Part paid', '#b45309'], CANCELLED: ['Cancelled', '#b91c1c'], UNPAID: ['Not yet paid', '#b45309'] }[v.status] : null;
     const row = (k, val) => (val ? `<div><span>${web(k)}</span><b>${web(val)}</b></div>` : '');
     const body = v
       ? `<p class="ok">Genuine</p><h1>This paper was issued by ${web(v.seller.legalName || v.seller.name || 'Salog Store')}</h1>
 <p>Compare what is written here with the paper in your hand. If they differ, the paper has been changed.</p>
-<div class="f">${row('Invoice number', v.number)}${row('Date', day(v.date))}${row('Customer', v.buyer.shopName || v.buyer.name)}${row('Total', naira(v.totalKobo))}${row('Paid', naira(v.paidKobo))}${row('Balance due', v.balanceKobo > 0 ? naira(v.balanceKobo) : '')}
+<div class="f">${row('Invoice number', v.number)}${row('Date', day(v.date))}${row('Customer', v.buyer.shopName || v.buyer.name)}${row('Total', naira(v.totalKobo))}${row('Paid', naira(v.paidKobo))}${row(v.onCredit ? 'Goods returned' : 'Refunded for goods returned', v.returnedKobo > 0 ? naira(v.returnedKobo) : '')}${row('Balance due', v.balanceKobo > 0 ? naira(v.balanceKobo) : '')}
 <div><span>Status</span><b style="color:${state[1]}">${state[0]}</b></div></div>
 <p class="ha">Ka kwatanta abin da ke nan da takardar da ke hannunka. Idan sun bambanta, an canza takardar.</p>`
       : `<p class="no">Not known</p><h1>This paper is not known to Salog Store</h1>

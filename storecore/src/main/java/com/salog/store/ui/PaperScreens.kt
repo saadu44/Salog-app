@@ -50,7 +50,6 @@ import com.salog.store.Party
 import com.salog.store.Pricing
 import com.salog.store.Statement
 import com.salog.store.T
-import com.salog.store.dayText
 import com.salog.store.unitWord
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -177,8 +176,8 @@ fun InvoiceScreen(state: AppState, orderId: String) {
                             // the same colours as an order's own label: green done, amber owing, red undone
                             StatusChip(invoiceStatus(inv.status), when (inv.status) { "PAID" -> "DELIVERED"; "CANCELLED" -> "CANCELLED"; else -> "AWAITING_PAYMENT" })
                         }
-                        Text(dayText(inv.date) + " · " + inv.orderId, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        if (inv.dueAt > 0) Text("Due date: " + dayText(inv.dueAt), style = MaterialTheme.typography.bodySmall, color = Color(0xFF92400E))
+                        Text(Papers.day(inv.date) + " · " + inv.orderId, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (inv.dueAt > 0) Text("Due date: " + Papers.day(inv.dueAt), style = MaterialTheme.typography.bodySmall, color = Color(0xFF92400E))
                         Spacer(Modifier.height(12.dp))
                         Text("Billed to", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Text(inv.buyer.shopName.ifEmpty { inv.buyer.name }, style = MaterialTheme.typography.titleSmall)
@@ -200,7 +199,7 @@ fun InvoiceScreen(state: AppState, orderId: String) {
                         Spacer(Modifier.height(6.dp))
                         MoneyRow("Subtotal", Pricing.naira(inv.subtotalKobo))
                         if (inv.discountKobo > 0) MoneyRow("Discount", "-" + Pricing.naira(inv.discountKobo))
-                        MoneyRow("Delivery", if (inv.deliveryKobo == 0L) "Free" else Pricing.naira(inv.deliveryKobo))
+                        if (inv.deliveryMethod != "COUNTER") MoneyRow("Delivery", if (inv.deliveryKobo == 0L) "Free" else Pricing.naira(inv.deliveryKobo))
                         MoneyRow("Total", Pricing.naira(inv.totalKobo), strong = true)
                         if (inv.vatKobo > 0) MoneyRow("Includes VAT", Pricing.naira(inv.vatKobo))
                         if (inv.status != "CANCELLED") {
@@ -218,7 +217,7 @@ fun InvoiceScreen(state: AppState, orderId: String) {
                                 Row(Modifier.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                                     Column(Modifier.weight(1f)) {
                                         Text(r.number, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-                                        Text(dayText(r.at) + " · " + Papers.paidHow(r),
+                                        Text(Papers.day(r.at) + " · " + Papers.paidHow(r),
                                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
                                     Text(Pricing.naira(r.amountKobo), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.tertiary)
@@ -279,7 +278,7 @@ fun StatementScreen(state: AppState) {
                         Letterhead(st.seller)
                         Band("STATEMENT OF ACCOUNT")
                         Text(st.buyer.shopName, style = MaterialTheme.typography.titleSmall)
-                        Text("As at " + dayText(st.at), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("As at " + Papers.day(st.at), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Spacer(Modifier.height(10.dp))
                         MoneyRow("Amount owed", Pricing.naira(st.owedKobo), strong = true)
                         if (st.limitKobo > 0) MoneyRow("Credit limit", Pricing.naira(st.limitKobo))
@@ -293,7 +292,7 @@ fun StatementScreen(state: AppState) {
                             Row(Modifier.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {
                                     Text((if (taken) "Invoice · " else if (r.kind == "RETURN") "Goods returned · " else "Payment · ") + r.number, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-                                    Text(dayText(r.at) + " · " + "balance: " + Pricing.naira(r.balanceKobo), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(Papers.day(r.at) + " · " + "balance: " + Pricing.naira(r.balanceKobo), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                                 Text((if (taken) "+" else "−") + Pricing.naira(r.amountKobo), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold,
                                     color = if (taken) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.tertiary)
