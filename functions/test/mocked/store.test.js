@@ -3043,4 +3043,66 @@ describe('The company\'s own shop', () => {
     // whole naira stay whole
     assert.ok((await c.call('GET /store/check/:id', null, {}, { params: { id: now } })).body.includes('<b>₦100,000</b>'));
   });
+  it('STORE-61: an invoice keeps who issued it - when the company later changes its officer, its name, its address, its seal or its words, the invoices already issued say what they said', async () => {
+    const then = { invoice: { legalName: 'Salog Store Limited', address: '24 Wambai Road, Kano', taxId: '111', footer: 'Thank you.', returnPolicy: 'Returns within 7 days.', payInstructions: 'Pay into GTBank 0123456789.' },
+      profile: { rcNo: 'RC 100', officer: 'Amina Bello', seal: 'https://pub-x.r2.dev/store/seal-1.png', logo: 'https://pub-x.r2.dev/store/logo-1.png' } };
+    const b = build({ 'store_products/p1': product({ priceKobo: 1000000, stock: 50 }), 'store_buyers/amina': trader({ creditLimitKobo: 9000000 }) }, { settings: Object.assign({}, CREDIT_ON, then) });
+    const put = (settings) => b.call('PUT /api/admin/store/settings', 'boss', { settings });
+    const inv = async (id, who = 'amina') => (await b.call(who === 'amina' ? 'GET /api/store/orders/:id/invoice' : 'GET /api/admin/store/orders/:id/invoice', who, {}, { params: { id } })).body.invoice;
+    const says = (v) => [v.seller.legalName, v.seller.address, v.seller.rcNo, v.seller.taxId, v.seller.seal, v.seller.logo, v.officer, v.returnPolicy, v.footer];
+    const WAS = ['Salog Store Limited', '24 Wambai Road, Kano', 'RC 100', '111', 'https://pub-x.r2.dev/store/seal-1.png', 'https://pub-x.r2.dev/store/logo-1.png', 'Amina Bello', 'Returns within 7 days.', 'Thank you.'];
+    // one bought and paid for, one taken on credit and still owed: both issued under the first officer
+    const first = await checkout(b, [{ productId: 'p1', qty: 1 }]);
+    await b.store.onPaid(paid(first, 1000000));
+    const owed = (await onCredit(b, [{ productId: 'p1', qty: 2 }])).body.orderId;
+    assert.deepStrictEqual([says(await inv(first)), says(await inv(owed))], [WAS, WAS]);
+    // kept on the order itself, with its number, the moment it was issued - before anyone asked to see it
+    const made = b.db._store.get('store_orders/' + first).paper;
+    assert.deepStrictEqual([made.officer, made.seller.legalName, made.at > 0], ['Amina Bello', 'Salog Store Limited', true]);
+
+    // A YEAR LATER the company has a new officer, a new name and address, a new seal, new words
+    b.tick(365 * 86400000);
+    assert.strictEqual((await put({ invoice: { legalName: 'Salog Technologies and Commerce Limited', address: '5 Zoo Road, Kano', taxId: '999', footer: 'See you again.', returnPolicy: 'No returns.', payInstructions: 'Pay into Zenith 9876543210.' },
+      profile: { rcNo: 'RC 200', officer: 'Musa Sani', seal: 'https://pub-x.r2.dev/store/seal-2.png', logo: 'https://pub-x.r2.dev/store/logo-2.png' } })).status, 200);
+    // the old invoices: as they were - to the buyer, to the company, and on the page a paper is checked on
+    assert.deepStrictEqual([says(await inv(first)), says(await inv(owed)), says(await inv(first, 'boss'))], [WAS, WAS, WAS]);
+    const page = (await b.call('GET /store/check/:id', null, {}, { params: { id: first } })).body;
+    assert.ok(page.includes('issued by Salog Store Limited') && !page.includes('Salog Technologies'));
+    // ...but HOW TO PAY what is still owed is today's: money must go to the account that is right now
+    assert.strictEqual((await inv(owed)).payInstructions, 'Pay into Zenith 9876543210.');
+    // an invoice issued now carries the new officer and the new company
+    const later = await checkout(b, [{ productId: 'p1', qty: 1 }]);
+    await b.store.onPaid(paid(later, 1000000));
+    assert.deepStrictEqual(says(await inv(later)), ['Salog Technologies and Commerce Limited', '5 Zoo Road, Kano', 'RC 200', '999', 'https://pub-x.r2.dev/store/seal-2.png', 'https://pub-x.r2.dev/store/logo-2.png', 'Musa Sani', 'No returns.', 'See you again.']);
+    // paying off the old debt gives it receipts and marks it paid - and changes nothing of who issued it
+    const issuedAt = b.db._store.get('store_orders/' + owed).paper.at;
+    assert.strictEqual((await b.call('POST /api/admin/store/orders/:id/settle', 'admin', { note: 'cash at the shop', method: 'CASH' }, { params: { id: owed } })).status, 200);
+    const settled = await inv(owed);
+    assert.deepStrictEqual([settled.status, settled.receipts.length, says(settled), b.db._store.get('store_orders/' + owed).paper.at], ['PAID', 1, WAS, issuedAt]);
+    // the picture of an OLD invoice from the admin page is given the seal and logo it was issued with, not only today's
+    const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(40, 7)]);
+    for (const n of ['seal-1', 'seal-2', 'logo-1', 'logo-2']) b.calls.stored[`https://pub-x.r2.dev/store/${n}.png`] = png;
+    const pics = (await b.call('GET /api/admin/store/orders/:id/invoice', 'boss', {}, { params: { id: first }, query: { pictures: '1' } })).body.pictures;
+    assert.deepStrictEqual(Object.keys(pics).sort(), ['logo-1', 'logo-2', 'seal-1', 'seal-2'].map((n) => `https://pub-x.r2.dev/store/${n}.png`).sort());
+
+    // AN INVOICE ISSUED BEFORE THIS WAS KEPT (it has its number, and no record of who issued it): it takes what the
+    // company is the first time it is asked for - and keeps that from then on
+    const old = build({ 'store_products/p1': product({ stock: 5 }), 'store_buyers/amina': trader(),
+      'store_orders/STO-OLD0001-AAAAAAAAAA': { buyerId: 'amina', status: 'DELIVERED', pay: 'PAYSTACK', totalKobo: 5000000, subtotalKobo: 5000000, deliveryKobo: 0, method: 'PICKUP', items: [{ productId: 'p1', title: 'Rice', unit: 'bag', qty: 1, unitPriceKobo: 5000000, lineKobo: 5000000 }], name: 'Amina Bello', phone: '08031234567', invoiceNo: 'INV-000004', receiptNo: 'RCT-000004', paidAt: 1764000000000, createdAt: 1764000000000 } },
+      { settings: Object.assign({}, CREDIT_ON, then) });
+    const oldInv = async () => (await old.call('GET /api/store/orders/:id/invoice', 'amina', {}, { params: { id: 'STO-OLD0001-AAAAAAAAAA' } })).body.invoice;
+    // the page a paper is checked on is open to anyone: looking there records nothing
+    await old.call('GET /store/check/:id', null, {}, { params: { id: 'STO-OLD0001-AAAAAAAAAA' } });
+    assert.strictEqual(old.db._store.get('store_orders/STO-OLD0001-AAAAAAAAAA').paper, undefined);
+    const two = await Promise.all([oldInv(), oldInv()]);   // asked for twice at once: kept once
+    assert.deepStrictEqual([says(two[0]), says(two[1]), two[0].number, old.db._store.get('store_counters/documents')], [WAS, WAS, 'INV-000004', undefined], 'its number is its own; no new number was given');
+    const keptAt = old.db._store.get('store_orders/STO-OLD0001-AAAAAAAAAA').paper.at;
+    old.tick(86400000);
+    await old.call('PUT /api/admin/store/settings', 'boss', { settings: { profile: { officer: 'Musa Sani' }, invoice: { legalName: 'Another Name Limited' } } });
+    assert.deepStrictEqual([says(await oldInv()), old.db._store.get('store_orders/STO-OLD0001-AAAAAAAAAA').paper.at], [WAS, keptAt]);
+    // a record that is not one (damaged, or of another shape) is not trusted: the invoice is drawn from the settings, and a proper record is made
+    const odd = build({ 'store_buyers/amina': trader(), 'store_orders/STO-ODD0001-AAAAAAAAAA': { buyerId: 'amina', status: 'DELIVERED', pay: 'PAYSTACK', totalKobo: 5000000, subtotalKobo: 5000000, deliveryKobo: 0, method: 'PICKUP', items: [{ productId: 'p1', title: 'Rice', unit: 'bag', qty: 1, unitPriceKobo: 5000000, lineKobo: 5000000 }], name: 'Amina Bello', phone: '08031234567', invoiceNo: 'INV-000009', receiptNo: 'RCT-000009', paidAt: 1764000000000, createdAt: 1764000000000, paper: 'Amina' } }, { settings: Object.assign({}, CREDIT_ON, then) });
+    assert.deepStrictEqual(says((await odd.call('GET /api/store/orders/:id/invoice', 'amina', {}, { params: { id: 'STO-ODD0001-AAAAAAAAAA' } })).body.invoice), WAS);
+    assert.strictEqual(odd.db._store.get('store_orders/STO-ODD0001-AAAAAAAAAA').paper.officer, 'Amina Bello');
+  });
 });
