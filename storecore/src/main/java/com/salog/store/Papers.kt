@@ -38,12 +38,17 @@ import java.util.TimeZone
  * the payments received below. A4, in points (595 x 842); a long list runs on to further pages.
  */
 object Papers {
-    private const val W = 595
-    private const val H = 842
-    private const val M = 40f            // margin at the sides
-    private const val TOP = 34f          // where writing starts on a page, under the stripe
+    // THE PAPER IS THE ADMIN PAGE'S PAPER. Every measure below is that paper's own (functions/store-admin.html, ".paper",
+    // as it is drawn 720 wide for its picture): the same sizes of letters, the same heights of rows, the same places -
+    // so that the invoice a customer saves from the app and the one the company saves from the admin page are one
+    // paper. The page keeps A4's shape (720 by 1018), and prints on A4 as it is. A change to one is a change to both;
+    // the drawing was laid beside the admin page's picture when it was written (16 December 2026).
+    private const val W = 720
+    private const val H = 1018
+    private const val M = 26f            // margin at the sides
+    private const val TOP = 28f          // where the stripe at the head of a page begins
     private const val RIGHT = W - M
-    private const val KX = 345f          // where the right-hand block (numbers and dates, sums) starts
+    private const val SX = 404f          // where the sums begin: a block 290 wide against the right margin
     private const val BRAND = 0xFF6D28D9.toInt()
     private const val INK = 0xFF14171A.toInt()
     private const val GREY = 0xFF657786.toInt()
@@ -55,11 +60,17 @@ object Papers {
     private const val AMBER = 0xFFB45309.toInt()
     private const val RED = 0xFFDC2626.toInt()
 
+    /** Where the foot of a letter stands, in a line that begins at [top]: letters of [size] in a line [lh] times as tall. */
+    private fun base(top: Float, size: Float, lh: Float = 1.5f): Float = top + size * (lh / 2f + 0.345f)
+
     /** A column of a table: where its words start (or end, if [right]) and how wide they may be. */
     private class Col(val x: Float, val w: Float, val right: Boolean = false)
 
-    /** One document being drawn: where the pen is, and a new page when it runs off the foot of this one. */
-    private class Sheet(private val doc: PdfDocument) {
+    /**
+     * One document being drawn: where the pen is, and a new page when it runs off the foot of this one.
+     * [breaks] false: one page as long as the paper, for a picture - nothing is ever carried over.
+     */
+    private class Sheet(private val doc: PdfDocument, private val pageH: Int, private val breaks: Boolean) {
         private var page: PdfDocument.Page? = null
         private var no = 0
         private lateinit var c: Canvas
@@ -69,22 +80,20 @@ object Papers {
         init { next() }
 
         private fun next() {
-            close()
+            close(false)
             no++
-            val pg = doc.startPage(PdfDocument.PageInfo.Builder(W, H, no).create())
+            val pg = doc.startPage(PdfDocument.PageInfo.Builder(W, pageH, no).create())
             page = pg; c = pg.canvas
-            fill(0f, 0f, W.toFloat(), 7f, BRAND)
-            y = TOP
+            fill(M, TOP, RIGHT, TOP + 6f, BRAND, 3f)
+            y = TOP + 6f + 18f
         }
-        private fun close() {
+        /** [last]: no page follows. A paper of one page carries no page number (the admin page's has none); one of several numbers each. */
+        private fun close(last: Boolean) {
             val pg = page ?: return
-            // the foot of every page
-            line(M, H - 46f, RIGHT, H - 46f, LINE)
-            put("This is a computer-generated document. No signature is required.", M, H - 31f, 7.5f, GREY)
-            put("Page $no", RIGHT, H - 31f, 7.5f, GREY, right = true)
+            if (no > 1 || !last) centre("Page $no", (M + RIGHT) / 2f, pageH - 16f, 10f, GREY)
             doc.finishPage(pg); page = null
         }
-        fun finish() = close()
+        fun finish() = close(true)
 
         private fun style(size: Float, color: Int, bold: Boolean) {
             p.style = Paint.Style.FILL; p.textSize = size; p.color = color
@@ -96,20 +105,28 @@ object Papers {
             val n = p.breakText(text, true, (width - p.measureText("...")).coerceAtLeast(0f), null)
             return text.take(n.coerceAtLeast(0)).trimEnd() + "..."
         }
-        /** How wide [text] is at this size. */
-        fun width(text: String, size: Float, bold: Boolean = false): Float { style(size, INK, bold); return p.measureText(text) }
+        /** How wide [text] is at this size. [spacing]: air between its letters, as a part of their size. */
+        fun width(text: String, size: Float, bold: Boolean = false, spacing: Float = 0f): Float {
+            style(size, INK, bold); p.letterSpacing = spacing
+            val w = p.measureText(text)
+            p.letterSpacing = 0f
+            return w
+        }
         /** Words with their baseline at ([x], [at]); ending at [x] if [right]. Cut to [maxW] if one is given. */
-        fun put(text: String, x: Float, at: Float, size: Float, color: Int, bold: Boolean = false, right: Boolean = false, maxW: Float = 0f) {
+        fun put(text: String, x: Float, at: Float, size: Float, color: Int, bold: Boolean = false, right: Boolean = false, maxW: Float = 0f, spacing: Float = 0f) {
             if (text.isEmpty()) return
             style(size, color, bold)
             val words = fit(text, maxW)
+            p.letterSpacing = spacing
             if (right) p.textAlign = Paint.Align.RIGHT
             c.drawText(words, x, at, p)
-            p.textAlign = Paint.Align.LEFT
+            p.textAlign = Paint.Align.LEFT; p.letterSpacing = 0f
         }
+        /** Words with their middle at [cx]. */
+        fun centre(text: String, cx: Float, at: Float, size: Float, color: Int, bold: Boolean = false) = put(text, cx - width(text, size, bold) / 2f, at, size, color, bold)
         /** [text] broken at spaces into lines no wider than [maxW]; at most [most] lines (the last takes what is left). */
-        fun wrap(text: String, size: Float, maxW: Float, most: Int = 2): List<String> {
-            style(size, INK, false)
+        fun wrap(text: String, size: Float, maxW: Float, most: Int = 2, bold: Boolean = false): List<String> {
+            style(size, INK, bold)
             val out = ArrayList<String>()
             var cur = ""
             for (w in text.split(' ').filter { it.isNotEmpty() }) {
@@ -123,53 +140,82 @@ object Papers {
             p.style = Paint.Style.FILL; p.color = color
             c.drawRoundRect(l, t, r, b, radius, radius, p)
         }
-        fun outline(l: Float, t: Float, r: Float, b: Float, color: Int, radius: Float) {
-            p.style = Paint.Style.STROKE; p.strokeWidth = 1.1f; p.color = color
+        fun outline(l: Float, t: Float, r: Float, b: Float, color: Int, radius: Float, thick: Float = 1.5f) {
+            p.style = Paint.Style.STROKE; p.strokeWidth = thick; p.color = color
             c.drawRoundRect(l, t, r, b, radius, radius, p)
             p.style = Paint.Style.FILL
         }
-        fun line(x1: Float, y1: Float, x2: Float, y2: Float, color: Int, thick: Float = 0.8f) {
+        fun line(x1: Float, y1: Float, x2: Float, y2: Float, color: Int, thick: Float = 1f) {
             p.style = Paint.Style.FILL; p.color = color; p.strokeWidth = thick
             c.drawLine(x1, y1, x2, y2, p)
         }
-        /** Room for [h] more points on this page, or a new page. */
-        fun need(h: Float) { if (y + h > H - 58f) next() }
+        /** Room for [h] more on this page, or a new page. */
+        fun need(h: Float) { if (breaks && y + h > pageH - 40f) next() }
         fun gap(h: Float) { y += h }
-        /** A line across the page, with [after] points of air under it. */
-        fun rule(after: Float = 14f) { need(after + 2f); line(M, y, RIGHT, y, LINE); y += after }
+        /** A hairline across the page where the pen is. */
+        fun rule() { line(M, y + 0.5f, RIGHT, y + 0.5f, LINE); y += 1f }
 
+        /**
+         * THE COLUMNS OF A TABLE, AS A BROWSER SETS THEM (the admin page's paper is an HTML table): each column as wide as
+         * its widest word needs; what is left over is shared out in proportion - or, when the words need more than there is,
+         * the column of words ([flex]) takes what the others leave and breaks its lines. [fixed]: a column that takes only
+         * what it needs (the "#"), or -1.
+         */
+        fun columns(heads: List<String>, rows: List<List<String>>, right: List<Boolean>, flex: Int, fixed: Int): List<Col> {
+            val needs = heads.mapIndexed { i, h -> maxOf(width(h, 11.5f, true), rows.maxOfOrNull { width(it[i], 13.5f) } ?: 0f) + 16f }
+            val whole = RIGHT - M
+            val held = if (fixed >= 0) needs[fixed] else 0f
+            val rest = whole - held
+            val sum = needs.sum() - held
+            val w = needs.mapIndexed { i, n -> if (i == fixed) n else if (sum <= rest) n + (rest - sum) * n / sum else n }.toMutableList()
+            if (sum > rest) w[flex] = maxOf(60f, rest - (sum - needs[flex]))
+            var x = M
+            return w.mapIndexed { i, cw -> val col = Col(if (right[i]) x + cw - 8f else x + 8f, cw - 16f, right[i]); x += cw; col }
+        }
         /** The head of a table: its columns' names on a grey bar. */
         fun headRow(cols: List<Col>, words: List<String>) {
-            need(46f)   // never a head alone at the foot of a page
-            fill(M, y, RIGHT, y + 22f, SUNK, 4f)
-            cols.forEachIndexed { i, col -> put(words[i], col.x, y + 14.5f, 8.5f, GREY, bold = true, right = col.right, maxW = col.w) }
-            y += 22f
+            need(31.25f + 40f)   // never a head alone at the foot of a page
+            fill(M, y, RIGHT, y + 31.25f, SUNK, 6f)
+            cols.forEachIndexed { i, col -> put(words[i], col.x, base(y + 7f, 11.5f), 11.5f, GREY, bold = true, right = col.right, maxW = col.w) }
+            y += 31.25f
         }
-        /** One row of a table, with a hairline under it. */
+        /** One row of a table, with a hairline under it. [under]: the rest of a long second column, on a line of its own beneath it. */
         fun bodyRow(cols: List<Col>, words: List<String>, dim: Int = -1, under: String = "") {
-            need(if (under.isEmpty()) 24f else 36f)
-            cols.forEachIndexed { i, col -> put(words[i], col.x, y + 15f, 9.5f, if (i == dim) GREY else INK, right = col.right, maxW = col.w) }
-            // [under]: the rest of a long second column, on a line of its own beneath it
-            if (under.isNotEmpty() && cols.size > 1) { put(under, cols[1].x, y + 27f, 9.5f, INK, maxW = cols[1].w); y += 12f }
-            y += 23f
-            line(M, y, RIGHT, y, LINE)
+            val h = if (under.isEmpty()) 36.25f else 56.5f
+            need(h + 2f)
+            cols.forEachIndexed { i, col -> put(words[i], col.x, base(y + 8f, 13.5f), 13.5f, if (i == dim) GREY else INK, right = col.right, maxW = col.w) }
+            if (under.isNotEmpty() && cols.size > 1) put(under, cols[1].x, base(y + 28.25f, 13.5f), 13.5f, INK, maxW = cols[1].w)
+            y += h
+            rule()
         }
         /** One line of the sums at the right: what it is, and the amount. */
-        fun sum(label: String, amount: String, bold: Boolean = false, size: Float = 9.5f) {
-            need(size + 8f)
-            y += size + 5f
-            put(label, KX, y, size, if (bold) INK else GREY, bold = bold, maxW = 150f)
-            put(amount, RIGHT - 8f, y, size, INK, bold = bold, right = true)
+        fun sum(label: String, amount: String, strong: Boolean = false) {
+            need(27f)
+            put(label, SX + 8f, base(y + 3f, 13.5f), 13.5f, if (strong) INK else GREY, bold = strong, maxW = 170f)
+            put(amount, RIGHT - 8f, base(y + 3f, 13.5f), 13.5f, INK, bold = strong, right = true)
+            y += 26.25f
+        }
+        /** The total: under a dark line, larger and bold. */
+        fun total(label: String, amount: String) {
+            need(36f)
+            y += 5f
+            line(SX, y + 0.75f, RIGHT, y + 0.75f, INK, 1.5f)
+            put(label, SX + 8f, base(y + 8.5f, 15f), 15f, INK, bold = true)
+            put(amount, RIGHT - 8f, base(y + 8.5f, 15f), 15f, INK, bold = true, right = true)
+            y += 34f
         }
         /** The filled bar at the foot of the sums: the one figure the reader is looking for. */
         fun bar(label: String, amount: String) {
-            need(36f)
-            y += 9f
-            fill(KX - 8f, y, RIGHT, y + 26f, BRAND, 4f)
-            put(label, KX, y + 17f, 10.5f, WHITE, bold = true)
-            put(amount, RIGHT - 8f, y + 17f, 10.5f, WHITE, bold = true, right = true)
-            y += 26f
+            need(44f)
+            y += 7f
+            fill(SX, y, RIGHT, y + 36.25f, BRAND, 6f)
+            put(label, SX + 8f, base(y + 8f, 13.5f), 13.5f, WHITE, bold = true)
+            put(amount, RIGHT - 8f, base(y + 8f, 13.5f), 13.5f, WHITE, bold = true, right = true)
+            y += 36.25f
         }
+        /** How tall [bitmap] stands when made to fit in [maxW] by [maxH] without changing its shape (0 for none). */
+        fun fitH(bitmap: Bitmap?, maxW: Float, maxH: Float): Float =
+            if (bitmap == null || bitmap.width <= 0 || bitmap.height <= 0) 0f else bitmap.height * minOf(maxW / bitmap.width, maxH / bitmap.height)
         /** A picture with its top left corner at ([x], [top]), made to fit in [maxW] by [maxH] without changing its shape. Answers how tall it was drawn. */
         fun picture(bitmap: Bitmap, x: Float, top: Float, maxW: Float, maxH: Float): Float {
             if (bitmap.width <= 0 || bitmap.height <= 0) return 0f
@@ -177,12 +223,6 @@ object Papers {
             val w = bitmap.width * k; val h = bitmap.height * k
             c.drawBitmap(bitmap, null, RectF(x, top, x + w, top + h), Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
             return h
-        }
-        /** A small rounded label with its right edge at the margin and its top at [top]: the paper's state. */
-        fun pill(text: String, color: Int, top: Float) {
-            val w = width(text, 8.5f, true) + 18f
-            outline(RIGHT - w, top, RIGHT, top + 16f, color, 8f)
-            put(text, RIGHT - 9f, top + 11.2f, 8.5f, color, bold = true, right = true)
         }
     }
 
@@ -199,58 +239,69 @@ object Papers {
     }
 
     /**
-     * The head of a paper: the company on the left, the paper's name (and its state, if it has one)
+     * The head of a paper: the company on the left (its logo, its name, its lines), the paper's name and its state
      * on the right. Leaves the pen under whichever side ran longer, below a line across the page.
      */
     private fun head(s: Sheet, seller: Party, logo: Bitmap?, title: String, state: String = "", stateColor: Int = GREY) {
         val top = s.y
-        val titleSize = if (title.length > 10) 17f else 24f
-        val room = RIGHT - M - s.width(title, titleSize, true) - 24f
-        var yl = top + 14f
-        if (logo != null) { val h = s.picture(logo, M, top, 150f, 42f); if (h > 0f) yl += h + 8f }
+        val room = RIGHT - M - s.width(title, 26f, true, 0.05f) - 16f
+        var yl = top
+        if (logo != null) { val h = s.picture(logo, M, yl, 180f, 54f); if (h > 0f) yl += h + 8f }
         val name = seller.legalName.ifEmpty { seller.name.ifEmpty { "Salog Store" } }
-        s.wrap(name, 15f, room * 0.92f).forEachIndexed { i, part -> if (i > 0) yl += 18f; s.put(part, M, yl, 15f, INK, bold = true, maxW = room) }
-        yl += 5f
+        s.wrap(name, 17f, room, most = 3, bold = true).forEach { part -> s.put(part, M, base(yl, 17f, 1.25f), 17f, INK, bold = true, maxW = room); yl += 21.25f }
+        yl += 3f
         val small = ArrayList<String>()
         if (seller.name.isNotEmpty() && seller.name != name) small.add(seller.name)
-        if (seller.address.isNotEmpty()) small.addAll(s.wrap(seller.address, 9f, room))
+        if (seller.address.isNotEmpty()) small.addAll(s.wrap(seller.address, 12f, room))
         listOf(seller.state, seller.country).filter { it.isNotEmpty() }.joinToString(", ").let { if (it.isNotEmpty()) small.add(it) }
-        if (seller.businessAddress.isNotEmpty() && seller.businessAddress != seller.address) small.addAll(s.wrap("Business address: " + seller.businessAddress, 9f, room))
-        listOfNotNull(seller.rcNo.takeIf { it.isNotEmpty() }?.let { "RC: $it" }, seller.taxId.takeIf { it.isNotEmpty() }?.let { "TIN: $it" }).joinToString("   ").let { if (it.isNotEmpty()) small.add(it) }
-        listOfNotNull(seller.phone.takeIf { it.isNotEmpty() }?.let { "Tel: $it" }, seller.email.takeIf { it.isNotEmpty() }).joinToString("   ").let { if (it.isNotEmpty()) small.add(it) }
+        if (seller.businessAddress.isNotEmpty() && seller.businessAddress != seller.address) small.addAll(s.wrap("Business address: " + seller.businessAddress, 12f, room))
+        listOfNotNull(seller.rcNo.takeIf { it.isNotEmpty() }?.let { "RC: $it" }, seller.taxId.takeIf { it.isNotEmpty() }?.let { "TIN: $it" }).joinToString(" ").let { if (it.isNotEmpty()) small.add(it) }
+        listOfNotNull(seller.phone.takeIf { it.isNotEmpty() }?.let { "Tel: $it" }, seller.email.takeIf { it.isNotEmpty() }).joinToString(" ").let { if (it.isNotEmpty()) small.add(it) }
         if (seller.website.isNotEmpty()) small.add(seller.website)
-        small.forEach { yl += 12.5f; s.put(it, M, yl, 9f, GREY, maxW = room) }
+        small.forEach { s.put(it, M, base(yl, 12f), 12f, GREY, maxW = room); yl += 18f }
 
-        s.put(title, RIGHT, top + titleSize * 0.8f, titleSize, BRAND, bold = true, right = true)
-        var yr = top + titleSize * 0.8f
-        if (state.isNotEmpty()) { s.pill(state, stateColor, yr + 9f); yr += 25f }
-
-        s.y = maxOf(yl, yr) + 16f
+        s.put(title, RIGHT, base(top, 26f, 1f), 26f, BRAND, bold = true, right = true, spacing = 0.05f)
+        var yr = top + 26f
+        if (state.isNotEmpty()) {
+            val pt = yr + 9f
+            val w = s.width(state, 11.5f, true) + 25f
+            s.outline(RIGHT - w + 0.75f, pt + 0.75f, RIGHT - 0.75f, pt + 23.5f, stateColor, 12f)
+            s.put(state, RIGHT - 12.5f, base(pt + 3.5f, 11.5f), 11.5f, stateColor, bold = true, right = true)
+            yr = pt + 24.25f
+        }
+        s.y = maxOf(yl, yr) + 18f
         s.rule()
     }
 
     /** Who the paper is for, on the left; the paper's numbers and dates, on the right. Then a line across. */
     private fun parties(s: Sheet, label: String, buyer: Party, facts: List<Pair<String, String>>) {
-        val top = s.y
-        var yl = top + 8f
-        s.put(label, M, yl, 8.5f, GREY, bold = true)
-        yl += 16f
+        val top = s.y + 14f
+        var yl = top
+        s.put(label, M, base(yl, 11f), 11f, GREY, bold = true)
+        yl += 19.5f
         val who = buyer.shopName.ifEmpty { buyer.name }
-        s.put(who, M, yl, 11.5f, INK, bold = true, maxW = 280f)
+        s.put(who, M, base(yl, 14.5f), 14.5f, INK, bold = true, maxW = 300f)
+        yl += 21.75f
         val small = ArrayList<String>()
         if (buyer.name.isNotEmpty() && buyer.name != who) small.add(buyer.name)
         if (buyer.phone.isNotEmpty()) small.add(buyer.phone)
-        if (buyer.address.isNotEmpty()) small.addAll(s.wrap(buyer.address, 9.5f, 280f))
-        small.forEach { yl += 13.5f; s.put(it, M, yl, 9.5f, GREY, maxW = 280f) }
+        if (buyer.address.isNotEmpty()) small.addAll(s.wrap(buyer.address, 12.5f, 300f))
+        small.forEach { s.put(it, M, base(yl, 12.5f), 12.5f, GREY, maxW = 300f); yl += 18.75f }
 
-        var yr = top - 6f
+        // the facts stand against the right margin: their names in one column, as wide as the widest, their values ending at the margin
+        val kw = facts.maxOfOrNull { s.width(it.first, 12.5f) } ?: 0f
+        val vw = facts.maxOfOrNull { s.width(it.second, 12.5f, true) } ?: 0f
+        val kx = RIGHT - (kw + 16f + vw)
+        var yr = top
         facts.forEach { (k, v) ->
-            yr += 14.5f
-            s.put(k, KX, yr, 9.5f, GREY)
-            s.put(v, RIGHT, yr, 9.5f, INK, bold = true, right = true, maxW = RIGHT - KX - 70f)
+            s.put(k, kx, base(yr, 12.5f), 12.5f, GREY)
+            s.put(v, RIGHT, base(yr, 12.5f), 12.5f, INK, bold = true, right = true)
+            yr += 21.75f
         }
+        yr -= 3f
         s.y = maxOf(yl, yr) + 14f
-        s.rule(16f)
+        s.rule()
+        s.gap(16f)
     }
 
     private fun stateWord(status: String) = when (status) { "PAID" -> "Paid"; "PART_PAID" -> "Part paid"; "CANCELLED" -> "Cancelled"; else -> "Unpaid" }
@@ -276,128 +327,177 @@ object Papers {
 
     /** A few lines of the company's own words under a small label: how to pay, its policy on returns. */
     private fun say(s: Sheet, label: String, text: String) {
-        val lines = text.split('\n').flatMap { s.wrap(it.trim(), 9.5f, RIGHT - M, most = 4) }.filter { it.isNotEmpty() }.take(8)
+        val lines = text.split('\n').flatMap { s.wrap(it.trim(), 12.5f, RIGHT - M, most = 4) }.filter { it.isNotEmpty() }.take(8)
         if (lines.isEmpty()) return
-        s.need(30f + 13f * lines.size)
-        s.gap(24f)
-        s.put(label, M, s.y, 8.5f, GREY, bold = true)
-        lines.forEach { s.gap(13f); s.put(it, M, s.y, 9.5f, INK, maxW = RIGHT - M) }
+        s.need(18f + 19.5f + 18.75f * lines.size)
+        s.gap(18f)
+        s.put(label, M, base(s.y, 11f), 11f, GREY, bold = true)
+        s.gap(19.5f)
+        lines.forEach { s.put(it, M, base(s.y, 12.5f), 12.5f, INK, maxW = RIGHT - M); s.gap(18.75f) }
     }
 
-    /** The invoice as a PDF file in the app's own cache, ready to share or to save. Fetches the logo: call off the main thread. */
-    fun invoice(context: Context, inv: Invoice): File = write(context, "${inv.number.ifEmpty { "invoice" }}.pdf") { s ->
-        head(s, inv.seller, logoOf(inv.seller.logo), inv.title, stateWord(inv.status), stateColor(inv.status))
-        val facts = arrayListOf("Invoice no" to inv.number, "Date" to day(inv.date), "Order ref" to inv.orderId, "Terms" to (if (inv.deliveryMethod == "COUNTER") "Paid at the counter" else if (inv.onCredit) "Credit" else "Paid in advance"))
+    /** The foot of every paper: the company's own closing words, if it wrote any, and what kind of document this is - under a line, in the middle. */
+    private fun foot(s: Sheet, words: String) {
+        val lines = (if (words.isNotEmpty()) s.wrap(words, 11.5f, RIGHT - M, most = 3) else emptyList()) + "This is a computer-generated document. No signature is required."
+        s.need(24f + 12f + 17.25f * lines.size)
+        s.gap(24f)
+        s.line(M, s.y + 0.5f, RIGHT, s.y + 0.5f, LINE)
+        s.gap(12f)
+        lines.forEach { s.centre(it, (M + RIGHT) / 2f, base(s.y, 11.5f), 11.5f, GREY); s.gap(17.25f) }
+    }
+
+    /**
+     * The invoice as a PDF file in the app's own cache, ready to share or to save. [long]: on one page as long as the
+     * paper (for the picture made of it), not on pages of a sheet's height. Fetches the logo and the seal: call off the main thread.
+     */
+    fun invoice(context: Context, inv: Invoice, long: Boolean = false): File {
+        val logo = logoOf(inv.seller.logo)
+        val seal = if (inv.seller.seal.isNotEmpty()) logoOf(inv.seller.seal) else null
+        return write(context, "${inv.number.ifEmpty { "invoice" }}.pdf", long) { s -> drawInvoice(s, inv, logo, seal) }
+    }
+
+    private fun drawInvoice(s: Sheet, inv: Invoice, logo: Bitmap?, seal: Bitmap?) {
+        head(s, inv.seller, logo, if (inv.title == "SALES RECEIPT") "SALES RECEIPT" else "INVOICE", stateWord(inv.status), stateColor(inv.status))
+        val facts = arrayListOf("Invoice no" to inv.number, "Date" to day(inv.date), "Order ref" to inv.orderId,
+            "Terms" to (if (inv.deliveryMethod == "COUNTER") "Paid at the counter" else if (inv.onCredit) "Credit" else "Paid in advance"))
         if (inv.dueAt > 0) facts.add("Due date" to day(inv.dueAt))
         parties(s, "Billed to", inv.buyer, facts)
 
-        val cols = listOf(Col(M + 8f, 16f), Col(M + 30f, 232f), Col(M + 350f, 80f, true), Col(M + 432f, 78f, true), Col(RIGHT - 8f, 76f, true))
-        s.headRow(cols, listOf("#", "Description", "Qty", "Unit price", "Amount"))
-        inv.lines.forEachIndexed { i, l ->
+        val heads = listOf("#", "Description", "Qty", "Unit price", "Amount")
+        val cells = inv.lines.mapIndexed { i, l -> listOf("${i + 1}", l.title, "${l.qty} ${unit(l.unit, l.qty)}", Pricing.naira(l.unitPriceKobo), Pricing.naira(l.lineKobo)) }
+        val cols = s.columns(heads, cells, listOf(false, false, true, true, true), flex = 1, fixed = 0)
+        s.headRow(cols, heads)
+        cells.forEach { row ->
             // a long name is carried onto a second line, not cut short: an invoice says in full what was sold
-            val name = s.wrap(l.title, 9.5f, cols[1].w, most = 2)
-            s.bodyRow(cols, listOf("${i + 1}", name.getOrElse(0) { l.title }, "${l.qty} ${unit(l.unit, l.qty)}", Pricing.naira(l.unitPriceKobo), Pricing.naira(l.lineKobo)), dim = 0, under = name.getOrElse(1) { "" })
+            val name = s.wrap(row[1], 13.5f, cols[1].w + 0.5f, most = 2)
+            s.bodyRow(cols, listOf(row[0], name.getOrElse(0) { row[1] }, row[2], row[3], row[4]), dim = 0, under = name.getOrElse(1) { "" })
         }
 
-        s.gap(6f)
+        s.gap(10f)
         s.sum("Subtotal", Pricing.naira(inv.subtotalKobo))
-        if (inv.discountKobo > 0) s.sum("Discount", "-" + Pricing.naira(inv.discountKobo))
+        if (inv.discountKobo > 0) s.sum("Discount", "−" + Pricing.naira(inv.discountKobo))
         // (sold at the counter: nothing was delivered, and the paper does not speak of delivery)
         if (inv.deliveryMethod != "COUNTER") s.sum(deliveryWord(inv.deliveryMethod), if (inv.deliveryKobo == 0L) "Free" else Pricing.naira(inv.deliveryKobo))
-        s.gap(8f)
-        s.line(KX - 8f, s.y, RIGHT, s.y, INK, 1.1f)
-        s.gap(3f)
-        s.sum("Total", Pricing.naira(inv.totalKobo), bold = true, size = 11.5f)
+        s.total("Total", Pricing.naira(inv.totalKobo))
         // prices include VAT when the company charges it: the invoice says how much of the total it is
         if (inv.vatKobo > 0) s.sum("Includes VAT" + (if (inv.vatBp > 0) " (${(inv.vatBp / 100.0).toString().removeSuffix(".0")}%)" else ""), Pricing.naira(inv.vatKobo))
         if (inv.status != "CANCELLED") {
-            if (inv.returnedKobo > 0 && inv.onCredit) s.sum("Goods returned", "-" + Pricing.naira(inv.returnedKobo))
+            if (inv.returnedKobo > 0 && inv.onCredit) s.sum("Goods returned", "−" + Pricing.naira(inv.returnedKobo))
             s.sum("Amount paid", Pricing.naira(inv.paidKobo))
             if (inv.returnedKobo > 0 && !inv.onCredit) s.sum("Refunded for goods returned", Pricing.naira(inv.returnedKobo))
             s.bar("Balance due", Pricing.naira(inv.balanceKobo))
         } else {
-            s.need(20f); s.gap(18f)
-            s.put("This invoice was cancelled. Nothing is owed on it.", RIGHT, s.y, 9.5f, RED, bold = true, right = true)
+            s.need(30f); s.gap(8f)
+            s.put("This invoice was cancelled. Nothing is owed on it.", RIGHT, base(s.y, 13.5f), 13.5f, RED, bold = true, right = true)
+            s.gap(20.25f)
         }
 
         if (inv.receipts.isNotEmpty()) {
-            s.need(80f)
-            s.gap(30f)
-            s.put("Payments received", M, s.y, 10.5f, INK, bold = true)
-            s.gap(10f)
-            val rc = listOf(Col(M + 8f, 100f), Col(M + 118f, 90f), Col(M + 216f, 200f), Col(RIGHT - 8f, 90f, true))
-            s.headRow(rc, listOf("Receipt no", "Date", "Method", "Amount"))
-            inv.receipts.forEach { r -> s.bodyRow(rc, listOf(r.number, day(r.at), paidHow(r), Pricing.naira(r.amountKobo))) }
+            s.need(22f + 28.25f + 31.25f + 38f)
+            s.gap(22f)
+            s.put("Payments received", M, base(s.y, 13.5f), 13.5f, INK, bold = true)
+            s.gap(28.25f)
+            val rh = listOf("Receipt no", "Date", "Method", "Amount")
+            val rr = inv.receipts.map { r -> listOf(r.number, day(r.at), paidHow(r), Pricing.naira(r.amountKobo)) }
+            val rc = s.columns(rh, rr, listOf(false, false, false, true), flex = 2, fixed = -1)
+            s.headRow(rc, rh)
+            rr.forEach { row -> s.bodyRow(rc, row) }
         }
 
         say(s, "How to pay", inv.payInstructions)
         say(s, "Returns and refunds", inv.returnPolicy)
+
         // The foot: who stands behind the paper - the company's seal over the authorised officer's name - and, on the
         // right, the code that leads to the page where the paper can be checked (the server made its pattern; here its
-        // squares are drawn, with the white a reader needs round them). A pattern that is not a square is not drawn.
-        val seal = if (inv.seller.seal.isNotEmpty()) logoOf(inv.seller.seal) else null
+        // squares are drawn, with the white a reader needs round them). The two stand on one line, their feet level.
+        // A pattern that is not a square is not drawn.
         val code = inv.qr.takeIf { rows -> rows.size >= 21 && rows.all { it.length == rows.size } }
         val signed = inv.officer.isNotEmpty() || seal != null
         if (signed || code != null) {
-            val qrSide = 84f
-            val tall = maxOf(if (code != null) qrSide + 4f else 0f, (if (seal != null) 62f else 0f) + (if (signed) 22f else 0f))
-            s.need(tall + 34f); s.gap(26f)
-            val top = s.y
+            val sealH = s.fitH(seal, 150f, 84f)
+            val signH = if (signed) 19.5f + (if (seal != null) 6f + sealH + 4f else 0f) + (if (inv.officer.isNotEmpty()) 19.5f else 0f) else 0f
+            val qrH = if (code != null) 92f + 4f + 13.65f else 0f
+            val rowH = maxOf(signH, qrH)
+            s.need(22f + rowH + 4f)
+            s.gap(22f)
+            val bottom = s.y + rowH
             if (signed) {
-                s.put("Authorised by", M, top, 8.5f, GREY, bold = true)
-                var at = top + 6f
-                if (seal != null) at += s.picture(seal, M, at, 110f, 56f) + 2f
-                if (inv.officer.isNotEmpty()) s.put(inv.officer, M, at + 11f, 10.5f, INK, bold = true, maxW = 280f)
+                var at = bottom - signH
+                s.put("Authorised by", M, base(at, 11f), 11f, GREY, bold = true)
+                at += 19.5f
+                if (seal != null) { at += 6f; at += s.picture(seal, M, at, 150f, 84f) + 4f }
+                if (inv.officer.isNotEmpty()) s.put(inv.officer, M, base(at, 13f), 13f, INK, bold = true, maxW = 330f)
             }
             if (code != null) {
-                val left = RIGHT - qrSide; val up = top - 9f; val cell = qrSide / (code.size + 8)
-                s.fill(left, up, RIGHT, up + qrSide, WHITE)
+                val words = "Scan to check this paper"
+                val boxW = maxOf(92f, s.width(words, 10.5f))
+                val cx = RIGHT - boxW / 2f
+                val left = cx - 46f; val up = bottom - qrH; val cell = 92f / (code.size + 8)
+                s.fill(left, up, left + 92f, up + 92f, WHITE)
                 for ((r, row) in code.withIndex()) for (col in row.indices) if (row[col] == '1')
                     s.fill(left + (col + 4) * cell, up + (r + 4) * cell, left + (col + 5) * cell + 0.06f, up + (r + 5) * cell + 0.06f, BLACK)
-                s.put("Scan to check this paper", RIGHT, up + qrSide + 7f, 7.5f, GREY, right = true)
+                s.centre(words, cx, base(up + 96f, 10.5f, 1.3f), 10.5f, GREY)
             }
-            s.gap(tall)
+            s.y = bottom
         }
-
-        if (inv.footer.isNotEmpty()) {
-            val words = s.wrap(inv.footer, 9f, RIGHT - M, most = 3)
-            s.need(24f + 12f * words.size)
-            s.gap(24f)
-            words.forEach { s.put(it, M, s.y, 9f, GREY, maxW = RIGHT - M); s.gap(12f) }
-        }
+        foot(s, inv.footer)
     }
 
-    /** The statement of a trader's account as a PDF file. */
-    fun statement(context: Context, st: Statement): File = write(context, "statement-${day(st.at).replace(' ', '-')}.pdf") { s ->
-        head(s, st.seller, logoOf(st.seller.logo), "STATEMENT OF ACCOUNT")
-        val facts = arrayListOf("Statement date" to day(st.at))
-        if (st.limitKobo > 0) facts.add("Credit limit" to Pricing.naira(st.limitKobo))
-        facts.add("Amount owed" to Pricing.naira(st.owedKobo))
-        parties(s, "Account of", st.buyer, facts)
-
-        val cols = listOf(Col(M + 8f, 80f), Col(M + 96f, 100f), Col(M + 206f, 90f), Col(M + 350f, 90f, true), Col(M + 432f, 78f, true), Col(RIGHT - 8f, 76f, true))
-        s.headRow(cols, listOf("Date", "Document", "Details", "Invoiced", "Paid", "Balance"))
-        if (st.rows.isEmpty()) { s.gap(18f); s.put("Nothing has been taken on credit.", M + 8f, s.y, 9.5f, GREY) }
-        st.rows.forEach { r ->
-            val taken = r.kind == "INVOICE"
-            s.bodyRow(cols, listOf(day(r.at), r.number, if (taken) "Goods on credit" else if (r.kind == "RETURN") "Goods returned" else "Payment", if (taken) Pricing.naira(r.amountKobo) else "", if (taken) "" else Pricing.naira(r.amountKobo), Pricing.naira(r.balanceKobo)))
-        }
-        s.bar("Amount owed", Pricing.naira(st.owedKobo))
-        // the company's seal under the statement, as under an invoice: whose statement this is
+    /** The statement of a trader's account as a PDF file. [long]: on one page as long as the paper, for its picture. */
+    fun statement(context: Context, st: Statement, long: Boolean = false): File {
+        val logo = logoOf(st.seller.logo)
         val seal = if (st.seller.seal.isNotEmpty()) logoOf(st.seller.seal) else null
-        if (seal != null) {
-            s.need(100f); s.gap(26f)
-            s.put("For " + st.seller.legalName.ifEmpty { st.seller.name.ifEmpty { "Salog Store" } }, M, s.y, 8.5f, GREY, bold = true, maxW = RIGHT - M)
-            s.gap(s.picture(seal, M, s.y + 6f, 110f, 56f) + 12f)
+        return write(context, "statement-${day(st.at).replace(' ', '-')}.pdf", long) { s ->
+            head(s, st.seller, logo, "STATEMENT OF ACCOUNT")
+            val facts = arrayListOf("Statement date" to day(st.at))
+            if (st.limitKobo > 0) facts.add("Credit limit" to Pricing.naira(st.limitKobo))
+            facts.add("Amount owed" to Pricing.naira(st.owedKobo))
+            parties(s, "Account of", st.buyer, facts)
+
+            val heads = listOf("Date", "Document", "Details", "Invoiced", "Paid", "Balance")
+            val cells = st.rows.map { r ->
+                val taken = r.kind == "INVOICE"
+                listOf(day(r.at), r.number, if (taken) "Goods on credit" else if (r.kind == "RETURN") "Goods returned" else "Payment", if (taken) Pricing.naira(r.amountKobo) else "", if (taken) "" else Pricing.naira(r.amountKobo), Pricing.naira(r.balanceKobo))
+            }
+            val cols = s.columns(heads, cells, listOf(false, false, false, true, true, true), flex = 2, fixed = -1)
+            s.headRow(cols, heads)
+            if (cells.isEmpty()) { s.put("Nothing has been taken on credit.", M + 8f, base(s.y + 8f, 13.5f), 13.5f, GREY); s.gap(36.25f) }
+            cells.forEach { row -> s.bodyRow(cols, row) }
+            s.gap(10f)
+            s.bar("Amount owed", Pricing.naira(st.owedKobo))
+            // the company's seal under the statement, as under an invoice: whose statement this is
+            if (seal != null) {
+                val sealH = s.fitH(seal, 150f, 84f)
+                s.need(22f + 19.5f + 6f + sealH + 4f)
+                s.gap(22f)
+                s.put("For " + st.seller.legalName.ifEmpty { st.seller.name.ifEmpty { "Salog Store" } }, M, base(s.y, 11f), 11f, GREY, bold = true, maxW = RIGHT - M)
+                s.gap(19.5f + 6f)
+                s.gap(s.picture(seal, M, s.y, 150f, 84f) + 4f)
+            }
+            foot(s, "")
         }
     }
 
-    private fun write(context: Context, name: String, draw: (Sheet) -> Unit): File {
+    /**
+     * Draws a paper into a PDF file among the app's papers. [long]: one page as long as the paper - it is drawn once on a
+     * page that cannot run out, to learn its length, and then on a page of exactly that length.
+     */
+    private fun write(context: Context, name: String, long: Boolean, draw: (Sheet) -> Unit): File {
         val dir = File(context.cacheDir, "papers").apply { mkdirs() }
         val file = File(dir, name.replace(Regex("[^A-Za-z0-9._-]"), "_"))
+        var pageH = H
+        if (long) {
+            val probe = PdfDocument()
+            try {
+                val sheet = Sheet(probe, 20000, breaks = false)
+                draw(sheet)
+                pageH = (sheet.y + TOP).toInt() + 1
+                sheet.finish()
+            } finally { probe.close() }
+        }
         val doc = PdfDocument()
         try {
-            val sheet = Sheet(doc)
+            val sheet = Sheet(doc, pageH, breaks = !long)
             draw(sheet)
             sheet.finish()
             FileOutputStream(file).use { doc.writeTo(it) }
@@ -407,9 +507,9 @@ object Papers {
 
     /**
      * THE SAME PAPER AS A PICTURE (PNG), for where a picture serves better than a file to open - a chat, a status.
-     * Nothing is drawn a second time: the PDF that was just made is read back and its pages are set one under
-     * another, at twice their size so that the small print stays sharp, on white. The empty foot of the last page
-     * is cut off (a receipt fills a third of a sheet). At most six pages: a statement longer than that stays a PDF.
+     * The PDF given - made on one long page for this ([invoice] and [statement] with long = true) - is read back and set,
+     * at twice its size so that the small print stays sharp, on white: 1440 across, as the admin page's picture is.
+     * A paper too long for a picture a phone can hold (more than 12,000 high) stays a PDF.
      */
     fun picture(pdf: File): File {
         val out = File(pdf.parentFile, pdf.nameWithoutExtension + ".png")
@@ -423,6 +523,7 @@ object Papers {
                     for (i in 0 until reader.pageCount) {
                         val page = reader.openPage(i)
                         try {
+                            if (page.height * 2 > 12000) throw IllegalStateException("too long for a picture")
                             val bmp = Bitmap.createBitmap(page.width * 2, page.height * 2, Bitmap.Config.ARGB_8888)
                             bmp.eraseColor(WHITE)
                             page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)

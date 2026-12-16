@@ -591,3 +591,9 @@ Then, the same day:
 
 Left as it is: no paper is sent by e-mail (the server has no e-mail service; that would need one, with its own key); the statement carries no QR code (there is no page to check a statement on).
 
+### The app's paper is the admin page's paper (16 December 2026)
+
+The app drew its invoice on an A4 page with measures of its own (smaller letters, other spacing, the foot at the bottom of the sheet), so the paper a customer saved did not look like the one the company saved. `Papers.kt` now draws with the admin paper's measures (`.paper` in `store-admin.html`, as drawn 720 wide for its picture): the same letter sizes, row heights, sums block, foot in the middle under a line, seal and code on one line; its table columns are set by the rule a browser uses for an HTML table (`Sheet.columns`). The page is 720 by 1018 (A4's shape). A picture is made from the paper on one long page, 1440 across, as the admin's is - not from stacked sheets with their empty feet. A one-page paper carries no page number.
+
+How it was checked: the new drawing was first written for a browser canvas with the same numbers and laid beside the admin page's picture of the same invoice (two invoices: short names, and a long name that wraps) until they agreed to within a few pixels; the Kotlin is a transcription of that. It has been compiled, not seen on a phone. The letters themselves differ by device (the phone's Roboto; the browser's own face).
+

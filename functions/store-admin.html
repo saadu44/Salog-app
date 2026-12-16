@@ -396,7 +396,7 @@ const asData=src=>new Promise((ok,no)=>{ const i=new Image(); i.crossOrigin='ano
 async function paperPicture(paper,known){
   const W=720, copy=paper.cloneNode(true);
   // the logo and the seal: as the server handed them (it fetches them itself - a browser is not let copy them from the file server); failing that, asked of the file server
-  for(const im of [...copy.querySelectorAll('img')]){ if(/^data:/.test(im.src))continue; if(known&&known[im.src]){ im.src=known[im.src]; continue; } try{ im.src=await asData(im.src); }catch(e){ im.remove(); } }
+  for(const im of [...copy.querySelectorAll('img')]){ if(/^data:/.test(im.src))continue; if(known&&known[im.src]){ im.src=known[im.src]; continue; } try{ im.src=await asData(im.src); }catch(e){ im.remove(); paperPicture.lost=true; } }
   await Promise.all([...copy.querySelectorAll('img')].map(im=>im.decode?im.decode().catch(()=>{}):null));
   const holder=el('div',{style:'position:fixed;left:-20000px;top:0;width:'+W+'px;font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans",sans-serif'},copy);
   copy.style.borderRadius='0'; copy.style.padding='28px 26px';
@@ -409,7 +409,9 @@ async function paperPicture(paper,known){
 }
 const pictureButton=(name,from)=>{ const b=el('button',{onclick:async()=>{ const paper=document.querySelector('.sheet .paper'); if(!paper)return; b.disabled=true;
   let known={}; try{ known=(await get(from||'/api/admin/store/settings?pictures=1')).pictures||{}; }catch(e){ /* a role that may not read the settings: the file server is asked instead */ }
-  try{ const a=el('a',{href:await paperPicture(paper,known),download:(name||'salog-store')+'.png'}); document.body.append(a); a.click(); a.remove(); toast(t('Saved as a picture.','An adana a matsayin hoto.')); }
+  try{ paperPicture.lost=false; const a=el('a',{href:await paperPicture(paper,known),download:(name||'salog-store')+'.png'}); document.body.append(a); a.click(); a.remove();
+    // a picture without the logo or the seal is said to be so - not handed over as if it were whole
+    if(paperPicture.lost) toast(t('Saved - but the logo or the seal could not be put into the picture. Save the settings again, or use "Print or PDF".','An adana - amma ba a iya saka tambari ko hatimi a hoton ba. Sake adana saituna, ko yi amfani da "Buga ko PDF".'),'err'); else toast(t('Saved as a picture.','An adana a matsayin hoto.')); }
   catch(e){ toast(t('This browser could not make the picture. Use "Print or PDF".','Wannan browser ba ta iya yin hoton ba. Yi amfani da "Buga ko PDF".'),'err'); }
   b.disabled=false; }},t('Picture','Hoto')); return b; };
 // under a paper: the person chooses how they want it - printed or as a PDF (the browser's own), or as a picture

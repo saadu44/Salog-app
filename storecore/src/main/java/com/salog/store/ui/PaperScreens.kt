@@ -90,7 +90,7 @@ private fun Band(text: String) {
  * pressed, and the picture is made from that PDF.
  */
 @Composable
-private fun PaperActions(name: String, make: () -> File) {
+private fun PaperActions(name: String, make: (long: Boolean) -> File) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
@@ -111,7 +111,8 @@ private fun PaperActions(name: String, make: () -> File) {
         busy = true; said = ""
         scope.launch {
             val picture = asPicture
-            try { then(withContext(Dispatchers.IO) { val pdf = make(); if (picture) Papers.picture(pdf) else pdf }) }
+            // a picture is made of the paper on ONE long page (as the admin page's picture is); a PDF is on pages of a sheet's shape, to print
+            try { then(withContext(Dispatchers.IO) { val pdf = make(picture); if (picture) Papers.picture(pdf) else pdf }) }
             catch (e: Exception) { said = if (picture) T.t("The picture could not be made. Choose PDF.", "Ba a iya yin hoton ba. Zaɓi PDF.") else T.t("The PDF could not be made.", "Ba a iya yin PDF ɗin ba.") }
             busy = false
         }
@@ -249,7 +250,7 @@ fun InvoiceScreen(state: AppState, orderId: String) {
                     if (inv.footer.isNotEmpty()) Text(inv.footer, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 12.dp, start = 4.dp))
                     Spacer(Modifier.height(12.dp))
                 }
-                PaperActions("${inv.number}.pdf") { Papers.invoice(context, inv) }
+                PaperActions("${inv.number}.pdf") { long -> Papers.invoice(context, inv, long) }
             }
         }
     }
@@ -301,7 +302,7 @@ fun StatementScreen(state: AppState) {
                     }
                     Spacer(Modifier.height(12.dp))
                 }
-                PaperActions("statement.pdf") { Papers.statement(context, st) }
+                PaperActions("statement.pdf") { long -> Papers.statement(context, st, long) }
             }
         }
     }
