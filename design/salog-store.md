@@ -597,3 +597,11 @@ The app drew its invoice on an A4 page with measures of its own (smaller letters
 
 How it was checked: the new drawing was first written for a browser canvas with the same numbers and laid beside the admin page's picture of the same invoice (two invoices: short names, and a long name that wraps) until they agreed to within a few pixels; the Kotlin is a transcription of that. It has been compiled, not seen on a phone. The letters themselves differ by device (the phone's Roboto; the browser's own face).
 
+### An invoice keeps who issued it (16 December 2026)
+
+The company's details on an invoice (legal name, address, registration, telephone, logo, seal), the authorised officer's name, the words on returns and the closing words were read from the settings every time the invoice was drawn. The day any of them changed, every invoice ever issued changed with it - also on the page a paper is checked on, so a paper printed earlier no longer agreed with it.
+
+They are now written onto the order (`paper`: `at`, `seller`, `officer`, `returnPolicy`, `footer`) in the transaction that gives the invoice its number (`numberDocs`), and `invoiceOf` reads them from there. An invoice numbered before this takes the settings as they are the first time its owner or the company asks for it, and keeps them; what they were on its own day was never recorded. The public check page records nothing. How to pay is not kept: it is an instruction for money still owed and must be today's account. A statement is "as at today" and carries today's details.
+
+The admin page's picture of an old invoice is handed the logo and seal that invoice was issued with (`paperPictures`, second argument). A logo or seal file is not deleted when it is replaced in the settings, so the kept addresses go on working.
+
