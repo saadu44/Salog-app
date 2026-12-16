@@ -2148,6 +2148,11 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
     if (p === '/shop-customers' || p === '/shop-customers/:uid') return 'credit';
     if (p === '/goods-returns' || p === '/goods-returns/:id/credit-note') return 'returns.read';
     if (p === '/orders/:id/take-back') return 'returns';
+    // the till: one's own day, for any of the staff who took money by hand - at the counter, for a debt, handing some back
+    // (anyone else's is for those who handle money: checked in the route); every till of a day, for those who handle money
+    if (p === '/till' || p === '/till/close') return 'any';
+    if (p === '/tills') return 'payments';
+    if (p === '/credit-ageing') return 'traders.read';
     if (p === '/orders/:id/handed-back') return 'payments';
     if (p === '/goods-returns/:id/decide') return 'returns';
     if (p === '/report') return 'report';
@@ -3355,6 +3360,114 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
       }
       res.json({ ok: true, orderId: id, totalKobo: total, onCredit: true });
     }
+
+    // ---- THE TILL, CLOSED AT THE END OF THE DAY. What each member of staff took in by hand that day - and handed back -
+    // by the way it came (cash, transfer, POS), against what they count. The surest way a shop finds money gone missing.
+    // Worked out from what is already recorded: every payment taken by hand (store_payments, by: 'ADMIN', byUid), every
+    // return's money handed back (store_returns.given) and every cancelled order's (store_orders.handedBack). A Lagos day.
+    const TILL_WAYS = ['CASH', 'TRANSFER', 'POS'];
+    const LAGOS_DAY = 3600000;   // Lagos is an hour ahead of UTC, all year
+    const tillDayStart = (v) => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? Date.parse(v + 'T00:00:00Z') - LAGOS_DAY : NaN);
+    const tillDayOf = (at) => new Date(at + LAGOS_DAY).toISOString().slice(0, 10);
+    async function tillOf(uid, day) {
+      const from = tillDayStart(day), to = from + 86400000, inn = { CASH: 0, TRANSFER: 0, POS: 0 }, out = { CASH: 0, TRANSFER: 0, POS: 0 };
+      const way = (m) => (TILL_WAYS.includes(m) ? m : 'CASH');
+      let sales = 0, payments = 0, handBacks = 0;
+      const [pays, rets, cancelled] = await Promise.all([
+        db.collection('store_payments').where('byUid', '==', uid).limit(2000).get(),
+        db.collection('store_returns').where('status', '==', 'REFUNDED').limit(2000).get(),
+        db.collection('store_orders').where('status', '==', 'CANCELLED').limit(2000).get()]);
+      pays.docs.forEach((d) => { const p = d.data(); if (p.by === 'ADMIN' && p.at >= from && p.at < to) { inn[way(p.method)] += wholeKobo(p.amountKobo) || 0; payments += 1; if (p.note === 'Sold at the counter') sales += 1; } });
+      rets.docs.forEach((d) => { const g = d.data().given; if (g && g.byUid === uid && g.at >= from && g.at < to) { out[way(g.method)] += wholeKobo(g.amountKobo) || 0; handBacks += 1; } });
+      cancelled.docs.forEach((d) => { const h = d.data().handedBack; if (h && h.byUid === uid && h.at >= from && h.at < to) { out[way(h.method)] += wholeKobo(h.amountKobo) || 0; handBacks += 1; } });
+      const expected = {};
+      TILL_WAYS.forEach((w) => { expected[w] = inn[w] - out[w]; });
+      return { day, uid, in: inn, out, expected, payments, sales, handBacks };
+    }
+    const tillRef = (day, uid) => db.doc(`store_tills/${day}_${uid}`);
+    // One person's day: what is expected, and the closing if it was closed. One's own, or - for those who handle money - anyone's.
+    app.get('/api/admin/store/till', adminLimit, adminAuth, async (req, res) => {
+      try {
+        const day = /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.day || '')) ? String(req.query.day) : tillDayOf(nowMs()), uid = String(req.query.uid || req.uid);
+        if (!idOk(uid)) return fail(res, 400, 'Choose whose till');
+        if (uid !== req.uid && !may(req, 'payments')) return fail(res, 403, 'Only your own till');
+        const [t, c] = await Promise.all([tillOf(uid, day), tillRef(day, uid).get()]);
+        res.json({ till: Object.assign(t, { closed: c.exists ? c.data() : null }) });
+      } catch (e) { oops(res, 'till', e); }
+    });
+    // CLOSING ONE'S OWN TILL: { day, counted: { CASH, TRANSFER, POS }, note }. What is expected is worked out here, at the
+    // closing, and kept beside what was counted, with the difference. Once a day; it is not changed afterwards.
+    app.post('/api/admin/store/till/close', adminLimit, adminAuth, adminAudit, async (req, res) => {
+      try {
+        const day = String(req.body.day || '');
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || tillDayStart(day) > nowMs()) return fail(res, 400, 'Choose the day to close');
+        const counted = {}, given = req.body.counted && typeof req.body.counted === 'object' && !Array.isArray(req.body.counted) ? req.body.counted : {};
+        for (const w of TILL_WAYS) {
+          const v = wholeKobo(given[w] === undefined ? 0 : given[w]);
+          if (!(v >= 0)) return fail(res, 400, 'Write what was counted for each way of paying (0 for none)');
+          counted[w] = v;
+        }
+        const t = await tillOf(req.uid, day), at = nowMs();
+        const diff = {};
+        TILL_WAYS.forEach((w) => { diff[w] = counted[w] - t.expected[w]; });
+        const note = clip(req.body.note, 300), short = TILL_WAYS.some((w) => diff[w] !== 0);
+        if (short && note.length < 3) return fail(res, 400, 'What was counted is not what was expected: say why in the note');
+        const out = await db.runTransaction(async (tx) => {
+          const had = await tx.get(tillRef(day, req.uid));
+          if (had.exists) return 'This day has already been closed';
+          tx.set(tillRef(day, req.uid), { day, uid: req.uid, expected: t.expected, in: t.in, out: t.out, counted, difference: diff, note, closedAt: at, payments: t.payments, handBacks: t.handBacks });
+          return '';
+        });
+        if (out) return fail(res, 409, out);
+        if (short) await tellAdmins('TILL_SHORT', { who: req.uid, day });
+        res.json({ ok: true, difference: diff });
+      } catch (e) { oops(res, 'till close', e); }
+    });
+    // Every till of a day, for those who handle money: closed or not, and what each came to.
+    app.get('/api/admin/store/tills', adminLimit, adminAuth, async (req, res) => {
+      try {
+        const day = /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.day || '')) ? String(req.query.day) : tillDayOf(nowMs()), from = tillDayStart(day);
+        const pays = await db.collection('store_payments').where('by', '==', 'ADMIN').limit(5000).get();
+        const people = new Set();
+        pays.docs.forEach((d) => { const p = d.data(); if (p.at >= from && p.at < from + 86400000 && idOk(p.byUid)) people.add(p.byUid); });
+        const closed = await db.collection('store_tills').where('day', '==', day).limit(200).get();
+        closed.docs.forEach((d) => people.add(d.data().uid));
+        const tills = [];
+        for (const uid of [...people].sort()) {
+          const c = closed.docs.find((d) => d.data().uid === uid);
+          const staff = await db.doc(`store_staff/${uid}`).get();   // (no record: the owner, who is no member of the staff)
+          tills.push(Object.assign(await tillOf(uid, day), { closed: c ? c.data() : null, name: staff.exists ? clip(staff.data().name, 80) : '' }));
+        }
+        res.json({ day, tills });
+      } catch (e) { oops(res, 'tills', e); }
+    });
+
+    // ---- DEBT BY AGE: what is owed on credit, by how long past its day to pay it is - not yet due, 1-30 days late,
+    // 31-60, 61-90, more than 90 - customer by customer, the latest first. For following up, above all customers of the
+    // shop alone, who have no app to be reminded in.
+    const AGES = ['NOT_DUE', 'D1_30', 'D31_60', 'D61_90', 'D90_PLUS'];
+    const ageOf = (due, now) => { const late = Math.floor((now - due) / 86400000); return late < 1 ? 'NOT_DUE' : late <= 30 ? 'D1_30' : late <= 60 ? 'D31_60' : late <= 90 ? 'D61_90' : 'D90_PLUS'; };
+    app.get('/api/admin/store/credit-ageing', adminLimit, adminAuth, async (req, res) => {
+      try {
+        const now = nowMs(), owed = await db.collection('store_orders').where('creditState', '==', 'OWED').limit(5000).get();
+        const by = new Map(), total = {};
+        AGES.forEach((a) => { total[a] = 0; });
+        owed.docs.forEach((d) => {
+          const o = d.data(), left = remainingOf(o);
+          if (o.pay !== 'CREDIT' || !(left > 0) || !idOk(o.buyerId)) return;
+          const age = ageOf(o.creditDueAt || 0, now);
+          if (!by.has(o.buyerId)) { const k = {}; AGES.forEach((a) => { k[a] = 0; }); by.set(o.buyerId, { uid: o.buyerId, ages: k, owedKobo: 0, oldestDueAt: 0, orders: 0, name: o.buyerName || '', shopName: o.shopName || '', phone: o.buyerPhone || '' }); }
+          const c = by.get(o.buyerId);
+          c.ages[age] += left; c.owedKobo += left; c.orders += 1; total[age] += left;
+          if (age !== 'NOT_DUE' && (!c.oldestDueAt || o.creditDueAt < c.oldestDueAt)) c.oldestDueAt = o.creditDueAt;
+        });
+        // the customer's own record says who they are now (a name or number corrected since the order)
+        const list = [...by.values()];
+        for (const c of list) { const b = await buyerRef(c.uid).get(); if (b.exists) Object.assign(c, { name: b.data().name || c.name, shopName: b.data().shopName || c.shopName, phone: b.data().phone || c.phone, offline: b.data().offline === true && shopOnly(c.uid) }); }
+        list.sort((a, b) => (a.oldestDueAt || Infinity) - (b.oldestDueAt || Infinity) || b.owedKobo - a.owedKobo);
+        res.json({ at: now, total, customers: list.slice(0, 500) });
+      } catch (e) { oops(res, 'credit ageing', e); }
+    });
 
     // ---- customers of the shop alone (see shopOnly)
     // Someone who buys at the shop and has no app: a record is made for them, with the credit the company gives them -

@@ -173,6 +173,8 @@ const NOTICES = {
   REPAID: { en: ['Payment received', (v) => `We have received ${v.amount} towards your order.`], ha: ['An karɓi biyanka', (v) => `Mun karɓi ${v.amount} na odarka.`] },
   CREDIT_APPROVED: { en: ['You can now buy on credit', (v) => `You may owe up to ${v.amount}, to be paid within ${v.days} days.`], ha: ['Yanzu za ka iya sayen bashi', (v) => `Za ka iya karɓar bashi har ${v.amount}, a biya cikin kwana ${v.days}.`] },
   CREDIT_REFUSED: { en: ['Credit request not approved', 'We could not give you credit this time. You can still buy and pay at once.'], ha: ['Ba a amince da neman bashinka ba', 'Ba mu iya ba ka bashi a wannan karon ba. Za ka iya saya ka biya nan take.'] },
+  TILL_SHORT: { en: ['A till did not match', (v) => `A till closed for ${v.day || 'today'} did not come to what was expected. See the tills on the admin page.`],
+    ha: ['Kuɗin wani mai sayarwa bai dace ba', (v) => `An rufe kuɗin rana ta ${v.day || 'yau'} amma bai kai abin da ake tsammani ba. Duba a shafin admin.`] },
   ACCOUNT_JOINED: { en: ['Your account at the shop is now in the app', (v) => `What you took on credit at the shop is now shown here, and ${v.amount} of it is added to what you owe in the app.`],
     ha: ['Asusunka na shago yanzu yana cikin app', (v) => `Abin da ka ɗauka bashi a shago yanzu yana nan, kuma an ƙara ${v.amount} a kan bashinka a app.`] },
   COUNTER_CREDIT: { en: ['Goods taken on credit at the shop', (v) => `${v.amount} has been added to what you owe, to be paid within ${v.days} days. If you did not take these goods, contact the shop at once.`],

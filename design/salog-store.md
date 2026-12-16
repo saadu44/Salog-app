@@ -722,3 +722,17 @@ WHICH PRINTER is not the page's to choose: a web page cannot pick or remember a 
   "Refunds owed to customers" and out of the till or the bank; the cancelled order's credit note says "Refunded by the
   company".
 
+### The till closed at the end of the day; debt by age, and a reminder by WhatsApp (third audit, F3 to F5)
+
+- **The till** (`GET /till`, `POST /till/close`, `GET /tills`): what each member of staff took in by hand on a Lagos
+  day - every `store_payments` record `by: 'ADMIN'` with their `byUid` - less what they handed back (a return's
+  `given`, a cancelled order's `handedBack`), by cash, transfer and POS. Nothing new is recorded to work it out. The
+  person counts and closes their own day once (`store_tills/<day>_<uid>`): what was expected is worked out at the
+  closing and kept beside what was counted, with the difference; a difference needs a reason, and the owner's phone
+  is told (`TILL_SHORT`). One's own till is any staff member's; another's, and every till of a day, for those who
+  handle money (`payments`).
+- **Debt by age** (`GET /credit-ageing`, `traders.read`): every order still owed on credit, by days past its day to
+  pay - not yet due, 1-30, 31-60, 61-90, more than 90 - customer by customer, the longest late first, with their
+  number. On the admin page each late customer has a WhatsApp link (`wa.me`, a message written ready in the page's
+  language) and a call link: nothing is sent by the server, and a customer of the shop alone is reached too.
+

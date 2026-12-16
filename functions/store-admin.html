@@ -765,7 +765,7 @@ async function drawCounter(){
     // (expectTotalKobo: if a price changed since the total was shown, the server says so instead of selling at another total)
     if(await act(sellBtn,async()=>{ sold=await call('/api/admin/store/counter-sale',Object.assign(body(),{method:till.method,reference:till.reference,customerName:till.name,customerPhone:till.phone,key:till.key,expectTotalKobo:quote.totalKobo})); },t('Sold','An sayar'))){
       till=newTill(); drawCounter(); if(sold&&sold.orderId)showInvoice(sold.orderId,true); } };
-  put($('view'),el('h1',null,t('Shop sale','Sayarwa a shago')),
+  put($('view'),el('div',{class:'pagehead'},el('h1',null,t('Shop sale','Sayarwa a shago')),el('button',{style:'flex:none',onclick:()=>tillSheet()},icon('box',18),t('Close my day','Rufe ranata'))),
     el('section',{class:'card'},find,scanBtn,found),
     el('section',{class:'card'},el('h2',null,t('Basket','Kwando')),basket,totals),
     el('section',{class:'card'},el('h2',null,t('Payment','Biya')),mode,
@@ -958,6 +958,71 @@ function handBack(o,again){
         if(!sure.checked){err.textContent=t('Confirm that the money has reached the customer.','Tabbatar cewa kuɗin ya isa hannun abokin ciniki.');return;}
         if(await act(ok,()=>call('/api/admin/store/orders/'+encodeURIComponent(o.id)+'/handed-back',{method:method.value,reference:reference.value,receivedBy:toWhom.value,note:note.value,confirmed:true}),t('Recorded','An rubuta'))){ close(); again(); } }},t('Record','Rubuta'));
       return [el('button',{onclick:close},t('Back','Koma')),ok]; });
+}
+
+// ---------------- the till, closed at the end of the day
+// What this person took in by hand that day, less what they handed back - by cash, transfer and POS - against what they count.
+const WAYS=()=>[['CASH',t('Cash','Kuɗi a hannu')],['TRANSFER',t('Bank transfer','Transfer na banki')],['POS','POS']];
+async function tillSheet(day,uid,name){
+  day=day||lagosDay(Date.now());
+  const body=el('div',null,skeleton(1)), pick=el('input',{type:'date',value:day,max:lagosDay(Date.now()),'aria-label':t('Day','Rana')});
+  pick.onchange=()=>{ if(pick.value){ close(); tillSheet(pick.value,uid,name); } };
+  const close=sheet(name?t('Till of ','Kuɗin ')+name:t('My day at the till','Ranata a wurin sayarwa'),[el('label',{class:'f'},t('Day','Rana')),pick,body]);
+  let v; try{ v=(await get('/api/admin/store/till?day='+day+(uid?'&uid='+encodeURIComponent(uid):''))).till; }catch(e){ put(body,el('div',{class:'err'},e.message)); return; }
+  const row=(a,b,strong)=>el('div',{style:'display:flex;justify-content:space-between;gap:12px;padding:6px 0;border-bottom:1px solid var(--line)'+(strong?';font-weight:700':'')},el('span',null,a),el('span',null,b));
+  const table=WAYS().map(([k,n])=>el('div',{style:'margin-top:12px'},el('b',null,n),row(t('Taken in','An karɓa'),naira(v.in[k])),row(t('Handed back','An mayar'),v.out[k]?'−'+naira(v.out[k]):naira(0)),row(t('Should be in hand','Ya kamata ya kasance a hannu'),naira(v.expected[k]),true)));
+  const head=el('p',{class:'mut'},t(v.sales+' sales and '+(v.payments-v.sales)+' other payments taken by hand; '+v.handBacks+' handed back.',' Sayarwa '+v.sales+' da wasu biyan kuɗi '+(v.payments-v.sales)+' da aka karɓa da hannu; an mayar sau '+v.handBacks+'.'));
+  const all=can('payments')&&!uid?el('button',{class:'wide',style:'margin-top:14px',onclick:()=>{close();tillsSheet(day);}},t('Everyone\'s tills this day','Kuɗin kowa a wannan rana')):null;
+  if(v.closed){
+    const c=v.closed, gap=WAYS().map(([k,n])=>c.difference[k]?row(n,(c.difference[k]>0?'+':'')+naira(c.difference[k]),true):null).filter(Boolean);
+    put(body,head,table,el('h3',{style:'margin-top:18px'},t('Closed','An rufe')),WAYS().map(([k,n])=>row(t('Counted: ','An ƙirga: ')+n,naira(c.counted[k]))),
+      gap.length?[el('div',{class:'err',style:'margin-top:10px'},t('It did not match:','Bai dace ba:')),gap,c.note?el('p',null,c.note):null]:el('p',{style:'color:var(--ok);font-weight:650'},t('It matched.','Ya dace.')),all);
+    return;
+  }
+  if(uid){ put(body,head,table,el('p',{class:'hint'},t('Not closed yet.','Ba a rufe ba tukuna.'))); return; }
+  const counted={}, err=el('div',{class:'err'}), note=el('input',{maxLength:300,placeholder:t('Why it does not match (if it does not)','Dalilin rashin dacewa (idan bai dace ba)')});
+  const fields=WAYS().map(([k,n])=>{ counted[k]=el('input',{inputMode:'decimal',placeholder:'0'}); return [el('label',{class:'f'},t('Counted: ','An ƙirga: ')+n),counted[k]]; });
+  const go=el('button',{class:'pri wide',style:'margin-top:14px',onclick:async()=>{ err.textContent='';
+    const got={}; for(const [k] of WAYS()){ const x=counted[k].value.trim()===''?0:toKobo(counted[k].value); if(!(x>=0)){err.textContent=t('Write what was counted (0 for none).','Rubuta abin da aka ƙirga (0 idan babu).');return;} got[k]=x; }
+    const off=WAYS().some(([k])=>got[k]!==v.expected[k]);
+    if(off&&note.value.trim().length<3){err.textContent=t('What was counted is not what should be in hand: say why in the note.','Abin da aka ƙirga bai kai abin da ya kamata ba: faɗi dalili a bayani.');return;}
+    if(!(await ask({title:t('Close this day?','A rufe wannan rana?'),text:t('Once closed it cannot be changed.','Idan an rufe ba za a iya canzawa ba.'),ok:t('Close the day','Rufe ranar')})===''))return;
+    if(await act(go,()=>call('/api/admin/store/till/close',{day,counted:got,note:note.value}),t('Day closed','An rufe ranar'))){ close(); tillSheet(day); } }},t('Close the day','Rufe ranar'));
+  put(body,head,table,el('h3',{style:'margin-top:18px'},t('What you count now','Abin da ka ƙirga yanzu')),fields,el('label',{class:'f'},t('Note','Bayani')),note,err,go,all);
+}
+async function tillsSheet(day){
+  const body=el('div',null,skeleton(2));
+  sheet(t('Tills of ','Kuɗin ranar ')+day,body);
+  try{
+    const {tills}=await get('/api/admin/store/tills?day='+day);
+    put(body,tills.length?tills.map(x=>{ const exp=WAYS().reduce((a,[k])=>a+x.expected[k],0), gap=x.closed?WAYS().reduce((a,[k])=>a+x.closed.difference[k],0):0;
+      return el('button',{class:'quiet',style:'display:flex;justify-content:space-between;gap:10px;width:100%;text-align:left;padding:12px 0;border-bottom:1px solid var(--line)',onclick:()=>tillSheet(day,x.uid,x.name||t('the owner','mai kamfani'))},
+        el('span',null,el('b',null,x.name||t('The owner','Mai kamfani')),el('br'),el('small',{class:'mut'},x.closed?(gap?t('Closed, off by ','An rufe, bambanci ')+naira(gap):t('Closed, matched','An rufe, ya dace')):t('Not closed','Ba a rufe ba'))),el('span',null,naira(exp))); })
+      :blank(t('No money taken by hand this day','Ba a karɓi kuɗi da hannu a wannan rana ba'),''));
+  }catch(e){ put(body,el('div',{class:'err'},e.message)); }
+}
+
+// ---------------- debt by age, and a reminder by WhatsApp
+const AGE_WORDS=()=>[['NOT_DUE',t('Not yet due','Lokaci bai yi ba')],['D1_30',t('1–30 days late','Kwana 1–30 da wuce lokaci')],['D31_60',t('31–60 days late','Kwana 31–60')],['D61_90',t('61–90 days late','Kwana 61–90')],['D90_PLUS',t('More than 90 days late','Fiye da kwana 90')]];
+// A Nigerian number as WhatsApp wants it (234 and ten digits), or '' if it is not one.
+const waNumber=p=>{ const d=String(p||'').replace(/\D/g,''); return /^0[789]\d{9}$/.test(d)?'234'+d.slice(1):/^234[789]\d{9}$/.test(d)?d:/^[789]\d{9}$/.test(d)?'234'+d:''; };
+async function ageingSheet(){
+  const body=el('div',null,skeleton(2));
+  sheet(t('Debts by age','Bashi bisa tsawon lokaci'),body);
+  try{
+    const r=await get('/api/admin/store/credit-ageing');
+    const totals=AGE_WORDS().map(([k,n])=>el('div',{style:'display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--line)'+(k!=='NOT_DUE'&&r.total[k]?';color:var(--bad)':'')},el('span',null,n),el('b',null,naira(r.total[k]))));
+    const late=c=>AGE_WORDS().filter(([k])=>k!=='NOT_DUE').reduce((a,[k])=>a+c.ages[k],0);
+    const card=c=>{ const who=c.shopName||c.name||c.uid, wa=waNumber(c.phone), l=late(c);
+      const text=t('Hello '+(c.name||who)+', this is Salog Store. A reminder: '+naira(c.owedKobo)+' is owed on credit'+(l?(l===c.owedKobo?', all of it past its day to pay':', and '+naira(l)+' of it is past its day to pay'):'')+'. Please pay at the shop or in the app. Thank you.',
+        'Salam '+(c.name||who)+', daga Salog Store. Tunatarwa: ana bin ka '+naira(c.owedKobo)+' na bashi'+(l?(l===c.owedKobo?', kuma duka lokacin biyansa ya wuce':', kuma '+naira(l)+' daga ciki lokacin biyansa ya wuce'):'')+'. Don Allah ka biya a shago ko a app. Mun gode.');
+      return el('div',{class:'card',style:'margin-top:10px'},el('div',{style:'display:flex;justify-content:space-between;gap:10px'},el('b',null,who),el('b',null,naira(c.owedKobo))),
+        el('div',{class:'mut'},[c.name&&c.name!==who?c.name:'',c.phone||'',c.offline?t('Shop customer','Abokin cinikin shago'):''].filter(Boolean).join(' · ')),
+        AGE_WORDS().filter(([k])=>c.ages[k]).map(([k,n])=>el('div',{style:'display:flex;justify-content:space-between'},el('small',null,n),el('small',null,naira(c.ages[k])))),
+        el('div',{class:'acts',style:'margin-top:8px'},wa&&l?el('a',{class:'btn',href:'https://wa.me/'+wa+'?text='+encodeURIComponent(text),target:'_blank',rel:'noopener'},t('Remind on WhatsApp','Tunatar ta WhatsApp')):null,
+          c.phone?el('a',{class:'btn',href:'tel:'+String(c.phone).replace(/[^0-9+]/g,'')},t('Call','Kira')):null)); };
+    put(body,el('h3',null,t('All that is owed','Duk bashin da ake bi')),totals,r.customers.length?[el('h3',{style:'margin-top:16px'},t('Customers, the longest late first','Abokan ciniki, wanda ya fi daɗewa farko')),r.customers.map(card)]:blank(t('Nothing is owed','Babu bashi'),''));
+  }catch(e){ put(body,el('div',{class:'err'},e.message)); }
 }
 
 // ---------------- goods a buyer wants to return
@@ -1607,7 +1672,8 @@ async function drawTraders(){
   phone.onkeydown=e=>{ if(e.key==='Enter')find(); }; phone.onsearch=find;
   const finder=[el('div',{class:'toolbar'},phone,el('button',{style:'flex:none;white-space:nowrap',onclick:find},t('Find','Nemo'))),
     // someone who buys at the shop and has no app: a record of the shop's own, with the credit given them
-    can('credit')?el('div',{style:'margin:-4px 0 12px'},el('button',{onclick:()=>newShopCustomer(()=>{creditTab='APPROVED';drawTraders();})},'+ '+t('New shop customer','Sabon abokin cinikin shago'))):null];
+    el('div',{class:'acts',style:'margin:-4px 0 12px'},can('credit')?el('button',{onclick:()=>newShopCustomer(()=>{creditTab='APPROVED';drawTraders();})},'+ '+t('New shop customer','Sabon abokin cinikin shago')):null,
+      el('button',{onclick:ageingSheet},t('Debts by age','Bashi bisa tsawon lokaci')))];
   put($('view'),el('div',{class:'pagehead'},el('h1',null,t('Traders','\'Yan kasuwa'))),finder,found,tabs(),skeleton(2));
   try{
     const [{buyers}]=await Promise.all([get('/api/admin/store/buyers?credit='+creditTab),loadSum()]);
