@@ -1750,7 +1750,7 @@ function debtReceiptPaperOf(v){
       el('div',{class:'ttl'},el('h2',null,'PAYMENT RECEIPT'),el('span',{class:'pill PAID'},'Payment received'))),
     el('div',{class:'meta'},
       el('div',{class:'bill'},el('div',{class:'lbl'},'Received from'),el('b',null,v.buyer.shopName||v.buyer.name),v.buyer.shopName&&v.buyer.name?el('div',null,v.buyer.name):null,v.buyer.phone?el('div',null,v.buyer.phone):null),
-      el('div',{class:'kv'},[['Receipt no',v.number||'-'],['Date',day(v.date)],['Paid by',how],v.reference&&v.by!=='PAYSTACK'?['Reference',v.reference]:null].filter(Boolean).map(r=>[el('span',null,r[0]),el('span',null,r[1])]))),
+      el('div',{class:'kv'},[['Receipt no',v.number||'-'],['Date',day(v.date)],['Paid by',how],v.reference&&v.by!=='PAYSTACK'?['Reference',v.reference]:null,v.receivedBy?['Received by',v.receivedBy]:null].filter(Boolean).map(r=>[el('span',null,r[0]),el('span',null,r[1])]))),
     el('table',null,el('thead',null,el('tr',null,el('th',{class:'w'},'Invoice'),el('th',null,'Goods'),el('th',{class:'n'},'Owed before'),el('th',{class:'n'},'Paid'),el('th',{class:'n'},'Left'))),
       el('tbody',null,v.rows.map(r=>el('tr',null,el('td',{class:'w'},r.invoiceNo||r.orderId),el('td',null,goods(r),el('span',{class:'nrw'},r.invoiceNo||r.orderId)),el('td',{class:'n'},naira(r.beforeKobo)),
         el('td',{class:'n'},r.paidKobo?naira(r.paidKobo):'-'),el('td',{class:'n'},r.afterKobo?naira(r.afterKobo):'Paid off'))))),
@@ -1831,7 +1831,8 @@ function traderCard(b){
   if(c.owedKobo>0&&can('payments'))acts.unshift(el('button',{class:'pri',onclick:()=>receiveDebt(b,c.owedKobo,()=>drawTraders())},t('Receive a payment','Karɓi biyan bashi')));
   // their account as a paper; and a shop customer's details, which only the shop keeps
   if(c.state!=='NONE'||c.owedKobo)acts.push(el('button',{class:'quiet',onclick:()=>showStatement(b)},t('Statement','Bayanin asusu')));
-  if(c.state!=='NONE'||c.owedKobo)acts.push(el('button',{class:'quiet',onclick:()=>debtReceipts(b)},t('Receipts','Rasit')));
+  // (receipts of payments towards all of a debt: only one who has, or has had, credit can have any)
+  if(c.state==='APPROVED'||c.state==='SUSPENDED'||c.owedKobo)acts.push(el('button',{class:'quiet',onclick:()=>debtReceipts(b)},t('Receipts','Rasit')));
   if(b.offline&&!b.joinedTo&&can('credit'))acts.push(el('button',{class:'quiet',onclick:()=>newShopCustomer(()=>drawTraders(),'',b)},t('Edit details','Gyara bayanai')));
   // an app account that is someone the shop already knows: their shop record is joined to it, by hand
   if(!b.offline&&can('credit'))acts.push(el('button',{class:'quiet',onclick:()=>findToJoin(b)},t('Join a shop record','Haɗa da rikodin shago')));
@@ -1851,7 +1852,8 @@ function traderCard(b){
 
 // A PAYMENT BROUGHT TO THE SHOP towards everything trader [b] owes: one amount, and how it came. Before it is saved the
 // person sees how the server will spread it - the order due first is paid first - and nothing is written until "Save".
-function receiveDebt(b,owed,then){
+function receiveDebt(b,owedSeen,then){
+  let owed=owedSeen;   // as the trader's card had it; what the server says when the spread is seen is what counts
   const key=[...crypto.getRandomValues(new Uint8Array(8))].map(x=>x.toString(16).padStart(2,'0')).join('');
   const name=b.profile.shopName||b.name||b.profile.phone||'';
   const amount=el('input',{inputMode:'decimal',placeholder:naira(owed)}), err=el('div',{class:'err'}), plan=el('div');
@@ -1862,7 +1864,7 @@ function receiveDebt(b,owed,then){
   // how it will be spread, asked again a moment after the amount stops changing
   let wait=0, asked=0;
   const show=async()=>{ const k=toKobo(amount.value); if(!(k>0)){put(plan,null);return;} const mine=++asked;
-    try{ const r=await call('/api/admin/store/buyers/'+encodeURIComponent(b.uid)+'/receive',{amountKobo:k,preview:true}); if(mine!==asked)return;
+    try{ const r=await get('/api/admin/store/buyers/'+encodeURIComponent(b.uid)+'/receive-preview?amountKobo='+k); if(mine!==asked)return; owed=r.owedKobo;
       put(plan,el('div',{class:'card',style:'padding:10px;margin-top:10px'},r.parts.map(p=>el('div',{class:'rowx'},el('span',{class:'grow mut'},[p.invoiceNo,p.goods].filter(Boolean).join(' · ')||p.orderId),
         el('span',null,naira(p.amountKobo)+' · '+(p.settles?t('paid off','an gama'):t(naira(p.remainingKobo)+' left','saura '+naira(p.remainingKobo)))))),
         el('div',{class:'rowx',style:'font-weight:700;margin-top:6px'},el('span',{class:'grow'},t('Still owed after this','Abin da zai rage')),el('span',null,naira(r.owedKobo-k))))); err.textContent=''; }

@@ -420,7 +420,7 @@ object Api {
         DebtReceiptBrief(it.optString("id"), it.optString("number"), it.long("at"), it.long("amountKobo"), it.long("afterKobo"), it.optString("by")) }
     suspend fun debtReceipt(id: String): DebtReceipt {
         val o = call("GET", "/api/store/debt-receipts/${enc(id)}").part("receipt")
-        return DebtReceipt(o.optString("id"), o.optString("number"), o.long("date"), party(o.optJSONObject("seller")), party(o.optJSONObject("buyer")), o.optString("by"), o.optString("method"), o.optString("reference"),
+        return DebtReceipt(o.optString("id"), o.optString("number"), o.long("date"), party(o.optJSONObject("seller")), party(o.optJSONObject("buyer")), o.optString("by"), o.optString("method"), o.optString("reference"), o.optString("receivedBy"),
             o.optJSONArray("rows").objects().map { x -> DebtReceiptRow(x.optString("orderId"), x.optString("invoiceNo"), x.optJSONArray("goods").objects().map { g -> DebtGoods(g.optString("title"), g.optInt("qty"), g.optString("unit", "piece")) },
                 x.long("beforeKobo"), x.long("paidKobo"), x.long("afterKobo")) },
             o.long("beforeKobo"), o.long("amountKobo"), o.long("afterKobo"), o.long("returnKobo"), o.optString("words"), o.optString("officer"), o.optString("footer"),

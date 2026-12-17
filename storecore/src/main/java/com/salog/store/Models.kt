@@ -118,6 +118,7 @@ data class DebtGoods(val title: String, val qty: Int, val unit: String)
 /** The receipt of ONE payment towards everything owed. [by]: "PAYSTACK", or "HAND" (taken at the shop: [method] says how). */
 data class DebtReceipt(
     val id: String, val number: String, val date: Long, val seller: Party, val buyer: Party, val by: String, val method: String, val reference: String,
+    val receivedBy: String,
     val rows: List<DebtReceiptRow>, val beforeKobo: Long, val amountKobo: Long, val afterKobo: Long, val returnKobo: Long, val words: String,
     val officer: String, val footer: String, val qr: List<String>,
 )
