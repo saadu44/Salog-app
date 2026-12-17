@@ -269,7 +269,7 @@ fun CheckoutScreen(state: AppState) {
                             message = when {
                                 e.status == 409 && fresh != null -> T.t("The price has changed. Check the new total, then confirm again.", "Farashi ya canza. Duba sabuwar jimilla, sannan ka sake tabbatarwa.")
                                 // no answer: the order may have been made all the same - pressing again is safe (the same key), it is never made twice
-                                e.status == 0 -> T.t("No answer from the shop. Press again: if your order was already made, you will be taken to it - it is never made twice.", "Shagon bai amsa ba. Sake dannawa: idan an riga an yi odarka, za a kai ka gare ta - ba za a yi ta sau biyu ba.")
+                                e.status == 0 -> T.t("No answer yet. Press again - your order is never made twice.", "Ba a samu amsa ba tukuna. Sake dannawa - ba za a yi odarka sau biyu ba.")
                                 else -> e.message
                             }
                         }

@@ -311,7 +311,7 @@ fun OrderScreen(state: AppState, id: String) {
     if (confirmCancel) AlertDialog(onDismissRequest = { confirmCancel = false }, title = { Text(T.t("Cancel this order?", "A soke wannan oda?")) },
         text = { Text(if (order?.status == "PAID" && order?.onCredit == false) T.t("The goods go back to the shop, and your money is returned the way you paid. That can take a few days to reach you.", "Kayan za su koma shago, kuma za a mayar maka da kuɗinka ta hanyar da ka biya. Yana iya ɗaukar ƴan kwanaki kafin ya iso.")
             else T.t("The goods go back to the shop for others to buy.", "Kayan za su koma shago don wasu su saya.")) },
-        confirmButton = { TextButton(onClick = { confirmCancel = false; act { Api.cancel(id); order = Api.order(id) } }) { Text(T.t("Cancel order", "Soke oda")) } },
+        confirmButton = { TextButton(onClick = { confirmCancel = false; act { Api.cancel(id); order = Api.order(id) } }) { Text(T.t("Cancel order", "Soke oda"), color = MaterialTheme.colorScheme.error) } },   // (what cannot be undone, in the colour of harm)
         dismissButton = { TextButton(onClick = { confirmCancel = false }) { Text(T.t("Keep it", "A bar ta")) } })
 
     // said once, and it closes the order: asked about first, so that a slip of the thumb does not

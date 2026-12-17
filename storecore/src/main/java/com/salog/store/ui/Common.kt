@@ -267,7 +267,7 @@ fun QtyStepper(qty: Int, onChange: (Int) -> Unit, canLess: Boolean, canMore: Boo
 }
 @Composable
 private fun Step(sign: String, enabled: Boolean, onClick: () -> Unit) {
-    Box(Modifier.size(40.dp).clickable(enabled = enabled, onClick = onClick), contentAlignment = Alignment.Center) {
+    Box(Modifier.size(48.dp).clickable(enabled = enabled, onClick = onClick), contentAlignment = Alignment.Center) {   // (48dp, as said above: it was 40)
         Text(sign, style = MaterialTheme.typography.titleLarge, color = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline)
     }
 }
