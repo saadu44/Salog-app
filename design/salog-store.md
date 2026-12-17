@@ -853,3 +853,24 @@ WHICH PRINTER is not the page's to choose: a web page cannot pick or remember a 
   account with no number for one after signing in (`PhonePrompt`); "Later" puts the question off for a day.
 - **Login:** still by e-mail and password. No SMS is sent; the number is not verified.
 
+### The account page, rebuilt (17 December 2026)
+
+- **Laid out as the large shopping apps lay theirs out.** At the top is who this is: a round mark, the shop's name,
+  the e-mail, the phone number, the market and state, and "Edit details". A line asks for the shop details when the
+  name or number is missing.
+- **Credit is one card.** It shows first what can still be taken (large), then how much of the limit is used (a bar,
+  red when a payment is overdue), the days to pay, "Pay what I owe" (to Orders) and the credit statement. A request
+  that is pending, refused or on hold is shown as a coloured word and a line.
+- **The rest is in named groups of plain lines**, each with an icon and at least 48dp tall:
+  - Activity: my orders, notifications, money returned, help and complaints.
+  - Settings: the language, as a line with its value opening a choice of three; for the company's own people, new
+    order alerts as a switch.
+  - Contact the shop: call and WhatsApp, with the numbers.
+  - Account: privacy, sign out, delete (last, in red).
+- **Editing the shop details is a page of its own.** Each field says what it is for. The phone number is checked as a
+  Nigerian mobile number and kept as 0 and ten digits. The state is chosen from the list of states. The one button,
+  Save, is always at the foot.
+- **Asking for credit is a page of its own.** It explains what the request is, asks about the business (with a
+  count of up to 500 characters), and points to the shop details first when they are missing.
+- **Back** closes these pages before it leaves the account page.
+
