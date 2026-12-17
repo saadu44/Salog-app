@@ -1787,6 +1787,8 @@ function traderCard(b){
   if(c.state==='SUSPENDED'||c.state==='REFUSED')acts.push(el('button',{onclick:allow},t('Allow credit','Amince da bashi')));
   // has not asked: the company may give it of its own accord
   if(c.state==='NONE')acts.push(el('button',{class:'pri',onclick:allow},t('Give credit','Ba shi damar bashi')));
+  // money brought to the shop towards what they owe: one entry, spread over their orders by the server
+  if(c.owedKobo>0&&can('payments'))acts.unshift(el('button',{class:'pri',onclick:()=>receiveDebt(b,c.owedKobo,()=>drawTraders())},t('Receive a payment','Karɓi biyan bashi')));
   // their account as a paper; and a shop customer's details, which only the shop keeps
   if(c.state!=='NONE'||c.owedKobo)acts.push(el('button',{class:'quiet',onclick:()=>showStatement(b)},t('Statement','Bayanin asusu')));
   if(b.offline&&!b.joinedTo&&can('credit'))acts.push(el('button',{class:'quiet',onclick:()=>newShopCustomer(()=>drawTraders(),'',b)},t('Edit details','Gyara bayanai')));
@@ -1806,6 +1808,38 @@ function traderCard(b){
     acts.length?el('div',{class:'acts'},acts):null);
 }
 
+// A PAYMENT BROUGHT TO THE SHOP towards everything trader [b] owes: one amount, and how it came. Before it is saved the
+// person sees how the server will spread it - the order due first is paid first - and nothing is written until "Save".
+function receiveDebt(b,owed,then){
+  const key=[...crypto.getRandomValues(new Uint8Array(8))].map(x=>x.toString(16).padStart(2,'0')).join('');
+  const name=b.profile.shopName||b.name||b.profile.phone||'';
+  const amount=el('input',{inputMode:'decimal',placeholder:naira(owed)}), err=el('div',{class:'err'}), plan=el('div');
+  const method=el('select',null,el('option',{value:''},t('Choose…','Zaɓi…')),el('option',{value:'CASH'},t('Cash','Kuɗi a hannu')),el('option',{value:'TRANSFER'},t('Bank transfer','Transfer na banki')),el('option',{value:'POS'},'POS'));
+  const reference=el('input',{maxLength:60,placeholder:t('As on the bank alert or the POS slip','Kamar yadda yake a saƙon banki ko takardar POS')}), refBox=el('div',{hidden:true},el('label',{class:'f'},t('Reference','Lambar shaida')),reference);
+  const note=el('input',{placeholder:t('Who brought it, where, when…','Wa ya kawo, a ina, yaushe…'),maxLength:300});
+  method.onchange=()=>{refBox.hidden=!(method.value==='TRANSFER'||method.value==='POS');};
+  // how it will be spread, asked again a moment after the amount stops changing
+  let wait=0, asked=0;
+  const show=async()=>{ const k=toKobo(amount.value); if(!(k>0)){put(plan,null);return;} const mine=++asked;
+    try{ const r=await call('/api/admin/store/buyers/'+encodeURIComponent(b.uid)+'/receive',{amountKobo:k,preview:true}); if(mine!==asked)return;
+      put(plan,el('div',{class:'card',style:'padding:10px;margin-top:10px'},r.parts.map(p=>el('div',{class:'rowx'},el('span',{class:'grow mut'},p.orderId),
+        el('span',null,naira(p.amountKobo)+' · '+(p.settles?t('paid off','an gama'):t(naira(p.remainingKobo)+' left','saura '+naira(p.remainingKobo)))))),
+        el('div',{class:'rowx',style:'font-weight:700;margin-top:6px'},el('span',{class:'grow'},t('Still owed after this','Abin da zai rage')),el('span',null,naira(r.owedKobo-k))))); err.textContent=''; }
+    catch(e){ if(mine===asked){put(plan,null);err.textContent=e.message;} } };
+  amount.oninput=()=>{ clearTimeout(wait); wait=setTimeout(show,350); };
+  sheet(t('Receive a payment · ','Karɓi biyan bashi · ')+name,[
+    el('p',null,t('Owes ','Ana bin sa ')+naira(owed)+t('. The order due first is paid first.','. Wanda lokacinsa ya fi kusa ake fara biya.')),
+    el('label',{class:'f'},t('Amount received (₦)','Adadin da aka karɓa (₦)')),amount,plan,el('label',{class:'f'},t('How it came','Yadda ya zo')),method,refBox,
+    el('label',{class:'f'},t('Note','Bayani')),note,err],
+    close=>{ const ok=el('button',{class:'pri',onclick:async()=>{ const k=toKobo(amount.value);
+        if(!(k>0)){err.textContent=t('Write how much was received.','Rubuta adadin da aka karɓa.');return;}
+        if(k>owed){err.textContent=t('Only '+naira(owed)+' is owed.',naira(owed)+' kawai ake bi.');return;}
+        if(!method.value){err.textContent=t('Choose how the payment came.','Zaɓi yadda biyan ya zo.');return;}
+        if(method.value!=='CASH'&&reference.value.trim().length<3){err.textContent=t('Write the reference of the transfer or the POS payment.','Rubuta lambar shaidar transfer ko ta POS.');return;}
+        if(note.value.trim().length<3){err.textContent=t('Add a short note about it.','Ƙara gajeren bayani a kansa.');return;}
+        if(await act(ok,()=>call('/api/admin/store/buyers/'+encodeURIComponent(b.uid)+'/receive',{amountKobo:k,method:method.value,reference:reference.value,note:note.value,key}),t('Payment recorded','An rubuta biyan'))){close();then();} }},t('Save','Adana'));
+      return [el('button',{onclick:close},t('Back','Koma')),ok]; });
+}
 // The shop customers who may be the same person as the app account [b] - by a number, or a name alike - each to join.
 // [outer]: the sheet the list is shown in ({close}), shut once the two are joined
 function alikeList(b,list,outer){

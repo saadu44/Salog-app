@@ -58,6 +58,8 @@ const CREDIT_STATES = ['NONE', 'REQUESTED', 'APPROVED', 'REFUSED', 'SUSPENDED'];
 const MAX_PAYMENTS = 40, MIN_PART_KOBO = 100000;   // 1,000 naira
 // the Paystack reference of a payment that settles an order taken on credit: the order's id and a tail
 const REPAY = /^(STO-[0-9A-Z]+-[0-9A-F]{10})-R[0-9a-f]{8}$/;
+// the Paystack reference of ONE payment towards everything a trader owes ("Pay what I owe"): spread over their orders when it arrives
+const DEBT = /^STO-DEBT-[0-9A-F]{16}$/;
 const IMAGE_TYPES = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' };
 const EMAIL = /^[^\s@<>"']+@[^\s@<>"']+\.[A-Za-z]{2,}$/;
 const WEBSITE = /^https?:\/\/[A-Za-z0-9.-]+\.[A-Za-z]{2,}(\/[^\s"'<>]*)?$/;
@@ -607,9 +609,9 @@ function createStore(deps) {
   const paperDay = (at) => { if (!(at > 0)) return ''; const d = new Date(at + 3600000); return `${String(d.getUTCDate()).padStart(2, '0')} ${PAPER_MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}`; };
   // what changes on an order when `applied` more is paid on it
   // `how`: for a payment the company received itself, { method, reference } - how it came
-  function afterPayment(o, applied, by, how) {
+  function afterPayment(o, applied, by, how, of) {
     const paid = paidOf(o) + applied, done = paid >= o.totalKobo;
-    const entry = Object.assign({ amountKobo: applied, by, at: nowMs() }, how && how.method ? { method: how.method, reference: how.reference || '' } : {});
+    const entry = Object.assign({ amountKobo: applied, by, at: nowMs() }, how && how.method ? { method: how.method, reference: how.reference || '' } : {}, of ? { of } : {});
     return Object.assign({ creditPaidKobo: paid, updatedAt: nowMs(),
       creditPayments: (Array.isArray(o.creditPayments) ? o.creditPayments : []).concat([entry]).slice(-MAX_PAYMENTS),
       timeline: step(o, o.status, done ? 'Payment received. This order is paid for.' : `Payment received: ${naira(applied)}. ${naira(o.totalKobo - paid)} left to pay.`) },
@@ -624,6 +626,33 @@ function createStore(deps) {
     if (!HAND_METHODS.includes(method)) return 'Choose how the payment was received: cash, bank transfer or POS';
     if (method !== 'CASH' && reference.length < 3) return 'Write the reference of the transfer or the POS payment';
     return { method, reference };
+  }
+  // ONE PAYMENT, EVERYTHING OWED ("Pay what I owe" in the app; "Receive a debt payment" on a trader's page). The
+  // money goes first to the order whose day to pay came (or comes) first, then the next, until it is used up - so
+  // what is overdue, which stops the trader buying on credit, is cleared first. Each order gets its own line of
+  // payment and its own record (store_payments/<order>-R... or HAND-<order>-...), exactly as if that part had been
+  // paid on it alone: cancelling an order, a return, the till, the books and the receipts all go on working from those.
+  // An order that has been paid in so many parts that one more would be its last allowed (MAX_PAYMENTS) takes a part
+  // only if it settles it; otherwise the money goes past it. Answers the parts and what is left over.
+  const dueOrder = (a, b) => ((a.o.creditDueAt || 0) - (b.o.creditDueAt || 0)) || ((a.o.createdAt || 0) - (b.o.createdAt || 0)) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+  function spread(owed, amount) {
+    const parts = []; let left = amount;
+    for (const x of owed.slice().sort(dueOrder)) {
+      if (!(left > 0)) break;
+      const rem = remainingOf(x.o);
+      if (!(rem > 0)) continue;
+      const take = Math.min(left, rem);
+      if (take < rem && (Array.isArray(x.o.creditPayments) ? x.o.creditPayments.length : 0) >= MAX_PAYMENTS - 1) continue;
+      parts.push({ orderId: x.id, amountKobo: take, settles: take === rem });
+      left -= take;
+    }
+    return { parts, left };
+  }
+  const owesOn = (o) => o && o.pay === 'CREDIT' && o.creditState === 'OWED' && remainingOf(o) > 0;
+  // the ids of a trader's orders still owed (read outside a transaction; each is read again inside it)
+  async function owedIdsOf(uid) {
+    const snap = await db.collection('store_orders').where('buyerId', '==', uid).where('creditState', '==', 'OWED').limit(300).get();
+    return snap.docs.filter((d) => owesOn(d.data())).map((d) => d.id);
   }
   // ---------------------------------------------------------------- notices to the buyer's phone
   // The Salog Store app gives this server the address its phone can be reached at (a Firebase
@@ -1146,6 +1175,47 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
     if (giveBack) await returnPayment(payRef).catch((e) => log.error('store: return payment', payRef, e.message));
     return true;
   }
+  // A payment towards everything a trader owes has arrived (POST /api/store/owed/pay named it). Spread over what is owed
+  // NOW, in one transaction with the orders, the trader's total and its own record - so a payment taken at the shop
+  // meanwhile is counted first, and what this one brings beyond what is still owed is given back. Told twice, counted once.
+  async function onDebtPaid(payRef, data) {
+    const mRef = db.doc(`store_payments/${payRef}`);
+    const start = await db.doc(`store_debt_starts/${payRef}`).get();
+    const buyerId = start.exists && idOk(start.data().buyerId) ? start.data().buyerId : '';
+    const ids = buyerId ? await owedIdsOf(buyerId) : [];
+    let giveBack = false, parts = [];
+    await db.runTransaction(async (tx) => {
+      giveBack = false; parts = [];
+      const had = await tx.get(mRef);
+      if (had.exists) { giveBack = had.data().open === true; return; }   // this very payment, told again
+      const snaps = [];
+      for (const id of ids) snaps.push(await tx.get(db.doc(`store_orders/${id}`)));
+      const bSnap = buyerId ? await tx.get(buyerRef(buyerId)) : null;
+      const amount = wholeKobo(data.amount) > 0 ? wholeKobo(data.amount) : 0;
+      const owed = data.currency === 'NGN' ? snaps.map((sn, i) => ({ id: ids[i], o: sn.exists ? sn.data() : null })).filter((x) => owesOn(x.o) && x.o.buyerId === buyerId) : [];
+      const split = spread(owed, amount), applied = amount - split.left;
+      split.parts.forEach((p, i) => {
+        const o = owed.find((x) => x.id === p.orderId).o, partRef = `${p.orderId}-R${crypto.randomBytes(4).toString('hex')}`;
+        tx.update(db.doc(`store_orders/${p.orderId}`), afterPayment(o, p.amountKobo, 'PAYSTACK', null, payRef));
+        // the part's own record: what cancelling the order, or anything else that gives money back, works from.
+        // Paystack knows only the whole payment: a part is given back as a refund of THAT (paystackRef).
+        tx.set(db.doc(`store_payments/${partRef}`), { orderId: p.orderId, buyerId, by: 'PAYSTACK', paystackRef: payRef, amountKobo: p.amountKobo, appliedKobo: p.amountKobo, returnKobo: 0, laterKobo: 0, returnedKobo: 0,
+          open: false, state: '', refundRef: '', attempts: 0, askedAt: 0, at: nowMs() + i });
+      });
+      if (applied > 0 && bSnap && bSnap.exists) tx.update(buyerRef(buyerId), { owedKobo: Math.max(0, owedOf(bSnap.data()) - applied), updatedAt: nowMs() });
+      // the whole payment's own record: how it was spread, and what of it is not ours to keep
+      tx.set(mRef, { orderId: '', buyerId, by: 'PAYSTACK', debt: true, parts: split.parts.map((p) => ({ orderId: p.orderId, amountKobo: p.amountKobo })), amountKobo: amount, appliedKobo: 0, spreadKobo: applied,
+        returnKobo: split.left, laterKobo: 0, returnedKobo: 0, open: split.left > 0, state: '', refundRef: '', attempts: 0, askedAt: 0, at: nowMs() });
+      giveBack = split.left > 0; parts = split.parts;
+    });
+    for (const p of parts) await numberQuietly(p.orderId);
+    if (parts.length) {
+      const total = parts.reduce((t, p) => t + p.amountKobo, 0);
+      await tellOrder(parts[0].orderId, 'REPAID', { amount: naira(total) });
+    }
+    if (giveBack) await returnPayment(payRef).catch((e) => log.error('store: return payment', payRef, e.message));
+    return true;
+  }
   // Gives back `returnKobo` of one Paystack payment. As with an order's refund: one name per attempt,
   // written down before Paystack is asked. If more of the same payment came to be owed back while one
   // refund was on its way (laterKobo), that is asked for next, as a refund of its own.
@@ -1175,11 +1245,12 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
       if ((r.attempts || 0) >= MAX_REFUND_ATTEMPTS) return null;   // left for a person: the admin page lists it
       const reference = refundName(payRef);
       tx.update(pRef, { refundRef: reference, state: '', attempts: (r.attempts || 0) + 1, askedAt: nowMs() });
-      return { reference, known: false, amountKobo: r.returnKobo };
+      // (a part of a payment towards everything owed is given back out of THAT payment, under Paystack's name for it)
+      return { reference, known: false, amountKobo: r.returnKobo, paystackRef: DEBT.test(String(r.paystackRef || '')) ? r.paystackRef : '' };
     });
     if (!claim) return '';
     const state = claim.known ? refundRowState(await verifyRefundByReference(claim.reference))
-      : await askForRefund({ transaction: payRef, reference: claim.reference, amount: claim.amountKobo });
+      : await askForRefund({ transaction: claim.paystackRef || payRef, reference: claim.reference, amount: claim.amountKobo });
     let more = false, news = null;
     await db.runTransaction(async (tx) => {
       more = false; news = null;
@@ -1229,6 +1300,7 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
     if (!id.startsWith('STO-') || !idOk(id)) return false;
     const repay = REPAY.exec(id);
     if (repay) return onRepaid(repay[1], id, data);
+    if (DEBT.test(id)) return onDebtPaid(id, data);
     const oRef = db.doc(`store_orders/${id}`);
     let refund = false, nowPaid = false, second = false;
     await db.runTransaction(async (tx) => {
@@ -1338,7 +1410,10 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
   const cbIdOk = (id) => typeof id === 'string' && /^[A-Za-z0-9_-]{1,40}$/.test(id);
   async function onDispute(kind, data) {
     const reference = String((data.transaction && data.transaction.reference) || data.transaction_reference || '');
-    const m = REPAY.exec(reference), orderId = m ? m[1] : reference, id = String(data.id || '');
+    const m = REPAY.exec(reference), id = String(data.id || '');
+    let orderId = m ? m[1] : reference;
+    // a payment towards everything owed: marked on the first order it paid
+    if (DEBT.test(reference)) { const p = await db.doc(`store_payments/${reference}`).get(); orderId = p.exists && Array.isArray(p.data().parts) && p.data().parts[0] ? p.data().parts[0].orderId : ''; }
     if (!reference.startsWith('STO-') || !idOk(orderId) || !cbIdOk(id)) return false;
     const cRef = db.doc(`store_chargebacks/${id}`), oRef = db.doc(`store_orders/${orderId}`);
     const amount = wholeKobo(data.refund_amount) > 0 ? wholeKobo(data.refund_amount) : (wholeKobo(data.transaction && data.transaction.amount) > 0 ? wholeKobo(data.transaction.amount) : 0);
@@ -1366,6 +1441,13 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
     if (!id.startsWith('STO-') || !idOk(id)) return false;
     // a payment towards an order on credit is given back, when it is, under its own record (returnPayment)
     if (REPAY.test(id)) { await returnPayment(id); return true; }
+    // ...and one towards everything owed: what of it is going back, and any of its parts an order's cancelling sent back
+    if (DEBT.test(id)) {
+      await returnPayment(id);
+      const parts = await db.collection('store_payments').where('paystackRef', '==', id).limit(100).get();
+      for (const d of parts.docs) if (d.data().open === true) await returnPayment(d.id);
+      return true;
+    }
     const orderId = id;
     const snap = await db.doc(`store_orders/${orderId}`).get();
     const r = snap.exists ? snap.data().refund : null;
@@ -1388,7 +1470,7 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
   async function knowsPayment(reference) {
     const ref = String(reference || '');
     if (!ref.startsWith('STO-') || !idOk(ref)) return null;
-    if (REPAY.test(ref)) return (await db.doc(`store_payments/${ref}`).get()).exists;
+    if (REPAY.test(ref) || DEBT.test(ref)) return (await db.doc(`store_payments/${ref}`).get()).exists;
     const snap = await db.doc(`store_orders/${ref}`).get();
     return snap.exists && Number(snap.data().paidAt) > 0;
   }
@@ -2195,7 +2277,7 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
     if (p === '/care' || p === '/tickets' || p === '/tickets/:id' || p === '/customers/:id/history' || p === '/tickets/:id/messages/:mid/docs/:n') return 'support.read';
     if (p === '/tickets/:id/reply' || p === '/tickets/:id/update' || p === '/tickets-file') return 'support';
     if (p === '/orders/:id/cancel') return 'orders.cancel';
-    if (['/orders/:id/settle', '/orders/:id/paid-by-hand', '/orders/:id/refund-retry', '/returns', '/returns/:ref/retry', '/goods-returns/:id/received', '/goods-returns/:id/refunded'].includes(p)) return 'payments';
+    if (['/orders/:id/settle', '/buyers/:uid/receive', '/orders/:id/paid-by-hand', '/orders/:id/refund-retry', '/returns', '/returns/:ref/retry', '/goods-returns/:id/received', '/goods-returns/:id/refunded'].includes(p)) return 'payments';
     if (p === '/products') return get ? 'goods.read' : 'goods';
     if (p === '/products/:id' || p === '/image') return 'goods';
     if (p === '/buyers' || p === '/buyers/:uid/statement' || p === '/buyers/:uid/alike') return 'traders.read';
@@ -2576,13 +2658,54 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
     });
     // EVERY order this buyer still owes on credit, however old - the "Pay what I owe" page (the list above is the last 50
     // orders, and an old debt could fall off its end): the one due first at the top.
+    // (in the order a payment towards all of it pays them: see spread)
+    async function owedList(uid) {
+      const snap = await db.collection('store_orders').where('buyerId', '==', uid).where('creditState', '==', 'OWED').limit(300).get();
+      return snap.docs.filter((d) => owesOn(d.data())).map((d) => ({ id: d.id, o: d.data() })).sort(dueOrder);
+    }
     app.get('/api/store/owed', readLimit, auth, async (req, res) => {
       try {
-        const snap = await db.collection('store_orders').where('buyerId', '==', req.uid).where('creditState', '==', 'OWED').limit(300).get();
-        const orders = snap.docs.filter((d) => d.data().pay === 'CREDIT' && remainingOf(d.data()) > 0).map((d) => orderView(d.id, d.data()))
-          .sort((a, b) => (a.creditDueAt || 0) - (b.creditDueAt || 0));
-        res.json({ orders, owedKobo: orders.reduce((t, o) => t + (o.creditRemainingKobo || 0), 0) });
+        const owed = await owedList(req.uid), total = owed.reduce((t, x) => t + remainingOf(x.o), 0);
+        res.json({ orders: owed.map((x) => orderView(x.id, x.o)), owedKobo: total, minPartKobo: Math.min(total, (await getStoreSettings()).credit.minPartKobo) });
       } catch (e) { oops(res, 'owed', e); }
+    });
+    // "Pay what I owe": starts ONE payment towards everything owed - all of it, or { amountKobo } of it. Nothing is counted
+    // here: it is spread over the orders when the payment arrives (onDebtPaid), by what is owed then.
+    app.post('/api/store/owed/pay', payLimit, auth, async (req, res) => {
+      try {
+        if (!req.email) return fail(res, 400, 'Your account needs an e-mail address to pay');
+        const owed = await owedList(req.uid), total = owed.reduce((t, x) => t + remainingOf(x.o), 0);
+        if (!(total > 0)) return fail(res, 400, 'You owe nothing');
+        const whole = req.body.amountKobo === undefined || req.body.amountKobo === null || req.body.amountKobo === '';
+        const amount = whole ? total : wholeKobo(req.body.amountKobo);
+        if (!(amount > 0)) return fail(res, 400, 'Write how much you are paying');
+        if (amount > total) return fail(res, 400, `You owe ${naira(total)}. Pay that or less.`);
+        const least = Math.min(total, (await getStoreSettings()).credit.minPartKobo);
+        if (amount < least) return fail(res, 400, `Pay at least ${naira(least)} at a time, or all you owe`);
+        if (spread(owed, amount).left > 0) return fail(res, 400, `Some of your orders have been paid in many parts. Pay ${naira(total)}, all you owe, at once.`);
+        const reference = `STO-DEBT-${crypto.randomBytes(8).toString('hex').toUpperCase()}`;
+        // whose it is, written BEFORE Paystack is asked: the payment is spread over this trader's debts and no one else's
+        await db.doc(`store_debt_starts/${reference}`).set({ buyerId: req.uid, amountKobo: amount, at: nowMs() });
+        const init = await paystack('POST', '/transaction/initialize', { email: req.email, amount, currency: 'NGN', reference, callback_url: backTo(req, res), metadata: { buyerId: req.uid, store: true, debt: true } });
+        if (!init.ok) return fail(res, 502, 'Payment could not be started. Please try again.');
+        res.json({ reference, authorizationUrl: init.json.data.authorization_url, accessCode: init.json.data.access_code || '', totalKobo: amount, owedKobo: total });
+      } catch (e) { oops(res, 'owed pay', e); }
+    });
+    // "I have paid": asks Paystack about the payment named, and answers how it was spread - { paid, parts, returnKobo }
+    app.post('/api/store/owed/verify', payLimit, auth, async (req, res) => {
+      try {
+        const ref = String((req.body && req.body.reference) || '');
+        if (!DEBT.test(ref)) return fail(res, 404, 'Payment not found');
+        const start = await db.doc(`store_debt_starts/${ref}`).get();
+        if (!start.exists || start.data().buyerId !== req.uid) return fail(res, 404, 'Payment not found');
+        let rec = await db.doc(`store_payments/${ref}`).get();
+        if (!rec.exists) {
+          const v = await paystack('GET', `/transaction/verify/${encodeURIComponent(ref)}`);
+          if (v.ok && v.json.data && v.json.data.status === 'success' && v.json.data.reference === ref) { await onPaid(v.json.data); rec = await db.doc(`store_payments/${ref}`).get(); }
+        }
+        const r = rec.exists ? rec.data() : null;
+        res.json({ paid: !!r, amountKobo: r ? r.amountKobo || 0 : 0, parts: r && Array.isArray(r.parts) ? r.parts : [], returnKobo: r ? (r.returnKobo || 0) + (r.returnedKobo || 0) : 0 });
+      } catch (e) { oops(res, 'owed verify', e); }
     });
     const myOrder = async (req) => {
       if (!idOk(req.params.id)) return null;
@@ -4411,6 +4534,59 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
         res.json({ ok: true });
       } catch (e) { oops(res, 'admin order settle', e); }
     });
+    // A PAYMENT BROUGHT TO THE SHOP towards everything a trader owes: { amountKobo, method, reference, note, key } - spread
+    // over their orders as a payment in the app is (spread), each part recorded on its order as one taken by hand. With
+    // { preview: true } nothing is written: the answer is how it WOULD be spread, for the person to see before saving.
+    // One entry is counted once however often it is sent (key). Never more than is owed.
+    app.post('/api/admin/store/buyers/:uid/receive', adminLimit, adminAuth, adminAudit, async (req, res) => {
+      try {
+        if (!idOk(req.params.uid)) return fail(res, 404, 'Trader not found');
+        const uid = req.params.uid, asked = wholeKobo(req.body.amountKobo);
+        if (!(asked > 0)) return fail(res, 400, 'Write how much was received');
+        const ids = await owedIdsOf(uid);
+        if (req.body.preview === true) {
+          const owed = (await Promise.all(ids.map((id) => db.doc(`store_orders/${id}`).get()))).filter((d) => d.exists && owesOn(d.data())).map((d) => ({ id: d.id, o: d.data() }));
+          const total = owed.reduce((t, x) => t + remainingOf(x.o), 0);
+          if (!(total > 0)) return fail(res, 400, 'Nothing is owed by this trader');
+          if (asked > total) return fail(res, 400, `Only ${naira(total)} is owed`);
+          const split = spread(owed, asked);
+          return res.json({ owedKobo: total, leftKobo: split.left, parts: split.parts.map((p) => ({ orderId: p.orderId, amountKobo: p.amountKobo, settles: p.settles, remainingKobo: remainingOf(owed.find((x) => x.id === p.orderId).o) - p.amountKobo })) });
+        }
+        const note = clip(req.body.note, 300);
+        if (note.length < 3) return fail(res, 400, 'Say how the payment was received');
+        const how = handHow(req.body);
+        if (typeof how === 'string') return fail(res, 400, how);
+        if (!/^[0-9a-f]{8,32}$/.test(String(req.body.key || ''))) return fail(res, 400, 'Open the form again and save once more');
+        const key = String(req.body.key), mark = db.doc(`store_debt_entries/${uid}-${key}`);
+        let parts = [];
+        const out = await db.runTransaction(async (tx) => {
+          parts = [];
+          if ((await tx.get(mark)).exists) return '';   // this entry is already counted
+          const snaps = [];
+          for (const id of ids) snaps.push(await tx.get(db.doc(`store_orders/${id}`)));
+          const bSnap = await tx.get(buyerRef(uid));
+          const owed = snaps.map((sn, i) => ({ id: ids[i], o: sn.exists ? sn.data() : null })).filter((x) => owesOn(x.o) && x.o.buyerId === uid);
+          const total = owed.reduce((t, x) => t + remainingOf(x.o), 0);
+          if (!(total > 0)) return 'Nothing is owed by this trader';
+          if (asked > total) return `Only ${naira(total)} is owed`;
+          const split = spread(owed, asked);
+          if (split.left > 0) return 'Some of these orders have been paid in many parts. Record the payment on each order instead.';
+          split.parts.forEach((p, i) => {
+            const o = owed.find((x) => x.id === p.orderId).o;
+            tx.set(db.doc(`store_payments/HAND-${p.orderId}-${key}`), { orderId: p.orderId, buyerId: uid, by: 'ADMIN', byUid: req.uid, note, method: how.method, reference: how.reference, amountKobo: p.amountKobo, appliedKobo: p.amountKobo, open: false, of: `${uid}-${key}`, at: nowMs() + i });
+            tx.update(db.doc(`store_orders/${p.orderId}`), afterPayment(o, p.amountKobo, 'ADMIN', how));
+          });
+          if (bSnap.exists) tx.update(buyerRef(uid), { owedKobo: Math.max(0, owedOf(bSnap.data()) - asked), updatedAt: nowMs() });
+          tx.set(mark, { buyerId: uid, byUid: req.uid, amountKobo: asked, method: how.method, parts: split.parts.map((p) => ({ orderId: p.orderId, amountKobo: p.amountKobo })), at: nowMs() });
+          parts = split.parts;
+          return '';
+        });
+        if (out) return fail(res, 400, out);
+        for (const p of parts) await numberQuietly(p.orderId);
+        if (parts.length) await tellOrder(parts[0].orderId, 'REPAID', { amount: naira(asked) });
+        res.json({ ok: true, parts: parts.map((p) => ({ orderId: p.orderId, amountKobo: p.amountKobo })) });
+      } catch (e) { oops(res, 'admin buyer receive', e); }
+    });
     // Payments, or parts of them, that are being given back through Paystack and are not back yet.
     app.get('/api/admin/store/returns', adminLimit, adminAuth, async (req, res) => {
       try {
@@ -4514,4 +4690,4 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
   return { register, staffRole, onPaid, onRefundEvent, onDisputeEvent, webhook, sweep, accountBlock: accountBlockIn, accountErase, accountKeep, accountGone, accountHeal, knowsPayment, moneyOnItsWayBack, _: { books, publishCatalogue, paidPage, cleanSettings, publicSettings, cleanProduct, priceBasket, requestRefund, settleRefund, imageKind, uploadImage, getStoreSettings, forgetProducts, unitPriceFor, returnPayment, buyerView, tell, trouble, permOf, SECOND_STEP, debtOf } };
 }
 
-module.exports = { createStore, STATUSES, NEXT, DEFAULT_SETTINGS, UNITS, CREDIT_STATES, REPAY };
+module.exports = { createStore, STATUSES, NEXT, DEFAULT_SETTINGS, UNITS, CREDIT_STATES, REPAY, DEBT };

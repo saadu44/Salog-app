@@ -290,8 +290,24 @@ object Api {
         o.optJSONArray("orders").objects().forEach { x -> if (x.optString("id").isNotEmpty()) keep("/api/store/orders/${enc(x.optString("id"))}", JSONObject().put("order", x)) }
         return o.optJSONArray("orders").objects().map { order(it) }
     }
-    /** Every order still owed on credit, however old (the list of orders is only the last fifty): the one due first at the top. */
-    suspend fun owed(): List<Order> = call("GET", "/api/store/owed").optJSONArray("orders").objects().map { order(it) }
+    /** Everything owed on credit: every order still owed, however old (the list of orders is only the last fifty), the one due first at the top. */
+    class Owed(val orders: List<Order>, val owedKobo: Long, val minPartKobo: Long)
+    suspend fun owed(): Owed {
+        val o = call("GET", "/api/store/owed")
+        return Owed(o.optJSONArray("orders").objects().map { order(it) }, o.optLong("owedKobo"), o.optLong("minPartKobo"))
+    }
+    /** "Pay what I owe": ONE payment towards everything owed - all of it, or [amountKobo] of it. The server spreads it over the orders when it arrives. */
+    suspend fun payOwed(amountKobo: Long?): Started {
+        val o = call("POST", "/api/store/owed/pay", JSONObject().apply { if (amountKobo != null) put("amountKobo", amountKobo); if (inSalog) put("from", "salog") })
+        return Started("", o.optString("reference"), o.optString("authorizationUrl"), false)
+    }
+    /** How a payment towards everything owed went: whether it arrived, and what it paid on each order. */
+    class OwedPart(val orderId: String, val amountKobo: Long)
+    class OwedPaid(val paid: Boolean, val amountKobo: Long, val parts: List<OwedPart>, val returnKobo: Long)
+    suspend fun verifyOwed(reference: String): OwedPaid {
+        val o = call("POST", "/api/store/owed/verify", JSONObject().put("reference", reference))
+        return OwedPaid(o.optBoolean("paid"), o.optLong("amountKobo"), o.optJSONArray("parts").objects().map { OwedPart(it.optString("orderId"), it.optLong("amountKobo")) }, o.optLong("returnKobo"))
+    }
     suspend fun order(id: String): Order = order(call("GET", "/api/store/orders/${enc(id)}").part("order"))
     /** "I have paid": asks the server to check with Paystack now. [reference] is the payment's name when paying off an order on credit. */
     suspend fun verify(id: String, reference: String = ""): Order {

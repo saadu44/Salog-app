@@ -883,3 +883,26 @@ this buyer still owed on credit, however old (the orders list stops at the last 
 with the total. Each has its own "Pay ₦…" button that starts the payment at once (`/orders/:id/repay`, the whole
 remainder) and opens Paystack; "Pay a part or see the order" opens the order page. On coming back, the payment
 just started is checked with Paystack (`verify` with its reference) and the list read again. Test: STORE-79.
+
+## One payment towards everything owed (Dec 2026) - replaces the per-order "Pay what I owe" page above
+
+Asked by the owner: the trader should not pick orders and pay them one by one. "Pay what I owe" now starts ONE payment:
+"Pay all · ₦X" (one press, no typing) or "Pay a part" (one amount field). `POST /api/store/owed/pay` names it
+`STO-DEBT-<16 hex>` and writes `store_debt_starts/<ref>` {buyerId} before Paystack is asked. Nothing is counted then.
+
+When Paystack confirms (webhook, or `POST /api/store/owed/verify` on coming back), `onDebtPaid` spreads the money in ONE
+transaction over what is owed AT THAT MOMENT: the order whose day to pay came first is paid first (then the one taken
+first), until the money is used up (`spread`). An order at its last allowed part (MAX_PAYMENTS) takes a part only if it
+settles it. Each part becomes an ordinary payment on its order (creditPayments entry with `of: <ref>`) with its own
+record `store_payments/<order>-R<hex>` {paystackRef} - so cancelling an order, returns, the books, receipts and the
+reconciliation work as before; a part sent back on cancelling is refunded out of the whole Paystack payment
+(`paystackRef`). The whole payment has its own record `store_payments/<ref>` {debt, parts}: what it brought beyond what
+was owed then (e.g. the shop took cash meanwhile) is given back (returnPayment). Told twice, counted once.
+
+Paystack itself refuses a wrong amount: a card is charged exactly the amount; a "Pay with Transfer" of the wrong amount
+is refunded by Paystack and never confirmed - nothing changes here.
+
+The shop: "Receive a payment" on a trader's card (permission `payments`) - `POST /api/admin/store/buyers/:uid/receive`
+{amountKobo, method, reference, note, key}; with `preview: true` it answers how it would be spread and writes nothing.
+Spread the same way; each part is a HAND-<order>-<key> record (the till counts them), counted once per key
+(`store_debt_entries`). Tests STORE-80, 81, 82.

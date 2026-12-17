@@ -98,6 +98,8 @@ const SAME = {
   'That discount code takes nothing off this order': 'Wannan lambar rangwame ba ta rage komai a wannan odar ba',
   'There is nothing to pay on this order':'Babu abin da za a biya a wannan odar',
   'Write how much you are paying': 'Rubuta adadin da za ka biya',
+  'You owe nothing': 'Ba a binka komai',
+  'Payment not found': 'Ba a sami biyan ba',
   'Write the name of your shop or business': 'Rubuta sunan shagonka ko kasuwancinka',
   'A product in your basket is no longer sold. Remove it to continue.': 'Wani kaya a kwandonka ba a sayar da shi yanzu. Cire shi don ci gaba.',
   'This order is too large to make here. Please contact us.': 'Wannan odar ta yi girma da yawa a nan. Don Allah tuntuɓe mu.',
@@ -136,6 +138,9 @@ const SHAPED = [
   [/^You still owe (₦[\d,.]+) on Salog Store\. Pay it in full first, then delete your account\.$/, 'Har yanzu ana bin ka $1 a Salog Store. Ka biya duka tukuna, sannan ka goge asusunka.'],
   [/^Only (₦[\d,.]+) is left to pay on this order$/, '$1 kawai ya rage a biya a wannan odar'],
   [/^Pay at least (₦[\d,.]+) at a time, or all that is left$/, 'Ka biya aƙalla $1 a lokaci guda, ko duk abin da ya rage'],
+  [/^You owe (₦[\d,.]+)\. Pay that or less\.$/, 'Ana binka $1. Ka biya wannan ko ƙasa da shi.'],
+  [/^Pay at least (₦[\d,.]+) at a time, or all you owe$/, 'Ka biya aƙalla $1 a lokaci guda, ko duk abin da ake binka'],
+  [/^Some of your orders have been paid in many parts\. Pay (₦[\d,.]+), all you owe, at once\.$/, 'Wasu odojinka an biya su kashi-kashi da yawa. Ka biya $1, duk abin da ake binka, a lokaci guda.'],
   [/^This order has been paid in many parts\. Pay the (₦[\d,.]+) that is left at once\.$/, 'An biya wannan odar kashi-kashi da yawa. Ka biya $1 da ya rage gaba ɗaya.'],
   [/^This order is more than the credit you have left \((\d+) naira\)$/, 'Wannan odar ta fi bashin da ya rage maka (naira $1)'],
 ];
