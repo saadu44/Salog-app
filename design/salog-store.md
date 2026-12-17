@@ -665,3 +665,47 @@ WHICH PRINTER is not the page's to choose: a web page cannot pick or remember a 
 - NOT DONE: a file attached to the e-mail. The paper is in the message itself. Attaching the picture would need the server
   to accept a large upload on that route (the server takes 50 kB of JSON at most, everywhere, on purpose).
 
+### Credit at the counter, and customers of the shop alone (16 December 2026)
+
+- **Goods taken at the counter on credit** (`counter-sale` with `pay: 'CREDIT'`, `counterOnCredit`): to a trader of the
+  app or to a customer of the shop alone. The order is like any taken on credit in the app (owed until paid, a day to
+  pay, its total added to what the customer owes, one transaction with the stock) and like any sale at the counter
+  (handed over at once, STO-C<key>). EVERY guard of credit in the app holds here too, with the same words: credit switched
+  on, credit allowed, nothing overdue, within the limit (counting what is paid now), no account being deleted - checked
+  before (so the till can say so) and again inside the transaction.
+- **Only the manager and the owner** may sell on credit at the counter (`counter.credit`): a member of staff is giving
+  the company's goods away on the customer's word. The sales officer may still sell for money.
+- **Part paid now** (`paidNowKobo`, with how it came): the first payment on the order, with its own receipt.
+- **A trader of the app is told at once** (notice COUNTER_CREDIT), so goods put on their account that they did not take
+  are seen the same day.
+- **A customer of the shop alone** (`store_buyers/SHOP-<20 hex>`, `offline: true`): made by those who give credit, with a
+  name, a phone number, a limit and days to pay. ONE RECORD A PHONE NUMBER: a number already a trader's in the app, or
+  another shop customer's, is refused; the number is held by `store_shop_phones/<number>` in the same transaction. A name
+  no app account can have: notices (`tell`) and the deletion of accounts never reach one.
+- **Statement for the company** (`GET /buyers/:uid/statement`): printed or sent as a picture to a customer with no app.
+- **More than one number**: a shop customer's record holds up to three (`phone`, `otherPhones`); every one is held in
+  `store_shop_phones` and checked.
+- **One person, two records** - a shop customer who later opens the app:
+  1. an app account whose number is held by a shop customer cannot be given credit of its own (refused at approval);
+  2. before approving an app account's credit, the admin page asks "do they already have a credit account at our shop?"
+     and shows the shop customers who may be the same person - by a number first, or by a name or shop name alike
+     (`GET /buyers/:uid/alike`; common words of shop names are not counted). By name it is only shown, never refused:
+     many people share a name;
+  3. JOINING (`POST /buyers/:uid/join`, those who give credit, `confirm: true`, the limit stated again): in one
+     transaction every order, payment and return of the shop record becomes the app account's (`joinedFrom` kept on
+     each), what it owes is added, its numbers are held for the account, the shop record is closed (`joinedTo`). Papers
+     already given keep their numbers, dates and names. Never automatic: anyone can write another's number in the app.
+- What no code can stop: a person who gives a different name AND a different number on purpose. That needs the
+  company's knowledge of its customers, or an identity number (BVN/NIN) the shop does not collect.
+- NOT DONE: reminders to a shop customer (they have no app - the overdue list on the admin page is where they are seen).
+
+### Fixes from the third audit (PR #31, third commit)
+
+- **B1** Joining gathers orders, payments and returns outside the transaction; it now goes ahead only if the shop record
+  is unchanged since (what it owes, and when it last changed), else it gathers again (up to three times).
+- **B2** An app trader cannot save a number the shop holds for another customer (`PUT /api/store/me`, in a transaction).
+- **B3** An app trader's number is kept in one form (0 and ten digits); the bare ten-digit form is also searched.
+- **T1** `security.ownerCreditAboveKobo` (default 0): a shop customer given that much credit or more - when made, given
+  or raised - waits for the OWNER; made by staff it is a REQUEST. A manager may join two records, but at no more than
+  the larger limit either already had. A joined shop record is given no credit again.
+

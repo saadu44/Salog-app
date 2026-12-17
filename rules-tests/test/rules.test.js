@@ -906,6 +906,11 @@ describe('the server-only places stay closed to every client', () => {
       // the run of invoice and receipt numbers: a client that could write it could make two invoices share a number
       await assertFails(getDoc(doc(db, 'store_counters/documents')));
       await assertFails(setDoc(doc(db, 'store_counters/documents'), { invoice: 1, receipt: 1 }));
+      // a customer of the shop alone, and the phone number that holds their record: the server's alone - nobody writes themselves credit or takes a number
+      await assertFails(getDoc(doc(db, 'store_buyers/SHOP-0123456789ABCDEF0123')));
+      await assertFails(setDoc(doc(db, 'store_buyers/SHOP-0123456789ABCDEF0123'), { offline: true, creditState: 'APPROVED', creditLimitKobo: 100000000 }));
+      await assertFails(getDoc(doc(db, 'store_shop_phones/08031234567')));
+      await assertFails(setDoc(doc(db, 'store_shop_phones/08031234567'), { uid: 'amina' }));
       // a request to return goods is made, answered and paid back by the server alone - a buyer cannot write themselves a refund
       await assertFails(getDoc(doc(db, 'store_returns/RET-ABC123-0A1B2C3D')));
       await assertFails(setDoc(doc(db, 'store_returns/RET-ABC123-0A1B2C3D'), { status: 'REFUNDED', refundKobo: 5000000 }));
