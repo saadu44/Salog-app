@@ -47,6 +47,7 @@ fun SignUpScreen(
     var fullName by remember { mutableStateOf("") }
     var username by remember { mutableStateOf("") }
     var email by remember { mutableStateOf("") }
+    var phone by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var confirmPassword by remember { mutableStateOf("") }
 
@@ -308,6 +309,43 @@ fun SignUpScreen(
                             .testTag("email_input")
                     )
 
+                    // Phone number (required): kept with the private details, never on the public profile
+                    OutlinedTextField(
+                        value = phone,
+                        onValueChange = {
+                            phone = it.take(20)
+                            localValidationError = null
+                        },
+                        label = { Text("Phone Number") },
+                        placeholder = { Text("0803 123 4567") },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Default.Phone,
+                                contentDescription = null,
+                                tint = ColorTheme.textMuted
+                            )
+                        },
+                        supportingText = { Text("Only you and Salog can see it.", color = ColorTheme.textMuted) },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Phone,
+                            imeAction = ImeAction.Next
+                        ),
+                        keyboardActions = KeyboardActions(
+                            onNext = { focusManager.moveFocus(FocusDirection.Down) }
+                        ),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = ColorTheme.primary,
+                            unfocusedBorderColor = ColorTheme.border,
+                            focusedContainerColor = Color.Transparent,
+                            unfocusedContainerColor = Color.Transparent
+                        ),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("phone_input")
+                    )
+
                     // Password Input (Min 8 characters)
                     OutlinedTextField(
                         value = password,
@@ -392,6 +430,7 @@ fun SignUpScreen(
                                     fullName = fullName,
                                     username = username,
                                     email = email,
+                                    phone = phone,
                                     password = password,
                                     confirmPassword = confirmPassword,
                                     authViewModel = authViewModel,
@@ -422,6 +461,7 @@ fun SignUpScreen(
                                 fullName = fullName,
                                 username = username,
                                 email = email,
+                                phone = phone,
                                 password = password,
                                 confirmPassword = confirmPassword,
                                 authViewModel = authViewModel,
@@ -499,6 +539,7 @@ private fun submitSignUp(
     fullName: String,
     username: String,
     email: String,
+    phone: String,
     password: String,
     confirmPassword: String,
     authViewModel: AuthViewModel,
@@ -516,6 +557,10 @@ private fun submitSignUp(
         onError("Please enter your email address.")
         return
     }
+    if (phone.isBlank()) {
+        onError("Please enter your phone number.")
+        return
+    }
     if (password.length < 8) {
         onError("Password must be at least 8 characters.")
         return
@@ -529,6 +574,7 @@ private fun submitSignUp(
         fullName = fullName,
         username = username,
         email = email,
+        phone = phone,
         password = password
     )
 }

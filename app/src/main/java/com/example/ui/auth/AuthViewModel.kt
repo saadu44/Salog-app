@@ -146,6 +146,7 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
         fullName: String,
         username: String,
         email: String,
+        phone: String,
         password: String
     ) {
         val trimmedName = fullName.trim()
@@ -176,6 +177,12 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.value = AuthUiState.Error("Password must be at least 8 characters long.")
             return
         }
+        // A Nigerian mobile number, kept as 0 and ten digits (the server checks it the same way)
+        val cleanPhone = nigerianMobile(phone)
+        if (cleanPhone.isEmpty()) {
+            _uiState.value = AuthUiState.Error("Please enter a Nigerian mobile number, e.g. 0803 123 4567.")
+            return
+        }
 
         if (!cleanUsername.matches(Regex("^[a-z0-9_.]{3,20}$"))) {
             _uiState.value = AuthUiState.Error("Username must be 3 to 20 letters, numbers, _ or . (no spaces).")
@@ -196,7 +203,7 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
                 // is the only way an admin's "pause new accounts" switch can really stop a signup, on
                 // ANY build of the app, since the server decides before any account exists at all. See
                 // SalogRepository.serverSignUp().
-                val serverResult = repository.serverSignUp(trimmedName, cleanUsername, trimmedEmail, password)
+                val serverResult = repository.serverSignUp(trimmedName, cleanUsername, trimmedEmail, password, cleanPhone)
                 if (serverResult.isFailure) {
                     _uiState.value = AuthUiState.Error(serverResult.exceptionOrNull()?.message ?: "Registration failed. Please try again.")
                     return@launch
@@ -786,4 +793,12 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
             else -> "$defaultPrefix. Please try again."
         }
     }
+}
+
+/** A Nigerian mobile number in one form, 0 and ten digits ("08031234567"), or "" when it is not one - the same rule as the
+ *  server's (functions/index.js nigerianMobile). */
+internal fun nigerianMobile(typed: String): String {
+    var d = typed.filter { it.isDigit() }
+    if (d.length == 13 && d.startsWith("234")) d = d.drop(3) else if (d.length == 11 && d.startsWith("0")) d = d.drop(1)
+    return if (Regex("^[789][01]\\d{8}$").matches(d)) "0$d" else ""
 }

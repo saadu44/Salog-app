@@ -2684,6 +2684,9 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
         await accountHeal(req.uid);
         const snap = await buyerRef(req.uid).get();
         const v = buyerView(snap.exists ? snap.data() : {});
+        // no number given to the shop yet: the one given when the account was made (users/{uid}/private/profile), so that
+        // the app fills it in - it is the shop's only once the buyer saves it (PUT /api/store/me, at checkout or in the profile)
+        if (!v.profile.phone) { try { const p = await db.doc(`users/${req.uid}/private/profile`).get(); if (p.exists) v.profile.phone = phoneOf(p.data().phone); } catch (e) { /* none to offer */ } }
         // admin / alerts: for the company's own people, whether this account is told about new orders (see tellCompany)
         const admin = req.isAdmin === true && (typeof deps.isStoreOwner === 'function' ? deps.isStoreOwner(req) : true);   // (one of the shop's owners: STORE_OWNER_EMAILS)
         res.json(Object.assign(v, { creditOffered: (await getStoreSettings()).credit.enabled, overdue: v.credit.owedKobo > 0 ? (await overdueOrders(req.uid)).length : 0,

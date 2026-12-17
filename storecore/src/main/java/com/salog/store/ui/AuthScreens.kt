@@ -36,6 +36,8 @@ import com.google.firebase.auth.FirebaseAuthInvalidCredentialsException
 import com.google.firebase.auth.FirebaseAuthInvalidUserException
 import com.google.firebase.auth.FirebaseAuthUserCollisionException
 import com.google.firebase.auth.FirebaseAuthWeakPasswordException
+import com.salog.store.Api
+import com.salog.store.ApiError
 import com.salog.store.T
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -73,6 +75,8 @@ fun AuthScreen() {
     var creating by remember { mutableStateOf(false) }
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
+    var name by remember { mutableStateOf("") }
+    var phone by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
     val auth = remember { FirebaseAuth.getInstance() }
@@ -83,6 +87,15 @@ fun AuthScreen() {
         Spacer(Modifier.height(28.dp))
         Text(if (creating) T.t("Make an account", "Buɗe asusu") else T.t("Sign in with your Salog account", "Shiga da asusunka na Salog"), style = MaterialTheme.typography.titleMedium)
         Spacer(Modifier.height(12.dp))
+        // a new account: the person's name and phone number as well (the number is kept privately, and filled in for orders)
+        if (creating) {
+            OutlinedTextField(name, { name = it.take(100) }, label = { Text(T.t("Full name", "Cikakken suna")) }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text))
+            Spacer(Modifier.height(10.dp))
+            OutlinedTextField(phone, { phone = it.take(20) }, label = { Text(T.t("Phone number", "Lambar waya")) }, placeholder = { Text("0803 123 4567") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone))
+            Spacer(Modifier.height(10.dp))
+        }
         OutlinedTextField(email, { email = it }, label = { Text(T.t("E-mail address", "Imel")) }, singleLine = true, modifier = Modifier.fillMaxWidth(),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email))
         Spacer(Modifier.height(10.dp))
@@ -93,9 +106,20 @@ fun AuthScreen() {
         Button(enabled = !busy, modifier = Modifier.fillMaxWidth().height(52.dp), onClick = {
             val mail = email.trim()
             if (mail.isEmpty() || password.isEmpty()) { message = T.t("Write your e-mail address and password.", "Rubuta imel ɗinka da kalmar sirri."); return@Button }
+            val number = Api.nigerianMobile(phone)
+            if (creating) {
+                if (name.trim().length < 2) { message = T.t("Write your full name.", "Rubuta cikakken sunanka."); return@Button }
+                if (number.isEmpty()) { message = T.t("Write your phone number, e.g. 0803 123 4567.", "Rubuta lambar wayarka, misali 0803 123 4567."); return@Button }
+                if (password.length < 8) { message = T.t("The password needs at least 8 characters.", "Kalmar sirri tana buƙatar haruffa 8 aƙalla."); return@Button }
+            }
             busy = true; message = ""
             scope.launch {
-                val failed = if (creating) auth.createUserWithEmailAndPassword(mail, password).failure() else auth.signInWithEmailAndPassword(mail, password).failure()
+                if (creating) {
+                    // the account is made on the server, with the number; then signed in to like any other
+                    val made = try { Api.signUp(name.trim(), mail, password, number); null } catch (e: ApiError) { e.message }
+                    if (made != null) { message = made; busy = false; return@launch }
+                }
+                val failed = auth.signInWithEmailAndPassword(mail, password).failure()
                 if (failed != null) message = why(failed)
                 else if (creating) auth.currentUser?.sendEmailVerification()?.failure()   // the next screen says to open it, and can send it again
                 busy = false

@@ -837,3 +837,19 @@ WHICH PRINTER is not the page's to choose: a web page cannot pick or remember a 
     top goes to a group.
   - The day's tills are also among the books ("Tills"), with the rest of the money.
 
+### A phone number for every account (17 December 2026)
+
+- **Sign-up:** `POST /api/auth/signup` requires `phone`, a Nigerian mobile number (`nigerianMobile`: kept as 0 and ten
+  digits, e.g. `08031234567`). It is written to `users/{uid}/private/profile.phone`, which only the person and the
+  server can read, before the account is made, like the pending profile. It is never on the public profile. If the
+  account is certainly not made, it is removed again.
+- **Store app sign-up:** the Store app now makes its accounts on the server too (`app: 'store'`, with no @username),
+  asking for name, phone, e-mail and password. Until now it made them on the phone (`createUserWithEmailAndPassword`),
+  past the company's "pause new accounts" switch.
+- **GET /api/store/me:** for a buyer who has not given the shop a number, fills `profile.phone` from the private
+  profile, so checkout and the profile show it filled in. It becomes the shop's only once the buyer saves it, and the
+  usual checks apply (one number, one person).
+- **Accounts made before this:** `POST /api/account/phone` adds or changes one's number. The Salog app asks an
+  account with no number for one after signing in (`PhonePrompt`); "Later" puts the question off for a day.
+- **Login:** still by e-mail and password. No SMS is sent; the number is not verified.
+
