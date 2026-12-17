@@ -192,6 +192,8 @@ private fun AccountMain(state: AppState, m: Me, said: String, onSignOut: () -> U
                 Line(Icons.Filled.Notifications, T.t("Notifications", "Sanarwa")) { state.open(Screen.NoticesPage) }
                 Divider()
                 Line(Icons.Filled.Refresh, T.t("Money returned to me", "Kuɗin da aka mayar min")) { state.open(Screen.RefundsPage) }
+                // what was paid towards the debt, each with its receipt
+                if (m.credit.state == "APPROVED" || m.credit.state == "SUSPENDED") { Divider(); Line(Icons.AutoMirrored.Filled.List, T.t("Debt payments and receipts", "Biyan bashi da rasit")) { state.open(Screen.DebtReceiptsPage) } }
                 Divider()
                 Line(Icons.Filled.Info, T.t("Help and complaints", "Taimako da ƙorafi")) { state.open(Screen.SupportPage) }
             }

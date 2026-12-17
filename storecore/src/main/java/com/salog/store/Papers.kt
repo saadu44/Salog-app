@@ -523,6 +523,7 @@ object Papers {
             head(s, r.seller, logo, "PAYMENT RECEIPT", "Payment received", GREEN)
             val facts = arrayListOf("Receipt no" to r.number.ifEmpty { "-" }, "Date" to day(r.date), "Paid by" to debtHow(r))
             if (r.by != "PAYSTACK" && r.reference.isNotEmpty()) facts.add("Reference" to r.reference)
+            if (r.receivedBy.isNotEmpty()) facts.add("Received by" to r.receivedBy)
             parties(s, "Received from", r.buyer, facts)
             val heads = listOf("Invoice", "Goods", "Owed before", "Paid", "Left")
             val cells = r.rows.map { x ->

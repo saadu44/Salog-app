@@ -833,7 +833,7 @@ function createStore(deps) {
   function debtPaperOf(id, r, s) {
     const kept = paperKept(r);
     return { kind: 'DEBT_RECEIPT', title: 'PAYMENT RECEIPT', id, number: r.no || '', date: r.at || 0, seller: kept ? kept.seller : sellerOf(s), officer: kept ? kept.officer || '' : s.profile.officer, footer: kept ? kept.footer || '' : s.invoice.footer,
-      buyer: r.buyer || { name: '', shopName: '', phone: '', address: '' }, by: r.by === 'HAND' ? 'HAND' : 'PAYSTACK', method: r.by === 'HAND' ? (HAND_METHODS.includes(r.method) ? r.method : '') : 'PAYSTACK', reference: clip(r.reference, 60),
+      buyer: r.buyer || { name: '', shopName: '', phone: '', address: '' }, by: r.by === 'HAND' ? 'HAND' : 'PAYSTACK', receivedBy: r.by === 'HAND' ? clip(r.receivedBy, 60) : '', method: r.by === 'HAND' ? (HAND_METHODS.includes(r.method) ? r.method : '') : 'PAYSTACK', reference: clip(r.reference, 60),
       rows: (r.rows || []).map((x) => ({ orderId: x.orderId, invoiceNo: x.invoiceNo || '', goods: Array.isArray(x.goods) ? x.goods : [], dueAt: x.dueAt || 0, beforeKobo: x.beforeKobo || 0, paidKobo: x.paidKobo || 0, afterKobo: x.afterKobo || 0 })),
       beforeKobo: r.beforeKobo || 0, amountKobo: r.amountKobo || 0, afterKobo: r.afterKobo || 0, returnKobo: r.returnKobo || 0, words: nairaWords(r.amountKobo || 0),
       verifyUrl: r.no ? checkUrl(id) : '', qr: r.no ? (qrRows(checkUrl(id)) || []) : [] };
@@ -2349,7 +2349,7 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
     if (p === '/care' || p === '/tickets' || p === '/tickets/:id' || p === '/customers/:id/history' || p === '/tickets/:id/messages/:mid/docs/:n') return 'support.read';
     if (p === '/tickets/:id/reply' || p === '/tickets/:id/update' || p === '/tickets-file') return 'support';
     if (p === '/orders/:id/cancel') return 'orders.cancel';
-    if (['/orders/:id/settle', '/buyers/:uid/receive', '/orders/:id/paid-by-hand', '/orders/:id/refund-retry', '/returns', '/returns/:ref/retry', '/goods-returns/:id/received', '/goods-returns/:id/refunded'].includes(p)) return 'payments';
+    if (['/orders/:id/settle', '/buyers/:uid/receive', '/buyers/:uid/receive-preview', '/orders/:id/paid-by-hand', '/orders/:id/refund-retry', '/returns', '/returns/:ref/retry', '/goods-returns/:id/received', '/goods-returns/:id/refunded'].includes(p)) return 'payments';
     if (p === '/products') return get ? 'goods.read' : 'goods';
     if (p === '/products/:id' || p === '/image') return 'goods';
     if (p === '/buyers' || p === '/buyers/:uid/statement' || p === '/buyers/:uid/alike' || p === '/buyers/:uid/debt-receipts' || p === '/debt-receipts/:id') return 'traders.read';
@@ -4627,13 +4627,16 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
     // over their orders as a payment in the app is (spread), each part recorded on its order as one taken by hand. With
     // { preview: true } nothing is written: the answer is how it WOULD be spread, for the person to see before saving.
     // One entry is counted once however often it is sent (key). Never more than is owed.
-    app.post('/api/admin/store/buyers/:uid/receive', adminLimit, adminAuth, adminAudit, async (req, res) => {
+    // (seeing how it would be spread - ?amountKobo= - writes nothing; it is asked as the amount is typed, and so is a GET, which the admin log leaves out)
+    app.get('/api/admin/store/buyers/:uid/receive-preview', adminLimit, adminAuth, async (req, res) => receiveDebt(Object.assign(req, { body: { amountKobo: Number(req.query.amountKobo) } }), res, true));
+    app.post('/api/admin/store/buyers/:uid/receive', adminLimit, adminAuth, adminAudit, async (req, res) => receiveDebt(req, res, false));
+    async function receiveDebt(req, res, preview) {
       try {
         if (!idOk(req.params.uid)) return fail(res, 404, 'Trader not found');
         const uid = req.params.uid, asked = wholeKobo(req.body.amountKobo);
         if (!(asked > 0)) return fail(res, 400, 'Write how much was received');
         const ids = await owedIdsOf(uid);
-        if (req.body.preview === true) {
+        if (preview) {
           const owed = (await Promise.all(ids.map((id) => db.doc(`store_orders/${id}`).get()))).filter((d) => d.exists && owesOn(d.data())).map((d) => ({ id: d.id, o: d.data() }));
           const total = owed.reduce((t, x) => t + remainingOf(x.o), 0);
           if (!(total > 0)) return fail(res, 400, 'Nothing is owed by this trader');
@@ -4648,6 +4651,9 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
         if (typeof how === 'string') return fail(res, 400, how);
         if (!/^[0-9a-f]{8,32}$/.test(String(req.body.key || ''))) return fail(res, 400, 'Open the form again and save once more');
         const key = String(req.body.key), mark = db.doc(`store_debt_entries/${uid}-${key}`);
+        // who took it, as the receipt names them: a member of staff by the name the owner gave them (the owner: no name)
+        const staff = req.isAdmin === true ? null : await db.doc(`store_staff/${req.uid}`).get();
+        const receivedBy = staff && staff.exists ? clip(staff.data().name, 60) : '';
         let parts = [], receiptId = '';
         const fresh = `STO-DEBT-${crypto.randomBytes(8).toString('hex').toUpperCase()}`;
         const out = await db.runTransaction(async (tx) => {
@@ -4668,7 +4674,7 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
             tx.set(db.doc(`store_payments/HAND-${p.orderId}-${key}`), { orderId: p.orderId, buyerId: uid, by: 'ADMIN', byUid: req.uid, note, method: how.method, reference: how.reference, amountKobo: p.amountKobo, appliedKobo: p.amountKobo, open: false, of: fresh, at: nowMs() + i });
             tx.update(db.doc(`store_orders/${p.orderId}`), afterPayment(o, p.amountKobo, 'ADMIN', how, fresh));
           });
-          tx.set(db.doc(`store_debt_receipts/${fresh}`), Object.assign(receiptOf(owed, split, nowMs()), { buyerId: uid, by: 'HAND', method: how.method, reference: how.reference, byUid: req.uid, returnKobo: 0 }));
+          tx.set(db.doc(`store_debt_receipts/${fresh}`), Object.assign(receiptOf(owed, split, nowMs()), { buyerId: uid, by: 'HAND', method: how.method, reference: how.reference, byUid: req.uid, receivedBy, returnKobo: 0 }));
           if (bSnap.exists) tx.update(buyerRef(uid), { owedKobo: Math.max(0, owedOf(bSnap.data()) - asked), updatedAt: nowMs() });
           tx.set(mark, { buyerId: uid, byUid: req.uid, amountKobo: asked, method: how.method, receiptId: fresh, parts: split.parts.map((p) => ({ orderId: p.orderId, amountKobo: p.amountKobo })), at: nowMs() });
           parts = split.parts; receiptId = fresh;
@@ -4680,7 +4686,7 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
         if (parts.length) await tellOrder(parts[0].orderId, 'REPAID', { amount: naira(asked) });
         res.json({ ok: true, receiptId, parts: parts.map((p) => ({ orderId: p.orderId, amountKobo: p.amountKobo })) });
       } catch (e) { oops(res, 'admin buyer receive', e); }
-    });
+    }
     // A trader's receipts of payments towards everything owed, and one of them as its paper (?pictures=1: with the logo and seal as data)
     app.get('/api/admin/store/buyers/:uid/debt-receipts', adminLimit, adminAuth, async (req, res) => {
       try {

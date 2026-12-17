@@ -916,3 +916,17 @@ the same RCT- row as every receipt (`numberDebtReceipt`), and the parts on the o
 parts with `of` alone), so one payment uses one number. The statement shows it as one line. The app: "See the receipt"
 after paying, "My payments" (list), PDF/picture like every paper. Admin: the receipt opens right after "Receive a
 payment"; "Receipts" on a trader's card. Its QR leads to the check page ("Payment received"). Test STORE-83.
+
+## Fifth audit (17 Dec 2026, evening) - debt payments and the account page
+
+- Seeing how a shop payment would be spread is now `GET /api/admin/store/buyers/:uid/receive-preview?amountKobo=`: it
+  was the saving route with `preview: true`, and so every keystroke's preview was written to the admin log.
+- The "Receive a payment" sheet checked the amount against what the trader's card said was owed, which can be out of
+  date; it now takes what the server answered with the preview (the server checks again when saving).
+- A receipt taken at the shop names who took it (the staff member's name; none for the owner).
+- "Debt payments and receipts" on the app's account page (Activity), for anyone who has or had credit; "Receipts" on a
+  trader's card only for such traders (not for one still asking).
+- STORE-84: forty made-up runs of one trader's debts (payments of everything owed in the app and at the shop, payments
+  on one order, told twice, too much, orders cancelled), checking after every step that what the trader is said to owe
+  is what their orders have left, that each order's payments are its payment records, and that no receipt number is
+  given twice.

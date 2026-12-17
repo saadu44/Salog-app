@@ -360,7 +360,7 @@ fun DebtReceiptScreen(state: AppState, id: String) {
                             Text(r.number.ifEmpty { "-" }, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
                             StatusChip("Payment received", "DELIVERED")
                         }
-                        Text(Papers.day(r.date) + " · " + Papers.debtHow(r) + (if (r.by != "PAYSTACK" && r.reference.isNotEmpty()) " · Ref " + r.reference else ""),
+                        Text(Papers.day(r.date) + " · " + Papers.debtHow(r) + (if (r.by != "PAYSTACK" && r.reference.isNotEmpty()) " · Ref " + r.reference else "") + (if (r.receivedBy.isNotEmpty()) " · Received by " + r.receivedBy else ""),
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Spacer(Modifier.height(12.dp))
                         Text("Received from", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
