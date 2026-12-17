@@ -113,6 +113,10 @@ fun CheckoutScreen(state: AppState) {
     var codeSent by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
+    // ONE KEY FOR ONE ORDER. Pressing again after an answer that never came (no signal, a server slow to wake) sends the
+    // same key, and the server gives back the order it already made instead of making a second one. A different order
+    // (other goods, another total, credit or not) is a new key.
+    val tryKey = remember(quote?.totalKobo, onCredit, delivery, codeSent, lines.map { it.productId to it.qty }) { java.util.UUID.randomUUID().toString().replace("-", "") }
     var stations by remember { mutableStateOf<List<Station>>(emptyList()) }
     var pickState by remember { mutableStateOf(false) }
     var pickStation by remember { mutableStateOf(false) }
@@ -254,7 +258,7 @@ fun CheckoutScreen(state: AppState) {
                     busy = true; message = ""
                     scope.launch {
                         try {
-                            val started = Api.checkout(lines, delivery, name.trim(), phone.trim(), q.totalKobo, onCredit, q.coupon)
+                            val started = Api.checkout(lines, delivery, name.trim(), phone.trim(), q.totalKobo, onCredit, q.coupon, tryKey)
                             state.basket.clear()
                             if (!started.onCredit && started.payUrl.isNotEmpty()) openPayment(context, started.payUrl)
                             state.finishCheckout(started.orderId)
@@ -262,7 +266,12 @@ fun CheckoutScreen(state: AppState) {
                             // the price moved, or something sold out, between seeing the total and pressing: show the new one
                             val fresh = Api.quoteIn(e)
                             if (fresh != null) quote = fresh
-                            message = if (e.status == 409) T.t("The price has changed. Check the new total, then confirm again.", "Farashi ya canza. Duba sabuwar jimilla, sannan ka sake tabbatarwa.") else e.message
+                            message = when {
+                                e.status == 409 && fresh != null -> T.t("The price has changed. Check the new total, then confirm again.", "Farashi ya canza. Duba sabuwar jimilla, sannan ka sake tabbatarwa.")
+                                // no answer: the order may have been made all the same - pressing again is safe (the same key), it is never made twice
+                                e.status == 0 -> T.t("No answer from the shop. Press again: if your order was already made, you will be taken to it - it is never made twice.", "Shagon bai amsa ba. Sake dannawa: idan an riga an yi odarka, za a kai ka gare ta - ba za a yi ta sau biyu ba.")
+                                else -> e.message
+                            }
                         }
                         busy = false
                     }

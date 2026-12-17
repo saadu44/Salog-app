@@ -5710,8 +5710,14 @@ async function sweepEscrow() {
 }
 setInterval(() => sweepEscrow().catch((e) => console.error('sweep', e.message)), 10 * 60 * 1000).unref();
 // Free Render instances sleep, so also run the sweep (at most every 5 min) when any API call wakes the server.
+// The shop's own sweep (debt reminders, unpaid orders running out, the day's line at 8 in the evening) the same way:
+// set below, once the shop is made. (Until 17 December 2026 it ran only on its ten-minute timer, which a sleeping
+// server does not keep: a server woken at 9 in the evening sent the day's line only up to ten minutes later, or not
+// at all if it fell asleep again first.)
+let wakeStoreSweep = null;
 app.use('/api', (req, res, next) => {
   if (nowMs() - lastSweep > 5 * 60 * 1000) sweepEscrow().catch((e) => console.error('sweep', e.message));
+  if (wakeStoreSweep) wakeStoreSweep();
   next();
 });
 // ---------------------------------------------------------------
@@ -10689,7 +10695,14 @@ store.register(app, {
   // a PDF sent with a complaint (storeCare.js checks what the bytes are, and their size, again)
   rawDoc: express.raw({ type: ['application/pdf'], limit: '6mb' }),
 });
-setInterval(() => store.sweep().catch((e) => console.error('store sweep', e.message)), 10 * 60 * 1000).unref();
+let storeSweeping = false, storeSweptAt = 0;
+function storeSweep() {
+  if (storeSweeping) return;
+  storeSweeping = true;
+  store.sweep().catch((e) => console.error('store sweep', e.message)).finally(() => { storeSweeping = false; storeSweptAt = nowMs(); });
+}
+setInterval(storeSweep, 10 * 60 * 1000).unref();
+wakeStoreSweep = () => { if (nowMs() - storeSweptAt > 5 * 60 * 1000) storeSweep(); };
 
 // An error no route caught. LAST of everything registered on the app, because Express hands an error to
 // the next error handler after the route it came from: this stood in the middle of the file, with the

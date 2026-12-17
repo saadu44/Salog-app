@@ -755,3 +755,32 @@ WHICH PRINTER is not the page's to choose: a web page cannot pick or remember a 
   exactly the lockfile's versions (render.yaml, Dockerfile). A service made by hand in Render needs the same Build
   Command set in its dashboard.
 
+### Fourth audit fixes (17 December 2026)
+
+- **The same checkout sent again (K1):** the app sends a `key` (32 hex) for each try at checkout. It keeps the key
+  while the goods, total, delivery, code and credit-or-not stay the same. The server claims
+  `store_checkout_keys/<sha256(uid:key)>` in a transaction before making the order. A press with a key already
+  claimed gets back the order already made (`again: true`): on credit, the same order and no second debt; to pay now,
+  the same order and the same Paystack page, with Paystack asked once. A try that made nothing (refused, or Paystack
+  would not start) lets go of its key. A claim with no order after a minute (the server stopped half-way) is taken
+  again. When no answer comes, the app says that pressing again is safe.
+- **The till (K2-K4):** a day's money is asked of Firestore by its time: `store_payments.at`, `store_returns.refundedAt`
+  and `store_orders.handedBackAt` (new, written with `handedBack`). Older records, however many, never push today's
+  out. One's own day is counted blind: before it is closed, its own reader is told how many payments there were, but
+  not how much. A count that does not match is refused without saying by how much, until a reason is given. A closed
+  day shows `afterClose`, the money that moved after the closing.
+- **Lists that grow (D1-D6):**
+  - A member of staff's activity is read newest first (index `admin_logs` uid + at desc; the old way until the index
+    is built).
+  - Every order owed on credit is read a thousand at a time (`everyWhere`): reminders, the first page, debt by age,
+    and the day's line.
+  - "Sold lately" is read by time.
+  - Every shop record is searched when joining.
+  - Debt by age reads customers' records at once (`getAll`).
+  - Reports asked for while one reading of the accounts is under way share it. Closing a month always reads afresh.
+- **The day's line** counts up to 8 in the evening, as it says, whenever it is sent.
+- **A sleeping server** runs the shop's sweep when a request wakes it (at most every five minutes), as it already did
+  for the marketplace's.
+- **App Check:** the switch already exists (`STORE_APP_CHECK`: not set, `report`, `enforce`). It is the owner's to
+  turn on in Render once the app has been tried on a real phone.
+

@@ -67,7 +67,17 @@ function createBooks(deps) {
   // ---------------------------------------------------------------- the accounts
   // Every event the shop has on record, as a journal entry: { at, ref, memo, lines: [[account, debit, credit]] }.
   // `notes`: what the reader has to know about what could not be read into the accounts.
-  async function journal() {
+  // The accounts read every record there is, so a reading is SHARED by the reports asked for WHILE it is under way (the
+  // books page asks for several at once): one reading, not one each - every reading costs a Firestore read per record,
+  // and the free allowance is 50,000 a day. Once it has finished, the next report reads afresh: nothing written after
+  // it is ever left out. (Closing a month always reads afresh.)
+  let journalSeen = null;
+  function journal() {
+    if (journalSeen) return journalSeen;
+    journalSeen = readJournal().finally(() => { journalSeen = null; });
+    return journalSeen;
+  }
+  async function readJournal() {
     const notes = [];
     // EVERY record is read, a thousand at a time in the order of their names - not the first few thousand.
     // (Until 14 December 2026 at most 3000 of a kind were read, and the report said so when there were more:
@@ -650,7 +660,7 @@ function createBooks(deps) {
         if (!MONTH.test(m)) return fail(res, 400, 'Name the month as 2026-12');
         const [from, to] = monthRange(m);
         if (to > nowMs()) return fail(res, 400, 'Only a month that has ended can be closed');
-        const a = await accounts(from, to), ref = db.doc(`store_periods/${m}`);
+        const a = await accounts(from, to, await readJournal()), ref = db.doc(`store_periods/${m}`);
         if (!a.balanced) return fail(res, 400, 'The accounts do not balance: nothing is closed until they do');
         if (a.notes.some((n) => /do not include all/.test(n))) return fail(res, 400, 'The accounts are incomplete: nothing is closed until every record is read');
         const out = await db.runTransaction(async (tx) => {

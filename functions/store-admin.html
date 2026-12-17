@@ -970,12 +970,15 @@ async function tillSheet(day,uid,name){
   const close=sheet(name?t('Till of ','Kuɗin ')+name:t('My day at the till','Ranata a wurin sayarwa'),[el('label',{class:'f'},t('Day','Rana')),pick,body]);
   let v; try{ v=(await get('/api/admin/store/till?day='+day+(uid?'&uid='+encodeURIComponent(uid):''))).till; }catch(e){ put(body,el('div',{class:'err'},e.message)); return; }
   const row=(a,b,strong)=>el('div',{style:'display:flex;justify-content:space-between;gap:12px;padding:6px 0;border-bottom:1px solid var(--line)'+(strong?';font-weight:700':'')},el('span',null,a),el('span',null,b));
-  const table=WAYS().map(([k,n])=>el('div',{style:'margin-top:12px'},el('b',null,n),row(t('Taken in','An karɓa'),naira(v.in[k])),row(t('Handed back','An mayar'),v.out[k]?'−'+naira(v.out[k]):naira(0)),row(t('Should be in hand','Ya kamata ya kasance a hannu'),naira(v.expected[k]),true)));
+  // one's own day, not yet closed: counted blind - the amounts come with the closing
+  const table=v.blind?el('p',{class:'hint'},t('Count what is in hand first. What should be there is shown once you close the day.','Ka fara ƙirga abin da ke hannu. Za a nuna abin da ya kamata ya kasance idan ka rufe ranar.')):WAYS().map(([k,n])=>el('div',{style:'margin-top:12px'},el('b',null,n),row(t('Taken in','An karɓa'),naira(v.in[k])),row(t('Handed back','An mayar'),v.out[k]?'−'+naira(v.out[k]):naira(0)),row(t('Should be in hand','Ya kamata ya kasance a hannu'),naira(v.expected[k]),true)));
   const head=el('p',{class:'mut'},t(v.sales+' sales and '+(v.payments-v.sales)+' other payments taken by hand; '+v.handBacks+' handed back.',' Sayarwa '+v.sales+' da wasu biyan kuɗi '+(v.payments-v.sales)+' da aka karɓa da hannu; an mayar sau '+v.handBacks+'.'));
   const all=can('payments')&&!uid?el('button',{class:'wide',style:'margin-top:14px',onclick:()=>{close();tillsSheet(day);}},t('Everyone\'s tills this day','Kuɗin kowa a wannan rana')):null;
   if(v.closed){
     const c=v.closed, gap=WAYS().map(([k,n])=>c.difference[k]?row(n,(c.difference[k]>0?'+':'')+naira(c.difference[k]),true):null).filter(Boolean);
-    put(body,head,table,el('h3',{style:'margin-top:18px'},t('Closed','An rufe')),WAYS().map(([k,n])=>row(t('Counted: ','An ƙirga: ')+n,naira(c.counted[k]))),
+    // money that moved after the day was closed: not in the closing, and said so
+    const after=WAYS().map(([k,n])=>v.afterClose&&v.afterClose[k]?row(n,(v.afterClose[k]>0?'+':'')+naira(v.afterClose[k]),true):null).filter(Boolean);
+    put(body,head,table,after.length?[el('div',{class:'err',style:'margin-top:12px'},t('Money moved after the day was closed at '+new Date(c.closedAt).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'})+' - it is not in the closing:','Kuɗi sun motsa bayan an rufe ranar da '+new Date(c.closedAt).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'})+' - ba sa cikin rufewar:')),after]:null,el('h3',{style:'margin-top:18px'},t('Closed','An rufe')),WAYS().map(([k,n])=>row(t('Counted: ','An ƙirga: ')+n,naira(c.counted[k]))),
       gap.length?[el('div',{class:'err',style:'margin-top:10px'},t('It did not match:','Bai dace ba:')),gap,c.note?el('p',null,c.note):null]:el('p',{style:'color:var(--ok);font-weight:650'},t('It matched.','Ya dace.')),all);
     return;
   }
@@ -984,8 +987,6 @@ async function tillSheet(day,uid,name){
   const fields=WAYS().map(([k,n])=>{ counted[k]=el('input',{inputMode:'decimal',placeholder:'0'}); return [el('label',{class:'f'},t('Counted: ','An ƙirga: ')+n),counted[k]]; });
   const go=el('button',{class:'pri wide',style:'margin-top:14px',onclick:async()=>{ err.textContent='';
     const got={}; for(const [k] of WAYS()){ const x=counted[k].value.trim()===''?0:toKobo(counted[k].value); if(!(x>=0)){err.textContent=t('Write what was counted (0 for none).','Rubuta abin da aka ƙirga (0 idan babu).');return;} got[k]=x; }
-    const off=WAYS().some(([k])=>got[k]!==v.expected[k]);
-    if(off&&note.value.trim().length<3){err.textContent=t('What was counted is not what should be in hand: say why in the note.','Abin da aka ƙirga bai kai abin da ya kamata ba: faɗi dalili a bayani.');return;}
     if(!(await ask({title:t('Close this day?','A rufe wannan rana?'),text:t('Once closed it cannot be changed.','Idan an rufe ba za a iya canzawa ba.'),ok:t('Close the day','Rufe ranar')})===''))return;
     if(await act(go,()=>call('/api/admin/store/till/close',{day,counted:got,note:note.value}),t('Day closed','An rufe ranar'))){ close(); tillSheet(day); } }},t('Close the day','Rufe ranar'));
   put(body,head,table,el('h3',{style:'margin-top:18px'},t('What you count now','Abin da ka ƙirga yanzu')),fields,el('label',{class:'f'},t('Note','Bayani')),note,err,go,all);
@@ -995,9 +996,10 @@ async function tillsSheet(day){
   sheet(t('Tills of ','Kuɗin ranar ')+day,body);
   try{
     const {tills}=await get('/api/admin/store/tills?day='+day);
-    put(body,tills.length?tills.map(x=>{ const exp=WAYS().reduce((a,[k])=>a+x.expected[k],0), gap=x.closed?WAYS().reduce((a,[k])=>a+x.closed.difference[k],0):0;
+    put(body,tills.length?tills.map(x=>{ const exp=x.expected?WAYS().reduce((a,[k])=>a+x.expected[k],0):null, gap=x.closed?WAYS().reduce((a,[k])=>a+x.closed.difference[k],0):0, after=x.afterClose?WAYS().reduce((a,[k])=>a+Math.abs(x.afterClose[k]),0):0;
       return el('button',{class:'quiet',style:'display:flex;justify-content:space-between;gap:10px;width:100%;text-align:left;padding:12px 0;border-bottom:1px solid var(--line)',onclick:()=>tillSheet(day,x.uid,x.name||t('the owner','mai kamfani'))},
-        el('span',null,el('b',null,x.name||t('The owner','Mai kamfani')),el('br'),el('small',{class:'mut'},x.closed?(gap?t('Closed, off by ','An rufe, bambanci ')+naira(gap):t('Closed, matched','An rufe, ya dace')):t('Not closed','Ba a rufe ba'))),el('span',null,naira(exp))); })
+        el('span',null,el('b',null,x.name||t('The owner','Mai kamfani')),el('br'),el('small',{class:'mut'},x.closed?(gap?t('Closed, off by ','An rufe, bambanci ')+naira(gap):t('Closed, matched','An rufe, ya dace')):t('Not closed','Ba a rufe ba')),
+          after?[el('br'),el('small',{style:'color:var(--bad);font-weight:650'},t('Money moved after closing','Kuɗi sun motsa bayan rufewa'))]:null),el('span',null,exp===null?t('Yours: counted blind','Naka: ƙirga makauniya'):naira(exp))); })
       :blank(t('No money taken by hand this day','Ba a karɓi kuɗi da hannu a wannan rana ba'),''));
   }catch(e){ put(body,el('div',{class:'err'},e.message)); }
 }
