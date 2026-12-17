@@ -303,10 +303,10 @@ object Api {
     }
     /** How a payment towards everything owed went: whether it arrived, and what it paid on each order. */
     class OwedPart(val orderId: String, val amountKobo: Long)
-    class OwedPaid(val paid: Boolean, val amountKobo: Long, val parts: List<OwedPart>, val returnKobo: Long)
+    class OwedPaid(val paid: Boolean, val amountKobo: Long, val parts: List<OwedPart>, val returnKobo: Long, val receiptId: String)
     suspend fun verifyOwed(reference: String): OwedPaid {
         val o = call("POST", "/api/store/owed/verify", JSONObject().put("reference", reference))
-        return OwedPaid(o.optBoolean("paid"), o.optLong("amountKobo"), o.optJSONArray("parts").objects().map { OwedPart(it.optString("orderId"), it.optLong("amountKobo")) }, o.optLong("returnKobo"))
+        return OwedPaid(o.optBoolean("paid"), o.optLong("amountKobo"), o.optJSONArray("parts").objects().map { OwedPart(it.optString("orderId"), it.optLong("amountKobo")) }, o.optLong("returnKobo"), o.optString("receiptId"))
     }
     suspend fun order(id: String): Order = order(call("GET", "/api/store/orders/${enc(id)}").part("order"))
     /** "I have paid": asks the server to check with Paystack now. [reference] is the payment's name when paying off an order on credit. */
@@ -415,6 +415,17 @@ object Api {
         )
     }
     /** One's account with the shop: what was taken on credit, what was paid, and what is owed. */
+    /** My receipts of payments towards everything owed, newest first; and one of them as its paper. */
+    suspend fun debtReceipts(): List<DebtReceiptBrief> = call("GET", "/api/store/debt-receipts").optJSONArray("receipts").objects().map {
+        DebtReceiptBrief(it.optString("id"), it.optString("number"), it.long("at"), it.long("amountKobo"), it.long("afterKobo"), it.optString("by")) }
+    suspend fun debtReceipt(id: String): DebtReceipt {
+        val o = call("GET", "/api/store/debt-receipts/${enc(id)}").part("receipt")
+        return DebtReceipt(o.optString("id"), o.optString("number"), o.long("date"), party(o.optJSONObject("seller")), party(o.optJSONObject("buyer")), o.optString("by"), o.optString("method"), o.optString("reference"),
+            o.optJSONArray("rows").objects().map { x -> DebtReceiptRow(x.optString("orderId"), x.optString("invoiceNo"), x.optJSONArray("goods").objects().map { g -> DebtGoods(g.optString("title"), g.optInt("qty"), g.optString("unit", "piece")) },
+                x.long("beforeKobo"), x.long("paidKobo"), x.long("afterKobo")) },
+            o.long("beforeKobo"), o.long("amountKobo"), o.long("afterKobo"), o.long("returnKobo"), o.optString("words"), o.optString("officer"), o.optString("footer"),
+            o.optJSONArray("qr").strings())
+    }
     suspend fun statement(): Statement {
         val o = call("GET", "/api/store/statement").part("statement")
         return Statement(o.long("at"), party(o.optJSONObject("seller")), party(o.optJSONObject("buyer")), o.long("limitKobo"), o.long("owedKobo"),

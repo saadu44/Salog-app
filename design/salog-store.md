@@ -906,3 +906,13 @@ The shop: "Receive a payment" on a trader's card (permission `payments`) - `POST
 {amountKobo, method, reference, note, key}; with `preview: true` it answers how it would be spread and writes nothing.
 Spread the same way; each part is a HAND-<order>-<key> record (the till counts them), counted once per key
 (`store_debt_entries`). Tests STORE-80, 81, 82.
+
+### Its one receipt (Dec 2026)
+
+One payment towards everything owed = ONE receipt (`store_debt_receipts/<STO-DEBT-…>`), written in the payment's own
+transaction with things as they stood: every order owed then (invoice, goods, owed before, paid now, left), the totals
+(owed before, amount paid, still owed), what is being returned if it brought too much, how it came. Numbered after, in
+the same RCT- row as every receipt (`numberDebtReceipt`), and the parts on the orders get THAT number (numberDocs leaves
+parts with `of` alone), so one payment uses one number. The statement shows it as one line. The app: "See the receipt"
+after paying, "My payments" (list), PDF/picture like every paper. Admin: the receipt opens right after "Receive a
+payment"; "Receipts" on a trader's card. Its QR leads to the check page ("Payment received"). Test STORE-83.

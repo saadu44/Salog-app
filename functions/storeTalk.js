@@ -100,6 +100,7 @@ const SAME = {
   'Write how much you are paying': 'Rubuta adadin da za ka biya',
   'You owe nothing': 'Ba a binka komai',
   'Payment not found': 'Ba a sami biyan ba',
+  'Receipt not found': 'Ba a sami rasit ɗin ba',
   'Write the name of your shop or business': 'Rubuta sunan shagonka ko kasuwancinka',
   'A product in your basket is no longer sold. Remove it to continue.': 'Wani kaya a kwandonka ba a sayar da shi yanzu. Cire shi don ci gaba.',
   'This order is too large to make here. Please contact us.': 'Wannan odar ta yi girma da yawa a nan. Don Allah tuntuɓe mu.',

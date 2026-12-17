@@ -161,7 +161,7 @@ fun OwedScreen(state: AppState) {
         when {
             w == null && error.isNotEmpty() -> Failed(error) { attempt++ }
             w == null -> Loading()
-            w.owedKobo <= 0L && result?.paid != true -> Empty(T.t("You owe nothing. Thank you.", "Ba a binka komai. Mun gode."), T.t("Back", "Koma")) { state.back() }
+            w.owedKobo <= 0L && result?.paid != true -> Empty(T.t("You owe nothing. Thank you.", "Ba a binka komai. Mun gode."), T.t("My payments", "Biyan da na yi")) { state.open(Screen.DebtReceiptsPage) }
             else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp), verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp)) {
                 // what the last payment did - or that it has not arrived (yet)
                 val r = result
@@ -172,6 +172,7 @@ fun OwedScreen(state: AppState) {
                             val still = w.orders.firstOrNull { it.id == p.orderId }?.creditRemainingKobo ?: 0L
                             MoneyRow((titles[p.orderId] ?: p.orderId).take(40), if (still > 0) T.t("${Pricing.naira(still)} left", "saura ${Pricing.naira(still)}") else T.t("paid off", "an gama"))
                         }
+                        if (r.receiptId.isNotEmpty()) TextButton(onClick = { state.open(Screen.DebtReceiptPage(r.receiptId)) }) { Text(T.t("See the receipt", "Duba rasit")) }
                         if (r.returnKobo > 0) Text(T.t("${Pricing.naira(r.returnKobo)} more than you owed is being returned to you.", "${Pricing.naira(r.returnKobo)} da ya wuce abin da ake binka ana mayar maka da shi."),
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
@@ -194,6 +195,7 @@ fun OwedScreen(state: AppState) {
                         Text(T.t("Paying by transfer? Send exactly the amount shown. To pay less, choose Pay a part.", "Za ka biya da transfer? Tura daidai adadin da aka nuna. Don biyan ƙasa da haka, zaɓi Biya wani ɓangare."),
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
                     } }
+                    item { TextButton(onClick = { state.open(Screen.DebtReceiptsPage) }) { Text(T.t("My payments and receipts", "Biyan da na yi da rasit")) } }
                     // what is owed, only to be seen: the money goes to the one due first
                     item { Text(T.t("What you owe", "Abin da ake binka"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 10.dp)) }
                     items(w.orders, key = { it.id }) { o ->

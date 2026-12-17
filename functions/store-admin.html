@@ -1734,6 +1734,46 @@ function statementPaperOf(st){
     st.officer||S.seal?el('div',{class:'endrow'},el('div',{class:'sign'},el('div',{class:'lbl'},'Authorised by'),S.seal?el('img',{class:'seal',src:S.seal,alt:'Company seal'}):null,st.officer||null)):null,
     el('div',{class:'foot'},el('div',null,st.officer||S.seal?'This is a computer-generated document.':'This is a computer-generated document. No signature is required.')));
 }
+// THE RECEIPT OF ONE PAYMENT TOWARDS EVERYTHING A TRADER OWED: one paper, one number - every order owed then, what
+// it owed before, what this payment put on it, what is left; and the totals. In English, as every paper of the shop.
+function debtReceiptPaperOf(v){
+  const S=v.seller, name=S.legalName||S.name, place=[S.state,S.country].filter(Boolean).join(', '), line=x=>x?el('div',null,x):null, day=paperDay;
+  const sum=(a,b,cls)=>el('div',cls?{class:cls}:null,el('span',null,a),el('span',null,b));
+  const how=v.by==='PAYSTACK'?'Paid online (Paystack)':({CASH:'Cash',TRANSFER:'Bank transfer',POS:'POS'}[v.method]||'Paid at the shop');
+  const units={carton:'cartons',dozen:'dozens',pack:'packs',bag:'bags',bundle:'bundles',roll:'rolls',piece:'pcs'};
+  const unit=(u,n)=>{const w=units[u]||'pcs';return n===1&&w!=='pcs'?w.slice(0,-1):w;};
+  const goods=r=>r.goods.map(g=>g.qty+' '+unit(g.unit,g.qty)+' '+g.title).join(', ');
+  return el('div',{class:'paper'},el('div',{class:'stripe'}),
+    el('div',{class:'hd'},
+      el('div',{class:'co'},S.logo?el('img',{class:'logo',src:S.logo,alt:''}):null,el('b',null,name),line(S.address),line(place),
+        line([S.rcNo?'RC: '+S.rcNo:'',S.taxId?'TIN: '+S.taxId:''].filter(Boolean).join('   ')),line([S.phone?'Tel: '+S.phone:'',S.email].filter(Boolean).join('   '))),
+      el('div',{class:'ttl'},el('h2',null,'PAYMENT RECEIPT'),el('span',{class:'pill PAID'},'Payment received'))),
+    el('div',{class:'meta'},
+      el('div',{class:'bill'},el('div',{class:'lbl'},'Received from'),el('b',null,v.buyer.shopName||v.buyer.name),v.buyer.shopName&&v.buyer.name?el('div',null,v.buyer.name):null,v.buyer.phone?el('div',null,v.buyer.phone):null),
+      el('div',{class:'kv'},[['Receipt no',v.number||'-'],['Date',day(v.date)],['Paid by',how],v.reference&&v.by!=='PAYSTACK'?['Reference',v.reference]:null].filter(Boolean).map(r=>[el('span',null,r[0]),el('span',null,r[1])]))),
+    el('table',null,el('thead',null,el('tr',null,el('th',{class:'w'},'Invoice'),el('th',null,'Goods'),el('th',{class:'n'},'Owed before'),el('th',{class:'n'},'Paid'),el('th',{class:'n'},'Left'))),
+      el('tbody',null,v.rows.map(r=>el('tr',null,el('td',{class:'w'},r.invoiceNo||r.orderId),el('td',null,goods(r),el('span',{class:'nrw'},r.invoiceNo||r.orderId)),el('td',{class:'n'},naira(r.beforeKobo)),
+        el('td',{class:'n'},r.paidKobo?naira(r.paidKobo):'-'),el('td',{class:'n'},r.afterKobo?naira(r.afterKobo):'Paid off'))))),
+    el('div',{class:'sum'},sum('Owed before this payment',naira(v.beforeKobo)),sum('Amount paid',naira(v.amountKobo),'due'),sum('Still owed',naira(v.afterKobo)),
+      v.returnKobo?sum('Paid beyond what was owed: being returned',naira(v.returnKobo)):null),
+    el('div',{class:'mut',style:'margin-top:6px'},v.words),
+    v.officer||S.seal||(v.qr&&v.qr.length)?el('div',{class:'endrow'},
+      v.officer||S.seal?el('div',{class:'sign'},el('div',{class:'lbl'},'Authorised by'),S.seal?el('img',{class:'seal',src:S.seal,alt:'Company seal'}):null,v.officer||null):null,
+      v.qr&&v.qr.length?el('div',{class:'qrbox'},qrImage(v.qr),'Scan to check this paper'):null):null,
+    el('div',{class:'foot'},v.footer?el('div',null,v.footer):null,el('div',null,v.officer||S.seal?'This is a computer-generated document.':'This is a computer-generated document. No signature is required.')));
+}
+async function showDebtReceipt(id){
+  const from='/api/admin/store/debt-receipts/'+encodeURIComponent(id);
+  let v; try{ v=(await get(from)).receipt; }catch(e){ toast(e.message,'err'); return; }
+  sheet(t('Receipt ','Rasit ')+(v.number||''),debtReceiptPaperOf(v),paperButtons(v.number||'receipt',from+'?pictures=1'));
+}
+// a trader's receipts of such payments, newest first
+async function debtReceipts(b){
+  let list; try{ list=(await get('/api/admin/store/buyers/'+encodeURIComponent(b.uid)+'/debt-receipts')).receipts; }catch(e){ toast(e.message,'err'); return; }
+  const close=sheet(t('Payment receipts · ','Rasit ɗin biya · ')+(b.profile.shopName||b.name||''),list.length?list.map(r=>el('button',{class:'quiet',style:'display:flex;width:100%;justify-content:space-between;gap:10px;text-align:left',onclick:()=>{close();showDebtReceipt(r.id);}},
+      el('span',null,el('b',null,r.number||'-'),el('div',{class:'mut'},paperDay(r.at)+' · '+(r.by==='HAND'?t('at the shop','a shago'):'Paystack'))),el('span',null,naira(r.amountKobo))))
+    :el('div',{class:'hint'},t('No payment towards all of the debt yet.','Babu biyan bashi gaba ɗaya tukuna.')),close=>[el('button',{onclick:close},t('Back','Koma'))]);
+}
 async function showStatement(b){
   const from='/api/admin/store/buyers/'+encodeURIComponent(b.uid)+'/statement';
   let st; try{ st=(await get(from)).statement; }catch(e){ toast(e.message||t('No statement','Babu bayanin asusu'),'err'); return; }
@@ -1791,6 +1831,7 @@ function traderCard(b){
   if(c.owedKobo>0&&can('payments'))acts.unshift(el('button',{class:'pri',onclick:()=>receiveDebt(b,c.owedKobo,()=>drawTraders())},t('Receive a payment','Karɓi biyan bashi')));
   // their account as a paper; and a shop customer's details, which only the shop keeps
   if(c.state!=='NONE'||c.owedKobo)acts.push(el('button',{class:'quiet',onclick:()=>showStatement(b)},t('Statement','Bayanin asusu')));
+  if(c.state!=='NONE'||c.owedKobo)acts.push(el('button',{class:'quiet',onclick:()=>debtReceipts(b)},t('Receipts','Rasit')));
   if(b.offline&&!b.joinedTo&&can('credit'))acts.push(el('button',{class:'quiet',onclick:()=>newShopCustomer(()=>drawTraders(),'',b)},t('Edit details','Gyara bayanai')));
   // an app account that is someone the shop already knows: their shop record is joined to it, by hand
   if(!b.offline&&can('credit'))acts.push(el('button',{class:'quiet',onclick:()=>findToJoin(b)},t('Join a shop record','Haɗa da rikodin shago')));
@@ -1822,7 +1863,7 @@ function receiveDebt(b,owed,then){
   let wait=0, asked=0;
   const show=async()=>{ const k=toKobo(amount.value); if(!(k>0)){put(plan,null);return;} const mine=++asked;
     try{ const r=await call('/api/admin/store/buyers/'+encodeURIComponent(b.uid)+'/receive',{amountKobo:k,preview:true}); if(mine!==asked)return;
-      put(plan,el('div',{class:'card',style:'padding:10px;margin-top:10px'},r.parts.map(p=>el('div',{class:'rowx'},el('span',{class:'grow mut'},p.orderId),
+      put(plan,el('div',{class:'card',style:'padding:10px;margin-top:10px'},r.parts.map(p=>el('div',{class:'rowx'},el('span',{class:'grow mut'},[p.invoiceNo,p.goods].filter(Boolean).join(' · ')||p.orderId),
         el('span',null,naira(p.amountKobo)+' · '+(p.settles?t('paid off','an gama'):t(naira(p.remainingKobo)+' left','saura '+naira(p.remainingKobo)))))),
         el('div',{class:'rowx',style:'font-weight:700;margin-top:6px'},el('span',{class:'grow'},t('Still owed after this','Abin da zai rage')),el('span',null,naira(r.owedKobo-k))))); err.textContent=''; }
     catch(e){ if(mine===asked){put(plan,null);err.textContent=e.message;} } };
@@ -1837,7 +1878,10 @@ function receiveDebt(b,owed,then){
         if(!method.value){err.textContent=t('Choose how the payment came.','Zaɓi yadda biyan ya zo.');return;}
         if(method.value!=='CASH'&&reference.value.trim().length<3){err.textContent=t('Write the reference of the transfer or the POS payment.','Rubuta lambar shaidar transfer ko ta POS.');return;}
         if(note.value.trim().length<3){err.textContent=t('Add a short note about it.','Ƙara gajeren bayani a kansa.');return;}
-        if(await act(ok,()=>call('/api/admin/store/buyers/'+encodeURIComponent(b.uid)+'/receive',{amountKobo:k,method:method.value,reference:reference.value,note:note.value,key}),t('Payment recorded','An rubuta biyan'))){close();then();} }},t('Save','Adana'));
+        let got=null;
+        if(await act(ok,async()=>{ got=await call('/api/admin/store/buyers/'+encodeURIComponent(b.uid)+'/receive',{amountKobo:k,method:method.value,reference:reference.value,note:note.value,key}); },t('Payment recorded','An rubuta biyan'))){close();then();
+          // its receipt at once: to print or send to the trader
+          if(got&&got.receiptId)showDebtReceipt(got.receiptId);} }},t('Save','Adana'));
       return [el('button',{onclick:close},t('Back','Koma')),ok]; });
 }
 // The shop customers who may be the same person as the app account [b] - by a number, or a name alike - each to join.

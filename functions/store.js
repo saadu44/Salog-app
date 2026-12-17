@@ -771,7 +771,8 @@ function createStore(deps) {
       if (o.pay !== 'CREDIT' && o.paidAt && !o.receiptNo) change.receiptNo = docNo('RCT', ++rct);
       const parts = Array.isArray(o.creditPayments) ? o.creditPayments : [];
       // (goods returned and taken off the debt - by: 'RETURN' - are not money received: no receipt)
-      if (o.pay === 'CREDIT' && parts.some((p) => !p.no && p.by !== 'RETURN')) change.creditPayments = parts.map((p) => (p.no || p.by === 'RETURN' ? p : Object.assign({}, p, { no: docNo('RCT', ++rct) })));
+      // (a part of ONE payment towards everything owed - `of` - has that payment's receipt and its number: numberDebtReceipt)
+      if (o.pay === 'CREDIT' && parts.some((p) => !p.no && p.by !== 'RETURN' && !p.of)) change.creditPayments = parts.map((p) => (p.no || p.by === 'RETURN' || p.of ? p : Object.assign({}, p, { no: docNo('RCT', ++rct) })));
       // (with the number, or - for an invoice numbered before this was kept - now: once, and never again)
       if (!paperKept(o)) change.paper = paperNow(settings);
       if (!Object.keys(change).length) return o;
@@ -780,6 +781,62 @@ function createStore(deps) {
       tx.update(oRef, change);
       return Object.assign({}, o, change);
     });
+  }
+  // THE RECEIPT OF ONE PAYMENT TOWARDS EVERYTHING OWED (store_debt_receipts/<its name>): one paper, one number, for
+  // a payment that was spread over several orders - what each order owed before it, what it paid on each, what is
+  // left, and the totals. Written with the payment, in its transaction (receiptOf), as things stood at that moment:
+  // a receipt says what happened, and does not change when the debts do later. Numbered here, after, in the same row
+  // as every other receipt (RCT-), and the parts on the orders are given the SAME number - one payment, one receipt.
+  // Retried by the sweep if it failed, as an invoice's numbering is.
+  const goodsOf = (o) => (Array.isArray(o.items) ? o.items : []).slice(0, 12).map((it) => ({ title: clip(it.title, 80), qty: it.qty || 0, unit: UNITS.includes(it.unit) ? it.unit : 'piece' }));
+  function receiptOf(owed, split, at) {
+    const paidOn = new Map(split.parts.map((p) => [p.orderId, p.amountKobo]));
+    const rows = owed.slice().sort(dueOrder).map((x) => {
+      const before = remainingOf(x.o), paid = paidOn.get(x.id) || 0;
+      return { orderId: x.id, invoiceNo: x.o.invoiceNo || '', goods: goodsOf(x.o), dueAt: x.o.creditDueAt || 0, beforeKobo: before, paidKobo: paid, afterKobo: before - paid };
+    });
+    const first = owed[0] ? owed[0].o : {};
+    return { rows, beforeKobo: rows.reduce((t, r) => t + r.beforeKobo, 0), amountKobo: rows.reduce((t, r) => t + r.paidKobo, 0), afterKobo: rows.reduce((t, r) => t + r.afterKobo, 0),
+      buyer: billedTo(first), no: '', at };
+  }
+  async function numberDebtReceipt(id) {
+    const rRef = db.doc(`store_debt_receipts/${id}`), cRef = db.doc('store_counters/documents');
+    const first = await rRef.get();
+    if (!first.exists) return null;
+    const settings = await getStoreSettings();
+    const paidIds = (first.data().rows || []).filter((r) => r.paidKobo > 0).map((r) => r.orderId).filter(idOk);
+    return db.runTransaction(async (tx) => {
+      const snap = await tx.get(rRef), cSnap = await tx.get(cRef);
+      const oSnaps = [];
+      for (const oid of paidIds) oSnaps.push(await tx.get(db.doc(`store_orders/${oid}`)));
+      if (!snap.exists) return null;
+      const r = snap.data(), c = cSnap.exists ? cSnap.data() : {};
+      let rct = Number.isInteger(c.receipt) && c.receipt > 0 ? c.receipt : 0;
+      const no = r.no || docNo('RCT', ++rct);
+      // the orders' own invoice numbers, for an order numbered after the payment was written
+      const rows = (r.rows || []).map((row) => { if (row.invoiceNo) return row; const k = paidIds.indexOf(row.orderId), o = k >= 0 && oSnaps[k].exists ? oSnaps[k].data() : null; return o && o.invoiceNo ? Object.assign({}, row, { invoiceNo: o.invoiceNo }) : row; });
+      const change = {};
+      if (!r.no) change.no = no;
+      if (!paperKept(r)) change.paper = paperNow(settings);
+      if (rows.some((row, i) => row.invoiceNo !== (r.rows[i] || {}).invoiceNo)) change.rows = rows;
+      oSnaps.forEach((os, i) => {
+        if (!os.exists) return;
+        const parts = Array.isArray(os.data().creditPayments) ? os.data().creditPayments : [];
+        if (parts.some((p) => p.of === id && p.no !== no)) tx.update(db.doc(`store_orders/${paidIds[i]}`), { creditPayments: parts.map((p) => (p.of === id ? Object.assign({}, p, { no }) : p)) });
+      });
+      if (!r.no) tx.set(cRef, Object.assign({}, c, { receipt: rct, updatedAt: nowMs() }));
+      if (Object.keys(change).length) tx.update(rRef, change);
+      return Object.assign({}, r, change);
+    });
+  }
+  // The receipt as a paper: the shape the app and the admin page draw it from
+  function debtPaperOf(id, r, s) {
+    const kept = paperKept(r);
+    return { kind: 'DEBT_RECEIPT', title: 'PAYMENT RECEIPT', id, number: r.no || '', date: r.at || 0, seller: kept ? kept.seller : sellerOf(s), officer: kept ? kept.officer || '' : s.profile.officer, footer: kept ? kept.footer || '' : s.invoice.footer,
+      buyer: r.buyer || { name: '', shopName: '', phone: '', address: '' }, by: r.by === 'HAND' ? 'HAND' : 'PAYSTACK', method: r.by === 'HAND' ? (HAND_METHODS.includes(r.method) ? r.method : '') : 'PAYSTACK', reference: clip(r.reference, 60),
+      rows: (r.rows || []).map((x) => ({ orderId: x.orderId, invoiceNo: x.invoiceNo || '', goods: Array.isArray(x.goods) ? x.goods : [], dueAt: x.dueAt || 0, beforeKobo: x.beforeKobo || 0, paidKobo: x.paidKobo || 0, afterKobo: x.afterKobo || 0 })),
+      beforeKobo: r.beforeKobo || 0, amountKobo: r.amountKobo || 0, afterKobo: r.afterKobo || 0, returnKobo: r.returnKobo || 0, words: nairaWords(r.amountKobo || 0),
+      verifyUrl: r.no ? checkUrl(id) : '', qr: r.no ? (qrRows(checkUrl(id)) || []) : [] };
   }
   const numberQuietly = async (orderId) => {
     // (every sale comes through here: the order's discount code, if it has one, is counted as used - once)
@@ -991,12 +1048,17 @@ function createStore(deps) {
   // the statement of their account. Cancelled orders are left out - their payments went back.
   async function statementOf(uid) {
     const snap = await db.collection('store_orders').where('buyerId', '==', uid).orderBy('createdAt', 'desc').limit(200).get();
-    const rows = [];
+    const rows = [], joined = new Map();
     snap.docs.forEach((d) => {
       const o = d.data();
       if (o.pay !== 'CREDIT' || o.creditState === 'VOID' || !SOLD_STATES.includes(o.status)) return;
       rows.push({ at: o.createdAt || 0, kind: 'INVOICE', number: o.invoiceNo || '', orderId: d.id, amountKobo: o.totalKobo || 0 });
-      (Array.isArray(o.creditPayments) ? o.creditPayments : []).forEach((p) => rows.push({ at: p.at || 0, kind: p.by === 'RETURN' ? 'RETURN' : 'PAYMENT', number: p.by === 'RETURN' ? (p.note || '') : (p.no || ''), orderId: d.id, amountKobo: p.amountKobo || 0 }));
+      (Array.isArray(o.creditPayments) ? o.creditPayments : []).forEach((p) => {
+        // the parts of ONE payment towards everything owed are one line, under its one receipt
+        if (p.of && p.by !== 'RETURN') { const g = joined.get(p.of); if (g) { g.amountKobo += p.amountKobo || 0; g.at = Math.min(g.at, p.at || 0); if (!g.number && p.no) g.number = p.no; return; }
+          const row = { at: p.at || 0, kind: 'PAYMENT', number: p.no || '', orderId: '', receiptId: p.of, amountKobo: p.amountKobo || 0 }; joined.set(p.of, row); rows.push(row); return; }
+        rows.push({ at: p.at || 0, kind: p.by === 'RETURN' ? 'RETURN' : 'PAYMENT', number: p.by === 'RETURN' ? (p.note || '') : (p.no || ''), orderId: d.id, amountKobo: p.amountKobo || 0 });
+      });
     });
     rows.sort((a, b) => a.at - b.at || (a.kind === 'INVOICE' ? -1 : 1));
     let balance = 0;
@@ -1061,6 +1123,10 @@ function createStore(deps) {
       const snap = await db.collection('store_orders').doc(id).get();
       if (snap.exists && snap.data().invoiceNo) v = invoiceOf(id, snap.data(), await getStoreSettings());
       if (v && snap.data().cancelNote && snap.data().cancelNote.no) cancelledBy = String(snap.data().cancelNote.no);
+    } else if (typeof id === 'string' && DEBT.test(id)) {
+      // the receipt of a payment towards everything owed: its name is as hard to guess as an order's
+      const snap = await db.doc(`store_debt_receipts/${id}`).get();
+      if (snap.exists && snap.data().no) v = debtPaperOf(id, snap.data(), await getStoreSettings());
     } else if (retIdOk(id)) {
       // a credit note's code holds its return's name - as hard to guess as an order's
       const snap = await db.collection('store_returns').doc(id).get();
@@ -1069,15 +1135,15 @@ function createStore(deps) {
         if (o.exists) v = noteOf(id, snap.data(), o.data(), await getStoreSettings());
       }
     }
-    const note = !!v && v.kind === 'CREDIT_NOTE';
+    const note = !!v && v.kind === 'CREDIT_NOTE', receipt = !!v && v.kind === 'DEBT_RECEIPT';
     const day = paperDay;
-    const state = v ? { PAID: ['Paid in full', '#15803d'], PART_PAID: ['Part paid', '#b45309'], CANCELLED: ['Cancelled', '#b91c1c'], UNPAID: ['Not yet paid', '#b45309'],
+    const state = receipt ? ['Payment received', '#15803d'] : v ? { PAID: ['Paid in full', '#15803d'], PART_PAID: ['Part paid', '#b45309'], CANCELLED: ['Cancelled', '#b91c1c'], UNPAID: ['Not yet paid', '#b45309'],
       CREDITED: ['Taken off what is owed', '#15803d'], REFUNDED: ['Refunded', '#15803d'], REFUNDING: ['Refund on its way', '#b45309'], REFUND_DUE: ['Refund not yet paid', '#b45309'], VOIDED: ['Invoice cancelled', '#b91c1c'] }[v.status] : null;
     const row = (k, val) => (val ? `<div><span>${web(k)}</span><b>${web(val)}</b></div>` : '');
     const body = v
       ? `<p class="ok">Genuine</p><h1>This paper was issued by ${web(v.seller.legalName || v.seller.name || 'Salog Store')}</h1>
 <p>Compare what is written here with the paper in your hand. If they differ, the paper has been changed.</p>
-<div class="f">${note ? row('Credit note number', v.number) + row('Date', day(v.date)) + row('Customer', hideName(v.buyer.shopName || v.buyer.name)) + row('Against invoice', v.against) + row('Total credit', naira(v.totalKobo)) : ''}${note ? '' : row('Invoice number', v.number) + row('Date', day(v.date)) + row('Customer', hideName(v.buyer.shopName || v.buyer.name)) + row('Total', naira(v.totalKobo)) + row('Paid', naira(v.paidKobo))}${row(v.onCredit ? 'Goods returned' : 'Refunded for goods returned', v.returnedKobo > 0 ? naira(v.returnedKobo) : '')}${row('Balance due', v.balanceKobo > 0 ? naira(v.balanceKobo) : '')}
+<div class="f">${receipt ? row('Receipt number', v.number) + row('Date', day(v.date)) + row('Customer', hideName(v.buyer.shopName || v.buyer.name)) + row('Amount paid', naira(v.amountKobo)) + row('Owed before', naira(v.beforeKobo)) + row('Owed after', naira(v.afterKobo)) : ''}${receipt ? '' : `${note ? row('Credit note number', v.number) + row('Date', day(v.date)) + row('Customer', hideName(v.buyer.shopName || v.buyer.name)) + row('Against invoice', v.against) + row('Total credit', naira(v.totalKobo)) : ''}${note ? '' : row('Invoice number', v.number) + row('Date', day(v.date)) + row('Customer', hideName(v.buyer.shopName || v.buyer.name)) + row('Total', naira(v.totalKobo)) + row('Paid', naira(v.paidKobo))}${row(v.onCredit ? 'Goods returned' : 'Refunded for goods returned', v.returnedKobo > 0 ? naira(v.returnedKobo) : '')}${row('Balance due', v.balanceKobo > 0 ? naira(v.balanceKobo) : '')}`}
 ${row('Cancelled by credit note', cancelledBy)}<div><span>Status</span><b style="color:${state[1]}">${state[0]}</b></div></div>
 <p class="ha">Ka kwatanta abin da ke nan da takardar da ke hannunka. Idan sun bambanta, an canza takardar.</p>`
       : `<p class="no">Not known</p><h1>This paper is not known to Salog Store</h1>
@@ -1203,12 +1269,15 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
           open: false, state: '', refundRef: '', attempts: 0, askedAt: 0, at: nowMs() + i });
       });
       if (applied > 0 && bSnap && bSnap.exists) tx.update(buyerRef(buyerId), { owedKobo: Math.max(0, owedOf(bSnap.data()) - applied), updatedAt: nowMs() });
+      // its receipt, as things stood (only if something was counted: a payment that all goes back has none)
+      if (applied > 0) tx.set(db.doc(`store_debt_receipts/${payRef}`), Object.assign(receiptOf(owed, split, nowMs()), { buyerId, by: 'PAYSTACK', method: 'PAYSTACK', reference: payRef, returnKobo: split.left }));
       // the whole payment's own record: how it was spread, and what of it is not ours to keep
       tx.set(mRef, { orderId: '', buyerId, by: 'PAYSTACK', debt: true, parts: split.parts.map((p) => ({ orderId: p.orderId, amountKobo: p.amountKobo })), amountKobo: amount, appliedKobo: 0, spreadKobo: applied,
         returnKobo: split.left, laterKobo: 0, returnedKobo: 0, open: split.left > 0, state: '', refundRef: '', attempts: 0, askedAt: 0, at: nowMs() });
       giveBack = split.left > 0; parts = split.parts;
     });
     for (const p of parts) await numberQuietly(p.orderId);
+    if (parts.length) await numberDebtReceipt(payRef).catch((e) => log.error('store: debt receipt', payRef, e && e.message));
     if (parts.length) {
       const total = parts.reduce((t, p) => t + p.amountKobo, 0);
       await tellOrder(parts[0].orderId, 'REPAID', { amount: naira(total) });
@@ -1732,6 +1801,9 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
       if (nowMs() - (d.data().askedAt || 0) < 5 * 60000) continue;
       await returnPayment(d.id).catch((e) => log.error('store: sweep payment', d.id, e.message));
     }
+    // a receipt of a payment towards everything owed whose numbering failed at the time
+    const unnumbered = await db.collection('store_debt_receipts').where('no', '==', '').limit(50).get();
+    for (const d of unnumbered.docs) await numberDebtReceipt(d.id).catch((e) => log.error('store: sweep debt receipt', d.id, e && e.message));
     const refunding = await db.collection('store_returns').where('status', '==', 'REFUNDING').limit(50).get();
     for (const d of refunding.docs) await syncReturn(d.id).catch((e) => log.error('store: sweep return', d.id, e.message));
     // a refund that has still not arrived two days after it was first asked for: said once
@@ -2280,7 +2352,7 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
     if (['/orders/:id/settle', '/buyers/:uid/receive', '/orders/:id/paid-by-hand', '/orders/:id/refund-retry', '/returns', '/returns/:ref/retry', '/goods-returns/:id/received', '/goods-returns/:id/refunded'].includes(p)) return 'payments';
     if (p === '/products') return get ? 'goods.read' : 'goods';
     if (p === '/products/:id' || p === '/image') return 'goods';
-    if (p === '/buyers' || p === '/buyers/:uid/statement' || p === '/buyers/:uid/alike') return 'traders.read';
+    if (p === '/buyers' || p === '/buyers/:uid/statement' || p === '/buyers/:uid/alike' || p === '/buyers/:uid/debt-receipts' || p === '/debt-receipts/:id') return 'traders.read';
     if (p === '/buyers/:uid/join') return 'credit';
     if (p === '/buyers/:uid/credit') return 'credit';
     // a customer of the shop who has no app account: making one, or changing their details, is giving credit
@@ -2704,7 +2776,24 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
           if (v.ok && v.json.data && v.json.data.status === 'success' && v.json.data.reference === ref) { await onPaid(v.json.data); rec = await db.doc(`store_payments/${ref}`).get(); }
         }
         const r = rec.exists ? rec.data() : null;
-        res.json({ paid: !!r, amountKobo: r ? r.amountKobo || 0 : 0, parts: r && Array.isArray(r.parts) ? r.parts : [], returnKobo: r ? (r.returnKobo || 0) + (r.returnedKobo || 0) : 0 });
+        const receipt = r ? await db.doc(`store_debt_receipts/${ref}`).get() : null;
+        res.json({ paid: !!r, amountKobo: r ? r.amountKobo || 0 : 0, parts: r && Array.isArray(r.parts) ? r.parts : [], returnKobo: r ? (r.returnKobo || 0) + (r.returnedKobo || 0) : 0, receiptId: receipt && receipt.exists ? ref : '' });
+      } catch (e) { oops(res, 'owed verify', e); }
+    });
+    // MY RECEIPTS of payments towards everything owed, newest first; and one of them as its paper
+    app.get('/api/store/debt-receipts', readLimit, auth, async (req, res) => {
+      try {
+        const snap = await db.collection('store_debt_receipts').where('buyerId', '==', req.uid).limit(300).get();
+        res.json({ receipts: snap.docs.map((d) => ({ id: d.id, number: d.data().no || '', at: d.data().at || 0, amountKobo: d.data().amountKobo || 0, afterKobo: d.data().afterKobo || 0, by: d.data().by === 'HAND' ? 'HAND' : 'PAYSTACK' })).sort((a, b) => b.at - a.at) });
+      } catch (e) { oops(res, 'debt receipts', e); }
+    });
+    app.get('/api/store/debt-receipts/:id', readLimit, auth, async (req, res) => {
+      try {
+        if (!DEBT.test(String(req.params.id))) return fail(res, 404, 'Receipt not found');
+        let snap = await db.doc(`store_debt_receipts/${req.params.id}`).get();
+        if (!snap.exists || snap.data().buyerId !== req.uid) return fail(res, 404, 'Receipt not found');
+        const r = snap.data().no ? snap.data() : ((await numberDebtReceipt(req.params.id).catch(() => null)) || snap.data());
+        res.json({ receipt: debtPaperOf(req.params.id, r, await getStoreSettings()) });
       } catch (e) { oops(res, 'owed verify', e); }
     });
     const myOrder = async (req) => {
@@ -4550,7 +4639,8 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
           if (!(total > 0)) return fail(res, 400, 'Nothing is owed by this trader');
           if (asked > total) return fail(res, 400, `Only ${naira(total)} is owed`);
           const split = spread(owed, asked);
-          return res.json({ owedKobo: total, leftKobo: split.left, parts: split.parts.map((p) => ({ orderId: p.orderId, amountKobo: p.amountKobo, settles: p.settles, remainingKobo: remainingOf(owed.find((x) => x.id === p.orderId).o) - p.amountKobo })) });
+          return res.json({ owedKobo: total, leftKobo: split.left, parts: split.parts.map((p) => { const o = owed.find((x) => x.id === p.orderId).o;
+            return { orderId: p.orderId, invoiceNo: o.invoiceNo || '', goods: goodsOf(o).map((g) => `${g.qty} ${g.title}`).join(', ').slice(0, 80), amountKobo: p.amountKobo, settles: p.settles, remainingKobo: remainingOf(o) - p.amountKobo }; }) });
         }
         const note = clip(req.body.note, 300);
         if (note.length < 3) return fail(res, 400, 'Say how the payment was received');
@@ -4558,10 +4648,12 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
         if (typeof how === 'string') return fail(res, 400, how);
         if (!/^[0-9a-f]{8,32}$/.test(String(req.body.key || ''))) return fail(res, 400, 'Open the form again and save once more');
         const key = String(req.body.key), mark = db.doc(`store_debt_entries/${uid}-${key}`);
-        let parts = [];
+        let parts = [], receiptId = '';
+        const fresh = `STO-DEBT-${crypto.randomBytes(8).toString('hex').toUpperCase()}`;
         const out = await db.runTransaction(async (tx) => {
-          parts = [];
-          if ((await tx.get(mark)).exists) return '';   // this entry is already counted
+          parts = []; receiptId = '';
+          const had = await tx.get(mark);
+          if (had.exists) { receiptId = had.data().receiptId || ''; return ''; }   // this entry is already counted
           const snaps = [];
           for (const id of ids) snaps.push(await tx.get(db.doc(`store_orders/${id}`)));
           const bSnap = await tx.get(buyerRef(uid));
@@ -4573,19 +4665,39 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
           if (split.left > 0) return 'Some of these orders have been paid in many parts. Record the payment on each order instead.';
           split.parts.forEach((p, i) => {
             const o = owed.find((x) => x.id === p.orderId).o;
-            tx.set(db.doc(`store_payments/HAND-${p.orderId}-${key}`), { orderId: p.orderId, buyerId: uid, by: 'ADMIN', byUid: req.uid, note, method: how.method, reference: how.reference, amountKobo: p.amountKobo, appliedKobo: p.amountKobo, open: false, of: `${uid}-${key}`, at: nowMs() + i });
-            tx.update(db.doc(`store_orders/${p.orderId}`), afterPayment(o, p.amountKobo, 'ADMIN', how));
+            tx.set(db.doc(`store_payments/HAND-${p.orderId}-${key}`), { orderId: p.orderId, buyerId: uid, by: 'ADMIN', byUid: req.uid, note, method: how.method, reference: how.reference, amountKobo: p.amountKobo, appliedKobo: p.amountKobo, open: false, of: fresh, at: nowMs() + i });
+            tx.update(db.doc(`store_orders/${p.orderId}`), afterPayment(o, p.amountKobo, 'ADMIN', how, fresh));
           });
+          tx.set(db.doc(`store_debt_receipts/${fresh}`), Object.assign(receiptOf(owed, split, nowMs()), { buyerId: uid, by: 'HAND', method: how.method, reference: how.reference, byUid: req.uid, returnKobo: 0 }));
           if (bSnap.exists) tx.update(buyerRef(uid), { owedKobo: Math.max(0, owedOf(bSnap.data()) - asked), updatedAt: nowMs() });
-          tx.set(mark, { buyerId: uid, byUid: req.uid, amountKobo: asked, method: how.method, parts: split.parts.map((p) => ({ orderId: p.orderId, amountKobo: p.amountKobo })), at: nowMs() });
-          parts = split.parts;
+          tx.set(mark, { buyerId: uid, byUid: req.uid, amountKobo: asked, method: how.method, receiptId: fresh, parts: split.parts.map((p) => ({ orderId: p.orderId, amountKobo: p.amountKobo })), at: nowMs() });
+          parts = split.parts; receiptId = fresh;
           return '';
         });
         if (out) return fail(res, 400, out);
         for (const p of parts) await numberQuietly(p.orderId);
+        if (parts.length) await numberDebtReceipt(receiptId).catch((e) => log.error('store: debt receipt', receiptId, e && e.message));
         if (parts.length) await tellOrder(parts[0].orderId, 'REPAID', { amount: naira(asked) });
-        res.json({ ok: true, parts: parts.map((p) => ({ orderId: p.orderId, amountKobo: p.amountKobo })) });
+        res.json({ ok: true, receiptId, parts: parts.map((p) => ({ orderId: p.orderId, amountKobo: p.amountKobo })) });
       } catch (e) { oops(res, 'admin buyer receive', e); }
+    });
+    // A trader's receipts of payments towards everything owed, and one of them as its paper (?pictures=1: with the logo and seal as data)
+    app.get('/api/admin/store/buyers/:uid/debt-receipts', adminLimit, adminAuth, async (req, res) => {
+      try {
+        if (!idOk(req.params.uid)) return fail(res, 404, 'Trader not found');
+        const snap = await db.collection('store_debt_receipts').where('buyerId', '==', req.params.uid).limit(300).get();
+        res.json({ receipts: snap.docs.map((d) => ({ id: d.id, number: d.data().no || '', at: d.data().at || 0, amountKobo: d.data().amountKobo || 0, afterKobo: d.data().afterKobo || 0, by: d.data().by === 'HAND' ? 'HAND' : 'PAYSTACK' })).sort((a, b) => b.at - a.at) });
+      } catch (e) { oops(res, 'admin debt receipts', e); }
+    });
+    app.get('/api/admin/store/debt-receipts/:id', adminLimit, adminAuth, async (req, res) => {
+      try {
+        if (!DEBT.test(String(req.params.id))) return fail(res, 404, 'Receipt not found');
+        const snap = await db.doc(`store_debt_receipts/${req.params.id}`).get();
+        if (!snap.exists) return fail(res, 404, 'Receipt not found');
+        const r = snap.data().no ? snap.data() : ((await numberDebtReceipt(req.params.id).catch(() => null)) || snap.data());
+        const s = await getStoreSettings(), receipt = debtPaperOf(req.params.id, r, s);
+        res.json(Object.assign({ receipt, rollMm: s.invoice.rollMm, printAs: s.invoice.printAs }, req.query.pictures === '1' ? { pictures: await paperPictures(s, [receipt.seller.logo, receipt.seller.seal]) } : {}));
+      } catch (e) { oops(res, 'admin debt receipt', e); }
     });
     // Payments, or parts of them, that are being given back through Paystack and are not back yet.
     app.get('/api/admin/store/returns', adminLimit, adminAuth, async (req, res) => {
