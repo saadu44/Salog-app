@@ -2574,6 +2574,16 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
     app.get('/api/store/orders', readLimit, auth, async (req, res) => {
       try { res.json({ orders: (await listInOrder('store_orders', 'buyerId', req.uid, 'createdAt', 'desc', 50, 200)).map((d) => orderView(d.id, d.data())) }); } catch (e) { oops(res, 'orders', e); }
     });
+    // EVERY order this buyer still owes on credit, however old - the "Pay what I owe" page (the list above is the last 50
+    // orders, and an old debt could fall off its end): the one due first at the top.
+    app.get('/api/store/owed', readLimit, auth, async (req, res) => {
+      try {
+        const snap = await db.collection('store_orders').where('buyerId', '==', req.uid).where('creditState', '==', 'OWED').limit(300).get();
+        const orders = snap.docs.filter((d) => d.data().pay === 'CREDIT' && remainingOf(d.data()) > 0).map((d) => orderView(d.id, d.data()))
+          .sort((a, b) => (a.creditDueAt || 0) - (b.creditDueAt || 0));
+        res.json({ orders, owedKobo: orders.reduce((t, o) => t + (o.creditRemainingKobo || 0), 0) });
+      } catch (e) { oops(res, 'owed', e); }
+    });
     const myOrder = async (req) => {
       if (!idOk(req.params.id)) return null;
       const snap = await db.doc(`store_orders/${req.params.id}`).get();

@@ -874,3 +874,12 @@ WHICH PRINTER is not the page's to choose: a web page cannot pick or remember a 
   count of up to 500 characters), and points to the shop details first when they are missing.
 - **Back** closes these pages before it leaves the account page.
 
+
+## "Pay what I owe" goes to paying (Dec 2026)
+
+Found on a real phone: the account page's "Pay what I owe" opened the list of orders, where the buyer had to find
+each debt themselves. It now opens its own page (`Screen.OwedPage`), fed by `GET /api/store/owed`: every order of
+this buyer still owed on credit, however old (the orders list stops at the last 50), the one due first at the top,
+with the total. Each has its own "Pay ₦…" button that starts the payment at once (`/orders/:id/repay`, the whole
+remainder) and opens Paystack; "Pay a part or see the order" opens the order page. On coming back, the payment
+just started is checked with Paystack (`verify` with its reference) and the list read again. Test: STORE-79.

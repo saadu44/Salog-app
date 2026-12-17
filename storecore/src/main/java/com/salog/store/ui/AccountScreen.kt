@@ -278,7 +278,7 @@ private fun CreditCard(state: AppState, m: Me, onAsk: () -> Unit) {
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onErrorContainer)
                     }
                 }
-                if (c.owedKobo > 0) Button(onClick = { state.tab(Screen.Orders) }, modifier = Modifier.fillMaxWidth().padding(top = 12.dp).height(48.dp)) { Text(T.t("Pay what I owe", "Biya bashina")) }
+                if (c.owedKobo > 0) Button(onClick = { state.open(Screen.OwedPage) }, modifier = Modifier.fillMaxWidth().padding(top = 12.dp).height(48.dp)) { Text(T.t("Pay what I owe", "Biya bashina")) }
                 Divider()
                 Line(Icons.AutoMirrored.Filled.List, T.t("Credit statement", "Bayanin bashi"), value = "PDF") { state.open(Screen.StatementPage) }
             }
@@ -287,7 +287,7 @@ private fun CreditCard(state: AppState, m: Me, onAsk: () -> Unit) {
                 Status(T.t("Credit on hold", "An dakatar da bashi"), T.t("Contact the company.", "Tuntuɓi kamfani.") + if (c.note.isNotEmpty()) " (${c.note})" else "", bad = true)
                 if (c.owedKobo > 0) {
                     MoneyRow(T.t("You owe", "Ana binka"), Pricing.naira(c.owedKobo), strong = true)
-                    Button(onClick = { state.tab(Screen.Orders) }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp).height(48.dp)) { Text(T.t("Pay what I owe", "Biya bashina")) }
+                    Button(onClick = { state.open(Screen.OwedPage) }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp).height(48.dp)) { Text(T.t("Pay what I owe", "Biya bashina")) }
                     Divider()
                     Line(Icons.AutoMirrored.Filled.List, T.t("Credit statement", "Bayanin bashi"), value = "PDF") { state.open(Screen.StatementPage) }
                 }

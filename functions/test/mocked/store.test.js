@@ -507,7 +507,7 @@ describe('The company\'s own shop', () => {
   it('STORE-13: every route for buyers needs a signed-in person, every admin route an admin; every change by an admin is logged', async () => {
     const { guards } = build();
     const names = Object.keys(guards);
-    assert.strictEqual(names.length, 129, names.join(' | '));
+    assert.strictEqual(names.length, 130, names.join(' | '));
     // ONE route is open to anyone: the page Paystack sends a buyer to after paying, opened by a browser
     // that has no sign-in. It is limited, and STORE-26 shows it reads and changes nothing.
     assert.deepStrictEqual(guards['GET /store/paid'], ['readLimit']);
@@ -3795,6 +3795,19 @@ describe('The company\'s own shop', () => {
     assert.ok(!b.db._store.has('store_buyers/amina'), 'nothing written by reading');
     assert.strictEqual((await b.call('GET /api/store/me', 'bello')).body.profile.phone, '07099990000', 'the shop\'s own number first');
     assert.strictEqual((await b.call('GET /api/store/me', 'nobody')).body.profile.phone, '');
+  });
+
+  it('STORE-79: "Pay what I owe" - every order still owed on credit, however old, the one due first at the top; nobody else\'s', async () => {
+    const DAY = 86400000, now = 1765000000000, docs = { 'store_buyers/amina': trader() };
+    const o = (buyerId, dueIn, more) => Object.assign({ buyerId, status: 'DELIVERED', pay: 'CREDIT', creditState: 'OWED', totalKobo: 1000000, creditDueAt: now + dueIn * DAY, createdAt: now - 300 * DAY, items: [] }, more);
+    // sixty newer orders paid at once: the old debt is past the last fifty
+    for (let i = 0; i < 60; i++) docs[`store_orders/NEW${String(i).padStart(2, '0')}`] = { buyerId: 'amina', status: 'DELIVERED', pay: 'PAYSTACK', totalKobo: 1000, createdAt: now - i, items: [] };
+    Object.assign(docs, { 'store_orders/OLD': o('amina', -40, { creditPaidKobo: 250000 }), 'store_orders/SOON': o('amina', 5), 'store_orders/PAIDUP': o('amina', -1, { creditState: 'SETTLED', creditPaidKobo: 1000000 }), 'store_orders/OTHER': o('bello', -2) });
+    const b = build(docs);
+    assert.ok(!(await b.call('GET /api/store/orders', 'amina')).body.orders.some((x) => x.id === 'OLD'), 'the list of orders ends before it');
+    const r = (await b.call('GET /api/store/owed', 'amina')).body;
+    assert.deepStrictEqual([r.orders.map((x) => [x.id, x.creditRemainingKobo]), r.owedKobo], [[['OLD', 750000], ['SOON', 1000000]], 1750000]);
+    assert.deepStrictEqual((await b.call('GET /api/store/owed', 'carol')).body, { orders: [], owedKobo: 0 });
   });
 
   it('STORE-73: a member of staff\'s activity says the sums and whether it was done; a shop customer\'s account code finds their record; the day in one line to the owner, once, from 8 in the evening', async () => {

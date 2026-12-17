@@ -75,6 +75,8 @@ sealed class Screen {
     data class ProductPage(val id: String) : Screen()
     data object Checkout : Screen()
     data class OrderPage(val id: String) : Screen()
+    /** "Pay what I owe": every debt, each with its own button to pay it. */
+    data object OwedPage : Screen()
     /** The invoice of an order, with its receipts. */
     data class InvoicePage(val orderId: String) : Screen()
     /** A credit note: of a return (the paper for goods the shop took back) - or, with no [returnId], the one that cancels the order's invoice. */
@@ -385,6 +387,7 @@ private fun Shop(state: AppState) {
                 is Screen.ProductPage -> ProductScreen(state, current.id)
                 is Screen.Checkout -> CheckoutScreen(state)
                 is Screen.OrderPage -> OrderScreen(state, current.id)
+                is Screen.OwedPage -> com.salog.store.ui.OwedScreen(state)
                 is Screen.InvoicePage -> com.salog.store.ui.InvoiceScreen(state, current.orderId)
                 is Screen.CreditNotePage -> com.salog.store.ui.InvoiceScreen(state, current.orderId, current.returnId, note = true)
                 is Screen.StatementPage -> com.salog.store.ui.StatementScreen(state)

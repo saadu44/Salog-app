@@ -290,6 +290,8 @@ object Api {
         o.optJSONArray("orders").objects().forEach { x -> if (x.optString("id").isNotEmpty()) keep("/api/store/orders/${enc(x.optString("id"))}", JSONObject().put("order", x)) }
         return o.optJSONArray("orders").objects().map { order(it) }
     }
+    /** Every order still owed on credit, however old (the list of orders is only the last fifty): the one due first at the top. */
+    suspend fun owed(): List<Order> = call("GET", "/api/store/owed").optJSONArray("orders").objects().map { order(it) }
     suspend fun order(id: String): Order = order(call("GET", "/api/store/orders/${enc(id)}").part("order"))
     /** "I have paid": asks the server to check with Paystack now. [reference] is the payment's name when paying off an order on credit. */
     suspend fun verify(id: String, reference: String = ""): Order {
