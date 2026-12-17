@@ -54,6 +54,15 @@ textarea{min-height:96px;resize:vertical}
 input:focus,textarea:focus,select:focus{outline:none;border-color:var(--green);box-shadow:0 0 0 3px var(--green-soft)}
 label.f{display:block;font-size:13.5px;font-weight:650;color:var(--mut);margin:14px 0 6px}
 .hint{font-size:13px;color:var(--mut);margin-top:6px}
+/* the rest of an explanation, one tap away */
+.more-info{display:inline;font-size:13px;color:var(--mut)}
+.more-info>summary{display:inline;cursor:pointer;color:var(--green);font-weight:650;list-style:none}
+.more-info>summary::-webkit-details-marker{display:none}
+.more-info[open]>summary{display:none}
+.more-info.whole{display:block;margin-top:6px}
+.more-info.whole>summary::before{content:'ⓘ ';}
+.more-info .hint-rest{display:inline;margin:0}
+.more-info.whole .hint-rest{display:block}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 @media (max-width:420px){.two{grid-template-columns:1fr}}
 /* a switch: a checkbox that looks like what it does */
@@ -168,6 +177,12 @@ label.f{display:block;font-size:13.5px;font-weight:650;color:var(--mut);margin:1
 /* the parts of a long page: kept at the top while it is read */
 .chips.jump{position:sticky;top:var(--top,60px);z-index:6;background:var(--paper);margin:0 -4px 14px;padding:6px 4px}
 .settings>section.card{scroll-margin-top:130px}
+/* a part of a long page, folded to its title */
+.fold>h2{cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:12px;margin:0;min-height:28px}
+.fold>h2::after{content:'';flex:none;width:9px;height:9px;margin-right:4px;border-right:2px solid var(--mut);border-bottom:2px solid var(--mut);transform:rotate(45deg) translateY(-3px);transition:transform .15s}
+.fold.shut>h2::after{transform:rotate(-45deg)}
+.fold.shut>:not(h2){display:none}
+@media (prefers-reduced-motion:reduce){.fold>h2::after{transition:none}}
 @media (min-width:900px){.chips.jump{top:0}.settings>section.card{scroll-margin-top:70px}}
 
 .shell>div{min-width:0}
@@ -302,7 +317,22 @@ document.addEventListener('scroll',e=>{ if(e.target&&e.target.classList&&e.targe
 addEventListener('resize',chipsFade);
 function el(tag,props,...kids){const e=document.createElement(tag);
   for(const k in (props||{})){const v=props[k]; if(v==null||v===false)continue; if(k==='class')e.className=v; else if(k.startsWith('aria-')||k.startsWith('data-')||k==='for'||k==='role')e.setAttribute(k,v); else e[k]=v;}
-  kids.flat(3).forEach(c=>{if(c==null||c===false||c==='')return; e.append(c instanceof Node?c:document.createTextNode(String(c)));});return e;}
+  kids.flat(3).forEach(c=>{if(c==null||c===false||c==='')return; e.append(c instanceof Node?c:document.createTextNode(String(c)));});
+  return props&&props.class==='hint'&&tag==='div'?brief(e):e;}
+// QUIET PAGES. An explanation under a field says its first sentence and keeps the rest one tap away ("More"); one that
+// is all detail is folded away whole. The page then reads as fields and figures, not paragraphs - and every word is
+// still there for whoever wants it. (Short hints, and the ones filled in later, stay as they are.)
+const HINT_SHORT=96;
+function brief(e){
+  const text=e.textContent.trim();
+  if(text.length<=HINT_SHORT)return e;
+  const more=()=>{ const d=document.createElement('details'); d.className='more-info'; const s=document.createElement('summary'); s.textContent=t('More','Ƙari'); d.append(s); return d; };
+  const cut=e.children.length?-1:text.search(/[.!?]\s/);
+  if(cut>0&&cut<HINT_SHORT){ const box=document.createElement('div'); box.className='hint';
+    const d=more(); d.append(el('div',{class:'hint-rest'},text.slice(cut+1).trim()));
+    box.append(text.slice(0,cut+1)+' ',d); return box; }
+  const d=more(); d.classList.add('whole'); d.firstChild.textContent=t('About this','Bayani'); e.classList.add('hint-rest'); d.append(e); return d;
+}
 // puts these, and nothing else, inside a node: lists are opened out and "nothing" is left out
 // (the browser's own replaceChildren would write a list, or null, onto the page as words)
 function put(node,...kids){ node.replaceChildren(...kids.flat(3).filter(c=>c!=null&&c!==false&&c!=='')); }
@@ -653,7 +683,12 @@ async function loadSum(){ try{ sum=await get('/api/admin/store/summary'); if(can
 // What the owner has to know about the server itself, said at the top of the first page: the ten-minute job not running, or something that failed today.
 function opsNote(){ if(!ops)return null; const today=ops.problems.filter(x=>x.at>ops.now-86400000);
   if(!ops.late&&!today.length)return null;
-  return el('div',{class:'alert',role:'status'},icon('warn',20),el('span',null,ops.late?t('The server\'s ten-minute job has not finished in the last half hour'+(ops.sweepAt?' (last: '+when(ops.sweepAt)+')':'')+'. Refunds are not being followed up and reminders are not going out. ','Aikin server na minti goma bai kammala ba a rabin awa da ya wuce'+(ops.sweepAt?' (na ƙarshe: '+when(ops.sweepAt)+')':'')+'. Ba a bin sawun mayar da kuɗi, tunatarwa ma ba sa fita. '):'',today.length?t(today.length+' problem(s) on the server in the last day. See Settings.',today.length+' matsala a server a kwana ɗaya da ya wuce. Duba Settings.'):'')); }
+  // one line that says what is wrong; why it matters, one tap away; and the way to the details
+  const head=ops.late?t('The server\'s regular work is not running','Aikin server na lokaci-lokaci ba ya gudana'):t(today.length+' problem(s) on the server today',today.length+' matsala a server yau');
+  const why=(ops.late?t('Last finished '+(ops.sweepAt?when(ops.sweepAt):'never')+'. Refunds are not being followed up and reminders are not going out. ','Ya kammala na ƙarshe '+(ops.sweepAt?when(ops.sweepAt):'bai taɓa ba')+'. Ba a bin sawun mayar da kuɗi, tunatarwa ma ba sa fita. '):'')+(ops.late&&today.length?t(today.length+' problem(s) today.',today.length+' matsala yau.'):'');
+  const more=why?el('details',{class:'more-info'},el('summary',null,t('More','Ƙari')),el('span',{class:'hint-rest'},why)):null;
+  return el('div',{class:'alert',role:'status'},icon('warn',20),el('span',{class:'grow'},el('b',null,head),' ',more),
+    can('settings')?el('button',{class:'quiet small',style:'flex:none;min-height:32px;color:inherit',onclick:()=>show('settings')},t('See','Duba')):null); }
 let tabBack=null;
 function show(k,viaBack){
   // "back" from any other place leads to the first one (and from there, out)
@@ -1953,10 +1988,16 @@ async function drawSettings(){
         el('div',{class:'hint'},t('A row of our newest goods appears in the Salog app. People can order and pay there without another app. Buying on credit is offered only in the Salog Store app.','Jerin sababbin kayanmu zai bayyana a app ɗin Salog. Mutane za su iya yin oda su biya a can ba tare da wani app ba. Sayen bashi yana cikin app ɗin Salog Store kaɗai.'))),
       can('staff')?el('section',{class:'card'},el('h2',null,t('Staff','Ma\'aikata')),el('div',{class:'hint'},t('People who may use this page, each with one role. Every change they make is recorded under their name.','Mutanen da za su iya amfani da wannan shafi, kowanne da matsayi ɗaya. Ana rubuta kowane canji da suka yi da sunansu.')),staffBox):null,
       can('settings')?el('div',{class:'savebar'},save):el('div',{class:'hint'},t('Only the owner can change the settings.','Mai shago ne kaɗai zai iya canza saituna.'))));
-    // a page this long opens with the way to each of its parts
+    // A PAGE THIS LONG is read a part at a time: each part folds to its title (the first open), a tap on the title opens
+    // or folds it, and the row at the top goes to any part, open. What is typed in a folded part is kept, and saved.
     const parts=[...$('view').querySelectorAll('.settings>section.card>h2')], head=$('view').querySelector('.pagehead');
+    const fold=(sec,shut)=>{ sec.classList.toggle('shut',shut); sec.querySelector(':scope>h2').setAttribute('aria-expanded',String(!shut)); };
+    parts.forEach((h,i)=>{ const sec=h.parentElement; sec.classList.add('fold'); h.tabIndex=0; h.setAttribute('role','button');
+      h.onclick=()=>fold(sec,!sec.classList.contains('shut'));
+      h.onkeydown=e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); h.onclick(); } };
+      fold(sec,i>0); });
     if(parts.length>3&&head) head.after(el('nav',{class:'chips jump','aria-label':t('Parts of the settings','Sassan saituna')},
-      parts.map(h=>el('button',{class:'chip',onclick:()=>h.parentElement.scrollIntoView({behavior:'smooth',block:'start'})},h.textContent))));
+      parts.map(h=>el('button',{class:'chip',onclick:()=>{ fold(h.parentElement,false); h.parentElement.scrollIntoView({behavior:'smooth',block:'start'}); }},h.textContent))));
   }catch(e){ if(tab==='settings')failed(e); }
 }
 </script>

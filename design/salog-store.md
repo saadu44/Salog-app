@@ -822,4 +822,10 @@ WHICH PRINTER is not the page's to choose: a web page cannot pick or remember a 
   - Tiles' add button and stepper are 40dp.
   - The bell shows how many notices are unread.
   - "Cancel order" in the confirmation is in the error colour.
+- **Quiet pages:**
+  - An explanation longer than a line shows its first sentence and keeps the rest under "More" (`brief()` in `el()`),
+    or folds whole under "About this".
+  - The server's warning is one line, with "More" and a way to Settings.
+  - The settings page folds each part to its title (the first open), so it is read a part at a time; the row at the
+    top opens and goes to any part. It is a quarter of its former length.
 
