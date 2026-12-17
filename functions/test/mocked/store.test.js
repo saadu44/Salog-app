@@ -1513,7 +1513,8 @@ describe('The company\'s own shop', () => {
       const auth = async (req, res, go) => go();
       const fail = (res, code) => { said.status = code; };
       const store = { staffRole: async (uid) => { if (roles === 'broken') throw new Error('db down'); return roles[uid] || ''; } };
-      const fn = new Function('auth', 'fail', 'store', src[0] + '; return storeStaffAuth;')(auth, fail, store);
+      const isStoreOwner = (req) => req.isAdmin === true;   // (no list of the shop's owners: every admin - see store-owners.test.js)
+      const fn = new Function('auth', 'fail', 'store', 'isStoreOwner', src[0] + '; return storeStaffAuth;')(auth, fail, store, isStoreOwner);
       const req = Object.assign({ uid: 'u1', claims: { email_verified: true } }, who);
       await fn(req, {}, () => { said.next = true; });
       return [said.next, said.status, req.storeRole, req.isAdmin === true];
@@ -3741,6 +3742,29 @@ describe('The company\'s own shop', () => {
     b.db.collection = orig;
     assert.deepStrictEqual([x.status, y.status], [200, 200]);
     assert.ok(together < reads, `read together ${together} times, one after the other ${reads}`);
+  });
+
+  it('STORE-76: the two apps together - a dispute that comes through the marketplace\'s notices is the shop\'s; the shop\'s notices reach the phones where it is used inside Salog', async () => {
+    const b = build({ 'store_products/p1': product({ stock: 20 }), 'store_buyers/amina': trader(),
+      // the Salog Store app, in Hausa; Salog with the shop's notices; an older Salog that cannot show them; someone else's Salog
+      'store_device_tokens/s1': { uid: 'amina', token: 'store-app-'.padEnd(40, 'x'), lang: 'ha' },
+      'device_tokens/d1': { uid: 'amina', token: 'salog-new-'.padEnd(40, 'x'), storeNotices: true },
+      'device_tokens/d2': { uid: 'amina', token: 'salog-old-'.padEnd(40, 'x') },
+      'device_tokens/d3': { uid: 'amaka', token: 'salog-amaka-'.padEnd(40, 'x'), storeNotices: true } }, { push: () => 'ok' });
+    const id = await checkout(b, [{ productId: 'p1', qty: 1 }]);
+    await b.store.onPaid(paid(id, 5000000));
+    const paidTold = b.calls.pushes.filter((p) => p.order_id === id && p.kind === 'PAID');
+    assert.deepStrictEqual(paidTold.map((p) => [p.token.slice(0, 10), p.app || '', p.type]).sort(), [['salog-new-', 'salog', 'store'], ['store-app-', '', 'store']]);
+    assert.notStrictEqual(paidTold.find((p) => p.app === 'salog').title, paidTold.find((p) => !p.app).title, 'Salog\'s in English, the shop\'s app in its own language');
+    // ONE PAYSTACK ACCOUNT: a dispute of the shop's payment, handed over by the marketplace's notices
+    const dispute = { id: 9001, refund_amount: 5000000, transaction: { reference: id, amount: 5000000 } };
+    assert.strictEqual(await b.store.onDisputeEvent('charge.dispute.create', dispute), true);
+    assert.deepStrictEqual([b.order(id).chargebackOpen, b.db._store.get('store_chargebacks/9001').state], [true, 'OPEN']);
+    assert.strictEqual(await b.store.onDisputeEvent('charge.dispute.resolve', dispute), true);
+    assert.strictEqual(b.order(id).chargebackOpen, false);
+    // not the shop's: left for the marketplace
+    assert.strictEqual(await b.store.onDisputeEvent('charge.dispute.create', { id: 9002, transaction: { reference: 'ORD-77', amount: 1 } }), false);
+    assert.strictEqual(await b.store.onDisputeEvent('charge.something', dispute), false);
   });
 
   it('STORE-73: a member of staff\'s activity says the sums and whether it was done; a shop customer\'s account code finds their record; the day in one line to the owner, once, from 8 in the evening', async () => {

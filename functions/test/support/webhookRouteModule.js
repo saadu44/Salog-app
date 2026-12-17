@@ -36,7 +36,8 @@ function buildWebhookRouteModule(db, { secretKey = 'sk_test_secret', storeTakes 
     // the company's own shop (functions/store.js) is offered each payment and refund first, and takes
     // only its own ("STO-..."); here it takes whatever `storeTakes` says, and nothing by default
     storeHooks: { paid: async (data) => { if (storeTakes(data)) { handled.push({ handler: 'store.paid', data }); return true; } return false; },
-      refund: async (data) => { if (storeTakes(data)) { handled.push({ handler: 'store.refund', data }); return true; } return false; } },
+      refund: async (data) => { if (storeTakes(data)) { handled.push({ handler: 'store.refund', data }); return true; } return false; },
+      dispute: async (eventName, data) => { if (storeTakes(data)) { handled.push({ handler: 'store.dispute', eventName, data }); return true; } return false; } },
     onChargeSuccess: async (data) => { handled.push({ handler: 'onChargeSuccess', data }); },
     onTransferDone: async (data, success, eventName) => { handled.push({ handler: 'onTransferDone', data, success, eventName }); },
     onRefund: async (data, success) => { handled.push({ handler: 'onRefund', data, success }); },

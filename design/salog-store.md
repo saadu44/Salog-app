@@ -784,3 +784,18 @@ WHICH PRINTER is not the page's to choose: a web page cannot pick or remember a 
 - **App Check:** the switch already exists (`STORE_APP_CHECK`: not set, `report`, `enforce`). It is the owner's to
   turn on in Render once the app has been tried on a real phone.
 
+### The two apps together (17 December 2026)
+
+- **A dispute of the shop's payment in a shared Paystack account:** the marketplace's webhook hands `charge.dispute.*`
+  to the shop first (`storeHooks.dispute` → `store.onDisputeEvent`), as it already did for payments and refunds. A
+  dispute of a `STO-...` payment then marks the order (`chargebackOpen`), keeps money from going back while it is
+  open, and is listed among the shop's chargebacks. Until now it was filed in `paystack_disputes` as "no order of
+  ours". With the shop's own Paystack account, one that strays into the marketplace's is left alone and logged.
+- **The shop's notices inside Salog:** Salog registers its phone with `store: true` (`device_tokens.storeNotices`). A
+  phone registered before this is registered again, once. The shop's `push()` sends to those phones too, in English,
+  with `app: 'salog'`. Salog's messaging service draws them with the shop's code (`Push.show(..., inSalog = true)`, its
+  own "Salog Store" channel), and a tap opens the shop inside Salog. An older Salog, which would show them as a
+  marketplace order, is never sent them. Signing out of Salog removes its registration, and with it the notices.
+- **Who owns the shop:** `STORE_OWNER_EMAILS` (Render environment) names the shop's owners. An admin of Salog not on
+  the list is, in the shop, only what `store_staff` makes them. Not set: every admin of Salog, as before.
+

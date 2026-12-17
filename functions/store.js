@@ -657,13 +657,17 @@ function createStore(deps) {
     try {
       if (!sendPush || !idOk(uid)) return 0;
       const phones = (await db.collection('store_device_tokens').where('uid', '==', uid).limit(MAX_PHONES + 5).get()).docs;
+      // ...and the phones where the shop is used INSIDE SALOG: Salog's own registrations (device_tokens) of an app that
+      // shows the shop's notices (storeNotices). In English, as Salog is. (Until 17 December 2026 a buyer who used the
+      // shop only through Salog was never told on their phone that an order was on its way, or money given back.)
+      const inSalog = (await db.collection('device_tokens').where('uid', '==', uid).limit(MAX_PHONES + 5).get()).docs.filter((d) => d.data().storeNotices === true);
       let sent = 0;
-      for (const d of phones) {
-        const n = talk.notice(kind, d.data().lang, v);
+      for (const [d, lang, app] of phones.map((x) => [x, x.data().lang, '']).concat(inSalog.map((x) => [x, 'en', 'salog']))) {
+        const n = talk.notice(kind, lang, v);
         if (!n) return 0;
-        const said = await sendPush(d.data().token, { type: 'store', kind, title: n.title, body: n.body, order_id: String(orderId || ''), ref: clip(v && v.ref, 40) }).catch(() => 'failed');
+        const said = await sendPush(d.data().token, Object.assign({ type: 'store', kind, title: n.title, body: n.body, order_id: String(orderId || ''), ref: clip(v && v.ref, 40) }, app ? { app } : {})).catch(() => 'failed');
         if (said === 'ok') sent++;
-        else if (said === 'dead') await d.ref.delete().catch(() => {});
+        else if (said === 'dead' && !app) await d.ref.delete().catch(() => {});   // (Salog's own registrations are Salog's to clear)
       }
       return sent;
     } catch (e) { log.error('store: notice', kind, e && e.message); return 0; }
@@ -2673,7 +2677,7 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
         const snap = await buyerRef(req.uid).get();
         const v = buyerView(snap.exists ? snap.data() : {});
         // admin / alerts: for the company's own people, whether this account is told about new orders (see tellCompany)
-        const admin = req.isAdmin === true;
+        const admin = req.isAdmin === true && (typeof deps.isStoreOwner === 'function' ? deps.isStoreOwner(req) : true);   // (one of the shop's owners: STORE_OWNER_EMAILS)
         res.json(Object.assign(v, { creditOffered: (await getStoreSettings()).credit.enabled, overdue: v.credit.owedKobo > 0 ? (await overdueOrders(req.uid)).length : 0,
           admin, alerts: admin ? (await db.doc(`store_alerts/${req.uid}`).get()).exists : false }));
       } catch (e) { oops(res, 'me', e); }
@@ -4481,7 +4485,12 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
     });
   }
 
-  return { register, staffRole, onPaid, onRefundEvent, webhook, sweep, accountBlock: accountBlockIn, accountErase, accountKeep, accountGone, accountHeal, knowsPayment, moneyOnItsWayBack, _: { books, publishCatalogue, paidPage, cleanSettings, publicSettings, cleanProduct, priceBasket, requestRefund, settleRefund, imageKind, uploadImage, getStoreSettings, forgetProducts, unitPriceFor, returnPayment, buyerView, tell, trouble, permOf, SECOND_STEP, debtOf } };
+  // a dispute that came through the marketplace's notices (one Paystack account for both): true when it was the shop's
+  const onDisputeEvent = async (eventName, data) => {
+    const m = /^charge\.dispute\.(create|remind|resolve)$/.exec(String(eventName || ''));
+    return m ? (await onDispute(m[1], data || {})) !== false : false;
+  };
+  return { register, staffRole, onPaid, onRefundEvent, onDisputeEvent, webhook, sweep, accountBlock: accountBlockIn, accountErase, accountKeep, accountGone, accountHeal, knowsPayment, moneyOnItsWayBack, _: { books, publishCatalogue, paidPage, cleanSettings, publicSettings, cleanProduct, priceBasket, requestRefund, settleRefund, imageKind, uploadImage, getStoreSettings, forgetProducts, unitPriceFor, returnPayment, buyerView, tell, trouble, permOf, SECOND_STEP, debtOf } };
 }
 
 module.exports = { createStore, STATUSES, NEXT, DEFAULT_SETTINGS, UNITS, CREDIT_STATES, REPAY };

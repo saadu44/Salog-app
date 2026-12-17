@@ -35,6 +35,13 @@ class SalogFirebaseMessagingService : FirebaseMessagingService() {
         val data = remoteMessage.data
         val notification = remoteMessage.notification
 
+        // A notice of Salog Store, the company's shop, used inside Salog ("your order is on its way", "money given back"):
+        // drawn by the shop's own code, and a tap opens the shop inside Salog. Stop here - it is no marketplace order.
+        if (data["type"] == "store") {
+            val title = data["title"].orEmpty()
+            if (title.isNotEmpty()) com.salog.store.Push.show(applicationContext, title.take(120), data["body"].orEmpty().take(300), data["order_id"].orEmpty(), data["ref"].orEmpty(), data["kind"].orEmpty(), inSalog = true)
+            return
+        }
         // A chat message: show it (unless that very chat is open on screen) and stop here
         if (data["type"] == "chat") {
             val convId = data["conversation_id"].orEmpty()

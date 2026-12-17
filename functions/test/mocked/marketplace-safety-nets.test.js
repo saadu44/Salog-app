@@ -74,6 +74,17 @@ describe('HOOK: the Paystack webhook', () => {
 
 describe('DISPUTE: a chargeback Paystack reports', () => {
   const order = () => ({ buyerId: 'buyer1', sellerId: 'seller1', productTitle: 'Blue kettle', totalNgn: 5800, status: 'COMPLETED', escrowStatus: 'RELEASED' });
+  it('HOOK-D1: a bank\'s dispute of a payment to the shop ("STO-...") goes to the shop, not to the marketplace\'s list as "no order of ours"', async () => {
+    const db = makeMockFirestore({});
+    const takes = (d) => String((d && d.transaction && d.transaction.reference) || (d && d.transaction_reference) || '').startsWith('STO-');
+    const mod = buildWebhookRouteModule(db, { secretKey: 'sk_test_secret', storeTakes: takes });
+    const shop = { event: 'charge.dispute.create', data: { id: 7001, transaction: { reference: 'STO-ABC-0123456789', amount: 500000 } } };
+    assert.strictEqual(await mod.deliver(shop, 'sk_test_secret'), 200);
+    assert.deepStrictEqual([mod.handled.map((h) => [h.handler, h.eventName]), db._store.get('paystack_disputes/d_7001')], [[['store.dispute', 'charge.dispute.create']], undefined]);
+    // a marketplace payment's dispute is the marketplace's, as before
+    assert.strictEqual(await mod.deliver({ event: 'charge.dispute.create', data: { id: 7002, transaction: { reference: 'ORD-9', amount: 1 } } }, 'sk_test_secret'), 200);
+    assert.ok(db._store.get('paystack_disputes/d_7002'));
+  });
   const created = { event: 'charge.dispute.create', data: { id: 358950, refund_amount: 580000, currency: 'NGN', status: 'awaiting-merchant-feedback', category: 'chargeback',
     dueAt: '2026-11-28T18:00:00.000Z', transaction: { reference: 'ORD-77', amount: 580000 } } };
   describe('DISPUTE-1: opened against one of our orders', () => {

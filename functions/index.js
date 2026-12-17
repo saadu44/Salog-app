@@ -505,7 +505,7 @@ app.get('/health', (req, res) => res.json({ ok: true }));
 // knowsPayment / moneyBack: the shop's payments arrive in the SAME Paystack account as the
 // marketplace's, so the marketplace's money pages (the reconciliation report, "money owed") ask the
 // shop which of what they see is its own - see those two places.
-const storeHooks = { paid: async () => false, refund: async () => false, accountBlock: async () => '', accountErase: async () => {}, accountKeep: async () => false, accountGone: async () => {},
+const storeHooks = { paid: async () => false, refund: async () => false, dispute: async () => false, accountBlock: async () => '', accountErase: async () => {}, accountKeep: async () => false, accountGone: async () => {},
   knowsPayment: async () => null, moneyBack: async () => ({ kobo: 0, count: 0 }),
   // webhook: set only when the shop has a Paystack account of its own (STORE_PAYSTACK_SECRET_KEY, at
   // the bottom of this file). Until then the address below answers 404, as if it were not there.
@@ -547,7 +547,9 @@ app.post('/api/paystack/webhook', express.raw({ type: '*/*', limit: '1mb' }), as
     else if (['transfer.failed', 'transfer.reversed'].includes(event.event)) await onTransferDone(event.data, false, event.event);
     else if (event.event === 'refund.processed') { if (!(await storeHooks.refund(event.data))) await onRefund(event.data, true); }
     else if (event.event === 'refund.failed') { if (!(await storeHooks.refund(event.data))) await onRefund(event.data, false); }
-    else if (String(event.event).indexOf('charge.dispute.') === 0) await onPaystackDispute(event.event, event.data);
+    // a bank's dispute of a payment to the shop ("STO-...") is the shop's too: it marks the order, keeps money from going
+    // back while it is open, and lists it (until 17 December 2026 it was filed with the marketplace's as "no order of ours")
+    else if (String(event.event).indexOf('charge.dispute.') === 0) { if (!(await storeHooks.dispute(event.event, event.data))) await onPaystackDispute(event.event, event.data); }
     res.sendStatus(200);
   } catch (e) {
     console.error('webhook error', event.event, e);
@@ -1304,7 +1306,9 @@ const pushLimit = rateLimit({ windowMs: 60_000, limit: dynLimit(20), standardHea
 app.post('/api/push/register', pushLimit, auth, async (req, res) => {
   const token = String(req.body.token || '').trim();
   if (token.length < 80 || token.length > 4096 || /\s/.test(token) || token.startsWith('fcm_salog_')) return fail(res, 400, 'bad token');
-  await db.doc(`device_tokens/${tokenDocId(token)}`).set({ uid: req.uid, token, updatedAt: nowMs() });   // a phone belongs to the last account that signed in
+  // store: true - this Salog app shows the notices of the company's shop too (Salog Store inside Salog); an older one
+  // does not, and is never sent them (it would show them as a marketplace order's)
+  await db.doc(`device_tokens/${tokenDocId(token)}`).set({ uid: req.uid, token, updatedAt: nowMs(), storeNotices: req.body.store === true });   // a phone belongs to the last account that signed in
   res.json({ ok: true });
 });
 // ---- Push for chat: after a message is sent, the phone asks the server to alert the other person ----
@@ -6767,9 +6771,21 @@ async function adminAuth(req, res, next) {
 // setting on Render, STORE_APP_CHECK). The standalone app and the shop inside Salog both come through it.
 const storeBuyerAuth = require('./appCheckGate').makeGate({ mode: process.env.STORE_APP_CHECK, auth, fail, log: (line) => console.error(line),
   verify: (token) => require('firebase-admin/app-check').getAppCheck().verifyToken(token) });
+// WHO OWNS THE SHOP. Every admin of Salog is, in the shop, its owner - all its money, its books, its settings - unless
+// the Render environment variable STORE_OWNER_EMAILS names the shop's owners (comma-separated e-mail addresses, each
+// verified): then an admin of Salog who is not one of them is, in the shop, only what the shop's staff list makes them
+// (nothing, if they are not on it). Like ADMIN_EMAILS, it lives only in the Render environment. (Until 17 December 2026
+// there was no such list: whoever was made an admin of the marketplace - to look after its posts, say - held the shop's
+// money too.)
+const STORE_OWNER_EMAILS = String(process.env.STORE_OWNER_EMAILS || '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
+const isStoreOwner = (req) => req.isAdmin === true && (STORE_OWNER_EMAILS.length === 0
+  || (!!req.claims && req.claims.email_verified === true && STORE_OWNER_EMAILS.includes(String(req.claims.email || '').toLowerCase())));
+console.log(`Salog Store: owners - ${STORE_OWNER_EMAILS.length ? STORE_OWNER_EMAILS.length + ' named (STORE_OWNER_EMAILS)' : 'every admin of Salog (STORE_OWNER_EMAILS not set)'}`);
 async function storeStaffAuth(req, res, next) {
   await auth(req, res, async () => {
-    if (req.isAdmin) { req.storeRole = 'OWNER'; return next(); }
+    if (isStoreOwner(req)) { req.storeRole = 'OWNER'; return next(); }
+    // an admin of Salog who is not one of the shop's owners: in the shop, only what its staff list says
+    if (req.isAdmin) req.isAdmin = false;
     let role = '';
     try { role = req.claims && req.claims.email_verified === true ? await store.staffRole(req.uid) : ''; } catch (e) { role = ''; }
     if (!role) return fail(res, 403, 'forbidden');
@@ -10662,10 +10678,12 @@ if (shopHasOwnPaystack) {
   };
   storeHooks.paid = misplaced('payment');
   storeHooks.refund = misplaced('refund');
+  storeHooks.dispute = async (eventName, data) => misplaced('dispute')(data);
   // ...and what the shop is giving back leaves the shop's account, not this one: nothing to count here
 } else {
   storeHooks.paid = store.onPaid;
   storeHooks.refund = store.onRefundEvent;
+  storeHooks.dispute = store.onDisputeEvent;
   storeHooks.moneyBack = store.moneyOnItsWayBack;
 }
 storeHooks.accountBlock = store.accountBlock;
@@ -10675,7 +10693,7 @@ storeHooks.accountGone = store.accountGone;
 storeHooks.knowsPayment = store.knowsPayment;
 store.register(app, {
   // (the shop's admin routes let its staff in as well as administrators - storeStaffAuth; each route then checks the role)
-  auth: storeBuyerAuth, adminAuth: storeStaffAuth, adminAudit,
+  auth: storeBuyerAuth, adminAuth: storeStaffAuth, adminAudit, isStoreOwner,
   // THE SHOP'S ADMIN PAGE HAS ITS OWN BUDGET, and looking is counted apart from doing. It used to share Salog's
   // 20 a minute for everything: one tab of the page reads two to five things, so a person walking through a
   // few tabs was told "Too many admin actions" having done nothing. Reading: 300 a minute. Changing something
