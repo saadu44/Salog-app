@@ -40,10 +40,14 @@ button:hover{background:var(--sunk)}
 button.pri{background:var(--green);border-color:var(--green);color:var(--green-ink)}
 button.pri:hover{filter:brightness(1.08)}
 button.danger{color:var(--bad);border-color:transparent;background:var(--bad-soft)}
+/* a secondary action that undoes or stops something (cancel an order, suspend, put credit on hold): quiet, but in the colour of harm */
+button.quiet.warn{color:var(--bad)}
+button.quiet.warn:hover{background:var(--bad-soft);color:var(--bad)}
 button.quiet{border-color:transparent;background:transparent;color:var(--mut)}
 button.quiet:hover{background:var(--sunk);color:var(--ink)}
 button.wide{width:100%}
 button.small{min-height:38px;padding:6px 12px;font-size:14px}
+button.step{min-height:44px;min-width:44px;padding:0;font-size:22px;line-height:1;border-radius:12px}
 button:disabled{opacity:.5;cursor:default}
 input,textarea,select{font:inherit;width:100%;min-height:48px;padding:11px 13px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
 textarea{min-height:96px;resize:vertical}
@@ -156,9 +160,15 @@ label.f{display:block;font-size:13.5px;font-weight:650;color:var(--mut);margin:1
 /* a row of choices that scrolls sideways instead of wrapping into a wall of buttons */
 .chips{display:flex;gap:8px;overflow-x:auto;padding-bottom:4px;margin-bottom:14px;scrollbar-width:none}
 .chips::-webkit-scrollbar{display:none}
+/* more chips past the right edge: the row fades there, so that it reads as one to slide (taken off once it is slid to its end) */
+.chips.fadeend{-webkit-mask-image:linear-gradient(to right,#000 calc(100% - 36px),transparent);mask-image:linear-gradient(to right,#000 calc(100% - 36px),transparent)}
 .chip{flex:0 0 auto;min-height:40px;padding:6px 14px;border-radius:20px;font-size:14.5px;white-space:nowrap}
 .chip.on{background:var(--ink);border-color:var(--ink);color:var(--paper)}
 .chip .count{margin-left:2px}
+/* the parts of a long page: kept at the top while it is read */
+.chips.jump{position:sticky;top:var(--top,60px);z-index:6;background:var(--paper);margin:0 -4px 14px;padding:6px 4px}
+.settings>section.card{scroll-margin-top:130px}
+@media (min-width:900px){.chips.jump{top:0}.settings>section.card{scroll-margin-top:70px}}
 
 .shell>div{min-width:0}
 .grid{display:grid;gap:12px;align-items:start}
@@ -167,6 +177,7 @@ label.f{display:block;font-size:13.5px;font-weight:650;color:var(--mut);margin:1
 @media (min-width:760px){.grid.goods{grid-template-columns:repeat(auto-fill,minmax(210px,1fr))}.grid.people{grid-template-columns:repeat(auto-fill,minmax(360px,1fr))}}
 .card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:16px;box-shadow:var(--shadow);display:flex;flex-direction:column;gap:10px}
 .card.overdue{border-color:var(--bad)}
+#view>.card+.card,#view>section.card+section.card{margin-top:12px}
 .rowx{display:flex;align-items:center;gap:10px}
 .rowx.top0{align-items:flex-start}
 .grow{flex:1;min-width:0}
@@ -282,6 +293,13 @@ const t=(en,ha)=>HAUSA?ha:en;
 function setLang(ha){ HAUSA=ha; try{ localStorage.setItem('store_admin_lang',ha?'ha':'en'); }catch(e){} document.documentElement.lang=ha?'ha':'en'; drawLogin(); if(auth.currentUser&&!$('app').classList.contains('hide')){ drawChrome(); show(tab); } }
 
 // ---------------- building the page
+// rows of chips that run past the edge fade there (.chips.fadeend) until slid to their end - kept up to date as pages are
+// drawn and rows are slid
+const chipsFade=()=>document.querySelectorAll('.chips').forEach(c=>c.classList.toggle('fadeend',c.scrollWidth-c.clientWidth-c.scrollLeft>4));
+let chipsFadeSoon=0;
+new MutationObserver(()=>{ if(!chipsFadeSoon) chipsFadeSoon=requestAnimationFrame(()=>{ chipsFadeSoon=0; chipsFade(); }); }).observe(document.documentElement,{childList:true,subtree:true});
+document.addEventListener('scroll',e=>{ if(e.target&&e.target.classList&&e.target.classList.contains('chips')) chipsFade(); },true);
+addEventListener('resize',chipsFade);
 function el(tag,props,...kids){const e=document.createElement(tag);
   for(const k in (props||{})){const v=props[k]; if(v==null||v===false)continue; if(k==='class')e.className=v; else if(k.startsWith('aria-')||k.startsWith('data-')||k==='for'||k==='role')e.setAttribute(k,v); else e[k]=v;}
   kids.flat(3).forEach(c=>{if(c==null||c===false||c==='')return; e.append(c instanceof Node?c:document.createTextNode(String(c)));});return e;}
@@ -318,8 +336,13 @@ const toKobo=v=>{const s=String(v==null?'':v).replace(/,/g,'').trim(); const n=N
 const dated=(label,input)=>el('label',{class:'dated'},el('span',null,label),input);
 // The shop's day is Nigeria's (UTC+1): a time, as the day it falls on there - whatever clock the browser keeps.
 const lagosDay=at=>new Date(at+3600000).toISOString().slice(0,10);
-const when=x=>x?new Date(x).toLocaleString([], {day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}):'';
-const day=x=>x?new Date(x).toLocaleDateString([], {day:'numeric',month:'short',year:'numeric'}):'';
+// dates on the page in its own language (Hausa: "17 Dis, 10:51"), at Lagos time wherever the device is set; the papers
+// keep their own English dates (paperDay)
+const MONTHS_EN=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'], MONTHS_HA=['Jan','Fab','Mar','Afi','May','Yun','Yul','Agu','Sat','Okt','Nuw','Dis'];
+// (written out here, not left to the browser: many phones' browsers have no Hausa dates, and gave English ones)
+const lagos=x=>{ const d=new Date(Number(x)+3600000); return { d:d.getUTCDate(), m:(HAUSA?MONTHS_HA:MONTHS_EN)[d.getUTCMonth()], y:d.getUTCFullYear(), hm:String(d.getUTCHours()).padStart(2,'0')+':'+String(d.getUTCMinutes()).padStart(2,'0') }; };
+const when=x=>{ if(!x)return ''; const v=lagos(x); return v.d+' '+v.m+(v.y!==lagos(Date.now()).y?' '+v.y:'')+', '+v.hm; };
+const day=x=>{ if(!x)return ''; const v=lagos(x); return v.d+' '+v.m+' '+v.y; };
 function toast(msg,kind){const n=el('div',{class:'toast '+(kind||'')},msg);$('toasts').append(n);setTimeout(()=>n.remove(),kind==='err'?6500:2600);}
 // ASKED TOO OFTEN (429): the server did nothing with the request - so it is never an error on the screen. The page
 // waits as long as the server says (RateLimit-Reset / Retry-After, in seconds) and asks again, by itself, up to four times.
@@ -699,9 +722,9 @@ async function drawCounter(){
       // the product on a line of its own; how many, what it comes to and "remove" on the line under it - so that a long name has the whole width on a phone
       return el('div',{style:'padding:10px 0;border-bottom:1px solid var(--line)'},
         el('div',null,el('b',null,l.title),el('div',{class:'mut'},priced&&priced.unitPriceKobo?naira(priced.unitPriceKobo)+' × '+l.qty+' '+unitWord(l.unit,l.qty):'')),
-        el('div',{class:'rowx',style:'margin-top:6px'},el('button',{class:'quiet small','aria-label':t('One fewer','Rage ɗaya'),onclick:()=>{ if(l.qty>1){l.qty--;requote();} }},'−'),qty,el('button',{class:'quiet small','aria-label':t('One more','Ƙara ɗaya'),onclick:()=>{ if(l.qty<l.stock){l.qty++;requote();} }},'+'),
+        el('div',{class:'rowx',style:'margin-top:6px'},el('button',{class:'step','aria-label':t('One fewer','Rage ɗaya'),onclick:()=>{ if(l.qty>1){l.qty--;requote();} }},'−'),qty,el('button',{class:'step','aria-label':t('One more','Ƙara ɗaya'),onclick:()=>{ if(l.qty<l.stock){l.qty++;requote();} }},'+'),
         el('span',{class:'amount grow',style:'text-align:right'},priced&&priced.lineKobo?naira(priced.lineKobo):'…'),
-        el('button',{class:'quiet small','aria-label':t('Remove','Cire'),onclick:()=>{ till.lines=till.lines.filter(x=>x!==l); requote(); }},'×'))); })
+        el('button',{class:'quiet warn step','aria-label':t('Remove','Cire'),onclick:()=>{ till.lines=till.lines.filter(x=>x!==l); requote(); }},'×'))); })
       :el('div',{class:'mut'},t('The basket is empty. Find goods above and tap one to add it.','Kwandon babu komai. Nemo kaya a sama ka danna ɗaya don ƙarawa.'))); };
   const drawTotals=()=>{ const q=quote; err.textContent=q&&q.problems&&q.problems.length?q.problems[0]:'';
     put(totals,q&&q.lines.length?[el('div',{class:'rowx'},el('span',{class:'grow mut'},t('Goods','Kaya')),el('span',null,naira(q.subtotalKobo))),
@@ -788,7 +811,7 @@ const filterCount=k=>!sum?0:k==='GOODS_RETURNS'?((sum.goodsReturns&&(sum.goodsRe
 async function drawOrders(){
   const pick=k=>{orderState=k;orderQuery='';drawOrders();};
   // Finding ONE order, whatever state it is in and however old: by its number, or the buyer's phone.
-  const box=el('input',{type:'search',value:orderQuery,maxLength:40,placeholder:t('Find: order number or phone','Nemo: lambar oda ko waya'),'aria-label':t('Find an order','Nemo oda'),style:'max-width:20rem'});
+  const box=el('input',{type:'search',value:orderQuery,maxLength:40,placeholder:t('Find: order number or phone','Nemo: lambar oda ko waya'),'aria-label':t('Find an order','Nemo oda'),style:'flex:1 1 14rem;max-width:22rem;min-width:0'});
   box.addEventListener('keydown',e=>{ if(e.key==='Enter'){ orderQuery=box.value.trim(); drawOrders(); } });
   box.addEventListener('search',()=>{ if(!box.value&&orderQuery){ orderQuery=''; drawOrders(); } });
   const head=()=>{ const s=sum; return [
@@ -871,7 +894,7 @@ function orderCard(o){
   // (a sale at the counter is delivered the moment it is made: undoing a mistake at the till is cancelling that)
   if((['AWAITING_PAYMENT','PAID','PROCESSING','READY_FOR_PICKUP'].includes(o.status)||(o.channel==='COUNTER'&&o.status==='DELIVERED'))&&can('orders.cancel')){
     const money=o.status==='AWAITING_PAYMENT'?0:credit?paidOnCredit:o.totalKobo, byHand=o.paidBy==='HAND';
-    acts.push(el('button',{class:'quiet',onclick:async e=>{
+    acts.push(el('button',{class:'quiet warn',onclick:async e=>{
       const note=await ask({title:t('Cancel this order?','A soke wannan oda?'),text:(money?(byHand?t(naira(money)+' was paid to the company outside the app: you will have to return it yourself. ',naira(money)+' an biya wa kamfani a wajen app: kai ne za ka mayar da shi da kanka. '):t(naira(money)+' that was paid will be returned. ',naira(money)+' da aka biya za a mayar. ')):'')+t('The goods go back into stock. The buyer sees your reason.','Kayan za su koma stock. Mai saye zai ga dalilinka.'),label:t('Why is it being cancelled?','Me ya sa ake sokewa?'),required:true,ok:t('Cancel order','Soke oda'),danger:true});
       if(note===null)return;
       await act(e.target,async()=>{ const r=await call('/api/admin/store/orders/'+o.id+'/cancel',{note});
@@ -1247,7 +1270,7 @@ async function drawStaff(box){
     data.staff.length?data.staff.map(s=>el('div',{style:'padding:10px 0;border-bottom:1px solid var(--line)'},
       el('div',null,el('b',null,s.name),' ',el('div',{class:'mut'},roleWord(s.role)+' · '+s.email+(s.lastSeenAt?' · '+t('last here ','ya zo ')+when(s.lastSeenAt):'')),s.active?null:el('span',{class:'pill bad'},t('Suspended','An dakatar'))),
       el('div',{class:'rowx',style:'flex-wrap:wrap;margin-top:4px'},el('button',{class:'quiet small',onclick:()=>showLog(s)},t('Activity','Ayyuka')),
-      el('button',{class:'quiet small',onclick:async e=>{ if(await act(e.target,()=>call('/api/admin/store/staff/'+s.uid+'/active',{active:!s.active})))again(); }},s.active?t('Suspend','Dakatar'):t('Let back in','Mayar')),
+      el('button',{class:'quiet small'+(s.active?' warn':''),onclick:async e=>{ if(await act(e.target,()=>call('/api/admin/store/staff/'+s.uid+'/active',{active:!s.active})))again(); }},s.active?t('Suspend','Dakatar'):t('Let back in','Mayar')),
       el('button',{class:'quiet small',onclick:async e=>{ if(await ask({title:t('Remove '+s.name+' from the staff?','A cire '+s.name+' daga ma\'aikata?'),text:t('They will not be able to open this page. What they did stays in the log.','Ba za su iya buɗe wannan shafi ba. Abin da suka yi yana nan a rubuce.'),ok:t('Remove','Cire'),danger:true})===null)return; if(await act(e.target,()=>call('/api/admin/store/staff/'+s.uid,{},'DELETE')))again(); }},t('Remove','Cire'))))):el('div',{class:'mut'},t('Nobody else uses this page yet.','Babu wani da yake amfani da wannan shafi tukuna.')),
     el('h3',null,t('Add someone','Ƙara wani')),
     el('div',{class:'hint'},t('They must first make an account in the Salog Store app with this e-mail address and confirm it. They then sign in here with the same e-mail and password. To change a role, add them again with the new one.','Dole su fara buɗe asusu a app ɗin Salog Store da wannan imel su tabbatar da shi. Sannan su shiga nan da imel da kalmar sirrin. Don canza matsayi, sake ƙara su da sabon.')),
@@ -1703,7 +1726,7 @@ function traderCard(b){
         return [el('button',{onclick:close},t('Back','Koma')),ok]; }); };
   const acts=[];
   if(c.state==='REQUESTED'){acts.push(el('button',{class:'pri',onclick:allow},t('Allow credit','Amince da bashi')));acts.push(el('button',{class:'quiet',onclick:decide('refuse',t('Refuse this request?','A ƙi wannan buƙata?'),t('Refuse','Ƙi'))},t('Refuse','Ƙi')));}
-  if(c.state==='APPROVED'){acts.push(el('button',{onclick:allow},t('Change limit','Canza iyaka')));acts.push(el('button',{class:'quiet',onclick:decide('suspend',t('Put this credit on hold?','A dakatar da wannan bashi?'),t('Put on hold','Dakatar'))},t('Put on hold','Dakatar')));}
+  if(c.state==='APPROVED'){acts.push(el('button',{onclick:allow},t('Change limit','Canza iyaka')));acts.push(el('button',{class:'quiet warn',onclick:decide('suspend',t('Put this credit on hold?','A dakatar da wannan bashi?'),t('Put on hold','Dakatar'))},t('Put on hold','Dakatar')));}
   if(c.state==='SUSPENDED'||c.state==='REFUSED')acts.push(el('button',{onclick:allow},t('Allow credit','Amince da bashi')));
   // has not asked: the company may give it of its own accord
   if(c.state==='NONE')acts.push(el('button',{class:'pri',onclick:allow},t('Give credit','Ba shi damar bashi')));
@@ -1930,6 +1953,10 @@ async function drawSettings(){
         el('div',{class:'hint'},t('A row of our newest goods appears in the Salog app. People can order and pay there without another app. Buying on credit is offered only in the Salog Store app.','Jerin sababbin kayanmu zai bayyana a app ɗin Salog. Mutane za su iya yin oda su biya a can ba tare da wani app ba. Sayen bashi yana cikin app ɗin Salog Store kaɗai.'))),
       can('staff')?el('section',{class:'card'},el('h2',null,t('Staff','Ma\'aikata')),el('div',{class:'hint'},t('People who may use this page, each with one role. Every change they make is recorded under their name.','Mutanen da za su iya amfani da wannan shafi, kowanne da matsayi ɗaya. Ana rubuta kowane canji da suka yi da sunansu.')),staffBox):null,
       can('settings')?el('div',{class:'savebar'},save):el('div',{class:'hint'},t('Only the owner can change the settings.','Mai shago ne kaɗai zai iya canza saituna.'))));
+    // a page this long opens with the way to each of its parts
+    const parts=[...$('view').querySelectorAll('.settings>section.card>h2')], head=$('view').querySelector('.pagehead');
+    if(parts.length>3&&head) head.after(el('nav',{class:'chips jump','aria-label':t('Parts of the settings','Sassan saituna')},
+      parts.map(h=>el('button',{class:'chip',onclick:()=>h.parentElement.scrollIntoView({behavior:'smooth',block:'start'})},h.textContent))));
   }catch(e){ if(tab==='settings')failed(e); }
 }
 </script>

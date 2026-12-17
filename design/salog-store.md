@@ -803,3 +803,23 @@ WHICH PRINTER is not the page's to choose: a web page cannot pick or remember a 
   - Notices read more than 90 days ago are found by their age.
   - Checkout keys older than a week are cleared.
 
+### UI and UX pass (17 December 2026)
+
+- **Admin page:**
+  - Dates show in the page's language, at Lagos time ("17 Dis, 10:51"). They are written out by the page itself,
+    because many phones' browsers have no Hausa dates. Papers keep their English dates.
+  - Secondary actions that undo or stop something (cancel an order, put credit on hold, suspend a member of staff,
+    remove a line at the counter) are shown in red (`button.quiet.warn`).
+  - Cards placed one after another on a page do not touch.
+  - The counter's "−" and "+" are 44px buttons.
+  - The order search takes the width it has.
+  - A row of chips that runs past the edge fades there until slid to its end (`.chips.fadeend`).
+  - The settings page opens with a row of its parts, which stays at the top as the page is read.
+- **Store app:**
+  - Every way out of the shop's top bar, the basket, the product page's back button and the search's "clear" are
+    48dp (they were 32-42dp).
+  - The quantity stepper's buttons are the 48dp its comment always said.
+  - Tiles' add button and stepper are 40dp.
+  - The bell shows how many notices are unread.
+  - "Cancel order" in the confirmation is in the error colour.
+

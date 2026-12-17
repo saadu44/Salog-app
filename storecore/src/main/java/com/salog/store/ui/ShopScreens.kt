@@ -102,6 +102,9 @@ fun HomeScreen(state: AppState) {
     var forYou by remember { mutableStateOf(Api.forYouSeen()) }
     LaunchedEffect(state.resumes) { try { forYou = Api.forYou() } catch (e: Exception) { /* the rows simply stay as they were */ } }
     LaunchedEffect(Unit) { try { config = state.shop() } catch (e: ApiError) { /* the goods say what is wrong, if anything is */ } }
+    // what the shop has told this buyer and they have not read yet: a number on the bell (asked again whenever the app comes back)
+    var unread by remember { mutableStateOf(0) }
+    LaunchedEffect(state.resumes) { if (state.options.ownPage) try { unread = Api.notices().second } catch (e: Exception) { /* the bell simply shows no number */ } }
     // searching as the words are typed: a moment after the last letter, not at every one
     LaunchedEffect(typed) { if (typed.trim() != query) { delay(400); query = typed.trim() } }
 
@@ -111,15 +114,20 @@ fun HomeScreen(state: AppState) {
             Row(Modifier.fillMaxWidth().height(44.dp), verticalAlignment = Alignment.CenterVertically) {
                 val close = state.options.onClose
                 // inside Salog the shop's front page has a way back to Salog's marketplace
-                if (close != null) Icon(Icons.AutoMirrored.Filled.ArrowBack, T.t("Back", "Koma baya"), tint = MaterialTheme.colorScheme.onPrimary,
-                    modifier = Modifier.clip(CircleShape).clickable(onClick = close).padding(8.dp))
+                // (each way out of here 48dp across, as a thumb needs)
+                if (close != null) Box(Modifier.size(48.dp).clip(CircleShape).clickable(onClick = close), contentAlignment = Alignment.Center) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, T.t("Back", "Koma baya"), tint = MaterialTheme.colorScheme.onPrimary)
+                }
                 else Box(Modifier.size(30.dp).clip(RoundedCornerShape(9.dp)).background(MaterialTheme.colorScheme.onPrimary), contentAlignment = Alignment.Center) {
                     Text("S", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 }
                 Spacer(Modifier.width(10.dp))
                 Text(config?.storeName ?: "Salog Store", color = MaterialTheme.colorScheme.onPrimary, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                if (state.options.ownPage) Icon(Icons.Filled.Notifications, T.t("Notifications", "Sanarwa"), tint = MaterialTheme.colorScheme.onPrimary,
-                    modifier = Modifier.clip(CircleShape).clickable { state.open(Screen.NoticesPage) }.padding(8.dp))
+                if (state.options.ownPage) Box(Modifier.size(48.dp).clip(CircleShape).clickable { unread = 0; state.open(Screen.NoticesPage) }, contentAlignment = Alignment.Center) {
+                    Icon(Icons.Filled.Notifications, if (unread > 0) T.t("Notifications, $unread new", "Sanarwa, $unread sababbi") else T.t("Notifications", "Sanarwa"), tint = MaterialTheme.colorScheme.onPrimary)
+                    if (unread > 0) Text(if (unread > 99) "99+" else unread.toString(), color = MaterialTheme.colorScheme.onError, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold,
+                        modifier = Modifier.align(Alignment.TopEnd).padding(top = 6.dp, end = 4.dp).clip(CircleShape).background(MaterialTheme.colorScheme.error).padding(horizontal = 5.dp, vertical = 1.dp))
+                }
             }
             Spacer(Modifier.height(6.dp))
             SearchBox(typed, { typed = it }) { query = typed.trim(); focus.clearFocus() }
@@ -162,7 +170,7 @@ fun HomeScreen(state: AppState) {
 /** The search box of the coloured top: white, with what to do written in it until something is typed, and a way to clear it. */
 @Composable
 private fun SearchBox(value: String, onChange: (String) -> Unit, onSearch: () -> Unit) {
-    Row(Modifier.fillMaxWidth().height(46.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surface).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().height(48.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surface).padding(start = 12.dp, end = 2.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(Icons.Filled.Search, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(22.dp))
         Spacer(Modifier.width(8.dp))
         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
@@ -171,8 +179,9 @@ private fun SearchBox(value: String, onChange: (String) -> Unit, onSearch: () ->
                 textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface), cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { onSearch() }))
         }
-        if (value.isNotEmpty()) Icon(Icons.Filled.Close, T.t("Clear", "Share"), tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.clip(CircleShape).clickable { onChange("") }.padding(6.dp).size(20.dp))
+        if (value.isNotEmpty()) Box(Modifier.size(44.dp).clip(CircleShape).clickable { onChange("") }, contentAlignment = Alignment.Center) {
+            Icon(Icons.Filled.Close, T.t("Clear", "Share"), tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
+        }
     }
 }
 
@@ -271,7 +280,7 @@ fun ListingScreen(state: AppState, category: String) {
 @Composable
 fun BasketButton(state: AppState, onImage: Boolean = false) {
     Box(Modifier.padding(end = 4.dp).then(if (onImage) Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.surface.copy(alpha = 0.92f)) else Modifier.clip(CircleShape))
-        .clickable { state.tab(Screen.Basket) }.padding(9.dp)) {
+        .clickable { state.tab(Screen.Basket) }.padding(12.dp)) {
         Icon(Icons.Filled.ShoppingCart, T.t("Basket", "Kwando"), tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(24.dp))
         val n = state.basket.count
         if (n > 0) Text(if (n > 99) "99+" else n.toString(), color = MaterialTheme.colorScheme.onPrimary, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold,
@@ -397,7 +406,7 @@ private fun ProductTile(state: AppState, p: Product) {
                 // what the price buys: "a carton of 24", and the least that can be ordered when it is more than one
                 Text(T.t("a ", "kowane ") + unitWord(p.unit, 1) + (if (p.unitSize > 1) T.t(" of ${p.unitSize}", " na ${p.unitSize}") else "") + (if (p.minQty > 1) T.t(" · from ${p.minQty}", " · daga ${p.minQty}") else ""),
                     maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f).padding(end = 4.dp))
-                if (!out && have == 0) Box(Modifier.size(36.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary).clickable { state.basket.put(p, p.minQty) }, contentAlignment = Alignment.Center) {
+                if (!out && have == 0) Box(Modifier.size(40.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary).clickable { state.basket.put(p, p.minQty) }, contentAlignment = Alignment.Center) {
                     Icon(Icons.Filled.Add, T.t("Add to basket", "Saka a kwando"), tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(22.dp))
                 }
             }
@@ -414,12 +423,13 @@ private fun ProductTile(state: AppState, p: Product) {
 @Composable
 private fun SmallStepper(qty: Int, canMore: Boolean, onLess: () -> Unit, onMore: () -> Unit) {
     val shape = RoundedCornerShape(50)
-    Row(Modifier.fillMaxWidth().height(36.dp).clip(shape).background(MaterialTheme.colorScheme.primaryContainer), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(36.dp).clip(CircleShape).clickable(onClick = onLess), contentAlignment = Alignment.Center) {
+    // (40dp high, each end 44dp wide: a thumb on a small tile)
+    Row(Modifier.fillMaxWidth().height(40.dp).clip(shape).background(MaterialTheme.colorScheme.primaryContainer), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(width = 44.dp, height = 40.dp).clip(CircleShape).clickable(onClick = onLess), contentAlignment = Alignment.Center) {
             Text("−", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onPrimaryContainer)
         }
         Text(qty.toString(), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer, textAlign = TextAlign.Center, modifier = Modifier.weight(1f), maxLines = 1)
-        Box(Modifier.size(36.dp).clip(CircleShape).clickable(enabled = canMore, onClick = onMore), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(width = 44.dp, height = 40.dp).clip(CircleShape).clickable(enabled = canMore, onClick = onMore), contentAlignment = Alignment.Center) {
             Text("+", style = MaterialTheme.typography.titleLarge, color = if (canMore) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.outline)
         }
     }
@@ -539,7 +549,7 @@ private fun ProductBody(state: AppState, p: Product) {
             }
             // always on the screen, over the picture: the way back, and the basket
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.surface.copy(alpha = 0.92f)).clickable { state.back() }.padding(9.dp)) {
+                Box(Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.surface.copy(alpha = 0.92f)).clickable { state.back() }.padding(12.dp)) {
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, T.t("Back", "Koma baya"), tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(24.dp))
                 }
                 Spacer(Modifier.weight(1f))
