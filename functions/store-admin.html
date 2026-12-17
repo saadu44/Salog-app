@@ -765,7 +765,7 @@ async function drawCounter(){
     // (expectTotalKobo: if a price changed since the total was shown, the server says so instead of selling at another total)
     if(await act(sellBtn,async()=>{ sold=await call('/api/admin/store/counter-sale',Object.assign(body(),{method:till.method,reference:till.reference,customerName:till.name,customerPhone:till.phone,key:till.key,expectTotalKobo:quote.totalKobo})); },t('Sold','An sayar'))){
       till=newTill(); drawCounter(); if(sold&&sold.orderId)showInvoice(sold.orderId,true); } };
-  put($('view'),el('h1',null,t('Shop sale','Sayarwa a shago')),
+  put($('view'),el('div',{class:'pagehead'},el('h1',null,t('Shop sale','Sayarwa a shago')),el('button',{style:'flex:none',onclick:()=>tillSheet()},icon('box',18),t('Close my day','Rufe ranata'))),
     el('section',{class:'card'},find,scanBtn,found),
     el('section',{class:'card'},el('h2',null,t('Basket','Kwando')),basket,totals),
     el('section',{class:'card'},el('h2',null,t('Payment','Biya')),mode,
@@ -863,6 +863,10 @@ function orderCard(o){
   if(owes&&can('payments'))acts.push(el('button',{onclick:()=>recordPayment(o,again)},t('Record payment','Rubuta biya')));
   // not on credit and not yet paid: the buyer may have paid the company itself instead of in the app
   if(!credit&&o.status==='AWAITING_PAYMENT'&&can('payments'))acts.push(el('button',{onclick:()=>recordPayment(o,again)},t('Paid outside the app','An biya a wajen app')));
+  // goods brought back to the shop, by whoever bought them: taken down here, then finished as any return
+  if(o.status==='DELIVERED'&&!o.returnOpen&&can('returns')&&o.items.some(i=>i.qty>((o.returnedQty||{})[i.productId]||0)))acts.push(el('button',{class:'quiet',onclick:()=>takeBack(o,again)},t('Goods brought back','An dawo da kaya')));
+  // a cancelled order's money the company must return itself: recorded once it has
+  if(o.status==='CANCELLED'&&o.returnByHandKobo>0&&!o.handedBack&&can('payments'))acts.push(el('button',{onclick:()=>handBack(o,again)},t('Money handed back','An mayar da kuɗin')));
   if(o.status==='REFUND_PENDING'&&can('payments'))acts.push(el('button',{onclick:async e=>{ await act(e.target,async()=>{const r=await call('/api/admin/store/orders/'+o.id+'/refund-retry',{});toast(t('Paystack says: ','Paystack ya ce: ')+(r.refundState||t('no answer yet','babu amsa tukuna')));}); again(); }},t('Ask Paystack again','Sake tambayar Paystack')));
   // (a sale at the counter is delivered the moment it is made: undoing a mistake at the till is cancelling that)
   if((['AWAITING_PAYMENT','PAID','PROCESSING','READY_FOR_PICKUP'].includes(o.status)||(o.channel==='COUNTER'&&o.status==='DELIVERED'))&&can('orders.cancel')){
@@ -883,7 +887,7 @@ function orderCard(o){
     deliveryFact(o.delivery),
     o.tracking?el('div',{class:'fact'},icon('box'),el('span',null,t('Tracking: ','Bin sawu: ')+o.tracking)):null,
     o.paidBy==='HAND'?el('div',{class:'hint'},t('Paid outside the app: ','An biya a wajen app: ')+handWord(o.paidMethod)+(o.paidReference?' · '+o.paidReference:'')+(o.paidNote?' · '+o.paidNote:'')):null,
-    o.returnByHandKobo>0?el('div',{class:'err'},t('To return by hand: ','A mayar da hannu: ')+naira(o.returnByHandKobo)):null,
+    o.returnByHandKobo>0?(o.handedBack?el('div',{class:'hint'},t('Handed back: ','An mayar: ')+naira(o.handedBack.amountKobo)+' · '+handWord(o.handedBack.method)+' · '+day(o.handedBack.at)):el('div',{class:'err'},t('To return by hand: ','A mayar da hannu: ')+naira(o.returnByHandKobo))):null,
     credit?el('div',null,
       el('div',{class:'rowx'},el('span',{class:'pill '+(late?'bad':owes?'wait':'ok')},owes?(late?t('Credit, overdue','Bashi, ya makara'):t('On credit','Bashi')):o.creditState==='SETTLED'?t('Credit, paid in full','Bashi, an biya duka'):t('Credit, nothing owed','Bashi, ba a bin komai')),
         owes?el('span',{class:'mut grow'},t('due ','kafin ')+day(o.creditDueAt)):null, owes?el('b',null,naira(o.creditRemainingKobo)):null),
@@ -922,6 +926,107 @@ function recordPayment(o,then){
         if(await act(ok,()=>call(credit?'/api/admin/store/orders/'+o.id+'/settle':'/api/admin/store/orders/'+o.id+'/paid-by-hand',body),t('Payment recorded','An rubuta biyan'))){close();then();} }},t('Record payment','Rubuta biya'));
       return [el('button',{onclick:close},t('Back','Koma')),ok]; });
 }
+// ---------------- goods brought back to the shop
+// What came back (how many of each line), why, and what was found: the company takes it down, and it is then a
+// return like any other - the card opens next, to take the goods in and give back what is due.
+function takeBack(o,again){
+  const qty=o.items.map(i=>{ const left=i.qty-((o.returnedQty||{})[i.productId]||0); return {i,left,box:el('input',{inputMode:'numeric',value:'0',style:'max-width:90px'})}; }).filter(x=>x.left>0);
+  const reason=el('select',null,el('option',{value:''},t('Why?','Me ya sa?')),['DAMAGED','WRONG_ITEM','NOT_AS_DESCRIBED','WRONG_SIZE','MISSING_ITEMS','NOT_WORKING','CHANGED_MIND','OTHER'].map(k=>el('option',{value:k},returnReason(k))));
+  const note=el('input',{maxLength:300,placeholder:t('What is wrong with them','Me ya same su')}), err=el('div',{class:'err'}), key=randomKey()+randomKey();
+  sheet(t('Goods brought back','An dawo da kaya'),[
+    el('div',{class:'hint'},t('How many of each came back. Then you look at them and decide what is given back.','Nawa ne ya dawo daga kowanne. Sannan ka duba su ka yanke abin da za a mayar.')),
+    qty.map(x=>el('div',{class:'rowx',style:'margin:8px 0'},el('span',{class:'grow'},x.i.title,el('div',{class:'mut'},t('up to ','har ')+x.left+' '+unitWord(x.i.unit,x.left))),x.box)),
+    el('label',{class:'f'},t('Reason','Dalili')),reason,el('label',{class:'f'},t('Note','Bayani')),note,err],
+    close=>{ const ok=el('button',{class:'pri',onclick:async()=>{ err.textContent='';
+        const items=qty.map(x=>({productId:x.i.productId,qty:Math.floor(Number(x.box.value))||0})).filter(x=>x.qty>0);
+        if(!items.length){err.textContent=t('Write how many came back.','Rubuta nawa ne ya dawo.');return;}
+        if(!reason.value){err.textContent=t('Choose why.','Zaɓi dalili.');return;}
+        let got=null;
+        if(await act(ok,async()=>{ got=await call('/api/admin/store/orders/'+encodeURIComponent(o.id)+'/take-back',{items,reason:reason.value,note:note.value,key}); },t('Taken down','An rubuta'))){
+          close(); again(); if(got&&got.ret)sheet(t('Return ','Mayarwa ')+got.ret.id,[goodsReturnCard(got.ret)],c2=>[el('button',{onclick:c2},t('Close','Rufe'))]); } }},t('Take them back','Karɓe su'));
+      return [el('button',{onclick:close},t('Back','Koma')),ok]; });
+}
+// The money of a cancelled order, recorded as handed back to the customer - only once it has reached them.
+function handBack(o,again){
+  const method=el('select',null,el('option',{value:''},t('Choose…','Zaɓi…')),el('option',{value:'CASH'},t('Cash','Kuɗi a hannu')),el('option',{value:'TRANSFER'},t('Bank transfer','Transfer na banki')),el('option',{value:'POS'},'POS'));
+  const reference=el('input',{maxLength:60,placeholder:t('Transfer or POS reference','Lambar shaidar transfer ko POS')}), toWhom=el('input',{maxLength:80,value:o.shopName||o.buyerName||''}), note=el('input',{maxLength:300}), sure=el('input',{type:'checkbox'}), err=el('div',{class:'err'});
+  sheet(t('Money handed back','An mayar da kuɗin'),[el('p',null,t('Record this only after '+naira(o.returnByHandKobo)+' has reached the customer.','Rubuta wannan ne kawai bayan '+naira(o.returnByHandKobo)+' ya isa hannun abokin ciniki.')),
+    el('label',{class:'f'},t('How it was returned','Yadda aka mayar')),method,el('label',{class:'f'},t('Reference','Lambar shaida')),reference,el('label',{class:'f'},t('Handed to','An ba wa')),toWhom,el('label',{class:'f'},t('Note','Bayani')),note,
+    el('label',{class:'switch'},t('I confirm that '+naira(o.returnByHandKobo)+' has reached the customer','Na tabbatar '+naira(o.returnByHandKobo)+' ya isa hannun abokin ciniki'),sure),err],
+    close=>{ const ok=el('button',{class:'pri',onclick:async()=>{ err.textContent='';
+        if(!method.value){err.textContent=t('Choose how it was returned.','Zaɓi yadda aka mayar.');return;}
+        if(!sure.checked){err.textContent=t('Confirm that the money has reached the customer.','Tabbatar cewa kuɗin ya isa hannun abokin ciniki.');return;}
+        if(await act(ok,()=>call('/api/admin/store/orders/'+encodeURIComponent(o.id)+'/handed-back',{method:method.value,reference:reference.value,receivedBy:toWhom.value,note:note.value,confirmed:true}),t('Recorded','An rubuta'))){ close(); again(); } }},t('Record','Rubuta'));
+      return [el('button',{onclick:close},t('Back','Koma')),ok]; });
+}
+
+// ---------------- the till, closed at the end of the day
+// What this person took in by hand that day, less what they handed back - by cash, transfer and POS - against what they count.
+const WAYS=()=>[['CASH',t('Cash','Kuɗi a hannu')],['TRANSFER',t('Bank transfer','Transfer na banki')],['POS','POS']];
+async function tillSheet(day,uid,name){
+  day=day||lagosDay(Date.now());
+  const body=el('div',null,skeleton(1)), pick=el('input',{type:'date',value:day,max:lagosDay(Date.now()),'aria-label':t('Day','Rana')});
+  pick.onchange=()=>{ if(pick.value){ close(); tillSheet(pick.value,uid,name); } };
+  const close=sheet(name?t('Till of ','Kuɗin ')+name:t('My day at the till','Ranata a wurin sayarwa'),[el('label',{class:'f'},t('Day','Rana')),pick,body]);
+  let v; try{ v=(await get('/api/admin/store/till?day='+day+(uid?'&uid='+encodeURIComponent(uid):''))).till; }catch(e){ put(body,el('div',{class:'err'},e.message)); return; }
+  const row=(a,b,strong)=>el('div',{style:'display:flex;justify-content:space-between;gap:12px;padding:6px 0;border-bottom:1px solid var(--line)'+(strong?';font-weight:700':'')},el('span',null,a),el('span',null,b));
+  // one's own day, not yet closed: counted blind - the amounts come with the closing
+  const table=v.blind?el('p',{class:'hint'},t('Count what is in hand first. What should be there is shown once you close the day.','Ka fara ƙirga abin da ke hannu. Za a nuna abin da ya kamata ya kasance idan ka rufe ranar.')):WAYS().map(([k,n])=>el('div',{style:'margin-top:12px'},el('b',null,n),row(t('Taken in','An karɓa'),naira(v.in[k])),row(t('Handed back','An mayar'),v.out[k]?'−'+naira(v.out[k]):naira(0)),row(t('Should be in hand','Ya kamata ya kasance a hannu'),naira(v.expected[k]),true)));
+  const head=el('p',{class:'mut'},t(v.sales+' sales and '+(v.payments-v.sales)+' other payments taken by hand; '+v.handBacks+' handed back.',' Sayarwa '+v.sales+' da wasu biyan kuɗi '+(v.payments-v.sales)+' da aka karɓa da hannu; an mayar sau '+v.handBacks+'.'));
+  const all=can('payments')&&!uid?el('button',{class:'wide',style:'margin-top:14px',onclick:()=>{close();tillsSheet(day);}},t('Everyone\'s tills this day','Kuɗin kowa a wannan rana')):null;
+  if(v.closed){
+    const c=v.closed, gap=WAYS().map(([k,n])=>c.difference[k]?row(n,(c.difference[k]>0?'+':'')+naira(c.difference[k]),true):null).filter(Boolean);
+    // money that moved after the day was closed: not in the closing, and said so
+    const after=WAYS().map(([k,n])=>v.afterClose&&v.afterClose[k]?row(n,(v.afterClose[k]>0?'+':'')+naira(v.afterClose[k]),true):null).filter(Boolean);
+    put(body,head,table,after.length?[el('div',{class:'err',style:'margin-top:12px'},t('Money moved after the day was closed at '+new Date(c.closedAt).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'})+' - it is not in the closing:','Kuɗi sun motsa bayan an rufe ranar da '+new Date(c.closedAt).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'})+' - ba sa cikin rufewar:')),after]:null,el('h3',{style:'margin-top:18px'},t('Closed','An rufe')),WAYS().map(([k,n])=>row(t('Counted: ','An ƙirga: ')+n,naira(c.counted[k]))),
+      gap.length?[el('div',{class:'err',style:'margin-top:10px'},t('It did not match:','Bai dace ba:')),gap,c.note?el('p',null,c.note):null]:el('p',{style:'color:var(--ok);font-weight:650'},t('It matched.','Ya dace.')),all);
+    return;
+  }
+  if(uid){ put(body,head,table,el('p',{class:'hint'},t('Not closed yet.','Ba a rufe ba tukuna.'))); return; }
+  const counted={}, err=el('div',{class:'err'}), note=el('input',{maxLength:300,placeholder:t('Why it does not match (if it does not)','Dalilin rashin dacewa (idan bai dace ba)')});
+  const fields=WAYS().map(([k,n])=>{ counted[k]=el('input',{inputMode:'decimal',placeholder:'0'}); return [el('label',{class:'f'},t('Counted: ','An ƙirga: ')+n),counted[k]]; });
+  const go=el('button',{class:'pri wide',style:'margin-top:14px',onclick:async()=>{ err.textContent='';
+    const got={}; for(const [k] of WAYS()){ const x=counted[k].value.trim()===''?0:toKobo(counted[k].value); if(!(x>=0)){err.textContent=t('Write what was counted (0 for none).','Rubuta abin da aka ƙirga (0 idan babu).');return;} got[k]=x; }
+    if(!(await ask({title:t('Close this day?','A rufe wannan rana?'),text:t('Once closed it cannot be changed.','Idan an rufe ba za a iya canzawa ba.'),ok:t('Close the day','Rufe ranar')})===''))return;
+    if(await act(go,()=>call('/api/admin/store/till/close',{day,counted:got,note:note.value}),t('Day closed','An rufe ranar'))){ close(); tillSheet(day); } }},t('Close the day','Rufe ranar'));
+  put(body,head,table,el('h3',{style:'margin-top:18px'},t('What you count now','Abin da ka ƙirga yanzu')),fields,el('label',{class:'f'},t('Note','Bayani')),note,err,go,all);
+}
+async function tillsSheet(day){
+  const body=el('div',null,skeleton(2));
+  sheet(t('Tills of ','Kuɗin ranar ')+day,body);
+  try{
+    const {tills}=await get('/api/admin/store/tills?day='+day);
+    put(body,tills.length?tills.map(x=>{ const exp=x.expected?WAYS().reduce((a,[k])=>a+x.expected[k],0):null, gap=x.closed?WAYS().reduce((a,[k])=>a+x.closed.difference[k],0):0, after=x.afterClose?WAYS().reduce((a,[k])=>a+Math.abs(x.afterClose[k]),0):0;
+      return el('button',{class:'quiet',style:'display:flex;justify-content:space-between;gap:10px;width:100%;text-align:left;padding:12px 0;border-bottom:1px solid var(--line)',onclick:()=>tillSheet(day,x.uid,x.name||t('the owner','mai kamfani'))},
+        el('span',null,el('b',null,x.name||t('The owner','Mai kamfani')),el('br'),el('small',{class:'mut'},x.closed?(gap?t('Closed, off by ','An rufe, bambanci ')+naira(gap):t('Closed, matched','An rufe, ya dace')):t('Not closed','Ba a rufe ba')),
+          after?[el('br'),el('small',{style:'color:var(--bad);font-weight:650'},t('Money moved after closing','Kuɗi sun motsa bayan rufewa'))]:null),el('span',null,exp===null?t('Yours: counted blind','Naka: ƙirga makauniya'):naira(exp))); })
+      :blank(t('No money taken by hand this day','Ba a karɓi kuɗi da hannu a wannan rana ba'),''));
+  }catch(e){ put(body,el('div',{class:'err'},e.message)); }
+}
+
+// ---------------- debt by age, and a reminder by WhatsApp
+const AGE_WORDS=()=>[['NOT_DUE',t('Not yet due','Lokaci bai yi ba')],['D1_30',t('1–30 days late','Kwana 1–30 da wuce lokaci')],['D31_60',t('31–60 days late','Kwana 31–60')],['D61_90',t('61–90 days late','Kwana 61–90')],['D90_PLUS',t('More than 90 days late','Fiye da kwana 90')]];
+// A Nigerian number as WhatsApp wants it (234 and ten digits), or '' if it is not one.
+const waNumber=p=>{ const d=String(p||'').replace(/\D/g,''); return /^0[789]\d{9}$/.test(d)?'234'+d.slice(1):/^234[789]\d{9}$/.test(d)?d:/^[789]\d{9}$/.test(d)?'234'+d:''; };
+async function ageingSheet(){
+  const body=el('div',null,skeleton(2));
+  sheet(t('Debts by age','Bashi bisa tsawon lokaci'),body);
+  try{
+    const r=await get('/api/admin/store/credit-ageing');
+    const totals=AGE_WORDS().map(([k,n])=>el('div',{style:'display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--line)'+(k!=='NOT_DUE'&&r.total[k]?';color:var(--bad)':'')},el('span',null,n),el('b',null,naira(r.total[k]))));
+    const late=c=>AGE_WORDS().filter(([k])=>k!=='NOT_DUE').reduce((a,[k])=>a+c.ages[k],0);
+    const card=c=>{ const who=c.shopName||c.name||c.uid, wa=waNumber(c.phone), l=late(c);
+      const text=t('Hello '+(c.name||who)+', this is Salog Store. A reminder: '+naira(c.owedKobo)+' is owed on credit'+(l?(l===c.owedKobo?', all of it past its day to pay':', and '+naira(l)+' of it is past its day to pay'):'')+'. Please pay at the shop or in the app. Thank you.',
+        'Salam '+(c.name||who)+', daga Salog Store. Tunatarwa: ana bin ka '+naira(c.owedKobo)+' na bashi'+(l?(l===c.owedKobo?', kuma duka lokacin biyansa ya wuce':', kuma '+naira(l)+' daga ciki lokacin biyansa ya wuce'):'')+'. Don Allah ka biya a shago ko a app. Mun gode.');
+      return el('div',{class:'card',style:'margin-top:10px'},el('div',{style:'display:flex;justify-content:space-between;gap:10px'},el('b',null,who),el('b',null,naira(c.owedKobo))),
+        el('div',{class:'mut'},[c.name&&c.name!==who?c.name:'',c.phone||'',c.offline?t('Shop customer','Abokin cinikin shago'):''].filter(Boolean).join(' · ')),
+        AGE_WORDS().filter(([k])=>c.ages[k]).map(([k,n])=>el('div',{style:'display:flex;justify-content:space-between'},el('small',null,n),el('small',null,naira(c.ages[k])))),
+        el('div',{class:'acts',style:'margin-top:8px'},wa&&l?el('a',{class:'btn',href:'https://wa.me/'+wa+'?text='+encodeURIComponent(text),target:'_blank',rel:'noopener'},t('Remind on WhatsApp','Tunatar ta WhatsApp')):null,
+          c.phone?el('a',{class:'btn',href:'tel:'+String(c.phone).replace(/[^0-9+]/g,'')},t('Call','Kira')):null)); };
+    put(body,el('h3',null,t('All that is owed','Duk bashin da ake bi')),totals,r.customers.length?[el('h3',{style:'margin-top:16px'},t('Customers, the longest late first','Abokan ciniki, wanda ya fi daɗewa farko')),r.customers.map(card)]:blank(t('Nothing is owed','Babu bashi'),''));
+  }catch(e){ put(body,el('div',{class:'err'},e.message)); }
+}
+
 // ---------------- goods a buyer wants to return
 // One card for each request: what, why, the buyer's pictures - and the one thing to do next.
 // How the money will go back is said before the admin decides; the server decides it from the order.
@@ -1135,7 +1240,9 @@ async function drawStaff(box){
   role.onchange=()=>{does.textContent=roleDoes(role.value);};
   const add=el('button',{class:'pri',onclick:async()=>{ if(await act(add,()=>call('/api/admin/store/staff',{name:name.value,email:email.value,role:role.value}),t('Saved','An adana')))again(); }},t('Add to staff','Ƙara ma\'aikaci'));
   const showLog=async s=>{ let rows=[]; try{ rows=(await get('/api/admin/store/activity?uid='+encodeURIComponent(s.uid))).activity; }catch(e){ toast(e.message,'err'); return; }
-    sheet(t('What '+s.name+' has done','Abin da '+s.name+' ya yi'),rows.length?rows.map(l=>el('div',{class:'rowx',style:'padding:6px 0;border-bottom:1px solid var(--line)'},el('span',{class:'mut',style:'flex:none'},when(l.at)),el('span',{class:'grow',style:'word-break:break-all'},l.method+' /'+l.path.split('/store/').slice(1).join('/store/'))) ):el('p',{class:'mut'},t('Nothing recorded yet.','Babu abin da aka rubuta tukuna.')),close=>el('button',{onclick:close},t('Close','Rufe'))); };
+    sheet(t('What '+s.name+' has done','Abin da '+s.name+' ya yi'),rows.length?rows.map(l=>el('div',{class:'rowx',style:'padding:6px 0;border-bottom:1px solid var(--line)'},el('span',{class:'mut',style:'flex:none'},when(l.at)),el('span',{class:'grow',style:'word-break:break-all'},l.method+' /'+l.path.split('/store/').slice(1).join('/store/'),
+      Object.keys(l.sums||{}).length?el('b',null,' · '+Object.entries(l.sums).map(([k,v])=>k.replace(/Kobo$/,'')+' '+naira(v)).join(', ')):null,l.note?el('div',{class:'mut'},l.note):null),
+      l.status?el('span',{class:'pill '+(l.status<400?'ok':'bad'),style:'flex:none'},l.status<400?t('Done','An yi'):t('Refused','An ƙi')):null) ):el('p',{class:'mut'},t('Nothing recorded yet.','Babu abin da aka rubuta tukuna.')),close=>el('button',{onclick:close},t('Close','Rufe'))); };
   put(box,
     data.staff.length?data.staff.map(s=>el('div',{style:'padding:10px 0;border-bottom:1px solid var(--line)'},
       el('div',null,el('b',null,s.name),' ',el('div',{class:'mut'},roleWord(s.role)+' · '+s.email+(s.lastSeenAt?' · '+t('last here ','ya zo ')+when(s.lastSeenAt):'')),s.active?null:el('span',{class:'pill bad'},t('Suspended','An dakatar'))),
@@ -1538,7 +1645,7 @@ function statementPaperOf(st){
       el('div',{class:'ttl'},el('h2',null,'STATEMENT'),el('span',{class:'pill '+(st.owedKobo>0?'UNPAID':'PAID')},st.owedKobo>0?'Owing':'Nothing owed'))),
     el('div',{class:'meta'},
       el('div',{class:'bill'},el('div',{class:'lbl'},'Customer'),el('b',null,st.buyer.shopName||st.buyer.name),st.buyer.shopName&&st.buyer.name?el('div',null,st.buyer.name):null,st.buyer.phone?el('div',null,st.buyer.phone):null,st.buyer.address?el('div',null,st.buyer.address):null),
-      el('div',{class:'kv'},[['Date',day(st.at)],['Credit limit',naira(st.limitKobo)],st.termDays?['Days to pay',String(st.termDays)]:null].filter(Boolean).map(r=>[el('span',null,r[0]),el('span',null,r[1])]))),
+      el('div',{class:'kv'},[['Date',day(st.at)],st.accountCode?['Account code',st.accountCode]:null,['Credit limit',naira(st.limitKobo)],st.termDays?['Days to pay',String(st.termDays)]:null].filter(Boolean).map(r=>[el('span',null,r[0]),el('span',null,r[1])]))),
     el('table',null,el('thead',null,el('tr',null,el('th',null,'Date'),el('th',null,'Description'),el('th',{class:'w'},'Ref'),el('th',{class:'n'},'Debit'),el('th',{class:'n'},'Credit'),el('th',{class:'n'},'Balance'))),
       el('tbody',null,st.rows.length?st.rows.map(r=>el('tr',null,el('td',null,day(r.at)),el('td',null,what[r.kind]||r.kind,el('span',{class:'nrw'},r.number||'')),el('td',{class:'w'},r.number||''),
         el('td',{class:'n'},r.kind==='INVOICE'?naira(r.amountKobo):''),el('td',{class:'n'},r.kind==='INVOICE'?'':naira(r.amountKobo)),el('td',{class:'n'},naira(r.balanceKobo))))
@@ -1569,7 +1676,8 @@ async function drawTraders(){
   phone.onkeydown=e=>{ if(e.key==='Enter')find(); }; phone.onsearch=find;
   const finder=[el('div',{class:'toolbar'},phone,el('button',{style:'flex:none;white-space:nowrap',onclick:find},t('Find','Nemo'))),
     // someone who buys at the shop and has no app: a record of the shop's own, with the credit given them
-    can('credit')?el('div',{style:'margin:-4px 0 12px'},el('button',{onclick:()=>newShopCustomer(()=>{creditTab='APPROVED';drawTraders();})},'+ '+t('New shop customer','Sabon abokin cinikin shago'))):null];
+    el('div',{class:'acts',style:'margin:-4px 0 12px'},can('credit')?el('button',{onclick:()=>newShopCustomer(()=>{creditTab='APPROVED';drawTraders();})},'+ '+t('New shop customer','Sabon abokin cinikin shago')):null,
+      el('button',{onclick:ageingSheet},t('Debts by age','Bashi bisa tsawon lokaci')))];
   put($('view'),el('div',{class:'pagehead'},el('h1',null,t('Traders','\'Yan kasuwa'))),finder,found,tabs(),skeleton(2));
   try{
     const [{buyers}]=await Promise.all([get('/api/admin/store/buyers?credit='+creditTab),loadSum()]);
@@ -1623,13 +1731,13 @@ function traderCard(b){
 function alikeList(b,list,outer){
   return el('div',{style:'margin:8px 0'},el('div',{class:'lbl',style:'margin-bottom:6px'},t('Shop customers who may be the same person','Abokan cinikin shago da za su iya zama mutum ɗaya')),
     list.map(x=>el('div',{class:'card',style:'padding:10px;margin:6px 0'},el('div',{class:'rowx top0'},
-      el('div',{class:'grow'},el('b',null,x.profile.shopName||x.name),el('div',{class:'mut'},[x.name&&x.profile.shopName?x.name:null,[x.profile.phone].concat(x.otherPhones||[]).join(', '),x.why==='NUMBER'?t('same number','lamba ɗaya'):t('name alike','suna mai kama')].filter(Boolean).join(' · ')),
+      el('div',{class:'grow'},el('b',null,x.profile.shopName||x.name),el('div',{class:'mut'},[x.name&&x.profile.shopName?x.name:null,[x.profile.phone].concat(x.otherPhones||[]).join(', '),x.why==='CODE'?t('account code '+x.code,'lambar asusu '+x.code):x.why==='NUMBER'?t('same number','lamba ɗaya'):t('name alike','suna mai kama')].filter(Boolean).join(' · ')),
         x.credit.owedKobo?el('div',{class:'mut'},t('Owes ','Ana bin sa ')+naira(x.credit.owedKobo)):null),
       can('credit')?el('button',{class:'small',onclick:()=>joinTo(b,x,outer)},t('Join','Haɗa')):null))));
 }
 // Find a shop record to join to the app account [b]: the ones the server thinks alike, or by a name or number typed here.
 function findToJoin(b){
-  const q=el('input',{type:'search',placeholder:t('Name or phone number','Suna ko lambar waya')}), list=el('div'), outer={};
+  const q=el('input',{type:'search',placeholder:t('Name, phone number or account code','Suna, lambar waya ko lambar asusu')}), list=el('div'), outer={};
   const look=async v=>{ put(list,el('div',{class:'mut'},t('Looking…','Ana nema…')));
     try{ const r=await get('/api/admin/store/buyers/'+encodeURIComponent(b.uid)+'/alike'+(v?'?q='+encodeURIComponent(v):''));
       put(list,r.alike.length?alikeList(b,r.alike,outer):el('div',{class:'hint'},t('No shop customer found.','Ba a sami abokin cinikin shago ba.'))); }catch(e){ put(list,el('div',{class:'err'},e.message)); } };

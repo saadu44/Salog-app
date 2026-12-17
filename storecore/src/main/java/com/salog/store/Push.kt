@@ -31,6 +31,7 @@ import kotlin.coroutines.resume
  */
 object Push {
     private const val CHANNEL = "salog_store_orders"
+    private const val CHANNEL_IN_SALOG = "salog_store_in_salog"
     private val MONEY_BACK = setOf("REFUNDED", "RETURN_REFUNDED", "REFUND_FAILED", "REFUND_SLOW")
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -61,13 +62,17 @@ object Push {
     }
 
     /** Draws a notice. Tapping it opens the order it is about, or the shop if it is about none. */
-    fun show(context: Context, title: String, body: String, orderId: String, ref: String = "", kind: String = "") {
+    fun show(context: Context, title: String, body: String, orderId: String, ref: String = "", kind: String = "", inSalog: Boolean = false) {
         try {
             val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            // inside Salog, a channel of the shop's own beside Salog's, named so that the person can tell them apart
+            val channel = if (inSalog) CHANNEL_IN_SALOG else CHANNEL
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                manager.createNotificationChannel(NotificationChannel(CHANNEL, "Orders and payments", NotificationManager.IMPORTANCE_DEFAULT))
+                manager.createNotificationChannel(NotificationChannel(channel, if (inSalog) "Salog Store" else "Orders and payments", NotificationManager.IMPORTANCE_DEFAULT))
             }
             val open = Intent(context, StoreActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            // inside Salog, the shop opens as it does from Salog's own row (no credit, Salog's language)
+            if (inSalog) open.putExtra(StoreActivity.EXTRA_IN_SALOG, true)
             // WHERE A TAP LEADS: a notice about a complaint, to that conversation; about money given back, to the
             // list of it; otherwise to the order it is about. Only names shaped as the server makes them are
             // passed on - and whatever is opened is asked of the server as the signed-in person: someone
@@ -79,7 +84,7 @@ object Push {
             // code differs per order too, or every notice would open the order of the latest
             val key = if (StoreLinks.isTicketId(ref)) ref.hashCode() else if (orderId.isEmpty()) (title + body).hashCode() else (orderId + (if (kind in MONEY_BACK) "|money" else "")).hashCode()
             val tap = PendingIntent.getActivity(context, key, open, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-            val notice = NotificationCompat.Builder(context, CHANNEL)
+            val notice = NotificationCompat.Builder(context, channel)
                 .setSmallIcon(com.salog.store.core.R.drawable.ic_store_notice)
                 .setContentTitle(title).setContentText(body).setStyle(NotificationCompat.BigTextStyle().bigText(body))
                 .setAutoCancel(true).setContentIntent(tap).build()

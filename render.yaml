@@ -19,7 +19,11 @@ services:
                             # cold-start fixes elsewhere in this repo's history) - change this
                             # to "starter" (paid, always-on) only if you decide that's worth it.
     rootDir: functions
-    buildCommand: npm install
+    # npm ci: exactly the versions in package-lock.json (firebase-admin and everything under it), the ones the
+    # tests ran against - never newer ones picked at build time. CI proves the lock agrees with package.json
+    # ("Real packages (npm ci, audit, Express)"). On a service made by hand, set the same in the dashboard
+    # (Settings -> Build Command): `npm ci --omit=dev`.
+    buildCommand: npm ci --omit=dev
     startCommand: node index.js
     envVars:
       - key: PAYSTACK_SECRET_KEY

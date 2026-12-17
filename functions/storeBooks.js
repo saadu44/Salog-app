@@ -67,7 +67,17 @@ function createBooks(deps) {
   // ---------------------------------------------------------------- the accounts
   // Every event the shop has on record, as a journal entry: { at, ref, memo, lines: [[account, debit, credit]] }.
   // `notes`: what the reader has to know about what could not be read into the accounts.
-  async function journal() {
+  // The accounts read every record there is, so a reading is SHARED by the reports asked for WHILE it is under way (the
+  // books page asks for several at once): one reading, not one each - every reading costs a Firestore read per record,
+  // and the free allowance is 50,000 a day. Once it has finished, the next report reads afresh: nothing written after
+  // it is ever left out. (Closing a month always reads afresh.)
+  let journalSeen = null;
+  function journal() {
+    if (journalSeen) return journalSeen;
+    journalSeen = readJournal().finally(() => { journalSeen = null; });
+    return journalSeen;
+  }
+  async function readJournal() {
     const notes = [];
     // EVERY record is read, a thousand at a time in the order of their names - not the first few thousand.
     // (Until 14 December 2026 at most 3000 of a kind were read, and the report said so when there were more:
@@ -111,10 +121,16 @@ function createBooks(deps) {
       if (sold) return income(o.paidAt, held);
       // paid, and not kept: the money is owed back until it has gone
       if (o.status === 'REFUND_PENDING') return post(o.paidAt, id, 'Payment to be refunded', [[1020, o.paidKobo || total, 0], [2100, 0, o.paidKobo || total]]);
-      if (o.status === 'CANCELLED' && byHand && (o.returnByHandKobo || 0) > 0) { handBack += 1; post(o.paidAt, id, 'Paid by hand, order cancelled: to be returned', [[held, o.returnByHandKobo, 0], [2100, 0, o.returnByHandKobo]]); }
+      if (o.status === 'CANCELLED' && byHand && (o.returnByHandKobo || 0) > 0) {
+        post(o.paidAt, id, 'Paid by hand, order cancelled: to be returned', [[held, o.returnByHandKobo, 0], [2100, 0, o.returnByHandKobo]]);
+        // the company has recorded handing it back (POST /orders/:id/handed-back): owed no more, and out of the till or the bank
+        const h = o.handedBack;
+        if (h && h.at) post(h.at, id, 'Returned to the customer by hand', [[2100, h.amountKobo || o.returnByHandKobo, 0], [moneyAccount(h.method), 0, h.amountKobo || o.returnByHandKobo]]);
+        else handBack += 1;
+      }
     });
     if (unknownMethod) notes.push(`${unknownMethod} payment(s) received by hand before the method was recorded are shown as cash.`);
-    if (handBack) notes.push(`${handBack} cancelled order(s) were paid by hand. What was returned to those customers by hand is not recorded in the shop, so it still shows under "Refunds owed to customers": record each as a fund entry or adjust with your accountant.`);
+    if (handBack) notes.push(`${handBack} cancelled order(s) were paid by hand and their money is not yet recorded as handed back, so it still shows under "Refunds owed to customers". Once each is returned, record it on the order ("Money handed back").`);
 
     // a second payment through Paystack for an order already paid by hand: held until it has gone back
     payments.forEach((d) => { const p = d.data(); if (p.second === true && p.open === true) post(p.at, d.id, 'Second payment, to be refunded', [[1020, p.returnKobo || 0, 0], [2100, 0, p.returnKobo || 0]]); });
@@ -644,7 +660,7 @@ function createBooks(deps) {
         if (!MONTH.test(m)) return fail(res, 400, 'Name the month as 2026-12');
         const [from, to] = monthRange(m);
         if (to > nowMs()) return fail(res, 400, 'Only a month that has ended can be closed');
-        const a = await accounts(from, to), ref = db.doc(`store_periods/${m}`);
+        const a = await accounts(from, to, await readJournal()), ref = db.doc(`store_periods/${m}`);
         if (!a.balanced) return fail(res, 400, 'The accounts do not balance: nothing is closed until they do');
         if (a.notes.some((n) => /do not include all/.test(n))) return fail(res, 400, 'The accounts are incomplete: nothing is closed until every record is read');
         const out = await db.runTransaction(async (tx) => {

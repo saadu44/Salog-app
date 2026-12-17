@@ -24,13 +24,11 @@
 FROM node:22-alpine
 WORKDIR /app
 COPY package.json package-lock.json ./
-# `npm install` (not `npm ci`) on purpose: package.json's "overrides" pins
-# "jose" to a CommonJS-compatible 4.x release (newer jose is ESM-only and
-# crashes firebase-admin's require('jose') chain via jwks-rsa with
-# ERR_REQUIRE_ESM), and the committed lockfile predates that pin. `npm
-# install` reconciles the two and rewrites the lock as needed; `npm ci`
-# would refuse to run against a now out-of-sync lockfile.
-RUN npm install --omit=dev
+# `npm ci`: exactly the versions in package-lock.json, the ones the tests ran
+# against. (It was `npm install` while the lockfile was older than package.json's
+# "overrides" - the jose 4.x pin; the lock now agrees with package.json, and CI's
+# "Real packages (npm ci, audit, Express)" job proves it on every change.)
+RUN npm ci --omit=dev
 COPY . .
 EXPOSE 3000
 CMD ["node", "index.js"]

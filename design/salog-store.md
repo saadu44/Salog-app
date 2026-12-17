@@ -709,3 +709,97 @@ WHICH PRINTER is not the page's to choose: a web page cannot pick or remember a 
   or raised - waits for the OWNER; made by staff it is a REQUEST. A manager may join two records, but at no more than
   the larger limit either already had. A joined shop record is given no credit again.
 
+### Goods brought back to the shop; a cancelled order's money handed back (third audit, F1 and F2)
+
+- **Take-back** (`POST /orders/:id/take-back`, permission `returns`): goods brought to the shop by anyone who bought - a
+  walk-in sale, a shop customer, an app trader in person. The company takes it down already APPROVED (the goods are on
+  the counter) and it then goes the way of any return (/received, /refunded, the credit note). Only a DELIVERED order;
+  one open return at a time; past the days allowed for returns (or with returns off in the app), the owner's alone.
+  Named `RET-S<8 hex>-<8 hex>` from the request's key, so the same request sent twice is one return.
+- **Handed back** (`POST /orders/:id/handed-back`, permission `payments`): an order paid by hand and then cancelled
+  leaves `returnByHandKobo` for the company to return itself. Recorded once, after it reached the customer; a sum at or
+  above `twoPeopleAboveKobo` by someone other than whoever cancelled (`cancelledByUid`). The books then move it out of
+  "Refunds owed to customers" and out of the till or the bank; the cancelled order's credit note says "Refunded by the
+  company".
+
+### The till closed at the end of the day; debt by age, and a reminder by WhatsApp (third audit, F3 to F5)
+
+- **The till** (`GET /till`, `POST /till/close`, `GET /tills`): what each member of staff took in by hand on a Lagos
+  day - every `store_payments` record `by: 'ADMIN'` with their `byUid` - less what they handed back (a return's
+  `given`, a cancelled order's `handedBack`), by cash, transfer and POS. Nothing new is recorded to work it out. The
+  person counts and closes their own day once (`store_tills/<day>_<uid>`): what was expected is worked out at the
+  closing and kept beside what was counted, with the difference; a difference needs a reason, and the owner's phone
+  is told (`TILL_SHORT`). One's own till is any staff member's; another's, and every till of a day, for those who
+  handle money (`payments`).
+- **Debt by age** (`GET /credit-ageing`, `traders.read`): every order still owed on credit, by days past its day to
+  pay - not yet due, 1-30, 31-60, 61-90, more than 90 - customer by customer, the longest late first, with their
+  number. On the admin page each late customer has a WhatsApp link (`wa.me`, a message written ready in the page's
+  language) and a call link: nothing is sent by the server, and a customer of the shop alone is reached too.
+
+### The rest of the third audit: the activity log, the check page, account codes, the day in one line, the build (T2, T3, F6, F8, S9, S11, S12)
+
+- **Activity with sums (T2):** `adminAudit` (index.js) keeps every whole-number `...Kobo` a request carried (up to
+  six) as `sums`, and the answer's status once it has gone out. The owner's view of a member of staff's activity shows
+  the address, the note, the sums, and "Done" or "Refused".
+- **The check page shows only part of the customer's name (T3):** the first two letters of each word ("Be••• St•••").
+  Whoever holds the paper can compare it; whoever has only a photo of the QR code learns no more than that the paper
+  is genuine.
+- **Account code (F6):** a shop customer's statement shows `ABCD-1234`, the first eight characters of their record's
+  name. The company types it into "Join a shop record" to find that exact record (`why: 'CODE'`, listed first).
+  Finding it joins nothing: joining is still done by hand.
+- **The day in one line (F8):** once a Lagos day, from 20:00, `DAY_SUMMARY` goes to whoever turned on alerts. It
+  gives what came in (by hand and in the app), sales at the counter, overdue credit, and tills closed with a gap.
+  `store_ops/state.summaryDay` makes sure it is sent only once.
+- **The build (S9, S11, S12):** R8 is on for the Store APK (`store/proguard-rules.pro`). Every GitHub Action is
+  pinned to a commit, with its version tag in a comment. The server is installed with `npm ci --omit=dev`, using
+  exactly the lockfile's versions (render.yaml, Dockerfile). A service made by hand in Render needs the same Build
+  Command set in its dashboard.
+
+### Fourth audit fixes (17 December 2026)
+
+- **The same checkout sent again (K1):** the app sends a `key` (32 hex) for each try at checkout. It keeps the key
+  while the goods, total, delivery, code and credit-or-not stay the same. The server claims
+  `store_checkout_keys/<sha256(uid:key)>` in a transaction before making the order. A press with a key already
+  claimed gets back the order already made (`again: true`): on credit, the same order and no second debt; to pay now,
+  the same order and the same Paystack page, with Paystack asked once. A try that made nothing (refused, or Paystack
+  would not start) lets go of its key. A claim with no order after a minute (the server stopped half-way) is taken
+  again. When no answer comes, the app says that pressing again is safe.
+- **The till (K2-K4):** a day's money is asked of Firestore by its time: `store_payments.at`, `store_returns.refundedAt`
+  and `store_orders.handedBackAt` (new, written with `handedBack`). Older records, however many, never push today's
+  out. One's own day is counted blind: before it is closed, its own reader is told how many payments there were, but
+  not how much. A count that does not match is refused without saying by how much, until a reason is given. A closed
+  day shows `afterClose`, the money that moved after the closing.
+- **Lists that grow (D1-D6):**
+  - A member of staff's activity is read newest first (index `admin_logs` uid + at desc; the old way until the index
+    is built).
+  - Every order owed on credit is read a thousand at a time (`everyWhere`): reminders, the first page, debt by age,
+    and the day's line.
+  - "Sold lately" is read by time.
+  - Every shop record is searched when joining.
+  - Debt by age reads customers' records at once (`getAll`).
+  - Reports asked for while one reading of the accounts is under way share it. Closing a month always reads afresh.
+- **The day's line** counts up to 8 in the evening, as it says, whenever it is sent.
+- **A sleeping server** runs the shop's sweep when a request wakes it (at most every five minutes), as it already did
+  for the marketplace's.
+- **App Check:** the switch already exists (`STORE_APP_CHECK`: not set, `report`, `enforce`). It is the owner's to
+  turn on in Render once the app has been tried on a real phone.
+
+### The two apps together (17 December 2026)
+
+- **A dispute of the shop's payment in a shared Paystack account:** the marketplace's webhook hands `charge.dispute.*`
+  to the shop first (`storeHooks.dispute` → `store.onDisputeEvent`), as it already did for payments and refunds. A
+  dispute of a `STO-...` payment then marks the order (`chargebackOpen`), keeps money from going back while it is
+  open, and is listed among the shop's chargebacks. Until now it was filed in `paystack_disputes` as "no order of
+  ours". With the shop's own Paystack account, one that strays into the marketplace's is left alone and logged.
+- **The shop's notices inside Salog:** Salog registers its phone with `store: true` (`device_tokens.storeNotices`). A
+  phone registered before this is registered again, once. The shop's `push()` sends to those phones too, in English,
+  with `app: 'salog'`. Salog's messaging service draws them with the shop's code (`Push.show(..., inSalog = true)`, its
+  own "Salog Store" channel), and a tap opens the shop inside Salog. An older Salog, which would show them as a
+  marketplace order, is never sent them. Signing out of Salog removes its registration, and with it the notices.
+- **Who owns the shop:** `STORE_OWNER_EMAILS` (Render environment) names the shop's owners. An admin of Salog not on
+  the list is, in the shop, only what `store_staff` makes them. Not set: every admin of Salog, as before.
+- **The sweep's reads (final check before main):**
+  - Debt reminders read every debt at most once an hour, not on every sweep (Firestore's free reads are 50,000 a day).
+  - Notices read more than 90 days ago are found by their age.
+  - Checkout keys older than a week are cleared.
+

@@ -36,11 +36,13 @@ object PushRegistrar {
                 val token = realToken(app) ?: return@launch
                 val user = FirebaseAuth.getInstance().currentUser ?: return@launch
                 if (!user.isEmailVerified) return@launch
-                val pair = user.uid + "|" + token
+                // "|store": registered as a phone that also shows Salog Store's notices (the shop inside Salog) - a phone
+                // registered before this app could show them is registered again, once, so that it is sent them
+                val pair = user.uid + "|" + token + "|store"
                 val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                 if (prefs.getString(KEY_REGISTERED, null) == pair) return@launch
                 val idToken = user.getIdToken(false).await().token ?: return@launch
-                if (post("/api/push/register", idToken, token)) {
+                if (post("/api/push/register", idToken, token, storeNotices = true)) {
                     prefs.edit().putString(KEY_REGISTERED, pair).apply()
                     Log.i(TAG, "Phone registered for push alerts")
                 }
@@ -66,7 +68,7 @@ object PushRegistrar {
         }
     }
 
-    private fun post(path: String, idToken: String, fcmToken: String): Boolean {
+    private fun post(path: String, idToken: String, fcmToken: String, storeNotices: Boolean = false): Boolean {
         val conn = (URL(BackendConfig.BASE_URL + path).openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
             doOutput = true
@@ -76,7 +78,9 @@ object PushRegistrar {
             setRequestProperty("Authorization", "Bearer $idToken")
         }
         return try {
-            conn.outputStream.use { it.write(JSONObject().put("token", fcmToken).toString().toByteArray()) }
+            val body = JSONObject().put("token", fcmToken)
+            if (storeNotices) body.put("store", true)   // this app shows the shop's notices too (SalogFirebaseMessagingService)
+            conn.outputStream.use { it.write(body.toString().toByteArray()) }
             conn.responseCode in 200..299
         } finally {
             conn.disconnect()

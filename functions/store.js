@@ -558,6 +558,8 @@ function createStore(deps) {
     // sold at the counter (not through the app): who sold it, and any discount given
     channel: o.channel === 'COUNTER' ? 'COUNTER' : '', soldByUid: o.soldByUid || '', discountKobo: o.discountKobo || 0,
     paidBy: o.paidBy === 'HAND' ? 'HAND' : '', paidMethod: o.paidMethod || '', paidReference: o.paidReference || '', paidNote: o.paidNote || '', returnByHandKobo: o.returnByHandKobo || 0,
+    // what has come back of each line already, and whether a return is open on it now (for goods brought back to the shop)
+    returnedQty: o.returnedQty || {}, returnOpen: !!o.returnId && !RETURN_DONE.includes(o.returnStatus), handedBack: o.handedBack && o.handedBack.at ? { at: o.handedBack.at, amountKobo: o.handedBack.amountKobo || 0, method: o.handedBack.method || '' } : null,
     creditSettledBy: o.creditSettledBy || '', market: o.market || '' });
 
   // ---------------------------------------------------------------- the trader, and credit
@@ -655,13 +657,17 @@ function createStore(deps) {
     try {
       if (!sendPush || !idOk(uid)) return 0;
       const phones = (await db.collection('store_device_tokens').where('uid', '==', uid).limit(MAX_PHONES + 5).get()).docs;
+      // ...and the phones where the shop is used INSIDE SALOG: Salog's own registrations (device_tokens) of an app that
+      // shows the shop's notices (storeNotices). In English, as Salog is. (Until 17 December 2026 a buyer who used the
+      // shop only through Salog was never told on their phone that an order was on its way, or money given back.)
+      const inSalog = (await db.collection('device_tokens').where('uid', '==', uid).limit(MAX_PHONES + 5).get()).docs.filter((d) => d.data().storeNotices === true);
       let sent = 0;
-      for (const d of phones) {
-        const n = talk.notice(kind, d.data().lang, v);
+      for (const [d, lang, app] of phones.map((x) => [x, x.data().lang, '']).concat(inSalog.map((x) => [x, 'en', 'salog']))) {
+        const n = talk.notice(kind, lang, v);
         if (!n) return 0;
-        const said = await sendPush(d.data().token, { type: 'store', kind, title: n.title, body: n.body, order_id: String(orderId || ''), ref: clip(v && v.ref, 40) }).catch(() => 'failed');
+        const said = await sendPush(d.data().token, Object.assign({ type: 'store', kind, title: n.title, body: n.body, order_id: String(orderId || ''), ref: clip(v && v.ref, 40) }, app ? { app } : {})).catch(() => 'failed');
         if (said === 'ok') sent++;
-        else if (said === 'dead') await d.ref.delete().catch(() => {});
+        else if (said === 'dead' && !app) await d.ref.delete().catch(() => {});   // (Salog's own registrations are Salog's to clear)
       }
       return sent;
     } catch (e) { log.error('store: notice', kind, e && e.message); return 0; }
@@ -880,11 +886,12 @@ function createStore(deps) {
     const paid = credit ? Math.min(total, Math.max(0, wholeKobo(o.creditReturnedKobo) || 0)) : total, off = total - paid;
     const settled = [];
     if (off > 0) settled.push({ label: 'Taken off what is owed', amountKobo: off });
-    if (paid > 0) settled.push({ label: paystack ? (o.status === 'REFUNDED' ? 'Refunded through Paystack' : 'Being refunded through Paystack') : 'Amount paid, for the company to return', amountKobo: paid });
+    const handed = !paystack && !!(o.handedBack && o.handedBack.at);
+    if (paid > 0) settled.push({ label: paystack ? (o.status === 'REFUNDED' ? 'Refunded through Paystack' : 'Being refunded through Paystack') : (handed ? 'Refunded by the company' : 'Amount paid, for the company to return'), amountKobo: paid });
     return Object.assign({}, inv, {
       kind: 'CREDIT_NOTE', title: 'CREDIT NOTE', number: (o.cancelNote && o.cancelNote.no) || '', returnId: '', against: inv.number, date: (o.cancelNote && o.cancelNote.at) || 0,
       // VOIDED: the invoice is cancelled and nothing more is said of the money here (see `settled`)
-      status: paid === 0 ? 'CREDITED' : (paystack ? (o.status === 'REFUNDED' ? 'REFUNDED' : 'REFUNDING') : 'VOIDED'),
+      status: paid === 0 ? 'CREDITED' : (paystack ? (o.status === 'REFUNDED' ? 'REFUNDED' : 'REFUNDING') : (handed ? 'REFUNDED' : 'VOIDED')),
       dueAt: 0, paidKobo: 0, balanceKobo: 0, returnedKobo: 0, receipts: [], settled, reason: clip(o.note, 200) || 'Order cancelled', creditNotes: [], receiptNo: '',
       sumLabels: ['Goods', 'Discount', 'Delivery'], payInstructions: '', returnPolicy: '',
       seller: kept ? kept.seller : inv.seller, officer: kept ? kept.officer || '' : inv.officer, footer: kept ? kept.footer || '' : inv.footer,
@@ -1015,6 +1022,10 @@ function createStore(deps) {
   // random hex>, see counter-sale - and its paper carries the same code: it is checked here like any other.)
   const CHECK_ID = /^STO-(?:[0-9A-Z]{1,20}-[0-9A-F]{10}|C[0-9A-F]{16,32})$/;
   const web = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+  // The customer's name on the public check page, only enough of it to compare with the paper: the first two letters
+  // of each word ("Be••• St•••"). Whoever holds the paper reads the whole name on it; whoever has only a photograph
+  // of a QR code learns no more than that a paper of this shop is genuine.
+  const hideName = (v) => String(v || '').split(/\s+/).filter(Boolean).map((w) => { const c = Array.from(w); return c.length <= 2 ? w : c.slice(0, 2).join('') + '•'.repeat(Math.min(3, c.length - 2)); }).join(' ');
   async function checkPage(id) {
     let v = null, cancelledBy = '';
     if (typeof id === 'string' && CHECK_ID.test(id)) {
@@ -1037,7 +1048,7 @@ function createStore(deps) {
     const body = v
       ? `<p class="ok">Genuine</p><h1>This paper was issued by ${web(v.seller.legalName || v.seller.name || 'Salog Store')}</h1>
 <p>Compare what is written here with the paper in your hand. If they differ, the paper has been changed.</p>
-<div class="f">${note ? row('Credit note number', v.number) + row('Date', day(v.date)) + row('Customer', v.buyer.shopName || v.buyer.name) + row('Against invoice', v.against) + row('Total credit', naira(v.totalKobo)) : ''}${note ? '' : row('Invoice number', v.number) + row('Date', day(v.date)) + row('Customer', v.buyer.shopName || v.buyer.name) + row('Total', naira(v.totalKobo)) + row('Paid', naira(v.paidKobo))}${row(v.onCredit ? 'Goods returned' : 'Refunded for goods returned', v.returnedKobo > 0 ? naira(v.returnedKobo) : '')}${row('Balance due', v.balanceKobo > 0 ? naira(v.balanceKobo) : '')}
+<div class="f">${note ? row('Credit note number', v.number) + row('Date', day(v.date)) + row('Customer', hideName(v.buyer.shopName || v.buyer.name)) + row('Against invoice', v.against) + row('Total credit', naira(v.totalKobo)) : ''}${note ? '' : row('Invoice number', v.number) + row('Date', day(v.date)) + row('Customer', hideName(v.buyer.shopName || v.buyer.name)) + row('Total', naira(v.totalKobo)) + row('Paid', naira(v.paidKobo))}${row(v.onCredit ? 'Goods returned' : 'Refunded for goods returned', v.returnedKobo > 0 ? naira(v.returnedKobo) : '')}${row('Balance due', v.balanceKobo > 0 ? naira(v.balanceKobo) : '')}
 ${row('Cancelled by credit note', cancelledBy)}<div><span>Status</span><b style="color:${state[1]}">${state[0]}</b></div></div>
 <p class="ha">Ka kwatanta abin da ke nan da takardar da ke hannunka. Idan sun bambanta, an canza takardar.</p>`
       : `<p class="no">Not known</p><h1>This paper is not known to Salog Store</h1>
@@ -1074,11 +1085,28 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
   // Reminders about an order on credit: once when three days or fewer are left, once when the day
   // has passed. Each is marked on the order BEFORE it is sent, so that a server that stops half-way
   // reminds nobody twice (a reminder lost is better than one repeated every ten minutes).
+  // EVERY order still owed on credit, read a thousand at a time in the order of their names until there are no more
+  // (a ceiling far above any shop's size stays). The reminders, the admin's first page, debt by age and the day's line
+  // all count from this: until 17 December 2026 each read the first 300 to 5,000 in no set order, and once there were
+  // more, some debts were never reminded of and the totals came out short.
+  const owedOrders = () => everyWhere('store_orders', 'creditState', 'OWED');
+  async function everyWhere(col, field, value) {
+    const out = []; let last = null;
+    for (let i = 0; i < 50; i++) {
+      let q = db.collection(col).where(field, '==', value).orderBy('__name__').limit(1000);
+      if (last) q = q.startAfter(last);
+      const docs = (await q.get()).docs;
+      out.push(...docs);
+      if (docs.length < 1000) break;
+      last = docs[docs.length - 1];
+    }
+    return out;
+  }
   const REMIND_DAYS = 3;
+  let remindedAt = 0;
   async function remindDebts() {
     if (!sendPush) return;
-    const owed = await db.collection('store_orders').where('creditState', '==', 'OWED').limit(300).get();
-    for (const d of owed.docs) {
+    for (const d of await owedOrders()) {
       const o = d.data(), due = o.creditDueAt || 0, now = nowMs();
       if (!(due > 0) || !(remainingOf(o) > 0)) continue;
       const kind = now > due ? 'OVERDUE' : (due - now <= REMIND_DAYS * 86400000 ? 'DUE_SOON' : '');
@@ -1653,10 +1681,40 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
       } catch (e) { log.error('store: sweep set-aside', d.id, e.message); }
     }
     // what a buyer was told and has read is kept three months, then goes (a few hundred at a time)
-    const old = await db.collection('store_notices').where('read', '==', true).limit(300).get();
-    for (const d of old.docs) if ((d.data().at || 0) < nowMs() - 90 * 86400000) await d.ref.delete();
+    // notices read more than 90 days ago go, asked of Firestore by their age (until 17 December 2026: any 300 read ones,
+    // which once there were more than 300 younger ones never reached the old)
+    const old = await db.collection('store_notices').where('at', '<', nowMs() - 90 * 86400000).limit(300).get();
+    for (const d of old.docs) if (d.data().read === true) await d.ref.delete();
+    // the keys of checkouts pressed more than a week ago: their answer has long come back, or never will
+    const keys = await db.collection('store_checkout_keys').where('at', '<', nowMs() - 7 * 86400000).limit(300).get();
+    for (const d of keys.docs) await d.ref.delete().catch(() => {});
     if (catalogueDirty) await publishCatalogue();
-    await remindDebts().catch((e) => log.error('store: sweep reminders', e.message));
+    // the reminders read every debt there is: once an hour is enough for a reminder given days ahead (every sweep, every
+    // ten minutes or sooner, would read them all 150 times a day and more - Firestore's free reads are 50,000 a day)
+    if (nowMs() - remindedAt >= 3600000) { remindedAt = nowMs(); await remindDebts().catch((e) => log.error('store: sweep reminders', e.message)); }
+    await daySummary().catch((e) => log.error('store: sweep day summary', e.message));
+  }
+  // THE DAY IN ONE LINE, to whoever at the company asked to be told (store_alerts): once a Lagos day, from eight in the
+  // evening - what came in (by hand and in the app), how many sales at the counter, what owed on credit is past its
+  // day, and the tills closed with a gap. Worked out from what is recorded; nothing new is kept but the day it was said.
+  const SUMMARY_HOUR = 20;
+  async function daySummary() {
+    const now = nowMs(), lagos = new Date(now + 3600000), day = lagos.toISOString().slice(0, 10);
+    if (lagos.getUTCHours() < SUMMARY_HOUR) return false;
+    const ref = db.doc('store_ops/state');
+    const mine = await db.runTransaction(async (tx) => { const s = await tx.get(ref); if (s.exists && s.data().summaryDay === day) return false; tx.set(ref, Object.assign({}, s.exists ? s.data() : {}, { summaryDay: day })); return true; });
+    if (!mine) return false;
+    const from = Date.parse(day + 'T00:00:00Z') - 3600000;
+    const [pays, owed, tills] = await Promise.all([db.collection('store_payments').where('at', '>=', from).limit(5000).get(),
+      owedOrders().then((docs) => ({ docs })), db.collection('store_tills').where('day', '==', day).limit(200).get()]);
+    let hand = 0, app = 0, sales = 0, late = 0, gaps = 0;
+    // up to 8 in the evening, as the line says, whenever it is sent
+    pays.docs.forEach((d) => { const p = d.data(); if (!(p.at >= from && p.at < from + SUMMARY_HOUR * 3600000)) return; const k = wholeKobo(p.appliedKobo) || 0;
+      if (p.by === 'ADMIN') { hand += k; if (p.note === 'Sold at the counter') sales += 1; } else if (p.by === 'PAYSTACK') app += k; });
+    owed.docs.forEach((d) => { const o = d.data(); if (o.pay === 'CREDIT' && (o.creditDueAt || 0) < now) late += remainingOf(o); });
+    tills.docs.forEach((d) => { const g = d.data().difference || {}; if (Object.values(g).some((x) => x !== 0)) gaps += 1; });
+    await tellAdmins('DAY_SUMMARY', { day, amount: naira(hand + app), hand: naira(hand), app: naira(app), sales, late: naira(late), gaps });
+    return true;
   }
 
   // A picture for a product, sent by an admin as the body of the request. Stored by this server (the
@@ -1940,9 +1998,11 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
   // units of each product sold in the last 60 days, from the stock's own history (remembered for ten minutes)
   async function soldLately() {
     if (soldCache && nowMs() - soldAt < 600000) return soldCache;
-    const snap = await db.collection('store_stock_moves').where('kind', '==', 'SOLD').limit(3000).get();
+    // the last 60 days asked of Firestore by time (until 17 December 2026: any 3,000 sales ever, in no set order - once
+    // there were more, "lately" was whatever came back)
     const since = nowMs() - 60 * DAY_MS, out = {};
-    snap.docs.forEach((d) => { const m = d.data(); if ((m.at || 0) >= since && m.productId) out[m.productId] = (out[m.productId] || 0) + Math.abs(Number(m.qty) || 0); });
+    const snap = await db.collection('store_stock_moves').where('at', '>=', since).limit(50000).get();
+    snap.docs.forEach((d) => { const m = d.data(); if (m.kind === 'SOLD' && (m.at || 0) >= since && m.productId) out[m.productId] = (out[m.productId] || 0) + Math.abs(Number(m.qty) || 0); });
     soldCache = out; soldAt = nowMs();
     return out;
   }
@@ -2051,6 +2111,21 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
   // WHO DID WHAT to a return, kept on it: who, when, what, from which state to which, and the reason given.
   const did = (r, uid, what, from, to, why) => (Array.isArray(r.log) ? r.log : []).concat([{ at: nowMs(), by: uid || '', what, from: from || '', to: to || '', why: clip(why, 200) }]).slice(-40);
   const retIdOk = (id) => typeof id === 'string' && /^RET-[0-9A-Z]{6,14}-[0-9A-F]{8}$/.test(id);
+  // The goods of order [o] that [asked] ([{ productId, qty }]) says are coming back, each at what was paid for it - or what
+  // is wrong. [back]: how many of each have come back already. (An order with a discount: what goes back for its goods
+  // is what was paid for them - the discount spread over the goods.)
+  function linesBack(o, asked, back) {
+    const lines = [];
+    const paidShare = (o.subtotalKobo || 0) > 0 && (o.discountKobo || 0) > 0 ? Math.max(0, (o.subtotalKobo - o.discountKobo) / o.subtotalKobo) : 1;
+    for (const it of (Array.isArray(o.items) ? o.items : [])) {
+      const want = asked.find((x) => x.productId === it.productId);
+      if (!want) continue;
+      const qty = wholeKobo(want.qty);
+      if (!(qty >= 1 && qty <= it.qty - ((back || {})[it.productId] || 0))) return 'You cannot return more of something than you bought';
+      lines.push({ productId: it.productId, title: it.title || '', unit: it.unit || 'piece', qty, unitPriceKobo: it.unitPriceKobo || 0, lineKobo: Math.round((it.lineKobo || 0) * qty / it.qty * paidShare) });
+    }
+    return lines.length ? lines : 'Choose the goods you are returning';
+  }
   const returnView = (id, r) => ({
     id, orderId: r.orderId || '', status: RETURN_STATES.includes(r.status) ? r.status : 'REQUESTED', createdAt: r.createdAt || 0,
     shopName: r.shopName || '', buyerName: r.buyerName || '', buyerPhone: r.buyerPhone || '', buyerId: r.buyerId || '',
@@ -2129,6 +2204,13 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
     // a customer of the shop who has no app account: making one, or changing their details, is giving credit
     if (p === '/shop-customers' || p === '/shop-customers/:uid') return 'credit';
     if (p === '/goods-returns' || p === '/goods-returns/:id/credit-note') return 'returns.read';
+    if (p === '/orders/:id/take-back') return 'returns';
+    // the till: one's own day, for any of the staff who took money by hand - at the counter, for a debt, handing some back
+    // (anyone else's is for those who handle money: checked in the route); every till of a day, for those who handle money
+    if (p === '/till' || p === '/till/close') return 'any';
+    if (p === '/tills') return 'payments';
+    if (p === '/credit-ageing') return 'traders.read';
+    if (p === '/orders/:id/handed-back') return 'payments';
     if (p === '/goods-returns/:id/decide') return 'returns';
     if (p === '/report') return 'report';
     if (p === '/coupons') return 'promos';
@@ -2399,8 +2481,36 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
         if (req.body.expectTotalKobo !== undefined && wholeKobo(req.body.expectTotalKobo) !== q.totalKobo) {
           return res.status(409).json(answer(res, { error: 'The price has changed. Check the new total.', message: 'The price has changed. Check the new total.', quote: q }));
         }
-        const id = newOrderId(), at = nowMs();
-        const onCredit = req.body.pay === 'CREDIT';
+        const id = newOrderId();
+        const at = nowMs(), onCredit = req.body.pay === 'CREDIT';
+        // THE SAME PRESS, SENT AGAIN. The app gives each try at checkout a `key` (16-64 hex) and keeps it until the order
+        // is made. When an answer is lost on the way back - a phone that loses its signal, a server waking from sleep
+        // longer than the app waits - the buyer presses again with the same key, and gets the order already made, not a
+        // second one: no second debt on credit, no goods taken twice. (Before 17 December 2026 there was no key.)
+        const key = /^[0-9a-f]{16,64}$/i.test(String(req.body.key || '')) ? String(req.body.key).toLowerCase() : '';
+        const claim = key ? db.doc(`store_checkout_keys/${crypto.createHash('sha256').update(req.uid + ':' + key).digest('hex')}`) : null;
+        if (claim) {
+          const was = await db.runTransaction(async (tx) => {
+            const c = await tx.get(claim);
+            if (c.exists) {
+              // a try that died half-way (the server stopped) leaves a claim with no order: after a minute it is taken again
+              const had = c.data(), o = had.orderId ? await tx.get(db.doc(`store_orders/${had.orderId}`)) : null;
+              if ((o && o.exists) || at - (had.at || 0) <= 60000) return had.orderId || '';
+            }
+            tx.set(claim, { uid: req.uid, orderId: id, at });
+            return null;
+          });
+          if (was !== null) {
+            const o = was ? await db.doc(`store_orders/${was}`).get() : null;
+            if (!o || !o.exists || o.data().buyerId !== req.uid) return fail(res, 409, 'Your order is still being made. Look in your orders in a moment.');
+            const v = o.data();
+            if (v.pay === 'CREDIT') return res.json({ orderId: was, reference: '', authorizationUrl: '', accessCode: '', totalKobo: v.totalKobo, onCredit: true, again: true });
+            if (v.status !== 'AWAITING_PAYMENT' || !v.payUrl) return fail(res, 409, v.status === 'AWAITING_PAYMENT' ? 'Your order is still being made. Look in your orders in a moment.' : 'This order has already been made. Look in your orders.');
+            return res.json({ orderId: was, reference: was, authorizationUrl: v.payUrl, accessCode: '', totalKobo: v.totalKobo, again: true });
+          }
+        }
+        // a try that ends without an order lets go of its key, so that pressing again makes one
+        const letGo = () => (claim ? claim.delete().catch((e) => log.error('store: checkout key', e.message)) : null);
         const mine = await buyerRef(req.uid).get();
         const trader = mine.exists ? mine.data() : {};
         const order = {
@@ -2418,9 +2528,9 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
           // its total is added to what the trader owes, all in one transaction, and only if the company
           // has allowed this trader credit, the total fits in what is left of their limit, and they
           // have no order whose day to pay has passed.
-          if (!settings.credit.enabled) return fail(res, 400, 'Buying on credit is not available right now');
+          if (!settings.credit.enabled) { await letGo(); return fail(res, 400, 'Buying on credit is not available right now'); }
           await accountHeal(req.uid);
-          if ((await overdueOrders(req.uid)).length) return fail(res, 400, 'You have an order whose payment is overdue. Pay for it before taking more on credit.');
+          if ((await overdueOrders(req.uid)).length) { await letGo(); return fail(res, 400, 'You have an order whose payment is overdue. Pay for it before taking more on credit.'); }
           const out = await db.runTransaction(async (tx) => {
             const bSnap = await tx.get(buyerRef(req.uid));
             const b = bSnap.exists ? bSnap.data() : {};
@@ -2440,7 +2550,7 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
             tx.update(buyerRef(req.uid), Object.assign({ owedKobo: owed + order.totalKobo, updatedAt: at }, b.deleting ? { deleting: null } : {}));   // (a deletion that was abandoned a day ago is over)
             return '';
           });
-          if (out) return fail(res, 400, out);
+          if (out) { await letGo(); return fail(res, 400, out); }
           forgetProducts();
           await numberQuietly(id);
           await tellCompany(id);
@@ -2451,6 +2561,7 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
         const init = await paystack('POST', '/transaction/initialize', { email: req.email, amount: q.totalKobo, currency: 'NGN', reference: id, callback_url: backTo(req, res), metadata: { buyerId: req.uid, store: true, items: order.items.length } });
         if (!init.ok) {
           await db.doc(`store_orders/${id}`).update({ status: 'CANCELLED', updatedAt: nowMs(), timeline: step(order, 'CANCELLED', 'Payment could not be started') }).catch(() => {});
+          await letGo();
           return fail(res, 502, 'Payment could not be started. Please try again.');
         }
         // kept with the order, for "Pay" on the order's own page (see orderView). If it cannot be written the order still stands.
@@ -2574,7 +2685,7 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
         const snap = await buyerRef(req.uid).get();
         const v = buyerView(snap.exists ? snap.data() : {});
         // admin / alerts: for the company's own people, whether this account is told about new orders (see tellCompany)
-        const admin = req.isAdmin === true;
+        const admin = req.isAdmin === true && (typeof deps.isStoreOwner === 'function' ? deps.isStoreOwner(req) : true);   // (one of the shop's owners: STORE_OWNER_EMAILS)
         res.json(Object.assign(v, { creditOffered: (await getStoreSettings()).credit.enabled, overdue: v.credit.owedKobo > 0 ? (await overdueOrders(req.uid)).length : 0,
           admin, alerts: admin ? (await db.doc(`store_alerts/${req.uid}`).get()).exists : false }));
       } catch (e) { oops(res, 'me', e); }
@@ -2663,17 +2774,8 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
           const back = o.returnedQty || {};
           if (o.status !== 'DELIVERED') return 'Only an order that has been delivered can be returned';
           if (!returnableUntil(o, settings)) return 'The time for returning goods from this order has passed';
-          const lines = [];
-          // (an order with a discount: what goes back for its goods is what was paid for them - the discount spread over the goods)
-          const paidShare = (o.subtotalKobo || 0) > 0 && (o.discountKobo || 0) > 0 ? Math.max(0, (o.subtotalKobo - o.discountKobo) / o.subtotalKobo) : 1;
-          for (const it of (Array.isArray(o.items) ? o.items : [])) {
-            const want = asked.find((x) => x.productId === it.productId);
-            if (!want) continue;
-            const qty = wholeKobo(want.qty);
-            if (!(qty >= 1 && qty <= it.qty - (back[it.productId] || 0))) return 'You cannot return more of something than you bought';
-            lines.push({ productId: it.productId, title: it.title || '', unit: it.unit || 'piece', qty, unitPriceKobo: it.unitPriceKobo || 0, lineKobo: Math.round((it.lineKobo || 0) * qty / it.qty * paidShare) });
-          }
-          if (!lines.length) return 'Choose the goods you are returning';
+          const lines = linesBack(o, asked, back);
+          if (typeof lines === 'string') return lines;
           tx.set(db.doc(`store_returns/${id}`), { orderId: mine.id, buyerId: req.uid, shopName: o.shopName || '', buyerName: o.buyerName || '', buyerPhone: o.buyerPhone || '',
             items: lines, reason, note, photos, videos, status: 'REQUESTED', createdAt: nowMs(), updatedAt: nowMs(),
             paidHow: o.pay === 'CREDIT' ? 'CREDIT' : (o.paidBy === 'HAND' ? 'HAND' : 'PAYSTACK'), deliveryKobo: o.deliveryKobo || 0 });
@@ -2784,6 +2886,76 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
     care.registerBuyers(app, { auth, readLimit, payLimit, rawImage, rawDoc: mw.rawDoc });
 
     // ---- for the company (the admin page)
+    // GOODS BROUGHT BACK TO THE SHOP - by anyone who bought: a walk-in customer, a customer of the shop alone, or a trader
+    // of the app who came in person. { items: [{ productId, qty }], reason, note }. The company itself takes the request
+    // down, already APPROVED (the goods are on the counter): what follows is the return as any other - the goods looked
+    // at and taken in (/received: stock, and what is given back, by the way the order was paid), the money handed back
+    // (/refunded), the credit note. ONLY an order handed over (DELIVERED). Past the days the shop allows for returns, the
+    // owner's alone. One return at a time on an order, as in the app.
+    app.post('/api/admin/store/orders/:id/take-back', adminLimit, adminAuth, adminAudit, async (req, res) => {
+      try {
+        if (!idOk(req.params.id)) return fail(res, 404, 'Order not found');
+        const reason = String(req.body.reason || '');
+        if (!RETURN_REASONS.includes(reason)) return fail(res, 400, 'Choose why the goods are coming back');
+        const note = clip(req.body.note, 500);
+        if (note.length < 3) return fail(res, 400, 'Say what is wrong with the goods');
+        const asked = (Array.isArray(req.body.items) ? req.body.items : []).filter((x) => x && typeof x === 'object');
+        const settings = await getStoreSettings();
+        const key = /^[0-9a-f]{16,32}$/.test(String(req.body.key || '')) ? String(req.body.key) : crypto.randomBytes(8).toString('hex');
+        // (named as any return - RET-<letters>-<8 hex> - from the key, so that the same request sent twice is one return)
+        const id = `RET-S${key.slice(0, 8).toUpperCase()}-${key.slice(8, 16).toUpperCase()}`, oRef = db.doc(`store_orders/${req.params.id}`), rRef = db.doc(`store_returns/${id}`);
+        const out = await db.runTransaction(async (tx) => {
+          const snap = await tx.get(oRef), had = await tx.get(rRef);
+          if (!snap.exists) return 'Order not found';
+          if (had.exists) return had.data().orderId === req.params.id ? '' : 'This was already recorded another way. Start again.';   // sent twice
+          const o = snap.data();
+          if (o.status !== 'DELIVERED') return 'Only goods that were handed over can be brought back';
+          if (o.returnId && !RETURN_DONE.includes(o.returnStatus)) return 'A return is already open on this order. Finish it first.';
+          // (past the days the shop allows - or with returns switched off in the app - the owner may still take goods back)
+          if (!may(req, 'owner') && !returnableUntil(Object.assign({}, o, { returnId: '' }), Object.assign({}, settings, { returns: Object.assign({}, settings.returns, { enabled: true }) }))) return 'The days for returning goods from this order have passed. Only the owner can take them back now.';
+          const lines = linesBack(o, asked, o.returnedQty || {});
+          if (typeof lines === 'string') return lines === 'You cannot return more of something than you bought' ? 'That is more of something than was bought, or than is left to return' : 'Choose the goods that came back';
+          const at = nowMs();
+          tx.set(rRef, { orderId: req.params.id, buyerId: o.buyerId || '', shopName: o.shopName || '', buyerName: o.buyerName || '', buyerPhone: o.buyerPhone || '',
+            items: lines, reason, note, photos: [], videos: [], status: 'APPROVED', atShop: true, takenBy: req.uid, decidedAt: at, decidedBy: req.uid, answer: 'Brought back to the shop', createdAt: at, updatedAt: at,
+            paidHow: o.pay === 'CREDIT' ? 'CREDIT' : (o.paidBy === 'HAND' ? 'HAND' : 'PAYSTACK'), deliveryKobo: o.deliveryKobo || 0 });
+          tx.update(oRef, { returnId: id, returnStatus: 'APPROVED', returnNote: 'Brought back to the shop', returnSentAt: at, returnTries: (o.returnTries || (o.returnId ? 1 : 0)) + 1, updatedAt: at,
+            timeline: step(o, o.status, 'Goods brought back to the shop') });
+          return '';
+        });
+        if (out === 'Order not found') return fail(res, 404, out);
+        if (out) return fail(res, 400, out);
+        res.json({ ret: returnView(id, (await rRef.get()).data()) });
+      } catch (e) { oops(res, 'take back', e); }
+    });
+    // THE MONEY OF A CANCELLED ORDER, HANDED BACK. An order paid to the company by hand and then cancelled leaves money
+    // the company must return itself (`returnByHandKobo`); nothing recorded that it had - so the books kept it owed for
+    // ever, and its credit note could not say it was returned. { method, reference, receivedBy, note, confirmed }. Once.
+    // A large sum is recorded by someone other than whoever cancelled the order (the two-people rule, as for returns).
+    app.post('/api/admin/store/orders/:id/handed-back', adminLimit, adminAuth, adminAudit, async (req, res) => {
+      try {
+        if (!idOk(req.params.id)) return fail(res, 404, 'Order not found');
+        if (req.body.confirmed !== true) return fail(res, 400, 'Confirm that the money has reached the customer');
+        const how = handHow(req.body);
+        if (typeof how === 'string') return fail(res, 400, how);
+        const twoAbove = (await getStoreSettings()).security.twoPeopleAboveKobo, ref = db.doc(`store_orders/${req.params.id}`);
+        const out = await db.runTransaction(async (tx) => {
+          const snap = await tx.get(ref);
+          if (!snap.exists) return 'Order not found';
+          const o = snap.data(), amount = wholeKobo(o.returnByHandKobo) || 0;
+          if (o.handedBack && o.handedBack.at) return '';   // said twice
+          if (o.status !== 'CANCELLED' || !(amount > 0)) return 'There is no money of this order for the company to hand back';
+          if (twoAbove !== null && amount >= twoAbove && o.cancelledByUid === req.uid) return 'A hand-back of this size is recorded by someone other than the person who cancelled the order';
+          const at = nowMs();
+          tx.update(ref, { handedBackAt: at, handedBack: { at, byUid: req.uid, amountKobo: amount, method: how.method, reference: how.reference, receivedBy: clip(req.body.receivedBy, 80), note: clip(req.body.note, 300) }, updatedAt: at,
+            timeline: step(o, o.status, `${naira(amount)} handed back to the customer`) });
+          return '';
+        });
+        if (out === 'Order not found') return fail(res, 404, out);
+        if (out) return fail(res, 400, out);
+        res.json({ ok: true });
+      } catch (e) { oops(res, 'handed back', e); }
+    });
     // The same credit note, for the company: to print, save or send.
     app.get('/api/admin/store/goods-returns/:id/credit-note', adminLimit, adminAuth, async (req, res) => {
       try {
@@ -3084,9 +3256,17 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
     app.get('/api/admin/store/activity', adminLimit, adminAuth, async (req, res) => {
       try {
         if (!idOk(String(req.query.uid || ''))) return fail(res, 400, 'Say whose activity to show');
-        const snap = await db.collection('admin_logs').where('uid', '==', String(req.query.uid)).limit(300).get();
+        // the NEWEST first, asked of Firestore so (index: admin_logs uid + at), and read deep enough that the shop's own lines
+        // are found among the person's others. (Until 17 December 2026: any 300 of a person's lines, in no set order - once
+        // there were more, the owner saw old ones and not the latest.) Until the index has been built, the old way.
+        const uidQ = db.collection('admin_logs').where('uid', '==', String(req.query.uid));
+        let snap;
+        try { snap = await uidQ.orderBy('at', 'desc').limit(1500).get(); } catch (e) {
+          log.error('store: activity index not ready', e.message);
+          snap = await uidQ.limit(1500).get();
+        }
         const rows = snap.docs.map((d) => d.data()).filter((l) => String(l.path || '').startsWith('/api/admin/store/'))
-          .map((l) => ({ at: l.at || 0, method: l.method || '', path: l.path || '', note: l.note || '' })).sort((a, b) => b.at - a.at).slice(0, 100);
+          .map((l) => ({ at: l.at || 0, method: l.method || '', path: l.path || '', note: l.note || '', target: l.target || '', sums: l.sums && typeof l.sums === 'object' ? l.sums : {}, status: Number.isInteger(l.status) ? l.status : 0 })).sort((a, b) => b.at - a.at).slice(0, 100);
         res.json({ activity: rows });
       } catch (e) { oops(res, 'admin activity', e); }
     });
@@ -3275,6 +3455,140 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
       res.json({ ok: true, orderId: id, totalKobo: total, onCredit: true });
     }
 
+    // ---- THE TILL, CLOSED AT THE END OF THE DAY. What each member of staff took in by hand that day - and handed back -
+    // by the way it came (cash, transfer, POS), against what they count. The surest way a shop finds money gone missing.
+    // Worked out from what is already recorded: every payment taken by hand (store_payments, by: 'ADMIN', byUid), every
+    // return's money handed back (store_returns.given) and every cancelled order's (store_orders.handedBack). A Lagos day.
+    const TILL_WAYS = ['CASH', 'TRANSFER', 'POS'];
+    const LAGOS_DAY = 3600000;   // Lagos is an hour ahead of UTC, all year
+    const tillDayStart = (v) => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? Date.parse(v + 'T00:00:00Z') - LAGOS_DAY : NaN);
+    const tillDayOf = (at) => new Date(at + LAGOS_DAY).toISOString().slice(0, 10);
+    // Everything of one day that moved money by hand, asked of Firestore BY ITS TIME - the day's payments, the returns
+    // whose money was handed back that day, the cancelled orders whose money was handed back that day - however many
+    // there have been before. (Until 17 December 2026 each kind was read up to 2,000 at a time in no set order, which
+    // would have begun to leave out today's once there were more.)
+    async function dayOfMoney(day) {
+      const from = tillDayStart(day), to = from + 86400000, slack = 60000;   // (a refund's time and its record's are written a moment apart)
+      const [pays, rets, cancelled] = await Promise.all([
+        db.collection('store_payments').where('at', '>=', from).where('at', '<', to).limit(20000).get(),
+        db.collection('store_returns').where('refundedAt', '>=', from - slack).where('refundedAt', '<', to + slack).limit(20000).get(),
+        db.collection('store_orders').where('handedBackAt', '>=', from).where('handedBackAt', '<', to).limit(20000).get()]);
+      const inDay = (at) => at >= from && at < to;
+      return { day,
+        pays: pays.docs.map((d) => d.data()).filter((p) => p.by === 'ADMIN' && inDay(p.at) && idOk(p.byUid)),
+        given: rets.docs.map((d) => d.data().given).filter((g) => g && inDay(g.at) && idOk(g.byUid)),
+        handed: cancelled.docs.map((d) => d.data().handedBack).filter((h) => h && inDay(h.at) && idOk(h.byUid)) };
+    }
+    function tillOf(uid, m) {
+      const inn = { CASH: 0, TRANSFER: 0, POS: 0 }, out = { CASH: 0, TRANSFER: 0, POS: 0 };
+      const way = (x) => (TILL_WAYS.includes(x) ? x : 'CASH');
+      let sales = 0, payments = 0, handBacks = 0;
+      m.pays.forEach((p) => { if (p.byUid !== uid) return; inn[way(p.method)] += wholeKobo(p.amountKobo) || 0; payments += 1; if (p.note === 'Sold at the counter') sales += 1; });
+      m.given.concat(m.handed).forEach((g) => { if (g.byUid !== uid) return; out[way(g.method)] += wholeKobo(g.amountKobo) || 0; handBacks += 1; });
+      const expected = {};
+      TILL_WAYS.forEach((w) => { expected[w] = inn[w] - out[w]; });
+      return { day: m.day, uid, in: inn, out, expected, payments, sales, handBacks };
+    }
+    // What a till shows. A CLOSED day says, beside its closing, what moved after it was closed (money taken or handed back
+    // once the person had counted) - a closing at midday no longer reads as "matched" for the whole day. A day NOT yet
+    // closed, shown to the person who is to count it, says how many payments there were but not the amounts: they count
+    // first, and see what was expected only when they close (a "blind count").
+    function tillShown(t, c, blind) {
+      if (c) {
+        const after = {};
+        TILL_WAYS.forEach((w) => { after[w] = t.expected[w] - (c.expected ? c.expected[w] || 0 : 0); });
+        return Object.assign(t, { closed: c, afterClose: after });
+      }
+      if (blind) return Object.assign(t, { in: null, out: null, expected: null, blind: true, closed: null });
+      return Object.assign(t, { closed: null });
+    }
+    const tillRef = (day, uid) => db.doc(`store_tills/${day}_${uid}`);
+    // One person's day: their own (counted blind until it is closed), or - for those who handle money - anyone's.
+    app.get('/api/admin/store/till', adminLimit, adminAuth, async (req, res) => {
+      try {
+        const day = /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.day || '')) ? String(req.query.day) : tillDayOf(nowMs()), uid = String(req.query.uid || req.uid);
+        if (!idOk(uid)) return fail(res, 400, 'Choose whose till');
+        if (uid !== req.uid && !may(req, 'payments')) return fail(res, 403, 'Only your own till');
+        const [m, c] = await Promise.all([dayOfMoney(day), tillRef(day, uid).get()]);
+        res.json({ till: tillShown(tillOf(uid, m), c.exists ? c.data() : null, uid === req.uid) });
+      } catch (e) { oops(res, 'till', e); }
+    });
+    // CLOSING ONE'S OWN TILL: { day, counted: { CASH, TRANSFER, POS }, note }. What is expected is worked out here, at the
+    // closing, and kept beside what was counted, with the difference. Once a day; it is not changed afterwards.
+    app.post('/api/admin/store/till/close', adminLimit, adminAuth, adminAudit, async (req, res) => {
+      try {
+        const day = String(req.body.day || '');
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || tillDayStart(day) > nowMs()) return fail(res, 400, 'Choose the day to close');
+        const counted = {}, given = req.body.counted && typeof req.body.counted === 'object' && !Array.isArray(req.body.counted) ? req.body.counted : {};
+        for (const w of TILL_WAYS) {
+          const v = wholeKobo(given[w] === undefined ? 0 : given[w]);
+          if (!(v >= 0)) return fail(res, 400, 'Write what was counted for each way of paying (0 for none)');
+          counted[w] = v;
+        }
+        const t = tillOf(req.uid, await dayOfMoney(day)), at = nowMs();
+        const diff = {};
+        TILL_WAYS.forEach((w) => { diff[w] = counted[w] - t.expected[w]; });
+        const note = clip(req.body.note, 300), short = TILL_WAYS.some((w) => diff[w] !== 0);
+        // (what was expected is not said before the closing, nor by how much it was missed: only that it was, so that the
+        // count is made again, not fitted to a figure)
+        if (short && note.length < 3) return fail(res, 400, 'What was counted does not match what was recorded. Count again, and if it still does not match, say why in the note');
+        const out = await db.runTransaction(async (tx) => {
+          const had = await tx.get(tillRef(day, req.uid));
+          if (had.exists) return 'This day has already been closed';
+          tx.set(tillRef(day, req.uid), { day, uid: req.uid, expected: t.expected, in: t.in, out: t.out, counted, difference: diff, note, closedAt: at, payments: t.payments, handBacks: t.handBacks });
+          return '';
+        });
+        if (out) return fail(res, 409, out);
+        if (short) await tellAdmins('TILL_SHORT', { who: req.uid, day });
+        res.json({ ok: true, difference: diff, expected: t.expected });
+      } catch (e) { oops(res, 'till close', e); }
+    });
+    // Every till of a day, for those who handle money: closed or not, and what each came to (one's own, before it is
+    // closed, counted blind like anyone's).
+    app.get('/api/admin/store/tills', adminLimit, adminAuth, async (req, res) => {
+      try {
+        const day = /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.day || '')) ? String(req.query.day) : tillDayOf(nowMs());
+        const [m, closed] = await Promise.all([dayOfMoney(day), db.collection('store_tills').where('day', '==', day).limit(500).get()]);
+        const people = new Set();
+        m.pays.concat(m.given, m.handed).forEach((x) => people.add(x.byUid));
+        closed.docs.forEach((d) => people.add(d.data().uid));
+        const list = [...people].sort(), staff = list.length ? await db.getAll(...list.map((uid) => db.doc(`store_staff/${uid}`))) : [];
+        const tills = list.map((uid, i) => {   // (no staff record: the owner, who is no member of the staff)
+          const c = closed.docs.find((d) => d.data().uid === uid);
+          return Object.assign(tillShown(tillOf(uid, m), c ? c.data() : null, uid === req.uid), { name: staff[i] && staff[i].exists ? clip(staff[i].data().name, 80) : '' });
+        });
+        res.json({ day, tills });
+      } catch (e) { oops(res, 'tills', e); }
+    });
+
+    // ---- DEBT BY AGE: what is owed on credit, by how long past its day to pay it is - not yet due, 1-30 days late,
+    // 31-60, 61-90, more than 90 - customer by customer, the latest first. For following up, above all customers of the
+    // shop alone, who have no app to be reminded in.
+    const AGES = ['NOT_DUE', 'D1_30', 'D31_60', 'D61_90', 'D90_PLUS'];
+    const ageOf = (due, now) => { const late = Math.floor((now - due) / 86400000); return late < 1 ? 'NOT_DUE' : late <= 30 ? 'D1_30' : late <= 60 ? 'D31_60' : late <= 90 ? 'D61_90' : 'D90_PLUS'; };
+    app.get('/api/admin/store/credit-ageing', adminLimit, adminAuth, async (req, res) => {
+      try {
+        const now = nowMs(), owed = { docs: await owedOrders() };
+        const by = new Map(), total = {};
+        AGES.forEach((a) => { total[a] = 0; });
+        owed.docs.forEach((d) => {
+          const o = d.data(), left = remainingOf(o);
+          if (o.pay !== 'CREDIT' || !(left > 0) || !idOk(o.buyerId)) return;
+          const age = ageOf(o.creditDueAt || 0, now);
+          if (!by.has(o.buyerId)) { const k = {}; AGES.forEach((a) => { k[a] = 0; }); by.set(o.buyerId, { uid: o.buyerId, ages: k, owedKobo: 0, oldestDueAt: 0, orders: 0, name: o.buyerName || '', shopName: o.shopName || '', phone: o.buyerPhone || '' }); }
+          const c = by.get(o.buyerId);
+          c.ages[age] += left; c.owedKobo += left; c.orders += 1; total[age] += left;
+          if (age !== 'NOT_DUE' && (!c.oldestDueAt || o.creditDueAt < c.oldestDueAt)) c.oldestDueAt = o.creditDueAt;
+        });
+        // the customer's own record says who they are now (a name or number corrected since the order)
+        const list = [...by.values()].sort((a, b) => (a.oldestDueAt || Infinity) - (b.oldestDueAt || Infinity) || b.owedKobo - a.owedKobo).slice(0, 500);
+        // the customers' own records, all asked for at once (not one after another)
+        const recs = list.length ? await db.getAll(...list.map((c) => buyerRef(c.uid))) : [];
+        list.forEach((c, i) => { const b = recs[i]; if (b && b.exists) Object.assign(c, { name: b.data().name || c.name, shopName: b.data().shopName || c.shopName, phone: b.data().phone || c.phone, offline: b.data().offline === true && shopOnly(c.uid) }); });
+        res.json({ at: now, total, customers: list });
+      } catch (e) { oops(res, 'credit ageing', e); }
+    });
+
     // ---- customers of the shop alone (see shopOnly)
     // Someone who buys at the shop and has no app: a record is made for them, with the credit the company gives them -
     // { name, shopName, phone, market, state, address, limitKobo, termDays, note, key }. ONE RECORD A PHONE NUMBER: a number
@@ -3396,6 +3710,11 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
     // Joining is never done by itself: someone could write another's number in the app to take their record. The company
     // does it, by hand, having seen that it is the same person.
     const COMMON = new Set(['and', 'the', 'sons', 'son', 'store', 'stores', 'shop', 'enterprise', 'enterprises', 'ventures', 'venture', 'global', 'nigeria', 'nig', 'ltd', 'limited', 'company', 'co', 'int', 'international', 'trading', 'general', 'merchant', 'merchants', 'alhaji', 'alh', 'hajiya', 'malam', 'mallam', 'mr', 'mrs', 'dr', 'chief', 'mama', 'baba']);
+    // A shop customer's ACCOUNT CODE, printed on their statement: the first eight of their record's hex, "ABCD-1234". A
+    // customer who later opens the app says it (or shows the paper), and the company finds that very record by it. It
+    // finds; it joins nothing - joining is still done by hand, as below.
+    const codeOf = (uid) => (shopOnly(uid) ? uid.slice(5, 9).toUpperCase() + '-' + uid.slice(9, 13).toUpperCase() : '');
+    const CODE = /^[0-9A-F]{4}-?[0-9A-F]{4}$/i;
     const wordsOf = (...xs) => new Set(xs.join(' ').toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').split(/\s+/).filter((w) => w.length >= 3 && !COMMON.has(w)));
     app.get('/api/admin/store/buyers/:uid/alike', adminLimit, adminAuth, async (req, res) => {
       try {
@@ -3404,17 +3723,20 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
         if (!snap.exists) return fail(res, 404, 'Trader not found');
         const b = snap.data(), q = clip(req.query.q, 80);
         // asked by the company (a name or a number it types), or else: the trader's own numbers and names
-        const phones = q ? [phoneOf(q)].filter(Boolean) : phonesOf(b), words = q ? (phoneOf(q) ? new Set() : wordsOf(q)) : wordsOf(b.name || '', b.shopName || '');
-        const all = await db.collection('store_buyers').where('offline', '==', true).limit(1000).get();
+        const code = q && CODE.test(q) ? (q.slice(0, 4) + '-' + q.slice(-4)).toUpperCase() : '';
+        const phones = q ? [phoneOf(q)].filter(Boolean) : phonesOf(b), words = q ? (phoneOf(q) || code ? new Set() : wordsOf(q)) : wordsOf(b.name || '', b.shopName || '');
+        // every shop record, however many (until 17 December 2026: the first 1,000)
+        const all = await everyWhere('store_buyers', 'offline', true);
         const found = [];
-        all.docs.forEach((d) => {
+        all.forEach((d) => {
           const x = d.data();
           if (x.joinedTo) return;
-          const byNumber = phonesOf(x).some((p) => phones.includes(p)), mine = wordsOf(x.name || '', x.shopName || '');
+          const byCode = !!code && codeOf(d.id) === code, byNumber = phonesOf(x).some((p) => phones.includes(p)), mine = wordsOf(x.name || '', x.shopName || '');
           const same = [...words].filter((w) => mine.has(w));
-          if (byNumber || same.length) found.push(Object.assign(adminBuyerView(d.id, x), { why: byNumber ? 'NUMBER' : 'NAME', alike: same }));
+          if (byCode || byNumber || same.length) found.push(Object.assign(adminBuyerView(d.id, x), { why: byCode ? 'CODE' : byNumber ? 'NUMBER' : 'NAME', alike: same, code: codeOf(d.id) }));
         });
-        found.sort((a, b2) => (a.why === b2.why ? b2.alike.length - a.alike.length : a.why === 'NUMBER' ? -1 : 1));
+        const rank = { CODE: 0, NUMBER: 1, NAME: 2 };
+        found.sort((a, b2) => (a.why === b2.why ? b2.alike.length - a.alike.length : rank[a.why] - rank[b2.why]));
         res.json({ alike: found.slice(0, 20) });
       } catch (e) { oops(res, 'admin alike', e); }
     });
@@ -3502,7 +3824,7 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
         const st = await statementOf(req.params.uid), s = await getStoreSettings(), x = b.data();
         const seller = sellerOf(s);
         res.json(Object.assign({ statement: Object.assign(st, { at: nowMs(), seller,
-          buyer: { name: x.name || '', shopName: x.shopName || '', phone: x.phone || '', address: x.address || '' }, limitKobo: wholeKobo(x.creditLimitKobo) || 0, termDays: x.creditTermDays || 0, officer: s.profile.officer || '' }) },
+          buyer: { name: x.name || '', shopName: x.shopName || '', phone: x.phone || '', address: x.address || '' }, limitKobo: wholeKobo(x.creditLimitKobo) || 0, termDays: x.creditTermDays || 0, officer: s.profile.officer || '', accountCode: codeOf(req.params.uid) }) },
           req.query.pictures === '1' ? { pictures: await paperPictures(s, [seller.logo, seller.seal]) } : {}));
       } catch (e) { oops(res, 'admin statement', e); }
     });
@@ -3745,7 +4067,7 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
         const howMany = async (q) => (await q.count().get()).data().count;
         const [byState, owedDocs, asking, returning, goods, returnsAsked, returnsDue] = await Promise.all([
           Promise.all(counted.map((s) => howMany(orders.where('status', '==', s)))),
-          orders.where('creditState', '==', 'OWED').limit(500).get(),
+          owedOrders().then((docs) => ({ docs })),
           howMany(db.collection('store_buyers').where('creditState', '==', 'REQUESTED')),
           howMany(db.collection('store_payments').where('open', '==', true)),
           allProducts(),
@@ -3955,7 +4277,7 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
           // admin is told how much - as for a payment by hand towards credit, above.
           if (o.paidBy === 'HAND') {
             byHandKobo = o.totalKobo || 0;
-            tx.update(ref, { status: 'CANCELLED', stockTaken: false, updatedAt: nowMs(), note: reason, returnByHandKobo: byHandKobo,
+            tx.update(ref, { status: 'CANCELLED', stockTaken: false, updatedAt: nowMs(), note: reason, returnByHandKobo: byHandKobo, cancelledByUid: req.uid,
               timeline: step(o, 'CANCELLED', 'Cancelled by the shop: ' + reason + '. The shop will return what you paid.') });
             return 'hand';
           }
@@ -4171,7 +4493,12 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
     });
   }
 
-  return { register, staffRole, onPaid, onRefundEvent, webhook, sweep, accountBlock: accountBlockIn, accountErase, accountKeep, accountGone, accountHeal, knowsPayment, moneyOnItsWayBack, _: { books, publishCatalogue, paidPage, cleanSettings, publicSettings, cleanProduct, priceBasket, requestRefund, settleRefund, imageKind, uploadImage, getStoreSettings, forgetProducts, unitPriceFor, returnPayment, buyerView, tell, trouble, permOf, SECOND_STEP, debtOf } };
+  // a dispute that came through the marketplace's notices (one Paystack account for both): true when it was the shop's
+  const onDisputeEvent = async (eventName, data) => {
+    const m = /^charge\.dispute\.(create|remind|resolve)$/.exec(String(eventName || ''));
+    return m ? (await onDispute(m[1], data || {})) !== false : false;
+  };
+  return { register, staffRole, onPaid, onRefundEvent, onDisputeEvent, webhook, sweep, accountBlock: accountBlockIn, accountErase, accountKeep, accountGone, accountHeal, knowsPayment, moneyOnItsWayBack, _: { books, publishCatalogue, paidPage, cleanSettings, publicSettings, cleanProduct, priceBasket, requestRefund, settleRefund, imageKind, uploadImage, getStoreSettings, forgetProducts, unitPriceFor, returnPayment, buyerView, tell, trouble, permOf, SECOND_STEP, debtOf } };
 }
 
 module.exports = { createStore, STATUSES, NEXT, DEFAULT_SETTINGS, UNITS, CREDIT_STATES, REPAY };

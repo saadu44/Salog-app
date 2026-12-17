@@ -249,8 +249,9 @@ object Api {
     class Started(val orderId: String, val reference: String, val payUrl: String, val onCredit: Boolean)
 
     /** Makes the order. If the price is no longer what the buyer was shown, throws [ApiError] 409 with the new quote in its body. */
-    suspend fun checkout(lines: List<BasketLine>, d: Delivery, name: String, phone: String, expectTotalKobo: Long, onCredit: Boolean, coupon: String = ""): Started {
+    suspend fun checkout(lines: List<BasketLine>, d: Delivery, name: String, phone: String, expectTotalKobo: Long, onCredit: Boolean, coupon: String = "", key: String = ""): Started {
         val body = JSONObject().put("items", items(lines)).put("delivery", delivery(d)).put("name", name).put("phone", phone).put("expectTotalKobo", expectTotalKobo)
+        if (key.isNotEmpty()) body.put("key", key)   // the same press sent again gets the order already made (server: checkout)
         if (coupon.isNotEmpty()) body.put("coupon", coupon)
         if (onCredit) body.put("pay", "CREDIT")
         if (inSalog) body.put("from", "salog")

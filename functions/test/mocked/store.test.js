@@ -507,7 +507,7 @@ describe('The company\'s own shop', () => {
   it('STORE-13: every route for buyers needs a signed-in person, every admin route an admin; every change by an admin is logged', async () => {
     const { guards } = build();
     const names = Object.keys(guards);
-    assert.strictEqual(names.length, 123, names.join(' | '));
+    assert.strictEqual(names.length, 129, names.join(' | '));
     // ONE route is open to anyone: the page Paystack sends a buyer to after paying, opened by a browser
     // that has no sign-in. It is limited, and STORE-26 shows it reads and changes nothing.
     assert.deepStrictEqual(guards['GET /store/paid'], ['readLimit']);
@@ -1455,7 +1455,7 @@ describe('The company\'s own shop', () => {
     // what each role is shut out of - every admin route is in exactly the lists it should be
     const shut = async (role) => { const out = []; for (const route of adminRoutes) if ((await as(route, role)).status === 403) out.push(route.replace('/api/admin/store', '')); return out.sort(); };
     const ownerOnly = ['GET /evidence', 'POST /evidence/move', 'POST /evidence/purge', 'POST /expenses/:id/decide', 'POST /periods/:id/close', 'POST /periods/:id/reopen', 'POST /security/totp', 'DELETE /staff/:uid', 'GET /activity', 'GET /staff', 'POST /staff', 'POST /staff/:uid/active', 'PUT /settings'];
-    const money = ['GET /chargebacks', 'POST /chargebacks/:id/outcome', 'GET /returns', 'POST /goods-returns/:id/received', 'POST /goods-returns/:id/refunded', 'POST /orders/:id/paid-by-hand', 'POST /orders/:id/refund-retry', 'POST /orders/:id/settle', 'POST /purchases/:id/pay', 'POST /returns/:ref/retry'];
+    const money = ['GET /chargebacks', 'GET /tills', 'POST /orders/:id/handed-back', 'POST /chargebacks/:id/outcome', 'GET /returns', 'POST /goods-returns/:id/received', 'POST /goods-returns/:id/refunded', 'POST /orders/:id/paid-by-hand', 'POST /orders/:id/refund-retry', 'POST /orders/:id/settle', 'POST /purchases/:id/pay', 'POST /returns/:ref/retry'];
     // keeping the books: writing an expense or a fund entry, voiding one, setting what a product costs; reading them; and buying goods in
     const booksWrite = ['POST /bank/tick', 'POST /expenses', 'POST /expenses/:id/void', 'POST /funds', 'POST /funds/:id/void', 'POST /products/:id/books'];
     const booksRead = ['GET /bank', 'GET /books', 'GET /expenses', 'GET /funds', 'GET /periods'];
@@ -1468,9 +1468,9 @@ describe('The company\'s own shop', () => {
     const careWrite = ['POST /tickets-file', 'POST /tickets/:id/reply', 'POST /tickets/:id/update'];
     const careRead = ['GET /care', 'GET /customers/:id/history', 'GET /tickets', 'GET /tickets/:id', 'GET /tickets/:id/messages/:mid/docs/:n'];
     assert.deepStrictEqual(await shut('MANAGER'), [...ownerOnly, ...booksWrite].sort());
-    assert.deepStrictEqual(await shut('SALES'), [...approving, ...ownerOnly, ...money, ...goodsWrite, ...booksWrite, ...booksRead, ...buying, ...buyingRead, 'GET /ops', 'GET /report', 'GET /settings', 'POST /buyers/:uid/credit', 'POST /buyers/:uid/join', 'POST /shop-customers', 'POST /shop-customers/:uid', 'POST /goods-returns/:id/decide', 'POST /orders/:id/cancel', ...careWrite].sort());
-    assert.deepStrictEqual(await shut('INVENTORY'), [...approving, ...till, ...ownerOnly, ...money, ...booksWrite, ...booksRead, 'GET /buyers', 'GET /buyers/:uid/alike', 'GET /buyers/:uid/statement', 'GET /goods-returns', 'GET /goods-returns/:id/credit-note', 'GET /ops', 'GET /report', 'GET /settings', 'POST /buyers/:uid/credit', 'POST /buyers/:uid/join', 'POST /shop-customers', 'POST /shop-customers/:uid', 'POST /goods-returns/:id/decide', 'POST /orders/:id/cancel', 'POST /orders/:id/email', 'POST /orders/:id/status', 'POST /orders/:id/track', ...careWrite, ...careRead].sort());
-    assert.deepStrictEqual(await shut('ACCOUNTANT'), [...approving, ...till, ...ownerOnly, ...goodsWrite, ...buying, 'GET /ops', 'GET /settings', 'POST /buyers/:uid/credit', 'POST /buyers/:uid/join', 'POST /shop-customers', 'POST /shop-customers/:uid', 'POST /goods-returns/:id/decide', 'POST /orders/:id/cancel', 'POST /orders/:id/email', 'POST /orders/:id/status', 'POST /orders/:id/track', ...careWrite, ...careRead].sort());
+    assert.deepStrictEqual(await shut('SALES'), [...approving, ...ownerOnly, ...money, ...goodsWrite, ...booksWrite, ...booksRead, ...buying, ...buyingRead, 'GET /ops', 'GET /report', 'GET /settings', 'POST /buyers/:uid/credit', 'POST /buyers/:uid/join', 'POST /shop-customers', 'POST /shop-customers/:uid', 'POST /goods-returns/:id/decide', 'POST /orders/:id/take-back', 'POST /orders/:id/cancel', ...careWrite].sort());
+    assert.deepStrictEqual(await shut('INVENTORY'), [...approving, ...till, ...ownerOnly, ...money, ...booksWrite, ...booksRead, 'GET /buyers', 'GET /buyers/:uid/alike', 'GET /buyers/:uid/statement', 'GET /credit-ageing', 'GET /goods-returns', 'GET /goods-returns/:id/credit-note', 'GET /ops', 'GET /report', 'GET /settings', 'POST /buyers/:uid/credit', 'POST /buyers/:uid/join', 'POST /shop-customers', 'POST /shop-customers/:uid', 'POST /goods-returns/:id/decide', 'POST /orders/:id/take-back', 'POST /orders/:id/cancel', 'POST /orders/:id/email', 'POST /orders/:id/status', 'POST /orders/:id/track', ...careWrite, ...careRead].sort());
+    assert.deepStrictEqual(await shut('ACCOUNTANT'), [...approving, ...till, ...ownerOnly, ...goodsWrite, ...buying, 'GET /ops', 'GET /settings', 'POST /buyers/:uid/credit', 'POST /buyers/:uid/join', 'POST /shop-customers', 'POST /shop-customers/:uid', 'POST /goods-returns/:id/decide', 'POST /orders/:id/take-back', 'POST /orders/:id/cancel', 'POST /orders/:id/email', 'POST /orders/:id/status', 'POST /orders/:id/track', ...careWrite, ...careRead].sort());
     assert.deepStrictEqual(await shut('SUPPORT'), [...approving, ...till, ...ownerOnly, ...money, ...goodsWrite, ...booksWrite, ...booksRead, ...buying, ...buyingRead, 'GET /ops', 'GET /products', 'GET /report', 'GET /settings', 'POST /buyers/:uid/credit', 'POST /buyers/:uid/join', 'POST /shop-customers', 'POST /shop-customers/:uid', 'POST /orders/:id/cancel', 'POST /orders/:id/email', 'POST /orders/:id/status', 'POST /orders/:id/track'].sort());
     for (const route of adminRoutes) assert.notStrictEqual((await b.call(route, 'boss', {}, { params })).status, 403, route + ': the owner is never shut out');
     // a refusal is a refusal BEFORE the work: a sales officer cannot mark an order paid, and nothing about it changes
@@ -1513,7 +1513,8 @@ describe('The company\'s own shop', () => {
       const auth = async (req, res, go) => go();
       const fail = (res, code) => { said.status = code; };
       const store = { staffRole: async (uid) => { if (roles === 'broken') throw new Error('db down'); return roles[uid] || ''; } };
-      const fn = new Function('auth', 'fail', 'store', src[0] + '; return storeStaffAuth;')(auth, fail, store);
+      const isStoreOwner = (req) => req.isAdmin === true;   // (no list of the shop's owners: every admin - see store-owners.test.js)
+      const fn = new Function('auth', 'fail', 'store', 'isStoreOwner', src[0] + '; return storeStaffAuth;')(auth, fail, store, isStoreOwner);
       const req = Object.assign({ uid: 'u1', claims: { email_verified: true } }, who);
       await fn(req, {}, () => { said.next = true; });
       return [said.next, said.status, req.storeRole, req.isAdmin === true];
@@ -2974,7 +2975,9 @@ describe('The company\'s own shop', () => {
     // THE PAGE: no sign-in. It says whose paper it is, its number, the customer's name, what it came to and what is paid
     const page = await b.call('GET /store/check/:id', null, {}, { params: { id } });
     assert.strictEqual(page.status, 200);
-    for (const word of ['Genuine', 'Salog Technologies and Commerce Limited', inv.number, '₦100,000', 'Paid in full', 'Bello &lt;b&gt;Stores&lt;/b&gt; &amp; Sons']) assert.ok(page.body.includes(word), word);
+    for (const word of ['Genuine', 'Salog Technologies and Commerce Limited', inv.number, '₦100,000', 'Paid in full', 'Be••• &lt;b••• &amp; So••']) assert.ok(page.body.includes(word), word);
+    // the customer's name only as far as needed to compare it with the paper
+    assert.ok(!page.body.includes('Bello') && !page.body.includes('Sons'));
     // ...as text: what a customer named their shop cannot become part of the page
     assert.ok(!page.body.includes('<b>Stores</b>'));
     // ...and nothing the paper's holder has no need of: no telephone, no address, no goods, no way into the app
@@ -3157,7 +3160,7 @@ describe('The company\'s own shop', () => {
     // the page its code leads to: open to anyone, says what the note says - and no phone number, no goods
     const page = await b.call('GET /store/check/:id', null, {}, { params: { id: rid } });
     assert.strictEqual(page.status, 200);
-    for (const must of ['Genuine', 'Credit note number', 'CN-000001', 'Against invoice', 'INV-000001', 'Bello Stores', '₦50,000', 'Refunded']) assert.ok(String(page.body).includes(must), must);
+    for (const must of ['Genuine', 'Credit note number', 'CN-000001', 'Against invoice', 'INV-000001', 'Be••• St•••', '₦50,000', 'Refunded']) assert.ok(String(page.body).includes(must), must);
     for (const not of ['08031234567', 'Rice 50kg', 'Invoice number']) assert.ok(!String(page.body).includes(not), not);
     assert.strictEqual((await b.call('GET /store/check/:id', null, {}, { params: { id: 'RET-ABCDEFGH-0123ABCD' } })).status, 404);
 
@@ -3544,5 +3547,287 @@ describe('The company\'s own shop', () => {
     const over = await mJoin(90000000);
     assert.deepStrictEqual([over.status, /Only the owner can give more credit by joining than either record already had \(₦200,000\)/.test(over.body.message)], [403, true], 'a shop record still waiting for the owner brings no credit');
     assert.strictEqual((await mJoin(20000000)).status, 200);
+  });
+
+  it('STORE-69: goods brought back to the shop - from a walk-in sale, a shop customer\'s credit, anyone - are taken down by the company and then go the way of any return; past the days allowed, the owner\'s alone', async () => {
+    const SHOP = 'SHOP-0123456789ABCDEF0123';
+    const ON = Object.assign({}, CREDIT_ON, { returns: { enabled: false, days: 7 }, invoice: { legalName: 'Salog Store Limited' } });
+    const b = build({ 'store_products/p1': product({ title: 'Rice 50kg', stock: 50 }),
+      [`store_buyers/${SHOP}`]: { offline: true, name: 'Malam Garba', phone: '07051112222', creditState: 'APPROVED', creditLimitKobo: 30000000, creditTermDays: 10, owedKobo: 0, updatedAt: 1 } }, { settings: ON });
+    const back = (id, body, who = 'boss', o = {}) => b.call('POST /api/admin/store/orders/:id/take-back', who, Object.assign({ items: [{ productId: 'p1', qty: 1 }], reason: 'DAMAGED', note: 'Bag torn at the seam' }, body), Object.assign({ params: { id } }, o));
+    const ret = (rid) => b.db._store.get(`store_returns/${rid}`);
+    const done = (rid, route, body) => b.call(`POST /api/admin/store/goods-returns/:id/${route}`, 'boss', body, { params: { id: rid } });
+    assert.deepStrictEqual(b.guards['POST /api/admin/store/orders/:id/take-back'], ['adminLimit', 'adminAuth', 'adminAudit']);
+
+    // A WALK-IN SALE, paid in cash; one bag brought back - even with returns switched off in the app (the shop itself takes it)
+    const sale = await b.call('POST /api/admin/store/counter-sale', 'boss', { items: [{ productId: 'p1', qty: 2 }], method: 'CASH', key: 'a'.repeat(16) });
+    const id = sale.body.orderId;
+    assert.deepStrictEqual([(await back(id, { reason: 'NONSENSE' })).status, (await back(id, { note: '' })).status, (await back(id, { items: [{ productId: 'p1', qty: 3 }] })).status, (await back(id, { items: [] })).status], [400, 400, 400, 400]);
+    assert.strictEqual((await back(id, {}, 'u_sales', { role: 'SALES' })).status, 403, 'the sales officer does not take goods back');
+    const taken = await back(id, { key: 'b'.repeat(16) });
+    const rid = taken.body.ret.id;
+    assert.deepStrictEqual([taken.status, rid, ret(rid).status, ret(rid).atShop, ret(rid).paidHow, ret(rid).items.map((x) => [x.qty, x.lineKobo]), b.order(id).returnStatus], [200, 'RET-SBBBBBBBB-BBBBBBBB', 'APPROVED', true, 'HAND', [[1, 5000000]], 'APPROVED']);
+    assert.strictEqual((await back(id, { key: 'b'.repeat(16) })).body.ret.id, rid, 'sent twice, one return');
+    assert.match((await back(id, { key: 'c'.repeat(16) })).body.message, /A return is already open on this order/);
+    // then as any return: taken in, money handed back, a credit note
+    assert.deepStrictEqual([(await done(rid, 'received', { restock: true })).body.way, ret(rid).status, b.stock('p1')], ['HAND', 'REFUND_DUE', 49]);
+    assert.strictEqual((await done(rid, 'refunded', { method: 'CASH', confirmed: true, receivedBy: 'The customer' })).status, 200);
+    assert.deepStrictEqual([ret(rid).status, ret(rid).noteNo], ['REFUNDED', 'CN-000001']);
+    // the other bag can be brought back later; there is no third
+    const r2 = (await back(id, { key: 'd'.repeat(16) })).body.ret.id;
+    await done(r2, 'received', { restock: true });
+    assert.match((await back(id, { key: 'e'.repeat(16) })).body.message, /A return is already open|more of something than was bought/);
+
+    // A SHOP CUSTOMER'S CREDIT: what comes back is taken off what they owe
+    const cid = (await b.call('POST /api/admin/store/counter-sale', 'boss', { items: [{ productId: 'p1', qty: 2 }], pay: 'CREDIT', buyerId: SHOP, key: 'f'.repeat(16) })).body.orderId;
+    const cr = (await back(cid, { reason: 'WRONG_ITEM', note: 'Wanted the 25kg', key: '1'.repeat(16) })).body.ret.id;
+    assert.deepStrictEqual([ret(cr).paidHow, ret(cr).buyerId], ['CREDIT', SHOP]);
+    await done(cr, 'received', { restock: true });
+    assert.deepStrictEqual([ret(cr).status, b.db._store.get(`store_buyers/${SHOP}`).owedKobo], ['REFUNDED', 5000000]);
+
+    // PAST THE DAYS ALLOWED: the manager is refused; the owner may still take them back
+    const old = (await b.call('POST /api/admin/store/counter-sale', 'boss', { items: [{ productId: 'p1', qty: 1 }], method: 'CASH', key: '2'.repeat(16) })).body.orderId;
+    b.tick(8 * 86400000);
+    assert.match((await back(old, { key: '3'.repeat(16) }, 'u_m', { role: 'MANAGER' })).body.message, /Only the owner can take them back now/);
+    assert.strictEqual((await back(old, { key: '3'.repeat(16) })).status, 200);
+    // only goods that were handed over
+    const unpaid = await checkout(b, [{ productId: 'p1', qty: 1 }]);
+    assert.match((await back(unpaid, { key: '4'.repeat(16) })).body.message, /Only goods that were handed over/);
+    assert.strictEqual((await back('STO-NOPE', {})).status, 404);
+  });
+
+  it('STORE-70: the money of a cancelled order paid by hand is recorded as handed back - once, by someone other than whoever cancelled it when it is large; the books and the credit note then say it went', async () => {
+    const b = build({ 'store_products/p1': product({ title: 'Rice 50kg', stock: 50 }), 'store_buyers/amina': trader() }, { settings: Object.assign({}, SETTINGS, { security: { require2fa: false, twoPeopleAboveKobo: 1000000 } }) });
+    const acc = async () => { const books = (await b.call('GET /api/admin/store/books', 'boss')).body; assert.strictEqual(books.balanced, true); return { a: (code) => { const r = books.trial.find((x) => x.code === code) || { debitKobo: 0, creditKobo: 0 }; return r.debitKobo - r.creditKobo; }, notes: books.notes || [] }; };
+    const hand = (who, body, o = {}) => b.call('POST /api/admin/store/orders/:id/handed-back', who, Object.assign({ method: 'CASH', receivedBy: 'Amina Bello', confirmed: true }, body), Object.assign({ params: { id } }, o));
+    const id = await checkout(b, [{ productId: 'p1', qty: 2 }]);
+    assert.strictEqual((await b.call('POST /api/admin/store/orders/:id/paid-by-hand', 'boss', { amountKobo: 10000000, method: 'CASH', note: 'Cash at the shop', key: 'aaaaaaaa' }, { params: { id } })).status, 200);
+    assert.strictEqual((await hand('boss', {})).status, 400, 'not cancelled: nothing to hand back');
+    assert.strictEqual((await b.call('POST /api/admin/store/orders/:id/cancel', 'u_m', { note: 'Out of stock after all' }, { params: { id }, role: 'MANAGER' })).status, 200);
+    let books = await acc();
+    assert.deepStrictEqual([books.a(2100), books.notes.some((n) => /not yet recorded as handed back/.test(n))], [-10000000, true], 'owed back, and said so');
+    assert.deepStrictEqual([(await hand('boss', { confirmed: false })).status, (await hand('boss', { method: '' })).status, (await hand('u_sales', {}, { role: 'SALES' })).status], [400, 400, 403]);
+    assert.match((await hand('u_m', {}, { role: 'MANAGER' })).body.message, /someone other than the person who cancelled the order/);
+    assert.strictEqual((await hand('boss', {})).status, 200);
+    assert.deepStrictEqual([b.order(id).handedBack.amountKobo, b.order(id).handedBack.byUid, (await hand('boss', { method: 'TRANSFER', reference: 'GTB-0001' })).status, b.order(id).handedBack.method], [10000000, 'boss', 200, 'CASH'], 'said twice, recorded once');
+    assert.strictEqual(b.order(id).handedBackAt, b.order(id).handedBack.at, 'its time, by which the day\'s tills find it');
+    books = await acc();
+    assert.deepStrictEqual([books.a(2100), books.notes.some((n) => /not yet recorded as handed back/.test(n))], [0, false], 'owed no more');
+    const cn = (await b.call('GET /api/admin/store/orders/:id/credit-note', 'boss', {}, { params: { id } })).body.invoice;
+    assert.deepStrictEqual([cn.status, cn.settled], ['REFUNDED', [{ label: 'Refunded by the company', amountKobo: 10000000 }]]);
+  });
+
+  it('STORE-71: the till closed at the end of the day - what each person took in by hand, less what they handed back, by way of paying, against what they counted; once a day, a gap only with a reason', async () => {
+    const DAY = 86400000, now = 1765000000000;   // 2025-12-06, 06:46 in Lagos
+    const b = build({ 'store_products/p1': product({ title: 'Rice 50kg', stock: 100 }),
+      'store_orders/old': { status: 'CANCELLED', buyerId: '', totalKobo: 300000, handedBackAt: now + 1000, handedBack: { at: now + 1000, byUid: 'u_s', amountKobo: 300000, method: 'CASH' } },
+      'store_orders/other': { status: 'CANCELLED', buyerId: '', totalKobo: 900000, handedBackAt: now - DAY, handedBack: { at: now - DAY, byUid: 'u_s', amountKobo: 900000, method: 'CASH' } },
+      // a return's money handed back by transfer the same day; a payment through Paystack is no money in anyone's hand
+      'store_returns/RET-A1B2C3-0000aaaa': { status: 'REFUNDED', refundedAt: now + 2000, given: { at: now + 2000, byUid: 'u_s', amountKobo: 100000, method: 'TRANSFER' } },
+      'store_payments/PAY-x': { by: 'PAYSTACK', byUid: 'u_s', at: now, amountKobo: 777, method: 'CASH' },
+      'store_payments/HAND-boss': { by: 'ADMIN', byUid: 'boss', at: now, amountKobo: 5000, method: 'CASH' } });
+    const sell = (body) => b.call('POST /api/admin/store/counter-sale', 'u_s', Object.assign({ items: [{ productId: 'p1', qty: 1 }] }, body), { role: 'SALES' });
+    assert.strictEqual((await sell({ method: 'CASH', key: '00aa11bb22cc33d1' })).status, 200);
+    assert.strictEqual((await sell({ method: 'CASH', key: '00aa11bb22cc33d2' })).status, 200);
+    assert.strictEqual((await sell({ method: 'TRANSFER', reference: 'GTB-7', key: '00aa11bb22cc33d3' })).status, 200);
+    const one = b.order('STO-C00AA11BB22CC33D1').totalKobo;
+    // ONE'S OWN, NOT YET CLOSED: how many, but not how much - counted blind
+    const mine = (await b.call('GET /api/admin/store/till', 'u_s', {}, { role: 'SALES' })).body.till;
+    assert.deepStrictEqual([mine.day, mine.blind, mine.in, mine.out, mine.expected, mine.sales, mine.handBacks, mine.closed], ['2025-12-06', true, null, null, null, 3, 2, null]);
+    // only one's own - unless one handles money, who sees the amounts
+    assert.strictEqual((await b.call('GET /api/admin/store/till', 'u_s2', {}, { role: 'SALES', query: { uid: 'u_s' } })).status, 403);
+    const seen = (await b.call('GET /api/admin/store/till', 'u_a', {}, { role: 'ACCOUNTANT', query: { uid: 'u_s' } })).body.till;
+    assert.deepStrictEqual([seen.in, seen.out, seen.expected, seen.blind], [{ CASH: 2 * one, TRANSFER: one, POS: 0 }, { CASH: 300000, TRANSFER: 100000, POS: 0 }, { CASH: 2 * one - 300000, TRANSFER: one - 100000, POS: 0 }, undefined], 'the day before is not this day');
+    const close = (body) => b.call('POST /api/admin/store/till/close', 'u_s', Object.assign({ day: '2025-12-06' }, body), { role: 'SALES' });
+    assert.strictEqual((await close({ day: '2025-12-09' })).status, 400, 'not a day still to come');
+    assert.strictEqual((await close({ counted: { CASH: -1 }, note: 'Counted twice' })).status, 400);
+    const off = await close({ counted: { CASH: 2 * one - 300000 - 50000, TRANSFER: one } });
+    assert.match(off.body.message, /Count again, and if it still does not match, say why in the note/);
+    assert.ok(!JSON.stringify(off.body).includes(String(2 * one - 300000)) && !('difference' in off.body), 'not by how much, nor what was expected');
+    const shut = await close({ counted: { CASH: 2 * one - 300000 - 50000, TRANSFER: one - 100000 }, note: 'Gave change twice' });
+    assert.deepStrictEqual([shut.status, shut.body.difference], [200, { CASH: -50000, TRANSFER: 0, POS: 0 }]);
+    assert.strictEqual((await close({ counted: { CASH: 2 * one - 300000, TRANSFER: one - 100000 } })).status, 409, 'once a day, not changed afterwards');
+    assert.strictEqual(b.db._store.get('store_tills/2025-12-06_u_s').note, 'Gave change twice');
+    // every till of the day, for those who handle money; not for the sales officer
+    assert.strictEqual((await b.call('GET /api/admin/store/tills', 'u_s', {}, { role: 'SALES' })).status, 403);
+    const all = (await b.call('GET /api/admin/store/tills', 'boss', {}, { query: { day: '2025-12-06' } })).body.tills;
+    assert.deepStrictEqual(all.map((t) => [t.uid, t.closed && t.closed.difference.CASH, t.afterClose, t.blind, t.expected && t.expected.CASH]), [['boss', null, undefined, true, null], ['u_s', -50000, { CASH: 0, TRANSFER: 0, POS: 0 }, undefined, 2 * one - 300000]], 'one\'s own, still open, blind here too');
+    // CLOSED AT MIDDAY, AND THEN SELLING ON: what came after the closing is shown beside it, not hidden by "matched"
+    b.tick(3600000);
+    assert.strictEqual((await sell({ method: 'POS', reference: 'POS-88', key: '00aa11bb22cc33d4' })).status, 200);
+    const later = (await b.call('GET /api/admin/store/till', 'u_s', {}, { role: 'SALES' })).body.till;
+    assert.deepStrictEqual([later.afterClose, later.closed.expected.POS, later.blind], [{ CASH: 0, TRANSFER: 0, POS: one }, 0, undefined], 'one\'s own, once closed, in full');
+    // the day is read by its time: older records of every kind, however many, do not push today's out
+    for (let i = 0; i < 30; i++) b.db._store.set(`store_payments/OLD-${String(i).padStart(3, '0')}`, { by: 'ADMIN', byUid: 'u_s', at: now - 3 * DAY, amountKobo: 1, method: 'CASH' });
+    assert.deepStrictEqual((await b.call('GET /api/admin/store/till', 'u_a', {}, { role: 'ACCOUNTANT', query: { uid: 'u_s' } })).body.till.in, { CASH: 2 * one, TRANSFER: one, POS: one });
+  });
+
+  it('STORE-72: debt by age - what is owed on credit, by how long past its day, customer by customer, the longest late first', async () => {
+    const DAY = 86400000, now = 1765000000000;
+    const o = (buyerId, dueIn, more) => Object.assign({ buyerId, status: 'DELIVERED', pay: 'CREDIT', creditState: 'OWED', totalKobo: 1000000, creditDueAt: now + dueIn * DAY, createdAt: now - 100 * DAY }, more);
+    const b = build({ 'store_buyers/amina': trader({ name: 'Amina Bello' }), 'store_buyers/garba': trader({ name: 'Garba Musa' }),
+      'store_orders/a': o('amina', 5), 'store_orders/b': o('amina', -10, { creditPaidKobo: 400000 }), 'store_orders/c': o('garba', -45), 'store_orders/d': o('garba', -95),
+      'store_orders/e': o('garba', -200, { creditState: 'SETTLED', creditPaidKobo: 1000000 }),
+      'store_orders/f': o('garba', -50, { pay: 'PAYSTACK' }), 'store_orders/g': o('amina', -31), 'store_orders/h': o('amina', -30) });   // (f: not credit; g: 31 days late, h: 30)
+    const r = (await b.call('GET /api/admin/store/credit-ageing', 'boss')).body;
+    assert.deepStrictEqual(r.total, { NOT_DUE: 1000000, D1_30: 1600000, D31_60: 2000000, D61_90: 0, D90_PLUS: 1000000 });
+    assert.deepStrictEqual(r.customers.map((c) => [c.uid, c.name, c.owedKobo, c.orders]), [['garba', 'Garba Musa', 2000000, 2], ['amina', 'Amina Bello', 3600000, 4]]);
+    assert.strictEqual((await b.call('GET /api/admin/store/credit-ageing', 'u_i', {}, { role: 'INVENTORY' })).status, 403);
+  });
+
+  it('STORE-74: the same press sent again - a checkout key gives back the order already made, never a second one; a try that made nothing lets go of its key', async () => {
+    const b = build({ 'store_products/p1': product({ priceKobo: 5000000, stock: 10 }), 'store_buyers/amina': trader({ creditLimitKobo: 25000000 }) }, { settings: CREDIT_ON });
+    const go = (key, more) => b.call('POST /api/store/checkout', 'amina', Object.assign({ items: [{ productId: 'p1', qty: 2 }], delivery: PICKUP, key }, BUYER, more));
+    const orders = () => [...b.db._store.keys()].filter((k) => k.startsWith('store_orders/')).length;
+    // ON CREDIT: the answer was lost, the buyer pressed again - one order, one debt, the goods taken once
+    const k1 = 'a1b2c3d4e5f60718293a4b5c6d7e8f90';
+    const first = await go(k1, { pay: 'CREDIT' }), again = await go(k1.toUpperCase(), { pay: 'CREDIT' });
+    assert.deepStrictEqual([first.status, again.status, again.body.orderId, again.body.onCredit, again.body.again], [200, 200, first.body.orderId, true, true]);
+    assert.deepStrictEqual([orders(), b.db._store.get('store_buyers/amina').owedKobo, b.db._store.get('store_products/p1').stock], [1, 10000000, 8]);
+    // a new try (a new key) is a new order
+    assert.notStrictEqual((await go('ffffffffffffffff', { pay: 'CREDIT' })).body.orderId, first.body.orderId);
+    assert.strictEqual(orders(), 2);
+    // PAY NOW: the same order and the same way to pay; Paystack is asked once
+    const asked = () => b.calls.paystack.filter((c) => c.path === '/transaction/initialize').length;
+    const p1 = await go('0123456789abcdef'), p2 = await go('0123456789abcdef');
+    assert.deepStrictEqual([p2.status, p2.body.orderId, p2.body.authorizationUrl, asked(), orders()], [200, p1.body.orderId, p1.body.authorizationUrl, 1, 3]);
+    // someone else's press with the same key is their own
+    const amaka = await b.call('POST /api/store/checkout', 'amaka', Object.assign({ items: [{ productId: 'p1', qty: 1 }], delivery: PICKUP, key: '0123456789abcdef' }, BUYER));
+    assert.notStrictEqual(amaka.body.orderId, p1.body.orderId);
+    // a try refused (over the limit) made nothing: the same key may then make the order
+    const big = 'abcdefabcdefabcdef';
+    const over = await go(big, { pay: 'CREDIT', items: [{ productId: 'p1', qty: 2 }] }); assert.match(String(over.body.message), /more than the credit you have left/, JSON.stringify(over));
+    const ok = await go(big, { pay: 'CREDIT', items: [{ productId: 'p1', qty: 1 }] });
+    assert.deepStrictEqual([ok.status, ok.body.again], [200, undefined]);
+    // asked again long after, the order made is still the one given back
+    b.tick(120000);
+    assert.deepStrictEqual([(await go(k1, { pay: 'CREDIT' })).body.orderId, orders()], [first.body.orderId, 5]);
+    // a claim whose order never came (the server stopped half-way): waited for at first, taken again after a minute
+    const hash = require('crypto').createHash('sha256').update('amina:9999999999999999').digest('hex');
+    b.db._store.set(`store_checkout_keys/${hash}`, { uid: 'amina', orderId: 'STO-GONE-0000000000', at: b.now() });
+    assert.match((await go('9999999999999999')).body.message, /still being made/);
+    b.tick(61000);
+    assert.strictEqual((await go('9999999999999999')).status, 200);
+    // no key (an older app): as before
+    assert.strictEqual((await go(undefined)).status, 200);
+  });
+
+  it('STORE-75: lists that grow are read whole or by time - the newest activity, every debt, every shop record; the accounts read once for reports asked together', async () => {
+    const DAY = 86400000, now = 1765000000000, docs = { 'store_buyers/amina': trader() };
+    // 1,600 old lines of a member of staff, and their latest three last in the order of names
+    for (let i = 0; i < 1600; i++) docs[`admin_logs/a${String(i).padStart(5, '0')}`] = { uid: 'u_m', method: 'POST', path: '/api/admin/store/products', at: now - 100 * DAY + i };
+    for (let i = 0; i < 3; i++) docs[`admin_logs/znew${i}`] = { uid: 'u_m', method: 'POST', path: '/api/admin/store/orders/STO-1/paid-by-hand', at: now - i };
+    // 1,200 orders owed on credit
+    for (let i = 0; i < 1200; i++) docs[`store_orders/OW${String(i).padStart(5, '0')}`] = { buyerId: 'amina', status: 'DELIVERED', pay: 'CREDIT', creditState: 'OWED', totalKobo: 100, creditDueAt: now + DAY };
+    // 1,100 shop records, the one asked for named last
+    for (let i = 0; i < 1100; i++) docs[`store_buyers/SHOP-${String(i).padStart(20, '0')}`] = { offline: true, name: 'Customer ' + i, phone: '0701' + String(i).padStart(7, '0') };
+    docs['store_buyers/SHOP-FFFFFFFFFFFFFFFFFFFF'] = { offline: true, name: 'Zainab Kabir', phone: '07099998888' };
+    const b = build(docs);
+    const log = (await b.call('GET /api/admin/store/activity', 'boss', {}, { query: { uid: 'u_m' } })).body.activity;
+    assert.deepStrictEqual(log.slice(0, 3).map((l) => l.at), [now, now - 1, now - 2], 'the latest first, however many came before');
+    const sum = (await b.call('GET /api/admin/store/summary', 'boss')).body;
+    assert.deepStrictEqual([sum.owed.count, sum.owed.kobo], [1200, 120000], 'every debt counted');
+    const ages = (await b.call('GET /api/admin/store/credit-ageing', 'boss')).body;
+    assert.strictEqual(ages.total.NOT_DUE, 120000);
+    for (const q of ['Zainab', '07099998888', 'FFFF-FFFF']) {
+      const found = (await b.call('GET /api/admin/store/buyers/:uid/alike', 'boss', {}, { params: { uid: 'amina' }, query: { q } })).body.alike;
+      assert.deepStrictEqual(found.map((x) => x.uid), ['SHOP-FFFFFFFFFFFFFFFFFFFF'], q);
+    }
+    // two reports asked for together read the records once between them
+    const orig = b.db.collection; let reads = 0;
+    b.db.collection = (name) => { if (name === 'store_orders') reads += 1; return orig(name); };
+    const [x, y] = await Promise.all([b.call('GET /api/admin/store/books', 'boss'), b.call('GET /api/admin/store/bank', 'boss')]);
+    const together = reads; reads = 0;
+    await b.call('GET /api/admin/store/books', 'boss'); await b.call('GET /api/admin/store/bank', 'boss');
+    b.db.collection = orig;
+    assert.deepStrictEqual([x.status, y.status], [200, 200]);
+    assert.ok(together < reads, `read together ${together} times, one after the other ${reads}`);
+  });
+
+  it('STORE-76: the two apps together - a dispute that comes through the marketplace\'s notices is the shop\'s; the shop\'s notices reach the phones where it is used inside Salog', async () => {
+    const b = build({ 'store_products/p1': product({ stock: 20 }), 'store_buyers/amina': trader(),
+      // the Salog Store app, in Hausa; Salog with the shop's notices; an older Salog that cannot show them; someone else's Salog
+      'store_device_tokens/s1': { uid: 'amina', token: 'store-app-'.padEnd(40, 'x'), lang: 'ha' },
+      'device_tokens/d1': { uid: 'amina', token: 'salog-new-'.padEnd(40, 'x'), storeNotices: true },
+      'device_tokens/d2': { uid: 'amina', token: 'salog-old-'.padEnd(40, 'x') },
+      'device_tokens/d3': { uid: 'amaka', token: 'salog-amaka-'.padEnd(40, 'x'), storeNotices: true } }, { push: () => 'ok' });
+    const id = await checkout(b, [{ productId: 'p1', qty: 1 }]);
+    await b.store.onPaid(paid(id, 5000000));
+    const paidTold = b.calls.pushes.filter((p) => p.order_id === id && p.kind === 'PAID');
+    assert.deepStrictEqual(paidTold.map((p) => [p.token.slice(0, 10), p.app || '', p.type]).sort(), [['salog-new-', 'salog', 'store'], ['store-app-', '', 'store']]);
+    assert.notStrictEqual(paidTold.find((p) => p.app === 'salog').title, paidTold.find((p) => !p.app).title, 'Salog\'s in English, the shop\'s app in its own language');
+    // ONE PAYSTACK ACCOUNT: a dispute of the shop's payment, handed over by the marketplace's notices
+    const dispute = { id: 9001, refund_amount: 5000000, transaction: { reference: id, amount: 5000000 } };
+    assert.strictEqual(await b.store.onDisputeEvent('charge.dispute.create', dispute), true);
+    assert.deepStrictEqual([b.order(id).chargebackOpen, b.db._store.get('store_chargebacks/9001').state], [true, 'OPEN']);
+    assert.strictEqual(await b.store.onDisputeEvent('charge.dispute.resolve', dispute), true);
+    assert.strictEqual(b.order(id).chargebackOpen, false);
+    // not the shop's: left for the marketplace
+    assert.strictEqual(await b.store.onDisputeEvent('charge.dispute.create', { id: 9002, transaction: { reference: 'ORD-77', amount: 1 } }), false);
+    assert.strictEqual(await b.store.onDisputeEvent('charge.something', dispute), false);
+  });
+
+  it('STORE-77: the sweep keeps its house by age, and reads every debt at most once an hour', async () => {
+    const DAY = 86400000, now = 1765000000000, docs = {};
+    for (let i = 0; i < 350; i++) docs[`store_notices/A${String(i).padStart(4, '0')}`] = { uid: 'amina', read: true, at: now - DAY };   // young, read
+    docs['store_notices/Zold'] = { uid: 'amina', read: true, at: now - 100 * DAY };
+    docs['store_notices/Zunread'] = { uid: 'amina', read: false, at: now - 100 * DAY };
+    docs['store_checkout_keys/old'] = { uid: 'amina', orderId: 'STO-1', at: now - 8 * DAY };
+    docs['store_checkout_keys/new'] = { uid: 'amina', orderId: 'STO-2', at: now - DAY };
+    const b = build(docs, { push: () => 'ok' });
+    const orig = b.db.collection; let owedReads = 0;
+    b.db.collection = (name) => { const q = orig(name); if (name !== 'store_orders') return q; const w = q.where; q.where = (f, op, v) => { if (f === 'creditState') owedReads += 1; return w(f, op, v); }; return q; };
+    await b.store.sweep();
+    const first = owedReads;
+    await b.store.sweep();
+    assert.strictEqual(owedReads, first, 'not again within the hour');
+    b.tick(3600000); await b.store.sweep();
+    assert.ok(owedReads > first, 'again after it');
+    b.db.collection = orig;
+    assert.deepStrictEqual(['Zold', 'Zunread', 'A0000'].map((k) => b.db._store.has(`store_notices/${k}`)), [false, true, true], 'the old read one goes, however many young ones there are; unread stay');
+    assert.deepStrictEqual(['old', 'new'].map((k) => b.db._store.has(`store_checkout_keys/${k}`)), [false, true]);
+  });
+
+  it('STORE-73: a member of staff\'s activity says the sums and whether it was done; a shop customer\'s account code finds their record; the day in one line to the owner, once, from 8 in the evening', async () => {
+    const DAY = 86400000, now = 1765000000000;   // 06:46 in Lagos
+    const b = build({ 'store_products/p1': product({ title: 'Rice 50kg', stock: 50 }), 'store_buyers/amina': trader({ creditState: 'NONE', creditLimitKobo: 0 }),
+      'store_buyers/SHOP-0123456789ABCDEF0123': { offline: true, name: 'Malam Garba', shopName: 'Garba Provisions', phone: '07051112222', creditState: 'APPROVED', creditLimitKobo: 15000000, creditTermDays: 14, owedKobo: 0 },
+      'store_buyers/SHOP-FEDCBA98765432100000': { offline: true, name: 'Hauwa', phone: '07099990000', creditState: 'APPROVED', creditLimitKobo: 5000000, owedKobo: 0 },
+      'admin_logs/l1': { uid: 'u_m', method: 'POST', path: '/api/admin/store/orders/STO-1/paid-by-hand', target: 'STO-1', note: 'Cash', at: now - 10, sums: { amountKobo: 5000000 }, status: 200 },
+      'admin_logs/l2': { uid: 'u_m', method: 'POST', path: '/api/admin/store/buyers/amina/credit', at: now - 5, status: 403 },
+      'admin_logs/l3': { uid: 'u_m', method: 'POST', path: '/api/admin/posts/1', at: now } }, { push: () => 'ok', settings: CREDIT_ON });
+    // ACTIVITY: the owner reads what was asked, how much, and whether it was done (the shop's lines alone)
+    const log = (await b.call('GET /api/admin/store/activity', 'boss', {}, { query: { uid: 'u_m' } })).body.activity;
+    assert.deepStrictEqual(log.map((l) => [l.path, l.target, l.sums, l.status]), [['/api/admin/store/buyers/amina/credit', '', {}, 403], ['/api/admin/store/orders/STO-1/paid-by-hand', 'STO-1', { amountKobo: 5000000 }, 200]]);
+    // ACCOUNT CODE: on a shop customer's statement; it finds that record and no other, written either way
+    const st = (await b.call('GET /api/admin/store/buyers/:uid/statement', 'boss', {}, { params: { uid: 'SHOP-0123456789ABCDEF0123' } })).body.statement;
+    assert.strictEqual(st.accountCode, '0123-4567');
+    assert.strictEqual((await b.call('GET /api/admin/store/buyers/:uid/statement', 'boss', {}, { params: { uid: 'amina' } })).body.statement.accountCode, '', 'an app trader has none');
+    for (const q of ['0123-4567', '01234567', '0123-4567'.toLowerCase()]) {
+      const found = (await b.call('GET /api/admin/store/buyers/:uid/alike', 'boss', {}, { params: { uid: 'amina' }, query: { q } })).body.alike;
+      assert.deepStrictEqual(found.map((x) => [x.uid, x.why, x.code]), [['SHOP-0123456789ABCDEF0123', 'CODE', '0123-4567']], q);
+    }
+    assert.deepStrictEqual((await b.call('GET /api/admin/store/buyers/:uid/alike', 'boss', {}, { params: { uid: 'amina' }, query: { q: '0123-4568' } })).body.alike, []);
+    // THE DAY IN ONE LINE: to whoever asked to be told; not before 8 in the evening, and once a day
+    await b.call('POST /api/store/device', 'boss', { token: 'phone-token-of-the-boss-0001', lang: 'en' });
+    await b.call('POST /api/admin/store/alerts', 'boss', { on: true });
+    await b.call('POST /api/admin/store/counter-sale', 'boss', { items: [{ productId: 'p1', qty: 1 }], method: 'CASH', key: '1'.repeat(16) });
+    assert.strictEqual((await b.call('POST /api/admin/store/counter-sale', 'boss', { items: [{ productId: 'p1', qty: 2 }], pay: 'CREDIT', buyerId: 'SHOP-0123456789ABCDEF0123', collectedBy: 'Malam Garba', key: '2'.repeat(16) })).status, 200, 'owed, not yet due: not late');
+    const one = b.order('STO-C' + '1'.repeat(16)).totalKobo;
+    b.db._store.set('store_payments/PAY-1', { by: 'PAYSTACK', at: now + 1000, amountKobo: 900000, appliedKobo: 700000 });
+    b.db._store.set('store_payments/PAY-old', { by: 'PAYSTACK', at: now - DAY, amountKobo: 1, appliedKobo: 1 });
+    b.db._store.set('store_payments/PAY-next', { by: 'PAYSTACK', at: now + DAY, amountKobo: 1, appliedKobo: 1 });   // (the next day's)
+    b.db._store.set('store_orders/late', { buyerId: 'amina', status: 'DELIVERED', pay: 'CREDIT', creditState: 'OWED', totalKobo: 400000, creditDueAt: now - DAY });
+    b.db._store.set('store_tills/2025-12-06_u_s', { day: '2025-12-06', uid: 'u_s', difference: { CASH: -500, TRANSFER: 0, POS: 0 } });
+    const said = () => b.calls.pushes.filter((p) => p.kind === 'DAY_SUMMARY');
+    await b.store.sweep();
+    assert.strictEqual(said().length, 0, 'not in the morning');
+    b.tick(13 * 3600000 + 20 * 60000);   // 20:06 in Lagos
+    await b.store.sweep(); await b.store.sweep();
+    const naira = (k) => '₦' + (k / 100).toLocaleString('en-NG');
+    assert.deepStrictEqual(said().map((p) => [p.token, p.title, p.body]), [['phone-token-of-the-boss-0001', 'The day at the shop',
+      `2025-12-06, up to 8 pm: ${naira(one + 700000)} received (${naira(one)} by hand, ₦7,000 in the app). Sales at the counter: 1. Past its day on credit: ₦4,000. 1 till(s) closed with a gap.`]], 'once');
+    b.tick(DAY); await b.store.sweep();
+    assert.strictEqual(said().length, 2, 'and again the next evening');
   });
 });
