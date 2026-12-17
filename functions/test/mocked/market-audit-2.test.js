@@ -182,6 +182,9 @@ describe('ADMIN: deleting a listing', () => {
     const mod = loadFreshModule([
       extractLine(s, "const okId = (s) => typeof s === 'string' &&", INDEX_JS_PATH),
       extractLine(s, "const fail = (res, code, msg) => res.status(code).json({ error: msg, message: msg });", INDEX_JS_PATH),
+      // (every wish-list entry of the listing, however many: wishlistsOf / deleteWishlistsOf)
+      extractBetween(s, 'async function wishlistsOf(', '\n}', INDEX_JS_PATH) + '\n}',
+      extractBetween(s, 'async function deleteWishlistsOf(', '\n}', INDEX_JS_PATH) + '\n}',
       extractBetween(s, "app.post('/api/admin/products/:id/delete'", '\n});', INDEX_JS_PATH) + '\n});',
     ], { db, adminLimit: (q, r, n) => n(), adminAuth: (q, r, n) => n(), adminAudit: (q, r, n) => n(), removeListingFiles: (p) => removed.push(p.title) }, []);
     return mod.routeFor('/api/admin/products/:id/delete');
@@ -195,6 +198,11 @@ describe('ADMIN: deleting a listing', () => {
     assert.strictEqual((await call(route, makeReq('admin', {}, { params: { id: 'p2' } })))._status, 200);
     assert.ok(!db._store.has('products/p2') && !db._store.has('wishlists/p2_bola'));
     assert.deepStrictEqual(removed, ['Cup']);
+    // a listing kept by more than one read's worth of people: every entry goes, not the first 500
+    db._store.set('products/p3', { title: 'Kettle', activeOrderCount: 0 });
+    for (let i = 0; i < 1203; i++) db._store.set(`wishlists/p3_u${i}`, { uid: 'u' + i, productId: 'p3' });
+    assert.strictEqual((await call(route, makeReq('admin', {}, { params: { id: 'p3' } })))._status, 200);
+    assert.strictEqual([...db._store.keys()].filter((k) => k.startsWith('wishlists/p3_')).length, 0);
   });
 });
 

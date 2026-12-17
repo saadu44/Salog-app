@@ -4457,8 +4457,7 @@ app.post('/api/products/:id/delete', strictLimit, auth, async (req, res) => {
     } else if (p.sellerId !== req.uid) return fail(res, 403, 'This listing is not yours to delete.');
     if ((Number(p.activeOrderCount) || 0) > 0) return fail(res, 400, 'Buyers have paid for this and not received it yet. It can be deleted once those orders are finished.');
     await db.recursiveDelete(ref);
-    const wl = await db.collection('wishlists').where('productId', '==', id).select().limit(500).get().catch(() => ({ docs: [] }));
-    if (wl.docs.length) { const batch = db.batch(); wl.docs.forEach((d) => batch.delete(d.ref)); await batch.commit().catch(() => {}); }
+    await deleteWishlistsOf(id);
     removeListingFiles(p);
     res.json({ ok: true });
   } catch (e) { console.error('products delete', e.message); fail(res, 500, 'failed'); }
@@ -4543,14 +4542,36 @@ app.post('/api/market/not-interested', feedLimit, auth, async (req, res) => {
 // become a stream of notifications), and one person hears each kind of news about one listing at most
 // once in WISH_TELL_EVERY_MS (toldCheaperAt / toldBackAt on their wishlist document).
 const WISH_CHEAPER_BY = 0.03, WISH_TELL_EVERY_MS = 24 * 3600000;
+// EVERY wish-list entry of a listing, 500 at a time in the order of their names, until there are no more (a bound far
+// above any listing stays). Until 17 December 2026 each use read the first 500 in no set order: of a listing kept by
+// more people, the rest were never told of its new price, and were left holding it once it was deleted.
+async function wishlistsOf(productId, fields) {
+  const out = []; let last = null;
+  for (let i = 0; i < 40; i++) {
+    let q = db.collection('wishlists').where('productId', '==', productId);
+    if (fields) q = q.select(...fields);
+    q = q.orderBy('__name__').limit(500);
+    if (last) q = q.startAfter(last);
+    const docs = (await q.get()).docs;
+    out.push(...docs);
+    if (docs.length < 500) break;
+    last = docs[docs.length - 1];
+  }
+  return out;
+}
+// ...and deletes them, 400 to a batch
+async function deleteWishlistsOf(productId) {
+  const docs = await wishlistsOf(productId, []).catch(() => []);
+  for (let i = 0; i < docs.length; i += 400) { const batch = db.batch(); docs.slice(i, i + 400).forEach((d) => batch.delete(d.ref)); await batch.commit().catch(() => {}); }
+}
 function tellWishlisters(productId, before, after) {
   const cheaper = Number(after.priceNgn) > 0 && Number(after.priceNgn) <= Number(before.priceNgn) * (1 - WISH_CHEAPER_BY);
   const back = !(Number(before.stock) > 0) && Number(after.stock) > 0;
   // (not for a listing nobody may buy: switched off, waiting for the admin, turned down)
   if ((!cheaper && !back) || listingOffSale(after)) return;
   const title = clip(after.title, 60), t = nowMs(), field = cheaper ? 'toldCheaperAt' : 'toldBackAt';
-  db.collection('wishlists').where('productId', '==', productId).limit(500).get().then((s) => {
-    for (const d of s.docs) {
+  wishlistsOf(productId).then((docs) => {
+    for (const d of docs) {
       const w = d.data();
       if (!okId(w.uid) || w.uid === after.sellerId) continue;
       if (t - (Number(w[field]) || 0) < WISH_TELL_EVERY_MS) continue;
@@ -9924,8 +9945,7 @@ app.post('/api/admin/products/:id/delete', adminLimit, adminAuth, adminAudit, as
     await db.recursiveDelete(ref);
     // ...and, as the seller's own delete does: the wish-lists that kept it, and its stored photos
     if (p) {
-      const wl = await db.collection('wishlists').where('productId', '==', req.params.id).select().limit(500).get().catch(() => ({ docs: [] }));
-      if (wl.docs.length) { const batch = db.batch(); wl.docs.forEach((d) => batch.delete(d.ref)); await batch.commit().catch(() => {}); }
+      await deleteWishlistsOf(req.params.id);
       removeListingFiles(p);
     }
     res.json({ ok: true });
