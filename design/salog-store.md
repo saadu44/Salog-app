@@ -828,4 +828,12 @@ WHICH PRINTER is not the page's to choose: a web page cannot pick or remember a 
   - The server's warning is one line, with "More" and a way to Settings.
   - The settings page folds each part to its title (the first open), so it is read a part at a time; the row at the
     top opens and goes to any part. It is a quarter of its former length.
+- **Everything in its group:**
+  - The page's places are grouped under names, in the side bar and in a phone's "More": Daily work (orders, selling,
+    goods), Customers (traders, service), Money (report, books) and Shop (settings).
+  - The settings are in six groups: Shop (the shop, company profile and papers, VAT, the Salog Store app, in the
+    Salog app), Delivery (collecting, our own delivery, GIG), Credit (credit, paying it off), Returns and service,
+    Team and security (staff, approvals, security of money), and Server (the server, old evidence). The row at the
+    top goes to a group.
+  - The day's tills are also among the books ("Tills"), with the rest of the money.
 
