@@ -3767,6 +3767,27 @@ describe('The company\'s own shop', () => {
     assert.strictEqual(await b.store.onDisputeEvent('charge.something', dispute), false);
   });
 
+  it('STORE-77: the sweep keeps its house by age, and reads every debt at most once an hour', async () => {
+    const DAY = 86400000, now = 1765000000000, docs = {};
+    for (let i = 0; i < 350; i++) docs[`store_notices/A${String(i).padStart(4, '0')}`] = { uid: 'amina', read: true, at: now - DAY };   // young, read
+    docs['store_notices/Zold'] = { uid: 'amina', read: true, at: now - 100 * DAY };
+    docs['store_notices/Zunread'] = { uid: 'amina', read: false, at: now - 100 * DAY };
+    docs['store_checkout_keys/old'] = { uid: 'amina', orderId: 'STO-1', at: now - 8 * DAY };
+    docs['store_checkout_keys/new'] = { uid: 'amina', orderId: 'STO-2', at: now - DAY };
+    const b = build(docs, { push: () => 'ok' });
+    const orig = b.db.collection; let owedReads = 0;
+    b.db.collection = (name) => { const q = orig(name); if (name !== 'store_orders') return q; const w = q.where; q.where = (f, op, v) => { if (f === 'creditState') owedReads += 1; return w(f, op, v); }; return q; };
+    await b.store.sweep();
+    const first = owedReads;
+    await b.store.sweep();
+    assert.strictEqual(owedReads, first, 'not again within the hour');
+    b.tick(3600000); await b.store.sweep();
+    assert.ok(owedReads > first, 'again after it');
+    b.db.collection = orig;
+    assert.deepStrictEqual(['Zold', 'Zunread', 'A0000'].map((k) => b.db._store.has(`store_notices/${k}`)), [false, true, true], 'the old read one goes, however many young ones there are; unread stay');
+    assert.deepStrictEqual(['old', 'new'].map((k) => b.db._store.has(`store_checkout_keys/${k}`)), [false, true]);
+  });
+
   it('STORE-73: a member of staff\'s activity says the sums and whether it was done; a shop customer\'s account code finds their record; the day in one line to the owner, once, from 8 in the evening', async () => {
     const DAY = 86400000, now = 1765000000000;   // 06:46 in Lagos
     const b = build({ 'store_products/p1': product({ title: 'Rice 50kg', stock: 50 }), 'store_buyers/amina': trader({ creditState: 'NONE', creditLimitKobo: 0 }),

@@ -798,4 +798,8 @@ WHICH PRINTER is not the page's to choose: a web page cannot pick or remember a 
   marketplace order, is never sent them. Signing out of Salog removes its registration, and with it the notices.
 - **Who owns the shop:** `STORE_OWNER_EMAILS` (Render environment) names the shop's owners. An admin of Salog not on
   the list is, in the shop, only what `store_staff` makes them. Not set: every admin of Salog, as before.
+- **The sweep's reads (final check before main):**
+  - Debt reminders read every debt at most once an hour, not on every sweep (Firestore's free reads are 50,000 a day).
+  - Notices read more than 90 days ago are found by their age.
+  - Checkout keys older than a week are cleared.
 

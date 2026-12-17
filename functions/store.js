@@ -1103,6 +1103,7 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
     return out;
   }
   const REMIND_DAYS = 3;
+  let remindedAt = 0;
   async function remindDebts() {
     if (!sendPush) return;
     for (const d of await owedOrders()) {
@@ -1680,10 +1681,17 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
       } catch (e) { log.error('store: sweep set-aside', d.id, e.message); }
     }
     // what a buyer was told and has read is kept three months, then goes (a few hundred at a time)
-    const old = await db.collection('store_notices').where('read', '==', true).limit(300).get();
-    for (const d of old.docs) if ((d.data().at || 0) < nowMs() - 90 * 86400000) await d.ref.delete();
+    // notices read more than 90 days ago go, asked of Firestore by their age (until 17 December 2026: any 300 read ones,
+    // which once there were more than 300 younger ones never reached the old)
+    const old = await db.collection('store_notices').where('at', '<', nowMs() - 90 * 86400000).limit(300).get();
+    for (const d of old.docs) if (d.data().read === true) await d.ref.delete();
+    // the keys of checkouts pressed more than a week ago: their answer has long come back, or never will
+    const keys = await db.collection('store_checkout_keys').where('at', '<', nowMs() - 7 * 86400000).limit(300).get();
+    for (const d of keys.docs) await d.ref.delete().catch(() => {});
     if (catalogueDirty) await publishCatalogue();
-    await remindDebts().catch((e) => log.error('store: sweep reminders', e.message));
+    // the reminders read every debt there is: once an hour is enough for a reminder given days ahead (every sweep, every
+    // ten minutes or sooner, would read them all 150 times a day and more - Firestore's free reads are 50,000 a day)
+    if (nowMs() - remindedAt >= 3600000) { remindedAt = nowMs(); await remindDebts().catch((e) => log.error('store: sweep reminders', e.message)); }
     await daySummary().catch((e) => log.error('store: sweep day summary', e.message));
   }
   // THE DAY IN ONE LINE, to whoever at the company asked to be told (store_alerts): once a Lagos day, from eight in the
