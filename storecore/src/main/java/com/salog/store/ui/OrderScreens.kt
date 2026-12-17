@@ -116,6 +116,128 @@ fun OrdersScreen(state: AppState) {
     }
 }
 
+/**
+ * "Pay what I owe": ONE payment towards everything owed - all of it with one press, or a part the buyer writes. Nobody
+ * picks orders: the server spreads the money when it arrives, the order due first paid first. The orders are listed below
+ * only to be seen. On coming back from the payment page, that payment is asked about and what it paid is shown.
+ */
+@Composable
+fun OwedScreen(state: AppState) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var owed by remember { mutableStateOf<Api.Owed?>(null) }
+    var error by remember { mutableStateOf("") }
+    var message by remember { mutableStateOf("") }
+    var attempt by remember { mutableIntStateOf(0) }
+    var busy by remember { mutableStateOf(false) }
+    var payPart by remember { mutableStateOf(false) }
+    // the payment last started here, so that on coming back THAT payment is asked about; and what it was found to have done
+    var lastReference by remember { mutableStateOf("") }
+    var result by remember { mutableStateOf<Api.OwedPaid?>(null) }
+    var titles by remember { mutableStateOf(mapOf<String, String>()) }   // each order's goods, as it was before the payment
+    LaunchedEffect(attempt, state.resumes) {
+        error = ""
+        try {
+            if (lastReference.isNotEmpty()) try { result = Api.verifyOwed(lastReference) } catch (e: ApiError) { }
+            val now = Api.owed()
+            titles = titles + now.orders.associate { o -> o.id to o.items.joinToString(", ") { "${it.qty} ${unitWord(it.unit, it.qty)} ${it.title}" } }
+            owed = now
+        } catch (e: ApiError) { if (owed == null) error = e.message }
+    }
+    fun pay(amountKobo: Long?) {
+        busy = true; message = ""; result = null
+        scope.launch {
+            try {
+                val started = Api.payOwed(amountKobo)
+                lastReference = started.reference
+                if (started.payUrl.isNotEmpty()) openPayment(context, started.payUrl)
+            } catch (e: ApiError) { message = e.message }
+            busy = false
+        }
+    }
+    val w = owed
+    Column(Modifier.fillMaxSize()) {
+        Header(T.t("Pay what I owe", "Biya bashina"), onBack = { state.back() })
+        when {
+            w == null && error.isNotEmpty() -> Failed(error) { attempt++ }
+            w == null -> Loading()
+            w.owedKobo <= 0L && result?.paid != true -> Empty(T.t("You owe nothing. Thank you.", "Ba a binka komai. Mun gode."), T.t("My payments", "Biyan da na yi")) { state.open(Screen.DebtReceiptsPage) }
+            else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp), verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp)) {
+                // what the last payment did - or that it has not arrived (yet)
+                val r = result
+                if (r != null && r.paid) item {
+                    Card {
+                        Text(T.t("Received ", "An karɓi ") + Pricing.naira(r.amountKobo), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        r.parts.forEach { p ->
+                            val still = w.orders.firstOrNull { it.id == p.orderId }?.creditRemainingKobo ?: 0L
+                            MoneyRow((titles[p.orderId] ?: p.orderId).take(40), if (still > 0) T.t("${Pricing.naira(still)} left", "saura ${Pricing.naira(still)}") else T.t("paid off", "an gama"))
+                        }
+                        if (r.receiptId.isNotEmpty()) TextButton(onClick = { state.open(Screen.DebtReceiptPage(r.receiptId)) }) { Text(T.t("See the receipt", "Duba rasit")) }
+                        if (r.returnKobo > 0) Text(T.t("${Pricing.naira(r.returnKobo)} more than you owed is being returned to you.", "${Pricing.naira(r.returnKobo)} da ya wuce abin da ake binka ana mayar maka da shi."),
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                } else if (r != null && lastReference.isNotEmpty() && w.owedKobo > 0) item { Column {
+                    Notice(T.t("We have not received this payment. What you owe has not changed. If you paid, check again in a minute.", "Ba mu karɓi wannan biyan ba. Bashinka bai canza ba. Idan ka biya, sake dubawa nan da minti ɗaya."), bad = false)
+                    TextButton(enabled = !busy, onClick = { attempt++ }) { Text(T.t("I have paid: check now", "Na biya: duba yanzu")) }
+                } }
+                if (w.owedKobo <= 0L) item {
+                    Text(T.t("You owe nothing now. Thank you.", "Yanzu ba a binka komai. Mun gode."), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 8.dp))
+                } else {
+                    item { Column {
+                        Text(T.t("You owe", "Ana binka"), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(Pricing.naira(w.owedKobo), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                        val late = w.orders.filter { overdue(it) }.sumOf { it.creditRemainingKobo }
+                        if (late > 0) Text(T.t("${Pricing.naira(late)} of it is overdue", "${Pricing.naira(late)} daga ciki lokacinsa ya wuce"), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+                        if (message.isNotEmpty()) Text(message, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 6.dp))
+                        Spacer(Modifier.height(14.dp))
+                        Button(enabled = !busy, modifier = Modifier.fillMaxWidth().height(52.dp), onClick = { pay(null) }) { Text(T.t("Pay all · ", "Biya duka · ") + Pricing.naira(w.owedKobo)) }
+                        if (w.owedKobo > w.minPartKobo) OutlinedButton(enabled = !busy, modifier = Modifier.fillMaxWidth().padding(top = 8.dp).height(48.dp), onClick = { payPart = true }) { Text(T.t("Pay a part", "Biya wani ɓangare")) }
+                        Text(T.t("Paying by transfer? Send exactly the amount shown. To pay less, choose Pay a part.", "Za ka biya da transfer? Tura daidai adadin da aka nuna. Don biyan ƙasa da haka, zaɓi Biya wani ɓangare."),
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
+                    } }
+                    item { TextButton(onClick = { state.open(Screen.DebtReceiptsPage) }) { Text(T.t("My payments and receipts", "Biyan da na yi da rasit")) } }
+                    // what is owed, only to be seen: the money goes to the one due first
+                    item { Text(T.t("What you owe", "Abin da ake binka"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 10.dp)) }
+                    items(w.orders, key = { it.id }) { o ->
+                        Card(onClick = { state.open(Screen.OrderPage(o.id)) }) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(o.items.joinToString(", ") { "${it.qty} ${unitWord(it.unit, it.qty)} ${it.title}" }, Modifier.weight(1f), maxLines = 1, style = MaterialTheme.typography.bodyMedium)
+                                Spacer(Modifier.width(8.dp))
+                                Text(Pricing.naira(o.creditRemainingKobo), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                            }
+                            Text(if (overdue(o)) T.t("Overdue since ${dayText(o.creditDueAt)}", "Lokaci ya wuce tun ${dayText(o.creditDueAt)}") else T.t("By ${dayText(o.creditDueAt)}", "Kafin ${dayText(o.creditDueAt)}"),
+                                style = MaterialTheme.typography.bodySmall, color = if (overdue(o)) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    val ow = owed
+    if (payPart && ow != null) {
+        var typed by remember { mutableStateOf("") }
+        var wrong by remember { mutableStateOf("") }
+        AlertDialog(onDismissRequest = { payPart = false }, title = { Text(T.t("Pay a part", "Biya wani ɓangare")) },
+            text = {
+                Column(Modifier.imePadding()) {
+                    Text(T.t("You owe ${Pricing.naira(ow.owedKobo)}. Write how much you are paying.", "Ana binka ${Pricing.naira(ow.owedKobo)}. Rubuta nawa za ka biya."))
+                    OutlinedTextField(typed, { typed = it; wrong = "" }, label = { Text(T.t("Amount (₦)", "Adadi (₦)")) }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+                    if (wrong.isNotEmpty()) Text(wrong, color = MaterialTheme.colorScheme.error)
+                }
+            },
+            confirmButton = { TextButton(onClick = {
+                val kobo = Pricing.parseNaira(typed)
+                if (kobo == null || kobo <= 0L) wrong = T.t("Write an amount, like 5000.", "Rubuta adadi, misali 5000.")
+                else if (kobo > ow.owedKobo) wrong = T.t("That is more than you owe.", "Wannan ya fi abin da ake binka.")
+                else if (kobo < ow.minPartKobo) wrong = T.t("Pay at least ${Pricing.naira(ow.minPartKobo)}.", "Ka biya aƙalla ${Pricing.naira(ow.minPartKobo)}.")
+                else { payPart = false; pay(kobo) }
+            }) { Text(T.t("Pay", "Biya")) } },
+            dismissButton = { TextButton(onClick = { payPart = false }) { Text(T.t("Close", "Rufe")) } })
+    }
+}
+
 /** One order: where it stands, what is in it, and - when something is owed on it - paying. */
 @Composable
 fun OrderScreen(state: AppState, id: String) {

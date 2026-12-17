@@ -49,6 +49,9 @@ import com.salog.store.Papers
 import com.salog.store.Party
 import com.salog.store.Pricing
 import com.salog.store.Statement
+import com.salog.store.DebtReceipt
+import com.salog.store.DebtReceiptBrief
+import com.salog.store.Screen
 import com.salog.store.T
 import com.salog.store.unitWord
 import kotlinx.coroutines.Dispatchers
@@ -323,6 +326,110 @@ fun StatementScreen(state: AppState) {
                     Spacer(Modifier.height(12.dp))
                 }
                 PaperActions("statement.pdf") { long -> Papers.statement(context, st, long) }
+            }
+        }
+    }
+}
+
+/**
+ * The receipt of ONE payment towards everything owed: every order owed then, what each owed before, what the payment put
+ * on it and what is left, with the totals - one paper, one number. Save or share it as a PDF or a picture.
+ */
+@Composable
+fun DebtReceiptScreen(state: AppState, id: String) {
+    val context = LocalContext.current
+    var receipt by remember(id) { mutableStateOf<DebtReceipt?>(null) }
+    var error by remember(id) { mutableStateOf("") }
+    var attempt by remember { mutableIntStateOf(0) }
+    LaunchedEffect(id, attempt) {
+        error = ""
+        try { receipt = Api.debtReceipt(id) } catch (e: ApiError) { error = e.message }
+    }
+    val r = receipt
+    Column(Modifier.fillMaxSize()) {
+        Header(T.t("Receipt", "Rasit"), onBack = { state.back() })
+        when {
+            r == null && error.isNotEmpty() -> Failed(error) { attempt++ }
+            r == null -> Loading()
+            else -> {
+                Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(12.dp)) {
+                    Card {
+                        Letterhead(r.seller)
+                        Band("PAYMENT RECEIPT")
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(r.number.ifEmpty { "-" }, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                            StatusChip("Payment received", "DELIVERED")
+                        }
+                        Text(Papers.day(r.date) + " · " + Papers.debtHow(r) + (if (r.by != "PAYSTACK" && r.reference.isNotEmpty()) " · Ref " + r.reference else ""),
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Spacer(Modifier.height(12.dp))
+                        Text("Received from", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(r.buyer.shopName.ifEmpty { r.buyer.name }, style = MaterialTheme.typography.titleSmall)
+                        listOf(r.buyer.name.takeIf { it != r.buyer.shopName } ?: "", r.buyer.phone).filter { it.isNotEmpty() }.forEach {
+                            Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Spacer(Modifier.height(12.dp))
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        // each order owed then: what it owed, what this payment put on it, what is left
+                        r.rows.forEach { x ->
+                            Column(Modifier.padding(vertical = 8.dp)) {
+                                Text(x.goods.joinToString(", ") { "${it.qty} ${Papers.unit(it.unit, it.qty)} ${it.title}" }, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                                Text(x.invoiceNo.ifEmpty { x.orderId }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Row(Modifier.padding(top = 4.dp)) {
+                                    Text("Owed " + Pricing.naira(x.beforeKobo), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(if (x.paidKobo > 0) "Paid " + Pricing.naira(x.paidKobo) else "Not paid now", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                                    Text(if (x.afterKobo > 0) "Left " + Pricing.naira(x.afterKobo) else "Paid off", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold,
+                                        color = if (x.afterKobo > 0) MaterialTheme.colorScheme.onSurface else Color(0xFF15803D))
+                                }
+                            }
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        MoneyRow("Owed before this payment", Pricing.naira(r.beforeKobo))
+                        MoneyRow("Amount paid", Pricing.naira(r.amountKobo), strong = true)
+                        MoneyRow("Still owed", Pricing.naira(r.afterKobo), strong = true)
+                        if (r.returnKobo > 0) MoneyRow("Paid beyond what was owed: being returned", Pricing.naira(r.returnKobo))
+                        if (r.words.isNotEmpty()) Text(r.words, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
+                    }
+                    Spacer(Modifier.height(12.dp))
+                }
+                PaperActions("${r.number.ifEmpty { "receipt" }}.pdf") { long -> Papers.debtReceipt(context, r, long) }
+            }
+        }
+    }
+}
+
+/** My receipts of payments towards everything owed, newest first. */
+@Composable
+fun DebtReceiptsScreen(state: AppState) {
+    var list by remember { mutableStateOf<List<DebtReceiptBrief>?>(null) }
+    var error by remember { mutableStateOf("") }
+    var attempt by remember { mutableIntStateOf(0) }
+    LaunchedEffect(attempt) {
+        error = ""
+        try { list = Api.debtReceipts() } catch (e: ApiError) { error = e.message }
+    }
+    val l = list
+    Column(Modifier.fillMaxSize()) {
+        Header(T.t("My payments", "Biyan da na yi"), onBack = { state.back() })
+        when {
+            l == null && error.isNotEmpty() -> Failed(error) { attempt++ }
+            l == null -> Loading()
+            l.isEmpty() -> Empty(T.t("No payments towards your debt yet.", "Babu biyan bashi tukuna."))
+            else -> Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(12.dp)) {
+                l.forEach { x ->
+                    Card(onClick = { state.open(Screen.DebtReceiptPage(x.id)) }) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(Pricing.naira(x.amountKobo), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                Text(Papers.day(x.at) + " · " + (if (x.by == "HAND") T.t("at the shop", "a shago") else "Paystack") + (if (x.number.isNotEmpty()) " · " + x.number else ""),
+                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Text(T.t("Receipt", "Rasit") + " ›", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                }
             }
         }
     }

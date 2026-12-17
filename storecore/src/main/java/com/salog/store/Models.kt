@@ -112,6 +112,17 @@ data class OrderNote(val number: String, val returnId: String)
 /** One line of what became of a credit note's money: "Taken off what is owed", "Refunded by the company" - in the server's words. */
 data class Settled(val label: String, val amountKobo: Long)
 /** One line of a statement: an invoice (what was taken) or a payment, and what was owed after it. */
+/** One order on the receipt of a payment towards everything owed: what it owed before, what the payment put on it, what is left. */
+data class DebtReceiptRow(val orderId: String, val invoiceNo: String, val goods: List<DebtGoods>, val beforeKobo: Long, val paidKobo: Long, val afterKobo: Long)
+data class DebtGoods(val title: String, val qty: Int, val unit: String)
+/** The receipt of ONE payment towards everything owed. [by]: "PAYSTACK", or "HAND" (taken at the shop: [method] says how). */
+data class DebtReceipt(
+    val id: String, val number: String, val date: Long, val seller: Party, val buyer: Party, val by: String, val method: String, val reference: String,
+    val rows: List<DebtReceiptRow>, val beforeKobo: Long, val amountKobo: Long, val afterKobo: Long, val returnKobo: Long, val words: String,
+    val officer: String, val footer: String, val qr: List<String>,
+)
+/** One of my receipts, in the list of them. */
+data class DebtReceiptBrief(val id: String, val number: String, val at: Long, val amountKobo: Long, val afterKobo: Long, val by: String)
 data class StatementRow(val at: Long, val kind: String, val number: String, val amountKobo: Long, val balanceKobo: Long)
 data class Statement(val at: Long, val seller: Party, val buyer: Party, val limitKobo: Long, val owedKobo: Long, val rows: List<StatementRow>)
 

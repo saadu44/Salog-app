@@ -853,3 +853,66 @@ WHICH PRINTER is not the page's to choose: a web page cannot pick or remember a 
   account with no number for one after signing in (`PhonePrompt`); "Later" puts the question off for a day.
 - **Login:** still by e-mail and password. No SMS is sent; the number is not verified.
 
+### The account page, rebuilt (17 December 2026)
+
+- **Laid out as the large shopping apps lay theirs out.** At the top is who this is: a round mark, the shop's name,
+  the e-mail, the phone number, the market and state, and "Edit details". A line asks for the shop details when the
+  name or number is missing.
+- **Credit is one card.** It shows first what can still be taken (large), then how much of the limit is used (a bar,
+  red when a payment is overdue), the days to pay, "Pay what I owe" (to Orders) and the credit statement. A request
+  that is pending, refused or on hold is shown as a coloured word and a line.
+- **The rest is in named groups of plain lines**, each with an icon and at least 48dp tall:
+  - Activity: my orders, notifications, money returned, help and complaints.
+  - Settings: the language, as a line with its value opening a choice of three; for the company's own people, new
+    order alerts as a switch.
+  - Contact the shop: call and WhatsApp, with the numbers.
+  - Account: privacy, sign out, delete (last, in red).
+- **Editing the shop details is a page of its own.** Each field says what it is for. The phone number is checked as a
+  Nigerian mobile number and kept as 0 and ten digits. The state is chosen from the list of states. The one button,
+  Save, is always at the foot.
+- **Asking for credit is a page of its own.** It explains what the request is, asks about the business (with a
+  count of up to 500 characters), and points to the shop details first when they are missing.
+- **Back** closes these pages before it leaves the account page.
+
+
+## "Pay what I owe" goes to paying (Dec 2026)
+
+Found on a real phone: the account page's "Pay what I owe" opened the list of orders, where the buyer had to find
+each debt themselves. It now opens its own page (`Screen.OwedPage`), fed by `GET /api/store/owed`: every order of
+this buyer still owed on credit, however old (the orders list stops at the last 50), the one due first at the top,
+with the total. Each has its own "Pay ₦…" button that starts the payment at once (`/orders/:id/repay`, the whole
+remainder) and opens Paystack; "Pay a part or see the order" opens the order page. On coming back, the payment
+just started is checked with Paystack (`verify` with its reference) and the list read again. Test: STORE-79.
+
+## One payment towards everything owed (Dec 2026) - replaces the per-order "Pay what I owe" page above
+
+Asked by the owner: the trader should not pick orders and pay them one by one. "Pay what I owe" now starts ONE payment:
+"Pay all · ₦X" (one press, no typing) or "Pay a part" (one amount field). `POST /api/store/owed/pay` names it
+`STO-DEBT-<16 hex>` and writes `store_debt_starts/<ref>` {buyerId} before Paystack is asked. Nothing is counted then.
+
+When Paystack confirms (webhook, or `POST /api/store/owed/verify` on coming back), `onDebtPaid` spreads the money in ONE
+transaction over what is owed AT THAT MOMENT: the order whose day to pay came first is paid first (then the one taken
+first), until the money is used up (`spread`). An order at its last allowed part (MAX_PAYMENTS) takes a part only if it
+settles it. Each part becomes an ordinary payment on its order (creditPayments entry with `of: <ref>`) with its own
+record `store_payments/<order>-R<hex>` {paystackRef} - so cancelling an order, returns, the books, receipts and the
+reconciliation work as before; a part sent back on cancelling is refunded out of the whole Paystack payment
+(`paystackRef`). The whole payment has its own record `store_payments/<ref>` {debt, parts}: what it brought beyond what
+was owed then (e.g. the shop took cash meanwhile) is given back (returnPayment). Told twice, counted once.
+
+Paystack itself refuses a wrong amount: a card is charged exactly the amount; a "Pay with Transfer" of the wrong amount
+is refunded by Paystack and never confirmed - nothing changes here.
+
+The shop: "Receive a payment" on a trader's card (permission `payments`) - `POST /api/admin/store/buyers/:uid/receive`
+{amountKobo, method, reference, note, key}; with `preview: true` it answers how it would be spread and writes nothing.
+Spread the same way; each part is a HAND-<order>-<key> record (the till counts them), counted once per key
+(`store_debt_entries`). Tests STORE-80, 81, 82.
+
+### Its one receipt (Dec 2026)
+
+One payment towards everything owed = ONE receipt (`store_debt_receipts/<STO-DEBT-…>`), written in the payment's own
+transaction with things as they stood: every order owed then (invoice, goods, owed before, paid now, left), the totals
+(owed before, amount paid, still owed), what is being returned if it brought too much, how it came. Numbered after, in
+the same RCT- row as every receipt (`numberDebtReceipt`), and the parts on the orders get THAT number (numberDocs leaves
+parts with `of` alone), so one payment uses one number. The statement shows it as one line. The app: "See the receipt"
+after paying, "My payments" (list), PDF/picture like every paper. Admin: the receipt opens right after "Receive a
+payment"; "Receipts" on a trader's card. Its QR leads to the check page ("Payment received"). Test STORE-83.

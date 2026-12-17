@@ -77,7 +77,7 @@ private fun Choice(selected: Boolean, title: String, detail: String = "", onClic
 
 /** Picks one thing from a long list by typing a few letters of it. */
 @Composable
-private fun <X> PickDialog(title: String, all: List<X>, label: (X) -> String, onPick: (X) -> Unit, onClose: () -> Unit) {
+internal fun <X> PickDialog(title: String, all: List<X>, label: (X) -> String, onPick: (X) -> Unit, onClose: () -> Unit) {
     var typed by remember { mutableStateOf("") }
     val shown = remember(typed, all) { all.filter { label(it).contains(typed.trim(), ignoreCase = true) }.take(200) }
     AlertDialog(onDismissRequest = onClose, confirmButton = { TextButton(onClick = onClose) { Text(T.t("Close", "Rufe")) } }, title = { Text(title) }, text = {

@@ -473,35 +473,7 @@ object Papers {
         // right, the code that leads to the page where the paper can be checked (the server made its pattern; here its
         // squares are drawn, with the white a reader needs round them). The two stand on one line, their feet level.
         // A pattern that is not a square is not drawn.
-        val code = inv.qr.takeIf { rows -> rows.size >= 21 && rows.all { it.length == rows.size } }
-        val signed = inv.officer.isNotEmpty() || seal != null
-        if (signed || code != null) {
-            val sealH = s.fitH(seal, 150f, 84f)
-            val signH = if (signed) 19.5f + (if (seal != null) 6f + sealH + 4f else 0f) + (if (inv.officer.isNotEmpty()) 19.5f else 0f) else 0f
-            val qrH = if (code != null) 92f + 4f + 13.65f else 0f
-            val rowH = maxOf(signH, qrH)
-            s.need(22f + rowH + 4f)
-            s.gap(22f)
-            val bottom = s.y + rowH
-            if (signed) {
-                var at = bottom - signH
-                s.put("Authorised by", M, base(at, 11f), 11f, GREY, bold = true)
-                at += 19.5f
-                if (seal != null) { at += 6f; at += s.picture(seal, M, at, 150f, 84f) + 4f }
-                if (inv.officer.isNotEmpty()) s.put(inv.officer, M, base(at, 13f), 13f, INK, bold = true, maxW = 330f)
-            }
-            if (code != null) {
-                val words = "Scan to check this paper"
-                val boxW = maxOf(92f, s.width(words, 10.5f))
-                val cx = RIGHT - boxW / 2f
-                val left = cx - 46f; val up = bottom - qrH; val cell = 92f / (code.size + 8)
-                s.fill(left, up, left + 92f, up + 92f, WHITE)
-                for ((r, row) in code.withIndex()) for (col in row.indices) if (row[col] == '1')
-                    s.block(left + (col + 4) * cell, up + (r + 4) * cell, left + (col + 5) * cell + 0.06f, up + (r + 5) * cell + 0.06f, BLACK)
-                s.centre(words, cx, base(up + 96f, 10.5f, 1.3f), 10.5f, GREY)
-            }
-            s.y = bottom
-        }
+        signoff(s, inv.officer, seal, inv.qr)
         foot(s, inv.footer, signed = inv.officer.isNotEmpty() || inv.seller.seal.isNotEmpty())
     }
 
@@ -537,6 +509,72 @@ object Papers {
                 s.gap(s.picture(seal, M, s.y, 150f, 84f) + 4f)
             }
             foot(s, "")
+        }
+    }
+
+    /**
+     * The receipt of ONE payment towards everything a trader owed: every order owed then, what it owed before, what this
+     * payment put on it, what is left - and the totals. One payment, one paper, one number. Fetches the logo and the seal.
+     */
+    fun debtReceipt(context: Context, r: DebtReceipt, long: Boolean = false): File {
+        val logo = logoOf(r.seller.logo)
+        val seal = if (r.seller.seal.isNotEmpty()) logoOf(r.seller.seal) else null
+        return write(context, "${r.number.ifEmpty { "receipt" }}.pdf", long) { s ->
+            head(s, r.seller, logo, "PAYMENT RECEIPT", "Payment received", GREEN)
+            val facts = arrayListOf("Receipt no" to r.number.ifEmpty { "-" }, "Date" to day(r.date), "Paid by" to debtHow(r))
+            if (r.by != "PAYSTACK" && r.reference.isNotEmpty()) facts.add("Reference" to r.reference)
+            parties(s, "Received from", r.buyer, facts)
+            val heads = listOf("Invoice", "Goods", "Owed before", "Paid", "Left")
+            val cells = r.rows.map { x ->
+                listOf(x.invoiceNo.ifEmpty { x.orderId }, x.goods.joinToString(", ") { "${it.qty} ${unit(it.unit, it.qty)} ${it.title}" }, Pricing.naira(x.beforeKobo),
+                    if (x.paidKobo > 0) Pricing.naira(x.paidKobo) else "-", if (x.afterKobo > 0) Pricing.naira(x.afterKobo) else "Paid off")
+            }
+            val cols = s.columns(heads, cells, listOf(false, false, true, true, true), flex = 1, fixed = -1)
+            s.headRow(cols, heads)
+            cells.forEach { row -> s.bodyRow(cols, row) }
+            s.gap(10f)
+            s.sum("Owed before this payment", Pricing.naira(r.beforeKobo))
+            s.bar("Amount paid", Pricing.naira(r.amountKobo))
+            s.gap(6f)
+            s.sum("Still owed", Pricing.naira(r.afterKobo), strong = true)
+            if (r.returnKobo > 0) s.sum("Paid beyond what was owed: being returned", Pricing.naira(r.returnKobo))
+            if (r.words.isNotEmpty()) say(s, "Amount in words", r.words)
+            signoff(s, r.officer, seal, r.qr)
+            foot(s, r.footer, signed = r.officer.isNotEmpty() || r.seller.seal.isNotEmpty())
+        }
+    }
+    fun debtHow(r: DebtReceipt): String = if (r.by == "PAYSTACK") "Paid online (Paystack)" else when (r.method) { "CASH" -> "Cash"; "TRANSFER" -> "Bank transfer"; "POS" -> "POS"; else -> "Paid to the company" }
+
+    /** The foot of a paper: the seal over the authorised officer's name, and on the right the code to check it (see drawInvoice). */
+    private fun signoff(s: Sheet, officer: String, seal: Bitmap?, qr: List<String>) {
+        val code = qr.takeIf { rows -> rows.size >= 21 && rows.all { it.length == rows.size } }
+        val signed = officer.isNotEmpty() || seal != null
+        if (signed || code != null) {
+            val sealH = s.fitH(seal, 150f, 84f)
+            val signH = if (signed) 19.5f + (if (seal != null) 6f + sealH + 4f else 0f) + (if (officer.isNotEmpty()) 19.5f else 0f) else 0f
+            val qrH = if (code != null) 92f + 4f + 13.65f else 0f
+            val rowH = maxOf(signH, qrH)
+            s.need(22f + rowH + 4f)
+            s.gap(22f)
+            val bottom = s.y + rowH
+            if (signed) {
+                var at = bottom - signH
+                s.put("Authorised by", M, base(at, 11f), 11f, GREY, bold = true)
+                at += 19.5f
+                if (seal != null) { at += 6f; at += s.picture(seal, M, at, 150f, 84f) + 4f }
+                if (officer.isNotEmpty()) s.put(officer, M, base(at, 13f), 13f, INK, bold = true, maxW = 330f)
+            }
+            if (code != null) {
+                val words = "Scan to check this paper"
+                val boxW = maxOf(92f, s.width(words, 10.5f))
+                val cx = RIGHT - boxW / 2f
+                val left = cx - 46f; val up = bottom - qrH; val cell = 92f / (code.size + 8)
+                s.fill(left, up, left + 92f, up + 92f, WHITE)
+                for ((r, row) in code.withIndex()) for (col in row.indices) if (row[col] == '1')
+                    s.block(left + (col + 4) * cell, up + (r + 4) * cell, left + (col + 5) * cell + 0.06f, up + (r + 5) * cell + 0.06f, BLACK)
+                s.centre(words, cx, base(up + 96f, 10.5f, 1.3f), 10.5f, GREY)
+            }
+            s.y = bottom
         }
     }
 
