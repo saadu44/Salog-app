@@ -67,15 +67,15 @@ function buildSignup(seed, opts) {
     fail: (res, code, msg) => res.status(code).json({ error: msg, message: msg }),
     isNewSignupsPaused: async () => o.paused === true,
     getAuth: () => auth,
-    rateLimit: () => pass, dynLimit: (n) => n, userKey: () => 'k',
+    rateLimit: () => pass, dynLimit: (n) => n, userKey: () => 'k', auth: pass,
   };
   if (o.crypto) globals.crypto = o.crypto;
   const mod = loadFreshModule(blocks, globals, ['newAccountUid', 'signupAccountExists']);
   const pending = () => [...db._store.entries()].filter(([k]) => k.startsWith('pending_profiles/'));
-  return { db, asked, made, lookedUp, events, pending, signup: mod.routeFor('/api/auth/signup'), newAccountUid: mod.newAccountUid, signupAccountExists: mod.signupAccountExists };
+  return { db, asked, made, lookedUp, events, pending, phoneRoute: mod.routeFor('/api/account/phone'), signup: mod.routeFor('/api/auth/signup'), newAccountUid: mod.newAccountUid, signupAccountExists: mod.signupAccountExists };
 }
 
-const good = (extra) => Object.assign({ fullName: 'Amina Yusuf', username: 'Amina_Y', email: 'Amina@Example.com', password: 'longenough1' }, extra || {});
+const good = (extra) => Object.assign({ fullName: 'Amina Yusuf', username: 'Amina_Y', email: 'Amina@Example.com', password: 'longenough1', phone: '0803 123 4567' }, extra || {});
 const post = async (m, body) => { const res = makeRes(); await m.signup(makeReq(undefined, body), res); return res; };
 
 describe('POST /api/auth/signup - the chosen name and @username are kept on the server', () => {
@@ -138,9 +138,10 @@ describe('POST /api/auth/signup - the pending profile is stored FIRST, and a fai
   it('SU-4c: the order - the pending profile is created before Firebase Auth is asked for the account, under the same uid', async () => {
     const m = buildSignup();
     await post(m, good());
-    assert.strictEqual(m.events.length, 2, JSON.stringify(m.events));
+    assert.strictEqual(m.events.length, 3, JSON.stringify(m.events));
     assert.match(m.events[0], /^create pending_profiles\/[A-Za-z0-9]{28}$/);
-    assert.strictEqual(m.events[1], 'createUser');
+    assert.strictEqual(m.events[1], `set users/${m.asked[0].uid}/private/profile`, 'the phone number, also before the account');
+    assert.strictEqual(m.events[2], 'createUser');
     assert.strictEqual(m.events[0], `create pending_profiles/${m.asked[0].uid}`);
   });
 
@@ -176,7 +177,41 @@ describe('POST /api/auth/signup - when the account itself cannot be made', () =>
     assert.strictEqual(m.db._store.size, 0, 'the pending profile written a moment earlier must be removed again');
     assert.strictEqual(m.made.length, 0);
     assert.strictEqual(m.lookedUp.length, 0, 'Firebase said no outright - there is nothing to look up');
-    assert.deepStrictEqual(m.events.map((e) => e.split(' ')[0]), ['create', 'createUser', 'delete']);
+    assert.deepStrictEqual(m.events.map((e) => e.split(' ')[0]), ['create', 'set', 'createUser', 'delete', 'delete']);
+  });
+
+  it('SU-PH1: a phone number is required, kept as 0 and ten digits in the private details only; from the Store app no @username is asked', async () => {
+    for (const bad of [undefined, '', '12345', '0603 123 4567', '+44 7700 900123', '080312345678']) {
+      const m = buildSignup();
+      const res = await post(m, good({ phone: bad }));
+      assert.deepStrictEqual([res._status, m.asked.length, m.db._store.size], [400, 0, 0], String(bad));
+      assert.match(res._body.message, /phone number/);
+    }
+    for (const [typed, kept] of [['0803 123 4567', '08031234567'], ['+234 803 123 4567', '08031234567'], ['2349061234567', '09061234567'], ['7011234567', '07011234567']]) {
+      const m = buildSignup();
+      const res = await post(m, good({ phone: typed }));
+      assert.strictEqual(res._status, 200, typed);
+      const uid = m.asked[0].uid;
+      assert.strictEqual(m.db._store.get(`users/${uid}/private/profile`).phone, kept, typed);
+      assert.ok(!('phone' in m.db._store.get(`pending_profiles/${uid}`)), 'not in the pending profile');
+      assert.ok(!m.db._store.has(`users/${uid}`), 'never on the public profile');
+    }
+    // from the Store app: no @username needed - none is kept or claimed
+    const st = buildSignup();
+    const r = await post(st, good({ username: undefined, app: 'store' }));
+    assert.strictEqual(r._status, 200, JSON.stringify(r._body));
+    assert.strictEqual(st.db._store.get(`pending_profiles/${st.asked[0].uid}`).username, '');
+    // ...while from Salog it still is
+    assert.strictEqual((await post(buildSignup(), good({ username: undefined })))._status, 400);
+  });
+
+  it('SU-PH2: one\'s own number, added or changed later', async () => {
+    const m = buildSignup({ 'users/u1/private/profile': { bankName: 'GTB' } });
+    const call = async (phone) => { const res = makeRes(); const req = makeReq(undefined, { phone }); req.uid = 'u1'; await m.phoneRoute(req, res); return res; };
+    assert.strictEqual((await call('0803'))._status, 400);
+    const ok = await call('+2348051234567');
+    assert.deepStrictEqual([ok._status, ok._body.phone], [200, '08051234567']);
+    assert.deepStrictEqual([m.db._store.get('users/u1/private/profile').phone, m.db._store.get('users/u1/private/profile').bankName], ['08051234567', 'GTB'], 'the rest kept');
   });
 
   for (const [code, status] of [['auth/invalid-password', 400], ['auth/invalid-email', 400], ['auth/uid-already-exists', 500]]) {

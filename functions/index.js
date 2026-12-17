@@ -2693,6 +2693,15 @@ app.post('/api/username/claim', strictLimit, auth, async (req, res) => {
 // unchanged. This is the fix for new_signups_paused only ever having stopped the PROFILE document
 // from saving, not the Auth account itself, which used to get created regardless of the pause.
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+// A Nigerian mobile number, however it was typed ("0803 123 4567", "+2348031234567", "8031234567"), in ONE form: 0 and
+// ten digits ("08031234567") - or '' when it is not one (a mobile number starts 070, 080, 081, 090 or 091 and so on).
+// The same form the shop keeps its customers' numbers in (store.js phoneOf), so the two can be matched.
+function nigerianMobile(v) {
+  let d = String(v || '').replace(/\D/g, '');
+  if (d.length === 13 && d.startsWith('234')) d = d.slice(3);
+  else if (d.length === 11 && d.startsWith('0')) d = d.slice(1);
+  return /^[789][01]\d{8}$/.test(d) ? '0' + d : '';
+}
 const signupLimit = rateLimit({ windowMs: 60_000, limit: dynLimit(5), standardHeaders: true, legacyHeaders: false, keyGenerator: userKey });
 // A new account's uid is made up HERE rather than left to Firebase Auth, so that it is known before
 // the account exists - see "WRITTEN FIRST" in the route below. Same shape as the ones Firebase makes
@@ -2720,15 +2729,22 @@ app.post('/api/auth/signup', signupLimit, async (req, res) => {
   try {
     if (await isNewSignupsPaused()) return fail(res, 503, 'New accounts are briefly paused. Please try again later.');
     const fullName = clip(req.body.fullName, 100).trim();
-    const username = cleanUsername(req.body.username);
+    // app: 'store' - an account made from the Salog Store app, which asks for no @username (the person's first sign-in to
+    // Salog itself, if ever, gives them one from their e-mail address, as before)
+    const fromStore = req.body.app === 'store';
+    const username = fromStore && !req.body.username ? '' : cleanUsername(req.body.username);
     const email = clip(req.body.email, 200).trim().toLowerCase();
     const password = String(req.body.password || '');
+    // A PHONE NUMBER, required of every new account (from 17 December 2026): kept with the person's private details
+    // (users/{uid}/private/profile.phone - only they and the server can read it), never on the public profile.
+    const phone = nigerianMobile(req.body.phone);
     if (!fullName) return fail(res, 400, 'Please enter your full name.');
     if (hasReservedWord(fullName)) return fail(res, 400, 'Please use your own real name - that name is reserved.');
-    if (!usernameOk(username)) return fail(res, 400, 'Username must be 3 to 20 letters, numbers, _ or . (no spaces)');
+    if (username !== '' || !fromStore) { if (!usernameOk(username)) return fail(res, 400, 'Username must be 3 to 20 letters, numbers, _ or . (no spaces)'); }
     if (!EMAIL_RE.test(email)) return fail(res, 400, 'Please enter a valid email address.');
+    if (!phone) return fail(res, 400, 'Please enter your phone number (a Nigerian mobile number, e.g. 0803 123 4567).');
     if (password.length < 8) return fail(res, 400, 'Password must be at least 8 characters long.');
-    if ((await db.doc(`usernames/${username}`).get()).exists) return fail(res, 409, 'The username @' + username + ' is already taken. Please choose another.');
+    if (username && (await db.doc(`usernames/${username}`).get()).exists) return fail(res, 409, 'The username @' + username + ' is already taken. Please choose another.');
     // Keep the name and @username the person just chose where their FIRST verified login can find
     // them from any phone (pending_profiles/{uid} - AuthViewModel.writePendingProfileIfAny reads it,
     // claims the username, then deletes it). The app has always tried to save this itself straight
@@ -2755,9 +2771,11 @@ app.post('/api/auth/signup', signupLimit, async (req, res) => {
     // So whenever an account exists, its pending profile was safely stored before it did.
     // create(), not set(): it can never write over a document that is already there.
     const uid = newAccountUid();
-    const pendingRef = db.doc(`pending_profiles/${uid}`);
+    const pendingRef = db.doc(`pending_profiles/${uid}`), privateRef = db.doc(`users/${uid}/private/profile`);
     try {
       await pendingRef.create({ fullName: clip(fullName, 80), username, createdAt: nowMs() });
+      // the number goes where the account's own private details live, before the account exists, like the name above
+      await privateRef.set({ phone, phoneAt: nowMs() }, { merge: true });
     } catch (e) {
       console.error('signup: the chosen name/username could not be stored, so no account was created:', e && e.message);
       return fail(res, 503, 'We could not create your account just now. Please try again in a moment.');
@@ -2772,7 +2790,10 @@ app.post('/api/auth/signup', signupLimit, async (req, res) => {
       const refusedOutright = code === 'auth/email-already-exists' || code === 'auth/invalid-password' || code === 'auth/invalid-email' || code === 'auth/uid-already-exists';
       const made = refusedOutright ? false : await signupAccountExists(uid, email);
       if (made === true) return res.json({ ok: true, uid });
-      if (made === false) await pendingRef.delete().catch((e2) => console.warn('signup: could not remove a pending profile that is not needed after all:', e2 && e2.message));
+      if (made === false) {
+        await pendingRef.delete().catch((e2) => console.warn('signup: could not remove a pending profile that is not needed after all:', e2 && e2.message));
+        await privateRef.delete().catch((e2) => console.warn('signup: could not remove a phone number that is not needed after all:', e2 && e2.message));
+      }
       else console.error('signup: createUser failed and it could not be established whether the account exists - pending profile', uid, 'left in place');
       // Deliberately does NOT say "this email already has an account" - that confirms to anyone
       // scripting signup attempts (not just the real owner) that a given email is a registered Salog
@@ -2785,6 +2806,17 @@ app.post('/api/auth/signup', signupLimit, async (req, res) => {
       throw e;
     }
   } catch (e) { console.error('signup', e.message); fail(res, 500, 'Registration failed. Please try again.'); }
+});
+
+// ONE'S OWN PHONE NUMBER, added or changed later: { phone }. For an account made before numbers were asked for at
+// sign-up, or a new number. Kept with the private details, like the one given at sign-up; answers it as kept.
+app.post('/api/account/phone', signupLimit, auth, async (req, res) => {
+  try {
+    const phone = nigerianMobile(req.body.phone);
+    if (!phone) return fail(res, 400, 'Please enter a Nigerian mobile number, e.g. 0803 123 4567.');
+    await db.doc(`users/${req.uid}/private/profile`).set({ phone, phoneAt: nowMs() }, { merge: true });
+    res.json({ ok: true, phone });
+  } catch (e) { console.error('account phone', e.message); fail(res, 500, 'Could not save your number. Please try again.'); }
 });
 
 // ---------------------------------------------------------------

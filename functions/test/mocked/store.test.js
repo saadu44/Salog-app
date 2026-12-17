@@ -3788,6 +3788,15 @@ describe('The company\'s own shop', () => {
     assert.deepStrictEqual(['old', 'new'].map((k) => b.db._store.has(`store_checkout_keys/${k}`)), [false, true]);
   });
 
+  it('STORE-78: the number given when the account was made is offered to the shop - filled in, not saved, until the buyer saves it', async () => {
+    const b = build({ 'users/amina/private/profile': { phone: '08031234567', bankName: 'GTB' }, 'users/bello/private/profile': { phone: '08051112222' }, 'store_buyers/bello': trader({ phone: '07099990000' }) });
+    const me = (await b.call('GET /api/store/me', 'amina')).body;
+    assert.strictEqual(me.profile.phone, '08031234567');
+    assert.ok(!b.db._store.has('store_buyers/amina'), 'nothing written by reading');
+    assert.strictEqual((await b.call('GET /api/store/me', 'bello')).body.profile.phone, '07099990000', 'the shop\'s own number first');
+    assert.strictEqual((await b.call('GET /api/store/me', 'nobody')).body.profile.phone, '');
+  });
+
   it('STORE-73: a member of staff\'s activity says the sums and whether it was done; a shop customer\'s account code finds their record; the day in one line to the owner, once, from 8 in the evening', async () => {
     const DAY = 86400000, now = 1765000000000;   // 06:46 in Lagos
     const b = build({ 'store_products/p1': product({ title: 'Rice 50kg', stock: 50 }), 'store_buyers/amina': trader({ creditState: 'NONE', creditLimitKobo: 0 }),

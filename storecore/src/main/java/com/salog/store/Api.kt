@@ -149,6 +149,30 @@ object Api {
         }
     }
 
+    /** MAKING AN ACCOUNT: on the server, as Salog makes its own (POST /api/auth/signup, app "store": no @username). It asks
+     *  for a phone number with the name, the e-mail address and the password, and obeys the company's "pause new
+     *  accounts" switch. Nobody is signed in yet, so it carries no token. Then the app signs in with what was typed. */
+    suspend fun signUp(name: String, email: String, password: String, phone: String) = withContext(Dispatchers.IO) {
+        val body = JSONObject().put("app", "store").put("fullName", name).put("email", email).put("password", password).put("phone", phone)
+        val request = Request.Builder().url(BASE_URL + "/api/auth/signup").header("X-Lang", if (T.hausa) "ha" else "en").post(body.toString().toRequestBody(json)).build()
+        val response = try { http.newCall(request).execute() } catch (e: Exception) {
+            throw ApiError(0, T.t("No connection. Check your internet and try again.", "Babu haɗi. Duba intanet ɗinka ka sake gwadawa."))
+        }
+        response.use { r ->
+            if (r.isSuccessful) return@use
+            val parsed = try { JSONObject(r.body?.string() ?: "") } catch (e: Exception) { JSONObject() }
+            val said = parsed.optString("message").ifEmpty { parsed.optString("error") }
+            throw ApiError(r.code, if (r.code == 429) T.t("Too many tries. Wait a moment and try again.", "Ka yi yawa. Jira kaɗan ka sake gwadawa.") else said.ifEmpty { T.t("Could not make the account. Please try again.", "Ba a iya buɗe asusun ba. Don Allah ka sake gwadawa.") }, parsed)
+        }
+    }
+
+    /** A Nigerian mobile number in one form, 0 and ten digits ("08031234567"), or "" when it is not one - as the server keeps it. */
+    fun nigerianMobile(typed: String): String {
+        var d = typed.filter { it.isDigit() }
+        if (d.length == 13 && d.startsWith("234")) d = d.drop(3) else if (d.length == 11 && d.startsWith("0")) d = d.drop(1)
+        return if (Regex("^[789][01]\\d{8}$").matches(d)) "0$d" else ""
+    }
+
     private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
     private fun JSONObject.long(key: String): Long = optLong(key, 0L)
     /** A part of an answer that must be there; an answer without it is treated as the call having failed. */

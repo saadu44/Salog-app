@@ -78,6 +78,8 @@ fun AuthWrapper(
                     authViewModel.signOut()
                 }
             )
+            // an account made before phone numbers were asked for at sign-up is asked for one (see PhonePrompt)
+            PhonePrompt(repository = repository, uid = state.user?.uid.orEmpty())
         }
         else -> {
             AnimatedContent(
