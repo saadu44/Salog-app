@@ -105,9 +105,12 @@ fun PayDialog(url: String, onDone: () -> Unit) {
                                     settings.setSupportZoom(false)
                                     webChromeClient = WebChromeClient()
                                     webViewClient = object : WebViewClient() {
-                                        // the window goes nowhere but Paystack; a phone number (USSD, a bank's helpline) opens the dialler
+                                        // the window goes nowhere but Paystack; a phone number (USSD, a bank's helpline) opens the dialler.
+                                        // A frame INSIDE Paystack's page is left alone: a card's bank shows its own check there (3-D Secure,
+                                        // a one-time code) from its own address, and stopping that would stop the payment.
                                         override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                                             val uri = request?.url ?: return true
+                                            if (request?.isForMainFrame == false && uri.scheme == "https") return false
                                             if (uri.scheme == "tel") {
                                                 try { ctx.startActivity(Intent(Intent.ACTION_DIAL, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (e: Exception) { /* no dialler on this phone */ }
                                                 return true

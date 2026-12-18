@@ -1,0 +1,83 @@
+package com.salog.store
+
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+// THE SERVER'S ANSWERS, READ AS THE APP READS THEM. contract/store-answers.json is what the server really answered (an
+// order on credit, an order bought at the shop's counter, the trader's own details); the server's own test, STORE-87 in
+// functions/test/mocked/store.test.js, fails the day its answers stop having that shape. So a name changed on one side
+// and not the other is caught here, not on a trader's phone.
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class StoreAnswersTest {
+    private lateinit var answers: JSONObject
+
+    @Before fun read() {
+        val text = javaClass.classLoader!!.getResourceAsStream("contract/store-answers.json")!!.bufferedReader().use { it.readText() }
+        answers = JSONObject(text)
+        T.hausa = false
+    }
+
+    @Test fun `an order on credit is read with what is owed on it`() {
+        val o = Api.order(answers.getJSONObject("creditOrder"))
+        assertTrue(o.id.startsWith("STO-"))
+        assertTrue(o.onCredit)
+        assertFalse(o.atShop)
+        assertEquals("PAID", o.status)
+        assertEquals("PICKUP", o.deliveryMethod)
+        assertEquals(2, o.items.single().qty)
+        assertEquals("bag", o.items.single().unit)
+        assertEquals(2_400_000L, o.totalKobo)
+        assertEquals(o.totalKobo, o.creditPaidKobo + o.creditRemainingKobo)
+        assertTrue(o.creditDueAt > o.createdAt)
+        assertEquals("Accepted", orderWord(o))
+        T.hausa = true
+        assertEquals("An karɓa", orderWord(o))
+    }
+
+    @Test fun `an order bought at the counter says so, and shows no journey or empty address`() {
+        val o = Api.order(answers.getJSONObject("counterOrder"))
+        assertTrue(o.atShop)
+        assertFalse(o.onCredit)
+        assertEquals("DELIVERED", o.status)
+        assertTrue(o.invoiceNo.startsWith("INV-"))
+        assertEquals(o.totalKobo, o.items.sumOf { it.lineKobo })
+        assertEquals("Bought at the shop", orderWord(o))
+        assertEquals("Bought at the shop", orderWord(o, o.timeline.last().status))   // its history too
+        T.hausa = true
+        assertEquals("An saya a shago", orderWord(o))
+    }
+
+    @Test fun `the trader's own details and credit are read`() {
+        val me = Api.me(answers.getJSONObject("me"))
+        assertEquals("Bello Stores", me.profile.shopName)
+        assertEquals("APPROVED", me.credit.state)
+        assertEquals(me.credit.limitKobo, me.credit.owedKobo + me.credit.availableKobo)
+        assertEquals(2_400_000L, me.credit.owedKobo)   // the order on credit; the counter sale was paid there
+    }
+
+    @Test fun `an order collected from the shop says collected and one delivered says delivered`() {
+        val counter = Api.order(answers.getJSONObject("counterOrder"))
+        val collected = counter.copy(atShop = false)
+        assertEquals("Collected", orderWord(collected))
+        assertEquals("Delivered", orderWord(collected.copy(deliveryMethod = "COMPANY")))
+        assertEquals("Being prepared", orderWord(collected, "PROCESSING"))
+    }
+
+    @Test fun `a Nigerian mobile number is kept in one form, or not at all`() {
+        assertEquals("08031234567", Api.nigerianMobile("0803 123 4567"))
+        assertEquals("08031234567", Api.nigerianMobile("+234 803 123 4567"))
+        assertEquals("08031234567", Api.nigerianMobile("2348031234567"))
+        assertEquals("09012345678", Api.nigerianMobile("0901-234-5678"))
+        assertEquals("", Api.nigerianMobile("0803123456"))       // a digit short
+        assertEquals("", Api.nigerianMobile("01234567890"))      // a landline's shape
+        assertEquals("", Api.nigerianMobile(""))
+    }
+}

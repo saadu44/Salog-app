@@ -1,0 +1,156 @@
+{
+  "creditOrder": {
+    "id": "STO-MITVFG1S-30B8ADAB5C",
+    "status": "PAID",
+    "createdAt": 1765000000000,
+    "updatedAt": 1765000000000,
+    "paidAt": 0,
+    "items": [
+      {
+        "productId": "p1",
+        "title": "Rice",
+        "image": "",
+        "unitPriceKobo": 1200000,
+        "qty": 2,
+        "lineKobo": 2400000,
+        "unit": "bag",
+        "unitSize": 1
+      }
+    ],
+    "subtotalKobo": 2400000,
+    "deliveryKobo": 0,
+    "totalKobo": 2400000,
+    "delivery": {
+      "method": "PICKUP",
+      "address": "12 Zoo Road, Kano",
+      "note": "Mon-Sat, 9am-5pm"
+    },
+    "tracking": "",
+    "buyerName": "Amina Bello",
+    "buyerPhone": "08031234567",
+    "timeline": [
+      {
+        "status": "PAID",
+        "text": "Order accepted on credit. To be paid within 14 days.",
+        "at": 1765000000000
+      }
+    ],
+    "refundState": "",
+    "channel": "",
+    "invoiceNo": "INV-000001",
+    "creditNotes": [],
+    "cancelNote": false,
+    "cancelReason": "",
+    "payBy": 0,
+    "payUrl": "",
+    "pay": "CREDIT",
+    "creditState": "OWED",
+    "creditDueAt": 1766209600000,
+    "creditSettledAt": 0,
+    "creditPaidKobo": 0,
+    "creditRemainingKobo": 2400000,
+    "creditPayments": [],
+    "minPartKobo": 100000,
+    "shopName": "Bello Stores",
+    "discountKobo": 0,
+    "coupon": "",
+    "returnBy": 0,
+    "ret": null,
+    "stage": "",
+    "track": {
+      "carrier": "",
+      "etaAt": 0,
+      "note": "",
+      "proof": ""
+    },
+    "disputeId": "",
+    "disputeOpen": false
+  },
+  "counterOrder": {
+    "id": "STO-C00AA11BB22CC33E1",
+    "status": "DELIVERED",
+    "createdAt": 1765000000000,
+    "updatedAt": 1765000000000,
+    "paidAt": 1765000000000,
+    "items": [
+      {
+        "productId": "p1",
+        "title": "Rice",
+        "image": "",
+        "unitPriceKobo": 1200000,
+        "qty": 1,
+        "lineKobo": 1200000,
+        "unit": "bag",
+        "unitSize": 1
+      }
+    ],
+    "subtotalKobo": 1200000,
+    "deliveryKobo": 0,
+    "totalKobo": 1200000,
+    "delivery": {
+      "method": "PICKUP",
+      "address": "",
+      "note": ""
+    },
+    "tracking": "",
+    "buyerName": "",
+    "buyerPhone": "08031234567",
+    "timeline": [
+      {
+        "status": "DELIVERED",
+        "text": "Sold at the counter",
+        "at": 1765000000000
+      }
+    ],
+    "refundState": "",
+    "channel": "COUNTER",
+    "invoiceNo": "INV-000002",
+    "creditNotes": [],
+    "cancelNote": false,
+    "cancelReason": "",
+    "payBy": 0,
+    "payUrl": "",
+    "pay": "PAYSTACK",
+    "creditState": "",
+    "creditDueAt": 0,
+    "creditSettledAt": 0,
+    "creditPaidKobo": 0,
+    "creditRemainingKobo": 0,
+    "creditPayments": [],
+    "minPartKobo": 0,
+    "shopName": "Bello Stores",
+    "discountKobo": 0,
+    "coupon": "",
+    "returnBy": 0,
+    "ret": null,
+    "stage": "",
+    "track": {
+      "carrier": "",
+      "etaAt": 0,
+      "note": "",
+      "proof": ""
+    },
+    "disputeId": "",
+    "disputeOpen": false
+  },
+  "me": {
+    "profile": {
+      "shopName": "Bello Stores",
+      "market": "Kantin Kwari",
+      "state": "Kano",
+      "phone": "08031234567"
+    },
+    "credit": {
+      "state": "APPROVED",
+      "limitKobo": 20000000,
+      "termDays": 14,
+      "owedKobo": 2400000,
+      "availableKobo": 17600000,
+      "note": ""
+    },
+    "creditOffered": true,
+    "overdue": 0,
+    "admin": false,
+    "alerts": false
+  }
+}

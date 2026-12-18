@@ -201,7 +201,7 @@ object Api {
             else -> "GIG Logistics: " + (if (d.optString("giglPickupMode") == "HOME") d.optString("address") else d.optString("giglStationName")) + ", " + d.optString("state")
         }
     }
-    private fun order(o: JSONObject) = Order(
+    internal fun order(o: JSONObject) = Order(
         id = o.optString("id"), status = o.optString("status"), createdAt = o.long("createdAt"),
         items = o.optJSONArray("items").objects().map { OrderItem(it.optString("title"), it.optString("image"), it.optInt("qty"), it.long("unitPriceKobo"), it.long("lineKobo"), it.optString("unit").ifEmpty { "piece" }, it.optString("productId")) },
         subtotalKobo = o.long("subtotalKobo"), deliveryKobo = o.long("deliveryKobo"), totalKobo = o.long("totalKobo"),
@@ -216,7 +216,7 @@ object Api {
         track = (o.optJSONObject("track") ?: JSONObject()).let { Track(o.optString("stage"), it.optString("carrier"), it.long("etaAt"), it.optString("note"), it.optString("proof")) },
         disputeId = o.optString("disputeId"), atShop = o.optString("channel") == "COUNTER",
     )
-    private fun me(o: JSONObject): Me {
+    internal fun me(o: JSONObject): Me {
         val p = o.optJSONObject("profile") ?: JSONObject()
         val c = o.optJSONObject("credit") ?: JSONObject()
         return Me(

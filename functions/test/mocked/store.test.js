@@ -4003,6 +4003,41 @@ describe('The company\'s own shop', () => {
     assert.strictEqual(b.stock('p1'), 46, 'two sales only');
   });
 
+  it('STORE-87: what the app reads (an order on credit, an order bought at the counter, the trader\'s own details) has the shape of the copy the app\'s own test reads', async () => {
+    // THE APP AND THE SERVER, HELD TO ONE ANSWER. storecore's StoreAnswersTest reads a copy of these answers
+    // (storecore/src/test/resources/contract/store-answers.json) the way the app reads them. Here the server's live
+    // answers must have that copy's shape - the same names, holding the same kinds of thing - so that a field renamed
+    // or dropped here fails until the copy, and so the app's test, are made again: WRITE_CONTRACT=1 npm test.
+    const fs = require('fs'), path = require('path');
+    const where = path.join(__dirname, '..', '..', '..', 'storecore', 'src', 'test', 'resources', 'contract', 'store-answers.json');
+    const b = build({ 'store_products/p1': product({ title: 'Rice', priceKobo: 1200000, stock: 50, unit: 'bag', minQty: 1 }), 'store_buyers/amina': trader() }, { settings: CREDIT_ON });
+    const credit = await onCredit(b, [{ productId: 'p1', qty: 2 }]);
+    assert.strictEqual(credit.status, 200, JSON.stringify(credit.body));
+    await b.call('POST /api/store/orders/:id/repay', 'amina', { amountKobo: 1000000 }, { params: { id: credit.body.orderId } });
+    const counter = await b.call('POST /api/admin/store/counter-sale', 'boss', { items: [{ productId: 'p1', qty: 1 }], method: 'CASH', buyerId: 'amina', key: '00aa11bb22cc33e1' });
+    assert.strictEqual(counter.status, 200, JSON.stringify(counter.body));
+    const live = {
+      creditOrder: (await b.call('GET /api/store/orders/:id', 'amina', {}, { params: { id: credit.body.orderId } })).body.order,
+      counterOrder: (await b.call('GET /api/store/orders/:id', 'amina', {}, { params: { id: counter.body.orderId } })).body.order,
+      me: (await b.call('GET /api/store/me', 'amina')).body,
+    };
+    assert.strictEqual(live.counterOrder.channel, 'COUNTER');
+    assert.strictEqual(live.creditOrder.pay, 'CREDIT');
+    if (process.env.WRITE_CONTRACT) { fs.mkdirSync(path.dirname(where), { recursive: true }); fs.writeFileSync(where, JSON.stringify(live, null, 2) + '\n'); }
+    // a shape: each name and the kind of thing it holds; a list by its first entry (an empty list matches any)
+    const shape = (v) => Array.isArray(v) ? (v.length ? [shape(v[0])] : []) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, shape(v[k])])) : v === null ? 'null' : typeof v;
+    const same = (a, c, at) => {
+      if (Array.isArray(a) && Array.isArray(c)) { if (a.length && c.length) same(a[0], c[0], at + '[0]'); return; }
+      if (a && c && typeof a === 'object' && typeof c === 'object') {
+        assert.deepStrictEqual(Object.keys(a).sort(), Object.keys(c).sort(), `the names in ${at} - remake the app's copy: WRITE_CONTRACT=1 npm test`);
+        for (const k of Object.keys(a)) same(a[k], c[k], `${at}.${k}`);
+        return;
+      }
+      assert.deepStrictEqual(a, c, `what ${at} holds`);
+    };
+    same(shape(live), shape(JSON.parse(fs.readFileSync(where, 'utf8'))), 'answers');
+  });
+
   it('STORE-86: a customer is found by a phone number (any of theirs), an email, or words of their name or shop - not by a joined record', async () => {
     const b = build({
       'store_buyers/amina': trader({ name: 'Amina Ɗanjuma', email: 'amina@example.com' }),

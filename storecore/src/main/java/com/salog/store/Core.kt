@@ -73,6 +73,13 @@ fun statusWord(status: String, onCredit: Boolean): String = when (status) {
     else -> status
 }
 
+/** Where an order stands, in a word - one bought at the shop, or collected from it, says so, not "delivered". */
+fun orderWord(o: Order, status: String = o.status): String = when {
+    o.atShop && status == "DELIVERED" -> T.t("Bought at the shop", "An saya a shago")
+    o.deliveryMethod == "PICKUP" && status == "DELIVERED" -> T.t("Collected", "An ɗauka")   // (as its steps say)
+    else -> statusWord(status, o.onCredit)
+}
+
 fun dayText(at: Long): String = if (at <= 0L) "" else SimpleDateFormat("d MMM yyyy", Locale.US).format(Date(at))
 fun dayTimeText(at: Long): String = if (at <= 0L) "" else SimpleDateFormat("d MMM, HH:mm", Locale.US).format(Date(at))
 
