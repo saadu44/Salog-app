@@ -5,7 +5,12 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material3.Icon
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -23,7 +28,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
@@ -61,7 +65,7 @@ import kotlinx.coroutines.launch
 
 /** A choice in a list: the whole box is the button, and the one chosen is drawn round in the brand's colour. */
 @Composable
-private fun Choice(selected: Boolean, title: String, detail: String = "", onClick: () -> Unit) {
+private fun Choice(selected: Boolean, title: String, detail: String = "", price: String = "", onClick: () -> Unit) {
     val shape = RoundedCornerShape(12.dp)
     Row(Modifier.fillMaxWidth().padding(top = 8.dp).clip(shape)
         .background(if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f) else MaterialTheme.colorScheme.surface)
@@ -72,6 +76,19 @@ private fun Choice(selected: Boolean, title: String, detail: String = "", onClic
             Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
             if (detail.isNotEmpty()) Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+        // what this way costs, on the right, as the large shops show it
+        if (price.isNotEmpty()) Text(price, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 8.dp))
+    }
+}
+
+/** A field that is chosen from a list, not typed: it looks like the other fields (its name above, the value in it, an arrow), and opens the list. */
+@Composable
+private fun PickField(label: String, value: String, empty: String, onClick: () -> Unit) {
+    Box(Modifier.fillMaxWidth().padding(top = 8.dp)) {
+        OutlinedTextField(value = value, onValueChange = {}, readOnly = true, singleLine = true, label = { Text(label) }, placeholder = { Text(empty) },
+            trailingIcon = { Icon(Icons.Filled.ArrowDropDown, null) }, modifier = Modifier.fillMaxWidth())
+        // the whole field is the button (a read-only field would otherwise take the touch and do nothing)
+        Box(Modifier.matchParentSize().clip(RoundedCornerShape(4.dp)).clickable(onClick = onClick))
     }
 }
 
@@ -161,104 +178,150 @@ fun CheckoutScreen(state: AppState) {
 
     val c = config
     val m = me
+    // the parts the button says are missing, and whether the person has already been told (pressing the button tells them)
+    var showMissing by remember { mutableStateOf(false) }
+    var editWho by remember { mutableStateOf(false) }
+    var showLines by remember { mutableStateOf(false) }
+    var codeOpen by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().imePadding()) {
         Header(T.t("Checkout", "Kammala oda"), onBack = { state.back() })
         if (c == null || m == null) { if (loadError.isNotEmpty()) Failed(loadError) { attempt++ } else Loading() }
         else if (lines.isEmpty()) Empty(T.t("Your basket is empty.", "Kwandonka babu komai."))
         else {
-            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 10.dp)) {
-                // A closed shop says so in plain words, with the company's own note after them - at the top
-                // and again beside the button. (11 December 2026: a note that read "Salog" was shown by
-                // itself under the total, and the button said "Try again".)
+            val q = quote
+            val priced = q != null && q.problems.isEmpty()
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 12.dp)) {
+                // A closed shop says so in plain words, with the company's own note after them - at the top.
                 val closedWords = T.t("The shop is not taking orders right now.", "Shagon ba ya karɓar oda a yanzu.") + if (c.closedNote.isNotEmpty()) " " + c.closedNote else ""
                 if (!c.open) Notice(closedWords)
-                Section(T.t("1. Who is ordering", "1. Mai oda")) {
-                OutlinedTextField(name, { name = it }, label = { Text(T.t("Name or shop name", "Suna ko sunan shago")) }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 6.dp))
-                OutlinedTextField(phone, { phone = it }, label = { Text(T.t("Phone number", "Lambar waya")) }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone))
+
+                // WHAT IS BEING BOUGHT, first and short: the pictures, how many, what they come to - the lines on a tap
+                Section(T.t("Your order", "Odarka")) {
+                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { showLines = !showLines }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        lines.take(4).forEach { l -> ProductImage(l.image, Modifier.padding(end = 6.dp).size(44.dp), corner = 8.dp) }
+                        if (lines.size > 4) Text("+${lines.size - 4}", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(end = 6.dp))
+                        Spacer(Modifier.weight(1f))
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text(Pricing.naira(q?.subtotalKobo ?: lines.sumOf { Pricing.lineTotal(it) }), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                            Text(if (showLines) T.t("Hide", "Ɓoye") else T.t("${lines.size} goods · See", "Kaya ${lines.size} · Duba"), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                        }
+                    }
+                    if (showLines) {
+                        if (q == null) lines.forEach { l -> MoneyRow("${l.qty} ${unitWord(l.unit, l.qty)} × ${l.title}", Pricing.naira(Pricing.lineTotal(l))) }
+                        else q.lines.filter { !it.gone }.forEach { l -> MoneyRow("${l.qty} ${unitWord(l.unit, l.qty)} × ${l.title}", Pricing.naira(l.lineKobo)) }
+                    }
                 }
 
-                Section(T.t("2. How you receive it", "2. Yadda za ka karɓa")) {
-                if (c.methods.isEmpty()) Text(T.t("The shop has not set up delivery yet. Please check back later.", "Shagon bai shirya hanyar kawowa ba tukuna. Ka dawo anjima."), color = MaterialTheme.colorScheme.error)
-                if ("PICKUP" in c.methods) Choice(delivery.method == "PICKUP", T.t("I will collect it", "Zan zo in ɗauka"), listOf(c.pickupAddress, c.pickupNote).filter { it.isNotEmpty() }.joinToString(" · ")) { changed(Delivery(method = "PICKUP")) }
-                if ("COMPANY" in c.methods) Choice(delivery.method == "COMPANY", T.t("The shop delivers to me", "Shago ya kawo min"), c.companyNote) { changed(Delivery(method = "COMPANY", state = m.profile.state)) }
-                if ("GIGL" in c.methods) Choice(delivery.method == "GIGL", "GIG Logistics", T.t("Priced by GIG for your order", "GIG ne zai faɗi kuɗin odarka")) { changed(Delivery(method = "GIGL")) }
-
-                // what belongs to the way chosen sits under it, set in: it is part of that choice, not another one beside it
-                if (delivery.method == "COMPANY") Column(Modifier.padding(start = 12.dp, top = 4.dp)) {
-                    OutlinedButton(onClick = { pickState = true }, modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) { Text(delivery.state.ifEmpty { T.t("Choose your state", "Zaɓi jiharka") }) }
-                    OutlinedTextField(delivery.city, { changed(delivery.copy(city = it)) }, label = { Text(T.t("Town", "Gari")) }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
-                    OutlinedTextField(delivery.address, { changed(delivery.copy(address = it)) }, label = { Text(T.t("Address to deliver to", "Adireshin da za a kai")) }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
-                }
-                if (delivery.method == "GIGL") Column(Modifier.padding(start = 12.dp, top = 4.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceVariant).padding(horizontal = 8.dp, vertical = 8.dp)) {
-                    Choice(!delivery.giglHome, T.t("I collect from a GIG branch", "Zan ɗauka a ofishin GIG")) { changed(delivery.copy(giglHome = false, address = "")) }
-                    Choice(delivery.giglHome, T.t("GIG brings it to my address", "GIG ya kawo adireshina")) { changed(delivery.copy(giglHome = true, giglStationId = "", giglStationName = "")) }
-                    OutlinedButton(onClick = { pickState = true }, modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) { Text(delivery.state.ifEmpty { T.t("Choose your state", "Zaɓi jiharka") }) }
-                    if (delivery.giglHome) OutlinedTextField(delivery.address, { changed(delivery.copy(address = it)) }, label = { Text(T.t("Your address", "Adireshinka")) }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
-                    else OutlinedButton(enabled = delivery.state.isNotEmpty(), onClick = { pickStation = true }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) { Text(delivery.giglStationName.ifEmpty { T.t("Choose a GIG branch", "Zaɓi ofishin GIG") }) }
-                }
+                // WHO: known already - one line, with the way to change it; asked for only when it is not known
+                Section(T.t("Contact", "Mai oda")) {
+                    if (!editWho && name.trim().length >= 2 && phone.filter { it.isDigit() }.length >= 10) Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                            Text(phone, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        TextButton(onClick = { editWho = true }) { Text(T.t("Change", "Canza")) }
+                    } else {
+                        OutlinedTextField(name, { name = it }, label = { Text(T.t("Name or shop name", "Suna ko sunan shago")) }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 4.dp))
+                        OutlinedTextField(phone, { phone = it }, label = { Text(T.t("Phone number", "Lambar waya")) }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone))
+                    }
                 }
 
-                Section(T.t("3. How you pay", "3. Yadda za ka biya")) {
-                Choice(!onCredit, T.t("Pay now", "Biya yanzu"), T.t("Card, bank transfer or USSD, through Paystack", "Kati, transfer ko USSD, ta Paystack")) { onCredit = false }
-                // credit is neither offered nor mentioned inside Salog: there, an order is paid for when it is made.
-                // And in the shop's own app it is not mentioned HERE to anyone the company has not allowed it to: only a
-                // trader with credit sees that there is such a way to pay. (Asking for it is on the account page.)
-                val creditHere = c.credit && state.options.offerCredit
-                val canCredit = creditHere && m.credit.state == "APPROVED"
-                if (canCredit) Choice(onCredit, T.t("On credit", "Bashi"), T.t("You can take up to ${Pricing.naira(m.credit.availableKobo)} more. Pay within ${m.credit.termDays} days, in parts if you like.",
-                    "Za ka iya ɗaukar har ${Pricing.naira(m.credit.availableKobo)}. Ka biya cikin kwana ${m.credit.termDays}, ko kaɗan-kaɗan.")) { onCredit = true }
+                Section(T.t("Delivery", "Yadda za ka karɓa")) {
+                    if (c.methods.isEmpty()) Text(T.t("The shop has not set up delivery yet. Please check back later.", "Shagon bai shirya hanyar kawowa ba tukuna. Ka dawo anjima."), color = MaterialTheme.colorScheme.error)
+                    if ("PICKUP" in c.methods) Choice(delivery.method == "PICKUP", T.t("I will collect it", "Zan zo in ɗauka"),
+                        listOf(c.pickupAddress, c.pickupNote).filter { it.isNotEmpty() }.joinToString("\n"), T.t("Free", "Kyauta")) { changed(Delivery(method = "PICKUP")) }
+                    if ("COMPANY" in c.methods) {
+                        // the least it costs to the buyer's own state, from the shop's own prices (a heavy order pays more: the total says exactly)
+                        val toState = delivery.state.ifEmpty { m.profile.state }
+                        val from = c.companyFees.firstOrNull { it.state.equals(toState, ignoreCase = true) }?.feeKobo ?: c.companyOtherKobo
+                        val price = when {
+                            delivery.method == "COMPANY" && priced -> if (q!!.deliveryKobo == 0L) T.t("Free", "Kyauta") else Pricing.naira(q.deliveryKobo)
+                            toState.isNotEmpty() && from != null -> if (from == 0L) T.t("Free", "Kyauta") else T.t("from ", "daga ") + Pricing.naira(from)
+                            else -> ""
+                        }
+                        Choice(delivery.method == "COMPANY", T.t("Deliver to me", "A kawo min"),
+                            listOf(if (toState.isNotEmpty()) T.t("To $toState", "Zuwa $toState") else "", c.companyNote).filter { it.isNotEmpty() }.joinToString("\n"), price) { changed(Delivery(method = "COMPANY", state = m.profile.state)) }
+                    }
+                    if ("GIGL" in c.methods) Choice(delivery.method == "GIGL", "GIG Logistics", T.t("Priced by GIG for your order", "GIG ne zai faɗi kuɗin odarka"),
+                        if (delivery.method == "GIGL" && priced) Pricing.naira(q!!.deliveryKobo) else "") { changed(Delivery(method = "GIGL")) }
+
+                    // what belongs to the way chosen sits under it: it is part of that choice
+                    if (delivery.method == "COMPANY") Column(Modifier.padding(top = 4.dp)) {
+                        PickField(T.t("State", "Jiha"), delivery.state, T.t("Choose your state", "Zaɓi jiharka")) { pickState = true }
+                        OutlinedTextField(delivery.city, { changed(delivery.copy(city = it)) }, label = { Text(T.t("Town or area", "Gari ko unguwa")) }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
+                        OutlinedTextField(delivery.address, { changed(delivery.copy(address = it)) }, label = { Text(T.t("Street address, shop or landmark", "Adireshi, shago ko alama")) },
+                            isError = showMissing && delivery.address.trim().length < 5, minLines = 2, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
+                    }
+                    if (delivery.method == "GIGL") Column(Modifier.padding(top = 4.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)).padding(horizontal = 8.dp, vertical = 8.dp)) {
+                        Choice(!delivery.giglHome, T.t("I collect from a GIG branch", "Zan ɗauka a ofishin GIG")) { changed(delivery.copy(giglHome = false, address = "")) }
+                        Choice(delivery.giglHome, T.t("GIG brings it to my address", "GIG ya kawo adireshina")) { changed(delivery.copy(giglHome = true, giglStationId = "", giglStationName = "")) }
+                        PickField(T.t("State", "Jiha"), delivery.state, T.t("Choose your state", "Zaɓi jiharka")) { pickState = true }
+                        if (delivery.giglHome) OutlinedTextField(delivery.address, { changed(delivery.copy(address = it)) }, label = { Text(T.t("Your address", "Adireshinka")) }, minLines = 2, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
+                        else if (delivery.state.isNotEmpty()) PickField(T.t("GIG branch", "Ofishin GIG"), delivery.giglStationName, T.t("Choose a GIG branch", "Zaɓi ofishin GIG")) { pickStation = true }
+                    }
                 }
 
-                Section(T.t("4. Your order", "4. Odarka")) {
-                val q = quote
-                // a price for delivery is shown only once there is one: with nothing chosen, or with something
-                // wrong, "Free" would be a promise nobody made
-                val priced = q != null && q.problems.isEmpty()
-                if (q == null) lines.forEach { l -> MoneyRow("${l.qty} ${unitWord(l.unit, l.qty)} × ${l.title}", Pricing.naira(Pricing.lineTotal(l))) }
-                else q.lines.filter { !it.gone }.forEach { l -> MoneyRow("${l.qty} ${unitWord(l.unit, l.qty)} × ${l.title}", Pricing.naira(l.lineKobo)) }
-                MoneyRow(T.t("Delivery", "Kawowa"), when {
-                    delivery.method == "PICKUP" -> T.t("You collect it", "Za ka ɗauka")
-                    q != null && priced -> if (q.deliveryKobo == 0L) T.t("Free", "Kyauta") else Pricing.naira(q.deliveryKobo)
-                    quoting -> T.t("Working it out...", "Ana lissafi...")
-                    else -> "—"
-                })
-                if (q != null && q.discountKobo > 0) MoneyRow(T.t("Discount", "Rangwame") + " (${q.coupon})", "−" + Pricing.naira(q.discountKobo))
-                HorizontalDivider(Modifier.padding(vertical = 6.dp))
-                MoneyRow(T.t("Total", "Jimilla"), if (q != null && priced) Pricing.naira(q.totalKobo) else "—", strong = true)
-                // a discount code, if the buyer has one: sent to be priced, and what the server says of it shown
-                Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(value = code, onValueChange = { if (it.length <= 20) code = it.uppercase().filter { ch -> ch.isLetterOrDigit() } }, singleLine = true, modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(12.dp), label = { Text(T.t("Discount code", "Lambar rangwame")) })
-                    TextButton(enabled = code != codeSent, onClick = { codeSent = code }) { Text(if (code.isEmpty() && codeSent.isNotEmpty()) T.t("Remove", "Cire") else T.t("Apply", "Yi amfani")) }
+                Section(T.t("Payment", "Yadda za ka biya")) {
+                    Choice(!onCredit, T.t("Pay now", "Biya yanzu"), T.t("Card, bank transfer or USSD, through Paystack", "Kati, transfer ko USSD, ta Paystack")) { onCredit = false }
+                    // credit is neither offered nor mentioned inside Salog: there, an order is paid for when it is made.
+                    // And in the shop's own app it is not mentioned HERE to anyone the company has not allowed it to.
+                    val creditHere = c.credit && state.options.offerCredit
+                    val canCredit = creditHere && m.credit.state == "APPROVED"
+                    if (canCredit) Choice(onCredit, T.t("On credit", "Bashi"), T.t("Up to ${Pricing.naira(m.credit.availableKobo)}. Pay within ${m.credit.termDays} days, in parts if you like.",
+                        "Har ${Pricing.naira(m.credit.availableKobo)}. Ka biya cikin kwana ${m.credit.termDays}, ko kaɗan-kaɗan.")) { onCredit = true }
                 }
-                if (q != null && codeSent.isNotEmpty() && q.couponProblem.isNotEmpty()) Text(q.couponProblem, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
+
+                // WHAT IT COMES TO: each part, then the total - and the discount code, folded away until it is wanted
+                Section(T.t("Summary", "Jimilla")) {
+                    MoneyRow(T.t("Goods", "Kaya"), Pricing.naira(q?.subtotalKobo ?: lines.sumOf { Pricing.lineTotal(it) }))
+                    MoneyRow(T.t("Delivery", "Kawowa"), when {
+                        delivery.method == "PICKUP" -> T.t("Free", "Kyauta")
+                        priced -> if (q!!.deliveryKobo == 0L) T.t("Free", "Kyauta") else Pricing.naira(q.deliveryKobo)
+                        quoting -> T.t("Working it out...", "Ana lissafi...")
+                        missing.isNotEmpty() -> T.t("After the address", "Bayan adireshi")
+                        else -> "—"
+                    })
+                    if (q != null && q.discountKobo > 0) MoneyRow(T.t("Discount", "Rangwame") + " (${q.coupon})", "−" + Pricing.naira(q.discountKobo))
+                    HorizontalDivider(Modifier.padding(vertical = 6.dp))
+                    MoneyRow(T.t("Total", "Jimilla"), if (priced) Pricing.naira(q!!.totalKobo) else "—", strong = true)
+                    if (!codeOpen && codeSent.isEmpty()) TextButton(onClick = { codeOpen = true }, modifier = Modifier.padding(top = 2.dp)) { Text(T.t("Have a discount code?", "Kana da lambar rangwame?")) }
+                    else Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedTextField(value = code, onValueChange = { if (it.length <= 20) code = it.uppercase().filter { ch -> ch.isLetterOrDigit() } }, singleLine = true, modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(12.dp), label = { Text(T.t("Discount code", "Lambar rangwame")) })
+                        TextButton(enabled = code != codeSent, onClick = { codeSent = code }) { Text(if (code.isEmpty() && codeSent.isNotEmpty()) T.t("Remove", "Cire") else T.t("Apply", "Yi amfani")) }
+                    }
+                    if (q != null && codeSent.isNotEmpty() && q.couponProblem.isNotEmpty()) Text(q.couponProblem, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
                 }
-                if (!c.open) Notice(closedWords)
                 // (what the server says about a closed shop is the same thing again: said once, above)
                 quote?.problems?.filter { c.open || (it != c.closedNote && !it.startsWith("The shop is not taking orders") && !it.startsWith("Shagon ba ya karɓar oda")) }?.forEach { Notice(it) }
                 if (message.isNotEmpty()) Notice(message)
                 Spacer(Modifier.height(16.dp))
             }
             HorizontalDivider()
-            val q = quote
             Column(Modifier.background(MaterialTheme.colorScheme.surface).padding(horizontal = 14.dp, vertical = 10.dp)) {
                 // the one figure, beside the one button, wherever the page has been scrolled to
-                if (q != null && q.problems.isEmpty()) Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(T.t("Total to pay", "Jimillar da za a biya"), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
-                    Text(Pricing.naira(q.totalKobo), style = MaterialTheme.typography.titleLarge)
+                Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(T.t("Total", "Jimilla"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        // what is still missing, said in red once the person has pressed: not a grey button that only says it
+                        if (showMissing && missing.isNotEmpty()) Text(missing, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.error)
+                    }
+                    Text(if (priced) Pricing.naira(q!!.totalKobo) else if (quoting) "…" else "—", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 }
-                // until there is a price, the button says what is still needed; if the price could not be had, it asks again
-                if (q == null || q.problems.isNotEmpty()) Button(enabled = !quoting && missing.isEmpty() && c.open, modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(12.dp), onClick = { message = ""; quote = null; asks++ }) {
-                    Text(when { !c.open -> T.t("The shop is closed", "An rufe shagon"); missing.isNotEmpty() -> missing; quoting || (q == null && message.isEmpty()) -> T.t("Working it out...", "Ana lissafi..."); else -> T.t("Try again", "Sake gwadawa") })
+                if (!priced && missing.isEmpty() && !quoting && q != null) Button(enabled = c.open, modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(12.dp), onClick = { message = ""; quote = null; asks++ }) {
+                    Text(T.t("Try again", "Sake gwadawa"))
                 }
-                else Button(enabled = !busy && c.open, modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(12.dp), onClick = {
-                    if (name.trim().length < 2) { message = T.t("Write your name.", "Rubuta sunanka."); return@Button }
-                    if (phone.filter { it.isDigit() }.length < 10) { message = T.t("Write a phone number we can reach you on.", "Rubuta lambar wayar da za a same ka."); return@Button }
+                else Button(enabled = !busy && c.open && !quoting, modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(12.dp), onClick = {
+                    if (missing.isNotEmpty()) { showMissing = true; return@Button }
+                    if (name.trim().length < 2) { editWho = true; message = T.t("Write your name.", "Rubuta sunanka."); return@Button }
+                    if (phone.filter { it.isDigit() }.length < 10) { editWho = true; message = T.t("Write a phone number we can reach you on.", "Rubuta lambar wayar da za a same ka."); return@Button }
+                    // no price yet (asking for it failed): ask again
+                    val pq = quote ?: run { message = ""; asks++; return@Button }
                     busy = true; message = ""
                     scope.launch {
                         try {
-                            val started = Api.checkout(lines, delivery, name.trim(), phone.trim(), q.totalKobo, onCredit, q.coupon, tryKey)
+                            val started = Api.checkout(lines, delivery, name.trim(), phone.trim(), pq.totalKobo, onCredit, pq.coupon, tryKey)
                             state.basket.clear()
                             if (!started.onCredit && started.payUrl.isNotEmpty()) openPayment(context, started.payUrl)
                             state.finishCheckout(started.orderId)
@@ -275,7 +338,16 @@ fun CheckoutScreen(state: AppState) {
                         }
                         busy = false
                     }
-                }) { Text(fontWeight = FontWeight.Bold, text = if (busy) T.t("One moment...", "Jira kaɗan...") else if (onCredit) T.t("Take on credit · ", "Ɗauka bashi · ") + Pricing.naira(q.totalKobo) else T.t("Pay ", "Biya ") + Pricing.naira(q.totalKobo)) }
+                }) {
+                    Text(fontWeight = FontWeight.Bold, text = when {
+                        !c.open -> T.t("The shop is closed", "An rufe shagon")
+                        busy -> T.t("One moment...", "Jira kaɗan...")
+                        quoting -> T.t("Working it out...", "Ana lissafi...")
+                        !priced -> T.t("Continue", "Ci gaba")
+                        onCredit -> T.t("Take on credit · ", "Ɗauka bashi · ") + Pricing.naira(q!!.totalKobo)
+                        else -> T.t("Pay ", "Biya ") + Pricing.naira(q!!.totalKobo)
+                    })
+                }
             }
         }
     }
