@@ -801,18 +801,28 @@ async function drawCounter(){
     sellBtn.disabled=!ready; };
   // ON CREDIT: who is taking it. Found by phone number - a trader of the app or a customer of the shop alone - or, for
   // someone the shop has no record of, made here (by those who give credit). How their credit stands is the server's answer.
-  const buyerBox=el('div'), buyerPhone=el('input',{type:'search',inputMode:'tel',placeholder:t('Customer\'s phone number','Lambar wayar abokin ciniki'),'aria-label':t('Find the customer by phone number','Nemo abokin ciniki da lambar waya')}), buyerFound=el('div');
+  const buyerBox=el('div'), buyerPhone=el('input',{type:'search',placeholder:t('Name, shop, phone or email','Suna, shago, waya ko email'),'aria-label':t('Find the customer by name, shop name, phone number or email','Nemo abokin ciniki da suna, sunan shago, lambar waya ko email')}), buyerFound=el('div');
   const paidNow=el('input',{inputMode:'decimal',value:till.paidNow,placeholder:'0'}), collected=el('input',{maxLength:80,value:till.collectedBy,placeholder:t('Who carried the goods away, if not the customer (optional)','Wanda ya ɗauki kayan, idan ba abokin cinikin ba (ba dole ba)')});
   const choose=b=>{ till.buyer={uid:b.uid,label:b.profile.shopName||b.name||b.profile.phone,name:b.name,phone:b.profile.phone,offline:b.offline}; put(buyerFound); buyerPhone.value=''; if(till.credit)requote(); else drawCounter(); };
-  const findBuyer=async()=>{ const v=buyerPhone.value.replace(/\D/g,''); if(v.length<10){put(buyerFound,v?el('div',{class:'hint'},t('Write the whole phone number.','Rubuta cikakkiyar lambar waya.')):null);return;}
+  const findBuyer=async()=>{ const v=buyerPhone.value.trim(), tooShort=findTooShort(v); if(tooShort){put(buyerFound,v?el('div',{class:'hint'},tooShort):null);return;}
     put(buyerFound,el('div',{class:'mut'},t('Looking…','Ana nema…')));
-    try{ const {buyers:got}=await get('/api/admin/store/buyers?phone='+encodeURIComponent(v));
+    try{ const {buyers:got}=await get('/api/admin/store/buyers?q='+encodeURIComponent(v));
       put(buyerFound,got.length?got.map(b=>el('button',{class:'quiet',style:'display:flex;justify-content:space-between;gap:10px;width:100%;text-align:left',onclick:()=>choose(b)},
-          el('span',null,el('b',null,b.profile.shopName||b.name||b.profile.phone),el('div',{class:'mut'},[b.offline?t('Shop customer','Abokin cinikin shago'):t('App trader','Ɗan kasuwa a app'),b.profile.phone].filter(Boolean).join(' · '))),
+          el('span',null,el('b',null,b.profile.shopName||b.name||b.profile.phone),el('div',{class:'mut'},[b.offline?t('Shop customer','Abokin cinikin shago'):t('App trader','Ɗan kasuwa a app'),b.profile.shopName&&b.name?b.name:'',b.profile.phone].filter(Boolean).join(' · '))),
           el('span',{class:'mut',style:'flex:none;text-align:right'},b.credit.state==='APPROVED'?naira(b.credit.availableKobo)+t(' left',' saura'):t('No credit','Babu bashi'))))
-        :[el('div',{class:'hint'},t('Nobody has this number.','Babu mai wannan lambar.')),can('credit')?el('button',{onclick:()=>newShopCustomer(choose,v)},t('Add as a new shop customer','Ƙara a matsayin sabon abokin cinikin shago')):null]); }
+        :[el('div',{class:'hint'},t('Nobody found.','Ba a sami kowa ba.')),can('credit')&&/^[\d\s+()-]+$/.test(v)?el('button',{onclick:()=>newShopCustomer(choose,v.replace(/\D/g,''))},t('Add as a new shop customer','Ƙara a matsayin sabon abokin cinikin shago')):null]); }
     catch(e){ put(buyerFound,el('div',{class:'err'},e.message)); } };
   buyerPhone.onkeydown=e=>{ if(e.key==='Enter')findBuyer(); }; buyerPhone.onsearch=findBuyer;
+  // A number written by hand that is a customer's on record: say whose, and offer to put the sale on their account
+  // (a sale left as the shop's own cannot be moved to them afterwards). Asked once the number is whole, and again only if it changes.
+  const owner=el('div'); let askedFor='';
+  const ownerOfNumber=async()=>{ const d=phone.value.replace(/\D/g,''); if(d.length<10||d.length>13){askedFor='';put(owner);return;} if(d===askedFor)return; askedFor=d;
+    try{ const {buyers:got}=await get('/api/admin/store/buyers?q='+encodeURIComponent(d)); if(askedFor!==d||till.buyer||till.credit)return;
+      put(owner,got.length?el('div',{class:'card',style:'margin:8px 0;padding:12px'},
+        el('div',null,t('This number is on record: ','Wannan lambar tana rajista: '),el('b',null,got[0].profile.shopName||got[0].name),' · ',got[0].offline?t('shop customer','abokin cinikin shago'):t('app trader','ɗan kasuwa a app')),
+        el('div',{class:'acts',style:'margin-top:8px'},el('button',{class:'primary',onclick:()=>{put(owner);choose(got[0]);}},t('Put the sale on their account','Haɗa da asusunsa')),
+          el('button',{class:'quiet',onclick:()=>put(owner)},t('No, leave it','A\'a, a bar shi')))):null); }
+    catch(e){ put(owner); } };
   // (paid now as well: a trader of the app who pays at the counter is found the same way, and the sale goes on their account)
   const drawBuyer=()=>{
     const c=quote&&quote.credit;
@@ -825,7 +835,7 @@ async function drawCounter(){
   const byCode=code=>{ const sku=skuOf(code), p=sku?goods.find(g=>(g.sku||'')===sku):null; if(p){add(p);return true;} return false; };
   find.oninput=drawFound; find.onkeydown=e=>{ if(e.key==='Enter'){ if(byCode(find.value))return; const first=found.querySelector('button'); if(first)first.click(); } };
   const scanBtn=canScan()?el('button',{style:'margin-top:8px',onclick:async()=>{ const code=await scanCode(); if(code===null)return; if(!byCode(code))toast(t('No product in stock has the code '+code+'.','Babu kaya a stock mai lamba '+code+'.'),'err'); }},t('Scan a barcode','Duba barcode')):null;
-  name.oninput=()=>{till.name=name.value;}; phone.oninput=()=>{till.phone=phone.value;}; reference.oninput=()=>{till.reference=reference.value;};
+  name.oninput=()=>{till.name=name.value;}; phone.oninput=()=>{till.phone=phone.value; ownerOfNumber();}; reference.oninput=()=>{till.reference=reference.value;};
   discount.onchange=()=>{till.discount=discount.value;requote();};
   method.onchange=()=>{ till.method=method.value; refBox.hidden=!(method.value==='TRANSFER'||method.value==='POS'); };
   paidNow.onchange=()=>{ till.paidNow=paidNow.value; payBox.hidden=!(toKobo(till.paidNow)>0); requote(); }; collected.oninput=()=>{till.collectedBy=collected.value;};
@@ -860,7 +870,7 @@ async function drawCounter(){
       can('counter.discount')?[el('label',{class:'f'},t('Discount (₦)','Rangwame (₦)')),discount]:null,
       // paid now: a trader of the app (found by phone - the sale is then in their orders, with its receipt), or else just a name and a phone
       till.credit?null:[el('label',{class:'f'},t('Customer (optional)','Mai saye (ba dole ba)')),buyerBox,till.buyer?el('div',{class:'hint'},t('The sale goes on their account: they see it in the app, with its receipt.','Sayarwar za ta shiga asusunsa: zai gani a app, tare da rasit.'))
-        :[el('div',{class:'mut',style:'margin:2px 0 4px'},t('Or just write a name and a phone:','Ko kawai rubuta suna da waya:')),name,phone]],err,sellBtn,
+        :[el('div',{class:'mut',style:'margin:2px 0 4px'},t('Or just write a name and a phone:','Ko kawai rubuta suna da waya:')),name,phone,owner]],err,sellBtn,
       el('div',{class:'hint'},till.credit?t('The customer owes this from the moment it is sold. Their limit, their days to pay and anything overdue are checked first. A trader of the app is told in the app at once. The invoice opens next: print it for them to sign, or send it.','Abokin cinikin zai ci wannan bashi daga lokacin da aka sayar. Ana fara duba iyakarsa, kwanakin biyansa da duk wani bashi da ya wuce lokaci. Ɗan kasuwa a app za a gaya masa a app nan take. Takardar oda za ta buɗe: buga ta ya sa hannu, ko a tura masa.')
         :t('Complete the sale only when the money is in your hand or has reached the company\'s account. The receipt opens next: print it or save it as a PDF to send.','Kammala sayarwa ne kawai idan kuɗin sun shigo hannunka ko sun isa asusun kamfani. Rasit zai buɗe: buga shi ko adana shi PDF a tura.'))));
   drawFound(); drawBasket(); drawTotals(); if(till.lines.length)requote();
@@ -1881,17 +1891,20 @@ async function showStatement(b){
 }
 
 // ---------------- traders and credit
+// what is typed to find a customer: a whole phone number, an email, or at least two letters of a name
+const findTooShort=v=>/^[\d\s+()-]+$/.test(v)?(v.replace(/\D/g,'').length<10?t('Write the whole phone number.','Rubuta cikakkiyar lambar waya.'):'')
+  :v.replace(/\s/g,'').length<2?t('Write at least two letters of the name.','Rubuta aƙalla haruffa biyu na sunan.'):'';
 let creditTab='';   // (first visit: the requests if there are any, else those who have credit)
 async function drawTraders(){
   if(!creditTab){ if(!sum)await loadSum().catch(()=>{}); creditTab=sum&&sum.creditRequests?'REQUESTED':'APPROVED'; }
   const tabs=()=>el('div',{class:'chips views'},[['REQUESTED',t('Asking for credit','Masu neman bashi')],['APPROVED',t('Have credit','Masu bashi')],['SUSPENDED',t('On hold','An dakatar')],['REFUSED',t('Refused','An ƙi')]].map(([k,n])=>
     el('button',{class:'chip'+(k===creditTab?' on':''),onclick:()=>{creditTab=k;drawTraders();}},n,k==='REQUESTED'&&sum&&sum.creditRequests?el('span',{class:'count'},sum.creditRequests):null)));
   // A trader who has NOT asked: found by the phone number of their shop, to be given credit when the company sees fit.
-  const phone=el('input',{type:'search',inputMode:'tel',placeholder:t('Find a trader: phone number','Nemo ɗan kasuwa: lambar waya'),'aria-label':t('Find a trader by phone number','Nemo ɗan kasuwa da lambar waya')}), found=el('div');
-  const find=async()=>{ const v=phone.value.replace(/\D/g,''); if(v.length<10){put(found,v?el('div',{class:'hint'},t('Write the whole phone number.','Rubuta cikakkiyar lambar waya.')):null);return;}
+  const phone=el('input',{type:'search',placeholder:t('Find: name, shop, phone or email','Nemo: suna, shago, waya ko email'),'aria-label':t('Find a trader by name, shop name, phone number or email','Nemo ɗan kasuwa da suna, sunan shago, lambar waya ko email')}), found=el('div');
+  const find=async()=>{ const v=phone.value.trim(), tooShort=findTooShort(v); if(tooShort){put(found,v?el('div',{class:'hint'},tooShort):null);return;}
     put(found,skeleton(1));
-    try{ const {buyers:got}=await get('/api/admin/store/buyers?phone='+encodeURIComponent(v));
-      put(found,got.length?el('div',{class:'grid people',style:'margin-bottom:16px'},got.map(traderCard)):el('div',{class:'hint',style:'margin-bottom:12px'},t('Nobody has this number. A trader of the app must first fill in their shop details there; for someone with no app, add them as a new shop customer.','Babu mai wannan lambar. Ɗan kasuwa a app sai ya fara cika bayanan shagonsa a can; ga wanda ba shi da app, ƙara shi a matsayin sabon abokin cinikin shago.'))); }
+    try{ const {buyers:got}=await get('/api/admin/store/buyers?q='+encodeURIComponent(v));
+      put(found,got.length?el('div',{class:'grid people',style:'margin-bottom:16px'},got.map(traderCard)):el('div',{class:'hint',style:'margin-bottom:12px'},t('Nobody found. A trader of the app must first fill in their shop details there; for someone with no app, add them as a new shop customer.','Ba a sami kowa ba. Ɗan kasuwa a app sai ya fara cika bayanan shagonsa a can; ga wanda ba shi da app, ƙara shi a matsayin sabon abokin cinikin shago.'))); }
     catch(e){ put(found,el('div',{class:'err'},e.message)); } };
   phone.onkeydown=e=>{ if(e.key==='Enter')find(); }; phone.onsearch=find;
   const finder=[el('div',{class:'toolbar'},phone,el('button',{style:'flex:none;white-space:nowrap',onclick:find},t('Find','Nemo'))),

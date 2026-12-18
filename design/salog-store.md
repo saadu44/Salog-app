@@ -1022,3 +1022,18 @@ Now the counter's "paid now" has the same "find by phone" as a sale on credit (o
 `{ buyerId }` puts the sale on that trader's account (buyer's name, shop, phone from their record; its payment record
 carries them too), and they are told in the app ("Bought at the shop ... with its receipt. If you did not buy these
 goods, contact the shop"). Without a trader it is as before. Test STORE-85.
+
+## Finding a customer by name, shop, phone or email; a number on record is noticed (18 Dec 2026)
+
+Asked by the owner: a customer is found not by a phone number alone. One box ("Name, shop, phone or email"), at the
+counter and on Traders, asks `GET /api/admin/store/buyers?q=`:
+- a number (however written: 0803..., 234..., +234...) - the app trader's phone, or any of a shop customer's numbers;
+- an email (any case);
+- words: each word typed begins a word of the name or the shop's name ("mus tex" finds Musa Textiles); ɗ ƙ ɓ ƴ read
+  as d k b y, so "danjuma" finds Ɗanjuma. Firestore has no search of words, so a short list of every customer's names
+  is read at most once a minute; a number and an email are asked fresh every time.
+Records joined to an app account are never offered. At most 20 answers. `?phone=` still answers as before.
+
+The sale left as the shop's own cannot be moved to a customer later, so at the counter a number written by hand in
+"Or just write a name and a phone" that is someone's on record is noticed at once: "This number is on record: <shop> ·
+app trader / shop customer" - [Put the sale on their account] [No, leave it]. Test STORE-86.

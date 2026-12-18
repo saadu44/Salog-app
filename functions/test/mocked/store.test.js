@@ -3996,6 +3996,36 @@ describe('The company\'s own shop', () => {
     assert.deepStrictEqual([own.buyerId, own.buyerName], ['', 'Malam Garba']);
   });
 
+  it('STORE-86: a customer is found by a phone number (any of theirs), an email, or words of their name or shop - not by a joined record', async () => {
+    const b = build({
+      'store_buyers/amina': trader({ name: 'Amina Ɗanjuma', email: 'amina@example.com' }),
+      'store_buyers/musa': trader({ name: 'Musa Ibrahim', shopName: 'Musa Textiles', phone: '+2348051112222', email: 'musa@example.com' }),
+      'store_buyers/SHOP-0123456789ABCDEF0123': { offline: true, name: 'Malam Garba', shopName: 'Garba Provisions', phone: '07051112222', otherPhones: ['09012345678'], creditState: 'NONE' },
+      'store_shop_phones/09012345678': { uid: 'SHOP-0123456789ABCDEF0123' },
+      'store_buyers/SHOP-FEDCBA98765432100000': { offline: true, name: 'Musa Joined', joinedTo: 'musa', phone: '07000000000' },
+    });
+    const find = async (q) => { const r = await b.call('GET /api/admin/store/buyers', 'boss', {}, { query: { q } }); return r.status === 200 ? r.body.buyers.map((x) => x.uid).sort() : r.status; };
+    assert.deepStrictEqual(await find('0805 111 2222'), ['musa'], 'a number however written');
+    assert.deepStrictEqual(await find('2348031234567'), ['amina']);
+    assert.deepStrictEqual(await find('09012345678'), ['SHOP-0123456789ABCDEF0123'], 'a shop customer\'s other number');
+    assert.deepStrictEqual(await find('Amina@Example.com'), ['amina'], 'an email, any case');
+    assert.deepStrictEqual(await find('musa'), ['musa'], 'a name - the joined record is not found');
+    assert.deepStrictEqual(await find('mus tex'), ['musa'], 'the starts of words of the name and the shop');
+    assert.deepStrictEqual(await find('danjuma'), ['amina'], 'Ɗ found as D');
+    assert.deepStrictEqual(await find('garba prov'), ['SHOP-0123456789ABCDEF0123']);
+    assert.deepStrictEqual(await find('bello'), ['amina'], 'Bello Stores is amina\'s shop alone');
+    assert.deepStrictEqual(await find('zainab'), []);
+    assert.strictEqual(await find('0803'), 400, 'half a number');
+    assert.strictEqual(await find('a'), 400, 'one letter');
+    // the old way still answers
+    assert.deepStrictEqual((await b.call('GET /api/admin/store/buyers', 'boss', {}, { query: { phone: '08031234567' } })).body.buyers.map((x) => x.uid), ['amina']);
+    // a name given just now is found by its words within a minute
+    b.db._store.set('store_buyers/zainab', trader({ name: 'Zainab Sani', shopName: 'Zee Fabrics', phone: '08099998888' }));
+    assert.deepStrictEqual(await find('08099998888'), ['zainab'], 'by number at once');
+    b.tick(61000);
+    assert.deepStrictEqual(await find('zainab'), ['zainab'], 'by words after the minute');
+  });
+
   it('STORE-73: a member of staff\'s activity says the sums and whether it was done; a shop customer\'s account code finds their record; the day in one line to the owner, once, from 8 in the evening', async () => {
     const DAY = 86400000, now = 1765000000000;   // 06:46 in Lagos
     const b = build({ 'store_products/p1': product({ title: 'Rice 50kg', stock: 50 }), 'store_buyers/amina': trader({ creditState: 'NONE', creditLimitKobo: 0 }),

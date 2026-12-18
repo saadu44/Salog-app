@@ -4736,11 +4736,68 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
       } catch (e) { oops(res, 'admin order settle', e); }
     });
 
+    // FINDING A CUSTOMER BY WHAT THE STAFF KNOW OF THEM (18 December 2026; until then a phone number alone): a phone
+    // number (any of theirs), an email, or words of their name or their shop's name ("musa", "ɗan", "musa textiles").
+    // A number and an email are asked of the database every time (someone who signed up a minute ago is found); words
+    // are matched against a short list of every customer's names, read whole at most once a minute (Firestore has no
+    // search of words) - so a name given a minute ago may take a minute to be found by its words, never by its number.
+    const fold = (v) => String(v || '').toLowerCase().replace(/ɗ/g, 'd').replace(/ƙ/g, 'k').replace(/ɓ/g, 'b').replace(/ƴ/g, 'y').replace(/'/g, '')
+      .normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    const termsOf = (v) => fold(v).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+    let nameList = null;   // { at, rows: [{ id, words }] }
+    async function everyCustomerName() {
+      if (nameList && nowMs() - nameList.at < 60000) return nameList.rows;
+      const rows = []; let last = null;
+      for (let i = 0; i < 100; i++) {   // (a hundred thousand customers: far above any shop's size)
+        let q = db.collection('store_buyers').orderBy('__name__').select('name', 'shopName', 'joinedTo').limit(1000);
+        if (last) q = q.startAfter(last);
+        const docs = (await q.get()).docs;
+        for (const d of docs) { const x = d.data() || {}; if (!x.joinedTo) rows.push({ id: d.id, words: termsOf(`${x.name || ''} ${x.shopName || ''}`) }); }
+        if (docs.length < 1000) break;
+        last = docs[docs.length - 1];
+      }
+      nameList = { at: nowMs(), rows };
+      return rows;
+    }
+    async function findCustomers(text) {
+      const q = String(text || '').trim().slice(0, 80), ids = new Set();
+      const digits = q.replace(/\D/g, '');
+      if (/^[\d\s+()-]+$/.test(q)) {
+        // a number: as the trader gave it in the app (0803..., 234803..., +234803...), or one of a shop customer's numbers
+        if (digits.length < 10) return { error: 'Write the whole phone number' };
+        const tail = digits.slice(-10);
+        for (const form of ['0' + tail, '234' + tail, '+234' + tail]) {
+          const s = await db.collection('store_buyers').where('phone', '==', form).limit(5).get();
+          s.docs.forEach((d) => ids.add(d.id));
+        }
+        const held = await db.doc(`store_shop_phones/0${tail}`).get();
+        if (held.exists && held.data().uid) ids.add(held.data().uid);
+      } else if (q.includes('@')) {
+        for (const form of [...new Set([q, q.toLowerCase()])]) {
+          const s = await db.collection('store_buyers').where('email', '==', form).limit(5).get();
+          s.docs.forEach((d) => ids.add(d.id));
+        }
+      } else {
+        // every word typed begins a word of the name or the shop's name; "Mus Tex" finds "Musa Textiles"
+        const want = termsOf(q);
+        if (!want.length || want.join('').length < 2) return { error: 'Write a name, a shop name, a phone number or an email' };
+        const hits = (await everyCustomerName()).filter((r) => want.every((w) => r.words.some((x) => x.startsWith(w))));
+        hits.sort((a, b) => a.words.length - b.words.length).slice(0, 20).forEach((r) => ids.add(r.id));
+      }
+      const snaps = await Promise.all([...ids].slice(0, 20).map((id) => buyerRef(id).get()));
+      return { buyers: snaps.filter((d) => d.exists && !d.data().joinedTo).map((d) => adminBuyerView(d.id, d.data())) };
+    }
+
+    // ?q=...: customers found by a number, an email or words of their names (above), at most 20
     // ?credit=REQUESTED (or APPROVED, SUSPENDED, REFUSED): the traders in that state, up to 200
     // ?phone=0803...: the trader(s) who gave that phone number with their shop's details, whatever their credit - how
     // the company finds a trader who has NOT asked, to give them credit of its own accord.
     app.get('/api/admin/store/buyers', adminLimit, adminAuth, async (req, res) => {
       try {
+        if (req.query.q !== undefined) {
+          const out = await findCustomers(req.query.q);
+          return out.error ? fail(res, 400, out.error) : res.json({ buyers: out.buyers });
+        }
         if (req.query.phone !== undefined) {
           const digits = String(req.query.phone).replace(/\D/g, '').slice(0, 15);
           if (digits.length < 10) return fail(res, 400, 'Write the whole phone number');
