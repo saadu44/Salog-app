@@ -946,3 +946,16 @@ shop's own data:
 - (18 Dec, after the owner's screenshots) A shelf of ONE product left half the screen empty: it is now one wide line
   (picture left, name, price and what it buys, the basket on the right). Shelves of more are smaller tiles (138dp,
   smaller type, a 34dp "+" and stepper), so two and part of a third show and the finger knows there is more.
+
+## Checkout, again (18 Dec 2026, from the owner's screenshots)
+
+- The order comes first and short: the pictures of the goods, how many, what they come to; the lines on a tap.
+- Who is ordering, when known, is one line with "Change" - the fields only when something is missing.
+- Each way to receive the goods shows what it costs on the right: "Free" to collect; "from ₦X" to the buyer's state
+  from the shop's own prices (a heavy order pays more: once priced, the exact fee); GIG once priced.
+- The state is a field like the others (its name above, the value, an arrow) - not a bare button reading "Yobe".
+- Address fields say what to write ("Street address, shop or landmark"), two lines.
+- The discount code is folded away behind "Have a discount code?".
+- The summary: goods, delivery ("After the address" until it can be priced), discount, total.
+- The button is never a grey box that only says what is missing: it reads "Continue" (or "Pay ₦X" once priced), and
+  pressing it with something missing says what, in red beside the total, and marks the empty address.
