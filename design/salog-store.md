@@ -1011,3 +1011,5 @@ From a page-by-page look at every admin page on a phone:
   counts behind "Details". "Escalate" was "Ɗaga" in Hausa, which said nothing: it is "Make it urgent".
 - An explanation that is all detail folds behind a small ⓘ, not the word "Bayani" repeated down the page.
 - Report: the figures wrap in rows of two on a phone instead of running off to the side.
+- (second look) Goods' and Traders' views wrap instead of hiding "Not on sale" / "On hold" off the side; Customer
+  service's ↻ sits on the title's line.

@@ -1258,7 +1258,7 @@ async function drawCare(){
   from.onchange=()=>{careFrom=from.value;carePage=0;drawCare();}; to.onchange=()=>{careTo=to.value;carePage=0;drawCare();}; mine.onchange=()=>{careMine=mine.checked;carePage=0;drawCare();};
   const chips=[['',t('Open','Buɗaɗɗu')],['OVERDUE',t('Overdue','Sun makara')],['DISPUTE',t('Orders reported','Odar da aka kai ƙara')],can('returns.read')?['RETURNS',t('Returns and refunds','Mayar da kaya da kuɗi')]:null,can('payments')?['CHARGEBACKS',t('Chargebacks','Chargeback')]:null,['RESOLVED',t('Settled','An warware')],['CLOSED',t('Closed','An rufe')],['ALL',t('All','Duka')]].filter(Boolean);
   const head=()=>{ const c=careSum; return [
-    el('div',{class:'pagehead'},el('h1',{style:'flex:1'},t('Customer service','Kula da kwastoma')),el('button',{class:'quiet small icononly',title:t('Refresh','Sabunta'),'aria-label':t('Refresh','Sabunta'),onclick:()=>drawCare()},'↻'),box),
+    el('div',{class:'pagehead'},el('div',{class:'rowx',style:'flex:1 1 100%;align-items:center'},el('h1',{style:'flex:1;margin:0'},t('Customer service','Kula da kwastoma')),el('button',{class:'quiet small icononly',title:t('Refresh','Sabunta'),'aria-label':t('Refresh','Sabunta'),onclick:()=>drawCare()},'↻')),box),
     // only what is waiting for someone, as short links (the same on every page)
     c?attention([[c.unanswered,t('waiting for an answer','suna jiran amsa'),()=>pick(''),true],[c.overdue,t('past their answer time','sun wuce lokacin amsa'),()=>pick('OVERDUE'),true],
       [c.disputesOpen,t('orders reported','odar da aka kai ƙara'),()=>pick('DISPUTE'),true],can('returns.read')?[c.returnsToAnswer,t('returns to answer','mayarwa na amsawa'),()=>pick('RETURNS'),true]:null,
@@ -1634,7 +1634,7 @@ function paintGoods(){
     if(!shown.length)list.replaceChildren(el('div',{style:'grid-column:1/-1'},goods.length?blank(t('Nothing matches','Ba a sami komai ba'),t('Try another word or another filter.','Gwada wata kalma ko wani zaɓi.')):blank(t('No goods yet','Babu kaya tukuna'),t('Add the first thing the shop sells.','Saka abu na farko da shagon yake sayarwa.'),el('div',null,el('button',{class:'pri',onclick:()=>editProduct(null)},icon('plus'),t('Add goods','Saka kaya'))))));
   };
   const n={ALL:goods.length,LOW:goods.filter(p=>p.active&&isLow(p)).length,OUT:goods.filter(p=>p.active&&isOut(p)).length,OFF:goods.filter(p=>!p.active).length};
-  const chips=el('div',{class:'chips'});
+  const chips=el('div',{class:'chips views'});   // (four: they wrap, none hides off the side)
   const drawChips=()=>chips.replaceChildren(...[['ALL',t('All','Duka')],['LOW',t('Running low','Suna ƙarewa')],['OUT',t('Sold out','Sun ƙare')],['OFF',t('Not on sale','Ba a sayarwa')]].map(([k,name])=>el('button',{class:'chip'+(k===goodsFilter?' on':''),onclick:()=>{goodsFilter=k;drawChips();fill();}},name,n[k]&&k!=='ALL'?el('span',{class:'count'},n[k]):null)));
   const search=el('input',{type:'search',placeholder:t('Search goods','Nemo kaya'),value:goodsSearch,'aria-label':t('Search goods','Nemo kaya'),oninput:e=>{goodsSearch=e.target.value;fill();}});
   drawChips(); fill();
@@ -1881,7 +1881,7 @@ async function showStatement(b){
 let creditTab='';   // (first visit: the requests if there are any, else those who have credit)
 async function drawTraders(){
   if(!creditTab){ if(!sum)await loadSum().catch(()=>{}); creditTab=sum&&sum.creditRequests?'REQUESTED':'APPROVED'; }
-  const tabs=()=>el('div',{class:'chips'},[['REQUESTED',t('Asking for credit','Masu neman bashi')],['APPROVED',t('Have credit','Masu bashi')],['SUSPENDED',t('On hold','An dakatar')],['REFUSED',t('Refused','An ƙi')]].map(([k,n])=>
+  const tabs=()=>el('div',{class:'chips views'},[['REQUESTED',t('Asking for credit','Masu neman bashi')],['APPROVED',t('Have credit','Masu bashi')],['SUSPENDED',t('On hold','An dakatar')],['REFUSED',t('Refused','An ƙi')]].map(([k,n])=>
     el('button',{class:'chip'+(k===creditTab?' on':''),onclick:()=>{creditTab=k;drawTraders();}},n,k==='REQUESTED'&&sum&&sum.creditRequests?el('span',{class:'count'},sum.creditRequests):null)));
   // A trader who has NOT asked: found by the phone number of their shop, to be given credit when the company sees fit.
   const phone=el('input',{type:'search',inputMode:'tel',placeholder:t('Find a trader: phone number','Nemo ɗan kasuwa: lambar waya'),'aria-label':t('Find a trader by phone number','Nemo ɗan kasuwa da lambar waya')}), found=el('div');
