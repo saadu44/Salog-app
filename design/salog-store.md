@@ -961,3 +961,13 @@ goes back, the limits); what changed is how each step is shown and asked:
 - Admin, "The goods are back": three numbered questions - their state (two cards: fit to sell / damaged), how much
   (quick choices: the goods; goods and delivery), which way (only when paid by Paystack) - and, before saving, "What
   will happen" in one or two lines.
+
+## Orders, made plain (18 Dec 2026)
+
+The same pattern as returns, for orders: four steps (Ordered, Preparing, On the way / Ready, Delivered / Collected)
+as dots, and one plain line of what happens next.
+- App, the order's page: under the total; "Need help with this order?" heads the return and report buttons, and the
+  report button says what it is for (not arrived, late, bill wrong).
+- Admin, each order card: the same steps (not for counter sales) and a "Next" box naming the button to press -
+  "Start preparing", "Sent out" (with the waybill), "Ready to collect", "Delivered"/"Collected", "Record payment"
+  for what is still owed, "Money handed back" for a cancelled order paid outside the app.

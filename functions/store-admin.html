@@ -957,6 +957,18 @@ function orderCard(o){
   return el('article',{class:'card'+(late?' overdue':'')},
     el('div',{class:'rowx'},el('span',{class:'pill '+(stateClass[o.status]||'')},stateWord(o.status,credit)),el('span',{class:'mut grow'},when(o.createdAt)),el('span',{class:'amount'},naira(o.totalKobo))),
     el('div',null,el('div',{class:'who'},o.shopName||o.buyerName||(o.channel==='COUNTER'?t('Walk-in customer','Abokin ciniki na shago'):'')),el('div',{class:'mut'},[o.shopName?o.buyerName:null,o.market,o.channel==='COUNTER'?t('Sold at the counter','An sayar a shago'):null,o.discountKobo>0?t('Discount ','Rangwame ')+naira(o.discountKobo)+(o.coupon?' ('+o.coupon+')':''):null].filter(Boolean).join(' · '))),
+    // where the order is on its way, and the one thing to do now (not for a sale at the counter: it is done when it is made)
+    o.channel!=='COUNTER'&&['AWAITING_PAYMENT','PAID','PROCESSING','SHIPPED','READY_FOR_PICKUP','DELIVERED'].includes(o.status)?el('div',{class:'rsteps'},[t('Ordered','An yi oda'),t('Preparing','Ana shiryawa'),pickup?t('Ready','A shirye'):t('On the way','A hanya'),pickup?t('Collected','An ɗauka'):t('Delivered','An kai')].map((w,i)=>{
+      const at={AWAITING_PAYMENT:0,PAID:0,PROCESSING:1,SHIPPED:2,READY_FOR_PICKUP:2,DELIVERED:3}[o.status]; return el('div',{class:(i<at||o.status==='DELIVERED'?'done':'')+(i===at?' now':'')},w); })):null,
+    (()=>{ const n=o.status==='AWAITING_PAYMENT'?t('Not paid yet: nothing to prepare. If the buyer paid the company directly, press "Paid outside the app".','Ba a biya ba tukuna: babu abin shiryawa. Idan mai saye ya biya kamfani kai tsaye, danna "An biya a wajen app".')
+        :o.status==='PAID'?t('Press "Start preparing": the buyer is told the order is being prepared.','Danna "Fara shiryawa": za a gaya wa mai saye ana shirya odarsa.')
+        :o.status==='PROCESSING'?(pickup?t('When it is packed, press "Ready to collect": the buyer is told to come.','Idan an gama ɗaurawa, danna "A shirye take": za a gaya wa mai saye ya zo.'):t('When it leaves the shop, press "Sent out" (add the waybill number if there is one).','Idan ta fita daga shago, danna "An aika" (ƙara lambar waybill idan akwai).'))
+        :o.status==='SHIPPED'?t('When the buyer has it, press "Delivered" (the buyer may also say so in the app).','Idan mai saye ya karɓa, danna "An kai" (mai saye ma zai iya faɗa a app).')
+        :o.status==='READY_FOR_PICKUP'?t('When the buyer collects it, press "Collected".','Idan mai saye ya zo ya ɗauka, danna "An ɗauka".')
+        :o.status==='DELIVERED'&&owes?t(naira(o.creditRemainingKobo)+' is still owed, due '+day(o.creditDueAt)+'. Record what is paid at the shop with "Record payment".','Saura '+naira(o.creditRemainingKobo)+' ake bi, kafin '+day(o.creditDueAt)+'. Rubuta abin da aka biya a shago da "Rubuta biya".')
+        :o.status==='REFUND_PENDING'?t('Paystack is returning the money. Nothing to do; ask again if it takes long.','Paystack yana mayar da kuɗin. Babu abin yi; sake tambaya idan ya daɗe.')
+        :o.status==='CANCELLED'&&o.returnByHandKobo>0&&!o.handedBack?t('Hand '+naira(o.returnByHandKobo)+' back to the buyer yourself, then press "Money handed back".','Ka mayar wa mai saye '+naira(o.returnByHandKobo)+' da kanka, sannan ka danna "An mayar da kuɗin".'):'';
+      return n?el('div',{class:'next'},el('b',null,t('Next','Na gaba')),n):null; })(),
     el('div',{class:'lines'},o.items.map(i=>el('div',null,el('span',null,i.qty+' '+unitWord(i.unit,i.qty)+' · '+i.title),el('span',null,naira(i.lineKobo)))),
       o.deliveryKobo?el('div',null,el('span',{class:'mut'},t('Delivery','Kawowa')),el('span',null,naira(o.deliveryKobo))):null),
     o.buyerPhone?el('div',{class:'fact'},icon('phone'),el('a',{href:'tel:'+o.buyerPhone},o.buyerPhone)):null,

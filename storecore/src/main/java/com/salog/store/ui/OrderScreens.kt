@@ -297,6 +297,22 @@ fun OrderScreen(state: AppState, id: String) {
             Spacer(Modifier.height(8.dp))
             Text(Pricing.naira(o.totalKobo), style = MaterialTheme.typography.headlineSmall)   // where it stands is the label above; the figure is what the eye wants next
             Text("${o.id} · ${dayTimeText(o.createdAt)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            // WHERE IT IS ON ITS WAY, as the large shops show it: four steps, and in one line what happens next
+            val pickup = o.deliveryMethod == "PICKUP"
+            val at = when (o.status) { "AWAITING_PAYMENT", "PAID" -> 0; "PROCESSING" -> 1; "SHIPPED", "READY_FOR_PICKUP" -> 2; "DELIVERED" -> 3; else -> -1 }
+            if (at >= 0) {
+                Steps(listOf(T.t("Ordered", "An yi oda"), T.t("Preparing", "Ana shiryawa"), if (pickup) T.t("Ready", "A shirye") else T.t("On the way", "A hanya"), if (pickup) T.t("Collected", "An ɗauka") else T.t("Delivered", "An kawo")), at)
+                val next = when (o.status) {
+                    "AWAITING_PAYMENT" -> T.t("Waiting for your payment.", "Ana jiran biyanka.")
+                    "PAID" -> T.t("The shop has your order and will start preparing it.", "Shago ya karɓi odarka, zai fara shirya ta.")
+                    "PROCESSING" -> if (pickup) T.t("Being prepared. You will be told when it is ready to collect.", "Ana shirya ta. Za a sanar da kai idan ta shirya ka zo ka ɗauka.") else T.t("Being prepared. You will be told when it leaves the shop.", "Ana shirya ta. Za a sanar da kai idan ta fita daga shago.")
+                    "SHIPPED" -> T.t("On its way to you. Press \"I have received it\" when it arrives.", "Tana kan hanya zuwa gare ka. Danna \"Na karɓa\" idan ta iso.")
+                    "READY_FOR_PICKUP" -> T.t("Ready: come and collect it. Press \"I have received it\" once you have it.", "A shirye take: ka zo ka ɗauka. Danna \"Na karɓa\" bayan ka karɓa.")
+                    else -> ""
+                }
+                if (next.isNotEmpty()) Text(next, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.fillMaxWidth().padding(top = 10.dp).clip(RoundedCornerShape(10.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)).padding(12.dp))
+            }
             // why the company cancelled it, in the company's own words (as written: it is not ours to translate)
             if (o.cancelReason.isNotEmpty()) Notice(T.t("Why it was cancelled: ", "Dalilin sokewa: ") + o.cancelReason, bad = false)
             if (message.isNotEmpty()) Text(message, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 6.dp))
@@ -381,6 +397,8 @@ fun OrderScreen(state: AppState, id: String) {
                 }
             }) { Text(T.t("Order these again", "Sake wannan oda")) }
             // GOODS RETURNED: where a return asked for on this order stands - or, while there is still time, the way to ask for one
+            if (o.ret != null || o.returnBy > System.currentTimeMillis() || o.disputeId.isNotEmpty() || o.status in listOf("PAID", "PROCESSING", "SHIPPED", "READY_FOR_PICKUP", "DELIVERED"))
+                Text(T.t("Need help with this order?", "Kana buƙatar taimako da wannan oda?"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 18.dp))
             o.ret?.let { r ->
                 Spacer(Modifier.height(12.dp))
                 ReturnCard(o, r, busy, sentHow, { sentHow = it }, onCancel = { act { order = Api.cancelReturn(o.id) } }, onSent = { how -> act { order = Api.returnSent(o.id, "", "", how) } })
@@ -395,7 +413,11 @@ fun OrderScreen(state: AppState, id: String) {
             }
             // SOMETHING WENT WRONG with this order: a report the shop must answer and settle (one for an order; once made, the way back to it)
             if (o.disputeId.isNotEmpty()) OutlinedButton(modifier = Modifier.fillMaxWidth().padding(top = 8.dp), onClick = { state.open(Screen.TicketPage(o.disputeId)) }) { Text(T.t("Your report of this order", "Ƙarar da ka kai kan wannan oda") + " · " + o.disputeId) }
-            else if (o.status in listOf("PAID", "PROCESSING", "SHIPPED", "READY_FOR_PICKUP", "DELIVERED")) OutlinedButton(modifier = Modifier.fillMaxWidth().padding(top = 8.dp), onClick = { state.open(Screen.NewTicketPage(o.id, true)) }) { Text(T.t("Report a problem with this order", "Kai ƙarar matsalar wannan oda")) }
+            else if (o.status in listOf("PAID", "PROCESSING", "SHIPPED", "READY_FOR_PICKUP", "DELIVERED")) {
+                OutlinedButton(modifier = Modifier.fillMaxWidth().padding(top = 8.dp), onClick = { state.open(Screen.NewTicketPage(o.id, true)) }) { Text(T.t("Report a problem with this order", "Kai ƙarar matsalar wannan oda")) }
+                Text(T.t("For anything else: it has not arrived, it is late, the bill is wrong. The shop answers here.", "Don wani abu dabam: bai iso ba, ya jinkirta, kuɗin ba daidai ba. Shago zai amsa a nan."),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp, start = 4.dp))
+            }
             // a sold order has an invoice, with a receipt for each payment: to read, save as PDF, or send
             // EVERY CREDIT NOTE of this order, to read, save or send: one for each lot of goods the shop took back - and, for a
             // cancelled order that had an invoice, the one that cancels it (numbered when first opened, if it was not yet)
@@ -521,8 +543,11 @@ private fun ReturnCard(o: Order, r: ReturnInfo, busy: Boolean, sentHow: String, 
 
 /** The four steps of every return, as dots on a line: done, now, to come. */
 @Composable
-private fun ReturnSteps(at: Int) {
-    val words = listOf(T.t("Asked", "An nema"), T.t("Approved", "An amince"), T.t("Goods back", "Kaya sun dawo"), T.t("Money back", "Kuɗi sun dawo"))
+private fun ReturnSteps(at: Int) = Steps(listOf(T.t("Asked", "An nema"), T.t("Approved", "An amince"), T.t("Goods back", "Kaya sun dawo"), T.t("Money back", "Kuɗi sun dawo")), at)
+
+/** Steps as dots on a line - done, now, to come - each with its word under it. */
+@Composable
+private fun Steps(words: List<String>, at: Int) {
     Row(Modifier.fillMaxWidth().padding(top = 12.dp)) {
         words.forEachIndexed { i, w ->
             Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
