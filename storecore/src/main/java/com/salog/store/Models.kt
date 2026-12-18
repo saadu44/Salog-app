@@ -163,6 +163,8 @@ data class Order(
     val cancelNote: Boolean = false,
     /** Where it is between its states, and what is known of its journey. */
     val track: Track = Track(),
+    /** Bought at the shop's counter, not in the app: nothing was sent or collected, so there is no journey to show. */
+    val atShop: Boolean = false,
     /** The report made of this order (a ticket's number), if there is one. */
     val disputeId: String = "",
 )

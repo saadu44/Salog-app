@@ -70,7 +70,14 @@ private fun receiptText(o: Order): String = buildString {
         append(T.t("Paid: ", "An biya: ")).append(Pricing.naira(o.creditPaidKobo)).append("\n")
         if (o.creditRemainingKobo > 0) append(T.t("Left to pay: ", "Saura: ")).append(Pricing.naira(o.creditRemainingKobo)).append(T.t(", by ", ", kafin ")).append(dayText(o.creditDueAt)).append("\n")
     }
-    append(statusWord(o.status, o.onCredit))
+    append(orderWord(o))
+}
+
+/** Where an order stands, in a word - one bought at the shop, or collected from it, says so, not "delivered". */
+private fun orderWord(o: Order): String = when {
+    o.atShop && o.status == "DELIVERED" -> T.t("Bought at the shop", "An saya a shago")
+    o.deliveryMethod == "PICKUP" && o.status == "DELIVERED" -> T.t("Collected", "An ɗauka")   // (as its steps say)
+    else -> statusWord(o.status, o.onCredit)
 }
 
 /** An order on credit that still has something to pay, and whether its day to pay has passed. */
@@ -116,7 +123,7 @@ fun OrdersScreen(state: AppState) {
                 items(list, key = { it.id }) { o ->
                     Card(onClick = { state.open(Screen.OrderPage(o.id)) }) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            StatusChip(statusWord(o.status, o.onCredit), o.status)
+                            StatusChip(orderWord(o), o.status)
                             Spacer(Modifier.weight(1f))
                             Text(dayText(o.createdAt), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
@@ -306,14 +313,17 @@ fun OrderScreen(state: AppState, id: String) {
         Header(T.t("Order", "Oda"), onBack = { state.back() })
         if (o == null) { if (error.isNotEmpty()) Failed(error) { attempt++ } else Loading() }
         else Refreshable(refreshing, { refreshing = true; attempt++ }) { Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp)) {
-            StatusChip(statusWord(o.status, o.onCredit), o.status)
+            StatusChip(orderWord(o), o.status)
             Spacer(Modifier.height(8.dp))
             Text(Pricing.naira(o.totalKobo), style = MaterialTheme.typography.headlineSmall)   // where it stands is the label above; the figure is what the eye wants next
             Text("${o.id} · ${dayTimeText(o.createdAt)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             // WHERE IT IS ON ITS WAY, as the large shops show it: four steps, and in one line what happens next
             val pickup = o.deliveryMethod == "PICKUP"
             val at = when (o.status) { "AWAITING_PAYMENT", "PAID" -> 0; "PROCESSING" -> 1; "SHIPPED", "READY_FOR_PICKUP" -> 2; "DELIVERED" -> 3; else -> -1 }
-            if (at >= 0) {
+            // bought at the shop: paid and taken there and then - no journey to show
+            if (o.atShop) Text(T.t("Bought at the shop and taken there.", "An saya a shago kuma an karɓa a can."), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.fillMaxWidth().padding(top = 10.dp).clip(RoundedCornerShape(10.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)).padding(12.dp))
+            if (at >= 0 && !o.atShop) {
                 Steps(listOf(T.t("Ordered", "An yi oda"), T.t("Preparing", "Ana shiryawa"), if (pickup) T.t("Ready", "A shirye") else T.t("On the way", "A hanya"), if (pickup) T.t("Collected", "An ɗauka") else T.t("Delivered", "An kawo")), at)
                 val next = when (o.status) {
                     "AWAITING_PAYMENT" -> T.t("Waiting for your payment.", "Ana jiran biyanka.")
@@ -376,12 +386,12 @@ fun OrderScreen(state: AppState, id: String) {
             Spacer(Modifier.height(14.dp))
             HorizontalDivider()
             o.items.forEach { i -> MoneyRow("${i.qty} ${unitWord(i.unit, i.qty)} × ${i.title}", Pricing.naira(i.lineKobo)) }
-            MoneyRow(T.t("Delivery", "Kawowa"), if (o.deliveryKobo == 0L) T.t("Free", "Kyauta") else Pricing.naira(o.deliveryKobo))
+            if (!o.atShop) MoneyRow(T.t("Delivery", "Kawowa"), if (o.deliveryKobo == 0L) T.t("Free", "Kyauta") else Pricing.naira(o.deliveryKobo))
             if (o.discountKobo > 0) MoneyRow(T.t("Discount", "Rangwame"), "−" + Pricing.naira(o.discountKobo))
             MoneyRow(T.t("Total", "Jimilla"), Pricing.naira(o.totalKobo), strong = true)
             HorizontalDivider()
             Spacer(Modifier.height(10.dp))
-            Text(o.deliveryText)
+            if (!o.atShop) Text(o.deliveryText)
             if (o.tracking.isNotEmpty()) Text(T.t("Tracking number: ", "Lambar bin sawu: ") + o.tracking, fontWeight = FontWeight.Bold)
             // WHERE IT IS, between its states: packed, out for delivery; who carries it; when it is expected; the picture taken when it was handed over
             val tr = o.track
@@ -435,9 +445,9 @@ fun OrderScreen(state: AppState, id: String) {
             // EVERY CREDIT NOTE of this order, to read, save or send: one for each lot of goods the shop took back - and, for a
             // cancelled order that had an invoice, the one that cancels it (numbered when first opened, if it was not yet)
             o.creditNotes.forEach { n ->
-                OutlinedButton(modifier = Modifier.fillMaxWidth().padding(top = 8.dp), onClick = { state.open(Screen.CreditNotePage(o.id, n.returnId)) }) { Text("Credit note · " + n.number, maxLines = 1) }
+                OutlinedButton(modifier = Modifier.fillMaxWidth().padding(top = 8.dp), onClick = { state.open(Screen.CreditNotePage(o.id, n.returnId)) }) { Text(T.t("Credit note", "Takardar mayar da kuɗi") + " · " + n.number, maxLines = 1) }
             }
-            if (o.cancelNote && o.creditNotes.none { it.returnId.isEmpty() }) OutlinedButton(modifier = Modifier.fillMaxWidth().padding(top = 8.dp), onClick = { state.open(Screen.CreditNotePage(o.id, "")) }) { Text("Credit note", maxLines = 1) }
+            if (o.cancelNote && o.creditNotes.none { it.returnId.isEmpty() }) OutlinedButton(modifier = Modifier.fillMaxWidth().padding(top = 8.dp), onClick = { state.open(Screen.CreditNotePage(o.id, "")) }) { Text(T.t("Credit note", "Takardar mayar da kuɗi"), maxLines = 1) }
             if (o.invoiceNo.isNotEmpty()) Button(modifier = Modifier.fillMaxWidth().padding(top = 8.dp).height(50.dp), shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp), onClick = { state.open(Screen.InvoicePage(o.id)) }) {
                 Text(T.t("Invoice and receipts", "Takardar oda da rasit") + " · " + o.invoiceNo, fontWeight = FontWeight.Bold, maxLines = 1)
             }

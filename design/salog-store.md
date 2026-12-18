@@ -1013,3 +1013,39 @@ From a page-by-page look at every admin page on a phone:
 - Report: the figures wrap in rows of two on a phone instead of running off to the side.
 - (second look) Goods' and Traders' views wrap instead of hiding "Not on sale" / "On hold" off the side; Customer
   service's ↻ sits on the title's line.
+
+## A trader of the app buying at the counter (18 Dec 2026)
+
+Found by the owner: a trader who has the app and comes to the shop to buy, paying there, could not be chosen - the
+sale was the shop's own (a name and a phone at most), and so not in the trader's orders, receipts or "buy again".
+Now the counter's "paid now" has the same "find by phone" as a sale on credit (optional): `POST counter-sale` with
+`{ buyerId }` puts the sale on that trader's account (buyer's name, shop, phone from their record; its payment record
+carries them too), and they are told in the app ("Bought at the shop ... with its receipt. If you did not buy these
+goods, contact the shop"). Without a trader it is as before. Test STORE-85.
+
+## Finding a customer by name, shop, phone or email; a number on record is noticed (18 Dec 2026)
+
+Asked by the owner: a customer is found not by a phone number alone. One box ("Name, shop, phone or email"), at the
+counter and on Traders, asks `GET /api/admin/store/buyers?q=`:
+- a number (however written: 0803..., 234..., +234...) - the app trader's phone, or any of a shop customer's numbers;
+- an email (any case);
+- words: each word typed begins a word of the name or the shop's name ("mus tex" finds Musa Textiles); ɗ ƙ ɓ ƴ read
+  as d k b y, so "danjuma" finds Ɗanjuma. Firestore has no search of words, so a short list of every customer's names
+  is read at most once a minute; a number and an email are asked fresh every time.
+Records joined to an app account are never offered. At most 20 answers. `?phone=` still answers as before.
+
+The sale left as the shop's own cannot be moved to a customer later, so at the counter a number written by hand in
+"Or just write a name and a phone" that is someone's on record is noticed at once: "This number is on record: <shop> ·
+app trader / shop customer" - [Put the sale on their account] [No, leave it]. Test STORE-86.
+
+## Seventh look over the whole shop (18 Dec 2026)
+
+- A paid sale at the counter is refused for a shop record already joined to an app account (as a sale on credit
+  already was), and for an account being deleted. STORE-85.
+- The app is told an order was bought at the counter (`channel: 'COUNTER'` in the buyer's order): it shows "Bought at
+  the shop and taken there" in place of the four steps of a journey that never happened, no "Delivery: Free" line and
+  no "Collect from the shop:" with no address; its word is "Bought at the shop", and an order collected from the shop
+  says "Collected" (as its steps do), not "Delivered".
+- Admin chargebacks: Paystack's states in words ("waiting for our answer"), not `awaiting-merchant-feedback`.
+- The customer finder's hint is short enough to read on a phone ("Name, phone or email").
+- The app's credit-note buttons in Hausa too.

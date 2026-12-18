@@ -187,6 +187,8 @@ const NOTICES = {
     ha: ['Kuɗin wani mai sayarwa bai dace ba', (v) => `An rufe kuɗin rana ta ${v.day || 'yau'} amma bai kai abin da ake tsammani ba. Duba a shafin admin.`] },
   ACCOUNT_JOINED: { en: ['Your account at the shop is now in the app', (v) => `What you took on credit at the shop is now shown here, and ${v.amount} of it is added to what you owe in the app.`],
     ha: ['Asusunka na shago yanzu yana cikin app', (v) => `Abin da ka ɗauka bashi a shago yanzu yana nan, kuma an ƙara ${v.amount} a kan bashinka a app.`] },
+  COUNTER_SOLD: { en: ['Bought at the shop', (v) => `Your purchase of ${v.amount} at the shop is in your orders, with its receipt. If you did not buy these goods, contact the shop at once.`],
+    ha: ['Sayayya a shago', (v) => `Sayayyarka ta ${v.amount} a shago tana cikin odojinka, tare da rasit ɗinta. Idan ba kai ka saya ba, tuntuɓi shagon nan take.`] },
   COUNTER_CREDIT: { en: ['Goods taken on credit at the shop', (v) => `${v.amount} has been added to what you owe, to be paid within ${v.days} days. If you did not take these goods, contact the shop at once.`],
     ha: ['An ɗauki kaya bashi a shago', (v) => `An ƙara ${v.amount} a kan bashinka, a biya cikin kwana ${v.days}. Idan ba kai ka ɗauki kayan ba, tuntuɓi shagon nan take.`] },
   CREDIT_SUSPENDED: { en: ['Your credit is on hold', 'Contact us about your credit.'], ha: ['An dakatar da bashinka', 'Tuntuɓe mu game da bashinka.'] },

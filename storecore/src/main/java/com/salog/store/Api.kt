@@ -214,7 +214,7 @@ object Api {
         creditNotes = o.optJSONArray("creditNotes").objects().map { OrderNote(it.optString("number"), it.optString("returnId")) }.filter { it.number.isNotEmpty() }, cancelNote = o.optBoolean("cancelNote"),
         discountKobo = o.long("discountKobo"), returnBy = o.long("returnBy"), ret = o.optJSONObject("ret")?.let { ReturnInfo(it.optString("id"), it.optString("status"), it.long("refundKobo"), it.optString("note"), it.optBoolean("sentBack"), it.optString("noteNo")) },
         track = (o.optJSONObject("track") ?: JSONObject()).let { Track(o.optString("stage"), it.optString("carrier"), it.long("etaAt"), it.optString("note"), it.optString("proof")) },
-        disputeId = o.optString("disputeId"),
+        disputeId = o.optString("disputeId"), atShop = o.optString("channel") == "COUNTER",
     )
     private fun me(o: JSONObject): Me {
         val p = o.optJSONObject("profile") ?: JSONObject()

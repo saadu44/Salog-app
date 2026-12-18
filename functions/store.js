@@ -513,6 +513,8 @@ function createStore(deps) {
     items: Array.isArray(o.items) ? o.items : [], subtotalKobo: o.subtotalKobo || 0, deliveryKobo: o.deliveryKobo || 0, totalKobo: o.totalKobo || 0,
     delivery: o.delivery || null, tracking: o.tracking || '', buyerName: o.buyerName || '', buyerPhone: o.buyerPhone || '',
     timeline: Array.isArray(o.timeline) ? o.timeline : [], refundState: (o.refund && o.refund.state) || '',
+    // bought at the shop's counter (not in the app): nothing was sent or collected, so the app shows no journey for it
+    channel: o.channel === 'COUNTER' ? 'COUNTER' : '',
     invoiceNo: o.invoiceNo || '',   // '' until the order is sold: there is an invoice to open only when this is set
     // every credit note given on it: for goods returned (returnId) - and, returnId '', the one that cancels its invoice
     creditNotes: (Array.isArray(o.creditNotes) ? o.creditNotes : []).filter((n) => n && n.no).map((n) => ({ number: String(n.no), returnId: n.returnId || '' })),
@@ -3577,6 +3579,11 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
         const key = /^[0-9a-f]{16,32}$/.test(String(req.body.key || '')) ? String(req.body.key) : crypto.randomBytes(8).toString('hex');
         const id = `STO-C${key.toUpperCase()}`, at = nowMs();
         const items = q.lines.map((l) => ({ productId: l.productId, title: l.title, image: l.image, unitPriceKobo: l.unitPriceKobo, qty: l.qty, lineKobo: l.lineKobo, unit: l.unit, unitSize: l.unitSize }));
+        // A TRADER OF THE APP (or a shop customer) buying at the counter and paying there: { buyerId } puts the sale on
+        // their account - in their orders in the app, with its receipt, in "buy again" and on their statement - as one
+        // bought in the app would be. Without it, a sale is the shop's own as before (a name and a phone, if given).
+        const buyerUid = req.body.buyerId ? String(req.body.buyerId) : '';
+        if (buyerUid && !idOk(buyerUid)) return fail(res, 400, 'Customer not found');
         // VAT, if the company charges it, is inside what was actually paid: it comes down with a discount
         const vat = q.subtotalKobo > 0 ? Math.round(vatIn(q, settings) * total / q.subtotalKobo) : 0;
         const ref = db.doc(`store_orders/${id}`);
@@ -3588,11 +3595,18 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
           const refs = items.map((it) => db.doc(`store_products/${it.productId}`));
           const snaps = [];
           for (const r of refs) snaps.push(await tx.get(r));
+          const bSnap = buyerUid ? await tx.get(buyerRef(buyerUid)) : null;
+          if (buyerUid && !bSnap.exists) return 'Customer not found';
+          const b = bSnap ? bSnap.data() : null;
+          // (a shop record joined to an app account is that account now; an account being deleted takes no new orders)
+          if (b && b.joinedTo) return 'This shop record has been joined to an app account: find the customer again by their number';
+          if (b && deletingNow(b)) return 'This account is being deleted, so nothing more can be put on it';
           if (snaps.some((s, i) => !s.exists || s.data().active === false || Math.max(0, Number(s.data().stock) || 0) < items[i].qty)) return 'Some of these goods have just sold out. Check the basket.';
           snaps.forEach((s, i) => tx.update(refs[i], { stock: Math.max(0, Number(s.data().stock) || 0) - items[i].qty, updatedAt: at }));
           logMoves(tx, items, snaps, 'SOLD', -1, id, req.uid);
-          tx.set(db.doc(`store_payments/HAND-${id}-${key}`), { orderId: id, buyerId: '', by: 'ADMIN', byUid: req.uid, note: 'Sold at the counter', method: how.method, reference: how.reference, amountKobo: total, appliedKobo: total, open: false, at });
-          tx.set(ref, { channel: 'COUNTER', soldByUid: req.uid, buyerId: '', buyerEmail: '', buyerName: clip(req.body.customerName, 80), buyerPhone: clip(req.body.customerPhone, 20).replace(/[^0-9+]/g, ''), shopName: '', market: '',
+          tx.set(db.doc(`store_payments/HAND-${id}-${key}`), { orderId: id, buyerId: buyerUid, by: 'ADMIN', byUid: req.uid, note: 'Sold at the counter', method: how.method, reference: how.reference, amountKobo: total, appliedKobo: total, open: false, at });
+          tx.set(ref, { channel: 'COUNTER', soldByUid: req.uid, buyerId: buyerUid, buyerEmail: b ? b.email || '' : '', buyerName: b ? clip(b.name, 80) || clip(req.body.customerName, 80) : clip(req.body.customerName, 80),
+            buyerPhone: b ? b.phone || '' : clip(req.body.customerPhone, 20).replace(/[^0-9+]/g, ''), shopName: b ? clip(b.shopName, 80) : '', market: b ? clip(b.market, 80) : '',
             items, subtotalKobo: q.subtotalKobo, discountKobo: discount, discountByUid: discount > 0 ? req.uid : '', deliveryKobo: 0, totalKobo: total, delivery: { method: 'PICKUP', address: '', note: '' },
             status: 'DELIVERED', createdAt: at, updatedAt: at, payBy: 0, paidAt: at, paidKobo: total, deliveredAt: at, stockTaken: true,
             paidBy: 'HAND', paidMethod: how.method, paidReference: how.reference, paidNote: clip(req.body.note, 300) || 'Sold at the counter', paidByUid: req.uid,
@@ -3603,6 +3617,8 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
         });
         if (out) return fail(res, 400, out);
         if (made) { forgetProducts(); await numberQuietly(id); }
+        // the trader is told it is on their account, with its receipt (and so would know if someone used their name)
+        if (made && buyerUid) await tell(buyerUid, 'COUNTER_SOLD', { amount: naira(total) }, id, id);
         res.json({ ok: true, orderId: id, totalKobo: total });
       } catch (e) { oops(res, 'counter sale', e); }
     });
@@ -4725,11 +4741,68 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
       } catch (e) { oops(res, 'admin order settle', e); }
     });
 
+    // FINDING A CUSTOMER BY WHAT THE STAFF KNOW OF THEM (18 December 2026; until then a phone number alone): a phone
+    // number (any of theirs), an email, or words of their name or their shop's name ("musa", "ɗan", "musa textiles").
+    // A number and an email are asked of the database every time (someone who signed up a minute ago is found); words
+    // are matched against a short list of every customer's names, read whole at most once a minute (Firestore has no
+    // search of words) - so a name given a minute ago may take a minute to be found by its words, never by its number.
+    const fold = (v) => String(v || '').toLowerCase().replace(/ɗ/g, 'd').replace(/ƙ/g, 'k').replace(/ɓ/g, 'b').replace(/ƴ/g, 'y').replace(/'/g, '')
+      .normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    const termsOf = (v) => fold(v).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+    let nameList = null;   // { at, rows: [{ id, words }] }
+    async function everyCustomerName() {
+      if (nameList && nowMs() - nameList.at < 60000) return nameList.rows;
+      const rows = []; let last = null;
+      for (let i = 0; i < 100; i++) {   // (a hundred thousand customers: far above any shop's size)
+        let q = db.collection('store_buyers').orderBy('__name__').select('name', 'shopName', 'joinedTo').limit(1000);
+        if (last) q = q.startAfter(last);
+        const docs = (await q.get()).docs;
+        for (const d of docs) { const x = d.data() || {}; if (!x.joinedTo) rows.push({ id: d.id, words: termsOf(`${x.name || ''} ${x.shopName || ''}`) }); }
+        if (docs.length < 1000) break;
+        last = docs[docs.length - 1];
+      }
+      nameList = { at: nowMs(), rows };
+      return rows;
+    }
+    async function findCustomers(text) {
+      const q = String(text || '').trim().slice(0, 80), ids = new Set();
+      const digits = q.replace(/\D/g, '');
+      if (/^[\d\s+()-]+$/.test(q)) {
+        // a number: as the trader gave it in the app (0803..., 234803..., +234803...), or one of a shop customer's numbers
+        if (digits.length < 10) return { error: 'Write the whole phone number' };
+        const tail = digits.slice(-10);
+        for (const form of ['0' + tail, '234' + tail, '+234' + tail]) {
+          const s = await db.collection('store_buyers').where('phone', '==', form).limit(5).get();
+          s.docs.forEach((d) => ids.add(d.id));
+        }
+        const held = await db.doc(`store_shop_phones/0${tail}`).get();
+        if (held.exists && held.data().uid) ids.add(held.data().uid);
+      } else if (q.includes('@')) {
+        for (const form of [...new Set([q, q.toLowerCase()])]) {
+          const s = await db.collection('store_buyers').where('email', '==', form).limit(5).get();
+          s.docs.forEach((d) => ids.add(d.id));
+        }
+      } else {
+        // every word typed begins a word of the name or the shop's name; "Mus Tex" finds "Musa Textiles"
+        const want = termsOf(q);
+        if (!want.length || want.join('').length < 2) return { error: 'Write a name, a shop name, a phone number or an email' };
+        const hits = (await everyCustomerName()).filter((r) => want.every((w) => r.words.some((x) => x.startsWith(w))));
+        hits.sort((a, b) => a.words.length - b.words.length).slice(0, 20).forEach((r) => ids.add(r.id));
+      }
+      const snaps = await Promise.all([...ids].slice(0, 20).map((id) => buyerRef(id).get()));
+      return { buyers: snaps.filter((d) => d.exists && !d.data().joinedTo).map((d) => adminBuyerView(d.id, d.data())) };
+    }
+
+    // ?q=...: customers found by a number, an email or words of their names (above), at most 20
     // ?credit=REQUESTED (or APPROVED, SUSPENDED, REFUSED): the traders in that state, up to 200
     // ?phone=0803...: the trader(s) who gave that phone number with their shop's details, whatever their credit - how
     // the company finds a trader who has NOT asked, to give them credit of its own accord.
     app.get('/api/admin/store/buyers', adminLimit, adminAuth, async (req, res) => {
       try {
+        if (req.query.q !== undefined) {
+          const out = await findCustomers(req.query.q);
+          return out.error ? fail(res, 400, out.error) : res.json({ buyers: out.buyers });
+        }
         if (req.query.phone !== undefined) {
           const digits = String(req.query.phone).replace(/\D/g, '').slice(0, 15);
           if (digits.length < 10) return fail(res, 400, 'Write the whole phone number');
