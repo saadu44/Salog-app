@@ -160,6 +160,22 @@ fun ReturnScreen(state: AppState, orderId: String) {
             o == null && error.isNotEmpty() -> Failed(error) { state.back() }
             o == null -> Loading()
             else -> Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(12.dp)) {
+                // HOW A RETURN WORKS, before anything is asked: four short steps, so nobody is surprised later
+                Card {
+                    Text(T.t("How it works", "Yadda ake yi"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    listOf(
+                        T.t("Tell us what is wrong, with a picture.", "Faɗa mana matsalar, da hoto."),
+                        T.t("The shop looks at it and answers here.", "Shago zai duba ya amsa a nan."),
+                        T.t("If it agrees, bring or send the goods back.", "Idan ya amince, ka kai ko aika kayan."),
+                        T.t("Once the shop has them, your money comes back the way you paid (or off what you owe).", "Da zarar shago ya karɓe su, kuɗinka zai dawo ta hanyar da ka biya (ko a rage daga bashinka)."),
+                    ).forEachIndexed { i, w ->
+                        Row(Modifier.padding(top = 6.dp)) {
+                            Text("${i + 1}", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary, modifier = Modifier.width(18.dp))
+                            Text(w, style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
                 if (o.returnBy > 0) Text(T.t("You can ask until ", "Za ka iya nema har zuwa ") + dayText(o.returnBy) + ".", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp, bottom = 8.dp))
                 val policy = state.config?.returnPolicy.orEmpty()
                 if (policy.isNotEmpty()) { Card { Text(T.t("The shop's policy", "Manufar shago"), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant); Text(policy, style = MaterialTheme.typography.bodyMedium) }; Spacer(Modifier.height(12.dp)) }

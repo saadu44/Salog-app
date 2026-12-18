@@ -277,6 +277,15 @@ label.f{display:block;font-size:13.5px;font-weight:650;color:var(--mut);margin:1
 #toasts{position:fixed;left:0;right:0;top:12px;z-index:60;display:grid;justify-items:center;gap:8px;pointer-events:none;padding:0 12px}
 .toast{background:var(--ink);color:var(--paper);padding:11px 16px;border-radius:12px;font-weight:650;max-width:520px;box-shadow:0 6px 20px rgba(0,0,0,.25)}
 .toast.err{background:var(--bad);color:#fff}
+/* a return's four steps, and the one thing to do now (18 Dec 2026) */
+.rsteps{display:flex;margin:10px 0 2px}.rsteps>div{flex:1;text-align:center;font-size:11.5px;color:var(--mut);position:relative;padding-top:16px}
+.rsteps>div::before{content:'';position:absolute;top:4px;left:50%;width:10px;height:10px;margin-left:-5px;border-radius:50%;background:var(--line)}
+.rsteps>div::after{content:'';position:absolute;top:8px;left:calc(50% + 7px);right:calc(-50% + 7px);height:2px;background:var(--line)}.rsteps>div:last-child::after{display:none}
+.rsteps>div.done{color:var(--ink)}.rsteps>div.done::before,.rsteps>div.done::after{background:var(--green)}.rsteps>div.now{font-weight:700;color:var(--ink)}.rsteps>div.now::before{background:var(--green);box-shadow:0 0 0 3px color-mix(in srgb,var(--green) 25%,transparent)}
+.next{background:color-mix(in srgb,var(--green) 8%,transparent);border-radius:10px;padding:10px 12px;font-size:14px;margin-top:8px}.next b{display:block;font-size:12px;color:var(--mut);font-weight:600;margin-bottom:2px}
+.pick2{display:grid;gap:8px;margin-top:6px}.pick2 label{display:flex;gap:10px;align-items:flex-start;border:1px solid var(--line);border-radius:10px;padding:10px 12px;cursor:pointer}.pick2 label:has(input:checked){border-color:var(--green);background:color-mix(in srgb,var(--green) 6%,transparent)}
+.pick2 label small{display:block;color:var(--mut)}.pick2 input{width:18px;height:18px;flex:none;margin:2px 0 0;padding:0;accent-color:var(--green)}.pick2 label>span{flex:1;text-align:left}
+.sumup{border-top:1px solid var(--line);margin-top:12px;padding-top:10px;font-size:14px}
 </style></head>
 <body>
 <div id="login"><div class="login">
@@ -1113,18 +1122,34 @@ function goodsReturnCard(r){
       :{title:t('Refuse this return?','A ƙi wannan mayarwa?'),text:t('The buyer reads your reason.','Mai saye zai karanta dalilinka.'),label:t('Why is it refused?','Me ya sa aka ƙi?'),required:true,ok:t('Refuse','Ƙi'),danger:true});
     if(note===null)return;
     if(await act(e.target,()=>call('/api/admin/store/goods-returns/'+r.id+'/decide',{action,note}),t('Done','An yi')))again(); };
-  const received=()=>{ const amount=el('input',{inputMode:'decimal',value:r.valueKobo/100}), stock=el('input',{type:'checkbox',checked:r.reason!=='DAMAGED'}), note=el('input',{maxLength:300,placeholder:t('What you found when you looked at them','Abin da ka gani da ka duba su')}), err=el('div',{class:'err'});
-    const how=r.paidHow==='PAYSTACK'?el('select',null,el('option',{value:''},t('Through Paystack (the way it was paid)','Ta Paystack (yadda aka biya)')),el('option',{value:'HAND'},t('By the shop itself: bank transfer or cash','Shago da kansa: transfer ko kuɗi a hannu'))):null;
-    sheet(t('The goods are back','Kayan sun dawo'),[el('p',null,moneyBack(r)),
-      how?el('label',{class:'f'},t('How the money goes back','Yadda kuɗin zai koma')):null,how,how?el('div',{class:'hint'},t('If the shop returns it itself, you record the transfer or the cash afterwards, with its evidence.','Idan shago ne zai mayar da kansa, daga baya za ka rubuta transfer ko kuɗin, tare da shaidarsa.')):null,
-      el('label',{class:'f'},t('Amount to give back (₦)','Adadin da za a mayar (₦)')),amount,
-      el('div',{class:'hint'},t('The goods cost '+naira(r.valueKobo)+' on the order.'+(r.deliveryKobo?' You may add the delivery fee of '+naira(r.deliveryKobo)+' if the fault was the shop\'s.':''),'Kayan sun kai '+naira(r.valueKobo)+' a odar.'+(r.deliveryKobo?' Za ka iya ƙara kuɗin kawowa na '+naira(r.deliveryKobo)+' idan laifin shago ne.':''))),
-      el('label',{class:'switch'},t('Fit to sell: put the goods back into stock','Sun dace a sayar: a mayar da su cikin stock'),stock),
-      el('div',{class:'hint'},t('Leave it off for goods that are damaged or cannot be sold again: they are written down apart and stock does not change.','Ka bar shi a kashe idan kayan sun lalace ko ba za a sake sayar da su ba: za a rubuta su dabam, stock ba zai canza ba.')),
-      el('label',{class:'f'},t('Note','Bayani')),note,err],
+  // THE GOODS ARE BACK: three plain questions - in what state are they, how much goes back, which way - and, before
+  // anything is saved, one line saying what will happen. (The server decides the way from the order; this only asks.)
+  const received=()=>{
+    const fee=r.deliveryKobo||0, err=el('div',{class:'err'});
+    const good=el('input',{type:'radio',name:'cond',checked:r.reason!=='DAMAGED'}), bad=el('input',{type:'radio',name:'cond',checked:r.reason==='DAMAGED'});
+    const cond=el('div',{class:'pick2'},el('label',null,good,el('span',null,t('Fit to sell again','Za a iya sake sayar da su'),el('small',null,t('They go back into stock.','Za su koma cikin stock.')))),
+      el('label',null,bad,el('span',null,t('Damaged or not for sale','Sun lalace ko ba na sayarwa ba'),el('small',null,t('Written down apart; stock does not change.','Za a rubuta su dabam; stock ba zai canza ba.')))));
+    const amount=el('input',{inputMode:'decimal',value:r.valueKobo/100});
+    const quick=el('div',{class:'chips',style:'margin-top:6px'},el('button',{type:'button',class:'chip',onclick:()=>{amount.value=r.valueKobo/100;show();}},t('The goods: ','Kayan: ')+naira(r.valueKobo)),
+      fee?el('button',{type:'button',class:'chip',onclick:()=>{amount.value=(r.valueKobo+fee)/100;show();}},t('Goods and delivery: ','Kaya da kawowa: ')+naira(r.valueKobo+fee)):null);
+    const how=r.paidHow==='PAYSTACK'?el('select',null,el('option',{value:''},t('Through Paystack, as it was paid (automatic)','Ta Paystack, yadda aka biya (kai tsaye)')),el('option',{value:'HAND'},t('The shop hands it back: transfer or cash','Shago ya mayar da kansa: transfer ko kuɗi'))):null;
+    const note=el('input',{maxLength:300,placeholder:t('What you found when you looked at them','Abin da ka gani da ka duba su')});
+    const sum=el('div',{class:'sumup'});
+    const show=()=>{ const k=toKobo(amount.value), n=r.items.reduce((a,i)=>a+i.qty,0);
+      const money=!(k>0)?t('Nothing is given back.','Ba a mayar da komai ba.')
+        :(r.paidHow!=='PAYSTACK'&&r.paidHow!=='HAND')?t(naira(k)+' comes off what the trader owes (anything already paid beyond that, you hand back yourself).',naira(k)+' za a rage daga bashin ɗan kasuwa (abin da ya riga ya biya fiye da haka, kai ne za ka mayar).')
+        :(r.paidHow==='HAND'||(how&&how.value==='HAND'))?t('You hand '+naira(k)+' back to the buyer yourself, then record it here.','Za ka mayar wa mai saye '+naira(k)+' da kanka, sannan ka rubuta a nan.')
+        :t(naira(k)+' goes back to the buyer through Paystack, by itself.',naira(k)+' zai koma wa mai saye ta Paystack, da kansa.');
+      put(sum,el('b',null,t('What will happen','Abin da zai faru')),el('div',null,money),el('div',null,good.checked?t(n+' item(s) go back into stock.','Kaya '+n+' za su koma stock.'):t('Stock does not change.','Stock ba zai canza ba.'))); };
+    [good,bad].forEach(x=>x.onchange=show); amount.oninput=show; if(how)how.onchange=show; show();
+    sheet(t('The goods are back','Kayan sun dawo'),[
+      el('label',{class:'f'},t('1. In what state are they?','1. Yaya yanayinsu?')),cond,
+      el('label',{class:'f'},t('2. How much goes back (₦)','2. Nawa za a mayar (₦)')),amount,quick,
+      how?el('label',{class:'f'},t('3. Which way','3. Ta wace hanya')):null,how,
+      el('label',{class:'f'},t('Note','Bayani')),note,sum,err],
       close=>{ const ok=el('button',{class:'pri',onclick:async()=>{ const k=toKobo(amount.value); if(!(k>=0)){err.textContent=t('Write the amount to give back.','Rubuta adadin da za a mayar.');return;}
-          if(await act(ok,async()=>{ const a=await call('/api/admin/store/goods-returns/'+r.id+'/received',{restock:stock.checked,refundKobo:k,note:note.value,refundBy:how?how.value:''});
-            toast(a.way==='PAYSTACK'?t(naira(a.refundKobo)+' is going back through Paystack.',naira(a.refundKobo)+' yana komawa ta Paystack.'):a.way==='HAND'?t('Return '+naira(a.handKobo)+' to the buyer yourself, then record it.','Ka mayar wa mai saye '+naira(a.handKobo)+' da kanka, sannan ka rubuta.'):t('Done','An yi'),a.way==='HAND'?'err':undefined); })){close();again();} }},t('Complete the return','Kammala mayarwa'));
+          if(await act(ok,async()=>{ const a=await call('/api/admin/store/goods-returns/'+r.id+'/received',{restock:good.checked,refundKobo:k,note:note.value,refundBy:how?how.value:''});
+            toast(a.way==='PAYSTACK'?t(naira(a.refundKobo)+' is going back through Paystack.',naira(a.refundKobo)+' yana komawa ta Paystack.'):a.way==='HAND'?t('Return '+naira(a.handKobo)+' to the buyer yourself, then record it.','Ka mayar wa mai saye '+naira(a.handKobo)+' da kanka, sannan ka rubuta.'):t('Done','An yi'),a.way==='HAND'?'warn':'ok'); })){close();again();} }},t('Save','Adana'));
         return [el('button',{onclick:close},t('Back','Koma')),ok]; }); };
   const handed=()=>{ const method=el('select',null,el('option',{value:''},t('Choose…','Zaɓi…')),el('option',{value:'TRANSFER'},t('Bank transfer','Transfer na banki')),el('option',{value:'CASH'},t('Cash','Kuɗi a hannu'))), reference=el('input',{maxLength:60}), note=el('input',{maxLength:300}), err=el('div',{class:'err'});
     const bank=el('input',{maxLength:60}), acName=el('input',{maxLength:80}), acNo=el('input',{inputMode:'numeric',maxLength:12,autocomplete:'off'}), toWhom=el('input',{maxLength:80}), day=el('input',{type:'date',value:lagosDay(Date.now()),max:lagosDay(Date.now())});
@@ -1151,6 +1176,14 @@ function goodsReturnCard(r){
   return el('article',{class:'card'},
     el('div',{class:'rowx'},el('span',{class:'pill '+(r.status==='REFUNDED'?'ok':r.status==='REJECTED'?'':r.status==='REFUND_DUE'?'bad':'wait')},returnState(r.status)),el('span',{class:'mut grow'},when(r.createdAt)),el('span',{class:'amount'},naira(r.refundKobo||r.valueKobo))),
     el('div',null,el('div',{class:'who'},r.shopName||r.buyerName),el('div',{class:'mut'},t('Order ','Oda ')+r.orderId)),
+    // the four steps, and what to do now - in words a new member of staff understands at once
+    ['REJECTED','CANCELLED'].includes(r.status)?null:el('div',{class:'rsteps'},[t('Asked','An nema'),t('Approved','An amince'),t('Goods back','Kaya sun dawo'),t('Money back','Kuɗi sun dawo')].map((w,i)=>{
+      const at={REQUESTED:0,APPROVED:1,REFUNDING:2,REFUND_DUE:2,REFUNDED:3}[r.status]; return el('div',{class:(i<at||r.status==='REFUNDED'?'done':'')+(i===at?' now':'')},w); })),
+    (()=>{ const n={REQUESTED:t('Look at the pictures and the reason. Approve it, and the buyer is told to bring or send the goods back; nothing is refunded yet.','Duba hotuna da dalili. Idan ka amince, za a gaya wa mai saye ya kawo ko aiko kayan; ba a mayar da kuɗi tukuna.'),
+        APPROVED:r.sentBack?t('The buyer says the goods are on their way. When they arrive, look at them and press "The goods are back".','Mai saye ya ce kayan suna kan hanya. Idan sun iso, ka duba su ka danna "Kayan sun dawo".'):t('Waiting for the buyer to bring or send the goods. When you have them, press "The goods are back".','Ana jiran mai saye ya kawo ko aiko kayan. Idan sun iso, danna "Kayan sun dawo".'),
+        REFUNDING:t('Paystack is sending the money back. Nothing to do.','Paystack yana mayar da kuɗin. Babu abin da za ka yi.'),
+        REFUND_DUE:t('Hand '+naira(r.handKobo||r.refundKobo)+' back to the buyer yourself (transfer or cash), then press "Refund given back".','Ka mayar wa mai saye '+naira(r.handKobo||r.refundKobo)+' da kanka (transfer ko kuɗi), sannan ka danna "An mayar da kuɗin".')}[r.status];
+      return n?el('div',{class:'next'},el('b',null,t('Next','Na gaba')),n):null; })(),
     el('div',{class:'lines'},r.items.map(i=>el('div',null,el('span',null,i.qty+' '+unitWord(i.unit,i.qty)+' · '+i.title),el('span',null,naira(i.lineKobo))))),
     el('div',null,el('b',null,returnReason(r.reason)),el('div',null,r.note)),
     r.photos.length?el('div',{class:'shots'},r.photos.map(u=>el('a',{href:u,target:'_blank',rel:'noopener'},el('img',{src:u,alt:t('Picture from the buyer','Hoto daga mai saye'),loading:'lazy'})))):null,

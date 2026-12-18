@@ -946,3 +946,18 @@ shop's own data:
 - (18 Dec, after the owner's screenshots) A shelf of ONE product left half the screen empty: it is now one wide line
   (picture left, name, price and what it buys, the basket on the right). Shelves of more are smaller tiles (138dp,
   smaller type, a 34dp "+" and stepper), so two and part of a third show and the finger knows there is more.
+
+## Returns, made plain (18 Dec 2026)
+
+The owner found returns hard to follow, as buyer and as admin. Nothing about the money changed (who decides, how it
+goes back, the limits); what changed is how each step is shown and asked:
+- App, the order's page: a return is a card with its four steps (Asked, Approved, Goods back, Money back) as dots,
+  and one box saying what to do now. Approved: where to bring the goods (the shop's own address), call/WhatsApp, and
+  two plain buttons - "I brought them to the shop" / "I sent them by a carrier" (then carrier and waybill). Money:
+  how much, and which way it comes (to the card or account paid with; handed back by the shop; or off the debt).
+  "Return goods" shows only when no return is open, with a line saying what it is for.
+- App, asking for a return: "How it works" in four short steps at the top.
+- Admin, each return: the same four steps, and a "Next" box saying, in plain words, the one thing to do now.
+- Admin, "The goods are back": three numbered questions - their state (two cards: fit to sell / damaged), how much
+  (quick choices: the goods; goods and delivery), which way (only when paid by Paystack) - and, before saving, "What
+  will happen" in one or two lines.

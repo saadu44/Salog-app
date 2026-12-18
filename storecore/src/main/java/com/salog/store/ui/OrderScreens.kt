@@ -3,7 +3,14 @@ package com.salog.store.ui
 import android.content.Intent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import com.salog.store.ReturnInfo
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -376,23 +383,15 @@ fun OrderScreen(state: AppState, id: String) {
             // GOODS RETURNED: where a return asked for on this order stands - or, while there is still time, the way to ask for one
             o.ret?.let { r ->
                 Spacer(Modifier.height(12.dp))
-                Card {
-                    Text(returnWord(r.status), style = MaterialTheme.typography.titleSmall)
-                    if (r.refundKobo > 0) Text(T.t("For the goods returned: ", "Na kayan da aka mayar: ") + Pricing.naira(r.refundKobo), style = MaterialTheme.typography.bodyMedium)
-                    if (r.note.isNotEmpty()) Text(T.t("The shop says: ", "Shago ya ce: ") + r.note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    // not yet answered: it can be taken back
-                    if (r.status == "REQUESTED") TextButton(enabled = !busy, onClick = { act { order = Api.cancelReturn(o.id) } }) { Text(T.t("Cancel this request", "Soke wannan buƙatar")) }
-                    // approved: say how the goods were sent, so the shop knows what to look for
-                    if (r.status == "APPROVED" && r.sentBack) Text(T.t("You told the shop the goods are on their way back.", "Ka gaya wa shago kayan suna kan hanyar komawa."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    if (r.status == "APPROVED" && !r.sentBack) {
-                        OutlinedTextField(value = sentHow, onValueChange = { if (it.length <= 120) sentHow = it }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp), singleLine = true,
-                            label = { Text(T.t("How you sent them (carrier, waybill number)", "Yadda ka aika (mai kawowa, lambar waybill)")) })
-                        OutlinedButton(enabled = !busy && sentHow.trim().length >= 3, modifier = Modifier.padding(top = 6.dp), onClick = { act { order = Api.returnSent(o.id, "", "", sentHow.trim()) } }) { Text(T.t("I have sent the goods back", "Na aika da kayan")) }
-                    }
-                }
+                ReturnCard(o, r, busy, sentHow, { sentHow = it }, onCancel = { act { order = Api.cancelReturn(o.id) } }, onSent = { how -> act { order = Api.returnSent(o.id, "", "", how) } })
             }
-            if (o.returnBy > System.currentTimeMillis()) OutlinedButton(modifier = Modifier.fillMaxWidth().padding(top = 8.dp), onClick = { state.open(Screen.ReturnPage(o.id)) }) {
-                Text(T.t("Return goods", "Mayar da kaya") + " · " + T.t("until ", "har zuwa ") + dayText(o.returnBy))
+            // (a new return only when none is open: one at a time)
+            if (o.returnBy > System.currentTimeMillis() && (o.ret == null || o.ret.status in listOf("REJECTED", "CANCELLED", "REFUNDED"))) {
+                OutlinedButton(modifier = Modifier.fillMaxWidth().padding(top = 8.dp), onClick = { state.open(Screen.ReturnPage(o.id)) }) {
+                    Text(T.t("Return goods", "Mayar da kaya") + " · " + T.t("until ", "har zuwa ") + dayText(o.returnBy))
+                }
+                Text(T.t("For goods that are damaged, wrong or not wanted: send them back and get your money back.", "Don kayan da suka lalace, ba daidai ba, ko ba ka so: ka mayar da su a mayar maka da kuɗinka."),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp, start = 4.dp))
             }
             // SOMETHING WENT WRONG with this order: a report the shop must answer and settle (one for an order; once made, the way back to it)
             if (o.disputeId.isNotEmpty()) OutlinedButton(modifier = Modifier.fillMaxWidth().padding(top = 8.dp), onClick = { state.open(Screen.TicketPage(o.disputeId)) }) { Text(T.t("Your report of this order", "Ƙarar da ka kai kan wannan oda") + " · " + o.disputeId) }
@@ -462,5 +461,79 @@ fun OrderScreen(state: AppState, id: String) {
                 else { payPart = false; startPayment(kobo) }
             }) { Text(T.t("Pay", "Biya")) } },
             dismissButton = { TextButton(onClick = { payPart = false }) { Text(T.t("Close", "Rufe")) } })
+    }
+}
+
+
+/**
+ * WHERE A RETURN STANDS, for the buyer (18 December 2026): the four steps every return goes through, the one it is
+ * at, and - in one box - what the buyer has to do now, if anything. Approved: where to bring the goods (the shop's own
+ * address and numbers) and two plain ways to say they are on their way. Money: how much, and which way it comes.
+ */
+@Composable
+private fun ReturnCard(o: Order, r: ReturnInfo, busy: Boolean, sentHow: String, onSentHow: (String) -> Unit, onCancel: () -> Unit, onSent: (String) -> Unit) {
+    val shop = Api.configSeen()
+    val ended = r.status == "REJECTED" || r.status == "CANCELLED"
+    val at = when (r.status) { "REQUESTED" -> 0; "APPROVED" -> 1; "REFUNDING", "REFUND_DUE" -> 2; "REFUNDED" -> 3; else -> -1 }
+    var byCarrier by remember(r.id) { mutableStateOf(false) }
+    Card {
+        Text(T.t("Your return", "Mayar da kayanka"), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(returnWord(r.status), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold,
+            color = if (r.status == "REJECTED") MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
+        if (!ended) ReturnSteps(at)
+        // WHAT TO DO NOW - one box, in plain words
+        val now: String = when (r.status) {
+            "REQUESTED" -> T.t("The shop is looking at your request. Keep the goods as they are until it answers.", "Shago yana duba buƙatarka. Ka bar kayan yadda suke har ya amsa.")
+            "APPROVED" -> if (r.sentBack) T.t("You said the goods are on their way. The shop will check them when they arrive, then return your money.", "Ka ce kayan suna kan hanya. Shago zai duba su idan sun iso, sannan ya mayar maka da kuɗinka.")
+                else T.t("Bring or send the goods back to the shop, then tell us below.", "Kai ko aika kayan zuwa shago, sannan ka sanar da mu a ƙasa.")
+            "REFUNDING" -> T.t("${Pricing.naira(r.refundKobo)} is on its way back to the card or account you paid with. Banks can take a few working days.", "${Pricing.naira(r.refundKobo)} yana kan hanyar komawa katin ko asusun da ka biya da shi. Bankuna kan ɗauki 'yan kwanakin aiki.")
+            "REFUND_DUE" -> T.t("The shop will hand ${Pricing.naira(r.refundKobo)} back to you itself, by transfer or in cash.", "Shago zai mayar maka da ${Pricing.naira(r.refundKobo)} da kansa, ta transfer ko kuɗi a hannu.")
+            "REFUNDED" -> if (r.refundKobo <= 0) T.t("The goods were received. Nothing was due to be given back.", "An karɓi kayan. Babu kuɗin da ya kamata a mayar.")
+                else if (o.onCredit) T.t("${Pricing.naira(r.refundKobo)} was given for the goods: taken off what you owe (and anything you had paid beyond it returned to you).", "An ba da ${Pricing.naira(r.refundKobo)} na kayan: an rage daga bashinka (abin da ka riga ka biya fiye da haka an mayar maka).")
+                else T.t("${Pricing.naira(r.refundKobo)} was returned to you.", "An mayar maka da ${Pricing.naira(r.refundKobo)}.")
+            "REJECTED" -> T.t("The shop did not accept this return.", "Shago bai karɓi wannan mayarwa ba.")
+            else -> ""
+        }
+        if (now.isNotEmpty()) Text(now, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.fillMaxWidth().padding(top = 10.dp).clip(RoundedCornerShape(10.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)).padding(12.dp))
+        if (r.note.isNotEmpty()) Text(T.t("The shop says: ", "Shago ya ce: ") + r.note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
+
+        if (r.status == "APPROVED" && !r.sentBack) {
+            // where to bring them: the shop's own address and numbers
+            if (shop != null && shop.pickupAddress.isNotEmpty()) {
+                Text(T.t("Bring them to", "Kai su zuwa"), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 10.dp))
+                Text(shop.pickupAddress, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+            }
+            ContactShop(shop, Modifier.padding(top = 8.dp))
+            Text(T.t("How are the goods coming back?", "Ta yaya kayan za su dawo?"), style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 12.dp))
+            Button(enabled = !busy, modifier = Modifier.fillMaxWidth().padding(top = 6.dp), onClick = { onSent("Brought to the shop by the buyer") }) { Text(T.t("I brought them to the shop", "Na kai su shago da kaina")) }
+            if (!byCarrier) OutlinedButton(enabled = !busy, modifier = Modifier.fillMaxWidth().padding(top = 6.dp), onClick = { byCarrier = true }) { Text(T.t("I sent them by a carrier", "Na aiko su ta mai kawowa")) }
+            else {
+                OutlinedTextField(value = sentHow, onValueChange = { if (it.length <= 120) onSentHow(it) }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp), singleLine = true,
+                    label = { Text(T.t("Carrier and waybill number", "Mai kawowa da lambar waybill")) }, placeholder = { Text(T.t("e.g. GIG, 123456789", "misali GIG, 123456789")) })
+                OutlinedButton(enabled = !busy && sentHow.trim().length >= 3, modifier = Modifier.fillMaxWidth().padding(top = 6.dp), onClick = { onSent(sentHow.trim()) }) { Text(T.t("Tell the shop", "Sanar da shago")) }
+            }
+        }
+        // not yet answered: it can be taken back
+        if (r.status == "REQUESTED") TextButton(enabled = !busy, onClick = onCancel) { Text(T.t("Cancel this request", "Soke wannan buƙatar")) }
+    }
+}
+
+/** The four steps of every return, as dots on a line: done, now, to come. */
+@Composable
+private fun ReturnSteps(at: Int) {
+    val words = listOf(T.t("Asked", "An nema"), T.t("Approved", "An amince"), T.t("Goods back", "Kaya sun dawo"), T.t("Money back", "Kuɗi sun dawo"))
+    Row(Modifier.fillMaxWidth().padding(top = 12.dp)) {
+        words.forEachIndexed { i, w ->
+            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.weight(1f).height(2.dp).background(if (i == 0) Color.Transparent else if (i <= at) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant))
+                    Box(Modifier.size(if (i == at) 14.dp else 10.dp).clip(CircleShape).background(if (i <= at) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant))
+                    Box(Modifier.weight(1f).height(2.dp).background(if (i == words.size - 1) Color.Transparent else if (i < at) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant))
+                }
+                Text(w, style = MaterialTheme.typography.labelSmall, fontWeight = if (i == at) FontWeight.Bold else FontWeight.Normal, maxLines = 1,
+                    color = if (i <= at) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
+            }
+        }
     }
 }
