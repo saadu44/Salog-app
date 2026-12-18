@@ -995,3 +995,21 @@ chips off the side of the screen, and the counts above repeated the chips. Now, 
 - Customer service: Open, Overdue, Reported, Returns in sight; the rest under "More…".
 - Traders: the first visit opens on the requests if there are any, else on those who have credit.
 - App, My orders: All / Ongoing / Finished.
+
+## The other admin pages, made plain (18 Dec 2026)
+
+From a page-by-page look at every admin page on a phone:
+- "Waiting for you" shows at most three links, the urgent first, the rest behind "+N".
+- Customer service: the refresh is a small ↻ by the title; the days and "Only mine" are folded behind "Filter" (open,
+  and marked, when one is in use).
+- Books: the two days show the period being shown (they were empty while the page showed a period); changing either
+  shows the new one at once (no "Show" button); the two CSV files are in one "Export…" list; the parts wrap instead of
+  running off the screen; the accounts' names are said in Hausa on a Hausa page (papers and CSV keep English).
+- Stock: one list, a line a product (name, cost and value under it, how many on the right, red at none), with a
+  search; a tap gives "Change stock" and "Cost price and VAT" (it was a big card with two buttons per product).
+- A ticket: who it is, then one line of how long it has waited and by when to answer; the order, the times and the
+  counts behind "Details". "Escalate" was "Ɗaga" in Hausa, which said nothing: it is "Make it urgent".
+- An explanation that is all detail folds behind a small ⓘ, not the word "Bayani" repeated down the page.
+- Report: the figures wrap in rows of two on a phone instead of running off to the side.
+- (second look) Goods' and Traders' views wrap instead of hiding "Not on sale" / "On hold" off the side; Customer
+  service's ↻ sits on the title's line.
