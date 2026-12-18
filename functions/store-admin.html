@@ -286,6 +286,9 @@ label.f{display:block;font-size:13.5px;font-weight:650;color:var(--mut);margin:1
 .pick2{display:grid;gap:8px;margin-top:6px}.pick2 label{display:flex;gap:10px;align-items:flex-start;border:1px solid var(--line);border-radius:10px;padding:10px 12px;cursor:pointer}.pick2 label:has(input:checked){border-color:var(--green);background:color-mix(in srgb,var(--green) 6%,transparent)}
 .pick2 label small{display:block;color:var(--mut)}.pick2 input{width:18px;height:18px;flex:none;margin:2px 0 0;padding:0;accent-color:var(--green)}.pick2 label>span{flex:1;text-align:left}
 .sumup{border-top:1px solid var(--line);margin-top:12px;padding-top:10px;font-size:14px}
+.attn{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin:-2px 0 12px;font-size:14px}.attnk{border:1px solid var(--line);background:var(--card);border-radius:999px;padding:5px 12px;min-height:0;font-size:14px;font-weight:500;color:var(--ink)}
+.attnk.hot{border-color:color-mix(in srgb,var(--bad) 45%,var(--line));color:var(--bad)}.attnk b{font-weight:800}
+.chips.views{flex-wrap:wrap;overflow:visible}.viewsel{width:auto;min-height:0;border-radius:999px;padding:8px 14px;font-weight:600;background:var(--card)}.viewsel.on{background:var(--ink);color:var(--card);border-color:var(--ink)}
 </style></head>
 <body>
 <div id="login"><div class="login">
@@ -854,30 +857,40 @@ async function drawCounter(){
 }
 
 // ---------------- orders
-let orderState='PAID', orderQuery='';
+let orderState='ALL', orderQuery='';
 const stateWord=(s,credit)=>({AWAITING_PAYMENT:t('Not paid yet','Ba a biya ba'),PAID:credit?t('Accepted','An karɓa'):t('Paid','An biya'),PROCESSING:t('Being prepared','Ana shiryawa'),SHIPPED:t('On the way','Tana kan hanya'),
   READY_FOR_PICKUP:t('Ready to collect','A shirye'),DELIVERED:t('Delivered','An kai'),CANCELLED:t('Cancelled','An soke'),EXPIRED:t('Not paid in time','Lokaci ya wuce'),REFUND_PENDING:t('Refund on its way','Ana mayar da kuɗi'),REFUNDED:t('Refunded','An mayar')})[s]||s;
 const stateClass={PAID:'wait',PROCESSING:'wait',SHIPPED:'ok',READY_FOR_PICKUP:'ok',DELIVERED:'ok',REFUND_PENDING:'bad'};
-const FILTERS=()=>[['PAID',t('To prepare','Na shiryawa')],['PROCESSING',t('Being prepared','Ana shiryawa')],['SHIPPED',t('On the way','A hanya')],['READY_FOR_PICKUP',t('Ready to collect','A shirye')],
-  ['OWED',t('Owed on credit','Bashi')],['REFUND_PENDING',t('Refunds','Mayar da kuɗi')],...(can('returns.read')?[['GOODS_RETURNS',t('Goods returned','Mayar da kaya')]]:[]),['AWAITING_PAYMENT',t('Not paid yet','Ba a biya ba')],['DELIVERED',t('Delivered','An kai')],['ALL',t('All','Duka')]];
-const filterCount=k=>!sum?0:k==='GOODS_RETURNS'?((sum.goodsReturns&&(sum.goodsReturns.asked+sum.goodsReturns.due))||0):k==='OWED'?sum.owed.count:k==='REFUND_PENDING'?(sum.orders.REFUND_PENDING||0)+(sum.returns||0):(k==='DELIVERED'||k==='ALL')?0:(sum.orders[k]||0);
+// ORDERS, laid out as the large shop dashboards lay theirs out (18 Dec 2026): ALL of them first; a few views always in
+// sight (all, to act on, owed, returns); every other state in one list; and over them, only what is waiting for someone,
+// as short links - nothing when nothing is.
+const MAIN_VIEWS=()=>[['ALL',t('All','Duka')],['TODO',t('To act on','Na yi aiki')],['OWED',t('Owed','Bashi')],...(can('returns.read')?[['GOODS_RETURNS',t('Returns','Mayarwa')]]:[])];
+const MORE_VIEWS=()=>[['AWAITING_PAYMENT',t('Not paid yet','Ba a biya ba')],['PAID',t('To prepare','Na shiryawa')],['PROCESSING',t('Being prepared','Ana shiryawa')],['SHIPPED',t('On the way','A hanya')],
+  ['READY_FOR_PICKUP',t('Ready to collect','A shirye')],['DELIVERED',t('Delivered','An kai')],['REFUND_PENDING',t('Refunds','Mayar da kuɗi')],['CANCELLED',t('Cancelled','An soke')]];
+const TODO_STATES=['PAID','PROCESSING','READY_FOR_PICKUP'];
+const filterCount=k=>!sum?0:k==='GOODS_RETURNS'?((sum.goodsReturns&&(sum.goodsReturns.asked+sum.goodsReturns.due))||0):k==='OWED'?sum.owed.count:k==='TODO'?TODO_STATES.reduce((a,x)=>a+(sum.orders[x]||0),0):k==='REFUND_PENDING'?(sum.orders.REFUND_PENDING||0)+(sum.returns||0):(k==='DELIVERED'||k==='ALL'||k==='CANCELLED')?0:(sum.orders[k]||0);
+// what is waiting for someone, as short links; a quiet "nothing waiting" when nothing is
+function attention(items){
+  const live=items.filter(x=>x&&x[0]>0);
+  return el('div',{class:'attn'},live.length?[el('span',{class:'mut'},t('Waiting for you:','Suna jiranka:')),live.map(([n,w,go,hot])=>el('button',{class:'attnk'+(hot?' hot':''),onclick:go},el('b',null,n),' ',w))]
+    :el('span',{class:'mut'},'✓ '+t('Nothing is waiting for you.','Babu abin da ke jiranka.')));
+}
 async function drawOrders(){
   const pick=k=>{orderState=k;orderQuery='';drawOrders();};
   // Finding ONE order, whatever state it is in and however old: by its number, or the buyer's phone.
   const box=el('input',{type:'search',value:orderQuery,maxLength:40,placeholder:t('Find: order number or phone','Nemo: lambar oda ko waya'),'aria-label':t('Find an order','Nemo oda'),style:'flex:1 1 14rem;max-width:22rem;min-width:0'});
   box.addEventListener('keydown',e=>{ if(e.key==='Enter'){ orderQuery=box.value.trim(); drawOrders(); } });
   box.addEventListener('search',()=>{ if(!box.value&&orderQuery){ orderQuery=''; drawOrders(); } });
-  const head=()=>{ const s=sum; return [
+  const head=()=>{ const s=sum, more=MORE_VIEWS(), inMore=more.some(([k])=>k===orderState);
+    const sel=el('select',{class:'viewsel'+(inMore?' on':''),'aria-label':t('Orders in one state','Oda a wani matsayi')},el('option',{value:''},t('Status…','Matsayi…')),more.map(([k,n])=>el('option',{value:k,selected:k===orderState},n+(filterCount(k)?' ('+filterCount(k)+')':''))));
+    sel.onchange=()=>{ if(sel.value)pick(sel.value); };
+    return [
     el('div',{class:'pagehead'},el('h1',null,t('Orders','Oda')),box),
     opsNote(),
-    s?el('div',{class:'stats'},
-      el('button',{class:'stat'+(s.orders.PAID?' hot':''),onclick:()=>pick('PAID')},el('b',null,s.orders.PAID||0),el('span',null,t('to prepare','na shiryawa'))),
-      el('button',{class:'stat',onclick:()=>pick('PROCESSING')},el('b',null,s.orders.PROCESSING||0),el('span',null,t('being prepared','ana shiryawa'))),
-      el('button',{class:'stat',onclick:()=>pick(s.orders.READY_FOR_PICKUP&&!s.orders.SHIPPED?'READY_FOR_PICKUP':'SHIPPED')},el('b',null,(s.orders.SHIPPED||0)+(s.orders.READY_FOR_PICKUP||0)),el('span',null,t('sent out','an aika'))),
-      el('button',{class:'stat'+(s.owed.overdue?' alarm':''),onclick:()=>pick('OWED')},el('b',null,naira(s.owed.kobo)),el('span',null,s.owed.overdue?t(s.owed.overdue+' overdue, of '+s.owed.count+' owed',s.owed.overdue+' sun makara, cikin '+s.owed.count):t('owed on '+s.owed.count+' order(s)','bashi a oda '+s.owed.count))),
-      (s.goodsReturns&&(s.goodsReturns.asked||s.goodsReturns.due))?el('button',{class:'stat hot',onclick:()=>pick('GOODS_RETURNS')},el('b',null,s.goodsReturns.asked+s.goodsReturns.due),el('span',null,t('returns to deal with','mayar da kaya na dubawa'))):null,
-      (s.orders.REFUND_PENDING||s.returns)?el('button',{class:'stat alarm',onclick:()=>pick('REFUND_PENDING')},el('b',null,(s.orders.REFUND_PENDING||0)+(s.returns||0)),el('span',null,t('refunds on their way','ana mayar da kuɗi'))):null):null,
-    el('div',{class:'chips',role:'tablist'},FILTERS().map(([k,n])=>el('button',{class:'chip'+(k===orderState?' on':''),role:'tab','aria-selected':k===orderState?'true':'false',onclick:()=>pick(k)},n,filterCount(k)?el('span',{class:'count'},filterCount(k)):null)))]; };
+    s?attention([[s.orders.PAID||0,t('to prepare','na shiryawa'),()=>pick('PAID'),true],[s.orders.READY_FOR_PICKUP||0,t('ready, not collected','a shirye, ba a ɗauka ba'),()=>pick('READY_FOR_PICKUP')],
+      [s.owed.overdue||0,t('debts overdue','bashi ya makara'),()=>pick('OWED'),true],[s.goodsReturns?(s.goodsReturns.asked+s.goodsReturns.due):0,t('returns to deal with','mayarwa na dubawa'),()=>pick('GOODS_RETURNS'),true],
+      [(s.orders.REFUND_PENDING||0)+(s.returns||0),t('refunds on their way','kuɗi suna komawa'),()=>pick('REFUND_PENDING')]]):null,
+    el('div',{class:'chips views',role:'tablist'},MAIN_VIEWS().map(([k,n])=>el('button',{class:'chip'+(k===orderState?' on':''),role:'tab','aria-selected':k===orderState?'true':'false',onclick:()=>pick(k)},n,filterCount(k)?el('span',{class:'count'},filterCount(k)):null)),sel)]; };
   put($('view'),head(),skeleton(3));
   try{
     if(orderQuery){
@@ -896,10 +909,13 @@ async function drawOrders(){
       put($('view'),head(),returns.length?el('div',{class:'grid orders'},open.map(goodsReturnCard),rest.map(goodsReturnCard)):blank(t('No returns','Babu mayar da kaya'),t('When a buyer asks in the app to return goods, the request appears here. Switch returns on, and set the number of days, in Settings.','Idan mai saye ya nemi mayar da kaya a app, buƙatar za ta bayyana a nan. Kunna mayar da kaya, ka saita adadin kwanaki, a Saituna.')));
       return;
     }
-    const [{orders},back]=await Promise.all([get('/api/admin/store/orders?status='+orderState),orderState==='REFUND_PENDING'&&can('payments')?get('/api/admin/store/returns').then(r=>r.returns):[],loadSum()]);
+    const lists=orderState==='TODO'?TODO_STATES.map(k=>get('/api/admin/store/orders?status='+k)):[get('/api/admin/store/orders?status='+orderState)];
+    const [orders,back]=await Promise.all([Promise.all(lists).then(rs=>rs.flatMap(r=>r.orders).sort((a,b)=>(b.createdAt||0)-(a.createdAt||0))),orderState==='REFUND_PENDING'&&can('payments')?get('/api/admin/store/returns').then(r=>r.returns):[],loadSum()]);
     if(tab!=='orders')return;
     const words={PAID:[t('Nothing to prepare','Babu na shiryawa'),t('New orders that are paid for, or taken on credit, appear here.','Sababbin odar da aka biya, ko aka ɗauka bashi, za su bayyana a nan.')],
-      OWED:[t('Nobody owes anything','Ba a bin kowa bashi'),t('Orders taken on credit and not yet paid for appear here.','Odar da aka ɗauka bashi kuma ba a biya ba za su bayyana a nan.')]}[orderState]||[t('No orders here','Babu oda a nan'),''];
+      OWED:[t('Nobody owes anything','Ba a bin kowa bashi'),t('Orders taken on credit and not yet paid for appear here.','Odar da aka ɗauka bashi kuma ba a biya ba za su bayyana a nan.')],
+      TODO:[t('Nothing to act on','Babu abin yi'),t('Orders to prepare, being prepared, or waiting to be collected appear here.','Odar da za a shirya, ake shiryawa, ko ke jiran a ɗauka za su bayyana a nan.')],
+      ALL:[t('No orders yet','Babu oda tukuna'),t('Orders made in the app or sold at the counter appear here.','Odar da aka yi a app ko aka sayar a shago za su bayyana a nan.')]}[orderState]||[t('No orders here','Babu oda a nan'),t('Choose "All" to see every order.','Zaɓi "Duka" don ganin duk oda.')];
     put($('view'),head(), orders.length||back.length?el('div',{class:'grid orders'},orders.map(orderCard),back.map(returnCard)):blank(words[0],words[1]));
   }catch(e){ if(tab==='orders')failed(e); }
 }
@@ -1232,15 +1248,15 @@ async function drawCare(){
   const chips=[['',t('Open','Buɗaɗɗu')],['OVERDUE',t('Overdue','Sun makara')],['DISPUTE',t('Orders reported','Odar da aka kai ƙara')],can('returns.read')?['RETURNS',t('Returns and refunds','Mayar da kaya da kuɗi')]:null,can('payments')?['CHARGEBACKS',t('Chargebacks','Chargeback')]:null,['RESOLVED',t('Settled','An warware')],['CLOSED',t('Closed','An rufe')],['ALL',t('All','Duka')]].filter(Boolean);
   const head=()=>{ const c=careSum; return [
     el('div',{class:'pagehead'},el('h1',null,t('Customer service','Kula da kwastoma')),box,el('button',{class:'quiet small',onclick:()=>drawCare()},t('Refresh','Sabunta'))),
-    c?el('div',{class:'stats'},
-      el('button',{class:'stat'+(c.unanswered?' hot':''),onclick:()=>pick('')},el('b',null,c.unanswered),el('span',null,t('waiting for an answer','suna jiran amsa'))),
-      el('button',{class:'stat'+(c.overdue?' alarm':''),onclick:()=>pick('OVERDUE')},el('b',null,c.overdue),el('span',null,t('past their response target','sun wuce lokacin amsa'))),
-      el('button',{class:'stat'+(c.disputesOpen?' alarm':''),onclick:()=>pick('DISPUTE')},el('b',null,c.disputesOpen),el('span',null,t('orders reported','odar da aka kai ƙara'))),
-      can('returns.read')?el('button',{class:'stat'+(c.returnsToAnswer?' hot':''),onclick:()=>pick('RETURNS')},el('b',null,c.returnsToAnswer),el('span',null,t('returns to answer','mayarwa na amsawa'))):null,
-      can('returns.read')?el('button',{class:'stat',onclick:()=>pick('RETURNS')},el('b',null,naira(c.refundsPendingKobo)),el('span',null,t(c.refundsPending+' refund(s) not yet complete','mayar da kuɗi '+c.refundsPending+' ba a kammala ba'))):null,
-      el('div',{class:'stat'},el('b',null,c.deliveryIssues),el('span',null,t('orders with a delivery problem','oda masu matsalar kawowa'))),
-      el('button',{class:'stat',onclick:()=>pick('RESOLVED')},el('b',null,c.resolved30),el('span',null,t('settled in 30 days','an warware a kwana 30')))):null,
-    el('div',{class:'chips',role:'tablist'},chips.map(([k,n])=>el('button',{class:'chip'+(k===careState?' on':''),role:'tab','aria-selected':k===careState,onclick:()=>pick(k)},n))),
+    // only what is waiting for someone, as short links (the same on every page)
+    c?attention([[c.unanswered,t('waiting for an answer','suna jiran amsa'),()=>pick(''),true],[c.overdue,t('past their answer time','sun wuce lokacin amsa'),()=>pick('OVERDUE'),true],
+      [c.disputesOpen,t('orders reported','odar da aka kai ƙara'),()=>pick('DISPUTE'),true],can('returns.read')?[c.returnsToAnswer,t('returns to answer','mayarwa na amsawa'),()=>pick('RETURNS'),true]:null,
+      can('returns.read')?[c.refundsPending,t('refunds not complete','kuɗi ba a gama mayarwa ba'),()=>pick('RETURNS')]:null]):null,
+    // the views used every day in sight; the rest (settled, closed, chargebacks, all) in one list
+    (()=>{ const main=chips.filter(([k])=>['','OVERDUE','DISPUTE','RETURNS'].includes(k)), rest=chips.filter(x=>!main.includes(x)), inRest=rest.some(([k])=>k===careState);
+      const sel=el('select',{class:'viewsel'+(inRest?' on':''),'aria-label':t('More views','Ƙarin zaɓuɓɓuka')},el('option',{value:'-'},t('More…','Ƙari…')),rest.map(([k,n])=>el('option',{value:k,selected:inRest&&k===careState},n)));
+      sel.onchange=()=>{ if(sel.value!=='-')pick(sel.value); };
+      return el('div',{class:'chips views',role:'tablist'},main.map(([k,n])=>el('button',{class:'chip'+(k===careState?' on':''),role:'tab','aria-selected':k===careState,onclick:()=>pick(k)},n)),sel); })(),
     careState==='RETURNS'||careState==='CHARGEBACKS'?null:el('div',{class:'rowx',style:'flex-wrap:wrap;gap:8px;margin-bottom:12px;align-items:flex-end'},dated(t('From','Daga'),from),dated(t('To','Zuwa'),to),el('label',{class:'switch',style:'flex:1 1 100%;margin:0'},t('Only mine','Nawa kaɗai'),mine))]; };
   const state=careState, still=()=>tab==='care'&&careState===state;
   put($('view'),head(),el('div',{class:'mut'},t('Loading…','Ana lodawa…')));
@@ -1827,8 +1843,9 @@ async function showStatement(b){
 }
 
 // ---------------- traders and credit
-let creditTab='REQUESTED';
+let creditTab='';   // (first visit: the requests if there are any, else those who have credit)
 async function drawTraders(){
+  if(!creditTab){ if(!sum)await loadSum().catch(()=>{}); creditTab=sum&&sum.creditRequests?'REQUESTED':'APPROVED'; }
   const tabs=()=>el('div',{class:'chips'},[['REQUESTED',t('Asking for credit','Masu neman bashi')],['APPROVED',t('Have credit','Masu bashi')],['SUSPENDED',t('On hold','An dakatar')],['REFUSED',t('Refused','An ƙi')]].map(([k,n])=>
     el('button',{class:'chip'+(k===creditTab?' on':''),onclick:()=>{creditTab=k;drawTraders();}},n,k==='REQUESTED'&&sum&&sum.creditRequests?el('span',{class:'count'},sum.creditRequests):null)));
   // A trader who has NOT asked: found by the phone number of their shop, to be given credit when the company sees fit.

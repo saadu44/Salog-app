@@ -983,3 +983,15 @@ as dots, and one plain line of what happens next.
 - Admin, each order card: the same steps (not for counter sales) and a "Next" box naming the button to press -
   "Start preparing", "Sent out" (with the waybill), "Ready to collect", "Delivered"/"Collected", "Record payment"
   for what is still owed, "Money handed back" for a cancelled order paid outside the app.
+
+## Lists that are easy to run (18 Dec 2026, from the owner's screenshot of Orders)
+
+The owner found the admin's Orders hard to run: it opened on "To prepare" (often empty), "All" was the last of ten
+chips off the side of the screen, and the counts above repeated the chips. Now, on every list page:
+- Orders open on ALL. Four views are always in sight - All, To act on (to prepare + being prepared + ready to collect,
+  newest first), Owed, Returns - and every other state is in one "Status…" list.
+- Above them, only what is waiting for someone, as short links ("3 to prepare", "1 debt overdue"); "Nothing is
+  waiting for you" when nothing is. The big count cards are gone (Orders and Customer service).
+- Customer service: Open, Overdue, Reported, Returns in sight; the rest under "More…".
+- Traders: the first visit opens on the requests if there are any, else on those who have credit.
+- App, My orders: All / Ongoing / Finished.
