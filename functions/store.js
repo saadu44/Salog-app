@@ -1159,6 +1159,117 @@ main{max-width:28rem;margin:0 auto;padding:2rem 1.25rem}h1{font-size:1.3rem;line
 @media(prefers-color-scheme:dark){body{background:#0a0a0a;color:#f8fafc}p,.f span{color:#cbd5e1}.f{background:#141414;border-color:#2a2a2a}.f div{border-color:#2a2a2a}}</style></head>
 <body><main>${body}</main></body></html>` };
   }
+  // ---- THE SHOP ON THE WEB (18 December 2026). Until then the shop's goods were inside the app only, behind a sign-in,
+  // so a person searching Google for "rice wholesale Kano" could never come upon them. Now each product that is for
+  // sale has a public page of its own (/shop/p/<id>) and the shop a list of them by category (/shop), both in the
+  // sitemap: the picture, the price of one and the lower prices for more, what it is sold by, the least order, and
+  // whether it is in stock (never how many). Buying is still done in the app: the page's button opens it on that
+  // product (salogstore://product/<id>), or Google Play for it on a phone without it. Hausa at ?lang=ha.
+  // A product switched off, or with no price, has no page (404) - and is not in the sitemap.
+  const UNIT_WORDS = { piece: ['piece', 'guda'], carton: ['carton', 'katan'], dozen: ['dozen', 'dozin'], pack: ['pack', 'fakiti'], bag: ['bag', 'buhu'],
+    bundle: ['bundle', 'dami'], roll: ['roll', 'nadi'], crate: ['crate', 'kireti'] };
+  const onWeb = (p) => p && p.active !== false && wholeKobo(p.priceKobo) > 0 && typeof p.title === 'string' && p.title.trim() !== '';
+  const webImage = (u) => (typeof u === 'string' && /^https:\/\/[^\s"'<>]+$/.test(u) ? u : '');
+  const shopStyle = `<style>body{margin:0;font:16px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:#14171a;background:#f9fafb}
+a{color:inherit}main{max-width:60rem;margin:0 auto;padding:1rem 1rem 3rem}header{display:flex;align-items:center;justify-content:space-between;gap:1rem;padding:.4rem 0 1rem}
+header a.n{font-weight:800;font-size:1.15rem;text-decoration:none}header a.l{font-size:.9rem;color:#5b21b6}h1{font-size:1.45rem;line-height:1.25;margin:.2rem 0 .5rem}
+.cats{display:flex;flex-wrap:wrap;gap:.5rem;margin:0 0 1rem}.cats a{text-decoration:none;border:1px solid #d1d5db;border-radius:999px;padding:.3rem .8rem;font-size:.9rem;background:#fff}
+.cats a.on{background:#5b21b6;border-color:#5b21b6;color:#fff}.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(10.5rem,1fr));gap:.8rem}
+.card{display:block;text-decoration:none;background:#fff;border:1px solid #e5e7eb;border-radius:14px;overflow:hidden}.card img,.card .ph{width:100%;aspect-ratio:1;object-fit:cover;background:#eef0f3;display:block}
+.card div{padding:.55rem .7rem .7rem}.card p{margin:0}.t{font-weight:600;font-size:.95rem;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.pr{font-weight:800;margin-top:.25rem!important}.mut{color:#5f6b7a;font-size:.88rem}.out{color:#b91c1c;font-weight:600;font-size:.88rem}
+.pg{display:flex;justify-content:space-between;margin-top:1.4rem}.pg a{text-decoration:none;font-weight:600;color:#5b21b6}
+.prod{display:grid;gap:1.2rem}@media(min-width:44rem){.prod{grid-template-columns:1fr 1fr}}.pics img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:14px;background:#eef0f3;display:block;margin-bottom:.6rem}
+.big{font-size:1.7rem;font-weight:800;margin:.2rem 0}.was{text-decoration:line-through;color:#5f6b7a;font-weight:400;font-size:1rem;margin-left:.5rem}
+table{border-collapse:collapse;margin:.6rem 0 1rem;width:100%;max-width:22rem}td{padding:.4rem .2rem;border-bottom:1px solid #e5e7eb}td:last-child{text-align:right;font-weight:700}
+.b{display:block;text-align:center;background:#5b21b6;color:#fff;text-decoration:none;font-weight:700;padding:.9rem 1rem;border-radius:999px;margin:1rem 0 .4rem}
+.d{white-space:pre-line}footer{margin-top:2.5rem;color:#5f6b7a;font-size:.85rem}
+@media(prefers-color-scheme:dark){body{background:#0a0a0a;color:#f8fafc}.card,.cats a{background:#141414;border-color:#2a2a2a}.mut,footer,.was{color:#cbd5e1}td{border-color:#2a2a2a}
+header a.l,.pg a{color:#c4b5fd}.cats a.on{background:#7c3aed;border-color:#7c3aed}.b{background:#7c3aed}.card img,.card .ph,.pics img{background:#1f1f1f}}</style>`;
+  function shopHead({ title, description, url, alt, ha, image, jsonLd, index }) {
+    return `<!doctype html><html lang="${ha ? 'ha' : 'en'}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${web(title)}</title><meta name="description" content="${web(clip(description, 160))}">${index ? '' : '<meta name="robots" content="noindex">'}
+<link rel="canonical" href="${web(url)}"><link rel="alternate" hreflang="${ha ? 'en' : 'ha'}" href="${web(alt)}"><link rel="alternate" hreflang="${ha ? 'ha' : 'en'}" href="${web(url)}">
+<meta property="og:type" content="website"><meta property="og:title" content="${web(title)}"><meta property="og:description" content="${web(clip(description, 200))}"><meta property="og:url" content="${web(url)}">
+${image ? `<meta property="og:image" content="${web(image)}">` : ''}${jsonLd ? `<script type="application/ld+json">${JSON.stringify(jsonLd).replace(/</g, '\\u003c')}</script>` : ''}
+${shopStyle}</head>`;
+  }
+  // what one costs, said for people: "₦12,000 a bag" / "₦12,000 kowane buhu"
+  const perUnit = (kobo, p, ha) => { const u = UNIT_WORDS[unitOf(p)] || UNIT_WORDS.piece; return ha ? `${naira(kobo)} kowane ${u[1]}` : `${naira(kobo)} a ${u[0]}`; };
+  const lowest = (p) => Math.min(wholeKobo(p.priceKobo), ...tiersOf(p).map((t) => t.priceKobo));
+  async function shopListPage(query) {
+    const q = query || {}, ha = q.lang === 'ha', say = (en, h) => (ha ? h : en);
+    const settings = await getStoreSettings(), name = settings.storeName || 'Salog Store';
+    const all = (await allProducts()).filter(onWeb);
+    const cats = settings.categories.filter((c) => all.some((p) => fold(p.category) === fold(c)));
+    const cat = typeof q.c === 'string' ? cats.find((c) => fold(c) === fold(clip(q.c, 40))) || '' : '';
+    const list = all.filter((p) => !cat || fold(p.category) === fold(cat)).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+    const size = 48, pages = Math.max(1, Math.ceil(list.length / size)), page = Math.min(Math.max(0, Math.floor(Number(q.page)) || 0), pages - 1);
+    const link = (o) => { const u = new URLSearchParams(); if (o.c) u.set('c', o.c); if (o.page) u.set('page', String(o.page)); if (o.ha) u.set('lang', 'ha'); const t = u.toString(); return `${PUBLIC_BASE}/shop${t ? '?' + t : ''}`; };
+    const here = link({ c: cat, page, ha }), alt = link({ c: cat, page, ha: !ha });
+    const cards = list.slice(page * size, page * size + size).map((p) => {
+      const img = webImage((Array.isArray(p.thumbs) && p.thumbs[0]) || (Array.isArray(p.images) && p.images[0]));
+      const out = (Number(p.stock) || 0) < minQtyOf(p);
+      return `<a class="card" href="${web(PUBLIC_BASE + '/shop/p/' + encodeURIComponent(p.id) + (ha ? '?lang=ha' : ''))}">${img ? `<img src="${web(img)}" alt="${web(clip(p.title, 80))}" loading="lazy">` : '<span class="ph"></span>'}
+<div><p class="t">${web(clip(p.title, 90))}</p><p class="pr">${web(perUnit(wholeKobo(p.priceKobo), p, ha))}</p>${out ? `<p class="out">${say('Sold out', 'Ya ƙare')}</p>` : lowest(p) < wholeKobo(p.priceKobo) ? `<p class="mut">${say('Less for more: from ', 'Ƙasa idan da yawa: daga ')}${web(naira(lowest(p)))}</p>` : ''}</div></a>`;
+    }).join('\n');
+    const title = cat ? `${cat} - ${name}` : say(`${name} - wholesale goods`, `${name} - kayan sari`);
+    const about = say(`${list.length} products${cat ? ' in ' + cat : ''} at ${name}. See the price of each, and the lower price for more. Buy in the Salog Store app.`,
+      `Kaya ${list.length}${cat ? ' a ' + cat : ''} a ${name}. Duba farashin kowanne, da farashin rangwame idan da yawa. Saya a manhajar Salog Store.`);
+    return shopHead({ title, description: about, url: here, alt, ha, index: list.length > 0 }) + `<body><main><header><a class="n" href="${web(link({ ha }))}">${web(name)}</a><a class="l" href="${web(alt)}">${ha ? 'English' : 'Hausa'}</a></header>
+<h1>${web(cat || say('All goods', 'Duk kaya'))}</h1><p class="mut">${web(about)}</p>
+${cats.length ? `<nav class="cats"><a href="${web(link({ ha }))}"${cat ? '' : ' class="on"'}>${say('All', 'Duka')}</a>${cats.map((c) => `<a href="${web(link({ c, ha }))}"${c === cat ? ' class="on"' : ''}>${web(c)}</a>`).join('')}</nav>` : ''}
+${list.length ? `<div class="grid">${cards}</div>` : `<p>${say('Nothing here yet.', 'Babu komai a nan tukuna.')}</p>`}
+<div class="pg">${page > 0 ? `<a href="${web(link({ c: cat, page: page - 1, ha }))}">${say('Previous', 'Na baya')}</a>` : '<span></span>'}${page + 1 < pages ? `<a href="${web(link({ c: cat, page: page + 1, ha }))}">${say('Next', 'Na gaba')}</a>` : ''}</div>
+<footer>${say('Prices may change; the price of an order is the one shown in the app when it is made.', 'Farashi na iya canzawa; farashin oda shi ne wanda app ya nuna lokacin da aka yi ta.')}</footer></main></body></html>`;
+  }
+  async function shopProductPage(id, query) {
+    const q = query || {}, ha = q.lang === 'ha', say = (en, h) => (ha ? h : en);
+    const settings = await getStoreSettings(), name = settings.storeName || 'Salog Store';
+    let p = null;
+    if (idOk(id)) { const snap = await db.doc(`store_products/${id}`).get(); if (snap.exists) p = Object.assign({ id: snap.id }, snap.data()); }
+    if (!onWeb(p)) {
+      return { found: false, html: shopHead({ title: name, description: name, url: `${PUBLIC_BASE}/shop`, alt: `${PUBLIC_BASE}/shop?lang=ha`, ha }) + `<body><main><header><a class="n" href="${web(PUBLIC_BASE + '/shop' + (ha ? '?lang=ha' : ''))}">${web(name)}</a></header>
+<h1>${say('This product is not for sale now', 'Ba a sayar da wannan kayan a yanzu')}</h1><p><a href="${web(PUBLIC_BASE + '/shop' + (ha ? '?lang=ha' : ''))}">${say('See the goods that are', 'Duba kayan da ake sayarwa')}</a></p></main></body></html>` };
+    }
+    const url = `${PUBLIC_BASE}/shop/p/${encodeURIComponent(p.id)}${ha ? '?lang=ha' : ''}`, alt = `${PUBLIC_BASE}/shop/p/${encodeURIComponent(p.id)}${ha ? '' : '?lang=ha'}`;
+    const price = wholeKobo(p.priceKobo), tiers = tiersOf(p).filter((t) => t.priceKobo < price).sort((a, b) => a.minQty - b.minQty);
+    const u = UNIT_WORDS[unitOf(p)] || UNIT_WORDS.piece, least = minQtyOf(p), inStock = (Number(p.stock) || 0) >= least, size = unitSizeOf(p);
+    const pics = (Array.isArray(p.images) ? p.images : []).map(webImage).filter(Boolean).slice(0, 6);
+    const was = Number(p.compareAtKobo) > price ? wholeKobo(p.compareAtKobo) : 0;
+    const description = clip(p.description, 3000);
+    const about = clip(description || `${p.title} - ${perUnit(price, p, ha)}`, 300);
+    const open = `intent://product/${encodeURIComponent(p.id)}#Intent;scheme=salogstore;package=com.salog.store;end`;
+    const jsonLd = { '@context': 'https://schema.org', '@type': 'Product', name: clip(p.title, 150), sku: p.id, image: pics, description: clip(description || p.title, 1000), category: p.category || undefined,
+      offers: { '@type': 'Offer', url, priceCurrency: 'NGN', price: (price / 100).toFixed(2), availability: inStock ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock',
+        seller: { '@type': 'Organization', name } } };
+    const facts = [
+      size > 1 ? say(`One ${u[0]} holds ${size}`, `${u[1]} ɗaya na ɗauke da ${size}`) : '',
+      least > 1 ? say(`Least order: ${least} ${u[0]}s`, `Mafi ƙarancin oda: ${u[1]} ${least}`) : '',
+      typeof p.sizes === 'string' && p.sizes ? say('Sizes: ', 'Girma: ') + p.sizes : '',
+      Array.isArray(p.colours) && p.colours.length ? say('Colours: ', 'Kaloli: ') + p.colours.filter((c) => typeof c === 'string').slice(0, 12).join(', ') : '',
+    ].filter(Boolean);
+    return { found: true, html: shopHead({ title: `${clip(p.title, 90)} - ${name}`, description: about, url, alt, ha, image: pics[0], jsonLd, index: true }) + `<body><main>
+<header><a class="n" href="${web(PUBLIC_BASE + '/shop' + (ha ? '?lang=ha' : ''))}">${web(name)}</a><a class="l" href="${web(alt)}">${ha ? 'English' : 'Hausa'}</a></header>
+<div class="prod"><div class="pics">${pics.length ? pics.map((src, i) => `<img src="${web(src)}" alt="${web(clip(p.title, 80))}"${i ? ' loading="lazy"' : ''}>`).join('') : ''}</div><div>
+${p.category ? `<p class="mut"><a href="${web(PUBLIC_BASE + '/shop?c=' + encodeURIComponent(p.category) + (ha ? '&lang=ha' : ''))}">${web(p.category)}</a></p>` : ''}<h1>${web(p.title)}</h1>
+<p class="big">${web(perUnit(price, p, ha))}${was ? `<span class="was">${web(naira(was))}</span>` : ''}</p>
+${tiers.length ? `<table>${tiers.map((t) => `<tr><td>${say(`${t.minQty} ${u[0]}s or more`, `${u[1]} ${t.minQty} ko fiye`)}</td><td>${web(perUnit(t.priceKobo, p, ha))}</td></tr>`).join('')}</table>` : ''}
+<p class="${inStock ? 'mut' : 'out'}">${inStock ? say('In stock', 'Akwai shi') : say('Sold out for now', 'Ya ƙare a yanzu')}</p>
+${facts.map((x) => `<p class="mut">${web(x)}</p>`).join('')}
+<a class="b" href="${web(open)}">${say('Buy in the Salog Store app', 'Saya a manhajar Salog Store')}</a>
+<p class="mut">${say('Delivery, collection and paying are chosen in the app.', 'Kawowa, zuwa ɗauka da biya ana zaɓa su a app.')}</p>
+${description ? `<h2>${say('About it', 'Bayani')}</h2><p class="d">${web(description)}</p>` : ''}</div></div>
+<footer>${say('Prices may change; the price of an order is the one shown in the app when it is made.', 'Farashi na iya canzawa; farashin oda shi ne wanda app ya nuna lokacin da aka yi ta.')}</footer></main></body></html>` };
+  }
+  // for the sitemap (index.js): the shop's list, each category's, and every product that has a page
+  async function shopPaths() {
+    const settings = await getStoreSettings(), all = (await allProducts()).filter(onWeb);
+    const out = [{ path: '/shop', at: Math.max(0, ...all.map((p) => p.updatedAt || p.createdAt || 0)) }];
+    for (const c of settings.categories) if (all.some((p) => fold(p.category) === fold(c))) out.push({ path: '/shop?c=' + encodeURIComponent(c), at: 0 });
+    for (const p of all.slice(0, 5000)) out.push({ path: '/shop/p/' + encodeURIComponent(p.id), at: p.updatedAt || p.createdAt || 0 });
+    return out;
+  }
   const backTo = (req, res) => `${PUBLIC_BASE}/store/paid?app=${req.body && req.body.from === 'salog' ? 'salog' : 'store'}&lang=${speaksHausa(res) ? 'ha' : 'en'}`;
   const PAID_REF = /^(STO-[0-9A-Z]{1,20}-[0-9A-F]{10})(-R[0-9a-f]{8})?$/;
   function paidPage(query) {
@@ -2448,6 +2559,19 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
     app.get('/store/paid', readLimit, (req, res) => {
       res.set({ 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'", 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', 'X-Content-Type-Options': 'nosniff' });
       res.type('html').send(paidPage(req.query));
+    });
+
+    // The shop on the web (see shopListPage): public, read-only, for people and search engines alike
+    const shopHeaders = { 'Content-Security-Policy': "default-src 'none'; img-src https:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'", 'Cache-Control': 'public, max-age=300', 'Referrer-Policy': 'strict-origin-when-cross-origin', 'X-Content-Type-Options': 'nosniff' };
+    app.get('/shop', readLimit, async (req, res) => {
+      res.set(shopHeaders);
+      try { res.type('html').send(await shopListPage(req.query)); }
+      catch (e) { log.error('store: shop page', e && e.message); res.status(500).type('text').send('Something went wrong. Please try again.'); }
+    });
+    app.get('/shop/p/:id', readLimit, async (req, res) => {
+      res.set(shopHeaders);
+      try { const page = await shopProductPage(req.params.id, req.query); res.status(page.found ? 200 : 404).type('html').send(page.html); }
+      catch (e) { log.error('store: shop product page', e && e.message); res.status(500).type('text').send('Something went wrong. Please try again.'); }
     });
 
     // Where the QR code on a paper leads (see checkPage). Public; it reads one order and changes nothing.
@@ -4878,7 +5002,7 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
     const m = /^charge\.dispute\.(create|remind|resolve)$/.exec(String(eventName || ''));
     return m ? (await onDispute(m[1], data || {})) !== false : false;
   };
-  return { register, staffRole, onPaid, onRefundEvent, onDisputeEvent, webhook, sweep, accountBlock: accountBlockIn, accountErase, accountKeep, accountGone, accountHeal, knowsPayment, moneyOnItsWayBack, _: { books, publishCatalogue, paidPage, cleanSettings, publicSettings, cleanProduct, priceBasket, requestRefund, settleRefund, imageKind, uploadImage, getStoreSettings, forgetProducts, unitPriceFor, returnPayment, buyerView, tell, trouble, permOf, SECOND_STEP, debtOf } };
+  return { register, shopPaths, staffRole, onPaid, onRefundEvent, onDisputeEvent, webhook, sweep, accountBlock: accountBlockIn, accountErase, accountKeep, accountGone, accountHeal, knowsPayment, moneyOnItsWayBack, _: { books, publishCatalogue, paidPage, cleanSettings, publicSettings, cleanProduct, priceBasket, requestRefund, settleRefund, imageKind, uploadImage, getStoreSettings, forgetProducts, unitPriceFor, returnPayment, buyerView, tell, trouble, permOf, SECOND_STEP, debtOf } };
 }
 
 module.exports = { createStore, STATUSES, NEXT, DEFAULT_SETTINGS, UNITS, CREDIT_STATES, REPAY, DEBT };

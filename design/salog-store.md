@@ -1062,3 +1062,21 @@ app trader / shop customer" - [Put the sale on their account] [No, leave it]. Te
   check from its own address - a payment needing that check could hang there. The page itself is still held to Paystack.
 - An order's history said "Delivered" for a counter sale and for an order collected from the shop; it says "Bought at
   the shop" and "Collected", as its word at the top does (orderWord, now in Core.kt, tested).
+
+## The shop on the web (18 Dec 2026)
+
+Asked by the owner: can people searching in a browser find the shop's goods? They could not - the goods were inside the
+app only, behind a sign-in, with no page of their own and no place in the sitemap. Now (prices shown, as the owner chose):
+- `GET /shop/p/<id>`: a public page for each product for sale - its pictures, the price of one ("₦50,000 a bag"), the
+  price it was, the lower prices for more ("10 bags or more: ₦48,000 a bag"), what a pack holds, the least order, sizes
+  and colours, in stock or sold out (never how many), the description; schema.org Product data (price in NGN,
+  availability) so a search engine can show the price; a button that opens the app on that product
+  (`intent://product/<id>#Intent;scheme=salogstore;package=com.salog.store;end` - Google Play for it on a phone without it).
+- `GET /shop`: every product for sale, 48 to a page, newest first, by category (`?c=`), with the lowest price for more.
+- English, and Hausa at `?lang=ha` (each page names the other with hreflang). Never shown: a product switched off or with
+  no price (404), the cost price, the number in stock.
+- In the sitemap (index.js asks `store.shopPaths()`), and "Allow: /shop" in robots.txt.
+- The app: a "Send to someone" button on a product's page shares its title, price and the page's address.
+- Also: the search box's clear button was named "Share" in Hausa; it is "Goge".
+Test STORE-88; StoreAnswersTest (the page's address). The owner must add the site in Google Search Console for Google
+to read it sooner; how high it shows is Google's to decide.

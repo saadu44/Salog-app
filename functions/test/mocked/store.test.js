@@ -507,13 +507,15 @@ describe('The company\'s own shop', () => {
   it('STORE-13: every route for buyers needs a signed-in person, every admin route an admin; every change by an admin is logged', async () => {
     const { guards } = build();
     const names = Object.keys(guards);
-    assert.strictEqual(names.length, 138, names.join(' | '));
+    assert.strictEqual(names.length, 140, names.join(' | '));
     // ONE route is open to anyone: the page Paystack sends a buyer to after paying, opened by a browser
     // that has no sign-in. It is limited, and STORE-26 shows it reads and changes nothing.
     assert.deepStrictEqual(guards['GET /store/paid'], ['readLimit']);
     // ...and one more: the page the QR code on a paper leads to, opened by whoever was handed the paper (STORE-59)
     assert.deepStrictEqual(guards['GET /store/check/:id'], ['readLimit']);
-    for (const n of names.filter((x) => x !== 'GET /store/paid' && x !== 'GET /store/check/:id')) {
+    // ...and the shop on the web: its list of goods and each product's page, for people and search engines (STORE-88)
+    assert.deepStrictEqual([guards['GET /shop'], guards['GET /shop/p/:id']], [['readLimit'], ['readLimit']]);
+    for (const n of names.filter((x) => !['GET /store/paid', 'GET /store/check/:id', 'GET /shop', 'GET /shop/p/:id'].includes(x))) {
       const admin = n.includes('/api/admin/');
       assert.ok(guards[n].includes(admin ? 'adminAuth' : 'auth'), n);
       assert.ok(!guards[n].includes(admin ? 'auth' : 'adminAuth'), n);
@@ -4001,6 +4003,39 @@ describe('The company\'s own shop', () => {
     const j = await sell({ buyerId: 'SHOP-0123456789ABCDEF0123', key: '00aa11bb22cc33d5' });
     assert.strictEqual(j.status, 400); assert.match(j.body.error, /joined/);
     assert.strictEqual(b.stock('p1'), 46, 'two sales only');
+  });
+
+  it('STORE-88: the shop on the web - a page for each product for sale, with its prices; nothing switched off, nothing private; in the sitemap', async () => {
+    const b = build({
+      'store_products/rice': product({ title: 'Rice 50kg <b>', priceKobo: 5000000, compareAtKobo: 5500000, stock: 40, unit: 'bag', minQty: 2, category: 'Food', description: 'Long grain.\nFrom Kano.',
+        tiers: [{ minQty: 10, priceKobo: 4800000 }], images: ['https://img.example.com/rice.jpg', 'javascript:alert(1)'], costKobo: 4000000, createdAt: 1764000000000 }),
+      'store_products/salt': product({ title: 'Salt', priceKobo: 50000, stock: 0, unit: 'carton', unitSize: 24, category: 'Food', createdAt: 1764000001000 }),
+      'store_products/off': product({ title: 'Hidden thing', priceKobo: 1000, stock: 5, active: false }),
+      'store_products/free': product({ title: 'No price yet', priceKobo: 0, stock: 5 }),
+    }, { settings: Object.assign({}, SETTINGS, { storeName: 'Salog Store', categories: ['Food', 'Cloth'] }) });
+    const page = async (route, params, query) => { const r = await b.call(route, '', {}, { params, query }); return { status: r.status, html: String(r.body || r.text || '') }; };
+    const rice = await page('GET /shop/p/:id', { id: 'rice' }, {});
+    assert.strictEqual(rice.status, 200);
+    for (const want of ['₦50,000 a bag', '₦55,000', '10 bags or more', '₦48,000 a bag', 'Least order: 2 bags', 'In stock', 'intent://product/rice#Intent;scheme=salogstore;package=com.salog.store;end',
+      'Rice 50kg &lt;b&gt;', 'https://img.example.com/rice.jpg', '"@type":"Product"', '"priceCurrency":"NGN"', '"price":"50000.00"', 'InStock', 'rel="canonical" href="https://api.salogapp.com/shop/p/rice"'])
+      assert.ok(rice.html.includes(want), want);
+    for (const never of ['javascript:', 'noindex', ' 40 ']) assert.ok(!rice.html.includes(never), never + ': no bad picture, the page may be indexed, how many are in stock is not said');
+    assert.ok(!rice.html.includes('Rice 50kg <b>'), 'the title is escaped');
+    assert.ok(!/costKobo|4,?000,?000|₦40,000/.test(rice.html), 'the cost price is never shown');
+    const ha = await page('GET /shop/p/:id', { id: 'rice' }, { lang: 'ha' });
+    for (const want of ['₦50,000 kowane buhu', 'buhu 10 ko fiye', 'Mafi ƙarancin oda: buhu 2', 'Akwai shi', 'Saya a manhajar Salog Store', 'lang="ha"']) assert.ok(ha.html.includes(want), want);
+    const salt = await page('GET /shop/p/:id', { id: 'salt' }, {});
+    assert.ok(salt.html.includes('Sold out for now') && salt.html.includes('OutOfStock') && salt.html.includes('One carton holds 24'));
+    for (const id of ['off', 'free', 'nothing', '../x']) assert.strictEqual((await page('GET /shop/p/:id', { id }, {})).status, 404, id);
+    const list = await page('GET /shop', {}, {});
+    assert.strictEqual(list.status, 200);
+    assert.ok(list.html.includes('/shop/p/rice') && list.html.includes('/shop/p/salt') && !list.html.includes('/shop/p/off') && !list.html.includes('/shop/p/free'));
+    assert.ok(list.html.includes('Less for more: from ₦48,000') && list.html.includes('Sold out'));
+    assert.ok(list.html.includes('shop?c=Food') && !list.html.includes('shop?c=Cloth'), 'a category with nothing in it is not offered');
+    const food = (await page('GET /shop', {}, { c: 'food', lang: 'ha' })).html;
+    assert.ok(food.includes('<h1>Food</h1>') && food.includes('Kaya 2 a Food'), 'a category, in Hausa');
+    const paths = (await b.store.shopPaths()).map((x) => x.path);
+    assert.deepStrictEqual(paths.sort(), ['/shop', '/shop/p/rice', '/shop/p/salt', '/shop?c=Food']);
   });
 
   it('STORE-87: what the app reads (an order on credit, an order bought at the counter, the trader\'s own details) has the shape of the copy the app\'s own test reads', async () => {
