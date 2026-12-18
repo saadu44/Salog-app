@@ -88,7 +88,10 @@ fun OrdersScreen(state: AppState) {
         try { orders = Api.orders() } catch (e: ApiError) { if (orders == null) error = e.message }
         refreshing = false
     }
-    val list = orders
+    // ALL, ON ITS WAY (not finished yet), DONE: the buyer looks for what is still coming far more than for the past
+    var show by remember { mutableIntStateOf(0) }
+    val done = listOf("DELIVERED", "CANCELLED", "EXPIRED", "REFUNDED")
+    val list = orders?.let { all -> when (show) { 1 -> all.filter { it.status !in done || owes(it) }; 2 -> all.filter { it.status in done && !owes(it) }; else -> all } }
     Column(Modifier.fillMaxSize()) {
         // (the way to help, and to what the shop has said, is here too: inside Salog the shop has no account page of its own)
         Header(T.t("My orders", "Odar da na yi"), onBack = { state.back() }, trailing = {
@@ -98,9 +101,18 @@ fun OrdersScreen(state: AppState) {
         when {
             list == null && error.isNotEmpty() -> Failed(error) { attempt++ }
             list == null -> Loading()
-            list.isEmpty() -> Empty(T.t("You have not ordered anything yet.", "Ba ka yi oda ba tukuna."), T.t("Go to the shop", "Je shago")) { state.tab(Screen.Home) }
+            orders.isNullOrEmpty() -> Empty(T.t("You have not ordered anything yet.", "Ba ka yi oda ba tukuna."), T.t("Go to the shop", "Je shago")) { state.tab(Screen.Home) }
             // each order a card: where it stands as a coloured label, the day, what is in it, and what it came to
-            else -> Refreshable(refreshing, { refreshing = true; attempt++ }) { LazyColumn(Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp), verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp)) {
+            else -> Column(Modifier.fillMaxSize()) {
+              Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 10.dp), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
+                listOf(T.t("All", "Duka"), T.t("Ongoing", "Masu gudana"), T.t("Finished", "An gama")).forEachIndexed { i, w ->
+                    val on = show == i
+                    Text(w, style = MaterialTheme.typography.labelLarge, color = if (on) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.clip(RoundedCornerShape(50)).background(if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant).clickable { show = i }.padding(horizontal = 14.dp, vertical = 8.dp))
+                }
+              }
+              if (list.isNullOrEmpty()) Text(T.t("No orders here.", "Babu oda a nan."), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(24.dp))
+              else Refreshable(refreshing, { refreshing = true; attempt++ }) { LazyColumn(Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp), verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp)) {
                 items(list, key = { it.id }) { o ->
                     Card(onClick = { state.open(Screen.OrderPage(o.id)) }) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -119,6 +131,7 @@ fun OrdersScreen(state: AppState) {
                     }
                 }
             } }
+            }
         }
     }
 }
