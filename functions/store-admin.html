@@ -770,7 +770,7 @@ async function drawCounter(){
   const reference=el('input',{maxLength:60,value:till.reference,placeholder:t('Reference on the alert or the POS slip','Lambar shaida a saƙon banki ko takardar POS')}), refBox=el('div',{hidden:!(till.method==='TRANSFER'||till.method==='POS')},reference);
   const sellBtn=el('button',{class:'pri wide'},t('Complete sale','Kammala sayarwa'));
   const body=()=>Object.assign({items:till.lines.map(l=>({productId:l.id,qty:l.qty})),discountKobo:can('counter.discount')&&till.discount?toKobo(till.discount):0},
-    till.credit?{pay:'CREDIT',buyerId:till.buyer?till.buyer.uid:'',paidNowKobo:till.paidNow?toKobo(till.paidNow):0}:{});
+    till.credit?{pay:'CREDIT',buyerId:till.buyer?till.buyer.uid:'',paidNowKobo:till.paidNow?toKobo(till.paidNow):0}:till.buyer?{buyerId:till.buyer.uid}:{});
   const requote=async()=>{ const mine=++asked; drawBasket();
     if(!till.lines.length){ quote=null; drawTotals(); return; }
     try{ const q=await call('/api/admin/store/counter-quote',body()); if(mine!==asked||tab!=='counter')return; quote=q; }catch(e){ if(mine!==asked)return; quote={problems:[e.message],lines:[],subtotalKobo:0,discountKobo:0,totalKobo:0}; }
@@ -803,7 +803,7 @@ async function drawCounter(){
   // someone the shop has no record of, made here (by those who give credit). How their credit stands is the server's answer.
   const buyerBox=el('div'), buyerPhone=el('input',{type:'search',inputMode:'tel',placeholder:t('Customer\'s phone number','Lambar wayar abokin ciniki'),'aria-label':t('Find the customer by phone number','Nemo abokin ciniki da lambar waya')}), buyerFound=el('div');
   const paidNow=el('input',{inputMode:'decimal',value:till.paidNow,placeholder:'0'}), collected=el('input',{maxLength:80,value:till.collectedBy,placeholder:t('Who carried the goods away, if not the customer (optional)','Wanda ya ɗauki kayan, idan ba abokin cinikin ba (ba dole ba)')});
-  const choose=b=>{ till.buyer={uid:b.uid,label:b.profile.shopName||b.name||b.profile.phone,name:b.name,phone:b.profile.phone,offline:b.offline}; put(buyerFound); buyerPhone.value=''; requote(); };
+  const choose=b=>{ till.buyer={uid:b.uid,label:b.profile.shopName||b.name||b.profile.phone,name:b.name,phone:b.profile.phone,offline:b.offline}; put(buyerFound); buyerPhone.value=''; if(till.credit)requote(); else drawCounter(); };
   const findBuyer=async()=>{ const v=buyerPhone.value.replace(/\D/g,''); if(v.length<10){put(buyerFound,v?el('div',{class:'hint'},t('Write the whole phone number.','Rubuta cikakkiyar lambar waya.')):null);return;}
     put(buyerFound,el('div',{class:'mut'},t('Looking…','Ana nema…')));
     try{ const {buyers:got}=await get('/api/admin/store/buyers?phone='+encodeURIComponent(v));
@@ -813,12 +813,13 @@ async function drawCounter(){
         :[el('div',{class:'hint'},t('Nobody has this number.','Babu mai wannan lambar.')),can('credit')?el('button',{onclick:()=>newShopCustomer(choose,v)},t('Add as a new shop customer','Ƙara a matsayin sabon abokin cinikin shago')):null]); }
     catch(e){ put(buyerFound,el('div',{class:'err'},e.message)); } };
   buyerPhone.onkeydown=e=>{ if(e.key==='Enter')findBuyer(); }; buyerPhone.onsearch=findBuyer;
-  const drawBuyer=()=>{ if(!till.credit){put(buyerBox);return;}
+  // (paid now as well: a trader of the app who pays at the counter is found the same way, and the sale goes on their account)
+  const drawBuyer=()=>{
     const c=quote&&quote.credit;
     put(buyerBox,till.buyer?el('div',{class:'card',style:'margin:8px 0;padding:12px'},
         el('div',{class:'rowx top0'},el('div',{class:'grow'},el('b',null,till.buyer.label),el('div',{class:'mut'},[till.buyer.offline?t('Shop customer','Abokin cinikin shago'):t('App trader','Ɗan kasuwa a app'),till.buyer.phone].filter(Boolean).join(' · '))),
-          el('button',{class:'quiet small',onclick:()=>{till.buyer=null;requote();}},t('Change','Canza'))),
-        c?el('div',{class:'mut',style:'margin-top:6px'},c.state==='APPROVED'?t('Credit left: ','Bashin da ya rage: ')+naira(c.availableKobo)+' · '+t('pay within ','a biya cikin ')+c.termDays+t(' days',' kwana'):t('No credit allowed','Ba a ba shi damar bashi ba')):null)
+          el('button',{class:'quiet small',onclick:()=>{till.buyer=null; if(till.credit)requote(); else drawCounter();}},t('Change','Canza'))),
+        till.credit&&c?el('div',{class:'mut',style:'margin-top:6px'},c.state==='APPROVED'?t('Credit left: ','Bashin da ya rage: ')+naira(c.availableKobo)+' · '+t('pay within ','a biya cikin ')+c.termDays+t(' days',' kwana'):t('No credit allowed','Ba a ba shi damar bashi ba')):null)
       :[el('div',{class:'toolbar',style:'margin:8px 0'},buyerPhone,el('button',{style:'flex:none',onclick:findBuyer},t('Find','Nemo'))),buyerFound]); };
   // a code typed in full, or read by a handheld scanner (which ends with Enter), or by the camera: that product goes straight into the basket
   const byCode=code=>{ const sku=skuOf(code), p=sku?goods.find(g=>(g.sku||'')===sku):null; if(p){add(p);return true;} return false; };
@@ -857,7 +858,9 @@ async function drawCounter(){
     el('section',{class:'card'},el('h2',null,t('Payment','Biya')),mode,
       till.credit?[el('label',{class:'f'},t('Customer','Abokin ciniki')),buyerBox,el('label',{class:'f'},t('Paid now (₦, optional)','An biya yanzu (₦, ba dole ba)')),paidNow,payBox,el('label',{class:'f'},t('Collected by','Wanda ya ɗauka')),collected]:payBox,
       can('counter.discount')?[el('label',{class:'f'},t('Discount (₦)','Rangwame (₦)')),discount]:null,
-      till.credit?null:[el('label',{class:'f'},t('Customer','Mai saye')),name,phone],err,sellBtn,
+      // paid now: a trader of the app (found by phone - the sale is then in their orders, with its receipt), or else just a name and a phone
+      till.credit?null:[el('label',{class:'f'},t('Customer (optional)','Mai saye (ba dole ba)')),buyerBox,till.buyer?el('div',{class:'hint'},t('The sale goes on their account: they see it in the app, with its receipt.','Sayarwar za ta shiga asusunsa: zai gani a app, tare da rasit.'))
+        :[el('div',{class:'mut',style:'margin:2px 0 4px'},t('Or just write a name and a phone:','Ko kawai rubuta suna da waya:')),name,phone]],err,sellBtn,
       el('div',{class:'hint'},till.credit?t('The customer owes this from the moment it is sold. Their limit, their days to pay and anything overdue are checked first. A trader of the app is told in the app at once. The invoice opens next: print it for them to sign, or send it.','Abokin cinikin zai ci wannan bashi daga lokacin da aka sayar. Ana fara duba iyakarsa, kwanakin biyansa da duk wani bashi da ya wuce lokaci. Ɗan kasuwa a app za a gaya masa a app nan take. Takardar oda za ta buɗe: buga ta ya sa hannu, ko a tura masa.')
         :t('Complete the sale only when the money is in your hand or has reached the company\'s account. The receipt opens next: print it or save it as a PDF to send.','Kammala sayarwa ne kawai idan kuɗin sun shigo hannunka ko sun isa asusun kamfani. Rasit zai buɗe: buga shi ko adana shi PDF a tura.'))));
   drawFound(); drawBasket(); drawTotals(); if(till.lines.length)requote();

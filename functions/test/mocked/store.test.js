@@ -3976,6 +3976,26 @@ describe('The company\'s own shop', () => {
     assert.ok(receipts > 30 && refunds > 10, `the days did happen: ${receipts} receipts, ${refunds} refunds`);
   });
 
+  it('STORE-85: a trader of the app buying at the counter and paying there - the sale goes on their account, they are told; without them, a sale is the shop\'s own', async () => {
+    const b = build({ 'store_products/p1': product({ title: 'Rice', priceKobo: 1200000, stock: 50, unit: 'bag', minQty: 1 }), 'store_buyers/amina': trader() }, { settings: CREDIT_ON });
+    const sell = (body) => b.call('POST /api/admin/store/counter-sale', 'boss', Object.assign({ items: [{ productId: 'p1', qty: 2 }], method: 'CASH' }, body));
+    assert.strictEqual((await sell({ buyerId: 'nobody', key: '00aa11bb22cc33d1' })).status, 400, 'nobody by that name');
+    assert.strictEqual((await sell({ buyerId: '../x', key: '00aa11bb22cc33d2' })).status, 400);
+    assert.strictEqual(b.stock('p1'), 50, 'nothing sold to nobody');
+    const r = await sell({ buyerId: 'amina', key: '00aa11bb22cc33d3' });
+    assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+    const o = b.order(r.body.orderId);
+    assert.deepStrictEqual([o.buyerId, o.channel, o.status, o.paidBy, o.pay === 'CREDIT', !!o.invoiceNo], ['amina', 'COUNTER', 'DELIVERED', 'HAND', false, true]);
+    assert.strictEqual(o.shopName, trader().shopName);
+    assert.ok((await b.call('GET /api/store/orders', 'amina')).body.orders.some((x) => x.id === r.body.orderId), 'in the trader\'s own orders in the app');
+    const told = [...b.db._store.entries()].filter(([k, v]) => k.startsWith('store_notices/') && v.uid === 'amina' && v.kind === 'COUNTER_SOLD');
+    assert.strictEqual(told.length, 1, 'told once');
+    assert.strictEqual(b.db._store.get('store_buyers/amina').owedKobo || 0, 0, 'paid there: nothing owed');
+    // without a trader: as before - the shop's own, with a name if given
+    const own = b.order((await sell({ customerName: 'Malam Garba', key: '00aa11bb22cc33d4' })).body.orderId);
+    assert.deepStrictEqual([own.buyerId, own.buyerName], ['', 'Malam Garba']);
+  });
+
   it('STORE-73: a member of staff\'s activity says the sums and whether it was done; a shop customer\'s account code finds their record; the day in one line to the owner, once, from 8 in the evening', async () => {
     const DAY = 86400000, now = 1765000000000;   // 06:46 in Lagos
     const b = build({ 'store_products/p1': product({ title: 'Rice 50kg', stock: 50 }), 'store_buyers/amina': trader({ creditState: 'NONE', creditLimitKobo: 0 }),

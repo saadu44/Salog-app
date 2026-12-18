@@ -1013,3 +1013,12 @@ From a page-by-page look at every admin page on a phone:
 - Report: the figures wrap in rows of two on a phone instead of running off to the side.
 - (second look) Goods' and Traders' views wrap instead of hiding "Not on sale" / "On hold" off the side; Customer
   service's ↻ sits on the title's line.
+
+## A trader of the app buying at the counter (18 Dec 2026)
+
+Found by the owner: a trader who has the app and comes to the shop to buy, paying there, could not be chosen - the
+sale was the shop's own (a name and a phone at most), and so not in the trader's orders, receipts or "buy again".
+Now the counter's "paid now" has the same "find by phone" as a sale on credit (optional): `POST counter-sale` with
+`{ buyerId }` puts the sale on that trader's account (buyer's name, shop, phone from their record; its payment record
+carries them too), and they are told in the app ("Bought at the shop ... with its receipt. If you did not buy these
+goods, contact the shop"). Without a trader it is as before. Test STORE-85.
