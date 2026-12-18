@@ -930,3 +930,16 @@ payment"; "Receipts" on a trader's card. Its QR leads to the check page ("Paymen
   on one order, told twice, too much, orders cancelled), checking after every step that what the trader is said to owe
   is what their orders have left, that each order's payments are its payment records, and that no receipt number is
   given twice.
+
+## The shop's front, again (18 Dec 2026)
+
+Asked by the owner: the Home of Salog Store laid out as the large shopping apps do theirs. Changes, all from the
+shop's own data:
+- The coloured top is compact: the shop's mark and name, and under the name where this buyer's goods go ("Kai wa
+  Kano", from their own details; tapping it opens the account), the bell; the search box right under it.
+- A trader with credit sees it first, in one short card: what they may still take, what they owe, a "Pay" button
+  (straight to "Pay what I owe"); red when something is overdue; "on hold" when it is.
+- What the shop offers is one quiet line with small icons, not a row of chips.
+- Categories are rounded squares with a picture of one of their own goods already on the phone (else the letter).
+- Goods: a thin edge round each tile; "Only N left" when the shop's own count is low; a "back to the top" button
+  once far down a long list (on every list of goods).
