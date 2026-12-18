@@ -3987,13 +3987,20 @@ describe('The company\'s own shop', () => {
     const o = b.order(r.body.orderId);
     assert.deepStrictEqual([o.buyerId, o.channel, o.status, o.paidBy, o.pay === 'CREDIT', !!o.invoiceNo], ['amina', 'COUNTER', 'DELIVERED', 'HAND', false, true]);
     assert.strictEqual(o.shopName, trader().shopName);
-    assert.ok((await b.call('GET /api/store/orders', 'amina')).body.orders.some((x) => x.id === r.body.orderId), 'in the trader\'s own orders in the app');
+    const mine = (await b.call('GET /api/store/orders', 'amina')).body.orders.find((x) => x.id === r.body.orderId);
+    assert.ok(mine, 'in the trader\'s own orders in the app');
+    assert.strictEqual(mine.channel, 'COUNTER', 'the app is told it was bought at the shop (no journey to show)');
     const told = [...b.db._store.entries()].filter(([k, v]) => k.startsWith('store_notices/') && v.uid === 'amina' && v.kind === 'COUNTER_SOLD');
     assert.strictEqual(told.length, 1, 'told once');
     assert.strictEqual(b.db._store.get('store_buyers/amina').owedKobo || 0, 0, 'paid there: nothing owed');
     // without a trader: as before - the shop's own, with a name if given
     const own = b.order((await sell({ customerName: 'Malam Garba', key: '00aa11bb22cc33d4' })).body.orderId);
     assert.deepStrictEqual([own.buyerId, own.buyerName], ['', 'Malam Garba']);
+    // a shop record joined to an app account is not sold to: the account is
+    b.db._store.set('store_buyers/SHOP-0123456789ABCDEF0123', { offline: true, name: 'Joined', joinedTo: 'amina' });
+    const j = await sell({ buyerId: 'SHOP-0123456789ABCDEF0123', key: '00aa11bb22cc33d5' });
+    assert.strictEqual(j.status, 400); assert.match(j.body.error, /joined/);
+    assert.strictEqual(b.stock('p1'), 46, 'two sales only');
   });
 
   it('STORE-86: a customer is found by a phone number (any of theirs), an email, or words of their name or shop - not by a joined record', async () => {

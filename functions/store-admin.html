@@ -801,7 +801,7 @@ async function drawCounter(){
     sellBtn.disabled=!ready; };
   // ON CREDIT: who is taking it. Found by phone number - a trader of the app or a customer of the shop alone - or, for
   // someone the shop has no record of, made here (by those who give credit). How their credit stands is the server's answer.
-  const buyerBox=el('div'), buyerPhone=el('input',{type:'search',placeholder:t('Name, shop, phone or email','Suna, shago, waya ko email'),'aria-label':t('Find the customer by name, shop name, phone number or email','Nemo abokin ciniki da suna, sunan shago, lambar waya ko email')}), buyerFound=el('div');
+  const buyerBox=el('div'), buyerPhone=el('input',{type:'search',placeholder:t('Name, phone or email','Suna, waya ko email'),'aria-label':t('Find the customer by name, shop name, phone number or email','Nemo abokin ciniki da suna, sunan shago, lambar waya ko email')}), buyerFound=el('div');
   const paidNow=el('input',{inputMode:'decimal',value:till.paidNow,placeholder:'0'}), collected=el('input',{maxLength:80,value:till.collectedBy,placeholder:t('Who carried the goods away, if not the customer (optional)','Wanda ya ɗauki kayan, idan ba abokin cinikin ba (ba dole ba)')});
   const choose=b=>{ till.buyer={uid:b.uid,label:b.profile.shopName||b.name||b.profile.phone,name:b.name,phone:b.profile.phone,offline:b.offline}; put(buyerFound); buyerPhone.value=''; if(till.credit)requote(); else drawCounter(); };
   const findBuyer=async()=>{ const v=buyerPhone.value.trim(), tooShort=findTooShort(v); if(tooShort){put(buyerFound,v?el('div',{class:'hint'},tooShort):null);return;}
@@ -1258,6 +1258,9 @@ let careSum=null, careState='', careQuery='', careMine=false, carePage=0, careFr
 const span=ms=>{ const m=Math.max(0,Math.round(ms/60000)); return m<60?m+t(' min',' minti'):m<2880?Math.round(m/60)+t(' h',' awa'):Math.round(m/1440)+t(' d',' kwana'); };
 const waitWord=T=>T.waitingSince?(T.overdue?t('Overdue: waiting ','Ya makara: yana jira ')+span(T.now-T.waitingSince)+t(', target passed ',', lokaci ya wuce da ')+span(T.now-T.dueAt):t('Waiting ','Yana jira ')+span(T.now-T.waitingSince)+t(', answer within ',', a amsa cikin ')+span(T.dueAt-T.now)):'';
 const ticketState=k=>({OPEN:t('New','Sabo'),UNDER_REVIEW:t('Being looked into','Ana dubawa'),WAITING_FOR_CUSTOMER:t('Waiting for the buyer','Ana jiran mai saye'),WAITING_FOR_ADMIN:t('Waiting for us','Yana jiranmu'),RESOLVED:t('Settled','An warware'),CLOSED:t('Closed','An rufe')}[k]||k);
+// what Paystack says of a chargeback, in words (an unknown word shown as it came, its dashes made spaces)
+const disputeWord=w=>({'awaiting-merchant-feedback':t('waiting for our answer','tana jiran amsarmu'),'awaiting-bank-feedback':t('waiting for the bank','tana jiran banki'),
+  pending:t('being looked at','ana dubawa'),resolved:t('decided','an yanke'),archived:t('closed','an rufe'),'merchant-accepted':t('we accepted it','mun amince'),declined:t('turned down','an ƙi')})[w]||String(w).replace(/-/g,' ');
 const ticketAbout=k=>({PAYMENT:t('Payment','Biya'),NOT_RECEIVED:t('Order not received','Oda ba ta iso ba'),WRONG_PRODUCT:t('Wrong product','Kaya ba daidai ba'),DAMAGED:t('Damaged','Sun lalace'),MISSING_ITEMS:t('Missing items','Wasu sun ɓace'),NOT_AS_DESCRIBED:t('Not as described','Ba kamar yadda aka bayyana ba'),DELIVERY:t('Delivery','Kawowa'),REFUND:t('Refund','Mayar da kuɗi'),RETURN:t('Return','Mayar da kaya'),ACCOUNT:t('Account','Asusu'),OTHER:t('Something else','Wani abu')}[k]||k);
 const priorityWord=k=>({LOW:t('Low','Ƙasa'),NORMAL:t('Normal','Na yau da kullum'),HIGH:t('High','Babba'),URGENT:t('Urgent','Na gaggawa')}[k]||k);
 const outcomeWord=k=>({REFUND:t('Money to be returned','Za a mayar da kuɗi'),REPLACEMENT:t('Goods to be replaced','Za a canza kayan'),RETURN:t('Goods to come back','Kayan za su dawo'),NO_ACTION:t('Nothing more to do','Babu abin da ya rage'),OTHER:t('Something else','Wani abu')}[k]||k);
@@ -1302,7 +1305,7 @@ async function drawCare(){
       put($('view'),head(),el('div',{class:'hint',style:'margin-bottom:12px'},t('Answer a chargeback in your Paystack dashboard before its date, with the invoice and the proof of delivery. While one is open, no money goes back on that order from here.','Ka amsa chargeback a dashboard ɗin Paystack kafin lokacinsa, da takardar oda da shaidar kaiwa. Idan ɗaya yana buɗe, ba a mayar da kuɗi a wannan odar daga nan.')),
         chargebacks.length?el('div',{class:'grid orders'},chargebacks.map(c=>el('article',{class:'card'},
           el('div',{class:'rowx'},el('span',{class:'pill '+(c.state==='OPEN'?'bad':c.outcome==='LOST'?'bad':'ok')},c.state==='OPEN'?t('Open at Paystack','A buɗe a Paystack'):c.outcome==='LOST'?t('Lost','An faɗi'):c.outcome==='WON'?t('Won','An ci'):t('Ended: record how','Ya ƙare: rubuta yadda')),el('span',{class:'mut grow'},when(c.at)),el('span',{class:'amount'},naira(c.amountKobo))),
-          el('div',{class:'mut'},t('Order ','Oda ')+c.orderId+(c.dueAt&&c.state==='OPEN'?' · '+t('answer by ','a amsa kafin ')+when(c.dueAt):'')+(c.paystackStatus?' · Paystack: '+c.paystackStatus+(c.paystackResolution?' / '+c.paystackResolution:''):'')),
+          el('div',{class:'mut'},t('Order ','Oda ')+c.orderId+(c.dueAt&&c.state==='OPEN'?' · '+t('answer by ','a amsa kafin ')+when(c.dueAt):'')+(c.paystackStatus?' · Paystack: '+disputeWord(c.paystackStatus)+(c.paystackResolution?' / '+disputeWord(c.paystackResolution):''):'')),
           c.outcomeNote?el('div',{class:'mut'},c.outcomeNote):null,
           el('div',{class:'acts'},el('button',{class:c.outcome?'quiet':'pri',onclick:record(c)},c.outcome?t('Change the outcome','Canza sakamako'):t('Record how it ended','Rubuta yadda ya ƙare')))))):blank(t('No chargebacks','Babu chargeback'),t('When a buyer\'s bank disputes a payment, Paystack tells this page and it appears here.','Idan bankin mai saye ya ƙalubalanci wani biya, Paystack zai sanar da wannan shafin, zai bayyana a nan.')));
       drawChrome(); return;
@@ -1900,7 +1903,7 @@ async function drawTraders(){
   const tabs=()=>el('div',{class:'chips views'},[['REQUESTED',t('Asking for credit','Masu neman bashi')],['APPROVED',t('Have credit','Masu bashi')],['SUSPENDED',t('On hold','An dakatar')],['REFUSED',t('Refused','An ƙi')]].map(([k,n])=>
     el('button',{class:'chip'+(k===creditTab?' on':''),onclick:()=>{creditTab=k;drawTraders();}},n,k==='REQUESTED'&&sum&&sum.creditRequests?el('span',{class:'count'},sum.creditRequests):null)));
   // A trader who has NOT asked: found by the phone number of their shop, to be given credit when the company sees fit.
-  const phone=el('input',{type:'search',placeholder:t('Find: name, shop, phone or email','Nemo: suna, shago, waya ko email'),'aria-label':t('Find a trader by name, shop name, phone number or email','Nemo ɗan kasuwa da suna, sunan shago, lambar waya ko email')}), found=el('div');
+  const phone=el('input',{type:'search',placeholder:t('Name, phone or email','Suna, waya ko email'),'aria-label':t('Find a trader by name, shop name, phone number or email','Nemo ɗan kasuwa da suna, sunan shago, lambar waya ko email')}), found=el('div');
   const find=async()=>{ const v=phone.value.trim(), tooShort=findTooShort(v); if(tooShort){put(found,v?el('div',{class:'hint'},tooShort):null);return;}
     put(found,skeleton(1));
     try{ const {buyers:got}=await get('/api/admin/store/buyers?q='+encodeURIComponent(v));

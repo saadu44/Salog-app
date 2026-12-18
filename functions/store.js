@@ -513,6 +513,8 @@ function createStore(deps) {
     items: Array.isArray(o.items) ? o.items : [], subtotalKobo: o.subtotalKobo || 0, deliveryKobo: o.deliveryKobo || 0, totalKobo: o.totalKobo || 0,
     delivery: o.delivery || null, tracking: o.tracking || '', buyerName: o.buyerName || '', buyerPhone: o.buyerPhone || '',
     timeline: Array.isArray(o.timeline) ? o.timeline : [], refundState: (o.refund && o.refund.state) || '',
+    // bought at the shop's counter (not in the app): nothing was sent or collected, so the app shows no journey for it
+    channel: o.channel === 'COUNTER' ? 'COUNTER' : '',
     invoiceNo: o.invoiceNo || '',   // '' until the order is sold: there is an invoice to open only when this is set
     // every credit note given on it: for goods returned (returnId) - and, returnId '', the one that cancels its invoice
     creditNotes: (Array.isArray(o.creditNotes) ? o.creditNotes : []).filter((n) => n && n.no).map((n) => ({ number: String(n.no), returnId: n.returnId || '' })),
@@ -3596,6 +3598,9 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
           const bSnap = buyerUid ? await tx.get(buyerRef(buyerUid)) : null;
           if (buyerUid && !bSnap.exists) return 'Customer not found';
           const b = bSnap ? bSnap.data() : null;
+          // (a shop record joined to an app account is that account now; an account being deleted takes no new orders)
+          if (b && b.joinedTo) return 'This shop record has been joined to an app account: find the customer again by their number';
+          if (b && deletingNow(b)) return 'This account is being deleted, so nothing more can be put on it';
           if (snaps.some((s, i) => !s.exists || s.data().active === false || Math.max(0, Number(s.data().stock) || 0) < items[i].qty)) return 'Some of these goods have just sold out. Check the basket.';
           snaps.forEach((s, i) => tx.update(refs[i], { stock: Math.max(0, Number(s.data().stock) || 0) - items[i].qty, updatedAt: at }));
           logMoves(tx, items, snaps, 'SOLD', -1, id, req.uid);

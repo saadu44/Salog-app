@@ -1037,3 +1037,15 @@ Records joined to an app account are never offered. At most 20 answers. `?phone=
 The sale left as the shop's own cannot be moved to a customer later, so at the counter a number written by hand in
 "Or just write a name and a phone" that is someone's on record is noticed at once: "This number is on record: <shop> ·
 app trader / shop customer" - [Put the sale on their account] [No, leave it]. Test STORE-86.
+
+## Seventh look over the whole shop (18 Dec 2026)
+
+- A paid sale at the counter is refused for a shop record already joined to an app account (as a sale on credit
+  already was), and for an account being deleted. STORE-85.
+- The app is told an order was bought at the counter (`channel: 'COUNTER'` in the buyer's order): it shows "Bought at
+  the shop and taken there" in place of the four steps of a journey that never happened, no "Delivery: Free" line and
+  no "Collect from the shop:" with no address; its word is "Bought at the shop", and an order collected from the shop
+  says "Collected" (as its steps do), not "Delivered".
+- Admin chargebacks: Paystack's states in words ("waiting for our answer"), not `awaiting-merchant-feedback`.
+- The customer finder's hint is short enough to read on a phone ("Name, phone or email").
+- The app's credit-note buttons in Hausa too.
