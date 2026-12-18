@@ -63,7 +63,7 @@ class StoreAnswersTest {
         assertEquals(2_400_000L, me.credit.owedKobo)   // the order on credit; the counter sale was paid there
     }
 
-    @Test fun `an order collected from the shop says collected; one delivered says delivered`() {
+    @Test fun `an order collected from the shop says collected and one delivered says delivered`() {
         val counter = Api.order(answers.getJSONObject("counterOrder"))
         val collected = counter.copy(atShop = false)
         assertEquals("Collected", orderWord(collected))
