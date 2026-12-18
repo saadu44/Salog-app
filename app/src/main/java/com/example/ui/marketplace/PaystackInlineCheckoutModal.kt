@@ -650,6 +650,8 @@ fun PaystackInlineCheckoutModal(
                                     webViewClient = object : WebViewClient() {
                                         override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                                             val uri = request?.url ?: return true
+                                            // a frame inside Paystack's page (a card's bank and its 3-D Secure check, on the bank's own address) is left alone
+                                            if (request?.isForMainFrame == false && uri.scheme == "https") return false
                                             if (uri.scheme == "tel") {
                                                 try {
                                                     ctx.startActivity(

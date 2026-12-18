@@ -1049,3 +1049,16 @@ app trader / shop customer" - [Put the sale on their account] [No, leave it]. Te
 - Admin chargebacks: Paystack's states in words ("waiting for our answer"), not `awaiting-merchant-feedback`.
 - The customer finder's hint is short enough to read on a phone ("Name, phone or email").
 - The app's credit-note buttons in Hausa too.
+
+## The app looked over, and held to the server's answers (18 Dec 2026)
+
+- THE APP AND THE SERVER HELD TO ONE ANSWER. `storecore/src/test/resources/contract/store-answers.json` is what the
+  server really answers (an order on credit, an order bought at the counter, the trader's details). The app's test
+  `StoreAnswersTest` reads it with the app's own reading (Api.order, Api.me, now internal); the server's test STORE-87
+  fails the day its answers stop having that copy's shape (`WRITE_CONTRACT=1 npm test` makes the copy again).
+  Every route the app calls was also checked to exist on the server, and every name it reads to be sent by it.
+- Paying (both apps): a frame inside Paystack's page is no longer stopped. The window lets the page itself go nowhere
+  but Paystack, but the same rule was also asked of the frames inside it, where a card's bank shows its own 3-D Secure
+  check from its own address - a payment needing that check could hang there. The page itself is still held to Paystack.
+- An order's history said "Delivered" for a counter sale and for an order collected from the shop; it says "Bought at
+  the shop" and "Collected", as its word at the top does (orderWord, now in Core.kt, tested).

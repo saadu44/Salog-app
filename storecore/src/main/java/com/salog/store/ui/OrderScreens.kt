@@ -56,7 +56,7 @@ import com.salog.store.T
 import com.salog.store.dayText
 import com.salog.store.dayTimeText
 import com.salog.store.openPayment
-import com.salog.store.statusWord
+import com.salog.store.orderWord
 import com.salog.store.unitWord
 import kotlinx.coroutines.launch
 
@@ -71,13 +71,6 @@ private fun receiptText(o: Order): String = buildString {
         if (o.creditRemainingKobo > 0) append(T.t("Left to pay: ", "Saura: ")).append(Pricing.naira(o.creditRemainingKobo)).append(T.t(", by ", ", kafin ")).append(dayText(o.creditDueAt)).append("\n")
     }
     append(orderWord(o))
-}
-
-/** Where an order stands, in a word - one bought at the shop, or collected from it, says so, not "delivered". */
-private fun orderWord(o: Order): String = when {
-    o.atShop && o.status == "DELIVERED" -> T.t("Bought at the shop", "An saya a shago")
-    o.deliveryMethod == "PICKUP" && o.status == "DELIVERED" -> T.t("Collected", "An ɗauka")   // (as its steps say)
-    else -> statusWord(o.status, o.onCredit)
 }
 
 /** An order on credit that still has something to pay, and whether its day to pay has passed. */
@@ -467,7 +460,7 @@ fun OrderScreen(state: AppState, id: String) {
             o.timeline.filterIndexed { i, s -> i == 0 || s.status != o.timeline[i - 1].status }.reversed().forEach { s ->
                 Row(Modifier.padding(vertical = 5.dp)) {
                     Text(dayTimeText(s.at), Modifier.width(104.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(statusWord(s.status, o.onCredit), style = MaterialTheme.typography.bodyMedium)
+                    Text(orderWord(o, s.status), style = MaterialTheme.typography.bodyMedium)
                 }
             }
             Spacer(Modifier.height(24.dp))
