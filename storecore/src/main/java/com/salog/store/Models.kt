@@ -203,6 +203,11 @@ object StoreLinks {
         return if (ID.matches(lastSegment)) lastSegment else null
     }
 
+    /** The product's own page on the web (server: GET /shop/p/<id>), to send to someone: it shows the product and its
+     *  prices to anyone, in a browser, and opens the app on it. "" for an id that is not one. */
+    fun webPage(productId: String, hausa: Boolean): String =
+        if (ID.matches(productId)) "${Api.BASE_URL}/shop/p/$productId" + (if (hausa) "?lang=ha" else "") else ""
+
     private val ACCESS_CODE = Regex("^[A-Za-z0-9_-]{6,64}$")
 
     /**

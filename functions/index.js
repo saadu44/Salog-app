@@ -505,7 +505,7 @@ app.get('/health', (req, res) => res.json({ ok: true }));
 // knowsPayment / moneyBack: the shop's payments arrive in the SAME Paystack account as the
 // marketplace's, so the marketplace's money pages (the reconciliation report, "money owed") ask the
 // shop which of what they see is its own - see those two places.
-const storeHooks = { paid: async () => false, refund: async () => false, dispute: async () => false, accountBlock: async () => '', accountErase: async () => {}, accountKeep: async () => false, accountGone: async () => {},
+const storeHooks = { shopPaths: async () => [], paid: async () => false, refund: async () => false, dispute: async () => false, accountBlock: async () => '', accountErase: async () => {}, accountKeep: async () => false, accountGone: async () => {},
   knowsPayment: async () => null, moneyBack: async () => ({ kobo: 0, count: 0 }),
   // webhook: set only when the shop has a Paystack account of its own (STORE_PAYSTACK_SECRET_KEY, at
   // the bottom of this file). Until then the address below answers 404, as if it were not there.
@@ -6203,7 +6203,7 @@ app.get('/browse', shareLimit, async (req, res) => {
 app.get('/robots.txt', shareLimit, (req, res) => {
   const base = `${req.protocol}://${req.get('host')}`;
   res.set('Cache-Control', 'public, max-age=3600');
-  res.type('text/plain').send(`User-agent: *\nAllow: /p/\nAllow: /pg/\nAllow: /browse\nAllow: /privacy\nAllow: /delete-account\nDisallow: /api/\nDisallow: /admin\n\nSitemap: ${base}/sitemap.xml\n`);
+  res.type('text/plain').send(`User-agent: *\nAllow: /p/\nAllow: /pg/\nAllow: /browse\nAllow: /shop\nAllow: /privacy\nAllow: /delete-account\nDisallow: /api/\nDisallow: /admin\n\nSitemap: ${base}/sitemap.xml\n`);
 });
 
 // The map handed to search engines so they can find every current listing on their own, with no
@@ -6243,6 +6243,9 @@ app.get('/sitemap.xml', shareLimit, async (req, res) => {
       if (pg.isHidden === true) return;
       urls.push({ loc: `${base}/pg/${d.id}`, lastmod: iso(pg.createdAt), changefreq: 'weekly', priority: '0.5' });
     });
+    // the Salog Store's goods on the web (store.js, "the shop on the web"); a failure there leaves the rest of the map
+    try { for (const u of await storeHooks.shopPaths()) urls.push({ loc: `${base}${u.path}`, lastmod: iso(u.at), changefreq: 'daily', priority: u.path === '/shop' ? '0.8' : '0.6' }); }
+    catch (e) { console.warn('sitemap: shop', e.message); }
     const xml = sitemapXml(urls);
     sitemapCache.xml = xml; sitemapCache.base = base; sitemapCache.at = nowMs();
     res.set('Cache-Control', 'public, max-age=3600');
@@ -10740,6 +10743,7 @@ if (shopHasOwnPaystack) {
 }
 storeHooks.accountBlock = store.accountBlock;
 storeHooks.accountErase = store.accountErase;
+storeHooks.shopPaths = store.shopPaths;
 storeHooks.accountKeep = store.accountKeep;
 storeHooks.accountGone = store.accountGone;
 storeHooks.knowsPayment = store.knowsPayment;

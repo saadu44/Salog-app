@@ -71,6 +71,13 @@ class StoreAnswersTest {
         assertEquals("Being prepared", orderWord(collected, "PROCESSING"))
     }
 
+    @Test fun `a product's page on the web is the server's shop page, in the language showing`() {
+        assertEquals("https://api.salogapp.com/shop/p/rice-50kg", StoreLinks.webPage("rice-50kg", false))
+        assertEquals("https://api.salogapp.com/shop/p/rice-50kg?lang=ha", StoreLinks.webPage("rice-50kg", true))
+        assertEquals("", StoreLinks.webPage("../admin", false))
+        assertEquals("", StoreLinks.webPage("", false))
+    }
+
     @Test fun `a Nigerian mobile number is kept in one form, or not at all`() {
         assertEquals("08031234567", Api.nigerianMobile("0803 123 4567"))
         assertEquals("08031234567", Api.nigerianMobile("+234 803 123 4567"))

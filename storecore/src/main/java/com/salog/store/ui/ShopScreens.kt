@@ -46,6 +46,7 @@ import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.ShoppingCart
@@ -83,6 +84,7 @@ import com.salog.store.Pricing
 import com.salog.store.Product
 import com.salog.store.Screen
 import com.salog.store.ShopConfig
+import com.salog.store.StoreLinks
 import com.salog.store.T
 import com.salog.store.unitWord
 import kotlinx.coroutines.delay
@@ -239,7 +241,7 @@ private fun SearchBox(value: String, onChange: (String) -> Unit, onSearch: () ->
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { onSearch() }))
         }
         if (value.isNotEmpty()) Box(Modifier.size(44.dp).clip(CircleShape).clickable { onChange("") }, contentAlignment = Alignment.Center) {
-            Icon(Icons.Filled.Close, T.t("Clear", "Share"), tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
+            Icon(Icons.Filled.Close, T.t("Clear", "Goge"), tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
         }
     }
 }
@@ -669,6 +671,19 @@ private fun ProductBody(state: AppState, p: Product) {
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, T.t("Back", "Koma baya"), tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(24.dp))
                 }
                 Spacer(Modifier.weight(1f))
+                // sending it to someone: its page on the web, which anyone can open (and the app, on a phone that has it)
+                val context = androidx.compose.ui.platform.LocalContext.current
+                val link = StoreLinks.webPage(p.id, T.hausa)
+                if (link.isNotEmpty()) Box(Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.surface.copy(alpha = 0.92f)).clickable {
+                    val text = p.title + " - " + Pricing.naira(p.priceKobo) + T.t(" a ", " kowane ") + unitWord(p.unit, 1) + "\n" + link
+                    try {
+                        context.startActivity(android.content.Intent.createChooser(android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, text), null)
+                            .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+                    } catch (e: Exception) { /* nothing on this phone can send it */ }
+                }.padding(12.dp)) {
+                    Icon(Icons.Filled.Share, T.t("Send to someone", "Tura wa wani"), tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(24.dp))
+                }
+                Spacer(Modifier.width(8.dp))
                 BasketButton(state, onImage = true)
             }
         }
