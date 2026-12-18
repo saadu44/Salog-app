@@ -434,14 +434,60 @@ private fun GridShapes() {
     }
 }
 
-/** A row of goods under a heading, moved sideways with a finger. */
+/**
+ * A row of goods under a heading, moved sideways with a finger: small tiles, so that two and a part of a third show
+ * and the finger knows there is more. One product alone is not a row (a half-empty screen): it is one wide line.
+ */
 @Composable
 private fun Shelf(state: AppState, title: String, goods: List<Product>) {
     Column(Modifier.fillMaxWidth()) {
         SectionTitle(title)
-        LazyRow(contentPadding = PaddingValues(horizontal = 2.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(goods.size, key = { i -> goods[i].id }) { i -> Box(Modifier.width(150.dp)) { ProductTile(state, goods[i]) } }
+        if (goods.size == 1) WideTile(state, goods[0])
+        else LazyRow(contentPadding = PaddingValues(horizontal = 2.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(goods.size, key = { i -> goods[i].id }) { i -> Box(Modifier.width(138.dp)) { ProductTile(state, goods[i], compact = true) } }
         }
+    }
+}
+
+/** One product across the width: its picture on the left, then its name, price and what the price buys, and the basket on the right. */
+@Composable
+private fun WideTile(state: AppState, p: Product) {
+    val shape = RoundedCornerShape(14.dp)
+    val out = p.stock < p.minQty
+    val off = percentOff(p)
+    val have = state.basket.qtyOf(p.id)
+    Row(Modifier.fillMaxWidth().clip(shape).background(MaterialTheme.colorScheme.surface).border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f), shape)
+        .clickable { state.open(Screen.ProductPage(p.id)) }.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+        ProductImage(p.listImage, Modifier.size(84.dp), corner = 10.dp)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(p.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+            Spacer(Modifier.height(2.dp))
+            Row(verticalAlignment = Alignment.Bottom) {
+                Text(Pricing.naira(p.priceKobo), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 1)
+                if (off > 0) Text(" " + Pricing.naira(p.compareAtKobo), textDecoration = TextDecoration.LineThrough, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+            }
+            Text(whatItBuys(p), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (out) Text(T.t("Sold out", "Ya ƙare"), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.error)
+        }
+        Spacer(Modifier.width(8.dp))
+        if (!out && have == 0) AddButton(state, p, 40)
+        else if (!out) Box(Modifier.width(112.dp)) { SmallStepper(have, canMore = have < p.stock, height = 36, onLess = { less(state, p, have) }, onMore = { state.basket.setQty(p.id, have + 1) }) }
+    }
+}
+
+/** What the price buys: "a carton of 24", and the least that can be ordered when it is more than one. */
+private fun whatItBuys(p: Product): String =
+    T.t("a ", "kowane ") + unitWord(p.unit, 1) + (if (p.unitSize > 1) T.t(" of ${p.unitSize}", " na ${p.unitSize}") else "") + (if (p.minQty > 1) T.t(" · from ${p.minQty}", " · daga ${p.minQty}") else "")
+
+/** One less in the basket; below the least that can be ordered, it comes out. */
+private fun less(state: AppState, p: Product, have: Int) { if (have - 1 < p.minQty) state.basket.remove(p.id) else state.basket.setQty(p.id, have - 1) }
+
+/** The round "+" that puts the least that can be ordered into the basket, there in the list. */
+@Composable
+private fun AddButton(state: AppState, p: Product, size: Int) {
+    Box(Modifier.size(size.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary).clickable { state.basket.put(p, p.minQty) }, contentAlignment = Alignment.Center) {
+        Icon(Icons.Filled.Add, T.t("Add to basket", "Saka a kwando"), tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size((size * 0.55f).dp))
     }
 }
 
@@ -451,7 +497,7 @@ private fun Shelf(state: AppState, title: String, goods: List<Product>) {
  * can be ordered into it, there in the list, and turns into "− n +".
  */
 @Composable
-private fun ProductTile(state: AppState, p: Product) {
+private fun ProductTile(state: AppState, p: Product, compact: Boolean = false) {
     val shape = RoundedCornerShape(14.dp)
     val out = p.stock < p.minQty
     val off = percentOff(p)
@@ -468,25 +514,22 @@ private fun ProductTile(state: AppState, p: Product) {
             else if (p.tiers.isNotEmpty()) Text(T.t("Less in bulk", "Rangwamen sari"), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onTertiaryContainer,
                 modifier = Modifier.align(Alignment.TopStart).padding(8.dp).clip(RoundedCornerShape(6.dp)).background(MaterialTheme.colorScheme.tertiaryContainer).padding(horizontal = 6.dp, vertical = 2.dp))
         }
-        Column(Modifier.padding(start = 10.dp, end = 8.dp, top = 8.dp, bottom = 8.dp)) {
-            Text(p.title, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
-            Spacer(Modifier.height(4.dp))
-            Text(Pricing.naira(p.priceKobo), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 1)
+        Column(Modifier.padding(start = if (compact) 8.dp else 10.dp, end = 8.dp, top = 8.dp, bottom = 8.dp)) {
+            Text(p.title, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis, style = if (compact) MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyMedium)
+            Spacer(Modifier.height(if (compact) 2.dp else 4.dp))
+            Text(Pricing.naira(p.priceKobo), style = if (compact) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 1)
             if (off > 0) Text(Pricing.naira(p.compareAtKobo), textDecoration = TextDecoration.LineThrough, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
             // few left: said plainly, from the shop's own count - as the large shops do
             if (!out && p.stock <= 10 && p.stock < p.minQty * 5) Text(T.t("Only ${p.stock} left", "Saura ${p.stock} kawai"), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.error, maxLines = 1)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 // what the price buys: "a carton of 24", and the least that can be ordered when it is more than one
-                Text(T.t("a ", "kowane ") + unitWord(p.unit, 1) + (if (p.unitSize > 1) T.t(" of ${p.unitSize}", " na ${p.unitSize}") else "") + (if (p.minQty > 1) T.t(" · from ${p.minQty}", " · daga ${p.minQty}") else ""),
-                    maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f).padding(end = 4.dp))
-                if (!out && have == 0) Box(Modifier.size(40.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary).clickable { state.basket.put(p, p.minQty) }, contentAlignment = Alignment.Center) {
-                    Icon(Icons.Filled.Add, T.t("Add to basket", "Saka a kwando"), tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(22.dp))
-                }
+                Text(whatItBuys(p), maxLines = if (compact) 1 else 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f).padding(end = 4.dp))
+                if (!out && have == 0) AddButton(state, p, if (compact) 34 else 40)
             }
             if (!out && have > 0) {
                 Spacer(Modifier.height(6.dp))
                 // in the basket already: how many, changed here; below the least that can be ordered, it comes out
-                SmallStepper(have, canMore = have < p.stock, onLess = { if (have - 1 < p.minQty) state.basket.remove(p.id) else state.basket.setQty(p.id, have - 1) }, onMore = { state.basket.setQty(p.id, have + 1) })
+                SmallStepper(have, canMore = have < p.stock, height = if (compact) 34 else 40, onLess = { less(state, p, have) }, onMore = { state.basket.setQty(p.id, have + 1) })
             }
         }
     }
@@ -494,15 +537,15 @@ private fun ProductTile(state: AppState, p: Product) {
 
 /** "− n +" across a tile, in the brand's colour: this product is in the basket. */
 @Composable
-private fun SmallStepper(qty: Int, canMore: Boolean, onLess: () -> Unit, onMore: () -> Unit) {
+private fun SmallStepper(qty: Int, canMore: Boolean, height: Int = 40, onLess: () -> Unit, onMore: () -> Unit) {
     val shape = RoundedCornerShape(50)
-    // (40dp high, each end 44dp wide: a thumb on a small tile)
-    Row(Modifier.fillMaxWidth().height(40.dp).clip(shape).background(MaterialTheme.colorScheme.primaryContainer), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(width = 44.dp, height = 40.dp).clip(CircleShape).clickable(onClick = onLess), contentAlignment = Alignment.Center) {
+    // (40dp high - 34 on a shelf's small tile - each end 44dp wide: a thumb)
+    Row(Modifier.fillMaxWidth().height(height.dp).clip(shape).background(MaterialTheme.colorScheme.primaryContainer), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(width = 44.dp, height = height.dp).clip(CircleShape).clickable(onClick = onLess), contentAlignment = Alignment.Center) {
             Text("−", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onPrimaryContainer)
         }
         Text(qty.toString(), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer, textAlign = TextAlign.Center, modifier = Modifier.weight(1f), maxLines = 1)
-        Box(Modifier.size(width = 44.dp, height = 40.dp).clip(CircleShape).clickable(enabled = canMore, onClick = onMore), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(width = 44.dp, height = height.dp).clip(CircleShape).clickable(enabled = canMore, onClick = onMore), contentAlignment = Alignment.Center) {
             Text("+", style = MaterialTheme.typography.titleLarge, color = if (canMore) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.outline)
         }
     }

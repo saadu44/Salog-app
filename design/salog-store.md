@@ -943,3 +943,6 @@ shop's own data:
 - Categories are rounded squares with a picture of one of their own goods already on the phone (else the letter).
 - Goods: a thin edge round each tile; "Only N left" when the shop's own count is low; a "back to the top" button
   once far down a long list (on every list of goods).
+- (18 Dec, after the owner's screenshots) A shelf of ONE product left half the screen empty: it is now one wide line
+  (picture left, name, price and what it buys, the basket on the right). Shelves of more are smaller tiles (138dp,
+  smaller type, a 34dp "+" and stepper), so two and part of a third show and the finger knows there is more.
