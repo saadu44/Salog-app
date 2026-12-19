@@ -77,7 +77,7 @@ img { max-width: 100%; display: block; }
 /* ---- Hero ---- */
 .hero {
   display: grid; grid-template-columns: 1.3fr 1fr; gap: 56px; align-items: center;
-  padding: 56px 0 88px;
+  padding-block: 56px 88px;   /* (block only: the sides keep .wrap's padding, so nothing touches a phone's edge) */
 }
 .hero__eyebrow-free h1 { font-size: clamp(36px, 5vw, 56px); }
 .hero p.lede { font-size: 19px; color: var(--ink-soft); max-width: 46ch; margin: 20px 0 32px; }
@@ -99,14 +99,15 @@ img { max-width: 100%; display: block; }
 /* ---- Trust strip ---- */
 .trust {
   border-top: 1px solid var(--line); border-bottom: 1px solid var(--line);
-  padding: 20px 0; display: flex; gap: 36px; flex-wrap: wrap;
+  padding: 20px 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px 36px;
   color: var(--ink-soft); font-size: 14.5px;
 }
-.trust span { display: flex; align-items: center; gap: 8px; }
+.trust > span { display: flex; align-items: flex-start; gap: 10px; }
+.trust .dot { margin-top: 9px; }
 .trust .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--mint); flex: none; }
 
 /* ---- Features (list, not a card grid) ---- */
-.features { padding: 88px 0; }
+.features { padding-block: 88px; }
 .features h2 { font-size: clamp(28px, 3.4vw, 38px); max-width: 18ch; }
 .features .sub { color: var(--ink-soft); margin: 14px 0 48px; max-width: 54ch; font-size: 17px; }
 
@@ -127,12 +128,13 @@ img { max-width: 100%; display: block; }
 
 /* ---- Buyer-protection steps (a real sequence, numbered on purpose) ---- */
 .steps { background: var(--paper-tint); padding: 72px 48px; border-radius: 28px; margin: 24px auto; }
-.steps h2 { font-size: clamp(28px, 3.4vw, 38px); max-width: 20ch; }
+.steps h2 { font-size: clamp(28px, 3.4vw, 38px); max-width: 24ch; }
 .steps .sub { color: var(--ink-soft); margin: 14px 0 48px; max-width: 56ch; font-size: 17px; }
-.steplist { display: grid; grid-template-columns: repeat(3, 1fr); gap: 32px; }
-.step { position: relative; padding-top: 28px; }
+.steplist { display: grid; grid-template-columns: repeat(3, 1fr); gap: 32px; list-style: none; margin: 0; padding: 0; counter-reset: step; }
+.step { position: relative; padding-top: 28px; counter-increment: step; }
+.step[data-n]::before { content: attr(data-n); }
 .step::before {
-  content: attr(data-n);
+  content: counter(step);
   font-family: "Space Grotesk", sans-serif; font-weight: 700; font-size: 14px;
   color: var(--violet-deep); background: #fff; border: 1px solid var(--line);
   width: 30px; height: 30px; border-radius: 50%;
@@ -142,8 +144,36 @@ img { max-width: 100%; display: block; }
 .step h3 { font-size: 17px; margin: 14px 0 8px; }
 .step p { margin: 0; color: var(--ink-soft); font-size: 15px; }
 
+/* ---- Salog Store ---- */
+.store { padding-block: 96px 40px; display: grid; grid-template-columns: 1fr 1.15fr; gap: 56px; align-items: start; }
+.store h2 { font-size: clamp(28px, 3.4vw, 38px); max-width: 18ch; }
+.store .sub { color: var(--ink-soft); margin: 14px 0 30px; max-width: 44ch; font-size: 17px; }
+.store__pts { border-top: 1px solid var(--line); }
+.spt { padding: 20px 0 20px 22px; border-bottom: 1px solid var(--line); position: relative; }
+.spt::before { content: ""; position: absolute; left: 0; top: 29px; width: 8px; height: 8px; border-radius: 2px; background: linear-gradient(135deg, var(--violet), var(--coral)); }
+.spt h3 { font-size: 17px; margin-bottom: 4px; }
+.spt p { margin: 0; color: var(--ink-soft); font-size: 15.5px; max-width: 52ch; }
+
+/* ---- Questions ---- */
+.faq { padding-block: 72px 24px; }
+.faq h2 { font-size: clamp(28px, 3.4vw, 38px); margin-bottom: 28px; }
+.qlist { border-top: 1px solid var(--line); max-width: 760px; }
+.q { border-bottom: 1px solid var(--line); }
+.q summary { cursor: pointer; list-style: none; padding: 20px 40px 20px 0; position: relative; font-family: "Space Grotesk", sans-serif; font-weight: 600; font-size: 17.5px; }
+.q summary::-webkit-details-marker { display: none; }
+.q summary::after { content: "+"; position: absolute; right: 6px; top: 16px; font-size: 24px; color: var(--violet-deep); font-weight: 500; }
+.q[open] summary::after { content: "\2212"; }
+.q summary:focus-visible { outline: 2px solid var(--violet); outline-offset: 2px; border-radius: 4px; }
+.q p { margin: 0 0 22px; color: var(--ink-soft); max-width: 62ch; }
+
+/* ---- Small things ---- */
+.skip { position: absolute; left: -999px; top: 8px; background: var(--ink); color: #fff; padding: 10px 16px; border-radius: 10px; z-index: 10; text-decoration: none; }
+.skip:focus { left: 12px; }
+.nav__links .nav__lang { color: var(--violet-deep); font-weight: 600; }
+.soon { margin: 18px 0 0; color: var(--ink-soft); font-size: 14.5px; }
+
 /* ---- Final CTA ---- */
-.cta-band { padding: 96px 0; text-align: left; }
+.cta-band { padding-block: 96px; text-align: left; }
 .cta-band h2 { font-size: clamp(26px, 3.2vw, 36px); max-width: 18ch; }
 .cta-band p { color: var(--ink-soft); margin: 14px 0 30px; max-width: 48ch; }
 
@@ -157,7 +187,7 @@ footer { border-top: 1px solid var(--line); padding: 36px 0; }
 .foot__links { display: flex; gap: 22px; }
 
 @media (max-width: 820px) {
-  .hero { grid-template-columns: 1fr; padding-top: 24px; }
+  .hero { grid-template-columns: 1fr; padding-block-start: 24px; }
   .hero__art { order: -1; }
   .hero__icon { width: 140px; height: 140px; }
   .hero__glow { width: 260px; height: 260px; }
@@ -165,12 +195,15 @@ footer { border-top: 1px solid var(--line); padding: 36px 0; }
   .flist .frow:nth-child(odd) { padding-right: 0; border-right: none; }
   .flist .frow:nth-child(even) { padding-left: 0; }
   .steplist { grid-template-columns: 1fr; gap: 40px; }
-  .nav__links { gap: 16px; font-size: 13.5px; }
+  .nav__links { gap: 16px; font-size: 14px; }
+  .nav__links .nav__more { display: none; }
+  .store { grid-template-columns: 1fr; gap: 28px; padding-block-start: 64px; }
+  .foot__links { flex-wrap: wrap; gap: 14px 22px; }
   .steps { padding: 48px 24px; border-radius: 20px; margin: 16px auto; }
 }
 
 /* ---- Legal pages (privacy / terms) ---- */
-.legal { padding: 48px 0 100px; }
+.legal { padding-block: 48px 100px; }
 .legal__head { max-width: 68ch; margin-bottom: 44px; }
 .legal__head h1 { font-size: clamp(30px, 4vw, 42px); }
 .legal__head .meta { color: var(--ink-soft); font-size: 14.5px; margin-top: 10px; }
