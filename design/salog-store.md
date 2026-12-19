@@ -1127,3 +1127,13 @@ Salog Store (admin page, Settings, a new first group "App controls"):
   into the basket while closed (it was said first at the checkout, after the basket was filled).
 - New, a **notice at the top of the app** (`notice`, up to 200 letters; '' = none).
 - The oldest app that may be used, and the shop's goods in the Salog app, moved here from elsewhere in Settings.
+
+## Salog's admin page in Hausa (19 Dec 2026)
+
+Asked by the owner. The page (functions/admin.html) was English only. Now a "Hausa / English" button at the top and on
+the sign-in card (kept on that device). Rather than rewrite every one of its ~1,700 lines - each a chance to break a
+page that moves money - the English stays in the code, and with Hausa chosen a short script at the top puts every text
+the page shows into Hausa as it appears (a MutationObserver over the page: text, placeholder, title, aria-label), from
+one list: HA_WORDS, 588 whole texts, and HA_STARTS, 76 beginnings for lines put together from parts ("Waiting for
+review (3)"). Not in the list, and so left as they are: names, numbers, people's own words, and a few lines whose
+words are put together around a number in the middle. Typed values are never touched (inputs and text areas).
