@@ -220,6 +220,53 @@ describe('the IP block itself keeps working from wherever the list is', () => {
   });
 });
 
+describe('app controls - the whole app closed, chat and comments paused (19 Dec 2026)', () => {
+  it('AC-1: a control never set reads as nothing closed or paused', async () => {
+    const c = buildAppControls(makeMockFirestore({ 'app_settings/home_config': { maintenance_mode: false } }));
+    const res = makeRes();
+    await c.get(makeReq(ADMIN, {}), res);
+    const k = res._body.controls;
+    assert.deepStrictEqual([k.app_closed, k.chat_paused, k.comments_paused, k.closed_message], [false, false, false, '']);
+    assert.strictEqual(await c.isAppClosed(), false);
+  });
+  it('AC-2: closing the app with a message is saved where every phone reads it, logged, and the server knows at once', async () => {
+    const db = makeMockFirestore({ 'app_settings/home_config': {} });
+    const c = buildAppControls(db);
+    const res = makeRes();
+    await c.post(makeReq(ADMIN, { app_closed: true, closed_message: 'Muna gyara. Za mu dawo da ƙarfe 4.', chat_paused: true, comments_paused: true }), res);
+    assert.strictEqual(res._status, 200, JSON.stringify(res._body));
+    const pub = db._store.get('app_settings/home_config');
+    assert.deepStrictEqual([pub.app_closed, pub.closed_message, pub.chat_paused, pub.comments_paused], [true, 'Muna gyara. Za mu dawo da ƙarfe 4.', true, true]);
+    assert.strictEqual(await c.isAppClosed(), true);
+    assert.strictEqual(await c.appClosedMessage(), 'Muna gyara. Za mu dawo da ƙarfe 4.');
+    const log = [...db._store.entries()].filter(([key]) => key.startsWith('admin_logs/')).map(([, v]) => v);
+    assert.ok(log.some((l) => l.method === 'APP_CONTROLS' && l.note.includes('app_closed')), 'written to the admin log');
+  });
+  it('AC-3: the closing message is kept short; a switch must be on or off', async () => {
+    const db = makeMockFirestore({ 'app_settings/home_config': {} });
+    const c = buildAppControls(db);
+    await c.post(makeReq(ADMIN, { closed_message: 'x'.repeat(900) }), makeRes());
+    assert.strictEqual(db._store.get('app_settings/home_config').closed_message.length, 300);
+    const bad = makeRes();
+    await c.post(makeReq(ADMIN, { app_closed: 'yes' }), bad);
+    assert.strictEqual(bad._status, 400);
+  });
+  it('AC-4: new comments are refused while comments are paused, and go through otherwise', async () => {
+    const db = makeMockFirestore({ 'app_settings/home_config': { comments_paused: true } });
+    const c = buildAppControls(db);
+    const res = makeRes(); let passed = false;
+    await c.blockDuringCommentsPaused(makeReq('bello', {}), res, () => { passed = true; });
+    assert.deepStrictEqual([passed, res._status], [false, 503]);
+    const open = buildAppControls(makeMockFirestore({ 'app_settings/home_config': {} }));
+    let went = false;
+    await open.blockDuringCommentsPaused(makeReq('bello', {}), makeRes(), () => { went = true; });
+    assert.strictEqual(went, true);
+  });
+  it('AC-5: while the app is closed a person can still delete their account and settle a payment already under way - nothing else', async () => {
+    assert.deepStrictEqual([...buildAppControls(makeMockFirestore({})).OPEN_WHILE_CLOSED].sort(), ['/api/account/delete', '/api/orders/checkout-status', '/api/push/unregister']);
+  });
+});
+
 describe('dispute messages - an admin\'s reply does not carry the admin\'s uid', () => {
   const seed = () => ({ 'disputes/o1': { status: 'OPEN', buyerId: 'buyer', sellerId: 'seller', productTitle: 'Phone' } });
   const messagesOf = (db) => [...db._store.entries()].filter(([k]) => k.startsWith('disputes/o1/messages/')).map(([, v]) => v);
