@@ -1080,3 +1080,10 @@ app only, behind a sign-in, with no page of their own and no place in the sitema
 - Also: the search box's clear button was named "Share" in Hausa; it is "Goge".
 Test STORE-88; StoreAnswersTest (the page's address). The owner must add the site in Google Search Console for Google
 to read it sooner; how high it shows is Google's to decide.
+
+## The shop, named on salogapp.com (19 Dec 2026)
+
+The public website said nothing of the Salog Store and led nowhere near its pages. Now: "Shop" in its top links, a short
+section "Salog Store: goods for your shop" (what the shop's pages show; ordering is in the app) with "See the goods" and
+"Duba kaya a Hausa", and "Salog Store" in its footer - all to https://api.salogapp.com/shop. Its own address
+(shop.salogapp.com) would cost the owner a third custom domain on Render; left for later, when only these links change.
