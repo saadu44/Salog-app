@@ -1287,6 +1287,15 @@ async function auth(req, res, next) {
     const allow = (process.env.ADMIN_EMAILS || '').split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
     req.isAdmin = decoded.admin === true &&
       (allow.length === 0 || (decoded.email_verified === true && allow.includes(String(decoded.email || '').toLowerCase())));
+    // THE WHOLE APP CLOSED (app controls: app_closed). Everyone but an admin is refused here, so a phone with an
+    // old app, or a direct call, cannot use Salog while it is closed either - the phones themselves show a closing
+    // screen. Left open: deleting one's account, forgetting a phone's push token, and asking how a payment that was
+    // already under way ended (money already taken must still be settled). The Salog Store has its own switch
+    // (its "open"), and its routes do not pass through here; nor do Paystack's webhooks.
+    if (!req.isAdmin && !OPEN_WHILE_CLOSED.has(req.route ? req.route.path : '') && await isAppClosed()) {
+      const msg = (await appClosedMessage()) || 'Salog is closed for a while. Please try again later.';
+      return res.status(503).json({ error: 'app_closed', message: msg });
+    }
     // Reason is only revealed to someone who really holds the admin claim.
     if (decoded.admin === true && !req.isAdmin) {
       req.adminReason = decoded.email_verified !== true ? 'email_not_verified'
@@ -3251,7 +3260,7 @@ async function postOwnerUid(post) {
 // ---------------------------------------------------------------
 const commentLimit = rateLimit({ windowMs: 60_000, limit: dynLimit(20), standardHeaders: true, legacyHeaders: false, keyGenerator: userKey });
 const commentLikeLimit = rateLimit({ windowMs: 60_000, limit: dynLimit(60), standardHeaders: true, legacyHeaders: false, keyGenerator: userKey });
-app.post('/api/comments', commentLimit, auth, async (req, res) => {
+app.post('/api/comments', commentLimit, auth, blockDuringCommentsPaused, async (req, res) => {
   try {
     const b = req.body || {};
     const postId = String(b.postId || ''), text = clip(b.text, 1000), parentId = b.parentId ? String(b.parentId) : '';
@@ -3491,7 +3500,7 @@ function groupMemberRole(g, roster, uid) {
   return (g.creatorId === uid || adminIds.includes(uid)) ? 'ADMIN' : 'MEMBER';
 }
 
-app.post('/api/groups/:groupId/posts/:postId/comments', commentLimit, auth, async (req, res) => {
+app.post('/api/groups/:groupId/posts/:postId/comments', commentLimit, auth, blockDuringCommentsPaused, async (req, res) => {
   try {
     const groupId = String(req.params.groupId || ''), postId = String(req.params.postId || '');
     const text = clip((req.body || {}).text, 1000);
@@ -7610,13 +7619,13 @@ app.post('/api/admin/links', adminLimit, adminAuth, adminAudit, async (req, res)
 });
 
 // App controls (app_settings/home_config): which tabs show, maintenance, banner, forced update, list sizes. Every phone follows live.
-const CONTROL_BOOLS = ['nuna_kasuwa', 'nuna_videos', 'nuna_chat', 'nuna_profile', 'nuna_create_post', 'nuna_groups', 'maintenance_mode', 'uploads_paused', 'groups_creation_paused', 'pages_creation_paused', 'push_paused', 'products_creation_paused', 'new_signups_paused', 'strict_rate_limits'];
+const CONTROL_BOOLS = ['nuna_kasuwa', 'nuna_videos', 'nuna_chat', 'nuna_profile', 'nuna_create_post', 'nuna_groups', 'maintenance_mode', 'uploads_paused', 'groups_creation_paused', 'pages_creation_paused', 'push_paused', 'products_creation_paused', 'new_signups_paused', 'strict_rate_limits', 'app_closed', 'chat_paused', 'comments_paused'];
 const CONTROL_NUMS = { min_version_code: [0, 1_000_000], product_limit: [20, 500], group_feed_per_group: [1, 12], feed_page_size: [10, 50], groups_list_limit: [50, 400] };
 const LEGACY_BOOL = { nuna_kasuwa: 'show_marketplace', nuna_videos: 'show_videos', nuna_chat: 'show_chat', nuna_profile: 'show_profile', nuna_create_post: 'show_create_post' };
 // These three default to OFF (false) the first time they are ever read - same idea as maintenance_mode
 // already had: a brand new Firestore field is absent on every install that predates it, and "absent"
 // must mean "nothing is paused", never "everyone just lost a feature with no admin action behind it".
-const CONTROL_DEFAULT_FALSE = new Set(['maintenance_mode', 'uploads_paused', 'groups_creation_paused', 'pages_creation_paused', 'push_paused', 'products_creation_paused', 'new_signups_paused', 'strict_rate_limits']);
+const CONTROL_DEFAULT_FALSE = new Set(['maintenance_mode', 'uploads_paused', 'groups_creation_paused', 'pages_creation_paused', 'push_paused', 'products_creation_paused', 'new_signups_paused', 'strict_rate_limits', 'app_closed', 'chat_paused', 'comments_paused']);
 const readControls = (d) => {
   const out = {};
   for (const k of CONTROL_BOOLS) out[k] = typeof d[k] === 'boolean' ? d[k] : (LEGACY_BOOL[k] && typeof d[LEGACY_BOOL[k]] === 'boolean' ? d[LEGACY_BOOL[k]] : !CONTROL_DEFAULT_FALSE.has(k));
@@ -7625,6 +7634,7 @@ const readControls = (d) => {
   out.banner_text = typeof d.banner_text === 'string' ? d.banner_text : '';
   out.update_url = typeof d.update_url === 'string' ? d.update_url : '';
   out.update_message = typeof d.update_message === 'string' ? d.update_message : '';
+  out.closed_message = typeof d.closed_message === 'string' ? d.closed_message : '';
   out.blocked_ips_text = typeof d.blocked_ips_text === 'string' ? d.blocked_ips_text : '';
   return out;
 };
@@ -7661,6 +7671,7 @@ app.post('/api/admin/app-controls', adminLimit, adminAuth, adminAudit, async (re
     }
     if (body.banner_text !== undefined) change.banner_text = clip(body.banner_text, 200);
     if (body.update_message !== undefined) change.update_message = clip(body.update_message, 300);
+    if (body.closed_message !== undefined) change.closed_message = clip(body.closed_message, 300);
     if (body.update_url !== undefined) {
       const u = clip(body.update_url, 300);
       if (u && !u.startsWith('https://')) return fail(res, 400, 'update link must start with https://');
@@ -7681,6 +7692,8 @@ app.post('/api/admin/app-controls', adminLimit, adminAuth, adminAudit, async (re
       ...(change.blocked_ips_text !== undefined ? { blocked_ips_text: FieldValue.delete() } : {}) }, { merge: true });
     await db.collection('admin_logs').add({ uid: req.uid, method: 'APP_CONTROLS', path: '/api/admin/app-controls', orderId: null, target: null,
       note: clip(JSON.stringify({ from: Object.fromEntries(Object.keys(change).map((k) => [k, cur[k]])), to: change }), 300), at: nowMs(), ip: req.ip || null });
+    if (change.app_closed !== undefined || change.closed_message !== undefined) appClosedCache.at = 0;   // the next request re-reads
+    if (change.comments_paused !== undefined) commentsPausedCache.at = 0;
     if (change.maintenance_mode !== undefined) maintCache.at = 0;   // next checkout/payout call re-reads instead of trusting the 15s-old cache
     if (change.uploads_paused !== undefined) uploadsCache.at = 0;   // next upload-url call re-reads instead of trusting the 15s-old cache
     if (change.pages_creation_paused !== undefined) pagesCreationCache.at = 0;   // next page-create call re-reads instead of trusting the 15s-old cache
@@ -7692,6 +7705,34 @@ app.post('/api/admin/app-controls', adminLimit, adminAuth, adminAudit, async (re
     res.json({ ok: true, controls: readControls({ ...(pubAfter.data() || {}), blocked_ips_text: blockedIpsTextOf(privAfter, pubAfter.data()) }) });
   } catch (e) { console.error('app-controls save', e.message); fail(res, 500, 'failed'); }
 });
+
+// The whole app closed (app_closed, with closed_message): see auth() above. Read at most every 15 seconds.
+const OPEN_WHILE_CLOSED = new Set(['/api/account/delete', '/api/push/unregister', '/api/orders/checkout-status']);
+let appClosedCache = { at: 0, v: false, msg: '' };
+async function readAppClosed() {
+  if (Date.now() - appClosedCache.at < 15_000) return appClosedCache;
+  try {
+    const d = (await db.doc('app_settings/home_config').get()).data() || {};
+    appClosedCache = { at: Date.now(), v: d.app_closed === true, msg: typeof d.closed_message === 'string' ? d.closed_message : '' };
+  } catch (e) { console.warn('app-closed check failed, using last known value:', e.message); appClosedCache.at = Date.now() - 10_000; }
+  return appClosedCache;
+}
+const isAppClosed = async () => (await readAppClosed()).v;
+// New comments paused (comments_paused): only new comments are refused; reading, liking and deleting carry on.
+let commentsPausedCache = { at: 0, v: false };
+async function isCommentsPaused() {
+  if (Date.now() - commentsPausedCache.at < 15_000) return commentsPausedCache.v;
+  try {
+    const d = (await db.doc('app_settings/home_config').get()).data() || {};
+    commentsPausedCache = { at: Date.now(), v: d.comments_paused === true };
+  } catch (e) { console.warn('comments-paused check failed, using last known value:', e.message); commentsPausedCache.at = Date.now() - 10_000; }
+  return commentsPausedCache.v;
+}
+async function blockDuringCommentsPaused(req, res, next) {
+  if (await isCommentsPaused()) return fail(res, 503, 'Comments are briefly paused. Please try again later.');
+  next();
+}
+const appClosedMessage = async () => (await readAppClosed()).msg;
 
 // maintenance_mode used to only show a banner in the app - the server itself never actually
 // stopped anything, so turning it on did not stop new money from moving. This makes it a real

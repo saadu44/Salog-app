@@ -89,10 +89,11 @@ function buildAppControls(db, overrides) {
   const load = (keep) => {
     const routes = {};
     const app = { get: (p, ...r) => { if (keep === 'get') routes[p] = r[r.length - 1]; }, post: (p, ...r) => { if (keep === 'post') routes[p] = r[r.length - 1]; } };
-    loadFreshModule([src.clip, src.appControls], Object.assign({}, globals, { app }), []);
-    return routes['/api/admin/app-controls'];
+    const m = loadFreshModule([src.clip, src.appControls], Object.assign({}, globals, { app }), ['isAppClosed', 'appClosedMessage', 'blockDuringCommentsPaused', 'OPEN_WHILE_CLOSED']);
+    return keep ? routes['/api/admin/app-controls'] : m;
   };
-  return { get: load('get'), post: load('post'), caches };
+  const m = load(null);
+  return { get: load('get'), post: load('post'), caches, isAppClosed: m.isAppClosed, appClosedMessage: m.appClosedMessage, blockDuringCommentsPaused: m.blockDuringCommentsPaused, OPEN_WHILE_CLOSED: m.OPEN_WHILE_CLOSED };
 }
 
 module.exports = { buildAdminPrivateModule, buildAppControls, makeMockFirestore, collectionEntries, makeReq, makeRes };
