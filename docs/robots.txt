@@ -1,0 +1,5 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://salogapp.com/sitemap.xml
+Sitemap: https://api.salogapp.com/sitemap.xml

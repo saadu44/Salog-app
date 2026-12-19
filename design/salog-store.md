@@ -1087,3 +1087,19 @@ The public website said nothing of the Salog Store and led nowhere near its page
 section "Salog Store: goods for your shop" (what the shop's pages show; ordering is in the app) with "See the goods" and
 "Duba kaya a Hausa", and "Salog Store" in its footer - all to https://api.salogapp.com/shop. Its own address
 (shop.salogapp.com) would cost the owner a third custom domain on Render; left for later, when only these links change.
+
+## salogapp.com brought up to date (19 Dec 2026)
+
+Asked by the owner: the website done properly. What it lacked, and what it has now:
+- In Hausa: `ha.html`, the same page in Hausa (both made from one layout, so they cannot drift), each naming the other
+  (hreflang, and a language link in the top bar and footer).
+- Its sections lost their side margins (a `padding: X 0` over `.wrap`), so on a phone the text ran to the screen's
+  edge; now only the top and bottom are set.
+- The "Get the app" buttons led nowhere (Salog is not yet on Google Play): the first button now goes to the Salog Store,
+  which works, and a line says the app is on its way to Google Play (to become a link to the listing then).
+- The Salog Store in its own section: prices in the open, less for more, delivered or collected, credit for traders
+  (ask in the app; buy within the limit; pay by the due date, at once or in parts), an invoice and receipts per order.
+- Questions (five, answered from what the apps really do), and a closing "write to us".
+- For search engines: canonical and language links, Open Graph, Organization data, `robots.txt` and `sitemap.xml`
+  (naming the shop's sitemap too), and a `404.html`. A "skip to content" link and an ordered list for the three steps.
+- Privacy and Terms pages: "Salog Store" in their top links.
