@@ -293,6 +293,38 @@ describe('users/{uid}/interest_profile - read by its owner, written by the serve
   });
 });
 
+describe('the app closed, and chat paused (app controls: app_closed, chat_paused)', () => {
+  const seedChats = (controls) => h.seed(env, {
+    'conversations/conv_amina_bello': { participantIds: ['amina', 'bello'] },
+    'pages/page_1': { ownerId: 'owner', name: 'Shop' },
+    'pageConversations/pgconv_page_1_amina': { pageId: 'page_1', visitorId: 'amina' },
+    ...(controls ? { 'app_settings/home_config': controls } : {}),
+  });
+  const msg = (id) => ({ id, senderId: 'amina', messageText: 'Sannu', messageType: 'TEXT', timestamp: Date.now(), isRead: false, mediaUrl: '' });
+  const dm = (db, id) => setDoc(doc(db, `conversations/conv_amina_bello/messages/${id}`), msg(id));
+  const pg = (db, id) => setDoc(doc(db, `pageConversations/pgconv_page_1_amina/messages/${id}`), msg(id));
+  const post = (db, id) => setDoc(doc(db, 'posts', id), { authorId: 'amina', authorName: 'Amina', content: 'Sannu', mediaType: 'TEXT', likesCount: 0, commentsCount: 0, viewsCount: 0, timestamp: Date.now() }, { merge: true });
+
+  it('AC-1 still works: with no controls at all, and with every one of them off', async () => {
+    for (const controls of [null, { app_closed: false, chat_paused: false }]) {
+      await env.clearFirestore(); await seedChats(controls);
+      const db = h.stale(env, 'amina');
+      await assertSucceeds(dm(db, 'm1')); await assertSucceeds(pg(db, 'p1')); await assertSucceeds(post(db, 'post_1'));
+    }
+  });
+  it('AC-2 is refused: a chat message while chat is paused - a post still works', async () => {
+    await seedChats({ chat_paused: true });
+    const db = h.stale(env, 'amina');
+    await assertFails(dm(db, 'm1')); await assertFails(pg(db, 'p1'));
+    await assertSucceeds(post(db, 'post_1'));
+  });
+  it('AC-3 is refused: a chat message and a post while the app is closed', async () => {
+    await seedChats({ app_closed: true });
+    const db = h.stale(env, 'amina');
+    await assertFails(dm(db, 'm1')); await assertFails(pg(db, 'p1')); await assertFails(post(db, 'post_1'));
+  });
+});
+
 describe('posts - a VIDEO post points at its poster\'s own video, and may name that video\'s poster', () => {
   const V = 'https://pub-81475201ec2d4af0a23ab93e7baa6dd4.r2.dev/videos/amina/202611/0123456789abcdef0123456789abcdef.mp4';
   const PIC = 'fedcba9876543210fedcba9876543210';

@@ -52,6 +52,11 @@ fun AuthWrapper(
         UpdateRequiredScreen(message = gateConfig.updateMessage, updateUrl = gateConfig.updateUrl)
         return
     }
+    // The whole app closed by an admin (app controls): nothing but the closing screen until it opens again
+    if (gateConfig.appClosed) {
+        com.example.ui.AppClosedScreen(message = gateConfig.closedMessage)
+        return
+    }
 
     val uiState by authViewModel.uiState.collectAsState()
     var currentAuthScreen by remember { mutableStateOf(AuthScreen.LOGIN) }

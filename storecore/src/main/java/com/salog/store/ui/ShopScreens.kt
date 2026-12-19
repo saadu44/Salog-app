@@ -169,6 +169,8 @@ fun HomeScreen(state: AppState) {
         GoodsGrid(state, category = "", query = query,
             emptyWords = if (searching) T.t("Nothing matches \"$query\". Try another word.", "Ba a sami \"$query\" ba. Gwada wata kalma.") else T.t("Nothing is on sale yet. Come back soon.", "Babu kaya a yanzu. Ka dawo anjima."),
         ) { products ->
+            // the shop closed (it takes no orders: said here, not first at the checkout), and the shop's own notice
+            if (shop != null && (!shop.open || shop.notice.isNotEmpty())) item(span = { GridItemSpan(maxLineSpan) }, key = "top:notice") { ShopNotice(shop) }
             if (searching) {
                 item(span = { GridItemSpan(maxLineSpan) }, key = "top:found") { SectionTitle(T.t("Results for \"$query\"", "Sakamakon \"$query\"")) }
                 return@GoodsGrid
@@ -485,9 +487,26 @@ private fun whatItBuys(p: Product): String =
 /** One less in the basket; below the least that can be ordered, it comes out. */
 private fun less(state: AppState, p: Product, have: Int) { if (have - 1 < p.minQty) state.basket.remove(p.id) else state.basket.setQty(p.id, have - 1) }
 
-/** The round "+" that puts the least that can be ordered into the basket, there in the list. */
+/** At the top of the front page: that the shop is closed (with its own note), and/or the shop's notice to everyone. */
+@Composable
+private fun ShopNotice(shop: com.salog.store.ShopConfig) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp).clip(RoundedCornerShape(12.dp))
+        .background(if (!shop.open) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.secondaryContainer).padding(14.dp)) {
+        if (!shop.open) {
+            Text(T.t("The shop is closed for now", "Shagon a rufe yake yanzu"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onErrorContainer)
+            Text(shop.closedNote.ifBlank { T.t("You can look at the goods, but orders are taken again when it opens.", "Za ka iya duba kaya, amma sai an buɗe za a sake karɓar oda.") },
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onErrorContainer)
+        }
+        if (shop.notice.isNotEmpty()) Text(shop.notice, style = MaterialTheme.typography.bodyMedium,
+            color = if (!shop.open) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSecondaryContainer,
+            modifier = if (!shop.open) Modifier.padding(top = 8.dp) else Modifier)
+    }
+}
+
+/** The round "+" that puts the least that can be ordered into the basket, there in the list. Not while the shop is closed. */
 @Composable
 private fun AddButton(state: AppState, p: Product, size: Int) {
+    if (state.config?.open == false) return
     Box(Modifier.size(size.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary).clickable { state.basket.put(p, p.minQty) }, contentAlignment = Alignment.Center) {
         Icon(Icons.Filled.Add, T.t("Add to basket", "Saka a kwando"), tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size((size * 0.55f).dp))
     }
@@ -583,6 +602,7 @@ private fun ProductBody(state: AppState, p: Product) {
     var qty by remember(p.id) { mutableIntStateOf(if (inBasket > 0) inBasket else p.minQty) }
     var added by remember(p.id) { mutableStateOf(false) }
     val soldOut = p.stock < p.minQty
+    val shopOpen = state.config?.open != false   // a closed shop takes nothing into the basket (it says so, on the button)
     val unitNow = Pricing.unitPrice(p.priceKobo, p.tiers, qty)
     val off = percentOff(p)
     // other goods of the same category, under the description: asked for behind the page, and simply absent if that fails
@@ -702,8 +722,9 @@ private fun ProductBody(state: AppState, p: Product) {
                 QtyStepper(qty, { qty = Pricing.clampQty(it, p.minQty, p.stock); added = false }, canLess = qty > p.minQty, canMore = qty < p.stock)
                 Spacer(Modifier.width(10.dp))
             }
-            Button(enabled = !soldOut, onClick = { state.basket.put(p, qty); added = true }, modifier = Modifier.weight(1f).height(52.dp), shape = RoundedCornerShape(12.dp), contentPadding = PaddingValues(horizontal = 8.dp)) {
+            Button(enabled = !soldOut && shopOpen, onClick = { state.basket.put(p, qty); added = true }, modifier = Modifier.weight(1f).height(52.dp), shape = RoundedCornerShape(12.dp), contentPadding = PaddingValues(horizontal = 8.dp)) {
                 if (soldOut) Text(T.t("Sold out", "Ya ƙare"), fontWeight = FontWeight.Bold)
+                else if (!shopOpen) Text(T.t("The shop is closed for now", "Shagon a rufe yake yanzu"), fontWeight = FontWeight.Bold, maxLines = 1)
                 else Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(if (inBasket > 0) T.t("Update basket", "Sabunta kwando") else T.t("Add to basket", "Saka a kwando"), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, maxLines = 1)
                     Text(Pricing.naira(unitNow * qty), style = MaterialTheme.typography.labelMedium, maxLines = 1)

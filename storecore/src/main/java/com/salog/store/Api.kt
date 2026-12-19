@@ -247,6 +247,7 @@ object Api {
             contactPhone = o.optJSONObject("contact")?.optString("phone") ?: "", contactWhatsapp = o.optJSONObject("contact")?.optString("whatsapp") ?: "",
             minVersion = o.optInt("minVersion", 0),
             returnDays = o.optJSONObject("returns")?.optInt("days", 0) ?: 0, returnPolicy = o.optString("returnPolicy"),
+            notice = o.optString("notice").trim(),
         )
     }
 

@@ -79,6 +79,17 @@ service cloud.firestore {
       return exists(/databases/$(database)/documents/app_settings/home_config)
         && get(/databases/$(database)/documents/app_settings/home_config).data.get('nuna_create_post', true) == false;
     }
+    // The whole app closed (app controls: app_closed - the server refuses everyone but an admin too), and new
+    // chat messages paused (chat_paused, in every kind of chat). Absent doc/field = open.
+    function appClosed() {
+      return exists(/databases/$(database)/documents/app_settings/home_config)
+        && get(/databases/$(database)/documents/app_settings/home_config).data.get('app_closed', false) == true;
+    }
+    function messagesPaused() {
+      return exists(/databases/$(database)/documents/app_settings/home_config)
+        && (get(/databases/$(database)/documents/app_settings/home_config).data.get('chat_paused', false) == true
+            || get(/databases/$(database)/documents/app_settings/home_config).data.get('app_closed', false) == true);
+    }
     function newChatsPaused() {
       return exists(/databases/$(database)/documents/app_settings/home_config)
         && get(/databases/$(database)/documents/app_settings/home_config).data.get('nuna_chat', true) == false;
@@ -435,6 +446,7 @@ service cloud.firestore {
       allow read: if true;
       allow create: if isSignedIn()
         && !postsCreationPaused()
+        && !appClosed()
         && isPostOwnerData(request.resource.data)
         && newVideoPostOk()
         && request.resource.data.get('likesCount', 0) == 0
@@ -641,6 +653,7 @@ service cloud.firestore {
       match /messages/{messageId} {
         allow read: if isConversationMember(conversationId);
         allow create: if isConversationMember(conversationId)
+          && !messagesPaused()
           && !blockedBy(otherParty(conversationId))
           && request.resource.data.senderId == request.auth.uid
           && request.resource.data.get('messageText', '') is string
@@ -729,6 +742,7 @@ service cloud.firestore {
       match /messages/{messageId} {
         allow read: if isPageConvMember(pgConvId);
         allow create: if isPageConvMember(pgConvId)
+          && !messagesPaused()
           // Mirrors the create check above - a message is also how the thread could otherwise keep
           // going after a block, same reasoning as messages/{messageId} under conversations above.
           && !blockedBy(get(/databases/$(database)/documents/pages/$(pageConvPageId(pgConvId))).data.ownerId)
@@ -1204,6 +1218,7 @@ service cloud.firestore {
       match /messages/{msgId} {
         allow read: if groupReadable(groupId);
         allow create: if isGroupMember(groupId)
+          && !messagesPaused()
           && request.resource.data.senderId == request.auth.uid
           && request.resource.data.keys().hasOnly(['senderId', 'senderName', 'senderAvatar', 'text', 'mediaUrl', 'createdAt', 'senderPageId', 'senderPageName', 'senderPageAvatar'])
           && request.resource.data.get('text', '') is string
@@ -1228,6 +1243,7 @@ service cloud.firestore {
         // post, just on a different surface, so pausing new posts covered the main feed but not this.
         allow create: if isGroupMember(groupId)
           && !postsCreationPaused()
+          && !appClosed()
           && request.resource.data.senderId == request.auth.uid
           && request.resource.data.keys().hasOnly(['senderId', 'senderName', 'senderAvatar', 'text', 'mediaUrl', 'mediaType', 'createdAt', 'likedBy', 'likesCount', 'commentsCount', 'senderPageId', 'senderPageName', 'senderPageAvatar'])
           && request.resource.data.get('text', '') is string
