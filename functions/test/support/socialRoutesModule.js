@@ -58,6 +58,7 @@ function buildSocialModule(seed, overrides) {
     deleteVideoOfPost: async () => {},
     auth: pass, adminAuth: pass, adminAudit: pass, adminLimit: pass,
     groupPushLimit: pass, chatPushLimit: pass, postLikeNotifyLimit: pass,
+    blockDuringCommentsPaused: pass,   // (app controls: comments_paused - tested in admin-private-data.test.js)
   }, overrides || {});
   const helpers = [src.clip, src.okId, src.pageRole, src.pageTeamRef, src.names, src.isBlockedPair];
 

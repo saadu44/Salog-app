@@ -47,6 +47,8 @@ data class ShopConfig(
     val minVersion: Int = 0,
     /** For how many days after delivery goods may be asked to be returned in the app; 0: the shop takes no returns here. And its own words on returns. */
     val returnDays: Int = 0, val returnPolicy: String = "",
+    /** A short line the shop shows at the top of the app's front page, to everyone ("" = none). */
+    val notice: String = "",
 )
 
 data class Profile(val shopName: String, val market: String, val state: String, val phone: String)

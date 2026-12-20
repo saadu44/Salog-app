@@ -70,6 +70,7 @@ const DEFAULT_SETTINGS = {
   storeName: 'Salog Store',
   open: true,                    // false: the shop shows its goods but takes no orders
   closedNote: '',
+  notice: '',                    // a short line the app shows at the top of its front page, to everyone ('' = none)
   categories: [],
   payWindowHours: 24,            // an order not paid within this long is EXPIRED
   pickup: { enabled: false, address: '', note: '' },
@@ -120,7 +121,7 @@ const DEFAULT_SETTINGS = {
 };
 // The longest each written setting may be, and what the admin page calls it (for "... is too long").
 const SETTING_LENGTHS = {
-  storeName: [60, 'The store name'], closedNote: [300, 'The note shown while the shop is closed'],
+  storeName: [60, 'The store name'], closedNote: [300, 'The note shown while the shop is closed'], notice: [200, 'The notice at the top of the app'],
   'invoice.legalName': [120, 'The registered company name'], 'invoice.address': [200, 'The registered office address'], 'invoice.taxId': [40, 'The TIN'],
   'invoice.footer': [200, 'The invoice footer'], 'invoice.payInstructions': [400, 'The payment instructions'], 'invoice.returnPolicy': [400, 'The return and refund policy'],
   'profile.rcNo': [30, 'The registration number (RC)'], 'profile.businessAddress': [200, 'The business address'], 'profile.state': [60, 'The state'], 'profile.country': [60, 'The country'],
@@ -187,6 +188,7 @@ function createStore(deps) {
       storeName: clip(r.storeName, 60) || DEFAULT_SETTINGS.storeName,
       open: r.open !== false,
       closedNote: clip(r.closedNote, 300),
+      notice: clip(r.notice, 200),
       categories: (Array.isArray(r.categories) ? r.categories : []).map((c) => clip(c, 40)).filter((c) => c && !cats.has(fold(c)) && cats.add(fold(c))).slice(0, 40),
       payWindowHours: hours >= 1 && hours <= 168 ? hours : DEFAULT_SETTINGS.payWindowHours,
       pickup: { enabled: pickup.enabled === true, address: clip(pickup.address, 300), note: clip(pickup.note, 300) },
@@ -264,7 +266,7 @@ function createStore(deps) {
     if (s.company.enabled && (s.company.fees.length || s.company.otherStatesKobo !== null)) methods.push('COMPANY');
     if (s.pickup.enabled && s.pickup.address) methods.push('PICKUP');
     return {
-      storeName: s.storeName, open: s.open, closedNote: s.closedNote, categories: s.categories, methods, credit: s.credit.enabled, units: UNITS, contact: s.contact,
+      storeName: s.storeName, open: s.open, closedNote: s.closedNote, notice: s.notice, categories: s.categories, methods, credit: s.credit.enabled, units: UNITS, contact: s.contact,
       minVersion: s.app.minVersion,
       // whether goods can be returned through the app, for how long after delivery, and the company's own words on returns
       returns: s.returns.enabled ? { days: s.returns.days } : null, returnPolicy: s.invoice.returnPolicy,

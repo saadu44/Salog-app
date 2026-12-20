@@ -96,6 +96,11 @@ fun MainApp(
         UpdateRequiredScreen(message = gateConfig.updateMessage, updateUrl = gateConfig.updateUrl)
         return
     }
+    // The whole app closed by an admin (app controls): nothing but the closing screen until it opens again
+    if (gateConfig.appClosed) {
+        AppClosedScreen(message = gateConfig.closedMessage)
+        return
+    }
 
     val startingScreen = initialScreen ?: SalogScreen.HOME
     var currentScreen by remember(initialScreen) { mutableStateOf(startingScreen) }
@@ -473,6 +478,16 @@ fun MainApp(
                 exit = fadeOut() + shrinkVertically()
             ) {
                 MaintenanceBanner()
+            }
+            // Chat messages and/or new comments paused by an admin (app controls): said once, at the top, so a message
+            // or a comment that will not go is never a surprise. The rules and the server refuse them meanwhile.
+            val pausedWords = listOfNotNull(if (homeConfig.chatPaused) "chat messages" else null, if (homeConfig.commentsPaused) "new comments" else null)
+            AnimatedVisibility(
+                visible = pausedWords.isNotEmpty(),
+                enter = fadeIn() + expandVertically(),
+                exit = fadeOut() + shrinkVertically()
+            ) {
+                MaintenanceBanner(text = pausedWords.joinToString(" and ").replaceFirstChar { it.uppercase() } + " are paused for a short while. Everything else works as usual.")
             }
             // Always visible while a Page is active, on every tab, so identity is never ambiguous.
             AnimatedVisibility(
@@ -1071,7 +1086,8 @@ private fun PersonalOnlyBlock(walletOnly: Boolean, onBack: () -> Unit) {
  */
 @Composable
 fun MaintenanceBanner(
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    text: String = "System Maintenance in Progress: Some platform services may be temporarily limited."
 ) {
     Surface(
         modifier = modifier.fillMaxWidth(),
@@ -1094,7 +1110,7 @@ fun MaintenanceBanner(
                 modifier = Modifier.size(18.dp)
             )
             Text(
-                text = "System Maintenance in Progress: Some platform services may be temporarily limited.",
+                text = text,
                 style = MaterialTheme.typography.bodySmall,
                 fontWeight = FontWeight.Medium,
                 color = Color(0xFF856404),
@@ -1113,6 +1129,36 @@ fun installedVersionCode(context: android.content.Context): Long = try {
 } catch (_: Throwable) { Long.MAX_VALUE }   // if we cannot tell, never block the person
 
 // Not private: AuthWrapper shows this same screen for the signed-out Login/SignUp screens too.
+/** Shown on every screen while an admin has closed the app (app_settings/home_config: app_closed). It goes away by
+ *  itself the moment the app is opened again - the config is listened to live. */
+@Composable
+fun AppClosedScreen(message: String) {
+    Surface(modifier = Modifier.fillMaxSize(), color = Color.White) {
+        Column(
+            modifier = Modifier.fillMaxSize().padding(32.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            Box(
+                modifier = Modifier.size(84.dp).clip(androidx.compose.foundation.shape.CircleShape)
+                    .background(com.example.ui.theme.ColorTheme.brand.copy(alpha = 0.10f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Default.Schedule, null, tint = com.example.ui.theme.ColorTheme.brand, modifier = Modifier.size(42.dp))
+            }
+            Spacer(Modifier.height(22.dp))
+            Text("Salog is closed for now", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = com.example.ui.theme.ColorTheme.textPrimary,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            Spacer(Modifier.height(10.dp))
+            Text(
+                message.ifBlank { "We will be back soon. Your account, your money and your messages are safe. This screen goes away by itself when Salog opens again." },
+                fontSize = 14.sp, lineHeight = 21.sp, color = com.example.ui.theme.ColorTheme.textSecondary,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+            )
+        }
+    }
+}
+
 @Composable
 fun UpdateRequiredScreen(message: String, updateUrl: String) {
     val context = androidx.compose.ui.platform.LocalContext.current

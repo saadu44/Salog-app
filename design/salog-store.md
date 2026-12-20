@@ -1103,3 +1103,27 @@ Asked by the owner: the website done properly. What it lacked, and what it has n
 - For search engines: canonical and language links, Open Graph, Organization data, `robots.txt` and `sitemap.xml`
   (naming the shop's sitemap too), and a `404.html`. A "skip to content" link and an ordered list for the three steps.
 - Privacy and Terms pages: "Salog Store" in their top links.
+
+## App controls, both apps (19 Dec 2026)
+
+Asked by the owner: full control of each app. What there already was, and what was added.
+
+Salog (admin page, "App controls"; app_settings/home_config, which every phone listens to):
+- Already: tabs shown or not (hiding Create post / Chat also refuses new posts / new conversations in firestore.rules),
+  maintenance (stops new money moving), pauses for uploads, new groups, Pages, listings, accounts, push, tighter rate
+  limits, blocked addresses, a banner, a forced update.
+- New, **the whole app closed** (`app_closed`, `closed_message`): every phone shows a closing screen with the message
+  (MainApp and AuthWrapper, after the forced-update check); `auth()` refuses everyone but an admin (503 app_closed),
+  except deleting one's account, forgetting a push token, and asking how a payment already under way ended; the rules
+  refuse new posts and chat messages. The Salog Store's routes and Paystack's webhooks do not pass through `auth()`.
+- New, **chat messages paused** (`chat_paused`, in every kind of chat: people, Pages, groups - firestore.rules) and
+  **new comments paused** (`comments_paused`, both comment routes). The phones say so in a line at the top.
+- The Salog Store's row in Salog already had its switch (the shop's own settings, "Show our goods in Salog's
+  marketplace"); it is now under the shop's "App controls".
+Tests: admin-private-data AC-1..5, rules-tests AC-1..3, HomeConfigControlsTest.
+
+Salog Store (admin page, Settings, a new first group "App controls"):
+- Open or closed, with its note - and now the app SAYS it at once, at the top of its front page, and takes nothing
+  into the basket while closed (it was said first at the checkout, after the basket was filled).
+- New, a **notice at the top of the app** (`notice`, up to 200 letters; '' = none).
+- The oldest app that may be used, and the shop's goods in the Salog app, moved here from elsewhere in Settings.

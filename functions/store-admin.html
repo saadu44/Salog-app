@@ -2052,7 +2052,7 @@ async function drawSettings(){
     const {settings:s}=await get('/api/admin/store/settings'); if(tab!=='settings')return;
     const box=v=>el('input',{type:'checkbox',checked:v});
     const pf=s.profile||{};
-    const f={name:el('input',{value:s.storeName,maxLength:60}),open:box(s.open),closedNote:el('input',{value:s.closedNote,maxLength:300}),cats:el('textarea',{value:s.categories.join('\n')}),hours:el('input',{inputMode:'numeric',value:s.payWindowHours}),
+    const f={name:el('input',{value:s.storeName,maxLength:60}),open:box(s.open),closedNote:el('input',{value:s.closedNote,maxLength:300}),notice:el('input',{value:s.notice||'',maxLength:200}),cats:el('textarea',{value:s.categories.join('\n')}),hours:el('input',{inputMode:'numeric',value:s.payWindowHours}),
       pickOn:box(s.pickup.enabled),pickAddr:el('input',{value:s.pickup.address,maxLength:300}),pickNote:el('input',{value:s.pickup.note,maxLength:300}),
       coOn:box(s.company.enabled),other:el('input',{inputMode:'decimal',value:s.company.otherStatesKobo===null?'':(s.company.otherStatesKobo/100)}),coNote:el('input',{value:s.company.note,maxLength:300}),
       gOn:box(s.gigl.enabled),gUid:el('input',{value:s.gigl.sellerUid,maxLength:80}),crOn:box(s.credit.enabled),shelfOn:box(!!(s.salog&&s.salog.showShelf)),
@@ -2105,16 +2105,22 @@ async function drawSettings(){
       const retDays=Number(f.retDays.value); if(f.retOn.checked&&!(Number.isInteger(retDays)&&retDays>=1&&retDays<=90)){toast(t('The days for returning goods must be a whole number from 1 to 90.','Kwanakin mayar da kaya su zama cikakkiyar lamba daga 1 zuwa 90.'),'err');return;}
       const minVer=f.minVer.value.trim()?Number(f.minVer.value):0; if(!Number.isInteger(minVer)||minVer<0){toast(t('The app version is a whole number.','Lambar sigar app cikakkiyar lamba ce.'),'err');return;}
       if(minVer>0&&minVer!==((s.app&&s.app.minVersion)||0)&&(await ask({title:t('Lock out older apps?','A kulle tsofaffin app?'),danger:true,text:t('Everyone whose Salog Store app is older than build '+minVer+' will be able to do nothing but update it. Make sure that build is already on Play Store.','Duk wanda app ɗinsa na Salog Store ya girmi sigar '+minVer+' ba zai iya komai ba sai sabuntawa. Ka tabbata wannan sigar tana Play Store tuni.'),ok:t('Save','Adana')}))===null)return;
-      if(await act(save,()=>call('/api/admin/store/settings',{settings:{storeName:f.name.value,open:f.open.checked,closedNote:f.closedNote.value,categories:f.cats.value.split('\n'),payWindowHours:Number(f.hours.value),
+      if(await act(save,()=>call('/api/admin/store/settings',{settings:{storeName:f.name.value,open:f.open.checked,closedNote:f.closedNote.value,notice:f.notice.value,categories:f.cats.value.split('\n'),payWindowHours:Number(f.hours.value),
         pickup:{enabled:f.pickOn.checked,address:f.pickAddr.value,note:f.pickNote.value},company:{enabled:f.coOn.checked,fees:list,otherStatesKobo:other,note:f.coNote.value,includedKg:inclKg,perKgKobo:perKg},gigl:{enabled:f.gOn.checked,sellerUid:f.gUid.value.trim()},credit:{enabled:f.crOn.checked,minPartKobo:minPart},app:{minVersion:minVer},salog:{showShelf:f.shelfOn.checked},approvals:{purchaseOrders:f.apPo.checked,expensesAboveKobo:f.apExp.value.trim()?toKobo(f.apExp.value):null},tax:{vatEnabled:f.vatOn.checked,vatBp:vatBp>=1&&vatBp<=5000?vatBp:750,vatOnDelivery:f.vatDel.checked},returns:{enabled:f.retOn.checked,days:Number.isInteger(retDays)&&retDays>=1&&retDays<=90?retDays:7},security:{require2fa:f.sec2fa.checked,twoPeopleAboveKobo:f.secTwo.value.trim()?toKobo(f.secTwo.value):null,ownerCreditAboveKobo:f.secOwner.value.trim()?(toKobo(f.secOwner.value)||0):null},support:{urgentHours:Number(f.spU.value),highHours:Number(f.spH.value),normalHours:Number(f.spN.value),lowHours:Number(f.spL.value)},contact:{phone:f.cPhone.value,whatsapp:f.cWa.value},invoice:{legalName:f.ivName.value,address:f.ivAddr.value,taxId:f.ivTax.value,footer:f.ivFoot.value,payInstructions:f.ivPay.value,returnPolicy:f.ivRet.value,rollMm:rollMmOf(Math.round(Number(f.ivRoll.value))),printAs:f.ivPrintAs.value==='ROLL'?'ROLL':'PAGE'},
         profile:{rcNo:f.pfRc.value,businessAddress:f.pfAddr.value,state:f.pfState.value,country:f.pfCountry.value,email:f.pfEmail.value,website:f.pfWeb.value,logo,seal,officer:f.pfOfficer.value}}},'PUT'),t('Saved','An adana')))drawSettings(); }},t('Save settings','Adana saituna'));
     put($('view'),el('div',{class:'pagehead'},el('h1',null,t('Settings','Saituna'))),el('div',{class:'settings'},
-      el('section',{class:'card','data-group':'shop'},el('h2',null,t('The shop','Shagon')),
-        el('div',null,el('label',{class:'f'},t('Name','Suna')),f.name),
+      // APP CONTROLS (19 Dec 2026): what decides how the app behaves for everyone, in one place - open or closed, a
+      // notice at the top of the app, the oldest app that may be used, and the shop's goods in the Salog app
+      el('section',{class:'card','data-group':'controls'},el('h2',null,t('Open or closed','A buɗe ko a rufe')),
         sw(f.open,t('Taking orders','Ana karɓar oda')),
         // the note for a closed shop is asked for only while the shop is closed: shown always, it was taken for the shop's name
         closedOnly(f.open,el('label',{class:'f'},t('What buyers are told while it is closed','Abin da za a gaya wa masu saye idan an rufe')),f.closedNote,
-          el('div',{class:'hint'},t('Buyers see the goods but cannot order. Example: "Back on Monday".','Masu saye za su ga kaya amma ba za su iya oda ba. Misali: "Za mu dawo Litinin".'))),
+          el('div',{class:'hint'},t('The app says at once, at the top of its front page, that the shop is closed, with these words; goods can be looked at but not put in the basket or ordered. Example: "Back on Monday".','App zai faɗa nan take, a saman shafin farko, cewa shagon a rufe yake, da waɗannan kalmomi; ana iya duba kaya amma ba a saka su a kwando ko a yi oda. Misali: "Za mu dawo Litinin".')))),
+      el('section',{class:'card','data-group':'controls'},el('h2',null,t('Notice at the top of the app','Sanarwa a saman app')),
+        el('div',null,el('label',{class:'f'},t('A line every buyer sees on the front page','Layin da kowane mai saye zai gani a shafin farko')),f.notice),
+        el('div',{class:'hint'},t('For example: "New stock of rice has arrived" or "We close at 2 pm on Friday". Leave empty for none. Shown at once, until you clear it.','Misali: "Sabuwar shinkafa ta iso" ko "Za mu rufe ƙarfe 2 ranar Juma\'a". Bar shi babu komai idan babu. Ana nuna shi nan take, har sai ka goge shi.'))),
+      el('section',{class:'card','data-group':'shop'},el('h2',null,t('The shop','Shagon')),
+        el('div',null,el('label',{class:'f'},t('Name','Suna')),f.name),
         el('div',null,el('label',{class:'f'},t('Categories, one on each line','Rukunoni, ɗaya a kowane layi')),f.cats),
         el('div',null,el('label',{class:'f'},t('Hours a buyer has to pay before an order closes','Awannin da mai saye yake da su ya biya kafin oda ta rufe')),f.hours)),
       el('section',{class:'card','data-group':'delivery'},el('h2',null,t('Collecting from the shop','Zuwa ɗauka a shago')),sw(f.pickOn,t('Buyers may come and collect','Masu saye su zo su ɗauka')),
@@ -2171,7 +2177,7 @@ async function drawSettings(){
         el('div',{class:'hint'},t('Within how many hours a buyer who is waiting should have an answer, by the priority of their complaint. Past it, the complaint is marked overdue and you are reminded once. Nothing is closed for waiting.','Cikin awa nawa ya kamata mai saye da ke jira ya sami amsa, bisa muhimmancin ƙorafinsa. Idan ya wuce, za a nuna ƙorafin ya makara, a tunatar da kai sau ɗaya. Ba a rufe komai saboda jira.')),
         el('div',{class:'two'},el('div',null,el('label',{class:'f'},t('Urgent (hours)','Na gaggawa (awa)')),f.spU),el('div',null,el('label',{class:'f'},t('High (hours)','Babba (awa)')),f.spH)),
         el('div',{class:'two'},el('div',null,el('label',{class:'f'},t('Normal (hours)','Na yau da kullum (awa)')),f.spN),el('div',null,el('label',{class:'f'},t('Low (hours)','Ƙasa (awa)')),f.spL))),
-      el('section',{class:'card','data-group':'shop'},el('h2',null,t('The Salog Store app','App ɗin Salog Store')),
+      el('section',{class:'card','data-group':'controls'},el('h2',null,t('The Salog Store app','App ɗin Salog Store')),
         el('div',null,el('label',{class:'f'},t('Oldest build that may still be used','Tsohuwar sigar da za a iya amfani da ita har yanzu')),f.minVer),
         el('div',{class:'hint'},t('The build number is the last part of the app\'s version (1.0.412 is build 412; it is shown on the "Me" page). Older apps show only "Update the app". Leave empty to allow every build.','Lambar sigar ita ce ƙarshen version ɗin app (1.0.412 sigar 412 ce; ana nuna ta a shafin "Ni"). Tsofaffin app za su nuna "Sabunta app" kaɗai. Bar shi babu komai don a yarda da kowace sigar.'))),
       el('section',{class:'card','data-group':'shop'},el('h2',null,t('Company profile and document settings','Bayanan kamfani da saitin takardu')),
@@ -2202,7 +2208,7 @@ async function drawSettings(){
         el('div',{class:'hint'},t('Ask your accountant what an invoice of yours must carry.','Tambayi akantanka abin da takardar ku ya kamata ta ƙunsa.')),
         el('button',{onclick:()=>previewInvoice(sellerNow(),{footer:f.ivFoot.value.trim(),payInstructions:f.ivPay.value.trim(),returnPolicy:f.ivRet.value.trim(),officer:f.pfOfficer.value.trim()})},t('Preview an invoice','Duba yadda takarda za ta fito')),
         el('div',{class:'hint'},t('The preview shows what is typed above, before it is saved. It is saved only with "Save settings".','Wannan yana nuna abin da aka rubuta a sama, kafin a adana. Ana adanawa ne kawai da "Adana saituna".'))),
-      el('section',{class:'card','data-group':'shop'},el('h2',null,t('In the Salog app','A cikin app ɗin Salog')),sw(f.shelfOn,t('Show our goods in Salog\'s marketplace','A nuna kayanmu a kasuwar Salog')),
+      el('section',{class:'card','data-group':'controls'},el('h2',null,t('In the Salog app','A cikin app ɗin Salog')),sw(f.shelfOn,t('Show our goods in Salog\'s marketplace','A nuna kayanmu a kasuwar Salog')),
         el('div',{class:'hint'},t('A row of our newest goods appears in the Salog app. People can order and pay there without another app. Buying on credit is offered only in the Salog Store app.','Jerin sababbin kayanmu zai bayyana a app ɗin Salog. Mutane za su iya yin oda su biya a can ba tare da wani app ba. Sayen bashi yana cikin app ɗin Salog Store kaɗai.'))),
       can('staff')?el('section',{class:'card','data-group':'team'},el('h2',null,t('Staff','Ma\'aikata')),el('div',{class:'hint'},t('People who may use this page, each with one role. Every change they make is recorded under their name.','Mutanen da za su iya amfani da wannan shafi, kowanne da matsayi ɗaya. Ana rubuta kowane canji da suka yi da sunansu.')),staffBox):null,
       can('settings')?el('div',{class:'savebar'},save):el('div',{class:'hint'},t('Only the owner can change the settings.','Mai shago ne kaɗai zai iya canza saituna.'))));
@@ -2211,7 +2217,7 @@ async function drawSettings(){
     // first one open); the row at the top goes to a group and opens its first part. Typed values in a folded part are kept.
     const setBox=$('view').querySelector('.settings'), head=$('view').querySelector('.pagehead');
     if(setBox){
-      const GROUPS=[['shop',t('Shop','Shago')],['delivery',t('Delivery','Kawowa')],['credit',t('Credit','Bashi')],['returns',t('Returns and service','Mayarwa da kula')],['team',t('Team and security','Ma\'aikata da tsaro')],['system',t('Server','Server')]];
+      const GROUPS=[['controls',t('App controls','Sarrafa app')],['shop',t('Shop','Shago')],['delivery',t('Delivery','Kawowa')],['credit',t('Credit','Bashi')],['returns',t('Returns and service','Mayarwa da kula')],['team',t('Team and security','Ma\'aikata da tsaro')],['system',t('Server','Server')]];
       const tail=setBox.querySelector(':scope>.savebar')||setBox.lastElementChild;
       const fold=(sec,shut)=>{ sec.classList.toggle('shut',shut); sec.querySelector(':scope>h2').setAttribute('aria-expanded',String(!shut)); };
       const made=GROUPS.map(([k,name])=>{ const secs=[...setBox.querySelectorAll(':scope>section.card[data-group="'+k+'"]')]; if(!secs.length)return null;

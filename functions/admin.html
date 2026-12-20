@@ -1465,15 +1465,22 @@ async function viewControls(){
     const save=el('button',{class:'pri',onclick:async()=>{
       const body={}; for(const k in ctl){ body[k]=ctl[k].type==='checkbox'?ctl[k].checked:ctl[k].value.trim(); }
       const sbody={}; for(const k in inputs) sbody[k]=inputs[k].value.trim();
-      const risky=body.maintenance_mode||Number(body.min_version_code)>0||body.uploads_paused||body.groups_creation_paused||body.pages_creation_paused||body.push_paused||body.products_creation_paused||body.new_signups_paused||body.strict_rate_limits;
-      if(!await ask({title:'Save app controls?',text:risky?'One of these pauses something for everyone (checkout/withdrawals, uploads, new groups, new Pages, new product listings, new accounts, push notifications, tighter limits on everyone, or forces an update) until you switch it back off. Continue?':'Phones follow these within seconds.',ok:'Save'}))return;
+      const risky=body.app_closed||body.chat_paused||body.comments_paused||body.maintenance_mode||Number(body.min_version_code)>0||body.uploads_paused||body.groups_creation_paused||body.pages_creation_paused||body.push_paused||body.products_creation_paused||body.new_signups_paused||body.strict_rate_limits;
+      if(!await ask({title:'Save app controls?',text:risky?'One of these pauses something for everyone (the whole app, chat messages, comments, checkout/withdrawals, uploads, new groups, new Pages, new product listings, new accounts, push notifications, tighter limits on everyone, or forces an update) until you switch it back off. Continue?':'Phones follow these within seconds.',ok:'Save'}))return;
       act(async()=>{ await call('/api/admin/app-controls',body); await call('/api/admin/settings',sbody); },'Saved');
     }},'Save');
     box().replaceChildren(
       el('div',{class:'k',style:'margin:0 2px 10px'},'Changes reach every phone within seconds. No app update needed. Fees and withdrawal limits are in "Fees and limits".'),
+      el('div',{class:'card'},el('h2',null,'Close the whole app'),
+        el('div',{class:'k'},'Every phone shows a closing screen with your message, and the server refuses everyone but admins. Money already taken still settles, and people can still delete their account. The Salog Store has its own switch (Open), in the shop\'s admin.'),
+        el('div',{class:'field-grid'},
+          sw('app_closed','Close Salog for everyone','Until you switch it back on. This admin page keeps working.'),
+          txarea('closed_message','Message on the closing screen','For example: We are making Salog better. We will be back at 4 pm. Leave empty for a plain one.'))),
       el('div',{class:'card'},el('h2',null,'Emergency controls'),
         el('div',{class:'k'},'Each of these pauses one thing for everyone, right away, until you switch it back off. Use only when you need to.'),
         el('div',{class:'field-grid'},
+          sw('chat_paused','Pause chat messages','Stops new messages in every chat (people, Pages, groups) right away. Old messages stay readable.'),
+          sw('comments_paused','Pause new comments','Stops new comments right away. Comments already there stay, and can still be liked or deleted.'),
           sw('uploads_paused','Pause new uploads','Stops new photo, video and voice uploads right away. Anything already uploaded, and everything else in the app, keeps working.'),
           sw('nuna_groups','Show Groups & Pages','Turn off to hide the whole Groups/Pages area from everyone right away. Existing groups, posts, chats and Pages are untouched in the database - people just cannot open that part of the app while this is off.'),
           sw('groups_creation_paused','Pause new groups','Stops anyone from creating a new group right away. Existing groups keep working as normal.'),

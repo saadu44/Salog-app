@@ -502,6 +502,12 @@ describe('The company\'s own shop', () => {
     assert.strictEqual((await put(Object.assign({}, SETTINGS, { storeName: 'Renamed', unknownField: 'x' }))).status, 200);
     assert.deepStrictEqual([b.db._store.get('store_settings/main').storeName, 'unknownField' in b.db._store.get('store_settings/main'), b.db._store.get('store_settings/main').updatedBy], ['Renamed', false, 'admin']);
     assert.strictEqual((await b.call('GET /api/store/config', 'amina')).body.storeName, 'Renamed', 'and in force at once');
+    // the notice at the top of the app (app controls): saved, given to the app at once, kept short, and cleared
+    assert.strictEqual((await put(Object.assign({}, SETTINGS, { notice: '  Sabuwar shinkafa ta iso  ' }))).status, 200);
+    assert.strictEqual((await b.call('GET /api/store/config', 'amina')).body.notice, 'Sabuwar shinkafa ta iso');
+    assert.strictEqual((await put(Object.assign({}, SETTINGS, { notice: 'x'.repeat(201) }))).status, 400, 'too long is said, not cut');
+    assert.strictEqual((await put(Object.assign({}, SETTINGS, { notice: '' }))).status, 200);
+    assert.strictEqual((await b.call('GET /api/store/config', 'amina')).body.notice, '');
   });
 
   it('STORE-13: every route for buyers needs a signed-in person, every admin route an admin; every change by an admin is logged', async () => {

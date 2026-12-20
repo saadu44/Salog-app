@@ -209,7 +209,15 @@ data class HomeConfig(
     val productLimit: Int = 300,          // how many products the marketplace loads (20..500)
     val groupFeedPerGroup: Int = 6,       // group posts pulled into Home per group (1..12)
     val feedPageSize: Int = 15,           // posts the Home feed shows before "load more" (10..50)
-    val groupsListLimit: Int = 150        // groups loaded in the Groups directory (50..400)
+    val groupsListLimit: Int = 150,       // groups loaded in the Groups directory (50..400)
+    // The whole app closed by an admin (app_closed): every screen gives way to a closing screen with closedMessage.
+    // The server and firestore.rules refuse everyone but admins as well - this screen is what people SEE of it.
+    val appClosed: Boolean = false,
+    val closedMessage: String = "",
+    // New chat messages / new comments paused (chat_paused / comments_paused): the rules and the server refuse them;
+    // the phone says so where one would be written, instead of letting it fail.
+    val chatPaused: Boolean = false,
+    val commentsPaused: Boolean = false
 ) {
     companion object {
         fun fromMap(data: Map<String, Any?>?): HomeConfig {
@@ -250,7 +258,11 @@ data class HomeConfig(
                 productLimit = ((data["product_limit"] as? Number)?.toInt() ?: 300).coerceIn(20, 500),
                 groupFeedPerGroup = ((data["group_feed_per_group"] as? Number)?.toInt() ?: 6).coerceIn(1, 12),
                 feedPageSize = ((data["feed_page_size"] as? Number)?.toInt() ?: 15).coerceIn(10, 50),
-                groupsListLimit = ((data["groups_list_limit"] as? Number)?.toInt() ?: 150).coerceIn(50, 400)
+                groupsListLimit = ((data["groups_list_limit"] as? Number)?.toInt() ?: 150).coerceIn(50, 400),
+                appClosed = (data["app_closed"] as? Boolean) ?: false,
+                closedMessage = (data["closed_message"] as? String)?.trim().orEmpty().take(300),
+                chatPaused = (data["chat_paused"] as? Boolean) ?: false,
+                commentsPaused = (data["comments_paused"] as? Boolean) ?: false
             )
         }
     }
