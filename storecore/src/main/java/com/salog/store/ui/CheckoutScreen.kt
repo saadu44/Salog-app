@@ -323,7 +323,7 @@ fun CheckoutScreen(state: AppState, only: BasketLine? = null) {
                 }
                 else Button(enabled = !busy && c.open && !quoting, modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(12.dp), onClick = {
                     if (missing.isNotEmpty()) { showMissing = true; return@Button }
-                    if (name.trim().length < 2) { editWho = true; message = T.t("Write your name.", "Rubuta sunanka."); return@Button }
+                    if (name.trim().length < 2 || !Regex("\\p{L}.*\\p{L}").containsMatchIn(name)) { editWho = true; message = T.t("Write your name.", "Rubuta sunanka."); return@Button }
                     // a Nigerian mobile number: the delivery company and the shop call it (the same rule as the server's)
                     if (Api.nigerianMobile(phone).isEmpty()) { editWho = true; message = T.t("Write a Nigerian mobile number we can reach you on, like 0803 123 4567.", "Rubuta lambar wayar Najeriya da za a same ka, kamar 0803 123 4567."); return@Button }
                     // no price yet (asking for it failed): ask again

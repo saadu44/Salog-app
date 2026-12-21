@@ -591,6 +591,12 @@ function createStore(deps) {
   const shopOnly = (uid) => typeof uid === 'string' && /^SHOP-[0-9A-F]{20}$/.test(uid);
   // A phone number as the shop keeps it: 0 and the last ten digits ("08031234567"), however it was written; '' if it is not one.
   const phoneOf = (v) => { const d = String(v || '').replace(/\D/g, ''); return d.length >= 10 && d.length <= 13 ? '0' + d.slice(-10) : ''; };
+  // A NAME WRITTEN IN (a person's, a shop's, a market's): one line of text as people write it - letters of any language,
+  // Hausa's included, digits, spaces and the usual marks. Gone: line breaks and other control characters, the invisible
+  // characters that reverse or hide text (a name that reads one way on a receipt and another in the list), and runs of
+  // spaces. A person's name must have letters in it.
+  const textOf = (v, n) => String(v == null ? '' : v).replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n).trim();
+  const isName = (v) => v.length >= 2 && /\p{L}.*\p{L}/u.test(v);
   // A NUMBER WRITTEN IN NOW must be a Nigerian mobile number - the same rule as the app's (Api.nigerianMobile): 080..., 081...,
   // 070..., 090..., 091..., written with 0, with 234 or with neither. phoneOf() above stays for reading what is already kept
   // (it never turns away a number written before); this one is for what is taken in, so that a foreign or mistyped
@@ -2771,9 +2777,17 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
 
     // "TELL ME WHEN IT IS BACK" (21 Dec 2026): a buyer of a sold-out product asks to be told; the sweep tells them once
     // it can be bought again, and forgets the ask. The company sees how many are waiting for each product.
+    // AN ACCOUNT BEING DELETED keeps nothing new at the shop: between the shop's part of a deletion and the sign-in being
+    // removed, the app may still be open - what it saved then would outlive the person (the shop's part has already run)
+    async function leaving(uid) {
+      const me = await buyerRef(uid).get();
+      return me.exists ? deletingNow(me.data()) : (await goneRef(uid).get()).exists;
+    }
+    const LEAVING = 'Your account is being deleted, so this cannot be done now';
     app.post('/api/store/products/:id/wait', payLimit, auth, async (req, res) => {
       try {
         if (!idOk(req.params.id)) return fail(res, 404, 'This product is not available');
+        if (req.body.on !== false && await leaving(req.uid)) return fail(res, 409, LEAVING);
         const ref = db.doc(`store_stock_waits/${waitId(req.params.id, req.uid)}`);
         if (req.body.on === false) { await ref.delete(); return res.json({ waiting: false }); }
         const snap = await db.doc(`store_products/${req.params.id}`).get();
@@ -2797,6 +2811,7 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
       try {
         const id = String(req.body.productId || '');
         if (!idOk(id)) return fail(res, 404, 'This product is not available');
+        if (req.body.on !== false && await leaving(req.uid)) return fail(res, 409, LEAVING);
         const ref = db.doc(`store_saved/${req.uid}`);
         const out = await db.runTransaction(async (tx) => {
           const snap = await tx.get(ref), ids = (snap.exists && Array.isArray(snap.data().ids) ? snap.data().ids : []).filter((x) => x !== id);
@@ -2850,8 +2865,8 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
           const closed = 'The shop is not taking orders right now.';
           return deps.fail(res, 400, (speaksHausa(res) ? talk.hausa(closed) : closed) + (settings.closedNote ? ' ' + settings.closedNote : ''));   // the note is the company's own words: as written
         }
-        const buyerName = clip(req.body.name, 80), buyerPhone = clip(req.body.phone, 20).replace(/[^0-9+]/g, '');
-        if (buyerName.length < 2) return fail(res, 400, 'Write your name');
+        const buyerName = textOf(req.body.name, 80), buyerPhone = clip(req.body.phone, 20).replace(/[^0-9+]/g, '');
+        if (!isName(buyerName)) return fail(res, 400, 'Write your name');
         if (!mobileOf(buyerPhone)) return fail(res, 400, 'Write a Nigerian mobile number we can reach you on, like 08031234567');
         const q = await withCoupon(await priceBasket(req.body.items, req.body.delivery, settings), req.body.coupon, req.uid);
         if (q.problems.length) return res.status(400).json(answer(res, { error: q.problems[0], message: q.problems[0], quote: q }));
@@ -3153,6 +3168,9 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
         if (!v.profile.name) { try { const u = await db.doc(`users/${req.uid}`).get(); if (u.exists) v.profile.name = clip(u.data().fullName || u.data().displayName || '', 80); } catch (e) { /* none to offer */ } }
         // admin / alerts: for the company's own people, whether this account is told about new orders (see tellCompany)
         const admin = req.isAdmin === true && (typeof deps.isStoreOwner === 'function' ? deps.isStoreOwner(req) : true);   // (one of the shop's owners: STORE_OWNER_EMAILS)
+        // whether the shop has the trader's details itself (what is offered above is only offered): the app asks for them until it has
+        const kept = snap.exists ? snap.data() : {};
+        v.detailsSaved = !!(kept.shopName && kept.phone && String(kept.name || '').trim());
         res.json(Object.assign(v, { creditOffered: (await getStoreSettings()).credit.enabled, overdue: v.credit.owedKobo > 0 ? (await overdueOrders(req.uid)).length : 0,
           admin, alerts: admin ? (await db.doc(`store_alerts/${req.uid}`).get()).exists : false }));
       } catch (e) { oops(res, 'me', e); }
@@ -3170,7 +3188,7 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
           if (me.exists && (deletingNow(me.data()) || me.data().joinedTo || me.data().offline)) return;
           const B = me.exists ? me.data() : {};
           const fill = {};
-          if (!String(B.name || '').trim() && name.length >= 2) fill.name = name;
+          if (!String(B.name || '').trim() && isName(name)) fill.name = name;
           if (!B.phone && phone) {
             const held = await tx.get(db.doc(`store_shop_phones/${phone}`));
             const holder = held.exists && held.data().uid !== uid ? await tx.get(buyerRef(held.data().uid)) : null;
@@ -3178,6 +3196,7 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
           }
           if (Object.keys(fill).length) tx.set(buyerRef(uid), Object.assign(fill, { updatedAt: nowMs() }), { merge: true });
         });
+        forgetNames();
       } catch (e) { log.error('store: keep who bought', uid, e.message); }
     }
     // { shopName, market, state, phone }: who the company is selling to. Nothing about credit can be set here.
@@ -3185,17 +3204,19 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
       try {
         // (the number is kept in ONE form - 0 and ten digits - however it was typed: so that it is found, and matched against
         // the shop's own customers, whichever way it was written)
-        const shopName = clip(req.body.shopName, 80), market = clip(req.body.market, 80), state = clip(req.body.state, 60), phone = mobileOf(clip(req.body.phone, 24));
+        const shopName = textOf(req.body.shopName, 80), market = textOf(req.body.market, 80), state = textOf(req.body.state, 60), phone = mobileOf(clip(req.body.phone, 24));
         // THE PERSON'S OWN NAME (21 Dec 2026), beside the shop's: on their papers, at the counter, and how the company finds
         // them by name. (An app from before sends none: what is kept is left as it is.)
-        const name = req.body.name === undefined ? undefined : clip(req.body.name, 80);
-        if (name !== undefined && name.length < 2) return fail(res, 400, 'Write your name');
+        const name = req.body.name === undefined ? undefined : textOf(req.body.name, 80);
+        if (name !== undefined && !isName(name)) return fail(res, 400, 'Write your name');
         if (shopName.length < 2) return fail(res, 400, 'Write the name of your shop or business');
         if (!phone) return fail(res, 400, 'Write a phone number we can reach you on');
         // ONE PERSON, ONE LIMIT (B2): a number the shop holds for another of its customers cannot be taken here - else a
         // trader given credit could move to that customer's number, and one person would have two limits
         const out = await db.runTransaction(async (tx) => {
           const held = await tx.get(db.doc(`store_shop_phones/${phone}`)), me = await tx.get(buyerRef(req.uid));
+          // (not while the account is being deleted: a record made now would outlive the person, or stand in for the one set aside)
+          if (me.exists ? deletingNow(me.data()) : (await tx.get(goneRef(req.uid))).exists) return LEAVING;
           const was = me.exists ? phoneOf(me.data().phone) : '';
           // (a number held for a record that is no longer there - an account deleted since - is free again)
           const holder = phone !== was && held.exists && held.data().uid !== req.uid ? await tx.get(buyerRef(held.data().uid)) : null;
@@ -3211,6 +3232,7 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
           return watched && changed ? { told: { who: clip(name !== undefined ? name || shopName : B.name || shopName, 80), was: B.phone !== phone ? `${B.phone || '-'} → ${phone}` : '', owed: naira(owedOf(B)), ref: req.uid } } : '';
         });
         if (typeof out === 'string' && out) return fail(res, 409, out);
+        forgetNames();
         if (out && out.told) await tellAdmins('TRADER_DETAILS_CHANGED', out.told);
         res.json(buyerView((await buyerRef(req.uid).get()).data()));
       } catch (e) { oops(res, 'me save', e); }
@@ -3897,7 +3919,7 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
           snaps.forEach((s, i) => tx.update(refs[i], { stock: Math.max(0, Number(s.data().stock) || 0) - items[i].qty, updatedAt: at }));
           logMoves(tx, items, snaps, 'SOLD', -1, id, req.uid);
           tx.set(db.doc(`store_payments/HAND-${id}-${key}`), { orderId: id, buyerId: buyerUid, by: 'ADMIN', byUid: req.uid, note: 'Sold at the counter', method: how.method, reference: how.reference, amountKobo: total, appliedKobo: total, open: false, at });
-          tx.set(ref, { channel: 'COUNTER', soldByUid: req.uid, buyerId: buyerUid, buyerEmail: b ? b.email || '' : '', buyerName: b ? clip(b.name, 80) || clip(req.body.customerName, 80) : clip(req.body.customerName, 80),
+          tx.set(ref, { channel: 'COUNTER', soldByUid: req.uid, buyerId: buyerUid, buyerEmail: b ? b.email || '' : '', buyerName: b ? clip(b.name, 80) || textOf(req.body.customerName, 80) : textOf(req.body.customerName, 80),
             buyerPhone: b ? b.phone || '' : clip(req.body.customerPhone, 20).replace(/[^0-9+]/g, ''), shopName: b ? clip(b.shopName, 80) : '', market: b ? clip(b.market, 80) : '',
             items, subtotalKobo: q.subtotalKobo, discountKobo: discount, discountByUid: discount > 0 ? req.uid : '', deliveryKobo: 0, totalKobo: total, delivery: { method: 'PICKUP', address: '', note: '' },
             status: 'DELIVERED', createdAt: at, updatedAt: at, payBy: 0, paidAt: at, paidKobo: total, deliveredAt: at, stockTaken: true,
@@ -3962,7 +3984,7 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
         days = Math.min(90, Math.max(1, Math.floor(Number(b.creditTermDays)) || 7));
         snaps.forEach((sn, i) => tx.update(refs[i], { stock: Math.max(0, Number(sn.data().stock) || 0) - items[i].qty, updatedAt: at }));
         logMoves(tx, items, snaps, 'SOLD', -1, id, req.uid);
-        const order = { channel: 'COUNTER', soldByUid: req.uid, buyerId: uid, buyerEmail: b.email || '', buyerName: clip(b.name, 80) || clip(req.body.customerName, 80), buyerPhone: b.phone || '', shopName: clip(b.shopName, 80), market: clip(b.market, 80),
+        const order = { channel: 'COUNTER', soldByUid: req.uid, buyerId: uid, buyerEmail: b.email || '', buyerName: clip(b.name, 80) || textOf(req.body.customerName, 80), buyerPhone: b.phone || '', shopName: clip(b.shopName, 80), market: clip(b.market, 80),
           // who carried the goods away, if not the customer themselves (a son, a driver): written on the sale
           collectedBy: clip(req.body.collectedBy, 80),
           items, subtotalKobo: q.subtotalKobo, discountKobo: discount, discountByUid: discount > 0 ? req.uid : '', deliveryKobo: 0, totalKobo: total, delivery: { method: 'PICKUP', address: clip(b.address, 200), city: '', state: clip(b.state, 60), note: '' },
@@ -4135,8 +4157,8 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
     const ownersCall = (req, s, kobo) => !may(req, 'owner') && s.security.ownerCreditAboveKobo !== null && kobo >= s.security.ownerCreditAboveKobo;
     const phonesOf = (b) => [...new Set([phoneOf(b && b.phone)].concat(Array.isArray(b && b.otherPhones) ? b.otherPhones.map(phoneOf) : []).filter(Boolean))];
     const shopCustomerOf = (body) => {
-      const name = clip(body.name, 80), phone = mobileOf(body.phone);
-      if (name.length < 2) return 'Write the customer\'s name';
+      const name = textOf(body.name, 80), phone = mobileOf(body.phone);
+      if (!isName(name)) return 'Write the customer\'s name';
       if (!phone) return 'Write the customer\'s phone number (11 digits, like 08031234567)';
       const raw = Array.isArray(body.otherPhones) ? body.otherPhones : String(body.otherPhones || '').split(/[\n,;]+/);
       const others = [];
@@ -4146,7 +4168,7 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
         if (p !== phone && !others.includes(p)) others.push(p);
       }
       if (others.length > MAX_PHONES - 1) return `A customer can have at most ${MAX_PHONES} phone numbers`;
-      return { name, phone, otherPhones: others, shopName: clip(body.shopName, 80), market: clip(body.market, 80), state: clip(body.state, 60), address: clip(body.address, 200) };
+      return { name, phone, otherPhones: others, shopName: textOf(body.shopName, 80), market: textOf(body.market, 80), state: textOf(body.state, 60), address: textOf(body.address, 200) };
     };
     // the record that already has one of these numbers - an app trader's (as they wrote it), or a shop customer's (any
     // of its numbers: the number is held) - or null
@@ -4203,6 +4225,7 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
           return '';
         });
         if (out) return fail(res, 409, out);
+        forgetNames();
         res.json({ customer: adminBuyerView(uid, (await ref.get()).data()), waiting: waits });
       } catch (e) { oops(res, 'admin shop customer', e); }
     });
@@ -4230,6 +4253,7 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
           return '';
         });
         if (out) return fail(res, out === 'Customer not found' ? 404 : 409, out);
+        forgetNames();
         res.json({ customer: adminBuyerView(req.params.uid, (await ref.get()).data()) });
       } catch (e) { oops(res, 'admin shop customer edit', e); }
     });
@@ -4249,7 +4273,10 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
     // finds; it joins nothing - joining is still done by hand, as below.
     const codeOf = (uid) => (shopOnly(uid) ? uid.slice(5, 9).toUpperCase() + '-' + uid.slice(9, 13).toUpperCase() : '');
     const CODE = /^[0-9A-F]{4}-?[0-9A-F]{4}$/i;
-    const wordsOf = (...xs) => new Set(xs.join(' ').toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').split(/\s+/).filter((w) => w.length >= 3 && !COMMON.has(w)));
+    // (Hausa letters read as their plain ones, and an apostrophe joins - "Ɗanjuma" is "danjuma", "Sa'adu" is "saadu" - as when
+    // finding a customer by name, below; before, they were cut out and "Ɗanjuma" became "anjuma")
+    const wordsOf = (...xs) => new Set(xs.join(' ').toLowerCase().replace(/ɗ/g, 'd').replace(/ƙ/g, 'k').replace(/ɓ/g, 'b').replace(/ƴ/g, 'y').replace(/['’ʼ]/g, '')
+      .normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9 ]+/g, ' ').split(/\s+/).filter((w) => w.length >= 3 && !COMMON.has(w)));
     app.get('/api/admin/store/buyers/:uid/alike', adminLimit, adminAuth, async (req, res) => {
       try {
         if (!idOk(req.params.uid) || shopOnly(req.params.uid)) return fail(res, 404, 'Trader not found');
@@ -4345,6 +4372,7 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
           });
           if (out === 'CHANGED') continue;   // something was sold or paid meanwhile: gather it all again
           if (out) return fail(res, /not found/.test(out) ? 404 : 409, out);
+          forgetNames();
           await tell(uid, 'ACCOUNT_JOINED', told);
           return res.json({ ok: true, orders: told.moved });
         }
@@ -5047,6 +5075,8 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
       .normalize('NFD').replace(/[\u0300-\u036f]/g, '');
     const termsOf = (v) => fold(v).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
     let nameList = null;   // { at, rows: [{ id, words }] }
+    // (read again at the next search when a name is written here - by the trader, at the counter, or when two records are joined)
+    function forgetNames() { nameList = null; }
     async function everyCustomerName() {
       if (nameList && nowMs() - nameList.at < 60000) return nameList.rows;
       const rows = []; let last = null;

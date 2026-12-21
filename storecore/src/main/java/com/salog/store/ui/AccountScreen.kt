@@ -169,7 +169,7 @@ private fun AccountMain(state: AppState, m: Me, said: String, onSignOut: () -> U
                 }
             }
             // details the shop needs before it can deliver or give credit: said plainly, with the way to give them
-            if (p.shopName.isEmpty() || p.phone.isEmpty() || p.name.isEmpty()) {
+            if (!m.detailsSaved) {
                 Spacer(Modifier.height(12.dp))
                 Card(onClick = onEdit) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -327,7 +327,7 @@ private fun EditDetails(m: Me, onBack: () -> Unit, onSaved: (Me) -> Unit) {
     var failed by remember { mutableStateOf("") }
     var pickState by remember { mutableStateOf(false) }
     val nameBad = shopName.trim().length < 2
-    val personBad = personName.trim().length < 2
+    val personBad = personName.trim().length < 2 || !Regex("\\p{L}.*\\p{L}").containsMatchIn(personName)   // (letters: the server's rule too)
     val number = Api.nigerianMobile(phone)
     val phoneBad = number.isEmpty()
 
@@ -386,7 +386,7 @@ private fun AskForCredit(m: Me, onBack: () -> Unit, onEdit: () -> Unit, onSent: 
     var why by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf("") }
-    val ready = m.profile.shopName.isNotEmpty() && m.profile.phone.isNotEmpty() && m.profile.name.isNotEmpty()
+    val ready = m.detailsSaved
     // THE CREDIT TERMS: when the shop has written some, they are shown in full and the request goes only once they are
     // accepted - and with the version that was shown, so the shop knows exactly which words were agreed to
     var terms by remember { mutableStateOf(Api.configSeen()?.creditTerms ?: "") }

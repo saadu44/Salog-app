@@ -62,6 +62,16 @@ class StoreAnswersTest {
         assertEquals("APPROVED", me.credit.state)
         assertEquals(me.credit.limitKobo, me.credit.owedKobo + me.credit.availableKobo)
         assertEquals(2_400_000L, me.credit.owedKobo)   // the order on credit; the counter sale was paid there
+        assertTrue(me.detailsSaved)
+    }
+
+    @Test fun `whether the shop has the trader's details - said by the server, or worked out when an older one does not say`() {
+        val said = answers.getJSONObject("me")
+        assertFalse(Api.me(org.json.JSONObject(said.toString()).put("detailsSaved", false)).detailsSaved)   // shown, only offered
+        val old = org.json.JSONObject(said.toString()); old.remove("detailsSaved")
+        assertTrue(Api.me(old).detailsSaved)
+        old.getJSONObject("profile").put("name", "")
+        assertFalse(Api.me(old).detailsSaved)
     }
 
     @Test fun `an order collected from the shop says collected and one delivered says delivered`() {

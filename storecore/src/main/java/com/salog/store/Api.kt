@@ -223,6 +223,8 @@ object Api {
             Profile(p.optString("shopName"), p.optString("market"), p.optString("state"), p.optString("phone"), p.optString("name")),
             Credit(c.optString("state").ifEmpty { "NONE" }, c.long("limitKobo"), c.optInt("termDays"), c.long("owedKobo"), c.long("availableKobo"), c.optString("note")),
             o.optBoolean("creditOffered"), o.optInt("overdue"), o.optBoolean("admin"), o.optBoolean("alerts"),
+            // (a server from before says nothing: then what is shown is taken to be what is kept)
+            detailsSaved = if (o.has("detailsSaved")) o.optBoolean("detailsSaved") else p.optString("shopName").isNotEmpty() && p.optString("phone").isNotEmpty() && p.optString("name").isNotEmpty(),
         )
     }
     private fun items(lines: List<BasketLine>) = JSONArray().apply { lines.forEach { put(JSONObject().put("productId", it.productId).put("qty", it.qty)) } }

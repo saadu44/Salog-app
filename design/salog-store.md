@@ -1204,3 +1204,12 @@ putting it in the basket.
 - **Mai bashi ya canza bayanansa:** idan ɗan kasuwa mai bashi (ko ana binsa) ya canza suna, sunan shago ko lamba, ana ajiye na da a `profileWas` (10 na ƙarshe), ana aika `TRADER_DETAILS_CHANGED` ga admins, admin yana gani a katin ɗan kasuwa; app yana faɗa masa kafin ya ajiye.
 - Ajiye bayanai ba ya goge email ɗin da ke akwai idan buƙatar ba ta zo da email ba.
 - Gwaji: STORE-96 (da gwajin mutation 4).
+
+### Bincike na uku a kan bayanan mutum (21 Dec 2026, a cikin PR #57)
+
+- **Suna layi ɗaya mai tsabta (`textOf`, `isName`):** ana cire layin-sabo, haruffan sarrafawa, da haruffan da ba a gani ko masu juya rubutu (U+202E da sauransu: suna da ke karantuwa daban a rasit da a jeri), da sararin da ya yi yawa. Sunan mutum dole ya ƙunshi harafi (kowane yare, har da Hausa); "12345" ko "!!" ba suna ba ne. A app, a checkout, a kanta (abokin ciniki da mai sayen kai-tsaye).
+- **Kama irin suna da haruffan Hausa:** `wordsOf` (abokan cinikin shago da za su iya zama mutum ɗaya) a da yana cire ɗ/ƙ/ɓ ("Ɗanjuma" ya zama "anjuma"); yanzu kamar binciken suna: ɗ→d, ƙ→k, ɓ→b, ƴ→y, ridda tana haɗa kalma ("Sa'adu" = "Saadu").
+- **Ana samun suna nan take:** jerin sunaye (na minti ɗaya) ana sake karanta shi idan an rubuta suna (Bayanan shago, checkout, abokin ciniki, haɗa rikodi).
+- **Asusun da ake gogewa ba ya samun sabon abu:** bayan shago ya yi nasa ɓangaren goge asusu, app da har yanzu yake a buɗe ba zai iya rubuta Bayanan shago, ajiye kaya ko "sanar da ni" ba (409): a da Bayanan shago yana sake yin rikodin da zai wuce mutumin ko ya maye gurbin wanda aka ajiye gefe.
+- **`detailsSaved` a GET /me:** app yana sanin ko shago yana da bayanan da kansa (abin da ake nunawa daga Salog tayi ne kawai), don haka "Kammala bayanan shagonka" da neman bashi suna jira har an ajiye. A da, lambar da aka nuna daga Salog tana sa app ya ɗauka an gama, sai server ya ce "First tell us about your shop".
+- Gwaji: STORE-97 (gwajin mutation 5), StoreAnswersTest.

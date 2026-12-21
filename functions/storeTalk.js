@@ -18,6 +18,7 @@ const SAME = {
   'Your account needs an e-mail address to pay': 'Asusunka yana buƙatar adireshin imel kafin a biya',
   'The shop is not taking orders right now.': 'Shagon ba ya karɓar oda a yanzu.',
   'Write your name': 'Rubuta sunanka',
+  'Your account is being deleted, so this cannot be done now': 'Ana goge asusunka, don haka ba za a iya yin wannan yanzu ba',
   'Write a Nigerian mobile number we can reach you on, like 08031234567': 'Rubuta lambar wayar Najeriya da za a same ka, kamar 08031234567',
   'Write a phone number we can reach you on': 'Rubuta lambar wayar da za mu same ka',
   'The price has changed. Check the new total.': 'Farashin ya canza. Duba sabon jimillar.',

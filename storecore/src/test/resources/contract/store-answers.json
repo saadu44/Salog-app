@@ -1,6 +1,6 @@
 {
   "creditOrder": {
-    "id": "STO-MITVFG1S-025DE45050",
+    "id": "STO-MITVFG1S-D8EA4AC3EB",
     "status": "PAID",
     "createdAt": 1765000000000,
     "updatedAt": 1765000000000,
@@ -151,6 +151,7 @@
       "availableKobo": 17600000,
       "note": ""
     },
+    "detailsSaved": true,
     "creditOffered": true,
     "overdue": 0,
     "admin": false,

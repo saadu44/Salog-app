@@ -3832,6 +3832,42 @@ describe('The company\'s own shop', () => {
     assert.strictEqual(d.db._store.get('store_buyers/third').phone, undefined, 'not a number held for a shop customer');
   });
 
+  it('STORE-97: names written right - one clean line, letters needed, Hausa letters matched; nothing kept for an account being deleted; and the app told whether the shop has the details or only offers them', async () => {
+    const b = build({ 'users/amina': { fullName: 'Amina From Salog' }, 'store_products/p1': product({ stock: 5 }),
+      'store_buyers/SHOP-AAAA0000000000000000': { offline: true, name: 'Danjuma Saadu', shopName: 'Saadu Textiles', phone: '08070001234', creditState: 'APPROVED' },
+      'store_shop_phones/08070001234': { uid: 'SHOP-AAAA0000000000000000', at: 1 } });
+    const save = (uid, body) => b.call('PUT /api/store/me', uid, Object.assign({ shopName: 'Bello Stores', phone: '08031234567' }, body));
+    // only offered: the name from Salog is shown, but the shop does not have it yet
+    const first = (await b.call('GET /api/store/me', 'amina')).body;
+    assert.deepStrictEqual([first.profile.name, first.detailsSaved], ['Amina From Salog', false]);
+    // one clean line: line breaks, hidden and reversing characters and runs of spaces go
+    const r = await save('amina', { name: 'Amina\n\u202eBello\u200b  ', shopName: ' Bello\tStores ', market: 'Kantin\r\nKwari' });
+    assert.deepStrictEqual([r.body.profile.name, r.body.profile.shopName, r.body.profile.market], ['Amina Bello', 'Bello Stores', 'Kantin Kwari']);
+    assert.strictEqual((await b.call('GET /api/store/me', 'amina')).body.detailsSaved, true);
+    // found by the new name at once - not a minute later, when the list of names is read again
+    assert.deepStrictEqual((await b.call('GET /api/admin/store/buyers', 'boss', {}, { query: { q: 'saadu' } })).body.buyers.map((x) => x.uid), ['SHOP-AAAA0000000000000000']);
+    await save('amina', { name: 'Zulai Garba' });
+    assert.deepStrictEqual((await b.call('GET /api/admin/store/buyers', 'boss', {}, { query: { q: 'zulai' } })).body.buyers.map((x) => x.uid), ['amina']);
+    // a name has letters - any language's, Hausa's included
+    for (const bad of ['12345', '!!', '\u200b\u200b', 'A1']) assert.strictEqual((await save('amina', { name: bad })).body.message, 'Write your name', JSON.stringify(bad));
+    assert.strictEqual((await save('amina', { name: "Ɗanjuma Sa'adu" })).body.profile.name, "Ɗanjuma Sa'adu");
+    assert.match((await b.call('POST /api/admin/store/shop-customers', 'boss', { name: '0803', phone: '08099990000', limitKobo: 100000, termDays: 7, key: 'e'.repeat(16) })).body.message, /customer's name/);
+    // ...and found alike by them: "Ɗanjuma Sa'adu" in the app is "Danjuma Saadu" at the shop (another number: by the name)
+    const alike = (await b.call('GET /api/admin/store/buyers/:uid/alike', 'boss', {}, { params: { uid: 'amina' } })).body.alike;
+    assert.deepStrictEqual(alike.map((x) => x.uid), ['SHOP-AAAA0000000000000000']);
+    // checkout: the same rule
+    assert.strictEqual((await b.call('POST /api/store/checkout', 'amina', { items: [{ productId: 'p1', qty: 1 }], delivery: PICKUP, name: '1234', phone: '08031234567' })).body.message, 'Write your name');
+    // AN ACCOUNT BEING DELETED: the shop's part done, the app still open - nothing new is kept for it
+    const d = build({ 'store_products/p1': product({ stock: 0 }), 'store_buyers/gone': trader({}) });
+    assert.strictEqual(await d.store.accountBlock('gone'), ''); await d.store.accountErase('gone');
+    const tried = [await d.call('PUT /api/store/me', 'gone', { name: 'Gone Person', shopName: 'X Shop', phone: '08031234567' }),
+      await d.call('POST /api/store/saved', 'gone', { productId: 'p1' }), await d.call('POST /api/store/products/:id/wait', 'gone', {}, { params: { id: 'p1' } })];
+    assert.deepStrictEqual(tried.map((x) => x.status), [409, 409, 409]);
+    assert.deepStrictEqual([d.db._store.has('store_buyers/gone'), d.db._store.has('store_saved/gone'), d.db._store.has('store_stock_waits/p1__gone')], [false, false, false]);
+    assert.ok(d.db._store.has('store_buyers_gone/gone'), 'the record set aside is untouched');
+    assert.strictEqual((await d.call('POST /api/store/saved', 'gone', { productId: 'p1', on: false })).status, 200, 'taking away is always allowed');
+  });
+
   it('STORE-90: "tell me when it is back" - asked, told once by the sweep when it can be bought, then forgotten; the company counts the askers', async () => {
     const b = build({ 'store_products/p1': product({ stock: 0, minQty: 1 }), 'store_products/off': product({ stock: 0, active: false }), 'store_buyers/amina': trader(), 'store_buyers/bello': trader() }, { push: () => 'ok' });
     const ask = (uid, id, on) => b.call('POST /api/store/products/:id/wait', uid, on === undefined ? {} : { on }, { params: { id } });
