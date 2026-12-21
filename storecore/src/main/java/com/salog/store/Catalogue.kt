@@ -93,11 +93,13 @@ object Catalogue {
      * A page of the goods (24 to a page, newest first, as the server lists them) for this category
      * and search, and whether there are more - or null if the goods are not on the phone yet.
      */
-    fun list(category: String, query: String, page: Int): Pair<List<Product>, Boolean>? {
+    fun list(category: String, query: String, page: Int, sort: String = "new"): Pair<List<Product>, Boolean>? {
         val all = items ?: run { start(); return null }
         val wanted = fold(category)
         val terms = fold(query).split(' ').filter { it.isNotEmpty() }.take(6)
-        val found = all.filter { (wanted.isEmpty() || it.category == wanted) && terms.all { t -> it.search.contains(t) } }
+        val matching = all.filter { (wanted.isEmpty() || it.category == wanted) && terms.all { t -> it.search.contains(t) } }
+        // (kept newest first; by price on asking - the price of one, before any lower price for more)
+        val found = when (sort) { "price_asc" -> matching.sortedBy { it.product.priceKobo }; "price_desc" -> matching.sortedByDescending { it.product.priceKobo }; else -> matching }
         val size = 24
         val from = (page.coerceAtLeast(0)) * size
         return found.drop(from).take(size).map { it.product } to (from + size < found.size)

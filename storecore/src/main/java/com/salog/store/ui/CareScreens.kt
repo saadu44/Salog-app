@@ -424,6 +424,7 @@ fun NoticesScreen(state: AppState) {
                 items(all, key = { it.id }) { n ->
                     Card(onClick = {
                         when {
+                            n.kind == "BACK_IN_STOCK" && n.ref.isNotEmpty() -> state.open(Screen.ProductPage(n.ref))   // (a product asked about is back)
                             n.ref.startsWith("TKT-") -> state.open(Screen.TicketPage(n.ref))
                             n.orderId.isNotEmpty() -> state.open(Screen.OrderPage(n.orderId))
                         }

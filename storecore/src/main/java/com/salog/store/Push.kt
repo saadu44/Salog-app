@@ -77,7 +77,8 @@ object Push {
             // list of it; otherwise to the order it is about. Only names shaped as the server makes them are
             // passed on - and whatever is opened is asked of the server as the signed-in person: someone
             // else's order or complaint is, to them, not there.
-            if (StoreLinks.isTicketId(ref)) open.putExtra(StoreActivity.EXTRA_TICKET, ref)
+            if (kind == "BACK_IN_STOCK" && StoreLinks.productId("salogstore", "product", ref) != null) open.putExtra(StoreActivity.EXTRA_PRODUCT, ref)   // (what was asked about is back: its page)
+            else if (StoreLinks.isTicketId(ref)) open.putExtra(StoreActivity.EXTRA_TICKET, ref)
             else if (kind in MONEY_BACK) open.putExtra(StoreActivity.EXTRA_PLACE, "refunds")
             else if (StoreLinks.isOrderId(orderId)) open.putExtra(StoreActivity.EXTRA_ORDER, orderId)
             // one notice per order (a newer one about the same order replaces the older); the request

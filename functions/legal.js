@@ -25,7 +25,7 @@ const privacy = page('Privacy Policy', `
 <li><b>Content you create:</b> posts, photos, videos, voice messages, chat messages, product listings, reviews and group activity.</li>
 <li><b>Orders and payments:</b> order details, delivery information you provide, and payment status. Card and bank details are entered on our payment partner's secure payment page; we never see or store your full card number.</li>
 <li><b>Payout details (sellers):</b> bank name, account number and account name, used only to send you your earnings.</li>
-<li><b>Device and usage data:</b> notification token, app version and crash reports, used to deliver notifications and keep the app stable.</li>
+<li><b>Device and usage data:</b> notification token, app version, crash reports, and usage statistics through Google Firebase Analytics (for example which screens and products are viewed, what is added to the basket and when an order is placed), used to deliver notifications, keep the apps stable and improve them. Salog Store does not collect your device's advertising ID.</li>
 </ul>
 
 <h2>How we use it</h2>
@@ -37,7 +37,7 @@ const privacy = page('Privacy Policy', `
 </ul>
 
 <h2>Who we share it with</h2>
-<p>We do not sell your personal information. We share only what is needed with the trusted service providers that run Salog, such as providers of sign-in and database services, notifications and crash reporting, photo, video and voice storage, server hosting, and payment processing and payouts. They may only use your information to provide their service to us. Other users see the content you choose to make public, and a buyer and seller see each other's order details.</p>
+<p>We do not sell your personal information. We share only what is needed with the trusted service providers that run Salog, such as providers of sign-in and database services, notifications, crash reporting and app analytics, photo, video and voice storage, server hosting, and payment processing and payouts. They may only use your information to provide their service to us. Other users see the content you choose to make public, and a buyer and seller see each other's order details.</p>
 
 <h2>Permissions</h2>
 <ul>

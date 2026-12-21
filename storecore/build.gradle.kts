@@ -79,6 +79,8 @@ dependencies {
   implementation(libs.firebase.messaging)
   // App Check: proof to the shop's server that a request comes from this app on a real phone (the server decides whether to insist: STORE_APP_CHECK)
   implementation(libs.firebase.appcheck.playintegrity)
+  // what happens in the shop, counted: goods looked at, put in the basket, checkouts begun, orders bought (Analytics.kt)
+  implementation(libs.firebase.analytics)
   implementation(libs.kotlinx.coroutines.android)
   implementation(libs.kotlinx.coroutines.core)
   implementation(libs.okhttp)

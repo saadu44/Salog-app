@@ -30,6 +30,9 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.material3.FilterChip
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -40,6 +43,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Place
@@ -78,6 +83,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.salog.store.Api
+import com.salog.store.StoreAnalytics
 import com.salog.store.ApiError
 import com.salog.store.AppState
 import com.salog.store.BasketLine
@@ -89,6 +95,8 @@ import com.salog.store.ShopConfig
 import com.salog.store.StoreLinks
 import com.salog.store.T
 import com.salog.store.unitWord
+import com.salog.store.fewLeft
+import com.salog.store.stockWords
 import kotlinx.coroutines.delay
 
 // THE SHOP'S FRONT, A LIST OF GOODS, ONE PRODUCT AND THE BASKET - laid out as the large shopping apps lay
@@ -357,6 +365,16 @@ fun BasketButton(state: AppState, onImage: Boolean = false) {
     }
 }
 
+/** Newest first, or by price: one row of choices above the goods. */
+@Composable
+private fun SortChips(sort: String, onSort: (String) -> Unit) {
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 2.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf("new" to T.t("Newest", "Sababbi"), "price_asc" to T.t("Lowest price", "Mafi arha"), "price_desc" to T.t("Highest price", "Mafi tsada")).forEach { (k, label) ->
+            FilterChip(selected = sort == k, onClick = { onSort(k) }, label = { Text(label) })
+        }
+    }
+}
+
 /**
  * Goods two to a row, with whatever [top] puts above them. More are fetched as the end of the list comes
  * into view - nothing to press. A list seen before is on the screen at once; one never seen shows the
@@ -364,21 +382,23 @@ fun BasketButton(state: AppState, onImage: Boolean = false) {
  */
 @Composable
 private fun GoodsGrid(state: AppState, category: String, query: String, emptyWords: String, top: LazyGridScope.(List<Product>) -> Unit = {}) {
-    val first = remember(category, query) { Api.productsSeen(category, query) }
-    var products by remember(category, query) { mutableStateOf<List<Product>>(first?.first ?: emptyList()) }
-    var page by remember(category, query) { mutableIntStateOf(0) }
-    var more by remember(category, query) { mutableStateOf(first?.second ?: false) }
-    var loading by remember(category, query) { mutableStateOf(first == null) }
-    var error by remember(category, query) { mutableStateOf("") }
+    // HOW THEY ARE ORDERED: newest first, or by price - chosen above the goods, and kept while the screen is open
+    var sort by rememberSaveable { mutableStateOf("new") }
+    val first = remember(category, query, sort) { if (sort == "new") Api.productsSeen(category, query) else null }
+    var products by remember(category, query, sort) { mutableStateOf<List<Product>>(first?.first ?: emptyList()) }
+    var page by remember(category, query, sort) { mutableIntStateOf(0) }
+    var more by remember(category, query, sort) { mutableStateOf(first?.second ?: false) }
+    var loading by remember(category, query, sort) { mutableStateOf(first == null) }
+    var error by remember(category, query, sort) { mutableStateOf("") }
     var attempt by remember { mutableIntStateOf(0) }
     var refreshing by remember { mutableStateOf(false) }
-    var moreFailed by remember(category, query) { mutableStateOf(false) }
+    var moreFailed by remember(category, query, sort) { mutableStateOf(false) }
     var moreTries by remember { mutableIntStateOf(0) }
     // (Catalogue.version: the goods on the phone changed - a price, the stock after a sale - so the list is read again, by itself)
-    LaunchedEffect(query, category, attempt, com.salog.store.Catalogue.version.intValue) {
+    LaunchedEffect(query, category, sort, attempt, com.salog.store.Catalogue.version.intValue) {
         error = ""
         try {
-            val (list, hasMore) = Api.products(category, query, 0)
+            val (list, hasMore) = Api.products(category, query, 0, sort)
             products = list; more = hasMore; page = 0; moreFailed = false
         } catch (e: ApiError) { if (products.isEmpty()) error = e.message }   // with goods on the screen, a failed refresh leaves them there
         loading = false; refreshing = false
@@ -393,12 +413,13 @@ private fun GoodsGrid(state: AppState, category: String, query: String, emptyWor
             LazyVerticalGrid(GridCells.Fixed(2), Modifier.fillMaxSize(), state = grid, contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 2.dp, bottom = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 top(products)
+                if (products.size > 1 || sort != "new") item(span = { GridItemSpan(maxLineSpan) }, key = "sort") { SortChips(sort) { sort = it } }
                 items(products, key = { it.id }) { p -> ProductTile(state, p) }
                 if (more) item(span = { GridItemSpan(maxLineSpan) }, key = "end:more") {
                     // this line coming into view IS the asking for more
                     LaunchedEffect(page, moreTries) {
                         try {
-                            val (list, hasMore) = Api.products(category, query, page + 1)
+                            val (list, hasMore) = Api.products(category, query, page + 1, sort)
                             products = products + list.filter { n -> products.none { it.id == n.id } }; more = hasMore; page += 1; moreFailed = false
                         } catch (e: ApiError) { moreFailed = true }
                     }
@@ -543,7 +564,7 @@ private fun ProductTile(state: AppState, p: Product, compact: Boolean = false) {
             Text(Pricing.naira(p.priceKobo), style = if (compact) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 1)
             if (off > 0) Text(Pricing.naira(p.compareAtKobo), textDecoration = TextDecoration.LineThrough, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
             // few left: said plainly, from the shop's own count - as the large shops do
-            if (!out && p.stock <= 10 && p.stock < p.minQty * 5) Text(T.t("Only ${p.stock} left", "Saura ${p.stock} kawai"), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.error, maxLines = 1)
+            if (fewLeft(p.stock, p.minQty, state.config?.stockShow ?: "EXACT")) Text(T.t("Only ${p.stock} left", "Saura ${p.stock} kawai"), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.error, maxLines = 1)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 // what the price buys: "a carton of 24", and the least that can be ordered when it is more than one
                 Text(whatItBuys(p), maxLines = if (compact) 1 else 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f).padding(end = 4.dp))
@@ -609,6 +630,17 @@ private fun ProductBody(state: AppState, p: Product) {
     val off = percentOff(p)
     // other goods of the same category, under the description: asked for behind the page, and simply absent if that fails
     var alike by remember(p.id) { mutableStateOf<List<Product>>(emptyList()) }
+    // mine on this product: saved for later, and "tell me when it is back" - asked of the server (signed in only)
+    var marks by remember(p.id) { mutableStateOf(Api.Marks(waiting = false, saved = false)) }
+    var marking by remember(p.id) { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val here = androidx.compose.ui.platform.LocalContext.current
+    LaunchedEffect(p.id) { StoreAnalytics.viewItem(p); try { marks = Api.marks(p.id) } catch (e: Exception) { } }
+    fun mark(change: suspend () -> Api.Marks) {
+        if (marking) return
+        marking = true
+        scope.launch { try { marks = change() } catch (e: ApiError) { android.widget.Toast.makeText(here, e.message, android.widget.Toast.LENGTH_LONG).show() } catch (e: Exception) { }; marking = false }
+    }
     LaunchedEffect(p.id, p.category) {
         if (p.category.isNotEmpty()) try { alike = Api.products(p.category, "", 0).first.filter { it.id != p.id }.take(10) } catch (e: Exception) { }
     }
@@ -647,7 +679,7 @@ private fun ProductBody(state: AppState, p: Product) {
                                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
                             Spacer(Modifier.height(10.dp))
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Text(if (soldOut) T.t("Sold out", "Ya ƙare") else T.t("In stock: ${p.stock} ${unitWord(p.unit, p.stock)}", "Akwai: ${unitWord(p.unit, p.stock)} ${p.stock}"), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold,
+                                Text(stockWords(p.stock, p.minQty, p.unit, state.config?.stockShow ?: "EXACT"), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold,
                                     color = if (soldOut) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onTertiaryContainer,
                                     modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(if (soldOut) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.tertiaryContainer).padding(horizontal = 8.dp, vertical = 4.dp))
                                 if (p.category.isNotEmpty()) Text(p.category, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -734,6 +766,14 @@ private fun ProductBody(state: AppState, p: Product) {
                     Icon(Icons.Filled.Share, T.t("Send to someone", "Tura wa wani"), tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(24.dp))
                 }
                 Spacer(Modifier.width(8.dp))
+                // saved for later: kept aside without going into the basket (Account > Saved for later)
+                Box(Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.surface.copy(alpha = 0.92f))
+                    .clickable { mark { Api.Marks(marks.waiting, Api.save(p.id, !marks.saved)) } }.padding(12.dp)) {
+                    Icon(if (marks.saved) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                        if (marks.saved) T.t("Saved - tap to remove", "An ajiye - taɓa don cirewa") else T.t("Save for later", "Ajiye don gaba"),
+                        tint = if (marks.saved) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(24.dp))
+                }
+                Spacer(Modifier.width(8.dp))
                 BasketButton(state, onImage = true)
             }
         }
@@ -749,7 +789,18 @@ private fun ProductBody(state: AppState, p: Product) {
         // with it), or BUY NOW: this alone, straight to the checkout, the basket left as it is
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(horizontal = 12.dp, vertical = 10.dp)) {
-            if (soldOut || !shopOpen) {
+            if (soldOut) {
+                // SOLD OUT: not a dead end - the buyer asks to be told, and the shop sees how many are waiting for it
+                if (marks.waiting) OutlinedButton(onClick = { mark { Api.Marks(Api.waitFor(p.id, false), marks.saved) } }, modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(12.dp)) {
+                    Icon(Icons.Filled.Check, null, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(8.dp))
+                    Text(T.t("We'll tell you when it's back", "Za mu sanar da kai idan ya dawo"), fontWeight = FontWeight.Bold, maxLines = 1)
+                } else Button(onClick = { mark { Api.Marks(Api.waitFor(p.id, true), marks.saved) } }, modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(12.dp)) {
+                    Icon(Icons.Filled.Notifications, null, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(8.dp))
+                    Text(T.t("Tell me when it's back", "Sanar da ni idan ya dawo"), fontWeight = FontWeight.Bold, maxLines = 1)
+                }
+                Text(T.t("Sold out for now", "Ya ƙare a yanzu"), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            } else if (!shopOpen) {
                 Button(enabled = false, onClick = {}, modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(12.dp)) {
                     Text(if (soldOut) T.t("Sold out", "Ya ƙare") else T.t("The shop is closed for now", "Shagon a rufe yake yanzu"), fontWeight = FontWeight.Bold, maxLines = 1)
                 }
@@ -766,7 +817,7 @@ private fun ProductBody(state: AppState, p: Product) {
                 }
                 Spacer(Modifier.height(10.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedButton(onClick = { state.basket.put(p, qty); added = true }, modifier = Modifier.weight(1f).height(52.dp), shape = RoundedCornerShape(12.dp), contentPadding = PaddingValues(horizontal = 8.dp)) {
+                    OutlinedButton(onClick = { state.basket.put(p, qty); added = true; StoreAnalytics.addToCart(p, qty, unitNow) }, modifier = Modifier.weight(1f).height(52.dp), shape = RoundedCornerShape(12.dp), contentPadding = PaddingValues(horizontal = 8.dp)) {
                         Text(if (inBasket > 0) T.t("Update basket", "Sabunta kwando") else T.t("Add to basket", "Saka a kwando"), fontWeight = FontWeight.Bold, maxLines = 1)
                     }
                     Button(onClick = { state.open(Screen.BuyNow(BasketStore.lineOf(p, qty))) }, modifier = Modifier.weight(1f).height(52.dp), shape = RoundedCornerShape(12.dp), contentPadding = PaddingValues(horizontal = 8.dp)) {
@@ -853,6 +904,32 @@ private fun BasketBody(state: AppState, lines: List<BasketLine>) {
                 Text(Pricing.naira(goods), style = MaterialTheme.typography.titleLarge, maxLines = 1)
             }
             Button(onClick = { state.open(Screen.Checkout) }, modifier = Modifier.height(52.dp), shape = RoundedCornerShape(12.dp)) { Text(T.t("Checkout", "Kammala oda"), fontWeight = FontWeight.Bold) }
+        }
+    }
+}
+
+/** Saved for later: what the buyer kept aside with the heart on a product's page, newest first, as the goods are shown everywhere. */
+@Composable
+fun SavedScreen(state: AppState) {
+    var list by remember { mutableStateOf<List<Product>?>(null) }
+    var error by remember { mutableStateOf("") }
+    var attempt by remember { mutableIntStateOf(0) }
+    LaunchedEffect(attempt, state.resumes) {
+        error = ""
+        try { list = Api.saved() } catch (e: Exception) { if (list == null) error = e.message ?: "" }
+    }
+    Column(Modifier.fillMaxSize()) {
+        Header(T.t("Saved for later", "Kayan da na ajiye"), onBack = { state.back() }) { BasketButton(state) }
+        val all = list
+        when {
+            all == null && error.isNotEmpty() -> Failed(error) { attempt++ }
+            all == null -> GridShapes()
+            all.isEmpty() -> Empty(T.t("Nothing saved yet. Tap the heart on a product to keep it here.", "Babu abin da aka ajiye tukuna. Taɓa alamar zuciya a kan kaya don ajiye shi a nan."),
+                T.t("Browse the shop", "Duba shago")) { state.tab(Screen.Home) }
+            else -> LazyVerticalGrid(GridCells.Fixed(2), Modifier.fillMaxSize(), contentPadding = PaddingValues(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(all, key = { it.id }) { p -> ProductTile(state, p) }
+            }
         }
     }
 }

@@ -48,6 +48,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.salog.store.BasketLine
 import com.salog.store.Api
+import com.salog.store.StoreAnalytics
 import com.salog.store.ApiError
 import com.salog.store.AppState
 import com.salog.store.Delivery
@@ -115,6 +116,7 @@ fun CheckoutScreen(state: AppState, only: BasketLine? = null) {
     val scope = rememberCoroutineScope()
     // the basket - or, after "Buy now" on a product, that product alone (the basket is left as it is)
     val lines = if (only != null) listOf(only) else state.basket.lines
+    LaunchedEffect(Unit) { if (lines.isNotEmpty()) StoreAnalytics.beginCheckout(lines) }
     // The form opens at once on what was last seen of the shop and of oneself, and both are fetched
     // again behind it. What is shown decides nothing: the server prices the order and makes it.
     var config by remember { mutableStateOf(Api.configSeen()) }
@@ -126,6 +128,8 @@ fun CheckoutScreen(state: AppState, only: BasketLine? = null) {
     var phone by remember { mutableStateOf(me?.profile?.phone ?: "") }
     var delivery by remember { mutableStateOf(Delivery()) }
     var onCredit by remember { mutableStateOf(false) }
+    // paying at the shop when collecting: only for collection, and only when the shop offers it (Settings)
+    var atPickup by remember { mutableStateOf(false) }
     var quote by remember { mutableStateOf<Quote?>(null) }
     // a discount code: what is being typed, and what was last sent to be priced (the server decides what it takes off)
     var code by remember { mutableStateOf("") }
@@ -135,7 +139,7 @@ fun CheckoutScreen(state: AppState, only: BasketLine? = null) {
     // ONE KEY FOR ONE ORDER. Pressing again after an answer that never came (no signal, a server slow to wake) sends the
     // same key, and the server gives back the order it already made instead of making a second one. A different order
     // (other goods, another total, credit or not) is a new key.
-    val tryKey = remember(quote?.totalKobo, onCredit, delivery, codeSent, lines.map { it.productId to it.qty }) { java.util.UUID.randomUUID().toString().replace("-", "") }
+    val tryKey = remember(quote?.totalKobo, onCredit, atPickup, delivery, codeSent, lines.map { it.productId to it.qty }) { java.util.UUID.randomUUID().toString().replace("-", "") }
     var stations by remember { mutableStateOf<List<Station>>(emptyList()) }
     var pickState by remember { mutableStateOf(false) }
     var pickStation by remember { mutableStateOf(false) }
@@ -156,7 +160,7 @@ fun CheckoutScreen(state: AppState, only: BasketLine? = null) {
         if (delivery.method == "GIGL" && stations.isEmpty()) try { stations = Api.stations() } catch (e: ApiError) { message = e.message }
     }
     // whatever is changed, the price shown before is no longer the price: it must be asked for again
-    fun changed(d: Delivery) { delivery = d; quote = null; message = "" }
+    fun changed(d: Delivery) { delivery = d; quote = null; message = ""; if (d.method != "PICKUP") atPickup = false }
     // What is still missing before a price can be asked for, in the words the button then shows; "" when nothing is.
     val missing = when {
         delivery.method.isEmpty() -> T.t("Choose how you receive it", "Zaɓi yadda za ka karɓa")
@@ -265,13 +269,16 @@ fun CheckoutScreen(state: AppState, only: BasketLine? = null) {
                 }
 
                 Section(T.t("Payment", "Yadda za ka biya")) {
-                    Choice(!onCredit, T.t("Pay now", "Biya yanzu"), T.t("Card, bank transfer or USSD, through Paystack", "Kati, transfer ko USSD, ta Paystack")) { onCredit = false }
+                    Choice(!onCredit && !atPickup, T.t("Pay now", "Biya yanzu"), T.t("Card, bank transfer or USSD, through Paystack", "Kati, transfer ko USSD, ta Paystack")) { onCredit = false; atPickup = false }
+                    if (c.payLaterAtPickup && delivery.method == "PICKUP") Choice(atPickup, T.t("Pay when I collect", "Zan biya idan na zo ɗauka"),
+                        T.t("Pay at the shop within ${c.pickupHoldHours} hours. The goods are set aside for you only once it is paid.",
+                            "Ka biya a shago cikin awa ${c.pickupHoldHours}. Sai an biya ake ware maka kayan.")) { atPickup = true; onCredit = false }
                     // credit is neither offered nor mentioned inside Salog: there, an order is paid for when it is made.
                     // And in the shop's own app it is not mentioned HERE to anyone the company has not allowed it to.
                     val creditHere = c.credit && state.options.offerCredit
                     val canCredit = creditHere && m.credit.state == "APPROVED"
                     if (canCredit) Choice(onCredit, T.t("On credit", "Bashi"), T.t("Up to ${Pricing.naira(m.credit.availableKobo)}. Pay within ${m.credit.termDays} days, in parts if you like.",
-                        "Har ${Pricing.naira(m.credit.availableKobo)}. Ka biya cikin kwana ${m.credit.termDays}, ko kaɗan-kaɗan.")) { onCredit = true }
+                        "Har ${Pricing.naira(m.credit.availableKobo)}. Ka biya cikin kwana ${m.credit.termDays}, ko kaɗan-kaɗan.")) { onCredit = true; atPickup = false }
                 }
 
                 // WHAT IT COMES TO: each part, then the total - and the discount code, folded away until it is wanted
@@ -323,9 +330,9 @@ fun CheckoutScreen(state: AppState, only: BasketLine? = null) {
                     busy = true; message = ""
                     scope.launch {
                         try {
-                            val started = Api.checkout(lines, delivery, name.trim(), phone.trim(), pq.totalKobo, onCredit, pq.coupon, tryKey)
+                            val started = Api.checkout(lines, delivery, name.trim(), phone.trim(), pq.totalKobo, onCredit, pq.coupon, tryKey, atPickup = atPickup && delivery.method == "PICKUP")
                             if (only == null) state.basket.clear()   // (bought from the basket: it is emptied; "Buy now" leaves it be)
-                            if (!started.onCredit && started.payUrl.isNotEmpty()) openPayment(context, started.payUrl)
+                            if (!started.onCredit && !started.payAtPickup && started.payUrl.isNotEmpty()) openPayment(context, started.payUrl)
                             state.finishCheckout(started.orderId)
                         } catch (e: ApiError) {
                             // the price moved, or something sold out, between seeing the total and pressing: show the new one
@@ -347,6 +354,7 @@ fun CheckoutScreen(state: AppState, only: BasketLine? = null) {
                         quoting -> T.t("Working it out...", "Ana lissafi...")
                         !priced -> T.t("Continue", "Ci gaba")
                         onCredit -> T.t("Take on credit · ", "Ɗauka bashi · ") + Pricing.naira(q!!.totalKobo)
+                        atPickup -> T.t("Order · pay ", "Yi oda · biya ") + Pricing.naira(q!!.totalKobo) + T.t(" when you collect", " idan ka zo")
                         else -> T.t("Pay ", "Biya ") + Pricing.naira(q!!.totalKobo)
                     })
                 }

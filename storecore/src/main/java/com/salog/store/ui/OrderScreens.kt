@@ -47,6 +47,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.salog.store.Api
+import com.salog.store.StoreAnalytics
 import com.salog.store.ApiError
 import com.salog.store.AppState
 import com.salog.store.Order
@@ -282,7 +283,7 @@ fun OrderScreen(state: AppState, id: String) {
         error = ""
         try {
             val seen = order ?: Api.order(id)
-            order = if (seen.status == "AWAITING_PAYMENT" || (owes(seen) && lastReference.isNotEmpty())) Api.verify(id, lastReference) else Api.order(id)
+            order = if ((seen.status == "AWAITING_PAYMENT" && !seen.payAtPickup) || (owes(seen) && lastReference.isNotEmpty())) Api.verify(id, lastReference) else Api.order(id)
         } catch (e: ApiError) { if (order == null) error = e.message }
         refreshing = false
     }
@@ -302,6 +303,10 @@ fun OrderScreen(state: AppState, id: String) {
     }
 
     val o = order
+    // counted once as bought, when this phone first sees it paid for (or taken on credit) - only an order made in the app, in the last day
+    LaunchedEffect(o?.id, o?.status) {
+        if (o != null && !o.atShop && o.status in setOf("PAID", "PROCESSING", "SHIPPED", "READY_FOR_PICKUP", "DELIVERED") && System.currentTimeMillis() - o.createdAt < 86_400_000L) StoreAnalytics.purchase(o)
+    }
     Column(Modifier.fillMaxSize()) {
         Header(T.t("Order", "Oda"), onBack = { state.back() })
         if (o == null) { if (error.isNotEmpty()) Failed(error) { attempt++ } else Loading() }
@@ -319,7 +324,7 @@ fun OrderScreen(state: AppState, id: String) {
             if (at >= 0 && !o.atShop) {
                 Steps(listOf(T.t("Ordered", "An yi oda"), T.t("Preparing", "Ana shiryawa"), if (pickup) T.t("Ready", "A shirye") else T.t("On the way", "A hanya"), if (pickup) T.t("Collected", "An ɗauka") else T.t("Delivered", "An kawo")), at)
                 val next = when (o.status) {
-                    "AWAITING_PAYMENT" -> T.t("Waiting for your payment.", "Ana jiran biyanka.")
+                    "AWAITING_PAYMENT" -> if (o.payAtPickup) T.t("Come to the shop, pay and collect it.", "Ka zo shago, ka biya ka ɗauka.") else T.t("Waiting for your payment.", "Ana jiran biyanka.")
                     "PAID" -> T.t("The shop has your order and will start preparing it.", "Shago ya karɓi odarka, zai fara shirya ta.")
                     "PROCESSING" -> if (pickup) T.t("Being prepared. You will be told when it is ready to collect.", "Ana shirya ta. Za a sanar da kai idan ta shirya ka zo ka ɗauka.") else T.t("Being prepared. You will be told when it leaves the shop.", "Ana shirya ta. Za a sanar da kai idan ta fita daga shago.")
                     "SHIPPED" -> T.t("On its way to you. Press \"I have received it\" when it arrives.", "Tana kan hanya zuwa gare ka. Danna \"Na karɓa\" idan ta iso.")
@@ -333,7 +338,14 @@ fun OrderScreen(state: AppState, id: String) {
             if (o.cancelReason.isNotEmpty()) Notice(T.t("Why it was cancelled: ", "Dalilin sokewa: ") + o.cancelReason, bad = false)
             if (message.isNotEmpty()) Text(message, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 6.dp))
 
-            if (o.status == "AWAITING_PAYMENT") {
+            // TO BE PAID AT THE SHOP: nothing to pay here - where, by when, and that the goods wait only once it is paid
+            if (o.status == "AWAITING_PAYMENT" && o.payAtPickup) {
+                Spacer(Modifier.height(10.dp))
+                Notice(T.t("Pay at the shop when you collect" + (if (o.payBy > 0) ", by ${dayTimeText(o.payBy)}" else "") + ". Until it is paid the goods are not set aside, and after that time the order closes.",
+                    "Ka biya a shago idan ka zo ɗauka" + (if (o.payBy > 0) ", kafin ${dayTimeText(o.payBy)}" else "") + ". Kafin a biya ba a ware kayan ba, kuma bayan lokacin oda za ta rufe."), bad = false)
+                state.config?.pickupAddress?.takeIf { it.isNotEmpty() }?.let { Text(it, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 6.dp)) }
+                OutlinedButton(enabled = !busy, modifier = Modifier.fillMaxWidth().padding(top = 8.dp), onClick = { confirmCancel = true }) { Text(T.t("Cancel this order", "Soke wannan oda")) }
+            } else if (o.status == "AWAITING_PAYMENT") {
                 Spacer(Modifier.height(10.dp))
                 Text(T.t("We have not received your payment yet. If you have paid, press the button; it can take a minute to arrive.", "Ba mu karɓi biyanka ba tukuna. Idan ka biya, danna maɓallin; yana iya ɗaukar minti ɗaya."))
                 if (o.payBy > 0) Text(T.t("Pay before ${dayTimeText(o.payBy)} or the order closes.", "Ka biya kafin ${dayTimeText(o.payBy)}, idan ba haka ba oda za ta rufe."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
