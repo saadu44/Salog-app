@@ -46,6 +46,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.salog.store.BasketLine
 import com.salog.store.Api
 import com.salog.store.ApiError
 import com.salog.store.AppState
@@ -109,10 +110,11 @@ internal fun <X> PickDialog(title: String, all: List<X>, label: (X) -> String, o
 
 /** Checkout in three plain parts on one page: who, how it reaches them, how it is paid for. */
 @Composable
-fun CheckoutScreen(state: AppState) {
+fun CheckoutScreen(state: AppState, only: BasketLine? = null) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val lines = state.basket.lines
+    // the basket - or, after "Buy now" on a product, that product alone (the basket is left as it is)
+    val lines = if (only != null) listOf(only) else state.basket.lines
     // The form opens at once on what was last seen of the shop and of oneself, and both are fetched
     // again behind it. What is shown decides nothing: the server prices the order and makes it.
     var config by remember { mutableStateOf(Api.configSeen()) }
@@ -184,7 +186,7 @@ fun CheckoutScreen(state: AppState) {
     var showLines by remember { mutableStateOf(false) }
     var codeOpen by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().imePadding()) {
-        Header(T.t("Checkout", "Kammala oda"), onBack = { state.back() })
+        Header(if (only != null) T.t("Buy now", "Saya yanzu") else T.t("Checkout", "Kammala oda"), onBack = { state.back() })
         if (c == null || m == null) { if (loadError.isNotEmpty()) Failed(loadError) { attempt++ } else Loading() }
         else if (lines.isEmpty()) Empty(T.t("Your basket is empty.", "Kwandonka babu komai."))
         else {
@@ -322,7 +324,7 @@ fun CheckoutScreen(state: AppState) {
                     scope.launch {
                         try {
                             val started = Api.checkout(lines, delivery, name.trim(), phone.trim(), pq.totalKobo, onCredit, pq.coupon, tryKey)
-                            state.basket.clear()
+                            if (only == null) state.basket.clear()   // (bought from the basket: it is emptied; "Buy now" leaves it be)
                             if (!started.onCredit && started.payUrl.isNotEmpty()) openPayment(context, started.payUrl)
                             state.finishCheckout(started.orderId)
                         } catch (e: ApiError) {

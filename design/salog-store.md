@@ -1149,3 +1149,20 @@ words are put together around a number in the middle. Typed values are never tou
 - `design/kafin-budewa-salog-store.md`: the owner's own steps before opening (Render, Paystack Test Mode, Play,
   security, Firestore backups, terms, search), in Hausa. The terms of sale, credit and privacy are drafted for a
   lawyer's review in a separate document, not published.
+
+## A product's page, and "Buy now" (21 Dec 2026)
+
+Asked by the owner, with screenshots: the page needed a better look and use, and a way to buy one thing without first
+putting it in the basket.
+- One card for what it is and what it costs: the NAME first (it was under the price), then the price of one at the
+  quantity chosen (in the brand colour; "Price for 10 bags - one alone is ₦120,000" when buying more lowered it), then
+  stock and category, and what the pack holds as short lines under a rule (it was a card of its own). The price of one
+  piece follows the quantity chosen.
+- "Buy more, pay less": each row is tapped to choose that quantity; the row that applies is marked; each says what it
+  saves on the price of one ("save 83%"); "Add 9 more and each costs ₦20,000" has its own [Add 9] button.
+- The foot: the stepper and what the quantity comes to (with "You save ₦…" when a lower price applies), then two
+  buttons side by side - **Add to basket** (or Update basket) and **Buy now**. Buy now opens the checkout for that one
+  line alone (`Screen.BuyNow(line)` -> `CheckoutScreen(state, only = line)`, titled "Buy now"); the basket is neither
+  used nor emptied by it. Sold out / shop closed: one disabled button saying so.
+- Admin: a lower price under half the price of one (₦20,000 for ₦120,000 - the case in the owner's screenshot) is
+  said once when saving the product, and saved on a second press: far more often a missing digit than an offer.

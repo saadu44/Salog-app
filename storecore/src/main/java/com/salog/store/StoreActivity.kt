@@ -74,6 +74,8 @@ sealed class Screen {
     data object Account : Screen()
     data class ProductPage(val id: String) : Screen()
     data object Checkout : Screen()
+    /** "Buy now" on a product: the checkout for that one line alone. The basket is neither used nor changed. */
+    data class BuyNow(val line: BasketLine) : Screen()
     data class OrderPage(val id: String) : Screen()
     /** "Pay what I owe": every debt, each with its own button to pay it. */
     data object OwedPage : Screen()
@@ -389,6 +391,7 @@ private fun Shop(state: AppState) {
                 is Screen.Account -> AccountScreen(state, onSignOut = { scope.launch { Push.forget(); Api.forgetSeen(); state.config = null; FirebaseAuth.getInstance().signOut() } }, onLanguage = { T.choose(context, it) })
                 is Screen.ProductPage -> ProductScreen(state, current.id)
                 is Screen.Checkout -> CheckoutScreen(state)
+                is Screen.BuyNow -> CheckoutScreen(state, only = current.line)
                 is Screen.OrderPage -> OrderScreen(state, current.id)
                 is Screen.OwedPage -> com.salog.store.ui.OwedScreen(state)
                 is Screen.DebtReceiptPage -> com.salog.store.ui.DebtReceiptScreen(state, current.id)

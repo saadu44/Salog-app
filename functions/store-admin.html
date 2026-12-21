@@ -1744,10 +1744,16 @@ function editProduct(p){
     el('label',{class:'f'},t('Description','Bayani')),f.description,
     el('label',{class:'f'},t('Old price, if it is on sale (₦)','Tsohon farashi, idan akwai rangwame (₦)')),f.was,
     el('label',{class:'switch',style:'margin-top:10px'},t('On sale in the shop','Ana sayarwa a shago'),f.active),err],
-    close=>{ const save=el('button',{class:'pri',onclick:async()=>{ err.textContent='';
+    close=>{ let checked=''; const save=el('button',{class:'pri',onclick:async()=>{ err.textContent='';
         const body={title:f.title.value,sizes:f.sizes.value,colours:f.colours.value.split(',').map(x=>x.trim()).filter(Boolean),sku:skuOf(f.sku.value),description:f.description.value,category:f.category.value,priceKobo:toKobo(f.price.value),compareAtKobo:f.was.value.trim()?toKobo(f.was.value):0,
           weightKg:f.weight.value.trim()?Number(f.weight.value):0,images,thumbs:images.map(u=>smallOf[u]||''),active:f.active.checked,unit:f.unit.value,unitSize:f.unit.value==='piece'?1:Number(f.unitSize.value.trim()||'1'),minQty:Number(f.minQty.value.trim()||'1'),tiers:[]};
         for(const [a,b] of tiers.read()){ const q=Number(a), k=toKobo(b); if(!Number.isInteger(q)||!(k>0)){err.textContent=t('Each lower price needs a number to start from and a price.','Kowane rangwame yana buƙatar adadin farawa da farashi.');return;} body.tiers.push({minQty:q,priceKobo:k}); }
+        // A lower price that is less than half the price of one is far more often a missing digit (₦20,000 for ₦120,000) than
+        // a real offer: said once, and saved on the second press - the owner decides, the page only asks
+        const odd=body.tiers.filter(x=>x.priceKobo*2<body.priceKobo), oddKey=JSON.stringify([body.priceKobo,odd]);
+        if(odd.length&&checked!==oddKey){ checked=oddKey;
+          err.textContent=t('Check the lower prices: '+odd.map(x=>naira(x.priceKobo)+' from '+x.minQty).join(', ')+' is less than half the price of one ('+naira(body.priceKobo)+'). If that is right, press Save again.',
+            'Duba rangwamen: '+odd.map(x=>naira(x.priceKobo)+' daga '+x.minQty).join(', ')+' bai kai rabin farashin ɗaya ba ('+naira(body.priceKobo)+'). Idan haka ne daidai, sake danna Adana.'); return; }
         const n=Number(f.stock.value.trim()||'0'); if(!Number.isInteger(n)){err.textContent=t('The stock must be a whole number.','Stock dole ya zama cikakkiyar lamba.');return;}
         // a new product says how many there are; an existing one says how many to ADD or take away, so that a sale made while this form is open is not undone
         try{ save.disabled=true;
