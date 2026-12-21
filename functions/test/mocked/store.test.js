@@ -3868,6 +3868,43 @@ describe('The company\'s own shop', () => {
     assert.strictEqual((await d.call('POST /api/store/saved', 'gone', { productId: 'p1', on: false })).status, 200, 'taking away is always allowed');
   });
 
+  it('STORE-98: no way round one person, one limit - joining keeps a hold and is refused beside another account with credit on the number; a trader with credit cannot move onto such a number; told once in six hours; a number of a deleted record does not stand in the way', async () => {
+    const shop = (over) => Object.assign({ offline: true, name: 'Garba Musa', phone: '08099990000', creditState: 'APPROVED', creditLimitKobo: 5000000, creditTermDays: 7, owedKobo: 0 }, over);
+    // a hold on the app account stays a hold after joining (the owner joins, with any limit)
+    const b = build({ 'store_buyers/app1': trader({ phone: '08011110000', creditState: 'SUSPENDED' }), 'store_buyers/SHOP-B000000000000000000A': shop(), 'store_shop_phones/08099990000': { uid: 'SHOP-B000000000000000000A', at: 1 } });
+    const join = (bb, uid, shopUid) => bb.call('POST /api/admin/store/buyers/:uid/join', 'boss', { shopUid, limitKobo: 5000000, termDays: 7, confirm: true }, { params: { uid } });
+    assert.strictEqual((await join(b, 'app1', 'SHOP-B000000000000000000A')).body.onHold, true, 'and the company is told so');
+    assert.strictEqual(b.db._store.get('store_buyers/app1').creditState, 'SUSPENDED');
+    // ...and a hold on the shop record too
+    const c = build({ 'store_buyers/app1': trader({ phone: '08011110000', creditState: 'APPROVED' }), 'store_buyers/SHOP-B000000000000000000A': shop({ creditState: 'SUSPENDED' }), 'store_shop_phones/08099990000': { uid: 'SHOP-B000000000000000000A', at: 1 } });
+    await join(c, 'app1', 'SHOP-B000000000000000000A');
+    assert.strictEqual(c.db._store.get('store_buyers/app1').creditState, 'SUSPENDED');
+    // another app account with the shop record's number already has credit: no join that would make a second limit
+    const d = build({ 'store_buyers/app1': trader({ phone: '08011110000', creditState: 'NONE' }), 'store_buyers/app2': trader({ phone: '2348099990000', creditState: 'APPROVED' }),
+      'store_buyers/SHOP-B000000000000000000A': shop(), 'store_shop_phones/08099990000': { uid: 'SHOP-B000000000000000000A', at: 1 } });
+    const refused = await join(d, 'app1', 'SHOP-B000000000000000000A');
+    assert.strictEqual(refused.status, 409);
+    assert.match(refused.body.message, /another app account/);
+    assert.strictEqual(d.db._store.get('store_buyers/SHOP-B000000000000000000A').joinedTo, undefined, 'nothing joined');
+    // a trader with credit cannot move onto the number of another account that has credit; one without credit may
+    const e = build({ 'store_buyers/app1': trader({ phone: '08011110000', creditState: 'APPROVED' }), 'store_buyers/app2': trader({ phone: '08022220000', creditState: 'APPROVED' }), 'store_buyers/app3': trader({ phone: '08033330000', creditState: 'NONE' }),
+      'store_alerts/boss': { at: 1 }, 'store_device_tokens/y': { uid: 'boss', token: 'b'.repeat(30), lang: 'en' } }, { push: () => 'ok' });
+    const save = (uid, phone, name = 'Bello Musa') => e.call('PUT /api/store/me', uid, { name, shopName: 'Bello Stores', phone });
+    assert.strictEqual((await save('app1', '08022220000')).status, 409);
+    assert.strictEqual(e.db._store.get('store_buyers/app1').phone, '08011110000');
+    assert.strictEqual((await save('app3', '08022220000')).status, 200, 'no credit of its own: may (and is then not given any beside the other)');
+    // changed three times in an hour: each kept, the company told once
+    await save('app1', '08044440000'); await save('app1', '08055550000'); await save('app1', '08055550000', 'Bello M');
+    assert.strictEqual(e.db._store.get('store_buyers/app1').profileWas.length, 3);
+    assert.strictEqual(e.calls.pushes.filter((p) => p.kind === 'TRADER_DETAILS_CHANGED').length, 1);
+    e.tick(6 * 3600000 + 1); await save('app1', '08066660000');
+    assert.strictEqual(e.calls.pushes.filter((p) => p.kind === 'TRADER_DETAILS_CHANGED').length, 2, 'six hours on: told again');
+    // a number held for a record since deleted does not stop credit being given
+    const f = build({ 'store_buyers/app1': trader({ phone: '08077770000', creditState: 'REQUESTED' }), 'store_shop_phones/08077770000': { uid: 'SHOP-DEAD000000000000000A', at: 1 } });
+    assert.strictEqual((await f.call('POST /api/admin/store/buyers/:uid/credit', 'boss', { action: 'approve', limitKobo: 100000, termDays: 7 }, { params: { uid: 'app1' } })).status, 200);    // the number written with both 234 and 0, as people do: the same rule as the app's (StoreAnswersTest)
+    assert.strictEqual((await f.call('PUT /api/store/me', 'app1', { name: 'Bello Musa', shopName: 'Bello Stores', phone: '+234 0803 765 4321' })).body.profile.phone, '08037654321');
+  });
+
   it('STORE-90: "tell me when it is back" - asked, told once by the sweep when it can be bought, then forgotten; the company counts the askers', async () => {
     const b = build({ 'store_products/p1': product({ stock: 0, minQty: 1 }), 'store_products/off': product({ stock: 0, active: false }), 'store_buyers/amina': trader(), 'store_buyers/bello': trader() }, { push: () => 'ok' });
     const ask = (uid, id, on) => b.call('POST /api/store/products/:id/wait', uid, on === undefined ? {} : { on }, { params: { id } });

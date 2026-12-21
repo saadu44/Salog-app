@@ -103,6 +103,9 @@ class StoreAnswersTest {
         assertEquals("08031234567", Api.nigerianMobile("0803 123 4567"))
         assertEquals("08031234567", Api.nigerianMobile("+234 803 123 4567"))
         assertEquals("08031234567", Api.nigerianMobile("2348031234567"))
+        assertEquals("08031234567", Api.nigerianMobile("+234 0803 123 4567"))   // (the 234 and the 0 both: as the server takes it)
+        assertEquals("", Api.nigerianMobile("+44 7700 900123"))
+        assertEquals("", Api.nigerianMobile("01234567890"))
         assertEquals("09012345678", Api.nigerianMobile("0901-234-5678"))
         assertEquals("", Api.nigerianMobile("0803123456"))       // a digit short
         assertEquals("", Api.nigerianMobile("01234567890"))      // a landline's shape

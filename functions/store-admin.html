@@ -2064,7 +2064,11 @@ function joinTo(b,x,outer){
         if(!sure.checked){err.textContent=t('Tick that you have confirmed it is the same person.','Yi alama cewa ka tabbatar mutum ɗaya ne.');return;}
         if(!(k>0)){err.textContent=t('Write the most they may owe.','Rubuta mafi yawan da za a bi shi.');return;}
         if(!Number.isInteger(d)||d<1||d>90){err.textContent=t('Days must be from 1 to 90.','Kwanaki daga 1 zuwa 90.');return;}
-        if(await act(ok,()=>call('/api/admin/store/buyers/'+encodeURIComponent(b.uid)+'/join',{shopUid:x.uid,limitKobo:k,termDays:d,confirm:true}),t('Joined','An haɗa'))){ close(); if(outer&&outer.close)outer.close(); drawTraders(); } }},t('Join','Haɗa'));
+        let held=false;
+        if(await act(ok,async()=>{ const r=await call('/api/admin/store/buyers/'+encodeURIComponent(b.uid)+'/join',{shopUid:x.uid,limitKobo:k,termDays:d,confirm:true}); held=!!(r&&r.onHold); },null)){
+          // (a hold on either record stays on the joined one: said, so nobody thinks credit is open)
+          toast(held?t('Joined. Their credit stays on hold: lift it under Credit when you are ready.','An haɗa. Bashinsa yana nan a dakatar: ka ɗage shi a Bashi idan ka shirya.'):t('Joined','An haɗa'));
+          close(); if(outer&&outer.close)outer.close(); drawTraders(); } }},t('Join','Haɗa'));
       return [el('button',{onclick:close},t('Back','Koma')),ok]; });
 }
 

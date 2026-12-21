@@ -1213,3 +1213,14 @@ putting it in the basket.
 - **Asusun da ake gogewa ba ya samun sabon abu:** bayan shago ya yi nasa ɓangaren goge asusu, app da har yanzu yake a buɗe ba zai iya rubuta Bayanan shago, ajiye kaya ko "sanar da ni" ba (409): a da Bayanan shago yana sake yin rikodin da zai wuce mutumin ko ya maye gurbin wanda aka ajiye gefe.
 - **`detailsSaved` a GET /me:** app yana sanin ko shago yana da bayanan da kansa (abin da ake nunawa daga Salog tayi ne kawai), don haka "Kammala bayanan shagonka" da neman bashi suna jira har an ajiye. A da, lambar da aka nuna daga Salog tana sa app ya ɗauka an gama, sai server ya ce "First tell us about your shop".
 - Gwaji: STORE-97 (gwajin mutation 5), StoreAnswersTest.
+
+### Bincike na huɗu a kan bayanan mutum (21 Dec 2026, a cikin PR #57) - hanyoyin keta "mutum ɗaya, iyaka ɗaya"
+
+- **Haɗa rikodi ba ya ɗage dakatarwa:** idan ɗaya daga cikin rikodin biyu an dakatar da bashinsa (SUSPENDED), wanda aka haɗa yana nan a dakatar; ana ɗage shi a Bashi. A da haɗawa yana mayar da shi APPROVED, don haka ma'aikaci zai iya ɗage dakatarwa ta hanyar haɗawa. Admin yana nuna "bashinsa yana nan a dakatar".
+- **Haɗa rikodi kusa da wani asusun app mai bashi:** ana ƙin haɗawa idan wani asusun app da ɗaya daga cikin lambobin rikodin biyu yana da bashi ko ana binsa (kamar ba da bashi).
+- **Mai bashi ba zai koma lambar wani mai bashi ba** a Bayanan shago (409). Wanda ba shi da bashi zai iya, amma sai ba za a ba shi bashi kusa da ɗayan ba.
+- **Sanarwar canjin bayanai:** ana ajiye kowane canji, amma ana sanar da admin sau ɗaya cikin awa shida.
+- **Ba da bashi:** lambar da aka riƙe wa rikodin da aka goge ba ta hana ba da bashi.
+- **"+234 0803...":** app da server suna karɓar lambar da aka rubuta da 234 da 0 tare.
+- Gwaji: STORE-98 (gwajin mutation 5), StoreAnswersTest.
+- **Abin da na bari da gangan:** gasar buƙatu biyu a lokaci ɗaya (ɗan kasuwar app yana ajiye lamba X a daidai lokacin da ma'aikaci ke yin abokin ciniki da lamba X) har yanzu tana yiwuwa a cikin 'yan millisecond, domin lambar ɗan kasuwar app ba a kulle ta ba. Rufe ta yana buƙatar kulle lambobin app ma; sanarwar admin da `alike` suna nuna irin wannan.

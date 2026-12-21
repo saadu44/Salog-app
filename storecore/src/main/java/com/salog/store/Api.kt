@@ -169,7 +169,8 @@ object Api {
     /** A Nigerian mobile number in one form, 0 and ten digits ("08031234567"), or "" when it is not one - as the server keeps it. */
     fun nigerianMobile(typed: String): String {
         var d = typed.filter { it.isDigit() }
-        if (d.length == 13 && d.startsWith("234")) d = d.drop(3) else if (d.length == 11 && d.startsWith("0")) d = d.drop(1)
+        // (as the server takes it in, mobileOf in store.js: "+234 0803..." too, written with both the 234 and the 0)
+        if (d.length == 13 && d.startsWith("234")) d = d.drop(3) else if (d.length == 14 && d.startsWith("2340")) d = d.drop(4) else if (d.length == 11 && d.startsWith("0")) d = d.drop(1)
         return if (Regex("^[789][01]\\d{8}$").matches(d)) "0$d" else ""
     }
 
