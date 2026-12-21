@@ -3798,6 +3798,40 @@ describe('The company\'s own shop', () => {
     assert.deepStrictEqual([n.name, n.shopName, n.market, n.address], ['Garba Musa', 'New One', 'Singer', 'Shop 4'], 'filled where empty, never written over');
   });
 
+  it('STORE-96: who the trader is, kept right - Nigerian mobile numbers only, the name offered from Salog, what is written at checkout kept, a number freed when its record is gone, and changes by a trader who owes told and kept', async () => {
+    const b = build({ 'users/new1': { fullName: 'Musa Danjuma' }, 'store_products/p1': product({ stock: 50 }), 'store_buyers/amina': trader({ name: 'Amina Bello', owedKobo: 500000, email: 'a@example.com' }),
+      'store_shop_phones/08055550000': { uid: 'SHOP-GONE0000000000000000', at: 1 }, 'store_alerts/boss': { at: 1 }, 'store_device_tokens/y': { uid: 'boss', token: 'b'.repeat(30), lang: 'en' } }, { push: () => 'ok' });
+    const save = (uid, body) => b.call('PUT /api/store/me', uid, Object.assign({ name: 'Amina Bello', shopName: 'Bello Stores', phone: '08031234567' }, body));
+    // numbers: a foreign or broken one is refused, not cut down; +234 and spaces are fine
+    for (const bad of ['+44 7700 900123', '441234567890', '01234567890', '0803123456']) assert.strictEqual((await save('new1', { phone: bad })).status, 400, bad);
+    assert.strictEqual((await save('new1', { phone: '+234 803 765 4321' })).body.profile.phone, '08037654321');
+    assert.match((await b.call('POST /api/admin/store/shop-customers', 'boss', { name: 'Hauwa', phone: '08099990000', otherPhones: '+447700900123', key: 'd'.repeat(16) })).body.message, /not a Nigerian mobile/);
+    // the name on the Salog account, offered to someone who has not written one
+    const c = build({ 'users/new2': { fullName: 'Musa Danjuma' } });
+    assert.strictEqual((await c.call('GET /api/store/me', 'new2')).body.profile.name, 'Musa Danjuma');
+    // a number held for a record deleted since is free again
+    assert.strictEqual((await save('new1', { phone: '08055550000' })).status, 200);
+    assert.strictEqual(b.db._store.has('store_shop_phones/08055550000'), false);
+    // a trader who owes changes their number: what it was is kept, and the company is told
+    await save('amina', { phone: '08130000000' });
+    assert.deepStrictEqual(b.db._store.get('store_buyers/amina').profileWas.map((x) => x.phone), ['08031234567']);
+    const told = b.calls.pushes.filter((p) => p.kind === 'TRADER_DETAILS_CHANGED');
+    assert.strictEqual(told.length, 1);
+    assert.deepStrictEqual((await b.call('GET /api/admin/store/buyers', 'boss', {}, { query: { q: 'amina' } })).body.buyers.find((x) => x.uid === 'amina').profileWas.map((x) => x.phone), ['08031234567'], 'the company sees it');
+    await save('amina', { phone: '08130000000', market: 'Singer' });
+    assert.strictEqual(b.calls.pushes.filter((p) => p.kind === 'TRADER_DETAILS_CHANGED').length, 1, 'only a name or number change is told');
+    // checkout: a mobile number is needed; the first buyer's name and number go onto their record, never over what is there
+    const d = build({ 'store_products/p1': product({ stock: 50 }), 'store_buyers/seen': trader({ name: 'Old Name', phone: '08031111111' }), 'store_shop_phones/08022222222': { uid: 'SHOP-HELD00000000000000000', at: 1 }, 'store_buyers/SHOP-HELD00000000000000000': { offline: true, name: 'Held', phone: '08022222222' } }, { paystack: () => ({ ok: true, json: { data: { authorization_url: 'https://pay', access_code: 'x' } } }) });
+    const buy = (uid, name, phone) => d.call('POST /api/store/checkout', uid, { items: [{ productId: 'p1', qty: 1 }], delivery: PICKUP, name, phone }, { email: 'x@example.com' });
+    assert.strictEqual((await buy('first', 'Zainab Umar', '+1 555 123 4567')).status, 400);
+    assert.strictEqual((await buy('first', 'Zainab Umar', '0703 000 1111')).status, 200);
+    assert.deepStrictEqual([d.db._store.get('store_buyers/first').name, d.db._store.get('store_buyers/first').phone], ['Zainab Umar', '07030001111']);
+    await buy('seen', 'Someone Else', '08099999999');
+    assert.deepStrictEqual([d.db._store.get('store_buyers/seen').name, d.db._store.get('store_buyers/seen').phone], ['Old Name', '08031111111'], 'never over what is there');
+    await buy('third', 'Third One', '08022222222');
+    assert.strictEqual(d.db._store.get('store_buyers/third').phone, undefined, 'not a number held for a shop customer');
+  });
+
   it('STORE-90: "tell me when it is back" - asked, told once by the sweep when it can be bought, then forgotten; the company counts the askers', async () => {
     const b = build({ 'store_products/p1': product({ stock: 0, minQty: 1 }), 'store_products/off': product({ stock: 0, active: false }), 'store_buyers/amina': trader(), 'store_buyers/bello': trader() }, { push: () => 'ok' });
     const ask = (uid, id, on) => b.call('POST /api/store/products/:id/wait', uid, on === undefined ? {} : { on }, { params: { id } });

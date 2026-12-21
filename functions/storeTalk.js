@@ -18,6 +18,7 @@ const SAME = {
   'Your account needs an e-mail address to pay': 'Asusunka yana buƙatar adireshin imel kafin a biya',
   'The shop is not taking orders right now.': 'Shagon ba ya karɓar oda a yanzu.',
   'Write your name': 'Rubuta sunanka',
+  'Write a Nigerian mobile number we can reach you on, like 08031234567': 'Rubuta lambar wayar Najeriya da za a same ka, kamar 08031234567',
   'Write a phone number we can reach you on': 'Rubuta lambar wayar da za mu same ka',
   'The price has changed. Check the new total.': 'Farashin ya canza. Duba sabon jimillar.',
   'Buying on credit is not available right now': 'Sayen bashi ba ya samuwa a yanzu',
@@ -200,6 +201,8 @@ const NOTICES = {
     ha: ['Ya dawo', (v) => `${v.title || 'Kayan da ka nema'} ya dawo, ana iya saya. Yi oda kafin ya sake ƙarewa.`] },
   LOW_STOCK: { en: ['Running low', (v) => `${v.title || 'A product'}: ${v.left || 'few'} left${v.out ? ' - sold out' : ''}. Order more before buyers find it gone.${v.waiting ? ` ${v.waiting} buyer(s) asked to be told when it is back.` : ''}`],
     ha: ['Kaya ya kusa ƙarewa', (v) => `${v.title || 'Wani kaya'}: saura ${v.left || 'kaɗan'}${v.out ? ' - ya ƙare' : ''}. Ƙara kaya kafin masu saye su same shi babu.${v.waiting ? ` Masu saye ${v.waiting} sun nemi a sanar da su idan ya dawo.` : ''}`] },
+  TRADER_DETAILS_CHANGED: { en: ['A trader on credit changed their details', (v) => `${v.who || 'A trader'} changed their name or number${v.was ? ` (number ${v.was})` : ''}${v.owed && v.owed !== '₦0' ? `; they owe ${v.owed}` : ''}. What it was is kept on their record.`],
+    ha: ['Ɗan kasuwa mai bashi ya canza bayanansa', (v) => `${v.who || 'Wani ɗan kasuwa'} ya canza sunansa ko lambarsa${v.was ? ` (lamba ${v.was})` : ''}${v.owed && v.owed !== '₦0' ? `; ana binsa ${v.owed}` : ''}. Abin da yake a da an ajiye shi a rikodinsa.`] },
   CREDIT_SUSPENDED: { en: ['Your credit is on hold', 'Contact us about your credit.'], ha: ['An dakatar da bashinka', 'Tuntuɓe mu game da bashinka.'] },
   // goods returned
   RETURN_APPROVED: { en: ['Return approved', 'Send or bring the goods back to the shop. Open the app for details.'], ha: ['An amince da mayar da kaya', 'Aika ko kawo kayan shago. Buɗe manhajar don ganin bayani.'] },

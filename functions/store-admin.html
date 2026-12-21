@@ -1977,6 +1977,9 @@ function traderCard(b){
     el('div',{class:'rowx top0'},el('div',{class:'grow'},el('div',{class:'who'},name),el('div',{class:'mut'},[b.offline?t('Shop customer','Abokin cinikin shago'):null,b.profile.shopName&&b.name?b.name:null,b.profile.market,b.profile.state].filter(Boolean).join(' · '))),c.owedKobo?el('div',{style:'text-align:right'},el('div',{class:'amount'},naira(c.owedKobo)),el('div',{class:'mut'},t('owes','ana binsa'))):null),
     b.profile.phone?el('div',{class:'fact'},icon('phone'),el('a',{href:'tel:'+b.profile.phone},b.profile.phone)):null,
     (b.otherPhones||[]).map(p=>el('div',{class:'fact'},icon('phone'),el('a',{href:'tel:'+p},p))),
+    // what a trader on credit changed of their name or number - kept, newest first (their own record: they cannot change it)
+    (b.profileWas||[]).length?el('details',{class:'mut',style:'font-size:13px;margin:4px 0'},el('summary',null,t('Changed their details ','Ya canza bayanansa ')+b.profileWas.length+'×'),
+      b.profileWas.slice().reverse().map(x=>el('div',null,when(x.at)+': '+t('was ','a da ')+[x.name,x.shopName,x.phone].filter(Boolean).join(' · ')))):null,
     b.joinedTo?el('div',{class:'alert'},t('Joined to an app account: everything of it is there now.','An haɗa shi da asusun app: komai nasa yana can yanzu.')):null,
     b.email?el('div',{class:'mut'},b.email):null,
     b.creditMessage?el('div',{style:'border-left:3px solid var(--carton);padding-left:10px'},b.creditMessage):null,

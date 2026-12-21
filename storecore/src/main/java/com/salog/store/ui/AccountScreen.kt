@@ -356,6 +356,11 @@ private fun EditDetails(m: Me, onBack: () -> Unit, onSaved: (Me) -> Unit) {
                     trailingIcon = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null) }, modifier = Modifier.fillMaxWidth())
                 Box(Modifier.matchParentSize().clip(RoundedCornerShape(4.dp)).clickable { pickState = true })
             }
+            // said before, not found out after: the shop that gives credit is told when its trader's name or number changes
+            if (m.credit.state in setOf("APPROVED", "SUSPENDED") || m.credit.owedKobo > 0)
+                Text(T.t("You buy on credit, so if you change your name or number the shop is told, and keeps what it was.",
+                    "Kana sayen bashi, don haka idan ka canza sunanka ko lambarka za a sanar da shago, kuma zai ajiye na da."),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (failed.isNotEmpty()) Notice(failed)
         }
         // the one action of the page, always in reach at the foot
@@ -381,7 +386,7 @@ private fun AskForCredit(m: Me, onBack: () -> Unit, onEdit: () -> Unit, onSent: 
     var why by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf("") }
-    val ready = m.profile.shopName.isNotEmpty() && m.profile.phone.isNotEmpty()
+    val ready = m.profile.shopName.isNotEmpty() && m.profile.phone.isNotEmpty() && m.profile.name.isNotEmpty()
     // THE CREDIT TERMS: when the shop has written some, they are shown in full and the request goes only once they are
     // accepted - and with the version that was shown, so the shop knows exactly which words were agreed to
     var terms by remember { mutableStateOf(Api.configSeen()?.creditTerms ?: "") }

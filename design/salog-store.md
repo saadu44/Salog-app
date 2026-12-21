@@ -1194,3 +1194,13 @@ putting it in the basket.
 - **Haɗa rikodi:** idan aka haɗa rikodin shago da asusun app, abin da asusun app bai rubuta ba (suna, sunan shago, kasuwa, jiha, adireshi) ana ɗauka daga rikodin shago; ba a rubuta a kan abin da ke akwai.
 - **Mutum ɗaya, iyaka ɗaya - asusun app biyu:** ba a ba asusun app bashi idan wani asusun app da lamba ɗaya (ko da an rubuta ta daban) yana da bashi ko ana binsa.
 - Gwaji: STORE-95.
+
+### Bincike na biyu a kan bayanan mutum (21 Dec 2026, a cikin PR #57)
+
+- **Lamba:** abin da aka rubuta yanzu (a app, a kanta, a checkout) dole lambar wayar Najeriya ce (`mobileOf`, ƙa'ida ɗaya da `Api.nigerianMobile` a app). A da server yana karɓar kowane lamba 10–13 kuma yana yanke ta zuwa 10, don haka lambar ƙasar waje ko kuskure tana zama "lambar" wani. Lambobin da aka riga aka ajiye ana karanta su kamar da (`phoneOf`).
+- **Checkout yana ajiye wanda ya saya:** suna da lambar da aka rubuta a checkout suna shiga rikodin ɗan kasuwa idan babu (mai saye na farko da bai taɓa buɗe Bayanan shago ba), ba a rubutawa a kan abin da ke akwai, ba a ɗaukar lambar da shago ke riƙe wa wani, ba a yin rikodi a lokacin goge asusu.
+- **Sunan Salog:** idan ɗan kasuwa bai rubuta suna ba, ana ba shi sunan asusunsa na Salog (fullName/displayName) ya gani ya ajiye, kamar yadda ake yi da lambarsa.
+- **Lambar da rikodinta ya ɓace:** lambar da aka riƙe wa rikodin da aka goge ta zama a sake, a Bayanan shago, a gyaran abokin ciniki da a haɗa rikodi.
+- **Mai bashi ya canza bayanansa:** idan ɗan kasuwa mai bashi (ko ana binsa) ya canza suna, sunan shago ko lamba, ana ajiye na da a `profileWas` (10 na ƙarshe), ana aika `TRADER_DETAILS_CHANGED` ga admins, admin yana gani a katin ɗan kasuwa; app yana faɗa masa kafin ya ajiye.
+- Ajiye bayanai ba ya goge email ɗin da ke akwai idan buƙatar ba ta zo da email ba.
+- Gwaji: STORE-96 (da gwajin mutation 4).

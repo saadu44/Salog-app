@@ -591,6 +591,15 @@ function createStore(deps) {
   const shopOnly = (uid) => typeof uid === 'string' && /^SHOP-[0-9A-F]{20}$/.test(uid);
   // A phone number as the shop keeps it: 0 and the last ten digits ("08031234567"), however it was written; '' if it is not one.
   const phoneOf = (v) => { const d = String(v || '').replace(/\D/g, ''); return d.length >= 10 && d.length <= 13 ? '0' + d.slice(-10) : ''; };
+  // A NUMBER WRITTEN IN NOW must be a Nigerian mobile number - the same rule as the app's (Api.nigerianMobile): 080..., 081...,
+  // 070..., 090..., 091..., written with 0, with 234 or with neither. phoneOf() above stays for reading what is already kept
+  // (it never turns away a number written before); this one is for what is taken in, so that a foreign or mistyped
+  // number is not cut down to ten digits and kept as someone else's.
+  const mobileOf = (v) => {
+    let d = String(v || '').replace(/\D/g, '');
+    if (d.length === 13 && d.startsWith('234')) d = d.slice(3); else if (d.length === 14 && d.startsWith('2340')) d = d.slice(4); else if (d.length === 11 && d.startsWith('0')) d = d.slice(1);
+    return /^[789][01]\d{8}$/.test(d) ? '0' + d : '';
+  };
   const creditStateOf = (b) => (b && CREDIT_STATES.includes(b.creditState) ? b.creditState : 'NONE');
   const owedOf = (b) => Math.max(0, wholeKobo(b && b.owedKobo) || 0);
   function buyerView(b) {
@@ -601,7 +610,7 @@ function createStore(deps) {
         availableKobo: state === 'APPROVED' ? Math.max(0, limit - owed) : 0, note: state === 'REFUSED' || state === 'SUSPENDED' ? (x.creditNote || '') : '' },
     };
   }
-  const adminBuyerView = (uid, b) => Object.assign({ uid, offline: b.offline === true && shopOnly(uid), name: b.name || '', address: b.address || '', otherPhones: Array.isArray(b.otherPhones) ? b.otherPhones : [], joinedTo: b.joinedTo || '', email: b.email || '', creditMessage: b.creditMessage || '', creditRequestedAt: b.creditRequestedAt || 0, creditDecidedAt: b.creditDecidedAt || 0,
+  const adminBuyerView = (uid, b) => Object.assign({ uid, offline: b.offline === true && shopOnly(uid), name: b.name || '', address: b.address || '', profileWas: Array.isArray(b.profileWas) ? b.profileWas.slice(-10) : [], otherPhones: Array.isArray(b.otherPhones) ? b.otherPhones : [], joinedTo: b.joinedTo || '', email: b.email || '', creditMessage: b.creditMessage || '', creditRequestedAt: b.creditRequestedAt || 0, creditDecidedAt: b.creditDecidedAt || 0,
     creditNote: b.creditNote || '', creditLimitKobo: b.creditLimitKobo || 0, creditTermDays: b.creditTermDays || 0 }, buyerView(b));
   // orders this buyer took on credit, has not paid for, and whose day to pay has passed
   async function overdueOrders(uid) {
@@ -2843,7 +2852,7 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
         }
         const buyerName = clip(req.body.name, 80), buyerPhone = clip(req.body.phone, 20).replace(/[^0-9+]/g, '');
         if (buyerName.length < 2) return fail(res, 400, 'Write your name');
-        if (buyerPhone.replace(/\D/g, '').length < 10) return fail(res, 400, 'Write a phone number we can reach you on');
+        if (!mobileOf(buyerPhone)) return fail(res, 400, 'Write a Nigerian mobile number we can reach you on, like 08031234567');
         const q = await withCoupon(await priceBasket(req.body.items, req.body.delivery, settings), req.body.coupon, req.uid);
         if (q.problems.length) return res.status(400).json(answer(res, { error: q.problems[0], message: q.problems[0], quote: q }));
         // a code that cannot be used is said, not quietly dropped: the buyer takes it off, or pays what the order really comes to knowingly
@@ -2900,6 +2909,7 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
           vatKobo: q.discountKobo > 0 && q.subtotalKobo + q.deliveryKobo > 0 ? Math.round(vatIn(q, settings) * q.totalKobo / (q.subtotalKobo + q.deliveryKobo)) : vatIn(q, settings), vatBp: settings.tax.vatEnabled ? settings.tax.vatBp : 0,
           timeline: [{ status: 'AWAITING_PAYMENT', text: 'Order made', at }],
         };
+        await fillWho(req.uid, buyerName, mobileOf(buyerPhone));
         if (onCredit) {
           // ON CREDIT: nothing is paid now. The order is accepted at once - its goods leave stock and
           // its total is added to what the trader owes, all in one transaction, and only if the company
@@ -3138,19 +3148,44 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
         const v = buyerView(snap.exists ? snap.data() : {});
         // no number given to the shop yet: the one given when the account was made (users/{uid}/private/profile), so that
         // the app fills it in - it is the shop's only once the buyer saves it (PUT /api/store/me, at checkout or in the profile)
-        if (!v.profile.phone) { try { const p = await db.doc(`users/${req.uid}/private/profile`).get(); if (p.exists) v.profile.phone = phoneOf(p.data().phone); } catch (e) { /* none to offer */ } }
+        if (!v.profile.phone) { try { const p = await db.doc(`users/${req.uid}/private/profile`).get(); if (p.exists) v.profile.phone = mobileOf(p.data().phone); } catch (e) { /* none to offer */ } }
+        // ...and the same for the person's name: the one on their Salog account, offered, theirs to keep or change
+        if (!v.profile.name) { try { const u = await db.doc(`users/${req.uid}`).get(); if (u.exists) v.profile.name = clip(u.data().fullName || u.data().displayName || '', 80); } catch (e) { /* none to offer */ } }
         // admin / alerts: for the company's own people, whether this account is told about new orders (see tellCompany)
         const admin = req.isAdmin === true && (typeof deps.isStoreOwner === 'function' ? deps.isStoreOwner(req) : true);   // (one of the shop's owners: STORE_OWNER_EMAILS)
         res.json(Object.assign(v, { creditOffered: (await getStoreSettings()).credit.enabled, overdue: v.credit.owedKobo > 0 ? (await overdueOrders(req.uid)).length : 0,
           admin, alerts: admin ? (await db.doc(`store_alerts/${req.uid}`).get()).exists : false }));
       } catch (e) { oops(res, 'me', e); }
     });
+    // WHO BOUGHT, KEPT: the name and number written at checkout go onto the trader's record where it has none yet (the
+    // first order of someone who never opened "Shop details"), so the company can find them and call them. Never over what
+    // is there, never a number the company holds for another customer. Best-effort: the order does not wait on it.
+    async function fillWho(uid, name, phone) {
+      try {
+        await db.runTransaction(async (tx) => {
+          const me = await tx.get(buyerRef(uid));
+          // (only onto a record that is there and staying: never one being deleted, set aside or joined into another)
+          // (a first buyer with no record yet gets one; but none is made while the account's own is set aside for a deletion)
+          if (!me.exists && (await tx.get(goneRef(uid))).exists) return;
+          if (me.exists && (deletingNow(me.data()) || me.data().joinedTo || me.data().offline)) return;
+          const B = me.exists ? me.data() : {};
+          const fill = {};
+          if (!String(B.name || '').trim() && name.length >= 2) fill.name = name;
+          if (!B.phone && phone) {
+            const held = await tx.get(db.doc(`store_shop_phones/${phone}`));
+            const holder = held.exists && held.data().uid !== uid ? await tx.get(buyerRef(held.data().uid)) : null;
+            if (!(holder && holder.exists)) fill.phone = phone;
+          }
+          if (Object.keys(fill).length) tx.set(buyerRef(uid), Object.assign(fill, { updatedAt: nowMs() }), { merge: true });
+        });
+      } catch (e) { log.error('store: keep who bought', uid, e.message); }
+    }
     // { shopName, market, state, phone }: who the company is selling to. Nothing about credit can be set here.
     app.put('/api/store/me', payLimit, auth, async (req, res) => {
       try {
         // (the number is kept in ONE form - 0 and ten digits - however it was typed: so that it is found, and matched against
         // the shop's own customers, whichever way it was written)
-        const shopName = clip(req.body.shopName, 80), market = clip(req.body.market, 80), state = clip(req.body.state, 60), phone = phoneOf(clip(req.body.phone, 24));
+        const shopName = clip(req.body.shopName, 80), market = clip(req.body.market, 80), state = clip(req.body.state, 60), phone = mobileOf(clip(req.body.phone, 24));
         // THE PERSON'S OWN NAME (21 Dec 2026), beside the shop's: on their papers, at the counter, and how the company finds
         // them by name. (An app from before sends none: what is kept is left as it is.)
         const name = req.body.name === undefined ? undefined : clip(req.body.name, 80);
@@ -3162,11 +3197,21 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
         const out = await db.runTransaction(async (tx) => {
           const held = await tx.get(db.doc(`store_shop_phones/${phone}`)), me = await tx.get(buyerRef(req.uid));
           const was = me.exists ? phoneOf(me.data().phone) : '';
-          if (phone !== was && held.exists && held.data().uid !== req.uid) return 'This phone number cannot be used here. If it is yours, ask the shop to join your records.';
-          tx.set(buyerRef(req.uid), Object.assign({ shopName, market, state, phone, email: req.email || '', updatedAt: nowMs() }, name !== undefined ? { name } : {}), { merge: true });
-          return '';
+          // (a number held for a record that is no longer there - an account deleted since - is free again)
+          const holder = phone !== was && held.exists && held.data().uid !== req.uid ? await tx.get(buyerRef(held.data().uid)) : null;
+          if (holder && holder.exists) return 'This phone number cannot be used here. If it is yours, ask the shop to join your records.';
+          if (holder) tx.delete(db.doc(`store_shop_phones/${phone}`));
+          const B = me.exists ? me.data() : {}, at = nowMs();
+          // WHO OWES, CHANGED: a trader the company gives credit to (or who owes) who changes their number or name is
+          // the company's business - what it was is kept on the record, and the company is told
+          const watched = ['APPROVED', 'SUSPENDED'].includes(creditStateOf(B)) || owedOf(B) > 0;
+          const changed = me.exists && (phone !== was || (name !== undefined && name !== (B.name || '')) || shopName !== (B.shopName || ''));
+          const extra = watched && changed ? { profileWas: (Array.isArray(B.profileWas) ? B.profileWas : []).concat([{ at, name: B.name || '', shopName: B.shopName || '', phone: B.phone || '' }]).slice(-10) } : {};
+          tx.set(buyerRef(req.uid), Object.assign({ shopName, market, state, phone, updatedAt: at }, req.email ? { email: req.email } : {}, name !== undefined ? { name } : {}, extra), { merge: true });
+          return watched && changed ? { told: { who: clip(name !== undefined ? name || shopName : B.name || shopName, 80), was: B.phone !== phone ? `${B.phone || '-'} → ${phone}` : '', owed: naira(owedOf(B)), ref: req.uid } } : '';
         });
-        if (out) return fail(res, 409, out);
+        if (typeof out === 'string' && out) return fail(res, 409, out);
+        if (out && out.told) await tellAdmins('TRADER_DETAILS_CHANGED', out.told);
         res.json(buyerView((await buyerRef(req.uid).get()).data()));
       } catch (e) { oops(res, 'me save', e); }
     });
@@ -4090,14 +4135,14 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
     const ownersCall = (req, s, kobo) => !may(req, 'owner') && s.security.ownerCreditAboveKobo !== null && kobo >= s.security.ownerCreditAboveKobo;
     const phonesOf = (b) => [...new Set([phoneOf(b && b.phone)].concat(Array.isArray(b && b.otherPhones) ? b.otherPhones.map(phoneOf) : []).filter(Boolean))];
     const shopCustomerOf = (body) => {
-      const name = clip(body.name, 80), phone = phoneOf(body.phone);
+      const name = clip(body.name, 80), phone = mobileOf(body.phone);
       if (name.length < 2) return 'Write the customer\'s name';
       if (!phone) return 'Write the customer\'s phone number (11 digits, like 08031234567)';
       const raw = Array.isArray(body.otherPhones) ? body.otherPhones : String(body.otherPhones || '').split(/[\n,;]+/);
       const others = [];
       for (const r of raw.map((x) => String(x).trim()).filter(Boolean)) {
-        const p = phoneOf(r);
-        if (!p) return `"${clip(r, 20)}" is not a phone number`;
+        const p = mobileOf(r);
+        if (!p) return `"${clip(r, 20)}" is not a Nigerian mobile number`;
         if (p !== phone && !others.includes(p)) others.push(p);
       }
       if (others.length > MAX_PHONES - 1) return `A customer can have at most ${MAX_PHONES} phone numbers`;
@@ -4124,7 +4169,8 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
       const add = now.filter((p) => !was.includes(p)), drop = was.filter((p) => !now.includes(p));
       const held = [];
       for (const p of add) held.push(await tx.get(db.doc(`store_shop_phones/${p}`)));
-      const taken = held.find((h) => h.exists && h.data().uid !== uid);
+      let taken = null;
+      for (const h of held.filter((x) => x.exists && x.data().uid !== uid)) { if ((await tx.get(buyerRef(h.data().uid))).exists) { taken = h; break; } }   // (held for a record since deleted: free)
       if (taken) return `The number ${taken.id} has just been given to another customer. Find them by the number.`;
       return () => { const at = nowMs(); add.forEach((p) => tx.set(db.doc(`store_shop_phones/${p}`), { uid, at })); drop.forEach((p) => tx.delete(db.doc(`store_shop_phones/${p}`))); };
     };
@@ -4280,7 +4326,8 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
             // the shop record's numbers, held from now on for the app account (it may not take one held by someone else)
             const locks = [];
             for (const p of phones) locks.push(await tx.get(db.doc(`store_shop_phones/${p}`)));
-            const other = locks.find((l) => l.exists && l.data().uid !== shopUid && l.data().uid !== uid);
+            let other = null;
+            for (const l of locks.filter((x) => x.exists && x.data().uid !== shopUid && x.data().uid !== uid)) { if ((await tx.get(buyerRef(l.data().uid))).exists) { other = l; break; } }
             if (other) return `The number ${other.id} is held by another customer`;
             const at = nowMs();
             docs.forEach((d, i) => { if (d.exists && d.data().buyerId === shopUid) tx.update(refs[i], { buyerId: uid, joinedFrom: shopUid }); });

@@ -1,6 +1,6 @@
 {
   "creditOrder": {
-    "id": "STO-MITVFG1S-2B793FFCBE",
+    "id": "STO-MITVFG1S-025DE45050",
     "status": "PAID",
     "createdAt": 1765000000000,
     "updatedAt": 1765000000000,
@@ -94,7 +94,7 @@
       "note": ""
     },
     "tracking": "",
-    "buyerName": "",
+    "buyerName": "Amina Bello",
     "buyerPhone": "08031234567",
     "timeline": [
       {
@@ -137,7 +137,7 @@
   },
   "me": {
     "profile": {
-      "name": "",
+      "name": "Amina Bello",
       "shopName": "Bello Stores",
       "market": "Kantin Kwari",
       "state": "Kano",
