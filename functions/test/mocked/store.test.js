@@ -513,7 +513,7 @@ describe('The company\'s own shop', () => {
   it('STORE-13: every route for buyers needs a signed-in person, every admin route an admin; every change by an admin is logged', async () => {
     const { guards } = build();
     const names = Object.keys(guards);
-    assert.strictEqual(names.length, 144, names.join(' | '));
+    assert.strictEqual(names.length, 145, names.join(' | '));
     // ONE route is open to anyone: the page Paystack sends a buyer to after paying, opened by a browser
     // that has no sign-in. It is limited, and STORE-26 shows it reads and changes nothing.
     assert.deepStrictEqual(guards['GET /store/paid'], ['readLimit']);
@@ -1476,10 +1476,10 @@ describe('The company\'s own shop', () => {
     const careWrite = ['POST /tickets-file', 'POST /tickets/:id/reply', 'POST /tickets/:id/update'];
     const careRead = ['GET /care', 'GET /customers/:id/history', 'GET /tickets', 'GET /tickets/:id', 'GET /tickets/:id/messages/:mid/docs/:n'];
     assert.deepStrictEqual(await shut('MANAGER'), [...ownerOnly, ...booksWrite].sort());
-    assert.deepStrictEqual(await shut('SALES'), [...approving, ...ownerOnly, ...money, ...goodsWrite, ...booksWrite, ...booksRead, ...buying, ...buyingRead, 'GET /ops', 'GET /report', 'GET /settings', 'POST /buyers/:uid/credit', 'POST /buyers/:uid/join', 'POST /shop-customers', 'POST /shop-customers/:uid', 'POST /goods-returns/:id/decide', 'POST /orders/:id/take-back', 'POST /orders/:id/cancel', ...careWrite].sort());
-    assert.deepStrictEqual(await shut('INVENTORY'), [...approving, ...till, ...ownerOnly, ...money, ...booksWrite, ...booksRead, 'GET /buyers', 'GET /buyers/:uid/alike', 'GET /buyers/:uid/debt-receipts', 'GET /buyers/:uid/statement', 'GET /credit-ageing', 'GET /debt-receipts/:id', 'GET /goods-returns', 'GET /goods-returns/:id/credit-note', 'GET /ops', 'GET /report', 'GET /settings', 'POST /buyers/:uid/credit', 'POST /buyers/:uid/join', 'POST /shop-customers', 'POST /shop-customers/:uid', 'POST /goods-returns/:id/decide', 'POST /orders/:id/take-back', 'POST /orders/:id/cancel', 'POST /orders/:id/email', 'POST /orders/:id/status', 'POST /orders/:id/track', ...careWrite, ...careRead].sort());
-    assert.deepStrictEqual(await shut('ACCOUNTANT'), [...approving, ...till, ...ownerOnly, ...goodsWrite, ...buying, 'GET /ops', 'GET /settings', 'POST /buyers/:uid/credit', 'POST /buyers/:uid/join', 'POST /shop-customers', 'POST /shop-customers/:uid', 'POST /goods-returns/:id/decide', 'POST /orders/:id/take-back', 'POST /orders/:id/cancel', 'POST /orders/:id/email', 'POST /orders/:id/status', 'POST /orders/:id/track', ...careWrite, ...careRead].sort());
-    assert.deepStrictEqual(await shut('SUPPORT'), [...approving, ...till, ...ownerOnly, ...money, ...goodsWrite, ...booksWrite, ...booksRead, ...buying, ...buyingRead, 'GET /ops', 'GET /products', 'GET /stock-waits', 'GET /report', 'GET /settings', 'POST /buyers/:uid/credit', 'POST /buyers/:uid/join', 'POST /shop-customers', 'POST /shop-customers/:uid', 'POST /orders/:id/cancel', 'POST /orders/:id/email', 'POST /orders/:id/status', 'POST /orders/:id/track'].sort());
+    assert.deepStrictEqual(await shut('SALES'), [...approving, ...ownerOnly, ...money, ...goodsWrite, ...booksWrite, ...booksRead, ...buying, ...buyingRead, 'GET /ops', 'GET /report', 'GET /settings', 'POST /buyers/:uid/credit', 'POST /buyers/:uid/join', 'POST /buyers/:uid/join-ask', 'POST /shop-customers', 'POST /shop-customers/:uid', 'POST /goods-returns/:id/decide', 'POST /orders/:id/take-back', 'POST /orders/:id/cancel', ...careWrite].sort());
+    assert.deepStrictEqual(await shut('INVENTORY'), [...approving, ...till, ...ownerOnly, ...money, ...booksWrite, ...booksRead, 'GET /buyers', 'GET /buyers/:uid/alike', 'GET /buyers/:uid/debt-receipts', 'GET /buyers/:uid/statement', 'GET /credit-ageing', 'GET /debt-receipts/:id', 'GET /goods-returns', 'GET /goods-returns/:id/credit-note', 'GET /ops', 'GET /report', 'GET /settings', 'POST /buyers/:uid/credit', 'POST /buyers/:uid/join', 'POST /buyers/:uid/join-ask', 'POST /shop-customers', 'POST /shop-customers/:uid', 'POST /goods-returns/:id/decide', 'POST /orders/:id/take-back', 'POST /orders/:id/cancel', 'POST /orders/:id/email', 'POST /orders/:id/status', 'POST /orders/:id/track', ...careWrite, ...careRead].sort());
+    assert.deepStrictEqual(await shut('ACCOUNTANT'), [...approving, ...till, ...ownerOnly, ...goodsWrite, ...buying, 'GET /ops', 'GET /settings', 'POST /buyers/:uid/credit', 'POST /buyers/:uid/join', 'POST /buyers/:uid/join-ask', 'POST /shop-customers', 'POST /shop-customers/:uid', 'POST /goods-returns/:id/decide', 'POST /orders/:id/take-back', 'POST /orders/:id/cancel', 'POST /orders/:id/email', 'POST /orders/:id/status', 'POST /orders/:id/track', ...careWrite, ...careRead].sort());
+    assert.deepStrictEqual(await shut('SUPPORT'), [...approving, ...till, ...ownerOnly, ...money, ...goodsWrite, ...booksWrite, ...booksRead, ...buying, ...buyingRead, 'GET /ops', 'GET /products', 'GET /stock-waits', 'GET /report', 'GET /settings', 'POST /buyers/:uid/credit', 'POST /buyers/:uid/join', 'POST /buyers/:uid/join-ask', 'POST /shop-customers', 'POST /shop-customers/:uid', 'POST /orders/:id/cancel', 'POST /orders/:id/email', 'POST /orders/:id/status', 'POST /orders/:id/track'].sort());
     for (const route of adminRoutes) assert.notStrictEqual((await b.call(route, 'boss', {}, { params })).status, 403, route + ': the owner is never shut out');
     // a refusal is a refusal BEFORE the work: a sales officer cannot mark an order paid, and nothing about it changes
     const id = await checkout(b, [{ productId: 'p1', qty: 1 }]);
@@ -3351,9 +3351,10 @@ describe('The company\'s own shop', () => {
     const g = (await b.call('GET /api/admin/store/buyers', 'boss', {}, { query: { phone: '07051112222' } })).body.buyers[0];
     assert.deepStrictEqual([/^SHOP-[0-9A-F]{20}$/.test(gid), g.offline, g.name, g.profile.phone, g.profile.shopName, g.credit.state, g.credit.limitKobo, g.credit.termDays, g.address], [true, true, 'Malam Garba Sani', '07051112222', 'Garba & Sons', 'APPROVED', 30000000, 10, 'Shop 4, Kurmi Market']);
     // the owner may let the manager give small limits alone: below the line set, no wait; at or above it, the owner's again
+    // (the same name again, on other numbers: made only once the company says it is someone else - STORE-99)
     await b.call('PUT /api/admin/store/settings', 'boss', { settings: { security: { ownerCreditAboveKobo: 50000000 } } });
-    const small = await make(Object.assign({}, garba, { phone: '07060000001', key: 'e'.repeat(16) }), 'u_m', MGR);
-    const big = await make(Object.assign({}, garba, { phone: '07060000002', key: 'f'.repeat(16), limitKobo: 50000000 }), 'u_m', MGR);
+    const small = await make(Object.assign({}, garba, { phone: '07060000001', key: 'e'.repeat(16), confirmNew: true }), 'u_m', MGR);
+    const big = await make(Object.assign({}, garba, { phone: '07060000002', key: 'f'.repeat(16), limitKobo: 50000000, confirmNew: true }), 'u_m', MGR);
     assert.deepStrictEqual([small.body.waiting, small.body.customer.credit.state, big.body.waiting, big.body.customer.credit.state], [false, 'APPROVED', true, 'REQUESTED']);
     assert.strictEqual((await b.call('POST /api/admin/store/buyers/:uid/credit', 'u_m', { action: 'approve', limitKobo: 60000000, termDays: 10 }, { params: { uid: small.body.customer.uid }, role: 'MANAGER' })).status, 403, 'nor raised past it');
     // and only the owner sets that line (the settings are the owner's)
@@ -3534,7 +3535,8 @@ describe('The company\'s own shop', () => {
     b.db._store.set('store_shop_phones/07099990000', { uid: 'SHOP-AAAAAAAAAAAAAAAAAAAA' });
     for (const typed of ['07099990000', '+234 709 999 0000', '7099990000']) {
       const r = await me('musa', typed);
-      assert.deepStrictEqual([r.status, /cannot be used here/.test(r.body.message)], [409, true], typed);
+      // (the number is not given; the shop is asked to join them, if it is the same person - STORE-99)
+      assert.deepStrictEqual([r.status, /The shop has been told/.test(r.body.message), b.db._store.get('store_buyers/musa').phone !== '07099990000'], [409, true, true], typed);
     }
     assert.strictEqual((await me('garbaApp', '0705 111 2222')).status, 200, 'a number held for oneself (joined) may be written');
     // KEPT IN ONE FORM, whichever way it was typed - so the shop's checks find it
@@ -3903,6 +3905,53 @@ describe('The company\'s own shop', () => {
     const f = build({ 'store_buyers/app1': trader({ phone: '08077770000', creditState: 'REQUESTED' }), 'store_shop_phones/08077770000': { uid: 'SHOP-DEAD000000000000000A', at: 1 } });
     assert.strictEqual((await f.call('POST /api/admin/store/buyers/:uid/credit', 'boss', { action: 'approve', limitKobo: 100000, termDays: 7 }, { params: { uid: 'app1' } })).status, 200);    // the number written with both 234 and 0, as people do: the same rule as the app's (StoreAnswersTest)
     assert.strictEqual((await f.call('PUT /api/store/me', 'app1', { name: 'Bello Musa', shopName: 'Bello Stores', phone: '+234 0803 765 4321' })).body.profile.phone, '08037654321');
+  });
+
+  it('STORE-99: one person, one record - a shop customer who opens the app asks to be joined and is, receipts and all; an app trader who comes to the counter is found, not made again or sold to as a stranger', async () => {
+    const S = 'SHOP-C0DE1234000000000000';
+    const b = build({ 'store_products/p1': product({ stock: 50 }),
+      [`store_buyers/${S}`]: { offline: true, name: 'Hauwa Ali', shopName: 'Hauwa Fabrics', phone: '08099990000', creditState: 'APPROVED', creditLimitKobo: 5000000, creditTermDays: 7, owedKobo: 200000 },
+      'store_shop_phones/08099990000': { uid: S, at: 1 },
+      'store_debt_receipts/STO-DEBT-00000000000000A1': { buyerId: S, no: 'RCT-1', at: 5, amountKobo: 100000, afterKobo: 200000, by: 'HAND' },
+      'store_buyers/musa': trader({ name: 'Musa Garba', shopName: 'Garba Textiles', phone: '08031112222', creditState: 'NONE' }),
+      'store_alerts/boss': { at: 1 }, 'store_device_tokens/y': { uid: 'boss', token: 'b'.repeat(30), lang: 'en' } }, { push: () => 'ok' });
+    // SHOP FIRST, THEN THE APP: Hauwa opens the app and gives her number
+    const mine = (body) => b.call('PUT /api/store/me', 'hauwa', Object.assign({ name: 'Hauwa Ali', shopName: 'Hauwa Fabrics', phone: '0809 999 0000' }, body));
+    const asked = await mine({});
+    assert.strictEqual(asked.status, 409);
+    assert.match(asked.body.message, /The shop has been told/);
+    const h = b.db._store.get('store_buyers/hauwa');
+    assert.deepStrictEqual([h.name, h.phone, h.joinAsk.shopUid], ['Hauwa Ali', undefined, S], 'her details kept, the number not given to the account');
+    assert.strictEqual((await b.call('GET /api/store/me', 'hauwa')).body.joinAsked, true, 'the app says she is waiting for the shop');
+    await mine({});
+    assert.strictEqual(b.calls.pushes.filter((p) => p.kind === 'JOIN_ASKED').length, 1, 'the shop told once, not at every try');
+    assert.deepStrictEqual((await b.call('GET /api/admin/store/buyers', 'boss', {}, { query: { joinAsk: '1' } })).body.buyers.map((x) => [x.uid, x.joinAsk.shopUid]), [['hauwa', S]]);
+    // the shop joins them: her receipts from her shop days come along, and the ask is done with
+    assert.strictEqual((await b.call('POST /api/admin/store/buyers/:uid/join', 'boss', { shopUid: S, limitKobo: 5000000, termDays: 7, confirm: true }, { params: { uid: 'hauwa' } })).status, 200);
+    assert.deepStrictEqual((await b.call('GET /api/store/debt-receipts', 'hauwa')).body.receipts.map((r) => r.number), ['RCT-1']);
+    assert.strictEqual((await b.call('GET /api/store/debt-receipts/:id', 'hauwa', {}, { params: { id: 'STO-DEBT-00000000000000A1' } })).status, 200);
+    assert.deepStrictEqual((await b.call('GET /api/admin/store/buyers', 'boss', {}, { query: { joinAsk: '1' } })).body.buyers, []);
+    assert.strictEqual((await b.call('GET /api/store/me', 'hauwa')).body.joinAsked, false);
+    // found by the old number or by the account code on her old statement: her app account, not the closed record
+    for (const q of ['08099990000', 'C0DE-1234', 'c0de1234']) assert.deepStrictEqual((await b.call('GET /api/admin/store/buyers', 'boss', {}, { query: { q } })).body.buyers.map((x) => x.uid), ['hauwa'], q);
+    // an ask that was not the same person: put aside
+    const n = build({ [`store_buyers/${S}`]: { offline: true, name: 'Hauwa Ali', phone: '08099990000', creditState: 'APPROVED' }, 'store_shop_phones/08099990000': { uid: S, at: 1 } });
+    await n.call('PUT /api/store/me', 'other', { name: 'Other Person', shopName: 'Other Shop', phone: '08099990000' });
+    assert.strictEqual((await n.call('POST /api/admin/store/buyers/:uid/join-ask', 'boss', { dismiss: true }, { params: { uid: 'other' } })).status, 200);
+    assert.deepStrictEqual([(await n.call('GET /api/admin/store/buyers', 'boss', {}, { query: { joinAsk: '1' } })).body.buyers, n.db._store.get('store_buyers/other').joinAskDismissed.shopUid], [[], S]);
+    // THE APP FIRST, THEN THE SHOP: Musa comes to the counter and pays; the cashier types his number but does not find him first
+    const sale = (extra) => b.call('POST /api/admin/store/counter-sale', 'boss', Object.assign({ items: [{ productId: 'p1', qty: 1 }], method: 'CASH', customerName: 'Musa', customerPhone: '0803 111 2222', key: 'a'.repeat(15) + String(Object.keys(extra || {}).length) }, extra));
+    const which = await sale();
+    assert.deepStrictEqual([which.status, which.body.customer.uid], [409, 'musa'], 'asked, not guessed');
+    const onHis = await sale({ buyerId: 'musa' });
+    assert.strictEqual(b.order(onHis.body.orderId).buyerId, 'musa', 'on his account: he sees it in the app');
+    const walk = await sale({ walkIn: true, key: 'b'.repeat(16) });
+    assert.strictEqual(b.order(walk.body.orderId).buyerId, '', 'or, said so, a walk-in sale');
+    // ...nor is he made again as a shop customer under another number: someone by that name is shown first
+    const make = (extra) => b.call('POST /api/admin/store/shop-customers', 'boss', Object.assign({ name: 'Musa Garba', shopName: 'Garba Textiles', phone: '08077776666', limitKobo: 100000, termDays: 7, key: 'c'.repeat(16) }, extra));
+    const alike = await make({});
+    assert.deepStrictEqual([alike.status, alike.body.alike.map((x) => x.uid)], [409, ['musa']]);
+    assert.strictEqual((await make({ confirmNew: true })).status, 200, 'someone else, said so: made');
   });
 
   it('STORE-90: "tell me when it is back" - asked, told once by the sweep when it can be bought, then forgotten; the company counts the askers', async () => {

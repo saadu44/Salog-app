@@ -63,6 +63,7 @@ class StoreAnswersTest {
         assertEquals(me.credit.limitKobo, me.credit.owedKobo + me.credit.availableKobo)
         assertEquals(2_400_000L, me.credit.owedKobo)   // the order on credit; the counter sale was paid there
         assertTrue(me.detailsSaved)
+        assertFalse(me.joinAsked)
     }
 
     @Test fun `whether the shop has the trader's details - said by the server, or worked out when an older one does not say`() {

@@ -168,8 +168,23 @@ private fun AccountMain(state: AppState, m: Me, said: String, onSignOut: () -> U
                     Text(T.t("Edit details", "Gyara bayanai"))
                 }
             }
-            // details the shop needs before it can deliver or give credit: said plainly, with the way to give them
-            if (!m.detailsSaved) {
+            // WAITING FOR THE SHOP: the number they gave is on their record at the shop (they bought there before the app) -
+            // the shop joins the two once it sees it is them; then what they bought and owe there shows here
+            if (m.joinAsked) {
+                Spacer(Modifier.height(12.dp))
+                Card {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Filled.Info, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(T.t("Your shop record is being joined", "Ana haɗa rikodinka na shago"), fontWeight = FontWeight.SemiBold)
+                            Text(T.t("Your number is on a customer record at the shop. The shop has been told and will join it to this account once it sees it is you. Then what you bought and owe at the shop shows here.",
+                                "Lambarka tana a rikodin abokin ciniki a shago. An sanar da shagon, kuma zai haɗa shi da wannan asusun idan ya tabbatar kai ne. Sannan abin da ka saya da bashinka a shago za su bayyana a nan."),
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+            } else if (!m.detailsSaved) {
                 Spacer(Modifier.height(12.dp))
                 Card(onClick = onEdit) {
                     Row(verticalAlignment = Alignment.CenterVertically) {

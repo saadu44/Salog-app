@@ -1224,3 +1224,16 @@ putting it in the basket.
 - **"+234 0803...":** app da server suna karɓar lambar da aka rubuta da 234 da 0 tare.
 - Gwaji: STORE-98 (gwajin mutation 5), StoreAnswersTest.
 - **Abin da na bari da gangan:** gasar buƙatu biyu a lokaci ɗaya (ɗan kasuwar app yana ajiye lamba X a daidai lokacin da ma'aikaci ke yin abokin ciniki da lamba X) har yanzu tana yiwuwa a cikin 'yan millisecond, domin lambar ɗan kasuwar app ba a kulle ta ba. Rufe ta yana buƙatar kulle lambobin app ma; sanarwar admin da `alike` suna nuna irin wannan.
+
+### Mutum ɗaya, rikodi ɗaya: daga shago zuwa app, da daga app zuwa shago (21 Dec 2026, a cikin PR #57)
+
+**Daga shago zuwa app** (ya saya a kanta, daga baya ya buɗe app):
+- A da, idan ya rubuta lambarsa a app, sai a ce "ba za a iya amfani da ita ba" kawai. Ba a ajiye komai ba, kuma shago bai san haka ya faru ba. Yanzu sauran bayanansa ana ajiye su (ban da lambar). Asusunsa yana samun `joinAsk`, kuma admin yana samun sanarwar `JOIN_ASKED`, sau ɗaya a rana. A admin akwai shafin 'Yan kasuwa > "Masu neman haɗawa", da maɓallan "Duba ka haɗa" da "Ba mutum ɗaya ba ne". A app kuma Asusu yana nuna "Ana haɗa rikodinka na shago".
+- **Haɗawa yana kai rasit ɗin biyan bashi** (`store_debt_receipts`) asusun app ma. A da ba a kai su ba: rasit ɗinsa na lokacin shago suna nan a rikodin da aka rufe, bai iya ganinsu a app ba.
+- **Nema da tsohuwar lamba ko lambar asusu** ("ABCD-1234" da ke kan takardar bayanin asusu) a kanta da 'Yan kasuwa yanzu yana kaiwa asusun app da aka haɗa. A da lambar asusu ba ta aiki a wajen nema kwata-kwata.
+
+**Daga app zuwa shago** (yana amfani da app, ya zo kanta):
+- **Sayarwa a kanta da lambar da aka sani:** idan mai karɓar kuɗi ya rubuta lambar ɗan kasuwa ba tare da ya zaɓe shi ba, ana tambaya (409, tare da `customer`): "a saka a asusunsa?" ko "sayarwa ga baƙo" (`walkIn`). A da sayarwar tana zama ta baƙo, don haka sayayyarsa tana rabuwa gida biyu.
+- **Sabon abokin cinikin shago mai suna irin na wani** (ɗan kasuwar app ko na shago), da wata lambar daban: ana nuna su da farko (409, tare da `alike`). Ana iya zaɓar "Shi ne" ko "Wani ne daban" (`confirmNew`).
+- Gwaji: STORE-99 (gwajin mutation 6); STORE-65/68/13/33 an sabunta su.
+- **Abin da ya rage:** sayarwar baƙo da aka riga aka yi kafin wannan gyara, da lambar wani, ba a haɗa su da asusunsa ba. Haɗa su da hannu yana buƙatar wani sabon fasali.
