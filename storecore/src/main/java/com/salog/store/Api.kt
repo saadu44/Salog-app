@@ -214,7 +214,7 @@ object Api {
         creditNotes = o.optJSONArray("creditNotes").objects().map { OrderNote(it.optString("number"), it.optString("returnId")) }.filter { it.number.isNotEmpty() }, cancelNote = o.optBoolean("cancelNote"),
         discountKobo = o.long("discountKobo"), returnBy = o.long("returnBy"), ret = o.optJSONObject("ret")?.let { ReturnInfo(it.optString("id"), it.optString("status"), it.long("refundKobo"), it.optString("note"), it.optBoolean("sentBack"), it.optString("noteNo")) },
         track = (o.optJSONObject("track") ?: JSONObject()).let { Track(o.optString("stage"), it.optString("carrier"), it.long("etaAt"), it.optString("note"), it.optString("proof")) },
-        disputeId = o.optString("disputeId"), atShop = o.optString("channel") == "COUNTER",
+        disputeId = o.optString("disputeId"), atShop = o.optString("channel") == "COUNTER", payAtPickup = o.optBoolean("payAtPickup"),
     )
     internal fun me(o: JSONObject): Me {
         val p = o.optJSONObject("profile") ?: JSONObject()
@@ -248,14 +248,18 @@ object Api {
             minVersion = o.optInt("minVersion", 0),
             returnDays = o.optJSONObject("returns")?.optInt("days", 0) ?: 0, returnPolicy = o.optString("returnPolicy"),
             notice = o.optString("notice").trim(),
+            stockShow = o.optString("stockShow").ifEmpty { "EXACT" },
+            creditTerms = o.optString("creditTerms"), creditTermsVersion = o.optString("creditTermsVersion"),
+            payLaterAtPickup = pickup?.optBoolean("payLater") ?: false, pickupHoldHours = pickup?.optInt("holdHours", 48) ?: 48,
         )
     }
 
     /** One page of goods (24). Answers the products and whether there are more after them. */
-    suspend fun products(category: String, query: String, page: Int): Pair<List<Product>, Boolean> {
+    /** [sort]: "new" (the newest first), "price_asc" or "price_desc". */
+    suspend fun products(category: String, query: String, page: Int, sort: String = "new"): Pair<List<Product>, Boolean> {
         // on the phone already (and kept up to date by itself): no waiting, and no network needed
-        Catalogue.list(category, query, page)?.let { return it }
-        val o = call("GET", "/api/store/products?category=${enc(category)}&q=${enc(query)}&page=$page")
+        Catalogue.list(category, query, page, sort)?.let { return it }
+        val o = call("GET", "/api/store/products?category=${enc(category)}&q=${enc(query)}&page=$page&sort=${enc(sort)}")
         // each product in the list is remembered too, so that its own page opens at once when it is tapped
         // (unless that page has been seen already: it knows more than the list does)
         o.optJSONArray("products").objects().forEach { p ->
@@ -267,21 +271,30 @@ object Api {
 
     suspend fun product(id: String): Product = Catalogue.product(id) ?: product(call("GET", "/api/store/products/${enc(id)}").part("product"))
 
+    /** Whether I asked to be told when this product is back, and whether I saved it for later (asked of the server each time). */
+    class Marks(val waiting: Boolean, val saved: Boolean)
+    suspend fun marks(id: String): Marks { val o = call("GET", "/api/store/products/${enc(id)}"); return Marks(o.optBoolean("waiting"), o.optBoolean("saved")) }
+    /** "Tell me when it is back" - asked ([on]) or let go of. */
+    suspend fun waitFor(id: String, on: Boolean): Boolean = call("POST", "/api/store/products/${enc(id)}/wait", JSONObject().put("on", on)).optBoolean("waiting")
+    /** Saved for later: the list (newest first), and saving or un-saving one. */
+    suspend fun saved(): List<Product> = call("GET", "/api/store/saved").optJSONArray("products").objects().map { product(it) }
+    suspend fun save(id: String, on: Boolean): Boolean = call("POST", "/api/store/saved", JSONObject().put("productId", id).put("on", on)).optBoolean("saved")
+
     /** [coupon]: a discount code the buyer typed, or "". The server decides what, if anything, it takes off. */
     suspend fun quote(lines: List<BasketLine>, d: Delivery, coupon: String = ""): Quote =
         quote(call("POST", "/api/store/quote", JSONObject().put("items", items(lines)).put("delivery", delivery(d)).put("coupon", coupon)))
 
-    class Started(val orderId: String, val reference: String, val payUrl: String, val onCredit: Boolean)
+    class Started(val orderId: String, val reference: String, val payUrl: String, val onCredit: Boolean, val payAtPickup: Boolean = false)
 
     /** Makes the order. If the price is no longer what the buyer was shown, throws [ApiError] 409 with the new quote in its body. */
-    suspend fun checkout(lines: List<BasketLine>, d: Delivery, name: String, phone: String, expectTotalKobo: Long, onCredit: Boolean, coupon: String = "", key: String = ""): Started {
+    suspend fun checkout(lines: List<BasketLine>, d: Delivery, name: String, phone: String, expectTotalKobo: Long, onCredit: Boolean, coupon: String = "", key: String = "", atPickup: Boolean = false): Started {
         val body = JSONObject().put("items", items(lines)).put("delivery", delivery(d)).put("name", name).put("phone", phone).put("expectTotalKobo", expectTotalKobo)
         if (key.isNotEmpty()) body.put("key", key)   // the same press sent again gets the order already made (server: checkout)
         if (coupon.isNotEmpty()) body.put("coupon", coupon)
-        if (onCredit) body.put("pay", "CREDIT")
+        if (onCredit) body.put("pay", "CREDIT") else if (atPickup) body.put("pay", "AT_PICKUP")
         if (inSalog) body.put("from", "salog")
         val o = call("POST", "/api/store/checkout", body)
-        return Started(o.optString("orderId"), o.optString("reference"), o.optString("authorizationUrl"), o.optBoolean("onCredit"))
+        return Started(o.optString("orderId"), o.optString("reference"), o.optString("authorizationUrl"), o.optBoolean("onCredit"), o.optBoolean("payAtPickup"))
     }
     fun quoteIn(e: ApiError): Quote? = e.body?.optJSONObject("quote")?.let { quote(it) }
 
@@ -454,7 +467,7 @@ object Api {
     )
     suspend fun me(): Me = me(call("GET", "/api/store/me"))
     suspend fun saveProfile(p: Profile) { call("PUT", "/api/store/me", JSONObject().put("shopName", p.shopName).put("market", p.market).put("state", p.state).put("phone", p.phone)) }
-    suspend fun askForCredit(message: String) { call("POST", "/api/store/credit/request", JSONObject().put("message", message)) }
+    suspend fun askForCredit(message: String, termsVersion: String = "") { call("POST", "/api/store/credit/request", JSONObject().put("message", message).put("termsVersion", termsVersion)) }
 
     /**
      * Deletes the account - the one account the person has in Salog and in Salog Store alike. The

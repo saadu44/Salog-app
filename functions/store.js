@@ -53,6 +53,8 @@ const MAX_TIERS = 5;
 // a number of days to pay. What a buyer owes is the sum of their orders taken on credit and not yet
 // paid for (store_buyers/{uid}.owedKobo, changed only together with the order it comes from).
 const CREDIT_STATES = ['NONE', 'REQUESTED', 'APPROVED', 'REFUSED', 'SUSPENDED'];
+const MAX_WAITS = 50, MAX_SAVED = 200;   // "tell me when it is back" asks, and saved products, per buyer
+const waitId = (productId, uid) => `${productId}__${uid}`;
 // An order on credit may be paid off in parts: at most this many payments, none smaller than this
 // (unless it is all that is left). The last payment allowed must be for everything still owed.
 const MAX_PAYMENTS = 40, MIN_PART_KOBO = 100000;   // 1,000 naira
@@ -73,10 +75,15 @@ const DEFAULT_SETTINGS = {
   notice: '',                    // a short line the app shows at the top of its front page, to everyone ('' = none)
   categories: [],
   payWindowHours: 24,            // an order not paid within this long is EXPIRED
-  pickup: { enabled: false, address: '', note: '' },
+  // payLater: buyers who collect may choose to pay at the shop when they come (the order is held holdHours for them;
+  // its goods are NOT set aside until it is paid - paid-by-hand at the counter refuses what is no longer in stock)
+  pickup: { enabled: false, address: '', note: '', payLater: false, holdHours: 48 },
   company: { enabled: false, fees: [], otherStatesKobo: null, note: '', includedKg: 0, perKgKobo: 0 },   // fees: [{ state, feeKobo }]
   gigl: { enabled: false, sellerUid: '' },   // sellerUid: the Salog account whose GIGL pickup details the parcels leave from
-  credit: { enabled: false, minPartKobo: MIN_PART_KOBO },    // true: traders may ask to buy on credit (each one still has to be allowed)
+  credit: { enabled: false, minPartKobo: MIN_PART_KOBO, terms: '' },    // true: traders may ask to buy on credit (each one still has to be allowed);
+  // terms: the company's credit terms - when there are any, a trader asks for credit only by accepting them (see /credit/request)
+  // how the app shows how many are in stock: 'EXACT' (88 bags), 'FEW' ("In stock", and "Only 4 left" when few remain), 'HIDDEN' ("In stock")
+  stockShow: 'EXACT',
   app: { minVersion: 0 },
   // true: the Salog app shows a row of the shop's goods in its marketplace, each opening the shop
   // inside Salog (the same screens as the Salog Store app, without credit). Off until the company
@@ -191,12 +198,13 @@ function createStore(deps) {
       notice: clip(r.notice, 200),
       categories: (Array.isArray(r.categories) ? r.categories : []).map((c) => clip(c, 40)).filter((c) => c && !cats.has(fold(c)) && cats.add(fold(c))).slice(0, 40),
       payWindowHours: hours >= 1 && hours <= 168 ? hours : DEFAULT_SETTINGS.payWindowHours,
-      pickup: { enabled: pickup.enabled === true, address: clip(pickup.address, 300), note: clip(pickup.note, 300) },
+      pickup: { enabled: pickup.enabled === true, address: clip(pickup.address, 300), note: clip(pickup.note, 300), payLater: pickup.payLater === true, holdHours: within(pickup.holdHours, 1, 168, 48) },
+      stockShow: ['EXACT', 'FEW', 'HIDDEN'].includes(r.stockShow) ? r.stockShow : 'EXACT',
       company: { enabled: company.enabled === true, fees, otherStatesKobo: other !== null && other >= 0 && other <= MAX_PRICE_KOBO ? other : null, note: clip(company.note, 300),
         includedKg: within(company.includedKg, 0, 10000, 0), perKgKobo: within(company.perKgKobo, 0, 10000000, 0) },
       gigl: { enabled: gigl.enabled === true, sellerUid: idOk(gigl.sellerUid) ? gigl.sellerUid : '' },
       // minPartKobo: the least a trader may pay at one time towards an order on credit (unless it is all that is left)
-      credit: { enabled: obj(r.credit).enabled === true, minPartKobo: within(obj(r.credit).minPartKobo, 10000, 100000000, MIN_PART_KOBO) },
+      credit: { enabled: obj(r.credit).enabled === true, minPartKobo: within(obj(r.credit).minPartKobo, 10000, 100000000, MIN_PART_KOBO), terms: typeof obj(r.credit).terms === 'string' ? obj(r.credit).terms.trim().slice(0, 8000) : '' },
       // The oldest build of the Salog Store app (its version code, a whole number) that may still be
       // used. An older one shows only "update the app". 0: every build may be used.
       app: { minVersion: within(obj(r.app).minVersion, 0, 100000000, 0) },
@@ -259,6 +267,8 @@ function createStore(deps) {
     settingsAt = nowMs();
     return settingsCache;
   }
+  // which wording of the credit terms: the same words are the same version, a change of one letter a new one
+  const termsVersion = (text) => (text ? crypto.createHash('sha256').update(text).digest('hex').slice(0, 12) : '');
   // what the app is told: everything a buyer needs to choose a delivery, and nothing else
   function publicSettings(s) {
     const methods = [];
@@ -267,10 +277,13 @@ function createStore(deps) {
     if (s.pickup.enabled && s.pickup.address) methods.push('PICKUP');
     return {
       storeName: s.storeName, open: s.open, closedNote: s.closedNote, notice: s.notice, categories: s.categories, methods, credit: s.credit.enabled, units: UNITS, contact: s.contact,
+      stockShow: s.stockShow,
+      // the credit terms a trader accepts when asking for credit, and which version they are ('' = none written)
+      creditTerms: s.credit.terms, creditTermsVersion: termsVersion(s.credit.terms),
       minVersion: s.app.minVersion,
       // whether goods can be returned through the app, for how long after delivery, and the company's own words on returns
       returns: s.returns.enabled ? { days: s.returns.days } : null, returnPolicy: s.invoice.returnPolicy,
-      pickup: methods.includes('PICKUP') ? { address: s.pickup.address, note: s.pickup.note } : null,
+      pickup: methods.includes('PICKUP') ? { address: s.pickup.address, note: s.pickup.note, payLater: s.pickup.payLater, holdHours: s.pickup.holdHours } : null,
       company: methods.includes('COMPANY') ? { fees: s.company.fees, otherStatesKobo: s.company.otherStatesKobo, note: s.company.note, includedKg: s.company.includedKg, perKgKobo: s.company.perKgKobo } : null,
     };
   }
@@ -528,6 +541,7 @@ function createStore(deps) {
     // Paystack's page for this order's payment, while it is still to be paid: so that someone who
     // closed the page, or whose browser never opened it, can go back and pay. Without it an unpaid
     // order could only be cancelled and made again (found on 11 December 2026, reading the whole path).
+    payAtPickup: o.payAtPickup === true,   // to be paid at the shop when it is collected (see checkout)
     payUrl: o.status === 'AWAITING_PAYMENT' && /^https:\/\/([a-z0-9-]+\.)*paystack\.com\//.test(String(o.payUrl || '')) ? o.payUrl : '',
     // how it is paid for: 'PAYSTACK' (before it is sent) or 'CREDIT' (after); for credit, where the debt stands
     pay: o.pay === 'CREDIT' ? 'CREDIT' : 'PAYSTACK', creditState: o.creditState || '', creditDueAt: o.creditDueAt || 0, creditSettledAt: o.creditSettledAt || 0,
@@ -1846,6 +1860,9 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
       });
     }
     await db.doc(`store_alerts/${uid}`).delete();
+    // what they saved for later, and the products they asked to be told about, are theirs and go with them
+    await db.doc(`store_saved/${uid}`).delete();
+    for (const d of (await db.collection('store_stock_waits').where('uid', '==', uid).limit(MAX_WAITS + 10).get()).docs) await d.ref.delete();
     // what the account was told is its own, and goes with it (its complaints stay: they are the company's record of what was said and decided)
     // EVERY one, however many: read a few hundred at a time until none is left. Done again after a failure
     // half-way, it carries on - what is already gone or already cleaned is simply not there to do.
@@ -1900,8 +1917,33 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
       await db.runTransaction(async (tx) => { const snap = await tx.get(ref); tx.set(ref, Object.assign({}, snap.exists ? snap.data() : {}, { sweepAt: nowMs() })); });
     } catch (e) { await trouble('scheduled job', e); throw e; }
   }
+  // BACK IN STOCK, and RUNNING LOW (21 Dec 2026), at each sweep: whoever asked to be told about a product that can now be
+  // bought is told (and the ask forgotten); and the company is told once when a product runs low (fewer than three times
+  // its least order) or out, and again only after it has been stocked up past that.
+  async function stockNews() {
+    const all = new Map((await allProducts()).map((p) => [p.id, p]));
+    const waits = (await db.collection('store_stock_waits').limit(1000).get()).docs;
+    const waitingFor = new Map();
+    for (const d of waits) {
+      const w = d.data(), p = all.get(w.productId);
+      if (!p || p.active === false) { if (!p) await d.ref.delete().catch(() => {}); continue; }
+      if ((Number(p.stock) || 0) >= minQtyOf(p) && wholeKobo(p.priceKobo) > 0) {
+        await tell(w.uid, 'BACK_IN_STOCK', { title: clip(p.title, 80), ref: p.id }, '', `${p.id}|${p.restockedAt || p.updatedAt || 0}`);
+        await d.ref.delete().catch((e) => log.error('store: wait', d.id, e.message));
+      } else waitingFor.set(w.productId, (waitingFor.get(w.productId) || 0) + 1);
+    }
+    for (const p of all.values()) {
+      if (p.active === false) continue;
+      const left = Number(p.stock) || 0, low = left < minQtyOf(p) * 3;
+      if (low && !p.lowToldAt) {
+        await tellAdmins('LOW_STOCK', { title: clip(p.title, 80), left: String(left), out: left < minQtyOf(p), waiting: waitingFor.get(p.id) || 0, ref: p.id });
+        await db.doc(`store_products/${p.id}`).update({ lowToldAt: nowMs() }).catch((e) => log.error('store: low', p.id, e.message));
+      } else if (!low && p.lowToldAt) await db.doc(`store_products/${p.id}`).update({ lowToldAt: null, restockedAt: nowMs() }).catch((e) => log.error('store: low', p.id, e.message));
+    }
+  }
   async function sweepWork() {
     const settings = await getStoreSettings();
+    await stockNews().catch((e) => log.error('store: stock news', e && e.message));
     const waiting = await db.collection('store_orders').where('status', '==', 'AWAITING_PAYMENT').limit(300).get();
     for (const d of waiting.docs) {
       const o = d.data();
@@ -2472,6 +2514,7 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
     if (p === '/orders/:id/cancel') return 'orders.cancel';
     if (['/orders/:id/settle', '/buyers/:uid/receive', '/buyers/:uid/receive-preview', '/orders/:id/paid-by-hand', '/orders/:id/refund-retry', '/returns', '/returns/:ref/retry', '/goods-returns/:id/received', '/goods-returns/:id/refunded'].includes(p)) return 'payments';
     if (p === '/products') return get ? 'goods.read' : 'goods';
+    if (p === '/stock-waits') return 'goods.read';
     if (p === '/products/:id' || p === '/image') return 'goods';
     if (p === '/buyers' || p === '/buyers/:uid/statement' || p === '/buyers/:uid/alike' || p === '/buyers/:uid/debt-receipts' || p === '/debt-receipts/:id') return 'traders.read';
     if (p === '/buyers/:uid/join') return 'credit';
@@ -2712,8 +2755,49 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
         if (!idOk(req.params.id)) return fail(res, 404, 'This product is not available');
         const snap = await db.doc(`store_products/${req.params.id}`).get();
         if (!snap.exists || snap.data().active === false) return fail(res, 404, 'This product is not available');
-        res.json({ product: productView(Object.assign({ id: snap.id }, snap.data())) });
+        const [wait, saved] = await Promise.all([db.doc(`store_stock_waits/${waitId(req.params.id, req.uid)}`).get(), db.doc(`store_saved/${req.uid}`).get()]);
+        res.json({ product: productView(Object.assign({ id: snap.id }, snap.data())), waiting: wait.exists, saved: saved.exists && Array.isArray(saved.data().ids) && saved.data().ids.includes(req.params.id) });
       } catch (e) { oops(res, 'product', e); }
+    });
+
+    // "TELL ME WHEN IT IS BACK" (21 Dec 2026): a buyer of a sold-out product asks to be told; the sweep tells them once
+    // it can be bought again, and forgets the ask. The company sees how many are waiting for each product.
+    app.post('/api/store/products/:id/wait', payLimit, auth, async (req, res) => {
+      try {
+        if (!idOk(req.params.id)) return fail(res, 404, 'This product is not available');
+        const ref = db.doc(`store_stock_waits/${waitId(req.params.id, req.uid)}`);
+        if (req.body.on === false) { await ref.delete(); return res.json({ waiting: false }); }
+        const snap = await db.doc(`store_products/${req.params.id}`).get();
+        if (!snap.exists || snap.data().active === false) return fail(res, 404, 'This product is not available');
+        const mine = await db.collection('store_stock_waits').where('uid', '==', req.uid).limit(MAX_WAITS + 1).get();
+        if (mine.size >= MAX_WAITS && !mine.docs.some((d) => d.id === ref.id)) return fail(res, 400, 'You are already waiting for too many products. Let go of one first.');
+        await ref.set({ uid: req.uid, productId: req.params.id, at: nowMs() });
+        res.json({ waiting: true });
+      } catch (e) { oops(res, 'wait', e); }
+    });
+
+    // SAVED FOR LATER (21 Dec 2026): products a buyer keeps aside without putting them in the basket - one short list each
+    app.get('/api/store/saved', readLimit, auth, async (req, res) => {
+      try {
+        const snap = await db.doc(`store_saved/${req.uid}`).get(), ids = snap.exists && Array.isArray(snap.data().ids) ? snap.data().ids : [];
+        const all = new Map((await allProducts()).map((p) => [p.id, p]));
+        res.json({ products: ids.map((id) => all.get(id)).filter((p) => p && p.active !== false).map(productView) });
+      } catch (e) { oops(res, 'saved', e); }
+    });
+    app.post('/api/store/saved', payLimit, auth, async (req, res) => {
+      try {
+        const id = String(req.body.productId || '');
+        if (!idOk(id)) return fail(res, 404, 'This product is not available');
+        const ref = db.doc(`store_saved/${req.uid}`);
+        const out = await db.runTransaction(async (tx) => {
+          const snap = await tx.get(ref), ids = (snap.exists && Array.isArray(snap.data().ids) ? snap.data().ids : []).filter((x) => x !== id);
+          if (req.body.on !== false) { if (ids.length >= MAX_SAVED) return 'full'; ids.unshift(id); }
+          tx.set(ref, { ids, updatedAt: nowMs() });
+          return '';
+        });
+        if (out === 'full') return fail(res, 400, 'Your saved list is full. Remove one first.');
+        res.json({ saved: req.body.on !== false });
+      } catch (e) { oops(res, 'save', e); }
     });
 
     // For the SALOG app's marketplace: a few of the shop's goods to show in a row there - the newest
@@ -2771,6 +2855,10 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
         }
         const id = newOrderId();
         const at = nowMs(), onCredit = req.body.pay === 'CREDIT';
+        // PAY WHEN COLLECTING (21 Dec 2026): offered only for collection, and only when the company has switched it on
+        const payLater = req.body.pay === 'AT_PICKUP';
+        if (payLater && !settings.pickup.payLater) return fail(res, 400, 'Paying when you collect is not offered. Pay in the app.');
+        if (payLater && (q.delivery || {}).method !== 'PICKUP') return fail(res, 400, 'Paying when you collect is only for orders you collect from the shop');
         // THE SAME PRESS, SENT AGAIN. The app gives each try at checkout a `key` (16-64 hex) and keeps it until the order
         // is made. When an answer is lost on the way back - a phone that loses its signal, a server waking from sleep
         // longer than the app waits - the buyer presses again with the same key, and gets the order already made, not a
@@ -2793,6 +2881,7 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
             if (!o || !o.exists || o.data().buyerId !== req.uid) return fail(res, 409, 'Your order is still being made. Look in your orders in a moment.');
             const v = o.data();
             if (v.pay === 'CREDIT') return res.json({ orderId: was, reference: '', authorizationUrl: '', accessCode: '', totalKobo: v.totalKobo, onCredit: true, again: true });
+            if (v.payAtPickup) return res.json({ orderId: was, reference: '', authorizationUrl: '', accessCode: '', totalKobo: v.totalKobo, payAtPickup: true, again: true });
             if (v.status !== 'AWAITING_PAYMENT' || !v.payUrl) return fail(res, 409, v.status === 'AWAITING_PAYMENT' ? 'Your order is still being made. Look in your orders in a moment.' : 'This order has already been made. Look in your orders.');
             return res.json({ orderId: was, reference: was, authorizationUrl: v.payUrl, accessCode: '', totalKobo: v.totalKobo, again: true });
           }
@@ -2843,6 +2932,13 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
           await numberQuietly(id);
           await tellCompany(id);
           return res.json({ orderId: id, reference: '', authorizationUrl: '', accessCode: '', totalKobo: q.totalKobo, onCredit: true });
+        }
+        if (payLater) {
+          // held for the buyer to come and pay at the counter (paid-by-hand); it ends by itself if they do not come in time
+          await db.doc(`store_orders/${id}`).set(Object.assign({}, order, { payAtPickup: true, payBy: at + settings.pickup.holdHours * 3600000,
+            timeline: [{ status: 'AWAITING_PAYMENT', text: `Order made: to be paid at the shop when collected, within ${settings.pickup.holdHours} hours`, at }] }));
+          await tellCompany(id);
+          return res.json({ orderId: id, reference: '', authorizationUrl: '', accessCode: '', totalKobo: q.totalKobo, payAtPickup: true });
         }
         // the order is written BEFORE Paystack is asked: a payment must never arrive for something not on record
         await db.doc(`store_orders/${id}`).set(order);
@@ -2943,7 +3039,7 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
       try {
         let s = await myOrder(req);
         if (!s) return fail(res, 404, 'Order not found');
-        if (s.data().status === 'AWAITING_PAYMENT') {
+        if (s.data().status === 'AWAITING_PAYMENT' && !s.data().payAtPickup) {   // (one to be paid at the shop was never sent to Paystack)
           const v = await paystack('GET', `/transaction/verify/${encodeURIComponent(s.id)}`);
           if (v.ok && v.json.data && v.json.data.status === 'success') { await onPaid(v.json.data); s = await myOrder(req); }
         } else if (s.data().creditState === 'OWED') {
@@ -3073,7 +3169,13 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
     // "Let me buy on credit": { message }. The company answers it on the admin page.
     app.post('/api/store/credit/request', payLimit, auth, async (req, res) => {
       try {
-        if (!(await getStoreSettings()).credit.enabled) return fail(res, 400, 'Buying on credit is not available right now');
+        const cs = await getStoreSettings();
+        if (!cs.credit.enabled) return fail(res, 400, 'Buying on credit is not available right now');
+        // THE CREDIT TERMS, ACCEPTED (21 Dec 2026): when the company has written terms, the request carries the version the
+        // trader was shown and accepted; it is kept on their record, and the words of that version are kept once, apart
+        const version = termsVersion(cs.credit.terms);
+        if (version && String(req.body.termsVersion || '') !== version) return fail(res, 400, 'Read the credit terms and accept them first');
+        if (version) await db.doc(`store_credit_terms/${version}`).set({ text: cs.credit.terms, firstAcceptedAt: nowMs() }, { merge: true });
         const out = await db.runTransaction(async (tx) => {
           const snap = await tx.get(buyerRef(req.uid));
           const b = snap.exists ? snap.data() : {};
@@ -3084,7 +3186,8 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
           if (state === 'SUSPENDED') return 'Your credit is on hold. Contact us for help.';
           // refused before: may ask again after a week, not at once
           if (state === 'REFUSED' && nowMs() - (b.creditDecidedAt || 0) < 7 * 86400000) return 'You can ask again a week after the last answer';
-          tx.update(buyerRef(req.uid), { creditState: 'REQUESTED', creditMessage: clip(req.body.message, 500), creditRequestedAt: nowMs(), updatedAt: nowMs() });
+          tx.update(buyerRef(req.uid), Object.assign({ creditState: 'REQUESTED', creditMessage: clip(req.body.message, 500), creditRequestedAt: nowMs(), updatedAt: nowMs() },
+            version ? { creditTermsVersion: version, creditTermsAt: nowMs() } : {}));
           return '';
         });
         if (out) return fail(res, 400, out);
@@ -3404,6 +3507,14 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
       } catch (e) { oops(res, 'admin settings save', e); }
     });
 
+    app.get('/api/admin/store/stock-waits', adminLimit, adminAuth, async (req, res) => {
+      // how many buyers are waiting to be told each product is back ("tell me when it is back"), by product
+      try {
+        const counts = {};
+        (await db.collection('store_stock_waits').limit(5000).get()).docs.forEach((d) => { const p = d.data().productId; counts[p] = (counts[p] || 0) + 1; });
+        res.json({ counts });
+      } catch (e) { oops(res, 'stock waits', e); }
+    });
     app.get('/api/admin/store/products', adminLimit, adminAuth, async (req, res) => {
       try {
         forgetProducts();

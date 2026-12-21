@@ -58,6 +58,23 @@ fun unitWord(unit: String, count: Int): String {
     }
 }
 
+/**
+ * Few left - said plainly, as the large shops do - unless the shop keeps its numbers to itself ("HIDDEN").
+ * The same rule on a tile and on the product's own page.
+ */
+fun fewLeft(stock: Int, minQty: Int, show: String): Boolean = show != "HIDDEN" && stock >= minQty && stock <= 10 && stock < minQty * 5
+
+/**
+ * How much there is, in the words the shop chose ([show], from its settings): "EXACT" gives the number,
+ * "FEW" gives it only when few are left, "HIDDEN" never does.
+ */
+fun stockWords(stock: Int, minQty: Int, unit: String, show: String): String = when {
+    stock < minQty -> T.t("Sold out", "Ya ƙare")
+    show == "EXACT" -> T.t("In stock: $stock ${unitWord(unit, stock)}", "Akwai: ${unitWord(unit, stock)} $stock")
+    fewLeft(stock, minQty, show) -> T.t("Only $stock left", "Saura $stock kawai")
+    else -> T.t("In stock", "Akwai")
+}
+
 /** Where an order stands, in words. An order on credit that is "PAID" has been accepted, not paid for. */
 fun statusWord(status: String, onCredit: Boolean): String = when (status) {
     "AWAITING_PAYMENT" -> T.t("Waiting for payment", "Ana jiran biya")

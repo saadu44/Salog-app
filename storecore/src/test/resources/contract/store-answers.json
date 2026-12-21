@@ -1,6 +1,6 @@
 {
   "creditOrder": {
-    "id": "STO-MITVFG1S-30B8ADAB5C",
+    "id": "STO-MITVFG1S-808CF6FB50",
     "status": "PAID",
     "createdAt": 1765000000000,
     "updatedAt": 1765000000000,
@@ -42,6 +42,7 @@
     "cancelNote": false,
     "cancelReason": "",
     "payBy": 0,
+    "payAtPickup": false,
     "payUrl": "",
     "pay": "CREDIT",
     "creditState": "OWED",
@@ -109,6 +110,7 @@
     "cancelNote": false,
     "cancelReason": "",
     "payBy": 0,
+    "payAtPickup": false,
     "payUrl": "",
     "pay": "PAYSTACK",
     "creditState": "",

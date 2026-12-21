@@ -3,6 +3,7 @@ package com.salog.store.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.material3.Checkbox
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,6 +30,7 @@ import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Notifications
@@ -188,6 +190,8 @@ private fun AccountMain(state: AppState, m: Me, said: String, onSignOut: () -> U
             Group(T.t("Activity", "Abubuwan da suka faru"))
             Card(Modifier, null) {
                 Line(Icons.Filled.ShoppingCart, T.t("My orders", "Odata")) { state.tab(Screen.Orders) }
+                Divider()
+                Line(Icons.Filled.Favorite, T.t("Saved for later", "Kayan da na ajiye")) { state.open(Screen.SavedPage) }
                 Divider()
                 Line(Icons.Filled.Notifications, T.t("Notifications", "Sanarwa")) { state.open(Screen.NoticesPage) }
                 Divider()
@@ -366,6 +370,12 @@ private fun AskForCredit(m: Me, onBack: () -> Unit, onEdit: () -> Unit, onSent: 
     var busy by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf("") }
     val ready = m.profile.shopName.isNotEmpty() && m.profile.phone.isNotEmpty()
+    // THE CREDIT TERMS: when the shop has written some, they are shown in full and the request goes only once they are
+    // accepted - and with the version that was shown, so the shop knows exactly which words were agreed to
+    var terms by remember { mutableStateOf(Api.configSeen()?.creditTerms ?: "") }
+    var termsVersion by remember { mutableStateOf(Api.configSeen()?.creditTermsVersion ?: "") }
+    LaunchedEffect(Unit) { try { val c = Api.config(); terms = c.creditTerms; termsVersion = c.creditTermsVersion } catch (e: Exception) { } }
+    var accepted by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().imePadding()) {
         Header(T.t("Ask for credit", "Nemi bashi"), onBack = onBack)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -381,13 +391,22 @@ private fun AskForCredit(m: Me, onBack: () -> Unit, onEdit: () -> Unit, onSent: 
             OutlinedTextField(why, { why = it.take(500) }, label = { Text(T.t("About your business", "Game da kasuwancinka")) },
                 placeholder = { Text(T.t("What you sell, for how long, how much you buy in a month", "Abin da kake sayarwa, tun yaushe, nawa kake saya a wata")) },
                 supportingText = { Text("${why.length}/500") }, minLines = 4, modifier = Modifier.fillMaxWidth())
+            if (terms.isNotEmpty()) {
+                Text(T.t("Credit terms", "Sharuɗɗan bashi"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Text(terms, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant).padding(12.dp))
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { accepted = !accepted }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(checked = accepted, onCheckedChange = { accepted = it })
+                    Text(T.t("I have read the credit terms and I accept them", "Na karanta sharuɗɗan bashi kuma na amince da su"), style = MaterialTheme.typography.bodyMedium)
+                }
+            }
             if (failed.isNotEmpty()) Notice(failed)
         }
         Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(16.dp)) {
-            Button(enabled = !busy && ready, modifier = Modifier.fillMaxWidth().height(52.dp), onClick = {
+            Button(enabled = !busy && ready && (terms.isEmpty() || accepted), modifier = Modifier.fillMaxWidth().height(52.dp), onClick = {
                 busy = true; failed = ""
                 scope.launch {
-                    try { Api.askForCredit(why.trim()); onSent(Api.me()) } catch (e: ApiError) { failed = e.message }
+                    try { Api.askForCredit(why.trim(), if (terms.isNotEmpty()) termsVersion else ""); onSent(Api.me()) } catch (e: ApiError) { failed = e.message }
                     busy = false
                 }
             }) { Text(if (busy) T.t("Sending...", "Ana aikawa...") else T.t("Send request", "Aika buƙata"), fontWeight = FontWeight.SemiBold) }

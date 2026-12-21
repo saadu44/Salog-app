@@ -49,6 +49,12 @@ data class ShopConfig(
     val returnDays: Int = 0, val returnPolicy: String = "",
     /** A short line the shop shows at the top of the app's front page, to everyone ("" = none). */
     val notice: String = "",
+    /** How the number in stock is shown: "EXACT" (88 bags), "FEW" ("In stock"; "Only 4 left" when few remain), "HIDDEN" ("In stock"). */
+    val stockShow: String = "EXACT",
+    /** The shop's credit terms, accepted when asking for credit, and which version they are ("" = none written). */
+    val creditTerms: String = "", val creditTermsVersion: String = "",
+    /** Whoever collects may pay at the shop when they come; the order is held this many hours for them. */
+    val payLaterAtPickup: Boolean = false, val pickupHoldHours: Int = 48,
 )
 
 data class Profile(val shopName: String, val market: String, val state: String, val phone: String)
@@ -167,6 +173,8 @@ data class Order(
     val track: Track = Track(),
     /** Bought at the shop's counter, not in the app: nothing was sent or collected, so there is no journey to show. */
     val atShop: Boolean = false,
+    /** To be paid at the shop when it is collected (by [payBy]), not in the app. */
+    val payAtPickup: Boolean = false,
     /** The report made of this order (a ticket's number), if there is one. */
     val disputeId: String = "",
 )

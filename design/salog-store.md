@@ -1166,3 +1166,16 @@ putting it in the basket.
   used nor emptied by it. Sold out / shop closed: one disabled button saying so.
 - Admin: a lower price under half the price of one (₦20,000 for ₦120,000 - the case in the owner's screenshot) is
   said once when saving the product, and saved on a second press: far more often a missing digit than an offer.
+
+## Abubuwan da suka rage (21 Dec 2026) - branch store/more, a kan PR #54
+
+- **Sanar da ni idan ya dawo:** kaya da suka ƙare suna da maɓalli "Sanar da ni idan ya dawo" (`POST /api/store/products/:id/wait`). Sweep (`stockNews`) yana sanar da masu jira sau ɗaya (`BACK_IN_STOCK`, taɓawa tana buɗe kayan) sannan ya goge jiran. Admin > Kaya: "N suna jira" a kan kowane kaya, da zaɓin "Masu jira".
+- **Ƙarancin kaya:** `LOW_STOCK` ga admins (store_alerts) sau ɗaya idan stock < minQty×3; ana sake shiryawa bayan an cika.
+- **Kayan da na ajiye:** zuciya a shafin kaya; Asusu > "Kayan da na ajiye" (`/api/store/saved`, iyaka 200). Ana gogewa tare da asusu.
+- **Jerin farashi:** zaɓin Sababbi / Mafi arha / Mafi tsada a jerin kaya da bincike (`?sort=`; Catalogue a waya yana bin ƙa'ida ɗaya).
+- **Nuna yawan kaya:** Settings `stockShow` EXACT | FEW | HIDDEN (`stockWords`, `fewLeft` a Core.kt; StockWordsTest).
+- **Sharuɗɗan bashi:** Settings `credit.terms`; app yana nuna su gaba ɗaya da akwatin amincewa; buƙata tana ɗauke da `termsVersion` (sha256), ana ajiye kalmomin a `store_credit_terms/<version>`.
+- **Biya idan an zo ɗauka:** Settings `pickup.payLater` + `holdHours` (1–168). Oda AWAITING_PAYMENT `payAtPickup`, ba a ware kaya sai an biya ("An biya da hannu"); verify ba ya tambayar Paystack a kanta.
+- **Duba ingancin shafin kaya:** Admin > Kaya > "Yana buƙatar dubawa": babu hoto, bayani < 20 haruffa, babu rukuni, farashin yawa ƙasa da rabi.
+- **Ƙididdiga:** firebase-analytics a storecore: view_item, add_to_cart, begin_checkout, purchase (sau ɗaya kowace oda a waya). Babu bayanan mutum; Salog Store ba ya karɓar advertising ID (manifest).
+- Gwaje-gwaje: STORE-90..94; route count 144.

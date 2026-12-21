@@ -96,6 +96,8 @@ sealed class Screen {
     data class TicketPage(val id: String) : Screen()
     data object RefundsPage : Screen()
     data object NoticesPage : Screen()
+    /** Saved for later: products kept aside without being put in the basket. */
+    data object SavedPage : Screen()
 }
 
 /**
@@ -184,6 +186,7 @@ class StoreActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        StoreAnalytics.start(this)
         val inSalog = intent?.getBooleanExtra(EXTRA_IN_SALOG, false) == true
         // APP CHECK, in both modes: how this phone proves to the shop's server that it runs the real app.
         // Standalone: set up here. Inside Salog: Salog's first screen sets it up - but the shop can be opened
@@ -405,6 +408,7 @@ private fun Shop(state: AppState) {
                 is Screen.TicketPage -> com.salog.store.ui.TicketScreen(state, current.id)
                 is Screen.RefundsPage -> com.salog.store.ui.RefundsScreen(state)
                 is Screen.NoticesPage -> com.salog.store.ui.NoticesScreen(state)
+                is Screen.SavedPage -> com.salog.store.ui.SavedScreen(state)
             }
         }
     }
