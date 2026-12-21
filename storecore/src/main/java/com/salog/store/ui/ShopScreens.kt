@@ -650,8 +650,14 @@ private fun ProductBody(state: AppState, p: Product) {
                 // the pictures, edge to edge, one at a time: swiped through, with which one this is marked on them
                 val count = p.images.size.coerceAtLeast(1)
                 val pager = rememberPagerState(pageCount = { count })
+                // tapped: the pictures full screen, to zoom into and look at closely (ImageViewer.kt), from the one showing
+                var looking by remember(p.id) { mutableStateOf(false) }
+                if (looking) ImageViewer(p.images, pager.currentPage) { looking = false }
                 Box {
-                    HorizontalPager(state = pager) { i -> ProductImage(p.images.getOrNull(i) ?: "", Modifier.fillMaxWidth().aspectRatio(1f), corner = 0.dp) }
+                    HorizontalPager(state = pager) { i ->
+                        ProductImage(p.images.getOrNull(i) ?: "", Modifier.fillMaxWidth().aspectRatio(1f)
+                            .clickable(enabled = p.images.isNotEmpty(), onClickLabel = T.t("See the picture full screen", "Duba hoton a cikakken allo")) { looking = true }, corner = 0.dp)
+                    }
                     if (count > 1) {
                         Row(Modifier.align(Alignment.BottomCenter).padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             repeat(count) { i -> Box(Modifier.size(if (i == pager.currentPage) 8.dp else 6.dp).clip(CircleShape).background(if (i == pager.currentPage) MaterialTheme.colorScheme.primary else Color(0x66000000))) }
