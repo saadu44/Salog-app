@@ -3775,6 +3775,29 @@ describe('The company\'s own shop', () => {
     assert.strictEqual(await b.store.onDisputeEvent('charge.something', dispute), false);
   });
 
+  it('STORE-95: the person behind the shop - their own name kept with their details (an older app that sends none changes nothing), joined in from a shop record, and one limit for two app accounts with one number', async () => {
+    const b = build({ 'store_buyers/amina': trader({ creditState: 'NONE' }), 'store_buyers/twin': trader({ phone: '2348031234567', creditState: 'APPROVED' }), 'store_buyers/new1': { shopName: 'New One', phone: '08070000001' } });
+    const save = (uid, body) => b.call('PUT /api/store/me', uid, Object.assign({ shopName: 'Bello Stores', phone: '08031234567' }, body));
+    assert.strictEqual((await save('amina', { name: 'A' })).body.message, 'Write your name');
+    assert.strictEqual((await save('amina', { name: '  Amina Bello ' })).body.profile.name, 'Amina Bello');
+    assert.strictEqual((await save('amina', {})).body.profile.name, 'Amina Bello', 'an app from before sends no name: kept');
+    assert.strictEqual((await b.call('GET /api/store/me', 'amina')).body.profile.name, 'Amina Bello');
+    assert.deepStrictEqual((await b.call('GET /api/admin/store/buyers', 'boss', {}, { query: { q: 'amina bel' } })).body.buyers.map((x) => x.uid), ['amina'], 'found by her own name');
+    // the same number, written another way, on another app account that already has credit: no second limit
+    const give = (uid) => b.call('POST /api/admin/store/buyers/:uid/credit', 'boss', { action: 'approve', limitKobo: 5000000, termDays: 7 }, { params: { uid } });
+    const twice = await give('amina');
+    assert.strictEqual(twice.status, 400);
+    assert.match(twice.body.message, /also given by another app account/);
+    b.db._store.get('store_buyers/twin').creditState = 'REFUSED';
+    assert.strictEqual((await give('amina')).status, 200, 'the other has no credit and owes nothing: fine');
+    // joined: what the app account had not written comes from the shop record
+    const made = await b.call('POST /api/admin/store/shop-customers', 'boss', { name: 'Garba Musa', shopName: 'Garba Textiles', phone: '08099990000', market: 'Singer', address: 'Shop 4', limitKobo: 5000000, termDays: 7, key: 'c'.repeat(16) });
+    const joined = await b.call('POST /api/admin/store/buyers/:uid/join', 'boss', { shopUid: made.body.customer.uid, limitKobo: 5000000, termDays: 7, confirm: true }, { params: { uid: 'new1' } });
+    assert.strictEqual(joined.status, 200, JSON.stringify(joined.body));
+    const n = b.db._store.get('store_buyers/new1');
+    assert.deepStrictEqual([n.name, n.shopName, n.market, n.address], ['Garba Musa', 'New One', 'Singer', 'Shop 4'], 'filled where empty, never written over');
+  });
+
   it('STORE-90: "tell me when it is back" - asked, told once by the sweep when it can be bought, then forgotten; the company counts the askers', async () => {
     const b = build({ 'store_products/p1': product({ stock: 0, minQty: 1 }), 'store_products/off': product({ stock: 0, active: false }), 'store_buyers/amina': trader(), 'store_buyers/bello': trader() }, { push: () => 'ok' });
     const ask = (uid, id, on) => b.call('POST /api/store/products/:id/wait', uid, on === undefined ? {} : { on }, { params: { id } });

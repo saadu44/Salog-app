@@ -1186,3 +1186,11 @@ putting it in the basket.
 - Yatsu biyu: zuƙowa 1×–5×. Taɓa sau biyu: zuƙo a wurin da aka taɓa (sake taɓawa: komawa). Yatsa ɗaya yana jan hoton idan an zuƙo.
 - Gogawa zuwa hoto na gaba idan ba a zuƙo ba, ko idan hoton ya kai gefensa. Ƙananan hotuna a ƙasa don tsallakawa; ana farawa daga hoton da ke nuna.
 - Taɓa sau ɗaya yana ɓoye/nuna maɓallin rufewa da lambar hoto; maɓallin baya na waya yana rufewa.
+
+## Bayanan mutum (21 Dec 2026) - branch store/profile
+
+- **Sunan mutum a app:** "Cikakken sunanka" a Bayanan shago (dole, aƙalla haruffa 2), ana aika `name` a `PUT /api/store/me`; app tsoho da bai aika ba, sunan da aka ajiye ba ya canjawa. Asusu yana nuna sunan mutum sama, sunan shago ƙasa. Checkout yana cika suna da sunan mutum (ko na shago idan babu).
+- Admin yana samun ɗan kasuwar app da sunansa (bincike ya riga ya duba `name`), kuma rasit na kanta yana da sunansa.
+- **Haɗa rikodi:** idan aka haɗa rikodin shago da asusun app, abin da asusun app bai rubuta ba (suna, sunan shago, kasuwa, jiha, adireshi) ana ɗauka daga rikodin shago; ba a rubuta a kan abin da ke akwai.
+- **Mutum ɗaya, iyaka ɗaya - asusun app biyu:** ba a ba asusun app bashi idan wani asusun app da lamba ɗaya (ko da an rubuta ta daban) yana da bashi ko ana binsa.
+- Gwaji: STORE-95.

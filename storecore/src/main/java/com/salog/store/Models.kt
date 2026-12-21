@@ -57,7 +57,8 @@ data class ShopConfig(
     val payLaterAtPickup: Boolean = false, val pickupHoldHours: Int = 48,
 )
 
-data class Profile(val shopName: String, val market: String, val state: String, val phone: String)
+/** Who the shop sells to: the shop, where it is, a number - and [name], the person's own name (on their papers, at the counter). */
+data class Profile(val shopName: String, val market: String, val state: String, val phone: String, val name: String = "")
 data class Credit(val state: String, val limitKobo: Long, val termDays: Int, val owedKobo: Long, val availableKobo: Long, val note: String)
 // ---- invoices, receipts and the statement of a trader's account. The server draws each from the
 // order and its payments as they stand; the app shows it and makes a PDF of it (Papers.kt).

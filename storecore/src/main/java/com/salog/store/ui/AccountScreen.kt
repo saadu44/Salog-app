@@ -35,6 +35,7 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Phone
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
@@ -142,7 +143,9 @@ private fun AccountMain(state: AppState, m: Me, said: String, onSignOut: () -> U
             if (said.isNotEmpty()) { Notice(said, bad = false); Spacer(Modifier.height(12.dp)) }
 
             // ---- who this is
-            val called = p.shopName.ifEmpty { email.substringBefore('@') }
+            // the person's name first (when given), the shop's under it
+            val called = p.name.ifEmpty { p.shopName.ifEmpty { email.substringBefore('@') } }
+            val under = if (p.name.isNotEmpty() && p.shopName.isNotEmpty()) p.shopName else email
             Card {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(60.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer), contentAlignment = Alignment.Center) {
@@ -151,7 +154,8 @@ private fun AccountMain(state: AppState, m: Me, said: String, onSignOut: () -> U
                     Spacer(Modifier.width(14.dp))
                     Column(Modifier.weight(1f)) {
                         Text(called, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(email, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(under, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (under != email) Text(email, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
                 Spacer(Modifier.height(12.dp))
@@ -165,7 +169,7 @@ private fun AccountMain(state: AppState, m: Me, said: String, onSignOut: () -> U
                 }
             }
             // details the shop needs before it can deliver or give credit: said plainly, with the way to give them
-            if (p.shopName.isEmpty() || p.phone.isEmpty()) {
+            if (p.shopName.isEmpty() || p.phone.isEmpty() || p.name.isEmpty()) {
                 Spacer(Modifier.height(12.dp))
                 Card(onClick = onEdit) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -173,7 +177,7 @@ private fun AccountMain(state: AppState, m: Me, said: String, onSignOut: () -> U
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
                             Text(T.t("Complete your shop details", "Kammala bayanan shagonka"), fontWeight = FontWeight.SemiBold)
-                            Text(T.t("Your shop's name and a phone number, for orders and credit.", "Sunan shagonka da lambar waya, don oda da bashi."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(T.t("Your name, your shop's name and a phone number, for orders and credit.", "Sunanka, sunan shagonka da lambar waya, don oda da bashi."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = MaterialTheme.colorScheme.outline)
                     }
@@ -313,6 +317,7 @@ private fun CreditCard(state: AppState, m: Me, onAsk: () -> Unit) {
 @Composable
 private fun EditDetails(m: Me, onBack: () -> Unit, onSaved: (Me) -> Unit) {
     val scope = rememberCoroutineScope()
+    var personName by remember { mutableStateOf(m.profile.name) }
     var shopName by remember { mutableStateOf(m.profile.shopName) }
     var market by remember { mutableStateOf(m.profile.market) }
     var stateName by remember { mutableStateOf(m.profile.state) }
@@ -322,12 +327,19 @@ private fun EditDetails(m: Me, onBack: () -> Unit, onSaved: (Me) -> Unit) {
     var failed by remember { mutableStateOf("") }
     var pickState by remember { mutableStateOf(false) }
     val nameBad = shopName.trim().length < 2
+    val personBad = personName.trim().length < 2
     val number = Api.nigerianMobile(phone)
     val phoneBad = number.isEmpty()
 
     Column(Modifier.fillMaxSize().imePadding()) {
         Header(T.t("Shop details", "Bayanan shago"), onBack = onBack)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            // the person first, then their shop: the shop knows a trader by both, and finds them by either
+            OutlinedTextField(personName, { personName = it.take(80) }, label = { Text(T.t("Your full name", "Cikakken sunanka")) }, singleLine = true,
+                isError = tried && personBad, keyboardOptions = KeyboardOptions(capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Words),
+                leadingIcon = { Icon(Icons.Filled.Person, contentDescription = null) },
+                supportingText = { if (tried && personBad) Text(T.t("Write your name.", "Rubuta sunanka.")) else Text(T.t("The shop knows you by it, at the counter too.", "Da shi shago zai gane ka, har a kanta.")) },
+                modifier = Modifier.fillMaxWidth())
             OutlinedTextField(shopName, { shopName = it.take(80) }, label = { Text(T.t("Shop or business name", "Sunan shago ko kasuwanci")) }, singleLine = true,
                 isError = tried && nameBad, supportingText = { if (tried && nameBad) Text(T.t("Write the name of your shop.", "Rubuta sunan shagonka.")) else Text(T.t("As it should appear on your papers.", "Yadda zai fito a takardunka.")) },
                 modifier = Modifier.fillMaxWidth())
@@ -350,10 +362,10 @@ private fun EditDetails(m: Me, onBack: () -> Unit, onSaved: (Me) -> Unit) {
         Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(16.dp)) {
             Button(enabled = !busy, modifier = Modifier.fillMaxWidth().height(52.dp), onClick = {
                 tried = true; failed = ""
-                if (nameBad || phoneBad) return@Button
+                if (nameBad || phoneBad || personBad) return@Button
                 busy = true
                 scope.launch {
-                    try { Api.saveProfile(Profile(shopName.trim(), market.trim(), stateName.trim(), number)); onSaved(Api.me()) } catch (e: ApiError) { failed = e.message }
+                    try { Api.saveProfile(Profile(shopName.trim(), market.trim(), stateName.trim(), number, personName.trim().replace(Regex("\\s+"), " "))); onSaved(Api.me()) } catch (e: ApiError) { failed = e.message }
                     busy = false
                 }
             }) { Text(if (busy) T.t("Saving...", "Ana adanawa...") else T.t("Save", "Adana"), fontWeight = FontWeight.SemiBold) }

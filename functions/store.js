@@ -596,7 +596,7 @@ function createStore(deps) {
   function buyerView(b) {
     const x = b || {}, state = creditStateOf(x), limit = Math.max(0, wholeKobo(x.creditLimitKobo) || 0), owed = owedOf(x);
     return {
-      profile: { shopName: x.shopName || '', market: x.market || '', state: x.state || '', phone: x.phone || '' },
+      profile: { name: x.name || '', shopName: x.shopName || '', market: x.market || '', state: x.state || '', phone: x.phone || '' },
       credit: { state, limitKobo: state === 'APPROVED' ? limit : 0, termDays: state === 'APPROVED' ? (x.creditTermDays || 0) : 0, owedKobo: owed,
         availableKobo: state === 'APPROVED' ? Math.max(0, limit - owed) : 0, note: state === 'REFUSED' || state === 'SUSPENDED' ? (x.creditNote || '') : '' },
     };
@@ -3151,6 +3151,10 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
         // (the number is kept in ONE form - 0 and ten digits - however it was typed: so that it is found, and matched against
         // the shop's own customers, whichever way it was written)
         const shopName = clip(req.body.shopName, 80), market = clip(req.body.market, 80), state = clip(req.body.state, 60), phone = phoneOf(clip(req.body.phone, 24));
+        // THE PERSON'S OWN NAME (21 Dec 2026), beside the shop's: on their papers, at the counter, and how the company finds
+        // them by name. (An app from before sends none: what is kept is left as it is.)
+        const name = req.body.name === undefined ? undefined : clip(req.body.name, 80);
+        if (name !== undefined && name.length < 2) return fail(res, 400, 'Write your name');
         if (shopName.length < 2) return fail(res, 400, 'Write the name of your shop or business');
         if (!phone) return fail(res, 400, 'Write a phone number we can reach you on');
         // ONE PERSON, ONE LIMIT (B2): a number the shop holds for another of its customers cannot be taken here - else a
@@ -3159,7 +3163,7 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
           const held = await tx.get(db.doc(`store_shop_phones/${phone}`)), me = await tx.get(buyerRef(req.uid));
           const was = me.exists ? phoneOf(me.data().phone) : '';
           if (phone !== was && held.exists && held.data().uid !== req.uid) return 'This phone number cannot be used here. If it is yours, ask the shop to join your records.';
-          tx.set(buyerRef(req.uid), { shopName, market, state, phone, email: req.email || '', updatedAt: nowMs() }, { merge: true });
+          tx.set(buyerRef(req.uid), Object.assign({ shopName, market, state, phone, email: req.email || '', updatedAt: nowMs() }, name !== undefined ? { name } : {}), { merge: true });
           return '';
         });
         if (out) return fail(res, 409, out);
@@ -4282,7 +4286,10 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
             docs.forEach((d, i) => { if (d.exists && d.data().buyerId === shopUid) tx.update(refs[i], { buyerId: uid, joinedFrom: shopUid }); });
             phones.forEach((p) => tx.set(db.doc(`store_shop_phones/${p}`), { uid, at }));
             const owed = owedOf(A) + owedOf(S);
-            tx.update(aRef, { owedKobo: owed, otherPhones: phones.filter((p) => !mine.includes(p)).concat(Array.isArray(A.otherPhones) ? A.otherPhones : []).filter((p, i, xs) => xs.indexOf(p) === i).slice(0, MAX_PHONES),
+            // what the app account has not written yet (the person's name, where they are) is taken from the shop's record
+            const fill = {};
+            ['name', 'shopName', 'market', 'state', 'address'].forEach((k) => { if (!String(A[k] || '').trim() && String(S[k] || '').trim()) fill[k] = S[k]; });
+            tx.update(aRef, { ...fill, owedKobo: owed, otherPhones: phones.filter((p) => !mine.includes(p)).concat(Array.isArray(A.otherPhones) ? A.otherPhones : []).filter((p, i, xs) => xs.indexOf(p) === i).slice(0, MAX_PHONES),
               creditState: 'APPROVED', creditLimitKobo: limitKobo, creditTermDays: termDays, creditDecidedAt: at, creditDecidedBy: req.uid, creditNote: clip(req.body.note, 300) || `Joined with shop record ${shopUid}`,
               joined: (Array.isArray(A.joined) ? A.joined : []).concat([{ from: shopUid, at, by: req.uid }]).slice(-10), updatedAt: at });
             tx.update(sRef, { joinedTo: uid, joinedAt: at, joinedBy: req.uid, owedKobo: 0, creditState: 'NONE', updatedAt: at });
@@ -5064,6 +5071,18 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
     });
     // The company's answer about a trader's credit: { action: 'approve' | 'refuse' | 'suspend', limitKobo, termDays, note }.
     // 'approve' is also how a limit or the days to pay are changed later. Suspending leaves what is owed owed.
+    // another app account (not this one, not a shop record, not joined) giving one of these numbers, that has credit or owes
+    async function sameNumberWithCredit(uid, phones) {
+      for (const phone of phones) {
+        const tail = phone.slice(-10);
+        for (const form of ['0' + tail, '234' + tail, '+234' + tail]) {
+          const got = await db.collection('store_buyers').where('phone', '==', form).limit(5).get();
+          const d = got.docs.find((x) => x.id !== uid && !shopOnly(x.id) && !x.data().joinedTo && (['APPROVED', 'SUSPENDED'].includes(creditStateOf(x.data())) || owedOf(x.data()) > 0));
+          if (d) return { uid: d.id, shopName: d.data().shopName || '', number: phone };
+        }
+      }
+      return null;
+    }
     app.post('/api/admin/store/buyers/:uid/credit', adminLimit, adminAuth, adminAudit, async (req, res) => {
       try {
         if (!idOk(req.params.uid)) return fail(res, 404, 'Trader not found');
@@ -5074,6 +5093,13 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
         if (action === 'approve' && !(Number.isInteger(termDays) && termDays >= 1 && termDays <= 90)) return fail(res, 400, 'Give the days allowed to pay (1 to 90)');
         // a customer of the shop alone given this much: the owner's call (the security rule ownerCreditAboveKobo)
         if (action === 'approve' && shopOnly(req.params.uid) && ownersCall(req, await getStoreSettings(), limitKobo)) return fail(res, 403, 'Only the owner can give a shop customer this much credit');
+        // ONE PERSON, ONE LIMIT - two app accounts too: a second account giving the same number as one that already has
+        // credit (or owes) is very likely the same person. It is not given a second limit; the company answers one of them.
+        if (action === 'approve' && !shopOnly(req.params.uid)) {
+          const me = await buyerRef(req.params.uid).get();
+          const other = me.exists ? await sameNumberWithCredit(req.params.uid, phonesOf(me.data())) : null;
+          if (other) return fail(res, 400, `The number ${other.number} is also given by another app account (${other.shopName || 'no shop name'}) that has credit or owes. One person has one limit: give it on one account only.`);
+        }
         const out = await db.runTransaction(async (tx) => {
           const snap = await tx.get(buyerRef(req.params.uid));
           if (!snap.exists) return 'missing';

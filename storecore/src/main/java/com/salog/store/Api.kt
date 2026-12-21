@@ -220,7 +220,7 @@ object Api {
         val p = o.optJSONObject("profile") ?: JSONObject()
         val c = o.optJSONObject("credit") ?: JSONObject()
         return Me(
-            Profile(p.optString("shopName"), p.optString("market"), p.optString("state"), p.optString("phone")),
+            Profile(p.optString("shopName"), p.optString("market"), p.optString("state"), p.optString("phone"), p.optString("name")),
             Credit(c.optString("state").ifEmpty { "NONE" }, c.long("limitKobo"), c.optInt("termDays"), c.long("owedKobo"), c.long("availableKobo"), c.optString("note")),
             o.optBoolean("creditOffered"), o.optInt("overdue"), o.optBoolean("admin"), o.optBoolean("alerts"),
         )
@@ -466,7 +466,7 @@ object Api {
         again = o.optJSONArray("again").objects().map { product(it) }, picked = o.optJSONArray("picked").objects().map { product(it) }, popular = o.optString("because") != "YOURS",
     )
     suspend fun me(): Me = me(call("GET", "/api/store/me"))
-    suspend fun saveProfile(p: Profile) { call("PUT", "/api/store/me", JSONObject().put("shopName", p.shopName).put("market", p.market).put("state", p.state).put("phone", p.phone)) }
+    suspend fun saveProfile(p: Profile) { call("PUT", "/api/store/me", JSONObject().put("name", p.name).put("shopName", p.shopName).put("market", p.market).put("state", p.state).put("phone", p.phone)) }
     suspend fun askForCredit(message: String, termsVersion: String = "") { call("POST", "/api/store/credit/request", JSONObject().put("message", message).put("termsVersion", termsVersion)) }
 
     /**

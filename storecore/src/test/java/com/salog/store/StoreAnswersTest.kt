@@ -58,6 +58,7 @@ class StoreAnswersTest {
     @Test fun `the trader's own details and credit are read`() {
         val me = Api.me(answers.getJSONObject("me"))
         assertEquals("Bello Stores", me.profile.shopName)
+        assertEquals("", me.profile.name)   // (no name written yet)
         assertEquals("APPROVED", me.credit.state)
         assertEquals(me.credit.limitKobo, me.credit.owedKobo + me.credit.availableKobo)
         assertEquals(2_400_000L, me.credit.owedKobo)   // the order on credit; the counter sale was paid there

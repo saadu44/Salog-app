@@ -124,7 +124,7 @@ fun CheckoutScreen(state: AppState, only: BasketLine? = null) {
     var loadError by remember { mutableStateOf("") }
     var attempt by remember { mutableIntStateOf(0) }
 
-    var name by remember { mutableStateOf(me?.profile?.shopName ?: "") }
+    var name by remember { mutableStateOf(me?.profile?.let { it.name.ifEmpty { it.shopName } } ?: "") }
     var phone by remember { mutableStateOf(me?.profile?.phone ?: "") }
     var delivery by remember { mutableStateOf(Delivery()) }
     var onCredit by remember { mutableStateOf(false) }
@@ -150,7 +150,7 @@ fun CheckoutScreen(state: AppState, only: BasketLine? = null) {
             // asked side by side: one wait, not two
             val (c, m) = coroutineScope { val shop = async { Api.config() }; val self = async { Api.me() }; shop.await() to self.await() }
             config = c; me = m
-            if (name.isEmpty()) name = m.profile.shopName
+            if (name.isEmpty()) name = m.profile.name.ifEmpty { m.profile.shopName }
             if (phone.isEmpty()) phone = m.profile.phone
             if (delivery.method.isEmpty() && c.methods.size == 1) delivery = delivery.copy(method = c.methods[0])
         } catch (e: ApiError) { if (config == null || me == null) loadError = e.message }

@@ -1,6 +1,6 @@
 {
   "creditOrder": {
-    "id": "STO-MITVFG1S-808CF6FB50",
+    "id": "STO-MITVFG1S-2B793FFCBE",
     "status": "PAID",
     "createdAt": 1765000000000,
     "updatedAt": 1765000000000,
@@ -137,6 +137,7 @@
   },
   "me": {
     "profile": {
+      "name": "",
       "shopName": "Bello Stores",
       "market": "Kantin Kwari",
       "state": "Kano",
