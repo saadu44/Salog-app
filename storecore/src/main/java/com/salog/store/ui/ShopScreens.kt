@@ -83,6 +83,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.salog.store.Api
+import com.salog.store.StoreAnalytics
 import com.salog.store.ApiError
 import com.salog.store.AppState
 import com.salog.store.BasketLine
@@ -94,6 +95,8 @@ import com.salog.store.ShopConfig
 import com.salog.store.StoreLinks
 import com.salog.store.T
 import com.salog.store.unitWord
+import com.salog.store.fewLeft
+import com.salog.store.stockWords
 import kotlinx.coroutines.delay
 
 // THE SHOP'S FRONT, A LIST OF GOODS, ONE PRODUCT AND THE BASKET - laid out as the large shopping apps lay

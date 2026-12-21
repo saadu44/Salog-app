@@ -47,6 +47,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.salog.store.Api
+import com.salog.store.StoreAnalytics
 import com.salog.store.ApiError
 import com.salog.store.AppState
 import com.salog.store.Order
