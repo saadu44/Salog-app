@@ -96,7 +96,7 @@ class BasketStore(context: Context) {
     val count: Int get() = lines.size
 
     fun put(p: Product, qty: Int) {
-        val line = BasketLine(p.id, p.title, p.listImage, Pricing.clampQty(qty, p.minQty, p.stock), p.priceKobo, p.unit, p.unitSize, p.minQty, p.stock, p.tiers)
+        val line = lineOf(p, qty)
         save(lines.filter { it.productId != p.id } + line)
     }
     fun setQty(productId: String, qty: Int) {
@@ -104,6 +104,11 @@ class BasketStore(context: Context) {
     }
     fun remove(productId: String) = save(lines.filter { it.productId != productId })
     fun clear() = save(emptyList())
+
+    companion object {
+        /** One product at a quantity, as a line: what the basket keeps - and what "Buy now" takes to the checkout alone. */
+        fun lineOf(p: Product, qty: Int) = BasketLine(p.id, p.title, p.listImage, Pricing.clampQty(qty, p.minQty, p.stock), p.priceKobo, p.unit, p.unitSize, p.minQty, p.stock, p.tiers)
+    }
     fun qtyOf(productId: String): Int = lines.firstOrNull { it.productId == productId }?.qty ?: 0
 
     private fun save(next: List<BasketLine>) {

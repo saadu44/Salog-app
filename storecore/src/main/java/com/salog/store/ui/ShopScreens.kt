@@ -57,6 +57,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -80,6 +81,7 @@ import com.salog.store.Api
 import com.salog.store.ApiError
 import com.salog.store.AppState
 import com.salog.store.BasketLine
+import com.salog.store.BasketStore
 import com.salog.store.Pricing
 import com.salog.store.Product
 import com.salog.store.Screen
@@ -627,52 +629,80 @@ private fun ProductBody(state: AppState, p: Product) {
                     }
                 }
                 Column(Modifier.padding(horizontal = 10.dp).padding(bottom = 12.dp)) {
+                    // WHAT IT IS AND WHAT IT COSTS, in one card: the name first (what the buyer came for), then the price of one
+                    // at the quantity chosen below, then whether it is there - and what the pack holds, under a line
                     Boxed {
                         Column {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(Pricing.naira(unitNow), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
-                                Text(T.t(" a ", " kowane ") + unitWord(p.unit, 1), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                            Text(p.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                            Spacer(Modifier.height(6.dp))
+                            Row(verticalAlignment = Alignment.Bottom) {
+                                Text(Pricing.naira(unitNow), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                                Text(T.t(" a ", " kowane ") + unitWord(p.unit, 1), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 3.dp).weight(1f))
                                 if (off > 0) Text("−$off%", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onError,
                                     modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(MaterialTheme.colorScheme.error).padding(horizontal = 8.dp, vertical = 3.dp))
                             }
                             if (off > 0) Text(Pricing.naira(p.compareAtKobo), textDecoration = TextDecoration.LineThrough, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Spacer(Modifier.height(8.dp))
-                            Text(p.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                            Spacer(Modifier.height(8.dp))
+                            // the price above is the one for the quantity chosen: said, when buying more has lowered it
+                            if (unitNow < p.priceKobo) Text(T.t("Price for $qty ${unitWord(p.unit, qty)} - one alone is ${Pricing.naira(p.priceKobo)}", "Farashi na ${unitWord(p.unit, qty)} $qty - ɗaya kaɗai ${Pricing.naira(p.priceKobo)} ne"),
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
+                            Spacer(Modifier.height(10.dp))
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Text(if (soldOut) T.t("Sold out", "Ya ƙare") else T.t("In stock: ${p.stock} ${unitWord(p.unit, p.stock)}", "Akwai: ${unitWord(p.unit, p.stock)} ${p.stock}"), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold,
+                                Text(if (soldOut) T.t("Sold out", "Ya ƙare") else T.t("In stock: ${p.stock} ${unitWord(p.unit, p.stock)}", "Akwai: ${unitWord(p.unit, p.stock)} ${p.stock}"), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold,
                                     color = if (soldOut) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onTertiaryContainer,
                                     modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(if (soldOut) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.tertiaryContainer).padding(horizontal = 8.dp, vertical = 4.dp))
                                 if (p.category.isNotEmpty()) Text(p.category, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceVariant).clickable { state.open(Screen.Listing(p.category)) }.padding(horizontal = 8.dp, vertical = 4.dp))
                             }
+                            // what is in the pack: its sizes and its colours, as the shop wrote them; what one piece comes to; the least that is sold
+                            val facts = listOfNotNull(
+                                if (p.unitSize > 1) T.t("One ${unitWord(p.unit, 1)} holds ${p.unitSize} pieces - ${Pricing.naira(unitNow / p.unitSize)} a piece", "${unitWord(p.unit, 1)} ɗaya yana da guda ${p.unitSize} - ${Pricing.naira(unitNow / p.unitSize)} kowane guda") else null,
+                                if (p.minQty > 1) T.t("Sold from ${p.minQty} ${unitWord(p.unit, p.minQty)} up", "Ana sayarwa daga ${unitWord(p.unit, p.minQty)} ${p.minQty} zuwa sama") else null,
+                                if (p.sizes.isNotEmpty()) T.t("Sizes: ", "Girma: ") + p.sizes else null,
+                                if (p.colours.isNotEmpty()) T.t("Colours: ", "Kaloli: ") + p.colours.joinToString(", ") else null,
+                            )
+                            if (facts.isNotEmpty()) {
+                                HorizontalDivider(Modifier.padding(vertical = 12.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                                facts.forEach { line ->
+                                    Row(Modifier.padding(vertical = 2.dp), verticalAlignment = Alignment.Top) {
+                                        Box(Modifier.padding(top = 8.dp, end = 10.dp).size(5.dp).clip(CircleShape).background(MaterialTheme.colorScheme.onSurfaceVariant))
+                                        Text(line, style = MaterialTheme.typography.bodyMedium)
+                                    }
+                                }
+                            }
                         }
                     }
-                    // what is in the pack: its sizes and its colours, as the shop wrote them; what one piece comes to; the least that is sold
-                    if (p.sizes.isNotEmpty() || p.colours.isNotEmpty() || p.unitSize > 1 || p.minQty > 1) Boxed {
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            if (p.sizes.isNotEmpty()) Text(T.t("Sizes: ", "Girma: ") + p.sizes, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
-                            if (p.colours.isNotEmpty()) Text(T.t("Colours: ", "Kaloli: ") + p.colours.joinToString(", "), style = MaterialTheme.typography.bodyMedium)
-                            if (p.unitSize > 1) Text(T.t("One ${unitWord(p.unit, 1)} holds ${p.unitSize} pieces: ${Pricing.naira(p.priceKobo / p.unitSize)} a piece.",
-                                "${unitWord(p.unit, 1)} ɗaya yana da guda ${p.unitSize}: ${Pricing.naira(p.priceKobo / p.unitSize)} kowane guda."), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            if (p.minQty > 1) Text(T.t("Sold from ${p.minQty} ${unitWord(p.unit, p.minQty)} up.", "Ana sayarwa daga ${unitWord(p.unit, p.minQty)} ${p.minQty} zuwa sama."), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
+                    // BUY MORE, PAY LESS: every quantity at which the price of one changes, as rows to tap - a tap chooses that
+                    // quantity below - with the one that applies now marked, and what each saves on the price of one
                     if (p.tiers.isNotEmpty()) Boxed {
                         Column {
                             Text(T.t("Buy more, pay less", "Ka sayi da yawa, ka biya ƙasa"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                            Spacer(Modifier.height(4.dp))
-                            // the price list a trader reads first: every quantity at which the price of one changes
+                            Text(T.t("Tap a row to choose that quantity.", "Taɓa layi don zaɓar wannan adadi."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Spacer(Modifier.height(8.dp))
                             val rows = listOf(p.minQty to p.priceKobo) + p.tiers.map { it.minQty to it.priceKobo }
                             rows.forEachIndexed { i, (from, price) ->
                                 val to = if (i + 1 < rows.size) rows[i + 1].first - 1 else null
-                                val mine = unitNow == price
-                                MoneyRow(if (to == null) T.t("$from and more", "$from zuwa sama") else if (to == from) "$from" else "$from – $to", pricePer(p, price), strong = mine)
-                                if (i + 1 < rows.size) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                                val mine = !soldOut && qty >= from && (to == null || qty <= to)
+                                val reachable = !soldOut && from <= p.stock
+                                val save = if (price < p.priceKobo && p.priceKobo > 0) ((p.priceKobo - price) * 100 / p.priceKobo).toInt() else 0
+                                Row(Modifier.fillMaxWidth().padding(vertical = 2.dp).clip(RoundedCornerShape(10.dp))
+                                    .background(if (mine) MaterialTheme.colorScheme.primaryContainer else Color.Transparent)
+                                    .clickable(enabled = reachable) { qty = Pricing.clampQty(from, p.minQty, p.stock); added = false }
+                                    .padding(horizontal = 10.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Text(if (to == null) T.t("$from or more", "$from ko fiye") else if (to == from) "$from" else "$from – $to",
+                                        style = MaterialTheme.typography.bodyMedium, fontWeight = if (mine) FontWeight.Bold else FontWeight.Normal,
+                                        color = if (mine) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
+                                    if (save > 0) Text(T.t("save $save%", "ragi $save%"), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.tertiary,
+                                        modifier = Modifier.padding(end = 8.dp))
+                                    Text(pricePer(p, price), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold,
+                                        color = if (mine) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface)
+                                }
                             }
                             val next = Pricing.nextTier(p.priceKobo, p.tiers, qty)
-                            if (!soldOut && next != null && next.minQty <= p.stock) Text(T.t("Add ${next.minQty - qty} more and each costs ${Pricing.naira(next.priceKobo)}.", "Ka ƙara ${next.minQty - qty}, kowanne zai zama ${Pricing.naira(next.priceKobo)}."),
-                                color = MaterialTheme.colorScheme.tertiary, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp))
+                            if (!soldOut && next != null && next.minQty <= p.stock) Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text(T.t("Add ${next.minQty - qty} more and each costs ${Pricing.naira(next.priceKobo)}.", "Ka ƙara ${next.minQty - qty}, kowanne zai zama ${Pricing.naira(next.priceKobo)}."),
+                                    color = MaterialTheme.colorScheme.tertiary, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                                TextButton(onClick = { qty = Pricing.clampQty(next.minQty, p.minQty, p.stock); added = false }) { Text(T.t("Add ${next.minQty - qty}", "Ƙara ${next.minQty - qty}"), fontWeight = FontWeight.Bold) }
+                            }
                         }
                     }
                     if (p.description.isNotEmpty()) Boxed {
@@ -715,19 +745,33 @@ private fun ProductBody(state: AppState, p: Product) {
             Text(T.t("View basket", "Duba kwando"), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onTertiaryContainer,
                 modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { state.tab(Screen.Basket) }.padding(horizontal = 10.dp, vertical = 12.dp))
         }
-        // the bar at the foot: how many, and the one button - with what it comes to written on it
+        // THE BAR AT THE FOOT: how many and what they come to, then the two ways on - into the basket (to buy other things
+        // with it), or BUY NOW: this alone, straight to the checkout, the basket left as it is
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-        Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (!soldOut) {
-                QtyStepper(qty, { qty = Pricing.clampQty(it, p.minQty, p.stock); added = false }, canLess = qty > p.minQty, canMore = qty < p.stock)
-                Spacer(Modifier.width(10.dp))
-            }
-            Button(enabled = !soldOut && shopOpen, onClick = { state.basket.put(p, qty); added = true }, modifier = Modifier.weight(1f).height(52.dp), shape = RoundedCornerShape(12.dp), contentPadding = PaddingValues(horizontal = 8.dp)) {
-                if (soldOut) Text(T.t("Sold out", "Ya ƙare"), fontWeight = FontWeight.Bold)
-                else if (!shopOpen) Text(T.t("The shop is closed for now", "Shagon a rufe yake yanzu"), fontWeight = FontWeight.Bold, maxLines = 1)
-                else Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(if (inBasket > 0) T.t("Update basket", "Sabunta kwando") else T.t("Add to basket", "Saka a kwando"), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, maxLines = 1)
-                    Text(Pricing.naira(unitNow * qty), style = MaterialTheme.typography.labelMedium, maxLines = 1)
+        Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(horizontal = 12.dp, vertical = 10.dp)) {
+            if (soldOut || !shopOpen) {
+                Button(enabled = false, onClick = {}, modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(12.dp)) {
+                    Text(if (soldOut) T.t("Sold out", "Ya ƙare") else T.t("The shop is closed for now", "Shagon a rufe yake yanzu"), fontWeight = FontWeight.Bold, maxLines = 1)
+                }
+            } else {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    QtyStepper(qty, { qty = Pricing.clampQty(it, p.minQty, p.stock); added = false }, canLess = qty > p.minQty, canMore = qty < p.stock)
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f), horizontalAlignment = Alignment.End) {
+                        Text(Pricing.naira(unitNow * qty), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 1)
+                        val saved = (p.priceKobo - unitNow).coerceAtLeast(0) * qty
+                        Text(if (saved > 0) T.t("You save ${Pricing.naira(saved)}", "Ka adana ${Pricing.naira(saved)}") else T.t("$qty ${unitWord(p.unit, qty)}", "${unitWord(p.unit, qty)} $qty"),
+                            style = MaterialTheme.typography.labelMedium, color = if (saved > 0) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedButton(onClick = { state.basket.put(p, qty); added = true }, modifier = Modifier.weight(1f).height(52.dp), shape = RoundedCornerShape(12.dp), contentPadding = PaddingValues(horizontal = 8.dp)) {
+                        Text(if (inBasket > 0) T.t("Update basket", "Sabunta kwando") else T.t("Add to basket", "Saka a kwando"), fontWeight = FontWeight.Bold, maxLines = 1)
+                    }
+                    Button(onClick = { state.open(Screen.BuyNow(BasketStore.lineOf(p, qty))) }, modifier = Modifier.weight(1f).height(52.dp), shape = RoundedCornerShape(12.dp), contentPadding = PaddingValues(horizontal = 8.dp)) {
+                        Text(T.t("Buy now", "Saya yanzu"), fontWeight = FontWeight.Bold, maxLines = 1)
+                    }
                 }
             }
         }
