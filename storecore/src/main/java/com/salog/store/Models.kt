@@ -200,10 +200,18 @@ object StoreLinks {
     private val ID = Regex("^[A-Za-z0-9_-]{1,80}$")
 
     /** The product a link names: salogstore://product/<id>. Null for any other link, and for an id that is not one. */
-    fun productId(scheme: String?, host: String?, lastSegment: String?): String? {
+    fun productId(scheme: String?, host: String?, lastSegment: String?, path: String? = null): String? {
+        // the product's own web page (webPage below), opened in the app when Android has verified the app for that
+        // address (an App Link: the server's /.well-known/assetlinks.json names this app)
+        if (scheme == "https" && host == WEB_HOST && path != null) {
+            val m = WEB_PRODUCT.matchEntire(path) ?: return null
+            return m.groupValues[1].takeIf { ID.matches(it) }
+        }
         if (scheme != "salogstore" || host != "product" || lastSegment == null) return null
         return if (ID.matches(lastSegment)) lastSegment else null
     }
+    private const val WEB_HOST = "api.salogapp.com"
+    private val WEB_PRODUCT = Regex("^/shop/p/([^/]+)/?$")
 
     /** The product's own page on the web (server: GET /shop/p/<id>), to send to someone: it shows the product and its
      *  prices to anyone, in a browser, and opens the app on it. "" for an id that is not one. */

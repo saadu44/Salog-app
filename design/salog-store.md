@@ -1137,3 +1137,15 @@ the page shows into Hausa as it appears (a MutationObserver over the page: text,
 one list: HA_WORDS, 588 whole texts, and HA_STARTS, 76 beginnings for lines put together from parts ("Waiting for
 review (3)"). Not in the list, and so left as they are: names, numbers, people's own words, and a few lines whose
 words are put together around a number in the middle. Typed values are never touched (inputs and text areas).
+
+## Last things before opening (21 Dec 2026)
+
+- A chargeback on one payment towards what was owed, spread over several orders, is now marked on every order it
+  paid (`orderIds` on the chargeback; each order holds back a return's money while it is open), and its outcome is
+  written on each. It was marked on the first order only. STORE-89.
+- Android App Links: a product's web page (https://api.salogapp.com/shop/p/<id>) opens in the Salog Store app on
+  that product, once Android has verified the app: `/.well-known/assetlinks.json` names `com.salog.store` with the
+  fingerprint(s) in `STORE_ANDROID_CERT_SHA256` (404 until set). Tests AL-1..3, StoreAnswersTest.
+- `design/kafin-budewa-salog-store.md`: the owner's own steps before opening (Render, Paystack Test Mode, Play,
+  security, Firestore backups, terms, search), in Hausa. The terms of sale, credit and privacy are drafted for a
+  lawyer's review in a separate document, not published.

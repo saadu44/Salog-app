@@ -78,6 +78,16 @@ class StoreAnswersTest {
         assertEquals("", StoreLinks.webPage("", false))
     }
 
+    @Test fun `a product's web page opened in the app is read as that product, and nothing else is`() {
+        assertEquals("rice-50kg", StoreLinks.productId("https", "api.salogapp.com", "rice-50kg", "/shop/p/rice-50kg"))
+        assertEquals("rice-50kg", StoreLinks.productId("https", "api.salogapp.com", "", "/shop/p/rice-50kg/"))
+        assertEquals(null, StoreLinks.productId("https", "api.salogapp.com", "shop", "/shop"))
+        assertEquals(null, StoreLinks.productId("https", "evil.example.com", "rice-50kg", "/shop/p/rice-50kg"))
+        assertEquals(null, StoreLinks.productId("https", "api.salogapp.com", "x", "/shop/p/rice/x"))
+        assertEquals(null, StoreLinks.productId("http", "api.salogapp.com", "rice-50kg", "/shop/p/rice-50kg"))
+        assertEquals("rice-50kg", StoreLinks.productId("salogstore", "product", "rice-50kg"))
+    }
+
     @Test fun `a Nigerian mobile number is kept in one form, or not at all`() {
         assertEquals("08031234567", Api.nigerianMobile("0803 123 4567"))
         assertEquals("08031234567", Api.nigerianMobile("+234 803 123 4567"))

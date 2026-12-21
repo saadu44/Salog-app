@@ -1595,29 +1595,35 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
   async function onDispute(kind, data) {
     const reference = String((data.transaction && data.transaction.reference) || data.transaction_reference || '');
     const m = REPAY.exec(reference), id = String(data.id || '');
-    let orderId = m ? m[1] : reference;
-    // a payment towards everything owed: marked on the first order it paid
-    if (DEBT.test(reference)) { const p = await db.doc(`store_payments/${reference}`).get(); orderId = p.exists && Array.isArray(p.data().parts) && p.data().parts[0] ? p.data().parts[0].orderId : ''; }
+    let orderId = m ? m[1] : reference, orderIds = [orderId];
+    // a payment towards everything owed (spread over several orders): marked on EVERY order it paid - each of them
+    // then holds back a return's money while the bank decides (it was the first order alone, until 21 Dec 2026)
+    if (DEBT.test(reference)) {
+      const p = await db.doc(`store_payments/${reference}`).get();
+      orderIds = [...new Set((p.exists && Array.isArray(p.data().parts) ? p.data().parts : []).map((x) => x && x.orderId).filter(idOk))].slice(0, 100);
+      orderId = orderIds[0] || '';
+    }
     if (!reference.startsWith('STO-') || !idOk(orderId) || !cbIdOk(id)) return false;
-    const cRef = db.doc(`store_chargebacks/${id}`), oRef = db.doc(`store_orders/${orderId}`);
+    const cRef = db.doc(`store_chargebacks/${id}`), oRefs = orderIds.map((o) => db.doc(`store_orders/${o}`));
     const amount = wholeKobo(data.refund_amount) > 0 ? wholeKobo(data.refund_amount) : (wholeKobo(data.transaction && data.transaction.amount) > 0 ? wholeKobo(data.transaction.amount) : 0);
     let news = '';
     await db.runTransaction(async (tx) => {
       news = '';
-      const cs = await tx.get(cRef), os = await tx.get(oRef), had = cs.exists ? cs.data() : null;
+      const cs = await tx.get(cRef), oss = await Promise.all(oRefs.map((r) => tx.get(r))), had = cs.exists ? cs.data() : null;
       const state = kind === 'resolve' ? 'RESOLVED' : (had && had.state === 'RESOLVED' ? 'RESOLVED' : 'OPEN');   // (a reminder that arrives late does not open it again)
       if (!had) news = state === 'RESOLVED' ? 'CHARGEBACK_RESOLVED' : 'CHARGEBACK_OPENED';
       else if (had.state !== 'RESOLVED' && state === 'RESOLVED') news = 'CHARGEBACK_RESOLVED';
       // (one that has ended is not written over by a reminder that arrives late)
       if (had && had.state === 'RESOLVED' && kind !== 'resolve') { tx.update(cRef, { remindedAt: nowMs() }); return; }
-      tx.set(cRef, Object.assign({}, had || { orderId, reference, at: nowMs(), outcome: '' }, { state, amountKobo: amount || (had && had.amountKobo) || 0, paystackStatus: clip(data.status, 40), paystackResolution: clip(data.resolution, 60),
+      tx.set(cRef, Object.assign({}, had || { orderId, reference, at: nowMs(), outcome: '' }, { orderIds, state, amountKobo: amount || (had && had.amountKobo) || 0, paystackStatus: clip(data.status, 40), paystackResolution: clip(data.resolution, 60),
         category: clip(data.category, 40), dueAt: Date.parse(data.due_at || '') || (had && had.dueAt) || 0, updatedAt: nowMs() }, kind === 'remind' ? { remindedAt: nowMs() } : {}, state === 'RESOLVED' && !(had && had.resolvedAt) ? { resolvedAt: nowMs() } : {}));
-      if (os.exists) tx.update(oRef, { chargebackId: id, chargebackOpen: state === 'OPEN', updatedAt: nowMs() });
+      oss.forEach((os, i) => { if (os.exists) tx.update(oRefs[i], { chargebackId: id, chargebackOpen: state === 'OPEN', updatedAt: nowMs() }); });
     });
     if (news) await tellAdmins(news, { ref: orderId, amount: naira(amount) });
     return true;
   }
-  const chargebackView = (id, c) => ({ id, orderId: c.orderId || '', reference: c.reference || '', state: c.state === 'RESOLVED' ? 'RESOLVED' : 'OPEN', amountKobo: c.amountKobo || 0, paystackStatus: c.paystackStatus || '', paystackResolution: c.paystackResolution || '',
+  const cbOrders = (c) => (Array.isArray(c.orderIds) && c.orderIds.length ? c.orderIds : [c.orderId]).filter(idOk);
+  const chargebackView = (id, c) => ({ id, orderId: c.orderId || '', orderIds: cbOrders(c), reference: c.reference || '', state: c.state === 'RESOLVED' ? 'RESOLVED' : 'OPEN', amountKobo: c.amountKobo || 0, paystackStatus: c.paystackStatus || '', paystackResolution: c.paystackResolution || '',
     category: c.category || '', dueAt: c.dueAt || 0, at: c.at || 0, resolvedAt: c.resolvedAt || 0, outcome: c.outcome || '', outcomeNote: c.outcomeNote || '', decidedAt: c.decidedAt || 0, decidedBy: c.decidedBy || '' });
   // Paystack says something happened to a refund of `data`'s payment. Answers whether it was one of ours.
   async function onRefundEvent(data) {
@@ -3496,11 +3502,11 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
         const out = await db.runTransaction(async (tx) => {
           const cs = await tx.get(cRef);
           if (!cs.exists) return 'missing';
-          const c = cs.data(), os = idOk(c.orderId) ? await tx.get(db.doc(`store_orders/${c.orderId}`)) : null;
+          const c = cs.data(), oRefs = cbOrders(c).map((o) => db.doc(`store_orders/${o}`)), oss = await Promise.all(oRefs.map((r) => tx.get(r)));
           if (await books.locked(c.decidedAt || 0) && c.outcome) return 'The month this was recorded in is closed. Ask the owner to open it again.';
           tx.update(cRef, { outcome, outcomeNote: note, decidedAt: c.outcome ? (c.decidedAt || nowMs()) : nowMs(), decidedBy: req.uid, state: 'RESOLVED', resolvedAt: c.resolvedAt || nowMs(), updatedAt: nowMs(),
             log: (Array.isArray(c.log) ? c.log : []).concat([{ at: nowMs(), by: req.uid, from: c.outcome || '', to: outcome, why: note }]).slice(-20) });
-          if (os && os.exists) tx.update(db.doc(`store_orders/${c.orderId}`), { chargebackOpen: false, chargebackOutcome: outcome, updatedAt: nowMs() });
+          oss.forEach((os, i) => { if (os.exists) tx.update(oRefs[i], { chargebackOpen: false, chargebackOutcome: outcome, updatedAt: nowMs() }); });
           return '';
         });
         if (out === 'missing') return fail(res, 404, 'Chargeback not found');

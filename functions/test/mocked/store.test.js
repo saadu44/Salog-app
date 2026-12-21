@@ -3775,6 +3775,26 @@ describe('The company\'s own shop', () => {
     assert.strictEqual(await b.store.onDisputeEvent('charge.something', dispute), false);
   });
 
+  it('STORE-89: a chargeback on one payment spread over several orders is marked on every order it paid, and its outcome on each', async () => {
+    const b = build({ 'store_orders/STO-A1': { buyerId: 'amina', status: 'DELIVERED', totalKobo: 100000 }, 'store_orders/STO-B2': { buyerId: 'amina', status: 'DELIVERED', totalKobo: 200000 },
+      'store_orders/STO-C3': { buyerId: 'amina', status: 'DELIVERED', totalKobo: 300000 },
+      'store_payments/STO-DEBT-0123456789ABCDEF': { debt: true, parts: [{ orderId: 'STO-A1', amountKobo: 100000 }, { orderId: 'STO-B2', amountKobo: 50000 }, { orderId: 'STO-A1', amountKobo: 1 }] } });
+    const dispute = { id: 9101, refund_amount: 150001, transaction: { reference: 'STO-DEBT-0123456789ABCDEF', amount: 150001 } };
+    assert.strictEqual(await b.store.onDisputeEvent('charge.dispute.create', dispute), true);
+    assert.deepStrictEqual(['STO-A1', 'STO-B2', 'STO-C3'].map((o) => b.order(o).chargebackOpen === true), [true, true, false], 'every order it paid, and no other');
+    const cb = b.db._store.get('store_chargebacks/9101');
+    assert.deepStrictEqual([cb.orderId, cb.orderIds], ['STO-A1', ['STO-A1', 'STO-B2']]);
+    const listed = (await b.call('GET /api/admin/store/chargebacks', 'boss')).body.chargebacks.find((c) => c.id === '9101');
+    assert.deepStrictEqual(listed.orderIds, ['STO-A1', 'STO-B2']);
+    const r = await b.call('POST /api/admin/store/chargebacks/:id/outcome', 'boss', { outcome: 'WON', note: 'Paystack decided for us' }, { params: { id: '9101' } });
+    assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+    assert.deepStrictEqual(['STO-A1', 'STO-B2'].map((o) => [b.order(o).chargebackOpen, b.order(o).chargebackOutcome]), [[false, 'WON'], [false, 'WON']]);
+    // one recorded before this change (its order alone, no list) still reads, and is decided, as before
+    b.db._store.set('store_chargebacks/old1', { orderId: 'STO-C3', reference: 'STO-C3', state: 'OPEN', at: 1, outcome: '' });
+    assert.strictEqual((await b.call('POST /api/admin/store/chargebacks/:id/outcome', 'boss', { outcome: 'LOST', note: 'The bank took it' }, { params: { id: 'old1' } })).status, 200);
+    assert.strictEqual(b.order('STO-C3').chargebackOutcome, 'LOST');
+  });
+
   it('STORE-77: the sweep keeps its house by age, and reads every debt at most once an hour', async () => {
     const DAY = 86400000, now = 1765000000000, docs = {};
     for (let i = 0; i < 350; i++) docs[`store_notices/A${String(i).padStart(4, '0')}`] = { uid: 'amina', read: true, at: now - DAY };   // young, read
