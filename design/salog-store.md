@@ -1186,3 +1186,61 @@ putting it in the basket.
 - Yatsu biyu: zuƙowa 1×–5×. Taɓa sau biyu: zuƙo a wurin da aka taɓa (sake taɓawa: komawa). Yatsa ɗaya yana jan hoton idan an zuƙo.
 - Gogawa zuwa hoto na gaba idan ba a zuƙo ba, ko idan hoton ya kai gefensa. Ƙananan hotuna a ƙasa don tsallakawa; ana farawa daga hoton da ke nuna.
 - Taɓa sau ɗaya yana ɓoye/nuna maɓallin rufewa da lambar hoto; maɓallin baya na waya yana rufewa.
+
+## Bayanan mutum (21 Dec 2026) - branch store/profile
+
+- **Sunan mutum a app:** "Cikakken sunanka" a Bayanan shago (dole, aƙalla haruffa 2), ana aika `name` a `PUT /api/store/me`; app tsoho da bai aika ba, sunan da aka ajiye ba ya canjawa. Asusu yana nuna sunan mutum sama, sunan shago ƙasa. Checkout yana cika suna da sunan mutum (ko na shago idan babu).
+- Admin yana samun ɗan kasuwar app da sunansa (bincike ya riga ya duba `name`), kuma rasit na kanta yana da sunansa.
+- **Haɗa rikodi:** idan aka haɗa rikodin shago da asusun app, abin da asusun app bai rubuta ba (suna, sunan shago, kasuwa, jiha, adireshi) ana ɗauka daga rikodin shago; ba a rubuta a kan abin da ke akwai.
+- **Mutum ɗaya, iyaka ɗaya - asusun app biyu:** ba a ba asusun app bashi idan wani asusun app da lamba ɗaya (ko da an rubuta ta daban) yana da bashi ko ana binsa.
+- Gwaji: STORE-95.
+
+### Bincike na biyu a kan bayanan mutum (21 Dec 2026, a cikin PR #57)
+
+- **Lamba:** abin da aka rubuta yanzu (a app, a kanta, a checkout) dole lambar wayar Najeriya ce (`mobileOf`, ƙa'ida ɗaya da `Api.nigerianMobile` a app). A da server yana karɓar kowane lamba 10–13 kuma yana yanke ta zuwa 10, don haka lambar ƙasar waje ko kuskure tana zama "lambar" wani. Lambobin da aka riga aka ajiye ana karanta su kamar da (`phoneOf`).
+- **Checkout yana ajiye wanda ya saya:** suna da lambar da aka rubuta a checkout suna shiga rikodin ɗan kasuwa idan babu (mai saye na farko da bai taɓa buɗe Bayanan shago ba), ba a rubutawa a kan abin da ke akwai, ba a ɗaukar lambar da shago ke riƙe wa wani, ba a yin rikodi a lokacin goge asusu.
+- **Sunan Salog:** idan ɗan kasuwa bai rubuta suna ba, ana ba shi sunan asusunsa na Salog (fullName/displayName) ya gani ya ajiye, kamar yadda ake yi da lambarsa.
+- **Lambar da rikodinta ya ɓace:** lambar da aka riƙe wa rikodin da aka goge ta zama a sake, a Bayanan shago, a gyaran abokin ciniki da a haɗa rikodi.
+- **Mai bashi ya canza bayanansa:** idan ɗan kasuwa mai bashi (ko ana binsa) ya canza suna, sunan shago ko lamba, ana ajiye na da a `profileWas` (10 na ƙarshe), ana aika `TRADER_DETAILS_CHANGED` ga admins, admin yana gani a katin ɗan kasuwa; app yana faɗa masa kafin ya ajiye.
+- Ajiye bayanai ba ya goge email ɗin da ke akwai idan buƙatar ba ta zo da email ba.
+- Gwaji: STORE-96 (da gwajin mutation 4).
+
+### Bincike na uku a kan bayanan mutum (21 Dec 2026, a cikin PR #57)
+
+- **Suna layi ɗaya mai tsabta (`textOf`, `isName`):** ana cire layin-sabo, haruffan sarrafawa, da haruffan da ba a gani ko masu juya rubutu (U+202E da sauransu: suna da ke karantuwa daban a rasit da a jeri), da sararin da ya yi yawa. Sunan mutum dole ya ƙunshi harafi (kowane yare, har da Hausa); "12345" ko "!!" ba suna ba ne. A app, a checkout, a kanta (abokin ciniki da mai sayen kai-tsaye).
+- **Kama irin suna da haruffan Hausa:** `wordsOf` (abokan cinikin shago da za su iya zama mutum ɗaya) a da yana cire ɗ/ƙ/ɓ ("Ɗanjuma" ya zama "anjuma"); yanzu kamar binciken suna: ɗ→d, ƙ→k, ɓ→b, ƴ→y, ridda tana haɗa kalma ("Sa'adu" = "Saadu").
+- **Ana samun suna nan take:** jerin sunaye (na minti ɗaya) ana sake karanta shi idan an rubuta suna (Bayanan shago, checkout, abokin ciniki, haɗa rikodi).
+- **Asusun da ake gogewa ba ya samun sabon abu:** bayan shago ya yi nasa ɓangaren goge asusu, app da har yanzu yake a buɗe ba zai iya rubuta Bayanan shago, ajiye kaya ko "sanar da ni" ba (409): a da Bayanan shago yana sake yin rikodin da zai wuce mutumin ko ya maye gurbin wanda aka ajiye gefe.
+- **`detailsSaved` a GET /me:** app yana sanin ko shago yana da bayanan da kansa (abin da ake nunawa daga Salog tayi ne kawai), don haka "Kammala bayanan shagonka" da neman bashi suna jira har an ajiye. A da, lambar da aka nuna daga Salog tana sa app ya ɗauka an gama, sai server ya ce "First tell us about your shop".
+- Gwaji: STORE-97 (gwajin mutation 5), StoreAnswersTest.
+
+### Bincike na huɗu a kan bayanan mutum (21 Dec 2026, a cikin PR #57) - hanyoyin keta "mutum ɗaya, iyaka ɗaya"
+
+- **Haɗa rikodi ba ya ɗage dakatarwa:** idan ɗaya daga cikin rikodin biyu an dakatar da bashinsa (SUSPENDED), wanda aka haɗa yana nan a dakatar; ana ɗage shi a Bashi. A da haɗawa yana mayar da shi APPROVED, don haka ma'aikaci zai iya ɗage dakatarwa ta hanyar haɗawa. Admin yana nuna "bashinsa yana nan a dakatar".
+- **Haɗa rikodi kusa da wani asusun app mai bashi:** ana ƙin haɗawa idan wani asusun app da ɗaya daga cikin lambobin rikodin biyu yana da bashi ko ana binsa (kamar ba da bashi).
+- **Mai bashi ba zai koma lambar wani mai bashi ba** a Bayanan shago (409). Wanda ba shi da bashi zai iya, amma sai ba za a ba shi bashi kusa da ɗayan ba.
+- **Sanarwar canjin bayanai:** ana ajiye kowane canji, amma ana sanar da admin sau ɗaya cikin awa shida.
+- **Ba da bashi:** lambar da aka riƙe wa rikodin da aka goge ba ta hana ba da bashi.
+- **"+234 0803...":** app da server suna karɓar lambar da aka rubuta da 234 da 0 tare.
+- Gwaji: STORE-98 (gwajin mutation 5), StoreAnswersTest.
+- **Abin da na bari da gangan:** gasar buƙatu biyu a lokaci ɗaya (ɗan kasuwar app yana ajiye lamba X a daidai lokacin da ma'aikaci ke yin abokin ciniki da lamba X) har yanzu tana yiwuwa a cikin 'yan millisecond, domin lambar ɗan kasuwar app ba a kulle ta ba. Rufe ta yana buƙatar kulle lambobin app ma; sanarwar admin da `alike` suna nuna irin wannan.
+
+### Mutum ɗaya, rikodi ɗaya: daga shago zuwa app, da daga app zuwa shago (21 Dec 2026, a cikin PR #57)
+
+**Daga shago zuwa app** (ya saya a kanta, daga baya ya buɗe app):
+- A da, idan ya rubuta lambarsa a app, sai a ce "ba za a iya amfani da ita ba" kawai. Ba a ajiye komai ba, kuma shago bai san haka ya faru ba. Yanzu sauran bayanansa ana ajiye su (ban da lambar). Asusunsa yana samun `joinAsk`, kuma admin yana samun sanarwar `JOIN_ASKED`, sau ɗaya a rana. A admin akwai shafin 'Yan kasuwa > "Masu neman haɗawa", da maɓallan "Duba ka haɗa" da "Ba mutum ɗaya ba ne". A app kuma Asusu yana nuna "Ana haɗa rikodinka na shago".
+- **Haɗawa yana kai rasit ɗin biyan bashi** (`store_debt_receipts`) asusun app ma. A da ba a kai su ba: rasit ɗinsa na lokacin shago suna nan a rikodin da aka rufe, bai iya ganinsu a app ba.
+- **Nema da tsohuwar lamba ko lambar asusu** ("ABCD-1234" da ke kan takardar bayanin asusu) a kanta da 'Yan kasuwa yanzu yana kaiwa asusun app da aka haɗa. A da lambar asusu ba ta aiki a wajen nema kwata-kwata.
+
+**Daga app zuwa shago** (yana amfani da app, ya zo kanta):
+- **Sayarwa a kanta da lambar da aka sani:** idan mai karɓar kuɗi ya rubuta lambar ɗan kasuwa ba tare da ya zaɓe shi ba, ana tambaya (409, tare da `customer`): "a saka a asusunsa?" ko "sayarwa ga baƙo" (`walkIn`). A da sayarwar tana zama ta baƙo, don haka sayayyarsa tana rabuwa gida biyu.
+- **Sabon abokin cinikin shago mai suna irin na wani** (ɗan kasuwar app ko na shago), da wata lambar daban: ana nuna su da farko (409, tare da `alike`). Ana iya zaɓar "Shi ne" ko "Wani ne daban" (`confirmNew`).
+- Gwaji: STORE-99 (gwajin mutation 6); STORE-65/68/13/33 an sabunta su.
+- **Abin da ya rage:** sayarwar baƙo da aka riga aka yi kafin wannan gyara, da lambar wani, ba a haɗa su da asusunsa ba. Haɗa su da hannu yana buƙatar wani sabon fasali.
+
+### Rayuwar mutum ɗaya gaba ɗaya (21 Dec 2026, a cikin PR #57)
+
+- **Goge asusu bayan haɗawa (sirri):** a da, rikodin shago da aka haɗa (`joinedTo`) yana ci gaba da riƙe suna, sunan shago, lambobi da adireshi bayan mutum ya goge asusunsa, kuma kullen lambobinsa yana nan. Yanzu `accountGone` yana goge waɗannan bayanai daga rikodin (rikodin yana nan don littattafai, `erased`), sannan ya saki lambobinsa.
+- **Suna mai kama da na abokin cinikin shago, da wata lamba:** bayan ɗan kasuwar app ya ajiye bayanansa, idan sunansa da sunan shagonsa suna da kalmomi biyu ko fiye iri ɗaya da na rikodin shago, yana bayyana a "Masu neman haɗawa" a matsayin "mai yiwuwa mutum ɗaya ne" (`maybeSame`). Ba a aika sanarwa (alama ce kawai). Idan aka zaɓi "Ba mutum ɗaya ba ne", ba za a sake nuna wannan rikodin ba (`notSameAs`).
+- **Sayarwar baƙo da lambarsa:** `GET/POST /api/admin/store/buyers/:uid/walk-ins` yana jera sayarwar kanta da ba a asusun kowa ba amma tana da ɗaya daga cikin lambobinsa, sannan ya saka waɗanda aka zaɓa a asusunsa (tare da biyansu). Takarda tana riƙe lambarta da sunan da aka rubuta a lokacin. Ba ya taɓa bashi.
+- Gwaji: STORE-100 (gwajin mutation 6); STORE-13 (hanyoyi 147), STORE-33.

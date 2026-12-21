@@ -1,6 +1,6 @@
 {
   "creditOrder": {
-    "id": "STO-MITVFG1S-808CF6FB50",
+    "id": "STO-MITVFG1S-D8EA4AC3EB",
     "status": "PAID",
     "createdAt": 1765000000000,
     "updatedAt": 1765000000000,
@@ -94,7 +94,7 @@
       "note": ""
     },
     "tracking": "",
-    "buyerName": "",
+    "buyerName": "Amina Bello",
     "buyerPhone": "08031234567",
     "timeline": [
       {
@@ -137,6 +137,7 @@
   },
   "me": {
     "profile": {
+      "name": "Amina Bello",
       "shopName": "Bello Stores",
       "market": "Kantin Kwari",
       "state": "Kano",
@@ -150,6 +151,8 @@
       "availableKobo": 17600000,
       "note": ""
     },
+    "detailsSaved": true,
+    "joinAsked": false,
     "creditOffered": true,
     "overdue": 0,
     "admin": false,

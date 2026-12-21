@@ -124,7 +124,7 @@ fun CheckoutScreen(state: AppState, only: BasketLine? = null) {
     var loadError by remember { mutableStateOf("") }
     var attempt by remember { mutableIntStateOf(0) }
 
-    var name by remember { mutableStateOf(me?.profile?.shopName ?: "") }
+    var name by remember { mutableStateOf(me?.profile?.let { it.name.ifEmpty { it.shopName } } ?: "") }
     var phone by remember { mutableStateOf(me?.profile?.phone ?: "") }
     var delivery by remember { mutableStateOf(Delivery()) }
     var onCredit by remember { mutableStateOf(false) }
@@ -150,7 +150,7 @@ fun CheckoutScreen(state: AppState, only: BasketLine? = null) {
             // asked side by side: one wait, not two
             val (c, m) = coroutineScope { val shop = async { Api.config() }; val self = async { Api.me() }; shop.await() to self.await() }
             config = c; me = m
-            if (name.isEmpty()) name = m.profile.shopName
+            if (name.isEmpty()) name = m.profile.name.ifEmpty { m.profile.shopName }
             if (phone.isEmpty()) phone = m.profile.phone
             if (delivery.method.isEmpty() && c.methods.size == 1) delivery = delivery.copy(method = c.methods[0])
         } catch (e: ApiError) { if (config == null || me == null) loadError = e.message }
@@ -220,7 +220,7 @@ fun CheckoutScreen(state: AppState, only: BasketLine? = null) {
 
                 // WHO: known already - one line, with the way to change it; asked for only when it is not known
                 Section(T.t("Contact", "Mai oda")) {
-                    if (!editWho && name.trim().length >= 2 && phone.filter { it.isDigit() }.length >= 10) Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (!editWho && name.trim().length >= 2 && Api.nigerianMobile(phone).isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text(name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
                             Text(phone, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -323,14 +323,15 @@ fun CheckoutScreen(state: AppState, only: BasketLine? = null) {
                 }
                 else Button(enabled = !busy && c.open && !quoting, modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(12.dp), onClick = {
                     if (missing.isNotEmpty()) { showMissing = true; return@Button }
-                    if (name.trim().length < 2) { editWho = true; message = T.t("Write your name.", "Rubuta sunanka."); return@Button }
-                    if (phone.filter { it.isDigit() }.length < 10) { editWho = true; message = T.t("Write a phone number we can reach you on.", "Rubuta lambar wayar da za a same ka."); return@Button }
+                    if (name.trim().length < 2 || !Regex("\\p{L}.*\\p{L}").containsMatchIn(name)) { editWho = true; message = T.t("Write your name.", "Rubuta sunanka."); return@Button }
+                    // a Nigerian mobile number: the delivery company and the shop call it (the same rule as the server's)
+                    if (Api.nigerianMobile(phone).isEmpty()) { editWho = true; message = T.t("Write a Nigerian mobile number we can reach you on, like 0803 123 4567.", "Rubuta lambar wayar Najeriya da za a same ka, kamar 0803 123 4567."); return@Button }
                     // no price yet (asking for it failed): ask again
                     val pq = quote ?: run { message = ""; asks++; return@Button }
                     busy = true; message = ""
                     scope.launch {
                         try {
-                            val started = Api.checkout(lines, delivery, name.trim(), phone.trim(), pq.totalKobo, onCredit, pq.coupon, tryKey, atPickup = atPickup && delivery.method == "PICKUP")
+                            val started = Api.checkout(lines, delivery, name.trim(), Api.nigerianMobile(phone), pq.totalKobo, onCredit, pq.coupon, tryKey, atPickup = atPickup && delivery.method == "PICKUP")
                             if (only == null) state.basket.clear()   // (bought from the basket: it is emptied; "Buy now" leaves it be)
                             if (!started.onCredit && !started.payAtPickup && started.payUrl.isNotEmpty()) openPayment(context, started.payUrl)
                             state.finishCheckout(started.orderId)

@@ -57,7 +57,8 @@ data class ShopConfig(
     val payLaterAtPickup: Boolean = false, val pickupHoldHours: Int = 48,
 )
 
-data class Profile(val shopName: String, val market: String, val state: String, val phone: String)
+/** Who the shop sells to: the shop, where it is, a number - and [name], the person's own name (on their papers, at the counter). */
+data class Profile(val shopName: String, val market: String, val state: String, val phone: String, val name: String = "")
 data class Credit(val state: String, val limitKobo: Long, val termDays: Int, val owedKobo: Long, val availableKobo: Long, val note: String)
 // ---- invoices, receipts and the statement of a trader's account. The server draws each from the
 // order and its payments as they stand; the app shows it and makes a PDF of it (Papers.kt).
@@ -142,7 +143,10 @@ data class Statement(val at: Long, val seller: Party, val buyer: Party, val limi
  */
 data class ForYou(val again: List<Product>, val picked: List<Product>, val popular: Boolean)
 
-data class Me(val profile: Profile, val credit: Credit, val creditOffered: Boolean, val overdue: Int, val admin: Boolean = false, val alerts: Boolean = false)
+/** [detailsSaved]: the shop has the trader's name, shop name and number on its own record (what [profile] shows may be only offered: from Salog). */
+data class Me(val profile: Profile, val credit: Credit, val creditOffered: Boolean, val overdue: Int, val admin: Boolean = false, val alerts: Boolean = false, val detailsSaved: Boolean = true,
+    /** The number they gave is on a customer record of the shop's: waiting for the shop to join it to this account. */
+    val joinAsked: Boolean = false)
 
 data class OrderItem(val title: String, val image: String, val qty: Int, val unitPriceKobo: Long, val lineKobo: Long, val unit: String, val productId: String = "")
 data class Step(val status: String, val text: String, val at: Long)

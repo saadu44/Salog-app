@@ -413,7 +413,7 @@ async function patient(ask){
 async function call(path,body,method){
   const m=method||'POST';
   const r=await patient(async()=>{ const tok=await auth.currentUser.getIdToken(); return fetch(path,{method:m,headers:Object.assign({'Authorization':'Bearer '+tok},m==='GET'?{}:{'Content-Type':'application/json'}),body:m==='GET'?undefined:JSON.stringify(body||{})}); });
-  const j=await r.json().catch(()=>({})); if(!r.ok) throw new Error(j.error||('HTTP '+r.status)); return j;
+  const j=await r.json().catch(()=>({})); if(!r.ok){ const e=new Error(j.error||('HTTP '+r.status)); e.body=j; e.status=r.status; throw e; } return j;
 }
 const get=p=>call(p,null,'GET');
 // runs one action: the button rests while it runs; what went wrong is said, never swallowed
@@ -860,7 +860,13 @@ async function drawCounter(){
     if(till.method!=='CASH'&&till.reference.trim().length<3){err.textContent=t('Write the reference of the transfer or the POS payment.','Rubuta lambar shaidar transfer ko ta POS.');return;}
     let sold=null;
     // (expectTotalKobo: if a price changed since the total was shown, the server says so instead of selling at another total)
-    if(await act(sellBtn,async()=>{ sold=await call('/api/admin/store/counter-sale',Object.assign(body(),{method:till.method,reference:till.reference,customerName:till.name,customerPhone:till.phone,key:till.key,expectTotalKobo:quote.totalKobo})); },t('Sold','An sayar'))){
+    const send=extra=>call('/api/admin/store/counter-sale',Object.assign(body(),{method:till.method,reference:till.reference,customerName:till.name,customerPhone:till.phone,key:till.key,expectTotalKobo:quote.totalKobo},extra||{}));
+    // A NUMBER THE SHOP KNOWS, typed for a sale to nobody: put on that customer's account (they see it in the app), or a walk-in sale said so
+    if(await act(sellBtn,async()=>{ try{ sold=await send(); }catch(e){ const c=e.body&&e.body.customer; if(!c)throw e;
+        const who=c.profile.shopName||c.name||c.profile.phone;
+        if(await ask({title:t('Is this '+who+'?','Shin wannan '+who+' ne?'),text:t('The number '+c.number+' is on the account of '+who+' ('+(c.offline?'shop customer':'app trader')+'). Put this sale on their account, so it is with their other purchases?','Lambar '+c.number+' tana asusun '+who+' ('+(c.offline?'abokin cinikin shago':'ɗan kasuwa a app')+'). A saka wannan sayarwar a asusunsa, don ta kasance tare da sauran sayayyarsa?'),ok:t('Put it on their account','Saka a asusunsa')})!==null) sold=await send({buyerId:c.uid});
+        else if(await ask({title:t('A walk-in sale?','Sayarwa ga baƙo?'),text:t('The sale will not be on anyone\'s account.','Sayarwar ba za ta kasance a asusun kowa ba.'),ok:t('Sell as a walk-in sale','Sayar a matsayin baƙo')})!==null) sold=await send({walkIn:true});
+      } },null)&&sold){ toast(t('Sold','An sayar'));
       till=newTill(); drawCounter(); if(sold&&sold.orderId)showInvoice(sold.orderId,true); } };
   put($('view'),el('div',{class:'pagehead'},el('h1',null,t('Shop sale','Sayarwa a shago')),el('button',{style:'flex:none',onclick:()=>tillSheet()},icon('box',18),t('Close my day','Rufe ranata'))),
     el('section',{class:'card'},find,scanBtn,found),
@@ -1838,8 +1844,16 @@ function newShopCustomer(done,phone,was){
           if(!(k>0)){err.textContent=t('Write the most this customer may owe.','Rubuta mafi yawan da za a bi shi.');return;}
           if(!Number.isInteger(d)||d<1||d>90){err.textContent=t('Days must be from 1 to 90.','Kwanaki daga 1 zuwa 90.');return;}
           Object.assign(body,{limitKobo:k,termDays:d,note:f.note.value,key}); }
-        let got=null;
-        if(await act(ok,async()=>{ got=await call(was?'/api/admin/store/shop-customers/'+encodeURIComponent(was.uid):'/api/admin/store/shop-customers',body); },t('Saved','An adana'))){ close();
+        let got=null, alike=null;
+        if(await act(ok,async()=>{ try{ got=await call(was?'/api/admin/store/shop-customers/'+encodeURIComponent(was.uid):'/api/admin/store/shop-customers',body); }
+            catch(e){ if(!was&&e.body&&Array.isArray(e.body.alike)){ alike=e.body.alike; return; } throw e; } },null)){
+          // SOMEONE BY THIS NAME ALREADY: shown before a second record is made - theirs to use, or a new one for someone else
+          if(alike){ put(err,el('div',{class:'alert'},el('b',null,t('Someone by this name is already a customer. Is it them?','Akwai abokin ciniki mai wannan sunan. Shin shi ne?')),
+              alike.map(x=>el('div',{class:'rowx',style:'margin-top:8px;gap:8px'},el('div',{class:'grow'},el('b',null,x.profile.shopName||x.name),el('div',{class:'mut'},[x.offline?t('Shop customer','Abokin cinikin shago'):t('App trader','Ɗan kasuwa a app'),x.profile.shopName&&x.name?x.name:null,x.profile.phone].filter(Boolean).join(' · '))),
+                el('button',{class:'small',onclick:()=>{ close(); if(done)done(x); }},t('It is them','Shi ne')))),
+              el('button',{style:'margin-top:10px',onclick:()=>{ body.confirmNew=true; put(err); ok.click(); }},t('Someone else: add the new customer','Wani ne daban: ƙara sabon abokin ciniki'))));
+            return; }
+          toast(t('Saved','An adana')); close();
           if(got&&got.waiting){ toast(t('Saved. Their credit waits for the owner\'s approval: they cannot buy on credit until then.','An adana. Bashinsa yana jiran amincewar mai kamfani: ba zai iya sayen bashi ba sai lokacin.')); if(typeof drawTraders==='function'&&tab==='traders')drawTraders(); return; }
           if(done&&got)done(got.customer); } }},was?t('Save','Adana'):t('Add customer','Ƙara abokin ciniki'));
       return [el('button',{onclick:close},t('Back','Koma')),ok]; });
@@ -1920,7 +1934,7 @@ const findTooShort=v=>/^[\d\s+()-]+$/.test(v)?(v.replace(/\D/g,'').length<10?t('
 let creditTab='';   // (first visit: the requests if there are any, else those who have credit)
 async function drawTraders(){
   if(!creditTab){ if(!sum)await loadSum().catch(()=>{}); creditTab=sum&&sum.creditRequests?'REQUESTED':'APPROVED'; }
-  const tabs=()=>el('div',{class:'chips views'},[['REQUESTED',t('Asking for credit','Masu neman bashi')],['APPROVED',t('Have credit','Masu bashi')],['SUSPENDED',t('On hold','An dakatar')],['REFUSED',t('Refused','An ƙi')]].map(([k,n])=>
+  const tabs=()=>el('div',{class:'chips views'},[['REQUESTED',t('Asking for credit','Masu neman bashi')],['APPROVED',t('Have credit','Masu bashi')],['SUSPENDED',t('On hold','An dakatar')],['REFUSED',t('Refused','An ƙi')],['JOIN',t('Ask to be joined','Masu neman haɗawa')]].map(([k,n])=>
     el('button',{class:'chip'+(k===creditTab?' on':''),onclick:()=>{creditTab=k;drawTraders();}},n,k==='REQUESTED'&&sum&&sum.creditRequests?el('span',{class:'count'},sum.creditRequests):null)));
   // A trader who has NOT asked: found by the phone number of their shop, to be given credit when the company sees fit.
   const phone=el('input',{type:'search',placeholder:t('Name, phone or email','Suna, waya ko email'),'aria-label':t('Find a trader by name, shop name, phone number or email','Nemo ɗan kasuwa da suna, sunan shago, lambar waya ko email')}), found=el('div');
@@ -1936,10 +1950,10 @@ async function drawTraders(){
       el('button',{onclick:ageingSheet},t('Debts by age','Bashi bisa tsawon lokaci')))];
   put($('view'),el('div',{class:'pagehead'},el('h1',null,t('Traders','\'Yan kasuwa'))),finder,found,tabs(),skeleton(2));
   try{
-    const [{buyers}]=await Promise.all([get('/api/admin/store/buyers?credit='+creditTab),loadSum()]);
+    const [{buyers}]=await Promise.all([get(creditTab==='JOIN'?'/api/admin/store/buyers?joinAsk=1':'/api/admin/store/buyers?credit='+creditTab),loadSum()]);
     if(tab!=='traders')return;
     put($('view'),el('div',{class:'pagehead'},el('h1',null,t('Traders','\'Yan kasuwa'))),finder,found,tabs(),buyers.length?el('div',{class:'grid people'},buyers.map(traderCard)):
-      blank(creditTab==='REQUESTED'?t('Nobody is asking','Babu mai nema'):t('Nobody here','Babu kowa a nan'),creditTab==='REQUESTED'?t('When a trader asks to buy on credit in the app, the request appears here for you to answer.','Idan ɗan kasuwa ya nemi sayen bashi a app, buƙatar za ta bayyana a nan don ka amsa.'):''));
+      blank(creditTab==='REQUESTED'?t('Nobody is asking','Babu mai nema'):t('Nobody here','Babu kowa a nan'),creditTab==='JOIN'?t('When someone who buys at the shop opens the app and gives the number the shop has for them, they appear here, to be joined to their shop record.','Idan wanda yake saya a shago ya buɗe app ya ba da lambar da shago yake da ita, zai bayyana a nan, don a haɗa shi da rikodin shagonsa.'):creditTab==='REQUESTED'?t('When a trader asks to buy on credit in the app, the request appears here for you to answer.','Idan ɗan kasuwa ya nemi sayen bashi a app, buƙatar za ta bayyana a nan don ka amsa.'):''));
   }catch(e){ if(tab==='traders')failed(e); }
 }
 function traderCard(b){
@@ -1969,6 +1983,8 @@ function traderCard(b){
   if(c.state!=='NONE'||c.owedKobo)acts.push(el('button',{class:'quiet',onclick:()=>showStatement(b)},t('Statement','Bayanin asusu')));
   // (receipts of payments towards all of a debt: only one who has, or has had, credit can have any)
   if(c.state==='APPROVED'||c.state==='SUSPENDED'||c.owedKobo)acts.push(el('button',{class:'quiet',onclick:()=>debtReceipts(b)},t('Receipts','Rasit')));
+  // sales at the counter to nobody, with this customer's number on them: put on their account by hand
+  if(!b.joinedTo&&can('credit'))acts.push(el('button',{class:'quiet',onclick:()=>walkInSheet(b)},t('Walk-in sales with their number','Sayarwar baƙo da lambarsa')));
   if(b.offline&&!b.joinedTo&&can('credit'))acts.push(el('button',{class:'quiet',onclick:()=>newShopCustomer(()=>drawTraders(),'',b)},t('Edit details','Gyara bayanai')));
   // an app account that is someone the shop already knows: their shop record is joined to it, by hand
   if(!b.offline&&can('credit'))acts.push(el('button',{class:'quiet',onclick:()=>findToJoin(b)},t('Join a shop record','Haɗa da rikodin shago')));
@@ -1977,7 +1993,18 @@ function traderCard(b){
     el('div',{class:'rowx top0'},el('div',{class:'grow'},el('div',{class:'who'},name),el('div',{class:'mut'},[b.offline?t('Shop customer','Abokin cinikin shago'):null,b.profile.shopName&&b.name?b.name:null,b.profile.market,b.profile.state].filter(Boolean).join(' · '))),c.owedKobo?el('div',{style:'text-align:right'},el('div',{class:'amount'},naira(c.owedKobo)),el('div',{class:'mut'},t('owes','ana binsa'))):null),
     b.profile.phone?el('div',{class:'fact'},icon('phone'),el('a',{href:'tel:'+b.profile.phone},b.profile.phone)):null,
     (b.otherPhones||[]).map(p=>el('div',{class:'fact'},icon('phone'),el('a',{href:'tel:'+p},p))),
+    // what a trader on credit changed of their name or number - kept, newest first (their own record: they cannot change it)
+    (b.profileWas||[]).length?el('details',{class:'mut',style:'font-size:13px;margin:4px 0'},el('summary',null,t('Changed their details ','Ya canza bayanansa ')+b.profileWas.length+'×'),
+      b.profileWas.slice().reverse().map(x=>el('div',null,when(x.at)+': '+t('was ','a da ')+[x.name,x.shopName,x.phone].filter(Boolean).join(' · ')))):null,
     b.joinedTo?el('div',{class:'alert'},t('Joined to an app account: everything of it is there now.','An haɗa shi da asusun app: komai nasa yana can yanzu.')):null,
+    // MAYBE THE SAME PERSON: their name is like a shop customer's, under another number - only a hint
+    !b.joinAsk&&b.maybeSame&&!b.offline?el('div',{class:'alert',style:'display:block;background:var(--warn-bg,#fff7e6);border-color:#f0c36d;color:inherit'},el('div',null,t('Their name is like that of a customer of the shop with another number. Is it the same person?','Sunansa yana kama da na wani abokin cinikin shago mai wata lambar. Shin mutum ɗaya ne?')),
+      can('credit')?el('div',{class:'acts',style:'margin-top:8px'},el('button',{class:'small pri',onclick:()=>findToJoin(b)},t('See and join','Duba ka haɗa')),
+        el('button',{class:'small quiet',onclick:async e=>{ if(await act(e.target,()=>call('/api/admin/store/buyers/'+encodeURIComponent(b.uid)+'/join-ask',{dismiss:true}),t('Put aside','An ajiye gefe')))drawTraders(); }},t('Not the same person','Ba mutum ɗaya ba ne'))):null):null,
+    // ASKS TO BE JOINED: gave in the app a number the shop holds for a customer of its own - the same person, or not
+    b.joinAsk&&!b.offline?el('div',{class:'alert',style:'display:block'},el('div',null,t('Gave the number '+b.joinAsk.phone+' in the app '+when(b.joinAsk.at)+'. The shop has it for one of its customers. If it is the same person, join the two.','Ya ba da lambar '+b.joinAsk.phone+' a app '+when(b.joinAsk.at)+'. Shago yana da ita ga wani abokin cinikinsa. Idan mutum ɗaya ne, haɗa su biyu.')),
+      can('credit')?el('div',{class:'acts',style:'margin-top:8px'},el('button',{class:'small pri',onclick:()=>findToJoin(b,b.joinAsk.phone)},t('See and join','Duba ka haɗa')),
+        el('button',{class:'small quiet',onclick:async e=>{ if(await act(e.target,()=>call('/api/admin/store/buyers/'+encodeURIComponent(b.uid)+'/join-ask',{dismiss:true}),t('Put aside','An ajiye gefe')))drawTraders(); }},t('Not the same person','Ba mutum ɗaya ba ne'))):null):null,
     b.email?el('div',{class:'mut'},b.email):null,
     b.creditMessage?el('div',{style:'border-left:3px solid var(--carton);padding-left:10px'},b.creditMessage):null,
     c.state==='APPROVED'?el('div',null,el('div',{class:'rowx'},el('span',{class:'grow mut'},t('Limit ','Iyaka ')+naira(c.limitKobo)+' · '+c.termDays+t(' days',' kwana')),el('b',null,naira(c.availableKobo)+t(' left',' saura'))),
@@ -2031,8 +2058,21 @@ function alikeList(b,list,outer){
         x.credit.owedKobo?el('div',{class:'mut'},t('Owes ','Ana bin sa ')+naira(x.credit.owedKobo)):null),
       can('credit')?el('button',{class:'small',onclick:()=>joinTo(b,x,outer)},t('Join','Haɗa')):null))));
 }
+// WALK-IN SALES THAT WERE THEIRS: counter sales to nobody with one of [b]'s numbers - chosen, and put on the account
+async function walkInSheet(b){
+  const list=el('div',null,skeleton(1)), picked=new Set(), err=el('div',{class:'err'});
+  sheet(t('Walk-in sales · ','Sayarwar baƙo · ')+(b.profile.shopName||b.name||b.profile.phone),[
+    el('div',{class:'hint'},t('Sales at the counter to nobody\'s account, with one of this customer\'s numbers written on them. Put the ones that were theirs on their account: they will see them with their other purchases. Nothing is owed by it.','Sayarwa a kanta ba a asusun kowa ba, da ɗaya daga cikin lambobin wannan abokin cinikin. Saka waɗanda nasa ne a asusunsa: zai gan su tare da sauran sayayyarsa. Babu bashi a ciki.')),list,err],
+    close=>[el('button',{onclick:close},t('Back','Koma')),el('button',{class:'pri',onclick:async e=>{ if(!picked.size){err.textContent=t('Choose the sales that were theirs.','Zaɓi sayarwar da nasa ce.');return;}
+      if(await act(e.target,()=>call('/api/admin/store/buyers/'+encodeURIComponent(b.uid)+'/walk-ins',{orderIds:[...picked]}),t('Put on their account','An saka a asusunsa'))){ close(); drawTraders(); } }},t('Put on their account','Saka a asusunsa'))]);
+  try{ const {sales}=await get('/api/admin/store/buyers/'+encodeURIComponent(b.uid)+'/walk-ins');
+    put(list,sales.length?sales.map(x=>{ const box=el('input',{type:'checkbox',style:'width:22px;height:22px;flex:none;margin:0;padding:0',onchange:()=>{ if(box.checked)picked.add(x.id); else picked.delete(x.id); }});
+      return el('label',{style:'display:flex;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid var(--line);cursor:pointer'},box,el('div',{style:'flex:1;min-width:0'},el('b',null,naira(x.totalKobo)),el('div',{class:'mut'},[when(x.createdAt),x.invoiceNo,x.buyerName,x.buyerPhone].filter(Boolean).join(' · ')))); })
+      :el('div',{class:'hint'},t('No walk-in sale has their number.','Babu sayarwar baƙo da lambarsa.')));
+  }catch(e){ put(list,el('div',{class:'err'},e.message)); }
+}
 // Find a shop record to join to the app account [b]: the ones the server thinks alike, or by a name or number typed here.
-function findToJoin(b){
+function findToJoin(b,q0){
   const q=el('input',{type:'search',placeholder:t('Name, phone number or account code','Suna, lambar waya ko lambar asusu')}), list=el('div'), outer={};
   const look=async v=>{ put(list,el('div',{class:'mut'},t('Looking…','Ana nema…')));
     try{ const r=await get('/api/admin/store/buyers/'+encodeURIComponent(b.uid)+'/alike'+(v?'?q='+encodeURIComponent(v):''));
@@ -2041,7 +2081,8 @@ function findToJoin(b){
   outer.close=sheet(t('Join a shop record to ','Haɗa rikodin shago da ')+(b.profile.shopName||b.name||b.profile.phone),[
     el('div',{class:'hint'},t('For someone who bought at the shop before they had the app. Everything of their shop record - what they owe, what they paid, their papers - moves to this app account.','Ga wanda ya saya a shago kafin ya sami app. Komai na rikodin shagonsa - bashinsa, biyansa, takardunsa - zai koma wannan asusun app.')),
     el('div',{class:'toolbar'},q,el('button',{style:'flex:none',onclick:()=>look(q.value.trim())},t('Find','Nemo'))),list],close=>[el('button',{onclick:close},t('Back','Koma'))]);
-  look('');
+  if(q0)q.value=q0;
+  look(q0||'');
 }
 // THE JOIN itself: the company states the credit the one person has from now (the two may have had a limit each), and
 // confirms - having seen them, or spoken to them - that it is the same person. It cannot be undone here.
@@ -2061,7 +2102,11 @@ function joinTo(b,x,outer){
         if(!sure.checked){err.textContent=t('Tick that you have confirmed it is the same person.','Yi alama cewa ka tabbatar mutum ɗaya ne.');return;}
         if(!(k>0)){err.textContent=t('Write the most they may owe.','Rubuta mafi yawan da za a bi shi.');return;}
         if(!Number.isInteger(d)||d<1||d>90){err.textContent=t('Days must be from 1 to 90.','Kwanaki daga 1 zuwa 90.');return;}
-        if(await act(ok,()=>call('/api/admin/store/buyers/'+encodeURIComponent(b.uid)+'/join',{shopUid:x.uid,limitKobo:k,termDays:d,confirm:true}),t('Joined','An haɗa'))){ close(); if(outer&&outer.close)outer.close(); drawTraders(); } }},t('Join','Haɗa'));
+        let held=false;
+        if(await act(ok,async()=>{ const r=await call('/api/admin/store/buyers/'+encodeURIComponent(b.uid)+'/join',{shopUid:x.uid,limitKobo:k,termDays:d,confirm:true}); held=!!(r&&r.onHold); },null)){
+          // (a hold on either record stays on the joined one: said, so nobody thinks credit is open)
+          toast(held?t('Joined. Their credit stays on hold: lift it under Credit when you are ready.','An haɗa. Bashinsa yana nan a dakatar: ka ɗage shi a Bashi idan ka shirya.'):t('Joined','An haɗa'));
+          close(); if(outer&&outer.close)outer.close(); drawTraders(); } }},t('Join','Haɗa'));
       return [el('button',{onclick:close},t('Back','Koma')),ok]; });
 }
 

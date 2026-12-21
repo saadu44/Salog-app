@@ -58,9 +58,21 @@ class StoreAnswersTest {
     @Test fun `the trader's own details and credit are read`() {
         val me = Api.me(answers.getJSONObject("me"))
         assertEquals("Bello Stores", me.profile.shopName)
+        assertEquals("Amina Bello", me.profile.name)   // (kept from the name written at her checkout)
         assertEquals("APPROVED", me.credit.state)
         assertEquals(me.credit.limitKobo, me.credit.owedKobo + me.credit.availableKobo)
         assertEquals(2_400_000L, me.credit.owedKobo)   // the order on credit; the counter sale was paid there
+        assertTrue(me.detailsSaved)
+        assertFalse(me.joinAsked)
+    }
+
+    @Test fun `whether the shop has the trader's details - said by the server, or worked out when an older one does not say`() {
+        val said = answers.getJSONObject("me")
+        assertFalse(Api.me(org.json.JSONObject(said.toString()).put("detailsSaved", false)).detailsSaved)   // shown, only offered
+        val old = org.json.JSONObject(said.toString()); old.remove("detailsSaved")
+        assertTrue(Api.me(old).detailsSaved)
+        old.getJSONObject("profile").put("name", "")
+        assertFalse(Api.me(old).detailsSaved)
     }
 
     @Test fun `an order collected from the shop says collected and one delivered says delivered`() {
@@ -92,6 +104,9 @@ class StoreAnswersTest {
         assertEquals("08031234567", Api.nigerianMobile("0803 123 4567"))
         assertEquals("08031234567", Api.nigerianMobile("+234 803 123 4567"))
         assertEquals("08031234567", Api.nigerianMobile("2348031234567"))
+        assertEquals("08031234567", Api.nigerianMobile("+234 0803 123 4567"))   // (the 234 and the 0 both: as the server takes it)
+        assertEquals("", Api.nigerianMobile("+44 7700 900123"))
+        assertEquals("", Api.nigerianMobile("01234567890"))
         assertEquals("09012345678", Api.nigerianMobile("0901-234-5678"))
         assertEquals("", Api.nigerianMobile("0803123456"))       // a digit short
         assertEquals("", Api.nigerianMobile("01234567890"))      // a landline's shape

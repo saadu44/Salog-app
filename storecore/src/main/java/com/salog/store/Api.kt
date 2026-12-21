@@ -169,7 +169,8 @@ object Api {
     /** A Nigerian mobile number in one form, 0 and ten digits ("08031234567"), or "" when it is not one - as the server keeps it. */
     fun nigerianMobile(typed: String): String {
         var d = typed.filter { it.isDigit() }
-        if (d.length == 13 && d.startsWith("234")) d = d.drop(3) else if (d.length == 11 && d.startsWith("0")) d = d.drop(1)
+        // (as the server takes it in, mobileOf in store.js: "+234 0803..." too, written with both the 234 and the 0)
+        if (d.length == 13 && d.startsWith("234")) d = d.drop(3) else if (d.length == 14 && d.startsWith("2340")) d = d.drop(4) else if (d.length == 11 && d.startsWith("0")) d = d.drop(1)
         return if (Regex("^[789][01]\\d{8}$").matches(d)) "0$d" else ""
     }
 
@@ -220,9 +221,12 @@ object Api {
         val p = o.optJSONObject("profile") ?: JSONObject()
         val c = o.optJSONObject("credit") ?: JSONObject()
         return Me(
-            Profile(p.optString("shopName"), p.optString("market"), p.optString("state"), p.optString("phone")),
+            Profile(p.optString("shopName"), p.optString("market"), p.optString("state"), p.optString("phone"), p.optString("name")),
             Credit(c.optString("state").ifEmpty { "NONE" }, c.long("limitKobo"), c.optInt("termDays"), c.long("owedKobo"), c.long("availableKobo"), c.optString("note")),
             o.optBoolean("creditOffered"), o.optInt("overdue"), o.optBoolean("admin"), o.optBoolean("alerts"),
+            // (a server from before says nothing: then what is shown is taken to be what is kept)
+            joinAsked = o.optBoolean("joinAsked"),
+            detailsSaved = if (o.has("detailsSaved")) o.optBoolean("detailsSaved") else p.optString("shopName").isNotEmpty() && p.optString("phone").isNotEmpty() && p.optString("name").isNotEmpty(),
         )
     }
     private fun items(lines: List<BasketLine>) = JSONArray().apply { lines.forEach { put(JSONObject().put("productId", it.productId).put("qty", it.qty)) } }
@@ -466,7 +470,7 @@ object Api {
         again = o.optJSONArray("again").objects().map { product(it) }, picked = o.optJSONArray("picked").objects().map { product(it) }, popular = o.optString("because") != "YOURS",
     )
     suspend fun me(): Me = me(call("GET", "/api/store/me"))
-    suspend fun saveProfile(p: Profile) { call("PUT", "/api/store/me", JSONObject().put("shopName", p.shopName).put("market", p.market).put("state", p.state).put("phone", p.phone)) }
+    suspend fun saveProfile(p: Profile) { call("PUT", "/api/store/me", JSONObject().put("name", p.name).put("shopName", p.shopName).put("market", p.market).put("state", p.state).put("phone", p.phone)) }
     suspend fun askForCredit(message: String, termsVersion: String = "") { call("POST", "/api/store/credit/request", JSONObject().put("message", message).put("termsVersion", termsVersion)) }
 
     /**
