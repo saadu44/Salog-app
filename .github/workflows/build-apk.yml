@@ -486,3 +486,27 @@ jobs:
           path: store/build/outputs/bundle/release/*.aab
           if-no-files-found: error
           retention-days: 14
+
+      # THE SALOG STORE APP'S SIGNING FINGERPRINT, for Android App Links (Render: STORE_ANDROID_CERT_SHA256; see
+      # functions/index.js, assetLinks). It is read from the PUBLIC certificate inside the signed APK - the same
+      # thing anyone who downloads the APK can read - and never touches the keystore or its passwords. Shown in this
+      # run's Summary, in the colon form Play Console uses. It cannot fail the build.
+      - name: Salog Store signing fingerprint (for STORE_ANDROID_CERT_SHA256)
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -uo pipefail
+          BUILD_TOOLS="$(ls -1 "$ANDROID_SDK_ROOT/build-tools" | sort -V | tail -1)"
+          APKSIGNER="$ANDROID_SDK_ROOT/build-tools/$BUILD_TOOLS/apksigner"
+          STORE_APK="$(ls store/build/outputs/apk/release/*.apk | head -1)"
+          HEX="$("$APKSIGNER" verify --print-certs "$STORE_APK" 2>/dev/null | sed -n 's/^.*certificate SHA-256 digest: *\([0-9a-fA-F]\{64\}\)[[:space:]]*$/\1/p' | head -1)"
+          if [ -z "$HEX" ]; then echo "::warning title=store-fingerprint::Could not read the Salog Store APK's signing certificate"; exit 0; fi
+          PRINT="$(echo "$HEX" | tr 'a-f' 'A-F' | sed 's/../&:/g; s/:$//')"
+          echo "Salog Store signing fingerprint (SHA-256): $PRINT"
+          {
+            echo "### Salog Store signing fingerprint"
+            echo ""
+            echo "For Android App Links: put this on Render as \`STORE_ANDROID_CERT_SHA256\` (for APKs installed directly, not from Google Play)."
+            echo ""
+            echo "\`$PRINT\`"
+          } >> "$GITHUB_STEP_SUMMARY"
