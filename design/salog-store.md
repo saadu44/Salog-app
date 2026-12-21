@@ -1179,3 +1179,10 @@ putting it in the basket.
 - **Duba ingancin shafin kaya:** Admin > Kaya > "Yana buƙatar dubawa": babu hoto, bayani < 20 haruffa, babu rukuni, farashin yawa ƙasa da rabi.
 - **Ƙididdiga:** firebase-analytics a storecore: view_item, add_to_cart, begin_checkout, purchase (sau ɗaya kowace oda a waya). Babu bayanan mutum; Salog Store ba ya karɓar advertising ID (manifest).
 - Gwaje-gwaje: STORE-90..94; route count 144.
+
+## Duba hoto a cikakken allo (21 Dec 2026) - branch store/zoom
+
+- Taɓa hoton kaya a shafinsa yana buɗe `ImageViewer` (ui/ImageViewer.kt): hoto gaba ɗaya (Fit, ba a yanke shi ba) a kan baƙin bango.
+- Yatsu biyu: zuƙowa 1×–5×. Taɓa sau biyu: zuƙo a wurin da aka taɓa (sake taɓawa: komawa). Yatsa ɗaya yana jan hoton idan an zuƙo.
+- Gogawa zuwa hoto na gaba idan ba a zuƙo ba, ko idan hoton ya kai gefensa. Ƙananan hotuna a ƙasa don tsallakawa; ana farawa daga hoton da ke nuna.
+- Taɓa sau ɗaya yana ɓoye/nuna maɓallin rufewa da lambar hoto; maɓallin baya na waya yana rufewa.
