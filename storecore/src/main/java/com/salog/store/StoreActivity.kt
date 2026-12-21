@@ -238,7 +238,7 @@ class StoreActivity : ComponentActivity() {
         val handed = intent.getStringExtra(EXTRA_PRODUCT)
         if (handed != null) return StoreLinks.productId("salogstore", "product", handed)
         val uri = intent.data ?: return null
-        return StoreLinks.productId(uri.scheme, uri.host, uri.lastPathSegment)
+        return StoreLinks.productId(uri.scheme, uri.host, uri.lastPathSegment, uri.path)
     }
 
     companion object {

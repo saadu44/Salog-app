@@ -6209,6 +6209,24 @@ app.get('/browse', shareLimit, async (req, res) => {
 // machine-to-machine endpoint (webhooks, uploads), never a page meant to be indexed; /admin is the
 // store's own private dashboard - both are explicitly kept out, same as a "no public entrance"
 // sign, even though nothing short of the real admin login would let a crawler do anything there.
+// ANDROID APP LINKS: which apps may open this server's links themselves. The Salog Store app opens a product's web
+// page (/shop/p/<id>) on that product once Android has checked this file. STORE_ANDROID_CERT_SHA256 = the SHA-256
+// fingerprint(s) of the Salog Store app's signing certificate, as Google Play Console shows them under "App integrity"
+// (comma-separated; colons as Play shows them). Unset: no file (404), and links simply open in the browser. Public by
+// design - a fingerprint is not a secret.
+function assetLinks(env) {
+  const prints = String(env.STORE_ANDROID_CERT_SHA256 || '').split(',').map((x) => x.trim().toUpperCase())
+    .filter((x) => /^([0-9A-F]{2}:){31}[0-9A-F]{2}$/.test(x));
+  if (!prints.length) return null;
+  return [{ relation: ['delegate_permission/common.handle_all_urls'], target: { namespace: 'android_app', package_name: 'com.salog.store', sha256_cert_fingerprints: prints } }];
+}
+app.get('/.well-known/assetlinks.json', shareLimit, (req, res) => {
+  const links = assetLinks(process.env);
+  if (!links) return res.status(404).json([]);
+  res.set('Cache-Control', 'public, max-age=3600');
+  res.json(links);
+});
+
 app.get('/robots.txt', shareLimit, (req, res) => {
   const base = `${req.protocol}://${req.get('host')}`;
   res.set('Cache-Control', 'public, max-age=3600');

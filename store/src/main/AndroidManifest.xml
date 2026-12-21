@@ -37,6 +37,16 @@
                 <data android:scheme="salogstore" android:host="order" />
                 <data android:scheme="salogstore" android:host="home" />
             </intent-filter>
+            <!-- A product's page on the web (https://api.salogapp.com/shop/p/<id>) opens here, on that product, once
+                 Android has verified this app for the address: the server's /.well-known/assetlinks.json must name
+                 this app's signing certificate (STORE_ANDROID_CERT_SHA256 on Render). Until then the link opens the
+                 page in the browser, which has its own button to the app. -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="api.salogapp.com" android:pathPrefix="/shop/p/" />
+            </intent-filter>
         </activity>
         <!-- Receives the shop's notices (storecore: Push.kt). Declared here and not in the library:
              inside Salog the phone's messages belong to Salog's own service. Not exported: only the
