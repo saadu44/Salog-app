@@ -1237,3 +1237,10 @@ putting it in the basket.
 - **Sabon abokin cinikin shago mai suna irin na wani** (ɗan kasuwar app ko na shago), da wata lambar daban: ana nuna su da farko (409, tare da `alike`). Ana iya zaɓar "Shi ne" ko "Wani ne daban" (`confirmNew`).
 - Gwaji: STORE-99 (gwajin mutation 6); STORE-65/68/13/33 an sabunta su.
 - **Abin da ya rage:** sayarwar baƙo da aka riga aka yi kafin wannan gyara, da lambar wani, ba a haɗa su da asusunsa ba. Haɗa su da hannu yana buƙatar wani sabon fasali.
+
+### Rayuwar mutum ɗaya gaba ɗaya (21 Dec 2026, a cikin PR #57)
+
+- **Goge asusu bayan haɗawa (sirri):** a da, rikodin shago da aka haɗa (`joinedTo`) yana ci gaba da riƙe suna, sunan shago, lambobi da adireshi bayan mutum ya goge asusunsa, kuma kullen lambobinsa yana nan. Yanzu `accountGone` yana goge waɗannan bayanai daga rikodin (rikodin yana nan don littattafai, `erased`), sannan ya saki lambobinsa.
+- **Suna mai kama da na abokin cinikin shago, da wata lamba:** bayan ɗan kasuwar app ya ajiye bayanansa, idan sunansa da sunan shagonsa suna da kalmomi biyu ko fiye iri ɗaya da na rikodin shago, yana bayyana a "Masu neman haɗawa" a matsayin "mai yiwuwa mutum ɗaya ne" (`maybeSame`). Ba a aika sanarwa (alama ce kawai). Idan aka zaɓi "Ba mutum ɗaya ba ne", ba za a sake nuna wannan rikodin ba (`notSameAs`).
+- **Sayarwar baƙo da lambarsa:** `GET/POST /api/admin/store/buyers/:uid/walk-ins` yana jera sayarwar kanta da ba a asusun kowa ba amma tana da ɗaya daga cikin lambobinsa, sannan ya saka waɗanda aka zaɓa a asusunsa (tare da biyansu). Takarda tana riƙe lambarta da sunan da aka rubuta a lokacin. Ba ya taɓa bashi.
+- Gwaji: STORE-100 (gwajin mutation 6); STORE-13 (hanyoyi 147), STORE-33.

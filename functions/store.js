@@ -616,7 +616,7 @@ function createStore(deps) {
         availableKobo: state === 'APPROVED' ? Math.max(0, limit - owed) : 0, note: state === 'REFUSED' || state === 'SUSPENDED' ? (x.creditNote || '') : '' },
     };
   }
-  const adminBuyerView = (uid, b) => Object.assign({ uid, offline: b.offline === true && shopOnly(uid), name: b.name || '', address: b.address || '', joinAsk: b.joinAsk && b.joinAsk.shopUid ? b.joinAsk : null, profileWas: Array.isArray(b.profileWas) ? b.profileWas.slice(-10) : [], otherPhones: Array.isArray(b.otherPhones) ? b.otherPhones : [], joinedTo: b.joinedTo || '', email: b.email || '', creditMessage: b.creditMessage || '', creditRequestedAt: b.creditRequestedAt || 0, creditDecidedAt: b.creditDecidedAt || 0,
+  const adminBuyerView = (uid, b) => Object.assign({ uid, offline: b.offline === true && shopOnly(uid), name: b.name || '', address: b.address || '', joinAsk: b.joinAsk && b.joinAsk.shopUid ? b.joinAsk : null, maybeSame: b.maybeSame && Array.isArray(b.maybeSame.shopUids) && b.maybeSame.shopUids.length ? b.maybeSame : null, profileWas: Array.isArray(b.profileWas) ? b.profileWas.slice(-10) : [], otherPhones: Array.isArray(b.otherPhones) ? b.otherPhones : [], joinedTo: b.joinedTo || '', email: b.email || '', creditMessage: b.creditMessage || '', creditRequestedAt: b.creditRequestedAt || 0, creditDecidedAt: b.creditDecidedAt || 0,
     creditNote: b.creditNote || '', creditLimitKobo: b.creditLimitKobo || 0, creditTermDays: b.creditTermDays || 0 }, buyerView(b));
   // orders this buyer took on credit, has not paid for, and whose day to pay has passed
   async function overdueOrders(uid) {
@@ -1804,6 +1804,16 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
       return 0;
     });
     if (owed > 0) await trouble('account gone with a debt', new Error(`${uid}: ${naira(owed)}`));
+    // THE SHOP RECORDS JOINED TO THIS ACCOUNT (a customer of the shop who later opened the app) were closed, not removed:
+    // what the person was - name, shop, numbers, address - goes with the account now; the record stays, marked, for the
+    // books (its orders and payments are the account's and keep what papers say). The numbers held for them are let go.
+    try {
+      for (const d of (await db.collection('store_buyers').where('joinedTo', '==', uid).limit(50).get()).docs) {
+        if (d.data().erased === true) continue;
+        await buyerRef(d.id).update({ name: '', shopName: '', phone: '', otherPhones: [], address: '', market: '', state: '', erased: true, erasedAt: nowMs() });
+      }
+      for (const d of (await db.collection('store_shop_phones').where('uid', '==', uid).limit(50).get()).docs) await db.doc(`store_shop_phones/${d.id}`).delete();
+    } catch (e) { log.error('store: account gone, joined records', uid, e.message); }
   }
   // The account is here, signed in, and its record was set aside by a deletion that never finished and never said so.
   async function accountHeal(uid) {
@@ -2533,6 +2543,7 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
     if (p === '/products/:id' || p === '/image') return 'goods';
     if (p === '/buyers' || p === '/buyers/:uid/statement' || p === '/buyers/:uid/alike' || p === '/buyers/:uid/debt-receipts' || p === '/debt-receipts/:id') return 'traders.read';
     if (p === '/buyers/:uid/join' || p === '/buyers/:uid/join-ask') return 'credit';
+    if (p === '/buyers/:uid/walk-ins') return get ? 'traders.read' : 'credit';
     if (p === '/buyers/:uid/credit') return 'credit';
     // a customer of the shop who has no app account: making one, or changing their details, is giving credit
     if (p === '/shop-customers' || p === '/shop-customers/:uid') return 'credit';
@@ -3177,6 +3188,23 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
           admin, alerts: admin ? (await db.doc(`store_alerts/${req.uid}`).get()).exists : false }));
       } catch (e) { oops(res, 'me', e); }
     });
+    // MAYBE THE SAME PERSON (a customer of the shop who opened the app under ANOTHER number - so nothing above stopped them):
+    // the app account whose name and shop name share at least two words with a shop record's is put to the company,
+    // under Traders > Ask to be joined, to join or put aside. Not told by a push (names alike are only a hint); a record
+    // put aside once is not put again (notSameAs).
+    async function maybeSameAs(uid) {
+      try {
+        const snap = await buyerRef(uid).get();
+        if (!snap.exists) return;
+        const B = snap.data(), W = wordsOf(B.name || '', B.shopName || '');
+        if (B.joinedTo || B.offline || W.size < 2) return;
+        const not = new Set(Array.isArray(B.notSameAs) ? B.notSameAs : []);
+        const ids = (await everyCustomerName()).filter((r) => shopOnly(r.id) && !not.has(r.id) && [...W].filter((w) => r.words.includes(w)).length >= 2).map((r) => r.id).slice(0, 5);
+        const had = (B.maybeSame && B.maybeSame.shopUids) || [];
+        if (ids.join() === had.join()) return;
+        await buyerRef(uid).update(ids.length ? { maybeSame: { shopUids: ids, at: nowMs() }, maybeSameAt: nowMs() } : { maybeSame: null, maybeSameAt: 0 });
+      } catch (e) { log.error('store: maybe same', uid, e.message); }
+    }
     // WHO BOUGHT, KEPT: the name and number written at checkout go onto the trader's record where it has none yet (the
     // first order of someone who never opened "Shop details"), so the company can find them and call them. Never over what
     // is there, never a number the company holds for another customer. Best-effort: the order does not wait on it.
@@ -3255,6 +3283,7 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
         });
         if (typeof out === 'string' && out) return fail(res, 409, out);
         forgetNames();
+        if (!(out && out.joinAsk)) await maybeSameAs(req.uid);
         if (out && out.joinAsk) {
           if (out.tell) await tellAdmins('JOIN_ASKED', out.tell);
           return fail(res, 409, 'This number is on a customer record at the shop. The shop has been told: once it sees it is you, it will join that record to this account. The rest of your details are saved.');
@@ -4356,6 +4385,60 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
     // to what the account owes; the account takes the credit given here (the company states it again: the two may have
     // had a limit each, and one person has one); all its numbers are held for the account; the shop record is closed
     // (`joinedTo`), kept so that what happened can be seen. Papers already given keep their numbers, dates and names.
+    // WALK-IN SALES THAT WERE THEIRS: sales at the counter to nobody's account, with one of this customer's numbers written on
+    // them (made before the till asked, or sold as walk-ins then) - listed, and put on the account by hand, one by one as the
+    // company sees fit: then they are in the person's orders, "buy again" and papers like every other. Paid sales only (a
+    // walk-in sale is always paid there): no debt moves. The paper keeps its number, date and the name written then.
+    const walkInsOf = async (b) => {
+      const out = new Map();
+      for (const p of phonesOf(b)) {
+        const tail = p.slice(-10);
+        for (const form of ['0' + tail, '234' + tail, '+234' + tail, tail]) {
+          for (const d of (await db.collection('store_orders').where('buyerPhone', '==', form).limit(100).get()).docs) {
+            const o = d.data();
+            if (o.channel === 'COUNTER' && !o.buyerId) out.set(d.id, { id: d.id, createdAt: o.createdAt || 0, totalKobo: o.totalKobo || 0, buyerName: o.buyerName || '', buyerPhone: o.buyerPhone || '', invoiceNo: o.invoiceNo || '', status: o.status || '' });
+          }
+        }
+      }
+      return [...out.values()].sort((a, c) => c.createdAt - a.createdAt);
+    };
+    app.get('/api/admin/store/buyers/:uid/walk-ins', adminLimit, adminAuth, async (req, res) => {
+      try {
+        if (!idOk(req.params.uid)) return fail(res, 404, 'Trader not found');
+        const snap = await buyerRef(req.params.uid).get();
+        if (!snap.exists || snap.data().joinedTo) return fail(res, 404, 'Trader not found');
+        res.json({ sales: await walkInsOf(snap.data()) });
+      } catch (e) { oops(res, 'admin walk-ins', e); }
+    });
+    app.post('/api/admin/store/buyers/:uid/walk-ins', adminLimit, adminAuth, adminAudit, async (req, res) => {
+      try {
+        const uid = String(req.params.uid || '');
+        if (!idOk(uid)) return fail(res, 404, 'Trader not found');
+        const ids = Array.isArray(req.body.orderIds) ? [...new Set(req.body.orderIds.map(String))].slice(0, 50) : [];
+        if (!ids.length || !ids.every(idOk)) return fail(res, 400, 'Choose the sales to put on the account');
+        const snap = await buyerRef(uid).get();
+        if (!snap.exists || snap.data().joinedTo) return fail(res, 404, 'Trader not found');
+        if (deletingNow(snap.data())) return fail(res, 409, 'This account is being deleted, so nothing more can be put on it');
+        const B = snap.data(), mine = new Set(phonesOf(B)), at = nowMs();
+        let moved = 0;
+        for (const id of ids) {
+          const pays = (await db.collection('store_payments').where('orderId', '==', id).limit(20).get()).docs.map((d) => db.doc(`store_payments/${d.id}`));
+          const ok = await db.runTransaction(async (tx) => {
+            const o = await tx.get(db.doc(`store_orders/${id}`));
+            const ps = [];
+            for (const r of pays) ps.push(await tx.get(r));
+            // only a walk-in sale, still nobody's, with one of THIS customer's numbers on it
+            if (!o.exists || o.data().channel !== 'COUNTER' || o.data().buyerId || !mine.has(phoneOf(o.data().buyerPhone))) return false;
+            tx.update(db.doc(`store_orders/${id}`), { buyerId: uid, buyerEmail: B.email || '', shopName: o.data().shopName || B.shopName || '', attachedAt: at, attachedBy: req.uid, updatedAt: at });
+            ps.forEach((p, i) => { if (p.exists && !p.data().buyerId) tx.update(pays[i], { buyerId: uid }); });
+            return true;
+          });
+          if (ok) moved += 1;
+        }
+        if (!moved) return fail(res, 400, 'None of these is a walk-in sale with this customer\'s number');
+        res.json({ ok: true, moved });
+      } catch (e) { oops(res, 'admin walk-ins attach', e); }
+    });
     // "Not the same person": an ask to be joined (above, PUT /api/store/me) put aside by the company. The number stays the shop customer's.
     app.post('/api/admin/store/buyers/:uid/join-ask', adminLimit, adminAuth, adminAudit, async (req, res) => {
       try {
@@ -4364,7 +4447,10 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
         if (req.body.dismiss !== true) return fail(res, 400, 'Choose what to do');
         const ref = buyerRef(uid), snap = await ref.get();
         if (!snap.exists) return fail(res, 404, 'Trader not found');
-        await ref.update({ joinAsk: null, joinAskAt: 0, joinAskDismissed: { at: nowMs(), by: req.uid, shopUid: (snap.data().joinAsk || {}).shopUid || '' }, updatedAt: nowMs() });
+        const B = snap.data(), put = [(B.joinAsk || {}).shopUid].concat((B.maybeSame || {}).shopUids || []).filter(Boolean);
+        // (remembered: the same shop record is not put to the company again as maybe this person)
+        await ref.update({ joinAsk: null, joinAskAt: 0, maybeSame: null, maybeSameAt: 0, notSameAs: [...new Set((Array.isArray(B.notSameAs) ? B.notSameAs : []).concat(put))].slice(-20),
+          joinAskDismissed: { at: nowMs(), by: req.uid, shopUid: put[0] || '' }, updatedAt: nowMs() });
         res.json({ ok: true });
       } catch (e) { oops(res, 'admin join ask', e); }
     });
@@ -4439,7 +4525,7 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
             tx.update(aRef, { ...fill, owedKobo: owed, otherPhones: phones.filter((p) => !mine.includes(p)).concat(Array.isArray(A.otherPhones) ? A.otherPhones : []).filter((p, i, xs) => xs.indexOf(p) === i).slice(0, MAX_PHONES),
               // (a hold on either record stays a hold on the one they become: joining is not a way round it - the hold is lifted where it is put, under Credit)
               creditState: [A, S].some((x) => creditStateOf(x) === 'SUSPENDED') ? 'SUSPENDED' : 'APPROVED', creditLimitKobo: limitKobo, creditTermDays: termDays, creditDecidedAt: at, creditDecidedBy: req.uid, creditNote: clip(req.body.note, 300) || `Joined with shop record ${shopUid}`,
-              joined: (Array.isArray(A.joined) ? A.joined : []).concat([{ from: shopUid, at, by: req.uid }]).slice(-10), joinAsk: null, joinAskAt: 0, updatedAt: at });
+              joined: (Array.isArray(A.joined) ? A.joined : []).concat([{ from: shopUid, at, by: req.uid }]).slice(-10), joinAsk: null, joinAskAt: 0, maybeSame: null, maybeSameAt: 0, updatedAt: at });
             tx.update(sRef, { joinedTo: uid, joinedAt: at, joinedBy: req.uid, owedKobo: 0, creditState: 'NONE', updatedAt: at });
             told = { amount: naira(owedOf(S)), moved: docs.slice(0, orders.docs.length).filter((d) => d.exists && d.data().buyerId === shopUid).length };
             return '';
@@ -5213,8 +5299,12 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
         }
         // ?joinAsk=1: app accounts whose owner gave a number the shop holds for a customer of its own - to be joined (or not)
         if (req.query.joinAsk !== undefined) {
-          const got = await db.collection('store_buyers').where('joinAskAt', '>', 0).limit(200).get();
-          return res.json({ buyers: got.docs.filter((d) => !d.data().joinedTo && d.data().joinAsk).map((d) => adminBuyerView(d.id, d.data())).sort((a, b) => (b.joinAsk.at || 0) - (a.joinAsk.at || 0)) });
+          // (and those whose name is like a shop customer's, under another number: weaker - shown after)
+          const [asked, maybe] = await Promise.all([db.collection('store_buyers').where('joinAskAt', '>', 0).limit(200).get(), db.collection('store_buyers').where('maybeSameAt', '>', 0).limit(200).get()]);
+          const seen = new Set(), list = [];
+          for (const d of asked.docs.concat(maybe.docs)) { if (seen.has(d.id) || d.data().joinedTo || !(d.data().joinAsk || d.data().maybeSame)) continue; seen.add(d.id); list.push(adminBuyerView(d.id, d.data())); }
+          const at = (x) => (x.joinAsk ? 1e15 + (x.joinAsk.at || 0) : (x.maybeSame ? x.maybeSame.at || 0 : 0));
+          return res.json({ buyers: list.sort((a, b) => at(b) - at(a)) });
         }
         if (req.query.phone !== undefined) {
           const digits = String(req.query.phone).replace(/\D/g, '').slice(0, 15);

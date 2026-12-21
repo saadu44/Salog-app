@@ -513,7 +513,7 @@ describe('The company\'s own shop', () => {
   it('STORE-13: every route for buyers needs a signed-in person, every admin route an admin; every change by an admin is logged', async () => {
     const { guards } = build();
     const names = Object.keys(guards);
-    assert.strictEqual(names.length, 145, names.join(' | '));
+    assert.strictEqual(names.length, 147, names.join(' | '));
     // ONE route is open to anyone: the page Paystack sends a buyer to after paying, opened by a browser
     // that has no sign-in. It is limited, and STORE-26 shows it reads and changes nothing.
     assert.deepStrictEqual(guards['GET /store/paid'], ['readLimit']);
@@ -1476,10 +1476,10 @@ describe('The company\'s own shop', () => {
     const careWrite = ['POST /tickets-file', 'POST /tickets/:id/reply', 'POST /tickets/:id/update'];
     const careRead = ['GET /care', 'GET /customers/:id/history', 'GET /tickets', 'GET /tickets/:id', 'GET /tickets/:id/messages/:mid/docs/:n'];
     assert.deepStrictEqual(await shut('MANAGER'), [...ownerOnly, ...booksWrite].sort());
-    assert.deepStrictEqual(await shut('SALES'), [...approving, ...ownerOnly, ...money, ...goodsWrite, ...booksWrite, ...booksRead, ...buying, ...buyingRead, 'GET /ops', 'GET /report', 'GET /settings', 'POST /buyers/:uid/credit', 'POST /buyers/:uid/join', 'POST /buyers/:uid/join-ask', 'POST /shop-customers', 'POST /shop-customers/:uid', 'POST /goods-returns/:id/decide', 'POST /orders/:id/take-back', 'POST /orders/:id/cancel', ...careWrite].sort());
-    assert.deepStrictEqual(await shut('INVENTORY'), [...approving, ...till, ...ownerOnly, ...money, ...booksWrite, ...booksRead, 'GET /buyers', 'GET /buyers/:uid/alike', 'GET /buyers/:uid/debt-receipts', 'GET /buyers/:uid/statement', 'GET /credit-ageing', 'GET /debt-receipts/:id', 'GET /goods-returns', 'GET /goods-returns/:id/credit-note', 'GET /ops', 'GET /report', 'GET /settings', 'POST /buyers/:uid/credit', 'POST /buyers/:uid/join', 'POST /buyers/:uid/join-ask', 'POST /shop-customers', 'POST /shop-customers/:uid', 'POST /goods-returns/:id/decide', 'POST /orders/:id/take-back', 'POST /orders/:id/cancel', 'POST /orders/:id/email', 'POST /orders/:id/status', 'POST /orders/:id/track', ...careWrite, ...careRead].sort());
-    assert.deepStrictEqual(await shut('ACCOUNTANT'), [...approving, ...till, ...ownerOnly, ...goodsWrite, ...buying, 'GET /ops', 'GET /settings', 'POST /buyers/:uid/credit', 'POST /buyers/:uid/join', 'POST /buyers/:uid/join-ask', 'POST /shop-customers', 'POST /shop-customers/:uid', 'POST /goods-returns/:id/decide', 'POST /orders/:id/take-back', 'POST /orders/:id/cancel', 'POST /orders/:id/email', 'POST /orders/:id/status', 'POST /orders/:id/track', ...careWrite, ...careRead].sort());
-    assert.deepStrictEqual(await shut('SUPPORT'), [...approving, ...till, ...ownerOnly, ...money, ...goodsWrite, ...booksWrite, ...booksRead, ...buying, ...buyingRead, 'GET /ops', 'GET /products', 'GET /stock-waits', 'GET /report', 'GET /settings', 'POST /buyers/:uid/credit', 'POST /buyers/:uid/join', 'POST /buyers/:uid/join-ask', 'POST /shop-customers', 'POST /shop-customers/:uid', 'POST /orders/:id/cancel', 'POST /orders/:id/email', 'POST /orders/:id/status', 'POST /orders/:id/track'].sort());
+    assert.deepStrictEqual(await shut('SALES'), [...approving, ...ownerOnly, ...money, ...goodsWrite, ...booksWrite, ...booksRead, ...buying, ...buyingRead, 'GET /ops', 'GET /report', 'GET /settings', 'POST /buyers/:uid/credit', 'POST /buyers/:uid/join', 'POST /buyers/:uid/join-ask', 'POST /buyers/:uid/walk-ins', 'POST /shop-customers', 'POST /shop-customers/:uid', 'POST /goods-returns/:id/decide', 'POST /orders/:id/take-back', 'POST /orders/:id/cancel', ...careWrite].sort());
+    assert.deepStrictEqual(await shut('INVENTORY'), [...approving, ...till, ...ownerOnly, ...money, ...booksWrite, ...booksRead, 'GET /buyers', 'GET /buyers/:uid/alike', 'GET /buyers/:uid/debt-receipts', 'GET /buyers/:uid/statement', 'GET /buyers/:uid/walk-ins', 'GET /credit-ageing', 'GET /debt-receipts/:id', 'GET /goods-returns', 'GET /goods-returns/:id/credit-note', 'GET /ops', 'GET /report', 'GET /settings', 'POST /buyers/:uid/credit', 'POST /buyers/:uid/join', 'POST /buyers/:uid/join-ask', 'POST /buyers/:uid/walk-ins', 'POST /shop-customers', 'POST /shop-customers/:uid', 'POST /goods-returns/:id/decide', 'POST /orders/:id/take-back', 'POST /orders/:id/cancel', 'POST /orders/:id/email', 'POST /orders/:id/status', 'POST /orders/:id/track', ...careWrite, ...careRead].sort());
+    assert.deepStrictEqual(await shut('ACCOUNTANT'), [...approving, ...till, ...ownerOnly, ...goodsWrite, ...buying, 'GET /ops', 'GET /settings', 'POST /buyers/:uid/credit', 'POST /buyers/:uid/join', 'POST /buyers/:uid/join-ask', 'POST /buyers/:uid/walk-ins', 'POST /shop-customers', 'POST /shop-customers/:uid', 'POST /goods-returns/:id/decide', 'POST /orders/:id/take-back', 'POST /orders/:id/cancel', 'POST /orders/:id/email', 'POST /orders/:id/status', 'POST /orders/:id/track', ...careWrite, ...careRead].sort());
+    assert.deepStrictEqual(await shut('SUPPORT'), [...approving, ...till, ...ownerOnly, ...money, ...goodsWrite, ...booksWrite, ...booksRead, ...buying, ...buyingRead, 'GET /ops', 'GET /products', 'GET /stock-waits', 'GET /report', 'GET /settings', 'POST /buyers/:uid/credit', 'POST /buyers/:uid/join', 'POST /buyers/:uid/join-ask', 'POST /buyers/:uid/walk-ins', 'POST /shop-customers', 'POST /shop-customers/:uid', 'POST /orders/:id/cancel', 'POST /orders/:id/email', 'POST /orders/:id/status', 'POST /orders/:id/track'].sort());
     for (const route of adminRoutes) assert.notStrictEqual((await b.call(route, 'boss', {}, { params })).status, 403, route + ': the owner is never shut out');
     // a refusal is a refusal BEFORE the work: a sales officer cannot mark an order paid, and nothing about it changes
     const id = await checkout(b, [{ productId: 'p1', qty: 1 }]);
@@ -3952,6 +3952,39 @@ describe('The company\'s own shop', () => {
     const alike = await make({});
     assert.deepStrictEqual([alike.status, alike.body.alike.map((x) => x.uid)], [409, ['musa']]);
     assert.strictEqual((await make({ confirmNew: true })).status, 200, 'someone else, said so: made');
+  });
+
+  it('STORE-100: the whole life of one person - a name like a shop customer\'s is put to the company; walk-in sales with their number put on their account by hand; and when the account is deleted, the joined shop record forgets them too', async () => {
+    const S = 'SHOP-D00D0000000000000000';
+    const b = build({ [`store_buyers/${S}`]: { offline: true, name: 'Hauwa Ali', shopName: 'Hauwa Fabrics', phone: '08099990000', otherPhones: ['08099990001'], address: 'Shop 4', creditState: 'APPROVED', owedKobo: 0 },
+      'store_shop_phones/08099990000': { uid: S, at: 1 }, 'store_shop_phones/08099990001': { uid: S, at: 1 },
+      'store_buyers/musa': trader({ name: 'Musa Garba', phone: '08031112222' }),
+      'store_orders/STO-CAAAA': { channel: 'COUNTER', buyerId: '', buyerName: 'Musa', buyerPhone: '+2348031112222', totalKobo: 5000, createdAt: 10, status: 'DELIVERED' },
+      'store_payments/HAND-STO-CAAAA-k': { orderId: 'STO-CAAAA', buyerId: '', amountKobo: 5000 },
+      'store_orders/STO-CBBBB': { channel: 'COUNTER', buyerId: '', buyerName: 'Other', buyerPhone: '08055550000', totalKobo: 3000, createdAt: 11, status: 'DELIVERED' },
+      'store_orders/STO-CCCCC': { channel: 'COUNTER', buyerId: 'someone', buyerPhone: '08031112222', totalKobo: 1000, createdAt: 12, status: 'DELIVERED' } });
+    // A NAME LIKE A SHOP CUSTOMER'S, under another number: put to the company (no push), put aside once and not again
+    const save = () => b.call('PUT /api/store/me', 'hauwa2', { name: 'Hauwa Ali', shopName: 'Hauwa Fabrics', phone: '08122223333' });
+    assert.strictEqual((await save()).status, 200);
+    assert.deepStrictEqual(b.db._store.get('store_buyers/hauwa2').maybeSame.shopUids, [S]);
+    const list = async () => (await b.call('GET /api/admin/store/buyers', 'boss', {}, { query: { joinAsk: '1' } })).body.buyers.map((x) => x.uid);
+    assert.deepStrictEqual(await list(), ['hauwa2']);
+    await b.call('POST /api/admin/store/buyers/:uid/join-ask', 'boss', { dismiss: true }, { params: { uid: 'hauwa2' } });
+    await save();
+    assert.deepStrictEqual([await list(), b.db._store.get('store_buyers/hauwa2').notSameAs], [[], [S]], 'not put again');
+    // WALK-IN SALES WITH HIS NUMBER: listed, and put on his account - only his, only walk-ins
+    const found = (await b.call('GET /api/admin/store/buyers/:uid/walk-ins', 'boss', {}, { params: { uid: 'musa' } })).body.sales.map((x) => x.id);
+    assert.deepStrictEqual(found, ['STO-CAAAA']);
+    assert.strictEqual((await b.call('POST /api/admin/store/buyers/:uid/walk-ins', 'boss', { orderIds: ['STO-CBBBB', 'STO-CCCCC'] }, { params: { uid: 'musa' } })).status, 400, 'not another\'s number, not someone\'s sale');
+    assert.strictEqual((await b.call('POST /api/admin/store/buyers/:uid/walk-ins', 'boss', { orderIds: ['STO-CAAAA'] }, { params: { uid: 'musa' } })).body.moved, 1);
+    assert.deepStrictEqual([b.order('STO-CAAAA').buyerId, b.db._store.get('store_payments/HAND-STO-CAAAA-k').buyerId, b.order('STO-CAAAA').buyerName], ['musa', 'musa', 'Musa'], 'his now; the paper keeps the name written then');
+    assert.deepStrictEqual((await b.call('GET /api/admin/store/buyers/:uid/walk-ins', 'boss', {}, { params: { uid: 'musa' } })).body.sales, []);
+    // JOINED, THEN THE ACCOUNT DELETED: the closed shop record keeps nothing of who they were; their numbers are let go
+    assert.strictEqual((await b.call('POST /api/admin/store/buyers/:uid/join', 'boss', { shopUid: S, limitKobo: 100000, termDays: 7, confirm: true }, { params: { uid: 'hauwa2' } })).status, 200);
+    assert.strictEqual(await b.store.accountBlock('hauwa2'), ''); await b.store.accountErase('hauwa2'); await b.store.accountGone('hauwa2');
+    const closed = b.db._store.get(`store_buyers/${S}`);
+    assert.deepStrictEqual([closed.name, closed.shopName, closed.phone, closed.otherPhones, closed.address, closed.erased, closed.joinedTo], ['', '', '', [], '', true, 'hauwa2']);
+    assert.deepStrictEqual([b.db._store.has('store_shop_phones/08099990000'), b.db._store.has('store_shop_phones/08099990001')], [false, false]);
   });
 
   it('STORE-90: "tell me when it is back" - asked, told once by the sweep when it can be bought, then forgotten; the company counts the askers', async () => {
