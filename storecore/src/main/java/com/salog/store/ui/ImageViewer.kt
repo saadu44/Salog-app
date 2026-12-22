@@ -15,10 +15,13 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -32,6 +35,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -49,10 +53,15 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import coil.compose.AsyncImage
 import com.salog.store.T
 import kotlinx.coroutines.launch
@@ -61,13 +70,14 @@ import kotlinx.coroutines.launch
  * THE PICTURES, FULL SCREEN - opened by tapping a product's picture. Each picture whole (not cut to a square), on black:
  * two fingers to zoom in and out, a double tap to zoom on that spot (and again to go back), a finger to move about
  * while zoomed, a swipe to the next picture when not (or at the picture's edge), small pictures below to jump to one,
- * and the phone's back button or the cross to close. A buyer of goods by the carton looks closely: the stitching,
+ * and the phone's back button or the cross to close. It fills the whole screen, the phone's bars hidden (WholeScreen). A buyer of goods by the carton looks closely: the stitching,
  * the label, the sizes printed on the box.
  */
 @Composable
 fun ImageViewer(images: List<String>, start: Int, onClose: () -> Unit) {
     if (images.isEmpty()) return
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        WholeScreen()
         val pager = rememberPagerState(initialPage = start.coerceIn(0, images.size - 1), pageCount = { images.size })
         val scope = rememberCoroutineScope()
         var chrome by remember { mutableStateOf(true) }   // the cross, the count and the small pictures: a single tap hides and shows them
@@ -76,7 +86,7 @@ fun ImageViewer(images: List<String>, start: Int, onClose: () -> Unit) {
                 ZoomableImage(images[i], current = pager.settledPage == i, onTap = { chrome = !chrome })
             }
             if (chrome) {
-                Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)).padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.clip(CircleShape).background(Color(0x66000000)).clickable(onClick = onClose).padding(12.dp)) {
                         Icon(Icons.Filled.Close, T.t("Close", "Rufe"), tint = Color.White, modifier = Modifier.size(24.dp))
                     }
@@ -87,7 +97,7 @@ fun ImageViewer(images: List<String>, start: Int, onClose: () -> Unit) {
                 if (images.size > 1) {
                     val strip = rememberLazyListState()
                     LaunchedEffect(pager.currentPage) { strip.animateScrollToItem((pager.currentPage - 2).coerceAtLeast(0)) }
-                    Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color(0x66000000)).navigationBarsPadding().padding(vertical = 10.dp)) {
+                    Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color(0x66000000)).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)).padding(vertical = 10.dp)) {
                         LazyRow(state = strip, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth(),
                             contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp)) {
                             itemsIndexed(images) { i, url ->
@@ -103,6 +113,43 @@ fun ImageViewer(images: List<String>, start: Int, onClose: () -> Unit) {
                 }
             }
         }
+    }
+}
+
+/**
+ * The whole of the screen, as a phone's own gallery does. A dialog's window is, by default, laid out between the
+ * phone's bars and dims what is behind it: the picture then sat in a band with a grey strip above it (the clock's
+ * strip, dimmed) and the small pictures under the phone's own buttons below (22 Dec 2026, on a phone). So its window
+ * is made the size of the screen, not dimmed, not kept off the bars or the camera's notch, and the bars themselves
+ * are hidden while the pictures are looked at (a swipe from the edge shows them for a moment). They come back by
+ * themselves when it closes: they were hidden for this window only.
+ */
+@Composable
+private fun WholeScreen() {
+    val view = LocalView.current
+    DisposableEffect(view) {
+        val window = ((view as? DialogWindowProvider) ?: (view.parent as? DialogWindowProvider))?.window
+        if (window != null) {
+            try {
+                window.setLayout(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT)
+                window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+                window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.BLACK))
+                WindowCompat.setDecorFitsSystemWindows(window, false)
+                val a = window.attributes
+                if (android.os.Build.VERSION.SDK_INT >= 30) {
+                    a.fitInsetsTypes = 0; a.fitInsetsSides = 0
+                    a.layoutInDisplayCutoutMode = android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                } else if (android.os.Build.VERSION.SDK_INT >= 28) {
+                    a.layoutInDisplayCutoutMode = android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                }
+                window.attributes = a
+                WindowCompat.getInsetsController(window, window.decorView).apply {
+                    systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                    hide(WindowInsetsCompat.Type.systemBars())
+                }
+            } catch (e: Exception) { /* a phone that will not: the pictures are still shown, in the dialog as it was */ }
+        }
+        onDispose { }
     }
 }
 
