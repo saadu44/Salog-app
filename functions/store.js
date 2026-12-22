@@ -167,7 +167,12 @@ const DAY_MS = 86400000;
 const talk = require('./storeTalk');
 
 function createStore(deps) {
-  const { db, paystack, askForRefund, verifyRefundByReference, refundRowState, quoteGiglDelivery, listInOrder, r2Config, presign, crypto, nowMs, clip } = deps;
+  const { db, paystack, askForRefund, verifyRefundByReference, refundRowState, quoteGiglDelivery, listInOrder, r2Config, presign, crypto, nowMs } = deps;
+  // WHAT A PERSON WRITES IS TEXT: a string, or a number written as one. Anything else sent where text is asked for - an
+  // object, a list, true - is nothing, not "[object Object]" or "true" kept on an order, a product or a note (22 Dec 2026:
+  // the audit sent every field of every route the wrong kind of value, and found 163 such places).
+  const asText = (v) => (typeof v === 'string' ? v : (typeof v === 'number' && Number.isFinite(v) ? String(v) : ''));
+  const clip = (v, n) => deps.clip(asText(v), n);
   const log = deps.log || console;
   const fetchFn = deps.fetch || fetch;
   // The app says which of its languages it is showing (the X-Lang header: en, ha, fr, ar, yo or ig); what it is told is
@@ -176,7 +181,15 @@ function createStore(deps) {
   const fail = (res, code, msg) => deps.fail(res, code, talk.say(msg, langIn(res)));
   const answer = (res, body) => talk.answerIn(body, langIn(res));
 
-  const wholeKobo = (v) => { const n = Number(v); return Number.isFinite(n) && Number.isInteger(n) ? n : NaN; };
+  // (a whole number of kobo that a computer holds exactly: 1e21 is "whole" to JavaScript but not exact, and is no amount)
+  const wholeKobo = (v) => { const n = Number(v); return Number.isSafeInteger(n) ? n : NaN; };
+  // A DAY as the admin page sends one ("2026-02-28") - and a real one: "2026-02-31" and "2026-13-45" have its shape, and
+  // were taken (the first as the 3rd of March, the second as no time at all) until the audit of 22 December 2026.
+  const realDay = (v) => {
+    if (typeof v !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return false;
+    const t = Date.parse(v + 'T00:00:00Z');
+    return Number.isFinite(t) && new Date(t).toISOString().slice(0, 10) === v;
+  };
   const fold = (s) => String(s == null ? '' : s).normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
   const idOk = (id) => typeof id === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(id);
 
@@ -392,7 +405,7 @@ function createStore(deps) {
     const sku = clip(body.sku, 40).toUpperCase();
     if (sku && !/^[A-Z0-9][A-Z0-9._-]{0,39}$/.test(sku)) return { error: 'A product code (SKU) may hold only letters, digits, dash, dot and underscore' };
     const sizes = clip(body.sizes, 40);
-    const colours = [...new Set((Array.isArray(body.colours) ? body.colours : String(body.colours || '').split(',')).map((c) => clip(c, 24)).filter(Boolean))];
+    const colours = [...new Set((Array.isArray(body.colours) ? body.colours : asText(body.colours).split(',')).map((c) => clip(c, 24)).filter(Boolean))];
     if (colours.length > 12) return { error: 'A product can list at most 12 colours' };
     return { product: {
       sku, sizes, colours,
@@ -619,7 +632,7 @@ function createStore(deps) {
   // Hausa's included, digits, spaces and the usual marks. Gone: line breaks and other control characters, the invisible
   // characters that reverse or hide text (a name that reads one way on a receipt and another in the list), and runs of
   // spaces. A person's name must have letters in it.
-  const textOf = (v, n) => String(v == null ? '' : v).replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n).trim();
+  const textOf = (v, n) => asText(v).replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n).trim();
   const isName = (v) => v.length >= 2 && /\p{L}.*\p{L}/u.test(v);
   const creditStateOf = (b) => (b && CREDIT_STATES.includes(b.creditState) ? b.creditState : 'NONE');
   const owedOf = (b) => Math.max(0, wholeKobo(b && b.owedKobo) || 0);
@@ -2616,6 +2629,32 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
 
   // ---------------------------------------------------------------- routes
   // mw: { auth, adminAuth, adminAudit, adminLimit, readLimit, payLimit, rawImage }
+  // WHAT WAS SENT, MADE SAFE TO READ. JSON can carry a field named "toString" or "valueOf" ({"toString":"x"}), and an
+  // address can too (?q[toString]=x): such a value cannot even be turned into text - String() throws - and 34 routes
+  // answered 500 to it (22 Dec 2026, audit); "__proto__" and "constructor" are no names of ours either. They are taken
+  // out of what was sent, at any depth; a query's values are its text alone (the first, when one is given twice).
+  // A file sent as it is (a picture, a video, a PDF: a Buffer) is not touched.
+  const ODD_KEYS = new Set(['__proto__', 'constructor', 'prototype', 'toString', 'valueOf', 'toJSON', 'toLocaleString', 'hasOwnProperty', 'isPrototypeOf']);
+  function defused(v, depth) {
+    if (v === null || typeof v !== 'object' || Buffer.isBuffer(v) || ArrayBuffer.isView(v)) return v;
+    if (depth > 12) return null;
+    if (Array.isArray(v)) return v.map((x) => defused(x, depth + 1));
+    const out = {};
+    for (const k of Object.keys(v)) if (!ODD_KEYS.has(k)) out[k] = defused(v[k], depth + 1);
+    return out;
+  }
+  function defuse(req) {
+    if (!req || typeof req !== 'object') return;
+    if (req.body && typeof req.body === 'object' && !Buffer.isBuffer(req.body)) req.body = defused(req.body, 0);
+    const q = req.query && typeof req.query === 'object' ? req.query : {}, flat = {};
+    for (const k of Object.keys(q)) {
+      if (ODD_KEYS.has(k)) continue;
+      const v = q[k];
+      flat[k] = typeof v === 'string' ? v : (Array.isArray(v) && typeof v[0] === 'string' ? v[0] : '');
+    }
+    Object.defineProperty(req, 'query', { value: flat, writable: true, configurable: true, enumerable: true });
+  }
+
   function register(app, mw) {
     const { auth, adminAuth, adminAudit, adminLimit, readLimit, payLimit, rawImage } = mw;
     const rawVideo = mw.rawVideo || rawImage;
@@ -2626,6 +2665,9 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
     // them can forget the check, because none of them makes it.
     const real = app;
     const gate = (method) => (path, ...handlers) => {
+      // EVERY ROUTE, the buyers' too: what was sent is made safe to read before the work begins (defuse)
+      const last = handlers.pop();
+      handlers.push((req, res, next) => { defuse(req); return last(req, res, next); });
       if (!String(path).startsWith('/api/admin/store/')) return real[method](path, ...handlers);
       const work = handlers.pop(), perm = permOf(method, path);
       // THE SECOND STEP. With "require2fa" on (the owner's switch), every CHANGE under a permission that
@@ -3761,8 +3803,10 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
           const patch = Object.assign({}, c.product, { updatedAt: nowMs() });
           const delta = Number(req.body.stockDelta);
           if (req.body.stockDelta !== undefined) {
-            if (!Number.isInteger(delta)) throw new Error('bad stock change');
+            if (!Number.isInteger(delta) || Math.abs(delta) > 1000000) throw new Error('bad stock change');
             patch.stock = Math.max(0, (Number(snap.data().stock) || 0) + delta);
+            // (no more than a product may hold when it is saved whole - cleanProduct)
+            if (patch.stock > 1000000) throw new Error('bad stock change');
           }
           const was = Math.max(0, Number(snap.data().stock) || 0);
           if (patch.stock !== was) logMoves(tx, [{ productId: req.params.id, title: patch.title, qty: Math.abs(patch.stock - was) }], [snap], 'ADJUSTED', patch.stock > was ? 1 : -1, '', req.uid, 'Changed on the product\'s form');
@@ -3772,7 +3816,7 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
         if (!ok) return fail(res, 404, 'Product not found');
         forgetProducts();
         res.json({ ok: true });
-      } catch (e) { if (e.message === 'bad stock change') return fail(res, 400, 'The stock change is not a whole number'); oops(res, 'admin product save', e); }
+      } catch (e) { if (e.message === 'bad stock change') return fail(res, 400, 'The stock change must be a whole number, and the stock no more than 1,000,000'); oops(res, 'admin product save', e); }
     });
     // A product is never deleted outright: orders point at it. It is taken off sale.
     app.delete('/api/admin/store/products/:id', adminLimit, adminAuth, adminAudit, async (req, res) => {
@@ -4165,7 +4209,7 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
     // return's money handed back (store_returns.given) and every cancelled order's (store_orders.handedBack). A Lagos day.
     const TILL_WAYS = ['CASH', 'TRANSFER', 'POS'];
     const LAGOS_DAY = 3600000;   // Lagos is an hour ahead of UTC, all year
-    const tillDayStart = (v) => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? Date.parse(v + 'T00:00:00Z') - LAGOS_DAY : NaN);
+    const tillDayStart = (v) => (realDay(v) ? Date.parse(v + 'T00:00:00Z') - LAGOS_DAY : NaN);
     const tillDayOf = (at) => new Date(at + LAGOS_DAY).toISOString().slice(0, 10);
     // Everything of one day that moved money by hand, asked of Firestore BY ITS TIME - the day's payments, the returns
     // whose money was handed back that day, the cancelled orders whose money was handed back that day - however many
@@ -4210,7 +4254,7 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
     // One person's day: their own (counted blind until it is closed), or - for those who handle money - anyone's.
     app.get('/api/admin/store/till', adminLimit, adminAuth, async (req, res) => {
       try {
-        const day = /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.day || '')) ? String(req.query.day) : tillDayOf(nowMs()), uid = String(req.query.uid || req.uid);
+        const day = realDay(String(req.query.day || '')) ? String(req.query.day) : tillDayOf(nowMs()), uid = String(req.query.uid || req.uid);
         if (!idOk(uid)) return fail(res, 400, 'Choose whose till');
         if (uid !== req.uid && !may(req, 'payments')) return fail(res, 403, 'Only your own till');
         const [m, c] = await Promise.all([dayOfMoney(day), tillRef(day, uid).get()]);
@@ -4222,7 +4266,7 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
     app.post('/api/admin/store/till/close', adminLimit, adminAuth, adminAudit, async (req, res) => {
       try {
         const day = String(req.body.day || '');
-        if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || tillDayStart(day) > nowMs()) return fail(res, 400, 'Choose the day to close');
+        if (!realDay(day) || tillDayStart(day) > nowMs()) return fail(res, 400, 'Choose the day to close');
         const counted = {}, given = req.body.counted && typeof req.body.counted === 'object' && !Array.isArray(req.body.counted) ? req.body.counted : {};
         for (const w of TILL_WAYS) {
           const v = wholeKobo(given[w] === undefined ? 0 : given[w]);
@@ -4251,7 +4295,7 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
     // closed, counted blind like anyone's).
     app.get('/api/admin/store/tills', adminLimit, adminAuth, async (req, res) => {
       try {
-        const day = /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.day || '')) ? String(req.query.day) : tillDayOf(nowMs());
+        const day = realDay(String(req.query.day || '')) ? String(req.query.day) : tillDayOf(nowMs());
         const [m, closed] = await Promise.all([dayOfMoney(day), db.collection('store_tills').where('day', '==', day).limit(500).get()]);
         const people = new Set();
         m.pays.concat(m.given, m.handed).forEach((x) => people.add(x.byUid));
@@ -4693,8 +4737,11 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
         const min = whole(req.body.minSubtotalKobo), most = whole(req.body.maxDiscountKobo), uses = whole(req.body.maxUses);
         if (!(min >= 0) || !(most >= 0) || !(uses >= 0)) return fail(res, 400, 'The limits are not amounts');
         // (the shop's day is Nigeria's: it begins at midnight in Lagos, an hour before midnight UTC)
-        const dayAt = (v, end) => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? Date.parse(v + 'T00:00:00Z') - 3600000 + (end ? DAY_MS : 0) : 0);
+        // (none given: no such limit; one given that is no day: said)
+        const dayAt = (v, end) => (v === undefined || v === null || v === '' ? 0 : realDay(v) ? Date.parse(v + 'T00:00:00Z') - 3600000 + (end ? DAY_MS : 0) : NaN);
         const startsAt = dayAt(req.body.startsOn, false), endsAt = dayAt(req.body.endsOn, true);   // (the last day is included)
+        // (a day that is no day - "2026-13-45" has the shape of one - is said, not kept as nothing at all)
+        if (!Number.isFinite(startsAt) || !Number.isFinite(endsAt)) return fail(res, 400, 'Write the days as dates');
         if (startsAt && endsAt && !(startsAt < endsAt)) return fail(res, 400, 'The first day must be before the last');
         const ref = db.doc(`store_coupons/${code}`), had = await ref.get();
         await ref.set(Object.assign(had.exists ? had.data() : { uses: 0, createdAt: nowMs(), createdBy: req.uid },
@@ -4878,7 +4925,7 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
           ev.receivedBy = receivedBy;
         }
         const today = new Date(nowMs() + 3600000).toISOString().slice(0, 10), paidOn = String(req.body.paidOn || today);
-        if (!/^\d{4}-\d{2}-\d{2}$/.test(paidOn) || paidOn > today) return fail(res, 400, 'The day the money was returned is not a day up to today');
+        if (!realDay(paidOn) || paidOn > today) return fail(res, 400, 'The day the money was returned is not a day up to today');
         const proof = keepFile(String(req.body.proof || ''), '');
         if (req.body.proof && !proof) return fail(res, 400, 'The proof must be a picture uploaded from this page');
         Object.assign(ev, { paidOn, proof });
