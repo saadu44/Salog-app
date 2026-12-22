@@ -53,6 +53,7 @@ const privacy = page('Privacy Policy', `
 <ul>
 <li>Edit your profile and content inside the app at any time.</li>
 <li>Delete your account inside the app (Profile) or via <a href="/delete-account">this page</a>.</li>
+<li>If you buy at the Salog Store shop without the app, ask the shop to delete your customer record. Once nothing is owed, your name, shop name, phone numbers and address are removed; records of past sales and payments are kept, as described above.</li>
 <li>Turn off notifications in your phone settings.</li>
 </ul>
 

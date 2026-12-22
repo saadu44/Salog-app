@@ -513,7 +513,7 @@ describe('The company\'s own shop', () => {
   it('STORE-13: every route for buyers needs a signed-in person, every admin route an admin; every change by an admin is logged', async () => {
     const { guards } = build();
     const names = Object.keys(guards);
-    assert.strictEqual(names.length, 147, names.join(' | '));
+    assert.strictEqual(names.length, 148, names.join(' | '));
     // ONE route is open to anyone: the page Paystack sends a buyer to after paying, opened by a browser
     // that has no sign-in. It is limited, and STORE-26 shows it reads and changes nothing.
     assert.deepStrictEqual(guards['GET /store/paid'], ['readLimit']);
@@ -1462,7 +1462,7 @@ describe('The company\'s own shop', () => {
     }
     // what each role is shut out of - every admin route is in exactly the lists it should be
     const shut = async (role) => { const out = []; for (const route of adminRoutes) if ((await as(route, role)).status === 403) out.push(route.replace('/api/admin/store', '')); return out.sort(); };
-    const ownerOnly = ['GET /evidence', 'POST /evidence/move', 'POST /evidence/purge', 'POST /expenses/:id/decide', 'POST /periods/:id/close', 'POST /periods/:id/reopen', 'POST /security/totp', 'DELETE /staff/:uid', 'GET /activity', 'GET /staff', 'POST /staff', 'POST /staff/:uid/active', 'PUT /settings'];
+    const ownerOnly = ['GET /evidence', 'POST /evidence/move', 'POST /evidence/purge', 'POST /expenses/:id/decide', 'POST /periods/:id/close', 'POST /periods/:id/reopen', 'POST /security/totp', 'DELETE /staff/:uid', 'POST /shop-customers/:uid/forget', 'GET /activity', 'GET /staff', 'POST /staff', 'POST /staff/:uid/active', 'PUT /settings'];
     const money = ['GET /chargebacks', 'GET /tills', 'POST /orders/:id/handed-back', 'POST /chargebacks/:id/outcome', 'GET /returns', 'POST /goods-returns/:id/received', 'POST /goods-returns/:id/refunded', 'POST /orders/:id/paid-by-hand', 'POST /orders/:id/refund-retry', 'POST /orders/:id/settle', 'POST /buyers/:uid/receive', 'GET /buyers/:uid/receive-preview', 'POST /purchases/:id/pay', 'POST /returns/:ref/retry'];
     // keeping the books: writing an expense or a fund entry, voiding one, setting what a product costs; reading them; and buying goods in
     const booksWrite = ['POST /bank/tick', 'POST /expenses', 'POST /expenses/:id/void', 'POST /funds', 'POST /funds/:id/void', 'POST /products/:id/books'];
@@ -3985,6 +3985,45 @@ describe('The company\'s own shop', () => {
     const closed = b.db._store.get(`store_buyers/${S}`);
     assert.deepStrictEqual([closed.name, closed.shopName, closed.phone, closed.otherPhones, closed.address, closed.erased, closed.joinedTo], ['', '', '', [], '', true, 'hauwa2']);
     assert.deepStrictEqual([b.db._store.has('store_shop_phones/08099990000'), b.db._store.has('store_shop_phones/08099990001')], [false, false]);
+  });
+
+  it('STORE-101: a person\'s data everywhere - an address in one clean line, a number kept in one form on orders, the email kept fresh, a stale ask not shown, and a customer of the shop forgotten at their asking', async () => {
+    const b = build({ 'store_products/p1': product({ stock: 50 }), 'store_buyers/amina': trader({ name: 'Amina Bello', email: 'old@example.com' }) }, { paystack: () => ({ ok: true, json: { data: { authorization_url: 'https://pay', access_code: 'x' } } }) });
+    // the address goes on papers and to the courier: one clean line
+    const r = await b.call('POST /api/store/checkout', 'amina', { items: [{ productId: 'p1', qty: 1 }], delivery: { method: 'COMPANY', state: 'Kano', city: 'Kano\n', address: '5 Ibrahim\r\n\u202eTaiwo  Road\u200b' }, name: 'Amina Bello', phone: '+234 0803 123 4567' });
+    assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+    const o = b.order(r.body.orderId);
+    assert.deepStrictEqual([o.delivery.address, o.delivery.city, o.buyerPhone], ['5 Ibrahim Taiwo Road', 'Kano', '08031234567'], 'and the number in the one form every search uses');
+    // the email the company finds them by is the account's as it is now
+    assert.strictEqual(b.db._store.get('store_buyers/amina').email, 'amina@example.com');
+    b.db._store.get('store_buyers/amina').email = 'older@example.com';
+    await b.call('GET /api/store/me', 'amina');
+    assert.strictEqual(b.db._store.get('store_buyers/amina').email, 'amina@example.com');
+    // a walk-in sale with a number: kept in the same one form
+    const w = await b.call('POST /api/admin/store/counter-sale', 'boss', { items: [{ productId: 'p1', qty: 1 }], method: 'CASH', customerName: 'Walk In', customerPhone: '234 0805 000 1111', walkIn: true, key: 'd'.repeat(16) });
+    assert.strictEqual(b.order(w.body.orderId).buyerPhone, '08050001111');
+    // AN ASK ABOUT A SHOP RECORD JOINED TO SOMEONE ELSE since: nothing left to join, not shown
+    const S = 'SHOP-E0000000000000000000';
+    const c = build({ [`store_buyers/${S}`]: { offline: true, name: 'Zainab Umar', phone: '08066660000', creditState: 'APPROVED', owedKobo: 0 }, 'store_shop_phones/08066660000': { uid: S, at: 1 }, 'store_buyers/first': trader({ phone: '08011110000', creditState: 'NONE' }) });
+    await c.call('PUT /api/store/me', 'asker', { name: 'Zainab Umar', shopName: 'Zainab Wears', phone: '08066660000' });
+    await c.call('POST /api/admin/store/buyers/:uid/join', 'boss', { shopUid: S, limitKobo: 100000, termDays: 7, confirm: true }, { params: { uid: 'first' } });
+    assert.deepStrictEqual((await c.call('GET /api/admin/store/buyers', 'boss', {}, { query: { joinAsk: '1' } })).body.buyers.map((x) => x.uid), []);
+    // FORGOTTEN AT THEIR ASKING: the owner only, only when nothing is owed; who they were goes, the record stays for the books
+    const F = 'SHOP-F0000000000000000000';
+    const d = build({ [`store_buyers/${F}`]: { offline: true, name: 'Kabiru Sani', shopName: 'Kabiru Stores', phone: '08077770000', otherPhones: ['08077770001'], address: 'Shop 9', creditState: 'APPROVED', owedKobo: 50000 },
+      'store_shop_phones/08077770000': { uid: F, at: 1 }, 'store_shop_phones/08077770001': { uid: F, at: 1 }, 'store_products/p1': product({ stock: 5 }) });
+    const forget = (role) => d.call('POST /api/admin/store/shop-customers/:uid/forget', role === 'MANAGER' ? 'u_m' : 'boss', { confirm: true }, Object.assign({ params: { uid: F } }, role ? { role } : {}));
+    assert.strictEqual((await forget('MANAGER')).status, 403, 'the owner\'s to do');
+    assert.match((await forget()).body.message, /still owes/);
+    d.db._store.get(`store_buyers/${F}`).owedKobo = 0;
+    assert.strictEqual((await forget()).status, 200);
+    const x = d.db._store.get(`store_buyers/${F}`);
+    assert.deepStrictEqual([x.name, x.shopName, x.phone, x.otherPhones, x.address, x.creditState, x.erased], ['', '', '', [], '', 'NONE', true]);
+    assert.deepStrictEqual([d.db._store.has('store_shop_phones/08077770000'), d.db._store.has('store_shop_phones/08077770001')], [false, false]);
+    assert.deepStrictEqual((await d.call('GET /api/admin/store/buyers', 'boss', {}, { query: { q: 'kabiru' } })).body.buyers, [], 'not found by the name any more');
+    assert.strictEqual((await d.call('POST /api/admin/store/shop-customers/:uid', 'boss', { name: 'Kabiru Sani', phone: '08077770000' }, { params: { uid: F } })).status, 400, 'nor filled in again');
+    assert.match((await d.call('POST /api/admin/store/counter-sale', 'boss', { items: [{ productId: 'p1', qty: 1 }], method: 'CASH', buyerId: F, key: 'e'.repeat(16) })).body.message, /forgotten/);
+    assert.strictEqual((await d.call('POST /api/admin/store/shop-customers', 'boss', { name: 'Kabiru Sani', phone: '08077770000', limitKobo: 100000, termDays: 7, key: 'f'.repeat(16) })).status, 200, 'his number free for a new record if he comes back');
   });
 
   it('STORE-90: "tell me when it is back" - asked, told once by the sweep when it can be bought, then forgotten; the company counts the askers', async () => {

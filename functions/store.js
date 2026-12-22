@@ -439,7 +439,8 @@ function createStore(deps) {
     else if (method === 'PICKUP') {
       delivery = { method, address: settings.pickup.address, note: settings.pickup.note };
     } else if (method === 'COMPANY') {
-      const state = clip(d.state, 60), city = clip(d.city, 80), address = clip(d.address, 300);
+      // (one clean line each, as names are: an address goes on papers, to the courier and to the shop's own people - textOf)
+      const state = textOf(d.state, 60), city = textOf(d.city, 80), address = textOf(d.address, 300);
       if (!state) problems.push('Choose your state');
       if (address.length < 5) problems.push('Write the address to deliver to');
       const fee = settings.company.fees.find((f) => fold(f.state) === fold(state));
@@ -454,9 +455,9 @@ function createStore(deps) {
       const home = d.giglPickupMode === 'HOME';
       const input = {
         sellerId: settings.gigl.sellerUid,
-        buyerGiglStationId: home ? '' : clip(d.giglStationId, 40), buyerGiglStationName: home ? '' : clip(d.giglStationName, 100),
-        buyerGiglStateName: clip(d.giglStateName || d.state, 60), buyerGiglPickupMode: home ? 'HOME' : 'BRANCH',
-        buyerHomeAddress: home ? clip(d.address, 300) : '',
+        buyerGiglStationId: home ? '' : clip(d.giglStationId, 40), buyerGiglStationName: home ? '' : textOf(d.giglStationName, 100),
+        buyerGiglStateName: textOf(d.giglStateName || d.state, 60), buyerGiglPickupMode: home ? 'HOME' : 'BRANCH',
+        buyerHomeAddress: home ? textOf(d.address, 300) : '',
         totalWeightKg: Math.max(0.1, Math.round(weightKg * 100) / 100), totalValueNgn: Math.ceil(subtotalKobo / 100),
         itemName: lines.filter((l) => !l.gone).map((l) => l.title).join(', ').slice(0, 120) || 'Order',
       };
@@ -616,7 +617,7 @@ function createStore(deps) {
         availableKobo: state === 'APPROVED' ? Math.max(0, limit - owed) : 0, note: state === 'REFUSED' || state === 'SUSPENDED' ? (x.creditNote || '') : '' },
     };
   }
-  const adminBuyerView = (uid, b) => Object.assign({ uid, offline: b.offline === true && shopOnly(uid), name: b.name || '', address: b.address || '', joinAsk: b.joinAsk && b.joinAsk.shopUid ? b.joinAsk : null, maybeSame: b.maybeSame && Array.isArray(b.maybeSame.shopUids) && b.maybeSame.shopUids.length ? b.maybeSame : null, profileWas: Array.isArray(b.profileWas) ? b.profileWas.slice(-10) : [], otherPhones: Array.isArray(b.otherPhones) ? b.otherPhones : [], joinedTo: b.joinedTo || '', email: b.email || '', creditMessage: b.creditMessage || '', creditRequestedAt: b.creditRequestedAt || 0, creditDecidedAt: b.creditDecidedAt || 0,
+  const adminBuyerView = (uid, b) => Object.assign({ uid, offline: b.offline === true && shopOnly(uid), erased: b.erased === true, name: b.name || '', address: b.address || '', joinAsk: b.joinAsk && b.joinAsk.shopUid ? b.joinAsk : null, maybeSame: b.maybeSame && Array.isArray(b.maybeSame.shopUids) && b.maybeSame.shopUids.length ? b.maybeSame : null, profileWas: Array.isArray(b.profileWas) ? b.profileWas.slice(-10) : [], otherPhones: Array.isArray(b.otherPhones) ? b.otherPhones : [], joinedTo: b.joinedTo || '', email: b.email || '', creditMessage: b.creditMessage || '', creditRequestedAt: b.creditRequestedAt || 0, creditDecidedAt: b.creditDecidedAt || 0,
     creditNote: b.creditNote || '', creditLimitKobo: b.creditLimitKobo || 0, creditTermDays: b.creditTermDays || 0 }, buyerView(b));
   // orders this buyer took on credit, has not paid for, and whose day to pay has passed
   async function overdueOrders(uid) {
@@ -2926,7 +2927,7 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
         const mine = await buyerRef(req.uid).get();
         const trader = mine.exists ? mine.data() : {};
         const order = {
-          buyerId: req.uid, buyerEmail: req.email, buyerName, buyerPhone, shopName: clip(trader.shopName, 80), market: clip(trader.market, 80),
+          buyerId: req.uid, buyerEmail: req.email, buyerName, buyerPhone: mobileOf(buyerPhone) || buyerPhone, shopName: clip(trader.shopName, 80), market: clip(trader.market, 80),
           items: q.lines.map((l) => ({ productId: l.productId, title: l.title, image: l.image, unitPriceKobo: l.unitPriceKobo, qty: l.qty, lineKobo: l.lineKobo, unit: l.unit, unitSize: l.unitSize })),
           subtotalKobo: q.subtotalKobo, deliveryKobo: q.deliveryKobo, totalKobo: q.totalKobo, delivery: q.delivery, discountKobo: q.discountKobo, coupon: q.coupon,
           status: 'AWAITING_PAYMENT', createdAt: at, updatedAt: at, payBy: at + settings.payWindowHours * 3600000,
@@ -2935,7 +2936,7 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
           vatKobo: q.discountKobo > 0 && q.subtotalKobo + q.deliveryKobo > 0 ? Math.round(vatIn(q, settings) * q.totalKobo / (q.subtotalKobo + q.deliveryKobo)) : vatIn(q, settings), vatBp: settings.tax.vatEnabled ? settings.tax.vatBp : 0,
           timeline: [{ status: 'AWAITING_PAYMENT', text: 'Order made', at }],
         };
-        await fillWho(req.uid, buyerName, mobileOf(buyerPhone));
+        await fillWho(req.uid, buyerName, mobileOf(buyerPhone), req.email);
         if (onCredit) {
           // ON CREDIT: nothing is paid now. The order is accepted at once - its goods leave stock and
           // its total is added to what the trader owes, all in one transaction, and only if the company
@@ -3181,6 +3182,8 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
         const admin = req.isAdmin === true && (typeof deps.isStoreOwner === 'function' ? deps.isStoreOwner(req) : true);   // (one of the shop's owners: STORE_OWNER_EMAILS)
         // whether the shop has the trader's details itself (what is offered above is only offered): the app asks for them until it has
         const kept = snap.exists ? snap.data() : {};
+        // (the account's email as it is now - changed in Salog since? - kept on the record the company searches; never on one being deleted)
+        if (snap.exists && req.email && kept.email !== req.email && !deletingNow(kept) && !kept.offline) await buyerRef(req.uid).update({ email: req.email }).catch(() => {});
         v.detailsSaved = !!(kept.shopName && kept.phone && String(kept.name || '').trim());
         // ...and whether they are waiting for the shop to join their shop record to this account (the number they gave is on it)
         v.joinAsked = !!(kept.joinAsk && kept.joinAsk.shopUid && !kept.joinedTo);
@@ -3208,7 +3211,7 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
     // WHO BOUGHT, KEPT: the name and number written at checkout go onto the trader's record where it has none yet (the
     // first order of someone who never opened "Shop details"), so the company can find them and call them. Never over what
     // is there, never a number the company holds for another customer. Best-effort: the order does not wait on it.
-    async function fillWho(uid, name, phone) {
+    async function fillWho(uid, name, phone, email) {
       try {
         await db.runTransaction(async (tx) => {
           const me = await tx.get(buyerRef(uid));
@@ -3219,6 +3222,8 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
           const B = me.exists ? me.data() : {};
           const fill = {};
           if (!String(B.name || '').trim() && isName(name)) fill.name = name;
+          // (the email of the account, as it is now: how the company finds them by email - it may have changed in Salog)
+          if (email && B.email !== email) fill.email = email;
           if (!B.phone && phone) {
             const held = await tx.get(db.doc(`store_shop_phones/${phone}`));
             const holder = held.exists && held.data().uid !== uid ? await tx.get(buyerRef(held.data().uid)) : null;
@@ -3979,13 +3984,14 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
           const b = bSnap ? bSnap.data() : null;
           // (a shop record joined to an app account is that account now; an account being deleted takes no new orders)
           if (b && b.joinedTo) return 'This shop record has been joined to an app account: find the customer again by their number';
+          if (b && b.erased && b.offline) return 'This customer was forgotten at their asking: make a new record if they come back';
           if (b && deletingNow(b)) return 'This account is being deleted, so nothing more can be put on it';
           if (snaps.some((s, i) => !s.exists || s.data().active === false || Math.max(0, Number(s.data().stock) || 0) < items[i].qty)) return 'Some of these goods have just sold out. Check the basket.';
           snaps.forEach((s, i) => tx.update(refs[i], { stock: Math.max(0, Number(s.data().stock) || 0) - items[i].qty, updatedAt: at }));
           logMoves(tx, items, snaps, 'SOLD', -1, id, req.uid);
           tx.set(db.doc(`store_payments/HAND-${id}-${key}`), { orderId: id, buyerId: buyerUid, by: 'ADMIN', byUid: req.uid, note: 'Sold at the counter', method: how.method, reference: how.reference, amountKobo: total, appliedKobo: total, open: false, at });
           tx.set(ref, { channel: 'COUNTER', soldByUid: req.uid, buyerId: buyerUid, buyerEmail: b ? b.email || '' : '', buyerName: b ? clip(b.name, 80) || textOf(req.body.customerName, 80) : textOf(req.body.customerName, 80),
-            buyerPhone: b ? b.phone || '' : clip(req.body.customerPhone, 20).replace(/[^0-9+]/g, ''), shopName: b ? clip(b.shopName, 80) : '', market: b ? clip(b.market, 80) : '',
+            buyerPhone: b ? b.phone || '' : mobileOf(req.body.customerPhone) || clip(req.body.customerPhone, 20).replace(/[^0-9+]/g, ''), shopName: b ? clip(b.shopName, 80) : '', market: b ? clip(b.market, 80) : '',
             items, subtotalKobo: q.subtotalKobo, discountKobo: discount, discountByUid: discount > 0 ? req.uid : '', deliveryKobo: 0, totalKobo: total, delivery: { method: 'PICKUP', address: '', note: '' },
             status: 'DELIVERED', createdAt: at, updatedAt: at, payBy: 0, paidAt: at, paidKobo: total, deliveredAt: at, stockTaken: true,
             paidBy: 'HAND', paidMethod: how.method, paidReference: how.reference, paidNote: clip(req.body.note, 300) || 'Sold at the counter', paidByUid: req.uid,
@@ -4319,6 +4325,7 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
         const ref = buyerRef(req.params.uid), snap = await ref.get();
         if (!snap.exists || snap.data().offline !== true) return fail(res, 404, 'Customer not found');
         if (snap.data().joinedTo) return fail(res, 400, 'This record has been joined to an app account: its details are the app account\'s now');
+        if (snap.data().erased) return fail(res, 400, 'This customer was forgotten at their asking: make a new record if they come back');
         const phones = phonesOf(who), was = phonesOf(snap.data());
         const taken = await phoneTaken(phones.filter((p) => !was.includes(p)), req.params.uid);
         if (taken) return fail(res, 409, takenWords(taken));
@@ -4335,6 +4342,35 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
         forgetNames();
         res.json({ customer: adminBuyerView(req.params.uid, (await ref.get()).data()) });
       } catch (e) { oops(res, 'admin shop customer edit', e); }
+    });
+
+    // FORGETTING A CUSTOMER OF THE SHOP ALONE, at their asking (the right to have one's data erased - an app user deletes
+    // their own account; one who has no app can only ask the shop). The owner's to do ({ confirm: true }), and only when
+    // they owe nothing. Who they were - name, shop, numbers, address - goes; the record stays, marked, for the books (its
+    // sales and payments are the company's records and keep what their papers say); the numbers are let go.
+    app.post('/api/admin/store/shop-customers/:uid/forget', adminLimit, adminAuth, adminAudit, async (req, res) => {
+      try {
+        if (!shopOnly(req.params.uid)) return fail(res, 404, 'Customer not found');
+        if (req.body.confirm !== true) return fail(res, 400, 'Confirm that the customer asked to be forgotten');
+        const ref = buyerRef(req.params.uid);
+        const out = await db.runTransaction(async (tx) => {
+          const snap = await tx.get(ref);
+          if (!snap.exists || snap.data().offline !== true) return 'Customer not found';
+          const x = snap.data();
+          if (x.joinedTo) return 'This record has been joined to an app account: the person deletes that account in the app';
+          if (x.erased) return '';
+          if (owedOf(x) > 0) return `This customer still owes ${naira(owedOf(x))}. They can be forgotten once it is paid.`;
+          const locks = [];
+          for (const p of phonesOf(x)) locks.push([p, await tx.get(db.doc(`store_shop_phones/${p}`))]);
+          locks.forEach(([p, l]) => { if (l.exists && l.data().uid === req.params.uid) tx.delete(db.doc(`store_shop_phones/${p}`)); });
+          tx.update(ref, { name: '', shopName: '', phone: '', otherPhones: [], address: '', market: '', state: '', creditState: 'NONE', creditMessage: '', creditNote: '',
+            erased: true, erasedAt: nowMs(), erasedBy: req.uid, updatedAt: nowMs() });
+          return '';
+        });
+        if (out) return fail(res, /not found/.test(out) ? 404 : 400, out);
+        forgetNames();
+        res.json({ ok: true });
+      } catch (e) { oops(res, 'admin shop customer forget', e); }
     });
 
     // ---- ONE PERSON, TWO RECORDS: a shop customer who later opens the app
@@ -5302,7 +5338,19 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
           // (and those whose name is like a shop customer's, under another number: weaker - shown after)
           const [asked, maybe] = await Promise.all([db.collection('store_buyers').where('joinAskAt', '>', 0).limit(200).get(), db.collection('store_buyers').where('maybeSameAt', '>', 0).limit(200).get()]);
           const seen = new Set(), list = [];
-          for (const d of asked.docs.concat(maybe.docs)) { if (seen.has(d.id) || d.data().joinedTo || !(d.data().joinAsk || d.data().maybeSame)) continue; seen.add(d.id); list.push(adminBuyerView(d.id, d.data())); }
+          for (const d of asked.docs.concat(maybe.docs)) {
+            if (seen.has(d.id) || d.data().joinedTo || !(d.data().joinAsk || d.data().maybeSame)) continue;
+            seen.add(d.id);
+            const v = adminBuyerView(d.id, d.data());
+            // (an ask about a shop record joined to someone else since, or gone, has nothing left to join: not shown for it)
+            if (v.joinAsk) { const sh = await buyerRef(v.joinAsk.shopUid).get(); if (!sh.exists || sh.data().joinedTo || sh.data().erased) v.joinAsk = null; }
+            if (v.maybeSame) {
+              const live = [];
+              for (const id of v.maybeSame.shopUids) { const sh = await buyerRef(id).get(); if (sh.exists && !sh.data().joinedTo && !sh.data().erased) live.push(id); }
+              v.maybeSame = live.length ? Object.assign({}, v.maybeSame, { shopUids: live }) : null;
+            }
+            if (v.joinAsk || v.maybeSame) list.push(v);
+          }
           const at = (x) => (x.joinAsk ? 1e15 + (x.joinAsk.at || 0) : (x.maybeSame ? x.maybeSame.at || 0 : 0));
           return res.json({ buyers: list.sort((a, b) => at(b) - at(a)) });
         }
@@ -5357,6 +5405,7 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
           const snap = await tx.get(buyerRef(req.params.uid));
           if (!snap.exists) return 'missing';
           if (snap.data().joinedTo) return 'This shop record has been joined to an app account: its credit is the app account\'s now';
+          if (snap.data().erased && snap.data().offline) return 'This customer was forgotten at their asking: make a new record if they come back';
           const state = creditStateOf(snap.data());
           if (action === 'refuse' && state !== 'REQUESTED') return 'There is no request from this trader to refuse';
           if (action === 'suspend' && state !== 'APPROVED') return 'This trader has no credit to put on hold';
