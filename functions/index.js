@@ -19,6 +19,7 @@ const { getMessaging } = require('firebase-admin/messaging');
 const rateLimit = require('express-rate-limit');
 const { r2Config, r2PrivateConfig, presign } = require('./r2');
 const legal = require('./legal');
+const countries = require('./countries');
 const gigl = require('./gigl');
 const { makeCatalog, keepFilled, interestWords, SAME_WORDS, ALSO_FINDS, fold: searchFold } = require('./catalog');
 
@@ -2711,7 +2712,7 @@ function mobileNumber(v) {
   let d = raw.replace(/\D/g, '');
   const plus = /^(\+|00)/.test(raw);
   if (raw.startsWith('00')) d = d.slice(2);
-  if (plus && !d.startsWith('234')) return /^[1-9]\d{7,14}$/.test(d) ? '+' + d : '';
+  if (plus && !d.startsWith('234')) return /^[1-9]\d{6,14}$/.test(d) ? '+' + d : '';
   if (d.length === 14 && d.startsWith('2340')) d = d.slice(4);
   else if (d.length === 13 && d.startsWith('234')) d = d.slice(3);
   else if (d.length === 11 && d.startsWith('0')) d = d.slice(1);
@@ -2753,11 +2754,16 @@ app.post('/api/auth/signup', signupLimit, async (req, res) => {
     // A PHONE NUMBER, required of every new account (from 17 December 2026): kept with the person's private details
     // (users/{uid}/private/profile.phone - only they and the server can read it), never on the public profile.
     const phone = mobileNumber(req.body.phone);
+    // THE COUNTRY the person lives in (from 22 December 2026), chosen from a list as the world's apps ask it: kept with the
+    // private details beside the number. An app from before sends none: it is then the number's (Nigeria's for 0...).
+    const askedCountry = req.body.country != null && String(req.body.country).trim() !== '';
+    const country = countries.countryCode(req.body.country) || (askedCountry ? '' : countries.countryOfPhone(phone));
     if (!fullName) return fail(res, 400, 'Please enter your full name.');
     if (hasReservedWord(fullName)) return fail(res, 400, 'Please use your own real name - that name is reserved.');
     if (username !== '' || !fromStore) { if (!usernameOk(username)) return fail(res, 400, 'Username must be 3 to 20 letters, numbers, _ or . (no spaces)'); }
     if (!EMAIL_RE.test(email)) return fail(res, 400, 'Please enter a valid email address.');
     if (!phone) return fail(res, 400, 'Please enter your phone number (a mobile number), e.g. 0803 123 4567 - or, outside Nigeria, with your country code, e.g. +44 7700 900123.');
+    if (askedCountry && !country) return fail(res, 400, 'Please choose your country.');
     if (password.length < 8) return fail(res, 400, 'Password must be at least 8 characters long.');
     if (username && (await db.doc(`usernames/${username}`).get()).exists) return fail(res, 409, 'The username @' + username + ' is already taken. Please choose another.');
     // Keep the name and @username the person just chose where their FIRST verified login can find
@@ -2790,7 +2796,7 @@ app.post('/api/auth/signup', signupLimit, async (req, res) => {
     try {
       await pendingRef.create({ fullName: clip(fullName, 80), username, createdAt: nowMs() });
       // the number goes where the account's own private details live, before the account exists, like the name above
-      await privateRef.set({ phone, phoneAt: nowMs() }, { merge: true });
+      await privateRef.set(Object.assign({ phone, phoneAt: nowMs() }, country ? { country } : {}), { merge: true });
     } catch (e) {
       console.error('signup: the chosen name/username could not be stored, so no account was created:', e && e.message);
       return fail(res, 503, 'We could not create your account just now. Please try again in a moment.');
@@ -2829,8 +2835,12 @@ app.post('/api/account/phone', signupLimit, auth, async (req, res) => {
   try {
     const phone = mobileNumber(req.body.phone);
     if (!phone) return fail(res, 400, 'Please enter your phone number (a mobile number), e.g. 0803 123 4567 - or, outside Nigeria, with your country code, e.g. +44 7700 900123.');
-    await db.doc(`users/${req.uid}/private/profile`).set({ phone, phoneAt: nowMs() }, { merge: true });
-    res.json({ ok: true, phone });
+    // { country } too, when the app asks it with the number (one from before does not: the country kept is left as it is)
+    const askedCountry = req.body.country != null && String(req.body.country).trim() !== '';
+    const country = countries.countryCode(req.body.country);
+    if (askedCountry && !country) return fail(res, 400, 'Please choose your country.');
+    await db.doc(`users/${req.uid}/private/profile`).set(Object.assign({ phone, phoneAt: nowMs() }, country ? { country } : {}), { merge: true });
+    res.json(Object.assign({ ok: true, phone }, country ? { country } : {}));
   } catch (e) { console.error('account phone', e.message); fail(res, 500, 'Could not save your number. Please try again.'); }
 });
 

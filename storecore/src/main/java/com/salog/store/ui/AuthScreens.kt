@@ -77,6 +77,11 @@ fun AuthScreen() {
     var password by remember { mutableStateOf("") }
     var name by remember { mutableStateOf("") }
     var phone by remember { mutableStateOf("") }
+    // the country the person lives in, and their number's: first guessed from the phone (its SIM, its network), as the
+    // world's apps do - the person can choose another; choosing where they live moves the number's code there too
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var country by remember { mutableStateOf(com.salog.store.Phones.guess(context)) }
+    var phoneCountry by remember { mutableStateOf(country) }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
     val auth = remember { FirebaseAuth.getInstance() }
@@ -92,8 +97,10 @@ fun AuthScreen() {
             OutlinedTextField(name, { name = it.take(100) }, label = { Text(T.t("Full name", "Cikakken suna")) }, singleLine = true, modifier = Modifier.fillMaxWidth(),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text))
             Spacer(Modifier.height(10.dp))
-            OutlinedTextField(phone, { phone = it.take(20) }, label = { Text(T.t("Phone number", "Lambar waya")) }, placeholder = { Text("0803 123 4567") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone))
+            val words = shopPhoneWords()
+            CountryField(country, { country = it; phoneCountry = it }, T.lang, words)
+            Spacer(Modifier.height(10.dp))
+            PhoneNumberField(phoneCountry, { phoneCountry = it }, phone, { phone = it }, T.lang, words)
             Spacer(Modifier.height(10.dp))
         }
         OutlinedTextField(email, { email = it }, label = { Text(T.t("E-mail address", "Imel")) }, singleLine = true, modifier = Modifier.fillMaxWidth(),
@@ -106,17 +113,19 @@ fun AuthScreen() {
         Button(enabled = !busy, modifier = Modifier.fillMaxWidth().height(52.dp), onClick = {
             val mail = email.trim()
             if (mail.isEmpty() || password.isEmpty()) { message = T.t("Write your e-mail address and password.", "Rubuta imel ɗinka da kalmar sirri."); return@Button }
-            val number = Api.mobileNumber(phone)
+            // the number checked by its country's own rules, then put in the form the server keeps
+            val number = Api.mobileNumber(com.salog.store.Phones.full(phone, phoneCountry))
             if (creating) {
                 if (name.trim().length < 2) { message = T.t("Write your full name.", "Rubuta cikakken sunanka."); return@Button }
-                if (number.isEmpty()) { message = T.t("Write your phone number, e.g. 0803 123 4567. Outside Nigeria, with your country code: +44 7700 900123.", "Rubuta lambar wayarka, misali 0803 123 4567. A wajen Najeriya, da lambar ƙasarka: +44 7700 900123."); return@Button }
+                if (phone.isBlank()) { message = T.t("Write your phone number.", "Rubuta lambar wayarka."); return@Button }
+                if (number.isEmpty()) { message = T.t("That is not a mobile number of the country in front of it. Check the number, or choose its country.", "Wannan ba lambar wayar hannu ta ƙasar da ke gabanta ba ce. Duba lambar, ko ka zaɓi ƙasarta."); return@Button }
                 if (password.length < 8) { message = T.t("The password needs at least 8 characters.", "Kalmar sirri tana buƙatar haruffa 8 aƙalla."); return@Button }
             }
             busy = true; message = ""
             scope.launch {
                 if (creating) {
                     // the account is made on the server, with the number; then signed in to like any other
-                    val made = try { Api.signUp(name.trim(), mail, password, number); null } catch (e: ApiError) { e.message }
+                    val made = try { Api.signUp(name.trim(), mail, password, number, country); null } catch (e: ApiError) { e.message }
                     if (made != null) { message = made; busy = false; return@launch }
                 }
                 val failed = auth.signInWithEmailAndPassword(mail, password).failure()

@@ -28,6 +28,7 @@ const SAME = {
   'This number is on a customer record at the shop. The shop has been told: once it sees it is you, it will join that record to this account. The rest of your details are saved.': 'Wannan lambar tana a rikodin abokin ciniki a shago. An sanar da shagon: idan ya tabbatar kai ne, zai haɗa wannan rikodin da wannan asusun. Sauran bayananka an ajiye su.',
   'Your account is being deleted, so this cannot be done now': 'Ana goge asusunka, don haka ba za a iya yin wannan yanzu ba',
   'Write a mobile number we can reach you on, like 08031234567 (outside Nigeria, with its country code: +44 7700 900123)': 'Rubuta lambar wayar da za a same ka, kamar 08031234567 (a wajen Najeriya, da lambar ƙasar: +44 7700 900123)',
+  'Please choose your country.': 'Zaɓi ƙasarka.',
   'Write a phone number we can reach you on': 'Rubuta lambar wayar da za mu same ka',
   'The price has changed. Check the new total.': 'Farashin ya canza. Duba sabon jimillar.',
   'Buying on credit is not available right now': 'Sayen bashi ba ya samuwa a yanzu',

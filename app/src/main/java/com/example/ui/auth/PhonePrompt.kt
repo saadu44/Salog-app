@@ -5,10 +5,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -20,7 +18,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.data.repository.SalogRepository
 import com.google.firebase.firestore.FirebaseFirestore
@@ -41,8 +38,14 @@ fun PhonePrompt(repository: SalogRepository, uid: String) {
     val prefs = remember { context.getSharedPreferences("salog_auth_prefs", Context.MODE_PRIVATE) }
     var ask by remember { mutableStateOf(false) }
     var phone by remember { mutableStateOf("") }
+    // the country they live in, and their number's code (first guessed from the phone, as at sign-up)
+    var country by remember { mutableStateOf(com.salog.store.Phones.guess(context)) }
+    var phoneCountry by remember { mutableStateOf(country) }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
+    // the list of countries, while it is open: "country" (where they live) or "code" (their number's). It covers the whole
+    // screen (storecore's Overlay), so the question below is put away meanwhile - it is a dialog, a window above the screen
+    var picking by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(uid) {
@@ -59,6 +62,13 @@ fun PhonePrompt(repository: SalogRepository, uid: String) {
     }
     if (!ask) return
 
+    if (picking.isNotEmpty()) {
+        com.salog.store.ui.CountryPicker(if (picking == "country") country else phoneCountry, "en", com.salog.store.ui.PhoneWords(),
+            onPick = { if (picking == "country") { country = it; phoneCountry = it } else phoneCountry = it; picking = ""; message = "" },
+            onClose = { picking = "" })
+        return
+    }
+
     AlertDialog(
         onDismissRequest = { },
         title = { Text("Add your phone number") },
@@ -66,15 +76,9 @@ fun PhonePrompt(repository: SalogRepository, uid: String) {
             Column {
                 Text("Salog now keeps a phone number for every account. Only you and Salog can see it.", style = MaterialTheme.typography.bodyMedium)
                 Spacer(Modifier.height(12.dp))
-                OutlinedTextField(
-                    value = phone,
-                    onValueChange = { phone = it.take(20); message = "" },
-                    label = { Text("Phone number") },
-                    placeholder = { Text("0803 123 4567") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                    modifier = Modifier.fillMaxWidth()
-                )
+                com.salog.store.ui.CountryField(country, { country = it; phoneCountry = it; message = "" }, "en", onOpen = { picking = "country" })
+                Spacer(Modifier.height(8.dp))
+                com.salog.store.ui.PhoneNumberField(phoneCountry, { phoneCountry = it; message = "" }, phone, { phone = it; message = "" }, "en", onOpen = { picking = "code" })
                 if (message.isNotEmpty()) {
                     Spacer(Modifier.height(6.dp))
                     Text(message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
@@ -83,11 +87,12 @@ fun PhonePrompt(repository: SalogRepository, uid: String) {
         },
         confirmButton = {
             TextButton(enabled = !busy, onClick = {
-                val number = mobileNumber(phone)
-                if (number.isEmpty()) { message = "Please enter your mobile number, e.g. 0803 123 4567 - or, outside Nigeria, with your country code, e.g. +44 7700 900123."; return@TextButton }
+                // checked by its own country's rules, then put in the form the server keeps
+                val number = mobileNumber(com.salog.store.Phones.full(phone, phoneCountry))
+                if (number.isEmpty()) { message = "That is not a mobile number in ${com.salog.store.Phones.name(phoneCountry, "en")}. Check the number, or choose its country."; return@TextButton }
                 busy = true
                 scope.launch {
-                    val saved = repository.callRenderBackend("/api/account/phone", "POST", JSONObject().put("phone", number))
+                    val saved = repository.callRenderBackend("/api/account/phone", "POST", JSONObject().put("phone", number).put("country", country))
                     busy = false
                     if (saved.isSuccess) ask = false
                     else message = saved.exceptionOrNull()?.message ?: "Could not save your number. Please try again."

@@ -72,6 +72,8 @@ dependencies {
   implementation(libs.androidx.lifecycle.runtime.compose)
   implementation(libs.androidx.lifecycle.runtime.ktx)
   implementation(libs.coil.compose)
+  // the world's telephone numbers, country by country (Phones.kt): Google's own, as Android and the big apps use. api: Salog's sign-up uses it too.
+  api(libs.libphonenumber)
   implementation(libs.firebase.auth)
   // the shop's goods are read straight from the database, and from its copy on the phone (Catalogue.kt)
   implementation(libs.firebase.firestore)

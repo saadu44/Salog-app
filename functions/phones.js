@@ -17,8 +17,8 @@ function mobileOf(v) {
   let d = raw.replace(/\D/g, '');
   const plus = /^(\+|00)/.test(raw);
   if (raw.startsWith('00')) d = d.slice(2);
-  // another country's: + (or 00), a country code (not 0, not Nigeria's), 8 to 15 digits in all
-  if (plus && !d.startsWith('234')) return /^[1-9]\d{7,14}$/.test(d) ? '+' + d : '';
+  // another country's: + (or 00), a country code (not 0, not Nigeria's), 7 to 15 digits in all (the shortest: Niue's and Tokelau's, +683 and four)
+  if (plus && !d.startsWith('234')) return /^[1-9]\d{6,14}$/.test(d) ? '+' + d : '';
   // Nigeria's: a mobile number, 070/080/081/090/091..., with 234, 0 or neither (and "+234 0803..." too)
   if (d.length === 14 && d.startsWith('2340')) d = d.slice(4);
   else if (d.length === 13 && d.startsWith('234')) d = d.slice(3);
@@ -33,7 +33,7 @@ function phoneOf(v) {
   let d = raw.replace(/\D/g, '');
   if (/^(\+|00)/.test(raw)) {
     if (raw.startsWith('00')) d = d.slice(2);
-    if (!d.startsWith('234')) return /^[1-9]\d{7,14}$/.test(d) ? '+' + d : '';
+    if (!d.startsWith('234')) return /^[1-9]\d{6,14}$/.test(d) ? '+' + d : '';
   }
   return d.length >= 10 && d.length <= 13 ? '0' + d.slice(-10) : '';
 }

@@ -127,16 +127,20 @@ class MainActivity : ComponentActivity() {
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background
                 ) {
-                    AuthWrapper(
-                        repository = repository,
-                        isDarkMode = isDarkMode,
-                        initialScreen = initialDestination,
-                        initialOrderId = initialOrderId,
-                        initialChatConversationId = initialChatId,
-                        initialProductId = initialProductId,
-                        initialPageId = initialPageId,
-                        onToggleTheme = { isDarkMode = !isDarkMode }
-                    )
+                    // the layer what must cover the whole screen is drawn on, in this window (storecore ui/Overlay.kt):
+                    // the list of countries at sign-up and in "Add your phone number"
+                    com.salog.store.ui.OverlayHost {
+                        AuthWrapper(
+                            repository = repository,
+                            isDarkMode = isDarkMode,
+                            initialScreen = initialDestination,
+                            initialOrderId = initialOrderId,
+                            initialChatConversationId = initialChatId,
+                            initialProductId = initialProductId,
+                            initialPageId = initialPageId,
+                            onToggleTheme = { isDarkMode = !isDarkMode }
+                        )
+                    }
                 }
             }
         }

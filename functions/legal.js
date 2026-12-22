@@ -21,7 +21,7 @@ const privacy = page('Privacy Policy', `
 
 <h2>Information we collect</h2>
 <ul>
-<li><b>Account details:</b> your email address or phone number, name, username, profile photo and bio.</li>
+<li><b>Account details:</b> your email address or phone number, name, username, profile photo and bio, and the country you live in (you choose it when you make your account; it is kept privately with your phone number and used to start your deliveries there).</li>
 <li><b>Content you create:</b> posts, photos, videos, voice messages, chat messages, product listings, reviews and group activity.</li>
 <li><b>Orders and payments:</b> order details, delivery information you provide, and payment status. Card and bank details are entered on our payment partner's secure payment page; we never see or store your full card number.</li>
 <li><b>Payout details (sellers):</b> bank name, account number and account name, used only to send you your earnings.</li>

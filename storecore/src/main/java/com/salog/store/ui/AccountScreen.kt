@@ -161,8 +161,9 @@ private fun AccountMain(state: AppState, m: Me, said: String, onSignOut: () -> U
                 }
                 Spacer(Modifier.height(12.dp))
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                Fact(Icons.Filled.Phone, p.phone.ifEmpty { T.t("No phone number yet", "Babu lambar waya tukuna") }, missing = p.phone.isEmpty())
-                Fact(Icons.Filled.Place, listOf(p.market, p.state).filter { it.isNotEmpty() }.joinToString(", ").ifEmpty { T.t("No market or state yet", "Babu kasuwa ko jiha tukuna") }, missing = p.market.isEmpty() && p.state.isEmpty())
+                Fact(Icons.Filled.Phone, if (p.phone.isEmpty()) T.t("No phone number yet", "Babu lambar waya tukuna") else leftToRight(com.salog.store.Phones.pretty(p.phone)), missing = p.phone.isEmpty())
+                // (the state for one who lives in Nigeria; for one who lives elsewhere, their country)
+                Fact(Icons.Filled.Place, listOf(p.market, if (m.country == "NG") p.state else com.salog.store.Phones.name(m.country, T.lang)).filter { it.isNotEmpty() }.joinToString(", ").ifEmpty { T.t("No market or state yet", "Babu kasuwa ko jiha tukuna") }, missing = p.market.isEmpty() && p.state.isEmpty())
                 Spacer(Modifier.height(4.dp))
                 OutlinedButton(onClick = onEdit, modifier = Modifier.fillMaxWidth().height(46.dp)) {
                     Icon(Icons.Filled.Edit, contentDescription = null, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(8.dp))
@@ -351,14 +352,19 @@ private fun EditDetails(m: Me, onBack: () -> Unit, onSaved: (Me) -> Unit) {
     var shopName by remember { mutableStateOf(m.profile.shopName) }
     var market by remember { mutableStateOf(m.profile.market) }
     var stateName by remember { mutableStateOf(m.profile.state) }
-    var phone by remember { mutableStateOf(m.profile.phone) }
+    // the country they live in (chosen at sign-up): changed here too, for Salog and the shop alike
+    var country by remember { mutableStateOf(m.country) }
+    // the number shown as its country writes it, with that country's code in front (a Nigerian one as "0803 123 4567")
+    val shown = remember { com.salog.store.Phones.split(m.profile.phone, m.country) }
+    var phoneCountry by remember { mutableStateOf(if (m.profile.phone.isBlank()) m.country else shown.first) }
+    var phone by remember { mutableStateOf(if (m.profile.phone.isBlank()) "" else shown.second) }
     var tried by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf("") }
     var pickState by remember { mutableStateOf(false) }
     val nameBad = shopName.trim().length < 2
     val personBad = personName.trim().length < 2 || !Regex("\\p{L}.*\\p{L}").containsMatchIn(personName)   // (letters: the server's rule too)
-    val number = Api.mobileNumber(phone)
+    val number = Api.mobileNumber(com.salog.store.Phones.full(phone, phoneCountry))
     val phoneBad = number.isEmpty()
 
     Column(Modifier.fillMaxSize().imePadding()) {
@@ -373,15 +379,17 @@ private fun EditDetails(m: Me, onBack: () -> Unit, onSaved: (Me) -> Unit) {
             OutlinedTextField(shopName, { shopName = it.take(80) }, label = { Text(T.t("Shop or business name", "Sunan shago ko kasuwanci")) }, singleLine = true,
                 isError = tried && nameBad, supportingText = { if (tried && nameBad) Text(T.t("Write the name of your shop.", "Rubuta sunan shagonka.")) else Text(T.t("As it should appear on your papers.", "Yadda zai fito a takardunka.")) },
                 modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(phone, { phone = it.take(20) }, label = { Text(T.t("Phone number", "Lambar waya")) }, placeholder = { Text("0803 123 4567") }, singleLine = true,
-                isError = tried && phoneBad, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                leadingIcon = { Icon(Icons.Filled.Phone, contentDescription = null) },
-                supportingText = { if (tried && phoneBad) Text(T.t("A mobile number, e.g. 0803 123 4567. Outside Nigeria, with the country code: +44 7700 900123.", "Lambar waya, misali 0803 123 4567. A wajen Najeriya, da lambar ƙasa: +44 7700 900123.")) else Text(T.t("The shop calls this number about your orders.", "Shago zai kira wannan lambar game da odarka.")) },
-                modifier = Modifier.fillMaxWidth())
+            // where they live, then their number with its country's code in front (the code follows the country while no number is written)
+            CountryField(country, { country = it; if (phone.isBlank()) phoneCountry = it }, T.lang, shopPhoneWords())
+            Column {
+                PhoneNumberField(phoneCountry, { phoneCountry = it }, phone, { phone = it }, T.lang, shopPhoneWords(), isError = tried && phoneBad)
+                Text(if (tried && phoneBad) T.t("That is not a mobile number of the country in front of it. Check the number, or choose its country.", "Wannan ba lambar wayar hannu ta ƙasar da ke gabanta ba ce. Duba lambar, ko ka zaɓi ƙasarta.") else T.t("The shop calls this number about your orders.", "Shago zai kira wannan lambar game da odarka."),
+                    style = MaterialTheme.typography.bodySmall, color = if (tried && phoneBad) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 16.dp, top = 4.dp))
+            }
             OutlinedTextField(market, { market = it.take(80) }, label = { Text(T.t("Market", "Kasuwa")) }, placeholder = { Text(T.t("e.g. Kantin Kwari", "misali Kantin Kwari")) }, singleLine = true,
                 leadingIcon = { Icon(Icons.Filled.Place, contentDescription = null) }, modifier = Modifier.fillMaxWidth())
-            // the state, chosen from the list (typed names went in every spelling)
-            Box {
+            // the state, chosen from the list (typed names went in every spelling) - Nigeria's states: asked of those who live there
+            if (country == "NG") Box {
                 OutlinedTextField(stateName, {}, readOnly = true, label = { Text(T.t("State", "Jiha")) }, singleLine = true,
                     trailingIcon = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null) }, modifier = Modifier.fillMaxWidth())
                 Box(Modifier.matchParentSize().clip(RoundedCornerShape(4.dp)).clickable { pickState = true })
@@ -400,7 +408,7 @@ private fun EditDetails(m: Me, onBack: () -> Unit, onSaved: (Me) -> Unit) {
                 if (nameBad || phoneBad || personBad) return@Button
                 busy = true
                 scope.launch {
-                    try { Api.saveProfile(Profile(shopName.trim(), market.trim(), stateName.trim(), number, personName.trim().replace(Regex("\\s+"), " "))); onSaved(Api.me()) } catch (e: ApiError) { failed = e.message }
+                    try { Api.saveProfile(Profile(shopName.trim(), market.trim(), stateName.trim(), number, personName.trim().replace(Regex("\\s+"), " ")), country); onSaved(Api.me()) } catch (e: ApiError) { failed = e.message }
                     busy = false
                 }
             }) { Text(if (busy) T.t("Saving...", "Ana adanawa...") else T.t("Save", "Adana"), fontWeight = FontWeight.SemiBold) }
