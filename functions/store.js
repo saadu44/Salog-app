@@ -40,7 +40,7 @@ const NEXT = {
   SHIPPED: ['DELIVERED'],
   READY_FOR_PICKUP: ['DELIVERED'],
 };
-const METHODS = ['GIGL', 'COMPANY', 'PICKUP'];
+const METHODS = ['GIGL', 'COMPANY', 'PICKUP', 'ABROAD'];
 // WHOLESALE (10 December 2026). The company sells to traders, by the carton, the dozen, the bag. So a
 // product says what ONE of it is (`unit`, and `unitSize`: how many pieces are in it), the fewest that
 // can be ordered (`minQty`), and may give a lower price from a certain number up (`tiers`). A
@@ -80,6 +80,9 @@ const DEFAULT_SETTINGS = {
   pickup: { enabled: false, address: '', note: '', payLater: false, holdHours: 48 },
   company: { enabled: false, fees: [], otherStatesKobo: null, note: '', includedKg: 0, perKgKobo: 0 },   // fees: [{ state, feeKobo }]
   gigl: { enabled: false, sellerUid: '' },   // sellerUid: the Salog account whose GIGL pickup details the parcels leave from
+  // DELIVERY OUTSIDE NIGERIA (22 Dec 2026): the countries the company sends to - each with its fee (up to includedKg; each kilo
+  // above it perKgKobo more) and how long it takes, in its own words. Only the countries chosen here are offered; none, none.
+  abroad: { enabled: false, countries: [], note: '', includedKg: 0, perKgKobo: 0 },   // countries: [{ code: 'NE', feeKobo, days }]
   credit: { enabled: false, minPartKobo: MIN_PART_KOBO, terms: '' },    // true: traders may ask to buy on credit (each one still has to be allowed);
   // terms: the company's credit terms - when there are any, a trader asks for credit only by accepting them (see /credit/request)
   // how the app shows how many are in stock: 'EXACT' (88 bags), 'FEW' ("In stock", and "Only 4 left" when few remain), 'HIDDEN' ("In stock")
@@ -182,7 +185,10 @@ function createStore(deps) {
   function cleanSettings(raw) {
     const r = raw && typeof raw === 'object' ? raw : {};
     const obj = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
-    const pickup = obj(r.pickup), company = obj(r.company), gigl = obj(r.gigl);
+    const pickup = obj(r.pickup), company = obj(r.company), gigl = obj(r.gigl), abroad = obj(r.abroad);
+    const codes = new Set();
+    const countries = (Array.isArray(abroad.countries) ? abroad.countries : []).map((c) => ({ code: String((c && c.code) || '').toUpperCase(), feeKobo: wholeKobo(c && c.feeKobo), days: clip(c && c.days, 60) }))
+      .filter((c) => c.code !== 'NG' && countryName(c.code) && c.feeKobo >= 0 && c.feeKobo <= MAX_PRICE_KOBO && !codes.has(c.code) && codes.add(c.code)).slice(0, 100);
     const seen = new Set();
     const fees = (Array.isArray(company.fees) ? company.fees : []).map((f) => ({ state: clip(f && f.state, 60), feeKobo: wholeKobo(f && f.feeKobo) }))
       .filter((f) => f.state && f.feeKobo >= 0 && f.feeKobo <= MAX_PRICE_KOBO && !seen.has(fold(f.state)) && seen.add(fold(f.state))).slice(0, 60);
@@ -203,6 +209,7 @@ function createStore(deps) {
       company: { enabled: company.enabled === true, fees, otherStatesKobo: other !== null && other >= 0 && other <= MAX_PRICE_KOBO ? other : null, note: clip(company.note, 300),
         includedKg: within(company.includedKg, 0, 10000, 0), perKgKobo: within(company.perKgKobo, 0, 10000000, 0) },
       gigl: { enabled: gigl.enabled === true, sellerUid: idOk(gigl.sellerUid) ? gigl.sellerUid : '' },
+      abroad: { enabled: abroad.enabled === true, countries, note: clip(abroad.note, 300), includedKg: within(abroad.includedKg, 0, 10000, 0), perKgKobo: within(abroad.perKgKobo, 0, 100000000, 0) },
       // minPartKobo: the least a trader may pay at one time towards an order on credit (unless it is all that is left)
       credit: { enabled: obj(r.credit).enabled === true, minPartKobo: within(obj(r.credit).minPartKobo, 10000, 100000000, MIN_PART_KOBO), terms: typeof obj(r.credit).terms === 'string' ? obj(r.credit).terms.trim().slice(0, 8000) : '' },
       // The oldest build of the Salog Store app (its version code, a whole number) that may still be
@@ -275,6 +282,7 @@ function createStore(deps) {
     if (s.gigl.enabled && s.gigl.sellerUid) methods.push('GIGL');
     if (s.company.enabled && (s.company.fees.length || s.company.otherStatesKobo !== null)) methods.push('COMPANY');
     if (s.pickup.enabled && s.pickup.address) methods.push('PICKUP');
+    if (s.abroad && s.abroad.enabled && s.abroad.countries.length) methods.push('ABROAD');
     return {
       storeName: s.storeName, open: s.open, closedNote: s.closedNote, notice: s.notice, categories: s.categories, methods, credit: s.credit.enabled, units: UNITS, contact: s.contact,
       stockShow: s.stockShow,
@@ -285,6 +293,9 @@ function createStore(deps) {
       returns: s.returns.enabled ? { days: s.returns.days } : null, returnPolicy: s.invoice.returnPolicy,
       pickup: methods.includes('PICKUP') ? { address: s.pickup.address, note: s.pickup.note, payLater: s.pickup.payLater, holdHours: s.pickup.holdHours } : null,
       company: methods.includes('COMPANY') ? { fees: s.company.fees, otherStatesKobo: s.company.otherStatesKobo, note: s.company.note, includedKg: s.company.includedKg, perKgKobo: s.company.perKgKobo } : null,
+      // outside Nigeria: the countries offered, each by its name, with its fee and how long it takes
+      abroad: methods.includes('ABROAD') ? { countries: s.abroad.countries.map((c) => ({ code: c.code, name: countryName(c.code), feeKobo: c.feeKobo, days: c.days })), note: s.abroad.note,
+        includedKg: s.abroad.includedKg, perKgKobo: s.abroad.perKgKobo } : null,
     };
   }
 
@@ -451,6 +462,16 @@ function createStore(deps) {
       const extraKg = Math.max(0, Math.ceil(weightKg - settings.company.includedKg - 1e-9));
       deliveryKobo = (fee ? fee.feeKobo : (settings.company.otherStatesKobo || 0)) + extraKg * settings.company.perKgKobo;
       delivery = { method, state, city, address };
+    } else if (method === 'ABROAD') {
+      // OUTSIDE NIGERIA: only a country the company chose (Settings > Delivery outside Nigeria), its fee, and an address there
+      const code = String(d.country || '').toUpperCase(), to = settings.abroad.countries.find((c) => c.code === code);
+      const region = textOf(d.state, 60), city = textOf(d.city, 80), address = textOf(d.address, 300);
+      if (!to) problems.push(code ? 'We do not deliver to that country. Choose another way to receive your order.' : 'Choose the country to deliver to');
+      if (!city) problems.push('Write the town or city');
+      if (address.length < 5) problems.push('Write the address to deliver to');
+      const extraKg = Math.max(0, Math.ceil(weightKg - settings.abroad.includedKg - 1e-9));
+      deliveryKobo = to ? to.feeKobo + extraKg * settings.abroad.perKgKobo : 0;
+      delivery = { method, country: to ? to.code : code, countryName: countryName(code), state: region, city, address };
     } else {   // GIGL
       const home = d.giglPickupMode === 'HOME';
       const input = {
@@ -593,6 +614,7 @@ function createStore(deps) {
   // A phone number as the shop keeps it: 0 and the last ten digits ("08031234567"), however it was written; '' if it is not one.
   // (phone numbers of every country, in one form each: phones.js - phoneOf reads what is kept, mobileOf takes a number in, formsOf finds it)
   const { phoneOf, mobileOf, formsOf } = require('./phones');
+  const { COUNTRIES, countryName } = require('./countries');
   // A NAME WRITTEN IN (a person's, a shop's, a market's): one line of text as people write it - letters of any language,
   // Hausa's included, digits, spaces and the usual marks. Gone: line breaks and other control characters, the invisible
   // characters that reverse or hide text (a name that reads one way on a receipt and another in the list), and runs of
@@ -954,7 +976,7 @@ function createStore(deps) {
   const REASON_WORDS = { DAMAGED: 'Damaged goods', WRONG_ITEM: 'Wrong item sent', NOT_AS_DESCRIBED: 'Not as described', WRONG_SIZE: 'Wrong size', MISSING_ITEMS: 'Items missing', NOT_WORKING: 'Not working', CHANGED_MIND: 'Customer changed their mind', OTHER: 'Other' };
   // Who a paper of an order is made out to.
   const billedTo = (o) => { const d = o.delivery || {}; return o.channel === 'COUNTER' && !o.buyerId ? { name: o.buyerName || 'Walk-in customer', shopName: '', phone: o.buyerPhone || '', address: '' }
-    : { name: o.buyerName || '', shopName: o.shopName || '', phone: o.buyerPhone || '', address: [d.address, d.city, d.state].filter(Boolean).join(', ') }; };
+    : { name: o.buyerName || '', shopName: o.shopName || '', phone: o.buyerPhone || '', address: [d.address, d.city, d.state, d.method === 'ABROAD' ? d.countryName || countryName(d.country) : ''].filter(Boolean).join(', ') }; };
   // The credit note of a return (`r`), of the order `o`. IT HAS THE SHAPE OF AN INVOICE (invoiceOf), so that the
   // admin page and the app draw it with the drawing they already have - `kind` tells them which words to use:
   //   subtotalKobo  what the goods that came back were worth        discountKobo  taken off that by the company (it gave back less)
@@ -3652,7 +3674,8 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
 
     app.get('/api/admin/store/settings', adminLimit, adminAuth, async (req, res) => {
       // ?pictures=1: with the saved logo and seal as data (paperPictures), for a paper saved as a picture
-      try { const settings = await getStoreSettings(true); res.json(req.query.pictures === '1' ? { settings, pictures: await paperPictures(settings) } : { settings }); } catch (e) { oops(res, 'admin settings', e); }
+      // (and every country of the world, by code and name: the ones delivered to are chosen from them)
+      try { const settings = await getStoreSettings(true); res.json(req.query.pictures === '1' ? { settings, pictures: await paperPictures(settings) } : { settings, countries: COUNTRIES }); } catch (e) { oops(res, 'admin settings', e); }
     });
     app.put('/api/admin/store/settings', adminLimit, adminAuth, adminAudit, async (req, res) => {
       try {

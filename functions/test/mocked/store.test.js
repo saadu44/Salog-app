@@ -3011,7 +3011,7 @@ describe('The company\'s own shop', () => {
     const asked = (await b.call('GET /api/admin/store/orders/:id/invoice', 'boss', {}, { params: { id }, query: { pictures: '1' } })).body;
     assert.deepStrictEqual([asked.invoice.number, asked.pictures], [inv.number, { 'https://pub-x.r2.dev/store/seal-1.png': 'data:image/png;base64,' + png.toString('base64') }]);
     assert.deepStrictEqual((await b.call('GET /api/admin/store/settings', 'boss', {}, { query: { pictures: '1' } })).body.pictures, asked.pictures, 'for the other papers: with the settings');
-    assert.deepStrictEqual([Object.keys((await b.call('GET /api/admin/store/orders/:id/invoice', 'boss', {}, { params: { id } })).body), Object.keys((await b.call('GET /api/admin/store/settings', 'boss', {})).body)], [['invoice', 'rollMm', 'printAs', 'mail'], ['settings']], 'not unless asked for');
+    assert.deepStrictEqual([Object.keys((await b.call('GET /api/admin/store/orders/:id/invoice', 'boss', {}, { params: { id } })).body), Object.keys((await b.call('GET /api/admin/store/settings', 'boss', {})).body)], [['invoice', 'rollMm', 'printAs', 'mail'], ['settings', 'countries']], 'not unless asked for');
     assert.strictEqual((await b.call('GET /api/store/orders/:id/invoice', 'amina', {}, { params: { id }, query: { pictures: '1' } })).body.pictures, undefined, 'the buyer\'s route hands over no such thing');
     // not a picture at its address (an error page; a file too large), or an address that is not the shop's own upload: left out, nothing else fetched
     const odd = build({ 'store_buyers/amina': trader() }, { settings: Object.assign({}, CREDIT_ON, { profile: { logo: 'https://pub-x.r2.dev/store/logo-1.png', seal: 'https://pub-x.r2.dev/store/seal-2.png' } }) });
@@ -4079,6 +4079,35 @@ describe('The company\'s own shop', () => {
     // checkout: her number on the order in its one form
     const o = await b.call('POST /api/store/checkout', 'fatima', { items: [{ productId: 'p1', qty: 1 }], delivery: PICKUP, name: 'Fatima Sani', phone: '0044 7700 900123' });
     assert.strictEqual(b.order(o.body.orderId).buyerPhone, '+447700900123');
+  });
+
+  it('STORE-104: delivery outside Nigeria - only the countries the company chose, each with its fee and time; a buyer abroad orders, pays the fee, and the papers say the country', async () => {
+    const b = build({ 'store_products/p1': product({ stock: 50, weightKg: 2 }), 'store_buyers/fatima': trader({ name: 'Fatima Sani', phone: '+447700900123' }) }, { paystack: () => ({ ok: true, json: { data: { authorization_url: 'https://pay', access_code: 'x' } } }) });
+    // the owner chooses: Niger and the UK; Nigeria itself, a made-up code and a second Niger are left out
+    const put = await b.call('PUT /api/admin/store/settings', 'boss', { settings: { abroad: { enabled: true, note: 'By DHL', includedKg: 1, perKgKobo: 200000, countries: [
+      { code: 'ne', feeKobo: 1500000, days: '5-7 days' }, { code: 'GB', feeKobo: 4500000, days: '7-10 days' }, { code: 'NG', feeKobo: 1 }, { code: 'ZZ', feeKobo: 1 }, { code: 'NE', feeKobo: 9 }] } } });
+    assert.strictEqual(put.status, 200, JSON.stringify(put.body));
+    const admin = (await b.call('GET /api/admin/store/settings', 'boss')).body;
+    assert.deepStrictEqual([admin.settings.abroad.countries.map((c) => c.code), admin.countries.NE, admin.countries.GB], [['NE', 'GB'], 'Niger', 'United Kingdom']);
+    const config = (await b.call('GET /api/store/config', 'fatima')).body;
+    assert.ok(config.methods.includes('ABROAD'));
+    assert.deepStrictEqual(config.abroad.countries, [{ code: 'NE', name: 'Niger', feeKobo: 1500000, days: '5-7 days' }, { code: 'GB', name: 'United Kingdom', feeKobo: 4500000, days: '7-10 days' }]);
+    // ordering to London: the fee, and 2 kilos more than the 1 included at ₦2,000 each (the product weighs 2 kg, two of them: 4 kg)
+    const to = (country, extra) => b.call('POST /api/store/checkout', 'fatima', Object.assign({ items: [{ productId: 'p1', qty: 2 }], delivery: { method: 'ABROAD', country, state: 'Greater London', city: 'London', address: '10 Baker Street' }, name: 'Fatima Sani', phone: '+44 7700 900123' }, extra));
+    const r = await to('gb');
+    assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+    const o = b.order(r.body.orderId);
+    assert.deepStrictEqual([o.deliveryKobo, o.delivery.country, o.delivery.countryName, o.delivery.city], [4500000 + 3 * 200000, 'GB', 'United Kingdom', 'London']);
+    Object.assign(o, { status: 'PAID', paidAt: b.now(), paidKobo: o.totalKobo });
+    const inv = await b.call('GET /api/store/orders/:id/invoice', 'fatima', {}, { params: { id: r.body.orderId } });
+    assert.match(inv.body.invoice.buyer.address, /London, Greater London, United Kingdom$/, JSON.stringify(inv.body));
+    // a country not chosen, or none: refused, in the buyer's words
+    assert.match((await to('FR')).body.message, /do not deliver to that country/);
+    assert.match((await to('')).body.message, /Choose the country/);
+    // switched off: not offered at all
+    await b.call('PUT /api/admin/store/settings', 'boss', { settings: { abroad: { enabled: false, countries: [{ code: 'NE', feeKobo: 1 }] } } });
+    assert.ok(!(await b.call('GET /api/store/config', 'fatima')).body.methods.includes('ABROAD'));
+    assert.strictEqual((await to('NE')).status, 400);
   });
 
   it('STORE-90: "tell me when it is back" - asked, told once by the sweep when it can be bought, then forgotten; the company counts the askers', async () => {

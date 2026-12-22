@@ -38,6 +38,8 @@ data class Quote(
 )
 
 data class StateFee(val state: String, val feeKobo: Long)
+/** A country outside Nigeria the shop delivers to: its code (ISO), its name, its fee, and how long it takes in the shop's words. */
+data class CountryFee(val code: String, val name: String, val feeKobo: Long, val days: String)
 data class ShopConfig(
     val storeName: String, val open: Boolean, val closedNote: String, val categories: List<String>, val methods: List<String>, val credit: Boolean,
     val pickupAddress: String, val pickupNote: String, val companyFees: List<StateFee>, val companyOtherKobo: Long?, val companyNote: String,
@@ -55,6 +57,8 @@ data class ShopConfig(
     val creditTerms: String = "", val creditTermsVersion: String = "",
     /** Whoever collects may pay at the shop when they come; the order is held this many hours for them. */
     val payLaterAtPickup: Boolean = false, val pickupHoldHours: Int = 48,
+    /** Delivery outside Nigeria: the countries offered (none: not offered), and the shop's note on it (the courier, customs). */
+    val abroad: List<CountryFee> = emptyList(), val abroadNote: String = "",
 )
 
 /** Who the shop sells to: the shop, where it is, a number - and [name], the person's own name (on their papers, at the counter). */
@@ -202,6 +206,8 @@ data class Station(val id: String, val name: String, val stateName: String)
 /** What the buyer chose for receiving the order, as the server wants it. */
 data class Delivery(
     val method: String = "", val state: String = "", val city: String = "", val address: String = "",
+    /** ABROAD: the country's code and name ([state] is then the region or province, written by the buyer). */
+    val country: String = "", val countryName: String = "",
     val giglStationId: String = "", val giglStationName: String = "", val giglHome: Boolean = false,
 )
 

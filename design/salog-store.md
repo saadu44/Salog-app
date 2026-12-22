@@ -1268,3 +1268,12 @@ putting it in the basket.
 - App: `mobileNumber` (Salog AuthViewModel da Salog Store Api), da saƙonni masu misalin "+44 7700 900123".
 - Abin da ba a canza ba: checkout na kasuwar Salog (GIGL a Najeriya) yana nan da lambar Najeriya.
 - Gwaji: phones.test.js PH-1..4, STORE-103, SU-PH1, MobileNumberTest (app), StoreAnswersTest.
+
+## Kawowa a wajen Najeriya (22 Dec 2026) - branch store/world-delivery
+
+- Settings `abroad`: { enabled, countries: [{ code, feeKobo, days }], note, includedKg, perKgKobo }. Kowace ƙasa ana zaɓar ta daga jerin ƙasashen duniya (`functions/countries.js`, ISO 3166 daga iso3166.tab). Ba a karɓar Najeriya da lambobin ƙasa da ba su wanzu ba.
+- Admin > Saituna > Kawowa > "Kawowa a wajen Najeriya": a nan ake kunnawa ko kashewa, ƙara ko cire ƙasashe, da saita kuɗi, tsawon lokaci, nauyi da kuɗin kowane kilo. Masu saye suna ganin ƙasashen da aka zaɓa kaɗai.
+- Sabuwar hanyar kawowa `ABROAD`: checkout yana buƙatar ƙasa, gari, da adireshi (yanki ba dole ba). Kuɗin kawowa = kuɗin ƙasar + (kilo sama da includedKg × perKgKobo). Takardu da admin suna nuna ƙasar.
+- App: zaɓin "A kawo a wajen Najeriya", zaɓin ƙasa (tare da kuɗinta), tsawon lokaci, yanki, gari da adireshi.
+- Farashi yana nan a naira, kuma biya ta Paystack ne. Mai kamfani ne zai tabbatar a Paystack cewa ana karɓar katin ƙasashen waje.
+- Gwaji: STORE-104, STORE-59 an sabunta shi.
