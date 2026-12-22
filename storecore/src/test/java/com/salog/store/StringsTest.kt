@@ -6,9 +6,15 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 // The shop in French, Arabic, Yoruba and Igbo (i18n/store-strings.json): whole sentences, sentences with something in
 // them, the units, Arabic read right to left, and English for anything not translated.
+// (Robolectric: org.json here is the real one, as on a phone - the table is read with it)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
 class StringsTest {
     private var was = "en"
     @Before fun keep() { was = T.lang }
