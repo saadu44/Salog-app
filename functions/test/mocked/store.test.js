@@ -858,7 +858,7 @@ describe('The company\'s own shop', () => {
     assert.strictEqual(tokens().length, 0);
     assert.strictEqual((await b.call('POST /api/store/device', 'amina', { token: TOKEN, lang: 'ha' })).status, 200);
     assert.strictEqual((await b.call('POST /api/store/device', 'amina', { token: TOKEN, lang: 'ha' })).status, 200);
-    assert.strictEqual((await b.call('POST /api/store/device', 'amina', { token: TOKEN2, lang: 'fr' })).status, 200);
+    assert.strictEqual((await b.call('POST /api/store/device', 'amina', { token: TOKEN2, lang: 'de' })).status, 200);
     assert.deepStrictEqual(tokens().map((t) => [t.uid, t.token, t.lang]).sort(), [['amina', TOKEN, 'ha'], ['amina', TOKEN2, 'en']], 'one record per phone; an unknown language is English');
     // paying: the buyer is told once, each phone in its own language - and a phone that is gone is forgotten
     const id = await checkout(b, [{ productId: 'p1', qty: 1 }]);
@@ -947,7 +947,8 @@ describe('The company\'s own shop', () => {
     const changed = await b.call('POST /api/store/checkout', 'amina', Object.assign({ items: [{ productId: 'p1', qty: 1 }], delivery: PICKUP, expectTotalKobo: 1 }, BUYER), ha);
     assert.deepStrictEqual([changed.status, changed.body.message, changed.body.quote.totalKobo], [409, 'Farashin ya canza. Duba sabon jimillar.', 5000000], 'the figures are untouched');
     assert.strictEqual((await b.call('GET /api/store/orders/:id', 'amina', {}, { params: { id: 'STO-NOPE' }, lang: 'ha' })).body.message, 'Ba a sami odar ba');
-    assert.strictEqual((await b.call('GET /api/store/orders/:id', 'amina', {}, { params: { id: 'STO-NOPE' }, lang: 'fr' })).body.message, 'Order not found', 'any other language is answered in English');
+    assert.strictEqual((await b.call('GET /api/store/orders/:id', 'amina', {}, { params: { id: 'STO-NOPE' }, lang: 'de' })).body.message, 'Order not found', 'any other language is answered in English');
+    assert.strictEqual((await b.call('GET /api/store/orders/:id', 'amina', {}, { params: { id: 'STO-NOPE' }, lang: 'fr' })).body.message, 'Commande introuvable', 'French, Arabic, Yoruba and Igbo too (STORE-105)');
     // the company's own note when the shop is shut is the company's words: sent as written
     const shut = build({}, { settings: Object.assign({}, SETTINGS, { open: false, closedNote: 'Back on Monday' }) });
     assert.strictEqual((await shut.call('POST /api/store/checkout', 'amina', Object.assign({ items: [], delivery: PICKUP }, BUYER), ha)).body.message, 'Shagon ba ya karɓar oda a yanzu. Back on Monday');
@@ -4114,6 +4115,37 @@ describe('The company\'s own shop', () => {
     await b.call('PUT /api/admin/store/settings', 'boss', { settings: { abroad: { enabled: false, countries: [{ code: 'NE', feeKobo: 1 }] } } });
     assert.ok(!(await b.call('GET /api/store/config', 'fatima')).body.methods.includes('ABROAD'));
     assert.strictEqual((await to('NE')).status, 400);
+  });
+
+  it('STORE-105: the app\'s other four languages - a refusal, a notice on the phone and in the app, the page after paying and why an account cannot go yet, each in French, Arabic, Yoruba or Igbo', async () => {
+    const b = build({ 'store_products/p1': product({ stock: 1 }) }, { push: () => 'ok' });
+    // a refusal, plain and with something in it
+    const named = async (lang) => (await b.call('POST /api/store/checkout', 'amina', Object.assign({ items: [{ productId: 'p1', qty: 1 }], delivery: PICKUP }, BUYER, { name: '' }), { lang })).body.message;
+    assert.deepStrictEqual([await named('fr'), await named('ar'), await named('yo'), await named('ig'), await named('de')], ['Écrivez votre nom', 'اكتب اسمك', 'Kọ orúkọ rẹ', 'Dee aha gị', 'Write your name']);
+    const q = await b.call('POST /api/store/quote', 'amina', { items: [{ productId: 'p1', qty: 3 }], delivery: PICKUP }, { lang: 'ig' });
+    assert.deepStrictEqual(q.body.problems, ['Naanị 1 nke "Phone" fọdụrụ.'], 'what was caught is put back');
+    assert.strictEqual(q.body.quote ? q.body.quote.totalKobo : q.body.totalKobo, (await b.call('POST /api/store/quote', 'amina', { items: [{ productId: 'p1', qty: 3 }], delivery: PICKUP })).body.totalKobo, 'the figures are untouched');
+    // a phone registered in Yoruba is written to in Yoruba; the app is shown each notice in the language it asks in
+    assert.strictEqual((await b.call('POST /api/store/device', 'amina', { token: 'phone-token-of-amina-0000009', lang: 'yo' })).status, 200);
+    assert.strictEqual([...b.db._store.values()].find((d) => d.token === 'phone-token-of-amina-0000009').lang, 'yo');
+    b.db._store.set('store_products/p1', product({ stock: 5 }));
+    const id = await checkout(b, [{ productId: 'p1', qty: 1 }]);
+    await b.store.onPaid(paid(id, 5000000));
+    assert.deepStrictEqual(b.calls.pushes.filter((p) => p.kind === 'PAID').map((p) => p.title), ['A ti gba owó rẹ']);
+    const shown = async (lang) => (await b.call('GET /api/store/notices', 'amina', {}, { lang })).body.notices.find((n) => n.kind === 'PAID').title;
+    assert.deepStrictEqual([await shown('fr'), await shown('ar'), await shown('yo'), await shown('ig'), await shown('ha'), await shown(undefined)], ['Paiement reçu', 'تم استلام الدفعة', 'A ti gba owó rẹ', 'Anatala ego', 'An karɓi biyanka', 'Payment received']);
+    const kept = [...b.db._store.entries()].find(([k, d]) => k.startsWith('store_notices/') && d.kind === 'PAID');
+    b.db._store.set(kept[0], { uid: 'amina', kind: 'PAID', orderId: id, en: { title: 'Payment received', body: 'x' }, ha: { title: 'An karɓi biyanka', body: 'x' }, read: false, at: 1 });
+    assert.strictEqual(await shown('ar'), 'Payment received', 'one kept before has only English and Hausa: English');
+    // the page a payment comes back to, and the address Paystack is given for it
+    const page = b.store._.paidPage;
+    assert.match(page({ app: 'store', lang: 'ar', reference: 'STO-MIZ3K9QA-0A1B2C3D4E' }), /<html lang="ar" dir="rtl">[\s\S]*ارجع إلى Salog Store[\s\S]*>افتح Salog Store<\/a>/);
+    assert.match(page({ app: 'salog', lang: 'fr' }), /<html lang="fr">[\s\S]*Retourner à Salog</);
+    assert.match(page({ app: 'store', lang: 'de' }), /<html lang="en">[\s\S]*Go back to Salog Store/);
+    // why the account cannot be deleted yet, said in the app's language (POST /api/account/delete asks the shop)
+    const owing = build({ 'store_buyers/amina': trader({ owedKobo: 700000 }) }, { settings: CREDIT_ON });
+    assert.deepStrictEqual([await owing.store.accountBlock('amina', 'yo'), await owing.store.accountBlock('amina', 'fr')], ['O ṣì jẹ ₦7,000 lórí Salog Store. Kọ́kọ́ san gbogbo rẹ̀, lẹ́yìn náà pa àkáǹtì rẹ rẹ́.', 'Vous devez encore ₦7,000 sur Salog Store. Payez d\'abord la totalité, puis supprimez votre compte.']);
+    assert.strictEqual(await build({}).store.accountBlock('amina', 'ar'), '', 'nothing in the way: nothing said');
   });
 
   it('STORE-90: "tell me when it is back" - asked, told once by the sweep when it can be bought, then forgotten; the company counts the askers', async () => {

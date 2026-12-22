@@ -1327,3 +1327,21 @@ sets the window's size again on every layout, and would have left the page behin
 - ImageViewer draws on that layer: the whole screen on every phone, the bars hidden while looking (a swipe shows
   them for a moment; they come back when it closes), the phone's back button closes it. Where there is no layer it
   falls back to a dialog made as whole as one can be (what is behind darkened to black).
+## The server in the app's other four languages (22 December 2026)
+
+Until now the Salog Store app could be read in six languages, but whatever the server itself said (a refusal, a
+notice on the phone or in the app's list, the page after paying, why an account cannot be deleted yet) came in
+English to anyone reading French, Arabic, Yoruba or Igbo.
+
+- `functions/storeTalkMore.js` holds the words: every sentence that has Hausa in `storeTalk.js` (SAME, keyed by its
+  English; SHAPED, keyed by its pattern, with `$1`, `$2` put back), all 46 notices, and the page after paying.
+- `storeTalk.say(sentence, lang)`, `answerIn(body, lang)` and `notice(kind, lang, v)` pick the language; `langOf()`
+  takes the six (`en ha fr ar yo ig`) and makes anything else English. `hausa()`/`hausaAnswer()` are as they were.
+- `store.js`: refusals and answers follow the app's `X-Lang`; a phone is registered in any of the six; each notice is
+  kept in all six (`store_notices`: `en ha fr ar yo ig`) and shown in the one asked for (one kept before has only
+  English and Hausa, and is shown in English); the page after paying is in the language and right-to-left for Arabic.
+- The app registers its phone in its language, and again whenever the language changes.
+- Tests: `store-talk-langs.test.js` (TL-1..4: nothing left out, every `$n`, amount, name and order kept, no broken
+  notice) and STORE-105 (through the routes).
+- Still in English: the admin pages, the shop's web pages (`/shop`), and Salog's own notices of the shop.
+  Yoruba and Igbo (and the others) were written without a native speaker: one should read them.

@@ -10227,7 +10227,7 @@ app.post('/api/account/delete', deleteAccountLimit, auth, async (req, res) => {
     // The company's own shop (Salog Store) is on this same account: a debt to the shop, an order of
     // the shop's on its way, or money the shop is returning must be finished first. Until 10 December
     // 2026 this route knew nothing of the shop, and an account that owed it money could simply be deleted.
-    const shopSays = await storeHooks.accountBlock(uid, req.headers && req.headers['x-lang']);   // the Salog Store app says which of its two languages it is showing
+    const shopSays = await storeHooks.accountBlock(uid, req.headers && req.headers['x-lang']);   // the Salog Store app says which of its languages it is showing
     if (shopSays) return fail(res, 409, shopSays);
 
     // 2. Remove the person's own content (order/payment records are kept for the law and dispute handling).
