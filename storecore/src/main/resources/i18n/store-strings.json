@@ -1,0 +1,3321 @@
+{
+ "langs": [
+  "fr",
+  "ar",
+  "yo",
+  "ig"
+ ],
+ "exact": {
+  "Please sign in again.": [
+   "Veuillez vous reconnecter.",
+   "يُرجى تسجيل الدخول مرة أخرى.",
+   "Jọ̀wọ́ wọlé padà.",
+   "Biko banye ọzọ."
+  ],
+  "No connection. Check your internet and try again.": [
+   "Pas de connexion. Vérifiez votre internet et réessayez.",
+   "لا يوجد اتصال. تحقّق من الإنترنت وحاول مرة أخرى.",
+   "Kò sí ìsopọ̀. Ṣàyẹ̀wò íńtánẹ́ẹ̀tì rẹ kí o sì tún gbìyànjú.",
+   "Enweghị njikọ. Lelee ịntanetị gị ma nwaa ọzọ."
+  ],
+  "Verify your e-mail address first.": [
+   "Vérifiez d'abord votre adresse e-mail.",
+   "تحقّق من بريدك الإلكتروني أولاً.",
+   "Kọ́kọ́ jẹ́rìí sí àdírẹ́sì ímeèlì rẹ.",
+   "Buru ụzọ nyochaa adreesị email gị."
+  ],
+  "Too many tries. Wait a moment and try again.": [
+   "Trop d'essais. Patientez un instant et réessayez.",
+   "محاولات كثيرة. انتظر قليلاً وحاول مرة أخرى.",
+   "Ìgbìyànjú ti pọ̀ jù. Dúró díẹ̀ kí o tún gbìyànjú.",
+   "Ọ nwalere ọtụtụ ugboro. Chere ntakịrị ma nwaa ọzọ."
+  ],
+  "Something went wrong. Please try again.": [
+   "Une erreur s'est produite. Veuillez réessayer.",
+   "حدث خطأ ما. يُرجى المحاولة مرة أخرى.",
+   "Nǹkan kan ṣẹlẹ̀. Jọ̀wọ́ tún gbìyànjú.",
+   "Ihe adịghị mma mere. Biko nwaa ọzọ."
+  ],
+  "Could not make the account. Please try again.": [
+   "Impossible de créer le compte. Veuillez réessayer.",
+   "تعذّر إنشاء الحساب. يُرجى المحاولة مرة أخرى.",
+   "A kò lè ṣẹ̀dá àkáǹtì náà. Jọ̀wọ́ tún gbìyànjú.",
+   "Enweghị ike imepụta akaụntụ ahụ. Biko nwaa ọzọ."
+  ],
+  "Collect from the shop: ": [
+   "Retrait à la boutique : ",
+   "الاستلام من المتجر: ",
+   "Gbà á ní ṣọ́ọ̀bù: ",
+   "Bịa were ya n'ụlọ ahịa: "
+  ],
+  "Our delivery to ": [
+   "Notre livraison à ",
+   "توصيلنا إلى ",
+   "Ìfijíṣẹ́ wa sí ",
+   "Nnyefe anyị gaa "
+  ],
+  "Delivery to ": [
+   "Livraison à ",
+   "التوصيل إلى ",
+   "Ìfijíṣẹ́ sí ",
+   "Nnyefe gaa "
+  ],
+  "The document could not be opened.": [
+   "Le document n'a pas pu être ouvert.",
+   "تعذّر فتح المستند.",
+   "A kò lè ṣí ìwé náà.",
+   "Enweghị ike imeghe akwụkwọ ahụ."
+  ],
+  "It could not be sent. Try again.": [
+   "Envoi impossible. Réessayez.",
+   "تعذّر الإرسال. حاول مرة أخرى.",
+   "A kò lè fi ránṣẹ́. Tún gbìyànjú.",
+   "Enweghị ike iziga ya. Nwaa ọzọ."
+  ],
+  "Basket": [
+   "Panier",
+   "السلة",
+   "Agbọ̀n",
+   "Nkata"
+  ],
+  "Sold out": [
+   "Épuisé",
+   "نفدت الكمية",
+   "Ó ti tán",
+   "Agwụla"
+  ],
+  "In stock": [
+   "En stock",
+   "متوفر",
+   "Ó wà",
+   "Dị"
+  ],
+  "Waiting for payment": [
+   "En attente de paiement",
+   "بانتظار الدفع",
+   "Ń dúró de ìsanwó",
+   "Na-echere ịkwụ ụgwọ"
+  ],
+  "Accepted": [
+   "Acceptée",
+   "مقبول",
+   "A ti gbà á",
+   "Anabatala ya"
+  ],
+  "Paid": [
+   "Payée",
+   "مدفوع",
+   "A ti sanwó",
+   "Akwụọla ụgwọ"
+  ],
+  "Being prepared": [
+   "En préparation",
+   "قيد التجهيز",
+   "À ń palẹ̀ rẹ̀ mọ́",
+   "A na-akwado ya"
+  ],
+  "On its way": [
+   "En route",
+   "في الطريق",
+   "Ó wà lọ́nà",
+   "Ọ nọ n'ụzọ"
+  ],
+  "Ready to collect": [
+   "Prête à retirer",
+   "جاهز للاستلام",
+   "Ó ti ṣetán láti gbà",
+   "Dịla njikere iwere"
+  ],
+  "Delivered": [
+   "Livrée",
+   "تم التسليم",
+   "A ti fi jíṣẹ́",
+   "Ebutela ya"
+  ],
+  "Cancelled": [
+   "Annulée",
+   "ملغى",
+   "A ti fagilé",
+   "Akagbuola ya"
+  ],
+  "Not paid in time": [
+   "Non payée à temps",
+   "لم يُدفع في الوقت",
+   "A kò san án lásìkò",
+   "Akwụghị ụgwọ n'oge"
+  ],
+  "Money being returned": [
+   "Remboursement en cours",
+   "جارٍ إرجاع المال",
+   "À ń dá owó padà",
+   "A na-eweghachi ego"
+  ],
+  "Money returned": [
+   "Remboursée",
+   "تم إرجاع المال",
+   "A ti dá owó padà",
+   "Eweghachila ego"
+  ],
+  "Bought at the shop": [
+   "Achetée à la boutique",
+   "تم الشراء من المتجر",
+   "A rà á ní ṣọ́ọ̀bù",
+   "Azụrụ ya n'ụlọ ahịa"
+  ],
+  "Collected": [
+   "Retirée",
+   "تم الاستلام",
+   "A ti gbà á",
+   "Ewerela ya"
+  ],
+  "Home": [
+   "Accueil",
+   "الرئيسية",
+   "Ilé",
+   "Ụlọ"
+  ],
+  "Categories": [
+   "Catégories",
+   "الفئات",
+   "Àwọn ẹ̀ka",
+   "Ngalaba"
+  ],
+  "Orders": [
+   "Commandes",
+   "الطلبات",
+   "Àwọn àṣẹ",
+   "Ọda"
+  ],
+  "Account": [
+   "Compte",
+   "الحساب",
+   "Àkáǹtì",
+   "Akaụntụ"
+  ],
+  "My account": [
+   "Mon compte",
+   "حسابي",
+   "Àkáǹtì mi",
+   "Akaụntụ m"
+  ],
+  "Your details are saved.": [
+   "Vos informations sont enregistrées.",
+   "تم حفظ بياناتك.",
+   "A ti fi àwọn àlàyé rẹ pamọ́.",
+   "Echekwala nkọwa gị."
+  ],
+  "Your request has been sent.": [
+   "Votre demande a été envoyée.",
+   "تم إرسال طلبك.",
+   "A ti fi ìbéèrè rẹ ránṣẹ́.",
+   "Ezigala arịrịọ gị."
+  ],
+  "No phone number yet": [
+   "Pas encore de numéro de téléphone",
+   "لا يوجد رقم هاتف بعد",
+   "Kò tíì sí nọ́ńbà fóònù",
+   "Enwebeghị nọmba ekwentị"
+  ],
+  "No market or state yet": [
+   "Pas encore de marché ni d'État",
+   "لا يوجد سوق أو ولاية بعد",
+   "Kò tíì sí ọjà tàbí ìpínlẹ̀",
+   "Enwebeghị ahịa ma ọ bụ steeti"
+  ],
+  "Edit details": [
+   "Modifier les informations",
+   "تعديل البيانات",
+   "Ṣàtúnṣe àlàyé",
+   "Dezie nkọwa"
+  ],
+  "Your shop record is being joined": [
+   "Votre fiche boutique est en cours de fusion",
+   "جارٍ ربط سجلّك في المتجر",
+   "À ń so àkọsílẹ̀ ṣọ́ọ̀bù rẹ pọ̀",
+   "A na-ejikọ ndekọ ụlọ ahịa gị"
+  ],
+  "Your number is on a customer record at the shop. The shop has been told and will join it to this account once it sees it is you. Then what you bought and owe at the shop shows here.": [
+   "Votre numéro figure sur une fiche client de la boutique. La boutique a été prévenue et la reliera à ce compte une fois qu'elle aura vérifié que c'est vous. Vos achats et vos dettes à la boutique apparaîtront alors ici.",
+   "رقمك موجود في سجل عميل لدى المتجر. تم إبلاغ المتجر وسيربطه بهذا الحساب بعد التأكد من أنه أنت. بعدها ستظهر هنا مشترياتك وديونك في المتجر.",
+   "Nọ́ńbà rẹ wà lórí àkọsílẹ̀ oníbàárà kan ní ṣọ́ọ̀bù. A ti sọ fún ṣọ́ọ̀bù, yóò sì so ó mọ́ àkáǹtì yìí nígbà tí ó bá rí i pé ìwọ ni. Nígbà náà ohun tí o rà àti gbèsè rẹ ní ṣọ́ọ̀bù yóò hàn níbí.",
+   "Nọmba gị dị na ndekọ onye ahịa n'ụlọ ahịa. A gwala ụlọ ahịa, ọ ga-ejikọ ya na akaụntụ a ozugbo ọ hụrụ na ọ bụ gị. Mgbe ahụ ihe ị zụrụ na ụgwọ ị ji n'ụlọ ahịa ga-egosi ebe a."
+  ],
+  "Complete your shop details": [
+   "Complétez les informations de votre boutique",
+   "أكمل بيانات متجرك",
+   "Parí àlàyé ṣọ́ọ̀bù rẹ",
+   "Mezue nkọwa ụlọ ahịa gị"
+  ],
+  "Your name, your shop's name and a phone number, for orders and credit.": [
+   "Votre nom, le nom de votre boutique et un numéro de téléphone, pour les commandes et le crédit.",
+   "اسمك واسم متجرك ورقم هاتف، للطلبات والائتمان.",
+   "Orúkọ rẹ, orúkọ ṣọ́ọ̀bù rẹ àti nọ́ńbà fóònù, fún àṣẹ àti àwìn.",
+   "Aha gị, aha ụlọ ahịa gị na nọmba ekwentị, maka ọda na mbinye ego."
+  ],
+  "Credit": [
+   "Crédit",
+   "الائتمان",
+   "Àwìn",
+   "Mbinye"
+  ],
+  "Activity": [
+   "Activité",
+   "النشاط",
+   "Ìṣẹ̀lẹ̀",
+   "Ọrụ"
+  ],
+  "My orders": [
+   "Mes commandes",
+   "طلباتي",
+   "Àwọn àṣẹ mi",
+   "Ọda m"
+  ],
+  "Saved for later": [
+   "Gardés pour plus tard",
+   "المحفوظات",
+   "Àwọn tí mo fi pamọ́",
+   "Ndị m chekwara"
+  ],
+  "Notifications": [
+   "Notifications",
+   "الإشعارات",
+   "Ìfitónilétí",
+   "Ọkwa"
+  ],
+  "Money returned to me": [
+   "Argent qui m'a été rendu",
+   "الأموال المُعادة إليّ",
+   "Owó tí a dá padà fún mi",
+   "Ego eweghachiri m"
+  ],
+  "Debt payments and receipts": [
+   "Paiements de dette et reçus",
+   "دفعات الدين والإيصالات",
+   "Ìsanwó gbèsè àti ìwé ẹ̀rí",
+   "Ịkwụ ụgwọ na akwụkwọ nnata"
+  ],
+  "Help and complaints": [
+   "Aide et réclamations",
+   "المساعدة والشكاوى",
+   "Ìrànlọ́wọ́ àti ẹ̀sùn",
+   "Enyemaka na mkpesa"
+  ],
+  "Settings": [
+   "Paramètres",
+   "الإعدادات",
+   "Ètò",
+   "Ntọala"
+  ],
+  "Language": [
+   "Langue",
+   "اللغة",
+   "Èdè",
+   "Asụsụ"
+  ],
+  "Phone's language": [
+   "Langue du téléphone",
+   "لغة الهاتف",
+   "Èdè fóònù",
+   "Asụsụ ekwentị"
+  ],
+  "New order alerts": [
+   "Alertes de nouvelles commandes",
+   "تنبيهات الطلبات الجديدة",
+   "Ìkìlọ̀ àṣẹ tuntun",
+   "Ọkwa ọda ọhụrụ"
+  ],
+  "For the company: on this phone": [
+   "Pour l'entreprise : sur ce téléphone",
+   "للشركة: على هذا الهاتف",
+   "Fún ilé-iṣẹ́: lórí fóònù yìí",
+   "Maka ụlọ ọrụ: n'ekwentị a"
+  ],
+  "Contact the shop": [
+   "Contacter la boutique",
+   "التواصل مع المتجر",
+   "Kàn sí ṣọ́ọ̀bù",
+   "Kpọtụrụ ụlọ ahịa"
+  ],
+  "Call the shop": [
+   "Appeler la boutique",
+   "الاتصال بالمتجر",
+   "Pe ṣọ́ọ̀bù",
+   "Kpọọ ụlọ ahịa"
+  ],
+  "Privacy policy": [
+   "Politique de confidentialité",
+   "سياسة الخصوصية",
+   "Ìlànà ìpamọ́",
+   "Iwu nzuzo"
+  ],
+  "Getting your data...": [
+   "Récupération de vos données...",
+   "جارٍ جلب بياناتك...",
+   "À ń mú àwọn àlàyé rẹ wá...",
+   "A na-enweta data gị..."
+  ],
+  "Download my data": [
+   "Télécharger mes données",
+   "تنزيل بياناتي",
+   "Gba àwọn àlàyé mi sílẹ̀",
+   "Budata data m"
+  ],
+  "Could not get your data. Try again.": [
+   "Impossible de récupérer vos données. Réessayez.",
+   "تعذّر جلب بياناتك. حاول مرة أخرى.",
+   "A kò lè mú àwọn àlàyé rẹ wá. Tún gbìyànjú.",
+   "Enweghị ike inweta data gị. Nwaa ọzọ."
+  ],
+  "Sign out": [
+   "Se déconnecter",
+   "تسجيل الخروج",
+   "Jáde",
+   "Pụọ"
+  ],
+  "Delete my account": [
+   "Supprimer mon compte",
+   "حذف حسابي",
+   "Pa àkáǹtì mi rẹ́",
+   "Hichapụ akaụntụ m"
+  ],
+  "You can still take": [
+   "Vous pouvez encore prendre",
+   "لا يزال بإمكانك أخذ",
+   "O ṣì lè mú",
+   "Ị ka nwere ike were"
+  ],
+  "A payment is overdue. Pay it to take more on credit.": [
+   "Un paiement est en retard. Payez-le pour reprendre à crédit.",
+   "هناك دفعة متأخرة. ادفعها لتأخذ المزيد بالائتمان.",
+   "Ìsanwó kan ti pẹ́. San án kí o tó lè mú sí i lórí àwìn.",
+   "Ịkwụ ụgwọ ọ bụla agafeela oge. Kwụọ ya iji were ọzọ na mbinye."
+  ],
+  "Pay what I owe": [
+   "Payer ce que je dois",
+   "ادفع ما عليّ",
+   "San ohun tí mo jẹ",
+   "Kwụọ ihe m ji"
+  ],
+  "Credit statement": [
+   "Relevé de crédit",
+   "كشف الائتمان",
+   "Àkọsílẹ̀ àwìn",
+   "Nkwupụta mbinye"
+  ],
+  "Request sent": [
+   "Demande envoyée",
+   "تم إرسال الطلب",
+   "A ti fi ìbéèrè ránṣẹ́",
+   "Ezigala arịrịọ"
+  ],
+  "The company is looking at your request. The answer will be here.": [
+   "L'entreprise examine votre demande. La réponse s'affichera ici.",
+   "تراجع الشركة طلبك. سيظهر الرد هنا.",
+   "Ilé-iṣẹ́ ń wo ìbéèrè rẹ. Ìdáhùn yóò hàn níbí.",
+   "Ụlọ ọrụ na-elele arịrịọ gị. Azịza ga-apụta ebe a."
+  ],
+  "Credit on hold": [
+   "Crédit suspendu",
+   "الائتمان موقوف",
+   "A ti dá àwìn dúró",
+   "Akwụsịla mbinye"
+  ],
+  "Contact the company.": [
+   "Contactez l'entreprise.",
+   "تواصل مع الشركة.",
+   "Kàn sí ilé-iṣẹ́.",
+   "Kpọtụrụ ụlọ ọrụ."
+  ],
+  "You owe": [
+   "Vous devez",
+   "المستحق عليك",
+   "O jẹ",
+   "Ị ji"
+  ],
+  "Not accepted": [
+   "Non accepté",
+   "غير مقبول",
+   "A kò gbà á",
+   "Anabataghị ya"
+  ],
+  "Your last request was not accepted.": [
+   "Votre dernière demande n'a pas été acceptée.",
+   "لم يُقبل طلبك الأخير.",
+   "A kò gba ìbéèrè rẹ tó kẹ́yìn.",
+   "Anabataghị arịrịọ gị ikpeazụ."
+  ],
+  "Buy now, pay later": [
+   "Achetez maintenant, payez plus tard",
+   "اشترِ الآن وادفع لاحقًا",
+   "Rà báyìí, sanwó lẹ́yìn",
+   "Zụta ugbu a, kwụọ ụgwọ emesia"
+  ],
+  "The company decides who may, and how much.": [
+   "L'entreprise décide qui peut, et combien.",
+   "تقرّر الشركة من يحق له ذلك وبأي مبلغ.",
+   "Ilé-iṣẹ́ ló ń pinnu ẹni tí ó lè ṣe é, àti iye.",
+   "Ụlọ ọrụ na-ekpebi onye nwere ike, na ole."
+  ],
+  "Ask to buy on credit": [
+   "Demander à acheter à crédit",
+   "طلب الشراء بالائتمان",
+   "Béèrè láti rà lórí àwìn",
+   "Rịọ ịzụ na mbinye"
+  ],
+  "Shop details": [
+   "Informations de la boutique",
+   "بيانات المتجر",
+   "Àlàyé ṣọ́ọ̀bù",
+   "Nkọwa ụlọ ahịa"
+  ],
+  "Your full name": [
+   "Votre nom complet",
+   "اسمك الكامل",
+   "Orúkọ rẹ ní kíkún",
+   "Aha gị zuru ezu"
+  ],
+  "Write your name.": [
+   "Écrivez votre nom.",
+   "اكتب اسمك.",
+   "Kọ orúkọ rẹ.",
+   "Dee aha gị."
+  ],
+  "The shop knows you by it, at the counter too.": [
+   "La boutique vous reconnaît par ce nom, au comptoir aussi.",
+   "يعرفك المتجر بهذا الاسم، عند الصندوق أيضًا.",
+   "Ṣọ́ọ̀bù mọ̀ ọ́ nípasẹ̀ rẹ̀, ní kanta pẹ̀lú.",
+   "Ụlọ ahịa ji ya mara gị, na kanta kwa."
+  ],
+  "Shop or business name": [
+   "Nom de la boutique ou de l'entreprise",
+   "اسم المتجر أو النشاط التجاري",
+   "Orúkọ ṣọ́ọ̀bù tàbí iṣẹ́",
+   "Aha ụlọ ahịa ma ọ bụ azụmahịa"
+  ],
+  "Write the name of your shop.": [
+   "Écrivez le nom de votre boutique.",
+   "اكتب اسم متجرك.",
+   "Kọ orúkọ ṣọ́ọ̀bù rẹ.",
+   "Dee aha ụlọ ahịa gị."
+  ],
+  "As it should appear on your papers.": [
+   "Tel qu'il doit figurer sur vos documents.",
+   "كما يجب أن يظهر في مستنداتك.",
+   "Bí ó ṣe yẹ kí ó hàn lórí ìwé rẹ.",
+   "Dịka o kwesịrị ịpụta n'akwụkwọ gị."
+  ],
+  "Phone number": [
+   "Numéro de téléphone",
+   "رقم الهاتف",
+   "Nọ́ńbà fóònù",
+   "Nọmba ekwentị"
+  ],
+  "A mobile number, e.g. 0803 123 4567. Outside Nigeria, with the country code: +44 7700 900123.": [
+   "Un numéro de mobile, ex. 0803 123 4567. Hors du Nigeria, avec l'indicatif : +44 7700 900123.",
+   "رقم هاتف محمول، مثل 0803 123 4567. خارج نيجيريا، مع رمز الدولة: ‎+44 7700 900123.",
+   "Nọ́ńbà fóònù alágbèéká, bí 0803 123 4567. Lẹ́yìn Nàìjíríà, pẹ̀lú kóòdù orílẹ̀-èdè: +44 7700 900123.",
+   "Nọmba ekwentị mkpanaaka, dịka 0803 123 4567. Na mpụga Naịjirịa, ya na koodu mba: +44 7700 900123."
+  ],
+  "The shop calls this number about your orders.": [
+   "La boutique appelle ce numéro au sujet de vos commandes.",
+   "يتصل المتجر بهذا الرقم بشأن طلباتك.",
+   "Ṣọ́ọ̀bù ń pe nọ́ńbà yìí nípa àwọn àṣẹ rẹ.",
+   "Ụlọ ahịa na-akpọ nọmba a gbasara ọda gị."
+  ],
+  "Market": [
+   "Marché",
+   "السوق",
+   "Ọjà",
+   "Ahịa"
+  ],
+  "e.g. Kantin Kwari": [
+   "ex. Kantin Kwari",
+   "مثل كانتين كواري",
+   "bí Kantin Kwari",
+   "dịka Kantin Kwari"
+  ],
+  "State": [
+   "État",
+   "الولاية",
+   "Ìpínlẹ̀",
+   "Steeti"
+  ],
+  "You buy on credit, so if you change your name or number the shop is told, and keeps what it was.": [
+   "Vous achetez à crédit : si vous changez de nom ou de numéro, la boutique en est informée et garde l'ancien.",
+   "أنت تشتري بالائتمان، لذلك إذا غيّرت اسمك أو رقمك يُبلَّغ المتجر ويحتفظ بالقديم.",
+   "O ń rà lórí àwìn, nítorí náà tí o bá yí orúkọ tàbí nọ́ńbà rẹ padà, a ó sọ fún ṣọ́ọ̀bù, yóò sì pa ti àtẹ̀yìnwá mọ́.",
+   "Ị na-azụ na mbinye, ya mere ọ bụrụ na ị gbanwee aha ma ọ bụ nọmba gị, a ga-agwa ụlọ ahịa, ọ ga-echekwa nke mbụ."
+  ],
+  "Saving...": [
+   "Enregistrement...",
+   "جارٍ الحفظ...",
+   "À ń fi pamọ́...",
+   "A na-echekwa..."
+  ],
+  "Save": [
+   "Enregistrer",
+   "حفظ",
+   "Fi pamọ́",
+   "Chekwaa"
+  ],
+  "Your state": [
+   "Votre État",
+   "ولايتك",
+   "Ìpínlẹ̀ rẹ",
+   "Steeti gị"
+  ],
+  "Ask for credit": [
+   "Demander un crédit",
+   "طلب ائتمان",
+   "Béèrè àwìn",
+   "Rịọ mbinye"
+  ],
+  "Take goods now and pay later": [
+   "Prenez la marchandise maintenant et payez plus tard",
+   "خذ البضاعة الآن وادفع لاحقًا",
+   "Mú ọjà báyìí kí o sì sanwó lẹ́yìn",
+   "Were ngwaahịa ugbu a ma kwụọ ụgwọ emesia"
+  ],
+  "The company looks at each request and decides how much you may take and in how many days you pay.": [
+   "L'entreprise examine chaque demande et décide combien vous pouvez prendre et en combien de jours payer.",
+   "تراجع الشركة كل طلب وتقرّر كم يمكنك أن تأخذ وفي كم يومًا تدفع.",
+   "Ilé-iṣẹ́ ń wo ìbéèrè kọ̀ọ̀kan, ó sì ń pinnu iye tí o lè mú àti iye ọjọ́ tí o fi máa san án.",
+   "Ụlọ ọrụ na-elele arịrịọ ọ bụla ma kpebie ole ị nwere ike were na ụbọchị ole ị ga-eji kwụọ."
+  ],
+  "First give your shop's name and phone number": [
+   "Indiquez d'abord le nom de votre boutique et votre numéro",
+   "أدخل أولاً اسم متجرك ورقم هاتفك",
+   "Kọ́kọ́ fi orúkọ ṣọ́ọ̀bù rẹ àti nọ́ńbà fóònù rẹ sílẹ̀",
+   "Buru ụzọ nye aha ụlọ ahịa gị na nọmba ekwentị gị"
+  ],
+  "Tap here to add them.": [
+   "Appuyez ici pour les ajouter.",
+   "اضغط هنا لإضافتها.",
+   "Tẹ ibí láti fi wọ́n kún un.",
+   "Pịa ebe a iji tinye ha."
+  ],
+  "About your business": [
+   "À propos de votre activité",
+   "عن نشاطك التجاري",
+   "Nípa iṣẹ́ rẹ",
+   "Gbasara azụmahịa gị"
+  ],
+  "What you sell, for how long, how much you buy in a month": [
+   "Ce que vous vendez, depuis combien de temps, combien vous achetez par mois",
+   "ما تبيعه، ومنذ متى، وكم تشتري في الشهر",
+   "Ohun tí o ń tà, fún ìgbà tó, iye tí o ń rà lóṣù",
+   "Ihe ị na-ere, ogologo oge ole, ole ị na-azụ n'ọnwa"
+  ],
+  "Credit terms": [
+   "Conditions du crédit",
+   "شروط الائتمان",
+   "Àwọn òfin àwìn",
+   "Usoro mbinye"
+  ],
+  "I have read the credit terms and I accept them": [
+   "J'ai lu les conditions du crédit et je les accepte",
+   "قرأت شروط الائتمان وأوافق عليها",
+   "Mo ti ka àwọn òfin àwìn, mo sì gbà wọ́n",
+   "Agụọla m usoro mbinye ma anabata m ha"
+  ],
+  "Sending...": [
+   "Envoi...",
+   "جارٍ الإرسال...",
+   "À ń fi ránṣẹ́...",
+   "A na-eziga..."
+  ],
+  "Send request": [
+   "Envoyer la demande",
+   "إرسال الطلب",
+   "Fi ìbéèrè ránṣẹ́",
+   "Ziga arịrịọ"
+  ],
+  "Close": [
+   "Fermer",
+   "إغلاق",
+   "Pa á dé",
+   "Mechie"
+  ],
+  "Delete your account?": [
+   "Supprimer votre compte ?",
+   "حذف حسابك؟",
+   "Pa àkáǹtì rẹ rẹ́?",
+   "Hichapụ akaụntụ gị?"
+  ],
+  "This deletes your account for good - in Salog Store and in Salog, which use the same account. Your shop details, posts and listings go with it. It cannot be undone.": [
+   "Cela supprime votre compte définitivement, dans Salog Store et dans Salog, qui utilisent le même compte. Les informations de votre boutique, vos publications et annonces disparaissent avec. C'est irréversible.",
+   "سيؤدي هذا إلى حذف حسابك نهائيًا، في Salog Store وفي Salog اللذين يستخدمان الحساب نفسه. ستُحذف معه بيانات متجرك ومنشوراتك وإعلاناتك. لا يمكن التراجع عن ذلك.",
+   "Èyí yóò pa àkáǹtì rẹ rẹ́ pátápátá, ní Salog Store àti ní Salog tí wọ́n ń lo àkáǹtì kan náà. Àlàyé ṣọ́ọ̀bù rẹ, àwọn ìfiránṣẹ́ àti ìpolówó rẹ yóò lọ pẹ̀lú rẹ̀. A kò lè dá a padà.",
+   "Nke a ga-ehichapụ akaụntụ gị kpamkpam, na Salog Store na na Salog, ndị na-eji otu akaụntụ. Nkọwa ụlọ ahịa gị, ozi gị na mgbasa ozi gị ga-esoro ya. Enweghị ike ịtụgharị ya."
+  ],
+  "Your password, to confirm": [
+   "Votre mot de passe, pour confirmer",
+   "كلمة مرورك، للتأكيد",
+   "Ọ̀rọ̀ aṣínà rẹ, láti jẹ́rìí",
+   "Okwuntughe gị, iji kwado"
+  ],
+  "Sign in again first.": [
+   "Reconnectez-vous d'abord.",
+   "سجّل الدخول مرة أخرى أولاً.",
+   "Kọ́kọ́ wọlé padà.",
+   "Buru ụzọ banye ọzọ."
+  ],
+  "Write your password.": [
+   "Écrivez votre mot de passe.",
+   "اكتب كلمة مرورك.",
+   "Kọ ọ̀rọ̀ aṣínà rẹ.",
+   "Dee okwuntughe gị."
+  ],
+  "That password is not right.": [
+   "Ce mot de passe n'est pas correct.",
+   "كلمة المرور هذه غير صحيحة.",
+   "Ọ̀rọ̀ aṣínà yẹn kò tọ̀nà.",
+   "Okwuntughe ahụ ezighi ezi."
+  ],
+  "One moment...": [
+   "Un instant...",
+   "لحظة...",
+   "Ìṣẹ́jú kan...",
+   "Otu ntabi anya..."
+  ],
+  "Delete for good": [
+   "Supprimer définitivement",
+   "حذف نهائي",
+   "Pa á rẹ́ pátápátá",
+   "Hichapụ kpamkpam"
+  ],
+  "Keep my account": [
+   "Garder mon compte",
+   "الإبقاء على حسابي",
+   "Pa àkáǹtì mi mọ́",
+   "Debe akaụntụ m"
+  ],
+  "Choose a password of at least 6 characters.": [
+   "Choisissez un mot de passe d'au moins 6 caractères.",
+   "اختر كلمة مرور من 6 أحرف على الأقل.",
+   "Yan ọ̀rọ̀ aṣínà tí ó kéré tán ní lẹ́tà mẹ́fà.",
+   "Họrọ okwuntughe nwere opekata mpe mkpụrụedemede isii."
+  ],
+  "The e-mail address or password is not right.": [
+   "L'adresse e-mail ou le mot de passe n'est pas correct.",
+   "البريد الإلكتروني أو كلمة المرور غير صحيحة.",
+   "Àdírẹ́sì ímeèlì tàbí ọ̀rọ̀ aṣínà kò tọ̀nà.",
+   "Adreesị email ma ọ bụ okwuntughe ezighi ezi."
+  ],
+  "There is already an account with that e-mail address. Sign in instead.": [
+   "Un compte existe déjà avec cette adresse e-mail. Connectez-vous plutôt.",
+   "يوجد حساب بهذا البريد الإلكتروني. سجّل الدخول بدلاً من ذلك.",
+   "Àkáǹtì ti wà pẹ̀lú ímeèlì yẹn. Wọlé dípò rẹ̀.",
+   "E nwere akaụntụ jiri adreesị email ahụ. Banye kama nke ahụ."
+  ],
+  "That did not work. Check your internet and try again.": [
+   "Cela n'a pas fonctionné. Vérifiez votre internet et réessayez.",
+   "لم ينجح ذلك. تحقّق من الإنترنت وحاول مرة أخرى.",
+   "Kò ṣiṣẹ́. Ṣàyẹ̀wò íńtánẹ́ẹ̀tì rẹ kí o tún gbìyànjú.",
+   "Nke ahụ arụghị ọrụ. Lelee ịntanetị gị ma nwaa ọzọ."
+  ],
+  "This build is not connected to Salog accounts yet (google-services.json for com.salog.store is missing).": [
+   "Cette version n'est pas encore reliée aux comptes Salog (google-services.json pour com.salog.store est manquant).",
+   "هذه النسخة غير مرتبطة بحسابات Salog بعد (ملف google-services.json لـ com.salog.store مفقود).",
+   "Ẹ̀dà yìí kò tíì so mọ́ àwọn àkáǹtì Salog (google-services.json fún com.salog.store kò sí).",
+   "Ụdị a ejikọbeghị na akaụntụ Salog (google-services.json maka com.salog.store adịghị)."
+  ],
+  "Wholesale, straight from the company.": [
+   "Le prix de gros, directement de l'entreprise.",
+   "بأسعار الجملة، مباشرة من الشركة.",
+   "Ọjà ní owó ọ̀wọ́, tààrà láti ilé-iṣẹ́.",
+   "Ọnụ ahịa ndị na-ere n'ụzọ ukwu, site n'aka ụlọ ọrụ."
+  ],
+  "Make an account": [
+   "Créer un compte",
+   "إنشاء حساب",
+   "Ṣẹ̀dá àkáǹtì",
+   "Mepụta akaụntụ"
+  ],
+  "Sign in with your Salog account": [
+   "Connectez-vous avec votre compte Salog",
+   "سجّل الدخول بحساب Salog",
+   "Wọlé pẹ̀lú àkáǹtì Salog rẹ",
+   "Banye site na akaụntụ Salog gị"
+  ],
+  "Full name": [
+   "Nom complet",
+   "الاسم الكامل",
+   "Orúkọ ní kíkún",
+   "Aha zuru ezu"
+  ],
+  "E-mail address": [
+   "Adresse e-mail",
+   "البريد الإلكتروني",
+   "Àdírẹ́sì ímeèlì",
+   "Adreesị email"
+  ],
+  "Password": [
+   "Mot de passe",
+   "كلمة المرور",
+   "Ọ̀rọ̀ aṣínà",
+   "Okwuntughe"
+  ],
+  "Write your e-mail address and password.": [
+   "Écrivez votre adresse e-mail et votre mot de passe.",
+   "اكتب بريدك الإلكتروني وكلمة المرور.",
+   "Kọ àdírẹ́sì ímeèlì àti ọ̀rọ̀ aṣínà rẹ.",
+   "Dee adreesị email na okwuntughe gị."
+  ],
+  "Write your full name.": [
+   "Écrivez votre nom complet.",
+   "اكتب اسمك الكامل.",
+   "Kọ orúkọ rẹ ní kíkún.",
+   "Dee aha gị zuru ezu."
+  ],
+  "Write your phone number, e.g. 0803 123 4567. Outside Nigeria, with your country code: +44 7700 900123.": [
+   "Écrivez votre numéro, ex. 0803 123 4567. Hors du Nigeria, avec votre indicatif : +44 7700 900123.",
+   "اكتب رقم هاتفك، مثل 0803 123 4567. خارج نيجيريا، مع رمز بلدك: ‎+44 7700 900123.",
+   "Kọ nọ́ńbà fóònù rẹ, bí 0803 123 4567. Lẹ́yìn Nàìjíríà, pẹ̀lú kóòdù orílẹ̀-èdè rẹ: +44 7700 900123.",
+   "Dee nọmba ekwentị gị, dịka 0803 123 4567. Na mpụga Naịjirịa, ya na koodu mba gị: +44 7700 900123."
+  ],
+  "The password needs at least 8 characters.": [
+   "Le mot de passe doit comporter au moins 8 caractères.",
+   "تحتاج كلمة المرور إلى 8 أحرف على الأقل.",
+   "Ọ̀rọ̀ aṣínà nílò ó kéré tán lẹ́tà mẹ́jọ.",
+   "Okwuntughe chọrọ opekata mpe mkpụrụedemede asatọ."
+  ],
+  "Make account": [
+   "Créer le compte",
+   "إنشاء الحساب",
+   "Ṣẹ̀dá àkáǹtì",
+   "Mepụta akaụntụ"
+  ],
+  "Sign in": [
+   "Se connecter",
+   "تسجيل الدخول",
+   "Wọlé",
+   "Banye"
+  ],
+  "I already have an account": [
+   "J'ai déjà un compte",
+   "لدي حساب بالفعل",
+   "Mo ti ní àkáǹtì tẹ́lẹ̀",
+   "Enweela m akaụntụ"
+  ],
+  "I have no account yet": [
+   "Je n'ai pas encore de compte",
+   "ليس لدي حساب بعد",
+   "Mi ò tíì ní àkáǹtì",
+   "Enwebeghị m akaụntụ"
+  ],
+  "Write your e-mail address first, then press this again.": [
+   "Écrivez d'abord votre adresse e-mail, puis appuyez à nouveau.",
+   "اكتب بريدك الإلكتروني أولاً، ثم اضغط مرة أخرى.",
+   "Kọ́kọ́ kọ àdírẹ́sì ímeèlì rẹ, lẹ́yìn náà tẹ èyí lẹ́ẹ̀kan sí i.",
+   "Buru ụzọ dee adreesị email gị, wee pịa nke a ọzọ."
+  ],
+  "If there is an account with that address, a link to choose a new password is on its way to it.": [
+   "S'il existe un compte avec cette adresse, un lien pour choisir un nouveau mot de passe y est envoyé.",
+   "إذا كان هناك حساب بهذا العنوان، فإن رابطًا لاختيار كلمة مرور جديدة في طريقه إليه.",
+   "Tí àkáǹtì bá wà pẹ̀lú àdírẹ́sì yẹn, ìjápọ̀ láti yan ọ̀rọ̀ aṣínà tuntun ń lọ sí i.",
+   "Ọ bụrụ na e nwere akaụntụ jiri adreesị ahụ, njikọ iji họrọ okwuntughe ọhụrụ na-aga ya."
+  ],
+  "I forgot my password": [
+   "J'ai oublié mon mot de passe",
+   "نسيت كلمة المرور",
+   "Mo gbàgbé ọ̀rọ̀ aṣínà mi",
+   "Echefuru m okwuntughe m"
+  ],
+  "Verify your e-mail address": [
+   "Vérifiez votre adresse e-mail",
+   "تحقّق من بريدك الإلكتروني",
+   "Jẹ́rìí sí àdírẹ́sì ímeèlì rẹ",
+   "Nyochaa adreesị email gị"
+  ],
+  "Not verified yet. Open the link in the e-mail first.": [
+   "Pas encore vérifiée. Ouvrez d'abord le lien dans l'e-mail.",
+   "لم يتم التحقق بعد. افتح الرابط في البريد أولاً.",
+   "A kò tíì jẹ́rìí sí i. Kọ́kọ́ ṣí ìjápọ̀ inú ímeèlì.",
+   "Enyochabeghị ya. Buru ụzọ mepee njikọ dị na email."
+  ],
+  "I have opened the link": [
+   "J'ai ouvert le lien",
+   "فتحت الرابط",
+   "Mo ti ṣí ìjápọ̀ náà",
+   "Emeghela m njikọ ahụ"
+  ],
+  "Sent again.": [
+   "Renvoyé.",
+   "أُعيد الإرسال.",
+   "A ti tún un fi ránṣẹ́.",
+   "Ezigala ya ọzọ."
+  ],
+  "Could not send it now. Try again in a few minutes.": [
+   "Envoi impossible pour le moment. Réessayez dans quelques minutes.",
+   "تعذّر الإرسال الآن. حاول بعد دقائق.",
+   "A kò lè fi ránṣẹ́ báyìí. Tún gbìyànjú ní ìṣẹ́jú díẹ̀.",
+   "Enweghị ike iziga ya ugbu a. Nwaa ọzọ n'ime nkeji ole na ole."
+  ],
+  "Send the link again": [
+   "Renvoyer le lien",
+   "إعادة إرسال الرابط",
+   "Tún fi ìjápọ̀ ránṣẹ́",
+   "Ziga njikọ ọzọ"
+  ],
+  "Use another account": [
+   "Utiliser un autre compte",
+   "استخدام حساب آخر",
+   "Lo àkáǹtì mìíràn",
+   "Jiri akaụntụ ọzọ"
+  ],
+  "A payment": [
+   "Un paiement",
+   "دفعة",
+   "Ìsanwó kan",
+   "Ịkwụ ụgwọ"
+  ],
+  "My order has not arrived": [
+   "Ma commande n'est pas arrivée",
+   "لم يصل طلبي",
+   "Àṣẹ mi kò dé",
+   "Ọda m erubeghị"
+  ],
+  "I was sent the wrong goods": [
+   "J'ai reçu la mauvaise marchandise",
+   "أُرسلت إليّ بضاعة خاطئة",
+   "Wọ́n fi ọjà tí kò tọ́ ránṣẹ́ sí mi",
+   "E zitere m ngwaahịa na-ezighi ezi"
+  ],
+  "The goods arrived damaged": [
+   "La marchandise est arrivée abîmée",
+   "وصلت البضاعة تالفة",
+   "Ọjà dé ní bíbàjẹ́",
+   "Ngwaahịa ahụ rutere mebiri emebi"
+  ],
+  "Some goods are missing": [
+   "Il manque des articles",
+   "بعض البضاعة ناقصة",
+   "Àwọn ọjà kan kò sí",
+   "Ụfọdụ ngwaahịa na-efu"
+  ],
+  "The goods are not as shown": [
+   "La marchandise n'est pas comme montrée",
+   "البضاعة ليست كما عُرضت",
+   "Ọjà kò rí bí a ṣe fi hàn",
+   "Ngwaahịa adịghị ka e gosiri"
+  ],
+  "Delivery": [
+   "Livraison",
+   "التوصيل",
+   "Ìfijíṣẹ́",
+   "Nnyefe"
+  ],
+  "Money to be returned to me": [
+   "Argent à me rembourser",
+   "مال يجب إرجاعه إليّ",
+   "Owó tí ó yẹ kí a dá padà fún mi",
+   "Ego a ga-eweghachiri m"
+  ],
+  "Returning goods": [
+   "Retour de marchandise",
+   "إرجاع البضاعة",
+   "Dídá ọjà padà",
+   "Iweghachi ngwaahịa"
+  ],
+  "Something else": [
+   "Autre chose",
+   "شيء آخر",
+   "Nǹkan mìíràn",
+   "Ihe ọzọ"
+  ],
+  "Received": [
+   "Reçue",
+   "تم الاستلام",
+   "A ti gbà á",
+   "Anatara ya"
+  ],
+  "Being looked into": [
+   "En cours d'examen",
+   "قيد المراجعة",
+   "À ń wò ó",
+   "A na-enyocha ya"
+  ],
+  "Waiting for your answer": [
+   "En attente de votre réponse",
+   "بانتظار ردّك",
+   "Ń dúró de ìdáhùn rẹ",
+   "Na-echere azịza gị"
+  ],
+  "Waiting for the shop": [
+   "En attente de la boutique",
+   "بانتظار المتجر",
+   "Ń dúró de ṣọ́ọ̀bù",
+   "Na-echere ụlọ ahịa"
+  ],
+  "Settled": [
+   "Réglée",
+   "تمت التسوية",
+   "A ti yanjú rẹ̀",
+   "Edoziela ya"
+  ],
+  "Closed": [
+   "Fermée",
+   "مغلق",
+   "A ti pa á dé",
+   "Emechiela ya"
+  ],
+  "That document could not be read. Choose another.": [
+   "Ce document n'a pas pu être lu. Choisissez-en un autre.",
+   "تعذّرت قراءة المستند. اختر غيره.",
+   "A kò lè ka ìwé yẹn. Yan òmíràn.",
+   "Enweghị ike ịgụ akwụkwọ ahụ. Họrọ nke ọzọ."
+  ],
+  "The document is too big (5 MB at most).": [
+   "Le document est trop volumineux (5 Mo maximum).",
+   "المستند كبير جدًا (5 ميغابايت كحد أقصى).",
+   "Ìwé náà tóbi jù (5 MB ní púpọ̀ jù).",
+   "Akwụkwọ ahụ buru ibu nke ukwuu (5 MB kachasị)."
+  ],
+  "Write to the shop": [
+   "Écrire à la boutique",
+   "مراسلة المتجر",
+   "Kọ̀wé sí ṣọ́ọ̀bù",
+   "Dee ụlọ ahịa"
+  ],
+  "Refunds for returned goods and cancelled orders": [
+   "Remboursements des retours et des commandes annulées",
+   "المبالغ المُعادة للبضائع المرتجعة والطلبات الملغاة",
+   "Owó tí a dá padà fún ọjà tí a dá padà àti àṣẹ tí a fagilé",
+   "Nkwụghachi maka ngwaahịa eweghachiri na ọda akagburu"
+  ],
+  "What the shop has told me": [
+   "Ce que la boutique m'a dit",
+   "ما أخبرني به المتجر",
+   "Ohun tí ṣọ́ọ̀bù sọ fún mi",
+   "Ihe ụlọ ahịa gwara m"
+  ],
+  "You have no complaints. To report an order, open it under My orders.": [
+   "Vous n'avez aucune réclamation. Pour signaler une commande, ouvrez-la dans Mes commandes.",
+   "ليس لديك شكاوى. للإبلاغ عن طلب، افتحه من طلباتي.",
+   "O kò ní ẹ̀sùn kankan. Láti ròyìn àṣẹ kan, ṣí i ní Àwọn àṣẹ mi.",
+   "Ị nweghị mkpesa ọ bụla. Iji kọọ maka ọda, mepee ya n'ime Ọda m."
+  ],
+  "New answer": [
+   "Nouvelle réponse",
+   "رد جديد",
+   "Ìdáhùn tuntun",
+   "Azịza ọhụrụ"
+  ],
+  "That picture could not be read. Choose another.": [
+   "Cette image n'a pas pu être lue. Choisissez-en une autre.",
+   "تعذّرت قراءة الصورة. اختر غيرها.",
+   "A kò lè ka àwòrán yẹn. Yan òmíràn.",
+   "Enweghị ike ịgụ foto ahụ. Họrọ nke ọzọ."
+  ],
+  "Report this order": [
+   "Signaler cette commande",
+   "الإبلاغ عن هذا الطلب",
+   "Ròyìn àṣẹ yìí",
+   "Kọọ maka ọda a"
+  ],
+  "Order ": [
+   "Commande ",
+   "الطلب ",
+   "Àṣẹ ",
+   "Ọda "
+  ],
+  "What went wrong?": [
+   "Qu'est-ce qui n'a pas été ?",
+   "ما المشكلة؟",
+   "Kí ló ṣẹlẹ̀?",
+   "Gịnị mere?"
+  ],
+  "What is it about?": [
+   "De quoi s'agit-il ?",
+   "عمَّ يتعلق الأمر؟",
+   "Kí ni ó jẹ́ nípa rẹ̀?",
+   "Gịnị ka ọ bụ maka ya?"
+  ],
+  "Subject": [
+   "Objet",
+   "الموضوع",
+   "Àkòrí",
+   "Isiokwu"
+  ],
+  "Describe the problem": [
+   "Décrivez le problème",
+   "صِف المشكلة",
+   "Ṣàpèjúwe ìṣòro náà",
+   "Kọwaa nsogbu ahụ"
+  ],
+  "Remove": [
+   "Retirer",
+   "إزالة",
+   "Yọ ọ́ kúrò",
+   "Wepụ"
+  ],
+  "No app on this phone can choose a picture.": [
+   "Aucune application de ce téléphone ne peut choisir une image.",
+   "لا يوجد تطبيق على هذا الهاتف لاختيار صورة.",
+   "Kò sí áàpù lórí fóònù yìí tí ó lè yan àwòrán.",
+   "Enweghị ngwa n'ekwentị a nwere ike ịhọrọ foto."
+  ],
+  "Sending…": [
+   "Envoi…",
+   "جارٍ الإرسال…",
+   "À ń fi ránṣẹ́…",
+   "A na-eziga…"
+  ],
+  "Add a picture": [
+   "Ajouter une image",
+   "إضافة صورة",
+   "Fi àwòrán kún un",
+   "Tinye foto"
+  ],
+  "Documents attached: ": [
+   "Documents joints : ",
+   "المستندات المرفقة: ",
+   "Àwọn ìwé tí a so mọ́ ọn: ",
+   "Akwụkwọ etinyere: "
+  ],
+  "No app on this phone can choose a document.": [
+   "Aucune application de ce téléphone ne peut choisir un document.",
+   "لا يوجد تطبيق على هذا الهاتف لاختيار مستند.",
+   "Kò sí áàpù lórí fóònù yìí tí ó lè yan ìwé.",
+   "Enweghị ngwa n'ekwentị a nwere ike ịhọrọ akwụkwọ."
+  ],
+  "Add a PDF document": [
+   "Ajouter un document PDF",
+   "إضافة مستند PDF",
+   "Fi ìwé PDF kún un",
+   "Tinye akwụkwọ PDF"
+  ],
+  "Choose what went wrong.": [
+   "Choisissez ce qui n'a pas été.",
+   "اختر المشكلة.",
+   "Yan ohun tí ó ṣẹlẹ̀.",
+   "Họrọ ihe mere."
+  ],
+  "Choose what it is about.": [
+   "Choisissez le sujet.",
+   "اختر الموضوع.",
+   "Yan ohun tí ó jẹ́ nípa rẹ̀.",
+   "Họrọ ihe ọ bụ maka ya."
+  ],
+  "Write a short subject.": [
+   "Écrivez un objet court.",
+   "اكتب موضوعًا قصيرًا.",
+   "Kọ àkòrí kúkúrú.",
+   "Dee isiokwu dị mkpirikpi."
+  ],
+  "Describe the problem in a few words.": [
+   "Décrivez le problème en quelques mots.",
+   "صِف المشكلة في كلمات قليلة.",
+   "Ṣàpèjúwe ìṣòro náà ní ọ̀rọ̀ díẹ̀.",
+   "Kọwaa nsogbu ahụ n'okwu ole na ole."
+  ],
+  "Send": [
+   "Envoyer",
+   "إرسال",
+   "Fi ránṣẹ́",
+   "Ziga"
+  ],
+  "The shop's team reads every message and answers here in the app. Sending a complaint does not by itself return any money.": [
+   "L'équipe de la boutique lit chaque message et répond ici dans l'application. Envoyer une réclamation ne rembourse rien en soi.",
+   "يقرأ فريق المتجر كل رسالة ويرد هنا في التطبيق. إرسال شكوى لا يُعيد أي مال بحد ذاته.",
+   "Àwọn òṣìṣẹ́ ṣọ́ọ̀bù ń ka gbogbo ìfiránṣẹ́, wọ́n sì ń dáhùn níbí nínú áàpù. Fífi ẹ̀sùn ránṣẹ́ nìkan kò dá owó kankan padà.",
+   "Ndị ọrụ ụlọ ahịa na-agụ ozi ọ bụla ma zaa ebe a n'ime ngwa. Iziga mkpesa n'onwe ya anaghị eweghachi ego ọ bụla."
+  ],
+  "Complaint": [
+   "Réclamation",
+   "شكوى",
+   "Ẹ̀sùn",
+   "Mkpesa"
+  ],
+  "Open document ": [
+   "Ouvrir le document ",
+   "فتح المستند ",
+   "Ṣí ìwé ",
+   "Mepee akwụkwọ "
+  ],
+  "You": [
+   "Vous",
+   "أنت",
+   "Ìwọ",
+   "Gị"
+  ],
+  "Salog Store support": [
+   "Assistance Salog Store",
+   "دعم Salog Store",
+   "Ìrànlọ́wọ́ Salog Store",
+   "Nkwado Salog Store"
+  ],
+  "read": [
+   "lu",
+   "مقروءة",
+   "a ti kà á",
+   "agụọla"
+  ],
+  "This complaint is closed. Open a new one if you still need help.": [
+   "Cette réclamation est fermée. Ouvrez-en une nouvelle si vous avez encore besoin d'aide.",
+   "هذه الشكوى مغلقة. افتح شكوى جديدة إن كنت لا تزال بحاجة إلى مساعدة.",
+   "A ti pa ẹ̀sùn yìí dé. Ṣí tuntun tí o bá ṣì nílò ìrànlọ́wọ́.",
+   "Emechiela mkpesa a. Mepee nke ọhụrụ ma ọ bụrụ na ị ka chọrọ enyemaka."
+  ],
+  "Settled. If it is not, write again and it opens again.": [
+   "Réglée. Sinon, écrivez à nouveau et elle se rouvre.",
+   "تمت التسوية. إن لم تكن كذلك، اكتب مرة أخرى وستُفتح من جديد.",
+   "A ti yanjú rẹ̀. Tí kò bá rí bẹ́ẹ̀, tún kọ̀wé, yóò sì ṣí padà.",
+   "Edoziela ya. Ọ bụrụ na ọ bụghị otu ahụ, dee ọzọ ọ ga-emepe ọzọ."
+  ],
+  "Write a message": [
+   "Écrire un message",
+   "اكتب رسالة",
+   "Kọ ìfiránṣẹ́",
+   "Dee ozi"
+  ],
+  "Picture": [
+   "Image",
+   "صورة",
+   "Àwòrán",
+   "Foto"
+  ],
+  "Returned to you": [
+   "Rendu",
+   "أُعيد إليك",
+   "A ti dá a padà fún ọ",
+   "Eweghachiri gị ya"
+  ],
+  "On its way back": [
+   "En cours de retour",
+   "في طريق العودة",
+   "Ó wà lọ́nà padà",
+   "Ọ nọ n'ụzọ ịlaghachi"
+  ],
+  "The shop is to return it": [
+   "La boutique doit le rendre",
+   "على المتجر إعادته",
+   "Ṣọ́ọ̀bù ni yóò dá a padà",
+   "Ụlọ ahịa ga-eweghachi ya"
+  ],
+  "Did not go through: the shop is looking into it": [
+   "N'a pas abouti : la boutique s'en occupe",
+   "لم يتم: المتجر يتحقّق من الأمر",
+   "Kò lọ: ṣọ́ọ̀bù ń wò ó",
+   "Ọ gaghị: ụlọ ahịa na-enyocha ya"
+  ],
+  "No money has been returned to you.": [
+   "Aucun argent ne vous a été rendu.",
+   "لم يُرجَع إليك أي مال.",
+   "A kò tíì dá owó kankan padà fún ọ.",
+   "Eweghachibeghị gị ego ọ bụla."
+  ],
+  "For goods you returned": [
+   "Pour des marchandises retournées",
+   "عن بضاعة أرجعتها",
+   "Fún ọjà tí o dá padà",
+   "Maka ngwaahịa ị weghachiri"
+  ],
+  "For an order that was cancelled": [
+   "Pour une commande annulée",
+   "عن طلب ملغى",
+   "Fún àṣẹ tí a fagilé",
+   "Maka ọda akagburu"
+  ],
+  " of it was taken off what you owe": [
+   " en a été déduit de ce que vous devez",
+   " منه خُصم مما عليك",
+   " nínú rẹ̀ ni a yọ kúrò nínú gbèsè rẹ",
+   " n'ime ya ka ewepụrụ n'ụgwọ ị ji"
+  ],
+  "Reference: ": [
+   "Référence : ",
+   "المرجع: ",
+   "Ìtọ́kasí: ",
+   "Ntụaka: "
+  ],
+  "Nothing yet. News of your orders appears here.": [
+   "Rien pour l'instant. Les nouvelles de vos commandes apparaissent ici.",
+   "لا شيء بعد. ستظهر هنا أخبار طلباتك.",
+   "Kò sí nǹkan kan síbẹ̀. Ìròyìn àwọn àṣẹ rẹ yóò hàn níbí.",
+   "Ọ dịbeghị ihe ọ bụla. Akụkọ ọda gị ga-apụta ebe a."
+  ],
+  "New": [
+   "Nouveau",
+   "جديد",
+   "Tuntun",
+   "Ọhụrụ"
+  ],
+  "Type to search": [
+   "Tapez pour rechercher",
+   "اكتب للبحث",
+   "Tẹ̀ láti wá",
+   "Pịnye iji chọọ"
+  ],
+  "Choose how you receive it": [
+   "Choisissez le mode de réception",
+   "اختر طريقة الاستلام",
+   "Yan bí o ṣe máa gbà á",
+   "Họrọ otu ị ga-esi nata ya"
+  ],
+  "Choose the country": [
+   "Choisissez le pays",
+   "اختر الدولة",
+   "Yan orílẹ̀-èdè",
+   "Họrọ mba"
+  ],
+  "Write your town or city": [
+   "Écrivez votre ville",
+   "اكتب مدينتك",
+   "Kọ ìlú rẹ",
+   "Dee obodo gị"
+  ],
+  "Write your address": [
+   "Écrivez votre adresse",
+   "اكتب عنوانك",
+   "Kọ àdírẹ́sì rẹ",
+   "Dee adreesị gị"
+  ],
+  "Choose your state": [
+   "Choisissez votre État",
+   "اختر ولايتك",
+   "Yan ìpínlẹ̀ rẹ",
+   "Họrọ steeti gị"
+  ],
+  "Choose a GIG branch": [
+   "Choisissez une agence GIG",
+   "اختر فرع GIG",
+   "Yan ẹ̀ka GIG",
+   "Họrọ alaka GIG"
+  ],
+  "Buy now": [
+   "Acheter maintenant",
+   "اشترِ الآن",
+   "Rà báyìí",
+   "Zụta ugbu a"
+  ],
+  "Checkout": [
+   "Paiement",
+   "إتمام الشراء",
+   "Ìsanwó",
+   "Ịkwụ ụgwọ"
+  ],
+  "Your basket is empty.": [
+   "Votre panier est vide.",
+   "سلتك فارغة.",
+   "Agbọ̀n rẹ ṣófo.",
+   "Nkata gị tọgbọrọ chakoo."
+  ],
+  "The shop is not taking orders right now.": [
+   "La boutique ne prend pas de commandes pour le moment.",
+   "لا يستقبل المتجر طلبات الآن.",
+   "Ṣọ́ọ̀bù kò gba àṣẹ báyìí.",
+   "Ụlọ ahịa anaghị anabata ọda ugbu a."
+  ],
+  "Your order": [
+   "Votre commande",
+   "طلبك",
+   "Àṣẹ rẹ",
+   "Ọda gị"
+  ],
+  "Hide": [
+   "Masquer",
+   "إخفاء",
+   "Fi pamọ́",
+   "Zoo"
+  ],
+  "Contact": [
+   "Coordonnées",
+   "التواصل",
+   "Ìbánisọ̀rọ̀",
+   "Kọntaktị"
+  ],
+  "Change": [
+   "Modifier",
+   "تغيير",
+   "Yí i padà",
+   "Gbanwee"
+  ],
+  "Name or shop name": [
+   "Nom ou nom de boutique",
+   "الاسم أو اسم المتجر",
+   "Orúkọ tàbí orúkọ ṣọ́ọ̀bù",
+   "Aha ma ọ bụ aha ụlọ ahịa"
+  ],
+  "The shop has not set up delivery yet. Please check back later.": [
+   "La boutique n'a pas encore mis en place la livraison. Revenez plus tard.",
+   "لم يجهّز المتجر التوصيل بعد. يُرجى العودة لاحقًا.",
+   "Ṣọ́ọ̀bù kò tíì ṣètò ìfijíṣẹ́. Jọ̀wọ́ padà wá lẹ́yìn náà.",
+   "Ụlọ ahịa edobeghị nnyefe. Biko lọghachi emesia."
+  ],
+  "I will collect it": [
+   "Je viendrai la retirer",
+   "سأستلمه بنفسي",
+   "Màá wá gbà á",
+   "Aga m abịa were ya"
+  ],
+  "Free": [
+   "Gratuit",
+   "مجاني",
+   "Ọ̀fẹ́",
+   "N'efu"
+  ],
+  "from ": [
+   "à partir de ",
+   "ابتداءً من ",
+   "láti ",
+   "site na "
+  ],
+  "Deliver to me": [
+   "Livrez-moi",
+   "وصّله إليّ",
+   "Fi jíṣẹ́ fún mi",
+   "Butere m ya"
+  ],
+  "Deliver outside Nigeria": [
+   "Livraison hors du Nigeria",
+   "التوصيل خارج نيجيريا",
+   "Ìfijíṣẹ́ sí ẹ̀yìn Nàìjíríà",
+   "Nnyefe na mpụga Naịjirịa"
+  ],
+  "Priced by GIG for your order": [
+   "Tarifé par GIG pour votre commande",
+   "تسعّره GIG لطلبك",
+   "GIG ló ń díyelé fún àṣẹ rẹ",
+   "GIG na-akọwa ọnụ ahịa maka ọda gị"
+  ],
+  "Town or area": [
+   "Ville ou quartier",
+   "المدينة أو الحي",
+   "Ìlú tàbí àdúgbò",
+   "Obodo ma ọ bụ mpaghara"
+  ],
+  "Street address, shop or landmark": [
+   "Adresse, boutique ou point de repère",
+   "العنوان أو المتجر أو معلَم قريب",
+   "Àdírẹ́sì, ṣọ́ọ̀bù tàbí àmì ibi",
+   "Adreesị, ụlọ ahịa ma ọ bụ ihe ama"
+  ],
+  "Country": [
+   "Pays",
+   "الدولة",
+   "Orílẹ̀-èdè",
+   "Mba"
+  ],
+  "Region or province (if any)": [
+   "Région ou province (le cas échéant)",
+   "المنطقة أو المقاطعة (إن وُجدت)",
+   "Agbègbè tàbí ẹkùn (tí ó bá wà)",
+   "Mpaghara ma ọ bụ ógbè (ma ọ dị)"
+  ],
+  "Town or city": [
+   "Ville",
+   "المدينة",
+   "Ìlú",
+   "Obodo"
+  ],
+  "Street address and postcode": [
+   "Adresse et code postal",
+   "العنوان والرمز البريدي",
+   "Àdírẹ́sì àti kóòdù ìfìwéránṣẹ́",
+   "Adreesị na koodu nzipu ozi"
+  ],
+  "I collect from a GIG branch": [
+   "Je retire dans une agence GIG",
+   "أستلم من فرع GIG",
+   "Màá gbà á ní ẹ̀ka GIG",
+   "Aga m ewere ya n'alaka GIG"
+  ],
+  "GIG brings it to my address": [
+   "GIG l'apporte à mon adresse",
+   "توصله GIG إلى عنواني",
+   "GIG yóò mú un wá sí àdírẹ́sì mi",
+   "GIG ga-ebute ya n'adreesị m"
+  ],
+  "Your address": [
+   "Votre adresse",
+   "عنوانك",
+   "Àdírẹ́sì rẹ",
+   "Adreesị gị"
+  ],
+  "GIG branch": [
+   "Agence GIG",
+   "فرع GIG",
+   "Ẹ̀ka GIG",
+   "Alaka GIG"
+  ],
+  "Payment": [
+   "Paiement",
+   "الدفع",
+   "Ìsanwó",
+   "Ịkwụ ụgwọ"
+  ],
+  "Pay now": [
+   "Payer maintenant",
+   "ادفع الآن",
+   "Sanwó báyìí",
+   "Kwụọ ugbu a"
+  ],
+  "Card, bank transfer or USSD, through Paystack": [
+   "Carte, virement ou USSD, via Paystack",
+   "بطاقة أو تحويل بنكي أو USSD عبر Paystack",
+   "Káàdì, ìfiránṣẹ́ owó ní báǹkì tàbí USSD, nípasẹ̀ Paystack",
+   "Kaadị, mbufe ego n'ụlọ akụ ma ọ bụ USSD, site na Paystack"
+  ],
+  "Pay when I collect": [
+   "Payer au retrait",
+   "الدفع عند الاستلام",
+   "Màá sanwó nígbà tí mo bá wá gbà á",
+   "Aga m akwụ mgbe m bịara were ya"
+  ],
+  "On credit": [
+   "À crédit",
+   "بالائتمان",
+   "Lórí àwìn",
+   "Na mbinye"
+  ],
+  "Summary": [
+   "Récapitulatif",
+   "الملخص",
+   "Àkópọ̀",
+   "Nchịkọta"
+  ],
+  "Goods": [
+   "Articles",
+   "البضاعة",
+   "Ọjà",
+   "Ngwaahịa"
+  ],
+  "Working it out...": [
+   "Calcul en cours...",
+   "جارٍ الحساب...",
+   "À ń ṣírò rẹ̀...",
+   "A na-agbakọ ya..."
+  ],
+  "After the address": [
+   "Après l'adresse",
+   "بعد العنوان",
+   "Lẹ́yìn àdírẹ́sì",
+   "Mgbe adreesị gasịrị"
+  ],
+  "Discount": [
+   "Remise",
+   "الخصم",
+   "Ẹ̀dínwó",
+   "Mbelata"
+  ],
+  "Total": [
+   "Total",
+   "الإجمالي",
+   "Àpapọ̀",
+   "Ngụkọta"
+  ],
+  "Have a discount code?": [
+   "Un code de réduction ?",
+   "لديك رمز خصم؟",
+   "Ṣé o ní kóòdù ẹ̀dínwó?",
+   "Ị nwere koodu mbelata?"
+  ],
+  "Discount code": [
+   "Code de réduction",
+   "رمز الخصم",
+   "Kóòdù ẹ̀dínwó",
+   "Koodu mbelata"
+  ],
+  "Apply": [
+   "Appliquer",
+   "تطبيق",
+   "Lò ó",
+   "Tinye"
+  ],
+  "Try again": [
+   "Réessayer",
+   "حاول مرة أخرى",
+   "Tún gbìyànjú",
+   "Nwaa ọzọ"
+  ],
+  "Write a mobile number we can reach you on, like 0803 123 4567 (outside Nigeria, with its country code: +44 7700 900123).": [
+   "Écrivez un numéro de mobile où vous joindre, ex. 0803 123 4567 (hors du Nigeria, avec l'indicatif : +44 7700 900123).",
+   "اكتب رقم هاتف محمول يمكن الوصول إليك عليه، مثل 0803 123 4567 (خارج نيجيريا، مع رمز الدولة: ‎+44 7700 900123).",
+   "Kọ nọ́ńbà fóònù tí a lè fi rí ọ, bí 0803 123 4567 (lẹ́yìn Nàìjíríà, pẹ̀lú kóòdù orílẹ̀-èdè: +44 7700 900123).",
+   "Dee nọmba ekwentị anyị ga-eji nweta gị, dịka 0803 123 4567 (na mpụga Naịjirịa, ya na koodu mba: +44 7700 900123)."
+  ],
+  "The price has changed. Check the new total, then confirm again.": [
+   "Le prix a changé. Vérifiez le nouveau total, puis confirmez à nouveau.",
+   "تغيّر السعر. تحقّق من الإجمالي الجديد ثم أكّد مرة أخرى.",
+   "Iye owó ti yí padà. Ṣàyẹ̀wò àpapọ̀ tuntun, lẹ́yìn náà tún jẹ́rìí.",
+   "Ọnụ ahịa agbanweela. Lelee ngụkọta ọhụrụ, wee kwado ọzọ."
+  ],
+  "No answer yet. Press again - your order is never made twice.": [
+   "Pas encore de réponse. Appuyez à nouveau : votre commande n'est jamais faite deux fois.",
+   "لا رد بعد. اضغط مرة أخرى؛ لن يُنشأ طلبك مرتين أبدًا.",
+   "Kò tíì sí ìdáhùn. Tún tẹ̀ ẹ́: a kì í ṣe àṣẹ rẹ lẹ́ẹ̀mejì.",
+   "Enwebeghị azịza. Pịa ọzọ: anaghị eme ọda gị ugboro abụọ."
+  ],
+  "The shop is closed": [
+   "La boutique est fermée",
+   "المتجر مغلق",
+   "Ṣọ́ọ̀bù ti pa",
+   "Ụlọ ahịa emechiela"
+  ],
+  "Continue": [
+   "Continuer",
+   "متابعة",
+   "Tẹ̀síwájú",
+   "Gaa n'ihu"
+  ],
+  "Take on credit · ": [
+   "Prendre à crédit · ",
+   "خذ بالائتمان · ",
+   "Mú u lórí àwìn · ",
+   "Were ya na mbinye · "
+  ],
+  "Order · pay ": [
+   "Commander · payer ",
+   "اطلب · ادفع ",
+   "Pàṣẹ · san ",
+   "Nye ọda · kwụọ "
+  ],
+  " when you collect": [
+   " au retrait",
+   " عند الاستلام",
+   " nígbà tí o bá wá gbà á",
+   " mgbe ị bịara were ya"
+  ],
+  "Pay ": [
+   "Payer ",
+   "ادفع ",
+   "San ",
+   "Kwụọ "
+  ],
+  "Back": [
+   "Retour",
+   "رجوع",
+   "Padà",
+   "Laghachi"
+  ],
+  "Opening the shop. The first time can take up to a minute.": [
+   "Ouverture de la boutique. La première fois peut prendre jusqu'à une minute.",
+   "جارٍ فتح المتجر. قد تستغرق المرة الأولى حتى دقيقة.",
+   "À ń ṣí ṣọ́ọ̀bù. Ìgbà àkọ́kọ́ lè gba ìṣẹ́jú kan.",
+   "A na-emepe ụlọ ahịa. Nke mbụ nwere ike iwe ruo otu nkeji."
+  ],
+  "Update Salog Store": [
+   "Mettre à jour Salog Store",
+   "تحديث Salog Store",
+   "Ṣe àtúnṣe Salog Store",
+   "Melite Salog Store"
+  ],
+  "This version is too old to use. Get the new one to carry on. Your basket and your orders are kept.": [
+   "Cette version est trop ancienne. Installez la nouvelle pour continuer. Votre panier et vos commandes sont conservés.",
+   "هذه النسخة قديمة جدًا. ثبّت النسخة الجديدة للمتابعة. سلتك وطلباتك محفوظة.",
+   "Ẹ̀dà yìí ti gbó jù láti lò. Gba tuntun láti tẹ̀síwájú. A pa agbọ̀n àti àwọn àṣẹ rẹ mọ́.",
+   "Ụdị a ochie nke ukwuu iji ya. Nweta nke ọhụrụ iji gaa n'ihu. Echekwara nkata na ọda gị."
+  ],
+  "Update": [
+   "Mettre à jour",
+   "تحديث",
+   "Ṣe àtúnṣe",
+   "Melite"
+  ],
+  "Delivery: ": [
+   "Livraison : ",
+   "التوصيل: ",
+   "Ìfijíṣẹ́: ",
+   "Nnyefe: "
+  ],
+  "Total: ": [
+   "Total : ",
+   "الإجمالي: ",
+   "Àpapọ̀: ",
+   "Ngụkọta: "
+  ],
+  "Paid: ": [
+   "Payé : ",
+   "المدفوع: ",
+   "A ti san: ",
+   "Akwụọla: "
+  ],
+  "Left to pay: ": [
+   "Reste à payer : ",
+   "المتبقي للدفع: ",
+   "Ohun tó kù láti san: ",
+   "Ihe fọdụrụ ịkwụ: "
+  ],
+  ", by ": [
+   ", avant le ",
+   "، قبل ",
+   ", kí ó tó di ",
+   ", tupu "
+  ],
+  "Notices": [
+   "Avis",
+   "الإشعارات",
+   "Ìfitónilétí",
+   "Ọkwa"
+  ],
+  "Help": [
+   "Aide",
+   "المساعدة",
+   "Ìrànlọ́wọ́",
+   "Enyemaka"
+  ],
+  "You have not ordered anything yet.": [
+   "Vous n'avez encore rien commandé.",
+   "لم تطلب شيئًا بعد.",
+   "O kò tíì pàṣẹ ohunkóhun.",
+   "Ị nyebeghị ọda ọ bụla."
+  ],
+  "Go to the shop": [
+   "Aller à la boutique",
+   "اذهب إلى المتجر",
+   "Lọ sí ṣọ́ọ̀bù",
+   "Gaa n'ụlọ ahịa"
+  ],
+  "All": [
+   "Toutes",
+   "الكل",
+   "Gbogbo",
+   "Ha niile"
+  ],
+  "Ongoing": [
+   "En cours",
+   "الجارية",
+   "Èyí tó ń lọ lọ́wọ́",
+   "Ndị na-aga n'ihu"
+  ],
+  "Finished": [
+   "Terminées",
+   "المنتهية",
+   "Èyí tó ti parí",
+   "Ndị agwụla"
+  ],
+  "No orders here.": [
+   "Aucune commande ici.",
+   "لا توجد طلبات هنا.",
+   "Kò sí àṣẹ kankan níbí.",
+   "Enweghị ọda ebe a."
+  ],
+  "View": [
+   "Voir",
+   "عرض",
+   "Wò ó",
+   "Lee"
+  ],
+  "You owe nothing. Thank you.": [
+   "Vous ne devez rien. Merci.",
+   "ليس عليك شيء. شكرًا لك.",
+   "O kò jẹ nǹkan kan. O ṣé.",
+   "Ị jighị ihe ọ bụla. Daalụ."
+  ],
+  "My payments": [
+   "Mes paiements",
+   "مدفوعاتي",
+   "Àwọn ìsanwó mi",
+   "Ịkwụ ụgwọ m"
+  ],
+  "Received ": [
+   "Reçu le ",
+   "استُلم ",
+   "A gbà á ",
+   "Anatara "
+  ],
+  "paid off": [
+   "soldé",
+   "مسدَّد",
+   "a ti san án tán",
+   "akwụchaala"
+  ],
+  "See the receipt": [
+   "Voir le reçu",
+   "عرض الإيصال",
+   "Wo ìwé ẹ̀rí",
+   "Lee akwụkwọ nnata"
+  ],
+  "We have not received this payment. What you owe has not changed. If you paid, check again in a minute.": [
+   "Nous n'avons pas reçu ce paiement. Ce que vous devez n'a pas changé. Si vous avez payé, revérifiez dans une minute.",
+   "لم نستلم هذه الدفعة. لم يتغير ما عليك. إن كنت قد دفعت، تحقّق مرة أخرى بعد دقيقة.",
+   "A kò tíì gba ìsanwó yìí. Ohun tí o jẹ kò yí padà. Tí o bá ti san, tún ṣàyẹ̀wò ní ìṣẹ́jú kan.",
+   "Anyị anataghị ịkwụ ụgwọ a. Ihe ị ji agbanweghị. Ọ bụrụ na ị kwụọla, lelee ọzọ n'otu nkeji."
+  ],
+  "I have paid: check now": [
+   "J'ai payé : vérifier maintenant",
+   "دفعت: تحقّق الآن",
+   "Mo ti san: ṣàyẹ̀wò báyìí",
+   "Akwụọla m: lelee ugbu a"
+  ],
+  "You owe nothing now. Thank you.": [
+   "Vous ne devez plus rien. Merci.",
+   "لم يعد عليك شيء. شكرًا لك.",
+   "O kò jẹ nǹkan kan mọ́. O ṣé.",
+   "Ị jighị ihe ọ bụla ugbu a. Daalụ."
+  ],
+  "Pay all · ": [
+   "Tout payer · ",
+   "ادفع الكل · ",
+   "San gbogbo rẹ̀ · ",
+   "Kwụọ ya niile · "
+  ],
+  "Pay a part": [
+   "Payer une partie",
+   "ادفع جزءًا",
+   "San apá kan",
+   "Kwụọ otu akụkụ"
+  ],
+  "Paying by transfer? Send exactly the amount shown. To pay less, choose Pay a part.": [
+   "Vous payez par virement ? Envoyez exactement le montant affiché. Pour payer moins, choisissez Payer une partie.",
+   "تدفع بالتحويل؟ أرسل المبلغ المعروض بالضبط. لدفع أقل، اختر ادفع جزءًا.",
+   "Ṣé o ń sanwó nípa ìfiránṣẹ́ owó? Fi iye tí a fi hàn gẹ́lẹ́ ránṣẹ́. Láti san díẹ̀, yan San apá kan.",
+   "Ị na-akwụ site na mbufe? Ziga kpọmkwem ego e gosiri. Iji kwụọ obere, họrọ Kwụọ otu akụkụ."
+  ],
+  "My payments and receipts": [
+   "Mes paiements et reçus",
+   "مدفوعاتي وإيصالاتي",
+   "Àwọn ìsanwó àti ìwé ẹ̀rí mi",
+   "Ịkwụ ụgwọ m na akwụkwọ nnata"
+  ],
+  "What you owe": [
+   "Ce que vous devez",
+   "ما عليك",
+   "Ohun tí o jẹ",
+   "Ihe ị ji"
+  ],
+  "Amount (₦)": [
+   "Montant (₦)",
+   "المبلغ (₦)",
+   "Iye (₦)",
+   "Ego (₦)"
+  ],
+  "Write an amount, like 5000.": [
+   "Écrivez un montant, ex. 5000.",
+   "اكتب مبلغًا، مثل 5000.",
+   "Kọ iye kan, bí 5000.",
+   "Dee ego, dịka 5000."
+  ],
+  "That is more than you owe.": [
+   "C'est plus que ce que vous devez.",
+   "هذا أكثر مما عليك.",
+   "Ìyẹn ju ohun tí o jẹ lọ.",
+   "Nke ahụ karịrị ihe ị ji."
+  ],
+  "Pay": [
+   "Payer",
+   "ادفع",
+   "San",
+   "Kwụọ"
+  ],
+  "Order": [
+   "Commande",
+   "الطلب",
+   "Àṣẹ",
+   "Ọda"
+  ],
+  "Bought at the shop and taken there.": [
+   "Achetée et emportée à la boutique.",
+   "تم الشراء والاستلام في المتجر.",
+   "A rà á, a sì mú un ní ṣọ́ọ̀bù.",
+   "Azụrụ ma were ya n'ụlọ ahịa."
+  ],
+  "Ordered": [
+   "Commandée",
+   "تم الطلب",
+   "A ti pàṣẹ",
+   "Enyela ọda"
+  ],
+  "Preparing": [
+   "Préparation",
+   "التجهيز",
+   "Ìpalẹ̀mọ́",
+   "Nkwadebe"
+  ],
+  "Ready": [
+   "Prête",
+   "جاهز",
+   "Ó ti ṣetán",
+   "Dị njikere"
+  ],
+  "On the way": [
+   "En route",
+   "في الطريق",
+   "Lọ́nà",
+   "N'ụzọ"
+  ],
+  "Come to the shop, pay and collect it.": [
+   "Venez à la boutique, payez et retirez-la.",
+   "تعال إلى المتجر، ادفع واستلمه.",
+   "Wá sí ṣọ́ọ̀bù, sanwó kí o sì gbà á.",
+   "Bịa n'ụlọ ahịa, kwụọ ụgwọ ma were ya."
+  ],
+  "Waiting for your payment.": [
+   "En attente de votre paiement.",
+   "بانتظار دفعك.",
+   "Ń dúró de ìsanwó rẹ.",
+   "Na-echere ịkwụ ụgwọ gị."
+  ],
+  "The shop has your order and will start preparing it.": [
+   "La boutique a reçu votre commande et va commencer à la préparer.",
+   "استلم المتجر طلبك وسيبدأ في تجهيزه.",
+   "Ṣọ́ọ̀bù ti gba àṣẹ rẹ, yóò sì bẹ̀rẹ̀ sí í palẹ̀ rẹ̀ mọ́.",
+   "Ụlọ ahịa natara ọda gị ma ọ ga-amalite ịkwado ya."
+  ],
+  "Being prepared. You will be told when it is ready to collect.": [
+   "En préparation. Vous serez prévenu quand elle sera prête à retirer.",
+   "قيد التجهيز. سنخبرك عندما يصبح جاهزًا للاستلام.",
+   "À ń palẹ̀ rẹ̀ mọ́. A ó sọ fún ọ nígbà tí ó bá ṣetán láti gbà.",
+   "A na-akwado ya. A ga-agwa gị mgbe ọ dị njikere iwere."
+  ],
+  "Being prepared. You will be told when it leaves the shop.": [
+   "En préparation. Vous serez prévenu quand elle quittera la boutique.",
+   "قيد التجهيز. سنخبرك عندما يغادر المتجر.",
+   "À ń palẹ̀ rẹ̀ mọ́. A ó sọ fún ọ nígbà tí ó bá kúrò ní ṣọ́ọ̀bù.",
+   "A na-akwado ya. A ga-agwa gị mgbe ọ hapụrụ ụlọ ahịa."
+  ],
+  "On its way to you. Press \"I have received it\" when it arrives.": [
+   "En route vers vous. Appuyez sur \"Je l'ai reçue\" à son arrivée.",
+   "في الطريق إليك. اضغط \"استلمته\" عند وصوله.",
+   "Ó wà lọ́nà sọ́dọ̀ rẹ. Tẹ \"Mo ti gbà á\" nígbà tí ó bá dé.",
+   "Ọ nọ n'ụzọ na-abịakwute gị. Pịa \"Anatala m ya\" mgbe ọ rutere."
+  ],
+  "Ready: come and collect it. Press \"I have received it\" once you have it.": [
+   "Prête : venez la retirer. Appuyez sur \"Je l'ai reçue\" une fois en main.",
+   "جاهز: تعال واستلمه. اضغط \"استلمته\" بعد أن تأخذه.",
+   "Ó ti ṣetán: wá gbà á. Tẹ \"Mo ti gbà á\" nígbà tí ó bá wà lọ́wọ́ rẹ.",
+   "Ọ dị njikere: bịa were ya. Pịa \"Anatala m ya\" ozugbo ọ nọ n'aka gị."
+  ],
+  "Why it was cancelled: ": [
+   "Motif de l'annulation : ",
+   "سبب الإلغاء: ",
+   "Ìdí tí a fi fagilé e: ",
+   "Ihe kpatara e ji kagbuo ya: "
+  ],
+  "Cancel this order": [
+   "Annuler cette commande",
+   "إلغاء هذا الطلب",
+   "Fagilé àṣẹ yìí",
+   "Kagbuo ọda a"
+  ],
+  "We have not received your payment yet. If you have paid, press the button; it can take a minute to arrive.": [
+   "Nous n'avons pas encore reçu votre paiement. Si vous avez payé, appuyez sur le bouton ; cela peut prendre une minute.",
+   "لم نستلم دفعك بعد. إن كنت قد دفعت، اضغط الزر؛ قد يستغرق وصوله دقيقة.",
+   "A kò tíì gba ìsanwó rẹ. Tí o bá ti san, tẹ bọ́tìnnì náà; ó lè gba ìṣẹ́jú kan kí ó tó dé.",
+   "Anyị anatabeghị ịkwụ ụgwọ gị. Ọ bụrụ na ị kwụọla, pịa bọtịnụ ahụ; ọ nwere ike iwe otu nkeji iru."
+  ],
+  "You can cancel until we start preparing it. Your money is returned the way you paid.": [
+   "Vous pouvez annuler tant que nous n'avons pas commencé à la préparer. Votre argent est rendu par le moyen utilisé.",
+   "يمكنك الإلغاء حتى نبدأ في تجهيزه. يُعاد مالك بالطريقة التي دفعت بها.",
+   "O lè fagilé títí a ó fi bẹ̀rẹ̀ sí í palẹ̀ rẹ̀ mọ́. A ó dá owó rẹ padà ní ọ̀nà tí o gbà san án.",
+   "Ị nwere ike ịkagbu ya ruo mgbe anyị malitere ịkwado ya. A ga-eweghachi ego gị n'ụzọ ị siri kwụọ."
+  ],
+  "I have received it": [
+   "Je l'ai reçue",
+   "استلمته",
+   "Mo ti gbà á",
+   "Anatala m ya"
+  ],
+  "Paid so far": [
+   "Déjà payé",
+   "المدفوع حتى الآن",
+   "Ohun tí a ti san",
+   "Ihe akwụọla"
+  ],
+  "Left to pay": [
+   "Reste à payer",
+   "المتبقي للدفع",
+   "Ohun tó kù láti san",
+   "Ihe fọdụrụ ịkwụ"
+  ],
+  "Paid in full. Thank you.": [
+   "Payée en totalité. Merci.",
+   "مدفوع بالكامل. شكرًا لك.",
+   "A ti san án tán. O ṣé.",
+   "Akwụchaala ya. Daalụ."
+  ],
+  " · at the shop": [
+   " · à la boutique",
+   " · في المتجر",
+   " · ní ṣọ́ọ̀bù",
+   " · n'ụlọ ahịa"
+  ],
+  "Tracking number: ": [
+   "Numéro de suivi : ",
+   "رقم التتبع: ",
+   "Nọ́ńbà ìtọpinpin: ",
+   "Nọmba nsochi: "
+  ],
+  "Packed: waiting to leave the shop": [
+   "Emballée : en attente de départ",
+   "مُغلّف: بانتظار مغادرة المتجر",
+   "A ti dì í: ń dúró láti kúrò ní ṣọ́ọ̀bù",
+   "Ejikọtala ya: na-echere ịhapụ ụlọ ahịa"
+  ],
+  "Out for delivery: on its way to you": [
+   "En cours de livraison : en route vers vous",
+   "خرج للتوصيل: في الطريق إليك",
+   "Ó ti jáde fún ìfijíṣẹ́: ó wà lọ́nà sọ́dọ̀ rẹ",
+   "Ọ pụọla maka nnyefe: ọ nọ n'ụzọ na-abịakwute gị"
+  ],
+  "Carried by: ": [
+   "Transporteur : ",
+   "الناقل: ",
+   "Ẹni tí ń gbé e: ",
+   "Onye na-ebu ya: "
+  ],
+  "Expected: ": [
+   "Prévu : ",
+   "المتوقع: ",
+   "Ìgbà tí a retí: ",
+   "A tụrụ anya: "
+  ],
+  "Picture taken at delivery": [
+   "Photo prise à la livraison",
+   "صورة التُقطت عند التسليم",
+   "Àwòrán tí a yà nígbà ìfijíṣẹ́",
+   "Foto e sere mgbe a na-ebunye ya"
+  ],
+  "None of these goods can be bought right now.": [
+   "Aucun de ces articles ne peut être acheté pour le moment.",
+   "لا يمكن شراء أي من هذه المنتجات الآن.",
+   "Kò sí èyí tí a lè rà nínú ọjà wọ̀nyí báyìí.",
+   "Enweghị ike ịzụta nke ọ bụla n'ime ngwaahịa ndị a ugbu a."
+  ],
+  "Order these again": [
+   "Recommander ces articles",
+   "اطلب هذه مجددًا",
+   "Tún pàṣẹ àwọn wọ̀nyí",
+   "Nye ọda maka ndị a ọzọ"
+  ],
+  "Need help with this order?": [
+   "Besoin d'aide pour cette commande ?",
+   "تحتاج مساعدة بشأن هذا الطلب؟",
+   "Ṣé o nílò ìrànlọ́wọ́ nípa àṣẹ yìí?",
+   "Ị chọrọ enyemaka maka ọda a?"
+  ],
+  "Return goods": [
+   "Retourner des articles",
+   "إرجاع البضاعة",
+   "Dá ọjà padà",
+   "Weghachi ngwaahịa"
+  ],
+  "until ": [
+   "jusqu'au ",
+   "حتى ",
+   "títí dé ",
+   "ruo "
+  ],
+  "For goods that are damaged, wrong or not wanted: send them back and get your money back.": [
+   "Pour une marchandise abîmée, erronée ou non désirée : renvoyez-la et récupérez votre argent.",
+   "للبضاعة التالفة أو الخاطئة أو غير المرغوبة: أعدها واسترجع مالك.",
+   "Fún ọjà tí ó bàjẹ́, tí kò tọ́ tàbí tí o kò fẹ́: dá a padà kí o sì gba owó rẹ padà.",
+   "Maka ngwaahịa mebiri emebi, na-ezighi ezi ma ọ bụ nke ị chọghị: zighachi ya ma nweta ego gị."
+  ],
+  "Your report of this order": [
+   "Votre signalement de cette commande",
+   "بلاغك عن هذا الطلب",
+   "Ìròyìn rẹ nípa àṣẹ yìí",
+   "Mkpesa gị gbasara ọda a"
+  ],
+  "Report a problem with this order": [
+   "Signaler un problème avec cette commande",
+   "الإبلاغ عن مشكلة في هذا الطلب",
+   "Ròyìn ìṣòro kan nípa àṣẹ yìí",
+   "Kọọ nsogbu gbasara ọda a"
+  ],
+  "For anything else: it has not arrived, it is late, the bill is wrong. The shop answers here.": [
+   "Pour tout le reste : pas arrivée, en retard, facture erronée. La boutique répond ici.",
+   "لأي شيء آخر: لم يصل، تأخر، الفاتورة خاطئة. يرد المتجر هنا.",
+   "Fún ohun mìíràn: kò dé, ó pẹ́, ìwé owó kò tọ́. Ṣọ́ọ̀bù yóò dáhùn níbí.",
+   "Maka ihe ọ bụla ọzọ: o rubeghị, ọ na-egbu oge, akwụkwọ ụgwọ ezighi ezi. Ụlọ ahịa na-aza ebe a."
+  ],
+  "Credit note": [
+   "Avoir",
+   "إشعار دائن",
+   "Ìwé ìdápadà owó",
+   "Akwụkwọ nkwụghachi"
+  ],
+  "Invoice and receipts": [
+   "Facture et reçus",
+   "الفاتورة والإيصالات",
+   "Ìwé owó àti ìwé ẹ̀rí",
+   "Akwụkwọ ụgwọ na akwụkwọ nnata"
+  ],
+  "Share receipt": [
+   "Partager le reçu",
+   "مشاركة الإيصال",
+   "Pín ìwé ẹ̀rí",
+   "Kekọrịta akwụkwọ nnata"
+  ],
+  "A question about this order?": [
+   "Une question sur cette commande ?",
+   "سؤال عن هذا الطلب؟",
+   "Ìbéèrè nípa àṣẹ yìí?",
+   "Ajụjụ gbasara ọda a?"
+  ],
+  "What has happened": [
+   "Ce qui s'est passé",
+   "ما حدث",
+   "Ohun tí ó ṣẹlẹ̀",
+   "Ihe mere"
+  ],
+  "Cancel this order?": [
+   "Annuler cette commande ?",
+   "إلغاء هذا الطلب؟",
+   "Fagilé àṣẹ yìí?",
+   "Kagbuo ọda a?"
+  ],
+  "The goods go back to the shop, and your money is returned the way you paid. That can take a few days to reach you.": [
+   "La marchandise retourne à la boutique et votre argent est rendu par le moyen utilisé. Cela peut prendre quelques jours.",
+   "تعود البضاعة إلى المتجر ويُعاد مالك بالطريقة التي دفعت بها. قد يستغرق وصوله بضعة أيام.",
+   "Ọjà padà sí ṣọ́ọ̀bù, a ó sì dá owó rẹ padà ní ọ̀nà tí o gbà san án. Ó lè gba ọjọ́ díẹ̀ kí ó tó dé ọ́.",
+   "Ngwaahịa ahụ na-alaghachi n'ụlọ ahịa, a ga-eweghachi ego gị n'ụzọ ị siri kwụọ. Ọ nwere ike iwe ụbọchị ole na ole iru gị."
+  ],
+  "The goods go back to the shop for others to buy.": [
+   "La marchandise retourne à la boutique pour d'autres acheteurs.",
+   "تعود البضاعة إلى المتجر ليشتريها آخرون.",
+   "Ọjà padà sí ṣọ́ọ̀bù fún àwọn mìíràn láti rà.",
+   "Ngwaahịa ahụ na-alaghachi n'ụlọ ahịa ka ndị ọzọ zụta."
+  ],
+  "Cancel order": [
+   "Annuler la commande",
+   "إلغاء الطلب",
+   "Fagilé àṣẹ",
+   "Kagbuo ọda"
+  ],
+  "Keep it": [
+   "La garder",
+   "الإبقاء عليه",
+   "Pa á mọ́",
+   "Debe ya"
+  ],
+  "You have the goods?": [
+   "Vous avez la marchandise ?",
+   "هل استلمت البضاعة؟",
+   "Ṣé ọjà ti wà lọ́wọ́ rẹ?",
+   "Ngwaahịa ahụ nọ n'aka gị?"
+  ],
+  "Say yes only when everything in this order is with you. It closes the order.": [
+   "Ne dites oui que si tout ce qui est dans cette commande est avec vous. Cela clôt la commande.",
+   "قل نعم فقط عندما يكون كل ما في هذا الطلب معك. هذا يُغلق الطلب.",
+   "Sọ bẹ́ẹ̀ ni nìkan tí gbogbo ohun tó wà nínú àṣẹ yìí bá wà lọ́wọ́ rẹ. Èyí yóò pa àṣẹ náà dé.",
+   "Kwuo ee naanị mgbe ihe niile dị n'ọda a nọ n'aka gị. Ọ na-emechi ọda ahụ."
+  ],
+  "Yes, I have them": [
+   "Oui, je l'ai",
+   "نعم، استلمتها",
+   "Bẹ́ẹ̀ni, mo ti gbà wọ́n",
+   "Ee, enwetala m ha"
+  ],
+  "Not yet": [
+   "Pas encore",
+   "ليس بعد",
+   "Kò tíì",
+   "Ọ bụbeghị"
+  ],
+  "That is more than what is left.": [
+   "C'est plus que ce qui reste.",
+   "هذا أكثر من المتبقي.",
+   "Ìyẹn ju ohun tó kù lọ.",
+   "Nke ahụ karịrị ihe fọdụrụ."
+  ],
+  "Your return": [
+   "Votre retour",
+   "طلب الإرجاع",
+   "Ìdápadà rẹ",
+   "Nweghachi gị"
+  ],
+  "The shop is looking at your request. Keep the goods as they are until it answers.": [
+   "La boutique examine votre demande. Gardez la marchandise telle quelle jusqu'à sa réponse.",
+   "يراجع المتجر طلبك. احتفظ بالبضاعة كما هي حتى يرد.",
+   "Ṣọ́ọ̀bù ń wo ìbéèrè rẹ. Pa ọjà mọ́ bí ó ṣe wà títí yóò fi dáhùn.",
+   "Ụlọ ahịa na-elele arịrịọ gị. Debe ngwaahịa ahụ otu ọ dị ruo mgbe ọ zara."
+  ],
+  "You said the goods are on their way. The shop will check them when they arrive, then return your money.": [
+   "Vous avez indiqué que la marchandise est en route. La boutique la vérifiera à son arrivée, puis vous remboursera.",
+   "قلت إن البضاعة في الطريق. سيفحصها المتجر عند وصولها ثم يُعيد مالك.",
+   "O sọ pé ọjà wà lọ́nà. Ṣọ́ọ̀bù yóò ṣàyẹ̀wò rẹ̀ nígbà tí ó bá dé, lẹ́yìn náà yóò dá owó rẹ padà.",
+   "Ị kwuru na ngwaahịa ahụ nọ n'ụzọ. Ụlọ ahịa ga-enyocha ha mgbe ha rutere, wee weghachi ego gị."
+  ],
+  "Bring or send the goods back to the shop, then tell us below.": [
+   "Apportez ou envoyez la marchandise à la boutique, puis dites-le-nous ci-dessous.",
+   "أحضر البضاعة إلى المتجر أو أرسلها، ثم أخبرنا أدناه.",
+   "Mú ọjà wá tàbí fi ránṣẹ́ padà sí ṣọ́ọ̀bù, lẹ́yìn náà sọ fún wa nísàlẹ̀.",
+   "Bute ma ọ bụ ziga ngwaahịa ahụ n'ụlọ ahịa, wee gwa anyị n'okpuru."
+  ],
+  "The goods were received. Nothing was due to be given back.": [
+   "La marchandise a été reçue. Rien n'était à rendre.",
+   "تم استلام البضاعة. لم يكن هناك ما يُعاد.",
+   "A ti gba ọjà náà. Kò sí ohun tí ó yẹ kí a dá padà.",
+   "Anatala ngwaahịa ahụ. Ọ dịghị ihe kwesịrị ka eweghachi."
+  ],
+  "The shop did not accept this return.": [
+   "La boutique n'a pas accepté ce retour.",
+   "لم يقبل المتجر هذا الإرجاع.",
+   "Ṣọ́ọ̀bù kò gba ìdápadà yìí.",
+   "Ụlọ ahịa anabataghị nweghachi a."
+  ],
+  "The shop says: ": [
+   "La boutique dit : ",
+   "يقول المتجر: ",
+   "Ṣọ́ọ̀bù sọ pé: ",
+   "Ụlọ ahịa kwuru: "
+  ],
+  "Bring them to": [
+   "Apportez-les à",
+   "أحضرها إلى",
+   "Mú wọn wá sí",
+   "Bute ha na"
+  ],
+  "How are the goods coming back?": [
+   "Comment la marchandise revient-elle ?",
+   "كيف ستعود البضاعة؟",
+   "Báwo ni ọjà ṣe ń padà wá?",
+   "Kedu otu ngwaahịa ahụ si alaghachi?"
+  ],
+  "I brought them to the shop": [
+   "Je l'ai apportée à la boutique",
+   "أحضرتها إلى المتجر",
+   "Mo mú wọn wá sí ṣọ́ọ̀bù",
+   "Ebutere m ha n'ụlọ ahịa"
+  ],
+  "I sent them by a carrier": [
+   "Je l'ai envoyée par un transporteur",
+   "أرسلتها عبر ناقل",
+   "Mo fi wọ́n ránṣẹ́ nípasẹ̀ ẹni tí ń kó ẹrù",
+   "Ezigara m ha site n'aka onye na-ebu ibu"
+  ],
+  "Carrier and waybill number": [
+   "Transporteur et numéro de bordereau",
+   "الناقل ورقم بوليصة الشحن",
+   "Ẹni tí ń gbé e àti nọ́ńbà waybill",
+   "Onye na-ebu ya na nọmba waybill"
+  ],
+  "e.g. GIG, 123456789": [
+   "ex. GIG, 123456789",
+   "مثل GIG، 123456789",
+   "bí GIG, 123456789",
+   "dịka GIG, 123456789"
+  ],
+  "Tell the shop": [
+   "Prévenir la boutique",
+   "أخبر المتجر",
+   "Sọ fún ṣọ́ọ̀bù",
+   "Gwa ụlọ ahịa"
+  ],
+  "Cancel this request": [
+   "Annuler cette demande",
+   "إلغاء هذا الطلب",
+   "Fagilé ìbéèrè yìí",
+   "Kagbuo arịrịọ a"
+  ],
+  "Asked": [
+   "Demandé",
+   "طُلب",
+   "A béèrè",
+   "Arịọla"
+  ],
+  "Approved": [
+   "Approuvé",
+   "تمت الموافقة",
+   "A fọwọ́ sí i",
+   "Akwadola"
+  ],
+  "Goods back": [
+   "Marchandise rendue",
+   "عادت البضاعة",
+   "Ọjà ti padà",
+   "Ngwaahịa alaghachila"
+  ],
+  "Money back": [
+   "Argent rendu",
+   "عاد المال",
+   "Owó ti padà",
+   "Ego alaghachila"
+  ],
+  "Saved.": [
+   "Enregistré.",
+   "تم الحفظ.",
+   "A ti fi pamọ́.",
+   "Echekwala ya."
+  ],
+  "It could not be saved there.": [
+   "Impossible de l'enregistrer à cet endroit.",
+   "تعذّر الحفظ هناك.",
+   "A kò lè fi pamọ́ síbẹ̀.",
+   "Enweghị ike ichekwa ya ebe ahụ."
+  ],
+  "The picture could not be made. Choose PDF.": [
+   "L'image n'a pas pu être créée. Choisissez PDF.",
+   "تعذّر إنشاء الصورة. اختر PDF.",
+   "A kò lè ṣe àwòrán náà. Yan PDF.",
+   "Enweghị ike ime foto ahụ. Họrọ PDF."
+  ],
+  "The PDF could not be made.": [
+   "Le PDF n'a pas pu être créé.",
+   "تعذّر إنشاء ملف PDF.",
+   "A kò lè ṣe PDF náà.",
+   "Enweghị ike ime PDF ahụ."
+  ],
+  "Format": [
+   "Format",
+   "الصيغة",
+   "Ọ̀nà",
+   "Ụdị"
+  ],
+  "This phone has nowhere to save it. Use Share.": [
+   "Ce téléphone n'a nulle part où l'enregistrer. Utilisez Partager.",
+   "لا يوجد مكان لحفظه على هذا الهاتف. استخدم المشاركة.",
+   "Fóònù yìí kò ní ibi tí ó lè fi pamọ́ sí. Lo Pín.",
+   "Ekwentị a enweghị ebe ọ ga-echekwa ya. Jiri Kekọrịta."
+  ],
+  "No app on this phone can take it.": [
+   "Aucune application de ce téléphone ne peut le recevoir.",
+   "لا يوجد تطبيق على هذا الهاتف يستقبله.",
+   "Kò sí áàpù lórí fóònù yìí tí ó lè gbà á.",
+   "Enweghị ngwa n'ekwentị a nwere ike ịnara ya."
+  ],
+  "Share": [
+   "Partager",
+   "مشاركة",
+   "Pín",
+   "Kekọrịta"
+  ],
+  "Invoice": [
+   "Facture",
+   "فاتورة",
+   "Ìwé owó",
+   "Akwụkwọ ụgwọ"
+  ],
+  "Receipt": [
+   "Reçu",
+   "إيصال",
+   "Ìwé ẹ̀rí",
+   "Akwụkwọ nnata"
+  ],
+  "No payments towards your debt yet.": [
+   "Aucun paiement sur votre dette pour l'instant.",
+   "لا توجد دفعات على دينك بعد.",
+   "Kò tíì sí ìsanwó kankan fún gbèsè rẹ.",
+   "Enwebeghị ịkwụ ụgwọ ọ bụla maka ụgwọ gị."
+  ],
+  "at the shop": [
+   "à la boutique",
+   "في المتجر",
+   "ní ṣọ́ọ̀bù",
+   "n'ụlọ ahịa"
+  ],
+  "Secure payment": [
+   "Paiement sécurisé",
+   "دفع آمن",
+   "Ìsanwó tí ó ní ààbò",
+   "Ịkwụ ụgwọ echekwara"
+  ],
+  "Handled by Paystack": [
+   "Géré par Paystack",
+   "تتم المعالجة عبر Paystack",
+   "Paystack ló ń bójútó o",
+   "Paystack na-ahụ maka ya"
+  ],
+  "This payment could not be opened. Go back to the order and try again.": [
+   "Ce paiement n'a pas pu être ouvert. Revenez à la commande et réessayez.",
+   "تعذّر فتح هذه الدفعة. عد إلى الطلب وحاول مرة أخرى.",
+   "A kò lè ṣí ìsanwó yìí. Padà sí àṣẹ náà kí o tún gbìyànjú.",
+   "Enweghị ike imeghe ịkwụ ụgwọ a. Laghachi n'ọda ahụ ma nwaa ọzọ."
+  ],
+  "Payment received. Checking your order...": [
+   "Paiement reçu. Vérification de votre commande...",
+   "تم استلام الدفع. جارٍ التحقق من طلبك...",
+   "A ti gba ìsanwó. À ń ṣàyẹ̀wò àṣẹ rẹ...",
+   "Anatala ịkwụ ụgwọ. A na-enyocha ọda gị..."
+  ],
+  "The payment page could not be loaded. Check your connection.": [
+   "La page de paiement n'a pas pu être chargée. Vérifiez votre connexion.",
+   "تعذّر تحميل صفحة الدفع. تحقّق من اتصالك.",
+   "A kò lè gbé ojú-ìwé ìsanwó wá. Ṣàyẹ̀wò ìsopọ̀ rẹ.",
+   "Enweghị ike ibulite ibe ịkwụ ụgwọ. Lelee njikọ gị."
+  ],
+  "The payment could not be started. Try again.": [
+   "Le paiement n'a pas pu démarrer. Réessayez.",
+   "تعذّر بدء الدفع. حاول مرة أخرى.",
+   "A kò lè bẹ̀rẹ̀ ìsanwó náà. Tún gbìyànjú.",
+   "Enweghị ike ịmalite ịkwụ ụgwọ ahụ. Nwaa ọzọ."
+  ],
+  "They arrived damaged": [
+   "Elle est arrivée abîmée",
+   "وصلت تالفة",
+   "Wọ́n dé ní bíbàjẹ́",
+   "Ha rutere mebiri emebi"
+  ],
+  "Not what I ordered": [
+   "Ce n'est pas ce que j'ai commandé",
+   "ليست ما طلبته",
+   "Kì í ṣe ohun tí mo pàṣẹ",
+   "Ọ bụghị ihe m nyere ọda"
+  ],
+  "Not as described": [
+   "Non conforme à la description",
+   "ليست كما وُصفت",
+   "Kò rí bí a ṣe ṣàpèjúwe",
+   "Adịghị ka a kọwara"
+  ],
+  "Wrong size": [
+   "Mauvaise taille",
+   "مقاس خاطئ",
+   "Ìwọ̀n tí kò tọ́",
+   "Nha na-ezighi ezi"
+  ],
+  "Some are missing": [
+   "Il en manque",
+   "بعضها ناقص",
+   "Àwọn kan kò sí",
+   "Ụfọdụ na-efu"
+  ],
+  "They do not work": [
+   "Elle ne fonctionne pas",
+   "لا تعمل",
+   "Wọn kò ṣiṣẹ́",
+   "Ha anaghị arụ ọrụ"
+  ],
+  "I changed my mind": [
+   "J'ai changé d'avis",
+   "غيّرت رأيي",
+   "Mo ti yí ọkàn mi padà",
+   "Agbanweela m obi m"
+  ],
+  "Another reason": [
+   "Une autre raison",
+   "سبب آخر",
+   "Ìdí mìíràn",
+   "Ihe ọzọ kpatara ya"
+  ],
+  "Return asked for: waiting for the shop's answer": [
+   "Retour demandé : en attente de la réponse de la boutique",
+   "طُلب الإرجاع: بانتظار رد المتجر",
+   "A béèrè ìdápadà: ń dúró de ìdáhùn ṣọ́ọ̀bù",
+   "Arịọla nweghachi: na-echere azịza ụlọ ahịa"
+  ],
+  "Return approved: send or bring the goods back": [
+   "Retour approuvé : renvoyez ou apportez la marchandise",
+   "تمت الموافقة على الإرجاع: أرسل البضاعة أو أحضرها",
+   "A fọwọ́ sí ìdápadà: fi ọjà ránṣẹ́ tàbí mú un wá",
+   "Akwadola nweghachi: ziga ma ọ bụ bute ngwaahịa ahụ"
+  ],
+  "Return not approved": [
+   "Retour non approuvé",
+   "لم تتم الموافقة على الإرجاع",
+   "A kò fọwọ́ sí ìdápadà",
+   "Akwadoghị nweghachi"
+  ],
+  "Goods received: your money is on its way back": [
+   "Marchandise reçue : votre argent est en route",
+   "استُلمت البضاعة: مالك في طريقه إليك",
+   "A ti gba ọjà: owó rẹ wà lọ́nà padà",
+   "Anatala ngwaahịa: ego gị nọ n'ụzọ ịlaghachi"
+  ],
+  "Goods received: the shop will return your money": [
+   "Marchandise reçue : la boutique vous remboursera",
+   "استُلمت البضاعة: سيُعيد المتجر مالك",
+   "A ti gba ọjà: ṣọ́ọ̀bù yóò dá owó rẹ padà",
+   "Anatala ngwaahịa: ụlọ ahịa ga-eweghachi ego gị"
+  ],
+  "Return completed": [
+   "Retour terminé",
+   "اكتمل الإرجاع",
+   "Ìdápadà ti parí",
+   "Nweghachi agwụla"
+  ],
+  "You took this return request back": [
+   "Vous avez retiré cette demande de retour",
+   "سحبت طلب الإرجاع هذا",
+   "O ti fa ìbéèrè ìdápadà yìí sẹ́yìn",
+   "Ị wepụla arịrịọ nweghachi a"
+  ],
+  "That video could not be read. Choose another.": [
+   "Cette vidéo n'a pas pu être lue. Choisissez-en une autre.",
+   "تعذّرت قراءة الفيديو. اختر غيره.",
+   "A kò lè ka fídíò yẹn. Yan òmíràn.",
+   "Enweghị ike ịgụ vidiyo ahụ. Họrọ nke ọzọ."
+  ],
+  "The video is too big (15 MB at most). Record a shorter one.": [
+   "La vidéo est trop volumineuse (15 Mo maximum). Filmez-en une plus courte.",
+   "الفيديو كبير جدًا (15 ميغابايت كحد أقصى). سجّل فيديو أقصر.",
+   "Fídíò náà tóbi jù (15 MB ní púpọ̀ jù). Ya èyí tí ó kúrú.",
+   "Vidiyo ahụ buru ibu nke ukwuu (15 MB kachasị). Sere nke dị mkpụmkpụ."
+  ],
+  "How it works": [
+   "Comment ça marche",
+   "كيف يعمل",
+   "Bí ó ṣe ń ṣiṣẹ́",
+   "Otu o si arụ ọrụ"
+  ],
+  "Tell us what is wrong, with a picture.": [
+   "Dites-nous ce qui ne va pas, avec une photo.",
+   "أخبرنا بالمشكلة مع صورة.",
+   "Sọ ohun tí kò dára fún wa, pẹ̀lú àwòrán.",
+   "Gwa anyị ihe na-adịghị mma, ya na foto."
+  ],
+  "The shop looks at it and answers here.": [
+   "La boutique l'examine et répond ici.",
+   "يراجعها المتجر ويرد هنا.",
+   "Ṣọ́ọ̀bù yóò wò ó, yóò sì dáhùn níbí.",
+   "Ụlọ ahịa ga-elele ya ma zaa ebe a."
+  ],
+  "If it agrees, bring or send the goods back.": [
+   "Si elle est d'accord, apportez ou renvoyez la marchandise.",
+   "إن وافق، أحضر البضاعة أو أرسلها.",
+   "Tí ó bá gbà, mú ọjà wá tàbí fi ránṣẹ́ padà.",
+   "Ọ bụrụ na o kwere, bute ma ọ bụ zighachi ngwaahịa ahụ."
+  ],
+  "Once the shop has them, your money comes back the way you paid (or off what you owe).": [
+   "Une fois reçue par la boutique, votre argent revient par le moyen utilisé (ou est déduit de ce que vous devez).",
+   "بعد أن يستلمها المتجر، يعود مالك بالطريقة التي دفعت بها (أو يُخصم مما عليك).",
+   "Nígbà tí ṣọ́ọ̀bù bá gbà wọ́n, owó rẹ yóò padà ní ọ̀nà tí o gbà san án (tàbí a ó yọ ọ́ kúrò nínú gbèsè rẹ).",
+   "Ozugbo ụlọ ahịa natara ha, ego gị ga-alaghachi n'ụzọ ị siri kwụọ (ma ọ bụ ewepụ ya n'ụgwọ ị ji)."
+  ],
+  "You can ask until ": [
+   "Vous pouvez demander jusqu'au ",
+   "يمكنك الطلب حتى ",
+   "O lè béèrè títí dé ",
+   "Ị nwere ike ịrịọ ruo "
+  ],
+  "The shop's policy": [
+   "La politique de la boutique",
+   "سياسة المتجر",
+   "Ìlànà ṣọ́ọ̀bù",
+   "Iwu ụlọ ahịa"
+  ],
+  "Which goods are you returning?": [
+   "Quels articles retournez-vous ?",
+   "ما البضاعة التي تُرجعها؟",
+   "Àwọn ọjà wo ni o ń dá padà?",
+   "Kedu ngwaahịa ị na-eweghachi?"
+  ],
+  "You bought ": [
+   "Vous avez acheté ",
+   "اشتريت ",
+   "O rà ",
+   "Ị zụrụ "
+  ],
+  "Why?": [
+   "Pourquoi ?",
+   "لماذا؟",
+   "Èéṣe?",
+   "Gịnị kpatara?"
+  ],
+  "Describe what is wrong": [
+   "Décrivez le problème",
+   "صِف المشكلة",
+   "Ṣàpèjúwe ohun tí kò dára",
+   "Kọwaa ihe na-adịghị mma"
+  ],
+  "Pictures (up to 3)": [
+   "Photos (jusqu'à 3)",
+   "الصور (حتى 3)",
+   "Àwòrán (títí dé mẹ́ta)",
+   "Foto (ruo atọ)"
+  ],
+  "A clear picture of the fault helps the shop answer quickly.": [
+   "Une photo claire du défaut aide la boutique à répondre vite.",
+   "صورة واضحة للعيب تساعد المتجر على الرد بسرعة.",
+   "Àwòrán tí ó mọ́ kedere ti àbùkù náà yóò ràn ṣọ́ọ̀bù lọ́wọ́ láti dáhùn kíákíá.",
+   "Foto doro anya nke ntụpọ ahụ na-enyere ụlọ ahịa aka ịza ngwa ngwa."
+  ],
+  "A short video (optional)": [
+   "Une courte vidéo (facultatif)",
+   "فيديو قصير (اختياري)",
+   "Fídíò kúkúrú (kò pọn dandan)",
+   "Vidiyo dị mkpụmkpụ (ọ bụghị iwu)"
+  ],
+  "A few seconds showing the fault. 15 MB at most; it uses your data.": [
+   "Quelques secondes montrant le défaut. 15 Mo maximum ; cela utilise vos données.",
+   "ثوانٍ قليلة تُظهر العيب. 15 ميغابايت كحد أقصى؛ يستهلك بياناتك.",
+   "Ìṣẹ́jú-àáyá díẹ̀ tí ó fi àbùkù náà hàn. 15 MB ní púpọ̀ jù; ó ń lo dátà rẹ.",
+   "Sekọnd ole na ole na-egosi ntụpọ ahụ. 15 MB kachasị; ọ na-eji data gị."
+  ],
+  "Video added": [
+   "Vidéo ajoutée",
+   "تمت إضافة الفيديو",
+   "A ti fi fídíò kún un",
+   "Etinyela vidiyo"
+  ],
+  "No app on this phone can choose a video.": [
+   "Aucune application de ce téléphone ne peut choisir une vidéo.",
+   "لا يوجد تطبيق على هذا الهاتف لاختيار فيديو.",
+   "Kò sí áàpù lórí fóònù yìí tí ó lè yan fídíò.",
+   "Enweghị ngwa n'ekwentị a nwere ike ịhọrọ vidiyo."
+  ],
+  "Add a video": [
+   "Ajouter une vidéo",
+   "إضافة فيديو",
+   "Fi fídíò kún un",
+   "Tinye vidiyo"
+  ],
+  "Choose the goods you are returning.": [
+   "Choisissez les articles que vous retournez.",
+   "اختر البضاعة التي تُرجعها.",
+   "Yan àwọn ọjà tí o ń dá padà.",
+   "Họrọ ngwaahịa ị na-eweghachi."
+  ],
+  "Choose why you are returning them.": [
+   "Choisissez pourquoi vous les retournez.",
+   "اختر سبب إرجاعها.",
+   "Yan ìdí tí o fi ń dá wọn padà.",
+   "Họrọ ihe mere ị ji eweghachi ha."
+  ],
+  "Describe what is wrong with the goods.": [
+   "Décrivez ce qui ne va pas avec la marchandise.",
+   "صِف المشكلة في البضاعة.",
+   "Ṣàpèjúwe ohun tí kò dára nínú ọjà náà.",
+   "Kọwaa ihe na-adịghị mma na ngwaahịa ahụ."
+  ],
+  "Send the request": [
+   "Envoyer la demande",
+   "إرسال الطلب",
+   "Fi ìbéèrè ránṣẹ́",
+   "Ziga arịrịọ"
+  ],
+  "The shop will answer. Keep the goods as they are until then; nothing is refunded before the shop has them back.": [
+   "La boutique répondra. Gardez la marchandise telle quelle d'ici là ; rien n'est remboursé avant que la boutique l'ait récupérée.",
+   "سيرد المتجر. احتفظ بالبضاعة كما هي حتى ذلك الحين؛ لا يُعاد شيء قبل أن يستردها المتجر.",
+   "Ṣọ́ọ̀bù yóò dáhùn. Pa ọjà mọ́ bí ó ṣe wà títí di ìgbà náà; a kì í dá owó padà kí ṣọ́ọ̀bù tó gba ọjà padà.",
+   "Ụlọ ahịa ga-aza. Debe ngwaahịa ahụ otu ọ dị ruo mgbe ahụ; anaghị eweghachi ego tupu ụlọ ahịa enweta ha."
+  ],
+  " a ": [
+   " par ",
+   " لكل ",
+   " fún ",
+   " maka "
+  ],
+  "Nothing is on sale yet. Come back soon.": [
+   "Rien n'est en vente pour l'instant. Revenez bientôt.",
+   "لا يوجد شيء للبيع بعد. عد قريبًا.",
+   "Kò tíì sí ohun tí a ń tà. Padà wá láìpẹ́.",
+   "Ọ dịbeghị ihe a na-ere. Lọghachi n'oge na-adịghị anya."
+  ],
+  "See all": [
+   "Tout voir",
+   "عرض الكل",
+   "Wo gbogbo",
+   "Lee ha niile"
+  ],
+  "Prices cut": [
+   "Prix réduits",
+   "أسعار مخفّضة",
+   "Owó tí a dín kù",
+   "Ọnụ ahịa ebelatara"
+  ],
+  "Buy again": [
+   "Racheter",
+   "اشترِ مجددًا",
+   "Tún rà",
+   "Zụta ọzọ"
+  ],
+  "Popular in the shop": [
+   "Populaires dans la boutique",
+   "الأكثر طلبًا في المتجر",
+   "Èyí tí àwọn ènìyàn fẹ́ràn ní ṣọ́ọ̀bù",
+   "Ndị ewu ewu n'ụlọ ahịa"
+  ],
+  "Picked for you": [
+   "Choisis pour vous",
+   "مختارة لك",
+   "A yàn án fún ọ",
+   "Ahọpụtara maka gị"
+  ],
+  "All goods": [
+   "Tous les articles",
+   "كل البضائع",
+   "Gbogbo ọjà",
+   "Ngwaahịa niile"
+  ],
+  "Payment overdue": [
+   "Paiement en retard",
+   "دفعة متأخرة",
+   "Ìsanwó tí ó ti pẹ́",
+   "Ịkwụ ụgwọ agafeela oge"
+  ],
+  "Credit you can use": [
+   "Crédit disponible",
+   "ائتمان متاح لك",
+   "Àwìn tí o lè lò",
+   "Mbinye ị nwere ike iji"
+  ],
+  "You owe ": [
+   "Vous devez ",
+   "عليك ",
+   "O jẹ ",
+   "Ị ji "
+  ],
+  "Search the shop": [
+   "Rechercher dans la boutique",
+   "ابحث في المتجر",
+   "Wá nínú ṣọ́ọ̀bù",
+   "Chọọ n'ụlọ ahịa"
+  ],
+  "Clear": [
+   "Effacer",
+   "مسح",
+   "Pa á rẹ́",
+   "Kpochapụ"
+  ],
+  "Wholesale prices": [
+   "Prix de gros",
+   "أسعار الجملة",
+   "Owó ọ̀wọ́",
+   "Ọnụ ahịa ukwu"
+  ],
+  "Collect at the shop": [
+   "Retrait à la boutique",
+   "الاستلام من المتجر",
+   "Gbà á ní ṣọ́ọ̀bù",
+   "Were ya n'ụlọ ahịa"
+  ],
+  "The shop has not sorted its goods into categories yet.": [
+   "La boutique n'a pas encore classé ses articles par catégorie.",
+   "لم يصنّف المتجر بضاعته في فئات بعد.",
+   "Ṣọ́ọ̀bù kò tíì to ọjà rẹ̀ sí ẹ̀ka.",
+   "Ụlọ ahịa ahazibeghị ngwaahịa ya n'ngalaba."
+  ],
+  "See all goods": [
+   "Voir tous les articles",
+   "عرض كل البضائع",
+   "Wo gbogbo ọjà",
+   "Lee ngwaahịa niile"
+  ],
+  "Nothing is on sale here right now.": [
+   "Rien n'est en vente ici pour le moment.",
+   "لا يوجد شيء للبيع هنا الآن.",
+   "Kò sí ohun tí a ń tà níbí báyìí.",
+   "Ọ dịghị ihe a na-ere ebe a ugbu a."
+  ],
+  "Newest": [
+   "Les plus récents",
+   "الأحدث",
+   "Èyí tó jẹ́ tuntun jù",
+   "Nke kachasị ọhụrụ"
+  ],
+  "Lowest price": [
+   "Prix le plus bas",
+   "الأقل سعرًا",
+   "Owó tó kéré jù",
+   "Ọnụ ahịa kachasị ala"
+  ],
+  "Highest price": [
+   "Prix le plus élevé",
+   "الأعلى سعرًا",
+   "Owó tó ga jù",
+   "Ọnụ ahịa kachasị elu"
+  ],
+  "Show more": [
+   "Voir plus",
+   "عرض المزيد",
+   "Fi púpọ̀ sí i hàn",
+   "Gosi ndị ọzọ"
+  ],
+  "Back to the top": [
+   "Retour en haut",
+   "العودة إلى الأعلى",
+   "Padà sí òkè",
+   "Laghachi n'elu"
+  ],
+  "a ": [
+   "un(e) ",
+   "لكل ",
+   "ọ̀kan ",
+   "otu "
+  ],
+  "The shop is closed for now": [
+   "La boutique est fermée pour le moment",
+   "المتجر مغلق حاليًا",
+   "Ṣọ́ọ̀bù ti pa fún báyìí",
+   "Ụlọ ahịa emechiela maka ugbu a"
+  ],
+  "You can look at the goods, but orders are taken again when it opens.": [
+   "Vous pouvez regarder les articles ; les commandes reprendront à la réouverture.",
+   "يمكنك تصفّح البضائع، لكن الطلبات تُستقبل مجددًا عند الافتتاح.",
+   "O lè wo ọjà, ṣùgbọ́n a ó tún gba àṣẹ nígbà tí ó bá ṣí.",
+   "Ị nwere ike ilele ngwaahịa, mana a ga-anabata ọda ọzọ mgbe o meghere."
+  ],
+  "Add to basket": [
+   "Ajouter au panier",
+   "أضف إلى السلة",
+   "Fi sínú agbọ̀n",
+   "Tinye na nkata"
+  ],
+  "Less in bulk": [
+   "Moins cher en gros",
+   "أرخص بالجملة",
+   "Ó dín nígbà tí o bá rà púpọ̀",
+   "Ọ dị ọnụ ala mgbe ị zụrụ ọtụtụ"
+  ],
+  "See the picture full screen": [
+   "Voir l'image en plein écran",
+   "عرض الصورة بملء الشاشة",
+   "Wo àwòrán ní ojú-ìwé kíkún",
+   "Lee foto n'ihuenyo zuru oke"
+  ],
+  "Sizes: ": [
+   "Tailles : ",
+   "المقاسات: ",
+   "Ìwọ̀n: ",
+   "Nha: "
+  ],
+  "Colours: ": [
+   "Couleurs : ",
+   "الألوان: ",
+   "Àwọ̀: ",
+   "Agba: "
+  ],
+  "Buy more, pay less": [
+   "Achetez plus, payez moins",
+   "اشترِ أكثر وادفع أقل",
+   "Rà púpọ̀, san díẹ̀",
+   "Zụta ọtụtụ, kwụọ obere"
+  ],
+  "Tap a row to choose that quantity.": [
+   "Appuyez sur une ligne pour choisir cette quantité.",
+   "اضغط على سطر لاختيار تلك الكمية.",
+   "Tẹ ìlà kan láti yan iye yẹn.",
+   "Pịa ahịrị iji họrọ ọnụọgụ ahụ."
+  ],
+  "Description": [
+   "Description",
+   "الوصف",
+   "Àpèjúwe",
+   "Nkọwa"
+  ],
+  "Send to someone": [
+   "Envoyer à quelqu'un",
+   "أرسل إلى شخص",
+   "Fi ránṣẹ́ sí ẹnìkan",
+   "Ziga onye ọzọ"
+  ],
+  "Saved - tap to remove": [
+   "Gardé - appuyez pour retirer",
+   "محفوظ - اضغط للإزالة",
+   "A ti fi pamọ́ - tẹ̀ láti yọ ọ́",
+   "Echekwala - pịa iji wepụ"
+  ],
+  "Save for later": [
+   "Garder pour plus tard",
+   "احفظ لوقت لاحق",
+   "Fi pamọ́ fún ìgbà mìíràn",
+   "Chekwaa maka emesia"
+  ],
+  "In your basket": [
+   "Dans votre panier",
+   "في سلتك",
+   "Nínú agbọ̀n rẹ",
+   "N'ime nkata gị"
+  ],
+  "View basket": [
+   "Voir le panier",
+   "عرض السلة",
+   "Wo agbọ̀n",
+   "Lee nkata"
+  ],
+  "We'll tell you when it's back": [
+   "Nous vous préviendrons à son retour",
+   "سنخبرك عند عودته",
+   "A ó sọ fún ọ nígbà tí ó bá padà dé",
+   "Anyị ga-agwa gị mgbe ọ lọghachiri"
+  ],
+  "Tell me when it's back": [
+   "Prévenez-moi à son retour",
+   "أخبرني عند عودته",
+   "Sọ fún mi nígbà tí ó bá padà dé",
+   "Gwa m mgbe ọ lọghachiri"
+  ],
+  "Sold out for now": [
+   "Épuisé pour le moment",
+   "نفد حاليًا",
+   "Ó ti tán fún báyìí",
+   "Agwụla maka ugbu a"
+  ],
+  "Update basket": [
+   "Mettre à jour le panier",
+   "تحديث السلة",
+   "Ṣe àtúnṣe agbọ̀n",
+   "Melite nkata"
+  ],
+  "Your basket is empty": [
+   "Votre panier est vide",
+   "سلتك فارغة",
+   "Agbọ̀n rẹ ṣófo",
+   "Nkata gị tọgbọrọ chakoo"
+  ],
+  "Goods you add from the shop wait for you here.": [
+   "Les articles que vous ajoutez vous attendent ici.",
+   "البضائع التي تضيفها من المتجر تنتظرك هنا.",
+   "Ọjà tí o bá fi kún un láti ṣọ́ọ̀bù ń dúró dè ọ́ níbí.",
+   "Ngwaahịa ị tinyere site n'ụlọ ahịa na-echere gị ebe a."
+  ],
+  "Start shopping": [
+   "Commencer mes achats",
+   "ابدأ التسوّق",
+   "Bẹ̀rẹ̀ sí í rajà",
+   "Malite ịzụ ahịa"
+  ],
+  "Saved by buying in bulk": [
+   "Économisé en achetant en gros",
+   "ما وفّرته بالشراء بالجملة",
+   "Ohun tí o fi pamọ́ nípa rírà púpọ̀",
+   "Ihe ị chekwara site n'ịzụ ọtụtụ"
+  ],
+  "At the next step": [
+   "À l'étape suivante",
+   "في الخطوة التالية",
+   "Ní ìgbésẹ̀ tó kàn",
+   "Na nzọụkwụ na-esote"
+  ],
+  "Continue shopping": [
+   "Continuer mes achats",
+   "متابعة التسوّق",
+   "Tẹ̀síwájú láti rajà",
+   "Gaa n'ihu ịzụ ahịa"
+  ],
+  "Total of goods": [
+   "Total des articles",
+   "إجمالي البضائع",
+   "Àpapọ̀ ọjà",
+   "Ngụkọta ngwaahịa"
+  ],
+  "Nothing saved yet. Tap the heart on a product to keep it here.": [
+   "Rien de gardé pour l'instant. Appuyez sur le cœur d'un article pour le garder ici.",
+   "لم تحفظ شيئًا بعد. اضغط على القلب في أي منتج لحفظه هنا.",
+   "O kò tíì fi nǹkan pamọ́. Tẹ àmì ọkàn lórí ọjà kan láti fi pamọ́ síbí.",
+   "Ọ dịbeghị ihe echekwara. Pịa obi dị na ngwaahịa iji debe ya ebe a."
+  ],
+  "Browse the shop": [
+   "Parcourir la boutique",
+   "تصفّح المتجر",
+   "Wo ṣọ́ọ̀bù kiri",
+   "Gagharịa n'ụlọ ahịa"
+  ],
+  "Pay at the shop when you collect. Until it is paid the goods are not set aside.": [
+   "Payez à la boutique au retrait. Tant qu'elle n'est pas payée, la marchandise n'est pas réservée.",
+   "ادفع في المتجر عند الاستلام. لا تُحجز البضاعة حتى يتم الدفع.",
+   "San án ní ṣọ́ọ̀bù nígbà tí o bá wá gbà á. Títí a ó fi sanwó, a kò ní ya ọjà sọ́tọ̀.",
+   "Kwụọ n'ụlọ ahịa mgbe ị bịara were ya. Ruo mgbe akwụrụ ụgwọ, a naghị edebe ngwaahịa ahụ."
+  ]
+ },
+ "patterns": [
+  {
+   "en": "In stock: {1} {2}",
+   "tr": [
+    "En stock : {1} {2}",
+    "متوفر: {1} {2}",
+    "Ó wà: {1} {2}",
+    "Dị: {1} {2}"
+   ]
+  },
+  {
+   "en": "Only {1} left",
+   "tr": [
+    "Plus que {1}",
+    "بقي {1} فقط",
+    "{1} péré ló kù",
+    "Naanị {1} fọdụrụ"
+   ]
+  },
+  {
+   "en": "You owe {1} of your {2} limit · {3} days to pay each order",
+   "tr": [
+    "Vous devez {1} sur votre limite de {2} · {3} jours pour payer chaque commande",
+    "عليك {1} من حدّك البالغ {2} · {3} يومًا لدفع كل طلب",
+    "O jẹ {1} nínú òdiwọ̀n {2} rẹ · ọjọ́ {3} láti san àṣẹ kọ̀ọ̀kan",
+    "Ị ji {1} n'ime oke {2} gị · ụbọchị {3} iji kwụọ ọda ọ bụla"
+   ]
+  },
+  {
+   "en": "We sent a link to {1}. Open it, then come back and press the button below. Look in Spam too.",
+   "tr": [
+    "Nous avons envoyé un lien à {1}. Ouvrez-le, puis revenez et appuyez sur le bouton ci-dessous. Regardez aussi dans les spams.",
+    "أرسلنا رابطًا إلى {1}. افتحه، ثم عد واضغط الزر أدناه. تحقّق من البريد العشوائي أيضًا.",
+    "A fi ìjápọ̀ ránṣẹ́ sí {1}. Ṣí i, lẹ́yìn náà padà wá kí o tẹ bọ́tìnnì ìsàlẹ̀. Wo inú Spam pẹ̀lú.",
+    "Anyị zigara njikọ na {1}. Mepee ya, wee laghachi pịa bọtịnụ dị n'okpuru. Lelee Spam kwa."
+   ]
+  },
+  {
+   "en": "{1} goods · See",
+   "tr": [
+    "{1} articles · Voir",
+    "{1} منتجات · عرض",
+    "Ọjà {1} · Wò ó",
+    "Ngwaahịa {1} · Lee"
+   ]
+  },
+  {
+   "en": "To {1}",
+   "tr": [
+    "Vers {1}",
+    "إلى {1}",
+    "Sí {1}",
+    "Gaa {1}"
+   ]
+  },
+  {
+   "en": "Takes {1}",
+   "tr": [
+    "Délai : {1}",
+    "يستغرق {1}",
+    "Ó ń gba {1}",
+    "Ọ na-ewe {1}"
+   ]
+  },
+  {
+   "en": "Pay at the shop within {1} hours. The goods are set aside for you only once it is paid.",
+   "tr": [
+    "Payez à la boutique sous {1} heures. La marchandise ne vous est réservée qu'une fois payée.",
+    "ادفع في المتجر خلال {1} ساعة. لا تُحجز البضاعة لك إلا بعد الدفع.",
+    "San án ní ṣọ́ọ̀bù láàárín wákàtí {1}. A ó ya ọjà sọ́tọ̀ fún ọ lẹ́yìn tí o bá sanwó nìkan.",
+    "Kwụọ n'ụlọ ahịa n'ime awa {1}. A ga-edebere gị ngwaahịa naanị mgbe ịkwụrụ ụgwọ."
+   ]
+  },
+  {
+   "en": "Up to {1}. Pay within {2} days, in parts if you like.",
+   "tr": [
+    "Jusqu'à {1}. Payez sous {2} jours, en plusieurs fois si vous voulez.",
+    "حتى {1}. ادفع خلال {2} يومًا، على دفعات إن شئت.",
+    "Títí dé {1}. San án láàárín ọjọ́ {2}, díẹ̀díẹ̀ tí o bá fẹ́.",
+    "Ruo {1}. Kwụọ n'ime ụbọchị {2}, nke nta nke nta ma ọ bụrụ na ịchọrọ."
+   ]
+  },
+  {
+   "en": "Picture {1}",
+   "tr": [
+    "Image {1}",
+    "الصورة {1}",
+    "Àwòrán {1}",
+    "Foto {1}"
+   ]
+  },
+  {
+   "en": "{1} left to pay by {2}",
+   "tr": [
+    "{1} à payer avant le {2}",
+    "{1} متبقٍ للدفع قبل {2}",
+    "{1} ló kù láti san kí ó tó di {2}",
+    "{1} fọdụrụ ịkwụ tupu {2}"
+   ]
+  },
+  {
+   "en": "{1} left",
+   "tr": [
+    "{1} restant",
+    "{1} متبقٍ",
+    "{1} ló kù",
+    "{1} fọdụrụ"
+   ]
+  },
+  {
+   "en": "{1} more than you owed is being returned to you.",
+   "tr": [
+    "{1} de plus que ce que vous deviez vous est rendu.",
+    "يُعاد إليك {1} زيادة عما كان عليك.",
+    "A ń dá {1} tí ó ju ohun tí o jẹ padà fún ọ.",
+    "A na-eweghachiri gị {1} karịrị ihe ị ji."
+   ]
+  },
+  {
+   "en": "{1} of it is overdue",
+   "tr": [
+    "{1} en retard",
+    "{1} منه متأخر",
+    "{1} nínú rẹ̀ ti pẹ́",
+    "{1} n'ime ya agafeela oge"
+   ]
+  },
+  {
+   "en": "Overdue since {1}",
+   "tr": [
+    "En retard depuis le {1}",
+    "متأخر منذ {1}",
+    "Ó ti pẹ́ láti {1}",
+    "Agafeela oge kemgbe {1}"
+   ]
+  },
+  {
+   "en": "By {1}",
+   "tr": [
+    "Avant le {1}",
+    "قبل {1}",
+    "Kí ó tó di {1}",
+    "Tupu {1}"
+   ]
+  },
+  {
+   "en": "You owe {1}. Write how much you are paying.",
+   "tr": [
+    "Vous devez {1}. Indiquez combien vous payez.",
+    "عليك {1}. اكتب المبلغ الذي تدفعه.",
+    "O jẹ {1}. Kọ iye tí o ń san.",
+    "Ị ji {1}. Dee ole ị na-akwụ."
+   ]
+  },
+  {
+   "en": "Pay at least {1}.",
+   "tr": [
+    "Payez au moins {1}.",
+    "ادفع {1} على الأقل.",
+    "San ó kéré tán {1}.",
+    "Kwụọ opekata mpe {1}."
+   ]
+  },
+  {
+   "en": "Pay before {1} or the order closes.",
+   "tr": [
+    "Payez avant le {1}, sinon la commande sera fermée.",
+    "ادفع قبل {1} وإلا سيُغلق الطلب.",
+    "San án kí ó tó di {1}, bí bẹ́ẹ̀ kọ́ àṣẹ náà yóò parí.",
+    "Kwụọ tupu {1}, ma ọ bụghị ya ọda ahụ ga-emechi."
+   ]
+  },
+  {
+   "en": "This was due on {1}. Pay it to buy on credit again.",
+   "tr": [
+    "C'était dû le {1}. Payez-le pour acheter à nouveau à crédit.",
+    "كان مستحقًا في {1}. ادفعه لتشتري بالائتمان مجددًا.",
+    "Ó yẹ kí a ti san án ní {1}. San án kí o tó lè rà lórí àwìn mọ́.",
+    "Ọ ruru ịkwụ na {1}. Kwụọ ya iji zụọ ọzọ na mbinye."
+   ]
+  },
+  {
+   "en": "Pay by {1}. You may pay in parts.",
+   "tr": [
+    "Payez avant le {1}. Vous pouvez payer en plusieurs fois.",
+    "ادفع قبل {1}. يمكنك الدفع على دفعات.",
+    "San án kí ó tó di {1}. O lè san án díẹ̀díẹ̀.",
+    "Kwụọ tupu {1}. Ị nwere ike ịkwụ ya nke nta nke nta."
+   ]
+  },
+  {
+   "en": "{1} is left. Pay at least {2}.",
+   "tr": [
+    "Il reste {1}. Payez au moins {2}.",
+    "المتبقي {1}. ادفع {2} على الأقل.",
+    "{1} ló kù. San ó kéré tán {2}.",
+    "{1} fọdụrụ. Kwụọ opekata mpe {2}."
+   ]
+  },
+  {
+   "en": "{1} is on its way back to the card or account you paid with. Banks can take a few working days.",
+   "tr": [
+    "{1} est en route vers la carte ou le compte utilisé. Les banques peuvent prendre quelques jours ouvrés.",
+    "{1} في طريقه إلى البطاقة أو الحساب الذي دفعت به. قد تستغرق البنوك بضعة أيام عمل.",
+    "{1} wà lọ́nà padà sí káàdì tàbí àkáǹtì tí o fi san án. Báǹkì lè gba ọjọ́ iṣẹ́ díẹ̀.",
+    "{1} nọ n'ụzọ ịlaghachi na kaadị ma ọ bụ akaụntụ ị ji kwụọ. Ụlọ akụ nwere ike iwe ụbọchị ọrụ ole na ole."
+   ]
+  },
+  {
+   "en": "The shop will hand {1} back to you itself, by transfer or in cash.",
+   "tr": [
+    "La boutique vous rendra {1} elle-même, par virement ou en espèces.",
+    "سيُعيد المتجر {1} إليك بنفسه، بالتحويل أو نقدًا.",
+    "Ṣọ́ọ̀bù fúnra rẹ̀ yóò dá {1} padà fún ọ, nípa ìfiránṣẹ́ owó tàbí owó ní ọwọ́.",
+    "Ụlọ ahịa n'onwe ya ga-enyeghachi gị {1}, site na mbufe ma ọ bụ ego n'aka."
+   ]
+  },
+  {
+   "en": "{1} was given for the goods: taken off what you owe (and anything you had paid beyond it returned to you).",
+   "tr": [
+    "{1} a été accordé pour la marchandise : déduit de ce que vous devez (et ce que vous aviez payé en plus vous est rendu).",
+    "مُنح {1} مقابل البضاعة: خُصم مما عليك (وأُعيد إليك ما دفعته زيادة).",
+    "A fún ọ ní {1} fún ọjà náà: a yọ ọ́ kúrò nínú gbèsè rẹ (a sì dá ohun tí o san ju bẹ́ẹ̀ lọ padà fún ọ).",
+    "E nyere {1} maka ngwaahịa ahụ: ewepụrụ ya n'ụgwọ ị ji (ma eweghachiri gị ihe ọ bụla ị kwụrụ karịa)."
+   ]
+  },
+  {
+   "en": "{1} was returned to you.",
+   "tr": [
+    "{1} vous a été rendu.",
+    "أُعيد إليك {1}.",
+    "A ti dá {1} padà fún ọ.",
+    "Eweghachiri gị {1}."
+   ]
+  },
+  {
+   "en": "Deliver to {1}",
+   "tr": [
+    "Livrer à {1}",
+    "التوصيل إلى {1}",
+    "Fi jíṣẹ́ sí {1}",
+    "Buga na {1}"
+   ]
+  },
+  {
+   "en": "Notifications, {1} new",
+   "tr": [
+    "Notifications, {1} nouvelles",
+    "الإشعارات، {1} جديدة",
+    "Ìfitónilétí, {1} tuntun",
+    "Ọkwa, {1} ọhụrụ"
+   ]
+  },
+  {
+   "en": "Nothing matches \"{1}\". Try another word.",
+   "tr": [
+    "Rien ne correspond à \"{1}\". Essayez un autre mot.",
+    "لا شيء يطابق \"{1}\". جرّب كلمة أخرى.",
+    "Kò sí ohun tí ó bá \"{1}\" mu. Gbìyànjú ọ̀rọ̀ mìíràn.",
+    "Ọ dịghị ihe dabara na \"{1}\". Nwaa okwu ọzọ."
+   ]
+  },
+  {
+   "en": "Results for \"{1}\"",
+   "tr": [
+    "Résultats pour \"{1}\"",
+    "نتائج \"{1}\"",
+    "Àbájáde fún \"{1}\"",
+    "Nsonaazụ maka \"{1}\""
+   ]
+  },
+  {
+   "en": "{1}-day returns",
+   "tr": [
+    "Retours sous {1} jours",
+    "إرجاع خلال {1} يومًا",
+    "Ìdápadà láàárín ọjọ́ {1}",
+    "Nweghachi n'ime ụbọchị {1}"
+   ]
+  },
+  {
+   "en": " of {1}",
+   "tr": [
+    " sur {1}",
+    " من {1}",
+    " nínú {1}",
+    " n'ime {1}"
+   ]
+  },
+  {
+   "en": " · from {1}",
+   "tr": [
+    " · à partir de {1}",
+    " · ابتداءً من {1}",
+    " · láti {1}",
+    " · site na {1}"
+   ]
+  },
+  {
+   "en": "Price for {1} {2} - one alone is {3}",
+   "tr": [
+    "Prix pour {1} {2} - à l'unité : {3}",
+    "السعر لـ {1} {2} - الواحدة {3}",
+    "Owó fún {1} {2} - ọ̀kan ṣoṣo jẹ́ {3}",
+    "Ọnụ ahịa maka {1} {2} - otu n'onwe ya bụ {3}"
+   ]
+  },
+  {
+   "en": "One {1} holds {2} pieces - {3} a piece",
+   "tr": [
+    "Un(e) {1} contient {2} pièces - {3} la pièce",
+    "{1} واحد يحتوي {2} قطعة - {3} للقطعة",
+    "{1} kan ní ẹyọ {2} nínú - {3} fún ẹyọ kan",
+    "Otu {1} nwere iberibe {2} - {3} otu iberibe"
+   ]
+  },
+  {
+   "en": "Sold from {1} {2} up",
+   "tr": [
+    "Vendu à partir de {1} {2}",
+    "يُباع ابتداءً من {1} {2}",
+    "A ń tà á láti {1} {2} sókè",
+    "A na-ere ya site na {1} {2} gbagoo"
+   ]
+  },
+  {
+   "en": "{1} or more",
+   "tr": [
+    "{1} ou plus",
+    "{1} أو أكثر",
+    "{1} tàbí jù bẹ́ẹ̀ lọ",
+    "{1} ma ọ bụ karịa"
+   ]
+  },
+  {
+   "en": "save {1}%",
+   "tr": [
+    "économisez {1} %",
+    "وفّر {1}%",
+    "fi {1}% pamọ́",
+    "chekwaa {1}%"
+   ]
+  },
+  {
+   "en": "Add {1} more and each costs {2}.",
+   "tr": [
+    "Ajoutez-en {1} de plus et chacun coûte {2}.",
+    "أضف {1} أخرى وسيكلّف كل واحد {2}.",
+    "Fi {1} kún un, ọ̀kọ̀ọ̀kan yóò sì jẹ́ {2}.",
+    "Tinye {1} ọzọ, nke ọ bụla ga-efu {2}."
+   ]
+  },
+  {
+   "en": "Add {1}",
+   "tr": [
+    "Ajouter {1}",
+    "أضف {1}",
+    "Fi {1} kún un",
+    "Tinye {1}"
+   ]
+  },
+  {
+   "en": "More in {1}",
+   "tr": [
+    "Plus dans {1}",
+    "المزيد في {1}",
+    "Púpọ̀ sí i nínú {1}",
+    "Ndị ọzọ n'ime {1}"
+   ]
+  },
+  {
+   "en": "You save {1}",
+   "tr": [
+    "Vous économisez {1}",
+    "توفّر {1}",
+    "O fi {1} pamọ́",
+    "Ị chekwara {1}"
+   ]
+  },
+  {
+   "en": "{1} {2}",
+   "tr": [
+    "{1} {2}",
+    "{1} {2}",
+    "{1} {2}",
+    "{1} {2}"
+   ]
+  },
+  {
+   "en": "Basket ({1})",
+   "tr": [
+    "Panier ({1})",
+    "السلة ({1})",
+    "Agbọ̀n ({1})",
+    "Nkata ({1})"
+   ]
+  },
+  {
+   "en": "Add {1} more and each costs {2}",
+   "tr": [
+    "Ajoutez-en {1} de plus et chacun coûte {2}",
+    "أضف {1} أخرى وسيكلّف كل واحد {2}",
+    "Fi {1} kún un, ọ̀kọ̀ọ̀kan yóò sì jẹ́ {2}",
+    "Tinye {1} ọzọ, nke ọ bụla ga-efu {2}"
+   ]
+  },
+  {
+   "en": "Goods ({1})",
+   "tr": [
+    "Articles ({1})",
+    "البضائع ({1})",
+    "Ọjà ({1})",
+    "Ngwaahịa ({1})"
+   ]
+  },
+  {
+   "en": "Pay at the shop when you collect, by {1}. Until it is paid the goods are not set aside, and after that time the order closes.",
+   "tr": [
+    "Payez à la boutique au retrait, avant le {1}. Tant qu'elle n'est pas payée, la marchandise n'est pas réservée, et passé ce délai la commande est fermée.",
+    "ادفع في المتجر عند الاستلام، قبل {1}. لا تُحجز البضاعة حتى يتم الدفع، وبعد ذلك الوقت يُغلق الطلب.",
+    "San án ní ṣọ́ọ̀bù nígbà tí o bá wá gbà á, kí ó tó di {1}. Títí a ó fi sanwó, a kò ní ya ọjà sọ́tọ̀, lẹ́yìn àkókò yẹn àṣẹ náà yóò parí.",
+    "Kwụọ n'ụlọ ahịa mgbe ị bịara were ya, tupu {1}. Ruo mgbe akwụrụ ụgwọ, a naghị edebe ngwaahịa ahụ, mgbe oge ahụ gafere ọda ahụ ga-emechi."
+   ]
+  }
+ ]
+}

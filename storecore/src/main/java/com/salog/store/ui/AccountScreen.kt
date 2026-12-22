@@ -97,7 +97,7 @@ import kotlinx.coroutines.launch
 private enum class Part { MAIN, EDIT, ASK }
 
 @Composable
-fun AccountScreen(state: AppState, onSignOut: () -> Unit, onLanguage: (Boolean?) -> Unit) {
+fun AccountScreen(state: AppState, onSignOut: () -> Unit, onLanguage: (String?) -> Unit) {
     val before = remember { Api.meSeen() }   // one's own details as last seen: the page opens on them, then asks the server
     var me by remember { mutableStateOf(before) }
     var error by remember { mutableStateOf("") }
@@ -126,7 +126,7 @@ fun AccountScreen(state: AppState, onSignOut: () -> Unit, onLanguage: (Boolean?)
 }
 
 @Composable
-private fun AccountMain(state: AppState, m: Me, said: String, onSignOut: () -> Unit, onLanguage: (Boolean?) -> Unit,
+private fun AccountMain(state: AppState, m: Me, said: String, onSignOut: () -> Unit, onLanguage: (String?) -> Unit,
                         onEdit: () -> Unit, onAsk: () -> Unit, changed: (Me) -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -225,7 +225,7 @@ private fun AccountMain(state: AppState, m: Me, said: String, onSignOut: () -> U
             // ---- the app's settings
             Group(T.t("Settings", "Saituna"))
             Card(Modifier, null) {
-                Line(Icons.Filled.Settings, T.t("Language", "Harshe"), value = if (T.followsPhone) T.t("Phone's language", "Yaren waya") else if (T.hausa) "Hausa" else "English") { choosingLanguage = true }
+                Line(Icons.Filled.Settings, T.t("Language", "Harshe"), value = if (T.followsPhone) T.t("Phone's language", "Yaren waya") else T.NAMES[T.lang] ?: "English") { choosingLanguage = true }
                 // only the company's own people see this: a notice on this phone whenever there is an order to prepare
                 if (m.admin) {
                     Divider()
@@ -461,11 +461,11 @@ private fun AskForCredit(m: Me, onBack: () -> Unit, onEdit: () -> Unit, onSent: 
     }
 }
 
-/** The language: the phone's, Hausa or English - one of three, as a list to pick from. */
+/** The language: the phone's, or one of the shop's (each named in itself), as a list to pick from. */
 @Composable
-private fun LanguageDialog(onPick: (Boolean?) -> Unit, onClose: () -> Unit) {
-    val choices = listOf<Pair<Boolean?, String>>(null to T.t("Phone's language", "Yaren waya"), true to "Hausa", false to "English")
-    val now: Boolean? = if (T.followsPhone) null else T.hausa
+private fun LanguageDialog(onPick: (String?) -> Unit, onClose: () -> Unit) {
+    val choices = listOf<Pair<String?, String>>(null to T.t("Phone's language", "Yaren waya")) + T.LANGS.map { it to (T.NAMES[it] ?: it) }
+    val now: String? = if (T.followsPhone) null else T.lang
     AlertDialog(onDismissRequest = onClose, title = { Text(T.t("Language", "Harshe")) },
         text = {
             Column {

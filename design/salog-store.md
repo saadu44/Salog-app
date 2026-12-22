@@ -1277,3 +1277,18 @@ putting it in the basket.
 - App: zaɓin "A kawo a wajen Najeriya", zaɓin ƙasa (tare da kuɗinta), tsawon lokaci, yanki, gari da adireshi.
 - Farashi yana nan a naira, kuma biya ta Paystack ne. Mai kamfani ne zai tabbatar a Paystack cewa ana karɓar katin ƙasashen waje.
 - Gwaji: STORE-104, STORE-59 an sabunta shi.
+
+## Yaruka: Faransanci, Larabci, Yarbanci, Igbo (22 Dec 2026) - branch store/languages
+
+- App ɗin Salog Store yana da yaruka shida: Turanci, Hausa, Faransanci, Larabci, Yarbanci, Igbo. `T.lang` ne ke riƙe yaren; `T.hausa` yana nan don code ɗin da ke amfani da shi.
+- Ana zaɓar yare a Asusu > Harshe: yaren waya, ko ɗaya daga cikin shidan, kowanne da sunansa a yarensa. Ana ajiye zaɓin a "lang" (zaɓin "hausa" na da ana karanta shi). Idan waya tana a ɗaya daga cikin waɗannan yaruka, app yana bin ta.
+- Fassarori suna `storecore/src/main/resources/i18n/store-strings.json`, kuma Turanci ne mabuɗinsu. Akwai jumloli cikakku 481 da jumloli 47 masu abu a ciki ("Only {1} left") waɗanda ake gane su da tsari. Jumlar da babu fassararta tana fitowa a Turanci. Sunayen ma'auni (katan, buhu...) suna `UNIT_WORDS` a Core.kt.
+- Larabci: dukkan shafuka suna juyawa daga dama zuwa hagu (`LocalLayoutDirection`).
+- Gwaje-gwaje:
+  - I18N-1: kowace jumla `T.t` a app tana da fassarori huɗu (ana karanta code ɗin Kotlin kai tsaye).
+  - I18N-2: kowace fassara tana riƙe {n} ɗinta da sararin da ke gefe.
+  - StringsTest (app).
+- **Abin da ya rage:**
+  - Saƙonnin server (kurakurai da sanarwar waya) ga Faransanci, Larabci, Yarbanci da Igbo suna fitowa a Turanci, saboda server yana da Turanci da Hausa kawai.
+  - Admin yana nan da Turanci da Hausa.
+  - Fassarar Yarbanci da Igbo musamman tana buƙatar mai jin yaren ya duba ta kafin a sake app.

@@ -208,7 +208,8 @@ class StoreActivity : ComponentActivity() {
         state.linkedPlace = placeIn(intent)
         // no google-services.json was in the build: there is no Firebase to sign in with
         val firebaseReady = try { FirebaseApp.getApps(this).isNotEmpty() } catch (e: Exception) { false }
-        setContent { StoreTheme { if (firebaseReady) Root(state) else NotSetUpScreen() } }
+        // (Arabic is read from right to left: the whole shop is laid out so while it is the language showing)
+        setContent { StoreTheme { androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalLayoutDirection provides if (T.rtl) androidx.compose.ui.unit.LayoutDirection.Rtl else androidx.compose.ui.unit.LayoutDirection.Ltr) { if (firebaseReady) Root(state) else NotSetUpScreen() } } }
     }
 
     override fun onResume() {

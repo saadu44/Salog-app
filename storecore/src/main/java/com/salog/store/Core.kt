@@ -19,33 +19,119 @@ import java.util.Locale
  * They can also go back to following the phone.
  */
 object T {
-    var hausa by mutableStateOf(false)
+    /** The languages the shop speaks: English and Hausa written beside each other in the code, the others from
+     *  i18n/store-strings.json (Strings below). Their names, each in itself, for the list to choose from. */
+    val LANGS = listOf("en", "ha", "fr", "ar", "yo", "ig")
+    val NAMES = mapOf("en" to "English", "ha" to "Hausa", "fr" to "Français", "ar" to "العربية", "yo" to "Yorùbá", "ig" to "Igbo")
+    var lang by mutableStateOf("en")
+    /** Hausa showing (as before 22 Dec 2026, when there were two languages): setting it chooses Hausa or English. */
+    var hausa: Boolean
+        get() = lang == "ha"
+        set(v) { lang = if (v) "ha" else "en" }
+    /** Arabic is read from right to left: the screens are laid out so (StoreActivity). */
+    val rtl: Boolean get() = lang == "ar"
     /** True while no language has been chosen in the app: the phone's is being followed. */
     var followsPhone by mutableStateOf(true)
-    fun t(english: String, hausaText: String): String = if (hausa) hausaText else english
+    fun t(english: String, hausaText: String): String = when (lang) {
+        "en" -> english
+        "ha" -> hausaText
+        else -> Strings.of(lang, english)
+    }
 
     private const val PREFS = "salog_store"
     /** Whether a phone set to [language] (as Locale gives it: "ha", "en", "fr"...) is a Hausa one. */
     fun phoneIsHausa(language: String?): Boolean = language == "ha"
+    /** The shop's language for a phone set to [language]: the same when the shop speaks it, else English. */
+    fun phoneLang(language: String?): String = if (language != null && language in LANGS) language else "en"
 
     fun load(context: Context) {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        followsPhone = !prefs.contains("hausa")
-        hausa = if (followsPhone) phoneIsHausa(Locale.getDefault().language) else prefs.getBoolean("hausa", false)
+        // (chosen before 22 Dec 2026, when the choice was kept as "hausa" true or false)
+        val chosen = prefs.getString("lang", null) ?: if (prefs.contains("hausa")) (if (prefs.getBoolean("hausa", false)) "ha" else "en") else null
+        followsPhone = chosen == null
+        lang = chosen?.takeIf { it in LANGS } ?: phoneLang(Locale.getDefault().language)
     }
-    /** [useHausa] true or false: that language from now on. null: whatever the phone is set to. */
-    fun choose(context: Context, useHausa: Boolean?) {
-        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-        if (useHausa == null) prefs.remove("hausa") else prefs.putBoolean("hausa", useHausa)
+    /** [chosen] one of [LANGS]: that language from now on. null: whatever the phone is set to. */
+    fun choose(context: Context, chosen: String?) {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove("hausa")
+        if (chosen == null) prefs.remove("lang") else prefs.putString("lang", chosen)
         prefs.apply()
-        followsPhone = useHausa == null
-        hausa = useHausa ?: phoneIsHausa(Locale.getDefault().language)
+        followsPhone = chosen == null
+        lang = chosen?.takeIf { it in LANGS } ?: phoneLang(Locale.getDefault().language)
     }
 }
+
+/**
+ * THE SHOP'S WORDS IN FRENCH, ARABIC, YORUBA AND IGBO (22 Dec 2026), keyed by the English: i18n/store-strings.json, a
+ * resource of this module. "exact" holds whole sentences; "patterns" those with something in them ("Only {1} left"),
+ * found by matching the English as it was said. A sentence with no translation is said in English. Read once, the first
+ * time it is needed; what was worked out is remembered (a screen redraws the same words many times).
+ */
+object Strings {
+    private var langs: List<String> = emptyList()
+    private var exact: Map<String, List<String>> = emptyMap()
+    private var patterns: List<Pair<Regex, List<String>>> = emptyList()
+    private val seen = java.util.concurrent.ConcurrentHashMap<String, String>()
+    @Volatile private var loaded = false
+
+    private fun load() {
+        if (loaded) return
+        synchronized(this) {
+            if (loaded) return
+            try {
+                val text = Strings::class.java.classLoader!!.getResourceAsStream("i18n/store-strings.json")!!.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                val o = org.json.JSONObject(text)
+                val ls = o.getJSONArray("langs"); langs = (0 until ls.length()).map { ls.getString(it) }
+                val ex = o.getJSONObject("exact")
+                exact = ex.keys().asSequence().associateWith { k -> ex.getJSONArray(k).let { a -> (0 until a.length()).map { a.getString(it) } } }
+                val ps = o.getJSONArray("patterns")
+                patterns = (0 until ps.length()).map { ps.getJSONObject(it) }.map { p ->
+                    val en = p.getString("en")
+                    // "Only {1} left" -> ^Only (.+?) left$ : the words as they are, each {n} anything
+                    val re = Regex("^" + Regex("\\{(\\d)\\}").split(en).joinToString("(.+?)") { Regex.escape(it) } + "$", RegexOption.DOT_MATCHES_ALL)
+                    val order = Regex("\\{(\\d)\\}").findAll(en).map { it.groupValues[1] }.toList()
+                    val tr = p.getJSONArray("tr").let { a -> (0 until a.length()).map { a.getString(it) } }
+                    // (written as {n} in the order of the English: put back in whatever order the language says them)
+                    re to tr.map { t -> order.foldIndexed(t) { i, acc, n -> acc.replace("{$n}", "\u0000${i + 1}\u0000") } }
+                }.sortedByDescending { it.first.pattern.length }   // the most particular first
+            } catch (e: Exception) { /* none: English */ }
+            loaded = true
+        }
+    }
+
+    fun of(lang: String, english: String): String {
+        load()
+        val at = langs.indexOf(lang)
+        if (at < 0) return english
+        exact[english]?.let { return it[at] }
+        return seen.getOrPut("$lang|$english") {
+            for ((re, tr) in patterns) {
+                val m = re.matchEntire(english) ?: continue
+                var out = tr[at]
+                m.groupValues.drop(1).forEachIndexed { i, v -> out = out.replace("\u0000${i + 1}\u0000", v) }
+                return@getOrPut out
+            }
+            english
+        }
+    }
+}
+
+/** What a product is sold by, in the languages beyond English and Hausa: unit -> language -> (one, more than one). */
+private val UNIT_WORDS: Map<String, Map<String, Pair<String, String>>> = mapOf(
+    "carton" to mapOf("fr" to ("carton" to "cartons"), "ar" to ("كرتونة" to "كراتين"), "yo" to ("káàtọ̀nù" to "káàtọ̀nù"), "ig" to ("katọn" to "katọn")),
+    "dozen" to mapOf("fr" to ("douzaine" to "douzaines"), "ar" to ("دزينة" to "دزينات"), "yo" to ("méjìlá" to "méjìlá"), "ig" to ("iri na abụọ" to "iri na abụọ")),
+    "pack" to mapOf("fr" to ("paquet" to "paquets"), "ar" to ("علبة" to "علب"), "yo" to ("páàkì" to "páàkì"), "ig" to ("mkpọ" to "mkpọ")),
+    "bag" to mapOf("fr" to ("sac" to "sacs"), "ar" to ("كيس" to "أكياس"), "yo" to ("àpò" to "àpò"), "ig" to ("akpa" to "akpa")),
+    "bundle" to mapOf("fr" to ("lot" to "lots"), "ar" to ("حزمة" to "حزم"), "yo" to ("ìdì" to "ìdì"), "ig" to ("ùkwụ" to "ùkwụ")),
+    "roll" to mapOf("fr" to ("rouleau" to "rouleaux"), "ar" to ("لفة" to "لفات"), "yo" to ("òṣùká" to "òṣùká"), "ig" to ("mpịakọta" to "mpịakọta")),
+    "crate" to mapOf("fr" to ("caisse" to "caisses"), "ar" to ("صندوق" to "صناديق"), "yo" to ("àpótí" to "àpótí"), "ig" to ("igbe" to "igbe")),
+    "piece" to mapOf("fr" to ("pièce" to "pièces"), "ar" to ("قطعة" to "قطع"), "yo" to ("ẹyọ" to "ẹyọ"), "ig" to ("iberibe" to "iberibe")),
+)
 
 /** What a product is sold by, in words: unitWord("carton", 3) is "cartons" or "katan". */
 fun unitWord(unit: String, count: Int): String {
     val one = count == 1
+    (UNIT_WORDS[unit] ?: UNIT_WORDS.getValue("piece"))[T.lang]?.let { (single, many) -> return if (one) single else many }
     return when (unit) {
         "carton" -> T.t(if (one) "carton" else "cartons", "katan")
         "dozen" -> T.t(if (one) "dozen" else "dozens", "dozin")
