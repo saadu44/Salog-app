@@ -658,7 +658,11 @@ object Papers {
     }
 
     /** What kind of file a paper is, by its name: a picture or a PDF. */
-    fun kindOf(file: File): String = if (file.name.endsWith(".png", ignoreCase = true)) "image/png" else "application/pdf"
+    fun kindOf(file: File): String = when {
+        file.name.endsWith(".png", ignoreCase = true) -> "image/png"
+        file.name.endsWith(".json", ignoreCase = true) -> "application/json"   // (one's own data, "Download my data")
+        else -> "application/pdf"
+    }
 
     /** Hands a paper to another app - WhatsApp, e-mail, a printer - without giving that app anything else of ours. */
     fun share(context: Context, file: File) {

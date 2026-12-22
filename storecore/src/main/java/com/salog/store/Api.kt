@@ -480,6 +480,8 @@ object Api {
     )
     suspend fun me(): Me = me(call("GET", "/api/store/me"))
     suspend fun saveProfile(p: Profile) { call("PUT", "/api/store/me", JSONObject().put("name", p.name).put("shopName", p.shopName).put("market", p.market).put("state", p.state).put("phone", p.phone)) }
+    /** Everything the shop keeps about me, as one readable file (JSON): the right to see one's own data. */
+    suspend fun myData(): String = call("GET", "/api/store/my-data").toString(2)
     suspend fun askForCredit(message: String, termsVersion: String = "") { call("POST", "/api/store/credit/request", JSONObject().put("message", message).put("termsVersion", termsVersion)) }
 
     /**
