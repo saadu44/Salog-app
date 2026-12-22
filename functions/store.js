@@ -614,7 +614,7 @@ function createStore(deps) {
   // A phone number as the shop keeps it: 0 and the last ten digits ("08031234567"), however it was written; '' if it is not one.
   // (phone numbers of every country, in one form each: phones.js - phoneOf reads what is kept, mobileOf takes a number in, formsOf finds it)
   const { phoneOf, mobileOf, formsOf } = require('./phones');
-  const { COUNTRIES, countryName } = require('./countries');
+  const { COUNTRIES, countryName, countryCode, countryOfPhone } = require('./countries');
   // A NAME WRITTEN IN (a person's, a shop's, a market's): one line of text as people write it - letters of any language,
   // Hausa's included, digits, spaces and the usual marks. Gone: line breaks and other control characters, the invisible
   // characters that reverse or hide text (a name that reads one way on a receipt and another in the list), and runs of
@@ -3237,7 +3237,12 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
         const v = buyerView(snap.exists ? snap.data() : {});
         // no number given to the shop yet: the one given when the account was made (users/{uid}/private/profile), so that
         // the app fills it in - it is the shop's only once the buyer saves it (PUT /api/store/me, at checkout or in the profile)
-        if (!v.profile.phone) { try { const p = await db.doc(`users/${req.uid}/private/profile`).get(); if (p.exists) v.profile.phone = mobileOf(p.data().phone); } catch (e) { /* none to offer */ } }
+        let own = {};
+        try { const p = await db.doc(`users/${req.uid}/private/profile`).get(); if (p.exists) own = p.data() || {}; } catch (e) { /* none to offer */ }
+        if (!v.profile.phone) v.profile.phone = mobileOf(own.phone);
+        // the country the person lives in (chosen at sign-up; for an account from before, its number's): the app starts
+        // delivery there - abroad, when it is not Nigeria and the company delivers to it
+        v.country = countryCode(own.country) || countryOfPhone(v.profile.phone) || countryOfPhone(mobileOf(own.phone)) || 'NG';
         // ...and the same for the person's name: the one on their Salog account, offered, theirs to keep or change
         if (!v.profile.name) { try { const u = await db.doc(`users/${req.uid}`).get(); if (u.exists) v.profile.name = clip(u.data().fullName || u.data().displayName || '', 80); } catch (e) { /* none to offer */ } }
         // admin / alerts: for the company's own people, whether this account is told about new orders (see tellCompany)

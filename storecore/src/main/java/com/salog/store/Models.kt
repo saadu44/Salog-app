@@ -150,7 +150,9 @@ data class ForYou(val again: List<Product>, val picked: List<Product>, val popul
 /** [detailsSaved]: the shop has the trader's name, shop name and number on its own record (what [profile] shows may be only offered: from Salog). */
 data class Me(val profile: Profile, val credit: Credit, val creditOffered: Boolean, val overdue: Int, val admin: Boolean = false, val alerts: Boolean = false, val detailsSaved: Boolean = true,
     /** The number they gave is on a customer record of the shop's: waiting for the shop to join it to this account. */
-    val joinAsked: Boolean = false)
+    val joinAsked: Boolean = false,
+    /** The country they live in (chosen at sign-up; for an account from before, its number's): delivery starts there. */
+    val country: String = "NG")
 
 data class OrderItem(val title: String, val image: String, val qty: Int, val unitPriceKobo: Long, val lineKobo: Long, val unit: String, val productId: String = "")
 data class Step(val status: String, val text: String, val at: Long)

@@ -44,7 +44,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.salog.store.BasketLine
 import com.salog.store.Api
@@ -153,7 +152,10 @@ fun CheckoutScreen(state: AppState, only: BasketLine? = null) {
             config = c; me = m
             if (name.isEmpty()) name = m.profile.name.ifEmpty { m.profile.shopName }
             if (phone.isEmpty()) phone = m.profile.phone
-            if (delivery.method.isEmpty() && c.methods.size == 1) delivery = delivery.copy(method = c.methods[0])
+            // one who lives outside Nigeria, in a country the shop delivers to: delivery there is chosen for them to begin with
+            val home = c.abroad.firstOrNull { it.code == m.country }
+            if (delivery.method.isEmpty() && m.country != "NG" && "ABROAD" in c.methods && home != null) delivery = Delivery(method = "ABROAD", country = home.code, countryName = home.name)
+            else if (delivery.method.isEmpty() && c.methods.size == 1) delivery = delivery.copy(method = c.methods[0])
         } catch (e: ApiError) { if (config == null || me == null) loadError = e.message }
     }
     // the list of GIG Logistics branches is long and only needed by those who choose it
@@ -234,8 +236,14 @@ fun CheckoutScreen(state: AppState, only: BasketLine? = null) {
                         TextButton(onClick = { editWho = true }) { Text(T.t("Change", "Canza")) }
                     } else {
                         OutlinedTextField(name, { name = it }, label = { Text(T.t("Name or shop name", "Suna ko sunan shago")) }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 4.dp))
-                        OutlinedTextField(phone, { phone = it }, label = { Text(T.t("Phone number", "Lambar waya")) }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone))
+                        // the number with its country's code in front, written as that country writes it; kept in the server's form
+                        // (typing keeps this open: a number becoming right as it is typed does not fold it away)
+                        val start = remember { com.salog.store.Phones.split(phone, m.country) }
+                        var whoCountry by remember { mutableStateOf(if (phone.isBlank()) m.country else start.first) }
+                        var whoNumber by remember { mutableStateOf(if (phone.isBlank()) "" else start.second) }
+                        PhoneNumberField(whoCountry, { whoCountry = it; editWho = true; phone = Api.mobileNumber(com.salog.store.Phones.full(whoNumber, it)) },
+                            whoNumber, { whoNumber = it; editWho = true; phone = Api.mobileNumber(com.salog.store.Phones.full(it, whoCountry)) },
+                            T.lang, shopPhoneWords(), modifier = Modifier.padding(top = 8.dp))
                     }
                 }
 
@@ -261,7 +269,9 @@ fun CheckoutScreen(state: AppState, only: BasketLine? = null) {
                         Choice(delivery.method == "ABROAD", T.t("Deliver outside Nigeria", "A kawo a wajen Najeriya"),
                             listOf(if (delivery.method == "ABROAD" && delivery.countryName.isNotEmpty()) T.t("To ${delivery.countryName}", "Zuwa ${delivery.countryName}") else c.abroad.joinToString(", ") { it.name }, c.abroadNote).filter { it.isNotEmpty() }.joinToString("\n"),
                             if (delivery.method == "ABROAD" && priced) Pricing.naira(q!!.deliveryKobo) else T.t("from ", "daga ") + Pricing.naira(least)) {
-                            changed(Delivery(method = "ABROAD").let { d -> if (c.abroad.size == 1) d.copy(country = c.abroad[0].code, countryName = c.abroad[0].name) else d })
+                            // their own country first, when the shop delivers there; the only one, when there is one
+                            val home = c.abroad.firstOrNull { it.code == m.country } ?: c.abroad.singleOrNull()
+                            changed(Delivery(method = "ABROAD").let { d -> if (home != null) d.copy(country = home.code, countryName = home.name) else d })
                         }
                     }
                     if ("GIGL" in c.methods) Choice(delivery.method == "GIGL", "GIG Logistics", T.t("Priced by GIG for your order", "GIG ne zai faɗi kuɗin odarka"),

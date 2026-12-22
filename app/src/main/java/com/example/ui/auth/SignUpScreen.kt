@@ -48,6 +48,11 @@ fun SignUpScreen(
     var username by remember { mutableStateOf("") }
     var email by remember { mutableStateOf("") }
     var phone by remember { mutableStateOf("") }
+    // the country the person lives in, and their number's code: first guessed from the phone (its SIM, its network), as the
+    // world's apps do; the person can choose another, and choosing where they live moves the number's code there too
+    val guessContext = androidx.compose.ui.platform.LocalContext.current
+    var country by remember { mutableStateOf(com.salog.store.Phones.guess(guessContext)) }
+    var phoneCountry by remember { mutableStateOf(country) }
     var password by remember { mutableStateOf("") }
     var confirmPassword by remember { mutableStateOf("") }
 
@@ -309,41 +314,32 @@ fun SignUpScreen(
                             .testTag("email_input")
                     )
 
-                    // Phone number (required): kept with the private details, never on the public profile
-                    OutlinedTextField(
-                        value = phone,
-                        onValueChange = {
-                            phone = it.take(20)
-                            localValidationError = null
-                        },
-                        label = { Text("Phone Number") },
-                        placeholder = { Text("0803 123 4567") },
-                        leadingIcon = {
-                            Icon(
-                                imageVector = Icons.Default.Phone,
-                                contentDescription = null,
-                                tint = ColorTheme.textMuted
-                            )
-                        },
-                        supportingText = { Text("Only you and Salog can see it.", color = ColorTheme.textMuted) },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(
-                            keyboardType = KeyboardType.Phone,
-                            imeAction = ImeAction.Next
-                        ),
-                        keyboardActions = KeyboardActions(
-                            onNext = { focusManager.moveFocus(FocusDirection.Down) }
-                        ),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = ColorTheme.primary,
-                            unfocusedBorderColor = ColorTheme.border,
-                            focusedContainerColor = Color.Transparent,
-                            unfocusedContainerColor = Color.Transparent
-                        ),
+                    // The country the person lives in, then their phone number (required) with its country's code in front, as the
+                    // world's apps ask them; the number is kept with the private details, never on the public profile
+                    val fieldColors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = ColorTheme.primary,
+                        unfocusedBorderColor = ColorTheme.border,
+                        focusedContainerColor = Color.Transparent,
+                        unfocusedContainerColor = Color.Transparent
+                    )
+                    com.salog.store.ui.CountryField(
+                        region = country,
+                        onRegion = { country = it; phoneCountry = it; localValidationError = null },
+                        lang = "en",
                         shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("phone_input")
+                        colors = fieldColors,
+                        modifier = Modifier.testTag("country_input")
+                    )
+                    com.salog.store.ui.PhoneNumberField(
+                        region = phoneCountry,
+                        onRegion = { phoneCountry = it; localValidationError = null },
+                        number = phone,
+                        onNumber = { phone = it; localValidationError = null },
+                        lang = "en",
+                        shape = RoundedCornerShape(12.dp),
+                        colors = fieldColors,
+                        supporting = { Text("Only you and Salog can see it.", color = ColorTheme.textMuted) },
+                        modifier = Modifier.testTag("phone_input")
                     )
 
                     // Password Input (Min 8 characters)
@@ -431,6 +427,8 @@ fun SignUpScreen(
                                     username = username,
                                     email = email,
                                     phone = phone,
+                                    country = country,
+                                    phoneCountry = phoneCountry,
                                     password = password,
                                     confirmPassword = confirmPassword,
                                     authViewModel = authViewModel,
@@ -462,6 +460,8 @@ fun SignUpScreen(
                                 username = username,
                                 email = email,
                                 phone = phone,
+                                country = country,
+                                phoneCountry = phoneCountry,
                                 password = password,
                                 confirmPassword = confirmPassword,
                                 authViewModel = authViewModel,
@@ -540,6 +540,8 @@ private fun submitSignUp(
     username: String,
     email: String,
     phone: String,
+    country: String,
+    phoneCountry: String,
     password: String,
     confirmPassword: String,
     authViewModel: AuthViewModel,
@@ -561,6 +563,12 @@ private fun submitSignUp(
         onError("Please enter your phone number.")
         return
     }
+    // checked by its own country's rules (Google's libphonenumber), and sent in the world's form (+ and the code)
+    val fullPhone = com.salog.store.Phones.full(phone, phoneCountry)
+    if (fullPhone.isEmpty()) {
+        onError("That is not a mobile number in ${com.salog.store.Phones.name(phoneCountry, "en")}. Check the number, or choose its country.")
+        return
+    }
     if (password.length < 8) {
         onError("Password must be at least 8 characters.")
         return
@@ -574,7 +582,8 @@ private fun submitSignUp(
         fullName = fullName,
         username = username,
         email = email,
-        phone = phone,
-        password = password
+        phone = fullPhone,
+        password = password,
+        country = country
     )
 }

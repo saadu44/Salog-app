@@ -147,7 +147,8 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
         username: String,
         email: String,
         phone: String,
-        password: String
+        password: String,
+        country: String = ""
     ) {
         val trimmedName = fullName.trim()
         val trimmedEmail = email.trim()
@@ -203,7 +204,7 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
                 // is the only way an admin's "pause new accounts" switch can really stop a signup, on
                 // ANY build of the app, since the server decides before any account exists at all. See
                 // SalogRepository.serverSignUp().
-                val serverResult = repository.serverSignUp(trimmedName, cleanUsername, trimmedEmail, password, cleanPhone)
+                val serverResult = repository.serverSignUp(trimmedName, cleanUsername, trimmedEmail, password, cleanPhone, country)
                 if (serverResult.isFailure) {
                     _uiState.value = AuthUiState.Error(serverResult.exceptionOrNull()?.message ?: "Registration failed. Please try again.")
                     return@launch
@@ -803,7 +804,7 @@ internal fun mobileNumber(typed: String): String {
     // another country's: written with + (or 00) and its country code - kept as + and the digits ("+447700900123")
     val plus = raw.startsWith("+") || raw.startsWith("00")
     if (raw.startsWith("00")) d = d.drop(2)
-    if (plus && !d.startsWith("234")) return if (Regex("^[1-9]\\d{7,14}$").matches(d)) "+$d" else ""
+    if (plus && !d.startsWith("234")) return if (Regex("^[1-9]\\d{6,14}$").matches(d)) "+$d" else ""
     // Nigeria's: a mobile number, kept as 0 and ten digits, however it was typed ("+234 0803..." too)
     if (d.length == 14 && d.startsWith("2340")) d = d.drop(4) else if (d.length == 13 && d.startsWith("234")) d = d.drop(3) else if (d.length == 11 && d.startsWith("0")) d = d.drop(1)
     return if (Regex("^[789][01]\\d{8}$").matches(d)) "0$d" else ""

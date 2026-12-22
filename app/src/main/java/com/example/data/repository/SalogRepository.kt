@@ -138,10 +138,10 @@ class SalogRepository(context: Context) {
      *  through callRenderBackend, which requires one. On success the caller signs in with the same
      *  email/password right after; everything past that point (verification email, saving the chosen
      *  name/username) is unchanged. */
-    suspend fun serverSignUp(fullName: String, username: String, email: String, password: String, phone: String): Result<Unit> =
+    suspend fun serverSignUp(fullName: String, username: String, email: String, password: String, phone: String, country: String = ""): Result<Unit> =
         withContext(Dispatchers.IO) {
             try {
-                val body = JSONObject().put("fullName", fullName).put("username", username).put("email", email).put("password", password).put("phone", phone)
+                val body = JSONObject().put("fullName", fullName).put("username", username).put("email", email).put("password", password).put("phone", phone).also { if (country.isNotBlank()) it.put("country", country) }
                 val conn = (URL("$backendBaseUrl/api/auth/signup").openConnection() as HttpURLConnection).apply {
                     requestMethod = "POST"
                     setRequestProperty("Content-Type", "application/json")

@@ -68,6 +68,7 @@ function buildSignup(seed, opts) {
     isNewSignupsPaused: async () => o.paused === true,
     getAuth: () => auth,
     rateLimit: () => pass, dynLimit: (n) => n, userKey: () => 'k', auth: pass,
+    countries: require('../../countries'),
   };
   if (o.crypto) globals.crypto = o.crypto;
   const mod = loadFreshModule(blocks, globals, ['newAccountUid', 'signupAccountExists']);
@@ -203,6 +204,27 @@ describe('POST /api/auth/signup - when the account itself cannot be made', () =>
     assert.strictEqual(st.db._store.get(`pending_profiles/${st.asked[0].uid}`).username, '');
     // ...while from Salog it still is
     assert.strictEqual((await post(buildSignup(), good({ username: undefined })))._status, 400);
+  });
+
+  it('SU-CO1: the country the person lives in, chosen from a list - kept beside the number; one not on the list refused; an app that sends none: the number\'s', async () => {
+    const kept = async (extra) => { const m = buildSignup(); const res = await post(m, good(extra)); return [res._status, res._status === 200 ? m.db._store.get(`users/${m.asked[0].uid}/private/profile`).country : res._body.message]; };
+    assert.deepStrictEqual(await kept({ country: 'GB', phone: '+44 7700 900123' }), [200, 'GB']);
+    assert.deepStrictEqual(await kept({ country: 'gh', phone: '0803 123 4567' }), [200, 'GH'], 'one living in Ghana with a Nigerian number');
+    assert.deepStrictEqual(await kept({ phone: '+33 6 12 34 56 78' }), [200, 'FR'], 'none sent (an app from before): the number\'s');
+    assert.deepStrictEqual(await kept({}), [200, 'NG']);
+    for (const bad of ['XX', 'Nigeria', 'AQ', '12']) {
+      const m = buildSignup();
+      const res = await post(m, good({ country: bad }));
+      assert.deepStrictEqual([res._status, res._body.message, m.asked.length, m.db._store.size], [400, 'Please choose your country.', 0, 0], bad);
+    }
+    // later, with the number: changed when sent, left as it is when not
+    const m = buildSignup({ 'users/u1/private/profile': { phone: '08031234567', country: 'NG' } });
+    const call = async (body) => { const res = makeRes(); const req = makeReq(undefined, body); req.uid = 'u1'; await m.phoneRoute(req, res); return res; };
+    const moved = await call({ phone: '+447700900123', country: 'GB' });
+    assert.deepStrictEqual([moved._status, moved._body.country, m.db._store.get('users/u1/private/profile').country], [200, 'GB', 'GB']);
+    await call({ phone: '08031234567' });
+    assert.strictEqual(m.db._store.get('users/u1/private/profile').country, 'GB', 'an app from before leaves it');
+    assert.strictEqual((await call({ phone: '08031234567', country: 'ZZ' }))._status, 400);
   });
 
   it('SU-PH2: one\'s own number, added or changed later', async () => {

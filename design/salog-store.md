@@ -1292,3 +1292,24 @@ putting it in the basket.
   - Saƙonnin server (kurakurai da sanarwar waya) ga Faransanci, Larabci, Yarbanci da Igbo suna fitowa a Turanci, saboda server yana da Turanci da Hausa kawai.
   - Admin yana nan da Turanci da Hausa.
   - Fassarar Yarbanci da Igbo musamman tana buƙatar mai jin yaren ya duba ta kafin a sake app.
+
+## Signing up from any country, as the world's apps ask it (22 December 2026)
+
+Until now a new account was asked only for "Phone number", with a Nigerian example; someone abroad had to know to
+type their number with + and its code, and nobody was asked which country they live in.
+
+- **Country** (Salog and Salog Store sign-up, Salog's "add your number", the shop's details and checkout): chosen from
+  the list of the world's countries - flag, name in the app's language, calling code - with a search by name, two
+  letters or code. First guessed from the phone (SIM, then network, then the phone's setting; Nigeria when none).
+- **Phone number**: the chosen country's flag and code in front (a tap chooses another), the number written as that
+  country writes it, with that country's own example. Checked by Google's libphonenumber (Phones.kt, a library now
+  in storecore and so in both apps): a mobile number of that country, or it is refused with that said. A number
+  pasted with + and a code moves the code to that country. Sent in the world's form; kept by the server as before.
+- **Server**: `countries.js` DIAL (every country's calling code; Kosovo, Ascension and Tristan da Cunha added),
+  `countryCode()`, `countryOfPhone()`. Sign-up and `POST /api/account/phone` take `country` (refused when not one;
+  an app from before sends none and the number's country is kept). Kept in `users/{uid}/private/profile.country`.
+  `GET /api/store/me` says `country`; checkout then starts with delivery abroad to it, when the company delivers there.
+- Numbers of 7 digits in all are now taken (Niue, Tokelau): server, admin page and both apps.
+- Tests: CO-1..2, SU-CO1, STORE-106; PhonesTest (Kotlin) checks the server's codes against libphonenumber, through
+  `contract/dial-codes.json`, and that every country's own example mobile number is taken by the app and the server.
+- Not changed: prices stay in naira (Paystack charges in naira; a card from abroad is charged by its bank in its money).

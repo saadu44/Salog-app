@@ -152,8 +152,8 @@ object Api {
     /** MAKING AN ACCOUNT: on the server, as Salog makes its own (POST /api/auth/signup, app "store": no @username). It asks
      *  for a phone number with the name, the e-mail address and the password, and obeys the company's "pause new
      *  accounts" switch. Nobody is signed in yet, so it carries no token. Then the app signs in with what was typed. */
-    suspend fun signUp(name: String, email: String, password: String, phone: String) = withContext(Dispatchers.IO) {
-        val body = JSONObject().put("app", "store").put("fullName", name).put("email", email).put("password", password).put("phone", phone)
+    suspend fun signUp(name: String, email: String, password: String, phone: String, country: String) = withContext(Dispatchers.IO) {
+        val body = JSONObject().put("app", "store").put("fullName", name).put("email", email).put("password", password).put("phone", phone).put("country", country)
         val request = Request.Builder().url(BASE_URL + "/api/auth/signup").header("X-Lang", T.lang).post(body.toString().toRequestBody(json)).build()
         val response = try { http.newCall(request).execute() } catch (e: Exception) {
             throw ApiError(0, T.t("No connection. Check your internet and try again.", "Babu haɗi. Duba intanet ɗinka ka sake gwadawa."))
@@ -174,7 +174,7 @@ object Api {
         // another country's: written with + (or 00) and its country code - kept as + and the digits ("+447700900123")
         val plus = raw.startsWith("+") || raw.startsWith("00")
         if (raw.startsWith("00")) d = d.drop(2)
-        if (plus && !d.startsWith("234")) return if (Regex("^[1-9]\\d{7,14}$").matches(d)) "+$d" else ""
+        if (plus && !d.startsWith("234")) return if (Regex("^[1-9]\\d{6,14}$").matches(d)) "+$d" else ""
         // Nigeria's: a mobile number, kept as 0 and ten digits, however it was typed ("+234 0803..." too)
         if (d.length == 14 && d.startsWith("2340")) d = d.drop(4) else if (d.length == 13 && d.startsWith("234")) d = d.drop(3) else if (d.length == 11 && d.startsWith("0")) d = d.drop(1)
         return if (Regex("^[789][01]\\d{8}$").matches(d)) "0$d" else ""
@@ -233,6 +233,7 @@ object Api {
             o.optBoolean("creditOffered"), o.optInt("overdue"), o.optBoolean("admin"), o.optBoolean("alerts"),
             // (a server from before says nothing: then what is shown is taken to be what is kept)
             joinAsked = o.optBoolean("joinAsked"),
+            country = o.optString("country").ifEmpty { "NG" },
             detailsSaved = if (o.has("detailsSaved")) o.optBoolean("detailsSaved") else p.optString("shopName").isNotEmpty() && p.optString("phone").isNotEmpty() && p.optString("name").isNotEmpty(),
         )
     }

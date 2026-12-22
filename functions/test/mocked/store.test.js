@@ -4081,6 +4081,12 @@ describe('The company\'s own shop', () => {
     assert.strictEqual(b.order(o.body.orderId).buyerPhone, '+447700900123');
   });
 
+  it('STORE-106: the country the buyer lives in - the one chosen at sign-up, or their number\'s, or Nigeria - is told to the app (which starts delivery there)', async () => {
+    const b = build({ 'users/gb1/private/profile': { phone: '+447700900123', country: 'GB' }, 'users/old1/private/profile': { phone: '+33612345678' }, 'users/ng1/private/profile': { phone: '08031234567', country: 'GH' } });
+    const country = async (uid) => (await b.call('GET /api/store/me', uid)).body.country;
+    assert.deepStrictEqual([await country('gb1'), await country('old1'), await country('ng1'), await country('nobody')], ['GB', 'FR', 'GH', 'NG']);
+  });
+
   it('STORE-104: delivery outside Nigeria - only the countries the company chose, each with its fee and time; a buyer abroad orders, pays the fee, and the papers say the country', async () => {
     const b = build({ 'store_products/p1': product({ stock: 50, weightKg: 2 }), 'store_buyers/fatima': trader({ name: 'Fatima Sani', phone: '+447700900123' }) }, { paystack: () => ({ ok: true, json: { data: { authorization_url: 'https://pay', access_code: 'x' } } }) });
     // the owner chooses: Niger and the UK; Nigeria itself, a made-up code and a second Niger are left out

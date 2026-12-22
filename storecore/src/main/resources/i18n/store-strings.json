@@ -2891,6 +2891,36 @@
    "ادفع في المتجر عند الاستلام. لا تُحجز البضاعة حتى يتم الدفع.",
    "San án ní ṣọ́ọ̀bù nígbà tí o bá wá gbà á. Títí a ó fi sanwó, a kò ní ya ọjà sọ́tọ̀.",
    "Kwụọ n'ụlọ ahịa mgbe ị bịara were ya. Ruo mgbe akwụrụ ụgwọ, a naghị edebe ngwaahịa ahụ."
+  ],
+  "That is not a mobile number of the country in front of it. Check the number, or choose its country.": [
+   "Ce n'est pas un numéro de mobile du pays indiqué devant. Vérifiez le numéro ou choisissez son pays.",
+   "هذا ليس رقم هاتف محمول للبلد المحدد أمامه. تحقق من الرقم، أو اختر بلده.",
+   "Èyí kì í ṣe nọ́ńbà fóònù alágbèéká ti orílẹ̀-èdè tí ó wà níwájú rẹ̀. Ṣàyẹ̀wò nọ́ńbà náà, tàbí yan orílẹ̀-èdè rẹ̀.",
+   "Nke a abụghị nọmba ekwentị mkpanaaka nke obodo dị n'ihu ya. Lelee nọmba ahụ, ma ọ bụ họrọ obodo ya."
+  ],
+  "Write your phone number.": [
+   "Écrivez votre numéro de téléphone.",
+   "اكتب رقم هاتفك.",
+   "Kọ nọ́ńbà fóònù rẹ.",
+   "Dee nọmba ekwentị gị."
+  ],
+  "Choose your country": [
+   "Choisissez votre pays",
+   "اختر بلدك",
+   "Yan orílẹ̀-èdè rẹ",
+   "Họrọ obodo gị"
+  ],
+  "Search for a country or code": [
+   "Rechercher un pays ou un indicatif",
+   "ابحث عن بلد أو رمز",
+   "Wá orílẹ̀-èdè tàbí kóòdù rẹ̀",
+   "Chọọ obodo ma ọ bụ koodu ya"
+  ],
+  "No country by that name": [
+   "Aucun pays de ce nom",
+   "لا يوجد بلد بهذا الاسم",
+   "Kò sí orílẹ̀-èdè tí ó ń jẹ́ orúkọ yẹn",
+   "Enweghị obodo nwere aha ahụ"
   ]
  },
  "patterns": [

@@ -351,14 +351,17 @@ private fun EditDetails(m: Me, onBack: () -> Unit, onSaved: (Me) -> Unit) {
     var shopName by remember { mutableStateOf(m.profile.shopName) }
     var market by remember { mutableStateOf(m.profile.market) }
     var stateName by remember { mutableStateOf(m.profile.state) }
-    var phone by remember { mutableStateOf(m.profile.phone) }
+    // the number shown as its country writes it, with that country's code in front (a Nigerian one as "0803 123 4567")
+    val shown = remember { com.salog.store.Phones.split(m.profile.phone, m.country) }
+    var phoneCountry by remember { mutableStateOf(if (m.profile.phone.isBlank()) m.country else shown.first) }
+    var phone by remember { mutableStateOf(if (m.profile.phone.isBlank()) "" else shown.second) }
     var tried by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf("") }
     var pickState by remember { mutableStateOf(false) }
     val nameBad = shopName.trim().length < 2
     val personBad = personName.trim().length < 2 || !Regex("\\p{L}.*\\p{L}").containsMatchIn(personName)   // (letters: the server's rule too)
-    val number = Api.mobileNumber(phone)
+    val number = Api.mobileNumber(com.salog.store.Phones.full(phone, phoneCountry))
     val phoneBad = number.isEmpty()
 
     Column(Modifier.fillMaxSize().imePadding()) {
@@ -373,11 +376,11 @@ private fun EditDetails(m: Me, onBack: () -> Unit, onSaved: (Me) -> Unit) {
             OutlinedTextField(shopName, { shopName = it.take(80) }, label = { Text(T.t("Shop or business name", "Sunan shago ko kasuwanci")) }, singleLine = true,
                 isError = tried && nameBad, supportingText = { if (tried && nameBad) Text(T.t("Write the name of your shop.", "Rubuta sunan shagonka.")) else Text(T.t("As it should appear on your papers.", "Yadda zai fito a takardunka.")) },
                 modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(phone, { phone = it.take(20) }, label = { Text(T.t("Phone number", "Lambar waya")) }, placeholder = { Text("0803 123 4567") }, singleLine = true,
-                isError = tried && phoneBad, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                leadingIcon = { Icon(Icons.Filled.Phone, contentDescription = null) },
-                supportingText = { if (tried && phoneBad) Text(T.t("A mobile number, e.g. 0803 123 4567. Outside Nigeria, with the country code: +44 7700 900123.", "Lambar waya, misali 0803 123 4567. A wajen Najeriya, da lambar ƙasa: +44 7700 900123.")) else Text(T.t("The shop calls this number about your orders.", "Shago zai kira wannan lambar game da odarka.")) },
-                modifier = Modifier.fillMaxWidth())
+            Column {
+                PhoneNumberField(phoneCountry, { phoneCountry = it }, phone, { phone = it }, T.lang, shopPhoneWords(), isError = tried && phoneBad)
+                Text(if (tried && phoneBad) T.t("That is not a mobile number of the country in front of it. Check the number, or choose its country.", "Wannan ba lambar wayar hannu ta ƙasar da ke gabanta ba ce. Duba lambar, ko ka zaɓi ƙasarta.") else T.t("The shop calls this number about your orders.", "Shago zai kira wannan lambar game da odarka."),
+                    style = MaterialTheme.typography.bodySmall, color = if (tried && phoneBad) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 16.dp, top = 4.dp))
+            }
             OutlinedTextField(market, { market = it.take(80) }, label = { Text(T.t("Market", "Kasuwa")) }, placeholder = { Text(T.t("e.g. Kantin Kwari", "misali Kantin Kwari")) }, singleLine = true,
                 leadingIcon = { Icon(Icons.Filled.Place, contentDescription = null) }, modifier = Modifier.fillMaxWidth())
             // the state, chosen from the list (typed names went in every spelling)
