@@ -1293,6 +1293,39 @@ putting it in the basket.
   - Admin yana nan da Turanci da Hausa.
   - Fassarar Yarbanci da Igbo musamman tana buƙatar mai jin yaren ya duba ta kafin a sake app.
 
+## The server in the app's other four languages (22 December 2026)
+
+Until now the Salog Store app could be read in six languages, but whatever the server itself said (a refusal, a
+notice on the phone or in the app's list, the page after paying, why an account cannot be deleted yet) came in
+English to anyone reading French, Arabic, Yoruba or Igbo.
+
+- `functions/storeTalkMore.js` holds the words: every sentence that has Hausa in `storeTalk.js` (SAME, keyed by its
+  English; SHAPED, keyed by its pattern, with `$1`, `$2` put back), all 46 notices, and the page after paying.
+- `storeTalk.say(sentence, lang)`, `answerIn(body, lang)` and `notice(kind, lang, v)` pick the language; `langOf()`
+  takes the six (`en ha fr ar yo ig`) and makes anything else English. `hausa()`/`hausaAnswer()` are as they were.
+- `store.js`: refusals and answers follow the app's `X-Lang`; a phone is registered in any of the six; each notice is
+  kept in all six (`store_notices`: `en ha fr ar yo ig`) and shown in the one asked for (one kept before has only
+  English and Hausa, and is shown in English); the page after paying is in the language and right-to-left for Arabic.
+- The app registers its phone in its language, and again whenever the language changes.
+- Tests: `store-talk-langs.test.js` (TL-1..4: nothing left out, every `$n`, amount, name and order kept, no broken
+  notice) and STORE-105 (through the routes).
+- Still in English: the admin pages, the shop's web pages (`/shop`), and Salog's own notices of the shop.
+  Yoruba and Igbo (and the others) were written without a native speaker: one should read them.
+## The pictures full screen, over the app's own window (22 December 2026)
+
+On a buyer's phone the pictures opened in a band: a grey strip above them where the clock is, and the small pictures
+under the phone's own buttons. They were in a dialog, and a dialog's window falls short of the screen's edges in two
+ways: Compose gives it the size of its content, at most the screen size Android reports (before Android 15 that
+leaves the bars out), and some phones (Tecno, Infinix) lay it under their navigation buttons without saying how tall
+those are. A first change (made the window the screen's size, not dimmed) would have been undone by Compose, which
+sets the window's size again on every layout, and would have left the page behind showing.
+
+- `ui/Overlay.kt`: OverlayHost, a layer over every screen in the app's own window (StoreActivity puts it at the
+  root); Overlay { } shows something on it while it is in the composition, as a dialog would be.
+- ImageViewer draws on that layer: the whole screen on every phone, the bars hidden while looking (a swipe shows
+  them for a moment; they come back when it closes), the phone's back button closes it. Where there is no layer it
+  falls back to a dialog made as whole as one can be (what is behind darkened to black).
+
 ## Signing up from any country, as the world's apps ask it (22 December 2026)
 
 Until now a new account was asked only for "Phone number", with a Nigerian example; someone abroad had to know to
@@ -1313,38 +1346,6 @@ type their number with + and its code, and nobody was asked which country they l
 - Tests: CO-1..2, SU-CO1, STORE-106; PhonesTest (Kotlin) checks the server's codes against libphonenumber, through
   `contract/dial-codes.json`, and that every country's own example mobile number is taken by the app and the server.
 - Not changed: prices stay in naira (Paystack charges in naira; a card from abroad is charged by its bank in its money).
-## The pictures full screen, over the app's own window (22 December 2026)
-
-On a buyer's phone the pictures opened in a band: a grey strip above them where the clock is, and the small pictures
-under the phone's own buttons. They were in a dialog, and a dialog's window falls short of the screen's edges in two
-ways: Compose gives it the size of its content, at most the screen size Android reports (before Android 15 that
-leaves the bars out), and some phones (Tecno, Infinix) lay it under their navigation buttons without saying how tall
-those are. A first change (made the window the screen's size, not dimmed) would have been undone by Compose, which
-sets the window's size again on every layout, and would have left the page behind showing.
-
-- `ui/Overlay.kt`: OverlayHost, a layer over every screen in the app's own window (StoreActivity puts it at the
-  root); Overlay { } shows something on it while it is in the composition, as a dialog would be.
-- ImageViewer draws on that layer: the whole screen on every phone, the bars hidden while looking (a swipe shows
-  them for a moment; they come back when it closes), the phone's back button closes it. Where there is no layer it
-  falls back to a dialog made as whole as one can be (what is behind darkened to black).
-## The server in the app's other four languages (22 December 2026)
-
-Until now the Salog Store app could be read in six languages, but whatever the server itself said (a refusal, a
-notice on the phone or in the app's list, the page after paying, why an account cannot be deleted yet) came in
-English to anyone reading French, Arabic, Yoruba or Igbo.
-
-- `functions/storeTalkMore.js` holds the words: every sentence that has Hausa in `storeTalk.js` (SAME, keyed by its
-  English; SHAPED, keyed by its pattern, with `$1`, `$2` put back), all 46 notices, and the page after paying.
-- `storeTalk.say(sentence, lang)`, `answerIn(body, lang)` and `notice(kind, lang, v)` pick the language; `langOf()`
-  takes the six (`en ha fr ar yo ig`) and makes anything else English. `hausa()`/`hausaAnswer()` are as they were.
-- `store.js`: refusals and answers follow the app's `X-Lang`; a phone is registered in any of the six; each notice is
-  kept in all six (`store_notices`: `en ha fr ar yo ig`) and shown in the one asked for (one kept before has only
-  English and Hausa, and is shown in English); the page after paying is in the language and right-to-left for Arabic.
-- The app registers its phone in its language, and again whenever the language changes.
-- Tests: `store-talk-langs.test.js` (TL-1..4: nothing left out, every `$n`, amount, name and order kept, no broken
-  notice) and STORE-105 (through the routes).
-- Still in English: the admin pages, the shop's web pages (`/shop`), and Salog's own notices of the shop.
-  Yoruba and Igbo (and the others) were written without a native speaker: one should read them.
 
 ### Review of the country work (22 December 2026)
 
