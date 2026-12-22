@@ -1245,6 +1245,14 @@ putting it in the basket.
 - **Sayarwar baƙo da lambarsa:** `GET/POST /api/admin/store/buyers/:uid/walk-ins` yana jera sayarwar kanta da ba a asusun kowa ba amma tana da ɗaya daga cikin lambobinsa, sannan ya saka waɗanda aka zaɓa a asusunsa (tare da biyansu). Takarda tana riƙe lambarta da sunan da aka rubuta a lokacin. Ba ya taɓa bashi.
 - Gwaji: STORE-100 (gwajin mutation 6); STORE-13 (hanyoyi 147), STORE-33.
 
+## Bayanan mutum a ko'ina (22 Dec 2026) - branch store/data-audit
+
+- **Adireshin kawowa layi ɗaya mai tsabta** (`textOf`): jiha, gari, adireshi, da sunan reshen GIG. A da `clip` kawai ake yi, don haka layi-sabo da haruffan da ke juya rubutu suna iya shiga takarda da na courier.
+- **Lamba ta hanya ɗaya a oda:** checkout da sayarwar baƙo a kanta suna ajiye `buyerPhone` a tsarin 0XXXXXXXXXX. A da ana ajiye ta yadda aka rubuta ta ("2340803..."), sai neman sayarwar baƙo bai same ta ba.
+- **Email yana sabunta kansa:** checkout (`fillWho`) da GET /me suna ajiye email ɗin asusun na yanzu a rikodi. A da mai saye da bai taɓa buɗe Bayanan shago ba ba shi da email a rikodi, kuma wanda ya canza email a Salog yana riƙe tsohon, don haka nema da email bai same su ba.
+- **Neman haɗawa da ya tsufa:** buƙatar da rikodin shagonta an riga an haɗa shi da wani, ko an goge shi, ba a nuna ta.
+- **Manta da abokin cinikin shago idan ya nema** (`POST /shop-customers/:uid/forget`, mai kamfani kaɗai, idan ba a binsa): wanda ba shi da app ba zai iya goge asusunsa ba. Ana cire suna, shago, lambobi da adireshi, ana sakin lambobin, rikodin yana nan (`erased`) don littattafai. Ba za a iya cika shi ko sayar masa ba bayan haka. An ƙara layi a shafin privacy.
+- Gwaji: STORE-101 (gwajin mutation 7); STORE-13 (hanyoyi 148), STORE-33.
 ## Sauke bayanaina (22 Dec 2026) - branch store/my-data
 
 - `GET /api/store/my-data`: duk abin da shago ke ajiye game da mutum a fayil ɗaya (JSON): rikodinsa (da canje-canjensa), sharuɗɗan bashi da ya amince da su, kowace oda, biya, rasit na biyan bashi, mayarwa, ƙorafi (da saƙonnin, ba tare da sunan ma'aikaci ba), abin da ya ajiye, "sanar da ni", da sanarwar da aka aika masa. Ba a saka abin da na kamfani ne kawai (bayanin ciki, wanda ya yi me), na wani mutum, ko token ɗin waya.

@@ -1989,6 +1989,10 @@ function traderCard(b){
   if(!b.joinedTo&&me.role==='OWNER')acts.push(el('button',{class:'quiet',onclick:async e=>{ await act(e.target,async()=>{ const d=await get('/api/admin/store/buyers/'+encodeURIComponent(b.uid)+'/data');
       const a=el('a',{href:'data:application/json;charset=utf-8,'+encodeURIComponent(JSON.stringify(d,null,2)),download:'salog-store-data-'+(b.profile.shopName||b.name||b.uid).replace(/[^A-Za-z0-9 _.-]/g,'').trim().replace(/\s+/g,'-')+'.json'});
       document.body.append(a); a.click(); a.remove(); },null); }},t('Download their data','Sauke bayanansa')));
+  // FORGET THIS CUSTOMER, at their asking (no app: they cannot delete their own account) - the owner's, when nothing is owed
+  if(b.offline&&!b.joinedTo&&!b.erased&&me.role==='OWNER'&&!c.owedKobo)acts.push(el('button',{class:'quiet',style:'color:var(--bad,#b42318)',onclick:async e=>{
+    if(await ask({title:t('Forget this customer?','A manta da wannan abokin ciniki?'),text:t('Only when they asked for it. Their name, shop, numbers and address are removed for good; their past sales stay in the books as they were written. This cannot be undone.','Sai idan su ne suka nema. Za a cire sunansu, shagonsu, lambobinsu da adireshinsu har abada; tsoffin sayarwarsu za su zauna a littattafai yadda aka rubuta su. Ba za a iya mayarwa ba.'),ok:t('Forget them','Manta da shi'),danger:true})===null)return;
+    if(await act(e.target,()=>call('/api/admin/store/shop-customers/'+encodeURIComponent(b.uid)+'/forget',{confirm:true}),t('Forgotten','An manta da shi')))drawTraders(); }},t('Forget this customer','Manta da wannan abokin ciniki')));
   if(b.offline&&!b.joinedTo&&can('credit'))acts.push(el('button',{class:'quiet',onclick:()=>newShopCustomer(()=>drawTraders(),'',b)},t('Edit details','Gyara bayanai')));
   // an app account that is someone the shop already knows: their shop record is joined to it, by hand
   if(!b.offline&&can('credit'))acts.push(el('button',{class:'quiet',onclick:()=>findToJoin(b)},t('Join a shop record','Haɗa da rikodin shago')));
