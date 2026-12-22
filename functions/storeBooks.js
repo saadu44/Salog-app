@@ -60,7 +60,9 @@ function createBooks(deps) {
   // of a day was counted with the day, the month and the closed period before it.) Records made before this was so
   // carry midnight UTC as the time of their day: that is one o'clock of the same Lagos day, and they stay where they were.
   const LAGOS_MS = 3600000;
-  const dayStart = (v) => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? Date.parse(v + 'T00:00:00Z') - LAGOS_MS : NaN);
+  // (a real day: "2026-02-31" has the shape of one and is none - the audit of 22 December 2026)
+  const realDay = (v) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && Number.isFinite(Date.parse(v + 'T00:00:00Z')) && new Date(Date.parse(v + 'T00:00:00Z')).toISOString().slice(0, 10) === v;
+  const dayStart = (v) => (realDay(v) ? Date.parse(v + 'T00:00:00Z') - LAGOS_MS : NaN);
   // a day the admin chose ("2026-12-13"), as the time it began - or now, if none was given; never in the future
   const dayOf = (v) => { const t = dayStart(v); return Number.isFinite(t) && t <= nowMs() + 86400000 ? t : nowMs(); };
 

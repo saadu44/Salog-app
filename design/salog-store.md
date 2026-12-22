@@ -1358,3 +1358,23 @@ English to anyone reading French, Arabic, Yoruba or Igbo.
   there; the account page shows the country of one who lives elsewhere, and numbers written for reading.
 - "Download my data" says the country.
 - Checkout: a number or a name being typed is no longer folded away, or replaced by the one on file, as it becomes whole.
+
+## The audit of 22 December 2026
+
+Every route of the shop was called with the wrong kind of value in every field (a fuzz of 150 routes, then of every
+field of every request the tests make, in the state each test had reached - 10,940 requests), the admin page was
+walked through in a browser at a phone's and a computer's width, and the app's code was read for what could break.
+
+- **A field named "toString"** (JSON can carry one, an address too: ?q[toString]=x) made 34 routes answer 500, and one
+  admin route never answer. What is sent is now made safe in the route gate before any work (defuse): such names are
+  taken out at any depth; a query's values are text only.
+- **Text that is not text** - an object, a list, true - was kept as "[object Object]" or "true" in 163 places (an
+  order's name and address, a product's title, notes, references). It is now nothing (asText, for clip and textOf).
+- **Amounts past exact**: 1e21 is a whole number to JavaScript; wholeKobo now takes only what is held exactly. A
+  product's stock change has the same bound as a product saved whole (a million).
+- **Days that are no day** ("2026-02-31", "2026-13-45") passed every check of a day's shape; realDay checks the day.
+- **The payment window** (Paystack) moves onto the layer over the app's own window, as the pictures did: as a dialog,
+  the foot of Paystack's page was out of reach on Android 15.
+- The notification channel is named in the shop's language; the admin page reads "₦1,500", "N1500" and "1 500".
+- Test STORE-107. Nothing else was found: no 500 for any other bad input, no page error or sideways overflow in the
+  admin page at either width, in English or Hausa.

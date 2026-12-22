@@ -4082,6 +4082,38 @@ describe('The company\'s own shop', () => {
     assert.strictEqual(b.order(o.body.orderId).buyerPhone, '+447700900123');
   });
 
+  it('STORE-107: what is sent is checked before anything is done with it - a field named "toString" breaks nothing, an object where text is asked is no text, and no amount is past what a computer holds exactly (the audit of 22 Dec 2026)', async () => {
+    const b = build({ 'store_products/p1': product({ stock: 5 }) });
+    const odd = { toString: 'x', valueOf: 'y' };   // (JSON can carry such a field; an address too: ?q[toString]=x)
+    const order = (extra) => b.call('POST /api/store/checkout', 'amina', Object.assign({ items: [{ productId: 'p1', qty: 1 }], delivery: PICKUP }, BUYER, extra));
+    assert.ok((await b.call('POST /api/store/quote', 'amina', { items: [{ productId: 'p1', qty: 1 }], delivery: odd })).status < 500);
+    assert.strictEqual((await b.call('GET /api/store/products', 'amina', {}, { query: { q: odd, category: ['Phones', 'x'], sort: odd } })).status, 200);
+    assert.strictEqual((await b.call('GET /api/admin/store/buyers/:uid/receive-preview', 'boss', {}, { params: { uid: 'amina' }, query: { amountKobo: odd } })).status < 500, true, 'it used to throw where nothing caught it: no answer at all');
+    for (const name of [odd, { a: 1 }, true, ['Amina', 'Bello']]) assert.deepStrictEqual([(await order({ name })).status, (await order({ name })).body.message], [400, 'Write your name'], JSON.stringify(name));
+    assert.strictEqual((await order({ delivery: { method: 'PICKUP', address: { a: 1 } } })).status, 200);
+    assert.ok(!JSON.stringify([...b.db._store.values()]).includes('[object Object]'), 'nothing kept as "[object Object]"');
+    // the company's page: a product's stock past what a product may hold, a code's limits past exact, a day that is no day
+    const saveP = (extra) => b.call('PUT /api/admin/store/products/:id', 'boss', Object.assign({ title: 'Phone', priceKobo: 5000000, stock: 4, category: 'Phones' }, extra), { params: { id: 'p1' } });
+    const was = b.stock('p1');
+    assert.deepStrictEqual([(await saveP({ stockDelta: 1e21 })).status, b.stock('p1')], [400, was]);
+    assert.deepStrictEqual([(await saveP({ stockDelta: 1000000 })).status, b.stock('p1')], [400, was], 'no more than a million in stock');
+    assert.deepStrictEqual([(await saveP({ stockDelta: 3 })).status, b.stock('p1')], [200, was + 3]);
+    assert.strictEqual((await saveP({ title: { a: 1 } })).status, 400);
+    const coupon = (extra) => b.call('POST /api/admin/store/coupons', 'boss', Object.assign({ code: 'JAN10', kind: 'PERCENT', value: 10 }, extra));
+    for (const bad of [{ minSubtotalKobo: 1e21 }, { maxDiscountKobo: 1e21 }, { maxUses: 1e21 }, { startsOn: '2026-13-45' }, { endsOn: '2026-02-30x' }])
+      assert.strictEqual((await coupon(bad)).status, 400, JSON.stringify(bad));
+    assert.strictEqual((await coupon({ startsOn: '2026-02-31' })).status, 400, 'a day that is no day');
+    assert.strictEqual((await coupon({ note: { a: 1 }, startsOn: '2026-01-01', endsOn: '2026-01-31' })).status, 200);
+    assert.strictEqual(b.db._store.get('store_coupons/JAN10').note, '', 'an object for a note is no note');
+    assert.strictEqual((await b.call('POST /api/admin/store/till/close', 'boss', { day: '2025-12-06', counted: { CASH: 1e21 } })).status, 400);
+    for (const day of ['2025-02-31', '2025-13-45']) assert.deepStrictEqual([(await b.call('POST /api/admin/store/till/close', 'boss', { day, counted: { CASH: 0 } })).body.message], ['Choose the day to close'], day);
+    assert.ok(![...b.db._store.keys()].some((k) => k.startsWith('store_tills/')), 'no till closed for a day that is no day');
+    // the company's page reads an amount as people write it ("₦1,500", "N1500", "1 500"), and nothing that is none
+    const page = require('fs').readFileSync(require('path').join(__dirname, '..', '..', 'store-admin.html'), 'utf8');
+    const toKobo = new Function(page.split('\n').find((l) => l.startsWith('const toKobo=')) + '; return toKobo;')();
+    assert.deepStrictEqual(['1,500', '₦1,500', 'N1500', '1 500', '12.5', '0.29', 'abc', '', ' ', 'N', '1.2.3'].map(toKobo), [150000, 150000, 150000, 150000, 1250, 29, NaN, NaN, NaN, NaN, NaN]);
+  });
+
   it('STORE-106: the country the buyer lives in - the one chosen at sign-up, or their number\'s, or Nigeria - is told to the app (which starts delivery there)', async () => {
     const b = build({ 'users/gb1/private/profile': { phone: '+447700900123', country: 'GB' }, 'users/old1/private/profile': { phone: '+33612345678' }, 'users/ng1/private/profile': { phone: '08031234567', country: 'GH' } });
     const country = async (uid) => (await b.call('GET /api/store/me', uid)).body.country;

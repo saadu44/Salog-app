@@ -386,7 +386,8 @@ const naira=k=>{ const n=Math.abs(Number(k||0)); return (Number(k||0)<0?'−':''
 // paper is checked on, whatever language or clock this browser keeps (store.js, paperDay).
 const PAPER_MONTHS=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 const paperDay=at=>{ if(!(at>0))return ''; const d=new Date(at+3600000); return String(d.getUTCDate()).padStart(2,'0')+' '+PAPER_MONTHS[d.getUTCMonth()]+' '+d.getUTCFullYear(); };
-const toKobo=v=>{const s=String(v==null?'':v).replace(/,/g,'').trim(); const n=Number(s); return s!==''&&Number.isFinite(n)?Math.round(n*100):NaN;};
+/* (an amount as people write it: "1,500", "₦1,500", "N1500", "1 500" - the sign and the spaces are not the amount) */
+const toKobo=v=>{const s=String(v==null?'':v).replace(/[,\s\u00a0₦]/g,'').replace(/^N(?=\d)/i,'').trim(); const n=Number(s); return s!==''&&Number.isFinite(n)?Math.round(n*100):NaN;};
 // a day to choose, with what it is the day OF written over it (an empty date box says only "mm/dd/yyyy")
 const dated=(label,input)=>el('label',{class:'dated'},el('span',null,label),input);
 // The shop's day is Nigeria's (UTC+1): a time, as the day it falls on there - whatever clock the browser keeps.

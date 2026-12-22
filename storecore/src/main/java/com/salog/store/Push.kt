@@ -68,7 +68,9 @@ object Push {
             // inside Salog, a channel of the shop's own beside Salog's, named so that the person can tell them apart
             val channel = if (inSalog) CHANNEL_IN_SALOG else CHANNEL
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                manager.createNotificationChannel(NotificationChannel(channel, if (inSalog) "Salog Store" else "Orders and payments", NotificationManager.IMPORTANCE_DEFAULT))
+                // (its name, in the phone's settings, in the shop's language: the app may not be open, so that is read first)
+                val name = if (inSalog) "Salog Store" else try { T.load(context); T.t("Orders and payments", "Oda da biya") } catch (e: Exception) { "Orders and payments" }
+                manager.createNotificationChannel(NotificationChannel(channel, name, NotificationManager.IMPORTANCE_DEFAULT))
             }
             val open = Intent(context, StoreActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             // inside Salog, the shop opens as it does from Salog's own row (no credit, Salog's language)

@@ -10,7 +10,11 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -72,9 +76,13 @@ fun PayDialog(url: String, onDone: () -> Unit) {
     val done by rememberUpdatedState(onDone)
     LaunchedEffect(paid) { if (paid) { delay(1200); done() } }
 
-    Dialog(onDismissRequest = { done() }, properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false)) {
+    // THE WINDOW ITSELF, over the whole screen (Overlay.kt): in the app's own window, where it reaches every edge and keeps
+    // clear of the phone's bars and keyboard on every phone. Until 22 December 2026 it was a dialog, whose window
+    // Compose sizes from the screen size Android reports: on Android 15 the foot of Paystack's page lay out of reach
+    // below the screen, and on some phones under their buttons. A dialog is only where there is no layer to draw on.
+    val content: @Composable () -> Unit = {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            Column(Modifier.fillMaxSize()) {
+            Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
                 Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(T.t("Secure payment", "Biya cikin tsaro"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
@@ -133,6 +141,11 @@ fun PayDialog(url: String, onDone: () -> Unit) {
             }
         }
     }
+    val shown = Overlay {
+        BackHandler { done() }
+        content()
+    }
+    if (!shown) Dialog(onDismissRequest = { done() }, properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false)) { content() }
 }
 
 @Composable
