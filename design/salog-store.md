@@ -1293,6 +1293,24 @@ putting it in the basket.
   - Admin yana nan da Turanci da Hausa.
   - Fassarar Yarbanci da Igbo musamman tana buƙatar mai jin yaren ya duba ta kafin a sake app.
 
+## The server in the app's other four languages (22 December 2026)
+
+Until now the Salog Store app could be read in six languages, but whatever the server itself said (a refusal, a
+notice on the phone or in the app's list, the page after paying, why an account cannot be deleted yet) came in
+English to anyone reading French, Arabic, Yoruba or Igbo.
+
+- `functions/storeTalkMore.js` holds the words: every sentence that has Hausa in `storeTalk.js` (SAME, keyed by its
+  English; SHAPED, keyed by its pattern, with `$1`, `$2` put back), all 46 notices, and the page after paying.
+- `storeTalk.say(sentence, lang)`, `answerIn(body, lang)` and `notice(kind, lang, v)` pick the language; `langOf()`
+  takes the six (`en ha fr ar yo ig`) and makes anything else English. `hausa()`/`hausaAnswer()` are as they were.
+- `store.js`: refusals and answers follow the app's `X-Lang`; a phone is registered in any of the six; each notice is
+  kept in all six (`store_notices`: `en ha fr ar yo ig`) and shown in the one asked for (one kept before has only
+  English and Hausa, and is shown in English); the page after paying is in the language and right-to-left for Arabic.
+- The app registers its phone in its language, and again whenever the language changes.
+- Tests: `store-talk-langs.test.js` (TL-1..4: nothing left out, every `$n`, amount, name and order kept, no broken
+  notice) and STORE-105 (through the routes).
+- Still in English: the admin pages, the shop's web pages (`/shop`), and Salog's own notices of the shop.
+  Yoruba and Igbo (and the others) were written without a native speaker: one should read them.
 ## The pictures full screen, over the app's own window (22 December 2026)
 
 On a buyer's phone the pictures opened in a band: a grey strip above them where the clock is, and the small pictures
