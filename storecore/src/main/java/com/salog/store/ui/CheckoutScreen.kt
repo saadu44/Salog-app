@@ -125,6 +125,8 @@ fun CheckoutScreen(state: AppState, only: BasketLine? = null) {
 
     var name by remember { mutableStateOf(me?.profile?.let { it.name.ifEmpty { it.shopName } } ?: "") }
     var phone by remember { mutableStateOf(me?.profile?.phone ?: "") }
+    // who is buying is being written (or was asked to be changed): what they write stays open and is not replaced
+    var editWho by remember { mutableStateOf(false) }
     var delivery by remember { mutableStateOf(Delivery()) }
     var onCredit by remember { mutableStateOf(false) }
     // paying at the shop when collecting: only for collection, and only when the shop offers it (Settings)
@@ -195,7 +197,6 @@ fun CheckoutScreen(state: AppState, only: BasketLine? = null) {
     val m = me
     // the parts the button says are missing, and whether the person has already been told (pressing the button tells them)
     var showMissing by remember { mutableStateOf(false) }
-    var editWho by remember { mutableStateOf(false) }
     var showLines by remember { mutableStateOf(false) }
     var codeOpen by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().imePadding()) {
