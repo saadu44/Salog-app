@@ -10,6 +10,9 @@
 //
 // The same for the notices pushed to a phone (notice()): each is written here in both languages, and
 // sent in the one the phone registered with.
+//
+// Since 22 December 2026 the app has four more languages (French, Arabic, Yoruba, Igbo). Their words are in
+// storeTalkMore.js, keyed by the English here; say(sentence, lang) and notice(kind, lang, v) pick the language.
 
 // Sentences that are always the same.
 const SAME = {
@@ -169,17 +172,36 @@ function hausa(sentence) {
 }
 const known = (sentence) => hausa(sentence) !== String(sentence);
 
+// THE OTHER FOUR (French, Arabic, Yoruba, Igbo: storeTalkMore.js). The app sends the one it shows (X-Lang); anything
+// else is English.
+const more = require('./storeTalkMore');
+const LANGS = ['en', 'ha', 'fr', 'ar', 'yo', 'ig'];
+const langOf = (x) => { const l = String(x == null ? '' : x).trim().toLowerCase().slice(0, 2); return LANGS.includes(l) ? l : 'en'; };
+function say(sentence, lang) {
+  const l = langOf(lang), s = String(sentence == null ? '' : sentence);
+  if (l === 'en') return s;
+  if (l === 'ha') return hausa(s);
+  if (Object.prototype.hasOwnProperty.call(more.SAME, s)) return more.SAME[s][l] || s;
+  for (const [shape] of SHAPED) {
+    const m = shape.exec(s), w = m && more.SHAPED[shape.source];
+    if (m) return w && w[l] ? w[l].replace(/\$(\d)/g, (_, n) => m[Number(n)]) : s;
+  }
+  return s;
+}
+
 // What an answer to the app looks like, with its sentences in Hausa: the refusal itself (error,
 // message) and, in a priced basket, the list of what is wrong with it.
-function hausaAnswer(body) {
-  if (!body || typeof body !== 'object' || Array.isArray(body)) return body;
+function answerIn(body, lang) {
+  if (!body || typeof body !== 'object' || Array.isArray(body) || langOf(lang) === 'en') return body;
+  const w = (x) => say(x, lang);
   const out = Object.assign({}, body);
-  if (typeof out.error === 'string') out.error = hausa(out.error);
-  if (typeof out.message === 'string') out.message = hausa(out.message);
-  if (Array.isArray(out.problems)) out.problems = out.problems.map(hausa);
-  if (out.quote && typeof out.quote === 'object' && Array.isArray(out.quote.problems)) out.quote = Object.assign({}, out.quote, { problems: out.quote.problems.map(hausa) });
+  if (typeof out.error === 'string') out.error = w(out.error);
+  if (typeof out.message === 'string') out.message = w(out.message);
+  if (Array.isArray(out.problems)) out.problems = out.problems.map(w);
+  if (out.quote && typeof out.quote === 'object' && Array.isArray(out.quote.problems)) out.quote = Object.assign({}, out.quote, { problems: out.quote.problems.map(w) });
   return out;
 }
+const hausaAnswer = (body) => answerIn(body, 'ha');
 
 // The notices pushed to a phone. v: { amount, days, shop } as words already (amount is "₦5,000").
 const NOTICES = {
@@ -263,9 +285,10 @@ const NOTICES = {
 function notice(kind, lang, v) {
   const n = NOTICES[kind];
   if (!n) return null;
-  const [title, body] = n[lang === 'ha' ? 'ha' : 'en'];
+  const l = langOf(lang);
+  const [title, body] = (l === 'en' || l === 'ha') ? n[l] : ((more.NOTICES[l] || {})[kind] || n.en);
   const words = (w) => (typeof w === 'function' ? w(v || {}) : w);
   return { title: words(title), body: words(body) };
 }
 
-module.exports = { hausa, hausaAnswer, known, notice, NOTICES };
+module.exports = { hausa, hausaAnswer, known, notice, NOTICES, SAME, LANGS, langOf, say, answerIn, SHAPED, PAID_PAGE: more.PAID_PAGE };
