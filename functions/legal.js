@@ -52,6 +52,7 @@ const privacy = page('Privacy Policy', `
 <h2>Your choices</h2>
 <ul>
 <li>Edit your profile and content inside the app at any time.</li>
+<li>Get a copy of everything Salog Store keeps about you: in the Salog Store app, Account &gt; Download my data. If you buy at the shop without the app, ask the shop for it.</li>
 <li>Delete your account inside the app (Profile) or via <a href="/delete-account">this page</a>.</li>
 <li>Turn off notifications in your phone settings.</li>
 </ul>

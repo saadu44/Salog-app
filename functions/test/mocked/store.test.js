@@ -513,7 +513,7 @@ describe('The company\'s own shop', () => {
   it('STORE-13: every route for buyers needs a signed-in person, every admin route an admin; every change by an admin is logged', async () => {
     const { guards } = build();
     const names = Object.keys(guards);
-    assert.strictEqual(names.length, 147, names.join(' | '));
+    assert.strictEqual(names.length, 149, names.join(' | '));
     // ONE route is open to anyone: the page Paystack sends a buyer to after paying, opened by a browser
     // that has no sign-in. It is limited, and STORE-26 shows it reads and changes nothing.
     assert.deepStrictEqual(guards['GET /store/paid'], ['readLimit']);
@@ -1462,7 +1462,7 @@ describe('The company\'s own shop', () => {
     }
     // what each role is shut out of - every admin route is in exactly the lists it should be
     const shut = async (role) => { const out = []; for (const route of adminRoutes) if ((await as(route, role)).status === 403) out.push(route.replace('/api/admin/store', '')); return out.sort(); };
-    const ownerOnly = ['GET /evidence', 'POST /evidence/move', 'POST /evidence/purge', 'POST /expenses/:id/decide', 'POST /periods/:id/close', 'POST /periods/:id/reopen', 'POST /security/totp', 'DELETE /staff/:uid', 'GET /activity', 'GET /staff', 'POST /staff', 'POST /staff/:uid/active', 'PUT /settings'];
+    const ownerOnly = ['GET /evidence', 'POST /evidence/move', 'POST /evidence/purge', 'POST /expenses/:id/decide', 'POST /periods/:id/close', 'POST /periods/:id/reopen', 'POST /security/totp', 'DELETE /staff/:uid', 'GET /buyers/:uid/data', 'GET /activity', 'GET /staff', 'POST /staff', 'POST /staff/:uid/active', 'PUT /settings'];
     const money = ['GET /chargebacks', 'GET /tills', 'POST /orders/:id/handed-back', 'POST /chargebacks/:id/outcome', 'GET /returns', 'POST /goods-returns/:id/received', 'POST /goods-returns/:id/refunded', 'POST /orders/:id/paid-by-hand', 'POST /orders/:id/refund-retry', 'POST /orders/:id/settle', 'POST /buyers/:uid/receive', 'GET /buyers/:uid/receive-preview', 'POST /purchases/:id/pay', 'POST /returns/:ref/retry'];
     // keeping the books: writing an expense or a fund entry, voiding one, setting what a product costs; reading them; and buying goods in
     const booksWrite = ['POST /bank/tick', 'POST /expenses', 'POST /expenses/:id/void', 'POST /funds', 'POST /funds/:id/void', 'POST /products/:id/books'];
@@ -3985,6 +3985,37 @@ describe('The company\'s own shop', () => {
     const closed = b.db._store.get(`store_buyers/${S}`);
     assert.deepStrictEqual([closed.name, closed.shopName, closed.phone, closed.otherPhones, closed.address, closed.erased, closed.joinedTo], ['', '', '', [], '', true, 'hauwa2']);
     assert.deepStrictEqual([b.db._store.has('store_shop_phones/08099990000'), b.db._store.has('store_shop_phones/08099990001')], [false, false]);
+  });
+
+  it('STORE-102: "download my data" - everything the shop keeps about one person, as one file: theirs only, nothing of the company\'s own, no secrets; and the owner can give it to a customer who has no app', async () => {
+    const b = build({
+      'store_buyers/amina': trader({ name: 'Amina Bello', email: 'amina@example.com', creditTermsVersion: 'abc123abc123', creditTermsAt: 7, creditNote: 'internal: checked her twice', creditDecidedBy: 'boss' }),
+      'store_credit_terms/abc123abc123': { text: 'Pay within 14 days.' },
+      'store_orders/STO-A1': { buyerId: 'amina', status: 'DELIVERED', items: [], totalKobo: 5000, createdAt: 5, soldByUid: 'cashier1' },
+      'store_orders/STO-B1': { buyerId: 'bello', status: 'DELIVERED', items: [], totalKobo: 9000, createdAt: 6 },
+      'store_payments/P1': { orderId: 'STO-A1', buyerId: 'amina', amountKobo: 5000, method: 'CASH', by: 'ADMIN', byUid: 'cashier1', at: 5 },
+      'store_debt_receipts/STO-DEBT-0000000000000001': { buyerId: 'amina', no: 'RCT-9', at: 8, amountKobo: 2000, afterKobo: 0 },
+      'store_returns/RET-1': { orderId: 'STO-A1', buyerId: 'amina', status: 'REQUESTED', reason: 'Torn', createdAt: 9 },
+      'store_tickets/TKT-000001': { buyerId: 'amina', number: 'TKT-000001', subject: 'Late', status: 'OPEN', createdAt: 10, assignedName: 'Staff Sani' },
+      'store_ticket_messages/TKT-000001-0': { ticketId: 'TKT-000001', buyerId: 'amina', from: 'BUYER', text: 'Where is it?', at: 10 },
+      'store_ticket_messages/TKT-000001-1': { ticketId: 'TKT-000001', buyerId: 'amina', from: 'STAFF', byName: 'Staff Sani', text: 'On its way', at: 11 },
+      'store_notices/N1': { uid: 'amina', kind: 'ORDER_SHIPPED', en: 'Your order is on its way', at: 12 },
+      'store_stock_waits/p9__amina': { uid: 'amina', productId: 'p9', at: 13 }, 'store_saved/amina': { ids: ['p1', 'p2'] },
+      'store_device_tokens/t1': { uid: 'amina', token: 'secret-token-'.repeat(3), lang: 'en' } });
+    const r = await b.call('GET /api/store/my-data', 'amina');
+    assert.strictEqual(r.status, 200);
+    const d = r.body;
+    assert.deepStrictEqual([d.account.name, d.account.phone, d.account.email, d.creditTermsAccepted.text], ['Amina Bello', '08031234567', 'amina@example.com', 'Pay within 14 days.']);
+    assert.deepStrictEqual([d.orders.map((o) => o.id), d.payments.map((p) => p.id), d.debtPaymentReceipts.map((x) => x.no), d.returns.map((x) => x.id)], [['STO-A1'], ['P1'], ['RCT-9'], ['RET-1']], 'theirs only');
+    assert.deepStrictEqual(d.complaints[0].messages, [{ from: 'YOU', text: 'Where is it?', at: 10 }, { from: 'SHOP', text: 'On its way', at: 11 }]);
+    assert.deepStrictEqual([d.savedForLater, d.askedToBeToldWhenBack, d.noticesSent.map((n) => n.text)], [['p1', 'p2'], ['p9'], ['Your order is on its way']]);
+    const text = JSON.stringify(d);
+    for (const hidden of ['secret-token', 'internal: checked', 'Staff Sani', 'cashier1', 'bello', 'creditDecidedBy']) assert.ok(!text.includes(hidden), `nothing of the company's own or of others: ${hidden}`);
+    // one who has bought nothing gets an empty file, not an error
+    assert.deepStrictEqual((await b.call('GET /api/store/my-data', 'nobody')).body.orders, []);
+    // the owner gives it to a customer who has no app; not other staff
+    assert.strictEqual((await b.call('GET /api/admin/store/buyers/:uid/data', 'u_m', {}, { params: { uid: 'amina' }, role: 'MANAGER' })).status, 403);
+    assert.deepStrictEqual((await b.call('GET /api/admin/store/buyers/:uid/data', 'boss', {}, { params: { uid: 'amina' } })).body.orders.map((o) => o.id), ['STO-A1']);
   });
 
   it('STORE-90: "tell me when it is back" - asked, told once by the sweep when it can be bought, then forgotten; the company counts the askers', async () => {

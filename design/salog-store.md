@@ -1244,3 +1244,11 @@ putting it in the basket.
 - **Suna mai kama da na abokin cinikin shago, da wata lamba:** bayan ɗan kasuwar app ya ajiye bayanansa, idan sunansa da sunan shagonsa suna da kalmomi biyu ko fiye iri ɗaya da na rikodin shago, yana bayyana a "Masu neman haɗawa" a matsayin "mai yiwuwa mutum ɗaya ne" (`maybeSame`). Ba a aika sanarwa (alama ce kawai). Idan aka zaɓi "Ba mutum ɗaya ba ne", ba za a sake nuna wannan rikodin ba (`notSameAs`).
 - **Sayarwar baƙo da lambarsa:** `GET/POST /api/admin/store/buyers/:uid/walk-ins` yana jera sayarwar kanta da ba a asusun kowa ba amma tana da ɗaya daga cikin lambobinsa, sannan ya saka waɗanda aka zaɓa a asusunsa (tare da biyansu). Takarda tana riƙe lambarta da sunan da aka rubuta a lokacin. Ba ya taɓa bashi.
 - Gwaji: STORE-100 (gwajin mutation 6); STORE-13 (hanyoyi 147), STORE-33.
+
+## Sauke bayanaina (22 Dec 2026) - branch store/my-data
+
+- `GET /api/store/my-data`: duk abin da shago ke ajiye game da mutum a fayil ɗaya (JSON): rikodinsa (da canje-canjensa), sharuɗɗan bashi da ya amince da su, kowace oda, biya, rasit na biyan bashi, mayarwa, ƙorafi (da saƙonnin, ba tare da sunan ma'aikaci ba), abin da ya ajiye, "sanar da ni", da sanarwar da aka aika masa. Ba a saka abin da na kamfani ne kawai (bayanin ciki, wanda ya yi me), na wani mutum, ko token ɗin waya.
+- App: Asusu > "Sauke bayanaina": yana ajiye fayil ɗin, sannan ya buɗe zaɓin "aika zuwa" (WhatsApp, imel, Files...).
+- Admin: "Sauke bayanansa" a katin abokin ciniki (mai kamfani kaɗai, `GET /buyers/:uid/data`), ga wanda ba shi da app.
+- Layi a shafin privacy.
+- Gwaji: STORE-102 (gwajin mutation 3); STORE-13 (hanyoyi 149), STORE-33.

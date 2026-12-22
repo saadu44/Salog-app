@@ -18,6 +18,7 @@ const SAME = {
   'Your account needs an e-mail address to pay': 'Asusunka yana buƙatar adireshin imel kafin a biya',
   'The shop is not taking orders right now.': 'Shagon ba ya karɓar oda a yanzu.',
   'Write your name': 'Rubuta sunanka',
+  'Everything Salog Store keeps about you, made on request. Amounts are in kobo (100 kobo = 1 naira).': 'Duk abin da Salog Store ke ajiye game da kai, an yi shi bisa buƙatarka. Kuɗi suna a kobo (kobo 100 = naira 1).',
   'This number is on a customer record at the shop. The shop has been told: once it sees it is you, it will join that record to this account. The rest of your details are saved.': 'Wannan lambar tana a rikodin abokin ciniki a shago. An sanar da shagon: idan ya tabbatar kai ne, zai haɗa wannan rikodin da wannan asusun. Sauran bayananka an ajiye su.',
   'Your account is being deleted, so this cannot be done now': 'Ana goge asusunka, don haka ba za a iya yin wannan yanzu ba',
   'Write a Nigerian mobile number we can reach you on, like 08031234567': 'Rubuta lambar wayar Najeriya da za a same ka, kamar 08031234567',

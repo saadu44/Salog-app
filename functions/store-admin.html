@@ -1985,6 +1985,10 @@ function traderCard(b){
   if(c.state==='APPROVED'||c.state==='SUSPENDED'||c.owedKobo)acts.push(el('button',{class:'quiet',onclick:()=>debtReceipts(b)},t('Receipts','Rasit')));
   // sales at the counter to nobody, with this customer's number on them: put on their account by hand
   if(!b.joinedTo&&can('credit'))acts.push(el('button',{class:'quiet',onclick:()=>walkInSheet(b)},t('Walk-in sales with their number','Sayarwar baƙo da lambarsa')));
+  // EVERYTHING THE SHOP KEEPS ABOUT THEM, as one file - for a customer who asks for their data (one with the app can take it there)
+  if(!b.joinedTo&&me.role==='OWNER')acts.push(el('button',{class:'quiet',onclick:async e=>{ await act(e.target,async()=>{ const d=await get('/api/admin/store/buyers/'+encodeURIComponent(b.uid)+'/data');
+      const a=el('a',{href:'data:application/json;charset=utf-8,'+encodeURIComponent(JSON.stringify(d,null,2)),download:'salog-store-data-'+(b.profile.shopName||b.name||b.uid).replace(/[^A-Za-z0-9 _.-]/g,'').trim().replace(/\s+/g,'-')+'.json'});
+      document.body.append(a); a.click(); a.remove(); },null); }},t('Download their data','Sauke bayanansa')));
   if(b.offline&&!b.joinedTo&&can('credit'))acts.push(el('button',{class:'quiet',onclick:()=>newShopCustomer(()=>drawTraders(),'',b)},t('Edit details','Gyara bayanai')));
   // an app account that is someone the shop already knows: their shop record is joined to it, by hand
   if(!b.offline&&can('credit'))acts.push(el('button',{class:'quiet',onclick:()=>findToJoin(b)},t('Join a shop record','Haɗa da rikodin shago')));
