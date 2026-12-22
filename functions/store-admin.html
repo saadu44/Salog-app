@@ -952,6 +952,7 @@ async function drawOrders(){
 function deliveryFact(d){ if(!d)return null;
   if(d.method==='PICKUP')return el('div',{class:'fact'},icon('pin'),el('span',null,t('Collects from the shop','Zai zo ya ɗauka a shago')));
   if(d.method==='COMPANY')return el('div',{class:'fact'},icon('truck'),el('span',null,t('Our delivery: ','Kawowarmu: ')+[d.address,d.city,d.state].filter(Boolean).join(', ')));
+  if(d.method==='ABROAD')return el('div',{class:'fact'},icon('truck'),el('span',null,t('Outside Nigeria: ','A wajen Najeriya: ')+[d.address,d.city,d.state,d.countryName||d.country].filter(Boolean).join(', ')));
   return el('div',{class:'fact'},icon('truck'),el('span',null,'GIG Logistics: '+(d.giglPickupMode==='HOME'?[d.address,d.state].filter(Boolean).join(', '):t('branch ','ofishin ')+d.giglStationName+', '+d.state))); }
 function orderCard(o){
   const credit=o.pay==='CREDIT', owes=credit&&o.creditState==='OWED', late=owes&&o.creditDueAt<Date.now(), paidOnCredit=credit?o.creditPaidKobo:0, pickup=o.delivery&&o.delivery.method==='PICKUP';
@@ -1715,6 +1716,17 @@ async function upload(file){ const url=await send(await shrink(file));
   try{ smallOf[url]=await send(await shrink(file,480,0.8)); }catch(e){ /* no small copy: lists show the full picture, as before */ }
   return url; }
 // Rows of two values with a way to add and remove: prices by quantity, delivery fees by state.
+// THE COUNTRIES DELIVERED TO, outside Nigeria: a row each - the country (from every country of the world), its fee, how long it takes
+function countriesEditor(start,all){
+  const box=el('div',{class:'rows'});
+  const names=Object.entries(all||{}).filter(([c])=>c!=='NG').sort((a,b)=>a[1].localeCompare(b[1]));
+  const add=(c)=>{ const A=el('select',{'aria-label':t('Country','Ƙasa')},el('option',{value:''},t('Country','Ƙasa')),names.map(([k,n])=>el('option',{value:k,selected:k===c.code},n)));
+    const B=el('input',{inputMode:'decimal',placeholder:t('Fee (₦)','Kuɗi (₦)'),value:c.feeKobo==null?'':c.feeKobo/100}), D=el('input',{maxLength:60,placeholder:t('How long (e.g. 5-7 days)','Tsawon lokaci (misali kwana 5-7)'),value:c.days||'',style:'grid-column:1 / span 2'});
+    const row=el('div',{class:'r',style:'display:grid;grid-template-columns:1fr 1fr auto;gap:8px;align-items:center'},A,B,el('button',{class:'quiet','aria-label':t('Remove','Cire'),onclick:()=>row.remove()},icon('x')),D); row.A=A; row.B=B; row.D=D; box.insertBefore(row,more); };
+  const more=el('button',{class:'small',onclick:()=>add({})},icon('plus',18),t('Add a country','Ƙara ƙasa')); box.append(more);
+  (start||[]).forEach(add);
+  return {box,read:()=>[...box.querySelectorAll('.r')].map(r=>({code:r.A.value,fee:r.B.value.trim(),days:r.D.value.trim()})).filter(x=>x.code||x.fee||x.days)};
+}
 function rowsEditor(start,makeA,placeholderB,addWord){
   const box=el('div',{class:'rows'});
   const add=(a,b)=>{ const A=makeA(a), B=el('input',{inputMode:'decimal',placeholder:placeholderB,value:b==null?'':b});
@@ -2118,7 +2130,9 @@ function joinTo(b,x,outer){
 async function drawSettings(){
   put($('view'),el('div',{class:'pagehead'},el('h1',null,t('Settings','Saituna'))),skeleton(3));
   try{
-    const {settings:s}=await get('/api/admin/store/settings'); if(tab!=='settings')return;
+    const {settings:s,countries:allCountries}=await get('/api/admin/store/settings'); if(tab!=='settings')return;
+    const ab=s.abroad||{enabled:false,countries:[],note:'',includedKg:0,perKgKobo:0};
+    const abroadRows=countriesEditor(ab.countries,allCountries);
     const box=v=>el('input',{type:'checkbox',checked:v});
     const pf=s.profile||{};
     const f={name:el('input',{value:s.storeName,maxLength:60}),open:box(s.open),closedNote:el('input',{value:s.closedNote,maxLength:300}),notice:el('input',{value:s.notice||'',maxLength:200}),cats:el('textarea',{value:s.categories.join('\n')}),hours:el('input',{inputMode:'numeric',value:s.payWindowHours}),
@@ -2126,6 +2140,7 @@ async function drawSettings(){
       pickLater:box(!!s.pickup.payLater),pickHold:el('input',{type:'number',min:1,max:168,step:1,value:s.pickup.holdHours||48}),
       crTerms:el('textarea',{value:(s.credit&&s.credit.terms)||'',maxLength:8000,rows:8}),
       stockShow:el('select',null,[['EXACT',t('The exact number (88 bags)','Ainihin adadi (buhu 88)')],['FEW',t('Only when few are left ("Only 4 left")','Sai idan kaɗan suka rage ("Saura 4 kawai")')],['HIDDEN',t('Never: just "In stock"','Ba a taɓa nunawa: "Akwai" kawai')]].map(([v,l])=>el('option',{value:v,selected:(s.stockShow||'EXACT')===v},l))),
+      abOn:box(!!ab.enabled),abNote:el('input',{value:ab.note||'',maxLength:300}),abIncl:el('input',{inputMode:'numeric',value:ab.includedKg||''}),abPerKg:el('input',{inputMode:'decimal',value:ab.perKgKobo?ab.perKgKobo/100:''}),
       coOn:box(s.company.enabled),other:el('input',{inputMode:'decimal',value:s.company.otherStatesKobo===null?'':(s.company.otherStatesKobo/100)}),coNote:el('input',{value:s.company.note,maxLength:300}),
       gOn:box(s.gigl.enabled),gUid:el('input',{value:s.gigl.sellerUid,maxLength:80}),crOn:box(s.credit.enabled),shelfOn:box(!!(s.salog&&s.salog.showShelf)),
       cPhone:el('input',{inputMode:'tel',value:(s.contact&&s.contact.phone)||'',maxLength:20,placeholder:'08031234567'}),cWa:el('input',{inputMode:'tel',value:(s.contact&&s.contact.whatsapp)||'',maxLength:20,placeholder:'2348031234567'}),
@@ -2168,6 +2183,10 @@ async function drawSettings(){
     const closedOnly=(input,...kids)=>{ const d=el('div',null,kids); const sync=()=>d.classList.toggle('hide',input.checked); input.addEventListener('change',sync); sync(); return d; };
     const save=el('button',{class:'pri wide',onclick:async()=>{
       const list=[]; for(const [a,b] of fees.read()){ const k=toKobo(b); if(!a||!(k>=0)){toast(t('Each delivery fee needs a state and an amount.','Kowane kuɗin kawowa yana buƙatar jiha da adadi.'),'err');return;} list.push({state:a,feeKobo:k}); }
+      const abroadList=[]; for(const x of abroadRows.read()){ const k=toKobo(x.fee); if(!x.code||!(k>=0)){toast(t('Each country delivered to needs a country and a fee.','Kowace ƙasa da ake kaiwa tana buƙatar ƙasa da kuɗi.'),'err');return;} abroadList.push({code:x.code,feeKobo:k,days:x.days}); }
+      const abPerKg=f.abPerKg.value.trim()?toKobo(f.abPerKg.value):0, abIncl=f.abIncl.value.trim()?Number(f.abIncl.value):0;
+      if(!(abPerKg>=0)||!Number.isInteger(abIncl)||abIncl<0){toast(t('The weight and the fee for each kilo must be whole amounts.','Nauyi da kuɗin kowane kilo su zama cikakkun adadi.'),'err');return;}
+      if(f.abOn.checked&&!abroadList.length){toast(t('Add at least one country to deliver to outside Nigeria, or switch it off.','Ƙara aƙalla ƙasa ɗaya da ake kaiwa a wajen Najeriya, ko ka kashe shi.'),'err');return;}
       const other=f.other.value.trim()?toKobo(f.other.value):null; if(other!==null&&!(other>=0)){toast(t('The fee for other states is not an amount.','Kuɗin sauran jihohi ba adadi ba ne.'),'err');return;}
       const perKg=f.perKg.value.trim()?toKobo(f.perKg.value):0, inclKg=f.inclKg.value.trim()?Number(f.inclKg.value):0;
       if(!(perKg>=0)||!Number.isInteger(inclKg)||inclKg<0){toast(t('The weight and the fee for each kilo must be whole amounts.','Nauyi da kuɗin kowane kilo su zama cikakkun adadi.'),'err');return;}
@@ -2179,7 +2198,7 @@ async function drawSettings(){
       const minVer=f.minVer.value.trim()?Number(f.minVer.value):0; if(!Number.isInteger(minVer)||minVer<0){toast(t('The app version is a whole number.','Lambar sigar app cikakkiyar lamba ce.'),'err');return;}
       if(minVer>0&&minVer!==((s.app&&s.app.minVersion)||0)&&(await ask({title:t('Lock out older apps?','A kulle tsofaffin app?'),danger:true,text:t('Everyone whose Salog Store app is older than build '+minVer+' will be able to do nothing but update it. Make sure that build is already on Play Store.','Duk wanda app ɗinsa na Salog Store ya girmi sigar '+minVer+' ba zai iya komai ba sai sabuntawa. Ka tabbata wannan sigar tana Play Store tuni.'),ok:t('Save','Adana')}))===null)return;
       if(await act(save,()=>call('/api/admin/store/settings',{settings:{storeName:f.name.value,open:f.open.checked,closedNote:f.closedNote.value,notice:f.notice.value,categories:f.cats.value.split('\n'),payWindowHours:Number(f.hours.value),
-        stockShow:f.stockShow.value,pickup:{enabled:f.pickOn.checked,address:f.pickAddr.value,note:f.pickNote.value,payLater:f.pickLater.checked,holdHours:f.pickLater.checked?hold:((s.pickup&&s.pickup.holdHours)||48)},company:{enabled:f.coOn.checked,fees:list,otherStatesKobo:other,note:f.coNote.value,includedKg:inclKg,perKgKobo:perKg},gigl:{enabled:f.gOn.checked,sellerUid:f.gUid.value.trim()},credit:{enabled:f.crOn.checked,minPartKobo:minPart,terms:f.crTerms.value},app:{minVersion:minVer},salog:{showShelf:f.shelfOn.checked},approvals:{purchaseOrders:f.apPo.checked,expensesAboveKobo:f.apExp.value.trim()?toKobo(f.apExp.value):null},tax:{vatEnabled:f.vatOn.checked,vatBp:vatBp>=1&&vatBp<=5000?vatBp:750,vatOnDelivery:f.vatDel.checked},returns:{enabled:f.retOn.checked,days:Number.isInteger(retDays)&&retDays>=1&&retDays<=90?retDays:7},security:{require2fa:f.sec2fa.checked,twoPeopleAboveKobo:f.secTwo.value.trim()?toKobo(f.secTwo.value):null,ownerCreditAboveKobo:f.secOwner.value.trim()?(toKobo(f.secOwner.value)||0):null},support:{urgentHours:Number(f.spU.value),highHours:Number(f.spH.value),normalHours:Number(f.spN.value),lowHours:Number(f.spL.value)},contact:{phone:f.cPhone.value,whatsapp:f.cWa.value},invoice:{legalName:f.ivName.value,address:f.ivAddr.value,taxId:f.ivTax.value,footer:f.ivFoot.value,payInstructions:f.ivPay.value,returnPolicy:f.ivRet.value,rollMm:rollMmOf(Math.round(Number(f.ivRoll.value))),printAs:f.ivPrintAs.value==='ROLL'?'ROLL':'PAGE'},
+        stockShow:f.stockShow.value,pickup:{enabled:f.pickOn.checked,address:f.pickAddr.value,note:f.pickNote.value,payLater:f.pickLater.checked,holdHours:f.pickLater.checked?hold:((s.pickup&&s.pickup.holdHours)||48)},abroad:{enabled:f.abOn.checked,countries:abroadList,note:f.abNote.value,includedKg:abIncl,perKgKobo:abPerKg},company:{enabled:f.coOn.checked,fees:list,otherStatesKobo:other,note:f.coNote.value,includedKg:inclKg,perKgKobo:perKg},gigl:{enabled:f.gOn.checked,sellerUid:f.gUid.value.trim()},credit:{enabled:f.crOn.checked,minPartKobo:minPart,terms:f.crTerms.value},app:{minVersion:minVer},salog:{showShelf:f.shelfOn.checked},approvals:{purchaseOrders:f.apPo.checked,expensesAboveKobo:f.apExp.value.trim()?toKobo(f.apExp.value):null},tax:{vatEnabled:f.vatOn.checked,vatBp:vatBp>=1&&vatBp<=5000?vatBp:750,vatOnDelivery:f.vatDel.checked},returns:{enabled:f.retOn.checked,days:Number.isInteger(retDays)&&retDays>=1&&retDays<=90?retDays:7},security:{require2fa:f.sec2fa.checked,twoPeopleAboveKobo:f.secTwo.value.trim()?toKobo(f.secTwo.value):null,ownerCreditAboveKobo:f.secOwner.value.trim()?(toKobo(f.secOwner.value)||0):null},support:{urgentHours:Number(f.spU.value),highHours:Number(f.spH.value),normalHours:Number(f.spN.value),lowHours:Number(f.spL.value)},contact:{phone:f.cPhone.value,whatsapp:f.cWa.value},invoice:{legalName:f.ivName.value,address:f.ivAddr.value,taxId:f.ivTax.value,footer:f.ivFoot.value,payInstructions:f.ivPay.value,returnPolicy:f.ivRet.value,rollMm:rollMmOf(Math.round(Number(f.ivRoll.value))),printAs:f.ivPrintAs.value==='ROLL'?'ROLL':'PAGE'},
         profile:{rcNo:f.pfRc.value,businessAddress:f.pfAddr.value,state:f.pfState.value,country:f.pfCountry.value,email:f.pfEmail.value,website:f.pfWeb.value,logo,seal,officer:f.pfOfficer.value}}},'PUT'),t('Saved','An adana')))drawSettings(); }},t('Save settings','Adana saituna'));
     put($('view'),el('div',{class:'pagehead'},el('h1',null,t('Settings','Saituna'))),el('div',{class:'settings'},
       // APP CONTROLS (19 Dec 2026): what decides how the app behaves for everyone, in one place - open or closed, a
@@ -2211,6 +2230,13 @@ async function drawSettings(){
           el('label',{class:'f'},t('Extra for each kilo above that (₦)','Ƙari ga kowane kilo sama da haka (₦)')),f.perKg,
           el('div',{class:'hint'},t('Leave both empty to charge one fee whatever the order weighs. Example: 10 and 200 means an order of 15 kg pays the state\'s fee plus ₦1,000. The weight comes from each product.','Bar su babu komai idan kuɗi ɗaya ne ko nawa odar ta yi nauyi. Misali: 10 da 200 yana nufin odar kilo 15 za ta biya kuɗin jihar da ƙarin ₦1,000. Nauyin yana fitowa daga kowane kaya.')),
           el('label',{class:'f'},t('Note for buyers','Bayani ga masu saye')),f.coNote)),
+      // OUTSIDE NIGERIA: the countries the company sends to - added and taken away here; buyers see only these
+      el('section',{class:'card','data-group':'delivery'},el('h2',null,t('Delivery outside Nigeria','Kawowa a wajen Najeriya')),sw(f.abOn,t('We deliver to other countries','Muna kai kaya zuwa wasu ƙasashe')),
+        under(f.abOn,el('label',{class:'f'},t('The countries we deliver to, each with its fee','Ƙasashen da muke kaiwa, kowacce da kuɗinta')),abroadRows.box,
+          el('div',{class:'hint'},t('Buyers see only these countries. Take one away when you can no longer deliver there. Prices stay in naira: a buyer abroad pays by card through Paystack.','Masu saye suna ganin waɗannan ƙasashen kaɗai. Cire ƙasa idan ba za ku iya kaiwa can ba. Farashi yana nan a naira: mai saye a waje yana biya da kati ta Paystack.')),
+          el('label',{class:'f'},t('Weight the fee covers (kg)','Nauyin da kuɗin ya ƙunsa (kg)')),f.abIncl,
+          el('label',{class:'f'},t('Extra for each kilo above that (₦)','Ƙari ga kowane kilo sama da haka (₦)')),f.abPerKg,
+          el('label',{class:'f'},t('Note for buyers (the courier, customs)','Bayani ga masu saye (kamfanin kawowa, kwastam)')),f.abNote)),
       el('section',{class:'card','data-group':'delivery'},el('h2',null,'GIG Logistics'),sw(f.gOn,t('Offer GIG Logistics','A ba da zaɓin GIG Logistics')),
         under(f.gOn,el('label',{class:'f'},t('The Salog account the parcels are sent from (its user ID)','Asusun Salog da ake aika kaya daga gare shi (user ID ɗinsa)')),f.gUid,
           el('div',{class:'hint'},t('GIG prices each order. You book the shipment with them yourself, and write the waybill number when you mark the order as sent.','GIG ne yake faɗin kuɗin kowace oda. Kai ne za ka yi booking, ka rubuta lambar waybill idan ka nuna an aika oda.')))),

@@ -276,7 +276,7 @@ private fun SectionTitle(title: String, more: String = "", onMore: () -> Unit = 
 private fun Offers(shop: ShopConfig) {
     val words = buildList {
         add(Icons.Filled.Star to T.t("Wholesale prices", "Farashin sari"))
-        if ("COMPANY" in shop.methods || "GIGL" in shop.methods) add(Icons.Filled.Place to T.t("Delivery", "Ana kawowa"))
+        if ("COMPANY" in shop.methods || "GIGL" in shop.methods || "ABROAD" in shop.methods) add(Icons.Filled.Place to T.t("Delivery", "Ana kawowa"))
         else if ("PICKUP" in shop.methods) add(Icons.Filled.Place to T.t("Collect at the shop", "Ɗauka a shago"))
         if (shop.returnDays > 0) add(Icons.Filled.Refresh to T.t("${shop.returnDays}-day returns", "Mayarwa: kwana ${shop.returnDays}"))
     }

@@ -205,6 +205,7 @@ object Api {
         return when (d.optString("method")) {
             "PICKUP" -> T.t("Collect from the shop: ", "Zuwa ɗauka a shago: ") + d.optString("address")
             "COMPANY" -> T.t("Our delivery to ", "Kawowarmu zuwa ") + listOf(d.optString("address"), d.optString("city"), d.optString("state")).filter { it.isNotEmpty() }.joinToString(", ")
+            "ABROAD" -> T.t("Delivery to ", "Kawowa zuwa ") + listOf(d.optString("address"), d.optString("city"), d.optString("state"), d.optString("countryName").ifEmpty { d.optString("country") }).filter { it.isNotEmpty() }.joinToString(", ")
             else -> "GIG Logistics: " + (if (d.optString("giglPickupMode") == "HOME") d.optString("address") else d.optString("giglStationName")) + ", " + d.optString("state")
         }
     }
@@ -237,7 +238,7 @@ object Api {
     }
     private fun items(lines: List<BasketLine>) = JSONArray().apply { lines.forEach { put(JSONObject().put("productId", it.productId).put("qty", it.qty)) } }
     private fun delivery(d: Delivery) = JSONObject()
-        .put("method", d.method).put("state", d.state).put("city", d.city).put("address", d.address)
+        .put("method", d.method).put("state", d.state).put("city", d.city).put("address", d.address).put("country", d.country)
         .put("giglStationId", d.giglStationId).put("giglStationName", d.giglStationName).put("giglStateName", d.state)
         .put("giglPickupMode", if (d.giglHome) "HOME" else "BRANCH")
 
@@ -254,6 +255,8 @@ object Api {
             companyFees = company?.optJSONArray("fees").objects().map { StateFee(it.optString("state"), it.long("feeKobo")) },
             companyOtherKobo = if (company == null || company.isNull("otherStatesKobo")) null else company.long("otherStatesKobo"),
             companyNote = company?.optString("note") ?: "",
+            abroad = o.optJSONObject("abroad")?.optJSONArray("countries").objects().map { CountryFee(it.optString("code"), it.optString("name"), it.long("feeKobo"), it.optString("days")) },
+            abroadNote = o.optJSONObject("abroad")?.optString("note") ?: "",
             contactPhone = o.optJSONObject("contact")?.optString("phone") ?: "", contactWhatsapp = o.optJSONObject("contact")?.optString("whatsapp") ?: "",
             minVersion = o.optInt("minVersion", 0),
             returnDays = o.optJSONObject("returns")?.optInt("days", 0) ?: 0, returnPolicy = o.optString("returnPolicy"),

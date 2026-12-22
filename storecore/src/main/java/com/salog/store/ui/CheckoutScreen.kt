@@ -142,6 +142,7 @@ fun CheckoutScreen(state: AppState, only: BasketLine? = null) {
     val tryKey = remember(quote?.totalKobo, onCredit, atPickup, delivery, codeSent, lines.map { it.productId to it.qty }) { java.util.UUID.randomUUID().toString().replace("-", "") }
     var stations by remember { mutableStateOf<List<Station>>(emptyList()) }
     var pickState by remember { mutableStateOf(false) }
+    var pickCountry by remember { mutableStateOf(false) }
     var pickStation by remember { mutableStateOf(false) }
 
     LaunchedEffect(attempt) {
@@ -165,6 +166,11 @@ fun CheckoutScreen(state: AppState, only: BasketLine? = null) {
     val missing = when {
         delivery.method.isEmpty() -> T.t("Choose how you receive it", "Zaɓi yadda za ka karɓa")
         delivery.method == "PICKUP" -> ""
+        // outside Nigeria: the country, a town, an address (a region is the buyer's to write or not)
+        delivery.method == "ABROAD" && delivery.country.isEmpty() -> T.t("Choose the country", "Zaɓi ƙasa")
+        delivery.method == "ABROAD" && delivery.city.isBlank() -> T.t("Write your town or city", "Rubuta garinka ko birninka")
+        delivery.method == "ABROAD" && delivery.address.trim().length < 5 -> T.t("Write your address", "Rubuta adireshinka")
+        delivery.method == "ABROAD" -> ""
         delivery.state.isEmpty() -> T.t("Choose your state", "Zaɓi jiharka")
         delivery.method == "GIGL" && !delivery.giglHome && delivery.giglStationId.isEmpty() -> T.t("Choose a GIG branch", "Zaɓi ofishin GIG")
         (delivery.method == "COMPANY" || delivery.giglHome) && delivery.address.trim().length < 5 -> T.t("Write your address", "Rubuta adireshinka")
@@ -249,6 +255,15 @@ fun CheckoutScreen(state: AppState, only: BasketLine? = null) {
                         Choice(delivery.method == "COMPANY", T.t("Deliver to me", "A kawo min"),
                             listOf(if (toState.isNotEmpty()) T.t("To $toState", "Zuwa $toState") else "", c.companyNote).filter { it.isNotEmpty() }.joinToString("\n"), price) { changed(Delivery(method = "COMPANY", state = m.profile.state)) }
                     }
+                    // OUTSIDE NIGERIA: to one of the countries the shop chose, at its fee
+                    if ("ABROAD" in c.methods && c.abroad.isNotEmpty()) {
+                        val least = c.abroad.minOf { it.feeKobo }
+                        Choice(delivery.method == "ABROAD", T.t("Deliver outside Nigeria", "A kawo a wajen Najeriya"),
+                            listOf(if (delivery.method == "ABROAD" && delivery.countryName.isNotEmpty()) T.t("To ${delivery.countryName}", "Zuwa ${delivery.countryName}") else c.abroad.joinToString(", ") { it.name }, c.abroadNote).filter { it.isNotEmpty() }.joinToString("\n"),
+                            if (delivery.method == "ABROAD" && priced) Pricing.naira(q!!.deliveryKobo) else T.t("from ", "daga ") + Pricing.naira(least)) {
+                            changed(Delivery(method = "ABROAD").let { d -> if (c.abroad.size == 1) d.copy(country = c.abroad[0].code, countryName = c.abroad[0].name) else d })
+                        }
+                    }
                     if ("GIGL" in c.methods) Choice(delivery.method == "GIGL", "GIG Logistics", T.t("Priced by GIG for your order", "GIG ne zai faɗi kuɗin odarka"),
                         if (delivery.method == "GIGL" && priced) Pricing.naira(q!!.deliveryKobo) else "") { changed(Delivery(method = "GIGL")) }
 
@@ -257,6 +272,16 @@ fun CheckoutScreen(state: AppState, only: BasketLine? = null) {
                         PickField(T.t("State", "Jiha"), delivery.state, T.t("Choose your state", "Zaɓi jiharka")) { pickState = true }
                         OutlinedTextField(delivery.city, { changed(delivery.copy(city = it)) }, label = { Text(T.t("Town or area", "Gari ko unguwa")) }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
                         OutlinedTextField(delivery.address, { changed(delivery.copy(address = it)) }, label = { Text(T.t("Street address, shop or landmark", "Adireshi, shago ko alama")) },
+                            isError = showMissing && delivery.address.trim().length < 5, minLines = 2, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
+                    }
+                    if (delivery.method == "ABROAD") Column(Modifier.padding(top = 4.dp)) {
+                        val chosen = c.abroad.firstOrNull { it.code == delivery.country }
+                        PickField(T.t("Country", "Ƙasa"), delivery.countryName, T.t("Choose the country", "Zaɓi ƙasa")) { pickCountry = true }
+                        if (chosen != null && chosen.days.isNotEmpty()) Text(T.t("Takes ${chosen.days}", "Yana ɗaukar ${chosen.days}"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
+                        OutlinedTextField(delivery.state, { changed(delivery.copy(state = it.take(60))) }, label = { Text(T.t("Region or province (if any)", "Yanki ko lardi (idan akwai)")) }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
+                        OutlinedTextField(delivery.city, { changed(delivery.copy(city = it.take(80))) }, label = { Text(T.t("Town or city", "Gari ko birni")) }, singleLine = true,
+                            isError = showMissing && delivery.city.isBlank(), modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
+                        OutlinedTextField(delivery.address, { changed(delivery.copy(address = it)) }, label = { Text(T.t("Street address and postcode", "Adireshi da lambar gidan waya")) },
                             isError = showMissing && delivery.address.trim().length < 5, minLines = 2, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
                     }
                     if (delivery.method == "GIGL") Column(Modifier.padding(top = 4.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)).padding(horizontal = 8.dp, vertical = 8.dp)) {
@@ -369,6 +394,8 @@ fun CheckoutScreen(state: AppState, only: BasketLine? = null) {
         else stations.map { it.stateName }.filter { it.isNotEmpty() }.distinct().sorted().ifEmpty { NIGERIA_STATES }
         PickDialog(T.t("Your state", "Jiharka"), states, { it }, onPick = { changed(delivery.copy(state = it, giglStationId = "", giglStationName = "")); pickState = false }, onClose = { pickState = false })
     }
+    if (pickCountry && c != null) PickDialog(T.t("Country", "Ƙasa"), c.abroad, { it.name + " · " + Pricing.naira(it.feeKobo) },
+        onPick = { changed(delivery.copy(country = it.code, countryName = it.name)); pickCountry = false }, onClose = { pickCountry = false })
     if (pickStation) {
         val inState = stations.filter { it.stateName.equals(delivery.state, ignoreCase = true) }
         PickDialog(T.t("GIG branch", "Ofishin GIG"), inState, { it.name }, onPick = { changed(delivery.copy(giglStationId = it.id, giglStationName = it.name)); pickStation = false }, onClose = { pickStation = false })
