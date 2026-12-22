@@ -3030,13 +3030,16 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
         all('store_orders', 'buyerId'), all('store_payments', 'buyerId'), all('store_debt_receipts', 'buyerId'), all('store_returns', 'buyerId'),
         all('store_tickets', 'buyerId'), all('store_ticket_messages', 'buyerId'), all('store_notices', 'uid'), all('store_stock_waits', 'uid'), db.doc(`store_saved/${uid}`).get()]);
       const terms = B.creditTermsVersion ? await db.doc(`store_credit_terms/${B.creditTermsVersion}`).get() : null;
+      // the country they live in, as the shop reads it (from the account's own details: GET /api/store/me)
+      let lives = '';
+      try { const p = await db.doc(`users/${uid}/private/profile`).get(); if (p.exists) lives = countryCode(p.data().country); } catch (e) { /* not known */ }
       const byTicket = new Map();
       msgs.forEach((d) => { const m = d.data(); if (!byTicket.has(m.ticketId)) byTicket.set(m.ticketId, []); byTicket.get(m.ticketId).push({ from: m.from === 'BUYER' ? 'YOU' : 'SHOP', text: m.text || '', at: m.at || 0 }); });
       return {
         about: 'Everything Salog Store keeps about you, made on request. Amounts are in kobo (100 kobo = 1 naira).',
         madeAt: new Date(nowMs()).toISOString(),
         account: Object.assign({ id: uid }, pick(B, ['name', 'shopName', 'market', 'state', 'address', 'phone', 'otherPhones', 'email', 'createdAt', 'updatedAt', 'creditState', 'creditLimitKobo', 'creditTermDays',
-          'owedKobo', 'creditMessage', 'creditRequestedAt', 'creditDecidedAt', 'creditTermsVersion', 'creditTermsAt', 'profileWas', 'joined'])),
+          'owedKobo', 'creditMessage', 'creditRequestedAt', 'creditDecidedAt', 'creditTermsVersion', 'creditTermsAt', 'profileWas', 'joined']), lives ? { country: lives, countryName: countryName(lives) } : {}),
         creditTermsAccepted: terms && terms.exists ? { version: B.creditTermsVersion, acceptedAt: B.creditTermsAt || 0, text: terms.data().text || '' } : null,
         orders: orders.map((d) => orderView(d.id, d.data())).sort((a, c) => (c.createdAt || 0) - (a.createdAt || 0)),
         payments: pays.map((d) => Object.assign({ id: d.id }, pick(d.data(), ['orderId', 'amountKobo', 'appliedKobo', 'method', 'by', 'at', 'reference']))),
@@ -3313,6 +3316,12 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
         if (name !== undefined && !isName(name)) return fail(res, 400, 'Write your name');
         if (shopName.length < 2) return fail(res, 400, 'Write the name of your shop or business');
         if (!phone) return fail(res, 400, 'Write a phone number we can reach you on');
+        // THE COUNTRY THEY LIVE IN (22 Dec 2026), changed here too: kept with the account's own details, where sign-up
+        // keeps it (users/{uid}/private/profile) - one country for the person, in Salog and in the shop. An app from
+        // before sends none: it is left as it is.
+        const askedCountry = req.body.country != null && String(req.body.country).trim() !== '';
+        const country = countryCode(req.body.country);
+        if (askedCountry && !country) return fail(res, 400, 'Please choose your country.');
         // ...nor, by a trader who has credit, the number of another app account that has credit too: one person, two limits
         {
           const mine = await buyerRef(req.uid).get(), M = mine.exists ? mine.data() : {};
@@ -3354,6 +3363,7 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
           return tellNow ? { told: { who: clip(name !== undefined ? name || shopName : B.name || shopName, 80), was: B.phone !== phone ? `${B.phone || '-'} → ${phone}` : '', owed: naira(owedOf(B)), ref: req.uid } } : '';
         });
         if (typeof out === 'string' && out) return fail(res, 409, out);
+        if (country) await db.doc(`users/${req.uid}/private/profile`).set({ country }, { merge: true });
         forgetNames();
         if (!(out && out.joinAsk)) await maybeSameAs(req.uid);
         if (out && out.joinAsk) {

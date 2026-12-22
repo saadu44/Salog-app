@@ -87,6 +87,16 @@ object Phones {
         region to util.format(n, PhoneNumberFormat.NATIONAL)
     } catch (e: Exception) { fallback to kept }
 
+    /** A number kept, written for reading: a Nigerian one as Nigerians write it ("0803 123 4567"), another with its code ("+44 7400 123456"). */
+    fun pretty(kept: String): String {
+        val k = kept.trim()
+        if (k.isEmpty()) return ""
+        return try {
+            val n = util.parse(k, if (k.startsWith("+")) "ZZ" else "NG")
+            util.format(n, if (k.startsWith("+")) PhoneNumberFormat.INTERNATIONAL else PhoneNumberFormat.NATIONAL)
+        } catch (e: Exception) { k }
+    }
+
     /**
      * The country the phone is in, as the world's apps guess it before asking: its SIM's, else the network's, else the
      * phone's own setting; Nigeria when none is known. Only ever a first choice: the person can choose another.

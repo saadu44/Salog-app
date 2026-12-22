@@ -4086,6 +4086,19 @@ describe('The company\'s own shop', () => {
     const b = build({ 'users/gb1/private/profile': { phone: '+447700900123', country: 'GB' }, 'users/old1/private/profile': { phone: '+33612345678' }, 'users/ng1/private/profile': { phone: '08031234567', country: 'GH' } });
     const country = async (uid) => (await b.call('GET /api/store/me', uid)).body.country;
     assert.deepStrictEqual([await country('gb1'), await country('old1'), await country('ng1'), await country('nobody')], ['GB', 'FR', 'GH', 'NG']);
+    // changed with the shop's details: kept with the account's own (one country for the person); one not on the list refused,
+    // and nothing of the rest saved then; an app from before sends none, and it is left as it is
+    const save = (uid, extra) => b.call('PUT /api/store/me', uid, Object.assign({ name: 'Grace Okafor', shopName: 'Grace Wholesale', market: 'Peckham', state: '', phone: '+44 7400 123456' }, extra));
+    assert.strictEqual((await save('gb1', { country: 'IE' })).status, 200);
+    assert.deepStrictEqual([b.db._store.get('users/gb1/private/profile').country, await country('gb1'), b.db._store.get('users/gb1/private/profile').phone], ['IE', 'IE', '+447700900123'], 'the number given at sign-up is not touched');
+    const bad = await save('gb1', { country: 'ZZ', shopName: 'Another Name' });
+    assert.deepStrictEqual([bad.status, bad.body.message, b.db._store.get('store_buyers/gb1').shopName], [400, 'Please choose your country.', 'Grace Wholesale']);
+    assert.strictEqual((await b.call('PUT /api/store/me', 'gb1', { name: 'Grace Okafor', shopName: 'Grace Wholesale', phone: '+44 7400 123456', country: 'ZZ' }, { lang: 'fr' })).body.message, 'Choisissez votre pays.', 'said in the app\'s language');
+    assert.strictEqual((await save('gb1', {})).status, 200);
+    assert.strictEqual(await country('gb1'), 'IE', 'an app from before leaves it');
+    // ...and it is in "download my data"
+    const mine = (await b.call('GET /api/store/my-data', 'gb1')).body.account;
+    assert.deepStrictEqual([mine.country, mine.countryName], ['IE', 'Ireland']);
   });
 
   it('STORE-104: delivery outside Nigeria - only the countries the company chose, each with its fee and time; a buyer abroad orders, pays the fee, and the papers say the country', async () => {

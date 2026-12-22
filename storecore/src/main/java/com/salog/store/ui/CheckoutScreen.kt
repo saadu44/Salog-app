@@ -151,7 +151,8 @@ fun CheckoutScreen(state: AppState, only: BasketLine? = null) {
             val (c, m) = coroutineScope { val shop = async { Api.config() }; val self = async { Api.me() }; shop.await() to self.await() }
             config = c; me = m
             if (name.isEmpty()) name = m.profile.name.ifEmpty { m.profile.shopName }
-            if (phone.isEmpty()) phone = m.profile.phone
+            // (not while the buyer is writing one: a number half typed is kept as "" until it is whole, and is not theirs to lose)
+            if (phone.isEmpty() && !editWho) phone = m.profile.phone
             // one who lives outside Nigeria, in a country the shop delivers to: delivery there is chosen for them to begin with
             val home = c.abroad.firstOrNull { it.code == m.country }
             if (delivery.method.isEmpty() && m.country != "NG" && "ABROAD" in c.methods && home != null) delivery = Delivery(method = "ABROAD", country = home.code, countryName = home.name)
@@ -231,11 +232,12 @@ fun CheckoutScreen(state: AppState, only: BasketLine? = null) {
                     if (!editWho && name.trim().length >= 2 && Api.mobileNumber(phone).isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text(name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
-                            Text(phone, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(leftToRight(com.salog.store.Phones.pretty(phone)), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         TextButton(onClick = { editWho = true }) { Text(T.t("Change", "Canza")) }
                     } else {
-                        OutlinedTextField(name, { name = it }, label = { Text(T.t("Name or shop name", "Suna ko sunan shago")) }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 4.dp))
+                        // (typing keeps this open: a name becoming long enough as it is typed does not fold it away either)
+                        OutlinedTextField(name, { name = it; editWho = true }, label = { Text(T.t("Name or shop name", "Suna ko sunan shago")) }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 4.dp))
                         // the number with its country's code in front, written as that country writes it; kept in the server's form
                         // (typing keeps this open: a number becoming right as it is typed does not fold it away)
                         val start = remember { com.salog.store.Phones.split(phone, m.country) }

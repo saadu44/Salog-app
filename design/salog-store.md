@@ -1345,3 +1345,16 @@ English to anyone reading French, Arabic, Yoruba or Igbo.
   notice) and STORE-105 (through the routes).
 - Still in English: the admin pages, the shop's web pages (`/shop`), and Salog's own notices of the shop.
   Yoruba and Igbo (and the others) were written without a native speaker: one should read them.
+
+### Review of the country work (22 December 2026)
+
+- The list of countries is drawn on the layer over the app's own window (ui/Overlay.kt), not in a dialog: a dialog's
+  window, sized by Compose from the screen size Android reports, would have cut off the bottom of the list on
+  Android 15 (the last countries out of reach) and left a grey strip under the clock. Salog's MainActivity has the
+  layer too; its "Add your phone number" question (itself a dialog) is put away while the list is open.
+- A number and its code are kept left to right in Arabic; the fields that open the list say so to a screen reader.
+- Where one lives can be changed in the shop's details as well (PUT /api/store/me { country }, kept with the account's
+  own details; "Please choose your country." when it is not one); Nigeria's states are asked only of those who live
+  there; the account page shows the country of one who lives elsewhere, and numbers written for reading.
+- "Download my data" says the country.
+- Checkout: a number or a name being typed is no longer folded away, or replaced by the one on file, as it becomes whole.

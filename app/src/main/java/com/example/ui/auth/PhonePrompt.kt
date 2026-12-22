@@ -43,6 +43,9 @@ fun PhonePrompt(repository: SalogRepository, uid: String) {
     var phoneCountry by remember { mutableStateOf(country) }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
+    // the list of countries, while it is open: "country" (where they live) or "code" (their number's). It covers the whole
+    // screen (storecore's Overlay), so the question below is put away meanwhile - it is a dialog, a window above the screen
+    var picking by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(uid) {
@@ -59,6 +62,13 @@ fun PhonePrompt(repository: SalogRepository, uid: String) {
     }
     if (!ask) return
 
+    if (picking.isNotEmpty()) {
+        com.salog.store.ui.CountryPicker(if (picking == "country") country else phoneCountry, "en", com.salog.store.ui.PhoneWords(),
+            onPick = { if (picking == "country") { country = it; phoneCountry = it } else phoneCountry = it; picking = ""; message = "" },
+            onClose = { picking = "" })
+        return
+    }
+
     AlertDialog(
         onDismissRequest = { },
         title = { Text("Add your phone number") },
@@ -66,9 +76,9 @@ fun PhonePrompt(repository: SalogRepository, uid: String) {
             Column {
                 Text("Salog now keeps a phone number for every account. Only you and Salog can see it.", style = MaterialTheme.typography.bodyMedium)
                 Spacer(Modifier.height(12.dp))
-                com.salog.store.ui.CountryField(country, { country = it; phoneCountry = it; message = "" }, "en")
+                com.salog.store.ui.CountryField(country, { country = it; phoneCountry = it; message = "" }, "en", onOpen = { picking = "country" })
                 Spacer(Modifier.height(8.dp))
-                com.salog.store.ui.PhoneNumberField(phoneCountry, { phoneCountry = it; message = "" }, phone, { phone = it; message = "" }, "en")
+                com.salog.store.ui.PhoneNumberField(phoneCountry, { phoneCountry = it; message = "" }, phone, { phone = it; message = "" }, "en", onOpen = { picking = "code" })
                 if (message.isNotEmpty()) {
                     Spacer(Modifier.height(6.dp))
                     Text(message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)

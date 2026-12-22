@@ -480,7 +480,7 @@ object Api {
         again = o.optJSONArray("again").objects().map { product(it) }, picked = o.optJSONArray("picked").objects().map { product(it) }, popular = o.optString("because") != "YOURS",
     )
     suspend fun me(): Me = me(call("GET", "/api/store/me"))
-    suspend fun saveProfile(p: Profile) { call("PUT", "/api/store/me", JSONObject().put("name", p.name).put("shopName", p.shopName).put("market", p.market).put("state", p.state).put("phone", p.phone)) }
+    suspend fun saveProfile(p: Profile, country: String = "") { call("PUT", "/api/store/me", JSONObject().put("name", p.name).put("shopName", p.shopName).put("market", p.market).put("state", p.state).put("phone", p.phone).also { if (country.isNotBlank()) it.put("country", country) }) }
     /** Everything the shop keeps about me, as one readable file (JSON): the right to see one's own data. */
     suspend fun myData(): String = call("GET", "/api/store/my-data").toString(2)
     suspend fun askForCredit(message: String, termsVersion: String = "") { call("POST", "/api/store/credit/request", JSONObject().put("message", message).put("termsVersion", termsVersion)) }

@@ -60,6 +60,13 @@ class PhonesTest {
         assertTrue(Phones.regions.size > 230)
     }
 
+    @Test fun `a number kept, written for reading`() {
+        assertEquals("0803 123 4567", Phones.pretty("08031234567"))
+        assertEquals("+44 7400 123456", Phones.pretty("+447400123456"))
+        assertEquals("", Phones.pretty(""))
+        assertEquals("not a number", Phones.pretty("not a number"))
+    }
+
     @Test fun `flags, codes, names and the search`() {
         assertEquals("\uD83C\uDDF3\uD83C\uDDEC", Phones.flag("NG"))
         assertEquals("234", Phones.dial("NG"))
