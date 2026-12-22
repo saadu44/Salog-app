@@ -2992,6 +2992,54 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
     });
 
     // my orders, the newest first
+    // EVERYTHING THE SHOP KEEPS ABOUT ONE PERSON, as one file they can keep (the right to see one's own data): their
+    // record (who they are, their credit, what they changed), the credit terms they accepted, every order, payment,
+    // receipt for a debt payment, return and complaint (with what was written in it), what they saved or asked to be told
+    // about, and what they were told. Nothing of the company's own (who of its staff did what, notes kept for itself),
+    // nobody else's, and no secret (no phone's push token).
+    async function myData(uid) {
+      const pick = (o, keys) => keys.reduce((a, k) => { if (o[k] !== undefined && o[k] !== null && o[k] !== '') a[k] = o[k]; return a; }, {});
+      const snap = await buyerRef(uid).get(), B = snap.exists ? snap.data() : {};
+      const all = async (col, field) => {
+        const out = []; let last = null;
+        for (let i = 0; i < 20; i++) {
+          let q = db.collection(col).where(field, '==', uid).orderBy('__name__').limit(500);
+          if (last) q = q.startAfter(last);
+          const docs = (await q.get()).docs;
+          out.push(...docs);
+          if (docs.length < 500) break;
+          last = docs[docs.length - 1];
+        }
+        return out;
+      };
+      const [orders, pays, rcpts, rets, tickets, msgs, notices, waits, saved] = await Promise.all([
+        all('store_orders', 'buyerId'), all('store_payments', 'buyerId'), all('store_debt_receipts', 'buyerId'), all('store_returns', 'buyerId'),
+        all('store_tickets', 'buyerId'), all('store_ticket_messages', 'buyerId'), all('store_notices', 'uid'), all('store_stock_waits', 'uid'), db.doc(`store_saved/${uid}`).get()]);
+      const terms = B.creditTermsVersion ? await db.doc(`store_credit_terms/${B.creditTermsVersion}`).get() : null;
+      const byTicket = new Map();
+      msgs.forEach((d) => { const m = d.data(); if (!byTicket.has(m.ticketId)) byTicket.set(m.ticketId, []); byTicket.get(m.ticketId).push({ from: m.from === 'BUYER' ? 'YOU' : 'SHOP', text: m.text || '', at: m.at || 0 }); });
+      return {
+        about: 'Everything Salog Store keeps about you, made on request. Amounts are in kobo (100 kobo = 1 naira).',
+        madeAt: new Date(nowMs()).toISOString(),
+        account: Object.assign({ id: uid }, pick(B, ['name', 'shopName', 'market', 'state', 'address', 'phone', 'otherPhones', 'email', 'createdAt', 'updatedAt', 'creditState', 'creditLimitKobo', 'creditTermDays',
+          'owedKobo', 'creditMessage', 'creditRequestedAt', 'creditDecidedAt', 'creditTermsVersion', 'creditTermsAt', 'profileWas', 'joined'])),
+        creditTermsAccepted: terms && terms.exists ? { version: B.creditTermsVersion, acceptedAt: B.creditTermsAt || 0, text: terms.data().text || '' } : null,
+        orders: orders.map((d) => orderView(d.id, d.data())).sort((a, c) => (c.createdAt || 0) - (a.createdAt || 0)),
+        payments: pays.map((d) => Object.assign({ id: d.id }, pick(d.data(), ['orderId', 'amountKobo', 'appliedKobo', 'method', 'by', 'at', 'reference']))),
+        debtPaymentReceipts: rcpts.map((d) => Object.assign({ id: d.id }, pick(d.data(), ['no', 'at', 'amountKobo', 'afterKobo', 'method', 'by']))),
+        returns: rets.map((d) => Object.assign({ id: d.id }, pick(d.data(), ['orderId', 'status', 'reason', 'note', 'createdAt', 'amountKobo', 'items']))),
+        complaints: tickets.map((d) => Object.assign({ id: d.id }, pick(d.data(), ['number', 'kind', 'category', 'subject', 'orderId', 'status', 'createdAt', 'resolution', 'outcome']), { messages: (byTicket.get(d.id) || []).sort((a, c) => a.at - c.at) })),
+        savedForLater: snap.exists || saved.exists ? (saved.exists && Array.isArray(saved.data().ids) ? saved.data().ids : []) : [],
+        askedToBeToldWhenBack: waits.map((d) => d.data().productId),
+        noticesSent: notices.map((d) => ({ kind: d.data().kind, text: d.data().en || '', at: d.data().at || 0 })).sort((a, c) => c.at - a.at),
+      };
+    }
+    app.get('/api/store/my-data', payLimit, auth, async (req, res) => {
+      try {
+        res.set('Content-Disposition', 'attachment; filename="salog-store-my-data.json"');
+        res.json(await myData(req.uid));
+      } catch (e) { oops(res, 'my data', e); }
+    });
     app.get('/api/store/orders', readLimit, auth, async (req, res) => {
       try { res.json({ orders: (await listInOrder('store_orders', 'buyerId', req.uid, 'createdAt', 'desc', 50, 200)).map((d) => orderView(d.id, d.data())) }); } catch (e) { oops(res, 'orders', e); }
     });
@@ -4392,6 +4440,14 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
     // finding a customer by name, below; before, they were cut out and "Ɗanjuma" became "anjuma")
     const wordsOf = (...xs) => new Set(xs.join(' ').toLowerCase().replace(/ɗ/g, 'd').replace(/ƙ/g, 'k').replace(/ɓ/g, 'b').replace(/ƴ/g, 'y').replace(/['’ʼ]/g, '')
       .normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9 ]+/g, ' ').split(/\s+/).filter((w) => w.length >= 3 && !COMMON.has(w)));
+    // (for a customer who has no app - or one who asks the shop: the owner's to give)
+    app.get('/api/admin/store/buyers/:uid/data', adminLimit, adminAuth, adminAudit, async (req, res) => {
+      try {
+        if (!idOk(req.params.uid)) return fail(res, 404, 'Trader not found');
+        if (!(await buyerRef(req.params.uid).get()).exists) return fail(res, 404, 'Trader not found');
+        res.json(await myData(req.params.uid));
+      } catch (e) { oops(res, 'admin buyer data', e); }
+    });
     app.get('/api/admin/store/buyers/:uid/alike', adminLimit, adminAuth, async (req, res) => {
       try {
         if (!idOk(req.params.uid) || shopOnly(req.params.uid)) return fail(res, 404, 'Trader not found');

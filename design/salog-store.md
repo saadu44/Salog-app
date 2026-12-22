@@ -1253,3 +1253,10 @@ putting it in the basket.
 - **Neman haɗawa da ya tsufa:** buƙatar da rikodin shagonta an riga an haɗa shi da wani, ko an goge shi, ba a nuna ta.
 - **Manta da abokin cinikin shago idan ya nema** (`POST /shop-customers/:uid/forget`, mai kamfani kaɗai, idan ba a binsa): wanda ba shi da app ba zai iya goge asusunsa ba. Ana cire suna, shago, lambobi da adireshi, ana sakin lambobin, rikodin yana nan (`erased`) don littattafai. Ba za a iya cika shi ko sayar masa ba bayan haka. An ƙara layi a shafin privacy.
 - Gwaji: STORE-101 (gwajin mutation 7); STORE-13 (hanyoyi 148), STORE-33.
+## Sauke bayanaina (22 Dec 2026) - branch store/my-data
+
+- `GET /api/store/my-data`: duk abin da shago ke ajiye game da mutum a fayil ɗaya (JSON): rikodinsa (da canje-canjensa), sharuɗɗan bashi da ya amince da su, kowace oda, biya, rasit na biyan bashi, mayarwa, ƙorafi (da saƙonnin, ba tare da sunan ma'aikaci ba), abin da ya ajiye, "sanar da ni", da sanarwar da aka aika masa. Ba a saka abin da na kamfani ne kawai (bayanin ciki, wanda ya yi me), na wani mutum, ko token ɗin waya.
+- App: Asusu > "Sauke bayanaina": yana ajiye fayil ɗin, sannan ya buɗe zaɓin "aika zuwa" (WhatsApp, imel, Files...).
+- Admin: "Sauke bayanansa" a katin abokin ciniki (mai kamfani kaɗai, `GET /buyers/:uid/data`), ga wanda ba shi da app.
+- Layi a shafin privacy.
+- Gwaji: STORE-102 (gwajin mutation 3); STORE-13 (hanyoyi 149), STORE-33.
