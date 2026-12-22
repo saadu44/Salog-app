@@ -131,6 +131,7 @@ private fun AccountMain(state: AppState, m: Me, said: String, onSignOut: () -> U
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var deleting by remember { mutableStateOf(false) }
+    var fetchingData by remember { mutableStateOf(false) }
     var choosingLanguage by remember { mutableStateOf(false) }
     var alertsBusy by remember { mutableStateOf(false) }
     var alertsSaid by remember { mutableStateOf("") }
@@ -261,6 +262,20 @@ private fun AccountMain(state: AppState, m: Me, said: String, onSignOut: () -> U
             Group(T.t("Account", "Asusu"))
             Card(Modifier, null) {
                 Line(Icons.Filled.Lock, T.t("Privacy policy", "Manufar sirri")) { openLink(context, Api.BASE_URL + "/privacy") }
+                Divider()
+                // EVERYTHING THE SHOP KEEPS ABOUT ME, as one file - kept, or sent where they choose (the right to see one's data)
+                Line(Icons.Filled.Info, if (fetchingData) T.t("Getting your data...", "Ana karɓo bayananka...") else T.t("Download my data", "Sauke bayanaina"), arrow = false) {
+                    if (fetchingData) return@Line
+                    fetchingData = true
+                    scope.launch {
+                        try {
+                            val file = com.salog.store.Papers.keep(context, "salog-store-my-data.json", Api.myData().toByteArray(Charsets.UTF_8))
+                            com.salog.store.Papers.share(context, file)
+                        } catch (e: ApiError) { android.widget.Toast.makeText(context, e.message, android.widget.Toast.LENGTH_LONG).show() }
+                        catch (e: Exception) { android.widget.Toast.makeText(context, T.t("Could not get your data. Try again.", "Ba a iya karɓo bayananka ba. Sake gwadawa."), android.widget.Toast.LENGTH_LONG).show() }
+                        fetchingData = false
+                    }
+                }
                 Divider()
                 Line(Icons.AutoMirrored.Filled.ExitToApp, T.t("Sign out", "Fita"), arrow = false, onClick = onSignOut)
                 Divider()
