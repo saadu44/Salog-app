@@ -51,6 +51,10 @@ describe('The shop\'s server in French, Arabic, Yoruba and Igbo', () => {
         if (en.body.includes(' 3 day')) assert.ok(n.body.includes('3'), `${l} ${kind} says the days`);
       }
     }
+    // a number of days as each language says it (Arabic: one, two, three to ten, eleven and up are four forms)
+    const due = (l, days) => talk.notice('DUE_SOON', l, { amount: '₦5,000', days }).body;
+    assert.deepStrictEqual([1, 2, 3, 11].map((d) => due('ar', d)), ['يستحق ₦5,000 خلال يوم واحد.', 'يستحق ₦5,000 خلال يومين.', 'يستحق ₦5,000 خلال 3 أيام.', 'يستحق ₦5,000 خلال 11 يومًا.']);
+    assert.deepStrictEqual([1, 30].map((d) => talk.notice('CREDIT_APPROVED', 'fr', { amount: '₦5,000', days: d }).body), ["Vous pouvez devoir jusqu'à ₦5,000, à payer sous 1 jour.", "Vous pouvez devoir jusqu'à ₦5,000, à payer sous 30 jours."]);
     assert.deepStrictEqual(Object.keys(more.NOTICES).sort(), FOUR.slice().sort());
     for (const l of FOUR) assert.deepStrictEqual(Object.keys(more.NOTICES[l]).sort(), Object.keys(talk.NOTICES).sort(), `${l}: no notice left over`);
   });

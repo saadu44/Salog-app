@@ -12,6 +12,10 @@
 const sp = (x) => (x ? ' ' + x : '');            // " STO-..." or nothing
 const pa = (x) => (x ? ' (' + x + ')' : '');      // " (STO-...)" or nothing
 const owes = (v) => v.owed && v.owed !== '₦0';
+// a number of days, said as each language says it: "1 jour" / "3 jours"; in Arabic one day, two days (a form of its
+// own), three to ten (plural), eleven and up (singular, accusative) - "يوم واحد", "يومين", "3 أيام", "30 يومًا"
+const jours = (n) => `${n} jour${Number(n) === 1 ? '' : 's'}`;
+const ayyam = (n) => { const k = Number(n); if (k === 1) return 'يوم واحد'; if (k === 2) return 'يومين'; if (k >= 3 && k <= 10) return `${n} أيام`; return `${n} يومًا`; };
 
 const NOTICES = {
   fr: {
@@ -23,13 +27,13 @@ const NOTICES = {
     CANCELLED: ['Commande annulée', 'Votre commande a été annulée. Ouvrez l\'application pour les détails.'],
     REFUNDED: ['Argent rendu', 'Votre argent vous a été rendu.'],
     REPAID: ['Paiement reçu', (v) => `Nous avons reçu ${v.amount} pour votre commande.`],
-    CREDIT_APPROVED: ['Vous pouvez maintenant acheter à crédit', (v) => `Vous pouvez devoir jusqu'à ${v.amount}, à payer sous ${v.days} jours.`],
+    CREDIT_APPROVED: ['Vous pouvez maintenant acheter à crédit', (v) => `Vous pouvez devoir jusqu'à ${v.amount}, à payer sous ${jours(v.days)}.`],
     CREDIT_REFUSED: ['Demande de crédit non approuvée', 'Nous n\'avons pas pu vous accorder de crédit cette fois. Vous pouvez toujours acheter et payer immédiatement.'],
     DAY_SUMMARY: ['La journée à la boutique', (v) => `${v.day || 'Aujourd\'hui'}, jusqu'à 20 h : ${v.amount} reçus (${v.hand || '₦0'} en main propre, ${v.app || '₦0'} dans l'application). Ventes au comptoir : ${v.sales || 0}. Crédit en retard : ${v.late || '₦0'}.${v.gaps ? ` ${v.gaps} caisse(s) fermée(s) avec un écart.` : ''}`],
     TILL_SHORT: ['Une caisse ne correspondait pas', (v) => `Une caisse fermée pour ${v.day || 'aujourd\'hui'} n'a pas donné le montant attendu. Voyez les caisses sur la page d'administration.`],
     ACCOUNT_JOINED: ['Votre compte à la boutique est maintenant dans l\'application', (v) => `Ce que vous avez pris à crédit à la boutique s'affiche maintenant ici, et ${v.amount} s'ajoute à ce que vous devez dans l'application.`],
     COUNTER_SOLD: ['Acheté à la boutique', (v) => `Votre achat de ${v.amount} à la boutique figure dans vos commandes, avec son reçu. Si vous n'avez pas acheté ces articles, contactez immédiatement la boutique.`],
-    COUNTER_CREDIT: ['Articles pris à crédit à la boutique', (v) => `${v.amount} a été ajouté à ce que vous devez, à payer sous ${v.days} jours. Si vous n'avez pas pris ces articles, contactez immédiatement la boutique.`],
+    COUNTER_CREDIT: ['Articles pris à crédit à la boutique', (v) => `${v.amount} a été ajouté à ce que vous devez, à payer sous ${jours(v.days)}. Si vous n'avez pas pris ces articles, contactez immédiatement la boutique.`],
     BACK_IN_STOCK: ['De nouveau en stock', (v) => `${v.title || 'Un produit que vous avez demandé'} peut de nouveau être acheté. Commandez-le avant qu'il ne s'épuise.`],
     LOW_STOCK: ['Stock bas', (v) => `${v.title || 'Un produit'} : il en reste ${v.left || 'peu'}${v.out ? ' - épuisé' : ''}. Réapprovisionnez avant que les acheteurs ne le trouvent épuisé.${v.waiting ? ` ${v.waiting} acheteur(s) ont demandé à être prévenus de son retour.` : ''}`],
     TRADER_DETAILS_CHANGED: ['Un commerçant à crédit a modifié ses informations', (v) => `${v.who || 'Un commerçant'} a changé de nom ou de numéro${v.was ? ` (numéro ${v.was})` : ''}${owes(v) ? ` ; il doit ${v.owed}` : ''}. L'ancienne valeur est conservée dans sa fiche.`],
@@ -59,7 +63,7 @@ const NOTICES = {
     CHARGEBACK_RESOLVED: ['Une rétrofacturation a été résolue', (v) => `Le litige de ${v.amount}${v.ref ? ' sur ' + v.ref : ''} est terminé chez Paystack. Ouvrez la page d'administration et indiquez s'il a été gagné ou perdu.`],
     OPS_ALERT: ['Le serveur de la boutique a eu un problème', (v) => `Quelque chose a échoué${pa(v.ref)}. Ouvrez la page d'administration, Settings, pour voir quoi et quand.`],
     NEW_ORDER: [(v) => (v.credit ? 'Nouvelle commande à crédit' : 'Nouvelle commande, payée'), (v) => `${v.amount}${v.who ? ' de ' + v.who : ''}. Ouvrez la page d'administration pour la préparer.`],
-    DUE_SOON: ['Paiement bientôt dû', (v) => `${v.amount} est à payer dans ${v.days} jour${v.days === 1 ? '' : 's'}.`],
+    DUE_SOON: ['Paiement bientôt dû', (v) => `${v.amount} est à payer dans ${jours(v.days)}.`],
     OVERDUE: ['Paiement en retard', (v) => `${v.amount} a dépassé sa date. Veuillez payer maintenant.`],
   },
   ar: {
@@ -71,13 +75,13 @@ const NOTICES = {
     CANCELLED: ['تم إلغاء الطلب', 'تم إلغاء طلبك. افتح التطبيق للتفاصيل.'],
     REFUNDED: ['تمت إعادة المال', 'أُعيدت إليك أموالك.'],
     REPAID: ['تم استلام الدفعة', (v) => `استلمنا ${v.amount} من ثمن طلبك.`],
-    CREDIT_APPROVED: ['يمكنك الآن الشراء بالائتمان', (v) => `يمكن أن تدين بما يصل إلى ${v.amount}، يُدفع خلال ${v.days} يومًا.`],
+    CREDIT_APPROVED: ['يمكنك الآن الشراء بالائتمان', (v) => `يمكن أن تدين بما يصل إلى ${v.amount}، يُدفع خلال ${ayyam(v.days)}.`],
     CREDIT_REFUSED: ['لم تتم الموافقة على طلب الائتمان', 'لم نتمكن من منحك ائتمانًا هذه المرة. لا يزال بإمكانك الشراء والدفع فورًا.'],
     DAY_SUMMARY: ['اليوم في المتجر', (v) => `${v.day || 'اليوم'}، حتى الساعة 8 مساءً: تم استلام ${v.amount} (${v.hand || '₦0'} نقدًا، ${v.app || '₦0'} في التطبيق). مبيعات المتجر: ${v.sales || 0}. ائتمان متأخر: ${v.late || '₦0'}.${v.gaps ? ` أُغلق ${v.gaps} صندوق بفارق.` : ''}`],
     TILL_SHORT: ['صندوق لم يتطابق', (v) => `صندوق أُغلق لـ ${v.day || 'اليوم'} لم يبلغ المبلغ المتوقع. راجع الصناديق في صفحة الإدارة.`],
     ACCOUNT_JOINED: ['حسابك في المتجر أصبح الآن في التطبيق', (v) => `ما أخذته بالائتمان من المتجر يظهر الآن هنا، وأُضيف ${v.amount} منه إلى ما عليك في التطبيق.`],
     COUNTER_SOLD: ['تم الشراء من المتجر', (v) => `مشترياتك بقيمة ${v.amount} من المتجر موجودة في طلباتك مع إيصالها. إن لم تشترِ هذه البضاعة فتواصل مع المتجر فورًا.`],
-    COUNTER_CREDIT: ['بضاعة أُخذت بالائتمان من المتجر', (v) => `أُضيف ${v.amount} إلى ما عليك، يُدفع خلال ${v.days} يومًا. إن لم تأخذ هذه البضاعة فتواصل مع المتجر فورًا.`],
+    COUNTER_CREDIT: ['بضاعة أُخذت بالائتمان من المتجر', (v) => `أُضيف ${v.amount} إلى ما عليك، يُدفع خلال ${ayyam(v.days)}. إن لم تأخذ هذه البضاعة فتواصل مع المتجر فورًا.`],
     BACK_IN_STOCK: ['عاد إلى المخزون', (v) => `يمكن شراء ${v.title || 'منتج سألت عنه'} مرة أخرى. اطلبه قبل أن ينفد.`],
     LOW_STOCK: ['المخزون منخفض', (v) => `${v.title || 'منتج'}: تبقى ${v.left || 'القليل'}${v.out ? ' - نفد' : ''}. اطلب المزيد قبل أن يجده المشترون قد نفد.${v.waiting ? ` طلب ${v.waiting} مشترٍ إبلاغهم عند عودته.` : ''}`],
     TRADER_DETAILS_CHANGED: ['تاجر بالائتمان غيّر بياناته', (v) => `غيّر ${v.who || 'تاجر'} اسمه أو رقمه${v.was ? ` (الرقم ${v.was})` : ''}${owes(v) ? `؛ وعليه ${v.owed}` : ''}. ما كان عليه محفوظ في سجله.`],
@@ -107,7 +111,7 @@ const NOTICES = {
     CHARGEBACK_RESOLVED: ['تمت تسوية اعتراض على دفعة', (v) => `انتهى النزاع على ${v.amount}${v.ref ? ' على ' + v.ref : ''} لدى Paystack. افتح صفحة الإدارة وسجّل هل رُبح أم خُسر.`],
     OPS_ALERT: ['واجه خادم المتجر مشكلة', (v) => `فشل شيء ما${pa(v.ref)}. افتح صفحة الإدارة، Settings، لترى ماذا ومتى.`],
     NEW_ORDER: [(v) => (v.credit ? 'طلب جديد بالائتمان' : 'طلب جديد، مدفوع'), (v) => `${v.amount}${v.who ? ' من ' + v.who : ''}. افتح صفحة الإدارة لتجهيزه.`],
-    DUE_SOON: ['موعد الدفع قريب', (v) => `يستحق ${v.amount} خلال ${v.days} ${v.days === 1 ? 'يوم' : 'أيام'}.`],
+    DUE_SOON: ['موعد الدفع قريب', (v) => `يستحق ${v.amount} خلال ${ayyam(v.days)}.`],
     OVERDUE: ['تأخر الدفع', (v) => `تجاوز ${v.amount} موعده. يرجى الدفع الآن.`],
   },
   yo: {
