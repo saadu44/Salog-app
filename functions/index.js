@@ -2702,12 +2702,18 @@ app.post('/api/username/claim', strictLimit, auth, async (req, res) => {
 // unchanged. This is the fix for new_signups_paused only ever having stopped the PROFILE document
 // from saving, not the Auth account itself, which used to get created regardless of the pause.
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-// A Nigerian mobile number, however it was typed ("0803 123 4567", "+2348031234567", "8031234567"), in ONE form: 0 and
-// ten digits ("08031234567") - or '' when it is not one (a mobile number starts 070, 080, 081, 090 or 091 and so on).
-// The same form the shop keeps its customers' numbers in (store.js phoneOf), so the two can be matched.
-function nigerianMobile(v) {
-  let d = String(v || '').replace(/\D/g, '');
-  if (d.length === 13 && d.startsWith('234')) d = d.slice(3);
+// A MOBILE NUMBER OF ANY COUNTRY (22 December 2026; until then Nigeria's alone), in one form: a Nigerian one as 0 and ten
+// digits ("08031234567"), however it was typed; another country's as + and its country code ("+447700900123"), typed
+// with that code. '' when it is not one. The same rule and form as the shop's (phones.js), so the two can be matched.
+// (written out here, as index.js's helpers are, and held equal to phones.js by phones.test.js - PH-4)
+function mobileNumber(v) {
+  const raw = String(v == null ? '' : v).trim();
+  let d = raw.replace(/\D/g, '');
+  const plus = /^(\+|00)/.test(raw);
+  if (raw.startsWith('00')) d = d.slice(2);
+  if (plus && !d.startsWith('234')) return /^[1-9]\d{7,14}$/.test(d) ? '+' + d : '';
+  if (d.length === 14 && d.startsWith('2340')) d = d.slice(4);
+  else if (d.length === 13 && d.startsWith('234')) d = d.slice(3);
   else if (d.length === 11 && d.startsWith('0')) d = d.slice(1);
   return /^[789][01]\d{8}$/.test(d) ? '0' + d : '';
 }
@@ -2746,12 +2752,12 @@ app.post('/api/auth/signup', signupLimit, async (req, res) => {
     const password = String(req.body.password || '');
     // A PHONE NUMBER, required of every new account (from 17 December 2026): kept with the person's private details
     // (users/{uid}/private/profile.phone - only they and the server can read it), never on the public profile.
-    const phone = nigerianMobile(req.body.phone);
+    const phone = mobileNumber(req.body.phone);
     if (!fullName) return fail(res, 400, 'Please enter your full name.');
     if (hasReservedWord(fullName)) return fail(res, 400, 'Please use your own real name - that name is reserved.');
     if (username !== '' || !fromStore) { if (!usernameOk(username)) return fail(res, 400, 'Username must be 3 to 20 letters, numbers, _ or . (no spaces)'); }
     if (!EMAIL_RE.test(email)) return fail(res, 400, 'Please enter a valid email address.');
-    if (!phone) return fail(res, 400, 'Please enter your phone number (a Nigerian mobile number, e.g. 0803 123 4567).');
+    if (!phone) return fail(res, 400, 'Please enter your phone number (a mobile number), e.g. 0803 123 4567 - or, outside Nigeria, with your country code, e.g. +44 7700 900123.');
     if (password.length < 8) return fail(res, 400, 'Password must be at least 8 characters long.');
     if (username && (await db.doc(`usernames/${username}`).get()).exists) return fail(res, 409, 'The username @' + username + ' is already taken. Please choose another.');
     // Keep the name and @username the person just chose where their FIRST verified login can find
@@ -2821,8 +2827,8 @@ app.post('/api/auth/signup', signupLimit, async (req, res) => {
 // sign-up, or a new number. Kept with the private details, like the one given at sign-up; answers it as kept.
 app.post('/api/account/phone', signupLimit, auth, async (req, res) => {
   try {
-    const phone = nigerianMobile(req.body.phone);
-    if (!phone) return fail(res, 400, 'Please enter a Nigerian mobile number, e.g. 0803 123 4567.');
+    const phone = mobileNumber(req.body.phone);
+    if (!phone) return fail(res, 400, 'Please enter your phone number (a mobile number), e.g. 0803 123 4567 - or, outside Nigeria, with your country code, e.g. +44 7700 900123.');
     await db.doc(`users/${req.uid}/private/profile`).set({ phone, phoneAt: nowMs() }, { merge: true });
     res.json({ ok: true, phone });
   } catch (e) { console.error('account phone', e.message); fail(res, 500, 'Could not save your number. Please try again.'); }

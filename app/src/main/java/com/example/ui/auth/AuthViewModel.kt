@@ -177,10 +177,10 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.value = AuthUiState.Error("Password must be at least 8 characters long.")
             return
         }
-        // A Nigerian mobile number, kept as 0 and ten digits (the server checks it the same way)
-        val cleanPhone = nigerianMobile(phone)
+        // A mobile number of any country, in one form (the server checks it the same way)
+        val cleanPhone = mobileNumber(phone)
         if (cleanPhone.isEmpty()) {
-            _uiState.value = AuthUiState.Error("Please enter a Nigerian mobile number, e.g. 0803 123 4567.")
+            _uiState.value = AuthUiState.Error("Please enter your mobile number, e.g. 0803 123 4567 - or, outside Nigeria, with your country code, e.g. +44 7700 900123.")
             return
         }
 
@@ -795,10 +795,16 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
     }
 }
 
-/** A Nigerian mobile number in one form, 0 and ten digits ("08031234567"), or "" when it is not one - the same rule as the
- *  server's (functions/index.js nigerianMobile). */
-internal fun nigerianMobile(typed: String): String {
-    var d = typed.filter { it.isDigit() }
-    if (d.length == 13 && d.startsWith("234")) d = d.drop(3) else if (d.length == 11 && d.startsWith("0")) d = d.drop(1)
+/** A mobile number of any country in one form, or "" when it is not one - the same rule as the server's (functions/phones.js
+ *  mobileOf): a Nigerian one as 0 and ten digits ("08031234567"), another country's as + and its code ("+447700900123"). */
+internal fun mobileNumber(typed: String): String {
+    val raw = typed.trim()
+    var d = raw.filter { it.isDigit() }
+    // another country's: written with + (or 00) and its country code - kept as + and the digits ("+447700900123")
+    val plus = raw.startsWith("+") || raw.startsWith("00")
+    if (raw.startsWith("00")) d = d.drop(2)
+    if (plus && !d.startsWith("234")) return if (Regex("^[1-9]\\d{7,14}$").matches(d)) "+$d" else ""
+    // Nigeria's: a mobile number, kept as 0 and ten digits, however it was typed ("+234 0803..." too)
+    if (d.length == 14 && d.startsWith("2340")) d = d.drop(4) else if (d.length == 13 && d.startsWith("234")) d = d.drop(3) else if (d.length == 11 && d.startsWith("0")) d = d.drop(1)
     return if (Regex("^[789][01]\\d{8}$").matches(d)) "0$d" else ""
 }

@@ -100,16 +100,21 @@ class StoreAnswersTest {
         assertEquals("rice-50kg", StoreLinks.productId("salogstore", "product", "rice-50kg"))
     }
 
-    @Test fun `a Nigerian mobile number is kept in one form, or not at all`() {
-        assertEquals("08031234567", Api.nigerianMobile("0803 123 4567"))
-        assertEquals("08031234567", Api.nigerianMobile("+234 803 123 4567"))
-        assertEquals("08031234567", Api.nigerianMobile("2348031234567"))
-        assertEquals("08031234567", Api.nigerianMobile("+234 0803 123 4567"))   // (the 234 and the 0 both: as the server takes it)
-        assertEquals("", Api.nigerianMobile("+44 7700 900123"))
-        assertEquals("", Api.nigerianMobile("01234567890"))
-        assertEquals("09012345678", Api.nigerianMobile("0901-234-5678"))
-        assertEquals("", Api.nigerianMobile("0803123456"))       // a digit short
-        assertEquals("", Api.nigerianMobile("01234567890"))      // a landline's shape
-        assertEquals("", Api.nigerianMobile(""))
+    @Test fun `a mobile number of any country is kept in one form, or not at all`() {
+        assertEquals("08031234567", Api.mobileNumber("0803 123 4567"))
+        assertEquals("08031234567", Api.mobileNumber("+234 803 123 4567"))
+        assertEquals("08031234567", Api.mobileNumber("2348031234567"))
+        assertEquals("08031234567", Api.mobileNumber("+234 0803 123 4567"))   // (the 234 and the 0 both: as the server takes it)
+        // another country's, with its code: kept as + and the digits (functions/phones.js, PH-1)
+        assertEquals("+447700900123", Api.mobileNumber("+44 7700 900123"))
+        assertEquals("+447700900123", Api.mobileNumber("0044 7700 900123"))
+        assertEquals("+22790123456", Api.mobileNumber("+227 90 12 34 56"))
+        assertEquals("", Api.mobileNumber("447700900123"))   // (without its +: cannot be told from a Nigerian number mistyped)
+        assertEquals("", Api.mobileNumber("+44 12"))
+        assertEquals("", Api.mobileNumber("01234567890"))
+        assertEquals("09012345678", Api.mobileNumber("0901-234-5678"))
+        assertEquals("", Api.mobileNumber("0803123456"))       // a digit short
+        assertEquals("", Api.mobileNumber("01234567890"))      // a landline's shape
+        assertEquals("", Api.mobileNumber(""))
     }
 }

@@ -1253,3 +1253,11 @@ putting it in the basket.
 - **Neman haɗawa da ya tsufa:** buƙatar da rikodin shagonta an riga an haɗa shi da wani, ko an goge shi, ba a nuna ta.
 - **Manta da abokin cinikin shago idan ya nema** (`POST /shop-customers/:uid/forget`, mai kamfani kaɗai, idan ba a binsa): wanda ba shi da app ba zai iya goge asusunsa ba. Ana cire suna, shago, lambobi da adireshi, ana sakin lambobin, rikodin yana nan (`erased`) don littattafai. Ba za a iya cika shi ko sayar masa ba bayan haka. An ƙara layi a shafin privacy.
 - Gwaji: STORE-101 (gwajin mutation 7); STORE-13 (hanyoyi 148), STORE-33.
+
+## Lambar waya ta kowace ƙasa (22 Dec 2026) - branch store/world-phones
+
+- `functions/phones.js`: ƙa'ida ɗaya ga duk wuri. Lambar Najeriya ana ajiye ta kamar da (0 da lambobi goma). Ta wata ƙasa kuma ana ajiye ta da + da lambar ƙasar ("+447700900123", E.164, lambobi 8 zuwa 15). Dole a rubuta ta da + ko 00 tare da lambar ƙasar, domin ba tare da su ba ba za a iya bambanta ta da lambar Najeriya da aka rubuta da kuskure ba.
+- Ana amfani da wannan ƙa'ida a: rajistar Salog (index.js, kwafi da gwajin PH-4 ke tabbatar da daidai yake), Bayanan shago, checkout, abokin cinikin shago, nema a admin, kullen lambobi, "mutum ɗaya, iyaka ɗaya", sayarwar baƙo, da WhatsApp a admin.
+- App: `mobileNumber` (Salog AuthViewModel da Salog Store Api), da saƙonni masu misalin "+44 7700 900123".
+- Abin da ba a canza ba: checkout na kasuwar Salog (GIGL a Najeriya) yana nan da lambar Najeriya.
+- Gwaji: phones.test.js PH-1..4, STORE-103, SU-PH1, MobileNumberTest (app), StoreAnswersTest.

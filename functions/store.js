@@ -591,22 +591,14 @@ function createStore(deps) {
   // letters and digits alone): nothing kept for an account - its notices, its deletion - ever reaches one of these.
   const shopOnly = (uid) => typeof uid === 'string' && /^SHOP-[0-9A-F]{20}$/.test(uid);
   // A phone number as the shop keeps it: 0 and the last ten digits ("08031234567"), however it was written; '' if it is not one.
-  const phoneOf = (v) => { const d = String(v || '').replace(/\D/g, ''); return d.length >= 10 && d.length <= 13 ? '0' + d.slice(-10) : ''; };
+  // (phone numbers of every country, in one form each: phones.js - phoneOf reads what is kept, mobileOf takes a number in, formsOf finds it)
+  const { phoneOf, mobileOf, formsOf } = require('./phones');
   // A NAME WRITTEN IN (a person's, a shop's, a market's): one line of text as people write it - letters of any language,
   // Hausa's included, digits, spaces and the usual marks. Gone: line breaks and other control characters, the invisible
   // characters that reverse or hide text (a name that reads one way on a receipt and another in the list), and runs of
   // spaces. A person's name must have letters in it.
   const textOf = (v, n) => String(v == null ? '' : v).replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n).trim();
   const isName = (v) => v.length >= 2 && /\p{L}.*\p{L}/u.test(v);
-  // A NUMBER WRITTEN IN NOW must be a Nigerian mobile number - the same rule as the app's (Api.nigerianMobile): 080..., 081...,
-  // 070..., 090..., 091..., written with 0, with 234 or with neither. phoneOf() above stays for reading what is already kept
-  // (it never turns away a number written before); this one is for what is taken in, so that a foreign or mistyped
-  // number is not cut down to ten digits and kept as someone else's.
-  const mobileOf = (v) => {
-    let d = String(v || '').replace(/\D/g, '');
-    if (d.length === 13 && d.startsWith('234')) d = d.slice(3); else if (d.length === 14 && d.startsWith('2340')) d = d.slice(4); else if (d.length === 11 && d.startsWith('0')) d = d.slice(1);
-    return /^[789][01]\d{8}$/.test(d) ? '0' + d : '';
-  };
   const creditStateOf = (b) => (b && CREDIT_STATES.includes(b.creditState) ? b.creditState : 'NONE');
   const owedOf = (b) => Math.max(0, wholeKobo(b && b.owedKobo) || 0);
   function buyerView(b) {
@@ -2879,7 +2871,7 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
         }
         const buyerName = textOf(req.body.name, 80), buyerPhone = clip(req.body.phone, 20).replace(/[^0-9+]/g, '');
         if (!isName(buyerName)) return fail(res, 400, 'Write your name');
-        if (!mobileOf(buyerPhone)) return fail(res, 400, 'Write a Nigerian mobile number we can reach you on, like 08031234567');
+        if (!mobileOf(buyerPhone)) return fail(res, 400, 'Write a mobile number we can reach you on, like 08031234567 (outside Nigeria, with its country code: +44 7700 900123)');
         const q = await withCoupon(await priceBasket(req.body.items, req.body.delivery, settings), req.body.coupon, req.uid);
         if (q.problems.length) return res.status(400).json(answer(res, { error: q.problems[0], message: q.problems[0], quote: q }));
         // a code that cannot be used is said, not quietly dropped: the buyer takes it off, or pays what the order really comes to knowingly
@@ -4230,12 +4222,12 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
     const shopCustomerOf = (body) => {
       const name = textOf(body.name, 80), phone = mobileOf(body.phone);
       if (!isName(name)) return 'Write the customer\'s name';
-      if (!phone) return 'Write the customer\'s phone number (11 digits, like 08031234567)';
+      if (!phone) return 'Write the customer\'s phone number (like 08031234567, or +44 7700 900123 outside Nigeria)';
       const raw = Array.isArray(body.otherPhones) ? body.otherPhones : String(body.otherPhones || '').split(/[\n,;]+/);
       const others = [];
       for (const r of raw.map((x) => String(x).trim()).filter(Boolean)) {
         const p = mobileOf(r);
-        if (!p) return `"${clip(r, 20)}" is not a Nigerian mobile number`;
+        if (!p) return `"${clip(r, 20)}" is not a mobile number (outside Nigeria, write it with its country code, like +44 7700 900123)`;
         if (p !== phone && !others.includes(p)) others.push(p);
       }
       if (others.length > MAX_PHONES - 1) return `A customer can have at most ${MAX_PHONES} phone numbers`;
@@ -4247,8 +4239,7 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
       for (const phone of phones) {
         const held = await db.doc(`store_shop_phones/${phone}`).get();
         if (held.exists && held.data().uid !== except) { const o = await buyerRef(held.data().uid).get(); if (o.exists) return Object.assign(adminBuyerView(o.id, o.data()), { number: phone }); }
-        const tail = phone.slice(-10);
-        for (const form of ['0' + tail, '234' + tail, '+234' + tail, tail]) {
+        for (const form of formsOf(phone)) {
           const got = await db.collection('store_buyers').where('phone', '==', form).limit(5).get();
           const other = got.docs.find((d) => d.id !== except && !d.data().joinedTo);
           if (other) return Object.assign(adminBuyerView(other.id, other.data()), { number: phone });
@@ -4428,8 +4419,7 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
     const walkInsOf = async (b) => {
       const out = new Map();
       for (const p of phonesOf(b)) {
-        const tail = p.slice(-10);
-        for (const form of ['0' + tail, '234' + tail, '+234' + tail, tail]) {
+        for (const form of formsOf(p)) {
           for (const d of (await db.collection('store_orders').where('buyerPhone', '==', form).limit(100).get()).docs) {
             const o = d.data();
             if (o.channel === 'COUNTER' && !o.buyerId) out.set(d.id, { id: d.id, createdAt: o.createdAt || 0, totalKobo: o.totalKobo || 0, buyerName: o.buyerName || '', buyerPhone: o.buyerPhone || '', invoiceNo: o.invoiceNo || '', status: o.status || '' });
@@ -5292,13 +5282,13 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
       const digits = q.replace(/\D/g, '');
       if (/^[\d\s+()-]+$/.test(q)) {
         // a number: as the trader gave it in the app (0803..., 234803..., +234803...), or one of a shop customer's numbers
-        if (digits.length < 10) return { error: 'Write the whole phone number' };
-        const tail = digits.slice(-10);
-        for (const form of ['0' + tail, '234' + tail, '+234' + tail]) {
+        const one = phoneOf(q);
+        if (!one || digits.length < 8) return { error: 'Write the whole phone number' };
+        for (const form of formsOf(one)) {
           const s = await db.collection('store_buyers').where('phone', '==', form).limit(5).get();
           s.docs.forEach((d) => ids.add(d.id));
         }
-        const held = await db.doc(`store_shop_phones/0${tail}`).get();
+        const held = await db.doc(`store_shop_phones/${one}`).get();
         if (held.exists && held.data().uid) ids.add(held.data().uid);
       } else if (CODE.test(q)) {
         // the ACCOUNT CODE on a shop customer's statement ("ABCD-1234"): the record whose id begins so
@@ -5355,11 +5345,11 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
           return res.json({ buyers: list.sort((a, b) => at(b) - at(a)) });
         }
         if (req.query.phone !== undefined) {
-          const digits = String(req.query.phone).replace(/\D/g, '').slice(0, 15);
-          if (digits.length < 10) return fail(res, 400, 'Write the whole phone number');
-          // the number as it may have been written: 0803..., 234803..., +234803...
-          const tail = digits.slice(-10), found = new Map();
-          for (const form of ['0' + tail, '234' + tail, '+234' + tail]) {
+          const one = phoneOf(String(req.query.phone).slice(0, 24));
+          if (!one) return fail(res, 400, 'Write the whole phone number');
+          // the number as it may have been written: 0803..., 234803..., +234803... (another country's: with or without its +)
+          const found = new Map();
+          for (const form of formsOf(one)) {
             const s = await db.collection('store_buyers').where('phone', '==', form).limit(5).get();
             for (const d of s.docs) found.set(d.id, adminBuyerView(d.id, d.data()));
           }
@@ -5375,8 +5365,7 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
     // another app account (not this one, not a shop record, not joined) giving one of these numbers, that has credit or owes
     async function sameNumberWithCredit(uid, phones) {
       for (const phone of phones) {
-        const tail = phone.slice(-10);
-        for (const form of ['0' + tail, '234' + tail, '+234' + tail]) {
+        for (const form of formsOf(phone)) {
           const got = await db.collection('store_buyers').where('phone', '==', form).limit(5).get();
           const d = got.docs.find((x) => x.id !== uid && !shopOnly(x.id) && !x.data().joinedTo && (['APPROVED', 'SUSPENDED'].includes(creditStateOf(x.data())) || owedOf(x.data()) > 0));
           if (d) return { uid: d.id, shopName: d.data().shopName || '', number: phone };

@@ -180,14 +180,14 @@ describe('POST /api/auth/signup - when the account itself cannot be made', () =>
     assert.deepStrictEqual(m.events.map((e) => e.split(' ')[0]), ['create', 'set', 'createUser', 'delete', 'delete']);
   });
 
-  it('SU-PH1: a phone number is required, kept as 0 and ten digits in the private details only; from the Store app no @username is asked', async () => {
-    for (const bad of [undefined, '', '12345', '0603 123 4567', '+44 7700 900123', '080312345678']) {
+  it('SU-PH1: a phone number is required, kept in one form (Nigeria\'s as 0 and ten digits, another country\'s as +code) in the private details only; from the Store app no @username is asked', async () => {
+    for (const bad of [undefined, '', '12345', '0603 123 4567', '44 7700 900123', '+44 77', '080312345678']) {   // (another country's needs its +: PH-1)
       const m = buildSignup();
       const res = await post(m, good({ phone: bad }));
       assert.deepStrictEqual([res._status, m.asked.length, m.db._store.size], [400, 0, 0], String(bad));
       assert.match(res._body.message, /phone number/);
     }
-    for (const [typed, kept] of [['0803 123 4567', '08031234567'], ['+234 803 123 4567', '08031234567'], ['2349061234567', '09061234567'], ['7011234567', '07011234567']]) {
+    for (const [typed, kept] of [['0803 123 4567', '08031234567'], ['+234 803 123 4567', '08031234567'], ['2349061234567', '09061234567'], ['7011234567', '07011234567'], ['+44 7700 900123', '+447700900123'], ['00227 90 12 34 56', '+22790123456']]) {
       const m = buildSignup();
       const res = await post(m, good({ phone: typed }));
       assert.strictEqual(res._status, 200, typed);

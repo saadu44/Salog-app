@@ -220,7 +220,7 @@ fun CheckoutScreen(state: AppState, only: BasketLine? = null) {
 
                 // WHO: known already - one line, with the way to change it; asked for only when it is not known
                 Section(T.t("Contact", "Mai oda")) {
-                    if (!editWho && name.trim().length >= 2 && Api.nigerianMobile(phone).isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (!editWho && name.trim().length >= 2 && Api.mobileNumber(phone).isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text(name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
                             Text(phone, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -324,14 +324,14 @@ fun CheckoutScreen(state: AppState, only: BasketLine? = null) {
                 else Button(enabled = !busy && c.open && !quoting, modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(12.dp), onClick = {
                     if (missing.isNotEmpty()) { showMissing = true; return@Button }
                     if (name.trim().length < 2 || !Regex("\\p{L}.*\\p{L}").containsMatchIn(name)) { editWho = true; message = T.t("Write your name.", "Rubuta sunanka."); return@Button }
-                    // a Nigerian mobile number: the delivery company and the shop call it (the same rule as the server's)
-                    if (Api.nigerianMobile(phone).isEmpty()) { editWho = true; message = T.t("Write a Nigerian mobile number we can reach you on, like 0803 123 4567.", "Rubuta lambar wayar Najeriya da za a same ka, kamar 0803 123 4567."); return@Button }
+                    // a mobile number (any country's, with its code): the delivery company and the shop call it (the same rule as the server's)
+                    if (Api.mobileNumber(phone).isEmpty()) { editWho = true; message = T.t("Write a mobile number we can reach you on, like 0803 123 4567 (outside Nigeria, with its country code: +44 7700 900123).", "Rubuta lambar wayar da za a same ka, kamar 0803 123 4567 (a wajen Najeriya, da lambar ƙasar: +44 7700 900123)."); return@Button }
                     // no price yet (asking for it failed): ask again
                     val pq = quote ?: run { message = ""; asks++; return@Button }
                     busy = true; message = ""
                     scope.launch {
                         try {
-                            val started = Api.checkout(lines, delivery, name.trim(), Api.nigerianMobile(phone), pq.totalKobo, onCredit, pq.coupon, tryKey, atPickup = atPickup && delivery.method == "PICKUP")
+                            val started = Api.checkout(lines, delivery, name.trim(), Api.mobileNumber(phone), pq.totalKobo, onCredit, pq.coupon, tryKey, atPickup = atPickup && delivery.method == "PICKUP")
                             if (only == null) state.basket.clear()   // (bought from the basket: it is emptied; "Buy now" leaves it be)
                             if (!started.onCredit && !started.payAtPickup && started.payUrl.isNotEmpty()) openPayment(context, started.payUrl)
                             state.finishCheckout(started.orderId)
