@@ -170,11 +170,11 @@ function createStore(deps) {
   const { db, paystack, askForRefund, verifyRefundByReference, refundRowState, quoteGiglDelivery, listInOrder, r2Config, presign, crypto, nowMs, clip } = deps;
   const log = deps.log || console;
   const fetchFn = deps.fetch || fetch;
-  // The app says which of its two languages it is showing (the X-Lang header); what it is told is
+  // The app says which of its languages it is showing (the X-Lang header: en, ha, fr, ar, yo or ig); what it is told is
   // said in that one (storeTalk.js). The admin page sends no such header and is answered in English.
-  const speaksHausa = (res) => { try { return !!(res && res.req && typeof res.req.get === 'function' && res.req.get('x-lang') === 'ha'); } catch (e) { return false; } };
-  const fail = (res, code, msg) => deps.fail(res, code, speaksHausa(res) ? talk.hausa(msg) : msg);
-  const answer = (res, body) => (speaksHausa(res) ? talk.hausaAnswer(body) : body);
+  const langIn = (res) => { try { return talk.langOf(res && res.req && typeof res.req.get === 'function' ? res.req.get('x-lang') : ''); } catch (e) { return 'en'; } };
+  const fail = (res, code, msg) => deps.fail(res, code, talk.say(msg, langIn(res)));
+  const answer = (res, body) => talk.answerIn(body, langIn(res));
 
   const wholeKobo = (v) => { const n = Number(v); return Number.isFinite(n) && Number.isInteger(n) ? n : NaN; };
   const fold = (s) => String(s == null ? '' : s).normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
@@ -719,7 +719,7 @@ function createStore(deps) {
   const tokenOk = (t) => typeof t === 'string' && t.length >= 20 && t.length <= 4096 && !/\s/.test(t);
   const MAX_PHONES = 5;
   async function rememberPhone(uid, token, lang) {
-    await db.doc(`store_device_tokens/${tokenId(token)}`).set({ uid, token, lang: lang === 'ha' ? 'ha' : 'en', updatedAt: nowMs() });
+    await db.doc(`store_device_tokens/${tokenId(token)}`).set({ uid, token, lang: talk.langOf(lang), updatedAt: nowMs() });
     // an account keeps its newest few phones: one that is no longer used does not go on being written to
     const mine = (await db.collection('store_device_tokens').where('uid', '==', uid).limit(30).get()).docs;
     const old = mine.sort((a, b) => (b.data().updatedAt || 0) - (a.data().updatedAt || 0)).slice(MAX_PHONES);
@@ -762,7 +762,7 @@ function createStore(deps) {
       const id = key ? 'N' + crypto.createHash('sha256').update(`${uid}|${kind}|${key}`).digest('hex').slice(0, 32) : `N${nowMs().toString(36)}${crypto.randomBytes(8).toString('hex')}`;
       const ref = db.doc(`store_notices/${id}`);
       if (key && (await ref.get()).exists) return 0;   // said already
-      await ref.set({ uid, kind, orderId: String(orderId || ''), ref: clip(v && v.ref, 40), en, ha: talk.notice(kind, 'ha', v) || en, read: false, at: nowMs() });
+      await ref.set({ uid, kind, orderId: String(orderId || ''), ref: clip(v && v.ref, 40), en, ha: talk.notice(kind, 'ha', v) || en, fr: talk.notice(kind, 'fr', v) || en, ar: talk.notice(kind, 'ar', v) || en, yo: talk.notice(kind, 'yo', v) || en, ig: talk.notice(kind, 'ig', v) || en, read: false, at: nowMs() });
     } catch (e) { log.error('store: notice kept', kind, e && e.message); }
     return push(uid, kind, v, orderId);
   }
@@ -1316,24 +1316,24 @@ ${description ? `<h2>${say('About it', 'Bayani')}</h2><p class="d">${web(descrip
     for (const p of all.slice(0, 5000)) out.push({ path: '/shop/p/' + encodeURIComponent(p.id), at: p.updatedAt || p.createdAt || 0 });
     return out;
   }
-  const backTo = (req, res) => `${PUBLIC_BASE}/store/paid?app=${req.body && req.body.from === 'salog' ? 'salog' : 'store'}&lang=${speaksHausa(res) ? 'ha' : 'en'}`;
+  const backTo = (req, res) => `${PUBLIC_BASE}/store/paid?app=${req.body && req.body.from === 'salog' ? 'salog' : 'store'}&lang=${langIn(res)}`;
   const PAID_REF = /^(STO-[0-9A-Z]{1,20}-[0-9A-F]{10})(-R[0-9a-f]{8})?$/;
   function paidPage(query) {
     const q = query || {};
-    const ha = q.lang === 'ha', inSalog = q.app === 'salog';
+    const lang = talk.langOf(q.lang), ha = lang === 'ha', inSalog = q.app === 'salog', other = talk.PAID_PAGE[lang];
     // Paystack adds ?reference=<the payment's name>; a credit part-payment's name is its order's with a tail
     const m = PAID_REF.exec(typeof q.reference === 'string' ? q.reference : (typeof q.trxref === 'string' ? q.trxref : ''));
-    const say = (en, h) => (ha ? h : en);
+    const say = (en, h, w) => (other ? other[w] : ha ? h : en);
     const appName = inSalog ? 'Salog' : 'Salog Store';
     // the only thing from the address that reaches the page is an order's name, and only if it has exactly that shape
-    const button = !inSalog && m ? `<a class="b" href="salogstore://order/${m[1]}">${say('Open Salog Store', 'Buɗe Salog Store')}</a>` : '';
-    return `<!doctype html><html lang="${ha ? 'ha' : 'en'}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${appName}</title>
+    const button = !inSalog && m ? `<a class="b" href="salogstore://order/${m[1]}">${say('Open Salog Store', 'Buɗe Salog Store', 'open')}</a>` : '';
+    return `<!doctype html><html lang="${lang}"${lang === 'ar' ? ' dir="rtl"' : ''}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${appName}</title>
 <style>body{margin:0;font:17px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:#14171a;background:#fff;display:flex;min-height:100vh;align-items:center;justify-content:center}
 main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;margin:0 0 .6rem}p{color:#657786;margin:0 0 1.5rem}
 .b{display:block;background:#6d28d9;color:#fff;text-decoration:none;font-weight:600;padding:.9rem 1rem;border-radius:999px}
 @media(prefers-color-scheme:dark){body{background:#0a0a0a;color:#f8fafc}p{color:#cbd5e1}.b{background:#8b5cf6}}</style></head>
-<body><main><h1>${say('Go back to ' + appName, 'Koma ' + appName)}</h1>
-<p>${say('If your payment went through, your order now shows it. Open the app to see where it stands.', 'Idan biyanka ya shiga, odarka za ta nuna haka. Buɗe manhajar don ganin inda take.')}</p>${button}</main></body></html>`;
+<body><main><h1>${other ? other.back(appName) : say('Go back to ' + appName, 'Koma ' + appName)}</h1>
+<p>${say('If your payment went through, your order now shows it. Open the app to see where it stands.', 'Idan biyanka ya shiga, odarka za ta nuna haka. Buɗe manhajar don ganin inda take.', 'went')}</p>${button}</main></body></html>`;
   }
 
   // Reminders about an order on credit: once when three days or fewer are left, once when the day
@@ -1864,7 +1864,7 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
     return '';
   }
   // (said in the language the app that asked is showing: the account screen of Salog Store has two)
-  const accountBlockIn = async (uid, lang) => { const s = await accountBlock(uid); return lang === 'ha' ? talk.hausa(s) : s; };
+  const accountBlockIn = async (uid, lang) => { const s = await accountBlock(uid); return s ? talk.say(s, lang) : s; };
   // What goes with it: the trader's own record (shop name, market, phone, credit) is deleted, and
   // orders never paid for are closed so that nothing can be paid into them afterwards. Finished
   // orders are kept, as the marketplace's are: they are the company's sales records.
@@ -2889,7 +2889,7 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
         const settings = await getStoreSettings(true);
         if (!settings.open) {
           const closed = 'The shop is not taking orders right now.';
-          return deps.fail(res, 400, (speaksHausa(res) ? talk.hausa(closed) : closed) + (settings.closedNote ? ' ' + settings.closedNote : ''));   // the note is the company's own words: as written
+          return deps.fail(res, 400, talk.say(closed, langIn(res)) + (settings.closedNote ? ' ' + settings.closedNote : ''));   // the note is the company's own words: as written
         }
         const buyerName = textOf(req.body.name, 80), buyerPhone = clip(req.body.phone, 20).replace(/[^0-9+]/g, '');
         if (!isName(buyerName)) return fail(res, 400, 'Write your name');
@@ -3522,9 +3522,9 @@ main{max-width:26rem;padding:2rem 1.5rem;text-align:center}h1{font-size:1.5rem;m
     // WHAT I HAVE BEEN TOLD (see tell()): the newest sixty, in the app's language, and how many are unread.
     app.get('/api/store/notices', readLimit, auth, async (req, res) => {
       try {
-        const ha = String((req.get && req.get('x-lang')) || '').toLowerCase() === 'ha';
+        const lang = talk.langOf(req.get && req.get('x-lang'));
         const list = (await listInOrder('store_notices', 'uid', req.uid, 'at', 'desc', 60, 300)).map((d) => {
-          const n = d.data(), w = (ha ? n.ha : n.en) || n.en || {};
+          const n = d.data(), w = n[lang] || n.en || {};   // (one kept before 22 Dec 2026 has only en and ha: English)
           return { id: d.id, kind: n.kind || '', title: w.title || '', body: w.body || '', orderId: n.orderId || '', ref: n.ref || '', at: n.at || 0, read: n.read === true };
         });
         res.json({ notices: list, unread: list.filter((n) => !n.read).length });

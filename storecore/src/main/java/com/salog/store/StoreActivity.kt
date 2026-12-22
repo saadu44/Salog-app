@@ -323,7 +323,7 @@ private fun Shop(state: AppState) {
     // notices: on Android 13 and later the person is asked once whether they want them; the phone is
     // registered with the server either way (the answer can be changed in the phone's settings)
     val askNotices = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
-    LaunchedEffect(ownApp, T.hausa) {
+    LaunchedEffect(ownApp, T.lang) {
         if (!ownApp) return@LaunchedEffect
         Push.register()   // again when the language changes: notices are written in it
         val prefs = context.getSharedPreferences("salog_store", Context.MODE_PRIVATE)
