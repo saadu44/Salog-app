@@ -358,7 +358,7 @@ private fun EditDetails(m: Me, onBack: () -> Unit, onSaved: (Me) -> Unit) {
     var pickState by remember { mutableStateOf(false) }
     val nameBad = shopName.trim().length < 2
     val personBad = personName.trim().length < 2 || !Regex("\\p{L}.*\\p{L}").containsMatchIn(personName)   // (letters: the server's rule too)
-    val number = Api.nigerianMobile(phone)
+    val number = Api.mobileNumber(phone)
     val phoneBad = number.isEmpty()
 
     Column(Modifier.fillMaxSize().imePadding()) {
@@ -376,7 +376,7 @@ private fun EditDetails(m: Me, onBack: () -> Unit, onSaved: (Me) -> Unit) {
             OutlinedTextField(phone, { phone = it.take(20) }, label = { Text(T.t("Phone number", "Lambar waya")) }, placeholder = { Text("0803 123 4567") }, singleLine = true,
                 isError = tried && phoneBad, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                 leadingIcon = { Icon(Icons.Filled.Phone, contentDescription = null) },
-                supportingText = { if (tried && phoneBad) Text(T.t("A Nigerian mobile number, e.g. 0803 123 4567.", "Lambar waya ta Najeriya, misali 0803 123 4567.")) else Text(T.t("The shop calls this number about your orders.", "Shago zai kira wannan lambar game da odarka.")) },
+                supportingText = { if (tried && phoneBad) Text(T.t("A mobile number, e.g. 0803 123 4567. Outside Nigeria, with the country code: +44 7700 900123.", "Lambar waya, misali 0803 123 4567. A wajen Najeriya, da lambar ƙasa: +44 7700 900123.")) else Text(T.t("The shop calls this number about your orders.", "Shago zai kira wannan lambar game da odarka.")) },
                 modifier = Modifier.fillMaxWidth())
             OutlinedTextField(market, { market = it.take(80) }, label = { Text(T.t("Market", "Kasuwa")) }, placeholder = { Text(T.t("e.g. Kantin Kwari", "misali Kantin Kwari")) }, singleLine = true,
                 leadingIcon = { Icon(Icons.Filled.Place, contentDescription = null) }, modifier = Modifier.fillMaxWidth())

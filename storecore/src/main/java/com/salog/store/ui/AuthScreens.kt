@@ -106,10 +106,10 @@ fun AuthScreen() {
         Button(enabled = !busy, modifier = Modifier.fillMaxWidth().height(52.dp), onClick = {
             val mail = email.trim()
             if (mail.isEmpty() || password.isEmpty()) { message = T.t("Write your e-mail address and password.", "Rubuta imel ɗinka da kalmar sirri."); return@Button }
-            val number = Api.nigerianMobile(phone)
+            val number = Api.mobileNumber(phone)
             if (creating) {
                 if (name.trim().length < 2) { message = T.t("Write your full name.", "Rubuta cikakken sunanka."); return@Button }
-                if (number.isEmpty()) { message = T.t("Write your phone number, e.g. 0803 123 4567.", "Rubuta lambar wayarka, misali 0803 123 4567."); return@Button }
+                if (number.isEmpty()) { message = T.t("Write your phone number, e.g. 0803 123 4567. Outside Nigeria, with your country code: +44 7700 900123.", "Rubuta lambar wayarka, misali 0803 123 4567. A wajen Najeriya, da lambar ƙasarka: +44 7700 900123."); return@Button }
                 if (password.length < 8) { message = T.t("The password needs at least 8 characters.", "Kalmar sirri tana buƙatar haruffa 8 aƙalla."); return@Button }
             }
             busy = true; message = ""

@@ -83,8 +83,8 @@ fun PhonePrompt(repository: SalogRepository, uid: String) {
         },
         confirmButton = {
             TextButton(enabled = !busy, onClick = {
-                val number = nigerianMobile(phone)
-                if (number.isEmpty()) { message = "Please enter a Nigerian mobile number, e.g. 0803 123 4567."; return@TextButton }
+                val number = mobileNumber(phone)
+                if (number.isEmpty()) { message = "Please enter your mobile number, e.g. 0803 123 4567 - or, outside Nigeria, with your country code, e.g. +44 7700 900123."; return@TextButton }
                 busy = true
                 scope.launch {
                     val saved = repository.callRenderBackend("/api/account/phone", "POST", JSONObject().put("phone", number))

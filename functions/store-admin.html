@@ -810,7 +810,7 @@ async function drawCounter(){
       put(buyerFound,got.length?got.map(b=>el('button',{class:'quiet',style:'display:flex;justify-content:space-between;gap:10px;width:100%;text-align:left',onclick:()=>choose(b)},
           el('span',null,el('b',null,b.profile.shopName||b.name||b.profile.phone),el('div',{class:'mut'},[b.offline?t('Shop customer','Abokin cinikin shago'):t('App trader','Ɗan kasuwa a app'),b.profile.shopName&&b.name?b.name:'',b.profile.phone].filter(Boolean).join(' · '))),
           el('span',{class:'mut',style:'flex:none;text-align:right'},b.credit.state==='APPROVED'?naira(b.credit.availableKobo)+t(' left',' saura'):t('No credit','Babu bashi'))))
-        :[el('div',{class:'hint'},t('Nobody found.','Ba a sami kowa ba.')),can('credit')&&/^[\d\s+()-]+$/.test(v)?el('button',{onclick:()=>newShopCustomer(choose,v.replace(/\D/g,''))},t('Add as a new shop customer','Ƙara a matsayin sabon abokin cinikin shago')):null]); }
+        :[el('div',{class:'hint'},t('Nobody found.','Ba a sami kowa ba.')),can('credit')&&/^[\d\s+()-]+$/.test(v)?el('button',{onclick:()=>newShopCustomer(choose,v.trim())},t('Add as a new shop customer','Ƙara a matsayin sabon abokin cinikin shago')):null]); }
     catch(e){ put(buyerFound,el('div',{class:'err'},e.message)); } };
   buyerPhone.onkeydown=e=>{ if(e.key==='Enter')findBuyer(); }; buyerPhone.onsearch=findBuyer;
   // A number written by hand that is a customer's on record: say whose, and offer to put the sale on their account
@@ -1145,7 +1145,7 @@ async function tillsSheet(day){
 // ---------------- debt by age, and a reminder by WhatsApp
 const AGE_WORDS=()=>[['NOT_DUE',t('Not yet due','Lokaci bai yi ba')],['D1_30',t('1–30 days late','Kwana 1–30 da wuce lokaci')],['D31_60',t('31–60 days late','Kwana 31–60')],['D61_90',t('61–90 days late','Kwana 61–90')],['D90_PLUS',t('More than 90 days late','Fiye da kwana 90')]];
 // A Nigerian number as WhatsApp wants it (234 and ten digits), or '' if it is not one.
-const waNumber=p=>{ const d=String(p||'').replace(/\D/g,''); return /^0[789]\d{9}$/.test(d)?'234'+d.slice(1):/^234[789]\d{9}$/.test(d)?d:/^[789]\d{9}$/.test(d)?'234'+d:''; };
+const waNumber=p=>{ const d=String(p||'').replace(/\D/g,''); if(/^\+[1-9]\d{7,14}$/.test(String(p||'').trim()))return d;   /* (another country's, kept as +code: WhatsApp takes it without the +) */ return /^0[789]\d{9}$/.test(d)?'234'+d.slice(1):/^234[789]\d{9}$/.test(d)?d:/^[789]\d{9}$/.test(d)?'234'+d:''; };
 async function ageingSheet(){
   const body=el('div',null,skeleton(2));
   sheet(t('Debts by age','Bashi bisa tsawon lokaci'),body);
@@ -1929,7 +1929,7 @@ async function showStatement(b){
 
 // ---------------- traders and credit
 // what is typed to find a customer: a whole phone number, an email, or at least two letters of a name
-const findTooShort=v=>/^[\d\s+()-]+$/.test(v)?(v.replace(/\D/g,'').length<10?t('Write the whole phone number.','Rubuta cikakkiyar lambar waya.'):'')
+const findTooShort=v=>/^[\d\s+()-]+$/.test(v)?(v.replace(/\D/g,'').length<(v.trim().startsWith('+')?8:10)?t('Write the whole phone number.','Rubuta cikakkiyar lambar waya.'):'')
   :v.replace(/\s/g,'').length<2?t('Write at least two letters of the name.','Rubuta aƙalla haruffa biyu na sunan.'):'';
 let creditTab='';   // (first visit: the requests if there are any, else those who have credit)
 async function drawTraders(){
