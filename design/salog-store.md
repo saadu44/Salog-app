@@ -1311,3 +1311,17 @@ English to anyone reading French, Arabic, Yoruba or Igbo.
   notice) and STORE-105 (through the routes).
 - Still in English: the admin pages, the shop's web pages (`/shop`), and Salog's own notices of the shop.
   Yoruba and Igbo (and the others) were written without a native speaker: one should read them.
+## The pictures full screen, over the app's own window (22 December 2026)
+
+On a buyer's phone the pictures opened in a band: a grey strip above them where the clock is, and the small pictures
+under the phone's own buttons. They were in a dialog, and a dialog's window falls short of the screen's edges in two
+ways: Compose gives it the size of its content, at most the screen size Android reports (before Android 15 that
+leaves the bars out), and some phones (Tecno, Infinix) lay it under their navigation buttons without saying how tall
+those are. A first change (made the window the screen's size, not dimmed) would have been undone by Compose, which
+sets the window's size again on every layout, and would have left the page behind showing.
+
+- `ui/Overlay.kt`: OverlayHost, a layer over every screen in the app's own window (StoreActivity puts it at the
+  root); Overlay { } shows something on it while it is in the composition, as a dialog would be.
+- ImageViewer draws on that layer: the whole screen on every phone, the bars hidden while looking (a swipe shows
+  them for a moment; they come back when it closes), the phone's back button closes it. Where there is no layer it
+  falls back to a dialog made as whole as one can be (what is behind darkened to black).

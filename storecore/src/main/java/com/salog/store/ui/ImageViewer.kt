@@ -15,10 +15,13 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -31,7 +34,9 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -49,10 +54,15 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import coil.compose.AsyncImage
 import com.salog.store.T
 import kotlinx.coroutines.launch
@@ -63,46 +73,127 @@ import kotlinx.coroutines.launch
  * while zoomed, a swipe to the next picture when not (or at the picture's edge), small pictures below to jump to one,
  * and the phone's back button or the cross to close. A buyer of goods by the carton looks closely: the stitching,
  * the label, the sizes printed on the box.
+ *
+ * It covers the whole screen, the phone's bars hidden, as a phone's own gallery does: drawn over the app's own window
+ * (Overlay.kt), which reaches every edge on every phone. Until 22 December 2026 it was a dialog, whose window fell
+ * short of the edges on a buyer's phone - a grey strip above the picture, the small pictures under the phone's
+ * buttons. A dialog is now only what it falls back to where there is no layer to draw on.
  */
 @Composable
 fun ImageViewer(images: List<String>, start: Int, onClose: () -> Unit) {
     if (images.isEmpty()) return
-    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-        val pager = rememberPagerState(initialPage = start.coerceIn(0, images.size - 1), pageCount = { images.size })
-        val scope = rememberCoroutineScope()
-        var chrome by remember { mutableStateOf(true) }   // the cross, the count and the small pictures: a single tap hides and shows them
-        Box(Modifier.fillMaxSize().background(Color.Black)) {
-            HorizontalPager(state = pager, modifier = Modifier.fillMaxSize(), beyondViewportPageCount = 1) { i ->
-                ZoomableImage(images[i], current = pager.settledPage == i, onTap = { chrome = !chrome })
-            }
-            if (chrome) {
-                Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.clip(CircleShape).background(Color(0x66000000)).clickable(onClick = onClose).padding(12.dp)) {
-                        Icon(Icons.Filled.Close, T.t("Close", "Rufe"), tint = Color.White, modifier = Modifier.size(24.dp))
-                    }
-                    Spacer(Modifier.weight(1f))
-                    if (images.size > 1) Text("${pager.currentPage + 1}/${images.size}", color = Color.White, style = MaterialTheme.typography.titleSmall,
-                        modifier = Modifier.clip(RoundedCornerShape(50)).background(Color(0x66000000)).padding(horizontal = 12.dp, vertical = 6.dp))
+    val shown = Overlay {
+        BarsHidden()
+        BackHandler(onBack = onClose)
+        Pictures(images, start, onClose)
+    }
+    if (!shown) Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        DialogWholeScreen()
+        Pictures(images, start, onClose)
+    }
+}
+
+/** The pictures themselves, the cross, the count and the small pictures below. */
+@Composable
+private fun Pictures(images: List<String>, start: Int, onClose: () -> Unit) {
+    val pager = rememberPagerState(initialPage = start.coerceIn(0, images.size - 1), pageCount = { images.size })
+    val scope = rememberCoroutineScope()
+    var chrome by remember { mutableStateOf(true) }   // the cross, the count and the small pictures: a single tap hides and shows them
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+        HorizontalPager(state = pager, modifier = Modifier.fillMaxSize(), beyondViewportPageCount = 1) { i ->
+            ZoomableImage(images[i], current = pager.settledPage == i, onTap = { chrome = !chrome })
+        }
+        if (chrome) {
+            Row(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)).padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.clip(CircleShape).background(Color(0x66000000)).clickable(onClick = onClose).padding(12.dp)) {
+                    Icon(Icons.Filled.Close, T.t("Close", "Rufe"), tint = Color.White, modifier = Modifier.size(24.dp))
                 }
-                if (images.size > 1) {
-                    val strip = rememberLazyListState()
-                    LaunchedEffect(pager.currentPage) { strip.animateScrollToItem((pager.currentPage - 2).coerceAtLeast(0)) }
-                    Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color(0x66000000)).navigationBarsPadding().padding(vertical = 10.dp)) {
-                        LazyRow(state = strip, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth(),
-                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp)) {
-                            itemsIndexed(images) { i, url ->
-                                val on = i == pager.currentPage
-                                AsyncImage(model = url, contentDescription = T.t("Picture ${i + 1}", "Hoto na ${i + 1}"), contentScale = ContentScale.Crop,
-                                    modifier = Modifier.size(56.dp).clip(RoundedCornerShape(8.dp))
-                                        .border(if (on) 2.dp else 0.dp, if (on) Color.White else Color.Transparent, RoundedCornerShape(8.dp))
-                                        .graphicsLayer { alpha = if (on) 1f else 0.6f }
-                                        .clickable { scope.launch { pager.animateScrollToPage(i) } })
-                            }
+                Spacer(Modifier.weight(1f))
+                if (images.size > 1) Text("${pager.currentPage + 1}/${images.size}", color = Color.White, style = MaterialTheme.typography.titleSmall,
+                    modifier = Modifier.clip(RoundedCornerShape(50)).background(Color(0x66000000)).padding(horizontal = 12.dp, vertical = 6.dp))
+            }
+            if (images.size > 1) {
+                val strip = rememberLazyListState()
+                LaunchedEffect(pager.currentPage) { strip.animateScrollToItem((pager.currentPage - 2).coerceAtLeast(0)) }
+                Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color(0x66000000)).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)).padding(vertical = 10.dp)) {
+                    LazyRow(state = strip, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth(),
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp)) {
+                        itemsIndexed(images) { i, url ->
+                            val on = i == pager.currentPage
+                            AsyncImage(model = url, contentDescription = T.t("Picture ${i + 1}", "Hoto na ${i + 1}"), contentScale = ContentScale.Crop,
+                                modifier = Modifier.size(56.dp).clip(RoundedCornerShape(8.dp))
+                                    .border(if (on) 2.dp else 0.dp, if (on) Color.White else Color.Transparent, RoundedCornerShape(8.dp))
+                                    .graphicsLayer { alpha = if (on) 1f else 0.6f }
+                                    .clickable { scope.launch { pager.animateScrollToPage(i) } })
                         }
                     }
                 }
             }
         }
+    }
+}
+
+/**
+ * The phone's own bars (the clock's strip, the buttons) hidden while the pictures are looked at - a swipe from the
+ * edge shows them for a moment - and shown again when they close.
+ */
+@Composable
+private fun BarsHidden() {
+    val view = LocalView.current
+    DisposableEffect(view) {
+        val window = view.context.activityWindow()
+        val bars = window?.let { WindowCompat.getInsetsController(it, view) }
+        try {
+            bars?.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            bars?.hide(WindowInsetsCompat.Type.systemBars())
+        } catch (e: Exception) { /* a phone that will not: the pictures are still shown, under its bars */ }
+        onDispose { try { bars?.show(WindowInsetsCompat.Type.systemBars()) } catch (e: Exception) { } }
+    }
+}
+
+private fun android.content.Context.activityWindow(): android.view.Window? {
+    var c: android.content.Context? = this
+    while (c is android.content.ContextWrapper) {
+        if (c is android.app.Activity) return c.window
+        c = c.baseContext
+    }
+    return null
+}
+
+/**
+ * Only where there is no layer to draw on (no OverlayHost): the dialog made as whole as a dialog can be. Compose
+ * gives a dialog's window the size of its content, at most the screen size Android reports - which, before Android 15,
+ * leaves out the bars - so it cannot be made larger; instead, what is behind it is darkened to black (not left
+ * showing), it is not kept off the bars or the camera's notch, and the bars are hidden (for this window only: they
+ * come back by themselves when it closes).
+ */
+@Composable
+private fun DialogWholeScreen() {
+    val view = LocalView.current
+    DisposableEffect(view) {
+        val window = ((view as? DialogWindowProvider) ?: (view.parent as? DialogWindowProvider))?.window
+        if (window != null) {
+            try {
+                window.addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+                window.setDimAmount(1f)
+                window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.BLACK))
+                WindowCompat.setDecorFitsSystemWindows(window, false)
+                val a = window.attributes
+                if (android.os.Build.VERSION.SDK_INT >= 30) {
+                    a.fitInsetsTypes = 0; a.fitInsetsSides = 0
+                    a.layoutInDisplayCutoutMode = android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                } else if (android.os.Build.VERSION.SDK_INT >= 28) {
+                    a.layoutInDisplayCutoutMode = android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                }
+                a.gravity = android.view.Gravity.CENTER
+                window.attributes = a
+                WindowCompat.getInsetsController(window, window.decorView).apply {
+                    systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                    hide(WindowInsetsCompat.Type.systemBars())
+                }
+            } catch (e: Exception) { /* a phone that will not: the pictures are still shown, in the dialog as it was */ }
+        }
+        onDispose { }
     }
 }
 
