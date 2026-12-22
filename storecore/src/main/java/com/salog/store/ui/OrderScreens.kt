@@ -341,8 +341,10 @@ fun OrderScreen(state: AppState, id: String) {
             // TO BE PAID AT THE SHOP: nothing to pay here - where, by when, and that the goods wait only once it is paid
             if (o.status == "AWAITING_PAYMENT" && o.payAtPickup) {
                 Spacer(Modifier.height(10.dp))
-                Notice(T.t("Pay at the shop when you collect" + (if (o.payBy > 0) ", by ${dayTimeText(o.payBy)}" else "") + ". Until it is paid the goods are not set aside, and after that time the order closes.",
-                    "Ka biya a shago idan ka zo ɗauka" + (if (o.payBy > 0) ", kafin ${dayTimeText(o.payBy)}" else "") + ". Kafin a biya ba a ware kayan ba, kuma bayan lokacin oda za ta rufe."), bad = false)
+                // (two whole sentences, not one put together: each language words it its own way)
+                Notice(if (o.payBy > 0) T.t("Pay at the shop when you collect, by ${dayTimeText(o.payBy)}. Until it is paid the goods are not set aside, and after that time the order closes.",
+                    "Ka biya a shago idan ka zo ɗauka, kafin ${dayTimeText(o.payBy)}. Kafin a biya ba a ware kayan ba, kuma bayan lokacin oda za ta rufe.")
+                    else T.t("Pay at the shop when you collect. Until it is paid the goods are not set aside.", "Ka biya a shago idan ka zo ɗauka. Kafin a biya ba a ware kayan ba."), bad = false)
                 state.config?.pickupAddress?.takeIf { it.isNotEmpty() }?.let { Text(it, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 6.dp)) }
                 OutlinedButton(enabled = !busy, modifier = Modifier.fillMaxWidth().padding(top = 8.dp), onClick = { confirmCancel = true }) { Text(T.t("Cancel this order", "Soke wannan oda")) }
             } else if (o.status == "AWAITING_PAYMENT") {

@@ -122,7 +122,7 @@ object Api {
         if (t.isEmpty()) throw ApiError(401, T.t("Please sign in again.", "Don Allah ka sake shiga."))
         val check = kotlinx.coroutines.withTimeoutOrNull(1500) { appCheck() } ?: ""   // (never holds a request up for long: without it the request goes as before)
         // X-Lang: which of the app's two languages is showing, so that what the server says back is said in it
-        val builder = Request.Builder().url(BASE_URL + path).header("Authorization", "Bearer $t").header("X-Firebase-AppCheck", check).header("X-Lang", if (T.hausa) "ha" else "en")
+        val builder = Request.Builder().url(BASE_URL + path).header("Authorization", "Bearer $t").header("X-Firebase-AppCheck", check).header("X-Lang", T.lang)
         when (method) {
             "GET" -> builder.get()
             else -> builder.method(method, (body ?: JSONObject()).toString().toRequestBody(json))
@@ -154,7 +154,7 @@ object Api {
      *  accounts" switch. Nobody is signed in yet, so it carries no token. Then the app signs in with what was typed. */
     suspend fun signUp(name: String, email: String, password: String, phone: String) = withContext(Dispatchers.IO) {
         val body = JSONObject().put("app", "store").put("fullName", name).put("email", email).put("password", password).put("phone", phone)
-        val request = Request.Builder().url(BASE_URL + "/api/auth/signup").header("X-Lang", if (T.hausa) "ha" else "en").post(body.toString().toRequestBody(json)).build()
+        val request = Request.Builder().url(BASE_URL + "/api/auth/signup").header("X-Lang", T.lang).post(body.toString().toRequestBody(json)).build()
         val response = try { http.newCall(request).execute() } catch (e: Exception) {
             throw ApiError(0, T.t("No connection. Check your internet and try again.", "Babu haɗi. Duba intanet ɗinka ka sake gwadawa."))
         }
@@ -357,7 +357,7 @@ object Api {
         val t = token()
         if (t.isEmpty()) throw ApiError(401, T.t("Please sign in again.", "Don Allah ka sake shiga."))
         val check = kotlinx.coroutines.withTimeoutOrNull(1500) { appCheck() } ?: ""   // (never holds a request up for long: without it the request goes as before)
-        val request = Request.Builder().url("$BASE_URL/api/store/tickets/${enc(id)}/messages/${enc(messageId)}/docs/$n").header("Authorization", "Bearer $t").header("X-Firebase-AppCheck", check).header("X-Lang", if (T.hausa) "ha" else "en").get().build()
+        val request = Request.Builder().url("$BASE_URL/api/store/tickets/${enc(id)}/messages/${enc(messageId)}/docs/$n").header("Authorization", "Bearer $t").header("X-Firebase-AppCheck", check).header("X-Lang", T.lang).get().build()
         val response = try { http.newCall(request).execute() } catch (e: Exception) {
             throw ApiError(0, T.t("No connection. Check your internet and try again.", "Babu haɗi. Duba intanet ɗinka ka sake gwadawa."))
         }
@@ -371,7 +371,7 @@ object Api {
         val t = token()
         if (t.isEmpty()) throw ApiError(401, T.t("Please sign in again.", "Don Allah ka sake shiga."))
         val check = kotlinx.coroutines.withTimeoutOrNull(1500) { appCheck() } ?: ""   // (never holds a request up for long: without it the request goes as before)
-        val request = Request.Builder().url("$BASE_URL$path").header("Authorization", "Bearer $t").header("X-Firebase-AppCheck", check).header("X-Lang", if (T.hausa) "ha" else "en")
+        val request = Request.Builder().url("$BASE_URL$path").header("Authorization", "Bearer $t").header("X-Firebase-AppCheck", check).header("X-Lang", T.lang)
             .post(jpeg.toRequestBody(mime.toMediaType())).build()
         val response = try { http.newCall(request).execute() } catch (e: Exception) {
             throw ApiError(0, T.t("No connection. Check your internet and try again.", "Babu haɗi. Duba intanet ɗinka ka sake gwadawa."))
