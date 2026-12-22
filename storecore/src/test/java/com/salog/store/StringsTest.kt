@@ -32,7 +32,7 @@ class StringsTest {
         assertEquals("{1} péré ló kù".replace("{1}", "4"), T.t("Only 4 left", "Saura 4 kawai"))
     }
 
-    @Test fun `not translated: said in English`() {
+    @Test fun `not translated - said in English`() {
         T.lang = "ig"
         assertEquals("Something nobody wrote down", T.t("Something nobody wrote down", "Wani abu"))
     }
