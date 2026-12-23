@@ -16,7 +16,7 @@ function extractWebhookRouteSource() {
   const s = readIndexSource();
   return [
     extractLine(s, 'const nowMs = () => Date.now();', INDEX_JS_PATH),
-    extractLine(s, "const clip = (v, n) => String(v == null ? '' : v).trim().slice(0, n);", INDEX_JS_PATH),
+    extractLine(s, "const clip = (v, n) => (typeof v === 'string' ? v : typeof v === 'number' && Number.isFinite(v) ? String(v) : '').trim().slice(0, n);", INDEX_JS_PATH),
     // timelineEntry() (and walletLedgerEntry(), right after it - unused here, harmless).
     extractBetween(s, 'function timelineEntry', '\n// PUSH NOTIFICATIONS', INDEX_JS_PATH),
     // The webhook route and onPaystackDispute(), up to the refund wording that follows them.

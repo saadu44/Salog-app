@@ -16,7 +16,7 @@ function extractAdminMoneySource() {
   return [
     extractLine(s, 'const nowMs = () => Date.now();', INDEX_JS_PATH),
     extractLine(s, 'const MIN = 60 * 1000;', INDEX_JS_PATH),
-    extractLine(s, "const clip = (v, n) => String(v == null ? '' : v).trim().slice(0, n);", INDEX_JS_PATH),
+    extractLine(s, "const clip = (v, n) => (typeof v === 'string' ? v : typeof v === 'number' && Number.isFinite(v) ? String(v) : '').trim().slice(0, n);", INDEX_JS_PATH),
     extractLine(s, "const fail = (res, code, msg) => res.status(code).json({ error: msg, message: msg });", INDEX_JS_PATH),
     extractLine(s, 'const countOf = async (q) =>', INDEX_JS_PATH),
     extractLine(s, 'const wholeRefundAmountKobo = (o) =>', INDEX_JS_PATH),

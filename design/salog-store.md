@@ -1379,3 +1379,62 @@ walked through in a browser at a phone's and a computer's width, and the app's c
 - The notification channel is named in the shop's language; the admin page reads "₦1,500", "N1500" and "1 500".
 - Test STORE-107. Nothing else was found: no 500 for any other bad input, no page error or sideways overflow in the
   admin page at either width, in English or Hausa.
+
+## The audit of the whole system (23 December 2026)
+
+The shop was audited the day before; this time the rest of it: every one of Salog's own 183 routes run with the wrong
+kind of value in every field (10,843 requests, the real server loaded whole on the in-memory Firestore - now kept in
+the repo as `functions/test/support/wholeServer.js`), the same routes called by one person with the ids of another's
+things (orders, disputes, tickets, chats, pages, groups, payouts - nothing changed hands and nothing private showed),
+`admin.html` walked in a browser against the real routes (every tab, at a phone's and a computer's width, in English
+and Hausa), and the Salog app's code read for what could break.
+
+**The server**
+- **What arrives is read safely, on every route** (`functions/safeInput.js`). 70 routes answered 500 for an object
+  carrying its own toString/valueOf - sent in the JSON body, or in the address (Express 4 read ?q[toString]=x as such
+  an object). The address is now read the plain way (`app.set('query parser', 'simple')`: words, lists of words, never
+  objects - nothing sent here uses brackets), and the body is made safe right after it is read (`safeBody`: no key
+  named toString, valueOf, __proto__ ... at any depth, nothing deeper than any client sends).
+- **Text is text**: `clip` keeps only text and numbers; true, an object, a list are no text. A page's name and bio,
+  a note to a seller, a support message, a username, a "not for me" listing were kept as "true" or "[object Object]".
+- **A name in the address is one document's name**: Express turns %2F into "/", so /api/orders/a%2Fb%2Fc/cancel
+  reached its route with the id "a/b/c" (twenty routes used such a name unchecked; every document such a path could
+  reach is the server's own, so nothing came of it). Every :id, :uid, ... is now checked once for all routes
+  (`app.param`), "." "..", and __x__ (names Firestore keeps for itself) included.
+- An empty request to the Paystack address answers 400 (was 500); the money report wants times from 2020 to today
+  (1e21 failed half-way); an /api address that is no route answers in JSON (404) instead of Express's own web page.
+- **What the browser may run on this server's pages (CSP)**. The admin pages and the public pages (a shared product,
+  post, video, page; the list of listings; the legal pages) share one address - and Firebase keeps the admin's
+  sign-in in that browser, for that address. The admin pages' own scripts now carry a nonce made for each load, and the
+  rule no longer lets any script written into the page run ('unsafe-inline' is gone; object-src, base-uri, form-action
+  closed). The public pages had no rule at all: now only their pictures, videos, styles and - where they have one -
+  their own nonce-stamped script. Checked in Chromium: the pages' own scripts run; a script or an onerror= put into the
+  page is refused.
+- **A second step for the admin page**: an account with an authenticator (set up from the shop's admin page, which
+  offers it) could not sign in to `admin.html` at all - Firebase asks for the code, and the page said "check your
+  password". It now asks for the code (English and Hausa). And the server can require it: with `ADMIN_REQUIRE_2FA=1`
+  in the Render environment, no admin route answers a sign-in that did not pass a second step (in the environment, so
+  that nobody signed in to the admin page can switch it off). Off until set.
+
+**The Salog app**
+- Pictures and videos full screen (a post's photos, a listing's gallery, a chat's picture and video, a group's video,
+  a review's photo) are drawn over the app's own window with the phone's bars hidden - `WholeScreen` in storecore
+  (`ui/ImageViewer.kt`), which the shop's pictures now use too. As dialogs they fell short of the screen's edges on some
+  phones, as the shop's had.
+- `Overlay` answers false when it is called from inside a window of its own (a dialog, a sheet): what the layer draws
+  is in the app's window, under that one, and would not have been seen. The caller then opens a dialog above it.
+- A listing with no photo is shown with one empty place for it; tapping that opened the gallery with no photo, which
+  threw (`coerceIn(0, -1)`) and closed the app. It now closes the gallery.
+
+**The admin page**: on a phone in Hausa, the money check's longest button ran past the screen's edge (a row's buttons
+did not shrink); they now wrap.
+
+Tests: SAFE-1..3 and INPUT-1..7 (`server-input.test.js`, every route run whole), RULES-1..3 (`page-rules.test.js`),
+STEP-1..3 (`admin-second-step.test.js`), 2FA-1..3 (`admin-require-2fa.test.js`), REAL-5..6 (the real Express, in CI),
+and `WholeScreenTest` (Robolectric, run by CI). Mutation checks for the server and the admin page: each change undone
+one at a time is caught by these tests (the Kotlin test can only run in CI; it was not mutated).
+
+Not changed, for the owner: the server runs on Render's free plan (it sleeps; the keep-awake ping only lessens that);
+nothing in this repository sets up Firestore backups (point-in-time recovery and a daily backup are settings in Google
+Cloud - worth checking that they are on); the admin pages would be safer at an address of their own
+(admin.salogapp.com) than beside the public pages.

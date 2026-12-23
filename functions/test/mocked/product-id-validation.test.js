@@ -14,7 +14,7 @@ const { loadFreshModule, makeReq, makeRes } = require('../support/httpHarness');
 function build() {
   const s = readIndexSource();
   const blocks = [
-    extractLine(s, "const clip = (v, n) => String(v == null ? '' : v).trim().slice(0, n);", INDEX_JS_PATH),
+    extractLine(s, "const clip = (v, n) => (typeof v === 'string' ? v : typeof v === 'number' && Number.isFinite(v) ? String(v) : '').trim().slice(0, n);", INDEX_JS_PATH),
     extractLine(s, "const okId = (s) => typeof s === 'string' &&", INDEX_JS_PATH),
     extractBetween(s, "app.post('/api/orders/initialize'", '\n// A page-shop cart: several products from ONE seller', INDEX_JS_PATH),
     extractBetween(s, 'const MAX_CART_ITEMS = 20;', "\napp.get('/api/orders/checkout-status'", INDEX_JS_PATH),

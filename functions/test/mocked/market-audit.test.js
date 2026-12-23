@@ -137,7 +137,7 @@ describe('WEB: the public /browse pages and the sitemap', () => {
       extractLine(s, 'const listingOffSale = (p) =>', INDEX_JS_PATH),
       src,
     ], { db, marketFeed: m.marketFeed, marketIndex: m.marketIndex, MARKET_WAIT_MS: 300, shareLimit: (q, r, n) => n(), getLinks: async () => ({ playStoreUrl: '' }),
-      escHtml: (x) => String(x), fmtNgn: (n) => 'N' + n, firstMediaUrl: (x) => x || '', firstStoredDataPhoto: () => '', SHARE_IMG_PLACEHOLDER: '',
+      escHtml: (x) => String(x), fmtNgn: (n) => 'N' + n, firstMediaUrl: (x) => x || '', firstStoredDataPhoto: () => '', SHARE_IMG_PLACEHOLDER: '', publicPageRules: () => '',
       sellersNotSelling: async () => new Set(), pagesNotSelling: async () => new Set() }, []);
     return { browse: mod.routeFor('/browse'), sitemap: mod.routeFor('/sitemap.xml'), reads: () => db.readCount || 0 };
   }
