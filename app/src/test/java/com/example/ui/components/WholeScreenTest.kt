@@ -27,7 +27,11 @@ import org.robolectric.annotation.Config
  *  - a gallery given no photo (a listing without one: [""]) closes instead of throwing, which closed the app.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34])
+// A plain Application, not Salog's: SalogApplication.onCreate posts a never-ending Looper.loop() onto the main thread
+// (it keeps the app alive through a known Compose error), and a Compose test waits for the main thread to be idle -
+// which, with that loop on it, it never is (the first run of this test waited until CI stopped it). Nothing here needs
+// the app's start-up: these are the viewers and the layer alone.
+@Config(sdk = [34], application = android.app.Application::class)
 class WholeScreenTest {
 
     @get:Rule
