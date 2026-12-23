@@ -2,6 +2,7 @@ package com.salog.store.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.clickable
 import androidx.compose.material3.Checkbox
 import androidx.compose.foundation.layout.Arrangement
@@ -138,38 +139,41 @@ private fun AccountMain(state: AppState, m: Me, said: String, onSignOut: () -> U
     val email = FirebaseAuth.getInstance().currentUser?.email ?: ""
     val p = m.profile
 
+    val tones = LocalStoreTones.current
     Column(Modifier.fillMaxSize()) {
-        Header(T.t("My account", "Asusuna"), onBack = { state.back() })
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp)) {
-            if (said.isNotEmpty()) { Notice(said, bad = false); Spacer(Modifier.height(12.dp)) }
-
-            // ---- who this is
-            // the person's name first (when given), the shop's under it
+        // (23 December 2026) the account wears the brand's band at its top, as the shop's front does: the two places a
+        // trader comes back to most are one family
+        BandHeader(T.t("My account", "Asusuna"), onBack = { state.back() })
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 12.dp)) {
+            // ---- who this is, on the band: the person's name first (when given), the shop's under it; then, in a white
+            // card half on the band, how they are reached and where they are, and the way to change it
             val called = p.name.ifEmpty { p.shopName.ifEmpty { email.substringBefore('@') } }
             val under = if (p.name.isNotEmpty() && p.shopName.isNotEmpty()) p.shopName else email
-            Card {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(60.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer), contentAlignment = Alignment.Center) {
-                        Text(called.take(1).uppercase(), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer)
+            Column(Modifier.fillMaxWidth().bleed(16.dp)) {
+                Row(Modifier.fillMaxWidth().background(tones.band).padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(60.dp).clip(CircleShape).background(tones.onBand), contentAlignment = Alignment.Center) {
+                        Text(called.take(1).uppercase(), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = tones.band)
                     }
                     Spacer(Modifier.width(14.dp))
                     Column(Modifier.weight(1f)) {
-                        Text(called, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(under, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        if (under != email) Text(email, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(called, style = MaterialTheme.typography.titleLarge, color = tones.onBand, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(under, style = MaterialTheme.typography.bodyMedium, color = tones.onBandQuiet, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (under != email && email.isNotEmpty()) Text(email, style = MaterialTheme.typography.bodySmall, color = tones.onBandQuiet, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
-                Spacer(Modifier.height(12.dp))
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                Fact(Icons.Filled.Phone, if (p.phone.isEmpty()) T.t("No phone number yet", "Babu lambar waya tukuna") else leftToRight(com.salog.store.Phones.pretty(p.phone)), missing = p.phone.isEmpty())
-                // (the state for one who lives in Nigeria; for one who lives elsewhere, their country)
-                Fact(Icons.Filled.Place, listOf(p.market, if (m.country == "NG") p.state else com.salog.store.Phones.name(m.country, T.lang)).filter { it.isNotEmpty() }.joinToString(", ").ifEmpty { T.t("No market or state yet", "Babu kasuwa ko jiha tukuna") }, missing = p.market.isEmpty() && p.state.isEmpty())
-                Spacer(Modifier.height(4.dp))
-                OutlinedButton(onClick = onEdit, modifier = Modifier.fillMaxWidth().height(46.dp)) {
-                    Icon(Icons.Filled.Edit, contentDescription = null, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(8.dp))
-                    Text(T.t("Edit details", "Gyara bayanai"))
+                Box(Modifier.fillMaxWidth()) {
+                    // the band goes on behind the top of the card: the card sits half on it
+                    Box(Modifier.fillMaxWidth().height(30.dp).background(tones.band))
+                    Column(Modifier.padding(horizontal = 16.dp).fillMaxWidth().shadow(4.dp, RoundedCornerShape(18.dp)).clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.surface)
+                        .padding(horizontal = 16.dp, vertical = 8.dp)) {
+                        Fact(Icons.Filled.Phone, if (p.phone.isEmpty()) T.t("No phone number yet", "Babu lambar waya tukuna") else leftToRight(com.salog.store.Phones.pretty(p.phone)), missing = p.phone.isEmpty())
+                        // (the state for one who lives in Nigeria; for one who lives elsewhere, their country)
+                        Fact(Icons.Filled.Place, listOf(p.market, if (m.country == "NG") p.state else com.salog.store.Phones.name(m.country, T.lang)).filter { it.isNotEmpty() }.joinToString(", ").ifEmpty { T.t("No market or state yet", "Babu kasuwa ko jiha tukuna") }, missing = p.market.isEmpty() && p.state.isEmpty())
+                        OtherButton(T.t("Edit details", "Gyara bayanai"), onEdit, Modifier.padding(top = 6.dp, bottom = 8.dp), icon = Icons.Filled.Edit)
+                    }
                 }
             }
+            if (said.isNotEmpty()) { Notice(said, bad = false) }
             // WAITING FOR THE SHOP: the number they gave is on their record at the shop (they bought there before the app) -
             // the shop joins the two once it sees it is them; then what they bought and owe there shows here
             if (m.joinAsked) {
@@ -304,7 +308,7 @@ private fun CreditCard(state: AppState, m: Me, onAsk: () -> Unit) {
                 Text(T.t("You can still take", "Za ka iya ɗauka"), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(Pricing.naira(c.availableKobo), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
                 val used = if (c.limitKobo > 0) (c.owedKobo.toFloat() / c.limitKobo.toFloat()).coerceIn(0f, 1f) else 0f
-                Box(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 6.dp).height(8.dp).clip(RoundedCornerShape(50)).background(MaterialTheme.colorScheme.surfaceVariant)) {
+                Box(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 6.dp).height(8.dp).clip(RoundedCornerShape(50)).background(MaterialTheme.colorScheme.outlineVariant)) {
                     Box(Modifier.fillMaxWidth(used).height(8.dp).clip(RoundedCornerShape(50)).background(if (m.overdue > 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary))
                 }
                 Text(T.t("You owe ${Pricing.naira(c.owedKobo)} of your ${Pricing.naira(c.limitKobo)} limit · ${c.termDays} days to pay each order",
@@ -319,7 +323,7 @@ private fun CreditCard(state: AppState, m: Me, onAsk: () -> Unit) {
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onErrorContainer)
                     }
                 }
-                if (c.owedKobo > 0) Button(onClick = { state.open(Screen.OwedPage) }, modifier = Modifier.fillMaxWidth().padding(top = 12.dp).height(48.dp)) { Text(T.t("Pay what I owe", "Biya bashina")) }
+                if (c.owedKobo > 0) MainButton(T.t("Pay what I owe", "Biya bashina"), { state.open(Screen.OwedPage) }, Modifier.padding(top = 12.dp))
                 Divider()
                 Line(Icons.AutoMirrored.Filled.List, T.t("Credit statement", "Bayanin bashi"), value = "PDF") { state.open(Screen.StatementPage) }
             }
@@ -328,7 +332,7 @@ private fun CreditCard(state: AppState, m: Me, onAsk: () -> Unit) {
                 Status(T.t("Credit on hold", "An dakatar da bashi"), T.t("Contact the company.", "Tuntuɓi kamfani.") + if (c.note.isNotEmpty()) " (${c.note})" else "", bad = true)
                 if (c.owedKobo > 0) {
                     MoneyRow(T.t("You owe", "Ana binka"), Pricing.naira(c.owedKobo), strong = true)
-                    Button(onClick = { state.open(Screen.OwedPage) }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp).height(48.dp)) { Text(T.t("Pay what I owe", "Biya bashina")) }
+                    MainButton(T.t("Pay what I owe", "Biya bashina"), { state.open(Screen.OwedPage) }, Modifier.padding(top = 8.dp))
                     Divider()
                     Line(Icons.AutoMirrored.Filled.List, T.t("Credit statement", "Bayanin bashi"), value = "PDF") { state.open(Screen.StatementPage) }
                 }
@@ -338,7 +342,7 @@ private fun CreditCard(state: AppState, m: Me, onAsk: () -> Unit) {
                 Text(T.t("Buy now, pay later", "Saya yanzu, biya daga baya"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 Text(T.t("The company decides who may, and how much.", "Kamfani ne ke yanke wanda zai iya, da adadin."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (c.owedKobo > 0) { Spacer(Modifier.height(6.dp)); MoneyRow(T.t("You owe", "Ana binka"), Pricing.naira(c.owedKobo), strong = true) }
-                Button(onClick = onAsk, modifier = Modifier.fillMaxWidth().padding(top = 12.dp).height(48.dp)) { Text(T.t("Ask to buy on credit", "Nemi damar sayen bashi")) }
+                MainButton(T.t("Ask to buy on credit", "Nemi damar sayen bashi"), onAsk, Modifier.padding(top = 12.dp))
             }
         }
     }
@@ -368,7 +372,7 @@ private fun EditDetails(m: Me, onBack: () -> Unit, onSaved: (Me) -> Unit) {
     val phoneBad = number.isEmpty()
 
     Column(Modifier.fillMaxSize().imePadding()) {
-        Header(T.t("Shop details", "Bayanan shago"), onBack = onBack)
+        BandHeader(T.t("Shop details", "Bayanan shago"), onBack = onBack)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             // the person first, then their shop: the shop knows a trader by both, and finds them by either
             OutlinedTextField(personName, { personName = it.take(80) }, label = { Text(T.t("Your full name", "Cikakken sunanka")) }, singleLine = true,
@@ -392,7 +396,7 @@ private fun EditDetails(m: Me, onBack: () -> Unit, onSaved: (Me) -> Unit) {
             if (country == "NG") Box {
                 OutlinedTextField(stateName, {}, readOnly = true, label = { Text(T.t("State", "Jiha")) }, singleLine = true,
                     trailingIcon = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null) }, modifier = Modifier.fillMaxWidth())
-                Box(Modifier.matchParentSize().clip(RoundedCornerShape(4.dp)).clickable { pickState = true })
+                Box(Modifier.matchParentSize().clip(RoundedCornerShape(12.dp)).clickable { pickState = true })
             }
             // said before, not found out after: the shop that gives credit is told when its trader's name or number changes
             if (m.credit.state in setOf("APPROVED", "SUSPENDED") || m.credit.owedKobo > 0)
@@ -403,15 +407,16 @@ private fun EditDetails(m: Me, onBack: () -> Unit, onSaved: (Me) -> Unit) {
         }
         // the one action of the page, always in reach at the foot
         Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(16.dp)) {
-            Button(enabled = !busy, modifier = Modifier.fillMaxWidth().height(52.dp), onClick = {
+            MainButton(if (busy) T.t("Saving...", "Ana adanawa...") else T.t("Save", "Adana"), {
                 tried = true; failed = ""
-                if (nameBad || phoneBad || personBad) return@Button
-                busy = true
-                scope.launch {
-                    try { Api.saveProfile(Profile(shopName.trim(), market.trim(), stateName.trim(), number, personName.trim().replace(Regex("\\s+"), " ")), country); onSaved(Api.me()) } catch (e: ApiError) { failed = e.message }
-                    busy = false
+                if (!(nameBad || phoneBad || personBad)) {
+                    busy = true
+                    scope.launch {
+                        try { Api.saveProfile(Profile(shopName.trim(), market.trim(), stateName.trim(), number, personName.trim().replace(Regex("\\s+"), " ")), country); onSaved(Api.me()) } catch (e: ApiError) { failed = e.message }
+                        busy = false
+                    }
                 }
-            }) { Text(if (busy) T.t("Saving...", "Ana adanawa...") else T.t("Save", "Adana"), fontWeight = FontWeight.SemiBold) }
+            }, enabled = !busy)
         }
     }
     if (pickState) PickDialog(T.t("Your state", "Jiharka"), NIGERIA_STATES, { it }, onPick = { stateName = it; pickState = false }, onClose = { pickState = false })
@@ -432,7 +437,7 @@ private fun AskForCredit(m: Me, onBack: () -> Unit, onEdit: () -> Unit, onSent: 
     LaunchedEffect(Unit) { try { val c = Api.config(); terms = c.creditTerms; termsVersion = c.creditTermsVersion } catch (e: Exception) { } }
     var accepted by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().imePadding()) {
-        Header(T.t("Ask for credit", "Nemi bashi"), onBack = onBack)
+        BandHeader(T.t("Ask for credit", "Nemi bashi"), onBack = onBack)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(T.t("Take goods now and pay later", "Ɗauki kaya yanzu ka biya daga baya"), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
             Text(T.t("The company looks at each request and decides how much you may take and in how many days you pay.", "Kamfani yana duba kowace buƙata ya yanke adadin da za ka iya ɗauka da kwanakin biya."),
@@ -458,13 +463,13 @@ private fun AskForCredit(m: Me, onBack: () -> Unit, onEdit: () -> Unit, onSent: 
             if (failed.isNotEmpty()) Notice(failed)
         }
         Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(16.dp)) {
-            Button(enabled = !busy && ready && (terms.isEmpty() || accepted), modifier = Modifier.fillMaxWidth().height(52.dp), onClick = {
+            MainButton(if (busy) T.t("Sending...", "Ana aikawa...") else T.t("Send request", "Aika buƙata"), {
                 busy = true; failed = ""
                 scope.launch {
                     try { Api.askForCredit(why.trim(), if (terms.isNotEmpty()) termsVersion else ""); onSent(Api.me()) } catch (e: ApiError) { failed = e.message }
                     busy = false
                 }
-            }) { Text(if (busy) T.t("Sending...", "Ana aikawa...") else T.t("Send request", "Aika buƙata"), fontWeight = FontWeight.SemiBold) }
+            }, enabled = !busy && ready && (terms.isEmpty() || accepted))
         }
     }
 }
@@ -494,17 +499,16 @@ private fun LanguageDialog(onPick: (String?) -> Unit, onClose: () -> Unit) {
 /** The name of a group of lines, above them. */
 @Composable
 private fun Group(title: String) {
-    Text(title, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant,
+    Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(start = 4.dp, top = 22.dp, bottom = 8.dp))
 }
 
 /** One line that leads somewhere: an icon, what it is, what it is set to (if anything), and an arrow. 48dp and more. */
 @Composable
 private fun Line(icon: ImageVector, title: String, value: String = "", danger: Boolean = false, arrow: Boolean = true, onClick: () -> Unit) {
-    val tint = if (danger) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable(onClick = onClick).padding(vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
-        Icon(icon, contentDescription = null, tint = tint)
-        Spacer(Modifier.width(16.dp))
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable(onClick = onClick).padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        IconChip(icon, danger)
+        Spacer(Modifier.width(14.dp))
         Text(title, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, color = if (danger) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
         if (value.isNotEmpty()) Text(value, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
         if (arrow) { Spacer(Modifier.width(4.dp)); Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = MaterialTheme.colorScheme.outline) }

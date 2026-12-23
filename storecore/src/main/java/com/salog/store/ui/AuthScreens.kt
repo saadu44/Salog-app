@@ -1,6 +1,18 @@
 package com.salog.store.ui
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.windowInsetsBottomHeight
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -86,12 +98,27 @@ fun AuthScreen() {
     var message by remember { mutableStateOf("") }
     val auth = remember { FirebaseAuth.getInstance() }
 
-    Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding().verticalScroll(rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.Center) {
-        Text("Salog Store", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-        Text(T.t("Wholesale, straight from the company.", "Sari, kai tsaye daga kamfani."), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Spacer(Modifier.height(28.dp))
-        Text(if (creating) T.t("Make an account", "Buɗe asusu") else T.t("Sign in with your Salog account", "Shiga da asusunka na Salog"), style = MaterialTheme.typography.titleMedium)
-        Spacer(Modifier.height(12.dp))
+    // (23 December 2026) the first thing anyone sees of the shop wears its band, as its front does: the mark, the name,
+    // what it is - and the form in a white card half on the band. The strip behind the clock is the band's colour here
+    // too, so its marks are drawn light.
+    val tones = LocalStoreTones.current
+    val view = androidx.compose.ui.platform.LocalView.current
+    androidx.compose.runtime.SideEffect {
+        (view.context as? android.app.Activity)?.window?.let { w -> androidx.core.view.WindowCompat.getInsetsController(w, view).isAppearanceLightStatusBars = false }
+    }
+    Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState())) {
+        Column(Modifier.fillMaxWidth().background(tones.band).windowInsetsPadding(WindowInsets.statusBars).padding(start = 24.dp, end = 24.dp, top = 36.dp, bottom = 72.dp)) {
+            Box(Modifier.size(56.dp).clip(RoundedCornerShape(16.dp)).background(tones.onBand), contentAlignment = Alignment.Center) {
+                Text("S", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Black, color = tones.band)
+            }
+            Spacer(Modifier.height(18.dp))
+            Text("Salog Store", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold, color = tones.onBand)
+            Text(T.t("Wholesale, straight from the company.", "Sari, kai tsaye daga kamfani."), style = MaterialTheme.typography.bodyLarge, color = tones.onBandQuiet)
+        }
+      Column(Modifier.offset(y = (-44).dp).padding(horizontal = 16.dp).fillMaxWidth().shadow(6.dp, RoundedCornerShape(20.dp)).clip(RoundedCornerShape(20.dp))
+          .background(MaterialTheme.colorScheme.surface).padding(20.dp)) {
+        Text(if (creating) T.t("Make an account", "Buɗe asusu") else T.t("Sign in with your Salog account", "Shiga da asusunka na Salog"), style = MaterialTheme.typography.titleLarge)
+        Spacer(Modifier.height(16.dp))
         // a new account: the person's name and phone number as well (the number is kept privately, and filled in for orders)
         if (creating) {
             OutlinedTextField(name, { name = it.take(100) }, label = { Text(T.t("Full name", "Cikakken suna")) }, singleLine = true, modifier = Modifier.fillMaxWidth(),
@@ -110,7 +137,7 @@ fun AuthScreen() {
             visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
         if (message.isNotEmpty()) { Spacer(Modifier.height(10.dp)); Text(message, color = MaterialTheme.colorScheme.error) }
         Spacer(Modifier.height(18.dp))
-        Button(enabled = !busy, modifier = Modifier.fillMaxWidth().height(52.dp), onClick = {
+        Button(enabled = !busy, modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(12.dp), onClick = {
             val mail = email.trim()
             if (mail.isEmpty() || password.isEmpty()) { message = T.t("Write your e-mail address and password.", "Rubuta imel ɗinka da kalmar sirri."); return@Button }
             // the number checked by its country's own rules, then put in the form the server keeps
@@ -133,7 +160,7 @@ fun AuthScreen() {
                 else if (creating) auth.currentUser?.sendEmailVerification()?.failure()   // the next screen says to open it, and can send it again
                 busy = false
             }
-        }) { Text(if (busy) T.t("One moment...", "Jira kaɗan...") else if (creating) T.t("Make account", "Buɗe asusu") else T.t("Sign in", "Shiga")) }
+        }) { Text(if (busy) T.t("One moment...", "Jira kaɗan...") else if (creating) T.t("Make account", "Buɗe asusu") else T.t("Sign in", "Shiga"), fontWeight = FontWeight.Bold) }
         Spacer(Modifier.height(6.dp))
         TextButton(onClick = { creating = !creating; message = "" }, modifier = Modifier.fillMaxWidth()) {
             Text(if (creating) T.t("I already have an account", "Ina da asusu tuni") else T.t("I have no account yet", "Ba ni da asusu tukuna"))
@@ -149,6 +176,8 @@ fun AuthScreen() {
                 busy = false
             }
         }) { Text(T.t("I forgot my password", "Na manta kalmar sirri")) }
+      }
+        Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
     }
 }
 
@@ -159,14 +188,29 @@ fun VerifyEmailScreen(onVerified: () -> Unit) {
     val auth = remember { FirebaseAuth.getInstance() }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
-    Column(Modifier.fillMaxSize().safeDrawingPadding().padding(24.dp), verticalArrangement = Arrangement.Center) {
+    // the same band and card as signing in: the next step of the same door
+    val tones = LocalStoreTones.current
+    val view = androidx.compose.ui.platform.LocalView.current
+    androidx.compose.runtime.SideEffect {
+        (view.context as? android.app.Activity)?.window?.let { w -> androidx.core.view.WindowCompat.getInsetsController(w, view).isAppearanceLightStatusBars = false }
+    }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+        Column(Modifier.fillMaxWidth().background(tones.band).windowInsetsPadding(WindowInsets.statusBars).padding(start = 24.dp, end = 24.dp, top = 36.dp, bottom = 72.dp)) {
+            Box(Modifier.size(56.dp).clip(RoundedCornerShape(16.dp)).background(tones.onBand), contentAlignment = Alignment.Center) {
+                Text("S", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Black, color = tones.band)
+            }
+            Spacer(Modifier.height(18.dp))
+            Text("Salog Store", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold, color = tones.onBand)
+        }
+      Column(Modifier.offset(y = (-44).dp).padding(horizontal = 16.dp).fillMaxWidth().shadow(6.dp, RoundedCornerShape(20.dp)).clip(RoundedCornerShape(20.dp))
+          .background(MaterialTheme.colorScheme.surface).padding(20.dp)) {
         Text(T.t("Verify your e-mail address", "Tabbatar da imel ɗinka"), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(10.dp))
         Text(T.t("We sent a link to ${auth.currentUser?.email ?: ""}. Open it, then come back and press the button below. Look in Spam too.",
             "Mun aika link zuwa ${auth.currentUser?.email ?: ""}. Buɗe shi, sannan ka dawo ka danna maɓallin ƙasa. Duba Spam ma."))
         if (message.isNotEmpty()) { Spacer(Modifier.height(10.dp)); Text(message, color = MaterialTheme.colorScheme.secondary) }
         Spacer(Modifier.height(18.dp))
-        Button(enabled = !busy, modifier = Modifier.fillMaxWidth().height(52.dp), onClick = {
+        Button(enabled = !busy, modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(12.dp), onClick = {
             busy = true; message = ""
             scope.launch {
                 val user = auth.currentUser
@@ -177,7 +221,7 @@ fun VerifyEmailScreen(onVerified: () -> Unit) {
                 } else message = T.t("Not verified yet. Open the link in the e-mail first.", "Ba a tabbatar ba tukuna. Ka fara buɗe link ɗin da ke cikin imel.")
                 busy = false
             }
-        }) { Text(T.t("I have opened the link", "Na buɗe link ɗin")) }
+        }) { Text(T.t("I have opened the link", "Na buɗe link ɗin"), fontWeight = FontWeight.Bold) }
         TextButton(enabled = !busy, modifier = Modifier.fillMaxWidth(), onClick = {
             busy = true
             scope.launch {
@@ -187,5 +231,7 @@ fun VerifyEmailScreen(onVerified: () -> Unit) {
             }
         }) { Text(T.t("Send the link again", "Sake aiko link ɗin")) }
         TextButton(onClick = { auth.signOut() }, modifier = Modifier.fillMaxWidth()) { Text(T.t("Use another account", "Yi amfani da wani asusu")) }
+      }
+        Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
     }
 }

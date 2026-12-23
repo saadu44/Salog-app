@@ -1497,3 +1497,55 @@ that have spaces in them and checks each comes back in its own translation, in a
 
 Tests: `StoreScreensTest` (eight pictures, and the folding top tried by moving the goods), `StringsTest` (the new
 words; every sentence with something in it), `store-strings.test.js` (I18N-1/2: every sentence translated).
+
+## Every other screen of the shop, in the front page's language (23 December 2026) - branch store/screens-design
+
+Asked for after the front page: every other part of the app looked over and made as well ordered and as good to look
+at. Judged the same way - on pictures of the real screens, drawn in CI before and after - now for every screen: the
+test gives the server's answers to `Api` itself (`Api.testAnswers`, never set by the app: every call answered from a
+table, no network, nobody signed in) and draws each screen through the shop's own routing (`ShopScreens`, taken out of
+`Shop` for it), with a sample trader - five orders in five states, a debt, notices, a complaint, the papers. 38
+pictures: Hausa first, some in English, at night and in Arabic.
+
+What the old pictures showed: categories were a list of first letters in circles; an order was one long white page
+of lines and pill buttons, its goods named but never shown, its history a list of dates; the list of orders had no
+pictures either; every card had a grey line drawn round it on a grey page; fields were all but square beside rounded
+cards and buttons; empty and failed screens were a sentence alone; the account looked like any other list; notices and
+complaints were text cards; the chat's own words were lavender on grey and the send button stood under two words;
+signing in was a white page.
+
+The language (Common.kt), so that each screen gets it by itself:
+- Cards white on the grey page with nothing drawn round them (16dp corners); sections the same, with a numbered step
+  where the page is a sequence (the checkout: who, delivery, payment).
+- Corners as one family in the theme (`StoreShapes`): fields and menus 12dp, small parts 10dp, cards 16dp - every
+  `OutlinedTextField` of the app follows. Buttons 12dp: `MainButton` (52dp, the one thing to press), `OtherButton`
+  (48dp, outlined); one main button a card.
+- Marks: `IconChip` (an icon in a soft square of the brand's colour, or of harm's) on menu lines, notices and receipts;
+  `Notice` with its mark, the neutral one on the brand's soft colour (it was grey on grey); `Empty` and `Failed` with
+  a mark in a circle and a real button.
+- `BandHeader` and `bleed`: a place that wears the brand's band as the front page does (the account; its two pages).
+
+The screens:
+- **Categories**: three to a row, each with a picture of one of its own goods.
+- **Orders**: each order with the pictures of its goods, the figure and how many goods, the goods in a line, and on
+  credit what is left to pay; the filters as chips.
+- **One order**: cards - where it stands (label, day, figure, the four steps, what happens next in the brand's soft
+  colour, and what can be done now); on credit; the goods with their pictures and prices; delivery (the way, the
+  tracking, who carries it, when); the return, when there is one; buying it again, help and the papers (as lines with
+  their marks); what has happened, on a line of dots. Every condition and every action is as it was.
+- **What I owe**: the figure and the two ways to pay in one card; the receipts as a line; what is owed with pictures.
+- **Account**: on the band - the person, their shop, then a white card half on the band with their number, their
+  market and the way to change them; lines with marks. The strip behind the clock wears the band there too.
+- **Basket**: the price of one under the name, the line's figure bold, a bin at the corner, what buying more brings
+  the price to beside the stepper.
+- **Product**: how it reaches the buyer, from the shop's own settings as the checkout prices it - delivery to their
+  state from the shop's fee, collecting at the shop, the days for returns.
+- **Notices** with the mark of what each is about (an order, money, a complaint, goods back; harm's colour for what
+  went wrong); **help** with the way to write first and lines with marks; the **chat** with the buyer's words in the
+  brand's colour, the shop's on white, corners cut on their own side, and a round send button.
+- **Signing in** and the e-mail step: the band with the mark and the name, the form in a white card half on it.
+
+Not changed: what any screen does - every call, check, amount and condition is the same; the papers keep their paper
+shape (they are documents, in English as before).
+
+Tests: `StoreScreensTest` (38 pictures; all run in CI), the shop's other tests unchanged.

@@ -1,6 +1,10 @@
 package com.salog.store.ui
 
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material3.Icon
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -420,12 +424,15 @@ fun DebtReceiptsScreen(state: AppState) {
                 l.forEach { x ->
                     Card(onClick = { state.open(Screen.DebtReceiptPage(x.id)) }) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconChip(Icons.Filled.CheckCircle, size = 40.dp)
+                            Spacer(Modifier.width(12.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(Pricing.naira(x.amountKobo), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                                 Text(Papers.day(x.at) + " · " + (if (x.by == "HAND") T.t("at the shop", "a shago") else "Paystack") + (if (x.number.isNotEmpty()) " · " + x.number else ""),
                                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
-                            Text(T.t("Receipt", "Rasit") + " ›", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                            Text(T.t("Receipt", "Rasit"), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
                         }
                     }
                     Spacer(Modifier.height(10.dp))

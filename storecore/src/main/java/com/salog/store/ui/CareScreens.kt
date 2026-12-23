@@ -1,6 +1,21 @@
 package com.salog.store.ui
 
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.compose.material.icons.Icons
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.material3.Icon
+import androidx.compose.ui.draw.clip
+import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.Email
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.ShoppingCart
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.Warning
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -129,16 +144,12 @@ fun SupportScreen(state: AppState) {
             all == null && error.isNotEmpty() -> Failed(error) { attempt++ }
             all == null -> Loading()
             else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                item { MainButton(T.t("Write to the shop", "Rubuta wa shago"), { state.open(Screen.NewTicketPage("", false)) }, icon = Icons.Filled.Email) }
                 item {
-                    Button(modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(12.dp), onClick = { state.open(Screen.NewTicketPage("", false)) }) {
-                        Text(T.t("Write to the shop", "Rubuta wa shago"), fontWeight = FontWeight.Bold)
-                    }
-                }
-                item {
-                    Card {
-                        MenuRow(T.t("Money returned to me", "Kuɗin da aka mayar min"), T.t("Refunds for returned goods and cancelled orders", "Na kayan da aka mayar da odar da aka soke")) { state.open(Screen.RefundsPage) }
+                    Card(Modifier.padding(top = 2.dp)) {
+                        MenuRow(T.t("Money returned to me", "Kuɗin da aka mayar min"), T.t("Refunds for returned goods and cancelled orders", "Na kayan da aka mayar da odar da aka soke"), icon = Icons.Filled.Refresh) { state.open(Screen.RefundsPage) }
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                        MenuRow(T.t("What the shop has told me", "Abin da shago ya gaya min")) { state.open(Screen.NoticesPage) }
+                        MenuRow(T.t("What the shop has told me", "Abin da shago ya gaya min"), icon = Icons.Filled.Notifications) { state.open(Screen.NoticesPage) }
                     }
                 }
                 if (all.isEmpty()) item {
@@ -306,9 +317,12 @@ fun TicketScreen(state: AppState, id: String) {
                     items(messages, key = { it.id }) { m ->
                         val mine = m.from == "BUYER"
                         val settled = m.from == "SYSTEM"
+                        // (23 December 2026) the buyer's words in the brand's colour on the right, the shop's on white on the left - each
+                        // bubble's corner on its own side cut small, as chats draw them
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start) {
-                            Surface(shape = RoundedCornerShape(14.dp), modifier = Modifier.widthIn(max = 300.dp),
-                                color = if (mine) MaterialTheme.colorScheme.primaryContainer else if (settled) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.surfaceVariant) {
+                            Surface(shape = if (mine) RoundedCornerShape(16.dp, 16.dp, 4.dp, 16.dp) else RoundedCornerShape(16.dp, 16.dp, 16.dp, 4.dp), modifier = Modifier.widthIn(max = 300.dp),
+                                color = if (mine) MaterialTheme.colorScheme.primary else if (settled) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.surface,
+                                contentColor = if (mine) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface) {
                                 Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
                                     if (settled) Text(T.t("Settled", "An warware"), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                                     if (m.text.isNotEmpty()) Text(m.text, style = MaterialTheme.typography.bodyMedium)
@@ -322,7 +336,7 @@ fun TicketScreen(state: AppState, id: String) {
                                         }
                                     }) { Text(T.t("Open document ", "Buɗe takarda ") + (n + 1) + " (PDF)") }
                                     Text((if (mine) T.t("You", "Kai") else T.t("Salog Store support", "Support na Salog Store")) + " · " + dayTimeText(m.at) + if (mine && m.read) " · " + T.t("read", "an karanta") else "",
-                                        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
+                                        style = MaterialTheme.typography.labelSmall, color = if (mine) MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.8f) else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
                                 }
                             }
                         }
@@ -340,20 +354,28 @@ fun TicketScreen(state: AppState, id: String) {
                         if (docs.isNotEmpty()) Text("PDF × " + docs.size, style = MaterialTheme.typography.bodySmall)
                         TextButton(onClick = { files.clear(); docs.clear() }) { Text(T.t("Remove", "Cire")) }
                     }
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.Bottom) {
-                        OutlinedTextField(value = text, onValueChange = { if (it.length <= 2000) text = it }, modifier = Modifier.weight(1f), maxLines = 4, shape = RoundedCornerShape(12.dp),
-                            placeholder = { Text(T.t("Write a message", "Rubuta saƙo")) })
-                        Spacer(Modifier.width(8.dp))
-                        Column(horizontalAlignment = Alignment.End) {
-                            if (files.size < 3) TextButton(enabled = !busy, onClick = { try { picker.launch("image/*") } catch (e: Exception) { said = T.t("No app on this phone can choose a picture.", "Babu manhaja a wannan wayar da za ta zaɓi hoto.") } }) { Text(T.t("Picture", "Hoto")) }
-                            if (docs.size < 2) TextButton(enabled = !busy, onClick = { try { pdfPicker.launch("application/pdf") } catch (e: Exception) { said = T.t("No app on this phone can choose a document.", "Babu manhaja a wannan wayar da za ta zaɓi takarda.") } }) { Text("PDF") }
-                            Button(enabled = !busy && (text.isNotBlank() || files.isNotEmpty() || docs.isNotEmpty()), shape = RoundedCornerShape(12.dp), onClick = {
-                                scope.launch {
-                                    busy = true; said = ""
-                                    try { Api.writeTicket(id, text.trim(), files.toList(), key, docs.toList()); text = ""; files.clear(); docs.clear(); key = newKey(); load() } catch (e: Exception) { said = e.message ?: "" }
-                                    busy = false
-                                }
-                            }) { Text(T.t("Send", "Aika")) }
+                    // writing back: what to add above (a picture, a PDF), then the words and the round button that sends them
+                    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)) {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        Row(Modifier.padding(start = 4.dp, top = 2.dp)) {
+                            if (files.size < 3) TextButton(enabled = !busy, onClick = { try { picker.launch("image/*") } catch (e: Exception) { said = T.t("No app on this phone can choose a picture.", "Babu manhaja a wannan wayar da za ta zaɓi hoto.") } }) { Text("+ " + T.t("Picture", "Hoto")) }
+                            if (docs.size < 2) TextButton(enabled = !busy, onClick = { try { pdfPicker.launch("application/pdf") } catch (e: Exception) { said = T.t("No app on this phone can choose a document.", "Babu manhaja a wannan wayar da za ta zaɓi takarda.") } }) { Text("+ PDF") }
+                        }
+                        Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 10.dp), verticalAlignment = Alignment.Bottom) {
+                            OutlinedTextField(value = text, onValueChange = { if (it.length <= 2000) text = it }, modifier = Modifier.weight(1f), maxLines = 4,
+                                placeholder = { Text(T.t("Write a message", "Rubuta saƙo")) })
+                            Spacer(Modifier.width(8.dp))
+                            val canSend = !busy && (text.isNotBlank() || files.isNotEmpty() || docs.isNotEmpty())
+                            Box(Modifier.padding(bottom = 2.dp).size(52.dp).clip(CircleShape).background(if (canSend) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant)
+                                .clickable(enabled = canSend) {
+                                    scope.launch {
+                                        busy = true; said = ""
+                                        try { Api.writeTicket(id, text.trim(), files.toList(), key, docs.toList()); text = ""; files.clear(); docs.clear(); key = newKey(); load() } catch (e: Exception) { said = e.message ?: "" }
+                                        busy = false
+                                    }
+                                }, contentAlignment = Alignment.Center) {
+                                Icon(Icons.AutoMirrored.Filled.Send, T.t("Send", "Aika"), tint = if (canSend) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
                         }
                     }
                 }
@@ -403,6 +425,21 @@ fun RefundsScreen(state: AppState) {
     }
 }
 
+/** What a notice is about, as a mark: a complaint, a return, money, goods back in the shop - else an order. */
+private fun noticeIcon(kind: String): androidx.compose.ui.graphics.vector.ImageVector = when {
+    kind.startsWith("TICKET") || kind == "SUPPORT_REPLY" || kind == "NEW_MESSAGE" || kind == "NEW_TICKET" -> Icons.Filled.Email
+    kind.contains("RETURN") -> Icons.Filled.Refresh
+    kind == "DUE_SOON" -> Icons.Filled.DateRange
+    kind in NOTICE_BAD -> Icons.Filled.Warning
+    kind.startsWith("REFUND") || kind == "REPAID" || kind.startsWith("CREDIT") || kind == "PAYMENT" -> Icons.Filled.CheckCircle
+    kind == "BACK_IN_STOCK" -> Icons.Filled.Star
+    kind == "LOW_STOCK" -> Icons.Filled.Warning
+    kind.isEmpty() -> Icons.Filled.Notifications
+    else -> Icons.Filled.ShoppingCart
+}
+/** Notices of something gone wrong: their mark is drawn in the colour of harm. */
+private val NOTICE_BAD = setOf("OVERDUE", "REFUND_FAILED", "CREDIT_SUSPENDED", "CREDIT_REFUSED", "RETURN_REJECTED", "CANCELLED", "CHARGEBACK_OPENED")
+
 /** Everything the shop has told this account, newest first. Opening the list is reading it. */
 @Composable
 fun NoticesScreen(state: AppState) {
@@ -429,12 +466,19 @@ fun NoticesScreen(state: AppState) {
                             n.orderId.isNotEmpty() -> state.open(Screen.OrderPage(n.orderId))
                         }
                     }) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(n.title, style = MaterialTheme.typography.titleSmall, fontWeight = if (n.read) FontWeight.Normal else FontWeight.Bold, modifier = Modifier.weight(1f))
-                            if (!n.read) Tag(T.t("New", "Sabo"), warn = true)
+                        // (23 December 2026) each notice with the mark of what it is about: an order, money, a complaint, goods
+                        Row(verticalAlignment = Alignment.Top) {
+                            IconChip(noticeIcon(n.kind), danger = n.kind in NOTICE_BAD, size = 40.dp)
+                            Spacer(Modifier.width(12.dp))
+                            Column(Modifier.weight(1f)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(n.title, style = MaterialTheme.typography.titleSmall, fontWeight = if (n.read) FontWeight.SemiBold else FontWeight.Bold, modifier = Modifier.weight(1f))
+                                    if (!n.read) Tag(T.t("New", "Sabo"), warn = true)
+                                }
+                                Text(n.body, style = MaterialTheme.typography.bodyMedium, color = if (n.read) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(top = 2.dp))
+                                Text(dayTimeText(n.at), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
+                            }
                         }
-                        Text(n.body, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp))
-                        Text(dayTimeText(n.at), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
                     }
                 }
             }
