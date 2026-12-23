@@ -12,11 +12,8 @@ import android.graphics.Typeface
 import android.graphics.drawable.BitmapDrawable
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.unit.LayoutDirection
 import coil.Coil
 import coil.ImageLoader
@@ -104,7 +101,11 @@ class StoreScreensTest {
         rule.waitForIdle()
         rule.mainClock.advanceTimeBy(1500)
         rule.waitForIdle()
-        val picture = rule.onRoot().captureToImage().asAndroidBitmap()
+        // drawn by the views themselves onto a picture (as View.drawToBitmap does): Compose's own capture waits for a frame
+        // to be committed to the screen, which never happens under Robolectric (it timed out after 2 seconds in CI)
+        val view = rule.activity.window.decorView
+        lateinit var picture: Bitmap
+        rule.runOnUiThread { picture = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888).also { view.draw(Canvas(it)) } }
         val dir = File("build/screens").apply { mkdirs() }
         File(dir, "$name.png").outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 100, it) }
         assertTrue("$name: something was drawn", picture.width > 100 && picture.height > 100)
