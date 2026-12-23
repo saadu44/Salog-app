@@ -4,52 +4,64 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="robots" content="noindex,nofollow">
 <meta name="color-scheme" content="light dark">
-<meta name="theme-color" content="#6D28D9">
+<meta name="theme-color" content="#6D28D9" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#221641" media="(prefers-color-scheme: dark)">
 <title>Salog Store Admin</title>
 <style>
-/* The back office of a wholesale shop. Its colours are the shop app's: the green of a market awning
-   and the yellow of a carton, on paper. Money and "what needs doing now" are the loud things; the
-   rest stays quiet. One layout from a small phone to a wide screen: a bar of four places at the
-   bottom of a phone becomes a column at the side of a computer. */
+/* The back office of a wholesale shop, drawn in the shop app's own language (23 December 2026): the app's purple band
+   carries the name - across the top of a phone, down the side of a computer, over the sign-in - and the work sits below
+   it as white cards on the app's grey. Money and "what needs doing now" are the loud things; the rest stays quiet.
+   One layout from a small phone to a wide screen: a bar of four places at the bottom of a phone becomes the band's
+   column at the side of a computer. */
 :root{
   /* Salog's colours, as in the app (13 December 2026): white, near-black, grey, hairlines, and the
      brand's purple for what is pressed or selected. The names "green" and "carton" are kept from the
      page's first colours - they are used all over this file - and now hold the purple and the amber. */
-  --paper:#F9FAFB;--card:#FFFFFF;--sunk:#F3F4F6;--line:#E5E7EB;--ink:#14171A;--mut:#657786;
-  --green:#6D28D9;--green-ink:#FFFFFF;--green-soft:#EDE9FE;--carton:#F59E0B;--carton-soft:#FEF3C7;--carton-ink:#78350F;
-  --bad:#DC2626;--bad-soft:#FEE2E2;--ok:#15803D;--ok-soft:#DCFCE7;
-  --r:14px;--nav:64px;--side:236px;--shadow:0 1px 2px rgba(28,27,22,.06),0 4px 14px rgba(28,27,22,.05);
+  --paper:#F4F5F7;--card:#FFFFFF;--sunk:#F3F4F6;--hover:#ECEEF2;--line:#E5E7EB;--edge:#D1D5DB;--ink:#14171A;--mut:#657786;
+  --green:#6D28D9;--green-ink:#FFFFFF;--green-soft:#EDE9FE;--green-deep:#4C1D95;--carton:#F59E0B;--carton-soft:#FEF3C7;--carton-ink:#78350F;
+  --bad:#DC2626;--on-bad:#FFFFFF;--bad-soft:#FEE2E2;--ok:#15803D;--ok-soft:#DCFCE7;
+  /* the band: the app's (StoreTones in Common.kt) - its colour, what is written on it, and what matters less there */
+  --band:#6D28D9;--on-band:#FFFFFF;--on-band-quiet:#E9DFFF;--on-band-press:rgba(255,255,255,.14);
+  --r:16px;--nav:64px;--side:248px;--shadow:none;--lift:0 10px 30px rgba(17,12,34,.12);
 }
 @media (prefers-color-scheme:dark){:root{
-  --paper:#0A0A0A;--card:#141414;--sunk:#1F1F1F;--line:#2A2A2A;--ink:#F8FAFC;--mut:#CBD5E1;
-  --green:#A78BFA;--green-ink:#1E1033;--green-soft:#2E1F5E;--carton:#FBBF24;--carton-soft:#3D2E0A;--carton-ink:#FDE68A;
-  --bad:#F87171;--bad-soft:#451A1A;--ok:#4ADE80;--ok-soft:#14532D;--shadow:none}}
+  --paper:#0A0A0A;--card:#161616;--sunk:#1F1F1F;--hover:#262626;--line:#2A2A2A;--edge:#3A3A3A;--ink:#F8FAFC;--mut:#CBD5E1;
+  --green:#A78BFA;--green-ink:#1E1033;--green-soft:#2E1F5E;--green-deep:#EDE9FE;--carton:#FBBF24;--carton-soft:#3D2E0A;--carton-ink:#FDE68A;
+  --bad:#F87171;--on-bad:#2A0A0A;--bad-soft:#451A1A;--ok:#4ADE80;--ok-soft:#14532D;
+  --band:#221641;--on-band:#F5F3FF;--on-band-quiet:#C4B5FD;--on-band-press:rgba(255,255,255,.10);--shadow:none;--lift:0 10px 30px rgba(0,0,0,.5)}}
 *{box-sizing:border-box;margin:0}
 html{-webkit-text-size-adjust:100%}
 body{background:var(--paper);color:var(--ink);font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans",sans-serif;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 .hide{display:none!important}
 :focus-visible{outline:3px solid var(--carton);outline-offset:2px;border-radius:8px}
-h1{font-size:22px;line-height:1.2;letter-spacing:-.02em;font-weight:800}
+h1{font-size:24px;line-height:1.2;letter-spacing:-.02em;font-weight:800}
 h2{font-size:17px;font-weight:750;letter-spacing:-.01em}
 .mut{color:var(--mut);font-size:14px}
 .ic{width:22px;height:22px;flex:0 0 auto;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
 
 /* controls */
-button,.btn{font:inherit;font-weight:650;display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:46px;padding:10px 16px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer;text-decoration:none;transition:background .12s}
+button,.btn{font:inherit;font-weight:650;display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:48px;padding:10px 16px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer;text-decoration:none;transition:background .12s,border-color .12s}
 button:hover{background:var(--sunk)}
+/* a button with no kind of its own is the app's other button: outlined, its words in the brand's colour */
+button:not([class]),button.small:not(.pri):not(.quiet):not(.danger):not(.chip),.btn{border-color:var(--edge);color:var(--green)}
+button:not([class]):hover,button.small:not(.pri):not(.quiet):not(.danger):not(.chip):hover{background:var(--green-soft);border-color:var(--green)}
 button.pri{background:var(--green);border-color:var(--green);color:var(--green-ink)}
 button.pri:hover{filter:brightness(1.08)}
-button.danger{color:var(--bad);border-color:transparent;background:var(--bad-soft)}
+button.danger{color:var(--on-bad);border-color:var(--bad);background:var(--bad)}
+button.danger:hover{background:var(--bad);filter:brightness(1.06)}
 /* a secondary action that undoes or stops something (cancel an order, suspend, put credit on hold): quiet, but in the colour of harm */
 button.quiet.warn{color:var(--bad)}
 button.quiet.warn:hover{background:var(--bad-soft);color:var(--bad)}
 button.quiet{border-color:transparent;background:transparent;color:var(--mut)}
-button.quiet:hover{background:var(--sunk);color:var(--ink)}
+button.quiet:hover{background:var(--hover);color:var(--ink)}
 button.wide{width:100%}
 button.small{min-height:38px;padding:6px 12px;font-size:14px}
 button.step{min-height:44px;min-width:44px;padding:0;font-size:22px;line-height:1;border-radius:12px}
 button:disabled{opacity:.5;cursor:default}
-input,textarea,select{font:inherit;width:100%;min-height:48px;padding:11px 13px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
+input,textarea,select{font:inherit;width:100%;min-height:48px;padding:11px 13px;border-radius:12px;border:1px solid var(--edge);background:var(--card);color:var(--ink)}
+/* a box to search in carries the app's magnifier */
+input[type=search]{padding-left:42px;background:var(--card) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23657786' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='M20 20l-4-4'/%3E%3C/svg%3E") no-repeat 13px 50%/19px}
+@media (prefers-color-scheme:dark){input[type=search]{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23CBD5E1' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='M20 20l-4-4'/%3E%3C/svg%3E")}}
 textarea{min-height:96px;resize:vertical}
 input:focus,textarea:focus,select:focus{outline:none;border-color:var(--green);box-shadow:0 0 0 3px var(--green-soft)}
 label.f{display:block;font-size:13.5px;font-weight:650;color:var(--mut);margin:14px 0 6px}
@@ -74,37 +86,55 @@ label.f{display:block;font-size:13.5px;font-weight:650;color:var(--mut);margin:1
 .switch input:checked::after{transform:translateX(20px)}
 .switch input:focus{box-shadow:0 0 0 3px var(--carton)}
 
-/* login */
-#login{min-height:100vh;display:grid;place-items:center;padding:24px 16px}
-.login{width:100%;max-width:390px;background:var(--card);border:1px solid var(--line);border-radius:20px;padding:28px 22px;box-shadow:var(--shadow)}
+/* sign-in: as the app's (AuthScreens.kt) - the band with the mark, the name and a line under it; the form on a white card
+   that rises into the band */
+#login{min-height:100vh;display:flex;flex-direction:column;align-items:center;padding:0 16px 32px}
+.lband{align-self:stretch;margin:0 -16px;background:var(--band);color:var(--on-band);padding:calc(44px + env(safe-area-inset-top)) 16px 88px;display:flex;justify-content:center}
+.lband>div{width:100%;max-width:420px;padding:0 6px}
+.lband .lrow{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:22px}
+.lband .tile{width:64px;height:64px;border-radius:18px;font-size:34px}
+.lband button.quiet{color:var(--on-band);min-height:40px}
+.lband button.quiet:hover{background:var(--on-band-press);color:var(--on-band)}
+.lband b{display:block;font-size:32px;line-height:1.1;font-weight:800;letter-spacing:-.02em}
+.lband small{display:block;margin-top:8px;font-size:16px;color:var(--on-band-quiet)}
+.login{position:relative;width:100%;max-width:420px;margin-top:-52px;background:var(--card);border-radius:24px;padding:28px 22px 22px;box-shadow:var(--lift)}
+.login h1{font-size:21px;margin-bottom:4px}
+/* the mark: the app's - a tile in the colour of what is written on the band, with the S in the band's own colour */
+.tile{display:grid;place-items:center;flex:0 0 auto;width:40px;height:40px;border-radius:12px;background:var(--on-band);color:var(--band);font-style:normal;font-weight:900;font-size:22px;line-height:1;letter-spacing:0}
 .mark{display:flex;align-items:center;gap:12px}
-.mark i{width:40px;height:40px;border-radius:11px;background:var(--green);display:grid;place-items:center;color:var(--carton);flex:0 0 auto}
 .mark b{font-size:19px;font-weight:800;letter-spacing:-.02em;line-height:1.1}
-.mark small{display:block;font-size:12.5px;font-weight:600;color:var(--mut)}
+.mark small{display:block;font-size:12.5px;font-weight:600;color:var(--on-band-quiet)}
 
 /* shell */
 .side{display:none}
-.top{position:sticky;top:0;z-index:20;background:var(--paper);border-bottom:1px solid var(--line);padding:10px 16px;display:flex;align-items:center;gap:12px}
+.top{position:sticky;top:0;z-index:20;background:var(--band);color:var(--on-band);padding:10px 8px 10px 16px;display:flex;align-items:center;gap:4px}
 .top .mark{flex:1;min-width:0}
+.top button.quiet{color:var(--on-band);min-height:44px}
+.top button.quiet:hover{background:var(--on-band-press);color:var(--on-band)}
 .main{padding:16px 16px calc(var(--nav) + 32px + env(safe-area-inset-bottom));max-width:1180px}
 .bottom{position:fixed;left:0;right:0;bottom:0;z-index:30;height:calc(var(--nav) + env(safe-area-inset-bottom));padding-bottom:env(safe-area-inset-bottom);background:var(--card);border-top:1px solid var(--line);display:flex}
-.bottom button{flex:1;flex-direction:column;gap:2px;min-height:0;padding:6px 2px;border:0;border-radius:0;background:none;color:var(--mut);font-size:11px;letter-spacing:-.2px;font-weight:650;position:relative;min-width:0;overflow-wrap:normal;word-break:keep-all}
-.bottom button.on{color:var(--green)}
-.bottom button.on::before{content:"";position:absolute;top:0;left:22%;right:22%;height:3px;border-radius:0 0 3px 3px;background:var(--green)}
+.bottom button{flex:1;flex-direction:column;gap:3px;min-height:0;padding:7px 2px 6px;border:0;border-radius:0;background:none;color:var(--mut);font-size:11.5px;letter-spacing:-.2px;font-weight:600;position:relative;min-width:0;overflow-wrap:normal;word-break:keep-all}
+.bottom button:hover{background:none;color:var(--ink)}
+/* the place open now, as on the app's tabs: its mark and name in the brand's colour, the mark drawn bolder */
+.bottom button.on{color:var(--green);font-weight:750}
+.bottom button.on .ic{stroke-width:2.5}
 .count{min-width:20px;height:20px;padding:0 6px;border-radius:10px;background:var(--carton);color:#3A2A00;font-size:12px;font-weight:800;display:inline-grid;place-items:center;line-height:1}
-.bottom .count{position:absolute;top:5px;left:calc(50% + 6px)}
+.bottom .count{position:absolute;top:4px;left:calc(50% + 5px);box-shadow:0 0 0 2px var(--card)}
 @media (min-width:900px){
   .bottom,.top{display:none}
-  .shell{display:grid;grid-template-columns:var(--side) 1fr;min-height:100vh}
-  .side{display:flex;flex-direction:column;gap:4px;position:sticky;top:0;height:100vh;padding:22px 14px;background:var(--card);border-right:1px solid var(--line)}
-  .side .mark{padding:0 8px 20px}
-  .side button{justify-content:flex-start;border:0;background:none;color:var(--mut);padding:10px 12px}
-  .side .navgroup{margin:14px 12px 2px}
-  .side button:hover{background:var(--sunk);color:var(--ink)}
-  .side button.on{background:var(--green-soft);color:var(--green)}
+  .shell{display:grid;grid-template-columns:var(--side) 1fr;min-height:100vh;background:linear-gradient(to right,var(--band) var(--side),var(--paper) var(--side))}
+  /* the band down the side: the mark and name at its head, the places under their groups, who is signed in at its foot */
+  .side{display:flex;flex-direction:column;gap:2px;position:sticky;top:0;height:100vh;overflow-y:auto;padding:22px 14px 16px;background:var(--band);color:var(--on-band);scrollbar-width:none}
+  .side::-webkit-scrollbar{display:none}
+  .side .mark{padding:0 6px 22px}
+  .side button{justify-content:flex-start;border:0;background:none;color:var(--on-band-quiet);padding:10px 12px;min-height:44px;font-weight:600}
+  .side .navgroup{margin:16px 12px 4px;color:var(--on-band-quiet)}
+  .side button:hover{background:var(--on-band-press);color:var(--on-band)}
+  /* the place open now: a white pill, its words in the band's colour - the app's chosen chip, turned over */
+  .side button.on,.side button.on:hover{background:var(--card);color:var(--green);font-weight:750}
   .side .count{margin-left:auto}
   .side .grow{flex:1}
-  .side .who{font-size:12.5px;color:var(--mut);padding:0 12px 6px}
+  .side .who{font-size:12.5px;color:var(--on-band-quiet);padding:12px 12px 6px;border-top:1px solid rgba(255,255,255,.16);margin-top:8px;overflow-wrap:anywhere}
   .main{padding:28px 32px 48px}
 }
 .pagehead{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px;flex-wrap:wrap}
@@ -145,8 +175,9 @@ label.f{display:block;font-size:13.5px;font-weight:650;color:var(--mut);margin:1
 .paper .qrbox{margin-left:auto;text-align:center;font-size:10.5px;line-height:1.3;color:var(--pm)}.paper .qr{display:block;width:92px;height:92px;image-rendering:pixelated;margin:0 auto 4px}
 .paper .say{margin-top:18px;font-size:12.5px;white-space:pre-line}.paper .sign{margin-top:22px;font-size:13px;font-weight:650}.paper .sign .lbl{font-weight:700}
 .talk{display:flex;flex-direction:column;gap:8px;margin:12px 0}
-.msg{max-width:86%;align-self:flex-start;padding:9px 12px;border-radius:14px;background:var(--sunk);white-space:pre-wrap;overflow-wrap:anywhere}
-.msg.us{align-self:flex-end;background:var(--green-soft)}
+.msg{max-width:86%;align-self:flex-start;padding:10px 13px;border-radius:16px 16px 16px 4px;background:var(--sunk);white-space:pre-wrap;overflow-wrap:anywhere}
+.msg.us{align-self:flex-end;background:var(--green);color:var(--green-ink);border-radius:16px 16px 4px 16px}
+.msg.us small,.msg.us button.quiet{color:inherit;opacity:.85}
 .msg.sys{align-self:stretch;max-width:none;background:var(--carton-soft);color:var(--carton-ink)}
 .msg small{display:block;margin-top:4px;color:var(--mut);font-size:11.5px}.msg.sys small{color:inherit;opacity:.8}
 .ticket{display:flex;flex-direction:column;gap:6px;width:100%;text-align:left;align-items:stretch;font-weight:400;cursor:pointer}
@@ -161,7 +192,7 @@ label.f{display:block;font-size:13.5px;font-weight:650;color:var(--mut);margin:1
   body.printing{background:#fff;color:#000}body.printing .sheet{background:#fff}body.printing .paper{padding:0;border-radius:0;font-size:12.5px}body.printing .roll{margin:0}@page{margin:16mm 14mm}}
 /* amounts of money are long: smaller figures that stay on one line, in wider boxes */
 .stats.money{grid-auto-columns:minmax(178px,1fr)}.stats.money .stat b{font-size:19px;white-space:nowrap}
-.stat{display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-start;gap:0;text-align:left;min-height:0;padding:12px 14px;border-radius:var(--r);background:var(--card);border:1px solid var(--line);box-shadow:var(--shadow)}
+.stat{display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-start;gap:0;text-align:left;min-height:0;padding:14px 16px;border-radius:var(--r);background:var(--card);border:1px solid transparent;box-shadow:var(--shadow)}
 .stat b{display:block;font-size:26px;font-weight:800;letter-spacing:-.02em;line-height:1.1;white-space:nowrap}
 .stat span{display:block;font-size:13px;font-weight:600;color:var(--mut);margin-top:2px;white-space:nowrap}
 .stat.hot{border-color:var(--carton);background:var(--carton-soft)}
@@ -173,18 +204,30 @@ label.f{display:block;font-size:13.5px;font-weight:650;color:var(--mut);margin:1
 .chips::-webkit-scrollbar{display:none}
 /* more chips past the right edge: the row fades there, so that it reads as one to slide (taken off once it is slid to its end) */
 .chips.fadeend{-webkit-mask-image:linear-gradient(to right,#000 calc(100% - 36px),transparent);mask-image:linear-gradient(to right,#000 calc(100% - 36px),transparent)}
-.chip{flex:0 0 auto;min-height:40px;padding:6px 14px;border-radius:20px;font-size:14.5px;white-space:nowrap}
-.chip.on{background:var(--ink);border-color:var(--ink);color:var(--paper)}
+.chip{flex:0 0 auto;min-height:40px;padding:6px 15px;border-radius:20px;font-size:14.5px;font-weight:600;white-space:nowrap;border-color:var(--line);background:var(--card);color:var(--ink)}
+.chip:hover{background:var(--card);border-color:var(--edge)}
+.chip.on,.chip.on:hover{background:var(--green);border-color:var(--green);color:var(--green-ink)}
 .chip .count{margin-left:2px}
 /* the parts of a long page: kept at the top while it is read */
-.chips.jump{position:sticky;top:var(--top,60px);z-index:6;background:var(--paper);margin:0 -4px 14px;padding:6px 4px}
+.chips.jump{position:sticky;top:var(--top,64px);z-index:6;background:var(--paper);margin:0 -4px 14px;padding:6px 4px}
 .settings section.card,.sgroup{scroll-margin-top:130px}
 /* a group of settings: its name, then its parts */
-.sgroup{display:grid;gap:10px}
-.sgroup>.gtitle{font-size:13px;font-weight:700;letter-spacing:.02em;color:var(--mut);margin:10px 2px 0}
+.sgroup{display:grid;gap:0}
+.sgroup>.gtitle{font-size:13.5px;font-weight:700;letter-spacing:.01em;color:var(--mut);margin:18px 4px 8px}
+.sgroup>section.card{border-radius:0;border-width:0;padding:12px 16px}
+.sgroup>section.card+section.card{border-top:1px solid var(--line)}
+.sgroup>.gtitle+section.card{border-radius:var(--r) var(--r) 0 0}
+.sgroup>section.card:last-child{border-bottom-left-radius:var(--r);border-bottom-right-radius:var(--r)}
+.sgroup>section.card:not(.shut){padding-bottom:18px}
 /* a part of a long page, folded to its title */
-.fold>h2{cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:12px;margin:0;min-height:28px}
-.fold>h2::after{content:'';flex:none;width:9px;height:9px;margin-right:4px;border-right:2px solid var(--mut);border-bottom:2px solid var(--mut);transform:rotate(45deg) translateY(-3px);transition:transform .15s}
+.fold>h2{cursor:pointer;display:flex;align-items:center;gap:14px;margin:0;min-height:40px;font-size:16px;font-weight:650}
+.fold>h2::after{content:'';flex:none;width:9px;height:9px;margin-left:auto;margin-right:6px;border-right:2px solid var(--mut);border-bottom:2px solid var(--mut);transform:rotate(45deg) translateY(-3px);transition:transform .15s}
+/* a mark in a soft square, as the app's menu rows have (IconChip) */
+.chipic{flex:none;display:grid;place-items:center;width:36px;height:36px;border-radius:10px;background:var(--green-soft);color:var(--green)}
+.chipic .ic{width:20px;height:20px}
+/* a step of a sale, numbered in a circle as the app's checkout numbers its sections */
+.steph{display:flex;align-items:center;gap:10px}
+.stepno{flex:none;display:grid;place-items:center;width:26px;height:26px;border-radius:50%;background:var(--green);color:var(--green-ink);font-size:13.5px;font-weight:800;line-height:1}
 .fold.shut>h2::after{transform:rotate(-45deg)}
 .fold.shut>:not(h2){display:none}
 @media (prefers-reduced-motion:reduce){.fold>h2::after{transition:none}}
@@ -195,33 +238,42 @@ label.f{display:block;font-size:13.5px;font-weight:650;color:var(--mut);margin:1
 @media (min-width:760px){.grid.orders{grid-template-columns:repeat(auto-fill,minmax(380px,1fr))}}
 .grid.goods{grid-template-columns:repeat(auto-fill,minmax(158px,1fr))}
 @media (min-width:760px){.grid.goods{grid-template-columns:repeat(auto-fill,minmax(210px,1fr))}.grid.people{grid-template-columns:repeat(auto-fill,minmax(360px,1fr))}}
-.card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:16px;box-shadow:var(--shadow);display:flex;flex-direction:column;gap:10px}
-.card.overdue{border-color:var(--bad)}
+.card{background:var(--card);border:1px solid transparent;border-radius:var(--r);padding:16px;box-shadow:var(--shadow);display:flex;flex-direction:column;gap:10px}
+.card.overdue{border-color:var(--bad);box-shadow:inset 0 0 0 1px var(--bad)}
 #view>.card+.card,#view>section.card+section.card{margin-top:12px}
 .rowx{display:flex;align-items:center;gap:10px}
 .rowx.top0{align-items:flex-start}
 .grow{flex:1;min-width:0}
 .pill{display:inline-flex;align-items:center;gap:5px;font-size:12.5px;font-weight:750;padding:3px 10px;border-radius:99px;background:var(--sunk);color:var(--mut);white-space:nowrap}
 .pill.wait{background:var(--carton-soft);color:var(--carton-ink)}.pill.ok{background:var(--ok-soft);color:var(--ok)}.pill.bad{background:var(--bad-soft);color:var(--bad)}
+/* under way - with the carrier, or ready at the shop: the app's purple label (StatusChip) */
+.pill.way{background:var(--green-soft);color:var(--green-deep)}
 .who{font-weight:750;font-size:16.5px;line-height:1.25}
 .amount{font-weight:800;font-size:18px;white-space:nowrap}
 .lines{border-top:1px solid var(--line);border-bottom:1px solid var(--line);padding:8px 0;display:grid;gap:4px;font-size:14.5px}
 .lines:empty{display:none}
 .lines div{display:flex;gap:10px;justify-content:space-between}
 .lines div span:last-child{white-space:nowrap;font-weight:600}
-.fact{display:flex;gap:8px;align-items:flex-start;font-size:14.5px}
-.fact .ic{width:18px;height:18px;margin-top:2px;color:var(--mut)}
+.fact{display:flex;gap:12px;align-items:flex-start;font-size:14.5px}
+/* its mark in a soft square, as the app's lines of facts (AccountScreen's Line) */
+.fact .ic{width:30px;height:30px;padding:6px;border-radius:9px;background:var(--green-soft);color:var(--green)}
+.fact>:not(.ic){padding-top:4px;min-width:0}
 .fact a{color:inherit;font-weight:650}
 .bar{height:8px;border-radius:4px;background:var(--sunk);overflow:hidden}
 .bar i{display:block;height:100%;background:var(--green);border-radius:4px}
-.acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:2px}
+.acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:4px}
 .acts .pri{flex:1 1 100%}
-.acts button:not(.pri){flex:1 1 auto}
+.acts button:not(.pri){flex:1 1 auto;min-height:44px}
+/* under a card, the quieter actions are the app's other buttons too - outlined, in the brand's colour; one that undoes or
+   stops something is said in red, with no box round it */
+.acts button.quiet:not(.warn){border-color:var(--edge);background:var(--card);color:var(--green)}
+.acts button.quiet:not(.warn):hover{background:var(--green-soft);border-color:var(--green)}
+.acts button.moreacts{flex:0 0 auto}
 
 /* goods */
 .good{padding:0;overflow:hidden;gap:0;cursor:pointer;text-align:left;justify-content:flex-start;align-items:stretch;font-weight:400;height:100%}
 .grid.goods{align-items:stretch}
-.good:hover{border-color:var(--green)}
+.good:hover,.card.ticket:hover{background:var(--card);border-color:var(--green)}
 .good img,.good .noimg{width:100%;aspect-ratio:1;object-fit:cover;background:var(--sunk);display:block}
 .good .noimg{display:grid;place-items:center;color:var(--mut)}
 .good .body{padding:10px 12px 12px;display:grid;gap:4px}
@@ -229,11 +281,13 @@ label.f{display:block;font-size:13.5px;font-weight:650;color:var(--mut);margin:1
 .good .price{font-weight:800}
 .good.off{opacity:.62}
 .toolbar{display:flex;gap:10px;margin-bottom:12px}
+/* the goods' search and the discount codes: one row where they fit, the search a row of its own on a phone */
+.toolbar.wraps{flex-wrap:wrap}
 .dated{display:flex;flex-direction:column;gap:4px;flex:1 1 8.5rem;min-width:0;max-width:12rem;font-size:13px;font-weight:600;color:var(--mut)}.dated input{width:100%}
-.toolbar .search{position:relative;flex:1}
+.toolbar .search{position:relative;flex:1;min-width:min(100%,14rem)}
 .toolbar .search .ic{position:absolute;left:13px;top:13px;color:var(--mut)}
-.toolbar .search input{padding-left:44px}
-.fab{position:fixed;right:16px;bottom:calc(var(--nav) + 16px + env(safe-area-inset-bottom));z-index:25;min-height:54px;padding:0 20px;border-radius:27px;box-shadow:0 6px 18px rgba(15,81,50,.35)}
+.toolbar .search input{padding-left:44px;background-image:none}
+.fab{position:fixed;right:16px;bottom:calc(var(--nav) + 16px + env(safe-area-inset-bottom));z-index:25;min-height:54px;padding:0 20px;border-radius:27px;box-shadow:0 8px 22px rgba(109,40,217,.38)}
 @media (min-width:900px){.fab{position:static;box-shadow:none;border-radius:12px;min-height:46px}}
 .pics{display:grid;grid-template-columns:repeat(auto-fill,minmax(84px,1fr));gap:10px}
 .pics .pic{position:relative;aspect-ratio:1;border-radius:12px;overflow:hidden;background:var(--sunk);border:1px solid var(--line)}
@@ -247,49 +301,55 @@ label.f{display:block;font-size:13.5px;font-weight:650;color:var(--mut);margin:1
 .rows .r button{padding:0;min-height:46px}
 
 /* empty, loading, failed */
-.blank{padding:36px 18px;text-align:center;color:var(--mut);border:1px dashed var(--line);border-radius:var(--r)}
-.blank b{display:block;color:var(--ink);font-size:17px;margin-bottom:4px}
-.blank button{margin-top:14px}
-.skel{height:132px;border-radius:var(--r);background:linear-gradient(90deg,var(--sunk),var(--card),var(--sunk));background-size:200% 100%;animation:sk 1.2s linear infinite}
+.blank{padding:34px 20px 30px;text-align:center;color:var(--mut);background:var(--card);border-radius:var(--r)}
+.blank::before{content:'';display:block;width:60px;height:60px;margin:0 auto 14px;border-radius:50%;background:var(--green-soft) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%236D28D9' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 8l8-4 8 4v9l-8 4-8-4z'/%3E%3Cpath d='M4 8l8 4 8-4'/%3E%3Cpath d='M12 12v9'/%3E%3Cpath d='M9.5 5.2l8 4'/%3E%3C/svg%3E") no-repeat 50% 50%/28px}
+@media (prefers-color-scheme:dark){.blank::before{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23A78BFA' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 8l8-4 8 4v9l-8 4-8-4z'/%3E%3Cpath d='M4 8l8 4 8-4'/%3E%3Cpath d='M12 12v9'/%3E%3Cpath d='M9.5 5.2l8 4'/%3E%3C/svg%3E")}}
+.blank b{display:block;color:var(--ink);font-size:17px;margin-bottom:6px}
+.blank button{margin-top:16px}
+.skel{height:132px;border-radius:var(--r);background:linear-gradient(90deg,var(--card),var(--hover),var(--card));background-size:200% 100%;animation:sk 1.2s linear infinite}
 @keyframes sk{to{background-position:-200% 0}}
 @media (prefers-reduced-motion:reduce){.skel{animation:none}*{transition:none!important}}
 
 /* a sheet: from the bottom on a phone, in the middle on a computer */
-.scrim{position:fixed;inset:0;z-index:40;background:rgba(15,14,10,.5);display:grid;align-items:end;justify-items:center}
-.sheet{background:var(--card);width:100%;max-width:580px;max-height:94vh;border-radius:20px 20px 0 0;display:flex;flex-direction:column}
-.sheet header{display:flex;align-items:center;gap:10px;padding:16px 16px 10px}
+.scrim{position:fixed;inset:0;z-index:40;background:rgba(17,12,34,.52);display:grid;align-items:end;justify-items:center}
+.sheet{background:var(--card);width:100%;max-width:580px;max-height:94vh;border-radius:24px 24px 0 0;display:flex;flex-direction:column;box-shadow:var(--lift)}
+@media screen and (max-width:699px){.sheet::before{content:'';flex:none;display:block;width:40px;height:4px;border-radius:2px;background:var(--edge);margin:8px auto 0}}
+.sheet header{display:flex;align-items:center;gap:10px;padding:14px 16px 10px}
 .sheet header h2{flex:1}
 .sheet header .back{display:none;margin-left:-8px}
 @media (max-width:699px){.sheet header .back{display:inline-flex}.sheet header .shut{display:none}}
-.navgroup{font-size:12px;font-weight:700;letter-spacing:.02em;color:var(--mut);margin:12px 6px 2px}
+.navgroup{font-size:12.5px;font-weight:700;letter-spacing:.01em;color:var(--mut);margin:12px 6px 2px}
 .navgroup:first-child{margin-top:0}
-.more button{width:100%;justify-content:flex-start;gap:14px;min-height:56px;padding:12px 6px;border:0;border-bottom:1px solid var(--line);border-radius:0;background:none;font-size:16px}
-.more button:last-child{border-bottom:0}.more button.on{color:var(--green)}.more button .grow{flex:1;text-align:left}.more button .go{color:var(--mut)}
+.more button{width:100%;justify-content:flex-start;gap:14px;min-height:56px;padding:10px 6px;border:0;border-bottom:1px solid var(--line);border-radius:0;background:none;font-size:16px;font-weight:600;color:var(--ink);text-align:left}
+.more button:hover{background:var(--sunk)}
+.more button:last-child{border-bottom:0}.more button.on{color:var(--green)}.more button.warn{color:var(--bad)}.more button .grow{flex:1;text-align:left}.more button .go{color:var(--mut)}
+/* each place's mark in a soft square, as the app's menu rows */
+.more button>.ic:first-child{width:36px;height:36px;padding:8px;border-radius:10px;background:var(--green-soft);color:var(--green)}
 .alert{display:flex;gap:10px;align-items:flex-start;padding:12px 14px;margin-bottom:12px;border-radius:var(--r);border:1px solid color-mix(in srgb,var(--bad) 35%,var(--line));background:color-mix(in srgb,var(--bad) 8%,var(--card));color:var(--bad);font-size:14px;font-weight:600;line-height:1.4}
 .alert svg{flex:none;margin-top:1px}
 .sheet .in{padding:0 16px 16px;overflow:auto}
 .sheet footer{display:flex;flex-wrap:wrap;gap:10px;padding:12px 16px calc(12px + env(safe-area-inset-bottom));border-top:1px solid var(--line)}
 .sheet footer button{flex:1 1 auto;white-space:nowrap;padding-left:12px;padding-right:12px}
 .sheet .err{color:var(--bad);font-weight:600;font-size:14px;min-height:20px;margin-top:8px}
-@media (min-width:700px){.scrim{align-items:center}.sheet{border-radius:20px}}
+@media (min-width:700px){.scrim{align-items:center}.sheet{border-radius:24px}}
 .savebar{position:sticky;bottom:calc(var(--nav) + env(safe-area-inset-bottom));z-index:5;margin-top:14px;padding:18px 0 12px;background:linear-gradient(to bottom,transparent,var(--paper) 38%)}
 @media (min-width:900px){.savebar{bottom:0;padding-bottom:16px}.savebar button{max-width:320px}}
 .settings{display:grid;gap:14px;max-width:720px}
 #toasts{position:fixed;left:0;right:0;top:12px;z-index:60;display:grid;justify-items:center;gap:8px;pointer-events:none;padding:0 12px}
-.toast{background:var(--ink);color:var(--paper);padding:11px 16px;border-radius:12px;font-weight:650;max-width:520px;box-shadow:0 6px 20px rgba(0,0,0,.25)}
+.toast{background:var(--ink);color:var(--paper);padding:12px 18px;border-radius:14px;font-weight:650;max-width:520px;box-shadow:0 8px 24px rgba(0,0,0,.22)}
 .toast.err{background:var(--bad);color:#fff}
 /* a return's four steps, and the one thing to do now (18 Dec 2026) */
 .rsteps{display:flex;margin:10px 0 2px}.rsteps>div{flex:1;text-align:center;font-size:11.5px;color:var(--mut);position:relative;padding-top:16px}
 .rsteps>div::before{content:'';position:absolute;top:4px;left:50%;width:10px;height:10px;margin-left:-5px;border-radius:50%;background:var(--line)}
 .rsteps>div::after{content:'';position:absolute;top:8px;left:calc(50% + 7px);right:calc(-50% + 7px);height:2px;background:var(--line)}.rsteps>div:last-child::after{display:none}
 .rsteps>div.done{color:var(--ink)}.rsteps>div.done::before,.rsteps>div.done::after{background:var(--green)}.rsteps>div.now{font-weight:700;color:var(--ink)}.rsteps>div.now::before{background:var(--green);box-shadow:0 0 0 3px color-mix(in srgb,var(--green) 25%,transparent)}
-.next{background:color-mix(in srgb,var(--green) 8%,transparent);border-radius:10px;padding:10px 12px;font-size:14px;margin-top:8px}.next b{display:block;font-size:12px;color:var(--mut);font-weight:600;margin-bottom:2px}
+.next{background:color-mix(in srgb,var(--green) 8%,transparent);border-radius:12px;padding:10px 12px;font-size:14px;margin-top:8px}.next b{display:block;font-size:12px;color:var(--mut);font-weight:600;margin-bottom:2px}
 .pick2{display:grid;gap:8px;margin-top:6px}.pick2 label{display:flex;gap:10px;align-items:flex-start;border:1px solid var(--line);border-radius:10px;padding:10px 12px;cursor:pointer}.pick2 label:has(input:checked){border-color:var(--green);background:color-mix(in srgb,var(--green) 6%,transparent)}
 .pick2 label small{display:block;color:var(--mut)}.pick2 input{width:18px;height:18px;flex:none;margin:2px 0 0;padding:0;accent-color:var(--green)}.pick2 label>span{flex:1;text-align:left}
 .sumup{border-top:1px solid var(--line);margin-top:12px;padding-top:10px;font-size:14px}
-.attn{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin:-2px 0 12px;font-size:14px}.attnk{border:1px solid var(--line);background:var(--card);border-radius:999px;padding:5px 12px;min-height:0;font-size:14px;font-weight:500;color:var(--ink)}
-.attnk.hot{border-color:color-mix(in srgb,var(--bad) 45%,var(--line));color:var(--bad)}.attnk b{font-weight:800}
-.chips.views{flex-wrap:wrap;overflow:visible}.viewsel{width:auto;min-height:0;border-radius:999px;padding:8px 14px;font-weight:600;background:var(--card)}.viewsel.on{background:var(--ink);color:var(--card);border-color:var(--ink)}
+.attn{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin:-2px 0 12px;font-size:14px}.attnk{border:1px solid var(--line);background:var(--card);border-radius:999px;padding:5px 12px;min-height:34px;font-size:14px;font-weight:500;color:var(--ink)}
+.attnk.hot,.attnk.hot:hover{border-color:transparent;background:var(--bad-soft);color:var(--bad)}.attnk b{font-weight:800}
+.chips.views{flex-wrap:wrap;overflow:visible}.viewsel{width:auto;min-height:0;border-radius:999px;padding:8px 14px;font-weight:600;background:var(--card)}.viewsel.on{background:var(--green);color:var(--green-ink);border-color:var(--green)}
 .filt{margin:-4px 0 12px}.filt>summary{cursor:pointer;display:inline-block;padding:6px 14px;border:1px solid var(--line);border-radius:999px;font-weight:600;font-size:14px;list-style:none}.filt>summary::-webkit-details-marker{display:none}.filt[open]>summary{margin-bottom:10px}
 button.icononly{font-size:18px;padding:6px 12px;min-width:44px}
 .slist{padding:4px 0}.srow{display:flex;align-items:center;gap:10px;width:100%;text-align:left;background:none;border:0;border-bottom:1px solid var(--line);border-radius:0;padding:10px 14px;min-height:56px;font-weight:400}
@@ -297,13 +357,16 @@ button.icononly{font-size:18px;padding:6px 12px;min-width:44px}
 .stats .stat span{white-space:normal}
 </style></head>
 <body>
-<div id="login"><div class="login">
-  <div class="mark"><i id="lmark"></i><div><b>Salog Store</b><small id="lsub"></small></div></div>
-  <label class="f" for="em" id="lem"></label><input id="em" type="email" autocomplete="username" inputmode="email">
-  <label class="f" for="pw" id="lpw"></label><input id="pw" type="password" autocomplete="current-password">
-  <div style="margin-top:18px"><button id="go" class="pri wide"></button></div>
-  <p id="lmsg" class="mut" style="min-height:22px;margin-top:10px"></p>
-</div></div>
+<div id="login">
+  <div class="lband"><div><div class="lrow"><i class="tile" aria-hidden="true">S</i><button id="llang" class="quiet small"></button></div><b>Salog Store</b><small id="lsub"></small></div></div>
+  <div class="login">
+    <h1 id="lhead"></h1>
+    <label class="f" for="em" id="lem"></label><input id="em" type="email" autocomplete="username" inputmode="email">
+    <label class="f" for="pw" id="lpw"></label><input id="pw" type="password" autocomplete="current-password">
+    <div style="margin-top:20px"><button id="go" class="pri wide"></button></div>
+    <p id="lmsg" class="mut" aria-live="polite" style="min-height:22px;margin-top:10px"></p>
+  </div>
+</div>
 <div id="app" class="hide shell">
   <aside class="side" id="side"></aside>
   <div>
@@ -375,6 +438,16 @@ const ICONS={
   pin:['M12 21s7-6.2 7-11a7 7 0 10-14 0c0 4.8 7 11 7 11z','M12 12.5a2.5 2.5 0 100-5 2.5 2.5 0 000 5z'],
   out:['M10 4H5v16h5','M15 8l4 4-4 4','M19 12H9'],globe:['M12 21a9 9 0 100-18 9 9 0 000 18z','M3 12h18','M12 3c3 3 3 15 0 18','M12 3c-3 3-3 15 0 18'],
   image:['M4 5h16v14H4z','M4 16l5-5 4 4 3-3 4 4','M15.5 9.5h.01'],box:['M4 8l8-4 8 4v9l-8 4-8-4z','M4 8l8 4 8-4','M12 12v9','M9.5 5.2l8 4'],
+  // (the marks of the settings' parts, 23 December 2026)
+  store:['M3.5 9l1.5-5h14l1.5 5','M3.5 9a2.8 2.8 0 005.7 0 2.8 2.8 0 005.6 0 2.8 2.8 0 005.7 0','M5 12v8h14v-8','M10 20v-5h4v5'],
+  power:['M12 3v8','M6.3 6.6a8 8 0 1011.4 0'],bell:['M6 16v-5a6 6 0 1112 0v5l1.5 2h-15z','M10 21h4'],
+  map:['M9 4L3 6v14l6-2 6 2 6-2V4l-6 2z','M9 4v14','M15 6v14'],card:['M3 6h18v12H3z','M3 10h18','M7 15h4'],
+  cash:['M3 7h18v10H3z','M12 14.5a2.5 2.5 0 100-5 2.5 2.5 0 000 5z','M6.5 10h.01','M17.5 14h.01'],percent:['M19 5L5 19','M7 9a2 2 0 100-4 2 2 0 000 4z','M17 19a2 2 0 100-4 2 2 0 000 4z'],
+  check:['M12 21a9 9 0 100-18 9 9 0 000 18z','M8 12l3 3 5-6'],undo:['M9 14L4 9l5-5','M4 9h10a6 6 0 010 12h-3'],
+  shield:['M12 3l8 3v6c0 4.5-3.4 8.2-8 9-4.6-.8-8-4.5-8-9V6z','M9 12l2 2 4-4'],archive:['M3 4h18v4H3z','M5 8v12h14V8','M10 12h4'],
+  server:['M4 4h16v6H4z','M4 14h16v6H4z','M8 7h.01','M8 17h.01'],clock:['M12 21a9 9 0 100-18 9 9 0 000 18z','M12 7v5l3 2'],
+  mobile:['M8 2h8a2 2 0 012 2v16a2 2 0 01-2 2H8a2 2 0 01-2-2V4a2 2 0 012-2z','M11 18h2'],doc:['M6 2h8l5 5v15H6z','M14 2v5h5','M9 13h6','M9 17h6'],
+  bag:['M5 8h14l-1 13H6z','M9 8V6a3 3 0 016 0v2'],
 };
 function icon(name,size){const s=document.createElementNS(SVG,'svg');s.setAttribute('viewBox','0 0 24 24');s.setAttribute('class','ic');s.setAttribute('aria-hidden','true');
   if(size){s.style.width=size+'px';s.style.height=size+'px';}
@@ -637,8 +710,10 @@ const failed=e=>put($('view'),blank(t('Could not load','Ba a iya ɗaukowa ba'),e
 
 // ---------------- signing in
 function drawLogin(){
-  $('lmark').replaceChildren(icon('box',24)); $('lsub').textContent=t('Shop admin','Shafin gudanarwa');
+  $('lsub').textContent=t('Shop admin','Shafin gudanarwa'); $('lhead').textContent=t('Sign in to run the shop','Shiga don gudanar da shagon');
   $('lem').textContent=t('E-mail address','Imel'); $('lpw').textContent=t('Password','Kalmar sirri'); $('go').textContent=t('Sign in','Shiga');
+  // the language, chosen before signing in too (the page otherwise follows the browser's)
+  put($('llang'),icon('globe',18),HAUSA?'English':'Hausa'); $('llang').setAttribute('aria-label',t('Change language','Canza harshe')); $('llang').onclick=()=>setLang(!HAUSA);
 }
 let idle=null; const resetIdle=()=>{clearTimeout(idle);idle=setTimeout(()=>auth.signOut(),10*60*1000);};
 ['click','keydown','touchstart'].forEach(e=>addEventListener(e,()=>{if(auth.currentUser)resetIdle();}));
@@ -689,7 +764,7 @@ const can=p=>me.can.includes('*')||me.can.includes(p);
 const PLACES=()=>[['orders',t('Orders','Oda'),'orders','orders.read','work'],['counter',t('Sell','Sayar'),'box','counter','work'],['products',t('Goods','Kaya'),'goods','goods.read','work'],['traders',t('Traders','\'Yan kasuwa'),'people','traders.read','people'],['care',t('Service','Kula'),'phone','support.read','people'],['report',t('Report','Rahoto'),'chart','report','money'],['books',t('Books','Lissafi'),'box','books.read|suppliers.read|stock.read','money'],['settings',t('Settings','Saituna'),'settings','settings.read','shop']].filter(p=>p[3].split('|').some(can));
 const waiting=k=>!sum?0:k==='orders'?(sum.orders.PAID||0):k==='traders'?(sum.creditRequests||0):k==='care'?(careSum?careSum.unanswered+(can('returns')?careSum.returnsToAnswer:0):0):0;
 function drawChrome(){
-  const mark=()=>el('div',{class:'mark'},el('i',null,icon('box',22)),el('div',null,el('b',null,'Salog Store'),el('small',null,t('Shop admin','Shafin gudanarwa'))));
+  const mark=()=>el('div',{class:'mark'},el('i',{class:'tile','aria-hidden':'true'},'S'),el('div',null,el('b',null,'Salog Store'),el('small',null,t('Shop admin','Shafin gudanarwa'))));
   const place=([k,name,ic])=>el('button',{class:k===tab?'on':'','aria-current':k===tab?'page':null,onclick:()=>show(k)},icon(ic),name,waiting(k)?el('span',{class:'count'},waiting(k)):null);
   const nav=()=>PLACES().map(place);
   // THE PLACES IN GROUPS: the day's work; the people the shop serves; the money; the shop itself - each under its name
@@ -870,9 +945,10 @@ async function drawCounter(){
       } },null)&&sold){ toast(t('Sold','An sayar'));
       till=newTill(); drawCounter(); if(sold&&sold.orderId)showInvoice(sold.orderId,true); } };
   put($('view'),el('div',{class:'pagehead'},el('h1',null,t('Shop sale','Sayarwa a shago')),el('button',{style:'flex:none',onclick:()=>tillSheet()},icon('box',18),t('Close my day','Rufe ranata'))),
-    el('section',{class:'card'},find,scanBtn,found),
-    el('section',{class:'card'},el('h2',null,t('Basket','Kwando')),basket,totals),
-    el('section',{class:'card'},el('h2',null,t('Payment','Biya')),mode,
+    // the sale's three steps, numbered as the app numbers its checkout's: the goods, the basket, the payment
+    el('section',{class:'card'},el('h2',{class:'steph'},el('span',{class:'stepno'},'1'),t('Choose the goods','Zaɓi kaya')),find,scanBtn,found),
+    el('section',{class:'card'},el('h2',{class:'steph'},el('span',{class:'stepno'},'2'),t('Basket','Kwando')),basket,totals),
+    el('section',{class:'card'},el('h2',{class:'steph'},el('span',{class:'stepno'},'3'),t('Payment','Biya')),mode,
       till.credit?[el('label',{class:'f'},t('Customer','Abokin ciniki')),buyerBox,el('label',{class:'f'},t('Paid now (₦, optional)','An biya yanzu (₦, ba dole ba)')),paidNow,payBox,el('label',{class:'f'},t('Collected by','Wanda ya ɗauka')),collected]:payBox,
       can('counter.discount')?[el('label',{class:'f'},t('Discount (₦)','Rangwame (₦)')),discount]:null,
       // paid now: a trader of the app (found by phone - the sale is then in their orders, with its receipt), or else just a name and a phone
@@ -887,7 +963,7 @@ async function drawCounter(){
 let orderState='ALL', orderQuery='';
 const stateWord=(s,credit)=>({AWAITING_PAYMENT:t('Not paid yet','Ba a biya ba'),PAID:credit?t('Accepted','An karɓa'):t('Paid','An biya'),PROCESSING:t('Being prepared','Ana shiryawa'),SHIPPED:t('On the way','Tana kan hanya'),
   READY_FOR_PICKUP:t('Ready to collect','A shirye'),DELIVERED:t('Delivered','An kai'),CANCELLED:t('Cancelled','An soke'),EXPIRED:t('Not paid in time','Lokaci ya wuce'),REFUND_PENDING:t('Refund on its way','Ana mayar da kuɗi'),REFUNDED:t('Refunded','An mayar')})[s]||s;
-const stateClass={PAID:'wait',PROCESSING:'wait',SHIPPED:'ok',READY_FOR_PICKUP:'ok',DELIVERED:'ok',REFUND_PENDING:'bad'};
+const stateClass={PAID:'wait',PROCESSING:'wait',SHIPPED:'way',READY_FOR_PICKUP:'way',DELIVERED:'ok',REFUND_PENDING:'bad'};
 // ORDERS, laid out as the large shop dashboards lay theirs out (18 Dec 2026): ALL of them first; a few views always in
 // sight (all, to act on, owed, returns); every other state in one list; and over them, only what is waiting for someone,
 // as short links - nothing when nothing is.
@@ -1031,7 +1107,7 @@ function orderCard(o){
       owes&&o.creditPaidKobo?el('div',{class:'hint'},t('Paid so far: ','An biya zuwa yanzu: ')+naira(o.creditPaidKobo)+' ('+o.creditPayments.length+')'):null):null,
     o.note?el('div',{class:'mut'},t('Note: ','Bayani: ')+o.note):null,
     el('div',{class:'mut',style:'font-size:12px'},o.id),
-    acts.length?el('div',{class:'acts'},acts):null);
+    acts.length?el('div',{class:'acts'},tidy(acts,3,o.shopName||o.buyerName||o.id)):null);
 }
 // A payment the company received itself - cash, a transfer into its bank account, its POS machine.
 // For an order on credit it is a part or all of what is owed (/settle). For an order that is not
@@ -1675,7 +1751,7 @@ function paintGoods(){
   const search=el('input',{type:'search',placeholder:t('Search goods','Nemo kaya'),value:goodsSearch,'aria-label':t('Search goods','Nemo kaya'),oninput:e=>{goodsSearch=e.target.value;fill();}});
   drawChips(); fill();
   put($('view'),el('div',{class:'pagehead'},el('h1',null,t('Goods','Kaya')),el('button',{class:'pri fab',onclick:()=>editProduct(null)},icon('plus'),t('Add goods','Saka kaya'))),
-    el('div',{class:'toolbar'},el('div',{class:'search'},icon('search'),search),can('promos')?el('button',{onclick:showCoupons},t('Discount codes','Lambobin rangwame')):null),chips,list);
+    el('div',{class:'toolbar wraps'},el('div',{class:'search'},icon('search'),search),can('promos')?el('button',{onclick:showCoupons},t('Discount codes','Lambobin rangwame')):null),chips,list);
 }
 function goodCard(p){
   return el('button',{class:'card good'+(p.active?'':' off'),onclick:()=>editProduct(p)},
@@ -1969,6 +2045,17 @@ async function drawTraders(){
       blank(creditTab==='REQUESTED'?t('Nobody is asking','Babu mai nema'):t('Nobody here','Babu kowa a nan'),creditTab==='JOIN'?t('When someone who buys at the shop opens the app and gives the number the shop has for them, they appear here, to be joined to their shop record.','Idan wanda yake saya a shago ya buɗe app ya ba da lambar da shago yake da ita, zai bayyana a nan, don a haɗa shi da rikodin shagonsa.'):creditTab==='REQUESTED'?t('When a trader asks to buy on credit in the app, the request appears here for you to answer.','Idan ɗan kasuwa ya nemi sayen bashi a app, buƙatar za ta bayyana a nan don ka amsa.'):''));
   }catch(e){ if(tab==='traders')failed(e); }
 }
+// THE ACTIONS UNDER A CARD, as the app keeps a card's (23 December 2026): the main one in full, `keep` more beside it, and
+// the rest one tap away under "More" - a list of the very same buttons, doing the very same things. What stops or undoes
+// something comes last. (Only when it saves more than one: a "More" over a single action is no saving.)
+function tidy(acts,keep,title){
+  const main=acts.filter(b=>b.classList.contains('pri')), rest=acts.filter(b=>!main.includes(b)).sort((a,b)=>a.classList.contains('warn')-b.classList.contains('warn'));
+  if(rest.length<=keep+1) return [...main,...rest];
+  const hidden=rest.slice(keep); let close=null;
+  // a choice in the list closes the list as it is made (what it opens, it opens over the page)
+  const list=el('div',{class:'more',onclick:e=>{ if(close&&e.target.closest&&e.target.closest('button'))close(); }});
+  return [...main,...rest.slice(0,keep),el('button',{class:'quiet moreacts','aria-haspopup':'dialog',onclick:()=>{ put(list,hidden); close=sheet(title||t('More','Ƙari'),list); }},icon('more',18),t('More','Ƙari'))];
+}
 function traderCard(b){
   const c=b.credit, name=b.profile.shopName||b.name||t('(no shop name)','(babu sunan shago)');
   const decide=(action,title,ok)=>async e=>{ const note=await ask({title,text:t('The trader sees what you write.','Ɗan kasuwar zai ga abin da ka rubuta.'),label:t('A word on why (optional)','Dalili (ba dole ba)'),ok,danger:true}); if(note===null)return;
@@ -2003,7 +2090,7 @@ function traderCard(b){
       const a=el('a',{href:'data:application/json;charset=utf-8,'+encodeURIComponent(JSON.stringify(d,null,2)),download:'salog-store-data-'+(b.profile.shopName||b.name||b.uid).replace(/[^A-Za-z0-9 _.-]/g,'').trim().replace(/\s+/g,'-')+'.json'});
       document.body.append(a); a.click(); a.remove(); },null); }},t('Download their data','Sauke bayanansa')));
   // FORGET THIS CUSTOMER, at their asking (no app: they cannot delete their own account) - the owner's, when nothing is owed
-  if(b.offline&&!b.joinedTo&&!b.erased&&me.role==='OWNER'&&!c.owedKobo)acts.push(el('button',{class:'quiet',style:'color:var(--bad,#b42318)',onclick:async e=>{
+  if(b.offline&&!b.joinedTo&&!b.erased&&me.role==='OWNER'&&!c.owedKobo)acts.push(el('button',{class:'quiet warn',onclick:async e=>{
     if(await ask({title:t('Forget this customer?','A manta da wannan abokin ciniki?'),text:t('Only when they asked for it. Their name, shop, numbers and address are removed for good; their past sales stay in the books as they were written. This cannot be undone.','Sai idan su ne suka nema. Za a cire sunansu, shagonsu, lambobinsu da adireshinsu har abada; tsoffin sayarwarsu za su zauna a littattafai yadda aka rubuta su. Ba za a iya mayarwa ba.'),ok:t('Forget them','Manta da shi'),danger:true})===null)return;
     if(await act(e.target,()=>call('/api/admin/store/shop-customers/'+encodeURIComponent(b.uid)+'/forget',{confirm:true}),t('Forgotten','An manta da shi')))drawTraders(); }},t('Forget this customer','Manta da wannan abokin ciniki')));
   if(b.offline&&!b.joinedTo&&can('credit'))acts.push(el('button',{class:'quiet',onclick:()=>newShopCustomer(()=>drawTraders(),'',b)},t('Edit details','Gyara bayanai')));
@@ -2031,7 +2118,7 @@ function traderCard(b){
     c.state==='APPROVED'?el('div',null,el('div',{class:'rowx'},el('span',{class:'grow mut'},t('Limit ','Iyaka ')+naira(c.limitKobo)+' · '+c.termDays+t(' days',' kwana')),el('b',null,naira(c.availableKobo)+t(' left',' saura'))),
       el('div',{class:'bar',style:'margin-top:8px'},el('i',{style:'width:'+Math.min(100,Math.round(100*c.owedKobo/Math.max(1,c.limitKobo)))+'%'}))):null,
     b.creditRequestedAt?el('div',{class:'mut'},t('Asked ','Ya nema ')+when(b.creditRequestedAt)+(b.creditNote?' · '+t('last note: ','bayanin ƙarshe: ')+b.creditNote:'')):null,
-    acts.length?el('div',{class:'acts'},acts):null);
+    acts.length?el('div',{class:'acts'},tidy(acts,2,name)):null);
 }
 
 // A PAYMENT BROUGHT TO THE SHOP towards everything trader [b] owes: one amount, and how it came. Before it is saved the
@@ -2208,27 +2295,27 @@ async function drawSettings(){
     put($('view'),el('div',{class:'pagehead'},el('h1',null,t('Settings','Saituna'))),el('div',{class:'settings'},
       // APP CONTROLS (19 Dec 2026): what decides how the app behaves for everyone, in one place - open or closed, a
       // notice at the top of the app, the oldest app that may be used, and the shop's goods in the Salog app
-      el('section',{class:'card','data-group':'controls'},el('h2',null,t('Open or closed','A buɗe ko a rufe')),
+      el('section',{class:'card','data-group':'controls','data-icon':'power'},el('h2',null,t('Open or closed','A buɗe ko a rufe')),
         sw(f.open,t('Taking orders','Ana karɓar oda')),
         // the note for a closed shop is asked for only while the shop is closed: shown always, it was taken for the shop's name
         closedOnly(f.open,el('label',{class:'f'},t('What buyers are told while it is closed','Abin da za a gaya wa masu saye idan an rufe')),f.closedNote,
           el('div',{class:'hint'},t('The app says at once, at the top of its front page, that the shop is closed, with these words; goods can be looked at but not put in the basket or ordered. Example: "Back on Monday".','App zai faɗa nan take, a saman shafin farko, cewa shagon a rufe yake, da waɗannan kalmomi; ana iya duba kaya amma ba a saka su a kwando ko a yi oda. Misali: "Za mu dawo Litinin".')))),
-      el('section',{class:'card','data-group':'controls'},el('h2',null,t('How much is in stock','Yawan kayan da ake da su')),
+      el('section',{class:'card','data-group':'controls','data-icon':'box'},el('h2',null,t('How much is in stock','Yawan kayan da ake da su')),
         el('div',null,el('label',{class:'f'},t('What buyers see','Abin da masu saye za su gani')),f.stockShow),
         el('div',{class:'hint'},t('Sold-out goods always say so. Whatever you choose, nobody can order more than there is.','Kayan da suka ƙare koyaushe suna faɗa. Duk abin da ka zaɓa, babu wanda zai iya yin odar fiye da abin da ake da shi.'))),
-      el('section',{class:'card','data-group':'controls'},el('h2',null,t('Notice at the top of the app','Sanarwa a saman app')),
+      el('section',{class:'card','data-group':'controls','data-icon':'bell'},el('h2',null,t('Notice at the top of the app','Sanarwa a saman app')),
         el('div',null,el('label',{class:'f'},t('A line every buyer sees on the front page','Layin da kowane mai saye zai gani a shafin farko')),f.notice),
         el('div',{class:'hint'},t('For example: "New stock of rice has arrived" or "We close at 2 pm on Friday". Leave empty for none. Shown at once, until you clear it.','Misali: "Sabuwar shinkafa ta iso" ko "Za mu rufe ƙarfe 2 ranar Juma\'a". Bar shi babu komai idan babu. Ana nuna shi nan take, har sai ka goge shi.'))),
-      el('section',{class:'card','data-group':'shop'},el('h2',null,t('The shop','Shagon')),
+      el('section',{class:'card','data-group':'shop','data-icon':'store'},el('h2',null,t('The shop','Shagon')),
         el('div',null,el('label',{class:'f'},t('Name','Suna')),f.name),
         el('div',null,el('label',{class:'f'},t('Categories, one on each line','Rukunoni, ɗaya a kowane layi')),f.cats),
         el('div',null,el('label',{class:'f'},t('Hours a buyer has to pay before an order closes','Awannin da mai saye yake da su ya biya kafin oda ta rufe')),f.hours)),
-      el('section',{class:'card','data-group':'delivery'},el('h2',null,t('Collecting from the shop','Zuwa ɗauka a shago')),sw(f.pickOn,t('Buyers may come and collect','Masu saye su zo su ɗauka')),
+      el('section',{class:'card','data-group':'delivery','data-icon':'pin'},el('h2',null,t('Collecting from the shop','Zuwa ɗauka a shago')),sw(f.pickOn,t('Buyers may come and collect','Masu saye su zo su ɗauka')),
         under(f.pickOn,el('label',{class:'f'},t('Address to collect from','Adireshin ɗauka')),f.pickAddr,el('label',{class:'f'},t('Note: opening hours, what to bring','Bayani: lokacin buɗewa, abin da za a kawo')),f.pickNote,
           sw(f.pickLater,t('They may pay at the shop when they collect','Su iya biya a shago idan sun zo ɗauka')),
           under(f.pickLater,el('label',{class:'f'},t('Hours the order waits for them','Awannin da oda za ta jira su')),f.pickHold,
             el('div',{class:'hint'},t('The goods are not set aside until it is paid. When they pay at the counter, open the order and use "Paid by hand". After these hours an unpaid order closes by itself.','Ba a ware kayan har sai an biya. Idan sun biya a kanta, buɗe odar ka yi amfani da "An biya da hannu". Bayan waɗannan awanni oda da ba a biya ba tana rufewa da kanta.'))))),
-      el('section',{class:'card','data-group':'delivery'},el('h2',null,t('Our own delivery','Kawowarmu')),sw(f.coOn,t('We deliver ourselves','Muna kawowa da kanmu')),
+      el('section',{class:'card','data-group':'delivery','data-icon':'truck'},el('h2',null,t('Our own delivery','Kawowarmu')),sw(f.coOn,t('We deliver ourselves','Muna kawowa da kanmu')),
         under(f.coOn,el('label',{class:'f'},t('Fee for each state we deliver to','Kuɗin kowace jiha da muke kaiwa')),fees.box,
           el('label',{class:'f'},t('Fee for every other state (₦)','Kuɗin sauran jihohi (₦)')),f.other,el('div',{class:'hint'},t('Leave empty if we do not deliver anywhere else.','Bar shi babu komai idan ba ma kaiwa wani wuri.')),
           el('label',{class:'f'},t('Weight the fee covers (kg)','Nauyin da kuɗin ya ƙunsa (kg)')),f.inclKg,
@@ -2236,35 +2323,35 @@ async function drawSettings(){
           el('div',{class:'hint'},t('Leave both empty to charge one fee whatever the order weighs. Example: 10 and 200 means an order of 15 kg pays the state\'s fee plus ₦1,000. The weight comes from each product.','Bar su babu komai idan kuɗi ɗaya ne ko nawa odar ta yi nauyi. Misali: 10 da 200 yana nufin odar kilo 15 za ta biya kuɗin jihar da ƙarin ₦1,000. Nauyin yana fitowa daga kowane kaya.')),
           el('label',{class:'f'},t('Note for buyers','Bayani ga masu saye')),f.coNote)),
       // OUTSIDE NIGERIA: the countries the company sends to - added and taken away here; buyers see only these
-      el('section',{class:'card','data-group':'delivery'},el('h2',null,t('Delivery outside Nigeria','Kawowa a wajen Najeriya')),sw(f.abOn,t('We deliver to other countries','Muna kai kaya zuwa wasu ƙasashe')),
+      el('section',{class:'card','data-group':'delivery','data-icon':'globe'},el('h2',null,t('Delivery outside Nigeria','Kawowa a wajen Najeriya')),sw(f.abOn,t('We deliver to other countries','Muna kai kaya zuwa wasu ƙasashe')),
         under(f.abOn,el('label',{class:'f'},t('The countries we deliver to, each with its fee','Ƙasashen da muke kaiwa, kowacce da kuɗinta')),abroadRows.box,
           el('div',{class:'hint'},t('Buyers see only these countries. Take one away when you can no longer deliver there. Prices stay in naira: a buyer abroad pays by card through Paystack.','Masu saye suna ganin waɗannan ƙasashen kaɗai. Cire ƙasa idan ba za ku iya kaiwa can ba. Farashi yana nan a naira: mai saye a waje yana biya da kati ta Paystack.')),
           el('label',{class:'f'},t('Weight the fee covers (kg)','Nauyin da kuɗin ya ƙunsa (kg)')),f.abIncl,
           el('label',{class:'f'},t('Extra for each kilo above that (₦)','Ƙari ga kowane kilo sama da haka (₦)')),f.abPerKg,
           el('label',{class:'f'},t('Note for buyers (the courier, customs)','Bayani ga masu saye (kamfanin kawowa, kwastam)')),f.abNote)),
-      el('section',{class:'card','data-group':'delivery'},el('h2',null,'GIG Logistics'),sw(f.gOn,t('Offer GIG Logistics','A ba da zaɓin GIG Logistics')),
+      el('section',{class:'card','data-group':'delivery','data-icon':'map'},el('h2',null,'GIG Logistics'),sw(f.gOn,t('Offer GIG Logistics','A ba da zaɓin GIG Logistics')),
         under(f.gOn,el('label',{class:'f'},t('The Salog account the parcels are sent from (its user ID)','Asusun Salog da ake aika kaya daga gare shi (user ID ɗinsa)')),f.gUid,
           el('div',{class:'hint'},t('GIG prices each order. You book the shipment with them yourself, and write the waybill number when you mark the order as sent.','GIG ne yake faɗin kuɗin kowace oda. Kai ne za ka yi booking, ka rubuta lambar waybill idan ka nuna an aika oda.')))),
-      el('section',{class:'card','data-group':'credit'},el('h2',null,t('Credit','Bashi')),sw(f.crOn,t('Traders may ask to buy on credit','\'Yan kasuwa su iya neman bashi')),
+      el('section',{class:'card','data-group':'credit','data-icon':'card'},el('h2',null,t('Credit','Bashi')),sw(f.crOn,t('Traders may ask to buy on credit','\'Yan kasuwa su iya neman bashi')),
         el('div',{class:'hint'},t('This gives nobody credit by itself. A trader asks in the app; you answer under Traders, with a limit and the days to pay.','Wannan kaɗai ba ya ba kowa bashi. Ɗan kasuwa zai nema a app; kai za ka amsa a shafin \'Yan kasuwa, da iyaka da kwanakin biya.')),
         el('label',{class:'f'},t('Credit terms the trader must accept','Sharuɗɗan bashi da ɗan kasuwa zai amince da su')),f.crTerms,
         el('div',{class:'hint'},t('Shown in full in the app when a trader asks for credit, with a box to tick. Each trader\'s request keeps exactly which words were accepted. Leave empty for none. Have a lawyer read them first.','Ana nuna su gaba ɗaya a app idan ɗan kasuwa ya nemi bashi, da akwatin da zai duba. Kowace buƙata tana riƙe ainihin kalmomin da aka amince da su. Bar shi babu komai idan babu. Ka bari lauya ya karanta su tukuna.'))),
-      el('section',{class:'card','data-group':'credit'},el('h2',null,t('Paying off credit','Biyan bashi')),
+      el('section',{class:'card','data-group':'credit','data-icon':'cash'},el('h2',null,t('Paying off credit','Biyan bashi')),
         el('div',null,el('label',{class:'f'},t('The least a trader may pay at one time (₦)','Mafi ƙarancin abin da ɗan kasuwa zai biya a lokaci guda (₦)')),f.minPart),
         el('div',{class:'hint'},t('A trader may always pay all that is left, however little.','Ɗan kasuwa zai iya biyan duk abin da ya rage a kowane lokaci, komai ƙanƙantarsa.'))),
-      el('section',{class:'card','data-group':'shop'},el('h2',null,'VAT'),sw(f.vatOn,t('The company charges VAT','Kamfani yana cajin VAT')),
+      el('section',{class:'card','data-group':'shop','data-icon':'percent'},el('h2',null,'VAT'),sw(f.vatOn,t('The company charges VAT','Kamfani yana cajin VAT')),
         el('div',{class:'hint'},t('Leave this off unless your accountant says the company must charge VAT. When on, your prices are taken to include it: buyers pay the same, each invoice shows the VAT inside its total, and the books keep it apart from sales. The shop works out no tax to pay.','Bar wannan a kashe sai dai idan akawunka ya ce dole kamfani ya caji VAT. Idan a kunne yake, ana ɗaukar farashinka ya haɗa da shi: masu saye suna biyan adadi ɗaya, kowace invoice tana nuna VAT da ke cikin jimillarta, kuma lissafi yana ware shi daga sayarwa. Shagon ba ya lissafa harajin da za a biya.')),
         under(f.vatOn,el('label',{class:'f'},t('Rate (%)','Kaso (%)')),f.vatPct,sw(f.vatDel,t('The delivery fee carries VAT too','Kuɗin kawowa ma yana da VAT')),
           el('div',{class:'hint'},t('Mark goods that carry no VAT (basic food, medicines, books) under Books → Stock → "Cost and VAT".','Ka nuna kayan da ba su da VAT (abinci, magunguna, littattafai) a Lissafi → Stock → "Farashin saye da VAT".')))),
-      el('section',{class:'card','data-group':'team'},el('h2',null,t('Approvals','Amincewa')),el('div',{class:'hint'},t('What has to pass a second person before it counts. Both are off until you set them.','Abin da dole ya bi ta hannun mutum na biyu kafin ya ƙirgu. Duka a kashe suke sai ka saita.')),
+      el('section',{class:'card','data-group':'team','data-icon':'check'},el('h2',null,t('Approvals','Amincewa')),el('div',{class:'hint'},t('What has to pass a second person before it counts. Both are off until you set them.','Abin da dole ya bi ta hannun mutum na biyu kafin ya ƙirgu. Duka a kashe suke sai ka saita.')),
         sw(f.apPo,t('Goods are received only against an approved purchase order','Ana karɓar kaya ne kawai da odar saye da aka amince')),
         el('div',{class:'hint'},t('Staff ask to buy; a manager or you approve (never one\'s own request); goods then arrive against the order. You can still record goods without one.','Ma\'aikata suna nema; manaja ko kai ku amince (ba buƙatar mutum kansa ba); sannan kaya su iso a kan odar. Kai kana iya rubuta kaya ba tare da oda ba.')),
         el('label',{class:'f'},t('Expenses from this amount up wait for you (₦)','Kashe kuɗi daga wannan adadi zuwa sama yana jiranka (₦)')),f.apExp,
         el('div',{class:'hint'},t('Such an expense, recorded by anyone but you, is not in the accounts until you approve it in Books → Expenses.','Irin wannan kashe kuɗi, idan ba kai ka rubuta ba, ba ya shiga lissafi sai ka amince a Books → Expenses.'))),
-      el('section',{class:'card','data-group':'returns'},el('h2',null,t('Returning goods','Mayar da kaya')),sw(f.retOn,t('Buyers may ask in the app to return goods','Masu saye su iya neman mayar da kaya a app')),
+      el('section',{class:'card','data-group':'returns','data-icon':'undo'},el('h2',null,t('Returning goods','Mayar da kaya')),sw(f.retOn,t('Buyers may ask in the app to return goods','Masu saye su iya neman mayar da kaya a app')),
         under(f.retOn,el('label',{class:'f'},t('Days after delivery a buyer may still ask','Kwanakin da mai saye zai iya nema bayan an kai kaya')),f.retDays,
           el('div',{class:'hint'},t('You answer each request under Orders → Goods returned. Nothing is refunded until the goods are back and you have looked at them; the money then goes back the way it was paid. Write your policy in "Return and refund policy" below: buyers see it.','Kai ne za ka amsa kowace buƙata a Oda → Mayar da kaya. Ba a mayar da kuɗi sai kayan sun dawo ka duba su; sannan kuɗin ya koma ta hanyar da aka biya. Rubuta manufarka a "Manufar mayar da kaya da kuɗi" a ƙasa: masu saye suna ganin ta.')))),
-      el('section',{class:'card','data-group':'team'},el('h2',null,t('Security of money','Tsaron kuɗi')),
+      el('section',{class:'card','data-group':'team','data-icon':'shield'},el('h2',null,t('Security of money','Tsaron kuɗi')),
         el('div',{class:me.secondStep?'hint':'err'},me.secondStep?t('You signed in with your second step.','Ka shiga da mataki na biyu.'):t('You signed in WITHOUT a second step. Set one up below, sign out, and sign in with the code.','Ka shiga BA TARE da mataki na biyu ba. Saita ɗaya a ƙasa, fita, sannan ka shiga da lambar.')),
         el('div',{class:'acts'},el('button',{onclick:enrolSecondStep},t('Set up my second step (authenticator app)','Saita mataki na biyu nawa (authenticator app)')),me.role==='OWNER'?el('button',{class:'quiet',onclick:async e=>{ if(await act(e.target,()=>call('/api/admin/store/security/totp',{}),t('Authenticator codes are now allowed for this project.','Yanzu an yarda da lambobin authenticator a wannan project.')))toast(t('Each person now sets up their own second step.','Yanzu kowa ya saita mataki na biyu nasa.')); }},t('Allow authenticator codes (once, for the project)','Yarda da lambobin authenticator (sau ɗaya, ga project)')):null),
         sw(f.sec2fa,t('Require a second step for every change that touches money or settings','A buƙaci mataki na biyu ga kowane canji da ya shafi kuɗi ko settings')),
@@ -2279,20 +2366,20 @@ async function drawSettings(){
         const move=async e=>{ await act(e.target,async()=>{ const r=await call('/api/admin/store/evidence/move',{limit:10}); say(t(r.moved+' moved, '+r.failed.length+' could not be ('+r.failed.map(f=>f.why).join('; ')+'), '+r.left+' left.',r.moved+' an motsa, '+r.failed.length+' ba a iya ba ('+r.failed.map(f=>f.why).join('; ')+'), saura '+r.left+'.')); }); };
         const purge=async e=>{ const ok=await ask({title:t('Remove the public copies?','A cire kwafin jama\'a?'),text:t('Only of files moved at least a week ago, whose private copy is read again and found the same. This cannot be undone.','Na fayilolin da aka motsa aƙalla mako ɗaya da ya wuce ne kawai, waɗanda aka sake karanta kwafin sirrinsu aka ga iri ɗaya ne. Ba za a iya mayarwa ba.'),ok:t('Remove','Cire'),danger:true}); if(ok===null)return;
           await act(e.target,async()=>{ const r=await call('/api/admin/store/evidence/purge',{confirm:'DELETE',limit:10}); say(t(r.removed+' public copies removed, '+r.kept.length+' kept ('+r.kept.map(k=>k.why).join('; ')+').',r.removed+' kwafin jama\'a an cire, '+r.kept.length+' an bari ('+r.kept.map(k=>k.why).join('; ')+').')); }); };
-        return el('section',{class:'card','data-group':'system'},el('h2',null,t('Old evidence: move to private storage','Tsohuwar shaida: a kai ajiyar sirri')),
+        return el('section',{class:'card','data-group':'system','data-icon':'archive'},el('h2',null,t('Old evidence: move to private storage','Tsohuwar shaida: a kai ajiyar sirri')),
           el('div',{class:'hint'},t('Pictures and videos of returns and complaints stored before the private bucket are still at public addresses. Moving copies each file, proves the copy is the same, and only then re-points the record. The public copy stays until you remove it, a week or more later.','Hotuna da bidiyon mayarwa da ƙorafi da aka adana kafin bucket na sirri suna a adireshin jama\'a har yanzu. Motsawa tana kwafin kowane fayil, ta tabbatar kwafin iri ɗaya ne, sannan ne kawai ta canza bayanin. Kwafin jama\'a yana nan sai ka cire shi, bayan mako ɗaya ko fiye.')),
           out,el('div',{class:'acts'},el('button',{onclick:count},t('Count','Ƙirga')),el('button',{onclick:move},t('Move the next 10','Motsa 10 na gaba')),el('button',{class:'quiet',onclick:purge},t('Remove public copies (10)','Cire kwafin jama\'a (10)')))); })():null,
-      ops?el('section',{class:'card','data-group':'system'},el('h2',null,t('The server','Server')),
+      ops?el('section',{class:'card','data-group':'system','data-icon':'server'},el('h2',null,t('The server','Server')),
         el('div',{class:ops.late?'err':'hint'},t('The ten-minute job last finished: ','Aikin minti goma ya kammala na ƙarshe: ')+(ops.sweepAt?when(ops.sweepAt):t('never','bai taɓa ba'))),
         ops.problems.length?ops.problems.slice(0,12).map(x=>el('div',{class:'rowx',style:'padding:5px 0;border-bottom:1px solid var(--line)'},el('span',{class:'mut',style:'flex:none'},when(x.at)),el('span',{class:'grow'},x.where+': '+x.what))):el('div',{class:'mut'},t('Nothing has gone wrong in the last week.','Babu abin da ya lalace a mako da ya wuce.'))):null,
-      el('section',{class:'card','data-group':'returns'},el('h2',null,t('Customer service: response targets','Kula da kwastoma: lokacin amsa')),
+      el('section',{class:'card','data-group':'returns','data-icon':'clock'},el('h2',null,t('Customer service: response targets','Kula da kwastoma: lokacin amsa')),
         el('div',{class:'hint'},t('Within how many hours a buyer who is waiting should have an answer, by the priority of their complaint. Past it, the complaint is marked overdue and you are reminded once. Nothing is closed for waiting.','Cikin awa nawa ya kamata mai saye da ke jira ya sami amsa, bisa muhimmancin ƙorafinsa. Idan ya wuce, za a nuna ƙorafin ya makara, a tunatar da kai sau ɗaya. Ba a rufe komai saboda jira.')),
         el('div',{class:'two'},el('div',null,el('label',{class:'f'},t('Urgent (hours)','Na gaggawa (awa)')),f.spU),el('div',null,el('label',{class:'f'},t('High (hours)','Babba (awa)')),f.spH)),
         el('div',{class:'two'},el('div',null,el('label',{class:'f'},t('Normal (hours)','Na yau da kullum (awa)')),f.spN),el('div',null,el('label',{class:'f'},t('Low (hours)','Ƙasa (awa)')),f.spL))),
-      el('section',{class:'card','data-group':'controls'},el('h2',null,t('The Salog Store app','App ɗin Salog Store')),
+      el('section',{class:'card','data-group':'controls','data-icon':'mobile'},el('h2',null,t('The Salog Store app','App ɗin Salog Store')),
         el('div',null,el('label',{class:'f'},t('Oldest build that may still be used','Tsohuwar sigar da za a iya amfani da ita har yanzu')),f.minVer),
         el('div',{class:'hint'},t('The build number is the last part of the app\'s version (1.0.412 is build 412; it is shown on the "Me" page). Older apps show only "Update the app". Leave empty to allow every build.','Lambar sigar ita ce ƙarshen version ɗin app (1.0.412 sigar 412 ce; ana nuna ta a shafin "Ni"). Tsofaffin app za su nuna "Sabunta app" kaɗai. Bar shi babu komai don a yarda da kowace sigar.'))),
-      el('section',{class:'card','data-group':'shop'},el('h2',null,t('Company profile and document settings','Bayanan kamfani da saitin takardu')),
+      el('section',{class:'card','data-group':'shop','data-icon':'doc'},el('h2',null,t('Company profile and document settings','Bayanan kamfani da saitin takardu')),
         el('div',{class:'hint'},t('Who the company is, as it stands on every invoice, receipt and statement. Nothing is filled in for you: a line left empty is left off the paper. Papers are always in English.','Bayanin kamfani kamar yadda yake a kowace takardar oda, rasit da bayanin asusu. Ba a cika maka komai: layin da aka bari babu komai ba zai fito a takarda ba. Takardu kullum da Turanci suke.')),
         el('h3',null,t('Company identity','Shaidar kamfani')),
         el('div',null,el('label',{class:'f'},t('Registered company name','Sunan kamfani na rajista')),f.ivName),
@@ -2320,9 +2407,9 @@ async function drawSettings(){
         el('div',{class:'hint'},t('Ask your accountant what an invoice of yours must carry.','Tambayi akantanka abin da takardar ku ya kamata ta ƙunsa.')),
         el('button',{onclick:()=>previewInvoice(sellerNow(),{footer:f.ivFoot.value.trim(),payInstructions:f.ivPay.value.trim(),returnPolicy:f.ivRet.value.trim(),officer:f.pfOfficer.value.trim()})},t('Preview an invoice','Duba yadda takarda za ta fito')),
         el('div',{class:'hint'},t('The preview shows what is typed above, before it is saved. It is saved only with "Save settings".','Wannan yana nuna abin da aka rubuta a sama, kafin a adana. Ana adanawa ne kawai da "Adana saituna".'))),
-      el('section',{class:'card','data-group':'controls'},el('h2',null,t('In the Salog app','A cikin app ɗin Salog')),sw(f.shelfOn,t('Show our goods in Salog\'s marketplace','A nuna kayanmu a kasuwar Salog')),
+      el('section',{class:'card','data-group':'controls','data-icon':'bag'},el('h2',null,t('In the Salog app','A cikin app ɗin Salog')),sw(f.shelfOn,t('Show our goods in Salog\'s marketplace','A nuna kayanmu a kasuwar Salog')),
         el('div',{class:'hint'},t('A row of our newest goods appears in the Salog app. People can order and pay there without another app. Buying on credit is offered only in the Salog Store app.','Jerin sababbin kayanmu zai bayyana a app ɗin Salog. Mutane za su iya yin oda su biya a can ba tare da wani app ba. Sayen bashi yana cikin app ɗin Salog Store kaɗai.'))),
-      can('staff')?el('section',{class:'card','data-group':'team'},el('h2',null,t('Staff','Ma\'aikata')),el('div',{class:'hint'},t('People who may use this page, each with one role. Every change they make is recorded under their name.','Mutanen da za su iya amfani da wannan shafi, kowanne da matsayi ɗaya. Ana rubuta kowane canji da suka yi da sunansu.')),staffBox):null,
+      can('staff')?el('section',{class:'card','data-group':'team','data-icon':'people'},el('h2',null,t('Staff','Ma\'aikata')),el('div',{class:'hint'},t('People who may use this page, each with one role. Every change they make is recorded under their name.','Mutanen da za su iya amfani da wannan shafi, kowanne da matsayi ɗaya. Ana rubuta kowane canji da suka yi da sunansu.')),staffBox):null,
       can('settings')?el('div',{class:'savebar'},save):el('div',{class:'hint'},t('Only the owner can change the settings.','Mai shago ne kaɗai zai iya canza saituna.'))));
     // THE SETTINGS IN GROUPS, as a large app keeps them: the shop itself; delivery; credit; returns and service; the team
     // and the safety of money; the server. Each group is a title over its parts; each part folds to its title (the very
@@ -2337,6 +2424,8 @@ async function drawSettings(){
       // anything not in a group (none today) stays where it was, after them
       let first=true;
       made.forEach(([g,name,secs])=>secs.forEach(sec=>{ const h=sec.querySelector(':scope>h2'); sec.classList.add('fold'); h.tabIndex=0; h.setAttribute('role','button');
+        // each part's mark, in a soft square before its name - the app's menu rows
+        if(sec.dataset.icon&&!h.querySelector(':scope>.chipic'))h.prepend(el('span',{class:'chipic','aria-hidden':'true'},icon(sec.dataset.icon)));
         h.onclick=()=>fold(sec,!sec.classList.contains('shut')); h.onkeydown=e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); h.onclick(); } };
         fold(sec,!first); first=false; }));
       if(made.length>1&&head) head.after(el('nav',{class:'chips jump','aria-label':t('Groups of settings','Rukunan saituna')},

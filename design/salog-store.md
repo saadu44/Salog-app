@@ -1549,3 +1549,43 @@ Not changed: what any screen does - every call, check, amount and condition is t
 shape (they are documents, in English as before).
 
 Tests: `StoreScreensTest` (38 pictures; all run in CI), the shop's other tests unchanged.
+
+## The shop's admin page, in the app's language (23 December 2026)
+
+What was wrong (pictures at a phone's and a computer's width, Hausa and English): the page had the brand's colour but
+not the app's look. The name sat on grey with a box for a mark; signing in was a card alone on a grey page; the
+chosen chip was black where the app's is purple; every card had a line drawn round it; buttons other than the main
+one were grey words floating under a card (a shop customer's card in the sample had seven of them in a heap;
+"Where it is" stood above the main button of an order); facts had small grey marks; the settings were twenty separate cards; an empty page was a
+dashed box with a sentence; the staff's own words in a complaint were lavender on grey.
+
+The language, the app's own (Common.kt, StoreTones), in functions/store-admin.html:
+- **The band**: the app's purple (and its dark #221641), with what is written on it and what matters less there
+  (`--band`, `--on-band`, `--on-band-quiet` - the same values as the app's tones, held equal by ADMIN-DESIGN-1). It
+  carries the name across the top of a phone, down the side of a computer (the place open now a white pill), and over
+  signing in, where the form is a white card rising into it, with the language at the band's corner. The mark is the
+  app's S on its tile. The browser's bar takes the band's colour, light and dark.
+- **Cards** white on the app's grey, with nothing drawn round them (16px corners); one that is late is ringed in red.
+- **Buttons**: the main one purple and in full; every other the app's other button - outlined, in the brand's colour;
+  what stops or undoes something in red words, last; confirming harm is a red button.
+- **Under a card** (`tidy`): the main action in full, two more beside it on a trader's card (three on an order's), the
+  rest under "More", as a list of the same buttons under the trader's or the order's name. Nothing is lost
+  (ADMIN-DESIGN-2: every action reachable once, the list closes as one is chosen).
+- **Chips**: the chosen one purple, as the app's. **Labels**: amber while an order waits for the shop, purple while it
+  is under way (sent, ready at the shop), green once done.
+- **Marks** in soft squares: on the facts of a card (phone, delivery), on the places under "More", and on each part
+  of the settings - which are now one card a group, its parts the card's rows, each opening in place.
+- **A sale at the counter** in three numbered steps, as the app numbers its checkout: the goods, the basket, payment.
+- **Empty pages**: the mark in a soft circle, what is not here, what to do. **Search boxes** carry the magnifier.
+  **Sheets** rise from the bottom of a phone with a handle (not on paper: the handle is for the screen only).
+  **Loading** places are white cards with a light sheen. **The thread** of a complaint: the staff's own words in
+  the brand's colour.
+
+Not changed: what any place does - every call, check, permission, amount and word of the papers is as it was; the
+papers (invoice, receipt, credit note, statement) keep their own shape and print as before. No script is written
+into the page in any other way (its rules and nonce as before); the two pictures the design draws itself (the
+magnifier, the empty page's mark) are data: addresses, which the page's rules allow.
+
+Tests: ADMIN-DESIGN-1 and -2 (store-admin-design.test.js); the page's other tests unchanged; pictures of every place,
+phone and computer, Hausa and English, light and dark, under the real page rules with no error but the sample seal's
+address (not a photo store in the test server).
