@@ -67,7 +67,7 @@ import kotlinx.coroutines.launch
 /** A choice in a list: the whole box is the button, and the one chosen is drawn round in the brand's colour. */
 @Composable
 private fun Choice(selected: Boolean, title: String, detail: String = "", price: String = "", onClick: () -> Unit) {
-    val shape = RoundedCornerShape(12.dp)
+    val shape = RoundedCornerShape(14.dp)
     Row(Modifier.fillMaxWidth().padding(top = 8.dp).clip(shape)
         .background(if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f) else MaterialTheme.colorScheme.surface)
         .border(if (selected) 2.dp else 1.dp, if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant, shape)
@@ -89,7 +89,7 @@ private fun PickField(label: String, value: String, empty: String, onClick: () -
         OutlinedTextField(value = value, onValueChange = {}, readOnly = true, singleLine = true, label = { Text(label) }, placeholder = { Text(empty) },
             trailingIcon = { Icon(Icons.Filled.ArrowDropDown, null) }, modifier = Modifier.fillMaxWidth())
         // the whole field is the button (a read-only field would otherwise take the touch and do nothing)
-        Box(Modifier.matchParentSize().clip(RoundedCornerShape(4.dp)).clickable(onClick = onClick))
+        Box(Modifier.matchParentSize().clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick))
     }
 }
 
@@ -229,7 +229,8 @@ fun CheckoutScreen(state: AppState, only: BasketLine? = null) {
                 }
 
                 // WHO: known already - one line, with the way to change it; asked for only when it is not known
-                Section(T.t("Contact", "Mai oda")) {
+                // (the three things to choose, numbered: the page is a sequence to go through, as the large shops' checkouts are)
+                Section(T.t("Contact", "Mai oda"), step = 1) {
                     if (!editWho && name.trim().length >= 2 && Api.mobileNumber(phone).isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text(name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
@@ -250,7 +251,7 @@ fun CheckoutScreen(state: AppState, only: BasketLine? = null) {
                     }
                 }
 
-                Section(T.t("Delivery", "Yadda za ka karɓa")) {
+                Section(T.t("Delivery", "Yadda za ka karɓa"), step = 2) {
                     if (c.methods.isEmpty()) Text(T.t("The shop has not set up delivery yet. Please check back later.", "Shagon bai shirya hanyar kawowa ba tukuna. Ka dawo anjima."), color = MaterialTheme.colorScheme.error)
                     if ("PICKUP" in c.methods) Choice(delivery.method == "PICKUP", T.t("I will collect it", "Zan zo in ɗauka"),
                         listOf(c.pickupAddress, c.pickupNote).filter { it.isNotEmpty() }.joinToString("\n"), T.t("Free", "Kyauta")) { changed(Delivery(method = "PICKUP")) }
@@ -306,7 +307,7 @@ fun CheckoutScreen(state: AppState, only: BasketLine? = null) {
                     }
                 }
 
-                Section(T.t("Payment", "Yadda za ka biya")) {
+                Section(T.t("Payment", "Yadda za ka biya"), step = 3) {
                     Choice(!onCredit && !atPickup, T.t("Pay now", "Biya yanzu"), T.t("Card, bank transfer or USSD, through Paystack", "Kati, transfer ko USSD, ta Paystack")) { onCredit = false; atPickup = false }
                     if (c.payLaterAtPickup && delivery.method == "PICKUP") Choice(atPickup, T.t("Pay when I collect", "Zan biya idan na zo ɗauka"),
                         T.t("Pay at the shop within ${c.pickupHoldHours} hours. The goods are set aside for you only once it is paid.",

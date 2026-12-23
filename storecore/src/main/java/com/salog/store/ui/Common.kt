@@ -16,6 +16,16 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.Call
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.layout
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalIconButton
@@ -121,23 +131,28 @@ private val DarkTones = StoreTones(band = Color(0xFF221641), onBand = Color(0xFF
     deals = Color(0xFF2A1418), onDeals = Color(0xFFFDA4AF), bulk = Color(0xFF4ADE80), action = Brand)
 val LocalStoreTones = androidx.compose.runtime.staticCompositionLocalOf { LightTones }
 
+// THE CORNERS (23 December 2026): fields, menus and small notes 12dp; small parts 10dp; cards 16dp; sheets 20dp - one
+// family, so that a field, a card and a button sit together as one thing (Material's fields were all but square).
+private val StoreShapes = androidx.compose.material3.Shapes(extraSmall = RoundedCornerShape(12.dp), small = RoundedCornerShape(10.dp), medium = RoundedCornerShape(16.dp),
+    large = RoundedCornerShape(20.dp), extraLarge = RoundedCornerShape(28.dp))
+
 @Composable
 fun StoreTheme(content: @Composable () -> Unit) {
     val dark = isSystemInDarkTheme()
     androidx.compose.runtime.CompositionLocalProvider(LocalStoreTones provides if (dark) DarkTones else LightTones) {
-        MaterialTheme(colorScheme = if (dark) DarkColors else LightColors, typography = StoreType) {
+        MaterialTheme(colorScheme = if (dark) DarkColors else LightColors, typography = StoreType, shapes = StoreShapes) {
             Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background, content = content)
         }
     }
 }
 
-/** The top of a screen: its name, and the way back when it was opened on top of another. */
+/** The top of a screen: its name - with a line under it, when there is one ([subtitle]) - and the way back when it was opened on top of another. */
 @Composable
-fun Header(title: String, onBack: (() -> Unit)? = null, brand: Boolean = false, trailing: @Composable () -> Unit = {}) {
+fun Header(title: String, onBack: (() -> Unit)? = null, brand: Boolean = false, subtitle: String = "", trailing: @Composable () -> Unit = {}) {
     // a white bar with a hairline under it, as the top of every big app's screen; [brand]: the shop's
     // own front page, which carries the mark (Salog's "S" in its square) before the name
     Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)) {
-        Row(Modifier.fillMaxWidth().padding(start = if (onBack == null) 16.dp else 4.dp, end = 8.dp).height(56.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().padding(start = if (onBack == null) 16.dp else 4.dp, end = 8.dp).height(if (subtitle.isEmpty()) 56.dp else 62.dp), verticalAlignment = Alignment.CenterVertically) {
             if (onBack != null) IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, T.t("Back", "Koma baya")) }
             if (brand && onBack == null) {
                 Box(Modifier.size(32.dp).clip(RoundedCornerShape(9.dp)).background(MaterialTheme.colorScheme.primary), contentAlignment = Alignment.Center) {
@@ -145,19 +160,72 @@ fun Header(title: String, onBack: (() -> Unit)? = null, brand: Boolean = false, 
                 }
                 Spacer(Modifier.width(10.dp))
             }
-            Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Column(Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (subtitle.isNotEmpty()) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
             trailing()
         }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
     }
 }
 
-/** A white card on the grey page: what every list row and every group of settings sits in. */
+/**
+ * The top of a place at the foot of the screen that wears the brand's band, as the shop's front does (the account): the
+ * way back and the name in white on the band. What follows on the page carries the band on (see [bleed]).
+ */
+@Composable
+fun BandHeader(title: String, onBack: (() -> Unit)? = null, trailing: @Composable () -> Unit = {}) {
+    val tones = LocalStoreTones.current
+    Row(Modifier.fillMaxWidth().background(tones.band).padding(start = if (onBack == null) 16.dp else 4.dp, end = 8.dp).height(56.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (onBack != null) IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, T.t("Back", "Koma baya"), tint = tones.onBand) }
+        Text(title, style = MaterialTheme.typography.titleLarge, color = tones.onBand, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        trailing()
+    }
+}
+
+/** Drawn across the whole width of the screen, past the [by] of padding the page has at either side (a band, a row that scrolls to the edges). */
+fun Modifier.bleed(by: Dp): Modifier = layout { measurable, constraints ->
+    val extra = by.roundToPx() * 2
+    val width = constraints.maxWidth + extra
+    val p = measurable.measure(constraints.copy(minWidth = width, maxWidth = width))
+    layout(constraints.maxWidth, p.height) { p.place(-extra / 2, 0) }
+}
+
+/** The one thing to press on a screen: the brand's colour, 52dp high, 12dp corners (as every button of the shop), bold words. [danger]: what cannot be undone, in the colour of harm. */
+@Composable
+fun MainButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, danger: Boolean = false, icon: ImageVector? = null) {
+    Button(onClick = onClick, enabled = enabled, modifier = modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(12.dp), contentPadding = PaddingValues(horizontal = 16.dp),
+        colors = if (danger) ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.onError) else ButtonDefaults.buttonColors()) {
+        if (icon != null) { Icon(icon, null, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)) }
+        Text(text, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** Another way on, beside or under the main one: outlined, 48dp, the same corners. */
+@Composable
+fun OtherButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, icon: ImageVector? = null) {
+    OutlinedButton(onClick = onClick, enabled = enabled, modifier = modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(12.dp), contentPadding = PaddingValues(horizontal = 14.dp)) {
+        if (icon != null) { Icon(icon, null, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)) }
+        Text(text, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** An icon in a small soft square of the brand's colour (or of harm's): what a line is about, seen before it is read. */
+@Composable
+fun IconChip(icon: ImageVector, danger: Boolean = false, size: Dp = 36.dp) {
+    val c = MaterialTheme.colorScheme
+    Box(Modifier.size(size).clip(RoundedCornerShape(size * 0.3f)).background(if (danger) c.errorContainer else c.primaryContainer), contentAlignment = Alignment.Center) {
+        Icon(icon, null, tint = if (danger) c.onErrorContainer else c.onPrimaryContainer, modifier = Modifier.size(size * 0.55f))
+    }
+}
+
+/** A white card on the grey page: what every list row and every group of settings sits in - white on grey, with no line drawn round it. */
 @Composable
 fun Card(modifier: Modifier = Modifier, onClick: (() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
     val shape = RoundedCornerShape(16.dp)
-    Column(modifier.fillMaxWidth().clip(shape).background(MaterialTheme.colorScheme.surface).border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
-        .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier).padding(14.dp), content = content)
+    Column(modifier.fillMaxWidth().clip(shape).background(MaterialTheme.colorScheme.surface)
+        .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier).padding(16.dp), content = content)
 }
 
 /** Where an order stands, as a small coloured label: green for done, amber for waiting on the buyer, red for ended badly, purple for under way. */
@@ -174,15 +242,16 @@ fun StatusChip(text: String, status: String) {
         modifier = Modifier.clip(RoundedCornerShape(50)).background(bg).padding(horizontal = 10.dp, vertical = 4.dp))
 }
 
-/** One line of a menu: what it is, a word more about it, and a mark that it leads somewhere. */
+/** One line of a menu: its icon (when it has one), what it is, a word more about it, and the mark that it leads somewhere. */
 @Composable
-fun MenuRow(title: String, subtitle: String = "", danger: Boolean = false, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+fun MenuRow(title: String, subtitle: String = "", danger: Boolean = false, icon: ImageVector? = null, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick).padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (icon != null) { IconChip(icon, danger); Spacer(Modifier.width(14.dp)) }
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, color = if (danger) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
             if (subtitle.isNotEmpty()) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Text("›", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.outline)
+        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.outline)
     }
 }
 
@@ -203,23 +272,35 @@ fun Loading() {
     }
 }
 
-/** A part of a page with a heading of its own, set apart from the next by a hairline box. */
+/** A part of a page with a heading of its own, on a white card. [step]: its place where the page is a sequence to go through (the checkout), shown before the heading. */
 @Composable
-fun Section(title: String, content: @Composable ColumnScope.() -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(top = 12.dp).clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surface).border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(16.dp)).padding(horizontal = 14.dp, vertical = 14.dp)) {
-        Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-        Spacer(Modifier.height(4.dp))
+fun Section(title: String, step: Int = 0, content: @Composable ColumnScope.() -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(top = 12.dp).clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surface).padding(16.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (step > 0) {
+                Box(Modifier.size(24.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary), contentAlignment = Alignment.Center) {
+                    Text("$step", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimary)
+                }
+                Spacer(Modifier.width(10.dp))
+            }
+            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        }
+        Spacer(Modifier.height(6.dp))
         content()
     }
 }
 
-/** Something the person has to read before they can go on ([bad]), or a quiet word of explanation. */
+/** Something the person has to read before they can go on ([bad], in the colour of harm), or a word of explanation (in the brand's soft colour) - each with its mark. */
 @Composable
 fun Notice(text: String, bad: Boolean = true) {
-    Text(text, style = MaterialTheme.typography.bodyMedium,
-        color = if (bad) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.fillMaxWidth().padding(top = 10.dp).clip(RoundedCornerShape(12.dp))
-            .background(if (bad) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surfaceVariant).padding(12.dp))
+    val c = MaterialTheme.colorScheme
+    val fg = if (bad) c.onErrorContainer else c.onPrimaryContainer
+    Row(Modifier.fillMaxWidth().padding(top = 10.dp).clip(RoundedCornerShape(14.dp)).background(if (bad) c.errorContainer else c.primaryContainer.copy(alpha = 0.7f))
+        .padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.Top) {
+        Icon(if (bad) Icons.Filled.Warning else Icons.Filled.Info, null, tint = fg, modifier = Modifier.padding(top = 1.dp).size(18.dp))
+        Spacer(Modifier.width(10.dp))
+        Text(text, style = MaterialTheme.typography.bodyMedium, color = fg, modifier = Modifier.weight(1f))
+    }
 }
 
 /** Whatever is inside can be pulled down to be fetched again, as lists are in other apps. */
@@ -245,22 +326,33 @@ fun UpdateScreen(onUpdate: () -> Unit) {
     }
 }
 
-/** Something could not be loaded: what went wrong, and a way to try again. */
+/** Something could not be loaded: its mark, what went wrong, and a way to try again. */
 @Composable
 fun Failed(message: String, onRetry: () -> Unit) {
-    Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(message, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyLarge)
+    Column(Modifier.fillMaxSize().padding(28.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(Modifier.size(72.dp).clip(CircleShape).background(MaterialTheme.colorScheme.errorContainer), contentAlignment = Alignment.Center) {
+            Icon(Icons.Filled.Warning, null, tint = MaterialTheme.colorScheme.onErrorContainer, modifier = Modifier.size(32.dp))
+        }
         Spacer(Modifier.height(16.dp))
-        Button(onClick = onRetry) { Text(T.t("Try again", "Sake gwadawa")) }
+        Text(message, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyLarge)
+        Spacer(Modifier.height(20.dp))
+        Button(onClick = onRetry, modifier = Modifier.height(50.dp), shape = RoundedCornerShape(12.dp), contentPadding = PaddingValues(horizontal = 28.dp)) { Text(T.t("Try again", "Sake gwadawa"), fontWeight = FontWeight.Bold) }
     }
 }
 
-/** Nothing here yet: what this place is for, and what to do. */
+/** Nothing here yet: its mark ([icon]), what this place is for, and what to do. */
 @Composable
-fun Empty(text: String, action: String? = null, onAction: () -> Unit = {}) {
-    Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+fun Empty(text: String, action: String? = null, icon: ImageVector = Icons.Filled.Info, onAction: () -> Unit = {}) {
+    Column(Modifier.fillMaxSize().padding(28.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(Modifier.size(88.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer), contentAlignment = Alignment.Center) {
+            Icon(icon, null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(38.dp))
+        }
+        Spacer(Modifier.height(18.dp))
         Text(text, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        if (action != null) { Spacer(Modifier.height(16.dp)); OutlinedButton(onClick = onAction) { Text(action) } }
+        if (action != null) {
+            Spacer(Modifier.height(20.dp))
+            Button(onClick = onAction, modifier = Modifier.height(50.dp), shape = RoundedCornerShape(12.dp), contentPadding = PaddingValues(horizontal = 28.dp)) { Text(action, fontWeight = FontWeight.Bold) }
+        }
     }
 }
 
@@ -295,7 +387,7 @@ private fun Step(sign: String, enabled: Boolean, onClick: () -> Unit) {
 fun Tag(text: String, warn: Boolean = false) {
     val bg = if (warn) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.secondaryContainer
     val fg = if (warn) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSecondaryContainer
-    Text(text, color = fg, style = MaterialTheme.typography.labelMedium, modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(bg).padding(horizontal = 8.dp, vertical = 3.dp))
+    Text(text, color = fg, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.clip(RoundedCornerShape(50)).background(bg).padding(horizontal = 10.dp, vertical = 4.dp))
 }
 
 /** Hands an address to whatever on the phone opens it (the dialler, WhatsApp, the browser). Answers whether something did. */
@@ -312,8 +404,8 @@ fun ContactShop(config: ShopConfig?, modifier: Modifier = Modifier) {
     if (config == null || (config.contactPhone.isEmpty() && config.contactWhatsapp.isEmpty())) return
     val context = LocalContext.current
     Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        if (config.contactPhone.isNotEmpty()) OutlinedButton(onClick = { openLink(context, "tel:" + config.contactPhone) }, modifier = Modifier.weight(1f)) { Text(T.t("Call the shop", "Kira shago")) }
-        if (config.contactWhatsapp.isNotEmpty()) OutlinedButton(onClick = { openLink(context, "https://wa.me/" + config.contactWhatsapp) }, modifier = Modifier.weight(1f)) { Text("WhatsApp") }
+        if (config.contactPhone.isNotEmpty()) OtherButton(T.t("Call the shop", "Kira shago"), { openLink(context, "tel:" + config.contactPhone) }, Modifier.weight(1f), icon = Icons.Filled.Call)
+        if (config.contactWhatsapp.isNotEmpty()) OtherButton("WhatsApp", { openLink(context, "https://wa.me/" + config.contactWhatsapp) }, Modifier.weight(1f), icon = Icons.AutoMirrored.Filled.Send)
     }
 }
 
@@ -322,6 +414,6 @@ fun ContactShop(config: ShopConfig?, modifier: Modifier = Modifier) {
 fun MoneyRow(label: String, amount: String, strong: Boolean = false) {
     Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
         Text(label, Modifier.weight(1f), style = if (strong) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyLarge, fontWeight = if (strong) FontWeight.Bold else FontWeight.Normal)
-        Text(amount, style = if (strong) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyLarge, fontWeight = if (strong) FontWeight.Bold else FontWeight.Normal)
+        Text(amount, style = (if (strong) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyLarge).copy(fontFeatureSettings = "tnum"), fontWeight = if (strong) FontWeight.Bold else FontWeight.Normal)
     }
 }

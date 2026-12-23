@@ -413,7 +413,7 @@ internal fun ShopFrame(state: AppState, content: @Composable () -> Unit) {
     // The strip behind the clock and the battery wears the colour of what is under it: the brand's on the shop's
     // front (whose top is that colour), white elsewhere (where the top is a white bar) - and its marks are drawn
     // light or dark to be read on it.
-    val onFront = current is Screen.Home
+    val onFront = current is Screen.Home || current is Screen.Account   // (the account wears the band too: 23 Dec 2026)
     val dark = androidx.compose.foundation.isSystemInDarkTheme()
     val view = androidx.compose.ui.platform.LocalView.current
     androidx.compose.runtime.SideEffect {
