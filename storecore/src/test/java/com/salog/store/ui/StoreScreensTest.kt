@@ -34,6 +34,8 @@ import com.salog.store.Catalogue
 import com.salog.store.Product
 import com.salog.store.ShopConfig
 import com.salog.store.ShopFrame
+import com.salog.store.ShopScreens
+import com.salog.store.Screen
 import com.salog.store.StateFee
 import com.salog.store.StoreOptions
 import com.salog.store.T
@@ -64,20 +66,73 @@ class StoreScreensTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
     private var lang = "en"
 
+    /** The server's answers for this test, by "METHOD /path" (Api.testAnswers): every screen is drawn from them. */
+    private val answers = HashMap<String, JSONObject>()
+    /** What the server answers to [path]: kept as last seen too (a GET), so that a screen opens on it at once. */
+    private fun answer(path: String, o: JSONObject, method: String = "GET") {
+        answers["$method $path"] = o
+        if (method == "GET") Api.keepForTest(path, o)
+    }
+
     @Before fun shop() {
         lang = T.lang
         val context = rule.activity
         Coil.setImageLoader(ImageLoader.Builder(context).components { add(DrawnPictures(context)) }.build())
         Catalogue.showForTest(CONFIG, GOODS)
         Api.testUid = "screens"
-        Api.keepForTest("/api/store/for-you", JSONObject().put("again", JSONArray(listOf("p01", "p04", "p09").map { json(byId(it)) }))
+        Api.testAnswers = answers
+        // (Firebase, as on a phone with nobody signed in: the sign-in page and the account page ask it who is signed in)
+        try {
+            if (com.google.firebase.FirebaseApp.getApps(context).isEmpty()) com.google.firebase.FirebaseApp.initializeApp(context, com.google.firebase.FirebaseOptions.Builder()
+                .setApplicationId("1:000000000000:android:0000000000000000").setApiKey("AIzaTestOnlyNotAKey000000000000000000000").setProjectId("salog-screens-test").build())
+        } catch (e: Exception) { }
+        answer("/api/store/for-you", JSONObject().put("again", JSONArray(listOf("p01", "p04", "p09").map { json(byId(it)) }))
             .put("picked", JSONArray(listOf("p03", "p10", "p07", "p15").map { json(byId(it)) })).put("because", "YOURS"))
-        Api.keepForTest("/api/store/me", JSONObject()
-            .put("profile", JSONObject().put("shopName", "Bello Stores").put("market", "Kasuwar Singer").put("state", "Kano").put("phone", "08031234567").put("name", "Amina Bello"))
-            .put("credit", JSONObject().put("state", "APPROVED").put("limitKobo", 50_000_000).put("termDays", 14).put("owedKobo", 12_000_000).put("availableKobo", 38_000_000))
-            .put("creditOffered", true).put("overdue", 0).put("detailsSaved", true))
+        answer("/api/store/me", me())
+        // what has happened in this trader's account: orders, what they owe, what they were told, their complaints
+        answer("/api/store/orders", JSONObject().put("orders", JSONArray(ORDERS)))
+        ORDERS.forEach { o -> answer("/api/store/orders/${o.getString("id")}", JSONObject().put("order", o)) }
+        answer("/api/store/orders/$AWAITING/verify", JSONObject().put("order", ORDERS[0]), "POST")
+        answer("/api/store/owed", JSONObject().put("orders", JSONArray(listOf(ORDERS[1]))).put("owedKobo", 12_000_000).put("minPartKobo", 500_000))
+        answer("/api/store/notices", JSONObject().put("unread", 2).put("notices", JSONArray(listOf(
+            notice("n1", "ORDER", "Your order is on its way", "Musa left the shop with it at 10:40. Expected tomorrow.", order = SHIPPED, ago = 5 * HOUR),
+            notice("n2", "TICKET", "The shop answered you", "About the missing carton of soap: we will send it with your next order.", ref = "TKT-000123", ago = DAY),
+            notice("n3", "PAYMENT", "Payment received", "₦25,000 received towards what you owe. Thank you.", ago = DAY + 2 * HOUR, read = true),
+            notice("n4", "BACK_IN_STOCK", "Back in stock: Tomato paste 70g", "The goods you asked about are back in the shop.", ref = "p06", ago = 3 * DAY, read = true),
+        ))))
+        answer("/api/store/notices/read", JSONObject(), "POST")
+        answer("/api/store/tickets", JSONObject().put("unread", 1).put("tickets", JSONArray(listOf(TICKET, JSONObject().put("id", "TKT-000098").put("kind", "TICKET").put("category", "PAYMENT")
+            .put("subject", "My transfer is not showing").put("orderId", "").put("status", "RESOLVED").put("createdAt", NOW - 12 * DAY).put("lastMessageAt", NOW - 11 * DAY)
+            .put("last", "Found it - it is on your order now. Thank you.").put("unread", 0).put("resolution", "Payment found and added")))))
+        answer("/api/store/tickets/TKT-000123", JSONObject().put("ticket", TICKET).put("messages", JSONArray(listOf(
+            JSONObject().put("id", "m1").put("from", "BUYER").put("text", "I received 11 cartons of bathing soap, not 12.").put("files", JSONArray()).put("at", NOW - 2 * DAY).put("read", true),
+            JSONObject().put("id", "m2").put("from", "STAFF").put("text", "Sorry about that. We checked the packing list: one carton was left at the depot. We will send it with your next order. Is that all right?")
+                .put("files", JSONArray()).put("at", NOW - DAY).put("read", false),
+        ))))
+        answer("/api/store/refunds", JSONObject().put("refunds", JSONArray(listOf(
+            JSONObject().put("reference", "RF-2077").put("orderId", DELIVERED).put("why", "RETURN").put("amountKobo", 1_180_000).put("offDebtKobo", 0).put("status", "PROCESSING").put("at", NOW - DAY),
+            JSONObject().put("reference", "RF-2041").put("orderId", CANCELLED).put("why", "CANCELLED").put("amountKobo", 3_375_000).put("offDebtKobo", 0).put("status", "REFUNDED").put("at", NOW - 17 * DAY),
+        ))))
+        answer("/api/store/saved", JSONObject().put("products", JSONArray(listOf("p07", "p11", "p14", "p02").map { json(byId(it)) })))
+        GOODS.forEach { g -> answer("/api/store/products/${g.id}", JSONObject().put("product", json(g)).put("waiting", false).put("saved", g.id == "p04")) }
+        // the papers: the invoice of the delivered order, the trader's statement, the receipts of what was paid towards the debt
+        answer("/api/store/orders/$DELIVERED/invoice", JSONObject().put("invoice", INVOICE))
+        answer("/api/store/statement", JSONObject().put("statement", JSONObject().put("at", NOW).put("seller", SELLER).put("buyer", BUYER).put("limitKobo", 50_000_000).put("owedKobo", 12_000_000)
+            .put("rows", JSONArray(listOf(row(40, "INVOICE", "INV-000150", 9_800_000, 9_800_000), row(30, "PAYMENT", "RCT-000371", 9_800_000, 0),
+                row(3, "INVOICE", "INV-000191", 14_500_000, 14_500_000), row(1, "PAYMENT", "RCT-000420", 2_500_000, 12_000_000))))))
+        answer("/api/store/debt-receipts", JSONObject().put("receipts", JSONArray(listOf(
+            JSONObject().put("id", "dr1").put("number", "RCT-000420").put("at", NOW - DAY).put("amountKobo", 2_500_000).put("afterKobo", 12_000_000).put("by", "PAYSTACK"),
+            JSONObject().put("id", "dr0").put("number", "RCT-000371").put("at", NOW - 30 * DAY).put("amountKobo", 9_800_000).put("afterKobo", 0).put("by", "HAND"),
+        ))))
+        answer("/api/store/debt-receipts/dr1", JSONObject().put("receipt", JSONObject().put("id", "dr1").put("number", "RCT-000420").put("date", NOW - DAY).put("seller", SELLER).put("buyer", BUYER)
+            .put("by", "PAYSTACK").put("method", "").put("reference", "T583920174").put("receivedBy", "")
+            .put("rows", JSONArray(listOf(JSONObject().put("orderId", SHIPPED).put("invoiceNo", "INV-000191").put("goods", JSONArray(listOf(
+                JSONObject().put("title", "Spaghetti 500g").put("qty", 5).put("unit", "carton"), JSONObject().put("title", "Bathing soap 150g").put("qty", 3).put("unit", "carton"))))
+                .put("beforeKobo", 14_500_000).put("paidKobo", 2_500_000).put("afterKobo", 12_000_000))))
+            .put("beforeKobo", 14_500_000).put("amountKobo", 2_500_000).put("afterKobo", 12_000_000).put("returnKobo", 0).put("words", "Twenty-five thousand naira only")
+            .put("officer", "").put("footer", "Thank you for paying on time.").put("qr", JSONArray())))
     }
-    @After fun back() { T.lang = lang; Api.testUid = null }
+    @After fun back() { T.lang = lang; Api.testUid = null; Api.testAnswers = null }
 
     private fun home(language: String, name: String, config: ShopConfig = CONFIG, basket: Boolean = true, first: () -> Unit = {}) {
         T.lang = language
@@ -125,22 +180,84 @@ class StoreScreensTest {
 
     /** The shop closed for the holiday, and a trader whose payment is late: both said on the band, in red where it is owed. */
     @Test fun homeClosedAndLate() {
-        Api.keepForTest("/api/store/me", JSONObject()
-            .put("profile", JSONObject().put("shopName", "Bello Stores").put("market", "Kasuwar Singer").put("state", "Kano").put("phone", "08031234567").put("name", "Amina Bello"))
-            .put("credit", JSONObject().put("state", "APPROVED").put("limitKobo", 50_000_000).put("termDays", 14).put("owedKobo", 46_500_000).put("availableKobo", 3_500_000))
-            .put("creditOffered", true).put("overdue", 2).put("detailsSaved", true))
+        answer("/api/store/me", me(owed = 46_500_000, overdue = 2))
         home("en", "home-en-closed-late", CONFIG.copy(open = false, closedNote = "Closed for the holiday. We open again on Monday 29 December."), basket = false)
     }
 
     /** Someone new: no credit, nothing bought before (what is popular is shown instead), an empty basket - and the shop's notice. */
     @Test fun homeNewBuyer() {
-        Api.keepForTest("/api/store/me", JSONObject()
+        answer("/api/store/me", JSONObject()
             .put("profile", JSONObject().put("shopName", "").put("market", "").put("state", "Kaduna").put("phone", "08035550000").put("name", "Musa"))
             .put("credit", JSONObject().put("state", "NONE").put("limitKobo", 0).put("termDays", 0).put("owedKobo", 0).put("availableKobo", 0))
             .put("creditOffered", true).put("overdue", 0).put("detailsSaved", true))
-        Api.keepForTest("/api/store/for-you", JSONObject().put("again", JSONArray())
+        answer("/api/store/for-you", JSONObject().put("again", JSONArray())
             .put("picked", JSONArray(listOf("p05", "p12", "p02", "p16").map { json(byId(it)) })).put("because", "POPULAR"))
         home("ha", "home-ha-new", CONFIG.copy(notice = "Sabbin kaya sun iso: man gyada da garin alkama. Ana kawowa Kano a rana guda."), basket = false)
+    }
+
+    // ---------------------------------------------------------------- every other screen of the shop (23 Dec 2026)
+
+    /**
+     * A screen of the shop as it is opened: [stack] the screens open, the first a place at the foot of the screen - drawn
+     * through the shop's own routing and frame (ShopScreens), from the answers above.
+     */
+    private fun page(language: String, name: String, vararg stack: Screen, basket: Boolean = true, first: () -> Unit = {}) {
+        T.lang = language
+        rule.runOnUiThread { rule.activity.actionBar?.hide() }
+        val state = AppState(rule.activity, StoreOptions())
+        state.config = CONFIG
+        Catalogue.showForTest(CONFIG, GOODS)
+        if (basket) {
+            state.basket.put(byId("p04"), 3)
+            state.basket.put(byId("p09"), 10)
+            state.basket.put(byId("p12"), 2)
+        } else state.basket.clear()
+        state.tab(stack[0])
+        stack.drop(1).forEach { state.open(it) }
+        rule.setContent {
+            StoreTheme {
+                CompositionLocalProvider(LocalLayoutDirection provides if (T.rtl) LayoutDirection.Rtl else LayoutDirection.Ltr) {
+                    OverlayHost { ShopScreens(state, onSignOut = {}, onLanguage = {}) }
+                }
+            }
+        }
+        rule.waitForIdle()
+        first()
+        shoot(name)
+    }
+
+    @Test fun categories() = page("ha", "p-categories", Screen.Categories)
+    @Test fun listing() = page("ha", "p-listing", Screen.Categories, Screen.Listing("Pasta & noodles"))
+    @Test @Config(qualifiers = "w393dp-h2000dp-xhdpi") fun product() = page("ha", "p-product", Screen.Home, Screen.ProductPage("p04"))
+    @Test fun productSoldOut() = page("en", "p-product-soldout", Screen.Home, Screen.ProductPage("p06"))
+    @Test fun basket() = page("ha", "p-basket", Screen.Basket)
+    @Test fun basketEmpty() = page("ha", "p-basket-empty", Screen.Basket, basket = false)
+    @Test @Config(qualifiers = "w393dp-h2000dp-xhdpi") fun checkout() = page("ha", "p-checkout", Screen.Basket, Screen.Checkout)
+    @Test fun orders() = page("ha", "p-orders", Screen.Orders)
+    @Test @Config(qualifiers = "w393dp-h2400dp-xhdpi") fun orderOnCredit() = page("ha", "p-order-credit", Screen.Orders, Screen.OrderPage(SHIPPED))
+    @Test @Config(qualifiers = "w393dp-h2000dp-xhdpi") fun orderToPay() = page("ha", "p-order-pay", Screen.Orders, Screen.OrderPage(AWAITING))
+    @Test @Config(qualifiers = "w393dp-h2400dp-xhdpi") fun orderDelivered() = page("en", "p-order-done", Screen.Orders, Screen.OrderPage(DELIVERED))
+    @Test fun owed() = page("ha", "p-owed", Screen.Account, Screen.OwedPage)
+    @Test @Config(qualifiers = "w393dp-h2400dp-xhdpi") fun account() = page("ha", "p-account", Screen.Account)
+    @Test fun notices() = page("ha", "p-notices", Screen.Account, Screen.NoticesPage)
+    @Test fun support() = page("ha", "p-support", Screen.Account, Screen.SupportPage)
+    @Test fun ticket() = page("en", "p-ticket", Screen.Account, Screen.SupportPage, Screen.TicketPage("TKT-000123"))
+    @Test @Config(qualifiers = "w393dp-h2000dp-xhdpi") fun newReport() = page("ha", "p-new-report", Screen.Orders, Screen.OrderPage(DELIVERED), Screen.NewTicketPage(DELIVERED, true))
+    @Test fun refunds() = page("ha", "p-refunds", Screen.Account, Screen.RefundsPage)
+    @Test fun saved() = page("ha", "p-saved", Screen.Account, Screen.SavedPage)
+    @Test fun statement() = page("en", "p-statement", Screen.Account, Screen.StatementPage)
+    @Test @Config(qualifiers = "w393dp-h2400dp-xhdpi") fun invoice() = page("en", "p-invoice", Screen.Orders, Screen.OrderPage(DELIVERED), Screen.InvoicePage(DELIVERED))
+    @Test fun receipts() = page("ha", "p-receipts", Screen.Account, Screen.DebtReceiptsPage)
+    @Test @Config(qualifiers = "w393dp-h2000dp-xhdpi") fun receipt() = page("en", "p-receipt", Screen.Account, Screen.DebtReceiptsPage, Screen.DebtReceiptPage("dr1"))
+    @Test @Config(qualifiers = "w393dp-h2000dp-xhdpi") fun returning() = page("ha", "p-return", Screen.Orders, Screen.OrderPage(DELIVERED), Screen.ReturnPage(DELIVERED))
+
+    /** Signing in, before any shop: as someone with no account sees it first. */
+    @Test fun signIn() {
+        T.lang = "ha"
+        rule.runOnUiThread { rule.activity.actionBar?.hide() }
+        rule.setContent { StoreTheme { OverlayHost { AuthScreen() } } }
+        rule.waitForIdle()
+        shoot("p-sign-in")
     }
 
     /** The screen as it stands, kept as build/screens/[name].png. */
@@ -167,6 +284,75 @@ class StoreScreensTest {
     }
 
     companion object {
+        private val NOW = System.currentTimeMillis()
+        private const val HOUR = 3_600_000L
+        private const val DAY = 24 * HOUR
+        /** The trader: Amina Bello of Bello Stores, Kano - with credit, owing [owed] kobo. */
+        private fun me(owed: Long = 12_000_000, overdue: Int = 0) = JSONObject()
+            .put("profile", JSONObject().put("shopName", "Bello Stores").put("market", "Kasuwar Singer").put("state", "Kano").put("phone", "08031234567").put("name", "Amina Bello"))
+            .put("credit", JSONObject().put("state", "APPROVED").put("limitKobo", 50_000_000).put("termDays", 14).put("owedKobo", owed).put("availableKobo", 50_000_000 - owed))
+            .put("creditOffered", true).put("overdue", overdue).put("detailsSaved", true)
+
+        private const val AWAITING = "STO-20261223-7F3A9C2E1B"
+        private const val SHIPPED = "STO-20261220-2C8D4E6F0A"
+        private const val PREPARING = "STO-20261222-1D3E5F7A9B"
+        private const val DELIVERED = "STO-20261212-9E1F3A5B7C"
+        private const val CANCELLED = "STO-20261205-4B6C8D0E2F"
+        private fun line(id: String, qty: Int) = byId(id).let { p ->
+            val each = com.salog.store.Pricing.unitPrice(p.priceKobo, p.tiers, qty)
+            JSONObject().put("title", p.title).put("image", p.images.first()).put("qty", qty).put("unitPriceKobo", each).put("lineKobo", each * qty).put("unit", p.unit).put("productId", p.id)
+        }
+        private val TO_KANO = JSONObject().put("method", "COMPANY").put("state", "Kano").put("city", "Fagge").put("address", "Shop 14, Kasuwar Singer")
+        private val AT_SHOP = JSONObject().put("method", "PICKUP").put("address", "12 Zoo Road, Kano")
+        private fun order(id: String, status: String, ago: Long, lines: List<JSONObject>, delivery: JSONObject, deliveryKobo: Long, steps: List<Pair<String, Long>>, more: JSONObject.() -> Unit = {}): JSONObject {
+            val goods = lines.sumOf { it.getLong("lineKobo") }
+            return JSONObject().put("id", id).put("status", status).put("createdAt", NOW - ago).put("items", JSONArray(lines)).put("subtotalKobo", goods).put("deliveryKobo", deliveryKobo)
+                .put("totalKobo", goods + deliveryKobo).put("delivery", delivery)
+                .put("timeline", JSONArray(steps.map { (st, a) -> JSONObject().put("status", st).put("text", "").put("at", NOW - a) })).apply(more)
+        }
+        private val ORDERS by lazy { listOf(
+            order(AWAITING, "AWAITING_PAYMENT", HOUR, listOf(line("p02", 2), line("p05", 5)), TO_KANO, 150_000, listOf("AWAITING_PAYMENT" to HOUR)) {
+                put("payBy", NOW + 5 * HOUR); put("payUrl", "https://checkout.paystack.com/sampleonly01")
+            },
+            // on credit, on its way: ₦145,000, ₦25,000 paid, ₦120,000 left, due in 11 days
+            order(SHIPPED, "SHIPPED", 3 * DAY, listOf(line("p04", 5), line("p12", 3), line("p09", 5)), TO_KANO, 225_000,
+                listOf("PAID" to 3 * DAY, "PROCESSING" to 2 * DAY, "SHIPPED" to 5 * HOUR)) {
+                put("pay", "CREDIT"); put("creditState", "OWED"); put("creditDueAt", NOW + 11 * DAY); put("creditPaidKobo", 2_500_000); put("creditRemainingKobo", 12_000_000); put("minPartKobo", 500_000)
+                put("creditPayments", JSONArray(listOf(JSONObject().put("amountKobo", 2_500_000).put("by", "PAYSTACK").put("at", NOW - DAY)))); put("invoiceNo", "INV-000191")
+                put("stage", "OUT_FOR_DELIVERY"); put("track", JSONObject().put("carrier", "Salog delivery - Musa").put("etaAt", NOW + DAY).put("note", "The driver calls before he arrives."))
+            },
+            order(PREPARING, "PROCESSING", DAY, listOf(line("p10", 2), line("p15", 1)), AT_SHOP, 0, listOf("PAID" to DAY, "PROCESSING" to 20 * HOUR)) { put("invoiceNo", "INV-000193") },
+            order(DELIVERED, "DELIVERED", 11 * DAY, listOf(line("p03", 4), line("p13", 6)), AT_SHOP, 0,
+                listOf("PAID" to 11 * DAY, "PROCESSING" to 11 * DAY - 3 * HOUR, "READY_FOR_PICKUP" to 10 * DAY, "DELIVERED" to 9 * DAY)) {
+                put("invoiceNo", "INV-000184"); put("returnBy", NOW + 3 * DAY)
+            },
+            order(CANCELLED, "CANCELLED", 18 * DAY, listOf(line("p06", 3)), TO_KANO, 150_000, listOf("PAID" to 18 * DAY, "CANCELLED" to 17 * DAY)) {
+                put("cancelReason", "Out of stock at the depot. Your money has been returned.")
+            },
+        ) }
+        private fun notice(id: String, kind: String, title: String, body: String, order: String = "", ref: String = "", ago: Long, read: Boolean = false) =
+            JSONObject().put("id", id).put("kind", kind).put("title", title).put("body", body).put("orderId", order).put("ref", ref).put("at", NOW - ago).put("read", read)
+        private val TICKET = JSONObject().put("id", "TKT-000123").put("kind", "DISPUTE").put("category", "ORDER").put("subject", "One carton of soap is missing").put("orderId", DELIVERED)
+            .put("status", "WAITING_FOR_CUSTOMER").put("createdAt", NOW - 2 * DAY).put("lastMessageAt", NOW - DAY).put("last", "We will send it with your next order. Is that all right?").put("unread", 1).put("resolution", "")
+        // (a sample company for the papers: every figure on them is made up for these pictures)
+        private val SELLER = JSONObject().put("name", "Salog Store").put("legalName", "Salog Store (sample)").put("address", "12 Zoo Road, Kano").put("phone", "0800 000 0000")
+            .put("rcNo", "RC 000000").put("taxId", "00000000-0001").put("email", "store@example.com")
+        private val BUYER = JSONObject().put("name", "Amina Bello").put("shopName", "Bello Stores").put("address", "Kasuwar Singer, Kano").put("phone", "0803 123 4567")
+        private fun row(daysAgo: Int, kind: String, number: String, amount: Long, balance: Long) =
+            JSONObject().put("at", NOW - daysAgo * DAY).put("kind", kind).put("number", number).put("amountKobo", amount).put("balanceKobo", balance)
+        private val INVOICE: JSONObject get() {
+            val o = ORDERS[3]
+            val items = o.getJSONArray("items")
+            val lines = (0 until items.length()).map { i -> items.getJSONObject(i).let { l -> JSONObject().put("title", l.getString("title")).put("qty", l.getInt("qty")).put("unit", l.getString("unit"))
+                .put("unitPriceKobo", l.getLong("unitPriceKobo")).put("lineKobo", l.getLong("lineKobo")) } }
+            val total = o.getLong("totalKobo")
+            return JSONObject().put("number", "INV-000184").put("orderId", DELIVERED).put("date", NOW - 11 * DAY).put("status", "PAID").put("onCredit", false).put("dueAt", 0)
+                .put("seller", SELLER).put("buyer", BUYER).put("lines", JSONArray(lines)).put("subtotalKobo", total).put("deliveryKobo", 0).put("deliveryMethod", "PICKUP").put("totalKobo", total)
+                .put("paidKobo", total).put("balanceKobo", 0).put("title", "SALES RECEIPT").put("words", "Two hundred and seventy-eight thousand, eight hundred naira only")
+                .put("receipts", JSONArray(listOf(JSONObject().put("number", "RCT-000412").put("at", NOW - 11 * DAY).put("amountKobo", total).put("by", "PAYSTACK").put("method", "").put("reference", "T583911020"))))
+                .put("receiptNo", "RCT-000412").put("footer", "Thank you for buying from Salog Store.")
+        }
+
         private val CONFIG = ShopConfig(
             storeName = "Salog Store", open = true, closedNote = "",
             categories = listOf("Rice & grains", "Sugar & flour", "Oils", "Pasta & noodles", "Canned food", "Drinks", "Toiletries", "Breakfast"),

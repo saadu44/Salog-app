@@ -362,6 +362,15 @@ private fun Shop(state: AppState) {
         })
         return
     }
+    ShopScreens(state, onSignOut = { scope.launch { Push.forget(); Api.forgetSeen(); state.config = null; FirebaseAuth.getInstance().signOut() } }, onLanguage = { T.choose(context, it) })
+}
+
+/**
+ * Whatever screen is on top, in the shop's frame. Apart from [Shop] so that every screen of the shop can be drawn - and
+ * looked at - without signing in (StoreScreensTest: pictures of the screens, made in CI).
+ */
+@Composable
+internal fun ShopScreens(state: AppState, onSignOut: () -> Unit, onLanguage: (String?) -> Unit) {
     val current = state.current
     ShopFrame(state) {
         when (current) {
@@ -370,7 +379,7 @@ private fun Shop(state: AppState) {
             is Screen.Listing -> com.salog.store.ui.ListingScreen(state, current.category)
             is Screen.Basket -> BasketScreen(state)
             is Screen.Orders -> OrdersScreen(state)
-            is Screen.Account -> AccountScreen(state, onSignOut = { scope.launch { Push.forget(); Api.forgetSeen(); state.config = null; FirebaseAuth.getInstance().signOut() } }, onLanguage = { T.choose(context, it) })
+            is Screen.Account -> AccountScreen(state, onSignOut = onSignOut, onLanguage = onLanguage)
             is Screen.ProductPage -> ProductScreen(state, current.id)
             is Screen.Checkout -> CheckoutScreen(state)
             is Screen.BuyNow -> CheckoutScreen(state, only = current.line)

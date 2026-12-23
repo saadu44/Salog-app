@@ -120,7 +120,20 @@ object Api {
         }.start()
     }
 
-    private suspend fun call(method: String, path: String, body: JSONObject? = null): JSONObject = withContext(Dispatchers.IO) {
+    /**
+     * For the pictures of the screens (StoreScreensTest): the server's answers by "METHOD /path" - every call is answered
+     * from here, at once, with no network and nobody signed in (a call not in it fails as the server would: not found).
+     * Never set by the app.
+     */
+    internal var testAnswers: Map<String, JSONObject>? = null
+    private suspend fun call(method: String, path: String, body: JSONObject? = null): JSONObject {
+        val answers = testAnswers ?: return callServer(method, path, body)
+        val answer = answers["$method $path"] ?: throw ApiError(404, T.t("Something went wrong. Please try again.", "An sami matsala. Don Allah ka sake gwadawa."))
+        if (method == "GET") keep(path, answer)
+        return answer
+    }
+
+    private suspend fun callServer(method: String, path: String, body: JSONObject? = null): JSONObject = withContext(Dispatchers.IO) {
         val t = token()
         if (t.isEmpty()) throw ApiError(401, T.t("Please sign in again.", "Don Allah ka sake shiga."))
         val check = kotlinx.coroutines.withTimeoutOrNull(1500) { appCheck() } ?: ""   // (never holds a request up for long: without it the request goes as before)
