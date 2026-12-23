@@ -72,12 +72,17 @@ class StoreScreensTest {
     }
     @After fun back() { T.lang = lang; Api.testUid = null }
 
-    private fun home(language: String, name: String) {
+    private fun home(language: String, name: String, config: ShopConfig = CONFIG, basket: Boolean = true) {
         T.lang = language
+        // (the bare test activity has a bar with its class name across the top: not part of any screen of the app)
+        rule.runOnUiThread { rule.activity.actionBar?.hide() }
         val state = AppState(rule.activity, StoreOptions())
-        state.config = CONFIG
-        state.basket.put(byId("p04"), 3)
-        state.basket.put(byId("p09"), 10)
+        state.config = config
+        Catalogue.showForTest(config, GOODS)
+        if (basket) {
+            state.basket.put(byId("p04"), 3)
+            state.basket.put(byId("p09"), 10)
+        } else state.basket.clear()
         rule.setContent {
             StoreTheme {
                 CompositionLocalProvider(LocalLayoutDirection provides if (T.rtl) LayoutDirection.Rtl else LayoutDirection.Ltr) {
@@ -95,6 +100,26 @@ class StoreScreensTest {
     // the whole front page at once: a screen as tall as everything on it
     @Test @Config(qualifiers = "w393dp-h2900dp-xhdpi") fun homeWholeHausa() = home("ha", "home-ha-whole")
     @Test @Config(qualifiers = "w393dp-h2900dp-xhdpi") fun homeWholeEnglish() = home("en", "home-en-whole")
+
+    /** The shop closed for the holiday, and a trader whose payment is late: both said on the band, in red where it is owed. */
+    @Test fun homeClosedAndLate() {
+        Api.keepForTest("/api/store/me", JSONObject()
+            .put("profile", JSONObject().put("shopName", "Bello Stores").put("market", "Kasuwar Singer").put("state", "Kano").put("phone", "08031234567").put("name", "Amina Bello"))
+            .put("credit", JSONObject().put("state", "APPROVED").put("limitKobo", 50_000_000).put("termDays", 14).put("owedKobo", 46_500_000).put("availableKobo", 3_500_000))
+            .put("creditOffered", true).put("overdue", 2).put("detailsSaved", true))
+        home("en", "home-en-closed-late", CONFIG.copy(open = false, closedNote = "Closed for the holiday. We open again on Monday 29 December."), basket = false)
+    }
+
+    /** Someone new: no credit, nothing bought before (what is popular is shown instead), an empty basket - and the shop's notice. */
+    @Test fun homeNewBuyer() {
+        Api.keepForTest("/api/store/me", JSONObject()
+            .put("profile", JSONObject().put("shopName", "").put("market", "").put("state", "Kaduna").put("phone", "08035550000").put("name", "Musa"))
+            .put("credit", JSONObject().put("state", "NONE").put("limitKobo", 0).put("termDays", 0).put("owedKobo", 0).put("availableKobo", 0))
+            .put("creditOffered", true).put("overdue", 0).put("detailsSaved", true))
+        Api.keepForTest("/api/store/for-you", JSONObject().put("again", JSONArray())
+            .put("picked", JSONArray(listOf("p05", "p12", "p02", "p16").map { json(byId(it)) })).put("because", "POPULAR"))
+        home("ha", "home-ha-new", CONFIG.copy(notice = "Sabbin kaya sun iso: man gyada da garin alkama. Ana kawowa Kano a rana guda."), basket = false)
+    }
 
     /** The screen as it stands, kept as build/screens/[name].png. */
     private fun shoot(name: String) {

@@ -2927,6 +2927,24 @@
    "الطلبات والمدفوعات",
    "Àwọn àṣẹ àti ìsanwó",
    "Ọda na ịkwụ ụgwọ"
+  ],
+  "1 item": [
+   "1 article",
+   "منتج واحد",
+   "Ọjà kan",
+   "Otu ngwaahịa"
+  ],
+  "One less": [
+   "Un de moins",
+   "واحد أقل",
+   "Dín ọ̀kan kù",
+   "Wepụ otu"
+  ],
+  "One more": [
+   "Un de plus",
+   "واحد إضافي",
+   "Fi ọ̀kan kún",
+   "Tinye otu"
   ]
  },
  "patterns": [
@@ -3351,6 +3369,60 @@
     "ادفع في المتجر عند الاستلام، قبل {1}. لا تُحجز البضاعة حتى يتم الدفع، وبعد ذلك الوقت يُغلق الطلب.",
     "San án ní ṣọ́ọ̀bù nígbà tí o bá wá gbà á, kí ó tó di {1}. Títí a ó fi sanwó, a kò ní ya ọjà sọ́tọ̀, lẹ́yìn àkókò yẹn àṣẹ náà yóò parí.",
     "Kwụọ n'ụlọ ahịa mgbe ị bịara were ya, tupu {1}. Ruo mgbe akwụrụ ụgwọ, a naghị edebe ngwaahịa ahụ, mgbe oge ahụ gafere ọda ahụ ga-emechi."
+   ]
+  },
+  {
+   "en": "Search {1}",
+   "tr": [
+    "Rechercher dans {1}",
+    "ابحث في {1}",
+    "Wá nínú {1}",
+    "Chọọ na {1}"
+   ]
+  },
+  {
+   "en": "Up to {1}% off",
+   "tr": [
+    "Jusqu'à {1} % de réduction",
+    "خصم حتى {1}%",
+    "Ẹ̀dínwó títí dé {1}%",
+    "Mbelata ruo {1}%"
+   ]
+  },
+  {
+   "en": "You owe {1} of your {2} limit",
+   "tr": [
+    "Vous devez {1} sur votre limite de {2}",
+    "عليك {1} من حدّك البالغ {2}",
+    "O jẹ {1} nínú òdiwọ̀n {2} rẹ",
+    "Ị ji {1} n'ime oke {2} gị"
+   ]
+  },
+  {
+   "en": "Your limit is {1}",
+   "tr": [
+    "Votre limite est de {1}",
+    "حدّك {1}",
+    "Òdiwọ̀n rẹ jẹ́ {1}",
+    "Oke gị bụ {1}"
+   ]
+  },
+  {
+   "en": "{1} items",
+   "tr": [
+    "{1} articles",
+    "{1} منتجات",
+    "Ọjà {1}",
+    "Ngwaahịa {1}"
+   ]
+  },
+  {
+   "en": "From {1}: {2}",
+   "tr": [
+    "Dès {1} : {2}",
+    "من {1}: {2}",
+    "Láti {1}: {2}",
+    "Site na {1}: {2}"
    ]
   }
  ]

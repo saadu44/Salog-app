@@ -38,6 +38,20 @@ class StringsTest {
         assertEquals("{1} péré ló kù".replace("{1}", "4"), T.t("Only 4 left", "Saura 4 kawai"))
     }
 
+    @Test fun `the front page's words (23 Dec 2026)`() {
+        T.lang = "fr"
+        assertEquals("Dès 10 : ₦13,200", T.t("From 10: ₦13,200", "Daga 10: ₦13,200"))
+        assertEquals("Rechercher dans Salog Store", T.t("Search Salog Store", "Nemo kaya a Salog Store"))
+        assertEquals("Vous devez ₦120,000 sur votre limite de ₦500,000", T.t("You owe ₦120,000 of your ₦500,000 limit", ""))
+        // the whole sentence with the days is still its own, not this shorter one
+        assertEquals("Vous devez ₦5,000 sur votre limite de ₦20,000 · 14 jours pour payer chaque commande",
+            T.t("You owe ₦5,000 of your ₦20,000 limit · 14 days to pay each order", ""))
+        assertEquals("Rechercher dans la boutique", T.t("Search the shop", "Nemo kaya a shago"))
+        T.lang = "yo"; assertEquals("Ọjà 3", T.t("3 items", "Kaya 3")); assertEquals("Ọjà kan", T.t("1 item", "Kaya ɗaya"))
+        T.lang = "ar"; assertEquals("خصم حتى 25%", T.t("Up to 25% off", "Ragi har zuwa 25%"))
+        T.lang = "ig"; assertEquals("Oke gị bụ ₦500,000", T.t("Your limit is ₦500,000", ""))
+    }
+
     @Test fun `not translated - said in English`() {
         T.lang = "ig"
         assertEquals("Something nobody wrote down", T.t("Something nobody wrote down", "Wani abu"))
