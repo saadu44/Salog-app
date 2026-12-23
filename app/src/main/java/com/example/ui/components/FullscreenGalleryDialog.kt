@@ -41,20 +41,21 @@ fun FullscreenGalleryDialog(
     initialIndex: Int = 0,
     onDismiss: () -> Unit
 ) {
-    if (photos.isEmpty()) return
-
+    // Only the photos there are. A listing with none is shown with one empty place for its photo (ProductDetailScreen),
+    // and tapping it brought [""] here: no photo left once the empty ones were taken out, and coerceIn(0, -1) below
+    // threw - the app closed. Nothing to show is now nothing shown.
     val cleanPhotos = photos.filter { it.isNotBlank() }
+    if (cleanPhotos.isEmpty()) {
+        LaunchedEffect(Unit) { onDismiss() }
+        return
+    }
     val initialPage = initialIndex.coerceIn(0, cleanPhotos.lastIndex)
     val pagerState = rememberPagerState(initialPage = initialPage, pageCount = { cleanPhotos.size })
     var showControls by remember { mutableStateOf(true) }
 
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-            dismissOnBackPress = true
-        )
-    ) {
+    // The whole screen, the phone's bars hidden (storecore ui/ImageViewer.kt, WholeScreen): as a dialog, its window
+    // fell short of the screen's edges on some phones.
+    com.salog.store.ui.WholeScreen(onClose = onDismiss) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -77,7 +78,7 @@ fun FullscreenGalleryDialog(
                 modifier = Modifier
                     .fillMaxWidth()
                     .align(Alignment.TopCenter)
-                    .statusBarsPadding()
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
                     .padding(horizontal = 16.dp, vertical = 12.dp)
             ) {
                 Row(

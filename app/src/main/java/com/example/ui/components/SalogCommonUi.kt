@@ -310,17 +310,14 @@ fun FullscreenImageViewer(
 
     var isLoading by remember { mutableStateOf(true) }
 
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = false
-        )
-    ) {
+    // The whole screen, the phone's bars hidden (storecore ui/ImageViewer.kt, WholeScreen). It was a dialog, whose
+    // window fell short of the screen's edges on some phones: the app showing above the picture, the bottom of it
+    // under the phone's buttons.
+    com.salog.store.ui.WholeScreen(onClose = onDismiss) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.96f))
+                .background(Color.Black)
         ) {
             // High-Resolution Image Display (Preserves natural aspect ratio without distortion)
             AsyncImage(
@@ -346,12 +343,12 @@ fun FullscreenImageViewer(
                 )
             }
 
-            // Top action bar with 48dp touch target and HD badge
+            // Top action bar with 48dp touch target and HD badge (clear of the camera's notch: the bars are hidden)
             Row(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .fillMaxWidth()
-                    .statusBarsPadding()
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
                     .padding(horizontal = 16.dp, vertical = 12.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
