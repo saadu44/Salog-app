@@ -38,6 +38,43 @@ class StringsTest {
         assertEquals("{1} péré ló kù".replace("{1}", "4"), T.t("Only 4 left", "Saura 4 kawai"))
     }
 
+    @Test fun `the front page's words (23 Dec 2026)`() {
+        T.lang = "fr"
+        assertEquals("Dès 10 : ₦13,200", T.t("From 10: ₦13,200", "Daga 10: ₦13,200"))
+        assertEquals("Rechercher dans Salog Store", T.t("Search Salog Store", "Nemo kaya a Salog Store"))
+        assertEquals("Vous devez ₦120,000 sur votre limite de ₦500,000", T.t("You owe ₦120,000 of your ₦500,000 limit", ""))
+        // the whole sentence with the days is still its own, not this shorter one
+        assertEquals("Vous devez ₦5,000 sur votre limite de ₦20,000 · 14 jours pour payer chaque commande",
+            T.t("You owe ₦5,000 of your ₦20,000 limit · 14 days to pay each order", ""))
+        assertEquals("Rechercher dans la boutique", T.t("Search the shop", "Nemo kaya a shago"))
+        T.lang = "yo"; assertEquals("Ọjà 3", T.t("3 items", "Kaya 3")); assertEquals("Ọjà kan", T.t("1 item", "Kaya ɗaya"))
+        T.lang = "ar"; assertEquals("خصم حتى 25%", T.t("Up to 25% off", "Ragi har zuwa 25%"))
+        T.lang = "ig"; assertEquals("Oke gị bụ ₦500,000", T.t("Your limit is ₦500,000", ""))
+    }
+
+    // Each sentence with something in it is said by its own translation - even when what is in it has spaces, which
+    // "{1} {2}" (any two things with a space between) matched before 23 Dec 2026, keeping "{1} left", "Add {1}",
+    // "Basket ({1})", "To {1}" ... in English in all four languages.
+    @Test fun `every sentence with something in it is said by its own translation`() {
+        val text = Strings::class.java.classLoader!!.getResourceAsStream("i18n/store-strings.json")!!.bufferedReader(Charsets.UTF_8).use { it.readText() }
+        val ps = org.json.JSONObject(text).getJSONArray("patterns")
+        val fill = { s: String -> Regex("\\{(\\d)\\}").replace(s) { m -> "v${m.groupValues[1]} w" } }
+        var checked = 0
+        for (i in 0 until ps.length()) {
+            val p = ps.getJSONObject(i)
+            val en = p.getString("en")
+            val tr = p.getJSONArray("tr")
+            listOf("fr", "ar", "yo", "ig").forEachIndexed { at, lang ->
+                T.lang = lang
+                assertEquals("$en ($lang)", fill(tr.getString(at)), T.t(fill(en), ""))
+                checked++
+            }
+        }
+        assertTrue("$checked", checked > 150)
+        T.lang = "fr"
+        assertEquals("4 restant", T.t("4 left", "saura 4")); assertEquals("Panier (3)", T.t("Basket (3)", "Kwando (3)")); assertEquals("Vers Kano", T.t("To Kano", "Zuwa Kano"))
+    }
+
     @Test fun `not translated - said in English`() {
         T.lang = "ig"
         assertEquals("Something nobody wrote down", T.t("Something nobody wrote down", "Wani abu"))

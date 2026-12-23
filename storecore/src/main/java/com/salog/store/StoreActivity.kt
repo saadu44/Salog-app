@@ -24,7 +24,19 @@ import androidx.compose.foundation.layout.windowInsetsTopHeight
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.List
+import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.automirrored.outlined.List
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Menu
+import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.ShoppingCart
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.ShoppingCart
@@ -32,9 +44,7 @@ import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
 import androidx.compose.ui.unit.dp
-import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -353,6 +363,43 @@ private fun Shop(state: AppState) {
         return
     }
     val current = state.current
+    ShopFrame(state) {
+        when (current) {
+            is Screen.Home -> HomeScreen(state)
+            is Screen.Categories -> com.salog.store.ui.CategoriesScreen(state)
+            is Screen.Listing -> com.salog.store.ui.ListingScreen(state, current.category)
+            is Screen.Basket -> BasketScreen(state)
+            is Screen.Orders -> OrdersScreen(state)
+            is Screen.Account -> AccountScreen(state, onSignOut = { scope.launch { Push.forget(); Api.forgetSeen(); state.config = null; FirebaseAuth.getInstance().signOut() } }, onLanguage = { T.choose(context, it) })
+            is Screen.ProductPage -> ProductScreen(state, current.id)
+            is Screen.Checkout -> CheckoutScreen(state)
+            is Screen.BuyNow -> CheckoutScreen(state, only = current.line)
+            is Screen.OrderPage -> OrderScreen(state, current.id)
+            is Screen.OwedPage -> com.salog.store.ui.OwedScreen(state)
+            is Screen.DebtReceiptPage -> com.salog.store.ui.DebtReceiptScreen(state, current.id)
+            is Screen.DebtReceiptsPage -> com.salog.store.ui.DebtReceiptsScreen(state)
+            is Screen.InvoicePage -> com.salog.store.ui.InvoiceScreen(state, current.orderId)
+            is Screen.CreditNotePage -> com.salog.store.ui.InvoiceScreen(state, current.orderId, current.returnId, note = true)
+            is Screen.StatementPage -> com.salog.store.ui.StatementScreen(state)
+            is Screen.ReturnPage -> com.salog.store.ui.ReturnScreen(state, current.orderId)
+            is Screen.SupportPage -> com.salog.store.ui.SupportScreen(state)
+            is Screen.NewTicketPage -> com.salog.store.ui.NewTicketScreen(state, current.orderId, current.dispute)
+            is Screen.TicketPage -> com.salog.store.ui.TicketScreen(state, current.id)
+            is Screen.RefundsPage -> com.salog.store.ui.RefundsScreen(state)
+            is Screen.NoticesPage -> com.salog.store.ui.NoticesScreen(state)
+            is Screen.SavedPage -> com.salog.store.ui.SavedScreen(state)
+        }
+    }
+}
+
+/**
+ * THE SHOP'S FRAME: the strip behind the clock and the battery, and the places at the foot of the screen (Home,
+ * Categories, Basket, Orders, Account) around whatever screen is showing. Apart from [Shop] so that the screens can be
+ * drawn in their frame without signing in (StoreScreensTest: pictures of the screens, made in CI).
+ */
+@Composable
+internal fun ShopFrame(state: AppState, content: @Composable () -> Unit) {
+    val current = state.current
     val showTabs = current is Screen.Home || current is Screen.Categories || current is Screen.Listing || current is Screen.Basket || current is Screen.Orders || current is Screen.Account
     // The strip behind the clock and the battery wears the colour of what is under it: the brand's on the shop's
     // front (whose top is that colour), white elsewhere (where the top is a white bar) - and its marks are drawn
@@ -366,52 +413,45 @@ private fun Shop(state: AppState) {
     Scaffold(
         topBar = {
             Box(Modifier.fillMaxWidth().windowInsetsTopHeight(androidx.compose.foundation.layout.WindowInsets.statusBars)
-                .background(if (onFront) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface))
+                .background(if (onFront) com.salog.store.ui.LocalStoreTones.current.band else MaterialTheme.colorScheme.surface))
         },
-        bottomBar = {
-            // As Salog's own bar at the foot: white, a hairline above it, and the chosen place marked by
-            // the brand's colour on its icon and name - no coloured blob behind the icon.
-            val navColors = androidx.compose.material3.NavigationBarItemDefaults.colors(
-                selectedIconColor = MaterialTheme.colorScheme.primary, selectedTextColor = MaterialTheme.colorScheme.primary, indicatorColor = androidx.compose.ui.graphics.Color.Transparent,
-                unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant, unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (showTabs) androidx.compose.foundation.layout.Column { androidx.compose.material3.HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-              NavigationBar(containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 0.dp) {
-                NavigationBarItem(colors = navColors, selected =current is Screen.Home, onClick = { state.tab(Screen.Home) }, icon = { Icon(Icons.Filled.Home, null) }, label = { Text(T.t("Home", "Gida"), maxLines = 1) })
-                NavigationBarItem(colors = navColors, selected =current is Screen.Categories || current is Screen.Listing, onClick = { state.tab(Screen.Categories) }, icon = { Icon(Icons.Filled.Menu, null) }, label = { Text(T.t("Categories", "Rukunai"), maxLines = 1) })
-                NavigationBarItem(colors = navColors, selected =current is Screen.Basket, onClick = { state.tab(Screen.Basket) }, label = { Text(T.t("Basket", "Kwando"), maxLines = 1) }, icon = {
-                    BadgedBox(badge = { if (state.basket.count > 0) Badge { Text(state.basket.count.toString()) } }) { Icon(Icons.Filled.ShoppingCart, null) }
-                })
-                NavigationBarItem(colors = navColors, selected =current is Screen.Orders, onClick = { state.tab(Screen.Orders) }, icon = { Icon(Icons.Filled.List, null) }, label = { Text(T.t("Orders", "Oda"), maxLines = 1) })
-                if (state.options.ownPage) NavigationBarItem(colors = navColors, selected =current is Screen.Account, onClick = { state.tab(Screen.Account) }, icon = { Icon(Icons.Filled.Person, null) }, label = { Text(T.t("Account", "Asusu"), maxLines = 1) })
-            } }
-        },
+        bottomBar = { if (showTabs) ShopTabs(state, current) },
     ) { inner ->
-        Box(Modifier.fillMaxSize().padding(inner)) {
-            when (current) {
-                is Screen.Home -> HomeScreen(state)
-                is Screen.Categories -> com.salog.store.ui.CategoriesScreen(state)
-                is Screen.Listing -> com.salog.store.ui.ListingScreen(state, current.category)
-                is Screen.Basket -> BasketScreen(state)
-                is Screen.Orders -> OrdersScreen(state)
-                is Screen.Account -> AccountScreen(state, onSignOut = { scope.launch { Push.forget(); Api.forgetSeen(); state.config = null; FirebaseAuth.getInstance().signOut() } }, onLanguage = { T.choose(context, it) })
-                is Screen.ProductPage -> ProductScreen(state, current.id)
-                is Screen.Checkout -> CheckoutScreen(state)
-                is Screen.BuyNow -> CheckoutScreen(state, only = current.line)
-                is Screen.OrderPage -> OrderScreen(state, current.id)
-                is Screen.OwedPage -> com.salog.store.ui.OwedScreen(state)
-                is Screen.DebtReceiptPage -> com.salog.store.ui.DebtReceiptScreen(state, current.id)
-                is Screen.DebtReceiptsPage -> com.salog.store.ui.DebtReceiptsScreen(state)
-                is Screen.InvoicePage -> com.salog.store.ui.InvoiceScreen(state, current.orderId)
-                is Screen.CreditNotePage -> com.salog.store.ui.InvoiceScreen(state, current.orderId, current.returnId, note = true)
-                is Screen.StatementPage -> com.salog.store.ui.StatementScreen(state)
-                is Screen.ReturnPage -> com.salog.store.ui.ReturnScreen(state, current.orderId)
-                is Screen.SupportPage -> com.salog.store.ui.SupportScreen(state)
-                is Screen.NewTicketPage -> com.salog.store.ui.NewTicketScreen(state, current.orderId, current.dispute)
-                is Screen.TicketPage -> com.salog.store.ui.TicketScreen(state, current.id)
-                is Screen.RefundsPage -> com.salog.store.ui.RefundsScreen(state)
-                is Screen.NoticesPage -> com.salog.store.ui.NoticesScreen(state)
-                is Screen.SavedPage -> com.salog.store.ui.SavedScreen(state)
-            }
+        Box(Modifier.fillMaxSize().padding(inner)) { content() }
+    }
+}
+
+/**
+ * The places at the foot of the screen (23 December 2026), as Salog's own bar and the large shops' are: white, a hairline
+ * above, 64dp high rather than Material's 80; the place you are in drawn filled and in the brand's colour, the others in
+ * outline and grey - no coloured blob behind the icon. The basket carries how many goods are in it.
+ */
+@Composable
+private fun ShopTabs(state: AppState, current: Screen) {
+    androidx.compose.foundation.layout.Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)) {
+        androidx.compose.material3.HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        androidx.compose.foundation.layout.Row(Modifier.fillMaxWidth().windowInsetsPadding(androidx.compose.foundation.layout.WindowInsets.navigationBars)
+            .height(64.dp).selectableGroup(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            Tab(current is Screen.Home, T.t("Home", "Gida"), Icons.Filled.Home, Icons.Outlined.Home) { state.tab(Screen.Home) }
+            Tab(current is Screen.Categories || current is Screen.Listing, T.t("Categories", "Rukunai"), Icons.Filled.Menu, Icons.Outlined.Menu) { state.tab(Screen.Categories) }
+            Tab(current is Screen.Basket, T.t("Basket", "Kwando"), Icons.Filled.ShoppingCart, Icons.Outlined.ShoppingCart, badge = state.basket.count) { state.tab(Screen.Basket) }
+            Tab(current is Screen.Orders, T.t("Orders", "Oda"), Icons.AutoMirrored.Filled.List, Icons.AutoMirrored.Outlined.List) { state.tab(Screen.Orders) }
+            if (state.options.ownPage) Tab(current is Screen.Account, T.t("Account", "Asusu"), Icons.Filled.Person, Icons.Outlined.Person) { state.tab(Screen.Account) }
         }
+    }
+}
+
+@Composable
+private fun androidx.compose.foundation.layout.RowScope.Tab(selected: Boolean, label: String, on: androidx.compose.ui.graphics.vector.ImageVector,
+                                                            off: androidx.compose.ui.graphics.vector.ImageVector, badge: Int = 0, onClick: () -> Unit) {
+    val tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+    androidx.compose.foundation.layout.Column(Modifier.weight(1f).fillMaxHeight().selectable(selected = selected, onClick = onClick, role = androidx.compose.ui.semantics.Role.Tab),
+        horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally, verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center) {
+        BadgedBox(badge = { if (badge > 0) Badge { Text(if (badge > 99) "99+" else badge.toString()) } }) {
+            Icon(if (selected) on else off, null, tint = tint, modifier = Modifier.size(24.dp))
+        }
+        androidx.compose.foundation.layout.Spacer(Modifier.height(3.dp))
+        Text(label, style = MaterialTheme.typography.labelSmall, fontWeight = if (selected) androidx.compose.ui.text.font.FontWeight.Bold else androidx.compose.ui.text.font.FontWeight.Medium,
+            color = tint, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
     }
 }

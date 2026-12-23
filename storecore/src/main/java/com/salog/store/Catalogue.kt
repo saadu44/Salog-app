@@ -110,4 +110,14 @@ object Catalogue {
 
     /** The shop's public settings, if they are on the phone; else null. */
     fun config(): ShopConfig? = settings ?: run { start(); null }
+
+    /**
+     * For the pictures of the screens (StoreScreensTest): these goods and settings on the "phone", as if read from the
+     * database - searched and paged exactly as real ones. Never called by the app.
+     */
+    internal fun showForTest(config: ShopConfig?, products: List<Product>) {
+        settings = config
+        items = products.map { Item(it, fold(it.title + " " + it.category), fold(it.category)) }
+        version.intValue = version.intValue + 1
+    }
 }
