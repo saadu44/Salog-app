@@ -13,7 +13,7 @@ const { extractFeeGuards } = require('./settingsSource');
 function extractPayoutSource() {
   const source = readIndexSource();
   const nowMsSrc = extractLine(source, 'const nowMs = () => Date.now();', INDEX_JS_PATH);
-  const clipSrc = extractLine(source, "const clip = (v, n) => String(v == null ? '' : v).trim().slice(0, n);", INDEX_JS_PATH);
+  const clipSrc = extractLine(source, "const clip = (v, n) => (typeof v === 'string' ? v : typeof v === 'number' && Number.isFinite(v) ? String(v) : '').trim().slice(0, n);", INDEX_JS_PATH);
   const failSrc = extractLine(source, "const fail = (res, code, msg) => res.status(code).json({ error: msg, message: msg });", INDEX_JS_PATH);
   const minSrc = extractLine(source, 'const MIN = 60 * 1000;', INDEX_JS_PATH);
   // walletLedgerEntry() - a full financial-ledger audit found the balance-changing code below (the

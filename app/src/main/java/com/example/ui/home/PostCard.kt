@@ -633,19 +633,15 @@ fun HomeVideoPlayerContainer(
     }
 }
 
+// Over the whole screen, the phone's bars hidden (storecore ui/ImageViewer.kt, WholeScreen): as a dialog, its window
+// fell short of the screen's edges on some phones - the app showing above the video, its words under the buttons.
 @Composable
 fun FullscreenVideoPlayerDialog(
     post: Post,
     videoUrl: String,
     onDismiss: () -> Unit
 ) {
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-            dismissOnBackPress = true
-        )
-    ) {
+    com.salog.store.ui.WholeScreen(onClose = onDismiss) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -660,7 +656,7 @@ fun FullscreenVideoPlayerDialog(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .statusBarsPadding()
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
                     .padding(horizontal = 16.dp, vertical = 12.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
@@ -695,7 +691,7 @@ fun FullscreenVideoPlayerDialog(
             Column(
                 modifier = Modifier
                     .align(Alignment.BottomStart)
-                    .navigationBarsPadding()
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
                     .fillMaxWidth()
                     .background(
                         Brush.verticalGradient(

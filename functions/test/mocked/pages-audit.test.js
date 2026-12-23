@@ -148,7 +148,7 @@ describe('GET /pg/:id - a page\'s public web page', () => {
       const db = makeMockFirestore(pg ? { 'pages/pg1': pg } : {});
       const mod = loadFreshModule([extractBetween(s, "app.get('/pg/:id', shareLimit, async (req, res) => {", '\n});', INDEX_JS_PATH) + '\n});'], base(db, {
         shareLimit: pass, getLinks: async () => ({ playStoreUrl: 'https://play.example' }), firstMediaUrl: (u) => u || '', firstStoredDataPhoto: () => '',
-        shareMissingPage: (m) => `MISSING:${m}`, shareLandingPage: (o) => `PAGE:${o.title}`,
+        shareMissingPage: (m) => `MISSING:${m}`, shareLandingPage: (o) => `PAGE:${o.title}`, publicPageRules: () => 'n0nce',
       }));
       const res = makeRes(); let sent = '';
       res.send = (b) => { sent = String(b); return res; };

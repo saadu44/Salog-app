@@ -18,7 +18,7 @@ function sources() {
   const between = (a, b) => extractBetween(s, a, b, INDEX_JS_PATH);
   return {
     // one-line helpers, exactly as written in index.js
-    clip: line("const clip = (v, n) => String(v == null ? '' : v).trim().slice(0, n);"),
+    clip: line("const clip = (v, n) => (typeof v === 'string' ? v : typeof v === 'number' && Number.isFinite(v) ? String(v) : '').trim().slice(0, n);"),
     okId: line("const okId = (s) => typeof s === 'string' &&"),
     pageRole: line('const pageRole = (pg, team, uid) =>'),
     pageTeamRef: line('const pageTeamRef = (pageId) =>'),

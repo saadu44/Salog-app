@@ -181,7 +181,7 @@ describe('hasReservedWord() - a name is read word by word', () => {
     const { readIndexSource, extractBetween, extractLine, INDEX_JS_PATH } = require('../support/extractSource');
     const s = readIndexSource();
     const { usernameOk } = new Function([
-      extractLine(s, "const clip = (v, n) => String(v == null ? '' : v).trim().slice(0, n);", INDEX_JS_PATH),
+      extractLine(s, "const clip = (v, n) => (typeof v === 'string' ? v : typeof v === 'number' && Number.isFinite(v) ? String(v) : '').trim().slice(0, n);", INDEX_JS_PATH),
       extractBetween(s, "const RESERVED_WORDS = ['admin',", '\nconst usernameCheckLimit = rateLimit(', INDEX_JS_PATH),
       'return { usernameOk };',
     ].join('\n'))();
@@ -240,7 +240,7 @@ describe('pageNameReserved() / nameOkForPage() - what a Page may be called', () 
   const { readIndexSource, extractBetween, extractLine, INDEX_JS_PATH } = require('../support/extractSource');
   const s = readIndexSource();
   const src = [
-    extractLine(s, "const clip = (v, n) => String(v == null ? '' : v).trim().slice(0, n);", INDEX_JS_PATH),
+    extractLine(s, "const clip = (v, n) => (typeof v === 'string' ? v : typeof v === 'number' && Number.isFinite(v) ? String(v) : '').trim().slice(0, n);", INDEX_JS_PATH),
     extractBetween(s, "const RESERVED_WORDS = ['admin',", '\nconst usernameCheckLimit = rateLimit(', INDEX_JS_PATH),
     extractBetween(s, 'const pageNameReserved = (name) => {', "\n// A page's photo must be a file", INDEX_JS_PATH),
     'return { pageNameReserved, nameOkForPage };',

@@ -82,14 +82,29 @@ import kotlinx.coroutines.launch
 @Composable
 fun ImageViewer(images: List<String>, start: Int, onClose: () -> Unit) {
     if (images.isEmpty()) return
+    WholeScreen(onClose) { Pictures(images, start, onClose) }
+}
+
+/**
+ * WHAT MUST COVER THE WHOLE SCREEN, the phone's bars hidden while it is open - pictures, a video (the shop's pictures
+ * above; Salog's own pictures and videos too). Drawn over the app's own window (Overlay.kt), which reaches every edge
+ * on every phone. Where there is no such layer - or where it is opened from inside a window of its own, a dialog or a
+ * sheet, above which nothing drawn in the app's window could be seen - it is a dialog made as whole as a dialog can
+ * be (DialogWholeScreen below). The phone's back button closes it, as [onClose] does.
+ *
+ * [content] fills the screen, on whatever it draws for itself; it keeps what must be touched clear of the camera's
+ * notch and of the bars' places with WindowInsets.safeDrawing (the bars themselves are hidden, so statusBars is 0).
+ */
+@Composable
+fun WholeScreen(onClose: () -> Unit, content: @Composable () -> Unit) {
     val shown = Overlay {
         BarsHidden()
         BackHandler(onBack = onClose)
-        Pictures(images, start, onClose)
+        content()
     }
     if (!shown) Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         DialogWholeScreen()
-        Pictures(images, start, onClose)
+        content()
     }
 }
 

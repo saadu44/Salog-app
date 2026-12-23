@@ -867,16 +867,18 @@ private fun GroupPostCard(
     }
 }
 
+// over the whole screen, the phone's bars hidden (storecore ui/ImageViewer.kt, WholeScreen): as a dialog, its window
+// fell short of the screen's edges on some phones
 @Composable
 private fun GroupVideoDialog(url: String, onDismiss: () -> Unit) {
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    com.salog.store.ui.WholeScreen(onClose = onDismiss) {
         Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
             AndroidView(
                 factory = { ctx -> CachedVideoView(ctx).also { it.fillScreen = false; it.load(url, true, false) } },
                 onRelease = { v -> v.release() },
                 modifier = Modifier.fillMaxSize()
             )
-            IconButton(onClick = onDismiss, modifier = Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(8.dp)) {
+            IconButton(onClick = onDismiss, modifier = Modifier.align(Alignment.TopEnd).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.End)).padding(8.dp)) {
                 Icon(Icons.Default.Close, contentDescription = "Close", tint = Color.White)
             }
         }

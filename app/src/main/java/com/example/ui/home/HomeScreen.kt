@@ -1800,15 +1800,14 @@ fun ModernSocialPostComposer(
 // ==============================================================================
 // 6. VIDEO PLAYER & FULLSCREEN IMAGE DIALOG
 // ==============================================================================
+// Both over the whole screen, the phone's bars hidden (storecore ui/ImageViewer.kt, WholeScreen): as dialogs, their
+// windows fell short of the screen's edges on some phones - the app showing above, the bottom under the buttons.
 @Composable
 fun FullscreenImageViewerDialog(
     mediaUrl: String,
     onDismiss: () -> Unit
 ) {
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
-    ) {
+    com.salog.store.ui.WholeScreen(onClose = onDismiss) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -1825,7 +1824,7 @@ fun FullscreenImageViewerDialog(
             IconButton(
                 onClick = onDismiss,
                 modifier = Modifier
-                    .statusBarsPadding()
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Start))
                     .padding(16.dp)
                     .size(40.dp)
                     .clip(CircleShape)
@@ -1847,10 +1846,7 @@ fun FullscreenVideoPlayerDialog(
     videoUrl: String,
     onDismiss: () -> Unit
 ) {
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
-    ) {
+    com.salog.store.ui.WholeScreen(onClose = onDismiss) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -1865,7 +1861,7 @@ fun FullscreenVideoPlayerDialog(
             IconButton(
                 onClick = onDismiss,
                 modifier = Modifier
-                    .statusBarsPadding()
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Start))
                     .padding(16.dp)
                     .size(40.dp)
                     .clip(CircleShape)

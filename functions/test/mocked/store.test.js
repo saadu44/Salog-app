@@ -1222,8 +1222,8 @@ describe('The company\'s own shop', () => {
     for (const n of named) assert.ok(n.startsWith('/api/admin/store/'), n + ': the page calls only the shop\'s admin routes');
     // and index.js serves it with the same page rules as the main admin page
     const index = fs.readFileSync(path.join(__dirname, '..', '..', 'index.js'), 'utf8');
-    assert.match(index, /app\.get\('\/admin\/store', \(req, res\) => \{\s*res\.set\(adminPageHeaders\(\)\);\s*res\.sendFile\(path\.join\(__dirname, 'store-admin\.html'\)\);/);
-    assert.match(index, /app\.get\('\/admin', \(req, res\) => \{\s*res\.set\(adminPageHeaders\(\)\);/);
+    assert.ok(index.includes("app.get('/admin/store', (req, res) => sendAdminPage(res, 'store-admin.html'));"));
+    assert.ok(index.includes("app.get('/admin', (req, res) => sendAdminPage(res, 'admin.html'));"));
   });
 
   it('STORE-30: the company\'s profile - saved a section at a time without touching the rest; what is wrong is said and nothing saved; on its papers and nowhere public', async () => {

@@ -141,7 +141,7 @@ fun PhoneNumberField(region: String, onRegion: (String) -> Unit, number: String,
  * The list of the world's countries, over the whole screen (Overlay.kt: in the app's own window, so that it reaches
  * every edge and keeps clear of the phone's bars and keyboard on every phone): a search by name, two letters or code,
  * and each country with its flag, name and code. The phone's back button closes it. A dialog only where there is no
- * layer to draw on.
+ * layer to draw on, or where it is opened from inside a window of its own (a dialog: see Overlay).
  */
 @Composable
 fun CountryPicker(current: String, lang: String, words: PhoneWords, onPick: (String) -> Unit, onClose: () -> Unit) {

@@ -8,7 +8,7 @@ const { loadFreshModule } = require('./httpHarness');
 function extractAdminPayoutRoutesSource() {
   const source = readIndexSource();
   const nowMsSrc = extractLine(source, 'const nowMs = () => Date.now();', INDEX_JS_PATH);
-  const clipSrc = extractLine(source, "const clip = (v, n) => String(v == null ? '' : v).trim().slice(0, n);", INDEX_JS_PATH);
+  const clipSrc = extractLine(source, "const clip = (v, n) => (typeof v === 'string' ? v : typeof v === 'number' && Number.isFinite(v) ? String(v) : '').trim().slice(0, n);", INDEX_JS_PATH);
   const failSrc = extractLine(source, "const fail = (res, code, msg) => res.status(code).json({ error: msg, message: msg });", INDEX_JS_PATH);
   const routes = extractBetween(source, "app.get('/api/admin/payout-destination-owners/lookup'", "\n\napp.get('/api/admin/reports'", INDEX_JS_PATH);
   return [nowMsSrc, clipSrc, failSrc, routes];

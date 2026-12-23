@@ -13,7 +13,7 @@ const { extractFeeGuards } = require('./settingsSource');
 function extractVerificationSource() {
   const s = readIndexSource();
   return [
-    extractLine(s, "const clip = (v, n) => String(v == null ? '' : v).trim().slice(0, n);", INDEX_JS_PATH),
+    extractLine(s, "const clip = (v, n) => (typeof v === 'string' ? v : typeof v === 'number' && Number.isFinite(v) ? String(v) : '').trim().slice(0, n);", INDEX_JS_PATH),
     extractLine(s, "const okId = (s) => typeof s === 'string' &&", INDEX_JS_PATH),
     // feesNotSet() and friends: paying for the tick is refused while the admin has not set its price
     // (see settingsSource.js). The settings themselves stay this module's own (getSettings below).

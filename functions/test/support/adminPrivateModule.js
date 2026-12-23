@@ -13,7 +13,7 @@ function sources() {
   const line = (marker) => extractLine(s, marker, INDEX_JS_PATH);
   const between = (a, b) => extractBetween(s, a, b, INDEX_JS_PATH);
   return {
-    clip: line("const clip = (v, n) => String(v == null ? '' : v).trim().slice(0, n);"),
+    clip: line("const clip = (v, n) => (typeof v === 'string' ? v : typeof v === 'number' && Number.isFinite(v) ? String(v) : '').trim().slice(0, n);"),
     okId: line("const okId = (s) => typeof s === 'string' &&"),
     moderationRef: line('const moderationRef = (uid) =>'),
     linksDocPath: line("const linksDocPath = 'app_settings/links';"),

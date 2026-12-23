@@ -35,7 +35,7 @@ function buildSignup(seed, opts) {
   const o = opts || {};
   const s = readIndexSource();
   const blocks = [
-    extractLine(s, "const clip = (v, n) => String(v == null ? '' : v).trim().slice(0, n);", INDEX_JS_PATH),
+    extractLine(s, "const clip = (v, n) => (typeof v === 'string' ? v : typeof v === 'number' && Number.isFinite(v) ? String(v) : '').trim().slice(0, n);", INDEX_JS_PATH),
     extractBetween(s, "const RESERVED_WORDS = ['admin',", '\nconst usernameCheckLimit = rateLimit(', INDEX_JS_PATH),
     extractBetween(s, 'const EMAIL_RE = ', '\n// ---------------------------------------------------------------\n// PERSONAL FEED:', INDEX_JS_PATH),
   ];

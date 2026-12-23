@@ -20,6 +20,7 @@ const rateLimit = require('express-rate-limit');
 const { r2Config, r2PrivateConfig, presign } = require('./r2');
 const legal = require('./legal');
 const countries = require('./countries');
+const safeInput = require('./safeInput');   // what arrives made safe to read (see where it is used)
 const gigl = require('./gigl');
 const { makeCatalog, keepFilled, interestWords, SAME_WORDS, ALSO_FINDS, fold: searchFold } = require('./catalog');
 
@@ -229,7 +230,9 @@ async function getPaystackKeys(force = false) {
 }
 
 const nowMs = () => Date.now();
-const clip = (v, n) => String(v == null ? '' : v).trim().slice(0, n);
+// text kept, cut to n letters: only text is text (as safeInput.asText) - true, an object, a list are no text (''),
+// never the words "true" or "[object Object]" (a page's name, a note to a seller, a support message were)
+const clip = (v, n) => (typeof v === 'string' ? v : typeof v === 'number' && Number.isFinite(v) ? String(v) : '').trim().slice(0, n);
 
 // How long one Paystack request may take. Without a limit a request that Paystack never answers
 // holds its caller for as long as Node's own default allows (about five minutes): a buyer's checkout,
@@ -454,6 +457,11 @@ for (const method of ['get', 'post', 'put', 'delete', 'patch']) {
   app[method] = (path, ...handlers) => (handlers.length ? register(path, ...handlers.map(answersWhenItFails)) : register(path));
 }
 app.set('trust proxy', 1);                   // Render sits behind a proxy
+// THE ADDRESS IS READ THE PLAIN WAY: ?a=1&b=2 gives words (a list of words for a name given twice), never objects.
+// Express 4's default way reads ?q[toString]=x as an object holding its own toString, which threw the moment a
+// route turned it into words - a search, a username check, a list of orders answered 500 (23 December 2026).
+// Nothing the apps or the admin pages send uses brackets in an address. (Must be set before the first app.use.)
+app.set('query parser', 'simple');
 app.use(blockBlockedIps);                     // admin-managed IP blocklist, refused before anything else runs (see definition below)
 // Shrinks JSON replies over 1 KB (brotli, else gzip) when the app asks for it, so users spend less mobile data.
 // Uses Node's built-in zlib (no extra package). Clients that do not send Accept-Encoding get the plain reply.
@@ -533,6 +541,9 @@ app.post('/api/paystack/webhook', express.raw({ type: '*/*', limit: '1mb' }), as
   // all without PAYSTACK_SECRET_KEY (see the top of this file), so that cannot happen today; this
   // line is a second lock on the same door, so that the check never depends on that one alone.
   if (!secretKey) { console.error('paystack webhook refused: PAYSTACK_SECRET_KEY is not set on this server'); return res.sendStatus(503); }
+  // An empty request has no bytes (Express leaves {} in their place): nothing to check, and nothing to act on.
+  // It used to reach the signature check below as an object, which threw - answered 500, as if this server had failed.
+  if (!Buffer.isBuffer(req.body)) return res.sendStatus(400);
   const expected = crypto.createHmac('sha512', secretKey).update(req.body).digest('hex');
   const a = Buffer.from(sig, 'utf8'), b = Buffer.from(expected, 'utf8');
   if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return res.sendStatus(401);
@@ -1234,6 +1245,22 @@ async function onRefund(data, success) {
 // Everything below: JSON body, rate limit, Firebase ID token
 // ---------------------------------------------------------------
 app.use(express.json({ limit: '50kb' }));
+// what the JSON body holds made safe to read before any route sees it: no key of its own named toString,
+// valueOf, __proto__ ... at any depth, and no deeper than anything sent here (functions/safeInput.js)
+app.use(safeInput.safeBody);
+// A NAME IN THE ADDRESS (:id, :uid, ...) IS ONLY EVER ONE DOCUMENT'S OWN NAME. Express turns %2F in an address
+// into "/", so /api/orders/a%2Fb%2Fc/cancel reached its route with the id "a/b/c" - and orders/${id} named a
+// document INSIDE another one. Twenty routes used such a name without looking at it first (the others did);
+// nothing came of it only because every document such a path could reach is the server's own. Now no route is
+// reached with a name that is not one (okId: letters, digits, _ - : . and at most 200 of them) or that Firestore
+// itself refuses as a document's name ("." and "..", and __anything__, which it keeps for itself).
+for (const name of ['id', 'uid', 'pageId', 'groupId', 'postId', 'commentId', 'key', 'mid', 'n', 'ref']) {
+  app.param(name, (req, res, next, v) => {
+    if (okId(v) && v !== '.' && v !== '..' && !/^__.*__$/.test(v)) return next();
+    if (req.path.startsWith('/api/')) return fail(res, 400, 'bad id');
+    res.status(404).type('text/plain').send('Not found');
+  });
+}
 // Many phone users share ONE public address (mobile networks), so a per-address limit alone would block honest people.
 // The wide limit below is per address (stops floods); every named limiter after it counts per signed-in person, else per address.
 // Pulls the Firebase UID straight out of a JWT's own payload, WITHOUT verifying its signature - used
@@ -2638,7 +2665,7 @@ const hasReservedWord = (s) => {
     || words.some((t) => RESERVED_WORDS.some((w) => t.includes(w)))
     || joinedRuns(words, RESERVED_MAX_LEN).some((r) => RESERVED_WORDS.includes(r));
 };
-const cleanUsername = (u) => String(u || '').trim().replace(/^@/, '').toLowerCase();
+const cleanUsername = (u) => (typeof u === 'string' ? u : typeof u === 'number' && Number.isFinite(u) ? String(u) : '').trim().replace(/^@/, '').toLowerCase();
 const usernameOk = (u) => /^[a-z0-9_.]{3,20}$/.test(u) && !hasReservedWord(u) && !/^[._]|[._]$/.test(u);
 // The name the SERVER stamps on anything one person does that other people then see - the author of
 // a comment, who liked something, the title of a push, a search result, a review. firestore.rules
@@ -4510,7 +4537,7 @@ function removeListingFiles(p) {
 const WISHLIST_MOST = 300;
 // body: { productId, on: true | false }. Answers { ok, on }.
 app.post('/api/wishlist', feedLimit, auth, async (req, res) => {
-  const productId = String((req.body && req.body.productId) || '');
+  const productId = req.body && typeof req.body.productId === 'string' ? req.body.productId : '';   // (true was kept as the listing "true")
   if (!okId(productId)) return fail(res, 400, 'bad listing id');
   const on = !(req.body && req.body.on === false);
   try {
@@ -4543,7 +4570,7 @@ app.get('/api/wishlist', feedLimit, auth, async (req, res) => {
 // little: one phone case they do not want is not "no more phones"). { productId, undo?: true } -
 // undo shows it again (what it counted against stays, and fades like everything else).
 app.post('/api/market/not-interested', feedLimit, auth, async (req, res) => {
-  const productId = String((req.body && req.body.productId) || '');
+  const productId = req.body && typeof req.body.productId === 'string' ? req.body.productId : '';   // (true was kept as the listing "true")
   if (!okId(productId)) return fail(res, 400, 'bad listing id');
   const undo = !!(req.body && req.body.undo === true);
   try {
@@ -5819,6 +5846,17 @@ async function getLinks(force = false) {
   return linksCache.v;
 }
 const escHtml = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+// THE PUBLIC PAGES' OWN RULES (a shared product, post, page or video; the list of listings; the legal pages): what the
+// browser may load and run on them. Only the pictures and videos (https, or a photo written into the page), the page's
+// own styles and - where it has one - its own script, stamped with a number made for this one answer (the nonce).
+// These pages show what sellers and writers wrote, under the same address as the admin pages and their sign-in: were
+// anything they wrote ever to come out as a script (escHtml above is what keeps it words), the browser would not run
+// it. Until 23 December 2026 they had no such rules. Answers the nonce ('' for a page with no script of its own).
+function publicPageRules(res, withScript) {
+  const nonce = withScript ? crypto.randomBytes(16).toString('base64') : '';
+  res.set('Content-Security-Policy', `default-src 'none'; img-src https: data:; media-src https:; style-src 'unsafe-inline'; script-src ${nonce ? `'nonce-${nonce}'` : "'none'"}; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`);
+  return nonce;
+}
 const fmtNgn = (n) => '\u20a6' + Math.round(Number(n) || 0).toLocaleString('en-NG');
 
 // Embedding JSON inside an HTML <script> tag needs one extra escape beyond JSON.stringify: a
@@ -5880,7 +5918,7 @@ function allStoredDataPhotos(raw) {
 }
 function firstStoredDataPhoto(raw) { return allStoredDataPhotos(raw)[0] || ''; }
 
-function shareLandingPage({ title, description, images, displayImages, intentPath, storeUrl, pageUrl, jsonLd, video }) {
+function shareLandingPage({ title, description, images, displayImages, intentPath, storeUrl, pageUrl, jsonLd, video, nonce }) {
   const t = escHtml(title), d = escHtml(description), url = escHtml(pageUrl);
   // "images": real https:// URLs only - what a crawler can fetch for og:image/twitter:image/JSON-LD.
   // "displayImages": whatever this page's own <img> tags can show (same real URLs, or - only when
@@ -5958,7 +5996,7 @@ ${d ? `<p>${d}</p>` : ''}
 ${storeBtn}
 </div>
 </div>
-<script>
+<script${nonce ? ` nonce="${nonce}"` : ''}>
   try {
     if (/Android/i.test(navigator.userAgent)) { setTimeout(function(){ window.location.href = ${JSON.stringify(intentUrl)}; }, 600); }
   } catch (e) {}
@@ -6011,6 +6049,7 @@ const shareLimit = rateLimit({ windowMs: 60_000, limit: dynLimit(60), standardHe
 
 // A product shared outside the app: real preview + opens straight to it inside Salog.
 app.get('/p/:id', shareLimit, async (req, res) => {
+  const nonce = publicPageRules(res, true);
   try {
     if (!okId(req.params.id)) return res.status(404).send('Not found');
     const snap = await db.doc(`products/${req.params.id}`).get();
@@ -6036,7 +6075,7 @@ app.get('/p/:id', shareLimit, async (req, res) => {
       description: `${fmtNgn(priceNgn)} · ${clip(p.category, 40) || 'Salog'}`,
       images, displayImages,
       intentPath: `product/${req.params.id}`,
-      storeUrl: links.playStoreUrl, pageUrl,
+      storeUrl: links.playStoreUrl, pageUrl, nonce,
       // Lets WhatsApp/Google show a rich product card (with price) instead of a plain link -
       // availability is deliberately left out rather than guessed, since stock here is per-variant.
       // schema.org's "image" takes either one URL or an array - send an array only when there's
@@ -6070,6 +6109,7 @@ const videoPosterUrl = (videoUrl) => { const m = VIDEO_POSTER_RE.exec(String(vid
 // a video is shown as /v/:id shows it, whichever of the two addresses was asked for.
 const IMAGE_FILE_RE = /\.(jpe?g|png|webp|gif)$/i;
 async function sharedPostPage(req, res) {
+  const nonce = publicPageRules(res, true);
   try {
     if (!okId(req.params.id)) return res.status(404).send('Not found');
     const gone = () => res.status(404).send(shareMissingPage('This post is no longer available on Salog.'));
@@ -6096,7 +6136,7 @@ async function sharedPostPage(req, res) {
       // a video's poster, if it has one: the picture a chat app shows for the link, and what the page shows until the video plays
       images: video ? [videoPosterUrl(video)].filter(Boolean) : photos, displayImages: [], video,
       intentPath: video ? `video/${req.params.id}` : `post/${req.params.id}`,
-      storeUrl: links.playStoreUrl, pageUrl,
+      storeUrl: links.playStoreUrl, pageUrl, nonce,
     }));
   } catch (e) { console.error('share post', e.message); res.status(500).send(shareMissingPage('Something went wrong loading this page. Please try again.')); }
 }
@@ -6105,6 +6145,7 @@ app.get('/post/:id', shareLimit, sharedPostPage);
 
 // A page shared outside the app: real preview + opens straight to it inside Salog.
 app.get('/pg/:id', shareLimit, async (req, res) => {
+  const nonce = publicPageRules(res, true);
   try {
     if (!okId(req.params.id)) return res.status(404).send('Not found');
     const snap = await db.doc(`pages/${req.params.id}`).get();
@@ -6128,7 +6169,7 @@ app.get('/pg/:id', shareLimit, async (req, res) => {
       images: pgImage ? [pgImage] : [],
       displayImages: pgDisplayImage ? [pgDisplayImage] : [],
       intentPath: `page/${req.params.id}`,
-      storeUrl: links.playStoreUrl, pageUrl,
+      storeUrl: links.playStoreUrl, pageUrl, nonce,
     }));
   } catch (e) { console.error('share page', e.message); res.status(500).send(shareMissingPage('Something went wrong loading this page. Please try again.')); }
 });
@@ -6187,6 +6228,7 @@ ${pagerHtml}
 }
 
 app.get('/browse', shareLimit, async (req, res) => {
+  publicPageRules(res, false);
   try {
     const page = Math.max(1, Math.min(400, parseInt(req.query.page, 10) || 1));
     const links = await getLinks();
@@ -6801,25 +6843,30 @@ app.post('/api/payouts/instant-transfer', strictLimit, blockDuringMaintenance, a
 // Admin web page (served by this server so no cross-origin access is needed)
 const path = require('path');
 // the company shop's own admin page (functions/store.js): the same page rules as the one below
-app.get('/admin/store', (req, res) => {
-  res.set(adminPageHeaders());
-  res.sendFile(path.join(__dirname, 'store-admin.html'));
-});
-function adminPageHeaders() {
+app.get('/admin/store', (req, res) => sendAdminPage(res, 'store-admin.html'));
+// THE TWO ADMIN PAGES, each load stamped with a number made for that one answer (the nonce): the browser runs the
+// page's own scripts (which this server stamped) and Firebase's from gstatic - and no script that found its way into
+// the page any other way. Until 23 December 2026 the rule let any script written into the page run ('unsafe-inline').
+// The pages are this server's own files (read once): nothing anyone sends is ever part of them.
+const adminPageFiles = {};
+function sendAdminPage(res, file) {
+  const nonce = crypto.randomBytes(16).toString('base64');
+  if (!adminPageFiles[file]) adminPageFiles[file] = require('fs').readFileSync(path.join(__dirname, file), 'utf8');
+  res.set(adminPageHeaders(nonce));
+  res.type('html').send(adminPageFiles[file].replace(/<script(?=[\s>])/g, `<script nonce="${nonce}"`));
+}
+function adminPageHeaders(nonce) {
   const r2 = r2Config();
   let imgSrc = "'self' data:";
   try { if (r2 && r2.publicUrl) imgSrc += ' ' + new URL(r2.publicUrl).origin; } catch (_) {}   // evidence photos live on the public storage address
   // ...and, once there is a bucket with no public address, evidence is shown from addresses this server signs for it
   try { const hidden = r2PrivateConfig(); if (hidden) imgSrc += ' ' + new URL(presign(hidden, { method: 'GET', key: 'x', expires: 60, headers: {} })).origin; } catch (_) {}
   return {
-    'Content-Security-Policy': "default-src 'self'; script-src 'self' 'unsafe-inline' https://www.gstatic.com; connect-src 'self' https://*.googleapis.com https://*.firebaseio.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com wss://*.firebaseio.com; style-src 'self' 'unsafe-inline'; img-src " + imgSrc + "; frame-ancestors 'none'",
+    'Content-Security-Policy': "default-src 'self'; script-src 'self' 'nonce-" + nonce + "' https://www.gstatic.com; connect-src 'self' https://*.googleapis.com https://*.firebaseio.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com wss://*.firebaseio.com; style-src 'self' 'unsafe-inline'; img-src " + imgSrc + "; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
     'X-Frame-Options': 'DENY', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'Cache-Control': 'no-store',
   };
 }
-app.get('/admin', (req, res) => {
-  res.set(adminPageHeaders());
-  res.sendFile(path.join(__dirname, 'admin.html'));
-});
+app.get('/admin', (req, res) => sendAdminPage(res, 'admin.html'));
 
 // Stricter rate limit + audit log for every admin call. `message` is an object (not the library's default
 // plain-text body) on purpose: admin.html's call() does `j.error||'HTTP '+r.status` on every response, so a
@@ -6849,6 +6896,16 @@ async function adminAudit(req, res, next) {
   next();
 }
 
+// THE SECOND STEP FOR THE ADMIN PAGE (Render environment: ADMIN_REQUIRE_2FA=1). When it is set, nothing an
+// administrator asks of this server's admin routes - looking or changing - is done unless this very sign-in passed a
+// second step (an authenticator app's code: Firebase writes that into the sign-in's token, where nobody can put it
+// themselves). A stolen password alone then opens nothing: not the disputes, the payouts, the fees, nor anyone's
+// details. It lives in the Render environment, like ADMIN_EMAILS, so that nobody signed in to the admin page - even
+// with an administrator's own password - can switch it off. Set it once every administrator has an authenticator
+// (Salog Store's admin page: "Set up my second step"); the admin page asks for the code at sign-in. Off until set.
+// (The shop's own admin routes have their owner's switch for the same, "require2fa" - see store.js.)
+const ADMIN_REQUIRE_2FA = /^(1|true|yes|on)$/i.test(String(process.env.ADMIN_REQUIRE_2FA || '').trim());
+console.log(`Salog admin: second step ${ADMIN_REQUIRE_2FA ? 'required (ADMIN_REQUIRE_2FA)' : 'not required (ADMIN_REQUIRE_2FA not set)'}`);
 async function adminAuth(req, res, next) {
   await auth(req, res, () => {
     // req.adminReason (set only when the caller already holds a stale admin:true claim) is logged
@@ -6856,6 +6913,9 @@ async function adminAuth(req, res, next) {
     // caller exactly why they were denied, including the admin allowlist's size. Found by a
     // security audit.
     if (!req.isAdmin) return fail(res, 403, 'forbidden');
+    if (ADMIN_REQUIRE_2FA && !(req.claims && req.claims.firebase && req.claims.firebase.sign_in_second_factor)) {
+      return fail(res, 403, 'This needs your second step: sign out, then sign in again with the code from your authenticator app.');
+    }
     next();
   });
 }
@@ -7236,6 +7296,9 @@ app.post('/api/admin/jobs/reconciliation-report', adminLimit, adminAuth, adminAu
   const toMs = Number(req.body.toMs) || nowMs();
   const fromMs = Number(req.body.fromMs) || (toMs - 24 * 3600_000);   // defaults to the last 24h
   if (!(fromMs < toMs) || toMs - fromMs > 31 * 24 * 3600_000) return fail(res, 400, 'bad range (max 31 days)');
+  // times that are moments at all: from 2020 to a day from now (a time past the year 275,760 cannot be written as a
+  // date, and the report then failed half-way with "Invalid time value")
+  if (!(fromMs >= Date.UTC(2020, 0, 1)) || !(toMs <= nowMs() + 24 * 3600_000)) return fail(res, 400, 'bad range (from 2020 to today)');
   const report = await buildReconciliationReport({ fromMs, toMs });
   const id = 'recon_' + nowMs();
   await db.doc(`reconciliation_reports/${id}`).set(Object.assign({ id }, report));
@@ -10179,8 +10242,8 @@ app.post('/api/reviews/reply', reviewLimit, auth, async (req, res) => {
 // ---------------------------------------------------------------
 // PUBLIC LEGAL PAGES (needed by Google Play) + ACCOUNT DELETION
 // ---------------------------------------------------------------
-app.get('/privacy', (req, res) => res.type('html').send(legal.privacy));
-app.get('/delete-account', (req, res) => res.type('html').send(legal.del));
+app.get('/privacy', (req, res) => { publicPageRules(res, false); res.type('html').send(legal.privacy); });
+app.get('/delete-account', (req, res) => { publicPageRules(res, false); res.type('html').send(legal.del); });
 
 const deleteAccountLimit = rateLimit({ windowMs: 60 * 60_000, limit: dynLimit(5), standardHeaders: true, legacyHeaders: false, keyGenerator: userKey });
 async function deleteWhere(query) {
@@ -10852,6 +10915,15 @@ function storeSweep() {
 }
 setInterval(storeSweep, 10 * 60 * 1000).unref();
 wakeStoreSweep = () => { if (nowMs() - storeSweptAt > 5 * 60 * 1000) storeSweep(); };
+
+// AN ADDRESS UNDER /api THAT IS NO ROUTE: answered in the JSON the app and the admin pages read ({ error }), not
+// with Express's own web page ("Cannot GET ..."), which they cannot read - an app of an older version asking for
+// something since removed is told so in words. (After every route, the shop's included; before the error handler.)
+function noSuchRoute(req, res, next) {
+  if (!req.path.startsWith('/api/')) return next();
+  fail(res, 404, 'not found');
+}
+app.use(noSuchRoute);
 
 // An error no route caught. LAST of everything registered on the app, because Express hands an error to
 // the next error handler after the route it came from: this stood in the middle of the file, with the

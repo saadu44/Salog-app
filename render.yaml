@@ -32,6 +32,10 @@ services:
         sync: false         # the full JSON key for a Firebase service account, as one line
       - key: ADMIN_EMAILS
         sync: false         # comma-separated emails allowed into the admin panel
+      - key: ADMIN_REQUIRE_2FA
+        sync: false         # 1 = the admin panel answers only a sign-in that used an authenticator code (second
+                            # step). Leave empty until every admin has set one up (Salog Store's admin page:
+                            # "Set up my second step"); the admin page asks for the code at sign-in.
       - key: SUPPORT_EMAIL
         sync: false         # address shown to users for support contact
       - key: R2_ACCOUNT_ID
