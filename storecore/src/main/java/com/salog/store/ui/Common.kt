@@ -110,14 +110,15 @@ private val DarkColors = darkColorScheme(
  * The shop's colours that Material's scheme has no name for (23 December 2026): the brand's band across the top of the
  * front page ([band]), what is written on it ([onBand]; [onBandQuiet] for what matters less) and the search box in it
  * ([field]); the soft band behind the goods whose price was cut ([deals], [onDeals]); and the green of a price that buying
- * more brings down ([bulk]). At night the band is a deep purple, not the bright one: a lit slab of purple is glare.
+ * more brings down ([bulk]); and [action], the brand's own purple behind white words that must be read at a glance (the
+ * floating basket), night and day. At night the band is a deep purple, not the bright one: a lit slab of purple is glare.
  */
 @androidx.compose.runtime.Immutable
-data class StoreTones(val band: Color, val onBand: Color, val onBandQuiet: Color, val field: Color, val deals: Color, val onDeals: Color, val bulk: Color)
+data class StoreTones(val band: Color, val onBand: Color, val onBandQuiet: Color, val field: Color, val deals: Color, val onDeals: Color, val bulk: Color, val action: Color)
 private val LightTones = StoreTones(band = Brand, onBand = Color.White, onBandQuiet = Color(0xFFE9DFFF), field = Color.White,
-    deals = Color(0xFFFFF1F2), onDeals = Color(0xFFBE123C), bulk = Color(0xFF15803D))
+    deals = Color(0xFFFFF1F2), onDeals = Color(0xFFBE123C), bulk = Color(0xFF15803D), action = Brand)
 private val DarkTones = StoreTones(band = Color(0xFF221641), onBand = Color(0xFFF5F3FF), onBandQuiet = Color(0xFFC4B5FD), field = Color(0xFF2E2452),
-    deals = Color(0xFF2A1418), onDeals = Color(0xFFFDA4AF), bulk = Color(0xFF4ADE80))
+    deals = Color(0xFF2A1418), onDeals = Color(0xFFFDA4AF), bulk = Color(0xFF4ADE80), action = Brand)
 val LocalStoreTones = androidx.compose.runtime.staticCompositionLocalOf { LightTones }
 
 @Composable

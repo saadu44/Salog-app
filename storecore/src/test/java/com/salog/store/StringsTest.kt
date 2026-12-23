@@ -52,6 +52,29 @@ class StringsTest {
         T.lang = "ig"; assertEquals("Oke gị bụ ₦500,000", T.t("Your limit is ₦500,000", ""))
     }
 
+    // Each sentence with something in it is said by its own translation - even when what is in it has spaces, which
+    // "{1} {2}" (any two things with a space between) matched before 23 Dec 2026, keeping "{1} left", "Add {1}",
+    // "Basket ({1})", "To {1}" ... in English in all four languages.
+    @Test fun `every sentence with something in it is said by its own translation`() {
+        val text = Strings::class.java.classLoader!!.getResourceAsStream("i18n/store-strings.json")!!.bufferedReader(Charsets.UTF_8).use { it.readText() }
+        val ps = org.json.JSONObject(text).getJSONArray("patterns")
+        val fill = { s: String -> Regex("\\{(\\d)\\}").replace(s) { m -> "v${m.groupValues[1]} w" } }
+        var checked = 0
+        for (i in 0 until ps.length()) {
+            val p = ps.getJSONObject(i)
+            val en = p.getString("en")
+            val tr = p.getJSONArray("tr")
+            listOf("fr", "ar", "yo", "ig").forEachIndexed { at, lang ->
+                T.lang = lang
+                assertEquals("$en ($lang)", fill(tr.getString(at)), T.t(fill(en), ""))
+                checked++
+            }
+        }
+        assertTrue("$checked", checked > 150)
+        T.lang = "fr"
+        assertEquals("4 restant", T.t("4 left", "saura 4")); assertEquals("Panier (3)", T.t("Basket (3)", "Kwando (3)")); assertEquals("Vers Kano", T.t("To Kano", "Zuwa Kano"))
+    }
+
     @Test fun `not translated - said in English`() {
         T.lang = "ig"
         assertEquals("Something nobody wrote down", T.t("Something nobody wrote down", "Wani abu"))

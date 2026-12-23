@@ -14,6 +14,12 @@ import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotDisplayed
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.LayoutDirection
 import coil.Coil
 import coil.ImageLoader
@@ -72,7 +78,7 @@ class StoreScreensTest {
     }
     @After fun back() { T.lang = lang; Api.testUid = null }
 
-    private fun home(language: String, name: String, config: ShopConfig = CONFIG, basket: Boolean = true) {
+    private fun home(language: String, name: String, config: ShopConfig = CONFIG, basket: Boolean = true, first: () -> Unit = {}) {
         T.lang = language
         // (the bare test activity has a bar with its class name across the top: not part of any screen of the app)
         rule.runOnUiThread { rule.activity.actionBar?.hide() }
@@ -90,6 +96,8 @@ class StoreScreensTest {
                 }
             }
         }
+        rule.waitForIdle()
+        first()
         shoot(name)
     }
 
@@ -100,6 +108,19 @@ class StoreScreensTest {
     // the whole front page at once: a screen as tall as everything on it
     @Test @Config(qualifiers = "w393dp-h2900dp-xhdpi") fun homeWholeHausa() = home("ha", "home-ha-whole")
     @Test @Config(qualifiers = "w393dp-h2900dp-xhdpi") fun homeWholeEnglish() = home("en", "home-en-whole")
+
+    /** The goods moved up: the shop's line at the top folds away and the search box stays; moved down, the line comes back. */
+    @Test fun homeFolds() {
+        home("en", "home-en-folded") {
+            rule.onNodeWithTag("goods").performTouchInput { swipe(Offset(centerX, centerY + 250f), Offset(centerX, centerY - 450f), 300) }
+            rule.waitForIdle()
+            rule.onNodeWithText("Salog Store").assertIsNotDisplayed()
+            rule.onNodeWithText("Search Salog Store").assertIsDisplayed()
+        }
+        rule.onNodeWithTag("goods").performTouchInput { swipe(Offset(centerX, centerY - 150f), Offset(centerX, centerY + 250f), 300) }
+        rule.waitForIdle()
+        rule.onNodeWithText("Salog Store").assertIsDisplayed()
+    }
 
     /** The shop closed for the holiday, and a trader whose payment is late: both said on the band, in red where it is owed. */
     @Test fun homeClosedAndLate() {

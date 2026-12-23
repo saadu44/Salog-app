@@ -92,8 +92,13 @@ object Strings {
                     val order = Regex("\\{(\\d)\\}").findAll(en).map { it.groupValues[1] }.toList()
                     val tr = p.getJSONArray("tr").let { a -> (0 until a.length()).map { a.getString(it) } }
                     // (written as {n} in the order of the English: put back in whatever order the language says them)
-                    re to tr.map { t -> order.foldIndexed(t) { i, acc, n -> acc.replace("{$n}", "\u0000${i + 1}\u0000") } }
-                }.sortedByDescending { it.first.pattern.length }   // the most particular first
+                    Triple(Regex("\\{\\d\\}").replace(en, "").length, re, tr.map { t -> order.foldIndexed(t) { i, acc, n -> acc.replace("{$n}", "\u0000${i + 1}\u0000") } })
+                }
+                    // the most particular first: the one with the most words of its own, then the longest. (Until 23 Dec 2026
+                    // it was the longest pattern alone - and "{1} {2}", which matches almost anything, came before "{1} left",
+                    // "Add {1}", "Basket ({1})" and a dozen more, and kept them in English.)
+                    .sortedWith(compareByDescending<Triple<Int, Regex, List<String>>> { it.first }.thenByDescending { it.second.pattern.length })
+                    .map { it.second to it.third }
             } catch (e: Exception) { /* none: English */ }
             loaded = true
         }

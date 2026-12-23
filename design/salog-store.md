@@ -1438,3 +1438,62 @@ Not changed, for the owner: the server runs on Render's free plan (it sleeps; th
 nothing in this repository sets up Firestore backups (point-in-time recovery and a daily backup are settings in Google
 Cloud - worth checking that they are on); the admin pages would be safer at an address of their own
 (admin.salogapp.com) than beside the public pages.
+
+## The shop's front page, drawn anew (23 December 2026) - branch store/home-design
+
+Asked for: the Home screen of Salog Store looked over everywhere and made as well ordered and as good to look at as the
+largest shopping apps - better, for the people it is for. Those are traders restocking (by the carton and the bag, many
+on the company's credit), mostly on mid-range Android phones and mobile data, Hausa first. So the page is built around
+what they come to do: find goods fast, buy again what they buy every week, see the price that buying more brings, and
+always know what they can spend and what the basket comes to.
+
+How it was judged: `StoreScreensTest` (Robolectric, native graphics) draws the real front page - frame, places bar and
+all - with a shop's worth of goods whose pictures are drawn in the test, in Hausa, English, Arabic (right to left), at
+night, whole, with the shop closed and a payment late, and for someone new. CI writes the pictures into the log of a
+run started by hand (`build-apk.yml`); they were looked at before the change and after each round.
+
+What the pictures of the old page showed: the credit card was a tinted box with no sense of how much of the limit was
+used; the shop's promises floated loose on the grey page; categories ran off the screen sideways (the fifth cut in
+half); cards in a row were of different heights (one in the basket grew a row, one sold out shrank); the earlier price
+took a line of its own and the price for buying more was not on the card at all; "Buy again" - the reason a trader
+opens the app - was the fourth thing down; at night the top was a bright slab of purple with a black search box; and
+nothing showed the basket's sum while it was being filled.
+
+The new page, top to bottom:
+- **The brand's band** (`HomeTop`): the shop's mark and name, where the goods go ("Deliver to Kano", tapped: the
+  account), the bell with what is unread; the search box under it ("Search Salog Store"). The line with the name folds
+  away as the goods are scrolled up and comes back as they come down (`FoldingTop`, a nested-scroll connection on the
+  grid, inside the pull-to-refresh so that pulling down still refreshes once the line is back); the search box stays.
+  Let go half way, it finishes to whichever end is nearer.
+- **The band runs on into the page** (`FrontBand`): what the shop offers in its own facts (wholesale prices, delivery
+  or collection, N-day returns), then white cards half on the band: the shop closed, with its own note (it takes no
+  orders - said first, not at the checkout); and the trader's credit - what they can still take, large; a line that
+  fills with how much of the limit is owed; "You owe ₦120,000 of your ₦500,000 limit"; Pay. Late or on hold, the figure
+  is what is owed, in red, and Pay is red.
+- **Buy again** first, then **categories four to a row** (seven and "See all" when there are more than eight), then
+  **Prices cut** on a soft rose band of its own with "Up to 7% off" from the goods themselves, then **Picked for you /
+  Popular**, then **All goods** with the order chips.
+- **Every product card** (`ProductTile`) is a white card with its picture inset and rounded; the cut on the picture's
+  top corner; "+" on its foot corner (36dp in a 48dp place for the thumb), which turns into "− n +" across the picture
+  once the product is in the basket; under it what one buys ("a carton of 20 · from 2"), the name, the price with the
+  earlier one struck through beside it, and one line kept for the one thing more worth knowing - "Only 4 left" in red,
+  or the price at the next quantity that lowers it ("From 10: ₦13,200") in green. The line is kept when there is
+  nothing on it, so every card of a row is the same height. Prices use figures of one width.
+- **The basket floats at the foot** once something is in it (`BasketBar`): how many goods, what they come to, "View
+  basket" - the grid stops above it, and so does the way back to the top.
+- **The places bar** (`ShopTabs`): 64dp rather than Material's 80, the place you are in filled and purple, the others in
+  outline and grey, as Salog's own bar.
+- At night the band is a deep purple (`StoreTones`, a small set of the shop's colours Material has no name for), the
+  search box a purple-grey; the floating basket keeps the brand's own purple, on which white reads at 7:1.
+
+Kept on purpose: the system typeface (Roboto, as Salog; it has the hooked letters of Hausa, and Arabic falls back to the
+phone's own), the brand's colours, and every word as the shop's own data - no promotion, banner or promise invented.
+
+Found on the way and mended: the table of the other four languages tried its sentences with something in them longest
+pattern first, and "{1} {2}" (any two things with a space between) came before "{1} left", "Add {1}", "Basket ({1})",
+"To {1}", "More in {1}", " · from {1}" and others - all said in English in French, Arabic, Yoruba and Igbo. The most
+particular now goes first (the most words of its own); `StringsTest` fills every sentence of the table with words
+that have spaces in them and checks each comes back in its own translation, in all four languages.
+
+Tests: `StoreScreensTest` (eight pictures, and the folding top tried by moving the goods), `StringsTest` (the new
+words; every sentence with something in it), `store-strings.test.js` (I18N-1/2: every sentence translated).

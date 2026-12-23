@@ -31,6 +31,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -437,11 +438,11 @@ private fun CreditCard(state: AppState, m: com.salog.store.Me) {
         if (!held && credit.limitKobo > 0) {
             Spacer(Modifier.height(12.dp))
             val used = (credit.owedKobo.toFloat() / credit.limitKobo.toFloat()).coerceIn(0f, 1f)
-            Box(Modifier.fillMaxWidth().padding(end = 4.dp).height(6.dp).clip(RoundedCornerShape(50)).background(c.surfaceVariant)) {
+            Box(Modifier.fillMaxWidth().padding(end = 4.dp).height(6.dp).clip(RoundedCornerShape(50)).background(c.outlineVariant)) {
                 Box(Modifier.fillMaxWidth(used).fillMaxHeight().clip(RoundedCornerShape(50)).background(if (late) c.error else c.primary))
             }
             Spacer(Modifier.height(8.dp))
-            Text(if (credit.owedKobo > 0) T.t("You owe ${Pricing.naira(credit.owedKobo)} of your ${Pricing.naira(credit.limitKobo)} limit", "Ana binka ${Pricing.naira(credit.owedKobo)} cikin iyakar ${Pricing.naira(credit.limitKobo)}")
+            Text(if (credit.owedKobo > 0 && !late) T.t("You owe ${Pricing.naira(credit.owedKobo)} of your ${Pricing.naira(credit.limitKobo)} limit", "Ana binka ${Pricing.naira(credit.owedKobo)} cikin iyakar ${Pricing.naira(credit.limitKobo)}")
                 else T.t("Your limit is ${Pricing.naira(credit.limitKobo)}", "Iyakar bashinka ${Pricing.naira(credit.limitKobo)} ce"),
                 style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
@@ -521,21 +522,20 @@ private fun CategoryTile(name: String, picture: String, all: Boolean = false, on
 private fun BasketBar(state: AppState, modifier: Modifier = Modifier) {
     val lines = state.basket.lines
     AnimatedVisibility(visible = lines.isNotEmpty(), modifier = modifier, enter = slideInVertically { it } + fadeIn(), exit = slideOutVertically { it } + fadeOut()) {
-        val c = MaterialTheme.colorScheme
         val n = lines.size
         val shape = RoundedCornerShape(16.dp)
-        Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp).fillMaxWidth().height(56.dp).shadow(8.dp, shape).clip(shape).background(c.primary)
+        Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp).fillMaxWidth().height(56.dp).shadow(8.dp, shape).clip(shape).background(LocalStoreTones.current.action)
             .clickable { state.tab(Screen.Basket) }.padding(start = 8.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(c.onPrimary.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
-                Icon(Icons.Filled.ShoppingCart, null, tint = c.onPrimary, modifier = Modifier.size(22.dp))
+            Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(Color.White.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
+                Icon(Icons.Filled.ShoppingCart, null, tint = Color.White, modifier = Modifier.size(22.dp))
             }
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
-                Text(if (n == 1) T.t("1 item", "Kaya ɗaya") else T.t("$n items", "Kaya $n"), style = MaterialTheme.typography.labelMedium, color = c.onPrimary.copy(alpha = 0.85f), maxLines = 1)
-                Text(Pricing.naira(Pricing.subtotal(lines)), style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"), fontWeight = FontWeight.Bold, color = c.onPrimary, maxLines = 1)
+                Text(if (n == 1) T.t("1 item", "Kaya ɗaya") else T.t("$n items", "Kaya $n"), style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.85f), maxLines = 1)
+                Text(Pricing.naira(Pricing.subtotal(lines)), style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"), fontWeight = FontWeight.Bold, color = Color.White, maxLines = 1)
             }
-            Text(T.t("View basket", "Duba kwando"), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = c.onPrimary, maxLines = 1)
-            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = c.onPrimary, modifier = Modifier.size(20.dp))
+            Text(T.t("View basket", "Duba kwando"), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 1)
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = Color.White, modifier = Modifier.size(20.dp))
         }
     }
 }
@@ -652,7 +652,7 @@ private fun GoodsGrid(state: AppState, category: String, query: String, emptyWor
         else -> Refreshable(refreshing, { refreshing = true; attempt++ }) { Box(Modifier.fillMaxSize()) {
             val grid = rememberLazyGridState()
             val scope = rememberCoroutineScope()
-            LazyVerticalGrid(GridCells.Fixed(2), Modifier.fillMaxSize().then(if (scroll != null) Modifier.nestedScroll(scroll) else Modifier), state = grid,
+            LazyVerticalGrid(GridCells.Fixed(2), Modifier.fillMaxSize().testTag("goods").then(if (scroll != null) Modifier.nestedScroll(scroll) else Modifier), state = grid,
                 contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = topRoom, bottom = 16.dp + bottomRoom),
                 horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 top(products)
