@@ -957,6 +957,29 @@ private fun ProductBody(state: AppState, p: Product) {
                             }
                         }
                     }
+                    // HOW IT REACHES THE BUYER (23 December 2026), from the shop's own settings and as the checkout prices it: delivery
+                    // to their state from the shop's fee, collecting at the shop, and for how long goods may be returned
+                    val shop = state.config
+                    if (shop != null) {
+                        val toState = Api.meSeen()?.profile?.state.orEmpty()
+                        val fee = if (toState.isEmpty()) null else shop.companyFees.firstOrNull { it.state.equals(toState, ignoreCase = true) }?.feeKobo ?: shop.companyOtherKobo
+                        val ways = buildList {
+                            if ("COMPANY" in shop.methods && toState.isNotEmpty() && fee != null) add(Icons.Filled.Place to (T.t("Deliver to $toState", "Kai wa $toState") + " · " + if (fee == 0L) T.t("Free", "Kyauta") else T.t("from ", "daga ") + Pricing.naira(fee)))
+                            if ("PICKUP" in shop.methods) add(Icons.Filled.LocationOn to (T.t("Collect at the shop", "Ɗauka a shago") + " · " + T.t("Free", "Kyauta")))
+                            if (shop.returnDays > 0) add(Icons.Filled.Refresh to T.t("${shop.returnDays}-day returns", "Mayarwa: kwana ${shop.returnDays}"))
+                        }
+                        if (ways.isNotEmpty()) Boxed {
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                ways.forEach { (icon, words) ->
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        IconChip(icon, size = 32.dp)
+                                        Spacer(Modifier.width(12.dp))
+                                        Text(words, style = MaterialTheme.typography.bodyMedium)
+                                    }
+                                }
+                            }
+                        }
+                    }
                     // BUY MORE, PAY LESS: every quantity at which the price of one changes, as rows to tap - a tap chooses that
                     // quantity below - with the one that applies now marked, and what each saves on the price of one
                     if (p.tiers.isNotEmpty()) Boxed {

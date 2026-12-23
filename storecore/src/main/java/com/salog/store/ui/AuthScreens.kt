@@ -188,14 +188,29 @@ fun VerifyEmailScreen(onVerified: () -> Unit) {
     val auth = remember { FirebaseAuth.getInstance() }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
-    Column(Modifier.fillMaxSize().safeDrawingPadding().padding(24.dp), verticalArrangement = Arrangement.Center) {
+    // the same band and card as signing in: the next step of the same door
+    val tones = LocalStoreTones.current
+    val view = androidx.compose.ui.platform.LocalView.current
+    androidx.compose.runtime.SideEffect {
+        (view.context as? android.app.Activity)?.window?.let { w -> androidx.core.view.WindowCompat.getInsetsController(w, view).isAppearanceLightStatusBars = false }
+    }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+        Column(Modifier.fillMaxWidth().background(tones.band).windowInsetsPadding(WindowInsets.statusBars).padding(start = 24.dp, end = 24.dp, top = 36.dp, bottom = 72.dp)) {
+            Box(Modifier.size(56.dp).clip(RoundedCornerShape(16.dp)).background(tones.onBand), contentAlignment = Alignment.Center) {
+                Text("S", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Black, color = tones.band)
+            }
+            Spacer(Modifier.height(18.dp))
+            Text("Salog Store", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold, color = tones.onBand)
+        }
+      Column(Modifier.offset(y = (-44).dp).padding(horizontal = 16.dp).fillMaxWidth().shadow(6.dp, RoundedCornerShape(20.dp)).clip(RoundedCornerShape(20.dp))
+          .background(MaterialTheme.colorScheme.surface).padding(20.dp)) {
         Text(T.t("Verify your e-mail address", "Tabbatar da imel ɗinka"), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(10.dp))
         Text(T.t("We sent a link to ${auth.currentUser?.email ?: ""}. Open it, then come back and press the button below. Look in Spam too.",
             "Mun aika link zuwa ${auth.currentUser?.email ?: ""}. Buɗe shi, sannan ka dawo ka danna maɓallin ƙasa. Duba Spam ma."))
         if (message.isNotEmpty()) { Spacer(Modifier.height(10.dp)); Text(message, color = MaterialTheme.colorScheme.secondary) }
         Spacer(Modifier.height(18.dp))
-        Button(enabled = !busy, modifier = Modifier.fillMaxWidth().height(52.dp), onClick = {
+        Button(enabled = !busy, modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(12.dp), onClick = {
             busy = true; message = ""
             scope.launch {
                 val user = auth.currentUser
@@ -206,7 +221,7 @@ fun VerifyEmailScreen(onVerified: () -> Unit) {
                 } else message = T.t("Not verified yet. Open the link in the e-mail first.", "Ba a tabbatar ba tukuna. Ka fara buɗe link ɗin da ke cikin imel.")
                 busy = false
             }
-        }) { Text(T.t("I have opened the link", "Na buɗe link ɗin")) }
+        }) { Text(T.t("I have opened the link", "Na buɗe link ɗin"), fontWeight = FontWeight.Bold) }
         TextButton(enabled = !busy, modifier = Modifier.fillMaxWidth(), onClick = {
             busy = true
             scope.launch {
@@ -216,5 +231,7 @@ fun VerifyEmailScreen(onVerified: () -> Unit) {
             }
         }) { Text(T.t("Send the link again", "Sake aiko link ɗin")) }
         TextButton(onClick = { auth.signOut() }, modifier = Modifier.fillMaxWidth()) { Text(T.t("Use another account", "Yi amfani da wani asusu")) }
+      }
+        Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
     }
 }

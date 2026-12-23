@@ -474,7 +474,7 @@ fun OrderScreen(state: AppState, id: String) {
             // BUY IT AGAIN, HELP, THE PAPERS: a trader buys the same things again and again; then returns and reports; then the invoice
             Card {
                 // one press puts this order back in the basket (as many of each as the shop still has; what it no longer sells is left out and said so)
-                MainButton(T.t("Order these again", "Sake wannan oda"), {
+                OtherButton(T.t("Order these again", "Sake wannan oda"), {
                     act {
                         var missing = 0
                         for (i in o.items) {
@@ -484,7 +484,7 @@ fun OrderScreen(state: AppState, id: String) {
                         if (missing == o.items.size) message = T.t("None of these goods can be bought right now.", "Babu ɗaya daga cikin waɗannan kayan da ake iya saya yanzu.")
                         else state.tab(Screen.Basket)
                     }
-                }, enabled = !busy, icon = Icons.Filled.Refresh)
+                }, enabled = !busy, icon = Icons.Filled.Refresh)   // (outlined: the main thing to press on this page is in the card above it)
                 if (o.ret != null || o.returnBy > System.currentTimeMillis() || o.disputeId.isNotEmpty() || o.status in listOf("PAID", "PROCESSING", "SHIPPED", "READY_FOR_PICKUP", "DELIVERED"))
                     Text(T.t("Need help with this order?", "Kana buƙatar taimako da wannan oda?"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 18.dp))
                 // (a new return only when none is open: one at a time)

@@ -251,6 +251,12 @@ class StoreScreensTest {
     @Test @Config(qualifiers = "w393dp-h2000dp-xhdpi") fun receipt() = page("en", "p-receipt", Screen.Account, Screen.DebtReceiptsPage, Screen.DebtReceiptPage("dr1"))
     @Test @Config(qualifiers = "w393dp-h2000dp-xhdpi") fun returning() = page("ha", "p-return", Screen.Orders, Screen.OrderPage(DELIVERED), Screen.ReturnPage(DELIVERED))
 
+    // at night, and from right to left
+    @Test @Config(qualifiers = "w393dp-h2400dp-night-xhdpi") fun orderAtNight() = page("en", "p-order-credit-dark", Screen.Orders, Screen.OrderPage(SHIPPED))
+    @Test @Config(qualifiers = "w393dp-h1600dp-night-xhdpi") fun accountAtNight() = page("en", "p-account-dark", Screen.Account)
+    @Test @Config(qualifiers = "w393dp-h2400dp-xhdpi") fun orderArabic() = page("ar", "p-order-credit-ar", Screen.Orders, Screen.OrderPage(SHIPPED))
+    @Test fun ordersEnglish() = page("en", "p-orders-en", Screen.Orders)
+
     /** Signing in, before any shop: as someone with no account sees it first. */
     @Test fun signIn() {
         T.lang = "ha"
@@ -258,6 +264,14 @@ class StoreScreensTest {
         rule.setContent { StoreTheme { OverlayHost { AuthScreen() } } }
         rule.waitForIdle()
         shoot("p-sign-in")
+    }
+    /** The step after making an account: open the link sent by e-mail. */
+    @Test fun verifyEmail() {
+        T.lang = "ha"
+        rule.runOnUiThread { rule.activity.actionBar?.hide() }
+        rule.setContent { StoreTheme { OverlayHost { VerifyEmailScreen(onVerified = {}) } } }
+        rule.waitForIdle()
+        shoot("p-verify-email")
     }
 
     /** The screen as it stands, kept as build/screens/[name].png. */
