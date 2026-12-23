@@ -88,4 +88,10 @@ dependencies {
   implementation(libs.okhttp)
   testImplementation(libs.junit)
   testImplementation(libs.robolectric)
+  // PICTURES OF THE SCREENS (StoreScreensTest): the shop's screens drawn for real under Robolectric, as on a phone, and
+  // kept as pictures (build/screens) that CI hands over with each build - how the screens are looked at without a phone.
+  testImplementation(platform(libs.androidx.compose.bom))
+  testImplementation(libs.androidx.compose.ui.test.junit4)
+  testImplementation(libs.androidx.junit)
+  debugImplementation(libs.androidx.compose.ui.test.manifest)
 }

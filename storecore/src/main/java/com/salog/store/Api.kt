@@ -67,7 +67,10 @@ object Api {
         if (kept == null) kept = context.applicationContext.getSharedPreferences("salog_store_seen", android.content.Context.MODE_PRIVATE)
         Catalogue.start()   // the goods, from the copy on the phone (if someone is signed in; if not, it starts with the first list asked for)
     }
-    private fun who(): String = try { FirebaseAuth.getInstance().currentUser?.uid ?: "" } catch (e: Exception) { "" }
+    private fun who(): String = testUid ?: try { FirebaseAuth.getInstance().currentUser?.uid ?: "" } catch (e: Exception) { "" }
+    /** For the pictures of the screens (StoreScreensTest): whose answers are kept, without signing in; and answers to keep. Never set by the app. */
+    internal var testUid: String? = null
+    internal fun keepForTest(path: String, answer: JSONObject) = keep(path, answer)
     private fun keep(path: String, answer: JSONObject) {
         val uid = who()
         if (uid.isEmpty()) return

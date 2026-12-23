@@ -353,6 +353,43 @@ private fun Shop(state: AppState) {
         return
     }
     val current = state.current
+    ShopFrame(state) {
+        when (current) {
+            is Screen.Home -> HomeScreen(state)
+            is Screen.Categories -> com.salog.store.ui.CategoriesScreen(state)
+            is Screen.Listing -> com.salog.store.ui.ListingScreen(state, current.category)
+            is Screen.Basket -> BasketScreen(state)
+            is Screen.Orders -> OrdersScreen(state)
+            is Screen.Account -> AccountScreen(state, onSignOut = { scope.launch { Push.forget(); Api.forgetSeen(); state.config = null; FirebaseAuth.getInstance().signOut() } }, onLanguage = { T.choose(context, it) })
+            is Screen.ProductPage -> ProductScreen(state, current.id)
+            is Screen.Checkout -> CheckoutScreen(state)
+            is Screen.BuyNow -> CheckoutScreen(state, only = current.line)
+            is Screen.OrderPage -> OrderScreen(state, current.id)
+            is Screen.OwedPage -> com.salog.store.ui.OwedScreen(state)
+            is Screen.DebtReceiptPage -> com.salog.store.ui.DebtReceiptScreen(state, current.id)
+            is Screen.DebtReceiptsPage -> com.salog.store.ui.DebtReceiptsScreen(state)
+            is Screen.InvoicePage -> com.salog.store.ui.InvoiceScreen(state, current.orderId)
+            is Screen.CreditNotePage -> com.salog.store.ui.InvoiceScreen(state, current.orderId, current.returnId, note = true)
+            is Screen.StatementPage -> com.salog.store.ui.StatementScreen(state)
+            is Screen.ReturnPage -> com.salog.store.ui.ReturnScreen(state, current.orderId)
+            is Screen.SupportPage -> com.salog.store.ui.SupportScreen(state)
+            is Screen.NewTicketPage -> com.salog.store.ui.NewTicketScreen(state, current.orderId, current.dispute)
+            is Screen.TicketPage -> com.salog.store.ui.TicketScreen(state, current.id)
+            is Screen.RefundsPage -> com.salog.store.ui.RefundsScreen(state)
+            is Screen.NoticesPage -> com.salog.store.ui.NoticesScreen(state)
+            is Screen.SavedPage -> com.salog.store.ui.SavedScreen(state)
+        }
+    }
+}
+
+/**
+ * THE SHOP'S FRAME: the strip behind the clock and the battery, and the places at the foot of the screen (Home,
+ * Categories, Basket, Orders, Account) around whatever screen is showing. Apart from [Shop] so that the screens can be
+ * drawn in their frame without signing in (StoreScreensTest: pictures of the screens, made in CI).
+ */
+@Composable
+internal fun ShopFrame(state: AppState, content: @Composable () -> Unit) {
+    val current = state.current
     val showTabs = current is Screen.Home || current is Screen.Categories || current is Screen.Listing || current is Screen.Basket || current is Screen.Orders || current is Screen.Account
     // The strip behind the clock and the battery wears the colour of what is under it: the brand's on the shop's
     // front (whose top is that colour), white elsewhere (where the top is a white bar) - and its marks are drawn
@@ -386,32 +423,6 @@ private fun Shop(state: AppState) {
             } }
         },
     ) { inner ->
-        Box(Modifier.fillMaxSize().padding(inner)) {
-            when (current) {
-                is Screen.Home -> HomeScreen(state)
-                is Screen.Categories -> com.salog.store.ui.CategoriesScreen(state)
-                is Screen.Listing -> com.salog.store.ui.ListingScreen(state, current.category)
-                is Screen.Basket -> BasketScreen(state)
-                is Screen.Orders -> OrdersScreen(state)
-                is Screen.Account -> AccountScreen(state, onSignOut = { scope.launch { Push.forget(); Api.forgetSeen(); state.config = null; FirebaseAuth.getInstance().signOut() } }, onLanguage = { T.choose(context, it) })
-                is Screen.ProductPage -> ProductScreen(state, current.id)
-                is Screen.Checkout -> CheckoutScreen(state)
-                is Screen.BuyNow -> CheckoutScreen(state, only = current.line)
-                is Screen.OrderPage -> OrderScreen(state, current.id)
-                is Screen.OwedPage -> com.salog.store.ui.OwedScreen(state)
-                is Screen.DebtReceiptPage -> com.salog.store.ui.DebtReceiptScreen(state, current.id)
-                is Screen.DebtReceiptsPage -> com.salog.store.ui.DebtReceiptsScreen(state)
-                is Screen.InvoicePage -> com.salog.store.ui.InvoiceScreen(state, current.orderId)
-                is Screen.CreditNotePage -> com.salog.store.ui.InvoiceScreen(state, current.orderId, current.returnId, note = true)
-                is Screen.StatementPage -> com.salog.store.ui.StatementScreen(state)
-                is Screen.ReturnPage -> com.salog.store.ui.ReturnScreen(state, current.orderId)
-                is Screen.SupportPage -> com.salog.store.ui.SupportScreen(state)
-                is Screen.NewTicketPage -> com.salog.store.ui.NewTicketScreen(state, current.orderId, current.dispute)
-                is Screen.TicketPage -> com.salog.store.ui.TicketScreen(state, current.id)
-                is Screen.RefundsPage -> com.salog.store.ui.RefundsScreen(state)
-                is Screen.NoticesPage -> com.salog.store.ui.NoticesScreen(state)
-                is Screen.SavedPage -> com.salog.store.ui.SavedScreen(state)
-            }
-        }
+        Box(Modifier.fillMaxSize().padding(inner)) { content() }
     }
 }
