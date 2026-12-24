@@ -285,10 +285,12 @@ class StoreScreensTest {
 
     // ---------------------------------------------------------------- big letters, a small phone, right to left (24 Dec 2026)
     // The phone's letters made one and a half times as big (twice, on the front page) on a 360dp screen, and an Arabic phone:
-    // what each screen must still show whole. Every one of these was broken (seen in pictures of the screens): the bulk price's
-    // quantity stood a letter a line, "WhatsApp" read "Wh / ats / App", "Finished" a syllable a line, a step of an order ran into
-    // the next, the report button and the shop's buttons were cut off, the line at the top of the front page was cut in half,
-    // "+234..." read "234...+" right to left, and an English message had its full stop at its start, its date "Dec, 06:59 22".
+    // what each screen must still show whole. These were broken (seen in pictures of the screens): the bulk price's quantity
+    // stood a letter a line, "WhatsApp" read "Wh / ats / App", "Finished" a syllable a line, a step of an order ran into the
+    // next, the report button and the shop's buttons were cut off, at twice the size the line at the top of the front page was
+    // cut in half (and, on the first mended screens, the basket's sum read "₦62,9"), "+234..." read "234...+" right to left,
+    // and an English message had its full stop at its start, its date "Dec, 06:59 22". Each fails on the old screens but one:
+    // bigLettersHome - at one and a half times the old front page was whole too; it stays as a guard.
 
     /** How every piece of text with these words was laid out on the screen: its lines, and whether it was cut off. */
     private fun laidOut(text: String): List<androidx.compose.ui.text.TextLayoutResult> =
@@ -327,6 +329,7 @@ class StoreScreensTest {
     }
     @Test @Config(qualifiers = "w360dp-h780dp-xhdpi") fun hugeLettersHome() = home("ha", "big-home-200", scale = 2f) {
         laidOut("Kai wa Kano").forEach { assertTrue("where the goods go, whole at twice the size - the line at the top grows (${told(it)})", whole(it)) }
+        laidOut("₦62,900").forEach { assertTrue("the basket's sum, whole at twice the size - it read \"₦62,9\" (${told(it)})", whole(it)) }
     }
     /** Every piece of text holding [part], with how it was laid out. */
     private fun holding(part: String): List<Pair<String, androidx.compose.ui.text.TextLayoutResult>> =
@@ -341,7 +344,7 @@ class StoreScreensTest {
     // machine says the letters fell: its measuring puts them left to right whatever the direction (on the old screens it
     // put an English message's full stop after the "12", where the picture of the same screen has it at the start).
     // The pictures (rtl-account, rtl-ticket) show where they fall.
-    @Test fun arabicNumbersReadLeftToRight() = page("ar", "rtl-account", Screen.Account, check = {
+    @Test @Config(qualifiers = "w393dp-h2400dp-xhdpi") fun arabicNumbersReadLeftToRight() = page("ar", "rtl-account", Screen.Account, check = {
         holding("2348030000000").forEach { (text, _) -> assertTrue("the number marked to be read left to right: $text", "\u2066+2348030000000\u2069" in text) }
     })
     @Test fun arabicKeepsAnEnglishMessageLeftToRight() = page("ar", "rtl-ticket", Screen.Account, Screen.SupportPage, Screen.TicketPage("TKT-000123"), check = {
