@@ -228,13 +228,16 @@ fun NotificationCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
+                    // the title takes the room that is left, so the "new" dot keeps its place even when the title wraps
                     Text(
                         text = notification.title,
                         color = ColorTheme.textPrimary,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 14.sp
+                        fontSize = 14.sp,
+                        modifier = Modifier.weight(1f, fill = false)
                     )
                     if (!notification.isRead) {
+                        Spacer(modifier = Modifier.width(8.dp))
                         Box(
                             modifier = Modifier
                                 .size(8.dp)

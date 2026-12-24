@@ -124,18 +124,26 @@ fun GroupsPagesScreen(
                     border = androidx.compose.foundation.BorderStroke(1.dp, ColorTheme.border),
                     modifier = Modifier.fillMaxWidth().statusBarsPadding()
                 ) {
+                    // The title gives way to the button, never the other way round (on a 320dp phone the button was
+                    // squeezed into a strip one letter wide: "N / e / w / P / a / g / e").
                     Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
                             IconButton(onClick = onBack) {
                                 Icon(imageVector = Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = ColorTheme.textPrimary)
                             }
                             Column {
-                                Text(text = "Pages & Communities", color = ColorTheme.textPrimary, fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                                Text(text = "Brand Shops & Creator Groups", color = ColorTheme.primary, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
+                                Text(text = "Pages & Communities", color = ColorTheme.textPrimary, fontWeight = FontWeight.Bold, fontSize = 18.sp,
+                                    maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                                Text(text = "Brand Shops & Creator Groups", color = ColorTheme.primary, fontSize = 11.5.sp, fontWeight = FontWeight.Medium,
+                                    maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                             }
                         }
 
@@ -145,11 +153,12 @@ fun GroupsPagesScreen(
                                 else showCreateGroupDialog = true
                             },
                             colors = ButtonDefaults.buttonColors(containerColor = com.example.ui.theme.ColorTheme.primary, contentColor = com.example.ui.theme.ColorTheme.onPrimary),
-                            shape = RoundedCornerShape(10.dp)
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp)
                         ) {
                             Icon(imageVector = Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text(if (selectedTab == "Pages") "New Page" else "New Group", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Text(if (selectedTab == "Pages") "New Page" else "New Group", fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                         }
                     }
                 }
@@ -202,7 +211,7 @@ fun GroupsPagesScreen(
                         item(key = "page_search") {
                             OutlinedTextField(
                                 value = pageQuery, onValueChange = { pageQuery = it.take(40) }, singleLine = true,
-                                placeholder = { Text("Search pages by name, @handle or type") },
+                                placeholder = { Text("Search pages by name, @handle or type", maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
                                 shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()
                             )
                         }

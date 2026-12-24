@@ -182,8 +182,9 @@ fun SellerDashboardScreen(
                         Icon(imageVector = Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = SalogTextPrimary)
                     }
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(text = if (walletMode) "Wallet" else "Vendor Hub", color = SalogTextPrimary, fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                        Text(text = if (walletMode) "Your balance, bank account and withdrawals" else "Manage your items, orders and videos", color = SalogTextSecondary, fontSize = 11.5.sp)
+                        Text(text = if (walletMode) "Wallet" else "Vendor Hub", color = SalogTextPrimary, fontWeight = FontWeight.Bold, fontSize = 18.sp,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(text = if (walletMode) "Your balance, bank account and withdrawals" else "Manage your items, orders and videos", color = SalogTextSecondary, fontSize = 11.5.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                     if (!walletMode) Button(
                         onClick = {
@@ -192,11 +193,12 @@ fun SellerDashboardScreen(
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = com.example.ui.theme.ColorTheme.primary, contentColor = com.example.ui.theme.ColorTheme.onPrimary),
                         shape = RoundedCornerShape(10.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp),
                         modifier = Modifier.testTag("btn_add_product")
                     ) {
                         Icon(imageVector = Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("Add Product", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text("Add Product", fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                     }
                 }
             }
@@ -255,7 +257,7 @@ fun SellerDashboardScreen(
                 // Sub Navigation Tabs (shop only; the wallet has its own page)
                 if (!walletMode) item {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         listOf("Products", "Orders", "Pickup", "Video results").forEach { tab ->
@@ -266,9 +268,10 @@ fun SellerDashboardScreen(
                                 border = androidx.compose.foundation.BorderStroke(1.dp, if (isSelected) SalogPurplePrimary else SalogSurfaceBorder),
                                 modifier = Modifier
                                     .weight(1f)
+                                    .fillMaxHeight()
                                     .clickable { selectedTab = tab }
                             ) {
-                                Text(
+                                Box(contentAlignment = Alignment.Center) { Text(
                                     text = when (tab) {
                                         "Products" -> "Items (${sellerProducts.size})"
                                         "Orders" -> "Orders (${shopOrders.size})"
@@ -279,9 +282,9 @@ fun SellerDashboardScreen(
                                     color = if (isSelected) Color.White else SalogTextSecondary,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(vertical = 10.dp),
+                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 10.dp),
                                     textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                                )
+                                ) }
                             }
                         }
                     }
@@ -1459,6 +1462,7 @@ private fun EditGiglContactPhoneDialog(
     )
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SellerProductRow(
     product: Product,
@@ -1494,7 +1498,7 @@ fun SellerProductRow(
                     PageAttributionTag(pageName = product.pageName.orEmpty(), pageAvatar = product.sellerAvatar)
                 }
                 Spacer(modifier = Modifier.height(2.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(text = CurrencyUtils.formatNgn(product.priceNgn), color = SalogTextSecondary, fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
                     Text(text = "Stock: ${product.stock}", color = if (product.stock > 0) SalogGreen else SalogRed, fontSize = 12.sp)
                     // This row keeps showing a paused listing (unlike the buyer-facing lists, which

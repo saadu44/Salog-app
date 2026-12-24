@@ -123,6 +123,9 @@ class SalogScreensTest {
             db.communityDao().insertPages(PAGES)
             db.communityDao().insertGroups(GROUPS)
         }
+        // chats are "new" when their last message came after the phone first counted (2 hours ago here): Musa's is
+        context.getSharedPreferences("salog_chat_read", Context.MODE_PRIVATE).edit().clear().putLong("_baseline", NOW - 2 * HOUR).commit()
+        com.example.ui.chat.ChatReadStore::class.java.getDeclaredField("prefs").apply { isAccessible = true }.set(null, null)
         repo = SalogRepository(context)
     }
 
@@ -166,8 +169,12 @@ class SalogScreensTest {
         shoot(name)
     }
 
-    private fun app(name: String, at: SalogScreen, dark: Boolean = false, scale: Float = 1f, productId: String? = null, chatId: String? = null) =
-        screen(name, dark, scale) { MainApp(repository = repo, isDarkMode = dark, initialScreen = at, initialProductId = productId, initialChatConversationId = chatId) }
+    private fun app(name: String, at: SalogScreen, dark: Boolean = false, scale: Float = 1f, productId: String? = null, chatId: String? = null,
+                    orderId: String? = null, pageId: String? = null) =
+        screen(name, dark, scale) {
+            MainApp(repository = repo, isDarkMode = dark, initialScreen = at, initialProductId = productId, initialChatConversationId = chatId,
+                initialOrderId = orderId, initialPageId = pageId)
+        }
 
     // ---------------------------------------------------------------- home and posts
     @Test fun home() = app("home", SalogScreen.HOME)
@@ -175,6 +182,9 @@ class SalogScreensTest {
     @Test @Config(qualifiers = "w360dp-h800dp-hdpi") fun homeBigLetters() = app("home-big", SalogScreen.HOME, scale = 1.5f)
     @Test @Config(qualifiers = "w393dp-h1700dp-xhdpi") fun post() = screen("post") { PostDetailScreen(postId = "post_1", repository = repo, onBack = {}) }
     @Test fun createPost() = app("create-post", SalogScreen.CREATE_POST)
+    @Test fun search() = app("search", SalogScreen.POST_SEARCH)
+    @Test @Config(qualifiers = "w360dp-h1500dp-hdpi") fun postBigLetters() = screen("post-big", scale = 1.5f) { PostDetailScreen(postId = "post_1", repository = repo, onBack = {}) }
+    @Test @Config(qualifiers = BIG) fun createPostBigLetters() = app("create-post-big", SalogScreen.CREATE_POST, scale = 1.5f)
     @Test fun videos() = app("videos", SalogScreen.VIDEOS)
 
     // ---------------------------------------------------------------- the market and orders
@@ -184,6 +194,7 @@ class SalogScreensTest {
     @Test fun orders() = app("orders", SalogScreen.ORDER_CENTER)
     @Test @Config(qualifiers = "w393dp-h1500dp-xhdpi") fun shop() = app("shop", SalogScreen.SELLER_DASHBOARD)
     @Test fun wallet() = app("wallet", SalogScreen.WALLET)
+    @Test @Config(qualifiers = "w393dp-h1700dp-xhdpi") fun orderDetail() = app("order-detail", SalogScreen.ORDER_CENTER, orderId = "ord_00a1b2")
     @Test @Config(qualifiers = NARROW) fun marketNarrow() = app("market-narrow", SalogScreen.MARKETPLACE)
     @Test @Config(qualifiers = "w320dp-h1700dp-xhdpi") fun productNarrow() = app("product-narrow", SalogScreen.PRODUCT_DETAIL, productId = "prod_phone")
     @Test @Config(qualifiers = "w360dp-h1500dp-hdpi") fun productBigLetters() = app("product-big", SalogScreen.PRODUCT_DETAIL, scale = 1.5f, productId = "prod_phone")
@@ -205,6 +216,7 @@ class SalogScreensTest {
     @Test @Config(qualifiers = "w393dp-h1500dp-xhdpi") fun profile() = app("profile", SalogScreen.PROFILE)
     @Test @Config(qualifiers = "w360dp-h800dp-hdpi") fun profileBigLetters() = app("profile-big", SalogScreen.PROFILE, scale = 1.5f)
     @Test fun groupsAndPages() = app("groups-pages", SalogScreen.GROUPS_PAGES)
+    @Test @Config(qualifiers = "w393dp-h1500dp-xhdpi") fun page() = app("page", SalogScreen.GROUPS_PAGES, pageId = "page_kfh")
     @Test @Config(qualifiers = "w320dp-h1400dp-xhdpi") fun profileNarrow() = app("profile-narrow", SalogScreen.PROFILE)
     @Test @Config(qualifiers = NARROW) fun groupsAndPagesNarrow() = app("groups-pages-narrow", SalogScreen.GROUPS_PAGES)
 

@@ -328,14 +328,19 @@ fun OrderCenterScreen(
                     selected = mainTab == "Buyer",
                     onClick = { mainTab = "Buyer" },
                     text = {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Icon(imageVector = Icons.Default.ShoppingBag, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Text(
-                                text = "My Purchases (${buyerOrders.size})",
-                                color = if (mainTab == "Buyer") SalogPurplePrimary else SalogTextSecondary,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 13.5.sp
-                            )
+                        BoxWithConstraints(contentAlignment = Alignment.Center) {
+                            val roomy = maxWidth >= 150.dp
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                if (roomy) Icon(imageVector = Icons.Default.ShoppingBag, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Text(
+                                    text = "My Purchases (${buyerOrders.size})",
+                                    color = if (mainTab == "Buyer") SalogPurplePrimary else SalogTextSecondary,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.5.sp,
+                                    lineHeight = 17.sp,
+                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                                )
+                            }
                         }
                     }
                 )
@@ -343,14 +348,19 @@ fun OrderCenterScreen(
                     selected = mainTab == "Seller",
                     onClick = { mainTab = "Seller" },
                     text = {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Icon(imageVector = Icons.Default.Storefront, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Text(
-                                text = "Store Orders (${sellerOrders.size})",
-                                color = if (mainTab == "Seller") SalogPurplePrimary else SalogTextSecondary,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 13.5.sp
-                            )
+                        BoxWithConstraints(contentAlignment = Alignment.Center) {
+                            val roomy = maxWidth >= 150.dp
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                if (roomy) Icon(imageVector = Icons.Default.Storefront, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Text(
+                                    text = "Store Orders (${sellerOrders.size})",
+                                    color = if (mainTab == "Seller") SalogPurplePrimary else SalogTextSecondary,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.5.sp,
+                                    lineHeight = 17.sp,
+                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                                )
+                            }
                         }
                     }
                 )
@@ -425,7 +435,7 @@ fun OrderCenterScreen(
                             .fillMaxWidth()
                             .padding(horizontal = 14.dp)
                             .testTag("order_search_input"),
-                        placeholder = { Text("Search by Order #, Product, Seller...", fontSize = 12.5.sp) },
+                        placeholder = { Text("Search by Order #, Product, Seller...", fontSize = 12.5.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
                         leadingIcon = {
                             Icon(imageVector = Icons.Default.Search, contentDescription = null, tint = SalogPurpleLight, modifier = Modifier.size(18.dp))
                         },
@@ -958,9 +968,10 @@ private fun StatusPill(status: String) {
 @Composable
 private fun SummaryStat(label: String, value: String, valueColor: Color, modifier: Modifier = Modifier) {
     Column(modifier = modifier) {
-        Text(text = value, color = valueColor, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+        // a big amount steps down in size instead of being cut; a label may take two lines (it lost its second word)
+        com.example.ui.components.FitText(text = value, color = valueColor, fontSize = 18.sp, fontWeight = FontWeight.Bold)
         Spacer(modifier = Modifier.height(2.dp))
-        Text(text = label, color = SalogTextSecondary, fontSize = 11.5.sp, maxLines = 1)
+        Text(text = label, color = SalogTextSecondary, fontSize = 11.5.sp, lineHeight = 14.sp, maxLines = 2)
     }
 }
 
