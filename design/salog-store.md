@@ -1639,14 +1639,15 @@ the size the numbers on the bell and the basket cover their marks, the names of 
 and on a 360dp phone at one and a half times the orders page's title is cut beside its two words; "Deliver to Kano" is a
 small place to tap.
 
-**The admin page** (`/admin/store`), measured in Chromium at 260, 320, 360 and 390 px wide: on a 360px phone Customer care
-was wider than the screen (a complaint's last message, kept to one line, held its card wide) and the phone drew the whole page
-smaller; the band at the top wrapped the name a letter a line - at 360px it was 104px tall before the new design, and on the
-page made bigger (260px) 250px, half the screen, and it stays at the top; the last place's count reached past the screen's
-edge. Now: a card in a list may be narrower than its longest line (`.grid>*{min-width:0}`), the band's name and the line
-under it keep to one line each (cut with "..."), the language keeps only its mark on the narrowest screens (its name is still
-read out), the bar at the foot clips what reaches past it, a select is never wider than the screen. Every place now fits at
-all four widths (ADMIN-DESIGN-3).
+**The admin page** (`/admin/store`), measured in Chromium at 260, 320, 360 and 390 px wide (as on main after the new
+design): on a 360px phone Customer care was 16px wider than the screen (a complaint's last message, kept to one line, held
+its card wide; 56px at 320, 116px at 260) and the phone drew the whole page smaller; on narrower screens the band at the top
+wrapped the name a letter a line - 103px tall at 320px, and on a page made bigger (260px) 250px, half the screen, and it
+stays at the top; at 260px the last place's count reached 12px past the screen's edge and the books' select 11px. Now: a
+card in a list may be narrower than its longest line (`.grid>*{min-width:0}`), the band's name and the line under it keep to
+one line each (cut with "..."), the language button keeps only its mark on the narrowest screens (read out, it still says
+it changes the language), the bar at the foot clips what reaches past it, a select is never wider than the screen. Every
+place now fits at all four widths (ADMIN-DESIGN-3).
 
 Not changed: what any screen does or sends. The only words changed are the two French ones above; the basket bar's way
 is now also said when read out, in the words already on it.
