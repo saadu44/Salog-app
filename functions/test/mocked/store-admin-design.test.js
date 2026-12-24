@@ -32,6 +32,22 @@ describe('the admin page in the app\'s design', () => {
     assert.ok(/\.tile\{[^}]*background:var\(--on-band\);color:var\(--band\)/.test(page));
   });
 
+  it('ADMIN-DESIGN-3: on a narrow phone (or the page made bigger) nothing is wider than the screen, and the band stays one line', () => {
+    // a card in a list may be narrower than its longest line: before, Customer care handed a 360dp phone a page wider than itself,
+    // which the phone then drew smaller (24 Dec 2026, measured in Chromium at 260, 320, 360 and 390 px)
+    assert.ok(page.includes('.grid>*{min-width:0}'));
+    // the bar at the foot clips what reaches past its edge (the last place's count did, on the narrowest screens)
+    assert.ok(page.includes('.bottom{overflow:hidden}'));
+    // the band's name and the line under it each keep to one line, cut with "..." - not a letter a line in a band half the screen tall
+    assert.ok(page.includes('.top .mark b,.top .mark small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}'));
+    // on the narrowest the language's word is left out, its mark and its spoken name stay
+    assert.ok(page.includes("@media (max-width:359px){.top .langword{display:none}}"));
+    assert.ok(page.includes("icon('globe',18),el('span',{class:'langword'},HAUSA?'English':'Hausa')"));
+    assert.ok(/const lang=\(\)=>el\('button',\{[^}]*'aria-label':t\('Change language','Canza harshe'\)\}/.test(page));
+    // a select as wide as its longest choice no longer pushes past the screen
+    assert.ok(page.includes('.viewsel{width:auto;max-width:100%;'));
+  });
+
   it('ADMIN-DESIGN-2: under a card, "More" holds the rest of the actions - every one of them, what stops or undoes last; a short list is left whole', () => {
     const body = page.slice(page.indexOf('function tidy('), page.indexOf('function traderCard('));
     assert.ok(body.length > 100);

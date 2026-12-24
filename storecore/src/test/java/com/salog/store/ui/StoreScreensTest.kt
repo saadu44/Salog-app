@@ -316,13 +316,26 @@ class StoreScreensTest {
     @Test @Config(qualifiers = "w360dp-h780dp-xhdpi") fun hugeLettersHome() = home("ha", "big-home-200", scale = 2f) {
         laidOut("Kai wa Kano").forEach { assertTrue("where the goods go, whole at twice the size (the line at the top grows)", !it.hasVisualOverflow) }
     }
+    /** Every piece of text holding [part], with how it was laid out - for where its letters fell. */
+    private fun holding(part: String): List<Pair<String, androidx.compose.ui.text.TextLayoutResult>> =
+        rule.onAllNodesWithText(part, substring = true, useUnmergedTree = true).fetchSemanticsNodes().map { node ->
+            val results = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+            node.config[androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult].action?.invoke(results)
+            results.first().layoutInput.text.text to results.first()
+        }.also { assertTrue("\"$part\" is on the screen", it.isNotEmpty()) }
+
+    // (where the letters fell, not what the text says it is: the "+" drawn left of the number's last digit, an English
+    // sentence's full stop drawn right of the "12" before it)
     @Test fun arabicNumbersReadLeftToRight() = page("ar", "rtl-account", Screen.Account) {
-        val n = "\u2066+2348030000000\u2069"
-        laidOut(n).forEach { assertTrue("the + before the number", it.getBoundingBox(1).left < it.getBoundingBox(n.length - 2).left) }
+        holding("2348030000000").forEach { (text, l) ->
+            val plus = text.indexOf('+'); val last = text.lastIndexOf('0')
+            assertTrue("the + drawn before the number: $text", plus >= 0 && l.getBoundingBox(plus).left < l.getBoundingBox(last).left)
+        }
     }
     @Test fun arabicKeepsAnEnglishMessageLeftToRight() = page("ar", "rtl-ticket", Screen.Account, Screen.SupportPage, Screen.TicketPage("TKT-000123")) {
-        laidOut("I received 11 cartons of bathing soap, not 12.").forEach {
-            assertTrue("an English message left to right", it.getParagraphDirection(0) == androidx.compose.ui.text.style.ResolvedTextDirection.Ltr)
+        holding("not 12.").forEach { (text, l) ->
+            val stop = text.lastIndexOf('.')
+            assertTrue("the full stop drawn after the 12, at the sentence's end", l.getBoundingBox(stop).left > l.getBoundingBox(stop - 1).left)
         }
     }
 

@@ -419,9 +419,11 @@ fun openLink(context: Context, link: String): Boolean = try {
 fun ContactShop(config: ShopConfig?, modifier: Modifier = Modifier) {
     if (config == null || (config.contactPhone.isEmpty() && config.contactWhatsapp.isEmpty())) return
     val context = LocalContext.current
+    val call: () -> Unit = { openLink(context, "tel:" + config.contactPhone) }
+    val chat: () -> Unit = { openLink(context, "https://wa.me/" + config.contactWhatsapp) }
     val ways = listOfNotNull(
-        if (config.contactPhone.isNotEmpty()) Triple(T.t("Call the shop", "Kira shago"), Icons.Filled.Call) { openLink(context, "tel:" + config.contactPhone) } else null,
-        if (config.contactWhatsapp.isNotEmpty()) Triple("WhatsApp", Icons.AutoMirrored.Filled.Send) { openLink(context, "https://wa.me/" + config.contactWhatsapp) } else null,
+        if (config.contactPhone.isNotEmpty()) Triple(T.t("Call the shop", "Kira shago"), Icons.Filled.Call, call) else null,
+        if (config.contactWhatsapp.isNotEmpty()) Triple("WhatsApp", Icons.AutoMirrored.Filled.Send, chat) else null,
     )
     // side by side where each name fits its half; one under the other where it does not - with the phone's letters made big
     // "Call the shop" and "WhatsApp" were cut to "Kira sh..." and "WhatsA..." (24 Dec 2026)

@@ -1623,4 +1623,13 @@ Tests (StoreScreensTest, Robolectric - CI): bigLettersBulkPrices, bigLettersAcco
 bigLettersOrderPage, bigLettersHome, hugeLettersHome, arabicNumbersReadLeftToRight, arabicKeepsAnEnglishMessageLeftToRight -
 each reads how the words were laid out (their lines, whether cut off, where each letter fell), not a picture.
 
+**The admin page** (`/admin/store`), measured in Chromium at 260, 320, 360 and 390 px wide: on a 360px phone Customer care
+was wider than the screen (a complaint's last message, kept to one line, held its card wide) and the phone drew the whole page
+smaller; the band at the top wrapped the name a letter a line - at 360px it was 104px tall before the new design, and on the
+page made bigger (260px) 250px, half the screen, and it stays at the top; the last place's count reached past the screen's
+edge. Now: a card in a list may be narrower than its longest line (`.grid>*{min-width:0}`), the band's name and the line
+under it keep to one line each (cut with "..."), the language keeps only its mark on the narrowest screens (its name is still
+read out), the bar at the foot clips what reaches past it, a select is never wider than the screen. Every place now fits at
+all four widths (ADMIN-DESIGN-3).
+
 Not changed: what any screen does, says or sends.
