@@ -1,5 +1,6 @@
 package com.example.ui.orders
 
+import com.example.ui.components.textHeight
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -124,7 +125,7 @@ fun ReviewOrderBeforeAcceptDialog(
                                 onDone(ok)
                             }
                         },
-                        modifier = Modifier.fillMaxWidth().height(52.dp),
+                        modifier = Modifier.fillMaxWidth().textHeight(52.dp),
                         shape = RoundedCornerShape(14.dp),
                         enabled = !isSubmitting,
                         colors = ButtonDefaults.buttonColors(
@@ -202,7 +203,7 @@ private fun ReviewOrderItemRow(
                 Text(CurrencyUtils.formatNgn(item.totalNgn), color = if (isRemoved) ColorTheme.textSecondary else ColorTheme.textPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
             }
             Spacer(Modifier.width(8.dp))
-            OutlinedButton(onClick = onToggleRemove, enabled = enabled, modifier = Modifier.height(36.dp), contentPadding = PaddingValues(horizontal = 12.dp)) {
+            OutlinedButton(onClick = onToggleRemove, enabled = enabled, modifier = Modifier.textHeight(36.dp), contentPadding = PaddingValues(horizontal = 12.dp)) {
                 Text(if (isRemoved) "Undo" else "Remove", color = if (isRemoved) ColorTheme.primary else ColorTheme.error, fontSize = 12.5.sp)
             }
         }

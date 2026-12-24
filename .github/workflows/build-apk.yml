@@ -161,6 +161,16 @@ jobs:
             exit 1
           fi
 
+      - name: Show where a stuck test was (the Robolectric main thread in the last thread dump)
+        if: failure()
+        shell: bash
+        run: |
+          # The Test worker thread only waits for Robolectric's own main thread, which runs the test itself:
+          # its stack (with the test's name in it) says which test was stuck, and on which line.
+          if [ -f test.log ]; then
+            grep -n "Main Thread" -A 80 test.log | tail -n 160 || true
+          fi
+
       - name: Show failing tests as annotations
         if: failure()
         shell: bash
@@ -288,13 +298,24 @@ jobs:
           if-no-files-found: ignore
           retention-days: 3
 
+      # Salog's own screens (app SalogScreensTest, salog-*.png), drawn the same way.
+      - name: Upload Salog's screens
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: salog-screens
+          path: app/build/screens/
+          if-no-files-found: ignore
+          retention-days: 3
+
       # The same pictures written into the log, as text, on a run started by hand: some places the screens are reviewed
       # from can read a run's log but cannot download its artifacts.
       - name: Print the shop's screens into the log (runs started by hand only)
         if: always() && github.event_name == 'workflow_dispatch'
         continue-on-error: true
         run: |
-          for f in storecore/build/screens/*.png; do
+          for f in storecore/build/screens/*.png app/build/screens/*.png; do
             [ -f "$f" ] || continue
             echo "SCREEN-BEGIN $(basename "$f") $(stat -c %s "$f")"
             base64 -w 2000 "$f"

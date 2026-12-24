@@ -1,5 +1,6 @@
 package com.example.data.repository
 
+import com.example.util.firestoreFlow
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
@@ -33,7 +34,6 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.first
@@ -3059,11 +3059,11 @@ try {
     }
 
     // --- Vendor Wallet & Admin Live Streams ---
-    fun getVendorWallet(sellerId: String): Flow<VendorWallet?> = callbackFlow {
+    fun getVendorWallet(sellerId: String): Flow<VendorWallet?> = firestoreFlow {
         if (sellerId.isBlank()) {
             trySend(null)
             close()
-            return@callbackFlow
+            return@firestoreFlow
         }
         val fs = FirebaseFirestore.getInstance()
         val listener = fs.collection("vendor_wallets").document(sellerId)
@@ -3081,11 +3081,11 @@ try {
         awaitClose { listener.remove() }
     }
 
-    fun getPayoutRequestsForSeller(sellerId: String): Flow<List<PayoutRequest>> = callbackFlow {
+    fun getPayoutRequestsForSeller(sellerId: String): Flow<List<PayoutRequest>> = firestoreFlow {
         if (sellerId.isBlank()) {
             trySend(emptyList())
             close()
-            return@callbackFlow
+            return@firestoreFlow
         }
         val fs = FirebaseFirestore.getInstance()
         val listener = fs.collection("payout_requests")
@@ -3101,7 +3101,7 @@ try {
         awaitClose { listener.remove() }
     }
 
-    fun getAllDisputes(): Flow<List<Dispute>> = callbackFlow {
+    fun getAllDisputes(): Flow<List<Dispute>> = firestoreFlow {
         val fs = FirebaseFirestore.getInstance()
         val listener = fs.collection("disputes")
             .addSnapshotListener { snapshot, error ->
@@ -3115,7 +3115,7 @@ try {
         awaitClose { listener.remove() }
     }
 
-    fun getAllPayoutRequests(): Flow<List<PayoutRequest>> = callbackFlow {
+    fun getAllPayoutRequests(): Flow<List<PayoutRequest>> = firestoreFlow {
         val fs = FirebaseFirestore.getInstance()
         val listener = fs.collection("payout_requests")
             .addSnapshotListener { snapshot, error ->
@@ -3950,11 +3950,11 @@ try {
 
     /** Live view of one Page DM thread's header info (names/avatars/unread) - lets the detail
      *  screen stay a thin function of just a pgConvId, same spirit as getVendorWallet below. */
-    fun observePageConversation(pgConvId: String): Flow<PageConversation?> = callbackFlow {
+    fun observePageConversation(pgConvId: String): Flow<PageConversation?> = firestoreFlow {
         if (pgConvId.isBlank()) {
             trySend(null)
             close()
-            return@callbackFlow
+            return@firestoreFlow
         }
         val fs = FirebaseFirestore.getInstance()
         val listener = fs.collection("pageConversations").document(pgConvId)
@@ -3970,11 +3970,11 @@ try {
 
     /** Live list of every visitor thread for one Page - its shared inbox. Meaningful only for
      *  someone who actually runs that page (firestore.rules checks this on read too). */
-    fun observePageInbox(pageId: String): Flow<List<PageConversation>> = callbackFlow {
+    fun observePageInbox(pageId: String): Flow<List<PageConversation>> = firestoreFlow {
         if (pageId.isBlank()) {
             trySend(emptyList())
             close()
-            return@callbackFlow
+            return@firestoreFlow
         }
         val listener = listenToPageThreads("pageId", pageId, "observePageInbox") { trySend(it) }
         awaitClose { listener.remove() }
@@ -4021,22 +4021,22 @@ try {
      *  I've ever messaged - the mirror image of observePageInbox above, but from the other side of
      *  the counter. Lets ChatScreen merge these into the normal Chat tab list, instead of a visitor
      *  having to remember which Page's own profile to go back to just to find the thread again. */
-    fun observeMyPageConversations(visitorUid: String): Flow<List<PageConversation>> = callbackFlow {
+    fun observeMyPageConversations(visitorUid: String): Flow<List<PageConversation>> = firestoreFlow {
         if (visitorUid.isBlank()) {
             trySend(emptyList())
             close()
-            return@callbackFlow
+            return@firestoreFlow
         }
         val listener = listenToPageThreads("visitorId", visitorUid, "observeMyPageConversations") { trySend(it) }
         awaitClose { listener.remove() }
     }
 
     /** Live messages in one Page DM thread, oldest first. */
-    fun observePageConversationMessages(pgConvId: String): Flow<List<ChatMessage>> = callbackFlow {
+    fun observePageConversationMessages(pgConvId: String): Flow<List<ChatMessage>> = firestoreFlow {
         if (pgConvId.isBlank()) {
             trySend(emptyList())
             close()
-            return@callbackFlow
+            return@firestoreFlow
         }
         val fs = FirebaseFirestore.getInstance()
         val listener = fs.collection("pageConversations").document(pgConvId).collection("messages")

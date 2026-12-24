@@ -1,5 +1,6 @@
 package com.example.ui.marketplace
 
+import com.example.ui.components.textHeight
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -16,6 +17,13 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -411,7 +419,8 @@ private fun MarketplaceGridTab(
                 MarketplaceSearchBar(
                     searchQuery = searchQuery,
                     onSearchChange = onSearchChange,
-                    onSupportClick = { showSupport = true }
+                    onSupportClick = { showSupport = true },
+                    modifier = Modifier.padding(horizontal = HeaderSide)
                 )
 
                 Spacer(modifier = Modifier.height(10.dp))
@@ -420,7 +429,8 @@ private fun MarketplaceGridTab(
                 QuickActionCards(
                     onOpenOrderCenter = onOpenOrderCenter,
                     onOpenWallet = onOpenWallet,
-                    onOpenSellerDashboard = onOpenSellerDashboard
+                    onOpenSellerDashboard = onOpenSellerDashboard,
+                    modifier = Modifier.padding(horizontal = HeaderSide)
                 )
 
                 Spacer(modifier = Modifier.height(10.dp))
@@ -434,7 +444,7 @@ private fun MarketplaceGridTab(
                 // A doorway only - see SalogStoreShelf.kt. It takes no room unless the company has
                 // switched it on, and it stays out of the way of a search and of the saved list.
                 if (searchQuery.isBlank() && !showSaved) {
-                    SalogStoreShelf(modifier = Modifier.padding(start = 6.dp, end = 6.dp, bottom = 12.dp))
+                    SalogStoreShelf(modifier = Modifier.padding(start = HeaderSide, end = HeaderSide, bottom = 12.dp))
                 }
 
                 // ── Category Pills ────────────────────────────────────
@@ -448,6 +458,7 @@ private fun MarketplaceGridTab(
 
                 // ── Section header: count + "Show: All shops" menu ────
                 MarketplaceHeader(
+                    modifier = Modifier.padding(horizontal = HeaderSide),
                     productCount = filteredProducts.size,
                     shopFilters = shopFilters,
                     selectedShopFilter = selectedShopFilter,
@@ -477,7 +488,7 @@ private fun MarketplaceGridTab(
                         text = closeMatchesNote,
                         fontSize = 12.sp,
                         color = Slate600,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                        modifier = Modifier.padding(horizontal = HeaderSide, vertical = 4.dp)
                     )
                 }
             }
@@ -560,73 +571,84 @@ private fun interleaveByCategory(products: List<Product>, userInterests: Map<Str
 
 
 
+/** The space at the sides of everything above the products (the cards themselves run almost to the edges). */
+private val HeaderSide = 12.dp
+
 @Composable
 private fun MarketplaceSearchBar(
     searchQuery: String,
     onSearchChange: (String) -> Unit,
-    onSupportClick: () -> Unit
+    onSupportClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
+    val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        // Search Field
+        // Search Field - 48dp tall at the normal text size and taller with bigger letters. (It was a 56dp text field
+        // squeezed into a 48dp box, which cut the words in half once the phone's letters were set bigger.)
         Surface(
             modifier = Modifier
                 .weight(1f)
-                .height(48.dp)
+                .heightIn(min = 48.dp)
                 .shadow(1.dp, RoundedCornerShape(14.dp), spotColor = Color.Black.copy(alpha = 0.05f)),
             shape = RoundedCornerShape(14.dp),
             color = CardBg,
             border = BorderStroke(1.dp, CardBorderColor)
         ) {
-            OutlinedTextField(
+            BasicTextField(
                 value = searchQuery,
                 onValueChange = onSearchChange,
-                placeholder = {
-                    Text(
-                        "Search products or shops",
-                        color = Slate400,
-                        fontSize = 13.sp
-                    )
-                },
-                leadingIcon = {
-                    Icon(
-                        imageVector = Icons.Default.Search,
-                        contentDescription = "Search",
-                        tint = SalogPurple,
-                        modifier = Modifier.size(20.dp)
-                    )
-                },
-                trailingIcon = {
-                    AnimatedVisibility(
-                        visible = searchQuery.isNotEmpty(),
-                        enter = fadeIn() + scaleIn(),
-                        exit = fadeOut() + scaleOut()
-                    ) {
-                        IconButton(onClick = { onSearchChange("") }) {
-                            Icon(
-                                imageVector = Icons.Default.Clear,
-                                contentDescription = "Clear",
-                                tint = Slate600,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                    }
-                },
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedTextColor = Slate900,
-                    unfocusedTextColor = Slate900,
-                    focusedBorderColor = Color.Transparent,
-                    unfocusedBorderColor = Color.Transparent,
-                    focusedContainerColor = Color.Transparent,
-                    unfocusedContainerColor = Color.Transparent
-                ),
                 singleLine = true,
+                textStyle = TextStyle(color = Slate900, fontSize = 14.sp),
+                cursorBrush = SolidColor(SalogPurple),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                // the list already follows every letter typed: the keyboard's search key just puts the keyboard away
+                keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { keyboard?.hide() }),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .testTag("marketplace_search_input")
+                    .heightIn(min = 48.dp)
+                    .testTag("marketplace_search_input"),
+                decorationBox = { field ->
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(start = 14.dp, end = 4.dp, top = 10.dp, bottom = 10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Search,
+                            contentDescription = null,
+                            tint = SalogPurple,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                            if (searchQuery.isEmpty()) {
+                                Text(
+                                    "Search products or shops",
+                                    color = Slate400,
+                                    fontSize = 13.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            field()
+                        }
+                        if (searchQuery.isNotEmpty()) {
+                            IconButton(onClick = { onSearchChange("") }, modifier = Modifier.size(40.dp)) {
+                                Icon(
+                                    imageVector = Icons.Default.Clear,
+                                    contentDescription = "Clear",
+                                    tint = Slate600,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        } else {
+                            Spacer(modifier = Modifier.width(10.dp))
+                        }
+                    }
+                }
             )
         }
 
@@ -657,11 +679,12 @@ private fun MarketplaceSearchBar(
 private fun QuickActionCards(
     onOpenOrderCenter: () -> Unit,
     onOpenWallet: () -> Unit,
-    onOpenSellerDashboard: () -> Unit
+    onOpenSellerDashboard: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     // One row, three clear doors: what I bought, my money, what I sell.
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         QuickActionCard(
@@ -740,7 +763,7 @@ private fun QuickActionCard(
 @Composable
 private fun EscrowBanner() {
     Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = HeaderSide),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
@@ -766,7 +789,7 @@ private fun CategoryPills(
 ) {
     LazyRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
-        contentPadding = PaddingValues(horizontal = 2.dp)
+        contentPadding = PaddingValues(horizontal = HeaderSide)
     ) {
         items(categories.distinct(), key = { it }) { cat ->
             val isSelected = selectedCategory == cat
@@ -812,6 +835,7 @@ private fun CategoryPills(
 
 @Composable
 private fun MarketplaceHeader(
+    modifier: Modifier = Modifier,
     productCount: Int,
     shopFilters: List<String>,
     selectedShopFilter: String,
@@ -819,11 +843,11 @@ private fun MarketplaceHeader(
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        Column {
+        Column(modifier = Modifier.weight(1f, fill = false)) {
             Text(text = "Marketplace", color = Slate900, fontWeight = FontWeight.ExtraBold, fontSize = 18.sp)
             Text(text = if (productCount == 1) "1 item" else "$productCount items", color = Slate600, fontSize = 11.5.sp)
         }
@@ -874,7 +898,11 @@ private fun MarketSortFilterRow(
     var sortOpen by remember { mutableStateOf(false) }
     var filtersOpen by remember { mutableStateOf(false) }
     val filtersOn = listOf(priceMin != null || priceMax != null, deliverState.isNotBlank()).count { it }
-    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(
+        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = HeaderSide),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
         Box {
             Pill(com.example.util.MarketQuery.SORTS.firstOrNull { it.first == sortBy }?.second ?: "Recommended", sortBy != "best",
                 Icons.Default.SwapVert, "market_sort") { sortOpen = true }
@@ -1270,7 +1298,7 @@ fun ModernProductCard(
                     enabled = product.stock > 0 && !isMine,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(32.dp)
+                        .textHeight(32.dp)
                         .testTag("btn_buy_now_${product.id}"),
                     shape = RoundedCornerShape(10.dp),
                     colors = ButtonDefaults.buttonColors(

@@ -1,10 +1,10 @@
 package com.example.data.sync
 
+import com.example.util.firestoreFlow
 import android.util.Log
 import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.tasks.await
 
 /**
@@ -39,8 +39,8 @@ object ChatPresence {
     }
 
     /** When the other person last typed in this chat (0 = never / stopped). */
-    fun typingFlow(conversationId: String, peerId: String): Flow<Long> = callbackFlow {
-        if (conversationId.isBlank() || peerId.isBlank()) { trySend(0L); awaitClose { }; return@callbackFlow }
+    fun typingFlow(conversationId: String, peerId: String): Flow<Long> = firestoreFlow {
+        if (conversationId.isBlank() || peerId.isBlank()) { trySend(0L); awaitClose { }; return@firestoreFlow }
         val arrival = Arrival()
         val reg = db().collection("conversations").document(conversationId.trim()).addSnapshotListener { snap, err ->
             if (err != null || snap == null) return@addSnapshotListener
@@ -59,8 +59,8 @@ object ChatPresence {
     }
 
     /** The other person's last-seen time (0 = unknown). */
-    fun lastSeenFlow(uid: String): Flow<Long> = callbackFlow {
-        if (uid.isBlank()) { trySend(0L); awaitClose { }; return@callbackFlow }
+    fun lastSeenFlow(uid: String): Flow<Long> = firestoreFlow {
+        if (uid.isBlank()) { trySend(0L); awaitClose { }; return@firestoreFlow }
         val arrival = Arrival()
         val reg = db().collection("users").document(uid).addSnapshotListener { snap, err ->
             if (err != null || snap == null) return@addSnapshotListener

@@ -1,5 +1,6 @@
 package com.example.ui.verification
 
+import com.example.ui.components.textHeight
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
@@ -172,7 +173,7 @@ fun VerificationDialog(repository: SalogRepository, kind: String, subjectId: Str
                                                     else Toast.makeText(context, friendlyError(r.exceptionOrNull(), "Could not send. Try again."), Toast.LENGTH_LONG).show()
                                                 }
                                             },
-                                            modifier = Modifier.fillMaxWidth().height(50.dp), shape = RoundedCornerShape(12.dp),
+                                            modifier = Modifier.fillMaxWidth().textHeight(50.dp), shape = RoundedCornerShape(12.dp),
                                             colors = ButtonDefaults.buttonColors(containerColor = ColorTheme.primary, contentColor = ColorTheme.onPrimary)
                                         ) {
                                             if (busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = ColorTheme.onPrimary)
@@ -193,7 +194,7 @@ fun VerificationDialog(repository: SalogRepository, kind: String, subjectId: Str
 private fun PayButton(busy: Boolean, label: String, onClick: () -> Unit) {
     Button(
         enabled = !busy, onClick = onClick,
-        modifier = Modifier.fillMaxWidth().height(50.dp), shape = RoundedCornerShape(12.dp),
+        modifier = Modifier.fillMaxWidth().textHeight(50.dp), shape = RoundedCornerShape(12.dp),
         colors = ButtonDefaults.buttonColors(containerColor = ColorTheme.primary, contentColor = ColorTheme.onPrimary)
     ) { Text(label, fontWeight = FontWeight.Bold) }
 }

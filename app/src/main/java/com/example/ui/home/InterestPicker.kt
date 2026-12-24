@@ -1,5 +1,6 @@
 package com.example.ui.home
 
+import com.example.ui.components.textHeight
 import android.content.Context
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -77,7 +78,7 @@ fun InterestPickerOnce(repository: SalogRepository, uid: String) {
                         finish()
                     },
                     enabled = picked.size >= 3,
-                    modifier = Modifier.fillMaxWidth().height(48.dp),
+                    modifier = Modifier.fillMaxWidth().textHeight(48.dp),
                     shape = RoundedCornerShape(12.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = ColorTheme.brand, contentColor = ColorTheme.onPrimary)
                 ) { Text(if (picked.size >= 3) "Continue" else "Pick ${3 - picked.size} more", fontWeight = FontWeight.Bold) }

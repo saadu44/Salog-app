@@ -1,5 +1,6 @@
 package com.example.ui.marketplace
 
+import com.example.ui.components.textHeight
 import android.Manifest
 import android.app.Activity
 import android.content.Context
@@ -1067,7 +1068,7 @@ fun ProductUploadDialog(
                                 onProductUploaded(newProduct)
                             },
                             enabled = !isSubmitting && !isProcessingImage && !videoBusy,
-                            modifier = Modifier.fillMaxWidth().height(52.dp).testTag("btn_publish_product"),
+                            modifier = Modifier.fillMaxWidth().textHeight(52.dp).testTag("btn_publish_product"),
                             shape = RoundedCornerShape(14.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = brand, contentColor = Color.White)
                         ) {

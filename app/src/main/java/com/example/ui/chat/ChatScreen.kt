@@ -2030,13 +2030,13 @@ fun PriceOfferCard(
         }
 
         Text(
-            text = "₦${"%,.2f".format(message.offerPricePi)}",
+            text = com.example.util.CurrencyUtils.formatNgn(message.offerPricePi),
             color = com.example.ui.theme.ColorTheme.textPrimary,
             fontSize = 26.sp,
             fontWeight = FontWeight.ExtraBold
         )
         if (message.originalPricePi > 0.0 && message.originalPricePi != message.offerPricePi) {
-            Text("Listed at ₦${"%,.2f".format(message.originalPricePi)}", color = com.example.ui.theme.ColorTheme.textSecondary, fontSize = 12.sp)
+            Text("Listed at ${com.example.util.CurrencyUtils.formatNgn(message.originalPricePi)}", color = com.example.ui.theme.ColorTheme.textSecondary, fontSize = 12.sp)
         }
 
         when {
@@ -2101,7 +2101,7 @@ fun MakeOfferDialog(
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
                     isError = offerPriceText.isNotBlank() && !offerOk(offerPriceText.toDoubleOrNull(), originalPricePi),
-                    supportingText = { Text("Listed price: ₦${"%,.2f".format(originalPricePi)}. An offer must be above ₦0 and not above the listed price.") }
+                    supportingText = { Text("Listed price: ${com.example.util.CurrencyUtils.formatNgn(originalPricePi)}. An offer must be above ₦0 and not above the listed price.") }
                 )
 
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {

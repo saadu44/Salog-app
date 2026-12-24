@@ -1,5 +1,6 @@
 package com.example.ui.marketplace
 
+import com.example.ui.components.textHeight
 import android.annotation.SuppressLint
 import android.content.Intent
 import android.net.Uri
@@ -327,7 +328,7 @@ fun PageCartSheet(
                     enabled = feeKnown && address != null && !notDelivered && orderLimitMessage == null &&
                         (!needsGigl || (giglDeliveryFee != null && (buyerGiglPickupMode == "HOME" || buyerGiglStation != null))),
                     onClick = { showPay = true },
-                    modifier = Modifier.fillMaxWidth().height(50.dp), shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth().textHeight(50.dp), shape = RoundedCornerShape(12.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = ColorTheme.primary, contentColor = ColorTheme.onPrimary)
                 ) { Text(if (feeKnown) "Pay ${CurrencyUtils.formatNgn(totalNgn)}" else feeWaitText, fontWeight = FontWeight.Bold) }
             }

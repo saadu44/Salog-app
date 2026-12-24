@@ -170,18 +170,24 @@ fun NotificationCard(
     notification: NotificationItem,
     onClick: () -> Unit
 ) {
+    // Each kind its own sign and colour. (The purple ones had turned grey on grey since the old "purple" names were
+    // changed to near-black; a chat message, a price offer and a note from Salog all showed the same plain bell.)
+    val brand = ColorTheme.brand
     val (icon: ImageVector, iconBg: Color, iconTint: Color) = when (notification.type) {
         NotificationType.LIKE -> Triple(Icons.Default.Favorite, SalogPink.copy(alpha = 0.2f), SalogPink)
-        NotificationType.COMMENT -> Triple(Icons.Default.ChatBubble, SalogPurplePrimary.copy(alpha = 0.2f), SalogPurpleLight)
-        NotificationType.REPLY -> Triple(Icons.Default.Reply, SalogPurplePrimary.copy(alpha = 0.2f), SalogPurpleLight)
+        NotificationType.COMMENT -> Triple(Icons.Default.ChatBubble, brand.copy(alpha = 0.12f), brand)
+        NotificationType.REPLY -> Triple(Icons.Default.Reply, brand.copy(alpha = 0.12f), brand)
+        NotificationType.MESSAGE -> Triple(Icons.Default.Chat, brand.copy(alpha = 0.12f), brand)
+        NotificationType.PRICE_OFFER -> Triple(Icons.Default.LocalOffer, brand.copy(alpha = 0.12f), brand)
         NotificationType.FOLLOW -> Triple(Icons.Default.PersonAdd, SalogCyan.copy(alpha = 0.2f), SalogCyan)
-        NotificationType.ORDER_NEW, NotificationType.ORDER_ACCEPTED -> Triple(Icons.Default.ReceiptLong, SalogPurplePrimary.copy(alpha = 0.2f), SalogPurpleLight)
+        NotificationType.ORDER_NEW, NotificationType.ORDER_ACCEPTED -> Triple(Icons.Default.ReceiptLong, brand.copy(alpha = 0.12f), brand)
         NotificationType.ORDER_SHIPPED -> Triple(Icons.Default.LocalShipping, SalogCyan.copy(alpha = 0.2f), SalogCyan)
         NotificationType.ORDER_COMPLETED, NotificationType.ESCROW_RELEASED -> Triple(Icons.Default.CheckCircle, SalogGreen.copy(alpha = 0.2f), SalogGreen)
         NotificationType.ORDER_CANCELLED -> Triple(Icons.Default.Cancel, SalogRed.copy(alpha = 0.2f), SalogRed)
         NotificationType.ORDER_DISPUTED -> Triple(Icons.Default.Warning, SalogRed.copy(alpha = 0.2f), SalogRed)
         NotificationType.WISHLIST -> Triple(Icons.Default.Favorite, SalogPink.copy(alpha = 0.2f), SalogPink)
-        NotificationType.LISTING_REVIEW -> Triple(Icons.Default.Storefront, SalogPurplePrimary.copy(alpha = 0.2f), SalogPurpleLight)
+        NotificationType.LISTING_REVIEW -> Triple(Icons.Default.Storefront, brand.copy(alpha = 0.12f), brand)
+        NotificationType.INFO -> Triple(Icons.Default.Info, SalogCyan.copy(alpha = 0.2f), SalogCyan)
         else -> Triple(Icons.Default.Notifications, SalogSurfaceVariant, SalogTextSecondary)
     }
 
@@ -222,13 +228,16 @@ fun NotificationCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
+                    // the title takes the room that is left, so the "new" dot keeps its place even when the title wraps
                     Text(
                         text = notification.title,
                         color = ColorTheme.textPrimary,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 14.sp
+                        fontSize = 14.sp,
+                        modifier = Modifier.weight(1f, fill = false)
                     )
                     if (!notification.isRead) {
+                        Spacer(modifier = Modifier.width(8.dp))
                         Box(
                             modifier = Modifier
                                 .size(8.dp)

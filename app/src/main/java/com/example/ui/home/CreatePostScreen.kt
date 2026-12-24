@@ -1,5 +1,6 @@
 package com.example.ui.home
 
+import com.example.ui.components.textHeight
 import android.Manifest
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -372,7 +373,7 @@ fun CreatePostScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .statusBarsPadding()
-                        .height(60.dp)
+                        .textHeight(60.dp)      // the bar grows with bigger letters, like the Publish button in it
                         .padding(horizontal = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
@@ -443,7 +444,7 @@ fun CreatePostScreen(
                         shape = RoundedCornerShape(20.dp),
                         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
                         modifier = Modifier
-                            .height(40.dp)
+                            .textHeight(40.dp)
                             .testTag("publish_post_button")
                     ) {
                         if (isPublishing) {

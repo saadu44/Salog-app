@@ -1,5 +1,6 @@
 package com.example.ui.orders
 
+import com.example.ui.components.textHeight
 import android.content.Context
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
@@ -90,6 +91,10 @@ fun OrderCenterScreen(
 
     // Shared by the top-bar refresh icon AND the pull-down gesture below, so both trigger the exact
     // same sync + feedback instead of two slightly different copies of this logic drifting apart.
+    // The round sign at the top of the list shows only for a pull: the check made by itself when the screen opens (and
+    // the refresh icon) already spin the icon in the top bar, and the sign used to sit on top of "Paid to you" meanwhile.
+    var pulledToRefresh by remember { mutableStateOf(false) }
+    LaunchedEffect(isSyncingFirestore) { if (!isSyncingFirestore) pulledToRefresh = false }
     fun refreshOrders() {
         if (isSyncingFirestore) return
         coroutineScope.launch {
@@ -134,12 +139,20 @@ fun OrderCenterScreen(
         }
     }
 
-    // Auto open if initialOrderId passed
-    LaunchedEffect(initialOrderId, currentList) {
-        if (initialOrderId != null && selectedOrderForDetail == null) {
-            val matched = currentList.find { it.id == initialOrderId || it.orderNumber == initialOrderId }
+    // Auto open if initialOrderId passed - looked for among my purchases AND my shop's orders, and the screen moves to
+    // the tab it belongs to (24 Dec 2026). It used to look only in the tab showing, which is the shop's on opening, so
+    // a buyer tapping "Your order is on its way" landed on Store Orders with nothing opened. Opened once: closing it
+    // is final (before, the next refresh of the lists opened it again).
+    var initialOrderOpened by remember { mutableStateOf(false) }
+    LaunchedEffect(initialOrderId, buyerOrders, sellerOrders) {
+        if (initialOrderId != null && !initialOrderOpened && selectedOrderForDetail == null) {
+            val asSeller = sellerOrders.find { it.id == initialOrderId || it.orderNumber == initialOrderId }
+            val asBuyer = buyerOrders.find { it.id == initialOrderId || it.orderNumber == initialOrderId }
+            val matched = asSeller ?: asBuyer
             if (matched != null) {
+                mainTab = if (asSeller != null) "Seller" else "Buyer"
                 selectedOrderForDetail = matched
+                initialOrderOpened = true
             }
         }
     }
@@ -295,7 +308,7 @@ fun OrderCenterScreen(
                                 colors = ButtonDefaults.buttonColors(containerColor = alertBorderColor),
                                 shape = RoundedCornerShape(6.dp),
                                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                                modifier = Modifier.height(28.dp)
+                                modifier = Modifier.textHeight(28.dp)
                             ) {
                                 Text("View", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White)
                             }
@@ -308,6 +321,19 @@ fun OrderCenterScreen(
             }
 
             // 2. Buyer vs Seller Dual Mode Switcher
+            // Each tab's little picture shows only when picture and words fit on one line in half the screen
+            // (less a tab's own 16dp each side); otherwise the words alone, so "My Purchases (2)" never breaks over
+            // three lines on a small phone or with big letters. Measured here, before the tabs, because a tab asks
+            // its contents for their natural sizes - a BoxWithConstraints there crashes, a custom layout looped.
+            val tabTextMeasurer = androidx.compose.ui.text.rememberTextMeasurer()
+            val tabDensity = androidx.compose.ui.platform.LocalDensity.current
+            val tabRoomDp = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp / 2f - 32f
+            fun tabFitsWithIcon(label: String): Boolean {
+                val width = tabTextMeasurer.measure(label, androidx.compose.ui.text.TextStyle(fontSize = 13.5.sp, fontWeight = FontWeight.Bold)).size.width
+                return with(tabDensity) { width.toDp().value } + 22f <= tabRoomDp
+            }
+            // both tabs alike: the pictures show only when both fit
+            val tabIcons = tabFitsWithIcon("My Purchases (${buyerOrders.size})") && tabFitsWithIcon("Store Orders (${sellerOrders.size})")
             TabRow(
                 selectedTabIndex = if (mainTab == "Buyer") 0 else 1,
                 containerColor = SalogBackground,
@@ -323,13 +349,16 @@ fun OrderCenterScreen(
                     selected = mainTab == "Buyer",
                     onClick = { mainTab = "Buyer" },
                     text = {
+                        val label = "My Purchases (${buyerOrders.size})"
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Icon(imageVector = Icons.Default.ShoppingBag, contentDescription = null, modifier = Modifier.size(16.dp))
+                            if (tabIcons) Icon(imageVector = Icons.Default.ShoppingBag, contentDescription = null, modifier = Modifier.size(16.dp))
                             Text(
-                                text = "My Purchases (${buyerOrders.size})",
+                                text = label,
                                 color = if (mainTab == "Buyer") SalogPurplePrimary else SalogTextSecondary,
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 13.5.sp
+                                fontSize = 13.5.sp,
+                                lineHeight = 17.sp,
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center
                             )
                         }
                     }
@@ -338,13 +367,16 @@ fun OrderCenterScreen(
                     selected = mainTab == "Seller",
                     onClick = { mainTab = "Seller" },
                     text = {
+                        val label = "Store Orders (${sellerOrders.size})"
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Icon(imageVector = Icons.Default.Storefront, contentDescription = null, modifier = Modifier.size(16.dp))
+                            if (tabIcons) Icon(imageVector = Icons.Default.Storefront, contentDescription = null, modifier = Modifier.size(16.dp))
                             Text(
-                                text = "Store Orders (${sellerOrders.size})",
+                                text = label,
                                 color = if (mainTab == "Seller") SalogPurplePrimary else SalogTextSecondary,
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 13.5.sp
+                                fontSize = 13.5.sp,
+                                lineHeight = 17.sp,
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center
                             )
                         }
                     }
@@ -352,14 +384,14 @@ fun OrderCenterScreen(
             }
 
             PullToRefreshBox(
-                isRefreshing = isSyncingFirestore,
-                onRefresh = { refreshOrders() },
+                isRefreshing = isSyncingFirestore && pulledToRefresh,
+                onRefresh = { pulledToRefresh = true; refreshOrders() },
                 state = pullRefreshState,
                 modifier = Modifier.weight(1f).fillMaxWidth(),
                 indicator = {
                     PullToRefreshDefaults.Indicator(
                         state = pullRefreshState,
-                        isRefreshing = isSyncingFirestore,
+                        isRefreshing = isSyncingFirestore && pulledToRefresh,
                         modifier = Modifier.align(Alignment.TopCenter),
                         containerColor = SalogSurface,
                         color = SalogPurplePrimary
@@ -420,7 +452,7 @@ fun OrderCenterScreen(
                             .fillMaxWidth()
                             .padding(horizontal = 14.dp)
                             .testTag("order_search_input"),
-                        placeholder = { Text("Search by Order #, Product, Seller...", fontSize = 12.5.sp) },
+                        placeholder = { Text("Search by Order #, Product, Seller...", fontSize = 12.5.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
                         leadingIcon = {
                             Icon(imageVector = Icons.Default.Search, contentDescription = null, tint = SalogPurpleLight, modifier = Modifier.size(18.dp))
                         },
@@ -865,7 +897,7 @@ fun EnhancedOrderManagementCard(
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = SalogTextPrimary),
                     border = androidx.compose.foundation.BorderStroke(1.dp, SalogSurfaceBorder),
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                    modifier = Modifier.height(38.dp).weight(1f)
+                    modifier = Modifier.textHeight(38.dp).weight(1f)
                 ) {
                     Text(text = "Details", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
                 }
@@ -887,7 +919,7 @@ fun EnhancedOrderManagementCard(
                             contentColor = if (canConfirm) Color.White else com.example.ui.theme.ColorTheme.onPrimary
                         ),
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                        modifier = Modifier.height(38.dp).weight(1.5f)
+                        modifier = Modifier.textHeight(38.dp).weight(1.5f)
                     ) {
                         Text(text = label, fontSize = 12.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                     }
@@ -953,9 +985,10 @@ private fun StatusPill(status: String) {
 @Composable
 private fun SummaryStat(label: String, value: String, valueColor: Color, modifier: Modifier = Modifier) {
     Column(modifier = modifier) {
-        Text(text = value, color = valueColor, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+        // a big amount steps down in size instead of being cut; a label may take two lines (it lost its second word)
+        com.example.ui.components.FitText(text = value, color = valueColor, fontSize = 18.sp, fontWeight = FontWeight.Bold)
         Spacer(modifier = Modifier.height(2.dp))
-        Text(text = label, color = SalogTextSecondary, fontSize = 11.5.sp, maxLines = 1)
+        Text(text = label, color = SalogTextSecondary, fontSize = 11.5.sp, lineHeight = 14.sp, maxLines = 2)
     }
 }
 

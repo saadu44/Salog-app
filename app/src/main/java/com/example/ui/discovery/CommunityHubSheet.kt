@@ -1,5 +1,6 @@
 package com.example.ui.discovery
 
+import com.example.ui.components.textHeight
 import com.example.ui.components.rememberNavBarSafeBottom
 import androidx.compose.animation.*
 import androidx.compose.foundation.background
@@ -275,7 +276,7 @@ fun CommunityHubSheet(
                     ),
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                     modifier = Modifier
-                        .height(48.dp)
+                        .textHeight(48.dp)
                         .testTag("btn_create_community_item")
                 ) {
                     Icon(
@@ -474,7 +475,7 @@ fun GroupItemCard(
                     border = if (group.isJoined) androidx.compose.foundation.BorderStroke(1.dp, SalogGreen) else null,
                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
                     modifier = Modifier
-                        .height(36.dp)
+                        .textHeight(36.dp)
                         .testTag("btn_join_group_${group.id}")
                 ) {
                     Icon(
@@ -637,7 +638,7 @@ fun PageItemCard(
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                     modifier = Modifier
                         .weight(1f)
-                        .height(38.dp)
+                        .textHeight(38.dp)
                         .testTag("btn_follow_page_${page.id}")
                 ) {
                     Icon(
@@ -664,7 +665,7 @@ fun PageItemCard(
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                     modifier = Modifier
                         .weight(1f)
-                        .height(38.dp)
+                        .textHeight(38.dp)
                         .testTag("btn_shop_page_${page.id}")
                 ) {
                     Icon(

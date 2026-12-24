@@ -1,5 +1,6 @@
 package com.example.ui.marketplace
 
+import com.example.ui.components.textHeight
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -397,7 +398,7 @@ fun WriteReviewDialog(order: ReviewableOrder, repository: SalogRepository, onDis
                             } finally { busy = false }
                         }
                     },
-                    modifier = Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth().textHeight(48.dp), shape = RoundedCornerShape(12.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = Brand, contentColor = Color.White)
                 ) {
                     if (busy) {

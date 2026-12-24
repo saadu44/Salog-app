@@ -1,5 +1,6 @@
 package com.example.ui.profile
 
+import com.example.ui.components.textHeight
 import com.example.util.safeFlow
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -732,14 +733,14 @@ fun ProfileScreen(
                         horizontalArrangement = Arrangement.SpaceEvenly,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        ProfileStatItem(count = "${if (hideContent) 0 else maxOf(postsTotal ?: 0, userPosts.size)}", label = "Posts")
+                        ProfileStatItem(count = profileCount(if (hideContent) 0 else maxOf(postsTotal ?: 0, userPosts.size)), label = "Posts")
                         StatDivider()
                         // (on someone else's profile the number moves with my own Follow / Unfollow tap)
                         val followersShown = if (!isViewingOther) effectiveUser.followersCount
                             else (effectiveUser.followersCount + (if (isFollowingOther) 1 else 0) - (if (followedWhenLoaded) 1 else 0)).coerceAtLeast(0)
-                        ProfileStatItem(count = "$followersShown", label = "Followers")
+                        ProfileStatItem(count = profileCount(followersShown), label = "Followers")
                         StatDivider()
-                        ProfileStatItem(count = "${effectiveUser.followingCount}", label = "Following")
+                        ProfileStatItem(count = profileCount(effectiveUser.followingCount), label = "Following")
                     }
                 }
             }
@@ -801,7 +802,7 @@ fun ProfileScreen(
                                 }
                             },
                             shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.weight(1f).height(44.dp)
+                            modifier = Modifier.weight(1f).textHeight(44.dp)
                         ) { Text("You blocked this person  ·  Unblock", fontWeight = FontWeight.Bold, fontSize = 13.sp) }
                     } else if (isViewingOther) {
                         OutlinedButton(
@@ -822,7 +823,8 @@ fun ProfileScreen(
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier
                                 .weight(1f)
-                                .height(44.dp),
+                                .textHeight(44.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp),
                             border = BorderStroke(
                                 1.dp,
                                 if (isFollowingOther) SalogGreen else MaterialTheme.colorScheme.outlineVariant
@@ -862,13 +864,14 @@ fun ProfileScreen(
                                 shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(44.dp)
+                                    .textHeight(44.dp)
                                     .testTag("btn_message_user"),
+                                contentPadding = PaddingValues(horizontal = 10.dp),
                                 colors = ButtonDefaults.buttonColors(containerColor = com.example.ui.theme.ColorTheme.primary, contentColor = com.example.ui.theme.ColorTheme.onPrimary)
                             ) {
                                 Icon(Icons.Outlined.ChatBubbleOutline, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("Message", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                Text("Message", fontWeight = FontWeight.Bold, fontSize = 13.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                             }
                         }
                     } else {
@@ -877,12 +880,13 @@ fun ProfileScreen(
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier
                                 .weight(1f)
-                                .height(44.dp),
+                                .textHeight(44.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp),
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                         ) {
                             Icon(Icons.Outlined.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Edit Profile", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                            Text("Edit Profile", fontWeight = FontWeight.Bold, fontSize = 13.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                         }
 
                         Button(
@@ -890,12 +894,13 @@ fun ProfileScreen(
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier
                                 .weight(1f)
-                                .height(44.dp),
+                                .textHeight(44.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = com.example.ui.theme.ColorTheme.primary, contentColor = com.example.ui.theme.ColorTheme.onPrimary)
                         ) {
                             Icon(Icons.Default.Storefront, contentDescription = null, modifier = Modifier.size(17.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Seller Hub", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                            Text("Seller Hub", fontWeight = FontWeight.Bold, fontSize = 13.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                         }
                     }
                 }
@@ -2393,7 +2398,7 @@ fun EditProfileDialog(
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier
                             .weight(1f)
-                            .height(48.dp)
+                            .textHeight(48.dp)
                     ) {
                         Text(
                             text = "Cancel",
@@ -2420,7 +2425,7 @@ fun EditProfileDialog(
                         enabled = walletAddress.isEmpty() || walletAddress.length == 10,
                         modifier = Modifier
                             .weight(1.3f)
-                            .height(48.dp),
+                            .textHeight(48.dp),
                         shape = RoundedCornerShape(12.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = com.example.ui.theme.ColorTheme.primary, contentColor = com.example.ui.theme.ColorTheme.onPrimary)
                     ) {
@@ -2440,6 +2445,20 @@ fun EditProfileDialog(
                 }
             }
         }
+    }
+}
+
+/** A profile count the way people read it (24 Dec 2026): 1284 -> "1,284", 12500 -> "12.5K", 1200000 -> "1.2M". */
+internal fun profileCount(n: Int): String {
+    val v = n.coerceAtLeast(0)
+    fun short(x: Double): String {
+        val t = String.format(java.util.Locale.US, "%.1f", x)
+        return if (t.endsWith(".0")) t.dropLast(2) else t
+    }
+    return when {
+        v < 10_000 -> String.format(java.util.Locale.US, "%,d", v)
+        v < 999_950 -> short(v / 1000.0) + "K"
+        else -> short(v / 1_000_000.0) + "M"
     }
 }
 

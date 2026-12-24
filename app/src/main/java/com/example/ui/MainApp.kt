@@ -1,5 +1,6 @@
 package com.example.ui
 
+import com.example.ui.components.textHeight
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
 import androidx.compose.animation.core.animate
@@ -1191,7 +1192,7 @@ fun UpdateRequiredScreen(message: String, updateUrl: String) {
                             context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(updateUrl)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
                         } catch (_: Throwable) {}
                     },
-                    modifier = Modifier.fillMaxWidth().height(52.dp),
+                    modifier = Modifier.fillMaxWidth().textHeight(52.dp),
                     shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = com.example.ui.theme.ColorTheme.brand, contentColor = Color.White)
                 ) { Text("Update now", fontWeight = FontWeight.Bold, fontSize = 15.sp) }

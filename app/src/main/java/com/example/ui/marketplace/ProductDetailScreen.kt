@@ -1,5 +1,6 @@
 package com.example.ui.marketplace
 
+import com.example.ui.components.textHeight
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -572,11 +573,9 @@ horizontalArrangement = Arrangement.SpaceBetween
 Column {
 Text(text = "Price", color = ColorTheme.textSecondary, fontSize = 12.sp)
 Spacer(modifier = Modifier.height(4.dp))
-Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-Text(text = "₦", color = ColorTheme.primary, fontSize = 24.sp, fontWeight = FontWeight.Black)
-Text(text = "%,.2f".format(agreedPrice ?: prod.priceNgn), color = ColorTheme.primary, fontSize = 24.sp, fontWeight = FontWeight.Bold)
-}
-if (agreedPrice != null) Text(text = "Agreed price (listed ₦${"%,.2f".format(prod.priceNgn)})", color = ColorTheme.textSecondary, fontSize = 11.sp)
+// the same way of writing a price as everywhere else in the app (₦185,000 - kobo only when there are some)
+Text(text = com.example.util.CurrencyUtils.formatNgn(agreedPrice ?: prod.priceNgn), color = ColorTheme.primary, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+if (agreedPrice != null) Text(text = "Agreed price (listed ${com.example.util.CurrencyUtils.formatNgn(prod.priceNgn)})", color = ColorTheme.textSecondary, fontSize = 11.sp)
 }
 Column(horizontalAlignment = Alignment.End) {
 Text(text = "Available Stock", color = SalogTextSecondary, fontSize = 12.sp)
@@ -829,14 +828,14 @@ val deliveryZones = com.example.util.DeliveryZones.parse(prod.deliveryZonesJson)
 if (deliveryZones.isEmpty()) {
 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
 Text(text = "Delivery Fee:", color = ColorTheme.textSecondary, fontSize = 12.5.sp)
-Text(text = "₦${"%,.2f".format(prod.deliveryFeeNgn)}", color = ColorTheme.accentGoldDark, fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+Text(text = com.example.util.CurrencyUtils.formatNgn(prod.deliveryFeeNgn), color = ColorTheme.accentGoldDark, fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
 }
 } else {
 Text(text = "Delivery Fee by place:", color = ColorTheme.textSecondary, fontSize = 12.5.sp)
 deliveryZones.forEach { (zone, fee) ->
 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
 Text(text = if (zone == com.example.util.DeliveryZones.OTHER_STATES) "All other states" else zone, color = ColorTheme.textPrimary, fontSize = 12.5.sp)
-Text(text = if (fee == 0.0) "Free" else "₦${"%,.2f".format(fee)}", color = ColorTheme.accentGoldDark, fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+Text(text = if (fee == 0.0) "Free" else com.example.util.CurrencyUtils.formatNgn(fee), color = ColorTheme.accentGoldDark, fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
 }
 }
 if (com.example.util.DeliveryZones.OTHER_STATES !in deliveryZones) {
@@ -844,9 +843,10 @@ Text(text = "Not delivered to other states.", color = ColorTheme.textSecondary, 
 }
 }
 }
-Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-Text(text = "Buyer Protection Guarantee:", color = ColorTheme.textSecondary, fontSize = 12.5.sp)
-Text(text = "100% Protected until delivery confirmed", color = ColorTheme.successText, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+// label and value side by side like the lines above; a long value wraps under itself, at the right
+Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+Text(text = "Buyer Protection:", color = ColorTheme.textSecondary, fontSize = 12.5.sp)
+Text(text = "100% Protected until delivery confirmed", color = ColorTheme.successText, fontSize = 12.5.sp, fontWeight = FontWeight.Bold, textAlign = androidx.compose.ui.text.style.TextAlign.End, modifier = Modifier.weight(1f))
 }
 }
 }
@@ -975,7 +975,7 @@ horizontalArrangement = Arrangement.spacedBy(10.dp)
 ) {
 Column(modifier = Modifier.widthIn(min = 92.dp)) {
 Text(text = if (!feeKnown) "Price (${selectedQuantity}x)" else if (prod.shipViaGigLogistics) "Subtotal (${selectedQuantity}x)" else "Total (${selectedQuantity}x)", color = ColorTheme.textSecondary, fontSize = 11.sp)
-Text(text = "₦${"%,.2f".format(if (feeKnown) totalNgn else subtotal)}", color = ColorTheme.textPrimary, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
+Text(text = com.example.util.CurrencyUtils.formatNgn(if (feeKnown) totalNgn else subtotal), color = ColorTheme.textPrimary, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
 if (prod.shipViaGigLogistics) {
 Text(text = "+ courier delivery at checkout", color = ColorTheme.textSecondary, fontSize = 9.5.sp, maxLines = 1)
 }
@@ -996,7 +996,7 @@ shape = RoundedCornerShape(12.dp),
 border = androidx.compose.foundation.BorderStroke(1.dp, ColorTheme.brand),
 colors = ButtonDefaults.outlinedButtonColors(contentColor = ColorTheme.brand),
 contentPadding = PaddingValues(horizontal = 12.dp),
-modifier = Modifier.height(48.dp).testTag("btn_chat_negotiate_product")
+modifier = Modifier.textHeight(48.dp).testTag("btn_chat_negotiate_product")
 ) {
 Icon(imageVector = Icons.Default.ChatBubbleOutline, contentDescription = null, modifier = Modifier.size(17.dp))
 Spacer(modifier = Modifier.width(5.dp))
@@ -1008,7 +1008,7 @@ onClick = { showCheckoutSheet = true },
 enabled = availableStock > 0,
 shape = RoundedCornerShape(12.dp),
 colors = ButtonDefaults.buttonColors(containerColor = ColorTheme.brand, contentColor = Color.White),
-modifier = Modifier.weight(1f).height(48.dp).testTag("btn_buy_now_pi")
+modifier = Modifier.weight(1f).textHeight(48.dp).testTag("btn_buy_now_pi")
 ) {
 Icon(imageVector = Icons.Default.Lock, contentDescription = null, modifier = Modifier.size(16.dp))
 Spacer(modifier = Modifier.width(6.dp))

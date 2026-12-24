@@ -1,5 +1,6 @@
 package com.example.ui.orders
 
+import com.example.ui.components.textHeight
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -389,7 +390,7 @@ fun OrderTransactionDetailModal(
                                             colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDC2626)),
                                             shape = RoundedCornerShape(8.dp),
                                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                                            modifier = Modifier.height(32.dp)
+                                            modifier = Modifier.textHeight(32.dp)
                                         ) {
                                             Text("Open chat", fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
                                         }
