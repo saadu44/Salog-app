@@ -183,7 +183,7 @@ fun SellerDashboardScreen(
                     }
                     Column(modifier = Modifier.weight(1f)) {
                         Text(text = if (walletMode) "Wallet" else "Vendor Hub", color = SalogTextPrimary, fontWeight = FontWeight.Bold, fontSize = 18.sp,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            maxLines = 2, lineHeight = 22.sp)
                         Text(text = if (walletMode) "Your balance, bank account and withdrawals" else "Manage your items, orders and videos", color = SalogTextSecondary, fontSize = 11.5.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                     if (!walletMode) Button(

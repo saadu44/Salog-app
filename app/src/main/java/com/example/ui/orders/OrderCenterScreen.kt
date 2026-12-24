@@ -328,10 +328,9 @@ fun OrderCenterScreen(
                     selected = mainTab == "Buyer",
                     onClick = { mainTab = "Buyer" },
                     text = {
-                        BoxWithConstraints(contentAlignment = Alignment.Center) {
-                            val roomy = maxWidth >= 150.dp
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                if (roomy) Icon(imageVector = Icons.Default.ShoppingBag, contentDescription = null, modifier = Modifier.size(16.dp))
+                        com.example.ui.components.IconBesideText(
+                            icon = { Icon(imageVector = Icons.Default.ShoppingBag, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                            text = {
                                 Text(
                                     text = "My Purchases (${buyerOrders.size})",
                                     color = if (mainTab == "Buyer") SalogPurplePrimary else SalogTextSecondary,
@@ -341,17 +340,16 @@ fun OrderCenterScreen(
                                     textAlign = androidx.compose.ui.text.style.TextAlign.Center
                                 )
                             }
-                        }
+                        )
                     }
                 )
                 Tab(
                     selected = mainTab == "Seller",
                     onClick = { mainTab = "Seller" },
                     text = {
-                        BoxWithConstraints(contentAlignment = Alignment.Center) {
-                            val roomy = maxWidth >= 150.dp
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                if (roomy) Icon(imageVector = Icons.Default.Storefront, contentDescription = null, modifier = Modifier.size(16.dp))
+                        com.example.ui.components.IconBesideText(
+                            icon = { Icon(imageVector = Icons.Default.Storefront, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                            text = {
                                 Text(
                                     text = "Store Orders (${sellerOrders.size})",
                                     color = if (mainTab == "Seller") SalogPurplePrimary else SalogTextSecondary,
@@ -361,7 +359,7 @@ fun OrderCenterScreen(
                                     textAlign = androidx.compose.ui.text.style.TextAlign.Center
                                 )
                             }
-                        }
+                        )
                     }
                 )
             }
