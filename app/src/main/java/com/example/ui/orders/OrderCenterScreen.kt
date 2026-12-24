@@ -313,6 +313,17 @@ fun OrderCenterScreen(
             }
 
             // 2. Buyer vs Seller Dual Mode Switcher
+            // Each tab's little picture shows only when picture and words fit on one line in half the screen
+            // (less a tab's own 16dp each side); otherwise the words alone, so "My Purchases (2)" never breaks over
+            // three lines on a small phone or with big letters. Measured here, before the tabs, because a tab asks
+            // its contents for their natural sizes - a BoxWithConstraints there crashes, a custom layout looped.
+            val tabTextMeasurer = androidx.compose.ui.text.rememberTextMeasurer()
+            val tabDensity = androidx.compose.ui.platform.LocalDensity.current
+            val tabRoomDp = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp / 2f - 32f
+            fun tabFitsWithIcon(label: String): Boolean {
+                val width = tabTextMeasurer.measure(label, androidx.compose.ui.text.TextStyle(fontSize = 13.5.sp, fontWeight = FontWeight.Bold)).size.width
+                return with(tabDensity) { width.toDp().value } + 22f <= tabRoomDp
+            }
             TabRow(
                 selectedTabIndex = if (mainTab == "Buyer") 0 else 1,
                 containerColor = SalogBackground,
@@ -328,38 +339,36 @@ fun OrderCenterScreen(
                     selected = mainTab == "Buyer",
                     onClick = { mainTab = "Buyer" },
                     text = {
-                        com.example.ui.components.IconBesideText(
-                            icon = { Icon(imageVector = Icons.Default.ShoppingBag, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                            text = {
-                                Text(
-                                    text = "My Purchases (${buyerOrders.size})",
-                                    color = if (mainTab == "Buyer") SalogPurplePrimary else SalogTextSecondary,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 13.5.sp,
-                                    lineHeight = 17.sp,
-                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                                )
-                            }
-                        )
+                        val label = "My Purchases (${buyerOrders.size})"
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            if (tabFitsWithIcon(label)) Icon(imageVector = Icons.Default.ShoppingBag, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Text(
+                                text = label,
+                                color = if (mainTab == "Buyer") SalogPurplePrimary else SalogTextSecondary,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.5.sp,
+                                lineHeight = 17.sp,
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                            )
+                        }
                     }
                 )
                 Tab(
                     selected = mainTab == "Seller",
                     onClick = { mainTab = "Seller" },
                     text = {
-                        com.example.ui.components.IconBesideText(
-                            icon = { Icon(imageVector = Icons.Default.Storefront, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                            text = {
-                                Text(
-                                    text = "Store Orders (${sellerOrders.size})",
-                                    color = if (mainTab == "Seller") SalogPurplePrimary else SalogTextSecondary,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 13.5.sp,
-                                    lineHeight = 17.sp,
-                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                                )
-                            }
-                        )
+                        val label = "Store Orders (${sellerOrders.size})"
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            if (tabFitsWithIcon(label)) Icon(imageVector = Icons.Default.Storefront, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Text(
+                                text = label,
+                                color = if (mainTab == "Seller") SalogPurplePrimary else SalogTextSecondary,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.5.sp,
+                                lineHeight = 17.sp,
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                            )
+                        }
                     }
                 )
             }
