@@ -139,12 +139,20 @@ fun OrderCenterScreen(
         }
     }
 
-    // Auto open if initialOrderId passed
-    LaunchedEffect(initialOrderId, currentList) {
-        if (initialOrderId != null && selectedOrderForDetail == null) {
-            val matched = currentList.find { it.id == initialOrderId || it.orderNumber == initialOrderId }
+    // Auto open if initialOrderId passed - looked for among my purchases AND my shop's orders, and the screen moves to
+    // the tab it belongs to (24 Dec 2026). It used to look only in the tab showing, which is the shop's on opening, so
+    // a buyer tapping "Your order is on its way" landed on Store Orders with nothing opened. Opened once: closing it
+    // is final (before, the next refresh of the lists opened it again).
+    var initialOrderOpened by remember { mutableStateOf(false) }
+    LaunchedEffect(initialOrderId, buyerOrders, sellerOrders) {
+        if (initialOrderId != null && !initialOrderOpened && selectedOrderForDetail == null) {
+            val asSeller = sellerOrders.find { it.id == initialOrderId || it.orderNumber == initialOrderId }
+            val asBuyer = buyerOrders.find { it.id == initialOrderId || it.orderNumber == initialOrderId }
+            val matched = asSeller ?: asBuyer
             if (matched != null) {
+                mainTab = if (asSeller != null) "Seller" else "Buyer"
                 selectedOrderForDetail = matched
+                initialOrderOpened = true
             }
         }
     }
