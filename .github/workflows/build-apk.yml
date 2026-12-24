@@ -161,6 +161,16 @@ jobs:
             exit 1
           fi
 
+      - name: Show where a stuck test was (the Robolectric main thread in the last thread dump)
+        if: failure()
+        shell: bash
+        run: |
+          # The Test worker thread only waits for Robolectric's own main thread, which runs the test itself:
+          # its stack (with the test's name in it) says which test was stuck, and on which line.
+          if [ -f test.log ]; then
+            grep -n "Main Thread" -A 80 test.log | tail -n 160 || true
+          fi
+
       - name: Show failing tests as annotations
         if: failure()
         shell: bash
