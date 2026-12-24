@@ -1651,3 +1651,29 @@ place now fits at all four widths (ADMIN-DESIGN-3).
 
 Not changed: what any screen does or sends. The only words changed are the two French ones above; the basket bar's way
 is now also said when read out, in the words already on it.
+
+## The admin page's orders, short (24 December 2026)
+
+The shop's owner, on a phone: the order cards were too big - they should be made so the work is easy. On a 360px phone one
+order's card took the whole screen (513 to 726px for each of the eight sample orders, the list 5,262px), finished orders as
+much as new ones: its steps, its goods, the phone, the address, the tracking, its number and up to five buttons.
+
+Now a card is two lines - who and how much; where the order stands (and, when money is owed, how much - red once overdue),
+when, and from which market - and under them only the one thing to do now: start preparing, sent out or ready to collect,
+delivered or collected, record a payment that is owed, money handed back, ask Paystack again. A finished order has none, and
+is 82px. Tapped, the card opens on the rest, as it was: who bought it, the steps, the next step in words, the goods, the
+phone, where it goes, the tracking, payments by hand, the credit, the note, its number, and its other actions (where it is,
+the invoice or credit note, paid outside the app, goods brought back, cancelling) - three, then "More". An opened order stays
+open when the list is drawn again after something is done to it; an order found by its number or phone opens by itself. The
+same eight orders: 1,427px. On a computer, the same cards side by side.
+
+"Paid outside the app" moved inside the card: an order not paid yet waits for the buyer to pay in the app, and recording a
+payment made to the company instead is the exception (it still asks for the amount, how it came and a note).
+
+Tests: ADMIN-ORDERS-1 to 5 (store-admin-orders.test.js), on the card's own code with stand-ins for the browser - a finished
+order's two lines with everything inside and no action lost; for each state the one thing to do now on the card, nothing
+twice; owed money on the card; opening, staying open after a redraw, closing, one order found already open; closed details
+hidden whatever they are laid out as. Eight mutations of the card, each caught. ADMIN-DESIGN-2 follows the order's "More" to
+its new place.
+
+Not changed: what any order's action does or sends, and who may do it - the same permission checks decide each button.
