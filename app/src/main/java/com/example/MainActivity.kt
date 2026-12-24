@@ -120,8 +120,11 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+        // light, dark or as the phone is set: the person's own choice in Settings (25 Dec 2026)
+        com.example.ui.theme.SalogLook.load(this)
+
         setContent {
-            var isDarkMode by remember { mutableStateOf(false) }
+            val isDarkMode = com.example.ui.theme.SalogLook.dark()
             SalogTheme(darkTheme = isDarkMode) {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
@@ -138,7 +141,12 @@ class MainActivity : ComponentActivity() {
                             initialChatConversationId = initialChatId,
                             initialProductId = initialProductId,
                             initialPageId = initialPageId,
-                            onToggleTheme = { isDarkMode = !isDarkMode }
+                            onToggleTheme = {
+                                com.example.ui.theme.SalogLook.choose(
+                                    this@MainActivity,
+                                    if (com.example.ui.theme.SalogLook.mode == com.example.ui.theme.SalogLook.DARK) com.example.ui.theme.SalogLook.LIGHT else com.example.ui.theme.SalogLook.DARK
+                                )
+                            }
                         )
                     }
                 }

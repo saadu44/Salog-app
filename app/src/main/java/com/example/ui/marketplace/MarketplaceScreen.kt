@@ -41,6 +41,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -59,20 +60,23 @@ import com.example.data.model.hasVariants
 import com.example.data.repository.SalogRepository
 import com.example.util.CurrencyUtils
 import kotlinx.coroutines.launch
+// drawn across the whole screen, past the grid's side space (the band, a row that scrolls to the edges)
+import com.salog.store.ui.bleed
 
 // ── Design System Color Constants for Modern Light Marketplace ──────────────
-private val LightMarketplaceBg = Color(0xFFF9FAFB)        // Gray 50 screen canvas
-private val CardBg = Color.White                          // Crisp solid white
-private val CardBorderColor = Color(0xFFE5E7EB)            // Gray 200 border
-private val Slate900 = Color(0xFF1C1E21)                   // Primary text
-private val Slate600 = Color(0xFF4B5563)                   // Secondary text & metadata
-private val Slate400 = Color(0xFF9CA3AF)                   // Subtle icons & hints
-private val Slate100 = Color(0xFFF1F5F9)                   // Container wash
-private val SalogPurple = Color(0xFF6D28D9)
-private val SalogPurpleSoft = Color(0xFFF3F4F6)
-private val EmeraldGreen = Color(0xFF059669)               // Vibrant Emerald Green
-private val EmeraldGreenBg = Color(0xFFECFDF5)             // Soft Emerald Background
-private val EmeraldGreenBorder = Color(0xFFA7F3D0)         // Subtle Emerald Border
+// (25 Dec 2026) the app's own colours, so the Market follows light and dark like every screen - these were fixed light ones
+private val LightMarketplaceBg: Color get() = com.example.ui.theme.ColorTheme.background   // the grey page
+private val CardBg: Color get() = com.example.ui.theme.ColorTheme.surface                  // a white card on it
+private val CardBorderColor: Color get() = com.example.ui.theme.ColorTheme.border          // a hairline
+private val Slate900: Color get() = com.example.ui.theme.ColorTheme.textPrimary            // words
+private val Slate600: Color get() = com.example.ui.theme.ColorTheme.textSecondary          // what matters less
+private val Slate400: Color get() = com.example.ui.theme.ColorTheme.primaryLight           // hints, quiet icons
+private val Slate100: Color get() = com.example.ui.theme.ColorTheme.surfaceVariant         // behind a photo still loading
+private val SalogPurple: Color get() = com.example.ui.theme.ColorTheme.brand
+private val SalogPurpleSoft: Color get() = com.example.ui.theme.ColorTheme.brandSoft
+private val EmeraldGreen: Color get() = com.example.ui.theme.ColorTheme.success
+private val EmeraldGreenBg: Color get() = com.example.ui.theme.ColorTheme.successBg
+private val EmeraldGreenBorder: Color get() = com.example.ui.theme.ColorTheme.successBg
 
 @Composable
 fun MarketplaceScreen(
@@ -409,36 +413,43 @@ private fun MarketplaceGridTab(
         state = gridState,
         columns = GridCells.Fixed(2),
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 2.dp, end = 2.dp, top = 10.dp, bottom = 100.dp),
-        horizontalArrangement = Arrangement.spacedBy(3.dp),
-        verticalArrangement = Arrangement.spacedBy(5.dp)
+        contentPadding = PaddingValues(start = 10.dp, end = 10.dp, top = 0.dp, bottom = 100.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         item(span = { GridItemSpan(2) }) {
             Column(modifier = Modifier.fillMaxWidth()) {
-                // ── Search Bar ────────────────────────────────────────
-                MarketplaceSearchBar(
-                    searchQuery = searchQuery,
-                    onSearchChange = onSearchChange,
-                    onSupportClick = { showSupport = true },
-                    modifier = Modifier.padding(horizontal = HeaderSide)
-                )
+                // ── The brand's band, carried on from the top bar (as the Store's front page): the search box in it,
+                //    the promise under it, and the three doors standing half on it ─────────────────────────────
+                Column(
+                    modifier = Modifier
+                        .bleed(GridSide)
+                        .background(com.example.ui.theme.ColorTheme.band)
+                        .padding(start = 12.dp, end = 12.dp, top = 2.dp, bottom = 12.dp)
+                ) {
+                    MarketplaceSearchBar(
+                        searchQuery = searchQuery,
+                        onSearchChange = onSearchChange,
+                        onSupportClick = { showSupport = true }
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    EscrowBanner()
+                }
+                val band = com.example.ui.theme.ColorTheme.band
+                Box(
+                    modifier = Modifier
+                        .bleed(GridSide)
+                        .drawBehind { drawRect(color = band, size = androidx.compose.ui.geometry.Size(size.width, size.height / 2f)) }
+                        .padding(horizontal = 12.dp)
+                ) {
+                    QuickActionCards(
+                        onOpenOrderCenter = onOpenOrderCenter,
+                        onOpenWallet = onOpenWallet,
+                        onOpenSellerDashboard = onOpenSellerDashboard
+                    )
+                }
 
-                Spacer(modifier = Modifier.height(10.dp))
-
-                // ── Quick Action Cards ────────────────────────────────
-                QuickActionCards(
-                    onOpenOrderCenter = onOpenOrderCenter,
-                    onOpenWallet = onOpenWallet,
-                    onOpenSellerDashboard = onOpenSellerDashboard,
-                    modifier = Modifier.padding(horizontal = HeaderSide)
-                )
-
-                Spacer(modifier = Modifier.height(10.dp))
-
-                // ── Trust line (one short line, not a big banner) ─────
-                EscrowBanner()
-
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(14.dp))
 
                 // ── Salog Store: the company's own wholesale shop (another app) ──
                 // A doorway only - see SalogStoreShelf.kt. It takes no room unless the company has
@@ -571,8 +582,9 @@ private fun interleaveByCategory(products: List<Product>, userInterests: Map<Str
 
 
 
-/** The space at the sides of everything above the products (the cards themselves run almost to the edges). */
-private val HeaderSide = 12.dp
+/** The grid's own space at each side, and what the header adds to it (everything above the products sits 12dp in). */
+private val GridSide = 10.dp
+private val HeaderSide = 2.dp
 
 @Composable
 private fun MarketplaceSearchBar(
@@ -592,11 +604,9 @@ private fun MarketplaceSearchBar(
         Surface(
             modifier = Modifier
                 .weight(1f)
-                .heightIn(min = 48.dp)
-                .shadow(1.dp, RoundedCornerShape(14.dp), spotColor = Color.Black.copy(alpha = 0.05f)),
-            shape = RoundedCornerShape(14.dp),
-            color = CardBg,
-            border = BorderStroke(1.dp, CardBorderColor)
+                .heightIn(min = 48.dp),
+            shape = RoundedCornerShape(12.dp),
+            color = com.example.ui.theme.ColorTheme.bandField
         ) {
             BasicTextField(
                 value = searchQuery,
@@ -656,18 +666,17 @@ private fun MarketplaceSearchBar(
         Surface(
             modifier = Modifier
                 .size(48.dp)
-                .shadow(1.dp, RoundedCornerShape(14.dp), spotColor = Color.Black.copy(alpha = 0.05f))
+                .clip(RoundedCornerShape(12.dp))
                 .clickable(onClick = onSupportClick)
                 .testTag("btn_open_support"),
-            shape = RoundedCornerShape(14.dp),
-            color = CardBg,
-            border = BorderStroke(1.dp, CardBorderColor)
+            shape = RoundedCornerShape(12.dp),
+            color = com.example.ui.theme.ColorTheme.onBand.copy(alpha = 0.16f)
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(
                     imageVector = Icons.Outlined.SupportAgent,
                     contentDescription = "Help and support",
-                    tint = Slate600,
+                    tint = com.example.ui.theme.ColorTheme.onBand,
                     modifier = Modifier.size(22.dp)
                 )
             }
@@ -689,8 +698,8 @@ private fun QuickActionCards(
     ) {
         QuickActionCard(
             icon = Icons.Default.ReceiptLong,
-            iconTint = EmeraldGreen,
-            iconBg = EmeraldGreenBg,
+            iconTint = com.example.ui.theme.ColorTheme.onBrandSoft,
+            iconBg = SalogPurpleSoft,
             title = "My orders",
             subtitle = "What I bought",
             onClick = onOpenOrderCenter,
@@ -699,8 +708,8 @@ private fun QuickActionCards(
         )
         QuickActionCard(
             icon = Icons.Default.AccountBalanceWallet,
-            iconTint = Color(0xFFB45309),
-            iconBg = Color(0xFFFEF3C7),
+            iconTint = com.example.ui.theme.ColorTheme.onBrandSoft,
+            iconBg = SalogPurpleSoft,
             title = "Wallet",
             subtitle = "Money & payout",
             onClick = onOpenWallet,
@@ -709,7 +718,7 @@ private fun QuickActionCards(
         )
         QuickActionCard(
             icon = Icons.Default.Storefront,
-            iconTint = SalogPurple,
+            iconTint = com.example.ui.theme.ColorTheme.onBrandSoft,
             iconBg = SalogPurpleSoft,
             title = "Sell",
             subtitle = "My shop",
@@ -733,25 +742,24 @@ private fun QuickActionCard(
 ) {
     Card(
         modifier = modifier
+            .clip(RoundedCornerShape(16.dp))
             .clickable(onClick = onClick)
-            .shadow(1.dp, RoundedCornerShape(16.dp), spotColor = Color.Black.copy(alpha = 0.04f))
             .testTag(testTag),
         shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = CardBg),
-        border = BorderStroke(1.dp, CardBorderColor)
+        colors = CardDefaults.cardColors(containerColor = CardBg)
     ) {
         Column(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 7.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(3.dp)
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Box(
-                modifier = Modifier.size(26.dp).clip(CircleShape).background(iconBg),
+                modifier = Modifier.size(36.dp).clip(RoundedCornerShape(11.dp)).background(iconBg),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(imageVector = icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(15.dp))
+                Icon(imageVector = icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(20.dp))
             }
-            Text(text = title, color = Slate900, fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1)
+            Text(text = title, color = Slate900, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 1)
         }
     }
 }
@@ -762,17 +770,18 @@ private fun QuickActionCard(
 
 @Composable
 private fun EscrowBanner() {
+    // on the band, in its quiet white (25 Dec 2026)
     Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = HeaderSide),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp)
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Icon(imageVector = Icons.Default.Lock, contentDescription = null, tint = EmeraldGreen, modifier = Modifier.size(14.dp))
+        Icon(imageVector = Icons.Default.VerifiedUser, contentDescription = null, tint = com.example.ui.theme.ColorTheme.onBand, modifier = Modifier.size(16.dp))
         Text(
             text = "Your money is protected by Salog Buyer Protection until you confirm delivery.",
-            color = Slate600,
-            fontSize = 11.5.sp,
-            lineHeight = 15.sp
+            color = com.example.ui.theme.ColorTheme.onBandQuiet,
+            fontSize = 12.sp,
+            lineHeight = 16.sp
         )
     }
 }
@@ -788,8 +797,9 @@ private fun CategoryPills(
     onCategoryChange: (String) -> Unit
 ) {
     LazyRow(
+        modifier = Modifier.bleed(GridSide),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
-        contentPadding = PaddingValues(horizontal = HeaderSide)
+        contentPadding = PaddingValues(horizontal = 12.dp)
     ) {
         items(categories.distinct(), key = { it }) { cat ->
             val isSelected = selectedCategory == cat
@@ -899,7 +909,7 @@ private fun MarketSortFilterRow(
     var filtersOpen by remember { mutableStateOf(false) }
     val filtersOn = listOf(priceMin != null || priceMax != null, deliverState.isNotBlank()).count { it }
     Row(
-        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = HeaderSide),
+        modifier = Modifier.bleed(GridSide).horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -1092,12 +1102,11 @@ fun ModernProductCard(
     Card(
         modifier = Modifier
             .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
             .clickable(onClick = onClick)
-            .shadow(2.dp, RoundedCornerShape(16.dp), spotColor = Color.Black.copy(alpha = 0.05f))
             .testTag("product_card_${product.id}"),
         shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = CardBg),
-        border = BorderStroke(1.dp, CardBorderColor)
+        colors = CardDefaults.cardColors(containerColor = CardBg)
     ) {
         Column {
             // Image Section
@@ -1127,7 +1136,7 @@ fun ModernProductCard(
                         Icon(
                             if (saved) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
                             contentDescription = if (saved) "Remove from saved" else "Save",
-                            tint = if (saved) Color(0xFFE11D48) else Slate600, modifier = Modifier.size(18.dp)
+                            tint = if (saved) Color(0xFFE11D48) else Color(0xFF4B5563), modifier = Modifier.size(18.dp)
                         )
                     }
                 }
@@ -1135,7 +1144,7 @@ fun ModernProductCard(
                     modifier = Modifier.fillMaxSize().background(Color.White.copy(alpha = 0.6f)),
                     contentAlignment = Alignment.Center
                 ) {
-                    Surface(color = Slate900, shape = RoundedCornerShape(8.dp)) {
+                    Surface(color = Color(0xFF14171A), shape = RoundedCornerShape(8.dp)) {
                         Text("Sold out", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp))
                     }
                 }
@@ -1180,14 +1189,13 @@ fun ModernProductCard(
 
                 // Naira Price Badge (Prominent overlay)
                 Surface(
-                    color = Color.White.copy(alpha = 0.90f),
+                    color = Color.White.copy(alpha = 0.94f),
                     shape = RoundedCornerShape(10.dp),
-                    border = BorderStroke(0.8.dp, Color(0xFFDDE6EE)),
                     modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp)
                 ) {
                     Text(
                         text = formattedNgnPrice,
-                        color = Slate900,
+                        color = Color(0xFF14171A),
                         fontWeight = FontWeight.ExtraBold,
                         fontSize = 12.sp,
                         modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp)

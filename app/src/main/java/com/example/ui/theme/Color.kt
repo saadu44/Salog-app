@@ -1,129 +1,129 @@
 package com.example.ui.theme
 
-import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 
 /**
- * Salog design tokens: ONE restrained palette used everywhere.
- * White surfaces, near-black text, neutral gray secondary text, hairline borders,
- * and a single mature royal purple (brand) used sparingly for primary actions,
- * selected navigation and focus states. Status colors (success/error/warning/info)
- * are used only when they carry meaning.
+ * Light or dark, for every colour below (25 Dec 2026). SalogTheme keeps it in step with the theme it is given; the colours
+ * are read inside composables, so each screen redraws in the other set the moment it changes. Before, these colours were
+ * fixed light ones, so a dark screen showed black words on black.
  */
-@Immutable
+object SalogPalette {
+    var dark by mutableStateOf(false)
+}
+
+private fun pick(light: Color, dark: Color): Color = if (SalogPalette.dark) dark else light
+
+/**
+ * Salog's colours - the same family as Salog Store's (25 Dec 2026): a quiet grey page with white cards on it (no line drawn
+ * round each), near-black words, grey for what matters less, and one royal purple for the brand, for what is selected and for
+ * the main thing to press. The brand's band (purple by day, deep purple at night) runs across the top of the main screens.
+ * Green, amber and red appear only where they mean something (paid, waiting, a problem).
+ */
 object ColorTheme {
-    // -------------------------------------------------------------
-    // 1. Salog Brand Purple Identity
-    // -------------------------------------------------------------
-    // Minimalist / clean palette: near-black accent on white, neutral grays.
-    val brand = Color(0xFF6D28D9)            // Royal purple: THE brand color (primary actions, selected tab, focus)
-    val primary = brand                      // Primary action fill (buttons, FAB)
-    val accent = Color(0xFF14171A)           // Near-black: icons / emphasis text (neutral, not colored)
-    val primaryDark = Color(0xFF5B21B6)      // Pressed / darker brand
-    val primaryLight = Color(0xFF9CA3AF)     // Neutral gray: secondary icons / hints
-    val primaryTint = Color(0xFFF3F4F6)      // Neutral light gray: chip / container background
-    val primaryUltraLight = Color(0xFFF9FAFB)// Very light neutral wash
-    val onPrimary = Color(0xFFFFFFFF)        // White ON the brand fill
-    val onPrimaryContainer = Color(0xFF14171A)
+    // 1. The brand
+    val brand: Color get() = pick(Color(0xFF6D28D9), Color(0xFF8B5CF6))            // THE purple: main buttons, what is selected, links
+    val primary: Color get() = brand
+    val accent: Color get() = pick(Color(0xFF14171A), Color(0xFFF8FAFC))           // near-black (near-white at night): icons, strong words
+    val primaryDark: Color get() = pick(Color(0xFF5B21B6), Color(0xFF7C3AED))       // pressed purple
+    val primaryLight: Color get() = pick(Color(0xFF9CA3AF), Color(0xFF6B7280))      // grey: secondary icons, hints
+    val primaryTint: Color get() = pick(Color(0xFFF3F4F6), Color(0xFF1F1F1F))       // grey wash: chips, small containers
+    val primaryUltraLight: Color get() = pick(Color(0xFFF5F3FF), Color(0xFF1C1530)) // the softest purple: something new / unread
+    val onPrimary: Color get() = Color(0xFFFFFFFF)
+    val onPrimaryContainer: Color get() = pick(Color(0xFF14171A), Color(0xFFF3F4F6))
+    /** The brand's soft colour (as the Store's icon squares): behind an icon or a word in purple. */
+    val brandSoft: Color get() = pick(Color(0xFFEDE9FE), Color(0xFF2E1F5E))
+    val onBrandSoft: Color get() = pick(Color(0xFF4C1D95), Color(0xFFEDE9FE))
 
-    // -------------------------------------------------------------
-    // 2. High-Contrast Text Colors (Slate scale for razor-sharp readability)
-    // -------------------------------------------------------------
-    val textPrimary = Color(0xFF14171A)      // Near-black: headings, names, body
-    val textSecondary = Color(0xFF657786)    // Neutral gray: secondary info
-    val textMuted = Color(0xFF657786)        // Neutral gray: timestamps, hints
-    val textOnDark = Color(0xFFFFFFFF)       // Pure white for video/media overlays
+    // 2. The band across the top of the main screens (as the Store's front page)
+    val band: Color get() = pick(Color(0xFF6D28D9), Color(0xFF221641))              // at night a deep purple: a lit slab of purple is glare
+    val onBand: Color get() = pick(Color(0xFFFFFFFF), Color(0xFFF5F3FF))
+    val onBandQuiet: Color get() = pick(Color(0xFFE9DFFF), Color(0xFFC4B5FD))
+    val bandField: Color get() = pick(Color(0xFFFFFFFF), Color(0xFF2E2452))         // a search box sitting on the band
 
-    // -------------------------------------------------------------
-    // 3. Clean Surfaces & Backgrounds
-    // -------------------------------------------------------------
-    val background = Color(0xFFFFFFFF)       // Warm light-gray canvas (cards stand out like Facebook)
-    val backgroundSubtle = Color(0xFFFFFFFF) // Warm light-gray canvas
-    val surface = Color(0xFFFFFFFF)          // Near-white card surfaces
-    val surfaceElevated = Color(0xFFFFFFFF)  // Elevated card surface
-    val surfaceVariant = Color(0xFFF3F4F6)   // Neutral light gray: container / pill
+    // 3. Words
+    val textPrimary: Color get() = pick(Color(0xFF14171A), Color(0xFFF8FAFC))
+    val textSecondary: Color get() = pick(Color(0xFF657786), Color(0xFFCBD5E1))
+    val textMuted: Color get() = pick(Color(0xFF657786), Color(0xFF94A3B8))
+    val textOnDark: Color get() = Color(0xFFFFFFFF)                                 // on a video or a photo
 
-    // -------------------------------------------------------------
-    // 4. Modern Crisp Borders & Outlines
-    // -------------------------------------------------------------
-    val border = Color(0xFFE5E7EB)           // Hairline border / divider
-    val borderSubtle = Color(0xFFE5E7EB)     // Divider
-    val borderStrong = Color(0xFFD1D5DB)     // Stronger border
+    // 4. The page and what sits on it
+    val background: Color get() = pick(Color(0xFFF4F5F7), Color(0xFF0A0A0A))        // the page: a quiet grey
+    val backgroundSubtle: Color get() = background
+    val surface: Color get() = pick(Color(0xFFFFFFFF), Color(0xFF161616))           // a card on the page
+    val surfaceElevated: Color get() = pick(Color(0xFFFFFFFF), Color(0xFF1F1F1F))
+    val surfaceVariant: Color get() = pick(Color(0xFFF3F4F6), Color(0xFF1F1F1F))    // a field, a pill
 
-    // -------------------------------------------------------------
-    // 5. Escrow Commerce Colors
-    // -------------------------------------------------------------
-    val accentGold = Color(0xFF657786)           // Neutral gray
-    val accentGoldLight = Color(0xFF9CA3AF)      // Light neutral gray
-    val accentGoldBg = Color(0xFFF3F4F6)         // Light neutral gray
-    val accentGoldDark = Color(0xFF14171A)       // Near-black
-    val onAccentGold = Color(0xFFFFFFFF)
+    // 5. Lines
+    val border: Color get() = pick(Color(0xFFE5E7EB), Color(0xFF2A2A2A))
+    val borderSubtle: Color get() = border
+    val borderStrong: Color get() = pick(Color(0xFFD1D5DB), Color(0xFF3A3A3A))
 
-    // -------------------------------------------------------------
-    // 6. Status & Functional Accents
-    // -------------------------------------------------------------
-    val success = Color(0xFF16A34A)          // Emerald 600: Escrow released / confirmed
-    val successBg = Color(0xFFDCFCE7)        // Emerald 100: Soft green badge bg
-    val successText = Color(0xFF14532D)      // Emerald 900: High-contrast green text
+    // 6. Quiet greys (old names, kept for the screens that use them)
+    val accentGold: Color get() = pick(Color(0xFF657786), Color(0xFF94A3B8))
+    val accentGoldLight: Color get() = pick(Color(0xFF9CA3AF), Color(0xFF6B7280))
+    val accentGoldBg: Color get() = pick(Color(0xFFF3F4F6), Color(0xFF1F1F1F))
+    val accentGoldDark: Color get() = pick(Color(0xFF14171A), Color(0xFFF3F4F6))
+    val onAccentGold: Color get() = Color(0xFFFFFFFF)
 
-    val error = Color(0xFFDC2626)            // Red 600: Alerts, cancellations, disputes
-    val errorBg = Color(0xFFFEE2E2)          // Red 100: Soft red badge bg
-    val errorText = Color(0xFF991B1B)        // Red 900: High-contrast red text
+    // 7. Colours that mean something
+    val success: Color get() = pick(Color(0xFF16A34A), Color(0xFF4ADE80))           // paid, released, done
+    val successBg: Color get() = pick(Color(0xFFDCFCE7), Color(0xFF14532D))
+    val successText: Color get() = pick(Color(0xFF14532D), Color(0xFFDCFCE7))
 
-    val warning = Color(0xFFD97706)          // Amber 600: Warnings, pending state
-    val warningBg = Color(0xFFFEF3C7)        // Amber 100: Soft amber badge bg
-    val warningText = Color(0xFF78350F)      // Amber 900: High-contrast amber text
+    val error: Color get() = pick(Color(0xFFDC2626), Color(0xFFF87171))             // cancelled, disputed, wrong
+    val errorBg: Color get() = pick(Color(0xFFFEE2E2), Color(0xFF451A1A))
+    val errorText: Color get() = pick(Color(0xFF991B1B), Color(0xFFFECACA))
 
-    val info = Color(0xFF0284C7)             // Sky 600: Verified checkmark / Live indicator
-    val infoBg = Color(0xFFE0F2FE)           // Sky 100: Soft sky badge bg
-    val infoText = Color(0xFF075985)         // Sky 900: High-contrast blue text
+    val warning: Color get() = pick(Color(0xFFD97706), Color(0xFFFBBF24))           // waiting
+    val warningBg: Color get() = pick(Color(0xFFFEF3C7), Color(0xFF422006))
+    val warningText: Color get() = pick(Color(0xFF78350F), Color(0xFFFDE68A))
 
-    val heart = Color(0xFFE11D48)            // Rose 600: Like heart / engagement
-    val heartBg = Color(0xFFFFE4E6)          // Rose 100: Soft rose badge bg
+    val info: Color get() = pick(Color(0xFF0284C7), Color(0xFF38BDF8))              // verified, live
+    val infoBg: Color get() = pick(Color(0xFFE0F2FE), Color(0xFF0C2A3E))
+    val infoText: Color get() = pick(Color(0xFF075985), Color(0xFFBAE6FD))
 
-    // -------------------------------------------------------------
-    // 7. Dark Mode Palette (for optional theme toggle)
-    // -------------------------------------------------------------
-    val darkBackground = Color(0xFF0A0A0A)   // Near-black canvas
-    val darkSurface = Color(0xFF141414)      // Elevated card surface
-    val darkSurfaceVariant = Color(0xFF1F1F1F)// Input / chip background
-    val darkBorder = Color(0xFF2A2A2A)       // Dark stroke border
-    val darkTextPrimary = Color(0xFFF8FAFC)  // Slate 50
-    val darkTextSecondary = Color(0xFFCBD5E1)// Slate 300
-    val darkTextMuted = Color(0xFF94A3B8)    // Slate 400
+    val heart: Color get() = pick(Color(0xFFE11D48), Color(0xFFFB7185))             // a like
+    val heartBg: Color get() = pick(Color(0xFFFFE4E6), Color(0xFF3F0F1A))
+
+    // 8. The night set itself (the same as the Store's), for the few places that name it
+    val darkBackground = Color(0xFF0A0A0A)
+    val darkSurface = Color(0xFF161616)
+    val darkSurfaceVariant = Color(0xFF1F1F1F)
+    val darkBorder = Color(0xFF2A2A2A)
+    val darkTextPrimary = Color(0xFFF8FAFC)
+    val darkTextSecondary = Color(0xFFCBD5E1)
+    val darkTextMuted = Color(0xFF94A3B8)
 }
 
 // =================================================================
-// Backward-Compatible Top-Level Aliases
-// Ensuring existing code across all modules continues to build cleanly
+// The older names, still used across the screens. They follow light and dark like the rest.
 // =================================================================
 
-// Salog Signature Brand Purples
-val SalogPurple = ColorTheme.accent   // NOTE: now neutral near-black (legacy name); use ColorTheme.brand for purple
-val SalogPurpleLight = ColorTheme.primaryLight
-val SalogPurpleTint = ColorTheme.primaryTint
-val SalogPurplePrimary = ColorTheme.accent
+// "Purple" again (25 Dec 2026): these were turned near-black when the app went black-and-white; with the Store's look,
+// what is selected is purple once more (a tab's line, a chosen chip, a link-like word).
+val SalogPurple: Color get() = ColorTheme.brand
+val SalogPurpleLight: Color get() = ColorTheme.primaryLight
+val SalogPurpleTint: Color get() = ColorTheme.primaryTint
+val SalogPurplePrimary: Color get() = ColorTheme.brand
 
-// Accent Gold & Escrow
-val AccentGold = ColorTheme.accentGold
-val AccentGoldLight = ColorTheme.accentGoldLight
-val AccentGoldBg = ColorTheme.accentGoldBg
-val AccentGoldDark = ColorTheme.accentGoldDark
+val AccentGold: Color get() = ColorTheme.accentGold
+val AccentGoldLight: Color get() = ColorTheme.accentGoldLight
+val AccentGoldBg: Color get() = ColorTheme.accentGoldBg
+val AccentGoldDark: Color get() = ColorTheme.accentGoldDark
 
-// Accents
-val SalogPink = ColorTheme.heart
-val SalogCyan = ColorTheme.info
-val SalogGreen = ColorTheme.success
-val SalogGreenBg = ColorTheme.successBg
-val SalogRed = ColorTheme.error
+val SalogPink: Color get() = ColorTheme.heart
+val SalogCyan: Color get() = ColorTheme.info
+val SalogGreen: Color get() = ColorTheme.success
+val SalogGreenBg: Color get() = ColorTheme.successBg
+val SalogRed: Color get() = ColorTheme.error
 
-
-
-// Semantic aliases matching default Light Mode
-val SalogBackground = ColorTheme.backgroundSubtle
-val SalogSurface = ColorTheme.surface
-val SalogSurfaceVariant = ColorTheme.surfaceVariant
-val SalogSurfaceBorder = ColorTheme.border
-val SalogTextPrimary = ColorTheme.textPrimary
-val SalogTextSecondary = ColorTheme.textSecondary
-val SalogTextMuted = ColorTheme.textMuted
+val SalogBackground: Color get() = ColorTheme.backgroundSubtle
+val SalogSurface: Color get() = ColorTheme.surface
+val SalogSurfaceVariant: Color get() = ColorTheme.surfaceVariant
+val SalogSurfaceBorder: Color get() = ColorTheme.border
+val SalogTextPrimary: Color get() = ColorTheme.textPrimary
+val SalogTextSecondary: Color get() = ColorTheme.textSecondary
+val SalogTextMuted: Color get() = ColorTheme.textMuted

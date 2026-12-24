@@ -46,60 +46,49 @@ fun SalogTopBar(
     onLiveClick: (() -> Unit)? = null,
     onOrdersClick: (() -> Unit)? = null
 ) {
+    // The brand's band across the top, as the Store's front page (25 Dec 2026): purple by day, deep purple at night, the
+    // mark - Salog's "S" in its white square - then the name, and the two icons, all in white. The band runs up under the
+    // phone's own clock strip (padding inside it, not around it), so the two read as one.
     Surface(
-        color = MaterialTheme.colorScheme.surface,
-        modifier = Modifier
-            .fillMaxWidth()
-            .statusBarsPadding()
-            .border(
-                width = 1.dp,
-                color = ColorTheme.border
-            )
+        color = ColorTheme.band,
+        modifier = Modifier.fillMaxWidth()
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 8.dp),
+                .statusBarsPadding()
+                .padding(start = 16.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            // Brand Logo & Name
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.weight(1f)
             ) {
                 Box(
                     modifier = Modifier
                         .size(34.dp)
                         .clip(RoundedCornerShape(10.dp))
-                        .background(ColorTheme.textPrimary),
+                        .background(ColorTheme.onBand),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(
-                        text = "S",
-                        color = Color.White,
-                        fontWeight = FontWeight.Black,
-                        fontSize = 17.sp
-                    )
+                    Text(text = "S", color = ColorTheme.band, fontWeight = FontWeight.Black, fontSize = 18.sp)
                 }
-
-                Column {
-                    Text(
-                        text = title,
-                        color = ColorTheme.textPrimary,
-                        fontWeight = FontWeight.Black,
-                        fontSize = 20.sp,
-                        letterSpacing = (-0.4).sp
-                    )
-                }
+                Text(
+                    text = title,
+                    color = ColorTheme.onBand,
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 21.sp,
+                    maxLines = 1
+                )
             }
 
-            // Top Action Icons: Search and Alerts/Notifications only (48dp touch targets)
+            // Search and notifications (48dp each, for the thumb)
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(2.dp)
             ) {
-                // 1. Search Icon
                 if (onSearchClick != null) {
                     IconButton(
                         onClick = onSearchClick,
@@ -110,13 +99,11 @@ fun SalogTopBar(
                         Icon(
                             imageVector = Icons.Default.Search,
                             contentDescription = "Search",
-                            tint = ColorTheme.textPrimary,
-                            modifier = Modifier.size(24.dp)
+                            tint = ColorTheme.onBand,
+                            modifier = Modifier.size(25.dp)
                         )
                     }
                 }
-
-                // 2. Alerts / Notifications Icon with Real Badge
                 if (onNotificationsClick != null) {
                     IconButton(
                         onClick = onNotificationsClick,
@@ -125,29 +112,31 @@ fun SalogTopBar(
                             .testTag("topbar_notifications_button")
                     ) {
                         Box(
-                            modifier = Modifier.size(28.dp),
+                            modifier = Modifier.size(30.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 imageVector = Icons.Outlined.Notifications,
                                 contentDescription = "Alerts and Notifications",
-                                tint = ColorTheme.textPrimary,
-                                modifier = Modifier.size(24.dp)
+                                tint = ColorTheme.onBand,
+                                modifier = Modifier.size(25.dp)
                             )
                             if (unreadNotifsCount > 0) {
+                                // red, ringed in the band's colour so it stands clear of the bell
                                 Surface(
                                     shape = CircleShape,
-                                    color = ColorTheme.error,
+                                    color = Color(0xFFEF4444),
+                                    border = androidx.compose.foundation.BorderStroke(1.5.dp, ColorTheme.band),
                                     modifier = Modifier
                                         .align(Alignment.TopEnd)
-                                        .offset(x = 4.dp, y = (-2).dp)
+                                        .offset(x = 5.dp, y = (-3).dp)
                                 ) {
                                     Text(
                                         text = if (unreadNotifsCount > 9) "9+" else "$unreadNotifsCount",
                                         color = Color.White,
-                                        fontSize = 9.sp,
+                                        fontSize = 10.sp,
                                         fontWeight = FontWeight.Bold,
-                                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 0.5.dp)
+                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
                                     )
                                 }
                             }

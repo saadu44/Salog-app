@@ -27,9 +27,12 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -71,7 +74,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private val ChatBrand = com.example.ui.theme.ColorTheme.brand
+private val ChatBrand: Color get() = com.example.ui.theme.ColorTheme.brand
 
 enum class ChatFilterTab {
     ALL,
@@ -335,15 +338,17 @@ fun ChatScreen(
             }
 
             Column(modifier = Modifier.fillMaxSize()) {
-                Surface(modifier = Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surface) {
-                    Column(modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) {
+                // (25 Dec 2026) as the Store's pages: the heading on the grey page, the search box a white card, the
+                // kinds of chat as pills (the chosen one purple), and the chats themselves in one white card below
+                Surface(modifier = Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.background) {
+                    Column(modifier = Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 4.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
                                 text = "Chats",
-                                fontSize = 26.sp,
+                                fontSize = 24.sp,
                                 fontWeight = FontWeight.ExtraBold,
                                 color = MaterialTheme.colorScheme.onSurface,
                                 modifier = Modifier.weight(1f)
@@ -381,14 +386,14 @@ fun ChatScreen(
                                 }
                             },
                             colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = Color.Transparent,
+                                focusedBorderColor = com.example.ui.theme.ColorTheme.brand.copy(alpha = 0.5f),
                                 unfocusedBorderColor = Color.Transparent,
-                                focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                                focusedContainerColor = MaterialTheme.colorScheme.surface,
+                                unfocusedContainerColor = MaterialTheme.colorScheme.surface
                             ),
-                            shape = RoundedCornerShape(24.dp),
+                            shape = RoundedCornerShape(12.dp),
                             singleLine = true,
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp).height(50.dp)
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp)
                         )
                         ChatTabs(
                             selected = selectedFilter,
@@ -401,8 +406,6 @@ fun ChatScreen(
                         )
                     }
                 }
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-
                 if ((selectedFilter == ChatFilterTab.ALL && !listSettled) || (selectedFilter == ChatFilterTab.GROUPS && !groupsEmitted)) {
                     Box(modifier = Modifier.fillMaxWidth().weight(1f))
                 } else if (entries.isEmpty() && !(selectedFilter == ChatFilterTab.NEGOTIATIONS && (closedDeals.isNotEmpty() || showClosedDeals))) {
@@ -437,7 +440,7 @@ fun ChatScreen(
                         }
                     }
                 } else {
-                    LazyColumn(modifier = Modifier.fillMaxWidth().weight(1f), contentPadding = PaddingValues(bottom = 96.dp)) {
+                    LazyColumn(modifier = Modifier.fillMaxWidth().weight(1f), contentPadding = PaddingValues(top = 6.dp, bottom = 96.dp)) {
                         if (selectedFilter == ChatFilterTab.NEGOTIATIONS && showClosedDeals) {
                             item(key = "closed_back") {
                                 TextButton(onClick = { showClosedDeals = false }, modifier = Modifier.padding(horizontal = 8.dp)) {
@@ -448,13 +451,23 @@ fun ChatScreen(
                                 if (entries.isEmpty()) Text("No closed deals.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(16.dp))
                             }
                         }
-                        items(entries.distinctBy { it.key }, key = { it.key }) { entry ->
-                            // animateItem: when a new message moves a chat to the top, the rows slide smoothly instead of jumping
-                            Box(modifier = Modifier.animateItem()) {
+                        val rows = entries.distinctBy { it.key }
+                        itemsIndexed(rows, key = { _, e -> e.key }) { index, entry ->
+                            // animateItem: when a new message moves a chat to the top, the rows slide smoothly instead of jumping.
+                            // All the rows together make one white card on the grey page (rounded at its top and bottom).
+                            val last = index == rows.lastIndex
+                            val rowShape = when {
+                                rows.size == 1 -> RoundedCornerShape(16.dp)
+                                index == 0 -> RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)
+                                last -> RoundedCornerShape(bottomStart = 16.dp, bottomEnd = 16.dp)
+                                else -> androidx.compose.ui.graphics.RectangleShape
+                            }
+                            Box(modifier = Modifier.animateItem().padding(horizontal = 12.dp).clip(rowShape).background(MaterialTheme.colorScheme.surface)) {
                             when (entry) {
                                 is ListEntry.Conv -> ModernConversationRow(
                                     conversation = entry.c,
                                     myUid = myAuthUid,
+                                    showDivider = !last,
                                     unread = ChatReadStore.isUnread(entry.c, myAuthUid),
                                     onClick = {
                                         ChatReadStore.markOpened(entry.c.id, entry.c.lastMessageTimestamp)
@@ -521,28 +534,37 @@ private fun ChatTabs(
     dealsCount: Int,
     onSelect: (ChatFilterTab) -> Unit
 ) {
-    Row(modifier = Modifier.fillMaxWidth()) {
+    Row(
+        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 2.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
         @Composable
         fun Tab(tab: ChatFilterTab, title: String, badge: Int) {
             val isSel = selected == tab
-            Column(
-                modifier = Modifier.weight(1f).clickable { onSelect(tab) },
-                horizontalAlignment = Alignment.CenterHorizontally
+            Surface(
+                shape = RoundedCornerShape(50),
+                color = if (isSel) ChatBrand else MaterialTheme.colorScheme.surface,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .selectable(selected = isSel, role = androidx.compose.ui.semantics.Role.Tab, onClick = { onSelect(tab) })
             ) {
-                Row(modifier = Modifier.padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    modifier = Modifier.heightIn(min = 38.dp).padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
                     Text(
                         title,
                         fontSize = 14.sp,
                         fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
-                        color = if (isSel) ChatBrand else MaterialTheme.colorScheme.onSurfaceVariant
+                        color = if (isSel) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     if (badge > 0) {
-                        Surface(color = ChatBrand, shape = CircleShape) {
-                            Text("$badge", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp))
+                        Surface(color = if (isSel) Color.White else ChatBrand, shape = CircleShape) {
+                            Text("$badge", color = if (isSel) ChatBrand else Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp))
                         }
                     }
                 }
-                Box(modifier = Modifier.fillMaxWidth().height(3.dp).background(if (isSel) ChatBrand else Color.Transparent))
             }
         }
         Tab(ChatFilterTab.ALL, "All", unreadAll)
@@ -576,7 +598,8 @@ fun ModernConversationRow(
     myUid: String,
     unread: Boolean,
     onClick: () -> Unit,
-    onLongClick: () -> Unit = {}
+    onLongClick: () -> Unit = {},
+    showDivider: Boolean = true
 ) {
     val name0 = remember(conversation, myUid) { conversation.getPeerDisplayName(myUid).ifBlank { conversation.title }.ifBlank { "Salog Member" } }
     val avatar0 = remember(conversation) { chatPeerAvatar(conversation) }
@@ -648,7 +671,7 @@ fun ModernConversationRow(
                 }
             }
         }
-        HorizontalDivider(modifier = Modifier.padding(start = 82.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+        if (showDivider) HorizontalDivider(modifier = Modifier.padding(start = 82.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
     }
 }
 

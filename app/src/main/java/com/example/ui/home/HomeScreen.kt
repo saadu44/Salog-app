@@ -31,6 +31,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.*
@@ -686,7 +687,8 @@ fun HomeScreen(
                 state = feedListState,
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(bottom = 110.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
+                // white posts on the grey page, a clear gap between each (the Store's look: cards with no line round them)
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 // 0. Announcement Banner
                 item(key = "announcement_banner") {
@@ -1326,144 +1328,124 @@ fun ModernMarketplaceFeedSection(
     onProductClick: (Product) -> Unit,
     onExploreAllClick: () -> Unit
 ) {
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 2.dp),
-        colors = CardDefaults.cardColors(containerColor = Color.Transparent),
-        shape = RoundedCornerShape(0.dp)
-    ) {
-        Column(
+    // As the Store's "Buy again" (25 Dec 2026): the heading on the grey page, then white cards with no line round them -
+    // the photo in its own rounded corner, two lines of the name, the price in strong black.
+    Column(modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(vertical = 4.dp)
+                .padding(start = 12.dp, end = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(
+            Box(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                    .size(30.dp)
+                    .clip(RoundedCornerShape(9.dp))
+                    .background(com.example.ui.theme.ColorTheme.brandSoft),
+                contentAlignment = Alignment.Center
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.weight(1f)
+                Icon(
+                    imageVector = Icons.Default.ShoppingBag,
+                    contentDescription = null,
+                    tint = com.example.ui.theme.ColorTheme.onBrandSoft,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+            Spacer(modifier = Modifier.width(10.dp))
+            Text(
+                text = "From real sellers",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f)
+            )
+            TextButton(
+                onClick = onExploreAllClick,
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+            ) {
+                Text(
+                    text = "See all",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = com.example.ui.theme.ColorTheme.brand
+                )
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = com.example.ui.theme.ColorTheme.brand,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
+
+        LazyRow(
+            modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+            contentPadding = PaddingValues(horizontal = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            items(products.take(6).distinctBy { it.id }, key = { it.id }) { product ->
+                Column(
+                    modifier = Modifier
+                        .width(128.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(MaterialTheme.colorScheme.surface)
+                        .clickable { onProductClick(product) }
+                        .padding(8.dp)
                 ) {
+                    val imgUrl = remember(product.imageUrlsJson) {
+                        com.example.util.Base64ImageHelper.parseMediaUrls(product.imageUrlsJson).firstOrNull()
+                            ?.takeIf { it.isNotBlank() }
+                            ?: ""
+                    }
+                    val imgModel = remember(imgUrl) { if (imgUrl.isBlank()) "" else com.example.util.Base64ImageHelper.resolveImageModel(imgUrl, 300) }
                     Box(
                         modifier = Modifier
-                            .size(30.dp)
-                            .clip(CircleShape)
-                            .background(AccentGold.copy(alpha = 0.2f)),
-                        contentAlignment = Alignment.Center
+                            .fillMaxWidth()
+                            .aspectRatio(1f)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant)
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.ShoppingBag,
-                            contentDescription = null,
-                            tint = AccentGold,
-                            modifier = Modifier.size(16.dp)
+                        AsyncImage(
+                            model = imgModel,
+                            contentDescription = product.title,
+                            modifier = Modifier.fillMaxSize(),
+                            contentScale = ContentScale.Crop
                         )
-                    }
-                    Column {
-                        Text(
-                            text = "From real sellers",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-                }
-
-                TextButton(
-                    onClick = onExploreAllClick,
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
-                ) {
-                    Text(
-                        text = "Explore",
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = SalogPurplePrimary
-                    )
-                    Spacer(modifier = Modifier.width(2.dp))
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                        contentDescription = null,
-                        tint = SalogPurplePrimary,
-                        modifier = Modifier.size(14.dp)
-                    )
-                }
-            }
-
-            LazyRow(
-                modifier = Modifier.fillMaxWidth(),
-                contentPadding = PaddingValues(horizontal = 14.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                items(products.take(6).distinctBy { it.id }, key = { it.id }) { product ->
-                    Card(
-                        modifier = Modifier
-                            .width(120.dp)
-                            .clickable { onProductClick(product) },
-                        shape = RoundedCornerShape(14.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                        border = androidx.compose.foundation.BorderStroke(
-                            0.8.dp,
-                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
-                        )
-                    ) {
-                        Column {
-                            val imgUrl = remember(product.imageUrlsJson) {
-                                com.example.util.Base64ImageHelper.parseMediaUrls(product.imageUrlsJson).firstOrNull()
-                                    ?.takeIf { it.isNotBlank() }
-                                    ?: ""
-                            }
-                            val imgModel = remember(imgUrl) { if (imgUrl.isBlank()) "" else com.example.util.Base64ImageHelper.resolveImageModel(imgUrl, 300) }
-                            Box {
-                                AsyncImage(
-                                    model = imgModel,
-                                    contentDescription = product.title,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(80.dp),
-                                    contentScale = ContentScale.Crop
-                                )
-                                if (product.stock <= 0) {
-                                    Text(
-                                        "Sold out", color = Color.White, fontSize = 10.sp,
-                                        modifier = Modifier.align(Alignment.TopStart).padding(6.dp)
-                                            .background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(6.dp))
-                                            .padding(horizontal = 6.dp, vertical = 2.dp)
-                                    )
-                                } else if (product.videoUrl.isNotBlank()) {
-                                    Icon(
-                                        Icons.Outlined.Videocam, null, tint = Color.White,
-                                        modifier = Modifier.align(Alignment.TopEnd).padding(6.dp).size(16.dp)
-                                            .background(Color.Black.copy(alpha = 0.5f), CircleShape).padding(2.dp)
-                                    )
-                                }
-                            }
-                            Column(modifier = Modifier.padding(8.dp)) {
-                                // two lines, so a name like "Tecno Spark 20 Pro" reads whole; every card keeps the same height
-                                Text(
-                                    text = product.title,
-                                    minLines = 2,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                    fontSize = 11.5.sp,
-                                    lineHeight = 14.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Spacer(modifier = Modifier.height(2.dp))
-                                Text(
-                                    text = com.example.util.CurrencyUtils.formatNgn(product.priceNgn),
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = AccentGold
-                                )
-                            }
+                        if (product.stock <= 0) {
+                            Text(
+                                "Sold out", color = Color.White, fontSize = 10.sp,
+                                modifier = Modifier.align(Alignment.TopStart).padding(6.dp)
+                                    .background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(6.dp))
+                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        } else if (product.videoUrl.isNotBlank()) {
+                            Icon(
+                                Icons.Outlined.Videocam, null, tint = Color.White,
+                                modifier = Modifier.align(Alignment.TopEnd).padding(6.dp).size(18.dp)
+                                    .background(Color.Black.copy(alpha = 0.5f), CircleShape).padding(2.dp)
+                            )
                         }
                     }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    // two lines, so a name like "Tecno Spark 20 Pro" reads whole; every card keeps the same height
+                    Text(
+                        text = product.title,
+                        minLines = 2,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        fontSize = 12.5.sp,
+                        lineHeight = 16.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = com.example.util.CurrencyUtils.formatNgn(product.priceNgn),
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1
+                    )
                 }
             }
         }
@@ -1596,21 +1578,29 @@ fun ModernFilterChipsRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 4.dp),
+            .padding(start = 12.dp, end = 4.dp, top = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        FeedSwitcherTab(
-            label = "For You",
-            isSelected = selectedTab == "For You",
-            modifier = Modifier.weight(1f),
-            onClick = { onTabSelected("For You") }
-        )
-        FeedSwitcherTab(
-            label = "Following",
-            isSelected = selectedTab == "Following",
-            modifier = Modifier.weight(1f),
-            onClick = { onTabSelected("Following") }
-        )
+        Row(
+            modifier = Modifier
+                .weight(1f)
+                .clip(RoundedCornerShape(14.dp))
+                .background(MaterialTheme.colorScheme.surface)
+                .padding(4.dp)
+        ) {
+            FeedSwitcherTab(
+                label = "For You",
+                isSelected = selectedTab == "For You",
+                modifier = Modifier.weight(1f),
+                onClick = { onTabSelected("For You") }
+            )
+            FeedSwitcherTab(
+                label = "Following",
+                isSelected = selectedTab == "Following",
+                modifier = Modifier.weight(1f),
+                onClick = { onTabSelected("Following") }
+            )
+        }
 
         Box {
             IconButton(
@@ -1679,35 +1669,30 @@ private fun FeedSwitcherTab(
     onClick: () -> Unit
 ) {
     val textColor by animateColorAsState(
-        targetValue = if (isSelected) com.example.ui.theme.ColorTheme.textPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+        targetValue = if (isSelected) com.example.ui.theme.ColorTheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
         label = "tab_text"
     )
-    val indicatorColor by animateColorAsState(
-        targetValue = if (isSelected) SalogPurplePrimary else Color.Transparent,
-        label = "tab_indicator"
+    val fill by animateColorAsState(
+        targetValue = if (isSelected) com.example.ui.theme.ColorTheme.brand else Color.Transparent,
+        label = "tab_fill"
     )
-    Column(
+    Box(
         modifier = modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(fill)
             // a tab, and whether it is the chosen one - a screen reader was told only "For You", "Following"
             .selectable(selected = isSelected, role = androidx.compose.ui.semantics.Role.Tab, onClick = onClick)
-            .padding(vertical = 11.dp)
+            .heightIn(min = 40.dp)
+            .padding(horizontal = 8.dp, vertical = 8.dp)
             .testTag("feed_tab_${label.lowercase().replace(" ", "_")}"),
-        horizontalAlignment = Alignment.CenterHorizontally
+        contentAlignment = Alignment.Center
     ) {
         Text(
             text = label,
             color = textColor,
-            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-            fontSize = 15.sp,
-            letterSpacing = (-0.1).sp
-        )
-        Spacer(Modifier.height(8.dp))
-        Box(
-            modifier = Modifier
-                .height(2.5.dp)
-                .fillMaxWidth(0.65f)
-                .clip(RoundedCornerShape(2.dp))
-                .background(indicatorColor)
+            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
+            fontSize = 14.5.sp,
+            maxLines = 1
         )
     }
 }
@@ -1729,20 +1714,17 @@ fun ModernSocialPostComposer(
     Surface(
         shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.surface,
-        border = androidx.compose.foundation.BorderStroke(
-            0.8.dp,
-            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)
-        ),
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 2.dp)
+            .padding(horizontal = 12.dp)
+            .clip(RoundedCornerShape(16.dp))
             .clickable { onComposeClick() }
             .testTag("post_composer_box")
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 8.dp),
+                .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Row(
@@ -1752,7 +1734,7 @@ fun ModernSocialPostComposer(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(38.dp)
+                        .size(40.dp)
                         .clip(CircleShape)
                         .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f), CircleShape)
                 ) {
@@ -1766,16 +1748,16 @@ fun ModernSocialPostComposer(
                 }
 
                 Surface(
-                    shape = RoundedCornerShape(20.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant,
                     modifier = Modifier
                         .weight(1f)
-                        .height(38.dp)
+                        .heightIn(min = 40.dp)
                 ) {
                     Row(
                         modifier = Modifier
-                            .fillMaxSize()
-                            .padding(horizontal = 14.dp),
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
@@ -2043,9 +2025,8 @@ fun TrendingRow(topics: List<com.example.data.model.TrendingTopic>, onTopicClick
         ) {
             items(topics, key = { "${it.kind}:${it.key}" }) { topic ->
                 Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                    border = androidx.compose.foundation.BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
+                    shape = RoundedCornerShape(50),
+                    color = MaterialTheme.colorScheme.surface,
                     modifier = Modifier.clickable { onTopicClick(topic) }
                 ) {
                     Row(modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {

@@ -107,32 +107,6 @@ fun MainApp(
     var currentScreen by remember(initialScreen) { mutableStateOf(startingScreen) }
     var videosStartPostId by remember { mutableStateOf<String?>(null) }
 
-    // The OS's own status bar (clock/signal/battery strip up top) and navigation bar (the
-    // gesture/button strip down at the very bottom, below our own bottom bar) are outside
-    // Compose's layout - fillMaxSize() can't paint under them. On most phones the video feed
-    // draws edge-to-edge and nothing shows through, but not every phone allows that, so both
-    // strips are set dark explicitly while on the Videos tab - otherwise either one can show as
-    // a bright white break at the top or bottom of an otherwise dark, full-screen video. They're
-    // set to the exact same pure black as the app's own bottom bar on that tab (not just "a dark
-    // colour"), so all three strips read as one solid black instead of visibly different shades.
-    // Leaving the tab restores them to whatever the app's own light/dark setting already uses
-    // elsewhere.
-    val systemBarsView = LocalView.current
-    LaunchedEffect(currentScreen, isDarkMode) {
-        try {
-            var ctx: android.content.Context? = systemBarsView.context
-            while (ctx is android.content.ContextWrapper && ctx !is android.app.Activity) ctx = ctx.baseContext
-            val window = (ctx as? android.app.Activity)?.window ?: return@LaunchedEffect
-            val isVideos = currentScreen == SalogScreen.VIDEOS
-            val useDark = isVideos || isDarkMode
-            val barColor = (if (isVideos) Color.Black else if (isDarkMode) ColorTheme.darkSurface else ColorTheme.surface).toArgb()
-            window.statusBarColor = barColor
-            window.navigationBarColor = barColor
-            val insetsController = androidx.core.view.WindowCompat.getInsetsController(window, systemBarsView)
-            insetsController.isAppearanceLightStatusBars = !useDark
-            insetsController.isAppearanceLightNavigationBars = !useDark
-        } catch (_: Throwable) {}
-    }
     val screenStack = remember(initialScreen) {
         mutableStateListOf<SalogScreen>().apply {
             add(SalogScreen.HOME)
@@ -343,6 +317,40 @@ fun MainApp(
         SalogScreen.CHAT,
         SalogScreen.PROFILE
     )
+
+    // The OS's own status bar (clock/signal/battery strip up top) and navigation bar (the
+    // gesture/button strip down at the very bottom, below our own bottom bar) are outside
+    // Compose's layout - fillMaxSize() can't paint under them. On most phones the video feed
+    // draws edge-to-edge and nothing shows through, but not every phone allows that, so both
+    // strips are set dark explicitly while on the Videos tab - otherwise either one can show as
+    // a bright white break at the top or bottom of an otherwise dark, full-screen video. They're
+    // set to the exact same pure black as the app's own bottom bar on that tab (not just "a dark
+    // colour"), so all three strips read as one solid black instead of visibly different shades.
+    // Leaving the tab restores them to whatever the app's own light/dark setting already uses
+    // elsewhere.
+    // The phone's own strips (clock and battery up top, its buttons below) match what is next to them: black on Videos;
+    // the brand's band at the top of the main screens (white clock and icons on it), the page's card colour elsewhere.
+    val systemBarsView = LocalView.current
+    val bandOnTop = showMainTopBar
+    LaunchedEffect(currentScreen, isDarkMode, bandOnTop) {
+        try {
+            var ctx: android.content.Context? = systemBarsView.context
+            while (ctx is android.content.ContextWrapper && ctx !is android.app.Activity) ctx = ctx.baseContext
+            val window = (ctx as? android.app.Activity)?.window ?: return@LaunchedEffect
+            val isVideos = currentScreen == SalogScreen.VIDEOS
+            val statusColor = when {
+                isVideos -> Color.Black
+                bandOnTop -> ColorTheme.band
+                else -> ColorTheme.surface
+            }
+            val navColor = if (isVideos) Color.Black else ColorTheme.surface
+            window.statusBarColor = statusColor.toArgb()
+            window.navigationBarColor = navColor.toArgb()
+            val insetsController = androidx.core.view.WindowCompat.getInsetsController(window, systemBarsView)
+            insetsController.isAppearanceLightStatusBars = !(isVideos || bandOnTop || isDarkMode)
+            insetsController.isAppearanceLightNavigationBars = !(isVideos || isDarkMode)
+        } catch (_: Throwable) {}
+    }
 
     // Scroll-away header, like X: scrolling down the feed slides it out of view to give the
     // content more room; scrolling back up brings it straight back. 1f = fully shown, 0f = fully

@@ -74,6 +74,7 @@ import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.PlayCircleOutline
 import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.ShoppingBag
 import androidx.compose.material.icons.outlined.Storefront
 import androidx.compose.material3.AlertDialog
@@ -382,6 +383,7 @@ fun ProfileScreen(
     var showBlockedDialog by remember { mutableStateOf(false) }
     var showSupportCenter by remember { mutableStateOf(false) }
     var showVerification by remember { mutableStateOf(false) }
+    var showSettings by remember { mutableStateOf(false) }
     var showDeleteAccountDialog by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -454,69 +456,21 @@ fun ProfileScreen(
                                 .padding(top = 8.dp, end = 12.dp)
                         ) {
                             if (!isViewingOther) {
-                                Row(
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalAlignment = Alignment.CenterVertically
+                                // One button, a sheet that names everything (25 Dec 2026): four bare icons on the cover
+                                // (help, blue tick, blocked people, sign out) said nothing until each was tried.
+                                Surface(
+                                    onClick = { showSettings = true },
+                                    shape = CircleShape,
+                                    color = Color.Black.copy(alpha = 0.45f),
+                                    modifier = Modifier.size(40.dp).testTag("profile_settings_button")
                                 ) {
-                                    Surface(
-                                        onClick = { showSupportCenter = true },
-                                        shape = CircleShape,
-                                        color = Color.Black.copy(alpha = 0.45f),
-                                        modifier = Modifier.size(34.dp)
-                                    ) {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            Icon(
-                                                imageVector = Icons.Default.SupportAgent,
-                                                contentDescription = "Help and support",
-                                                tint = Color.White,
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                        }
-                                    }
-                                    Surface(
-                                        onClick = { showVerification = true },
-                                        shape = CircleShape,
-                                        color = Color.Black.copy(alpha = 0.45f),
-                                        modifier = Modifier.size(34.dp)
-                                    ) {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            Icon(
-                                                imageVector = Icons.Default.Verified,
-                                                contentDescription = "Blue tick",
-                                                tint = Color.White,
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                        }
-                                    }
-                                    Surface(
-                                        onClick = { showBlockedDialog = true },
-                                        shape = CircleShape,
-                                        color = Color.Black.copy(alpha = 0.45f),
-                                        modifier = Modifier.size(34.dp)
-                                    ) {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            Icon(
-                                                imageVector = Icons.Default.Block,
-                                                contentDescription = "Blocked people",
-                                                tint = Color.White,
-                                                modifier = Modifier.size(17.dp)
-                                            )
-                                        }
-                                    }
-                                    Surface(
-                                        onClick = { showSignOutDialog = true },
-                                        shape = CircleShape,
-                                        color = Color.Black.copy(alpha = 0.45f),
-                                        modifier = Modifier.size(34.dp)
-                                    ) {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            Icon(
-                                                imageVector = Icons.AutoMirrored.Filled.ExitToApp,
-                                                contentDescription = "Sign Out",
-                                                tint = Color.White,
-                                                modifier = Modifier.size(17.dp)
-                                            )
-                                        }
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Settings,
+                                            contentDescription = "Settings",
+                                            tint = Color.White,
+                                            modifier = Modifier.size(21.dp)
+                                        )
                                     }
                                 }
                             } else Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -560,6 +514,17 @@ fun ProfileScreen(
                             }
                         }
                     }
+
+                    // The page's white sheet, rising over the cover's lower edge with round top corners (as the Store's
+                    // cards over its band); everything about the person sits on it
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .fillMaxWidth()
+                            .height(66.dp)
+                            .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
+                            .background(MaterialTheme.colorScheme.surface)
+                    )
 
                     // Avatar overlapping the banner
                     Box(
@@ -631,6 +596,7 @@ fun ProfileScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .background(MaterialTheme.colorScheme.surface)
                         .padding(horizontal = 20.dp, vertical = 4.dp)
                 ) {
                     Row(
@@ -721,10 +687,10 @@ fun ProfileScreen(
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .background(MaterialTheme.colorScheme.surface)
                         .padding(horizontal = 20.dp, vertical = 8.dp),
-                    shape = RoundedCornerShape(14.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
-                    border = BorderStroke(0.7.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.background
                 ) {
                     Row(
                         modifier = Modifier
@@ -752,6 +718,7 @@ fun ProfileScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .background(MaterialTheme.colorScheme.surface)
                             .padding(horizontal = 20.dp, vertical = 4.dp),
                         horizontalArrangement = Arrangement.Center,
                         verticalAlignment = Alignment.CenterVertically
@@ -786,6 +753,7 @@ fun ProfileScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .background(MaterialTheme.colorScheme.surface)
                         .padding(horizontal = 20.dp, vertical = 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
@@ -908,7 +876,7 @@ fun ProfileScreen(
 
             // 5. Tab row
             item(key = "profile_tabs") {
-                Spacer(modifier = Modifier.height(6.dp))
+                Spacer(modifier = Modifier.fillMaxWidth().height(10.dp).background(MaterialTheme.colorScheme.surface))
                 ScrollableTabRow(
                     selectedTabIndex = selectedTabIndex,
                     edgePadding = 4.dp,
@@ -994,6 +962,14 @@ fun ProfileScreen(
                 else -> Unit
             }
         }
+
+        if (showSettings) ProfileSettingsSheet(
+            onDismiss = { showSettings = false },
+            onHelp = { showSettings = false; showSupportCenter = true },
+            onBlueTick = { showSettings = false; showVerification = true },
+            onBlocked = { showSettings = false; showBlockedDialog = true },
+            onSignOut = { showSettings = false; showSignOutDialog = true }
+        )
 
         SnackbarHost(
             hostState = feedSnackbar,
@@ -1633,7 +1609,7 @@ private fun LazyListScope.profilePostsTab(
         }
     } else {
         items(userPosts.distinctBy { it.id }, key = { it.id }) { post ->
-            renderPost(post)
+            Box(modifier = Modifier.padding(top = 8.dp)) { renderPost(post) }
         }
     }
 }

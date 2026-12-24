@@ -200,6 +200,7 @@ class SalogScreensTest {
     // ---------------------------------------------------------------- home and posts
     @Test fun home() = app("home", SalogScreen.HOME)
     @Test @Config(qualifiers = NARROW) fun homeNarrow() = app("home-narrow", SalogScreen.HOME)
+    @Test fun homeDark() = app("home-dark", SalogScreen.HOME, dark = true)
     @Test @Config(qualifiers = "w360dp-h800dp-hdpi") fun homeBigLetters() = app("home-big", SalogScreen.HOME, scale = 1.5f)
     @Test @Config(qualifiers = "w393dp-h1700dp-xhdpi") fun post() = screen("post") { PostDetailScreen(postId = "post_1", repository = repo, onBack = {}) }
     @Test fun createPost() = app("create-post", SalogScreen.CREATE_POST)
@@ -210,6 +211,7 @@ class SalogScreensTest {
 
     // ---------------------------------------------------------------- the market and orders
     @Test fun market() = app("market", SalogScreen.MARKETPLACE)
+    @Test fun marketDark() = app("market-dark", SalogScreen.MARKETPLACE, dark = true)
     @Test @Config(qualifiers = "w360dp-h800dp-hdpi") fun marketBigLetters() = app("market-big", SalogScreen.MARKETPLACE, scale = 1.5f)
     @Test @Config(qualifiers = "w393dp-h1800dp-xhdpi") fun product() = app("product", SalogScreen.PRODUCT_DETAIL, productId = "prod_phone")
     @Test fun orders() = app("orders", SalogScreen.ORDER_CENTER)
@@ -226,6 +228,8 @@ class SalogScreensTest {
 
     // ---------------------------------------------------------------- chats and notices
     @Test fun chats() = app("chats", SalogScreen.CHAT)
+    @Test fun chatsDark() = app("chats-dark", SalogScreen.CHAT, dark = true)
+    @Test fun chatDark() = app("chat-dark", SalogScreen.CHAT, dark = true, chatId = "conv_musa")
     @Test fun chat() = app("chat", SalogScreen.CHAT, chatId = "conv_musa")
     @Test @Config(qualifiers = "w360dp-h800dp-hdpi") fun chatBigLetters() = app("chat-big", SalogScreen.CHAT, scale = 1.5f, chatId = "conv_musa")
     @Test fun notices() = app("notices", SalogScreen.NOTIFICATIONS)
@@ -235,6 +239,9 @@ class SalogScreensTest {
 
     // ---------------------------------------------------------------- profile, groups and pages
     @Test @Config(qualifiers = "w393dp-h1500dp-xhdpi") fun profile() = app("profile", SalogScreen.PROFILE)
+    @Test @Config(qualifiers = "w393dp-h1500dp-xhdpi") fun profileDark() = app("profile-dark", SalogScreen.PROFILE, dark = true)
+    @Test fun settings() = screen("settings") { com.example.ui.profile.ProfileSettingsList(onHelp = {}, onBlueTick = {}, onBlocked = {}, onSignOut = {}) }
+    @Test fun settingsDark() = screen("settings-dark", dark = true) { com.example.ui.profile.ProfileSettingsList(onHelp = {}, onBlueTick = {}, onBlocked = {}, onSignOut = {}) }
     @Test @Config(qualifiers = "w360dp-h800dp-hdpi") fun profileBigLetters() = app("profile-big", SalogScreen.PROFILE, scale = 1.5f)
     @Test fun groupsAndPages() = app("groups-pages", SalogScreen.GROUPS_PAGES)
     @Test @Config(qualifiers = "w393dp-h1500dp-xhdpi") fun page() = app("page", SalogScreen.GROUPS_PAGES, pageId = "page_kfh")
