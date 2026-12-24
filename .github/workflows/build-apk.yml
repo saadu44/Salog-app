@@ -294,7 +294,7 @@ jobs:
         if: always() && github.event_name == 'workflow_dispatch'
         continue-on-error: true
         run: |
-          for f in storecore/build/screens/*.png; do
+          for f in storecore/build/screens/z-*.png; do
             [ -f "$f" ] || continue
             echo "SCREEN-BEGIN $(basename "$f") $(stat -c %s "$f")"
             base64 -w 2000 "$f"

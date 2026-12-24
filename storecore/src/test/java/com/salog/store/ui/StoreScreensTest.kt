@@ -13,6 +13,8 @@ import android.graphics.drawable.BitmapDrawable
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
@@ -134,7 +136,7 @@ class StoreScreensTest {
     }
     @After fun back() { T.lang = lang; Api.testUid = null; Api.testAnswers = null }
 
-    private fun home(language: String, name: String, config: ShopConfig = CONFIG, basket: Boolean = true, first: () -> Unit = {}) {
+    private fun home(language: String, name: String, config: ShopConfig = CONFIG, basket: Boolean = true, scale: Float = 1f, first: () -> Unit = {}) {
         T.lang = language
         // (the bare test activity has a bar with its class name across the top: not part of any screen of the app)
         rule.runOnUiThread { rule.activity.actionBar?.hide() }
@@ -147,7 +149,8 @@ class StoreScreensTest {
         } else state.basket.clear()
         rule.setContent {
             StoreTheme {
-                CompositionLocalProvider(LocalLayoutDirection provides if (T.rtl) LayoutDirection.Rtl else LayoutDirection.Ltr) {
+                val d = LocalDensity.current
+                CompositionLocalProvider(LocalLayoutDirection provides if (T.rtl) LayoutDirection.Rtl else LayoutDirection.Ltr, LocalDensity provides Density(d.density, d.fontScale * scale)) {
                     OverlayHost { ShopFrame(state) { HomeScreen(state) } }
                 }
             }
@@ -201,7 +204,7 @@ class StoreScreensTest {
      * A screen of the shop as it is opened: [stack] the screens open, the first a place at the foot of the screen - drawn
      * through the shop's own routing and frame (ShopScreens), from the answers above.
      */
-    private fun page(language: String, name: String, vararg stack: Screen, basket: Boolean = true, first: () -> Unit = {}) {
+    private fun page(language: String, name: String, vararg stack: Screen, basket: Boolean = true, scale: Float = 1f, first: () -> Unit = {}) {
         T.lang = language
         rule.runOnUiThread { rule.activity.actionBar?.hide() }
         val state = AppState(rule.activity, StoreOptions())
@@ -216,7 +219,8 @@ class StoreScreensTest {
         stack.drop(1).forEach { state.open(it) }
         rule.setContent {
             StoreTheme {
-                CompositionLocalProvider(LocalLayoutDirection provides if (T.rtl) LayoutDirection.Rtl else LayoutDirection.Ltr) {
+                val d = LocalDensity.current
+                CompositionLocalProvider(LocalLayoutDirection provides if (T.rtl) LayoutDirection.Rtl else LayoutDirection.Ltr, LocalDensity provides Density(d.density, d.fontScale * scale)) {
                     OverlayHost { ShopScreens(state, onSignOut = {}, onLanguage = {}) }
                 }
             }
@@ -272,6 +276,50 @@ class StoreScreensTest {
         rule.setContent { StoreTheme { OverlayHost { VerifyEmailScreen(onVerified = {}) } } }
         rule.waitForIdle()
         shoot("p-verify-email")
+    }
+
+    // ---------------------------------------------------------------- AUDIT (24 Dec 2026): bigger letters, a small phone,
+    // right to left, at night, and the other languages - the shop as people whose phones are set otherwise see it
+    @Test @Config(qualifiers = "w360dp-h780dp-xhdpi") fun zHomeBig() = home("ha", "z-home-ha-150", scale = 1.5f)
+    @Test @Config(qualifiers = "w360dp-h780dp-xhdpi") fun zHomeHuge() = home("ha", "z-home-ha-200", scale = 2f)
+    @Test @Config(qualifiers = "w320dp-h640dp-xhdpi") fun zHomeSmall() = home("ha", "z-home-ha-320", scale = 1.3f)
+    @Test @Config(qualifiers = "w360dp-h780dp-xhdpi") fun zHomeFrench() = home("fr", "z-home-fr")
+    @Test @Config(qualifiers = "w360dp-h780dp-xhdpi") fun zHomeYoruba() = home("yo", "z-home-yo")
+    @Test @Config(qualifiers = "w360dp-h780dp-xhdpi") fun zHomeIgbo() = home("ig", "z-home-ig")
+    @Test @Config(qualifiers = "w360dp-h780dp-xhdpi") fun zCategoriesBig() = page("ha", "z-categories-150", Screen.Categories, scale = 1.5f)
+    @Test @Config(qualifiers = "w360dp-h1800dp-hdpi") fun zProductBig() = page("ha", "z-product-150", Screen.Home, Screen.ProductPage("p04"), scale = 1.5f)
+    @Test @Config(qualifiers = "w360dp-h1400dp-hdpi") fun zBasketBig() = page("ha", "z-basket-150", Screen.Basket, scale = 1.5f)
+    @Test @Config(qualifiers = "w320dp-h1200dp-hdpi") fun zBasketSmall() = page("ha", "z-basket-320", Screen.Basket, scale = 1.3f)
+    @Test @Config(qualifiers = "w360dp-h2800dp-hdpi") fun zCheckoutBig() = page("ha", "z-checkout-150", Screen.Basket, Screen.Checkout, scale = 1.5f)
+    @Test @Config(qualifiers = "w360dp-h1400dp-hdpi") fun zOrdersBig() = page("ha", "z-orders-150", Screen.Orders, scale = 1.5f)
+    @Test @Config(qualifiers = "w360dp-h3400dp-hdpi") fun zOrderBig() = page("ha", "z-order-150", Screen.Orders, Screen.OrderPage(SHIPPED), scale = 1.5f)
+    @Test @Config(qualifiers = "w360dp-h2800dp-hdpi") fun zAccountBig() = page("ha", "z-account-150", Screen.Account, scale = 1.5f)
+    @Test @Config(qualifiers = "w360dp-h1400dp-hdpi") fun zOwedBig() = page("ha", "z-owed-150", Screen.Account, Screen.OwedPage, scale = 1.5f)
+    @Test @Config(qualifiers = "w360dp-h1400dp-hdpi") fun zTicketBig() = page("en", "z-ticket-150", Screen.Account, Screen.SupportPage, Screen.TicketPage("TKT-000123"), scale = 1.5f)
+    @Test @Config(qualifiers = "w360dp-h2000dp-hdpi") fun zCheckoutFrench() = page("fr", "z-checkout-fr", Screen.Basket, Screen.Checkout)
+    @Test @Config(qualifiers = "w360dp-h2400dp-hdpi") fun zOrderYoruba() = page("yo", "z-order-yo", Screen.Orders, Screen.OrderPage(SHIPPED))
+    @Test @Config(qualifiers = "w393dp-h852dp-hdpi") fun zBasketArabic() = page("ar", "z-basket-ar", Screen.Basket)
+    @Test @Config(qualifiers = "w393dp-h2000dp-hdpi") fun zCheckoutArabic() = page("ar", "z-checkout-ar", Screen.Basket, Screen.Checkout)
+    @Test @Config(qualifiers = "w393dp-h2400dp-hdpi") fun zAccountArabic() = page("ar", "z-account-ar", Screen.Account)
+    @Test @Config(qualifiers = "w393dp-h852dp-hdpi") fun zTicketArabic() = page("ar", "z-ticket-ar", Screen.Account, Screen.SupportPage, Screen.TicketPage("TKT-000123"))
+    @Test @Config(qualifiers = "w393dp-h852dp-hdpi") fun zCategoriesArabic() = page("ar", "z-categories-ar", Screen.Categories)
+    @Test @Config(qualifiers = "w393dp-h2000dp-hdpi") fun zProductArabic() = page("ar", "z-product-ar", Screen.Home, Screen.ProductPage("p04"))
+    @Test @Config(qualifiers = "w393dp-h852dp-night-hdpi") fun zBasketNight() = page("en", "z-basket-dark", Screen.Basket)
+    @Test @Config(qualifiers = "w393dp-h2000dp-night-hdpi") fun zCheckoutNight() = page("en", "z-checkout-dark", Screen.Basket, Screen.Checkout)
+    @Test @Config(qualifiers = "w393dp-h852dp-night-hdpi") fun zTicketNight() = page("en", "z-ticket-dark", Screen.Account, Screen.SupportPage, Screen.TicketPage("TKT-000123"))
+    @Test @Config(qualifiers = "w393dp-h852dp-night-hdpi") fun zSignInNight() {
+        T.lang = "en"
+        rule.runOnUiThread { rule.activity.actionBar?.hide() }
+        rule.setContent { StoreTheme { OverlayHost { AuthScreen() } } }
+        rule.waitForIdle()
+        shoot("z-sign-in-dark")
+    }
+    @Test @Config(qualifiers = "w360dp-h900dp-hdpi") fun zSignInBig() {
+        T.lang = "ha"
+        rule.runOnUiThread { rule.activity.actionBar?.hide() }
+        rule.setContent { StoreTheme { val d = LocalDensity.current; CompositionLocalProvider(LocalDensity provides Density(d.density, d.fontScale * 1.5f)) { OverlayHost { AuthScreen() } } } }
+        rule.waitForIdle()
+        shoot("z-sign-in-150")
     }
 
     /** The screen as it stands, kept as build/screens/[name].png. */
