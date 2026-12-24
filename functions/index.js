@@ -8769,6 +8769,44 @@ app.post('/api/admin/reports/:id/dismiss', adminLimit, adminAuth, adminAudit, as
   res.json({ ok: true });
 });
 
+// A COMMENT UNDER A POST, REPORTED (kind POST_COMMENT - see firestore.rules and SalogRepository.reportComment), removed
+// by an admin the way its writer or the post's owner removes it (/api/comments/delete): with its replies if it is a top
+// comment, the post's commentsCount and a reply's parent's repliesCount kept right - and every report of it cleared. A
+// comment already gone (its writer deleted it) just clears the reports. (24 Dec 2026: until then such a comment could
+// not be reported at all.)
+app.post('/api/admin/comments/delete', adminLimit, adminAuth, adminAudit, async (req, res) => {
+  try {
+    const b = req.body || {};
+    const postId = String(b.postId || ''), commentId = String(b.commentId || '');
+    if (!okId(postId) || !okId(commentId)) return fail(res, 400, 'bad request');
+    const postRef = db.doc(`posts/${postId}`);
+    const cRef = postRef.collection('comments').doc(commentId);
+    const outerSnap = await cRef.get();
+    let removed = 0;
+    if (outerSnap.exists) {
+      // (as in /api/comments/delete: a top comment's replies are found by a query, outside the transaction)
+      const replyRefs = outerSnap.data().parentId
+        ? []
+        : (await postRef.collection('comments').where('parentId', '==', commentId).limit(500).get()).docs.map((d) => d.ref);
+      removed = await db.runTransaction(async (tx) => {
+        const [post, comment] = await Promise.all([tx.get(postRef), tx.get(cRef)]);
+        if (!comment.exists) return 0;
+        const c = comment.data();
+        const rootRef = c.parentId ? postRef.collection('comments').doc(c.parentId) : null;
+        const rootExists = rootRef ? (await tx.get(rootRef)).exists : false;
+        tx.delete(cRef);
+        replyRefs.forEach((ref) => tx.delete(ref));
+        if (post.exists) tx.update(postRef, { commentsCount: FieldValue.increment(-(1 + replyRefs.length)) });
+        if (rootRef && rootExists) tx.update(rootRef, { repliesCount: FieldValue.increment(-1) });
+        return 1 + replyRefs.length;
+      });
+    }
+    const rep = await db.collection('reports').where('postId', '==', `cmt_${postId}_${commentId}`).limit(200).get();
+    if (!rep.empty) { const batch = db.batch(); rep.docs.forEach((d) => batch.delete(d.ref)); await batch.commit(); }
+    res.json({ ok: true, removed });
+  } catch (e) { console.error('admin comment delete', e.message); fail(res, 500, 'could not delete the comment'); }
+});
+
 // Best effort: remove the video AND photo files of a deleted post from R2 (only our own bucket's /videos/ and /images/ keys).
 async function deleteVideoOfPost(post) {
   try {
