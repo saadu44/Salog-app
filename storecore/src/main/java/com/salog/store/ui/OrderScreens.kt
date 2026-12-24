@@ -2,7 +2,6 @@ package com.salog.store.ui
 
 import android.content.Intent
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -115,12 +114,10 @@ fun OrdersScreen(state: AppState) {
             // each order a card: where it stands as a coloured label, the day, what is in it, and what it came to
             else -> Column(Modifier.fillMaxSize()) {
               // ALL, ONGOING, FINISHED: chips as the goods' order is chosen - the one chosen filled with the brand's colour
-              // (a row that moves sideways when the chips are wider than the screen - with the phone's letters made big they were
-              // squeezed, and "Finished" stood a syllable a line: 24 Dec 2026)
-              Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 12.dp, end = 12.dp, top = 12.dp), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
+              Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 12.dp), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
                 listOf(T.t("All", "Duka"), T.t("Ongoing", "Masu gudana"), T.t("Finished", "An gama")).forEachIndexed { i, w ->
                     val on = show == i
-                    Text(w, style = MaterialTheme.typography.labelLarge, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium, color = if (on) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface, maxLines = 1, softWrap = false,
+                    Text(w, style = MaterialTheme.typography.labelLarge, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium, color = if (on) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.clip(RoundedCornerShape(50)).background(if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface)
                             .border(1.dp, if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(50)).clickable { show = i }.padding(horizontal = 16.dp, vertical = 9.dp))
                 }
@@ -386,7 +383,7 @@ fun OrderScreen(state: AppState, id: String) {
                     Notice(if (o.payBy > 0) T.t("Pay at the shop when you collect, by ${dayTimeText(o.payBy)}. Until it is paid the goods are not set aside, and after that time the order closes.",
                         "Ka biya a shago idan ka zo ɗauka, kafin ${dayTimeText(o.payBy)}. Kafin a biya ba a ware kayan ba, kuma bayan lokacin oda za ta rufe.")
                         else T.t("Pay at the shop when you collect. Until it is paid the goods are not set aside.", "Ka biya a shago idan ka zo ɗauka. Kafin a biya ba a ware kayan ba."), bad = false)
-                    state.config?.pickupAddress?.takeIf { it.isNotEmpty() }?.let { Text(it, style = MaterialTheme.typography.bodyMedium.ownWords(), fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 8.dp)) }
+                    state.config?.pickupAddress?.takeIf { it.isNotEmpty() }?.let { Text(it, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 8.dp)) }
                     OtherButton(T.t("Cancel this order", "Soke wannan oda"), { confirmCancel = true }, Modifier.padding(top = 12.dp), enabled = !busy)
                 } else if (o.status == "AWAITING_PAYMENT") {
                     Text(T.t("We have not received your payment yet. If you have paid, press the button; it can take a minute to arrive.", "Ba mu karɓi biyanka ba tukuna. Idan ka biya, danna maɓallin; yana iya ɗaukar minti ɗaya."),
@@ -617,7 +614,7 @@ private fun ReturnCard(o: Order, r: ReturnInfo, busy: Boolean, sentHow: String, 
             // where to bring them: the shop's own address and numbers
             if (shop != null && shop.pickupAddress.isNotEmpty()) {
                 Text(T.t("Bring them to", "Kai su zuwa"), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 10.dp))
-                Text(shop.pickupAddress, style = MaterialTheme.typography.bodyMedium.ownWords(), fontWeight = FontWeight.Medium)
+                Text(shop.pickupAddress, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
             }
             ContactShop(shop, Modifier.padding(top = 8.dp))
             Text(T.t("How are the goods coming back?", "Ta yaya kayan za su dawo?"), style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 12.dp))
@@ -649,10 +646,8 @@ private fun Steps(words: List<String>, at: Int) {
                     Box(Modifier.size(if (i == at) 14.dp else 10.dp).clip(CircleShape).background(if (i <= at) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant))
                     Box(Modifier.weight(1f).height(2.dp).background(if (i == words.size - 1) Color.Transparent else if (i < at) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant))
                 }
-                // (up to two lines, each under its own dot: on one line a long step ran into the next with big letters - 24 Dec 2026)
-                Text(w, style = MaterialTheme.typography.labelSmall, fontWeight = if (i == at) FontWeight.Bold else FontWeight.Normal, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                    color = if (i <= at) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp, start = 2.dp, end = 2.dp))
+                Text(w, style = MaterialTheme.typography.labelSmall, fontWeight = if (i == at) FontWeight.Bold else FontWeight.Normal, maxLines = 1,
+                    color = if (i <= at) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
             }
         }
     }

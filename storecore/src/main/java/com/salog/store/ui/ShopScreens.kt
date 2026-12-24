@@ -55,7 +55,6 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -242,7 +241,7 @@ private val BASKET_BAR_ROOM = 76.dp
  * fronts do), so the goods have the screen and the search box never leaves it. It takes the finger's movement before
  * the goods do; let go half way, it finishes to whichever end is nearer - never left half folded.
  */
-private class FoldingTop(var most: Float) : NestedScrollConnection {   // (most: set again from the line's drawn height - taller with big letters)
+private class FoldingTop(private val most: Float) : NestedScrollConnection {
     /** 0: open; -[most]: folded. */
     var offset by mutableFloatStateOf(0f)
     val folded: Float get() = if (most <= 0f) 0f else -offset / most
@@ -273,12 +272,11 @@ private fun HomeTop(state: AppState, config: ShopConfig?, me: com.salog.store.Me
         Box(Modifier.fillMaxWidth().clipToBounds()
             .layout { measurable, constraints ->
                 val p = measurable.measure(constraints)
-                fold.most = (p.height - 8.dp.toPx()).coerceAtLeast(0f)   // (8dp of the band stays above the search box, as before)
                 val shift = fold.offset.roundToInt().coerceIn(-p.height, 0)
                 layout(p.width, p.height + shift) { p.place(0, shift) }
             }
             .graphicsLayer { alpha = 1f - fold.folded }) {
-            Row(Modifier.fillMaxWidth().heightIn(min = TOP_LINE), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().height(TOP_LINE), verticalAlignment = Alignment.CenterVertically) {
                 val close = state.options.onClose
                 // inside Salog the shop's front page has a way back to Salog's marketplace (48dp across, as a thumb needs)
                 if (close != null) Box(Modifier.offset(x = (-12).dp).size(48.dp).clip(CircleShape).clickable(onClick = close), contentAlignment = Alignment.Center) {
@@ -395,7 +393,7 @@ private fun ClosedCard(shop: ShopConfig) {
             Text(T.t("The shop is closed for now", "Shagon a rufe yake yanzu"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = c.error)
             Spacer(Modifier.height(2.dp))
             Text(shop.closedNote.ifBlank { T.t("You can look at the goods, but orders are taken again when it opens.", "Za ka iya duba kaya, amma sai an buɗe za a sake karɓar oda.") },
-                style = MaterialTheme.typography.bodyMedium.ownWords(), color = c.onSurfaceVariant)
+                style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
         }
     }
 }
@@ -451,7 +449,7 @@ private fun ShopNotice(text: String) {
     Row(Modifier.fillMaxWidth().padding(top = 12.dp).clip(RoundedCornerShape(16.dp)).background(c.primaryContainer).padding(14.dp), verticalAlignment = Alignment.Top) {
         Icon(Icons.Outlined.Notifications, null, tint = c.onPrimaryContainer, modifier = Modifier.size(20.dp))
         Spacer(Modifier.width(10.dp))
-        Text(text, style = MaterialTheme.typography.bodyMedium.ownWords(), color = c.onPrimaryContainer, modifier = Modifier.weight(1f))
+        Text(text, style = MaterialTheme.typography.bodyMedium, color = c.onPrimaryContainer, modifier = Modifier.weight(1f))
     }
 }
 
@@ -519,8 +517,8 @@ private fun BasketBar(state: AppState, modifier: Modifier = Modifier) {
     AnimatedVisibility(visible = lines.isNotEmpty(), modifier = modifier, enter = slideInVertically { it } + fadeIn(), exit = slideOutVertically { it } + fadeOut()) {
         val n = lines.size
         val shape = RoundedCornerShape(16.dp)
-        Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp).fillMaxWidth().heightIn(min = 56.dp).shadow(8.dp, shape).clip(shape).background(LocalStoreTones.current.action)
-            .clickable { state.tab(Screen.Basket) }.padding(start = 8.dp, end = 10.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp).fillMaxWidth().height(56.dp).shadow(8.dp, shape).clip(shape).background(LocalStoreTones.current.action)
+            .clickable { state.tab(Screen.Basket) }.padding(start = 8.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(Color.White.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
                 Icon(Icons.Filled.ShoppingCart, null, tint = Color.White, modifier = Modifier.size(22.dp))
             }
@@ -999,16 +997,13 @@ private fun ProductBody(state: AppState, p: Product) {
                                     .background(if (mine) MaterialTheme.colorScheme.primaryContainer else Color.Transparent)
                                     .clickable(enabled = reachable) { qty = Pricing.clampQty(from, p.minQty, p.stock); added = false }
                                     .padding(horizontal = 10.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    // the quantity, with what it saves under it, and the price - each given its share of the row (24 Dec 2026:
-                                    // with the phone's letters made big the price took the whole row, and "10 or more" stood a letter a line)
-                                    Column(Modifier.weight(1f).padding(end = 8.dp)) {
-                                        Text(if (to == null) T.t("$from or more", "$from ko fiye") else if (to == from) "$from" else "$from – $to",
-                                            style = MaterialTheme.typography.bodyMedium, fontWeight = if (mine) FontWeight.Bold else FontWeight.Normal,
-                                            color = if (mine) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface)
-                                        if (save > 0) Text(T.t("save $save%", "ragi $save%"), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.tertiary)
-                                    }
-                                    Text(pricePer(p, price), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, textAlign = TextAlign.End,
-                                        color = if (mine) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1.3f, fill = false))
+                                    Text(if (to == null) T.t("$from or more", "$from ko fiye") else if (to == from) "$from" else "$from – $to",
+                                        style = MaterialTheme.typography.bodyMedium, fontWeight = if (mine) FontWeight.Bold else FontWeight.Normal,
+                                        color = if (mine) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
+                                    if (save > 0) Text(T.t("save $save%", "ragi $save%"), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.tertiary,
+                                        modifier = Modifier.padding(end = 8.dp))
+                                    Text(pricePer(p, price), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold,
+                                        color = if (mine) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface)
                                 }
                             }
                             val next = Pricing.nextTier(p.priceKobo, p.tiers, qty)
@@ -1023,7 +1018,7 @@ private fun ProductBody(state: AppState, p: Product) {
                         Column {
                             Text(T.t("Description", "Bayani"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                             Spacer(Modifier.height(4.dp))
-                            Text(p.description, style = MaterialTheme.typography.bodyMedium.ownWords(), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(p.description, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                     if (alike.isNotEmpty()) Shelf(state, T.t("More in ${p.category}", "Ƙari a ${p.category}"), alike, edge = 10.dp)

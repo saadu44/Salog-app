@@ -75,7 +75,7 @@ private fun Choice(selected: Boolean, title: String, detail: String = "", price:
         RadioButton(selected = selected, onClick = onClick)
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
-            if (detail.isNotEmpty()) Text(detail, style = MaterialTheme.typography.bodySmall.ownWords(), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (detail.isNotEmpty()) Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         // what this way costs, on the right, as the large shops show it
         if (price.isNotEmpty()) Text(price, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 8.dp))
