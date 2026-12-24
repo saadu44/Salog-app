@@ -324,6 +324,8 @@ fun OrderCenterScreen(
                 val width = tabTextMeasurer.measure(label, androidx.compose.ui.text.TextStyle(fontSize = 13.5.sp, fontWeight = FontWeight.Bold)).size.width
                 return with(tabDensity) { width.toDp().value } + 22f <= tabRoomDp
             }
+            // both tabs alike: the pictures show only when both fit
+            val tabIcons = tabFitsWithIcon("My Purchases (${buyerOrders.size})") && tabFitsWithIcon("Store Orders (${sellerOrders.size})")
             TabRow(
                 selectedTabIndex = if (mainTab == "Buyer") 0 else 1,
                 containerColor = SalogBackground,
@@ -341,7 +343,7 @@ fun OrderCenterScreen(
                     text = {
                         val label = "My Purchases (${buyerOrders.size})"
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            if (tabFitsWithIcon(label)) Icon(imageVector = Icons.Default.ShoppingBag, contentDescription = null, modifier = Modifier.size(16.dp))
+                            if (tabIcons) Icon(imageVector = Icons.Default.ShoppingBag, contentDescription = null, modifier = Modifier.size(16.dp))
                             Text(
                                 text = label,
                                 color = if (mainTab == "Buyer") SalogPurplePrimary else SalogTextSecondary,
@@ -359,7 +361,7 @@ fun OrderCenterScreen(
                     text = {
                         val label = "Store Orders (${sellerOrders.size})"
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            if (tabFitsWithIcon(label)) Icon(imageVector = Icons.Default.Storefront, contentDescription = null, modifier = Modifier.size(16.dp))
+                            if (tabIcons) Icon(imageVector = Icons.Default.Storefront, contentDescription = null, modifier = Modifier.size(16.dp))
                             Text(
                                 text = label,
                                 color = if (mainTab == "Seller") SalogPurplePrimary else SalogTextSecondary,

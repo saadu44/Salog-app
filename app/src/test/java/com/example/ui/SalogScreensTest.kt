@@ -146,11 +146,32 @@ class SalogScreensTest {
         // to be committed to the screen, which never happens under Robolectric
         val view = rule.activity.window.decorView
         lateinit var picture: Bitmap
-        rule.runOnUiThread { picture = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888).also { view.draw(Canvas(it)) } }
+        rule.runOnUiThread {
+            picture = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(picture)
+            // every window, in the order they opened: the screen, then any dialog or menu over it (an order's details)
+            for (root in windowRoots().ifEmpty { listOf(view) }) {
+                if (root.width == 0 || root.height == 0) continue
+                val at = IntArray(2).also { root.getLocationOnScreen(it) }
+                canvas.save()
+                canvas.translate(at[0].toFloat(), at[1].toFloat())
+                root.draw(canvas)
+                canvas.restore()
+            }
+        }
         val dir = File("build/screens").apply { mkdirs() }
         File(dir, "salog-$name.png").outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 100, it) }
         assertTrue("$name: something was drawn", picture.width > 100 && picture.height > 100)
     }
+
+    /** The root view of each window now open (Android's own list of them). */
+    private fun windowRoots(): List<android.view.View> = try {
+        val global = Class.forName("android.view.WindowManagerGlobal")
+        val instance = global.getMethod("getInstance").invoke(null)
+        val views = global.getDeclaredField("mViews").apply { isAccessible = true }.get(instance)
+        @Suppress("UNCHECKED_CAST")
+        (views as List<android.view.View>).filter { it.isAttachedToWindow && it.visibility == android.view.View.VISIBLE }
+    } catch (e: Throwable) { emptyList() }
 
     /** One screen, in the app's theme: [scale] as the phone's own "font size" setting would make its letters. */
     private fun screen(name: String, dark: Boolean = false, scale: Float = 1f, content: @Composable () -> Unit) {
