@@ -520,19 +520,29 @@ private fun BasketBar(state: AppState, modifier: Modifier = Modifier) {
         val n = lines.size
         val shape = RoundedCornerShape(16.dp)
         Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp).fillMaxWidth().heightIn(min = 56.dp).shadow(8.dp, shape).clip(shape).background(LocalStoreTones.current.action)
-            .clickable { state.tab(Screen.Basket) }.padding(start = 8.dp, end = 10.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            .clickable(onClickLabel = T.t("View basket", "Duba kwando")) { state.tab(Screen.Basket) }.padding(start = 8.dp, end = 10.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(Color.White.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
                 Icon(Icons.Filled.ShoppingCart, null, tint = Color.White, modifier = Modifier.size(22.dp))
             }
             Spacer(Modifier.width(10.dp))
-            Column(Modifier.weight(1f)) {
+            // the sum first and always whole: at twice-size letters the words beside it took their room first and it read
+            // "₦62,9" (24 Dec 2026); now the words have what is left, on up to two lines - or, where even their longest word
+            // does not fit, the arrow alone (the whole bar is the way to the basket)
+            Column {
                 Text(if (n == 1) T.t("1 item", "Kaya ɗaya") else T.t("$n items", "Kaya $n"), style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.85f), maxLines = 1)
                 Text(Pricing.naira(Pricing.subtotal(lines)), style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"), fontWeight = FontWeight.Bold, color = Color.White, maxLines = 1)
             }
-            Text(T.t("View basket", "Duba kwando"), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 1)
+            Text(T.t("View basket", "Duba kwando"), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 2,
+                overflow = TextOverflow.Ellipsis, textAlign = TextAlign.End, modifier = Modifier.weight(1f).padding(start = 8.dp).ifWordsFit())
             Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = Color.White, modifier = Modifier.size(20.dp))
         }
     }
+}
+
+/** Shown where its longest word fits the room it is given; else that room stays empty. */
+private fun Modifier.ifWordsFit(): Modifier = layout { measurable, constraints ->
+    if (measurable.minIntrinsicWidth(constraints.maxHeight) > constraints.maxWidth) layout(constraints.minWidth, 0) {}
+    else measurable.measure(constraints).let { p -> layout(p.width, p.height) { p.place(0, 0) } }
 }
 
 /**

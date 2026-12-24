@@ -1610,7 +1610,10 @@ What was wrong, and what is done about it:
   when the words need it. **Call the shop / WhatsApp**: side by side where each name fits its half, else one under
   the other (measured, not guessed).
 - **The front page's top line and the floating basket** (twice-size letters): a fixed height cut "Deliver to Kano" and
-  the sum in half. Now at least their height, taller when needed; the top folds away by however tall it is drawn.
+  the sum in half. Now at least their height, taller when needed; the top folds away by however tall it is drawn. Then,
+  in the pictures of the mended screens, the basket's sum read "₦62,9": the words "View basket" beside it took their room
+  first. Now the sum is laid out first and always whole, the words have what is left (up to two lines), and where even
+  their longest word does not fit only the arrow shows - the whole bar is the way to the basket, and says so when read out.
 - **Right to left**: "+234..." read "234...+" (the shop's numbers on the account: now kept left to right, as the
   buyer's own number already was); "22 Dec, 06:23" read "Dec, 06:23 22" inside an Arabic line (days now kept left to
   right as one piece); an English message, the shop's address, its notes and a product's description were laid out
@@ -1628,7 +1631,13 @@ Right to left they read what each text is given - the marks that keep a number o
 follow its own first letter - not where the letters fell: the test machine's measuring puts letters left to right whatever
 the direction (a first version that read where they fell passed on the old screens too; their pictures have the full stop
 at the start). The pictures of the same screens show where the letters fall. Each test was also run on the old screens, on
-a branch for looking only, and failed there.
+a branch for looking only: all failed there but bigLettersHome - at one and a half times the old front page was whole too
+(it was cut at twice the size, hugeLettersHome); it stays as a guard.
+
+Seen and left as they are (small, or a change of their own): dates use English month names in every language; at twice
+the size the numbers on the bell and the basket cover their marks, the names of the places at the foot are cut ("Ruku..."),
+and on a 360dp phone at one and a half times the orders page's title is cut beside its two words; "Deliver to Kano" is a
+small place to tap.
 
 **The admin page** (`/admin/store`), measured in Chromium at 260, 320, 360 and 390 px wide: on a 360px phone Customer care
 was wider than the screen (a complaint's last message, kept to one line, held its card wide) and the phone drew the whole page
@@ -1639,4 +1648,5 @@ under it keep to one line each (cut with "..."), the language keeps only its mar
 read out), the bar at the foot clips what reaches past it, a select is never wider than the screen. Every place now fits at
 all four widths (ADMIN-DESIGN-3).
 
-Not changed: what any screen does, says or sends.
+Not changed: what any screen does or sends. The only words changed are the two French ones above; the basket bar's way
+is now also said when read out, in the words already on it.
