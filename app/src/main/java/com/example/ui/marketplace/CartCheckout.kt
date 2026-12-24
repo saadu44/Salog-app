@@ -258,7 +258,7 @@ fun PageCartSheet(
                                 giglQuoteError != null -> Row(
                                     Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
-                                    Text(giglQuoteError ?: "", color = ColorTheme.error, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                                    Text(tr(giglQuoteError ?: ""), color = ColorTheme.error, fontSize = 12.sp, modifier = Modifier.weight(1f))
                                     TextButton(onClick = { scope.launch { fetchGiglQuote() } }) {
                                         Text(tr("Retry"), color = ColorTheme.primary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                                     }
@@ -291,7 +291,7 @@ fun PageCartSheet(
                                 giglQuoteError != null -> Row(
                                     Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
-                                    Text(giglQuoteError ?: "", color = ColorTheme.error, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                                    Text(tr(giglQuoteError ?: ""), color = ColorTheme.error, fontSize = 12.sp, modifier = Modifier.weight(1f))
                                     TextButton(onClick = { scope.launch { fetchGiglQuote() } }) {
                                         Text(tr("Retry"), color = ColorTheme.primary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                                     }
@@ -315,7 +315,7 @@ fun PageCartSheet(
                 // null = not known yet (only the fee can be: see feeKnown above)
                 listOf<Pair<String, Double?>>("Subtotal" to subtotal, "Delivery" to deliveryFee, "Salog Buyer Protection" to (if (feeKnown) escrowFee else null)).forEach { (l, v) ->
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(l, color = ColorTheme.textSecondary, fontSize = 13.sp); Text(if (v != null) CurrencyUtils.formatNgn(v) else feeWaitText, color = ColorTheme.textPrimary, fontSize = 13.sp)
+                        Text(tr(l), color = ColorTheme.textSecondary, fontSize = 13.sp); Text(if (v != null) CurrencyUtils.formatNgn(v) else feeWaitText, color = ColorTheme.textPrimary, fontSize = 13.sp)
                     }
                     Spacer(Modifier.height(4.dp))
                 }
@@ -323,7 +323,7 @@ fun PageCartSheet(
                     Text(tr("Total"), color = ColorTheme.textPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
                     Text(if (feeKnown) CurrencyUtils.formatNgn(totalNgn) else feeWaitText, color = ColorTheme.primary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
                 }
-                if (orderLimitMessage != null) Text(orderLimitMessage, color = ColorTheme.error, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
+                if (orderLimitMessage != null) Text(tr(orderLimitMessage), color = ColorTheme.error, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
                 Spacer(Modifier.height(16.dp))
                 Button(
                     enabled = feeKnown && address != null && !notDelivered && orderLimitMessage == null &&
@@ -633,14 +633,14 @@ fun CartCheckoutModal(
                         }
                     } else if (fatalError != null) {
                         Column(Modifier.fillMaxSize().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                            Text(fatalError, color = com.example.ui.theme.SalogRed, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+                            Text(tr(fatalError), color = com.example.ui.theme.SalogRed, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
                             Spacer(Modifier.height(16.dp))
                             Button(onClick = onDismiss, colors = ButtonDefaults.buttonColors(containerColor = PaystackBrandGreen)) { Text(tr("Close"), color = androidx.compose.ui.graphics.Color.White) }
                         }
                     } else if (errorMessage != null) {
                         val alreadyPaid = paidReference
                         Column(Modifier.fillMaxSize().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                            Text(errorMessage.orEmpty(), color = com.example.ui.theme.SalogRed, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+                            Text(tr(errorMessage.orEmpty()), color = com.example.ui.theme.SalogRed, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
                             if (alreadyPaid != null) { Spacer(Modifier.height(8.dp)); Text(tr("Payment reference: $alreadyPaid"), color = androidx.compose.ui.graphics.Color.White, fontSize = 12.sp) }
                             Spacer(Modifier.height(16.dp))
                             Button(

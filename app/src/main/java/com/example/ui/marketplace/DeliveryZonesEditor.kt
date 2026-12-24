@@ -148,6 +148,6 @@ fun DeliveryZonesEditor(
             Spacer(Modifier.width(4.dp))
             Text(tr("Add another place"))
         }
-        if (error != null) Text(error, color = Color(0xFFDC2626), fontSize = 12.sp)
+        if (error != null) Text(tr(error), color = Color(0xFFDC2626), fontSize = 12.sp)
     }
 }

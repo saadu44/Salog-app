@@ -621,11 +621,11 @@ fun OrderTransactionDetailModal(
                                                 }
                                                 if (trackingError != null) {
                                                     Spacer(modifier = Modifier.height(4.dp))
-                                                    Text(text = trackingError.orEmpty(), color = Color(0xFFEF4444), fontSize = 10.5.sp)
+                                                    Text(text = tr(trackingError.orEmpty()), color = Color(0xFFEF4444), fontSize = 10.5.sp)
                                                 }
                                             }
                                             trackingError != null -> {
-                                                Text(text = trackingError.orEmpty(), color = Color(0xFFEF4444), fontSize = 11.5.sp)
+                                                Text(text = tr(trackingError.orEmpty()), color = Color(0xFFEF4444), fontSize = 11.5.sp)
                                                 Text(
                                                     text = tr("Tap to try again"),
                                                     color = SalogPurplePrimary,
@@ -925,7 +925,7 @@ fun OrderTransactionDetailModal(
                             else ->
                                 "This order ships with our logistics partner. Confirming will book a real pickup automatically - no tracking number needed."
                         }
-                        Text(text = giglMessage, color = textSecondaryDark, fontSize = 12.5.sp, lineHeight = 17.sp)
+                        Text(text = tr(giglMessage), color = textSecondaryDark, fontSize = 12.5.sp, lineHeight = 17.sp)
                     } else {
                         OutlinedTextField(
                             value = carrierInput,

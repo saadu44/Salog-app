@@ -1004,11 +1004,11 @@ modifier = Modifier.weight(1f).textHeight(48.dp).testTag("btn_buy_now_pi")
 Icon(imageVector = Icons.Default.Lock, contentDescription = null, modifier = Modifier.size(16.dp))
 Spacer(modifier = Modifier.width(6.dp))
 Text(
-when {
+tr(when {
     availableStock > 0 -> "Buy now"
     productVariants != null && selectedVariantKey == null -> "Choose options"
     else -> "Out of stock"
-},
+}),
 fontWeight = FontWeight.Bold, fontSize = 15.sp, maxLines = 1)
 }
 }

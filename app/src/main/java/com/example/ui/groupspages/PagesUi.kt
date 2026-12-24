@@ -663,14 +663,14 @@ fun PageFormDialog(
                         isError = !editing && (handleState == "taken" || handleState == "bad"),
                         supportingText = {
                             Text(
-                                when {
+                                tr(when {
                                     editing -> "The handle cannot be changed"
                                     handleState == "bad" -> "3 to 30 letters, numbers, dots or underscores"
                                     handleState == "taken" -> "This handle is already used"
                                     handleState == "checking" -> "Checking…"
                                     handleState == "free" -> "Available"
                                     else -> "People find your page with this, for example @mamas_kitchen"
-                                }
+                                })
                             )
                         },
                         shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()
@@ -712,7 +712,7 @@ fun PageFormDialog(
                         shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()
                     )
 
-                    if (error != null) Text(error!!, color = ColorTheme.error, fontSize = 13.sp)
+                    if (error != null) Text(tr(error!!), color = ColorTheme.error, fontSize = 13.sp)
 
                 }
 
@@ -932,10 +932,10 @@ private fun ManageRow(title: String, sub: String, action: String, enabled: Boole
         Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(tr(title), color = if (danger) ColorTheme.error else ColorTheme.textPrimary, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
-                Text(sub, color = ColorTheme.textSecondary, fontSize = 12.sp)
+                Text(tr(sub), color = ColorTheme.textSecondary, fontSize = 12.sp)
             }
             Spacer(Modifier.width(8.dp))
-            TextButton(enabled = enabled, onClick = onClick) { Text(action, color = if (danger) ColorTheme.error else ColorTheme.primary, fontWeight = FontWeight.Bold) }
+            TextButton(enabled = enabled, onClick = onClick) { Text(tr(action), color = if (danger) ColorTheme.error else ColorTheme.primary, fontWeight = FontWeight.Bold) }
         }
     }
 }
@@ -1016,7 +1016,7 @@ private fun ConfirmHandleDialog(
                     value = typed, onValueChange = { typed = it.take(40) }, label = { Text(tr("Type @$handle to confirm")) },
                     singleLine = true, enabled = !busy, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()
                 )
-                if (error != null) Text(error!!, color = ColorTheme.error, fontSize = 13.sp)
+                if (error != null) Text(tr(error!!), color = ColorTheme.error, fontSize = 13.sp)
             }
         },
         confirmButton = {

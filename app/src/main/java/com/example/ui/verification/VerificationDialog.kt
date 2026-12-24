@@ -115,7 +115,7 @@ fun VerificationDialog(repository: SalogRepository, kind: String, subjectId: Str
                     if (subjectName.isNotBlank()) Text(subjectName, color = ColorTheme.textPrimary, fontWeight = FontWeight.Bold, fontSize = 16.sp)
                     when {
                         info == null && loadError != null -> {
-                            Text(loadError!!, color = ColorTheme.textSecondary)
+                            Text(tr(loadError!!), color = ColorTheme.textSecondary)
                             OutlinedButton(onClick = { loadError = null; reload++ }) { Text(tr("Try again")) }
                         }
                         info == null -> CircularProgressIndicator(color = ColorTheme.primary)

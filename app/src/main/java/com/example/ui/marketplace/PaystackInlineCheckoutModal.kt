@@ -567,7 +567,7 @@ fun PaystackInlineCheckoutModal(
                             verticalArrangement = Arrangement.Center
                         ) {
                             Text(
-                                text = fatalError,
+                                text = tr(fatalError),
                                 color = SalogRed,
                                 fontSize = 13.5.sp,
                                 fontWeight = FontWeight.SemiBold
@@ -590,7 +590,7 @@ fun PaystackInlineCheckoutModal(
                             verticalArrangement = Arrangement.Center
                         ) {
                             Text(
-                                text = errorMessage.orEmpty(),
+                                text = tr(errorMessage.orEmpty()),
                                 color = SalogRed,
                                 fontSize = 13.5.sp,
                                 fontWeight = FontWeight.SemiBold

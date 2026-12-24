@@ -588,11 +588,11 @@ fun ProductUploadDialog(
                                 if (videoBusy) CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp, color = brand)
                                 else Icon(Icons.Default.Videocam, null, tint = brand, modifier = Modifier.size(24.dp))
                                 Text(
-                                    when {
+                                    tr(when {
                                         videoBusy -> videoStatus.ifBlank { "Uploading video…" }
                                         videoUrl.isNotBlank() -> "Video added. Tap to change it"
                                         else -> "Add a video"
-                                    },
+                                    }),
                                     color = brand, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f)
                                 )
                                 if (videoUrl.isNotBlank() && !videoBusy) Text(
@@ -670,7 +670,7 @@ fun ProductUploadDialog(
                             supportingText = {
                                 val shown = priceNgnText.toDoubleOrNull()
                                 when {
-                                    priceError != null -> Text(priceError ?: "")
+                                    priceError != null -> Text(tr(priceError ?: ""))
                                     shown != null && shown > 0 -> Text(tr("Buyers will see ₦") + "%,.2f".format(shown))
                                 }
                             },
@@ -773,10 +773,10 @@ fun ProductUploadDialog(
                                     // (this listing's packed size, for GIGL's own pricing/booking), so
                                     // only one is shown/required at a time, never both.
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        FormChip(text = tr("Enter weight"), selected = !useBoxSize) {
+                                        FormChip(text = "Enter weight", selected = !useBoxSize) {
                                             useBoxSize = false; weightError = null
                                         }
-                                        FormChip(text = tr("Pick a box size"), selected = useBoxSize) {
+                                        FormChip(text = "Pick a box size", selected = useBoxSize) {
                                             useBoxSize = true; weightError = null
                                             if (selectedBoxDescription.isBlank()) showPackageTypeDialog = true
                                         }
@@ -836,7 +836,7 @@ fun ProductUploadDialog(
                                             shape = RoundedCornerShape(12.dp),
                                             colors = fieldColors,
                                             isError = weightError != null,
-                                            supportingText = { Text(weightError ?: "Packed weight, including box/wrapping - used to price the courier") },
+                                            supportingText = { Text(tr(weightError ?: "Packed weight, including box/wrapping - used to price the courier")) },
                                             singleLine = true
                                         )
                                     }
@@ -850,7 +850,7 @@ fun ProductUploadDialog(
                                         ) {
                                             Column(modifier = Modifier.padding(10.dp)) {
                                                 Text(
-                                                    giglStationError ?: "You haven't set your own courier pickup station yet. Buyers won't be able to buy this item until you do.",
+                                                    tr(giglStationError ?: "You haven't set your own courier pickup station yet. Buyers won't be able to buy this item until you do."),
                                                     color = com.example.ui.theme.ColorTheme.errorText, fontSize = 12.sp, lineHeight = 16.sp
                                                 )
                                                 Spacer(Modifier.height(6.dp))
@@ -1199,7 +1199,7 @@ fun ProductUploadDialog(
 @Composable
 private fun FormHeading(text: String, required: Boolean = false) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(text, fontWeight = FontWeight.Bold, fontSize = 16.sp, color = com.example.ui.theme.ColorTheme.textPrimary)
+        Text(tr(text), fontWeight = FontWeight.Bold, fontSize = 16.sp, color = com.example.ui.theme.ColorTheme.textPrimary)
         if (required) {
             Surface(shape = RoundedCornerShape(6.dp), color = com.example.ui.theme.ColorTheme.errorBg) {
                 Text(
@@ -1233,7 +1233,7 @@ private fun ProgressStep(label: String, done: Boolean, brand: Color, onClick: ()
         }
         Spacer(Modifier.height(3.dp))
         Text(
-            label,
+            tr(label),
             fontSize = 10.sp,
             fontWeight = if (done) FontWeight.SemiBold else FontWeight.Normal,
             color = if (done) brand else com.example.ui.theme.ColorTheme.textSecondary
@@ -1253,7 +1253,7 @@ internal fun FormChip(text: String, selected: Boolean, onClick: () -> Unit) {
         border = BorderStroke(1.dp, if (selected) brand else com.example.ui.theme.ColorTheme.border)
     ) {
         Text(
-            text,
+            tr(text),
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
             fontSize = 13.sp,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,

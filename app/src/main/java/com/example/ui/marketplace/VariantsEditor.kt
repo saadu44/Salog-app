@@ -559,7 +559,7 @@ private fun AddValueRow(placeholder: String, colors: TextFieldColors, label: Str
             value = text,
             onValueChange = { if (it.length <= 200) text = it },
             label = { Text(tr(label)) },
-            placeholder = { Text(placeholder) },
+            placeholder = { Text(tr(placeholder)) },
             modifier = Modifier.weight(1f),
             shape = RoundedCornerShape(10.dp),
             colors = colors,
@@ -1083,7 +1083,7 @@ fun VariantsEditor(
                 }
             }
         }
-        if (error != null) Text(error, color = Color(0xFFDC2626), fontSize = 12.sp)
+        if (error != null) Text(tr(error), color = Color(0xFFDC2626), fontSize = 12.sp)
     }
 }
 

@@ -381,12 +381,12 @@ fun VideosScreen(
     ) {
         if (shortVideos.isEmpty()) {
             Text(
-                text = when {
+                text = tr(when {
                     !loadedOnce -> "Loading videos…"
                     selectedTab == "Following" && followedIds.isEmpty() -> "Follow people to see their videos here"
                     selectedTab == "Following" -> "No videos from people you follow yet"
                     else -> "No videos yet"
-                },
+                }),
                 color = Color.White.copy(alpha = 0.7f),
                 modifier = Modifier.align(Alignment.Center)
             )

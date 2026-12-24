@@ -269,13 +269,13 @@ fun SellerDashboardScreen(
                                     .clickable { selectedTab = tab }
                             ) {
                                 Box(contentAlignment = Alignment.Center) { Text(
-                                    text = when (tab) {
+                                    text = tr(when (tab) {
                                         "Products" -> "Items (${sellerProducts.size})"
                                         "Orders" -> "Orders (${shopOrders.size})"
                                         "Pickup" -> "Pickup"
                                         "Video results" -> "Videos"
                                         else -> "Wallet"
-                                    },
+                                    }),
                                     color = if (isSelected) Color.White else SalogTextSecondary,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold,
@@ -1925,11 +1925,11 @@ fun AddEditProductDialog(
                                 if (videoBusy) CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
                                 else Icon(Icons.Default.Videocam, null, tint = com.example.ui.theme.ColorTheme.brand, modifier = Modifier.size(22.dp))
                                 Text(
-                                    when {
+                                    tr(when {
                                         videoBusy -> videoStatus.ifBlank { "Uploading video..." }
                                         videoUrl.isNotBlank() -> "Video added. Tap to change"
                                         else -> "Add a video"
-                                    },
+                                    }),
                                     color = com.example.ui.theme.ColorTheme.brand, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
                                     modifier = Modifier.weight(1f)
                                 )

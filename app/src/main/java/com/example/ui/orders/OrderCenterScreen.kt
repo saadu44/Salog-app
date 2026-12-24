@@ -668,7 +668,7 @@ fun OrderCenterScreen(
                             else ->
                                 "This order ships with our logistics partner. Confirming will book a real pickup automatically - no tracking number needed."
                         }
-                        Text(text = giglMessage, color = Color(0xFF475569), fontSize = 12.5.sp, lineHeight = 17.sp)
+                        Text(text = tr(giglMessage), color = Color(0xFF475569), fontSize = 12.5.sp, lineHeight = 17.sp)
                     } else {
                         OutlinedTextField(
                             value = quickCarrier,

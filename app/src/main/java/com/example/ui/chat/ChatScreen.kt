@@ -371,11 +371,11 @@ fun ChatScreen(
                             onValueChange = { searchQuery = it },
                             placeholder = {
                                 Text(
-                                    when (selectedFilter) {
+                                    tr(when (selectedFilter) {
                                         ChatFilterTab.NEGOTIATIONS -> "Search deals"
                                         ChatFilterTab.GROUPS -> "Search your groups"
                                         else -> "Search chats"
-                                    },
+                                    }),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                                     fontSize = 14.sp
                                 )
@@ -1283,7 +1283,7 @@ fun ConversationDetailScreen(
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = ChatBrand)
-                Text(uploadStatus, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(tr(uploadStatus), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
 

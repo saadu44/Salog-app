@@ -408,7 +408,7 @@ fun CheckoutSheet(
                                                     horizontalArrangement = Arrangement.SpaceBetween,
                                                     modifier = Modifier.fillMaxWidth()
                                                 ) {
-                                                    Text(text = giglQuoteError ?: "", color = Color(0xFFDC2626), fontSize = 12.sp, modifier = Modifier.weight(1f))
+                                                    Text(text = tr(giglQuoteError ?: ""), color = Color(0xFFDC2626), fontSize = 12.sp, modifier = Modifier.weight(1f))
                                                     TextButton(onClick = { coroutineScope.launch { fetchGiglQuote() } }) {
                                                         Text(tr("Retry"), color = SalogPurple, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                                                     }
@@ -461,7 +461,7 @@ fun CheckoutSheet(
                                                 modifier = Modifier.fillMaxWidth()
                                             ) {
                                                 Text(
-                                                    text = giglQuoteError ?: "",
+                                                    text = tr(giglQuoteError ?: ""),
                                                     color = Color(0xFFDC2626),
                                                     fontSize = 12.sp,
                                                     modifier = Modifier.weight(1f)

@@ -284,7 +284,7 @@ private fun ColumnScope.NewRequest(repository: SalogRepository, orderId: String,
             Icon(Icons.Default.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp)); Text(tr("Add a photo or screenshot (${photos.size}/3)"))
         }
-        if (error != null) Text(error!!, color = ColorTheme.error, fontSize = 13.sp)
+        if (error != null) Text(tr(error!!), color = ColorTheme.error, fontSize = 13.sp)
     }
     HorizontalDivider(color = ColorTheme.border)
     Button(

@@ -96,7 +96,7 @@ fun GiglStationPickerDialog(
                         CircularProgressIndicator(modifier = Modifier.size(18.dp), color = ColorTheme.primary)
                         Text(tr("Loading courier branches…"), color = ColorTheme.textMuted, fontSize = 12.sp)
                     }
-                    loadError != null -> Text(text = loadError ?: "", color = ColorTheme.error, fontSize = 12.sp)
+                    loadError != null -> Text(text = tr(loadError ?: ""), color = ColorTheme.error, fontSize = 12.sp)
                     statesAvailable.isEmpty() -> Text(tr("No branches were returned. Please try again shortly."), color = ColorTheme.textMuted, fontSize = 12.sp)
                     else -> {
                         Box {

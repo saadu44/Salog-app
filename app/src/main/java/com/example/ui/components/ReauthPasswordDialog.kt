@@ -65,7 +65,7 @@ fun ReauthPasswordDialog(
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                     isError = error != null,
                     supportingText = {
-                        if (error != null) Text(error!!, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
+                        if (error != null) Text(tr(error!!), color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
                     },
                     modifier = Modifier.fillMaxWidth()
                 )

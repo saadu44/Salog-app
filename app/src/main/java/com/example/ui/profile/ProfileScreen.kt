@@ -1354,7 +1354,7 @@ private fun ProfileAccountDialogs(
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                         isError = deletePasswordError != null,
                         supportingText = {
-                            if (deletePasswordError != null) Text(deletePasswordError!!, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
+                            if (deletePasswordError != null) Text(tr(deletePasswordError!!), color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
                         },
                         modifier = Modifier.fillMaxWidth()
                     )

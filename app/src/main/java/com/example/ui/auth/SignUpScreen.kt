@@ -169,7 +169,7 @@ fun SignUpScreen(
                                 modifier = Modifier.size(20.dp)
                             )
                             Text(
-                                text = errorMessage ?: "",
+                                text = tr(errorMessage ?: ""),
                                 color = SalogRed,
                                 fontSize = 12.5.sp,
                                 lineHeight = 17.sp,

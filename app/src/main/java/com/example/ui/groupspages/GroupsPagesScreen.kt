@@ -561,7 +561,7 @@ fun CreateGroupDialog(
                                     Spacer(Modifier.width(12.dp))
                                     Column(Modifier.weight(1f)) {
                                         Text(tr(title), color = ColorTheme.textPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                                        Text(text, color = ColorTheme.textSecondary, fontSize = 12.sp)
+                                        Text(tr(text), color = ColorTheme.textSecondary, fontSize = 12.sp)
                                     }
                                     RadioButton(selected = selected, onClick = null, enabled = !busy)
                                 }

@@ -73,7 +73,7 @@ fun GiglPackageTypePickerDialog(
                         CircularProgressIndicator(modifier = Modifier.size(18.dp), color = ColorTheme.primary)
                         Text(tr("Loading box sizes…"), color = ColorTheme.textMuted, fontSize = 12.sp)
                     }
-                    loadError != null -> Text(text = loadError ?: "", color = ColorTheme.error, fontSize = 12.sp)
+                    loadError != null -> Text(text = tr(loadError ?: ""), color = ColorTheme.error, fontSize = 12.sp)
                     types.isEmpty() -> Text(
                         tr("No box sizes were returned. Please try again shortly, or cancel and enter a plain weight instead."),
                         color = ColorTheme.textMuted, fontSize = 12.sp
