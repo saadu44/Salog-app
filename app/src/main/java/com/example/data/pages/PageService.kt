@@ -1,5 +1,6 @@
 package com.example.data.pages
 
+import com.example.util.firestoreFlow
 import android.util.Log
 import com.example.data.model.SalogPage
 import com.google.firebase.firestore.AggregateSource
@@ -10,7 +11,6 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.tasks.await
 
 /** Pure "given these raw facts, what's the role" decision, extracted out of roleOf()/roleAndOwner()
@@ -72,7 +72,7 @@ object PageService {
     }
 
     /** Newest pages first. */
-    fun pagesFlow(): Flow<List<SalogPage>> = callbackFlow {
+    fun pagesFlow(): Flow<List<SalogPage>> = firestoreFlow {
         val reg = pages().orderBy("createdAt", Query.Direction.DESCENDING).limit(200)
             .addSnapshotListener { snap, err ->
                 if (err != null) { Log.w(TAG, "pages listener: ${err.message}"); return@addSnapshotListener }

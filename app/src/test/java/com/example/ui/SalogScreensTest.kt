@@ -88,6 +88,13 @@ class SalogScreensTest {
         proxyBefore = ProxySelector.getDefault()
         ProxySelector.setDefault(NoNetwork)
         val context = rule.activity
+        // a phone with a connection (the app's "No internet" bar reads the phone's own network state)
+        try {
+            val cm = context.getSystemService(android.net.ConnectivityManager::class.java)
+            val caps = org.robolectric.shadows.ShadowNetworkCapabilities.newInstance()
+            org.robolectric.Shadows.shadowOf(caps).addCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            org.robolectric.Shadows.shadowOf(cm).setNetworkCapabilities(cm.activeNetwork, caps)
+        } catch (e: Throwable) { }
         Coil.setImageLoader(ImageLoader.Builder(context).components { add(DrawnPictures(context)) }.build())
         // (Firebase, as on a phone whose sign-in has not been checked yet: the screens ask it who is signed in)
         try {
@@ -124,6 +131,13 @@ class SalogScreensTest {
     private fun shoot(name: String) {
         rule.waitForIdle()
         rule.mainClock.advanceTimeBy(1500)
+        rule.waitForIdle()
+        // the pictures are drawn on Coil's own threads: a little real time for them to arrive, then their fade-in
+        repeat(4) {
+            Thread.sleep(250)
+            rule.waitForIdle()
+            rule.mainClock.advanceTimeBy(400)
+        }
         rule.waitForIdle()
         // drawn by the views themselves onto a picture (as View.drawToBitmap does): Compose's own capture waits for a frame
         // to be committed to the screen, which never happens under Robolectric
@@ -199,10 +213,12 @@ class SalogScreensTest {
     }
 
     /** A picture for every address: a colour of its own, and its name - so where a photo goes can be seen. */
+    // Answered as if from the memory cache: Coil then skips its fade-in, whose clock does not run in these tests
+    // (pictures asked with crossfade(true) - post photos, the market grid, avatars - stayed invisible before).
     private class DrawnPictures(private val context: Context) : Interceptor {
         override suspend fun intercept(chain: Interceptor.Chain): ImageResult {
             val name = chain.request.data.toString().substringBefore('?').substringAfterLast('/').substringBefore('.')
-            return SuccessResult(drawable = BitmapDrawable(context.resources, draw(name)), request = chain.request, dataSource = DataSource.MEMORY)
+            return SuccessResult(drawable = BitmapDrawable(context.resources, draw(name)), request = chain.request, dataSource = DataSource.MEMORY_CACHE)
         }
         private fun draw(name: String): Bitmap {
             val avatar = name.startsWith("avatar")

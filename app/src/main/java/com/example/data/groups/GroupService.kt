@@ -1,5 +1,6 @@
 package com.example.data.groups
 
+import com.example.util.firestoreFlow
 import android.util.Log
 import com.example.data.network.BackendConfig
 import com.google.firebase.auth.FirebaseAuth
@@ -12,7 +13,6 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
@@ -107,8 +107,8 @@ object GroupService {
     /** Ids of every group [uid] currently belongs to (see membershipsCol above) - a single cheap
      *  listener that every scrolling list of groups combines with its own query, instead of each of
      *  them reading every shown group's real roster just to answer "have I joined this one". */
-    private fun myGroupIdsFlow(uid: String): Flow<Set<String>> = callbackFlow {
-        if (uid.isBlank()) { trySend(emptySet()); close(); return@callbackFlow }
+    private fun myGroupIdsFlow(uid: String): Flow<Set<String>> = firestoreFlow {
+        if (uid.isBlank()) { trySend(emptySet()); close(); return@firestoreFlow }
         val reg = membershipsCol(uid).addSnapshotListener { snap, err ->
             if (err != null) { Log.w(TAG, "groupMemberships listener: ${err.message}"); return@addSnapshotListener }
             trySend(snap?.documents?.map { it.id }?.toSet().orEmpty())
@@ -122,7 +122,7 @@ object GroupService {
      *  [myUid] is only ever used to resolve each group's isMember(myUid) cheaply (see
      *  toGroupSummary above) - blank is fine (nothing then counts as joined). */
     fun groupsFlow(limit: Long = 150, myUid: String = ""): Flow<List<GroupInfo>> {
-        val groupsQuery = callbackFlow {
+        val groupsQuery: Flow<List<com.google.firebase.firestore.DocumentSnapshot>> = firestoreFlow {
             val reg = groups().orderBy("membersCount", Query.Direction.DESCENDING).limit(limit)
                 .addSnapshotListener { snap, err ->
                     if (err != null) { Log.w(TAG, "groups listener: ${err.message}"); return@addSnapshotListener }
@@ -135,7 +135,7 @@ object GroupService {
         }
     }
 
-    fun groupFlow(groupId: String): Flow<GroupInfo?> = callbackFlow {
+    fun groupFlow(groupId: String): Flow<GroupInfo?> = firestoreFlow {
         var pub: DocumentSnapshot? = null
         var roster: DocumentSnapshot? = null
         fun emit() { pub?.let { trySend(it.toGroup(roster)) } }
@@ -153,7 +153,7 @@ object GroupService {
         awaitClose { regPub.remove(); regRoster.remove() }
     }
 
-    fun messagesFlow(groupId: String): Flow<List<GroupMessage>> = callbackFlow {
+    fun messagesFlow(groupId: String): Flow<List<GroupMessage>> = firestoreFlow {
         val reg = groups().document(groupId).collection("messages")
             .orderBy("createdAt", Query.Direction.ASCENDING).limitToLast(150)
             .addSnapshotListener { snap, err ->
@@ -229,7 +229,7 @@ object GroupService {
         }.associate { (gid, job) -> gid to job.await() }
     }
 
-    fun postsFlow(groupId: String): Flow<List<GroupPost>> = callbackFlow {
+    fun postsFlow(groupId: String): Flow<List<GroupPost>> = firestoreFlow {
         val reg = groups().document(groupId).collection("posts")
             .orderBy("createdAt", Query.Direction.DESCENDING).limit(60)
             .addSnapshotListener { snap, err ->
@@ -239,7 +239,7 @@ object GroupService {
         awaitClose { reg.remove() }
     }
 
-    fun commentsFlow(groupId: String, postId: String): Flow<List<GroupComment>> = callbackFlow {
+    fun commentsFlow(groupId: String, postId: String): Flow<List<GroupComment>> = firestoreFlow {
         // limitToLast, not limit: ascending order + a plain limit keeps the OLDEST 200 forever once
         // a post passes that count, hiding every newer comment (including ones posted by whoever
         // is looking right now) - messagesFlow just above already gets this right.
@@ -270,7 +270,7 @@ object GroupService {
     }
 
     /** Waiting requests (only admins are allowed to read them all; others get an empty list). */
-    fun requestsFlow(groupId: String): Flow<List<GroupJoinRequest>> = callbackFlow {
+    fun requestsFlow(groupId: String): Flow<List<GroupJoinRequest>> = firestoreFlow {
         val reg = groups().document(groupId).collection("requests")
             .addSnapshotListener { snap, err ->
                 if (err != null) { trySend(emptyList()); return@addSnapshotListener }
@@ -287,8 +287,8 @@ object GroupService {
     }
 
     /** True when this person has already asked to join (private groups). */
-    fun myRequestFlow(groupId: String, uid: String): Flow<Boolean> = callbackFlow {
-        if (uid.isBlank()) { trySend(false); close(); return@callbackFlow }
+    fun myRequestFlow(groupId: String, uid: String): Flow<Boolean> = firestoreFlow {
+        if (uid.isBlank()) { trySend(false); close(); return@firestoreFlow }
         val reg = groups().document(groupId).collection("requests").document(uid)
             .addSnapshotListener { snap, err ->
                 if (err != null) { trySend(false); return@addSnapshotListener }

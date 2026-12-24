@@ -1,11 +1,11 @@
 package com.example.data.reviews
 
+import com.example.util.firestoreFlow
 import com.example.data.repository.SalogRepository
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Query
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.tasks.await
 import org.json.JSONArray
 import org.json.JSONObject
@@ -59,7 +59,7 @@ fun aggregateSellerStats(perProduct: List<ProductRatingSummary>): SellerStats {
 object ReviewService {
     private val db get() = FirebaseFirestore.getInstance()
 
-    fun reviewsFlow(productId: String): Flow<List<ProductReview>> = callbackFlow {
+    fun reviewsFlow(productId: String): Flow<List<ProductReview>> = firestoreFlow {
         val reg = db.collection("products").document(productId).collection("reviews")
             .orderBy("createdAt", Query.Direction.DESCENDING).limit(60)
             .addSnapshotListener { snap, _ ->
