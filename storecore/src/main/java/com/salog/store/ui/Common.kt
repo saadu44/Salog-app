@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -93,6 +94,13 @@ private val StoreType = Typography().let { t ->
         labelLarge = t.labelLarge.set(14, 20, FontWeight.SemiBold), labelMedium = t.labelMedium.set(12, 16, FontWeight.Medium), labelSmall = t.labelSmall.set(11, 15, FontWeight.Medium),
     )
 }
+
+/**
+ * Words someone wrote - the buyer, the shop's staff, the shop's own notes and address: they keep the direction of the language
+ * they are written in, so that an English message stays left to right on an Arabic screen, its full stop at its end and a
+ * street's number before its name (24 Dec 2026: on an Arabic phone "12 Zoo Road" read "Zoo Road 12").
+ */
+fun TextStyle.ownWords(): TextStyle = copy(textDirection = androidx.compose.ui.text.style.TextDirection.Content)
 
 private val LightColors = lightColorScheme(
     primary = Brand, onPrimary = Color.White, primaryContainer = Color(0xFFEDE9FE), onPrimaryContainer = Color(0xFF4C1D95),
@@ -195,19 +203,20 @@ fun Modifier.bleed(by: Dp): Modifier = layout { measurable, constraints ->
 /** The one thing to press on a screen: the brand's colour, 52dp high, 12dp corners (as every button of the shop), bold words. [danger]: what cannot be undone, in the colour of harm. */
 @Composable
 fun MainButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, danger: Boolean = false, icon: ImageVector? = null) {
-    Button(onClick = onClick, enabled = enabled, modifier = modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(12.dp), contentPadding = PaddingValues(horizontal = 16.dp),
+    // (at least 52dp; taller, on two lines, when the phone's letters are made big - rather than its words cut off: 24 Dec 2026)
+    Button(onClick = onClick, enabled = enabled, modifier = modifier.fillMaxWidth().heightIn(min = 52.dp), shape = RoundedCornerShape(12.dp), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
         colors = if (danger) ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.onError) else ButtonDefaults.buttonColors()) {
         if (icon != null) { Icon(icon, null, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)) }
-        Text(text, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(text, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
     }
 }
 
 /** Another way on, beside or under the main one: outlined, 48dp, the same corners. */
 @Composable
 fun OtherButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, icon: ImageVector? = null) {
-    OutlinedButton(onClick = onClick, enabled = enabled, modifier = modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(12.dp), contentPadding = PaddingValues(horizontal = 14.dp)) {
+    OutlinedButton(onClick = onClick, enabled = enabled, modifier = modifier.fillMaxWidth().heightIn(min = 48.dp), shape = RoundedCornerShape(12.dp), contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)) {
         if (icon != null) { Icon(icon, null, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)) }
-        Text(text, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(text, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
     }
 }
 
@@ -316,6 +325,13 @@ fun Refreshable(refreshing: Boolean, onRefresh: () -> Unit, content: @Composable
  */
 @Composable
 fun UpdateScreen(onUpdate: () -> Unit) {
+    // the strip behind the clock and the battery: its marks dark on this white page (the sign-in, just before, set them light
+    // for its band - and coming from it they stayed white on white: 24 Dec 2026)
+    val dark = androidx.compose.foundation.isSystemInDarkTheme()
+    val view = androidx.compose.ui.platform.LocalView.current
+    androidx.compose.runtime.SideEffect {
+        (view.context as? android.app.Activity)?.window?.let { w -> androidx.core.view.WindowCompat.getInsetsController(w, view).isAppearanceLightStatusBars = !dark }
+    }
     Column(Modifier.fillMaxSize().padding(32.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
         Text(T.t("Update Salog Store", "Sabunta Salog Store"), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
         Spacer(Modifier.height(10.dp))
@@ -403,9 +419,24 @@ fun openLink(context: Context, link: String): Boolean = try {
 fun ContactShop(config: ShopConfig?, modifier: Modifier = Modifier) {
     if (config == null || (config.contactPhone.isEmpty() && config.contactWhatsapp.isEmpty())) return
     val context = LocalContext.current
-    Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        if (config.contactPhone.isNotEmpty()) OtherButton(T.t("Call the shop", "Kira shago"), { openLink(context, "tel:" + config.contactPhone) }, Modifier.weight(1f), icon = Icons.Filled.Call)
-        if (config.contactWhatsapp.isNotEmpty()) OtherButton("WhatsApp", { openLink(context, "https://wa.me/" + config.contactWhatsapp) }, Modifier.weight(1f), icon = Icons.AutoMirrored.Filled.Send)
+    val ways = listOfNotNull(
+        if (config.contactPhone.isNotEmpty()) Triple(T.t("Call the shop", "Kira shago"), Icons.Filled.Call) { openLink(context, "tel:" + config.contactPhone) } else null,
+        if (config.contactWhatsapp.isNotEmpty()) Triple("WhatsApp", Icons.AutoMirrored.Filled.Send) { openLink(context, "https://wa.me/" + config.contactWhatsapp) } else null,
+    )
+    // side by side where each name fits its half; one under the other where it does not - with the phone's letters made big
+    // "Call the shop" and "WhatsApp" were cut to "Kira sh..." and "WhatsA..." (24 Dec 2026)
+    val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+    val words = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold)
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    androidx.compose.foundation.layout.BoxWithConstraints(modifier.fillMaxWidth()) {
+        val half = (maxWidth - 10.dp) / 2
+        // a button's name, its mark (18dp and 8dp after it) and its sides (14dp each), with a little to spare
+        val needs = ways.maxOfOrNull { w -> with(density) { measurer.measure(w.first, words).size.width.toDp() } + 18.dp + 8.dp + 28.dp + 6.dp } ?: 0.dp
+        if (ways.size < 2 || needs <= half) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            ways.forEach { (name, icon, go) -> OtherButton(name, go, Modifier.weight(1f), icon = icon) }
+        } else Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            ways.forEach { (name, icon, go) -> OtherButton(name, go, icon = icon) }
+        }
     }
 }
 

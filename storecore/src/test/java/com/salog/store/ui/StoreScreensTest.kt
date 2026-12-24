@@ -13,10 +13,13 @@ import android.graphics.drawable.BitmapDrawable
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotDisplayed
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTouchInput
@@ -134,7 +137,7 @@ class StoreScreensTest {
     }
     @After fun back() { T.lang = lang; Api.testUid = null; Api.testAnswers = null }
 
-    private fun home(language: String, name: String, config: ShopConfig = CONFIG, basket: Boolean = true, first: () -> Unit = {}) {
+    private fun home(language: String, name: String, config: ShopConfig = CONFIG, basket: Boolean = true, scale: Float = 1f, first: () -> Unit = {}) {
         T.lang = language
         // (the bare test activity has a bar with its class name across the top: not part of any screen of the app)
         rule.runOnUiThread { rule.activity.actionBar?.hide() }
@@ -147,7 +150,9 @@ class StoreScreensTest {
         } else state.basket.clear()
         rule.setContent {
             StoreTheme {
-                CompositionLocalProvider(LocalLayoutDirection provides if (T.rtl) LayoutDirection.Rtl else LayoutDirection.Ltr) {
+                // [scale]: the phone's letters made bigger (Settings > Display > Font size), as the phone itself does it
+                val d = LocalDensity.current
+                CompositionLocalProvider(LocalLayoutDirection provides if (T.rtl) LayoutDirection.Rtl else LayoutDirection.Ltr, LocalDensity provides Density(d.density, d.fontScale * scale)) {
                     OverlayHost { ShopFrame(state) { HomeScreen(state) } }
                 }
             }
@@ -201,7 +206,7 @@ class StoreScreensTest {
      * A screen of the shop as it is opened: [stack] the screens open, the first a place at the foot of the screen - drawn
      * through the shop's own routing and frame (ShopScreens), from the answers above.
      */
-    private fun page(language: String, name: String, vararg stack: Screen, basket: Boolean = true, first: () -> Unit = {}) {
+    private fun page(language: String, name: String, vararg stack: Screen, basket: Boolean = true, scale: Float = 1f, first: () -> Unit = {}) {
         T.lang = language
         rule.runOnUiThread { rule.activity.actionBar?.hide() }
         val state = AppState(rule.activity, StoreOptions())
@@ -216,7 +221,8 @@ class StoreScreensTest {
         stack.drop(1).forEach { state.open(it) }
         rule.setContent {
             StoreTheme {
-                CompositionLocalProvider(LocalLayoutDirection provides if (T.rtl) LayoutDirection.Rtl else LayoutDirection.Ltr) {
+                val d = LocalDensity.current
+                CompositionLocalProvider(LocalLayoutDirection provides if (T.rtl) LayoutDirection.Rtl else LayoutDirection.Ltr, LocalDensity provides Density(d.density, d.fontScale * scale)) {
                     OverlayHost { ShopScreens(state, onSignOut = {}, onLanguage = {}) }
                 }
             }
@@ -272,6 +278,52 @@ class StoreScreensTest {
         rule.setContent { StoreTheme { OverlayHost { VerifyEmailScreen(onVerified = {}) } } }
         rule.waitForIdle()
         shoot("p-verify-email")
+    }
+
+    // ---------------------------------------------------------------- big letters, a small phone, right to left (24 Dec 2026)
+    // The phone's letters made one and a half times as big (twice, on the front page) on a 360dp screen, and an Arabic phone:
+    // what each screen must still show whole. Every one of these was broken (seen in pictures of the screens): the bulk price's
+    // quantity stood a letter a line, "WhatsApp" read "Wh / ats / App", "Finished" a syllable a line, a step of an order ran into
+    // the next, the report button and the shop's buttons were cut off, the line at the top of the front page was cut in half,
+    // "+234..." read "234...+" right to left, and an English message had its full stop at its start.
+
+    /** How every piece of text with these words was laid out on the screen: its lines, whether it was cut off, where each letter fell. */
+    private fun laidOut(text: String): List<androidx.compose.ui.text.TextLayoutResult> =
+        rule.onAllNodesWithText(text, useUnmergedTree = true).fetchSemanticsNodes().map { node ->
+            val results = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+            node.config[androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult].action?.invoke(results)
+            results.first()
+        }.also { assertTrue("\"$text\" is on the screen", it.isNotEmpty()) }
+
+    @Test @Config(qualifiers = "w360dp-h1800dp-hdpi") fun bigLettersBulkPrices() = page("ha", "big-product", Screen.Home, Screen.ProductPage("p04"), scale = 1.5f) {
+        laidOut("10 ko fiye").forEach { assertTrue("the bulk quantity on at most two lines (it was on ${it.lineCount})", it.lineCount <= 2 && !it.hasVisualOverflow) }
+        laidOut("2 – 9").forEach { assertTrue("2 – 9 on one line (it was on ${it.lineCount})", it.lineCount == 1) }
+    }
+    @Test @Config(qualifiers = "w360dp-h2800dp-hdpi") fun bigLettersAccountLines() = page("ha", "big-account", Screen.Account, scale = 1.5f) {
+        listOf("WhatsApp", "Kira shago").forEach { w -> laidOut(w).forEach { assertTrue("$w on one line (it was on ${it.lineCount})", it.lineCount == 1) } }
+    }
+    @Test @Config(qualifiers = "w360dp-h1400dp-hdpi") fun bigLettersOrderChips() = page("ha", "big-orders", Screen.Orders, scale = 1.5f) {
+        listOf("Duka", "Masu gudana", "An gama").forEach { w -> laidOut(w).forEach { assertTrue("$w on one line (it was on ${it.lineCount})", it.lineCount == 1) } }
+    }
+    @Test @Config(qualifiers = "w360dp-h3400dp-hdpi") fun bigLettersOrderPage() = page("ha", "big-order", Screen.Orders, Screen.OrderPage(SHIPPED), scale = 1.5f) {
+        listOf("An yi oda", "Ana shiryawa", "A hanya", "An kawo").forEach { w -> laidOut(w).forEach { assertTrue("the step \"$w\" whole", !it.hasVisualOverflow) } }
+        listOf("Kai ƙarar matsalar wannan oda", "Kira shago", "WhatsApp").forEach { w -> laidOut(w).forEach { assertTrue("\"$w\" whole, not cut off", !it.hasVisualOverflow) } }
+    }
+    @Test @Config(qualifiers = "w360dp-h780dp-xhdpi") fun bigLettersHome() = home("ha", "big-home", scale = 1.5f) {
+        laidOut("Kai wa Kano").forEach { assertTrue("where the goods go, whole", !it.hasVisualOverflow) }
+        laidOut("₦62,900").forEach { assertTrue("the basket's sum, whole", !it.hasVisualOverflow) }
+    }
+    @Test @Config(qualifiers = "w360dp-h780dp-xhdpi") fun hugeLettersHome() = home("ha", "big-home-200", scale = 2f) {
+        laidOut("Kai wa Kano").forEach { assertTrue("where the goods go, whole at twice the size (the line at the top grows)", !it.hasVisualOverflow) }
+    }
+    @Test fun arabicNumbersReadLeftToRight() = page("ar", "rtl-account", Screen.Account) {
+        val n = "\u2066+2348030000000\u2069"
+        laidOut(n).forEach { assertTrue("the + before the number", it.getBoundingBox(1).left < it.getBoundingBox(n.length - 2).left) }
+    }
+    @Test fun arabicKeepsAnEnglishMessageLeftToRight() = page("ar", "rtl-ticket", Screen.Account, Screen.SupportPage, Screen.TicketPage("TKT-000123")) {
+        laidOut("I received 11 cartons of bathing soap, not 12.").forEach {
+            assertTrue("an English message left to right", it.getParagraphDirection(0) == androidx.compose.ui.text.style.ResolvedTextDirection.Ltr)
+        }
     }
 
     /** The screen as it stands, kept as build/screens/[name].png. */

@@ -188,8 +188,10 @@ fun orderWord(o: Order, status: String = o.status): String = when {
     else -> statusWord(status, o.onCredit)
 }
 
-fun dayText(at: Long): String = if (at <= 0L) "" else SimpleDateFormat("d MMM yyyy", Locale.US).format(Date(at))
-fun dayTimeText(at: Long): String = if (at <= 0L) "" else SimpleDateFormat("d MMM, HH:mm", Locale.US).format(Date(at))
+fun dayText(at: Long): String = if (at <= 0L) "" else isolated(SimpleDateFormat("d MMM yyyy", Locale.US).format(Date(at)))
+fun dayTimeText(at: Long): String = if (at <= 0L) "" else isolated(SimpleDateFormat("d MMM, HH:mm", Locale.US).format(Date(at)))
+/** On a right-to-left screen, a day kept left to right as one piece inside the sentence around it (24 Dec 2026: "22 Dec, 06:23" read "Dec, 06:23 22"). */
+private fun isolated(s: String): String = if (T.rtl) "\u2066$s\u2069" else s
 
 /**
  * The basket, kept on the phone so that it is still there tomorrow. It holds what was chosen and

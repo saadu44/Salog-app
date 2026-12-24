@@ -1589,3 +1589,38 @@ magnifier, the empty page's mark) are data: addresses, which the page's rules al
 Tests: ADMIN-DESIGN-1 and -2 (store-admin-design.test.js); the page's other tests unchanged; pictures of every place,
 phone and computer, Hausa and English, light and dark, under the real page rules with no error but the sample seal's
 address (not a photo store in the test server).
+
+## The shop with big letters, on a small phone and right to left (audit, 24 December 2026)
+
+How it was looked at: the server again with wrong input in every field of every route (the shop's 150 routes, 8,250
+calls; Salog's 183, 10,843 calls) and one person calling every route with another's ids (2,302 calls) - nothing new
+(one 503 that is by design: a test server cannot change sign-in settings); every check on main green; the server's
+health page answering in under a second at every ping. Then the shop's screens drawn as people whose phones are set
+otherwise see them (29 pictures from CI): letters one and a half times and twice as big, a 320dp phone, Arabic, at
+night, French, Yoruba and Igbo.
+
+What was wrong, and what is done about it:
+- **Bulk prices** (a product's page, big letters): the price took the whole row and "10 or more" stood one letter under
+  another. Now the quantity (with what it saves under it) and the price each have a share of the row.
+- **A line of the account with a value** ("Call the shop 0803...", "WhatsApp +234..."): the value squeezed the name to
+  "Wh / ats / App". Now side by side where both fit, the value under the name where not.
+- **The orders' chips**: "Finished" a syllable a line. Now a row that moves sideways, each chip on one line.
+- **An order's steps**: on one line each, a long one ran into the next. Now up to two lines, centred under its dot.
+- **Buttons**: one line, cut with "..." ("Report a problem with this ord..."). Now at least 52/48dp, taller on two lines
+  when the words need it. **Call the shop / WhatsApp**: side by side where each name fits its half, else one under
+  the other (measured, not guessed).
+- **The front page's top line and the floating basket** (twice-size letters): a fixed height cut "Deliver to Kano" and
+  the sum in half. Now at least their height, taller when needed; the top folds away by however tall it is drawn.
+- **Right to left**: "+234..." read "234...+" (the shop's numbers on the account: now kept left to right, as the
+  buyer's own number already was); "22 Dec, 06:23" read "Dec, 06:23 22" inside an Arabic line (days now kept left to
+  right as one piece); an English message, the shop's address, its notes and a product's description were laid out
+  right to left, the full stop at the start and "12 Zoo Road" as "Zoo Road 12" (words someone wrote now keep the
+  direction of their own language: `ownWords()`).
+- **French**: "un(e) sac", "un(e) carton sur 20" -> "par sac", "par carton de 20".
+- **The update screen** after signing in kept the sign-in band's white marks on its white strip: now dark there.
+
+Tests (StoreScreensTest, Robolectric - CI): bigLettersBulkPrices, bigLettersAccountLines, bigLettersOrderChips,
+bigLettersOrderPage, bigLettersHome, hugeLettersHome, arabicNumbersReadLeftToRight, arabicKeepsAnEnglishMessageLeftToRight -
+each reads how the words were laid out (their lines, whether cut off, where each letter fell), not a picture.
+
+Not changed: what any screen does, says or sends.

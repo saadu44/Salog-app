@@ -325,7 +325,7 @@ fun TicketScreen(state: AppState, id: String) {
                                 contentColor = if (mine) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface) {
                                 Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
                                     if (settled) Text(T.t("Settled", "An warware"), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-                                    if (m.text.isNotEmpty()) Text(m.text, style = MaterialTheme.typography.bodyMedium)
+                                    if (m.text.isNotEmpty()) Text(m.text, style = MaterialTheme.typography.bodyMedium.ownWords())
                                     m.files.forEach { url -> ProductImage(url, Modifier.padding(top = 6.dp).size(160.dp)) }
                                     // a document is fetched as the signed-in person, kept among the app's papers, and opened from there
                                     for (n in 0 until m.docs) TextButton(enabled = !busy, onClick = {

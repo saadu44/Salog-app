@@ -257,9 +257,10 @@ private fun AccountMain(state: AppState, m: Me, said: String, onSignOut: () -> U
             if (shop != null && (shop.contactPhone.isNotEmpty() || shop.contactWhatsapp.isNotEmpty())) {
                 Group(T.t("Contact the shop", "Tuntuɓi shago"))
                 Card(Modifier, null) {
-                    if (shop.contactPhone.isNotEmpty()) Line(Icons.Filled.Call, T.t("Call the shop", "Kira shago"), value = shop.contactPhone) { openLink(context, "tel:" + shop.contactPhone) }
+                    // (the numbers read left to right on every screen: on an Arabic one "+234..." read "234...+" - 24 Dec 2026)
+                    if (shop.contactPhone.isNotEmpty()) Line(Icons.Filled.Call, T.t("Call the shop", "Kira shago"), value = leftToRight(shop.contactPhone)) { openLink(context, "tel:" + shop.contactPhone) }
                     if (shop.contactPhone.isNotEmpty() && shop.contactWhatsapp.isNotEmpty()) Divider()
-                    if (shop.contactWhatsapp.isNotEmpty()) Line(Icons.AutoMirrored.Filled.Send, "WhatsApp", value = "+" + shop.contactWhatsapp) { openLink(context, "https://wa.me/" + shop.contactWhatsapp) }
+                    if (shop.contactWhatsapp.isNotEmpty()) Line(Icons.AutoMirrored.Filled.Send, "WhatsApp", value = leftToRight("+" + shop.contactWhatsapp)) { openLink(context, "https://wa.me/" + shop.contactWhatsapp) }
                 }
             }
 
@@ -505,12 +506,17 @@ private fun Group(title: String) {
 
 /** One line that leads somewhere: an icon, what it is, what it is set to (if anything), and an arrow. 48dp and more. */
 @Composable
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 private fun Line(icon: ImageVector, title: String, value: String = "", danger: Boolean = false, arrow: Boolean = true, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable(onClick = onClick).padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         IconChip(icon, danger)
         Spacer(Modifier.width(14.dp))
-        Text(title, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, color = if (danger) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
-        if (value.isNotEmpty()) Text(value, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+        // the name and its value on one line where both fit; where they do not (big letters, a long number) the value goes under
+        // the name - never the name squeezed to a few letters a line beside it (24 Dec 2026: "WhatsApp" stood as "Wh / ats / App")
+        androidx.compose.foundation.layout.FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(title, Modifier.padding(end = 8.dp).align(Alignment.CenterVertically), style = MaterialTheme.typography.bodyLarge, color = if (danger) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
+            if (value.isNotEmpty()) Text(value, Modifier.align(Alignment.CenterVertically), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+        }
         if (arrow) { Spacer(Modifier.width(4.dp)); Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = MaterialTheme.colorScheme.outline) }
     }
 }
