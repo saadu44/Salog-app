@@ -371,7 +371,7 @@ fun SignUpScreen(
                             IconButton(onClick = { isPasswordVisible = !isPasswordVisible }) {
                                 Icon(
                                     imageVector = if (isPasswordVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                                    contentDescription = if (isPasswordVisible) "Hide password" else "Show password",
+                                    contentDescription = if (isPasswordVisible) tr("Hide password") else tr("Show password"),
                                     tint = ColorTheme.textSecondary
                                 )
                             }
@@ -417,7 +417,7 @@ fun SignUpScreen(
                             IconButton(onClick = { isConfirmPasswordVisible = !isConfirmPasswordVisible }) {
                                 Icon(
                                     imageVector = if (isConfirmPasswordVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                                    contentDescription = if (isConfirmPasswordVisible) "Hide password" else "Show password",
+                                    contentDescription = if (isConfirmPasswordVisible) tr("Hide password") else tr("Show password"),
                                     tint = ColorTheme.textSecondary
                                 )
                             }
@@ -461,7 +461,7 @@ fun SignUpScreen(
 
                     // Sign Up Action Button
                     GlowingButton(
-                        text = if (isLoading) "Creating Account..." else "Sign Up",
+                        text = if (isLoading) tr("Creating Account...") else tr("Sign Up"),
                         onClick = {
                             focusManager.clearFocus()
                             submitSignUp(

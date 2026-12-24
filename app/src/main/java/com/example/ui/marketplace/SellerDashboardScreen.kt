@@ -183,9 +183,9 @@ fun SellerDashboardScreen(
                         Icon(imageVector = Icons.AutoMirrored.Filled.ArrowBack, contentDescription = tr("Back"), tint = SalogTextPrimary)
                     }
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(text = if (walletMode) "Wallet" else "Vendor Hub", color = SalogTextPrimary, fontWeight = FontWeight.Bold, fontSize = 18.sp,
+                        Text(text = if (walletMode) tr("Wallet") else tr("Vendor Hub"), color = SalogTextPrimary, fontWeight = FontWeight.Bold, fontSize = 18.sp,
                             maxLines = 2, lineHeight = 22.sp)
-                        Text(text = if (walletMode) "Your balance, bank account and withdrawals" else "Manage your items, orders and videos", color = SalogTextSecondary, fontSize = 11.5.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text(text = if (walletMode) tr("Your balance, bank account and withdrawals") else tr("Manage your items, orders and videos"), color = SalogTextSecondary, fontSize = 11.5.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                     if (!walletMode) Button(
                         onClick = {
@@ -757,7 +757,7 @@ private fun LazyListScope.sellerPickupTab(
                 if (pickupMode == "HOME") {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Text(text = tr("Pickup Address"), color = SalogTextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp)
-                        TextButton(onClick = onEditGiglHomeAddress) { Text(if (homeAddress.isComplete) "Change" else "Set") }
+                        TextButton(onClick = onEditGiglHomeAddress) { Text(if (homeAddress.isComplete) tr("Change") else tr("Set")) }
                     }
                     if (homeAddress.isComplete) {
                         Text(text = "${homeAddress.contactName} • ${homeAddress.phone}", color = SalogTextSecondary, fontSize = 12.5.sp)
@@ -768,7 +768,7 @@ private fun LazyListScope.sellerPickupTab(
                 } else {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Text(text = tr("Pickup Station"), color = SalogTextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp)
-                        TextButton(onClick = onEditGiglStation) { Text(if (currentUser?.giglStationId.isNullOrBlank()) "Set" else "Change") }
+                        TextButton(onClick = onEditGiglStation) { Text(if (currentUser?.giglStationId.isNullOrBlank()) tr("Set") else tr("Change")) }
                     }
                     if (currentUser?.giglStationId.isNullOrBlank()) {
                         Text(text = tr("Set this once so the courier can price and pick up packages for your courier-enabled listings."), color = SalogTextMuted, fontSize = 12.sp)
@@ -783,7 +783,7 @@ private fun LazyListScope.sellerPickupTab(
                 val contactPhone = currentUser?.giglContactPhone.orEmpty()
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Text(text = tr("Courier Contact Phone"), color = SalogTextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp)
-                    TextButton(onClick = onEditGiglContactPhone) { Text(if (contactPhone.isBlank()) "Set" else "Change") }
+                    TextButton(onClick = onEditGiglContactPhone) { Text(if (contactPhone.isBlank()) tr("Set") else tr("Change")) }
                 }
                 if (contactPhone.isNotBlank()) {
                     Text(text = contactPhone, color = SalogTextSecondary, fontSize = 12.5.sp)
@@ -1293,7 +1293,7 @@ fun PickupModeOption(
     ) {
         Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
             Text(text = tr(label), color = if (selected) com.example.ui.theme.ColorTheme.brand else SalogTextPrimary, fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
-            Text(text = description, color = if (selected) com.example.ui.theme.ColorTheme.brand else SalogTextMuted, fontSize = 10.5.sp)
+            Text(text = tr(description), color = if (selected) com.example.ui.theme.ColorTheme.brand else SalogTextMuted, fontSize = 10.5.sp)
         }
     }
 }
@@ -1681,7 +1681,7 @@ fun AddEditProductDialog(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = if (product == null) "Add New Product" else "Edit Product",
+                        text = if (product == null) tr("Add New Product") else tr("Edit Product"),
                         color = SalogTextPrimary,
                         fontWeight = FontWeight.Bold,
                         fontSize = 17.sp

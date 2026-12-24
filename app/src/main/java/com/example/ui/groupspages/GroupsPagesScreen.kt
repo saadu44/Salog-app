@@ -159,7 +159,7 @@ fun GroupsPagesScreen(
                         ) {
                             Icon(imageVector = Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text(if (selectedTab == "Pages") "New Page" else "New Group", fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                            Text(if (selectedTab == "Pages") tr("New Page") else tr("New Group"), fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                         }
                     }
                 }
@@ -426,7 +426,7 @@ fun GroupCard(
                     }
                 }
                 Spacer(modifier = Modifier.height(2.dp))
-                Text(text = "${group.membersCount} member" + (if (group.membersCount == 1) "" else "s") + " • ${group.category}", color = ColorTheme.infoText, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
+                Text(text = tr(if (group.membersCount == 1) "1 member" else "${group.membersCount} members") + " • " + tr(group.category), color = ColorTheme.infoText, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
                 if (group.description.isNotBlank()) {
                     Spacer(modifier = Modifier.height(3.dp))
                     Text(text = group.description, color = ColorTheme.textSecondary, fontSize = 12.sp, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
@@ -512,7 +512,7 @@ fun CreateGroupDialog(
                             isError = touched && !nameOk,
                             supportingText = {
                                 Row(Modifier.fillMaxWidth()) {
-                                    Text(if (touched && !nameOk) "Write at least 3 letters" else "Choose a clear name people will recognise", modifier = Modifier.weight(1f))
+                                    Text(if (touched && !nameOk) tr("Write at least 3 letters") else tr("Choose a clear name people will recognise"), modifier = Modifier.weight(1f))
                                     Text("${name.length}/60")
                                 }
                             },

@@ -295,7 +295,7 @@ fun LoginScreen(
                             IconButton(onClick = { isPasswordVisible = !isPasswordVisible }) {
                                 Icon(
                                     imageVector = if (isPasswordVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                                    contentDescription = if (isPasswordVisible) "Hide password" else "Show password",
+                                    contentDescription = if (isPasswordVisible) tr("Hide password") else tr("Show password"),
                                     tint = ColorTheme.textSecondary
                                 )
                             }
@@ -350,7 +350,7 @@ fun LoginScreen(
 
                     // Log In Button
                     GlowingButton(
-                        text = if (isLoading) "Signing In..." else "Log In",
+                        text = if (isLoading) tr("Signing In...") else tr("Log In"),
                         onClick = {
                             focusManager.clearFocus()
                             submitLogin(

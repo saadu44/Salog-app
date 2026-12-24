@@ -1609,7 +1609,7 @@ fun ModernFilterChipsRow(
             ) {
                 Icon(
                     Icons.Default.FilterList,
-                    contentDescription = if (isOverflowActive) "More feeds. Showing $selectedTab" else "More feeds",
+                    contentDescription = if (isOverflowActive) tr("More feeds. Showing $selectedTab") else tr("More feeds"),
                     tint = if (isOverflowActive) SalogPurplePrimary else MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(20.dp)
                 )

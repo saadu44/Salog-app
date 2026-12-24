@@ -669,7 +669,7 @@ private fun GroupPostsTab(repository: SalogRepository, group: GroupInfo, myUid: 
                                 }
                             }
                             Spacer(Modifier.width(10.dp))
-                            Text(if (pickedType == "IMAGE") "Photo attached" else "Video attached", color = ColorTheme.textSecondary, fontSize = 12.5.sp, modifier = Modifier.weight(1f))
+                            Text(if (pickedType == "IMAGE") tr("Photo attached") else tr("Video attached"), color = ColorTheme.textSecondary, fontSize = 12.5.sp, modifier = Modifier.weight(1f))
                             IconButton(onClick = { pickedUri = null; pickedType = "" }, enabled = !posting) { Icon(Icons.Default.Close, contentDescription = tr("Remove")) }
                         }
                     }
@@ -714,7 +714,7 @@ private fun GroupPostsTab(repository: SalogRepository, group: GroupInfo, myUid: 
                                     status = ""; posting = false
                                 }
                             }
-                        ) { Text(if (posting) "Please wait…" else "Post", color = ColorTheme.onPrimary, fontWeight = FontWeight.Bold) }
+                        ) { Text(if (posting) tr("Please wait…") else tr("Post"), color = ColorTheme.onPrimary, fontWeight = FontWeight.Bold) }
                     }
                 }
             }
@@ -1100,7 +1100,7 @@ private fun GroupMembersTab(group: GroupInfo, myUid: String, author: GroupAuthor
                 PersonAvatar(m.userId, m.avatarUrl, m.name, 40.dp)
                 Spacer(Modifier.width(10.dp))
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(personName(m.userId, m.name) + if (m.userId == myUid) " (you)" else "", color = ColorTheme.textPrimary, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(personName(m.userId, m.name) + if (m.userId == myUid) tr(" (you)") else "", color = ColorTheme.textPrimary, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (role.isNotBlank()) Text(role, color = ColorTheme.primary, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
                 }
                 if (m.userId != myUid) {
@@ -1111,7 +1111,7 @@ private fun GroupMembersTab(group: GroupInfo, myUid: String, author: GroupAuthor
                                 if (isCreator) {
                                     val theyAreAdmin = m.userId in group.adminIds
                                     DropdownMenuItem(
-                                        text = { Text(if (theyAreAdmin) "Remove as admin" else "Make admin") },
+                                        text = { Text(if (theyAreAdmin) tr("Remove as admin") else tr("Make admin")) },
                                         onClick = { menuFor = null; run { GroupService.setAdmin(group.id, m.userId, !theyAreAdmin) } }
                                     )
                                 }
@@ -1151,11 +1151,11 @@ private fun GroupMembersTab(group: GroupInfo, myUid: String, author: GroupAuthor
     pendingRemove?.let { (m, ban) ->
         AlertDialog(
             onDismissRequest = { pendingRemove = null },
-            title = { Text(if (ban) "Remove and ban ${m.name}?" else "Remove ${m.name} from the group?") },
-            text = { Text(if (ban) "They are removed now and can never join this group again." else "They are removed now. They can join again if the group allows it.") },
+            title = { Text(if (ban) tr("Remove and ban ${m.name}?") else tr("Remove ${m.name} from the group?")) },
+            text = { Text(if (ban) tr("They are removed now and can never join this group again.") else tr("They are removed now. They can join again if the group allows it.")) },
             confirmButton = {
                 TextButton(onClick = { pendingRemove = null; run { GroupService.removeMember(group.id, m.userId, ban = ban) } }) {
-                    Text(if (ban) "Remove and ban" else "Remove", color = ColorTheme.error)
+                    Text(if (ban) tr("Remove and ban") else tr("Remove"), color = ColorTheme.error)
                 }
             },
             dismissButton = { TextButton(onClick = { pendingRemove = null }) { Text(tr("Cancel")) } }
@@ -1260,7 +1260,7 @@ private fun GroupSettingsDialog(repository: SalogRepository, group: GroupInfo, i
                                 status = ""; saving = false
                             }
                         }
-                    ) { Text(if (saving) "Saving…" else "Save", color = ColorTheme.onPrimary, fontWeight = FontWeight.Bold) }
+                    ) { Text(if (saving) tr("Saving…") else tr("Save"), color = ColorTheme.onPrimary, fontWeight = FontWeight.Bold) }
                 }
                 if (isCreator) {
                     Spacer(Modifier.height(8.dp))

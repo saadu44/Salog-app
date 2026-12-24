@@ -90,7 +90,7 @@ fun GiglStationPickerDialog(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text(description, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(tr(description), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 when {
                     isLoadingStations -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         CircularProgressIndicator(modifier = Modifier.size(18.dp), color = ColorTheme.primary)
@@ -171,7 +171,7 @@ fun GiglStationPickerDialog(
                 if (isConfirming) {
                     CircularProgressIndicator(modifier = Modifier.size(16.dp), color = ColorTheme.onPrimary, strokeWidth = 2.dp)
                 } else {
-                    Text(confirmLabel, color = ColorTheme.onPrimary)
+                    Text(tr(confirmLabel), color = ColorTheme.onPrimary)
                 }
             }
         },

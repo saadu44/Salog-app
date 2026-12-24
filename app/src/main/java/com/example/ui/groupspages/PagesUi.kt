@@ -318,7 +318,7 @@ fun PageDetailScreen(
                                 modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp),
                                 colors = if (following) ButtonDefaults.buttonColors(containerColor = ColorTheme.surfaceVariant, contentColor = ColorTheme.textPrimary)
                                 else ButtonDefaults.buttonColors(containerColor = ColorTheme.primary, contentColor = ColorTheme.onPrimary)
-                            ) { Text(if (following) "Following" else "Follow", fontWeight = FontWeight.Bold) }
+                            ) { Text(if (following) tr("Following") else tr("Follow"), fontWeight = FontWeight.Bold) }
                             OutlinedButton(
                                 enabled = !busyChat && myUid.isNotBlank(),
                                 onClick = {
@@ -375,7 +375,7 @@ fun PageDetailScreen(
                                                 onClick = { variantPickerProduct = prod },
                                                 modifier = Modifier.fillMaxWidth().padding(top = 6.dp), shape = RoundedCornerShape(10.dp),
                                                 contentPadding = PaddingValues(vertical = 6.dp)
-                                            ) { Text(if (inCartTotal > 0) "$inCartTotal in cart · Add more" else "Add to cart", fontSize = 12.sp) }
+                                            ) { Text(if (inCartTotal > 0) tr("$inCartTotal in cart · Add more") else tr("Add to cart"), fontSize = 12.sp) }
                                         } else {
                                             val cartKey = "${prod.id}|"
                                             val inCart = cart[cartKey] ?: 0
@@ -412,7 +412,7 @@ fun PageDetailScreen(
             } else {
                 if (posts.isEmpty()) item {
                     Box(Modifier.fillMaxWidth().height(160.dp), contentAlignment = Alignment.Center) {
-                        Text(if (isOwner) "You have not posted as this page yet." else "No posts from this page yet.", color = ColorTheme.textSecondary, fontSize = 13.5.sp)
+                        Text(if (isOwner) tr("You have not posted as this page yet.") else tr("No posts from this page yet."), color = ColorTheme.textSecondary, fontSize = 13.5.sp)
                     }
                 } else items(posts.distinctBy { it.id }.sortedByDescending { if (it.id == pinnedId) Long.MAX_VALUE else it.timestamp }, key = { it.id }) { post ->
                     Column {
@@ -446,7 +446,7 @@ fun PageDetailScreen(
                                     }
                                 },
                                 modifier = Modifier.padding(start = 8.dp)
-                            ) { Text(if (post.id == pinnedId) "Unpin from top" else "Pin to top", fontSize = 12.sp) }
+                            ) { Text(if (post.id == pinnedId) tr("Unpin from top") else tr("Pin to top"), fontSize = 12.sp) }
                         }
                     }
                 }
@@ -461,7 +461,7 @@ fun PageDetailScreen(
                 shape = RoundedCornerShape(16.dp), color = ColorTheme.primary, shadowElevation = 8.dp
             ) {
                 Row(Modifier.padding(horizontal = 18.dp, vertical = 14.dp).fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text("$cartCount item" + (if (cartCount == 1) "" else "s") + " \u00b7 " + com.example.util.CurrencyUtils.formatNgn(cartTotal), color = ColorTheme.onPrimary, fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
+                    Text(tr(if (cartCount == 1) "1 item" else "$cartCount items") + " \u00b7 " + com.example.util.CurrencyUtils.formatNgn(cartTotal), color = ColorTheme.onPrimary, fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
                     Text(tr("View cart"), color = ColorTheme.onPrimary, fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
                 }
             }
@@ -527,7 +527,7 @@ fun PageDetailScreen(
                                 showReport = false
                                 scope.launch {
                                     val ok = repository.reportPage(live, r)
-                                    Toast.makeText(context, if (ok) "Thank you. Salog will review this page." else "Could not send the report. Try again.", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, if (ok) tr("Thank you. Salog will review this page.") else tr("Could not send the report. Try again."), Toast.LENGTH_SHORT).show()
                                 }
                             }.padding(vertical = 10.dp)
                         )
@@ -609,7 +609,7 @@ fun PageFormDialog(
             Column(Modifier.fillMaxSize().padding(bottom = navBottom).imePadding()) {
                 Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 6.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     IconButton(enabled = !busy, onClick = onDismiss) { Icon(Icons.Default.Close, contentDescription = tr("Close"), tint = ColorTheme.textPrimary) }
-                    Text(if (editing) "Edit page" else "New page", color = ColorTheme.textPrimary, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                    Text(if (editing) tr("Edit page") else tr("New page"), color = ColorTheme.textPrimary, fontWeight = FontWeight.Bold, fontSize = 18.sp)
                 }
                 HorizontalDivider(color = ColorTheme.border)
 
@@ -651,7 +651,7 @@ fun PageFormDialog(
                     OutlinedTextField(
                         value = name, onValueChange = { name = it.take(60) }, label = { Text(tr("Page name")) }, singleLine = true, enabled = !busy,
                         isError = touched && !nameOk,
-                        supportingText = { Text(if (touched && !nameOk) "Write at least 2 letters" else "The name of your shop or brand") },
+                        supportingText = { Text(if (touched && !nameOk) tr("Write at least 2 letters") else tr("The name of your shop or brand")) },
                         keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(capitalization = KeyboardCapitalization.Words),
                         shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()
                     )
@@ -756,7 +756,7 @@ fun PageFormDialog(
                     colors = ButtonDefaults.buttonColors(containerColor = ColorTheme.primary, contentColor = ColorTheme.onPrimary)
                 ) {
                     if (busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = ColorTheme.onPrimary)
-                    else Text(if (editing) "Save changes" else "Create page", fontWeight = FontWeight.Bold)
+                    else Text(if (editing) tr("Save changes") else tr("Create page"), fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -828,7 +828,7 @@ fun ManagePageDialog(
                     IconButton(onClick = onDismiss) { Icon(Icons.Default.Close, contentDescription = tr("Close"), tint = ColorTheme.textPrimary) }
                     Column(Modifier.weight(1f)) {
                         Text(tr("Manage page"), color = ColorTheme.textPrimary, fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                        Text(page.name + "  ·  " + (if (isOwner) "Owner" else if (role == "ADMIN") "Admin" else "Editor"), color = ColorTheme.textSecondary, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(page.name + "  ·  " + (if (isOwner) tr("Owner") else if (role == "ADMIN") tr("Admin") else tr("Editor")), color = ColorTheme.textSecondary, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
                 ScrollableTabRow(selectedTabIndex = tabs.indexOf(tab), containerColor = ColorTheme.background, edgePadding = 8.dp) {
@@ -966,7 +966,7 @@ fun IncomingPageTransfers(repository: SalogRepository, myUid: String) {
                 items = items.filter { it.optString("pageId") != pageId }
                 if (accept) Toast.makeText(context, tr("You now own this page."), Toast.LENGTH_SHORT).show()
             } else {
-                Toast.makeText(context, friendlyError(r.exceptionOrNull(), if (accept) "Could not accept. Try again." else "Could not decline. Try again."), Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, friendlyError(r.exceptionOrNull(), if (accept) tr("Could not accept. Try again.") else tr("Could not decline. Try again.")), Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -1007,7 +1007,7 @@ private fun ConfirmHandleDialog(
         title = { Text(tr(title)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(body, color = ColorTheme.textSecondary, fontSize = 13.sp)
+                Text(tr(body), color = ColorTheme.textSecondary, fontSize = 13.sp)
                 if (withUsername) OutlinedTextField(
                     value = username, onValueChange = { username = it.filter { c -> c.isLetterOrDigit() || c == '_' || c == '.' || c == '@' }.take(31) },
                     label = { Text(tr("New owner @username")) }, singleLine = true, enabled = !busy, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()
@@ -1023,7 +1023,7 @@ private fun ConfirmHandleDialog(
             TextButton(enabled = ok && !busy, onClick = {
                 busy = true; error = null
                 scope.launch { error = run(username.trim().removePrefix("@")); busy = false }
-            }) { if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Text(confirmLabel, color = ColorTheme.error) }
+            }) { if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Text(tr(confirmLabel), color = ColorTheme.error) }
         },
         dismissButton = { TextButton(enabled = !busy, onClick = onDismiss) { Text(tr("Cancel")) } }
     )
@@ -1067,9 +1067,9 @@ private fun ManageTeam(repository: SalogRepository, pageId: String, role: String
             Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(n.ifBlank { "@$un" }, color = ColorTheme.textPrimary, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                    Text((if (un.isNotBlank()) "@$un  ·  " else "") + if (r == "ADMIN") "Admin" else "Editor", color = ColorTheme.textSecondary, fontSize = 12.sp)
+                    Text((if (un.isNotBlank()) "@$un  ·  " else "") + if (r == "ADMIN") tr("Admin") else tr("Editor"), color = ColorTheme.textSecondary, fontSize = 12.sp)
                 }
-                if (isOwner) TextButton(enabled = !busy, onClick = { confirmRole = m }) { Text(if (r == "ADMIN") "Make editor" else "Make admin") }
+                if (isOwner) TextButton(enabled = !busy, onClick = { confirmRole = m }) { Text(if (r == "ADMIN") tr("Make editor") else tr("Make admin")) }
                 if (isOwner || r == "EDITOR") TextButton(enabled = !busy, onClick = { confirmRemove = m }) { Text(tr("Remove"), color = ColorTheme.error) }
             }
         }
@@ -1080,8 +1080,8 @@ private fun ManageTeam(repository: SalogRepository, pageId: String, role: String
         val newRole = if (r == "ADMIN") "EDITOR" else "ADMIN"
         AlertDialog(
             onDismissRequest = { confirmRole = null },
-            title = { Text(if (newRole == "ADMIN") "Make $label an admin?" else "Make $label an editor?") },
-            text = { Text(if (newRole == "ADMIN") "They will be able to edit the page, manage editors, post and pin." else "They will only be able to post, and edit or delete the page's posts.") },
+            title = { Text(if (newRole == "ADMIN") tr("Make $label an admin?") else tr("Make $label an editor?")) },
+            text = { Text(if (newRole == "ADMIN") tr("They will be able to edit the page, manage editors, post and pin.") else tr("They will only be able to post, and edit or delete the page's posts.")) },
             confirmButton = {
                 TextButton(onClick = {
                     confirmRole = null; busy = true

@@ -243,7 +243,7 @@ fun PostCard(
                     if (hasOverflow || post.content.length > 80) {
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = if (isExpanded) "See less" else "See more",
+                            text = if (isExpanded) tr("See less") else tr("See more"),
                             color = ColorTheme.primary,
                             fontWeight = FontWeight.Bold,
                             fontSize = 13.5.sp,
@@ -295,7 +295,7 @@ fun PostCard(
                             modifier = Modifier.size(20.dp)
                         )
                         Text(
-                            text = if (post.likesCount > 0) "${post.likesCount}" else "Like",
+                            text = if (post.likesCount > 0) "${post.likesCount}" else tr("Like"),
                             color = if (post.isLiked) ColorTheme.heart else ColorTheme.textSecondary,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold
@@ -319,7 +319,7 @@ fun PostCard(
                             modifier = Modifier.size(19.dp)
                         )
                         Text(
-                            text = if (post.commentsCount > 0) "${post.commentsCount}" else "Comment",
+                            text = if (post.commentsCount > 0) "${post.commentsCount}" else tr("Comment"),
                             color = ColorTheme.textSecondary,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold
@@ -435,7 +435,7 @@ fun ProductCard(
                             .padding(6.dp)
                     ) {
                         Text(
-                            text = if (product.stock <= 0) "Sold Out" else "${product.stock} left",
+                            text = if (product.stock <= 0) tr("Sold Out") else tr("${product.stock} left"),
                             color = Color.White,
                             fontSize = 9.5.sp,
                             fontWeight = FontWeight.Bold,
@@ -615,7 +615,7 @@ fun ProductCard(
                         )
                         Spacer(modifier = Modifier.width(5.dp))
                         Text(
-                            text = if (product.stock > 0) "Buy Now" else "Sold Out",
+                            text = if (product.stock > 0) tr("Buy Now") else tr("Sold Out"),
                             fontWeight = FontWeight.Bold,
                             fontSize = 13.sp
                         )

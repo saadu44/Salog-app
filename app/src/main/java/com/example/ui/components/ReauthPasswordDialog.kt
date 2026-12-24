@@ -88,7 +88,7 @@ fun ReauthPasswordDialog(
                     }
                 }
             ) {
-                Text(if (confirming) "Confirming…" else "Confirm")
+                Text(if (confirming) tr("Confirming…") else tr("Confirm"))
             }
         },
         dismissButton = {

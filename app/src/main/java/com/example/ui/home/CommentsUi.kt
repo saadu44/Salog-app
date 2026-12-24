@@ -297,7 +297,7 @@ fun CommentComposer(
             OutlinedTextField(
                 value = text,
                 onValueChange = { onTextChange(it.take(1000)) },
-                placeholder = { Text(if (reply != null) "Write a reply..." else "Write a comment...", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)) },
+                placeholder = { Text(if (reply != null) tr("Write a reply...") else tr("Write a comment..."), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)) },
                 shape = RoundedCornerShape(20.dp),
                 modifier = Modifier.weight(1f).focusRequester(focus).testTag("comment_input_field"),
                 maxLines = 4,
@@ -329,7 +329,7 @@ fun DeleteCommentDialog(ui: CommentsUiState, replyCount: Int, onConfirm: (Commen
     AlertDialog(
         onDismissRequest = { ui.pendingDelete = null },
         title = { Text(tr("Delete this comment?")) },
-        text = { Text(if (target.parentId.isBlank() && replyCount > 0) "The $replyCount ${if (replyCount == 1) "reply" else "replies"} under it will be deleted too." else "This cannot be undone.") },
+        text = { Text(if (target.parentId.isBlank() && replyCount > 0) tr("The $replyCount ${if (replyCount == 1) "reply" else "replies"} under it will be deleted too.") else tr("This cannot be undone.")) },
         confirmButton = { TextButton(onClick = { ui.pendingDelete = null; onConfirm(target) }) { Text(tr("Delete"), color = SalogRed) } },
         dismissButton = { TextButton(onClick = { ui.pendingDelete = null }) { Text(tr("Cancel")) } }
     )
@@ -508,7 +508,7 @@ fun CommentsSheet(
             onReport = { reason ->
                 coroutineScope.launch {
                     val ok = repository.reportComment(c, reason)
-                    Toast.makeText(context, if (ok) "Thank you. Our team will review it." else "Could not send the report. Check your internet and try again.", Toast.LENGTH_LONG).show()
+                    Toast.makeText(context, if (ok) tr("Thank you. Our team will review it.") else tr("Could not send the report. Check your internet and try again."), Toast.LENGTH_LONG).show()
                 }
             },
             onBlock = { blockFor = c },
@@ -526,7 +526,7 @@ fun CommentsSheet(
                     blockFor = null
                     coroutineScope.launch {
                         val ok = myId.isNotBlank() && try { com.example.data.groups.BlockList.block(myId, c.authorId); true } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Throwable) { false }
-                        Toast.makeText(context, if (ok) "Blocked. Their posts and comments are hidden." else "Could not block. Check your internet and try again.", Toast.LENGTH_LONG).show()
+                        Toast.makeText(context, if (ok) tr("Blocked. Their posts and comments are hidden.") else tr("Could not block. Check your internet and try again."), Toast.LENGTH_LONG).show()
                     }
                 }) { Text(tr("Block"), color = MaterialTheme.colorScheme.error) }
             },

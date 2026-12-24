@@ -366,7 +366,7 @@ fun ProductDetailScreen(
                                                 }
                                             )
                                             DropdownMenuItem(
-                                                text = { Text(if (prod.isActive) "Deactivate Listing" else "Reactivate Listing") },
+                                                text = { Text(if (prod.isActive) tr("Deactivate Listing") else tr("Reactivate Listing")) },
                                                 leadingIcon = {
                                                     Icon(if (prod.isActive) Icons.Default.VisibilityOff else Icons.Default.Visibility, contentDescription = null, modifier = Modifier.size(18.dp))
                                                 },
@@ -543,7 +543,7 @@ Icon(imageVector = Icons.Default.Star, contentDescription = null, tint = Color(0
 Text(text = "%.1f".format(prod.rating), color = ColorTheme.textPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
 Text(text = tr("(${prod.reviewsCount}) • ${prod.soldCount} sold"), color = ColorTheme.textSecondary, fontSize = 12.sp)
 } else {
-Text(text = if (prod.soldCount > 0) "${prod.soldCount} sold • No reviews yet" else "No reviews yet", color = ColorTheme.textSecondary, fontSize = 12.sp)
+Text(text = if (prod.soldCount > 0) tr("${prod.soldCount} sold • No reviews yet") else tr("No reviews yet"), color = ColorTheme.textSecondary, fontSize = 12.sp)
 }
 }
 }
@@ -683,7 +683,7 @@ Icon(imageVector = Icons.Default.Add, contentDescription = tr("Increase"), tint 
 }
 } else {
 Text(
-text = if (productVariants != null && selectedVariantKey == null) "Choose an option above" else "Out of stock",
+text = if (productVariants != null && selectedVariantKey == null) tr("Choose an option above") else tr("Out of stock"),
 color = SalogRed,
 fontWeight = FontWeight.SemiBold,
 fontSize = 13.sp
@@ -720,7 +720,7 @@ Text(brandName.trim().take(1).uppercase().ifBlank { "S" }, color = ColorTheme.br
 }
 Column(modifier = Modifier.weight(1f)) {
 Text(
-text = if (prod.isPageShop) "Official Brand Shop" else "Seller",
+text = if (prod.isPageShop) tr("Official Brand Shop") else tr("Seller"),
 color = ColorTheme.textSecondary,
 fontSize = 11.5.sp,
 fontWeight = FontWeight.Medium
@@ -805,7 +805,7 @@ Text(text = tr("Delivery & Buyer Protection"), color = ColorTheme.textPrimary, f
 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
 Text(text = tr("Delivery Time:"), color = ColorTheme.textSecondary, fontSize = 12.5.sp)
 Text(
-    text = if (prod.shipViaGigLogistics) "Live courier tracking" else prod.deliveryDays,
+    text = if (prod.shipViaGigLogistics) tr("Live courier tracking") else prod.deliveryDays,
     color = ColorTheme.textPrimary, fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp
 )
 }
@@ -825,8 +825,8 @@ Text(text = com.example.util.CurrencyUtils.formatNgn(prod.deliveryFeeNgn), color
 Text(text = tr("Delivery Fee by place:"), color = ColorTheme.textSecondary, fontSize = 12.5.sp)
 deliveryZones.forEach { (zone, fee) ->
 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-Text(text = if (zone == com.example.util.DeliveryZones.OTHER_STATES) "All other states" else zone, color = ColorTheme.textPrimary, fontSize = 12.5.sp)
-Text(text = if (fee == 0.0) "Free" else com.example.util.CurrencyUtils.formatNgn(fee), color = ColorTheme.accentGoldDark, fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+Text(text = if (zone == com.example.util.DeliveryZones.OTHER_STATES) tr("All other states") else zone, color = ColorTheme.textPrimary, fontSize = 12.5.sp)
+Text(text = if (fee == 0.0) tr("Free") else com.example.util.CurrencyUtils.formatNgn(fee), color = ColorTheme.accentGoldDark, fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
 }
 }
 if (com.example.util.DeliveryZones.OTHER_STATES !in deliveryZones) {
@@ -896,7 +896,7 @@ modifier = Modifier.weight(1f).testTag("btn_mark_as_sold")
 ) {
 Icon(imageVector = if (prod.stock > 0) Icons.Default.CheckCircle else Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
 Spacer(modifier = Modifier.width(4.dp))
-Text(text = if (prod.stock > 0) "Mark as Sold" else "Relist Product", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+Text(text = if (prod.stock > 0) tr("Mark as Sold") else tr("Relist Product"), fontWeight = FontWeight.Bold, fontSize = 12.sp)
 }
 Button(
 onClick = { showEditDialog = true },
@@ -965,7 +965,7 @@ verticalAlignment = Alignment.CenterVertically,
 horizontalArrangement = Arrangement.spacedBy(10.dp)
 ) {
 Column(modifier = Modifier.widthIn(min = 92.dp)) {
-Text(text = if (!feeKnown) "Price (${selectedQuantity}x)" else if (prod.shipViaGigLogistics) "Subtotal (${selectedQuantity}x)" else "Total (${selectedQuantity}x)", color = ColorTheme.textSecondary, fontSize = 11.sp)
+Text(text = if (!feeKnown) tr("Price (${selectedQuantity}x)") else if (prod.shipViaGigLogistics) tr("Subtotal (${selectedQuantity}x)") else tr("Total (${selectedQuantity}x)"), color = ColorTheme.textSecondary, fontSize = 11.sp)
 Text(text = com.example.util.CurrencyUtils.formatNgn(if (feeKnown) totalNgn else subtotal), color = ColorTheme.textPrimary, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
 if (prod.shipViaGigLogistics) {
 Text(text = tr("+ courier delivery at checkout"), color = ColorTheme.textSecondary, fontSize = 9.5.sp, maxLines = 1)

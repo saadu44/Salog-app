@@ -284,7 +284,7 @@ fun OrderHistoryTimelineContent(
                             modifier = Modifier.size(13.dp)
                         )
                         Text(
-                            text = if (sortDescending) "Newest First" else "Oldest First",
+                            text = if (sortDescending) tr("Newest First") else tr("Oldest First"),
                             color = Color.White,
                             fontSize = 11.sp
                         )

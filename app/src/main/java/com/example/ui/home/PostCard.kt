@@ -608,7 +608,7 @@ fun HomeVideoPlayerContainer(
                     modifier = Modifier.size(14.dp)
                 )
                 Text(
-                    text = if (isPortrait) "Reel" else "Video",
+                    text = if (isPortrait) tr("Reel") else tr("Video"),
                     color = Color.White,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold
@@ -770,7 +770,7 @@ private fun PostActionRow(
         ) {
             Icon(
                 imageVector = if (post.isLiked) Icons.Default.Favorite else Icons.Outlined.FavoriteBorder,
-                contentDescription = if (post.isLiked) "Liked" else "Not liked",
+                contentDescription = if (post.isLiked) tr("Liked") else tr("Not liked"),
                 tint = if (post.isLiked) Color(0xFFE11D48) else MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier
                     .size(20.dp)
@@ -778,7 +778,7 @@ private fun PostActionRow(
             )
             Spacer(modifier = Modifier.width(5.dp))
             Text(
-                text = if (post.likesCount > 0) "${post.likesCount}" else "Like",
+                text = if (post.likesCount > 0) "${post.likesCount}" else tr("Like"),
                 fontSize = 12.5.sp,
                 fontWeight = if (post.isLiked) FontWeight.Bold else FontWeight.Medium,
                 color = if (post.isLiked) Color(0xFFE11D48) else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -807,7 +807,7 @@ private fun PostActionRow(
             )
             Spacer(modifier = Modifier.width(5.dp))
             Text(
-                text = if (post.commentsCount > 0) "${post.commentsCount}" else "Comment",
+                text = if (post.commentsCount > 0) "${post.commentsCount}" else tr("Comment"),
                 fontSize = 12.5.sp,
                 fontWeight = FontWeight.Medium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -838,7 +838,7 @@ private fun PostActionRow(
         ) {
             Icon(
                 imageVector = if (isBookmarked) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
-                contentDescription = if (isBookmarked) "Remove from saved" else "Save post",
+                contentDescription = if (isBookmarked) tr("Remove from saved") else tr("Save post"),
                 tint = if (isBookmarked) SalogPurplePrimary else MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(20.dp)
             )

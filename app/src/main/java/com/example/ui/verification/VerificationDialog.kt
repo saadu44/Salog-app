@@ -125,7 +125,7 @@ fun VerificationDialog(repository: SalogRepository, kind: String, subjectId: Str
                                     Icon(Icons.Default.CheckCircle, contentDescription = null, tint = ColorTheme.info, modifier = Modifier.size(26.dp))
                                     Text(tr("You are verified"), color = ColorTheme.textPrimary, fontWeight = FontWeight.Bold, fontSize = 17.sp)
                                 }
-                                Text(if (expiresAt > 0) "Your blue tick is active until $dateText." else "Your blue tick is active and has no end date.", color = ColorTheme.textSecondary)
+                                Text(if (expiresAt > 0) tr("Your blue tick is active until $dateText.") else tr("Your blue tick is active and has no end date."), color = ColorTheme.textSecondary)
                                 if (canRenew && priceKnown) {
                                     Text(tr("It ends soon. Renew now to keep it without a break. $money adds $days more days."), color = ColorTheme.textSecondary)
                                     PayButton(busy, "Renew for $money", ::pay)
@@ -137,7 +137,7 @@ fun VerificationDialog(repository: SalogRepository, kind: String, subjectId: Str
                                         Text(tr("How it works"), fontWeight = FontWeight.SemiBold, color = ColorTheme.textPrimary)
                                         Text(tr("1. Tell us about yourself and send your request."), color = ColorTheme.textSecondary, fontSize = 13.sp)
                                         Text(tr("2. Salog checks it by hand."), color = ColorTheme.textSecondary, fontSize = 13.sp)
-                                        Text(if (!priceKnown) "3. If approved, you pay for the tick. It lasts $days days." else if (price > 0) "3. If approved, you pay $money. The tick lasts $days days." else "3. If approved, you get your tick.", color = ColorTheme.textSecondary, fontSize = 13.sp)
+                                        Text(if (!priceKnown) tr("3. If approved, you pay for the tick. It lasts $days days.") else if (price > 0) tr("3. If approved, you pay $money. The tick lasts $days days.") else tr("3. If approved, you get your tick."), color = ColorTheme.textSecondary, fontSize = 13.sp)
                                         Text(tr("Paying does not skip the check. If we say no, you pay nothing."), color = ColorTheme.textMuted, fontSize = 12.sp)
                                     }
                                 }
@@ -154,7 +154,7 @@ fun VerificationDialog(repository: SalogRepository, kind: String, subjectId: Str
                                     else -> {
                                         if (status == "REJECTED") {
                                             val why = info?.optString("reason").orEmpty()
-                                            Text("Your last request was not approved." + if (why.isNotBlank()) " Reason: $why" else "", color = ColorTheme.error, fontSize = 13.sp)
+                                            Text(tr("Your last request was not approved.") + if (why.isNotBlank()) tr(" Reason: $why") else "", color = ColorTheme.error, fontSize = 13.sp)
                                         }
                                         OutlinedTextField(
                                             value = details, onValueChange = { details = it.take(700) }, enabled = !busy,

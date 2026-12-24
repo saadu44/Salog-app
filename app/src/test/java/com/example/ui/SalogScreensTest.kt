@@ -298,6 +298,19 @@ class SalogScreensTest {
     @Test fun settingsArabic() = screen("settings-ar", lang = "ar") { com.example.ui.profile.ProfileSettingsList(onHelp = {}, onBlueTick = {}, onBlocked = {}, onSignOut = {}) }
     @Test fun ordersYoruba() = app("orders-yo", SalogScreen.ORDER_CENTER, lang = "yo")
     @Test fun noticesIgbo() = app("notices-ig", SalogScreen.NOTIFICATIONS, lang = "ig")
+    // forms that were white at night until 25 Dec 2026 (their fields typed in the dark theme's light colour)
+    @Test @Config(qualifiers = "w393dp-h1700dp-xhdpi") fun checkoutDark() = screen("checkout-dark", dark = true) {
+        com.example.ui.marketplace.CheckoutSheet(product = PRODUCTS[0], quantity = 1, repository = repo, onDismiss = {}, onSuccess = {})
+    }
+    @Test @Config(qualifiers = "w393dp-h1700dp-xhdpi") fun checkoutHausa() = screen("checkout-ha", lang = "ha") {
+        com.example.ui.marketplace.CheckoutSheet(product = PRODUCTS[0], quantity = 1, repository = repo, onDismiss = {}, onSuccess = {})
+    }
+    @Test @Config(qualifiers = "w393dp-h1900dp-xhdpi") fun sellDark() = screen("sell-dark", dark = true) {
+        com.example.ui.marketplace.ProductUploadDialog(currentUser = ME, onDismissRequest = {}, onProductUploaded = {}, repository = repo)
+    }
+    @Test @Config(qualifiers = "w393dp-h1900dp-xhdpi") fun sellFrench() = screen("sell-fr", lang = "fr") {
+        com.example.ui.marketplace.ProductUploadDialog(currentUser = ME, onDismissRequest = {}, onProductUploaded = {}, repository = repo)
+    }
     @Test fun logInHausa() {
         val auth = com.example.ui.auth.AuthViewModel(rule.activity.application)
         screen("log-in-ha", lang = "ha") { com.example.ui.auth.LoginScreen(authViewModel = auth, onNavigateToSignUp = {}) }

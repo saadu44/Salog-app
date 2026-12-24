@@ -274,7 +274,7 @@ fun EvidencePhotoPicker(repository: SalogRepository, urls: List<String>, onChang
                 onClick = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
                 enabled = !busy && urls.size < 3,
                 shape = RoundedCornerShape(10.dp)
-            ) { Text(if (busy) "Uploading..." else "Add photo", fontSize = 12.sp) }
+            ) { Text(if (busy) tr("Uploading...") else tr("Add photo"), fontSize = 12.sp) }
             Text(tr("${urls.size}/3 added"), color = SalogTextSecondary, fontSize = 11.5.sp)
             if (urls.isNotEmpty()) {
                 TextButton(onClick = {

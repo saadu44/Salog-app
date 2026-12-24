@@ -102,7 +102,7 @@ fun OrderCenterScreen(
             isSyncingFirestore = true
             syncFailed = try { repository.syncOrdersFromFirestore().isFailure } catch (_: Throwable) { true }
             isSyncingFirestore = false
-            Toast.makeText(context, if (syncFailed) "Could not reach the server. Check your internet." else "Orders updated", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, if (syncFailed) tr("Could not reach the server. Check your internet.") else tr("Orders updated"), Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -334,7 +334,7 @@ fun OrderCenterScreen(
                 return with(tabDensity) { width.toDp().value } + 22f <= tabRoomDp
             }
             // both tabs alike: the pictures show only when both fit
-            val tabIcons = tabFitsWithIcon("My Purchases (${buyerOrders.size})") && tabFitsWithIcon("Store Orders (${sellerOrders.size})")
+            val tabIcons = tabFitsWithIcon(tr("My Purchases (${buyerOrders.size})")) && tabFitsWithIcon(tr("Store Orders (${sellerOrders.size})"))
             TabRow(
                 selectedTabIndex = if (mainTab == "Buyer") 0 else 1,
                 containerColor = SalogBackground,
@@ -354,7 +354,7 @@ fun OrderCenterScreen(
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             if (tabIcons) Icon(imageVector = Icons.Default.ShoppingBag, contentDescription = null, modifier = Modifier.size(16.dp))
                             Text(
-                                text = label,
+                                text = tr(label),
                                 color = if (mainTab == "Buyer") com.example.ui.theme.ColorTheme.brand else SalogTextSecondary,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 13.5.sp,
@@ -372,7 +372,7 @@ fun OrderCenterScreen(
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             if (tabIcons) Icon(imageVector = Icons.Default.Storefront, contentDescription = null, modifier = Modifier.size(16.dp))
                             Text(
-                                text = label,
+                                text = tr(label),
                                 color = if (mainTab == "Seller") com.example.ui.theme.ColorTheme.brand else SalogTextSecondary,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 13.5.sp,
@@ -413,7 +413,7 @@ fun OrderCenterScreen(
                     ) {
                         Column(modifier = Modifier.padding(16.dp)) {
                             Text(
-                                text = if (mainTab == "Buyer") "Your payments" else "Your sales",
+                                text = if (mainTab == "Buyer") tr("Your payments") else tr("Your sales"),
                                 color = SalogTextSecondary,
                                 fontWeight = FontWeight.SemiBold,
                                 fontSize = 12.sp
@@ -555,14 +555,14 @@ fun OrderCenterScreen(
                                 }
                                 Spacer(modifier = Modifier.height(14.dp))
                                 Text(
-                                    text = if (searchQuery.isNotEmpty()) "No matching orders found" else "No $subStatusFilter orders",
+                                    text = if (searchQuery.isNotEmpty()) tr("No matching orders found") else tr("No ${tr(subStatusFilter)} orders"),
                                     color = SalogTextPrimary,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 15.sp
                                 )
                                 Spacer(modifier = Modifier.height(4.dp))
                                 Text(
-                                    text = if (searchQuery.isNotEmpty()) "Try changing your search terms" else "Your buyer protected orders will appear here",
+                                    text = if (searchQuery.isNotEmpty()) tr("Try changing your search terms") else tr("Your buyer protected orders will appear here"),
                                     color = SalogTextSecondary,
                                     fontSize = 12.sp
                                 )
@@ -578,7 +578,7 @@ fun OrderCenterScreen(
                             onConfirmDelivery = {
                                 coroutineScope.launch {
                                     val actionOk = repository.buyerConfirmDelivery(order) { }
-                                    Toast.makeText(context, if (actionOk) "Payment released to seller" else "Could not confirm delivery. Check your connection and try again.", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, if (actionOk) tr("Payment released to seller") else tr("Could not confirm delivery. Check your connection and try again."), Toast.LENGTH_SHORT).show()
                                 }
                             },
                             onAcceptOrder = {
@@ -587,7 +587,7 @@ fun OrderCenterScreen(
                                 } else {
                                     coroutineScope.launch {
                                         val actionOk = repository.sellerAcceptOrder(order)
-                                        Toast.makeText(context, if (actionOk) "Order accepted. You can ship it now." else "Could not accept the order. ${repository.lastActionError}", Toast.LENGTH_SHORT).show()
+                                        Toast.makeText(context, if (actionOk) tr("Order accepted. You can ship it now.") else tr("Could not accept the order. ${repository.lastActionError}"), Toast.LENGTH_SHORT).show()
                                     }
                                 }
                             },
@@ -609,7 +609,7 @@ fun OrderCenterScreen(
             onDismiss = { orderForReview = null },
             onDone = { ok ->
                 orderForReview = null
-                Toast.makeText(context, if (ok) "Order updated" else "Could not update the order. ${repository.lastActionError}", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, if (ok) tr("Order updated") else tr("Could not update the order. ${repository.lastActionError}"), Toast.LENGTH_SHORT).show()
             }
         )
     }
@@ -643,7 +643,7 @@ fun OrderCenterScreen(
                 shape = RoundedCornerShape(18.dp),
                 colors = CardDefaults.cardColors(containerColor = SalogSurface)) {
                 Column(modifier = Modifier.verticalScroll(rememberScrollState()).padding(18.dp)) {
-                    Text(text = tr("Dispatch & Ship Order"), color = Color(0xFF0F172A), fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                    Text(text = tr("Dispatch & Ship Order"), color = com.example.ui.theme.ColorTheme.textPrimary, fontWeight = FontWeight.Bold, fontSize = 16.sp)
                     Text(text = "#${targetOrder.orderNumber} - ${targetOrder.productTitle}", color = Color(0xFF64748B), fontSize = 12.sp)
                     Spacer(modifier = Modifier.height(12.dp))
                     if (isGigl && !giglPhoneOk) {
@@ -701,7 +701,7 @@ fun OrderCenterScreen(
                                         val actionOk = repository.sellerShipOrder(targetOrder, quickTracking.trim(), quickCarrier.trim())
                                         isShipping = false
                                         orderToShipQuick = null
-                                        Toast.makeText(context, if (actionOk) "Order marked as Shipped! Buyer notified." else "Could not mark as shipped. ${repository.lastActionError}", Toast.LENGTH_SHORT).show()
+                                        Toast.makeText(context, if (actionOk) tr("Order marked as Shipped! Buyer notified.") else tr("Could not mark as shipped. ${repository.lastActionError}"), Toast.LENGTH_SHORT).show()
                                     }
                                 }
                             },
@@ -709,7 +709,7 @@ fun OrderCenterScreen(
                             modifier = Modifier.weight(1f),
                             colors = ButtonDefaults.buttonColors(containerColor = com.example.ui.theme.ColorTheme.primary, contentColor = com.example.ui.theme.ColorTheme.onPrimary)
                         ) {
-                            Text(if (isShipping) "Please wait..." else "Confirm Ship", color = com.example.ui.theme.ColorTheme.onPrimary, fontWeight = FontWeight.Bold)
+                            Text(if (isShipping) tr("Please wait...") else tr("Confirm Ship"), color = com.example.ui.theme.ColorTheme.onPrimary, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -773,7 +773,7 @@ fun EnhancedOrderManagementCard(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(
-                    text = "Order #" + order.orderNumber.takeLast(8),
+                    text = tr("Order #${order.orderNumber.takeLast(8)}"),
                     color = SalogTextMuted,
                     fontSize = 11.5.sp,
                     fontWeight = FontWeight.Medium,
@@ -823,7 +823,7 @@ fun EnhancedOrderManagementCard(
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = (if (isSellerView) "Buyer: " else "Seller: ") + (if (isSellerView) order.buyerName else order.sellerName),
+                        text = (if (isSellerView) tr("Buyer: ") else tr("Seller: ")) + (if (isSellerView) order.buyerName else order.sellerName),
                         color = SalogTextSecondary,
                         fontSize = 12.sp,
                         maxLines = 1,

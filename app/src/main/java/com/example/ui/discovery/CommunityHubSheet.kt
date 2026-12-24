@@ -147,14 +147,14 @@ fun CommunityHubSheet(
                             )
                         }
                         Text(
-                            text = if (selectedTab == "Groups") "Member Communities" else "Pages & Brands",
+                            text = if (selectedTab == "Groups") tr("Member Communities") else tr("Pages & Brands"),
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Black,
                             color = ColorTheme.textPrimary
                         )
                     }
                     Text(
-                        text = if (selectedTab == "Groups") "Join groups and take part in discussions" else "Discover shops and creators",
+                        text = if (selectedTab == "Groups") tr("Join groups and take part in discussions") else tr("Discover shops and creators"),
                         style = MaterialTheme.typography.bodySmall,
                         color = ColorTheme.textSecondary,
                         modifier = Modifier.padding(top = 2.dp)
@@ -228,7 +228,7 @@ fun CommunityHubSheet(
                     onValueChange = { searchQuery = it },
                     placeholder = {
                         Text(
-                            text = if (selectedTab == "Groups") "Search groups…" else "Search pages & brands…",
+                            text = if (selectedTab == "Groups") tr("Search groups…") else tr("Search pages & brands…"),
                             color = ColorTheme.textSecondary,
                             fontSize = 13.sp
                         )
@@ -287,7 +287,7 @@ fun CommunityHubSheet(
                     )
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
-                        text = if (selectedTab == "Groups") "New Group" else "New Page",
+                        text = if (selectedTab == "Groups") tr("New Group") else tr("New Page"),
                         fontWeight = FontWeight.Bold,
                         fontSize = 12.sp
                     )
@@ -486,7 +486,7 @@ fun GroupItemCard(
                     )
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
-                        text = if (group.isJoined) "Open" else "View",
+                        text = if (group.isJoined) tr("Open") else tr("View"),
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold
                     )
@@ -649,7 +649,7 @@ fun PageItemCard(
                     )
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
-                        text = if (isFollowed) "Following" else "Follow",
+                        text = if (isFollowed) tr("Following") else tr("Follow"),
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold
                     )

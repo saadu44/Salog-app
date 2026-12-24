@@ -158,7 +158,7 @@ fun DiscoverUsersSheet(
                         )
                     }
                     Text(
-                        text = if (suggestedMode && searchQuery.isBlank()) "Suggested for you" else "Find people to follow on Salog",
+                        text = if (suggestedMode && searchQuery.isBlank()) tr("Suggested for you") else tr("Find people to follow on Salog"),
                         style = MaterialTheme.typography.bodySmall,
                         color = ColorTheme.textSecondary,
                         modifier = Modifier.padding(top = 2.dp)
@@ -300,7 +300,7 @@ fun DiscoverUsersSheet(
                             modifier = Modifier.size(48.dp)
                         )
                         Text(
-                            text = if (searchQuery.isBlank()) "No members found in this category" else "No members match '$searchQuery'",
+                            text = if (searchQuery.isBlank()) tr("No members found in this category") else tr("No members match '$searchQuery'"),
                             color = ColorTheme.textSecondary,
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Medium
@@ -463,7 +463,7 @@ fun DiscoverUserCard(
                         Spacer(modifier = Modifier.height(2.dp))
 
                         if (reason.isNotBlank() || followersCount > 0) Text(
-                            text = if (reason.isNotBlank()) reason else "$followersCount followers",
+                            text = if (reason.isNotBlank()) reason else tr("$followersCount followers"),
                             fontSize = 11.sp,
                             color = ColorTheme.primary,
                             fontWeight = FontWeight.SemiBold
@@ -521,7 +521,7 @@ fun DiscoverUserCard(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = if (isFollowing) "Following" else "Follow / Add",
+                        text = if (isFollowing) tr("Following") else tr("Follow / Add"),
                         fontWeight = FontWeight.Bold,
                         fontSize = 12.5.sp
                     )

@@ -261,7 +261,7 @@ fun DisputeChatDialog(
                             ) { Icon(Icons.Default.AddPhotoAlternate, contentDescription = tr("Add photo"), tint = ColorTheme.textSecondary) }
                             OutlinedTextField(
                                 value = text, onValueChange = { text = it.take(2000) },
-                                placeholder = { Text(if (isSellerView) "Tell your side…" else "Write a message…", fontSize = 14.sp) },
+                                placeholder = { Text(if (isSellerView) tr("Tell your side…") else tr("Write a message…"), fontSize = 14.sp) },
                                 modifier = Modifier.weight(1f), maxLines = 4,
                                 shape = RoundedCornerShape(22.dp),
                                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
@@ -306,7 +306,7 @@ private fun ComplaintCard(order: Order, thread: DisputeThread, isSellerView: Boo
         border = BorderStroke(1.dp, ColorTheme.border), modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(if (isSellerView) "The buyer's complaint" else "Your complaint", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = ColorTheme.textSecondary)
+            Text(if (isSellerView) tr("The buyer's complaint") else tr("Your complaint"), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = ColorTheme.textSecondary)
             Text(thread.reason.ifBlank { order.disputeReason ?: "—" }, fontSize = 14.sp, color = ColorTheme.textPrimary, lineHeight = 19.sp)
             if (thread.evidenceUrls.isNotEmpty()) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -369,7 +369,7 @@ internal fun MessageBubble(m: DisputeMessage, mine: Boolean, onOpenPhoto: (Strin
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)) {
             if (isAdmin) Icon(Icons.Default.Shield, contentDescription = null, tint = ColorTheme.brand, modifier = Modifier.size(12.dp))
-            Text(if (mine) "You" else who, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = if (isAdmin) ColorTheme.brand else ColorTheme.textSecondary)
+            Text(if (mine) tr("You") else who, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = if (isAdmin) ColorTheme.brand else ColorTheme.textSecondary)
             Text(timeLabel(m.at), fontSize = 11.sp, color = ColorTheme.textMuted)
         }
         Surface(

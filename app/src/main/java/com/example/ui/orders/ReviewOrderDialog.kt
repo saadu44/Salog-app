@@ -205,7 +205,7 @@ private fun ReviewOrderItemRow(
             }
             Spacer(Modifier.width(8.dp))
             OutlinedButton(onClick = onToggleRemove, enabled = enabled, modifier = Modifier.textHeight(36.dp), contentPadding = PaddingValues(horizontal = 12.dp)) {
-                Text(if (isRemoved) "Undo" else "Remove", color = if (isRemoved) ColorTheme.primary else ColorTheme.error, fontSize = 12.5.sp)
+                Text(if (isRemoved) tr("Undo") else tr("Remove"), color = if (isRemoved) ColorTheme.primary else ColorTheme.error, fontSize = 12.5.sp)
             }
         }
     }

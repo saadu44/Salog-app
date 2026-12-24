@@ -331,7 +331,7 @@ fun PageCartSheet(
                     onClick = { showPay = true },
                     modifier = Modifier.fillMaxWidth().textHeight(50.dp), shape = RoundedCornerShape(12.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = ColorTheme.primary, contentColor = ColorTheme.onPrimary)
-                ) { Text(if (feeKnown) "Pay ${CurrencyUtils.formatNgn(totalNgn)}" else feeWaitText, fontWeight = FontWeight.Bold) }
+                ) { Text(if (feeKnown) tr("Pay ${CurrencyUtils.formatNgn(totalNgn)}") else feeWaitText, fontWeight = FontWeight.Bold) }
             }
         }
     }
@@ -653,7 +653,7 @@ fun CartCheckoutModal(
                             ) {
                                 Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(6.dp))
-                                Text(if (checkoutDead) "Start a New Order" else if (alreadyPaid != null) "Retry Order Confirmation" else "Retry Checkout", color = androidx.compose.ui.graphics.Color.White)
+                                Text(if (checkoutDead) tr("Start a New Order") else if (alreadyPaid != null) tr("Retry Order Confirmation") else tr("Retry Checkout"), color = androidx.compose.ui.graphics.Color.White)
                             }
                         }
                     } else if (serverAccessCode != null) {

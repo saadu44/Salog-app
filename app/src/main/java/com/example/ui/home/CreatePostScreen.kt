@@ -457,7 +457,7 @@ fun CreatePostScreen(
                             Spacer(modifier = Modifier.width(6.dp))
                         }
                         Text(
-                            text = if (isPublishing) uploadStatus.ifBlank { "Publishing..." } else "Publish",
+                            text = if (isPublishing) uploadStatus.ifBlank { tr("Publishing...") } else tr("Publish"),
                             fontWeight = FontWeight.Bold,
                             fontSize = 14.sp
                         )
@@ -737,7 +737,7 @@ fun CreatePostScreen(
                 Column {
                     // Display Name
                     Text(
-                        text = if (isPostingAsPage && selectedPage != null) selectedPage!!.name else (currentUser?.displayName?.takeIf { it.isNotBlank() } ?: "Member"),
+                        text = if (isPostingAsPage && selectedPage != null) selectedPage!!.name else (currentUser?.displayName?.takeIf { it.isNotBlank() } ?: tr("Member")),
                         fontWeight = FontWeight.Bold,
                         fontSize = 15.5.sp,
                         color = MaterialTheme.colorScheme.onSurface
@@ -771,7 +771,7 @@ fun CreatePostScreen(
                                 tint = SalogPurplePrimary
                             )
                             Text(
-                                text = if (isPostingAsPage) "Page • ${selectedPage?.name ?: "Page"}" else selectedAudience,
+                                text = if (isPostingAsPage) tr("Page • ${selectedPage?.name ?: "Page"}") else selectedAudience,
                                 fontSize = 11.5.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurface

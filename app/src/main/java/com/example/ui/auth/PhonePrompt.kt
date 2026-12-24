@@ -98,7 +98,7 @@ fun PhonePrompt(repository: SalogRepository, uid: String) {
                     if (saved.isSuccess) ask = false
                     else message = saved.exceptionOrNull()?.message ?: "Could not save your number. Please try again."
                 }
-            }) { Text(if (busy) "Saving..." else "Save") }
+            }) { Text(if (busy) tr("Saving...") else tr("Save")) }
         },
         dismissButton = {
             TextButton(enabled = !busy, onClick = {

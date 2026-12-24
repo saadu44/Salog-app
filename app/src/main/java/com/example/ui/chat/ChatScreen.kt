@@ -165,7 +165,7 @@ fun ChatScreen(
             text = {
                 Column {
                     TextButton(onClick = { ChatPrefsStore.setMuted(c.id, !muted); rowMenuFor = null }) {
-                        Text(if (muted) "Turn notifications on" else "Mute notifications")
+                        Text(if (muted) tr("Turn notifications on") else tr("Mute notifications"))
                     }
                     if (peer.isNotBlank() && peer != myAuthUid) TextButton(onClick = {
                         rowMenuFor = null
@@ -361,7 +361,7 @@ fun ChatScreen(
                             ) {
                                 Icon(
                                     if (selectedFilter == ChatFilterTab.GROUPS) Icons.Default.Add else Icons.Outlined.Edit,
-                                    contentDescription = if (selectedFilter == ChatFilterTab.GROUPS) "Find or create a group" else "New chat",
+                                    contentDescription = if (selectedFilter == ChatFilterTab.GROUPS) tr("Find or create a group") else tr("New chat"),
                                     modifier = Modifier.size(20.dp)
                                 )
                             }
@@ -1302,7 +1302,7 @@ fun ConversationDetailScreen(
                         Box(modifier = Modifier.width(3.dp).height(34.dp).background(ChatBrand, RoundedCornerShape(2.dp)))
                         Spacer(Modifier.width(8.dp))
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(if (r.senderId == myUserId) "You" else peerName, color = ChatBrand, fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1)
+                            Text(if (r.senderId == myUserId) tr("You") else peerName, color = ChatBrand, fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1)
                             Text(replyPreview(r), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         IconButton(onClick = { replyingTo = null }) { Icon(Icons.Default.Close, contentDescription = tr("Cancel reply"), modifier = Modifier.size(18.dp)) }
@@ -1398,7 +1398,7 @@ fun ConversationDetailScreen(
                     ) {
                         Icon(
                             imageVector = if (showMic) Icons.Default.Mic else Icons.AutoMirrored.Filled.Send,
-                            contentDescription = if (showMic) "Record voice message" else "Send",
+                            contentDescription = if (showMic) tr("Record voice message") else tr("Send"),
                             tint = Color.White, modifier = Modifier.size(19.dp)
                         )
                     }
@@ -1499,12 +1499,12 @@ private fun ChatDetailHeader(
                 }
                 DropdownMenu(expanded = headerMenu, onDismissRequest = { headerMenu = false }) {
                     DropdownMenuItem(
-                        text = { Text(if (chatMuted) "Turn notifications on" else "Mute notifications") },
+                        text = { Text(if (chatMuted) tr("Turn notifications on") else tr("Mute notifications")) },
                         leadingIcon = { Icon(if (chatMuted) Icons.Default.NotificationsActive else Icons.Default.NotificationsOff, contentDescription = null) },
                         onClick = { headerMenu = false; onToggleMute() }
                     )
                     if (canBlockPeer) DropdownMenuItem(
-                        text = { Text(if (peerBlocked) "Unblock" else "Block this person") },
+                        text = { Text(if (peerBlocked) tr("Unblock") else tr("Block this person")) },
                         leadingIcon = { Icon(Icons.Default.Block, contentDescription = null) },
                         onClick = { headerMenu = false; onBlockToggle() }
                     )
@@ -1635,7 +1635,7 @@ private fun ChatDetailDialogs(
                                     } catch (e: Throwable) {
                                         false
                                     }
-                                    Toast.makeText(context, if (ok) "Thank you. Our team will review it." else "Could not send the report. Check your connection.", Toast.LENGTH_LONG).show()
+                                    Toast.makeText(context, if (ok) tr("Thank you. Our team will review it.") else tr("Could not send the report. Check your connection."), Toast.LENGTH_LONG).show()
                                 }
                             },
                             modifier = Modifier.fillMaxWidth()
@@ -1940,7 +1940,7 @@ fun MessageBubble(
                             ) {
                                 Box(modifier = Modifier.width(3.dp).fillMaxHeight().background(if (mineStyle) Color.White else ChatBrand))
                                 Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
-                                    Text(message.replyToName.ifBlank { "Message" }, color = if (mineStyle) Color.White else ChatBrand, fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1)
+                                    Text(message.replyToName.ifBlank { tr("Message") }, color = if (mineStyle) Color.White else ChatBrand, fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1)
                                     Text(message.replyToText, color = textColor.copy(alpha = 0.85f), fontSize = 12.5.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                 }
                             }
@@ -1985,7 +1985,7 @@ fun MessageBubble(
                             Spacer(Modifier.width(3.dp))
                             Icon(
                                 imageVector = if (message.isRead) Icons.Default.DoneAll else Icons.Default.Done,
-                                contentDescription = if (message.isRead) "Seen" else "Sent",
+                                contentDescription = if (message.isRead) tr("Seen") else tr("Sent"),
                                 tint = if (message.isRead) Color(0xFF38BDF8) else if (isOffer) com.example.ui.theme.ColorTheme.textMuted else metaColor,
                                 modifier = Modifier.size(15.dp)
                             )
@@ -2047,7 +2047,7 @@ fun PriceOfferCard(
         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Default.LocalOffer, contentDescription = null, tint = ChatBrand, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(6.dp))
-            Text(if (isFromMe) "Your offer" else "Price offer", color = com.example.ui.theme.ColorTheme.textSecondary, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, modifier = Modifier.weight(1f))
+            Text(if (isFromMe) tr("Your offer") else tr("Price offer"), color = com.example.ui.theme.ColorTheme.textSecondary, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, modifier = Modifier.weight(1f))
             Surface(shape = RoundedCornerShape(10.dp), color = chipBg) {
                 Text(tr(label), color = chipFg, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp))
             }
@@ -2404,7 +2404,7 @@ fun VoiceBubble(url: String, seconds: Int, mine: Boolean, textColor: Color, onTo
             contentAlignment = Alignment.Center
         ) {
             if (loading) CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = textColor)
-            else Icon(if (playing) Icons.Default.Pause else Icons.Default.PlayArrow, contentDescription = if (playing) "Pause" else "Play", tint = if (mine) Color.White else ChatBrand)
+            else Icon(if (playing) Icons.Default.Pause else Icons.Default.PlayArrow, contentDescription = if (playing) tr("Pause") else tr("Play"), tint = if (mine) Color.White else ChatBrand)
         }
         Spacer(Modifier.width(10.dp))
         Column(modifier = Modifier.weight(1f)) {

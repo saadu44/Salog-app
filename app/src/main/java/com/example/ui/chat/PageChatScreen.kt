@@ -434,7 +434,7 @@ fun PageConversationDetailScreen(
                                     } catch (e: Throwable) {
                                         false
                                     }
-                                    Toast.makeText(context, if (ok) "Thank you. Our team will review it." else "Could not send the report. Check your connection.", Toast.LENGTH_LONG).show()
+                                    Toast.makeText(context, if (ok) tr("Thank you. Our team will review it.") else tr("Could not send the report. Check your connection."), Toast.LENGTH_LONG).show()
                                 }
                             },
                             modifier = Modifier.fillMaxWidth()

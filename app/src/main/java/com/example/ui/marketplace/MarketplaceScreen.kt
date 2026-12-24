@@ -316,7 +316,7 @@ fun MarketplaceScreen(
                 onNotInterested = { p ->
                     coroutineScope.launch {
                         val ok = repository.setNotInterested(p.id)
-                        android.widget.Toast.makeText(context, if (ok) "Hidden. You will see fewer listings like this." else repository.lastActionError.ifBlank { "Could not do that." }, android.widget.Toast.LENGTH_SHORT).show()
+                        android.widget.Toast.makeText(context, if (ok) tr("Hidden. You will see fewer listings like this.") else repository.lastActionError.ifBlank { tr("Could not do that.") }, android.widget.Toast.LENGTH_SHORT).show()
                     }
                 }
             )
@@ -1034,7 +1034,7 @@ private fun EmptyMarketplaceState(searchQuery: String, narrowed: Boolean = false
             }
         }
         Text(
-            text = if (!looking) "No Products Yet" else "No Results Found",
+            text = if (!looking) tr("No Products Yet") else tr("No Results Found"),
             fontSize = 17.sp,
             fontWeight = FontWeight.Bold,
             color = Slate900
@@ -1123,7 +1123,7 @@ fun ModernProductCard(
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             if (saved) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
-                            contentDescription = if (saved) "Remove from saved" else "Save",
+                            contentDescription = if (saved) tr("Remove from saved") else tr("Save"),
                             tint = if (saved) Color(0xFFE11D48) else Color(0xFF4B5563), modifier = Modifier.size(18.dp)
                         )
                     }
@@ -1311,7 +1311,7 @@ fun ModernProductCard(
                     )
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
-                        text = if (isMine) "Your product" else if (product.stock > 0) "Buy Now" else "Sold out",
+                        text = if (isMine) tr("Your product") else if (product.stock > 0) tr("Buy Now") else tr("Sold out"),
                         color = if (product.stock > 0 && !isMine) com.example.ui.theme.ColorTheme.onPrimary else Slate600,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold

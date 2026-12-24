@@ -282,7 +282,7 @@ fun ResponsiveVideoContainer(
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = if (isMuted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
-                        contentDescription = if (isMuted) "Unmute" else "Mute",
+                        contentDescription = if (isMuted) tr("Unmute") else tr("Mute"),
                         tint = Color.White,
                         modifier = Modifier.size(20.dp)
                     )
@@ -306,7 +306,7 @@ fun ResponsiveVideoContainer(
                         modifier = Modifier.size(13.dp)
                     )
                     Text(
-                        text = if (isPlaying) "Playing" else if (orientation == MediaOrientation.PORTRAIT) "Vertical • HD" else "0:45 • HD",
+                        text = if (isPlaying) tr("Playing") else if (orientation == MediaOrientation.PORTRAIT) tr("Vertical • HD") else tr("0:45 • HD"),
                         color = Color.White,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold
@@ -344,7 +344,7 @@ fun ResponsiveVideoContainer(
                     color = SalogPurplePrimary.copy(alpha = 0.85f)
                 ) {
                     Text(
-                        text = if (orientation == MediaOrientation.PORTRAIT) "Reel" else "Video",
+                        text = if (orientation == MediaOrientation.PORTRAIT) tr("Reel") else tr("Video"),
                         color = Color.White,
                         fontSize = 8.5.sp,
                         fontWeight = FontWeight.Bold,

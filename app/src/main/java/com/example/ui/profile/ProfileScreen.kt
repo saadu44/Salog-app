@@ -652,7 +652,7 @@ fun ProfileScreen(
                                     modifier = Modifier.size(14.dp)
                                 )
                                 Text(
-                                    text = if (activePage != null) "Acting as ${activePage.name}" else "Personal account",
+                                    text = if (activePage != null) tr("Acting as ${activePage.name}") else tr("Personal account"),
                                     color = MaterialTheme.colorScheme.onSurface,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.SemiBold,
@@ -1138,7 +1138,7 @@ private fun IdentitySwitcherRow(name: String, sub: String, avatarUrl: String, ch
         }
         Column(modifier = Modifier.weight(1f)) {
             Text(name.ifBlank { "Salog Member" }, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold, fontSize = 14.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(sub, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+            Text(tr(sub), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
         }
         if (unreadCount > 0) {
             Surface(shape = CircleShape, color = SalogPurplePrimary) {
@@ -1385,7 +1385,7 @@ private fun ProfileAccountDialogs(
                         }
                     }
                 ) {
-                    Text(if (deletingAccount) "Deleting…" else "Delete forever", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold)
+                    Text(if (deletingAccount) tr("Deleting…") else tr("Delete forever"), color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
@@ -1533,7 +1533,7 @@ private fun ProfileEditDialogs(
                 message = "Saved on this device, but online sync failed."
             }
         }
-        snackbarHostState.showSnackbar(message)
+        snackbarHostState.showSnackbar(tr(message))
     }
 
     // Edit profile dialog
@@ -2075,13 +2075,13 @@ private fun EmptyProfileSection(
                 }
             }
             Text(
-                text = title,
+                text = tr(title),
                 fontSize = 16.sp,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface
             )
             Text(
-                text = subtitle,
+                text = tr(subtitle),
                 fontSize = 13.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center

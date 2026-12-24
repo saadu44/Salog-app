@@ -589,8 +589,8 @@ fun VideosScreen(
     confirmAction?.let { (kind, post) ->
         AlertDialog(
             onDismissRequest = { confirmAction = null },
-            title = { Text(if (kind == "delete") "Delete this video?" else "Block @${post.authorUsername}?") },
-            text = { Text(if (kind == "delete") "It will be removed for everyone. This cannot be undone." else "You will no longer see videos from this person.") },
+            title = { Text(if (kind == "delete") tr("Delete this video?") else tr("Block @${post.authorUsername}?")) },
+            text = { Text(if (kind == "delete") tr("It will be removed for everyone. This cannot be undone.") else tr("You will no longer see videos from this person.")) },
             confirmButton = {
                 TextButton(onClick = {
                     confirmAction = null
@@ -607,7 +607,7 @@ fun VideosScreen(
                             catch (_: Throwable) { snackbarHostState.showSnackbar(tr("Could not block. Check your connection.")) }
                         }
                     }
-                }) { Text(if (kind == "delete") "Delete" else "Block", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold) }
+                }) { Text(if (kind == "delete") tr("Delete") else tr("Block"), color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold) }
             },
             dismissButton = { TextButton(onClick = { confirmAction = null }) { Text(tr("Cancel")) } }
         )
@@ -799,8 +799,8 @@ fun SingleShortVideoPlayer(
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 val noNet = remember(failed, retryTick) { !isOnlineNow(context) }
-                Text(if (noNet) "No internet connection" else "Can't play this video", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                Text(if (noNet) "Check your network, then tap to try again" else "Tap to try again, or swipe up", color = Color.White.copy(alpha = 0.8f), fontSize = 12.sp)
+                Text(if (noNet) tr("No internet connection") else tr("Can't play this video"), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                Text(if (noNet) tr("Check your network, then tap to try again") else tr("Tap to try again, or swipe up"), color = Color.White.copy(alpha = 0.8f), fontSize = 12.sp)
             }
         }
         // No spinning wheel while a video starts: the first picture of the video stays on screen instead (like TikTok / Reels).
@@ -1029,7 +1029,7 @@ fun SingleShortVideoPlayer(
             ) {
                 Icon(
                     imageVector = if (isMuted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
-                    contentDescription = if (isMuted) "Turn sound on" else "Turn sound off",
+                    contentDescription = if (isMuted) tr("Turn sound on") else tr("Turn sound off"),
                     tint = Color.White,
                     modifier = Modifier.size(24.dp)
                 )

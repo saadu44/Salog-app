@@ -140,11 +140,13 @@ fun OrderTransactionDetailModal(
     }
 
     // Modal color styling
-    val modalCardBg = Color(0xFFF8FAFC)
-    val modalInnerCardBg = Color.White
-    val textPrimaryDark = Color(0xFF0F172A)
-    val textSecondaryDark = Color(0xFF475569)
-    val borderColor = Color(0xFFE2E8F0)
+    // (follow light and dark, like the rest of the app - 25 Dec 2026: this window stayed white in dark mode, and the
+    // texts drawn in the theme's colours were nearly invisible on it)
+    val modalCardBg = com.example.ui.theme.ColorTheme.background
+    val modalInnerCardBg = com.example.ui.theme.ColorTheme.surface
+    val textPrimaryDark = com.example.ui.theme.ColorTheme.textPrimary
+    val textSecondaryDark = com.example.ui.theme.ColorTheme.textSecondary
+    val borderColor = com.example.ui.theme.ColorTheme.border
 
     Dialog(
         onDismissRequest = { if (!isProcessingAction) onDismiss() },
@@ -367,7 +369,7 @@ fun OrderTransactionDetailModal(
                         item {
                             Surface(
                                 shape = RoundedCornerShape(12.dp),
-                                color = Color(0xFFFEF2F2),
+                                color = com.example.ui.theme.ColorTheme.errorBg,
                                 border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFEF4444).copy(alpha = 0.5f))
                             ) {
                                 Column(modifier = Modifier.padding(12.dp)) {
@@ -376,7 +378,7 @@ fun OrderTransactionDetailModal(
                                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
                                         Icon(imageVector = Icons.Default.Warning, contentDescription = null, tint = Color(0xFFEF4444), modifier = Modifier.size(18.dp))
-                                        Text(text = tr("Dispute Active"), color = Color(0xFFB91C1C), fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                        Text(text = tr("Dispute Active"), color = com.example.ui.theme.ColorTheme.errorText, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                                     }
                                     Spacer(modifier = Modifier.height(4.dp))
                                     Text(
@@ -419,7 +421,7 @@ fun OrderTransactionDetailModal(
                                     // during checkout (the cart review screen) and never again afterwards. Listing
                                     // every real line - each with its own photo, title and variant - fixes that.
                                     Text(
-                                        text = if (isSellerView) "Buyer: ${currentOrder.buyerName}" else "Seller: ${currentOrder.sellerName}",
+                                        text = if (isSellerView) tr("Buyer: ${currentOrder.buyerName}") else tr("Seller: ${currentOrder.sellerName}"),
                                         color = textSecondaryDark,
                                         fontSize = 12.sp
                                     )
@@ -473,7 +475,7 @@ fun OrderTransactionDetailModal(
                                             }
                                             Spacer(modifier = Modifier.height(2.dp))
                                             Text(
-                                                text = if (isSellerView) "Buyer: ${currentOrder.buyerName}" else "Seller: ${currentOrder.sellerName}",
+                                                text = if (isSellerView) tr("Buyer: ${currentOrder.buyerName}") else tr("Seller: ${currentOrder.sellerName}"),
                                                 color = textSecondaryDark,
                                                 fontSize = 12.sp
                                             )
@@ -534,7 +536,7 @@ fun OrderTransactionDetailModal(
                                         Text(text = tr("Logistics Dispatch"), color = SalogPurplePrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                                         Surface(shape = RoundedCornerShape(6.dp), color = SalogGreenBg) {
                                             Text(
-                                                text = if (currentOrder.status == OrderStatus.COMPLETED) "Delivered" else "In Transit",
+                                                text = if (currentOrder.status == OrderStatus.COMPLETED) tr("Delivered") else tr("In Transit"),
                                                 color = SalogGreen,
                                                 fontSize = 10.sp,
                                                 fontWeight = FontWeight.Bold,
@@ -684,7 +686,7 @@ fun OrderTransactionDetailModal(
                                         } else {
                                             runAction("Accepting order...") {
                                                 val actionOk = repository.sellerAcceptOrder(currentOrder)
-                                                Toast.makeText(context, if (actionOk) "Order accepted" else "Could not accept the order. ${repository.lastActionError}", Toast.LENGTH_SHORT).show()
+                                                Toast.makeText(context, if (actionOk) tr("Order accepted") else tr("Could not accept the order. ${repository.lastActionError}"), Toast.LENGTH_SHORT).show()
                                             }
                                         }
                                     },
@@ -693,14 +695,14 @@ fun OrderTransactionDetailModal(
                                     colors = ButtonDefaults.buttonColors(containerColor = com.example.ui.theme.ColorTheme.primary, contentColor = com.example.ui.theme.ColorTheme.onPrimary),
                                     shape = RoundedCornerShape(12.dp)
                                 ) {
-                                    Text(if (currentOrder.isMultiItem) "Review & Accept Order" else "Accept Order", color = com.example.ui.theme.ColorTheme.onPrimary, fontWeight = FontWeight.Bold)
+                                    Text(if (currentOrder.isMultiItem) tr("Review & Accept Order") else tr("Accept Order"), color = com.example.ui.theme.ColorTheme.onPrimary, fontWeight = FontWeight.Bold)
                                 }
 
                                 OutlinedButton(
                                     onClick = {
                                         runAction("Cancelling order...") {
                                             val actionOk = repository.cancelOrder(currentOrder, isInitiatedBySeller = true) { step -> actionProgressText = step }
-                                            Toast.makeText(context, if (actionOk) "Order Cancelled & Payment Refunded" else "Could not cancel the order. It may already be accepted.", Toast.LENGTH_SHORT).show()
+                                            Toast.makeText(context, if (actionOk) tr("Order Cancelled & Payment Refunded") else tr("Could not cancel the order. It may already be accepted."), Toast.LENGTH_SHORT).show()
                                         }
                                     },
                                     enabled = !isProcessingAction,
@@ -770,7 +772,7 @@ fun OrderTransactionDetailModal(
                                     onClick = {
                                         runAction("Cancelling order...") {
                                             val actionOk = repository.cancelOrder(currentOrder, isInitiatedBySeller = false) { step -> actionProgressText = step }
-                                            Toast.makeText(context, if (actionOk) "Order Cancelled & Payment Refunded" else "Could not cancel the order. It may already be accepted.", Toast.LENGTH_SHORT).show()
+                                            Toast.makeText(context, if (actionOk) tr("Order Cancelled & Payment Refunded") else tr("Could not cancel the order. It may already be accepted."), Toast.LENGTH_SHORT).show()
                                         }
                                     },
                                     enabled = !isProcessingAction,
@@ -827,7 +829,7 @@ fun OrderTransactionDetailModal(
                             Icon(imageVector = Icons.Default.ChatBubbleOutline, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = if (isSellerView) "Message Buyer (Order Inquiry)" else "Message Seller (Order Inquiry)",
+                                text = if (isSellerView) tr("Message Buyer (Order Inquiry)") else tr("Message Seller (Order Inquiry)"),
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 13.sp
                             )
@@ -865,7 +867,7 @@ fun OrderTransactionDetailModal(
             onDismiss = { showReviewDialog = false },
             onDone = { ok ->
                 showReviewDialog = false
-                Toast.makeText(context, if (ok) "Order updated" else "Could not update the order. ${repository.lastActionError}", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, if (ok) tr("Order updated") else tr("Could not update the order. ${repository.lastActionError}"), Toast.LENGTH_SHORT).show()
             }
         )
     }
@@ -959,7 +961,7 @@ fun OrderTransactionDetailModal(
                                     showShipDialog = false
                                     runAction("Recording shipment...") {
                                         val actionOk = repository.sellerShipOrder(currentOrder, trackingInput.trim(), carrierInput.trim())
-                                        Toast.makeText(context, if (actionOk) "Shipment recorded" else "Could not record the shipment. ${repository.lastActionError}", Toast.LENGTH_SHORT).show()
+                                        Toast.makeText(context, if (actionOk) tr("Shipment recorded") else tr("Could not record the shipment. ${repository.lastActionError}"), Toast.LENGTH_SHORT).show()
                                     }
                                 }
                             },
@@ -997,7 +999,7 @@ fun OrderTransactionDetailModal(
                         // order shipped by GIG Logistics - not the delivery fee either, which pays
                         // GIG. This line used to say "total - fee" for every order, which for a GIG
                         // order named more than the seller receives.
-                        text = "By confirming delivery, you certify that '${currentOrder.productTitle}' was received in good condition. Salog Buyer Protection will immediately release ₦${String.format("%,.2f", currentOrder.sellerPayoutNgn())} to seller '${currentOrder.sellerName}' and credit their wallet balance.",
+                        text = tr("By confirming delivery, you certify that '${currentOrder.productTitle}' was received in good condition. Salog Buyer Protection will immediately release ₦${String.format("%,.2f", currentOrder.sellerPayoutNgn())} to seller '${currentOrder.sellerName}' and credit their wallet balance."),
                         color = textSecondaryDark,
                         fontSize = 12.5.sp,
                         lineHeight = 17.sp
@@ -1012,7 +1014,7 @@ fun OrderTransactionDetailModal(
                                 showConfirmDeliveryDialog = false
                                 runAction("Releasing payment...") {
                                     val actionOk = repository.buyerConfirmDelivery(currentOrder) { step -> actionProgressText = step }
-                                    Toast.makeText(context, if (actionOk) "Payment released to seller" else "Could not confirm delivery. Check your connection and try again.", Toast.LENGTH_LONG).show()
+                                    Toast.makeText(context, if (actionOk) tr("Payment released to seller") else tr("Could not confirm delivery. Check your connection and try again."), Toast.LENGTH_LONG).show()
                                 }
                             },
                             modifier = Modifier.weight(1f),
@@ -1036,7 +1038,7 @@ fun OrderTransactionDetailModal(
                 showRaiseDisputeDialog = false
                 runAction("Registering dispute...") {
                     val actionOk = repository.raiseEscrowDispute(currentOrder, reason, photos) { step -> actionProgressText = step }
-                    Toast.makeText(context, if (actionOk) "Dispute registered. Payment is on hold." else "Could not register the dispute. The order must be in Shipped status.", Toast.LENGTH_LONG).show()
+                    Toast.makeText(context, if (actionOk) tr("Dispute registered. Payment is on hold.") else tr("Could not register the dispute. The order must be in Shipped status."), Toast.LENGTH_LONG).show()
                 }
             }
         )
@@ -1064,8 +1066,8 @@ fun OrderTransactionDetailModal(
 
 @Composable
 fun TransactionStepperTimeline(order: Order, displayAmount: Double) {
-    val textPrimaryDark = Color(0xFF0F172A)
-    val textSecondaryDark = Color(0xFF475569)
+    val textPrimaryDark = com.example.ui.theme.ColorTheme.textPrimary
+    val textSecondaryDark = com.example.ui.theme.ColorTheme.textSecondary
 
     val steps: List<Triple<String, String, Long?>> = listOf(
         Triple(

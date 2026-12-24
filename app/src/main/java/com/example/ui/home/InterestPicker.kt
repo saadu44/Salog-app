@@ -82,7 +82,7 @@ fun InterestPickerOnce(repository: SalogRepository, uid: String) {
                     modifier = Modifier.fillMaxWidth().textHeight(48.dp),
                     shape = RoundedCornerShape(12.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = ColorTheme.brand, contentColor = ColorTheme.onPrimary)
-                ) { Text(if (picked.size >= 3) "Continue" else "Pick ${3 - picked.size} more", fontWeight = FontWeight.Bold) }
+                ) { Text(if (picked.size >= 3) tr("Continue") else tr("Pick ${3 - picked.size} more"), fontWeight = FontWeight.Bold) }
                 TextButton(onClick = { finish() }, modifier = Modifier.align(Alignment.CenterHorizontally)) {
                     Text(tr("Skip for now"), color = ColorTheme.textSecondary, textAlign = TextAlign.Center)
                 }

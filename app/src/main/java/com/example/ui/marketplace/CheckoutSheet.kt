@@ -42,19 +42,20 @@ import com.example.ui.components.optimizeDisplayUrl
 import com.example.util.CurrencyUtils
 import kotlinx.coroutines.launch
 
-// ── Light Theme Modal Color Palette ──────────────────────────────────────────
-private val LightModalBg = Color.White
-private val Slate900 = Color(0xFF0F172A)
-private val Slate700 = Color(0xFF334155)
-private val Slate600 = Color(0xFF475569)
-private val Slate200 = Color(0xFFE2E8F0)
-private val Slate100 = Color(0xFFF1F5F9)
-private val Slate50 = Color(0xFFF8FAFC)
-private val SalogPurple = Color(0xFF6D28D9)
-private val SalogPurpleTint = Color(0xFFF3F4F6)
-private val EmeraldGreen = Color(0xFF059669)
-private val EmeraldGreenBg = Color(0xFFECFDF5)
-private val EmeraldGreenBorder = Color(0xFFA7F3D0)
+// ── The checkout's colours: the app's own, so they follow light and dark (25 Dec 2026; until then a white sheet with
+// fixed dark words, whose fields typed in the dark theme's light colour - nearly invisible at night) ──────────────
+private val LightModalBg: Color get() = com.example.ui.theme.ColorTheme.surface
+private val Slate900: Color get() = com.example.ui.theme.ColorTheme.textPrimary
+private val Slate700: Color get() = com.example.ui.theme.ColorTheme.textPrimary
+private val Slate600: Color get() = com.example.ui.theme.ColorTheme.textSecondary
+private val Slate200: Color get() = com.example.ui.theme.ColorTheme.border
+private val Slate100: Color get() = com.example.ui.theme.ColorTheme.surfaceVariant
+private val Slate50: Color get() = com.example.ui.theme.ColorTheme.background
+private val SalogPurple: Color get() = com.example.ui.theme.ColorTheme.brand
+private val SalogPurpleTint: Color get() = com.example.ui.theme.ColorTheme.surfaceVariant
+private val EmeraldGreen: Color get() = com.example.ui.theme.ColorTheme.success
+private val EmeraldGreenBg: Color get() = com.example.ui.theme.ColorTheme.successBg
+private val EmeraldGreenBorder: Color get() = com.example.ui.theme.ColorTheme.success.copy(alpha = 0.4f)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -286,7 +287,7 @@ fun CheckoutSheet(
                                         fontSize = 12.sp
                                     )
                                     Text(
-                                        text = CurrencyUtils.formatNgn(unitPrice) + if (agreedUnitPrice != null) "  (agreed price)" else "",
+                                        text = CurrencyUtils.formatNgn(unitPrice) + if (agreedUnitPrice != null) tr("  (agreed price)") else "",
                                         color = SalogPurple,
                                         fontSize = 12.5.sp,
                                         fontWeight = FontWeight.Bold
@@ -312,7 +313,7 @@ fun CheckoutSheet(
                                     if (addresses.isNotEmpty()) showAddressPicker = true else showAddAddressDialog = true
                                 }
                             ) {
-                                Text(if (addr != null) "Change Address" else "+ Add Address", color = SalogPurple, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                Text(if (addr != null) tr("Change Address") else tr("+ Add Address"), color = SalogPurple, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                             }
                         }
 
@@ -525,7 +526,7 @@ fun CheckoutSheet(
                             }
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Text(text = if (feeKnown) "Salog Buyer Protection Fee (${com.example.data.payment.FeeConfig.label()}):" else "Salog Buyer Protection Fee:", color = Slate600, fontSize = 12.sp)
+                                    Text(text = if (feeKnown) tr("Salog Buyer Protection Fee (${com.example.data.payment.FeeConfig.label()}):") else tr("Salog Buyer Protection Fee:"), color = Slate600, fontSize = 12.sp)
                                     Icon(imageVector = Icons.Default.VerifiedUser, contentDescription = null, tint = EmeraldGreen, modifier = Modifier.size(13.dp))
                                 }
                                 Text(text = if (feeKnown) CurrencyUtils.formatNgn(escrowFee) else feeWaitText, color = Slate900, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
@@ -590,7 +591,7 @@ fun CheckoutSheet(
 
             // Paystack Proceed Button
             GlowingButton(
-                text = if (feeKnown) "Pay Securely (${CurrencyUtils.formatNgn(totalNgn)})" else feeWaitText,
+                text = if (feeKnown) tr("Pay Securely (${CurrencyUtils.formatNgn(totalNgn)})") else feeWaitText,
                 onClick = {
                     val addr = selectedAddress
                     if (addr == null) {

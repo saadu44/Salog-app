@@ -119,7 +119,7 @@ fun ProductReviewsSection(
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text("%.1f".format(Locale.US, avg), color = ColorTheme.textPrimary, fontWeight = FontWeight.Black, fontSize = 36.sp)
                     Stars(avg, 15)
-                    Text("$total ${if (total == 1) "review" else "reviews"}", color = ColorTheme.textSecondary, fontSize = 11.5.sp)
+                    Text(tr(if (total == 1) "1 review" else "$total reviews"), color = ColorTheme.textSecondary, fontSize = 11.5.sp)
                 }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     for (star in 5 downTo 1) {
@@ -218,7 +218,7 @@ fun ProductReviewsSection(
                         }
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = Brand)
-                ) { Text(if (busy) "Saving…" else "Post reply") }
+                ) { Text(if (busy) tr("Saving…") else tr("Post reply")) }
             },
             dismissButton = { TextButton(enabled = !busy, onClick = { replying = null }) { Text(tr("Cancel")) } }
         )
@@ -292,7 +292,7 @@ private fun ReviewItem(r: ProductReview, canReply: Boolean, pageName: String?, p
         }
         if (canReply) {
             TextButton(onClick = onReply, contentPadding = PaddingValues(horizontal = 0.dp)) {
-                Text(if (r.sellerReply.isBlank()) "Reply" else "Edit reply", color = Brand, fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+                Text(if (r.sellerReply.isBlank()) tr("Reply") else tr("Edit reply"), color = Brand, fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
             }
         }
     }
