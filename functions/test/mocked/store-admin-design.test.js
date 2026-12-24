@@ -91,8 +91,9 @@ describe('the admin page in the app\'s design', () => {
     // opened again, it holds the same list
     more.props.onclick();
     assert.deepStrictEqual(words(opened[2].list.kids), words(hidden));
-    // the cards that use it: a trader's (two beside the main one) and an order's (three)
+    // the cards that use it: a trader's (two beside the main one) and an order's (three, inside the opened order - the one
+    // thing to do now stays on the card: ADMIN-ORDERS-2)
     assert.ok(page.includes("acts.length?el('div',{class:'acts'},tidy(acts,2,name)):null);"));
-    assert.ok(page.includes("acts.length?el('div',{class:'acts'},tidy(acts,3,o.shopName||o.buyerName||o.id)):null);"));
+    assert.ok(page.includes("later.length?el('div',{class:'acts'},tidy(later,3,title||o.id)):null);"));
   });
 });

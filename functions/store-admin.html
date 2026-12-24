@@ -282,6 +282,20 @@ label.f{display:block;font-size:13.5px;font-weight:650;color:var(--mut);margin:1
 .acts button.quiet:not(.warn){border-color:var(--edge);background:var(--card);color:var(--green)}
 .acts button.quiet:not(.warn):hover{background:var(--green-soft);border-color:var(--green)}
 .acts button.moreacts{flex:0 0 auto}
+/* an order, short: who, how much, where it stands, the one thing to do now; tapped, the rest (24 Dec 2026) */
+.ocard{padding:12px 14px}
+.ocard:not(.overdue):hover{border-color:var(--edge)}
+.ohead{display:flex;flex-direction:column;align-items:stretch;gap:6px;width:100%;min-height:0;padding:0;border:0;border-radius:0;background:none;color:inherit;font-weight:inherit;text-align:left}
+.ohead:hover{background:none}
+.ohead .who{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ocard.open .ohead .who{white-space:normal}
+.osub{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px}
+.osub .ell{flex:1 1 7rem;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:13.5px}
+.ochev{display:inline-flex;flex:none;color:var(--mut);transform:rotate(90deg);transition:transform .15s}
+.ocard.open .ochev{transform:rotate(-90deg)}
+.ocard .acts{margin-top:0}
+.odetail{display:flex;flex-direction:column;gap:10px;border-top:1px solid var(--line);padding-top:10px}
+.odetail[hidden]{display:none}
 
 /* goods */
 .good{padding:0;overflow:hidden;gap:0;cursor:pointer;text-align:left;justify-content:flex-start;align-items:stretch;font-weight:400;height:100%}
@@ -1018,7 +1032,7 @@ async function drawOrders(){
       if(tab!=='orders'||orderQuery!==asked)return;
       const clear=el('button',{class:'chip on',onclick:()=>{orderQuery='';drawOrders();}},t('Results for "'+asked+'"','Sakamakon "'+asked+'"'),' ',icon('x',14));
       put($('view'),el('div',{class:'pagehead'},el('h1',null,t('Orders','Oda')),box),el('div',{class:'chips'},clear),
-        found.length?el('div',{class:'grid orders'},found.map(orderCard)):blank(t('No order found','Ba a sami oda ba'),t('Check the number. An order number begins with STO-; a phone number is the one the buyer gave at checkout.','Duba lambar. Lambar oda tana farawa da STO-; lambar waya ita ce wadda mai saye ya bayar lokacin oda.')));
+        found.length?el('div',{class:'grid orders'},found.map(o=>orderCard(o,found.length===1))):blank(t('No order found','Ba a sami oda ba'),t('Check the number. An order number begins with STO-; a phone number is the one the buyer gave at checkout.','Duba lambar. Lambar oda tana farawa da STO-; lambar waya ita ce wadda mai saye ya bayar lokacin oda.')));
       return;
     }
     if(orderState==='GOODS_RETURNS'){
@@ -1036,7 +1050,7 @@ async function drawOrders(){
       OWED:[t('Nobody owes anything','Ba a bin kowa bashi'),t('Orders taken on credit and not yet paid for appear here.','Odar da aka ɗauka bashi kuma ba a biya ba za su bayyana a nan.')],
       TODO:[t('Nothing to act on','Babu abin yi'),t('Orders to prepare, being prepared, or waiting to be collected appear here.','Odar da za a shirya, ake shiryawa, ko ke jiran a ɗauka za su bayyana a nan.')],
       ALL:[t('No orders yet','Babu oda tukuna'),t('Orders made in the app or sold at the counter appear here.','Odar da aka yi a app ko aka sayar a shago za su bayyana a nan.')]}[orderState]||[t('No orders here','Babu oda a nan'),t('Choose "All" to see every order.','Zaɓi "Duka" don ganin duk oda.')];
-    put($('view'),head(), orders.length||back.length?el('div',{class:'grid orders'},orders.map(orderCard),back.map(returnCard)):blank(words[0],words[1]));
+    put($('view'),head(), orders.length||back.length?el('div',{class:'grid orders'},orders.map(o=>orderCard(o)),back.map(returnCard)):blank(words[0],words[1]));
   }catch(e){ if(tab==='orders')failed(e); }
 }
 function deliveryFact(d){ if(!d)return null;
@@ -1044,7 +1058,9 @@ function deliveryFact(d){ if(!d)return null;
   if(d.method==='COMPANY')return el('div',{class:'fact'},icon('truck'),el('span',null,t('Our delivery: ','Kawowarmu: ')+[d.address,d.city,d.state].filter(Boolean).join(', ')));
   if(d.method==='ABROAD')return el('div',{class:'fact'},icon('truck'),el('span',null,t('Outside Nigeria: ','A wajen Najeriya: ')+[d.address,d.city,d.state,d.countryName||d.country].filter(Boolean).join(', ')));
   return el('div',{class:'fact'},icon('truck'),el('span',null,'GIG Logistics: '+(d.giglPickupMode==='HOME'?[d.address,d.state].filter(Boolean).join(', '):t('branch ','ofishin ')+d.giglStationName+', '+d.state))); }
-function orderCard(o){
+// the orders opened, kept while the page is: after anything is done to one, it is drawn again as it was
+const openOrders=new Set();
+function orderCard(o,opened){
   const credit=o.pay==='CREDIT', owes=credit&&o.creditState==='OWED', late=owes&&o.creditDueAt<Date.now(), paidOnCredit=credit?o.creditPaidKobo:0, pickup=o.delivery&&o.delivery.method==='PICKUP';
   const again=()=>drawOrders();
   // a sold order has an invoice: to read, and to print and send with the goods
@@ -1067,33 +1083,42 @@ function orderCard(o){
       close=>{ const ok=el('button',{class:'pri',onclick:async()=>{ const body={carrier:carrier.value,tracking:number.value,note:note.value}; if(mark&&mark.checked)body.stage=stage; if(eta.value)body.etaAt=new Date(eta.value+'T12:00:00').getTime(); if(proof)body.proof=proof;
           if(await act(ok,()=>call('/api/admin/store/orders/'+o.id+'/track',body),t('Saved','An adana'))){close();again();} }},t('Save','Adana'));
         return [el('button',{onclick:close},t('Back','Koma')),ok]; }); };
-  const acts=[];
-  if(o.status==='PAID'&&can('orders'))acts.push(move('PROCESSING',t('Start preparing','Fara shiryawa')));
-  if(['PROCESSING','SHIPPED','READY_FOR_PICKUP','DELIVERED'].includes(o.status)&&o.channel!=='COUNTER'&&can('orders'))acts.push(el('button',{class:'quiet',onclick:whereItIs},t('Where it is','Inda take')+(o.stage?' · '+stageWord(o.stage):'')));
-  { const ib=invoiceButton(); if(ib)acts.push(...ib.filter(Boolean)); }
-  if(o.status==='PROCESSING'&&can('orders'))acts.push(pickup?move('READY_FOR_PICKUP',t('Ready to collect','A shirye take')):move('SHIPPED',t('Sent out','An aika'),true));
-  if((o.status==='SHIPPED'||o.status==='READY_FOR_PICKUP')&&can('orders'))acts.push(move('DELIVERED',pickup?t('Collected','An ɗauka'):t('Delivered','An kai')));
-  if(owes&&can('payments'))acts.push(el('button',{onclick:()=>recordPayment(o,again)},t('Record payment','Rubuta biya')));
+  const now=[], later=[];
+  if(o.status==='PAID'&&can('orders'))now.push(move('PROCESSING',t('Start preparing','Fara shiryawa')));
+  if(['PROCESSING','SHIPPED','READY_FOR_PICKUP','DELIVERED'].includes(o.status)&&o.channel!=='COUNTER'&&can('orders'))later.push(el('button',{class:'quiet',onclick:whereItIs},t('Where it is','Inda take')+(o.stage?' · '+stageWord(o.stage):'')));
+  { const ib=invoiceButton(); if(ib)later.push(...ib.filter(Boolean)); }
+  if(o.status==='PROCESSING'&&can('orders'))now.push(pickup?move('READY_FOR_PICKUP',t('Ready to collect','A shirye take')):move('SHIPPED',t('Sent out','An aika'),true));
+  if((o.status==='SHIPPED'||o.status==='READY_FOR_PICKUP')&&can('orders'))now.push(move('DELIVERED',pickup?t('Collected','An ɗauka'):t('Delivered','An kai')));
+  if(owes&&can('payments'))now.push(el('button',{onclick:()=>recordPayment(o,again)},t('Record payment','Rubuta biya')));
   // not on credit and not yet paid: the buyer may have paid the company itself instead of in the app
-  if(!credit&&o.status==='AWAITING_PAYMENT'&&can('payments'))acts.push(el('button',{onclick:()=>recordPayment(o,again)},t('Paid outside the app','An biya a wajen app')));
+  // (inside: an order not paid yet waits for the buyer to pay in the app - this is for when they paid the company instead)
+  if(!credit&&o.status==='AWAITING_PAYMENT'&&can('payments'))later.push(el('button',{onclick:()=>recordPayment(o,again)},t('Paid outside the app','An biya a wajen app')));
   // goods brought back to the shop, by whoever bought them: taken down here, then finished as any return
-  if(o.status==='DELIVERED'&&!o.returnOpen&&can('returns')&&o.items.some(i=>i.qty>((o.returnedQty||{})[i.productId]||0)))acts.push(el('button',{class:'quiet',onclick:()=>takeBack(o,again)},t('Goods brought back','An dawo da kaya')));
+  if(o.status==='DELIVERED'&&!o.returnOpen&&can('returns')&&o.items.some(i=>i.qty>((o.returnedQty||{})[i.productId]||0)))later.push(el('button',{class:'quiet',onclick:()=>takeBack(o,again)},t('Goods brought back','An dawo da kaya')));
   // a cancelled order's money the company must return itself: recorded once it has
-  if(o.status==='CANCELLED'&&o.returnByHandKobo>0&&!o.handedBack&&can('payments'))acts.push(el('button',{onclick:()=>handBack(o,again)},t('Money handed back','An mayar da kuɗin')));
-  if(o.status==='REFUND_PENDING'&&can('payments'))acts.push(el('button',{onclick:async e=>{ await act(e.target,async()=>{const r=await call('/api/admin/store/orders/'+o.id+'/refund-retry',{});toast(t('Paystack says: ','Paystack ya ce: ')+(r.refundState||t('no answer yet','babu amsa tukuna')));}); again(); }},t('Ask Paystack again','Sake tambayar Paystack')));
+  if(o.status==='CANCELLED'&&o.returnByHandKobo>0&&!o.handedBack&&can('payments'))now.push(el('button',{onclick:()=>handBack(o,again)},t('Money handed back','An mayar da kuɗin')));
+  if(o.status==='REFUND_PENDING'&&can('payments'))now.push(el('button',{onclick:async e=>{ await act(e.target,async()=>{const r=await call('/api/admin/store/orders/'+o.id+'/refund-retry',{});toast(t('Paystack says: ','Paystack ya ce: ')+(r.refundState||t('no answer yet','babu amsa tukuna')));}); again(); }},t('Ask Paystack again','Sake tambayar Paystack')));
   // (a sale at the counter is delivered the moment it is made: undoing a mistake at the till is cancelling that)
   if((['AWAITING_PAYMENT','PAID','PROCESSING','READY_FOR_PICKUP'].includes(o.status)||(o.channel==='COUNTER'&&o.status==='DELIVERED'))&&can('orders.cancel')){
     const money=o.status==='AWAITING_PAYMENT'?0:credit?paidOnCredit:o.totalKobo, byHand=o.paidBy==='HAND';
-    acts.push(el('button',{class:'quiet warn',onclick:async e=>{
+    later.push(el('button',{class:'quiet warn',onclick:async e=>{
       const note=await ask({title:t('Cancel this order?','A soke wannan oda?'),text:(money?(byHand?t(naira(money)+' was paid to the company outside the app: you will have to return it yourself. ',naira(money)+' an biya wa kamfani a wajen app: kai ne za ka mayar da shi da kanka. '):t(naira(money)+' that was paid will be returned. ',naira(money)+' da aka biya za a mayar. ')):'')+t('The goods go back into stock. The buyer sees your reason.','Kayan za su koma stock. Mai saye zai ga dalilinka.'),label:t('Why is it being cancelled?','Me ya sa ake sokewa?'),required:true,ok:t('Cancel order','Soke oda'),danger:true});
       if(note===null)return;
       await act(e.target,async()=>{ const r=await call('/api/admin/store/orders/'+o.id+'/cancel',{note});
         if(r.returnByHandKobo>0)toast(t(naira(r.returnByHandKobo)+' of this order was paid outside the app. Return it to the trader yourself.',naira(r.returnByHandKobo)+' na wannan oda an biya shi a wajen app. Ka mayar wa ɗan kasuwar da kanka.'),'err'); },t('Cancelled','An soke'));
       again(); }},t('Cancel order','Soke oda')));
   }
-  return el('article',{class:'card'+(late?' overdue':'')},
-    el('div',{class:'rowx'},el('span',{class:'pill '+(stateClass[o.status]||'')},stateWord(o.status,credit)),el('span',{class:'mut grow'},when(o.createdAt)),el('span',{class:'amount'},naira(o.totalKobo))),
-    el('div',null,el('div',{class:'who'},o.shopName||o.buyerName||(o.channel==='COUNTER'?t('Walk-in customer','Abokin ciniki na shago'):'')),el('div',{class:'mut'},[o.shopName?o.buyerName:null,o.market,o.channel==='COUNTER'?t('Sold at the counter','An sayar a shago'):null,o.discountKobo>0?t('Discount ','Rangwame ')+naira(o.discountKobo)+(o.coupon?' ('+o.coupon+')':''):null].filter(Boolean).join(' · '))),
+  // ONE ORDER, SHORT (24 Dec 2026: on a phone one card took the whole screen - its steps, its goods, the address and four
+  // buttons for every order, finished ones too): who, how much, where it stands, and the one thing to do now. Tapped, the
+  // rest: its steps, goods, phone, address, tracking, the invoice, a return, cancelling.
+  const title=o.shopName||o.buyerName||(o.channel==='COUNTER'?t('Walk-in customer','Abokin ciniki na shago'):'');
+  const place=o.channel==='COUNTER'?t('Sold at the counter','An sayar a shago'):o.market||(o.delivery&&o.delivery.state)||'';
+  // (inside: who bought it, for a shop, and a discount - the market is on the card already)
+  const about=[o.shopName?o.buyerName:null,o.market&&o.market!==place?o.market:null,o.discountKobo>0?t('Discount ','Rangwame ')+naira(o.discountKobo)+(o.coupon?' ('+o.coupon+')':''):null].filter(Boolean).join(' · ');
+  if(opened)openOrders.add(o.id);
+  let open=openOrders.has(o.id);
+  const detail=el('div',{class:'odetail',id:'od-'+o.id,hidden:!open},
+    about?el('div',{class:'mut'},about):null,
     // where the order is on its way, and the one thing to do now (not for a sale at the counter: it is done when it is made)
     o.channel!=='COUNTER'&&['AWAITING_PAYMENT','PAID','PROCESSING','SHIPPED','READY_FOR_PICKUP','DELIVERED'].includes(o.status)?el('div',{class:'rsteps'},[t('Ordered','An yi oda'),t('Preparing','Ana shiryawa'),pickup?t('Ready','A shirye'):t('On the way','A hanya'),pickup?t('Collected','An ɗauka'):t('Delivered','An kai')].map((w,i)=>{
       const at={AWAITING_PAYMENT:0,PAID:0,PROCESSING:1,SHIPPED:2,READY_FOR_PICKUP:2,DELIVERED:3}[o.status]; return el('div',{class:(i<at||o.status==='DELIVERED'?'done':'')+(i===at?' now':'')},w); })):null,
@@ -1120,7 +1145,16 @@ function orderCard(o){
       owes&&o.creditPaidKobo?el('div',{class:'hint'},t('Paid so far: ','An biya zuwa yanzu: ')+naira(o.creditPaidKobo)+' ('+o.creditPayments.length+')'):null):null,
     o.note?el('div',{class:'mut'},t('Note: ','Bayani: ')+o.note):null,
     el('div',{class:'mut',style:'font-size:12px'},o.id),
-    acts.length?el('div',{class:'acts'},tidy(acts,3,o.shopName||o.buyerName||o.id)):null);
+    later.length?el('div',{class:'acts'},tidy(later,3,title||o.id)):null);
+  const head=el('button',{class:'ohead','aria-expanded':open?'true':'false','aria-controls':'od-'+o.id,onclick:()=>{
+      open=!open; if(open)openOrders.add(o.id); else openOrders.delete(o.id);
+      card.classList.toggle('open',open); detail.hidden=!open; head.setAttribute('aria-expanded',open?'true':'false'); }},
+    el('div',{class:'rowx'},el('span',{class:'who grow'},title),el('span',{class:'amount'},naira(o.totalKobo)),el('span',{class:'ochev'},icon('chev',18))),
+    el('div',{class:'osub'},el('span',{class:'pill '+(stateClass[o.status]||'')},stateWord(o.status,credit)),
+      owes?el('span',{class:'pill '+(late?'bad':'wait')},(late?t('Overdue','Ya makara'):t('Owes','Bashi'))+' '+naira(o.creditRemainingKobo)):null,
+      el('span',{class:'mut ell'},[when(o.createdAt),place].filter(Boolean).join(' · '))));
+  const card=el('article',{class:'card ocard'+(open?' open':'')+(late?' overdue':'')},head,now.length?el('div',{class:'acts'},now):null,detail);
+  return card;
 }
 // A payment the company received itself - cash, a transfer into its bank account, its POS machine.
 // For an order on credit it is a part or all of what is owed (/settle). For an order that is not
