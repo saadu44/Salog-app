@@ -1,5 +1,6 @@
 package com.example.ui
 
+import com.example.util.tr
 import com.example.ui.components.textHeight
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
@@ -242,7 +243,7 @@ fun MainApp(
             com.example.ui.videos.VideoLaunch.pendingLink.value = null
             val post = repository.fetchVideoPost(id)
             if (post != null) { com.example.ui.videos.VideoLaunch.opened = post; videosStartPostId = id }
-            else android.widget.Toast.makeText(videoLinkContext, "That video is not available", android.widget.Toast.LENGTH_SHORT).show()
+            else android.widget.Toast.makeText(videoLinkContext, tr("That video is not available"), android.widget.Toast.LENGTH_SHORT).show()
             navigateTo(SalogScreen.VIDEOS)
         }
     }
@@ -253,7 +254,7 @@ fun MainApp(
             if (id == null) return@collect
             com.example.ui.videos.VideoLaunch.pendingPostLink.value = null
             if (repository.fetchPost(id) != null) { selectedPostId = id; navigateTo(SalogScreen.POST_DETAIL) }
-            else android.widget.Toast.makeText(videoLinkContext, "That post is not available", android.widget.Toast.LENGTH_SHORT).show()
+            else android.widget.Toast.makeText(videoLinkContext, tr("That post is not available"), android.widget.Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -959,7 +960,7 @@ fun SalogBottomBar(
                     Box {
                         Icon(
                             imageVector = if (isSelected) item.selectedIcon else item.unselectedIcon,
-                            contentDescription = item.label,
+                            contentDescription = tr(item.label),
                             tint = itemColor,
                             modifier = Modifier.size(22.dp)
                         )
@@ -983,7 +984,7 @@ fun SalogBottomBar(
                     }
                     Spacer(Modifier.height(2.dp))
                     Text(
-                        text = item.label,
+                        text = tr(item.label),
                         color = itemColor,
                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                         fontSize = 10.sp
@@ -1018,7 +1019,7 @@ private fun ActingAsPageBanner(page: SalogPage, onSwitchBack: () -> Unit) {
         ) {
             Icon(Icons.Default.Storefront, contentDescription = null, tint = ColorTheme.primary, modifier = Modifier.size(16.dp))
             Text(
-                "Acting as ${page.name}",
+                tr("Acting as ${page.name}"),
                 style = MaterialTheme.typography.bodySmall,
                 fontWeight = FontWeight.SemiBold,
                 color = ColorTheme.primary,
@@ -1027,7 +1028,7 @@ private fun ActingAsPageBanner(page: SalogPage, onSwitchBack: () -> Unit) {
                 modifier = Modifier.weight(1f)
             )
             TextButton(onClick = onSwitchBack, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)) {
-                Text("Switch back", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = ColorTheme.primary)
+                Text(tr("Switch back"), fontWeight = FontWeight.Bold, fontSize = 12.sp, color = ColorTheme.primary)
             }
         }
     }
@@ -1043,16 +1044,16 @@ private fun FeatureTemporarilyUnavailableBlock(onBack: () -> Unit) {
     Box(Modifier.fillMaxSize().background(ColorTheme.background), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(32.dp)) {
             Text(
-                "Temporarily unavailable",
+                tr("Temporarily unavailable"),
                 color = ColorTheme.textPrimary, fontWeight = FontWeight.Bold, fontSize = 16.sp, textAlign = TextAlign.Center
             )
             Spacer(Modifier.height(6.dp))
             Text(
-                "This part of Salog is briefly turned off. Please check back soon.",
+                tr("This part of Salog is briefly turned off. Please check back soon."),
                 color = ColorTheme.textSecondary, fontSize = 13.5.sp, textAlign = TextAlign.Center
             )
             Spacer(Modifier.height(16.dp))
-            OutlinedButton(onClick = onBack) { Text("Go back") }
+            OutlinedButton(onClick = onBack) { Text(tr("Go back")) }
         }
     }
 }
@@ -1085,7 +1086,7 @@ private fun PersonalOnlyBlock(walletOnly: Boolean, onBack: () -> Unit) {
                 color = ColorTheme.textSecondary, fontSize = 13.5.sp, textAlign = TextAlign.Center
             )
             Spacer(Modifier.height(16.dp))
-            OutlinedButton(onClick = onBack) { Text("Go back") }
+            OutlinedButton(onClick = onBack) { Text(tr("Go back")) }
         }
     }
 }
@@ -1114,7 +1115,7 @@ fun MaintenanceBanner(
         ) {
             Icon(
                 imageVector = Icons.Default.Warning,
-                contentDescription = "Maintenance Warning",
+                contentDescription = tr("Maintenance Warning"),
                 tint = Color(0xFFD39E00),
                 modifier = Modifier.size(18.dp)
             )
@@ -1156,7 +1157,7 @@ fun AppClosedScreen(message: String) {
                 Icon(Icons.Default.Schedule, null, tint = com.example.ui.theme.ColorTheme.brand, modifier = Modifier.size(42.dp))
             }
             Spacer(Modifier.height(22.dp))
-            Text("Salog is closed for now", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = com.example.ui.theme.ColorTheme.textPrimary,
+            Text(tr("Salog is closed for now"), fontSize = 22.sp, fontWeight = FontWeight.Bold, color = com.example.ui.theme.ColorTheme.textPrimary,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center)
             Spacer(Modifier.height(10.dp))
             Text(
@@ -1185,7 +1186,7 @@ fun UpdateRequiredScreen(message: String, updateUrl: String) {
                 Icon(Icons.Default.SystemUpdate, null, tint = com.example.ui.theme.ColorTheme.brand, modifier = Modifier.size(42.dp))
             }
             Spacer(Modifier.height(22.dp))
-            Text("Update required", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = com.example.ui.theme.ColorTheme.textPrimary)
+            Text(tr("Update required"), fontSize = 22.sp, fontWeight = FontWeight.Bold, color = com.example.ui.theme.ColorTheme.textPrimary)
             Spacer(Modifier.height(10.dp))
             Text(
                 message.ifBlank { "This version of Salog is too old. Please install the latest version to keep buying, selling and chatting safely." },
@@ -1203,7 +1204,7 @@ fun UpdateRequiredScreen(message: String, updateUrl: String) {
                     modifier = Modifier.fillMaxWidth().textHeight(52.dp),
                     shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = com.example.ui.theme.ColorTheme.brand, contentColor = Color.White)
-                ) { Text("Update now", fontWeight = FontWeight.Bold, fontSize = 15.sp) }
+                ) { Text(tr("Update now"), fontWeight = FontWeight.Bold, fontSize = 15.sp) }
             }
         }
     }

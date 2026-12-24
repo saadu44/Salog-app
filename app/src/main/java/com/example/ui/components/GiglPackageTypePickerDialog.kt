@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import com.example.util.tr
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -57,24 +58,24 @@ fun GiglPackageTypePickerDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Choose a Box Size") },
+        title = { Text(tr("Choose a Box Size")) },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text(
-                    "Pick the standard courier box that best fits this item, packed. Its weight and dimensions price and book the courier - you won't need to enter a weight separately.",
+                    tr("Pick the standard courier box that best fits this item, packed. Its weight and dimensions price and book the courier - you won't need to enter a weight separately."),
                     fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 when {
                     isLoading -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         CircularProgressIndicator(modifier = Modifier.size(18.dp), color = ColorTheme.primary)
-                        Text("Loading box sizes…", color = ColorTheme.textMuted, fontSize = 12.sp)
+                        Text(tr("Loading box sizes…"), color = ColorTheme.textMuted, fontSize = 12.sp)
                     }
                     loadError != null -> Text(text = loadError ?: "", color = ColorTheme.error, fontSize = 12.sp)
                     types.isEmpty() -> Text(
-                        "No box sizes were returned. Please try again shortly, or cancel and enter a plain weight instead.",
+                        tr("No box sizes were returned. Please try again shortly, or cancel and enter a plain weight instead."),
                         color = ColorTheme.textMuted, fontSize = 12.sp
                     )
                     else -> {
@@ -83,7 +84,7 @@ fun GiglPackageTypePickerDialog(
                                 value = selected?.description ?: "",
                                 onValueChange = {},
                                 readOnly = true,
-                                label = { Text("Box size") },
+                                label = { Text(tr("Box size")) },
                                 trailingIcon = { Icon(Icons.Default.ArrowDropDown, contentDescription = null) },
                                 modifier = Modifier.fillMaxWidth(),
                                 singleLine = true
@@ -92,7 +93,7 @@ fun GiglPackageTypePickerDialog(
                             DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
                                 types.forEach { t ->
                                     DropdownMenuItem(
-                                        text = { Text("${t.description} (${t.weightKg} kg)") },
+                                        text = { Text(tr("${t.description} (${t.weightKg} kg)")) },
                                         onClick = { selected = t; menuExpanded = false }
                                     )
                                 }
@@ -100,7 +101,7 @@ fun GiglPackageTypePickerDialog(
                         }
                         selected?.let {
                             Text(
-                                "${it.lengthCm} × ${it.heightCm} × ${it.widthCm} cm, ${it.weightKg} kg",
+                                tr("${it.lengthCm} × ${it.heightCm} × ${it.widthCm} cm, ${it.weightKg} kg"),
                                 fontSize = 11.5.sp, color = ColorTheme.textMuted
                             )
                         }
@@ -114,11 +115,11 @@ fun GiglPackageTypePickerDialog(
                 colors = ButtonDefaults.buttonColors(containerColor = ColorTheme.primary, contentColor = ColorTheme.onPrimary),
                 enabled = selected != null
             ) {
-                Text("Use this box", color = ColorTheme.onPrimary)
+                Text(tr("Use this box"), color = ColorTheme.onPrimary)
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(onClick = onDismiss) { Text(tr("Cancel")) }
         }
     )
 }

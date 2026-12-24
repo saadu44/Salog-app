@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import com.example.util.tr
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -56,8 +57,8 @@ fun LikersSheet(
     ) {
         Column(modifier = Modifier.fillMaxWidth().fillMaxHeight(0.7f).padding(horizontal = 16.dp, vertical = 6.dp)) {
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("Likes", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
-                IconButton(onClick = onDismiss) { Icon(imageVector = Icons.Default.Close, contentDescription = "Close") }
+                Text(tr("Likes"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                IconButton(onClick = onDismiss) { Icon(imageVector = Icons.Default.Close, contentDescription = tr("Close")) }
             }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
 
@@ -67,7 +68,7 @@ fun LikersSheet(
                     CircularProgressIndicator(modifier = Modifier.size(28.dp), strokeWidth = 2.5.dp)
                 }
                 current.isEmpty() -> Box(modifier = Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-                    Text("No likes yet", color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f), fontSize = 13.sp)
+                    Text(tr("No likes yet"), color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f), fontSize = 13.sp)
                 }
                 else -> LazyColumn(
                     modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -111,7 +112,7 @@ private fun LikerRow(liker: LikerInfo) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
             Text(text = likerNameLive, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
             if (liker.isPage) {
-                Icon(imageVector = Icons.Default.Storefront, contentDescription = "Page", tint = SalogPurplePrimary, modifier = Modifier.size(13.dp))
+                Icon(imageVector = Icons.Default.Storefront, contentDescription = tr("Page"), tint = SalogPurplePrimary, modifier = Modifier.size(13.dp))
             }
         }
     }

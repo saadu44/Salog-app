@@ -1,0 +1,3402 @@
+{
+ "langs": [
+  "ha",
+  "fr",
+  "ar",
+  "yo",
+  "ig"
+ ],
+ "exact": {
+  "\"From\" must not be more than \"To\".": [
+   "\"Daga\" kada ya fi \"Zuwa\".",
+   "« De » ne doit pas dépasser « À ».",
+   "يجب ألا تكون قيمة \"من\" أكبر من \"إلى\".",
+   "\"Láti\" kò gbọdọ̀ ju \"Sí\" lọ.",
+   "\"Site na\" agaghị agafe \"Ruo\"."
+  ],
+  "1 item": [
+   "Kaya 1",
+   "1 article",
+   "منتج واحد",
+   "Ọjà 1",
+   "Ihe 1"
+  ],
+  "10 digits": [
+   "Lambobi 10",
+   "10 chiffres",
+   "10 أرقام",
+   "Nọ́ńbà 10",
+   "Ọnụọgụ 10"
+  ],
+  "A question, or a problem with an order": [
+   "Tambaya, ko matsala game da oda",
+   "Une question, ou un problème avec une commande",
+   "سؤال، أو مشكلة في طلب",
+   "Ìbéèrè, tàbí ìṣòro pẹ̀lú àṣẹ kan",
+   "Ajụjụ, ma ọ bụ nsogbu gbasara ọda"
+  ],
+  "Accept": [
+   "Karɓa",
+   "Accepter",
+   "قبول",
+   "Gbà á",
+   "Nabata"
+  ],
+  "Accepted": [
+   "An karɓa",
+   "Acceptée",
+   "مقبول",
+   "A ti gbà á",
+   "Anabatala"
+  ],
+  "Active": [
+   "Mai aiki",
+   "Actif",
+   "نشط",
+   "Ń ṣiṣẹ́",
+   "Na-arụ ọrụ"
+  ],
+  "Add Item": [
+   "Saka kaya",
+   "Ajouter un article",
+   "إضافة منتج",
+   "Fi ọjà kún un",
+   "Tinye ihe"
+  ],
+  "Add Location": [
+   "Saka wuri",
+   "Ajouter un lieu",
+   "إضافة موقع",
+   "Fi ibi kún un",
+   "Tinye ebe"
+  ],
+  "Add More": [
+   "Ƙara",
+   "Ajouter",
+   "إضافة المزيد",
+   "Fi kún un",
+   "Tinyekwuo"
+  ],
+  "Add More Photos": [
+   "Ƙara hotuna",
+   "Ajouter des photos",
+   "إضافة المزيد من الصور",
+   "Fi fọ́tò sí i",
+   "Tinyekwuo foto"
+  ],
+  "Add a courier contact phone number before you can ship with our logistics partner - it's how the courier's rider or branch staff reach you about this delivery. Go to Seller Dashboard -> Wallet -> Courier Contact Phone to set it, then come back and confirm.": [
+   "Saka lambar wayar da kamfanin jigila zai kira kafin ka iya aikawa ta abokin jigilarmu - ta haka ne ɗan saƙo ko ma'aikatan reshe za su same ka game da wannan isarwar. Je zuwa Cibiyar mai sayarwa -> Walat -> Lambar wayar jigila ka saka, sannan ka dawo ka tabbatar.",
+   "Ajoutez un numéro de téléphone de contact pour le transporteur avant d'expédier avec notre partenaire logistique : c'est ainsi que le livreur ou l'agence vous joint pour cette livraison. Allez dans Espace vendeur -> Portefeuille -> Téléphone du transporteur pour le définir, puis revenez confirmer.",
+   "أضف رقم هاتف للتواصل مع شركة الشحن قبل أن تتمكن من الشحن مع شريكنا اللوجستي - فبه يتواصل معك المندوب أو موظفو الفرع بشأن هذا التوصيل. انتقل إلى مركز البائع -> المحفظة -> هاتف التواصل مع الشحن لتعيينه، ثم عد وأكّد.",
+   "Fi nọ́ńbà fóònù tí ilé-iṣẹ́ ìkẹ́rù yóò pè kún un kí o tó lè fi ránṣẹ́ pẹ̀lú alábàáṣiṣẹ́ ìkẹ́rù wa - bẹ́ẹ̀ ni ẹni tó ń kó ẹrù tàbí òṣìṣẹ́ ẹ̀ka yóò ṣe rí ọ nípa ìfijíṣẹ́ yìí. Lọ sí Ibùdó olùtajà -> Àpò owó -> Fóònù ìkẹ́rù láti fi sí i, lẹ́yìn náà padà wá jẹ́rìí.",
+   "Tinye nọmba ekwentị onye na-ebu ngwongwo ga-akpọ tupu ị nwee ike iziga site n'aka onye mmekọ anyị - otu a ka onye na-ebu ya ma ọ bụ ndị ọrụ alaka ga-esi nweta gị gbasara nnyefe a. Gaa na Ebe onye na-ere ahịa -> Obere akpa ego -> Ekwentị onye na-ebu ngwongwo ka ị tinye ya, wee lọghachi kwado."
+  ],
+  "Add cover photo": [
+   "Saka hoton bango",
+   "Ajouter une photo de couverture",
+   "إضافة صورة غلاف",
+   "Fi fọ́tò ìbòrí kún un",
+   "Tinye foto mkpuchi"
+  ],
+  "Add your phone number": [
+   "Saka lambar wayarka",
+   "Ajoutez votre numéro de téléphone",
+   "أضف رقم هاتفك",
+   "Fi nọ́ńbà fóònù rẹ kún un",
+   "Tinye nọmba ekwentị gị"
+  ],
+  "Alerts and Notifications": [
+   "Sanarwa",
+   "Alertes et notifications",
+   "التنبيهات والإشعارات",
+   "Ìkìlọ̀ àti ìfitónilétí",
+   "Ọkwa"
+  ],
+  "All": [
+   "Duka",
+   "Tout",
+   "الكل",
+   "Gbogbo",
+   "Ha niile"
+  ],
+  "All Shops": [
+   "Duk shaguna",
+   "Toutes les boutiques",
+   "كل المتاجر",
+   "Gbogbo ṣọ́ọ̀bù",
+   "Ụlọ ahịa niile"
+  ],
+  "Allow Camera": [
+   "Ba da izinin kyamara",
+   "Autoriser l'appareil photo",
+   "السماح بالكاميرا",
+   "Gba kámẹ́rà láàyè",
+   "Kwe ka igwefoto rụọ ọrụ"
+  ],
+  "Allow the microphone to send voice messages.": [
+   "Ba da izinin makirufo don aika saƙon murya.",
+   "Autorisez le micro pour envoyer des messages vocaux.",
+   "اسمح باستخدام الميكروفون لإرسال رسائل صوتية.",
+   "Gba makirofóònù láàyè láti fi ọ̀rọ̀ ohùn ránṣẹ́.",
+   "Kwe ka igwe okwu rụọ ọrụ iji ziga ozi olu."
+  ],
+  "Already have an account? ": [
+   "Kana da asusu? ",
+   "Déjà un compte ? ",
+   "لديك حساب؟ ",
+   "O ti ní àkáǹtì? ",
+   "Ị nweelarị akaụntụ? "
+  ],
+  "Announcement": [
+   "Sanarwa",
+   "Annonce",
+   "إعلان",
+   "Ìkéde",
+   "Ọkwa"
+  ],
+  "Any state": [
+   "Kowace jiha",
+   "N'importe quel État",
+   "أي ولاية",
+   "Ìpínlẹ̀ èyíkéyìí",
+   "Steeti ọ bụla"
+  ],
+  "Appearance": [
+   "Kamanni",
+   "Apparence",
+   "المظهر",
+   "Ìrísí",
+   "Ọdịdị"
+  ],
+  "Are you sure you want to permanently delete this post? This action cannot be undone.": [
+   "Ka tabbata kana son goge wannan rubutun har abada? Ba za a iya mayar da shi ba.",
+   "Voulez-vous vraiment supprimer définitivement cette publication ? Cette action est irréversible.",
+   "هل أنت متأكد من حذف هذا المنشور نهائيًا؟ لا يمكن التراجع عن هذا الإجراء.",
+   "Ṣé o dájú pé o fẹ́ pa ìfiránṣẹ́ yìí rẹ́ pátápátá? A kò lè dá a padà.",
+   "Ị ji n'aka na ịchọrọ ihichapụ ozi a kpamkpam? Enweghị ike ịgbanwe ya."
+  ],
+  "Are you sure you want to permanently delete this post? This cannot be undone.": [
+   "Ka tabbata kana son goge wannan rubutun har abada? Ba za a iya mayar da shi ba.",
+   "Voulez-vous vraiment supprimer définitivement cette publication ? Cette action est irréversible.",
+   "هل أنت متأكد من حذف هذا المنشور نهائيًا؟ لا يمكن التراجع عن ذلك.",
+   "Ṣé o dájú pé o fẹ́ pa ìfiránṣẹ́ yìí rẹ́ pátápátá? A kò lè dá a padà.",
+   "Ị ji n'aka na ịchọrọ ihichapụ ozi a kpamkpam? Enweghị ike ịgbanwe ya."
+  ],
+  "At least 8 characters": [
+   "Aƙalla haruffa 8",
+   "Au moins 8 caractères",
+   "8 أحرف على الأقل",
+   "Ó kéré tán lẹ́tà 8",
+   "Opekata mpe mkpụrụedemede 8"
+  ],
+  "Attach": [
+   "Haɗa",
+   "Joindre",
+   "إرفاق",
+   "So mọ́",
+   "Tinye"
+  ],
+  "Attach Video Clip": [
+   "Haɗa bidiyo",
+   "Joindre une vidéo",
+   "إرفاق مقطع فيديو",
+   "So fídíò mọ́ ọn",
+   "Tinye vidiyo"
+  ],
+  "Attached Photo Thumbnail": [
+   "Ƙaramin hoton da aka haɗa",
+   "Miniature de la photo jointe",
+   "صورة مصغّرة مرفقة",
+   "Àwòrán kékeré tí a so",
+   "Obere foto etinyere"
+  ],
+  "Attached from device storage": [
+   "An haɗa daga ajiyar waya",
+   "Joint depuis l'appareil",
+   "مرفق من ذاكرة الجهاز",
+   "A so ó láti inú fóònù",
+   "Etinyere site na ekwentị"
+  ],
+  "Awaiting seller": [
+   "Ana jiran mai sayarwa",
+   "En attente du vendeur",
+   "بانتظار البائع",
+   "Ń dúró de olùtajà",
+   "Na-eche onye na-ere"
+  ],
+  "Back": [
+   "Koma baya",
+   "Retour",
+   "رجوع",
+   "Padà",
+   "Laghachi"
+  ],
+  "Bank account number": [
+   "Lambar asusun banki",
+   "Numéro de compte bancaire",
+   "رقم الحساب المصرفي",
+   "Nọ́ńbà àkáǹtì báǹkì",
+   "Nọmba akaụntụ ụlọ akụ"
+  ],
+  "Best rated": [
+   "Mafi kyawun kima",
+   "Les mieux notés",
+   "الأعلى تقييمًا",
+   "Ìdíyelé tó ga jùlọ",
+   "Akara kacha mma"
+  ],
+  "Bio": [
+   "Game da kai",
+   "Bio",
+   "نبذة",
+   "Nípa mi",
+   "Banyere m"
+  ],
+  "Block": [
+   "Toshe",
+   "Bloquer",
+   "حظر",
+   "Dí i",
+   "Gbochie"
+  ],
+  "Block this person": [
+   "Toshe wannan mutumin",
+   "Bloquer cette personne",
+   "حظر هذا الشخص",
+   "Dí ẹni yìí",
+   "Gbochie onye a"
+  ],
+  "Blocked people": [
+   "Mutanen da ka toshe",
+   "Personnes bloquées",
+   "الأشخاص المحظورون",
+   "Àwọn tí o dí",
+   "Ndị ị gbochiri"
+  ],
+  "Blocked. Their videos are hidden.": [
+   "An toshe. An ɓoye bidiyonsu.",
+   "Bloqué. Ses vidéos sont masquées.",
+   "تم الحظر. فيديوهاته مخفية.",
+   "A ti dí i. A ti fi fídíò wọn pamọ́.",
+   "Egbochiri ya. Ezoro vidiyo ha."
+  ],
+  "Buy": [
+   "Saya",
+   "Acheter",
+   "شراء",
+   "Rà á",
+   "Zụta"
+  ],
+  "Buy Now": [
+   "Saya yanzu",
+   "Acheter",
+   "اشترِ الآن",
+   "Rà á báyìí",
+   "Zụta ugbu a"
+  ],
+  "Buy and sell with peace of mind": [
+   "Saya da sayarwa cikin kwanciyar hankali",
+   "Achetez et vendez en toute tranquillité",
+   "اشترِ وبِع براحة بال",
+   "Rà kí o sì tà pẹ̀lú ìfọ̀kànbalẹ̀",
+   "Zụta ma ree n'udo obi"
+  ],
+  "Buyer's payment is held safely": [
+   "Ana ajiye kuɗin mai saya lafiya",
+   "Le paiement de l'acheteur est gardé en sécurité",
+   "دفعة المشتري محفوظة بأمان",
+   "Owó olùrà wà ní ààbò",
+   "A na-echekwa ego onye na-azụ nke ọma"
+  ],
+  "Camera Capture": [
+   "Ɗaukar hoto",
+   "Appareil photo",
+   "التصوير بالكاميرا",
+   "Yíya fọ́tò",
+   "Igwefoto"
+  ],
+  "Camera Permission Required": [
+   "Ana buƙatar izinin kyamara",
+   "Autorisation de l'appareil photo requise",
+   "يلزم إذن الكاميرا",
+   "A nílò àṣẹ kámẹ́rà",
+   "Achọrọ ikike igwefoto"
+  ],
+  "Cancel": [
+   "Soke",
+   "Annuler",
+   "إلغاء",
+   "Fagilé",
+   "Kagbuo"
+  ],
+  "Cancel price": [
+   "Soke farashi",
+   "Annuler le prix",
+   "إلغاء السعر",
+   "Fagilé iye owó",
+   "Kagbuo ọnụ ahịa"
+  ],
+  "Cancel recording": [
+   "Soke rikodi",
+   "Annuler l'enregistrement",
+   "إلغاء التسجيل",
+   "Fagilé gbígbà ohùn",
+   "Kagbuo ndekọ"
+  ],
+  "Cancel reply": [
+   "Soke amsa",
+   "Annuler la réponse",
+   "إلغاء الرد",
+   "Fagilé èsì",
+   "Kagbuo azịza"
+  ],
+  "Cancel the agreed price?": [
+   "A soke farashin da aka amince?",
+   "Annuler le prix convenu ?",
+   "إلغاء السعر المتفق عليه؟",
+   "Fagilé iye owó tí ẹ fohùn ṣọ̀kan lé?",
+   "Kagbuo ọnụ ahịa ekwenyere?"
+  ],
+  "Cancelled": [
+   "An soke",
+   "Annulée",
+   "ملغى",
+   "A ti fagilé",
+   "Akagbuola"
+  ],
+  "Caption copied": [
+   "An kwafi bayanin",
+   "Légende copiée",
+   "تم نسخ الوصف",
+   "A ti da àkọlé náà kọ",
+   "Edetuola nkọwa ahụ"
+  ],
+  "Capture a new picture for your post": [
+   "Ɗauki sabon hoto don rubutunka",
+   "Prenez une nouvelle photo pour votre publication",
+   "التقط صورة جديدة لمنشورك",
+   "Ya fọ́tò tuntun fún ìfiránṣẹ́ rẹ",
+   "Were foto ọhụrụ maka ozi gị"
+  ],
+  "Capture fresh media directly using your device camera:": [
+   "Ɗauki sabon hoto ko bidiyo kai tsaye da kyamarar wayarka:",
+   "Prenez une nouvelle photo ou vidéo avec l'appareil photo :",
+   "التقط وسائط جديدة مباشرة بكاميرا جهازك:",
+   "Ya fọ́tò tàbí fídíò tuntun pẹ̀lú kámẹ́rà fóònù rẹ:",
+   "Were foto ma ọ bụ vidiyo ọhụrụ site na igwefoto ekwentị gị:"
+  ],
+  "Change cover": [
+   "Canja hoton bango",
+   "Changer la couverture",
+   "تغيير الغلاف",
+   "Yí ìbòrí padà",
+   "Gbanwee mkpuchi"
+  ],
+  "Change profile photo": [
+   "Canja hoton bayani",
+   "Changer la photo de profil",
+   "تغيير صورة الملف الشخصي",
+   "Yí fọ́tò àkọsílẹ̀ padà",
+   "Gbanwee foto profaịlụ"
+  ],
+  "Chat": [
+   "Hira",
+   "Discussion",
+   "الدردشة",
+   "Ìjíròrò",
+   "Nkata"
+  ],
+  "Chat and agree on a price": [
+   "Yi hira ku daidaita farashi",
+   "Discutez et mettez-vous d'accord sur un prix",
+   "تحدّث واتفق على السعر",
+   "Bá wọn sọ̀rọ̀ kí ẹ sì fohùn ṣọ̀kan lórí iye owó",
+   "Kparịta ụka ma kwekọrịta n'ọnụ ahịa"
+  ],
+  "Chats": [
+   "Hirarraki",
+   "Discussions",
+   "المحادثات",
+   "Àwọn ìjíròrò",
+   "Mkparịta ụka"
+  ],
+  "Checkout": [
+   "Biya",
+   "Paiement",
+   "الدفع",
+   "Sanwó",
+   "Kwụọ ụgwọ"
+  ],
+  "Clear": [
+   "Share",
+   "Effacer",
+   "مسح",
+   "Pa á rẹ́",
+   "Hichapụ"
+  ],
+  "Clear All": [
+   "Share duka",
+   "Tout effacer",
+   "مسح الكل",
+   "Pa gbogbo rẹ̀ rẹ́",
+   "Hichapụ ha niile"
+  ],
+  "Clear Search": [
+   "Share nema",
+   "Effacer la recherche",
+   "مسح البحث",
+   "Pa ìwákiri rẹ́",
+   "Hichapụ ọchụchọ"
+  ],
+  "Clear search": [
+   "Share nema",
+   "Effacer la recherche",
+   "مسح البحث",
+   "Pa ìwákiri rẹ́",
+   "Hichapụ ọchụchọ"
+  ],
+  "Close": [
+   "Rufe",
+   "Fermer",
+   "إغلاق",
+   "Pa á dé",
+   "Mechie"
+  ],
+  "Close Fullscreen": [
+   "Rufe cikakken allo",
+   "Quitter le plein écran",
+   "إغلاق ملء الشاشة",
+   "Pa gbogbo ojú-ìbojú dé",
+   "Mechie ihuenyo zuru oke"
+  ],
+  "Close deal": [
+   "Rufe ciniki",
+   "Clôturer l'affaire",
+   "إغلاق الصفقة",
+   "Pa ìdúnàádúrà",
+   "Mechie azụmahịa"
+  ],
+  "Close gallery": [
+   "Rufe hotuna",
+   "Fermer la galerie",
+   "إغلاق المعرض",
+   "Pa àwòrán dé",
+   "Mechie foto"
+  ],
+  "Close sheet": [
+   "Rufe",
+   "Fermer",
+   "إغلاق",
+   "Pa á dé",
+   "Mechie"
+  ],
+  "Close this deal?": [
+   "A rufe wannan ciniki?",
+   "Clôturer cette affaire ?",
+   "إغلاق هذه الصفقة؟",
+   "Pa ìdúnàádúrà yìí?",
+   "Mechie azụmahịa a?"
+  ],
+  "Closed deals. Messages are kept; open one to read it or bring it back.": [
+   "Cinikin da aka rufe. Ana ajiye saƙonni; buɗe ɗaya don karanta ko dawo da shi.",
+   "Affaires clôturées. Les messages sont conservés ; ouvrez-en une pour la lire ou la rouvrir.",
+   "صفقات مغلقة. الرسائل محفوظة؛ افتح أيًّا منها لقراءتها أو إعادتها.",
+   "Ìdúnàádúrà tí a ti pa. A fi àwọn ọ̀rọ̀ pamọ́; ṣí ọ̀kan láti kà á tàbí dá a padà.",
+   "Azụmahịa emechiri. Echekwara ozi; mepee otu ka ị gụọ ya ma ọ bụ weghachi ya."
+  ],
+  "Comment": [
+   "Sharhi",
+   "Commenter",
+   "تعليق",
+   "Ọ̀rọ̀ ìwòye",
+   "Kwuo okwu"
+  ],
+  "Completed": [
+   "An kammala",
+   "Terminée",
+   "مكتمل",
+   "Ó ti parí",
+   "Emechara"
+  ],
+  "Confirm Password": [
+   "Tabbatar da kalmar sirri",
+   "Confirmer le mot de passe",
+   "تأكيد كلمة المرور",
+   "Jẹ́rìí ọ̀rọ̀ aṣínà",
+   "Kwado okwuntughe"
+  ],
+  "Content": [
+   "Abin da ya ƙunsa",
+   "Contenu",
+   "المحتوى",
+   "Àkóónú",
+   "Ọdịnaya"
+  ],
+  "Continue Shopping": [
+   "Ci gaba da sayayya",
+   "Continuer mes achats",
+   "متابعة التسوق",
+   "Tẹ̀síwájú ní rírajà",
+   "Gaa n'ihu na-azụ ahịa"
+  ],
+  "Continue to checkout": [
+   "Ci gaba zuwa biya",
+   "Passer au paiement",
+   "متابعة إلى الدفع",
+   "Tẹ̀síwájú sí sísanwó",
+   "Gaa n'ịkwụ ụgwọ"
+  ],
+  "Copied": [
+   "An kwafi",
+   "Copié",
+   "تم النسخ",
+   "A ti dà á kọ",
+   "Edetuola"
+  ],
+  "Copy": [
+   "Kwafi",
+   "Copier",
+   "نسخ",
+   "Dà á kọ",
+   "Detuo"
+  ],
+  "Copy Text": [
+   "Kwafi rubutu",
+   "Copier le texte",
+   "نسخ النص",
+   "Da ọ̀rọ̀ kọ",
+   "Detuo ederede"
+  ],
+  "Copy text": [
+   "Kwafi rubutu",
+   "Copier le texte",
+   "نسخ النص",
+   "Da ọ̀rọ̀ kọ",
+   "Detuo ederede"
+  ],
+  "Could not block. Check your connection.": [
+   "Ba a iya toshewa ba. Duba hanyar sadarwarka.",
+   "Impossible de bloquer. Vérifiez votre connexion.",
+   "تعذّر الحظر. تحقّق من اتصالك.",
+   "A kò lè dí i. Ṣàyẹ̀wò ìsopọ̀ rẹ.",
+   "Enweghị ike igbochi. Lelee njikọ gị."
+  ],
+  "Could not delete the video. Try again.": [
+   "Ba a iya goge bidiyon ba. Ka sake gwadawa.",
+   "Impossible de supprimer la vidéo. Réessayez.",
+   "تعذّر حذف الفيديو. حاول مرة أخرى.",
+   "A kò lè pa fídíò náà rẹ́. Tún gbìyànjú.",
+   "Enweghị ike ihichapụ vidiyo ahụ. Nwaa ọzọ."
+  ],
+  "Could not delete. Check your connection.": [
+   "Ba a iya gogewa ba. Duba hanyar sadarwarka.",
+   "Impossible de supprimer. Vérifiez votre connexion.",
+   "تعذّر الحذف. تحقّق من اتصالك.",
+   "A kò lè pa á rẹ́. Ṣàyẹ̀wò ìsopọ̀ rẹ.",
+   "Enweghị ike ihichapụ. Lelee njikọ gị."
+  ],
+  "Could not like, try again": [
+   "Ba a iya so ba, sake gwadawa",
+   "Impossible d'aimer, réessayez",
+   "تعذّر الإعجاب، حاول مرة أخرى",
+   "A kò lè fẹ́ràn rẹ̀, tún gbìyànjú",
+   "Enweghị ike ịhụ ya n'anya, nwaa ọzọ"
+  ],
+  "Could not load the item price. Try again.": [
+   "Ba a iya kawo farashin kayan ba. Ka sake gwadawa.",
+   "Impossible de charger le prix de l'article. Réessayez.",
+   "تعذّر تحميل سعر المنتج. حاول مرة أخرى.",
+   "A kò lè gbé iye owó ọjà náà wá. Tún gbìyànjú.",
+   "Enweghị ike ibunye ọnụ ahịa ihe ahụ. Nwaa ọzọ."
+  ],
+  "Could not load the latest orders. Check your internet, then tap the refresh icon. Orders shown may be out of date.": [
+   "Ba a iya kawo sababbin oda ba. Duba intanet ɗinka, sannan ka taɓa alamar sabuntawa. Odar da ake nunawa na iya zama tsofaffi.",
+   "Impossible de charger les dernières commandes. Vérifiez votre internet, puis touchez l'icône d'actualisation. Les commandes affichées peuvent être anciennes.",
+   "تعذّر تحميل أحدث الطلبات. تحقّق من الإنترنت ثم اضغط على أيقونة التحديث. قد تكون الطلبات المعروضة قديمة.",
+   "A kò lè gbé àwọn àṣẹ tuntun wá. Ṣàyẹ̀wò íńtánẹ́ẹ̀tì rẹ, lẹ́yìn náà tẹ àmì ìsọdọ̀tun. Àwọn àṣẹ tí ó hàn lè ti pẹ́.",
+   "Enweghị ike ibunye ọda ndị kacha ọhụrụ. Lelee ịntanetị gị, wee pịa akara mmelite. Ọda e gosiri nwere ike ịbụ nke ochie."
+  ],
+  "Could not open sharing on this phone": [
+   "Ba a iya buɗe rabawa a wannan wayar ba",
+   "Impossible d'ouvrir le partage sur ce téléphone",
+   "تعذّر فتح المشاركة على هذا الهاتف",
+   "A kò lè ṣí pínpín lórí fóònù yìí",
+   "Enweghị ike imeghe nkesa na ekwentị a"
+  ],
+  "Could not open the chat. Please try again.": [
+   "Ba a iya buɗe hirar ba. Ka sake gwadawa.",
+   "Impossible d'ouvrir la discussion. Réessayez.",
+   "تعذّر فتح المحادثة. حاول مرة أخرى.",
+   "A kò lè ṣí ìjíròrò náà. Jọ̀wọ́ tún gbìyànjú.",
+   "Enweghị ike imeghe nkata ahụ. Biko nwaa ọzọ."
+  ],
+  "Could not play the voice message.": [
+   "Ba a iya kunna saƙon murya ba.",
+   "Impossible de lire le message vocal.",
+   "تعذّر تشغيل الرسالة الصوتية.",
+   "A kò lè ṣe ọ̀rọ̀ ohùn náà.",
+   "Enweghị ike ịkpọ ozi olu ahụ."
+  ],
+  "Could not process photo": [
+   "Ba a iya sarrafa hoton ba",
+   "Impossible de traiter la photo",
+   "تعذّرت معالجة الصورة",
+   "A kò lè ṣiṣẹ́ lórí fọ́tò náà",
+   "Enweghị ike ịhazi foto ahụ"
+  ],
+  "Could not process selected photos": [
+   "Ba a iya sarrafa hotunan da aka zaɓa ba",
+   "Impossible de traiter les photos sélectionnées",
+   "تعذّرت معالجة الصور المحددة",
+   "A kò lè ṣiṣẹ́ lórí àwọn fọ́tò tí o yàn",
+   "Enweghị ike ịhazi foto ndị ahọrọ"
+  ],
+  "Could not save your profile. Please try again.": [
+   "Ba a iya ajiye bayaninka ba. Ka sake gwadawa.",
+   "Impossible d'enregistrer votre profil. Réessayez.",
+   "تعذّر حفظ ملفك الشخصي. حاول مرة أخرى.",
+   "A kò lè fi àkọsílẹ̀ rẹ pamọ́. Jọ̀wọ́ tún gbìyànjú.",
+   "Enweghị ike ichekwa profaịlụ gị. Biko nwaa ọzọ."
+  ],
+  "Could not send the report. Please try again.": [
+   "Ba a iya aika rahoton ba. Ka sake gwadawa.",
+   "Impossible d'envoyer le signalement. Réessayez.",
+   "تعذّر إرسال البلاغ. حاول مرة أخرى.",
+   "A kò lè fi ẹ̀sùn náà ránṣẹ́. Jọ̀wọ́ tún gbìyànjú.",
+   "Enweghị ike iziga akụkọ ahụ. Biko nwaa ọzọ."
+  ],
+  "Could not start the microphone.": [
+   "Ba a iya fara makirufo ba.",
+   "Impossible de démarrer le micro.",
+   "تعذّر تشغيل الميكروفون.",
+   "A kò lè bẹ̀rẹ̀ makirofóònù.",
+   "Enweghị ike ịmalite igwe okwu."
+  ],
+  "Could not unblock. Check your connection.": [
+   "Ba a iya buɗewa ba. Duba hanyar sadarwarka.",
+   "Impossible de débloquer. Vérifiez votre connexion.",
+   "تعذّر إلغاء الحظر. تحقّق من اتصالك.",
+   "A kò lè ṣí i. Ṣàyẹ̀wò ìsopọ̀ rẹ.",
+   "Enweghị ike imeghe. Lelee njikọ gị."
+  ],
+  "Could not update follow. Please try again.": [
+   "Ba a iya sabunta bi ba. Ka sake gwadawa.",
+   "Impossible de mettre à jour l'abonnement. Réessayez.",
+   "تعذّر تحديث المتابعة. حاول مرة أخرى.",
+   "A kò lè ṣàtúnṣe títẹ̀lé. Jọ̀wọ́ tún gbìyànjú.",
+   "Enweghị ike imelite iso. Biko nwaa ọzọ."
+  ],
+  "Couldn't load this Page's inbox": [
+   "Ba a iya kawo akwatin saƙon wannan shafin ba",
+   "Impossible de charger la boîte de réception de cette page",
+   "تعذّر تحميل صندوق رسائل هذه الصفحة",
+   "A kò lè gbé àpótí ọ̀rọ̀ ojú-ewé yìí wá",
+   "Enweghị ike ibunye igbe ozi ibe a"
+  ],
+  "Couldn't load this conversation": [
+   "Ba a iya kawo wannan hirar ba",
+   "Impossible de charger cette discussion",
+   "تعذّر تحميل هذه المحادثة",
+   "A kò lè gbé ìjíròrò yìí wá",
+   "Enweghị ike ibunye mkparịta ụka a"
+  ],
+  "Counter with another price": [
+   "Mayar da wani farashi",
+   "Proposer un autre prix",
+   "اقترح سعرًا آخر",
+   "Dábàá iye owó mìíràn",
+   "Kwuo ọnụ ahịa ọzọ"
+  ],
+  "Cover photo": [
+   "Hoton bango",
+   "Photo de couverture",
+   "صورة الغلاف",
+   "Fọ́tò ìbòrí",
+   "Foto mkpuchi"
+  ],
+  "Create New Account": [
+   "Buɗe sabon asusu",
+   "Créer un compte",
+   "إنشاء حساب جديد",
+   "Ṣí àkáǹtì tuntun",
+   "Mepụta akaụntụ ọhụrụ"
+  ],
+  "Create Post": [
+   "Yi rubutu",
+   "Créer une publication",
+   "إنشاء منشور",
+   "Ṣẹ̀dá ìfiránṣẹ́",
+   "Mepụta ozi"
+  ],
+  "Create Video": [
+   "Yi bidiyo",
+   "Créer une vidéo",
+   "إنشاء فيديو",
+   "Ṣẹ̀dá fídíò",
+   "Mepụta vidiyo"
+  ],
+  "Dark": [
+   "Duhu",
+   "Sombre",
+   "داكن",
+   "Òkùnkùn",
+   "Ọchịchịrị"
+  ],
+  "Deals": [
+   "Ciniki",
+   "Affaires",
+   "الصفقات",
+   "Àwọn ìdúnàádúrà",
+   "Azụmahịa"
+  ],
+  "Decline": [
+   "Ƙi",
+   "Refuser",
+   "رفض",
+   "Kọ̀ ọ́",
+   "Jụ"
+  ],
+  "Delete": [
+   "Goge",
+   "Supprimer",
+   "حذف",
+   "Pa á rẹ́",
+   "Hichapụ"
+  ],
+  "Delete Post": [
+   "Goge rubutu",
+   "Supprimer la publication",
+   "حذف المنشور",
+   "Pa ìfiránṣẹ́ rẹ́",
+   "Hichapụ ozi"
+  ],
+  "Delete Post?": [
+   "A goge rubutun?",
+   "Supprimer la publication ?",
+   "حذف المنشور؟",
+   "Pa ìfiránṣẹ́ rẹ́?",
+   "Hichapụ ozi?"
+  ],
+  "Delete chat": [
+   "Goge hira",
+   "Supprimer la discussion",
+   "حذف المحادثة",
+   "Pa ìjíròrò rẹ́",
+   "Hichapụ nkata"
+  ],
+  "Delete my account": [
+   "Goge asusuna",
+   "Supprimer mon compte",
+   "حذف حسابي",
+   "Pa àkáǹtì mi rẹ́",
+   "Hichapụ akaụntụ m"
+  ],
+  "Delete this chat?": [
+   "A goge wannan hira?",
+   "Supprimer cette discussion ?",
+   "حذف هذه المحادثة؟",
+   "Pa ìjíròrò yìí rẹ́?",
+   "Hichapụ nkata a?"
+  ],
+  "Delete this comment?": [
+   "A goge wannan sharhi?",
+   "Supprimer ce commentaire ?",
+   "حذف هذا التعليق؟",
+   "Pa ọ̀rọ̀ yìí rẹ́?",
+   "Hichapụ okwu a?"
+  ],
+  "Delete this message?": [
+   "A goge wannan saƙo?",
+   "Supprimer ce message ?",
+   "حذف هذه الرسالة؟",
+   "Pa ọ̀rọ̀ yìí rẹ́?",
+   "Hichapụ ozi a?"
+  ],
+  "Delete this post?": [
+   "A goge wannan rubutun?",
+   "Supprimer cette publication ?",
+   "حذف هذا المنشور؟",
+   "Pa ìfiránṣẹ́ yìí rẹ́?",
+   "Hichapụ ozi a?"
+  ],
+  "Delete video": [
+   "Goge bidiyo",
+   "Supprimer la vidéo",
+   "حذف الفيديو",
+   "Pa fídíò rẹ́",
+   "Hichapụ vidiyo"
+  ],
+  "Delete your account?": [
+   "A goge asusunka?",
+   "Supprimer votre compte ?",
+   "حذف حسابك؟",
+   "Pa àkáǹtì rẹ rẹ́?",
+   "Hichapụ akaụntụ gị?"
+  ],
+  "Delivered": [
+   "An kawo",
+   "Livrée",
+   "تم التسليم",
+   "A ti fi jíṣẹ́",
+   "Ewetala"
+  ],
+  "Delivered to": [
+   "Kai wa",
+   "Livré à",
+   "التوصيل إلى",
+   "Fi jíṣẹ́ sí",
+   "Ezigara na"
+  ],
+  "Details": [
+   "Cikakken bayani",
+   "Détails",
+   "التفاصيل",
+   "Àlàyé",
+   "Nkọwa"
+  ],
+  "Discover Members": [
+   "Nemo membobi",
+   "Découvrir des membres",
+   "اكتشف الأعضاء",
+   "Wá àwọn ọmọ ẹgbẹ́",
+   "Chọta ndị otu"
+  ],
+  "Discover people": [
+   "Nemo mutane",
+   "Découvrir des personnes",
+   "اكتشف أشخاصًا",
+   "Wá àwọn ènìyàn",
+   "Chọta ndị mmadụ"
+  ],
+  "Dismiss": [
+   "Rufe",
+   "Fermer",
+   "إغلاق",
+   "Pa á tì",
+   "Wezuga"
+  ],
+  "Dispatch & Ship Order": [
+   "Aika oda",
+   "Expédier la commande",
+   "شحن الطلب",
+   "Fi àṣẹ ránṣẹ́",
+   "Ziga ọda"
+  ],
+  "Disputed": [
+   "Akwai rikici",
+   "En litige",
+   "متنازع عليه",
+   "Ní àríyànjiyàn",
+   "Nwere esemokwu"
+  ],
+  "Disputes": [
+   "Rikici",
+   "Litiges",
+   "النزاعات",
+   "Àwọn àríyànjiyàn",
+   "Esemokwu"
+  ],
+  "Don't have an account? ": [
+   "Ba ka da asusu? ",
+   "Pas encore de compte ? ",
+   "ليس لديك حساب؟ ",
+   "O kò ní àkáǹtì? ",
+   "Ị nweghị akaụntụ? "
+  ],
+  "Edit Post": [
+   "Gyara rubutu",
+   "Modifier la publication",
+   "تعديل المنشور",
+   "Ṣàtúnṣe ìfiránṣẹ́",
+   "Dezie ozi"
+  ],
+  "Edit Profile": [
+   "Gyara bayani",
+   "Modifier le profil",
+   "تعديل الملف الشخصي",
+   "Ṣàtúnṣe àkọsílẹ̀",
+   "Dezie profaịlụ"
+  ],
+  "Edit profile": [
+   "Gyara bayani",
+   "Modifier le profil",
+   "تعديل الملف الشخصي",
+   "Ṣàtúnṣe àkọsílẹ̀",
+   "Dezie profaịlụ"
+  ],
+  "Email Address": [
+   "Adireshin imel",
+   "Adresse e-mail",
+   "البريد الإلكتروني",
+   "Àdírẹ́sì ímeèlì",
+   "Adreesị email"
+  ],
+  "Enter your password": [
+   "Shigar da kalmar sirrinka",
+   "Saisissez votre mot de passe",
+   "أدخل كلمة المرور",
+   "Tẹ ọ̀rọ̀ aṣínà rẹ",
+   "Tinye okwuntughe gị"
+  ],
+  "Enter your password to confirm - this protects your account if your phone is ever lost or left unlocked.": [
+   "Shigar da kalmar sirrinka don tabbatarwa - wannan yana kare asusunka idan wayarka ta ɓace ko aka bar ta a buɗe.",
+   "Saisissez votre mot de passe pour confirmer : cela protège votre compte si votre téléphone est perdu ou laissé déverrouillé.",
+   "أدخل كلمة المرور للتأكيد - هذا يحمي حسابك إذا فُقد هاتفك أو تُرك مفتوحًا.",
+   "Tẹ ọ̀rọ̀ aṣínà rẹ láti jẹ́rìí - èyí ń dáàbò bo àkáǹtì rẹ tí fóònù rẹ bá sọnù tàbí tí o fi sílẹ̀ ní ṣíṣí.",
+   "Tinye okwuntughe gị iji kwado - nke a na-echekwa akaụntụ gị ma ọ bụrụ na ekwentị gị furu efu ma ọ bụ a hapụrụ ya mepere emepe."
+  ],
+  "Enter your registered email address and we'll send you a link to reset your password.": [
+   "Shigar da imel ɗin da ka yi rajista da shi, za mu aiko maka hanyar sake saita kalmar sirri.",
+   "Saisissez l'adresse e-mail de votre compte et nous vous enverrons un lien pour réinitialiser votre mot de passe.",
+   "أدخل بريدك الإلكتروني المسجّل وسنرسل لك رابطًا لإعادة تعيين كلمة المرور.",
+   "Tẹ ímeèlì tí o fi forúkọ sílẹ̀, a ó fi ìjápọ̀ ránṣẹ́ sí ọ láti tún ọ̀rọ̀ aṣínà rẹ ṣe.",
+   "Tinye email i ji debanye aha, anyị ga-ezitere gị njikọ iji tọgharịa okwuntughe gị."
+  ],
+  "Feature photo": [
+   "Babban hoto",
+   "Photo principale",
+   "الصورة الرئيسية",
+   "Fọ́tò àkọ́kọ́",
+   "Foto bụ isi"
+  ],
+  "Filters": [
+   "Tacewa",
+   "Filtres",
+   "عوامل التصفية",
+   "Àlẹ̀mọ́",
+   "Nzacha"
+  ],
+  "Find & chat with verified Members": [
+   "Nemo ka yi hira da membobin da aka tabbatar",
+   "Trouvez et discutez avec des membres vérifiés",
+   "ابحث عن أعضاء موثّقين وتحدّث معهم",
+   "Wá àwọn ọmọ ẹgbẹ́ tí a fọwọ́ sí kí o sì bá wọn sọ̀rọ̀",
+   "Chọta ma soro ndị otu e nyochara kparịta ụka"
+  ],
+  "Find or create a group": [
+   "Nemo ko ƙirƙiri ƙungiya",
+   "Trouver ou créer un groupe",
+   "ابحث عن مجموعة أو أنشئ واحدة",
+   "Wá ẹgbẹ́ tàbí dá ẹgbẹ́ sílẹ̀",
+   "Chọta ma ọ bụ mepụta otu"
+  ],
+  "Follow": [
+   "Bi",
+   "Suivre",
+   "متابعة",
+   "Tẹ̀lé",
+   "Soro"
+  ],
+  "Followers": [
+   "Mabiya",
+   "Abonnés",
+   "المتابِعون",
+   "Olùtẹ̀lé",
+   "Ndị na-eso"
+  ],
+  "Followers Only": [
+   "Mabiya kawai",
+   "Abonnés uniquement",
+   "المتابِعون فقط",
+   "Àwọn olùtẹ̀lé nìkan",
+   "Naanị ndị na-eso"
+  ],
+  "Following": [
+   "Masu bi",
+   "Abonnements",
+   "المتابَعون",
+   "Àwọn tí o ń tẹ̀lé",
+   "Ndị ị na-eso"
+  ],
+  "For You": [
+   "Naka",
+   "Pour vous",
+   "لك",
+   "Fún ọ",
+   "Maka gị"
+  ],
+  "Forgot Password?": [
+   "Ka manta kalmar sirri?",
+   "Mot de passe oublié ?",
+   "نسيت كلمة المرور؟",
+   "O gbàgbé ọ̀rọ̀ aṣínà?",
+   "Echefuru okwuntughe?"
+  ],
+  "From": [
+   "Daga",
+   "De",
+   "من",
+   "Láti",
+   "Site na"
+  ],
+  "From real sellers": [
+   "Daga ainihin masu sayarwa",
+   "De vrais vendeurs",
+   "من بائعين حقيقيين",
+   "Láti ọ̀dọ̀ àwọn olùtajà gidi",
+   "Site n'aka ezigbo ndị na-ere ahịa"
+  ],
+  "Full Name": [
+   "Cikakken suna",
+   "Nom complet",
+   "الاسم الكامل",
+   "Orúkọ ní kíkún",
+   "Aha zuru ezu"
+  ],
+  "Fullscreen": [
+   "Cikakken allo",
+   "Plein écran",
+   "ملء الشاشة",
+   "Gbogbo ojú-ìbojú",
+   "Ihuenyo zuru oke"
+  ],
+  "Fullscreen Media": [
+   "Hoto a cikakken allo",
+   "Média en plein écran",
+   "الوسائط بملء الشاشة",
+   "Àwòrán ní gbogbo ojú-ìbojú",
+   "Mgbasa ozi n'ihuenyo zuru oke"
+  ],
+  "Fullscreen high resolution photo": [
+   "Hoto mai inganci a cikakken allo",
+   "Photo haute résolution en plein écran",
+   "صورة عالية الدقة بملء الشاشة",
+   "Fọ́tò tó mọ́ kedere ní gbogbo ojú-ìbojú",
+   "Foto doro anya n'ihuenyo zuru oke"
+  ],
+  "Fullscreen view": [
+   "Cikakken allo",
+   "Plein écran",
+   "عرض بملء الشاشة",
+   "Gbogbo ojú-ìbojú",
+   "Ihuenyo zuru oke"
+  ],
+  "Get started": [
+   "Mu fara",
+   "Commencer",
+   "ابدأ الآن",
+   "Bẹ̀rẹ̀",
+   "Malite"
+  ],
+  "Get the blue tick": [
+   "Samu alamar shuɗi",
+   "Obtenir le badge bleu",
+   "احصل على العلامة الزرقاء",
+   "Gba àmì búlùú",
+   "Nweta akara acha anụnụ anụnụ"
+  ],
+  "Go back": [
+   "Koma baya",
+   "Retour",
+   "رجوع",
+   "Padà",
+   "Laghachi azụ"
+  ],
+  "Groups": [
+   "Ƙungiyoyi",
+   "Groupes",
+   "المجموعات",
+   "Àwọn ẹgbẹ́",
+   "Otu"
+  ],
+  "HD Original": [
+   "Asali mai inganci",
+   "Original HD",
+   "الأصلية عالية الدقة",
+   "Ojúlówó HD",
+   "Nke mbụ HD"
+  ],
+  "Held safely": [
+   "Ana ajiye lafiya",
+   "Gardé en sécurité",
+   "محفوظ بأمان",
+   "Wà ní ààbò",
+   "Echekwara nke ọma"
+  ],
+  "Help and support": [
+   "Taimako",
+   "Aide et assistance",
+   "المساعدة والدعم",
+   "Ìrànlọ́wọ́",
+   "Enyemaka"
+  ],
+  "Hide Post": [
+   "Ɓoye rubutu",
+   "Masquer la publication",
+   "إخفاء المنشور",
+   "Fi ìfiránṣẹ́ pamọ́",
+   "Zoo ozi"
+  ],
+  "Hide replies": [
+   "Ɓoye amsoshi",
+   "Masquer les réponses",
+   "إخفاء الردود",
+   "Fi àwọn èsì pamọ́",
+   "Zoo azịza"
+  ],
+  "Hold on a little longer to record.": [
+   "Ka riƙe kaɗan don yin rikodi.",
+   "Maintenez un peu plus pour enregistrer.",
+   "اضغط مطولًا قليلًا للتسجيل.",
+   "Dìmú díẹ̀ sí i láti gbà ohùn sílẹ̀.",
+   "Jide ntakịrị oge ka ị dekọọ."
+  ],
+  "Home": [
+   "Gida",
+   "Accueil",
+   "الرئيسية",
+   "Ilé",
+   "Ụlọ"
+  ],
+  "I already have an account": [
+   "Ina da asusu tuni",
+   "J'ai déjà un compte",
+   "لديّ حساب بالفعل",
+   "Mo ti ní àkáǹtì tẹ́lẹ̀",
+   "Enweelarị m akaụntụ"
+  ],
+  "In Stock": [
+   "Akwai shi",
+   "En stock",
+   "متوفر",
+   "Ó wà",
+   "Dị"
+  ],
+  "Insert Emoji": [
+   "Saka emoji",
+   "Insérer un emoji",
+   "إدراج رمز تعبيري",
+   "Fi emoji sí i",
+   "Tinye emoji"
+  ],
+  "It is removed from your list. The other person keeps their copy. It comes back if they send you a new message.": [
+   "Za a cire ta daga jerinka. Ɗayan mutumin zai riƙe nasa kwafin. Za ta dawo idan ya aiko maka sabon saƙo.",
+   "Elle est retirée de votre liste. L'autre personne garde sa copie. Elle revient si elle vous envoie un nouveau message.",
+   "تُزال من قائمتك. يحتفظ الطرف الآخر بنسخته. تعود إذا أرسل لك رسالة جديدة.",
+   "A ó yọ ọ́ kúrò nínú àkọsílẹ̀ rẹ. Ẹni kejì yóò ní ẹ̀dà tirẹ̀. Yóò padà tí ó bá fi ọ̀rọ̀ tuntun ránṣẹ́ sí ọ.",
+   "A na-ewepụ ya na ndepụta gị. Onye nke ọzọ na-edebe nke ya. Ọ ga-alọghachi ma o zitere gị ozi ọhụrụ."
+  ],
+  "It may have been deleted.": [
+   "Wataƙila an goge shi.",
+   "Elle a peut-être été supprimée.",
+   "ربما تم حذفه.",
+   "Ó ṣeé ṣe kí wọ́n ti pa á rẹ́.",
+   "Ikekwe ehichapụla ya."
+  ],
+  "It will be removed for everyone. This cannot be undone.": [
+   "Za a cire shi ga kowa. Ba za a iya mayar da shi ba.",
+   "Elle sera supprimée pour tout le monde. Cette action est irréversible.",
+   "سيُزال لدى الجميع. لا يمكن التراجع عن ذلك.",
+   "A ó yọ ọ́ kúrò fún gbogbo ènìyàn. A kò lè dá a padà.",
+   "A ga-ewepụ ya maka onye ọ bụla. Enweghị ike ịgbanwe ya."
+  ],
+  "It will disappear for both of you.": [
+   "Zai ɓace muku duka biyu.",
+   "Il disparaîtra pour vous deux.",
+   "ستختفي لديكما كليكما.",
+   "Yóò pòórá fún ẹ̀yin méjèèjì.",
+   "Ọ ga-apụ n'anya maka unu abụọ."
+  ],
+  "Join or create a group to chat with many people at once.": [
+   "Shiga ko ƙirƙiri ƙungiya don yin hira da mutane da yawa a lokaci ɗaya.",
+   "Rejoignez ou créez un groupe pour discuter avec plusieurs personnes à la fois.",
+   "انضم إلى مجموعة أو أنشئ واحدة للدردشة مع عدة أشخاص معًا.",
+   "Darapọ̀ mọ́ ẹgbẹ́ kan tàbí dá ọ̀kan sílẹ̀ láti bá ọ̀pọ̀ ènìyàn sọ̀rọ̀ lẹ́ẹ̀kan náà.",
+   "Sonye ma ọ bụ mepụta otu iji soro ọtụtụ mmadụ kparịta ụka otu mgbe."
+  ],
+  "Join the Salog community today": [
+   "Shiga al'ummar Salog yau",
+   "Rejoignez la communauté Salog dès aujourd'hui",
+   "انضم إلى مجتمع Salog اليوم",
+   "Darapọ̀ mọ́ àwùjọ Salog lónìí",
+   "Sonye n'obodo Salog taa"
+  ],
+  "Keep": [
+   "Bari",
+   "Garder",
+   "الإبقاء",
+   "Fi sílẹ̀",
+   "Debe"
+  ],
+  "Language": [
+   "Harshe",
+   "Langue",
+   "اللغة",
+   "Èdè",
+   "Asụsụ"
+  ],
+  "Later": [
+   "Daga baya",
+   "Plus tard",
+   "لاحقًا",
+   "Lẹ́yìn náà",
+   "Ma emechaa"
+  ],
+  "Latest": [
+   "Na baya-bayan nan",
+   "Plus récent",
+   "الأحدث",
+   "Tuntun jùlọ",
+   "Nke kacha ọhụrụ"
+  ],
+  "Light": [
+   "Haske",
+   "Clair",
+   "فاتح",
+   "Ìmọ́lẹ̀",
+   "Ìhè"
+  ],
+  "Like comment": [
+   "So sharhin",
+   "Aimer le commentaire",
+   "الإعجاب بالتعليق",
+   "Fẹ́ràn ọ̀rọ̀ náà",
+   "Hụ okwu ahụ n'anya"
+  ],
+  "Likes": [
+   "Masu so",
+   "J'aime",
+   "الإعجابات",
+   "Àwọn tó fẹ́ràn",
+   "Ndị hụrụ ya n'anya"
+  ],
+  "Log In": [
+   "Shiga",
+   "Se connecter",
+   "تسجيل الدخول",
+   "Wọlé",
+   "Banye"
+  ],
+  "Log in to your Salog account": [
+   "Shiga asusunka na Salog",
+   "Connectez-vous à votre compte Salog",
+   "سجّل الدخول إلى حسابك في Salog",
+   "Wọlé sí àkáǹtì Salog rẹ",
+   "Banye n'akaụntụ Salog gị"
+  ],
+  "Logistics Carrier": [
+   "Kamfanin jigila",
+   "Transporteur",
+   "شركة الشحن",
+   "Ilé-iṣẹ́ ìkẹ́rù",
+   "Onye na-ebu ngwongwo"
+  ],
+  "Maintenance Warning": [
+   "Sanarwar gyara",
+   "Avis de maintenance",
+   "تنبيه صيانة",
+   "Ìkìlọ̀ àtúnṣe",
+   "Ịdọ aka ná ntị maka mmezi"
+  ],
+  "Make Offer": [
+   "Yi tayi",
+   "Faire une offre",
+   "قدّم عرضًا",
+   "Ṣe ìdábàá",
+   "Mee onyinye"
+  ],
+  "Mark all as read": [
+   "Duka an karanta",
+   "Tout marquer comme lu",
+   "تحديد الكل كمقروء",
+   "Sàmì gbogbo rẹ̀ pé a ti kà á",
+   "Kaa ha niile dịka agụrụ"
+  ],
+  "Market": [
+   "Kasuwa",
+   "Marché",
+   "السوق",
+   "Ọjà",
+   "Ahịa"
+  ],
+  "Marketplace": [
+   "Kasuwa",
+   "Marché",
+   "السوق",
+   "Ọjà",
+   "Ahịa"
+  ],
+  "Maximum 10 photos attached": [
+   "An haɗa iyakar hotuna 10",
+   "Maximum de 10 photos jointes",
+   "تم إرفاق الحد الأقصى وهو 10 صور",
+   "O ti so fọ́tò 10, òpin rẹ̀ nìyẹn",
+   "Etinyela oke foto 10"
+  ],
+  "Maximum 10 photos reached": [
+   "An kai iyakar hotuna 10",
+   "Maximum de 10 photos atteint",
+   "تم بلوغ الحد الأقصى وهو 10 صور",
+   "O ti dé òpin fọ́tò 10",
+   "Eruola oke foto 10"
+  ],
+  "Media": [
+   "Hotuna",
+   "Médias",
+   "الوسائط",
+   "Àwòrán",
+   "Mgbasa ozi"
+  ],
+  "Merchant will be notified to dispatch your package. Funds remain locked until you confirm receipt.": [
+   "Za a sanar da mai sayarwa ya aiko maka kayanka. Kuɗin za su kasance a kulle har sai ka tabbatar ka karɓa.",
+   "Le marchand sera averti d'expédier votre colis. L'argent reste bloqué jusqu'à ce que vous confirmiez la réception.",
+   "سيتم إبلاغ التاجر بشحن طردك. تبقى الأموال مقفلة حتى تؤكد الاستلام.",
+   "A ó sọ fún olùtajà láti fi ẹrù rẹ ránṣẹ́. Owó náà yóò wà ní títì títí tí o fi jẹ́rìí pé o ti gbà á.",
+   "A ga-agwa onye na-ere ka o zipu ngwongwo gị. Ego ahụ ga-anọ na mkpọchi ruo mgbe ị kwadoro na ị natara ya."
+  ],
+  "Message": [
+   "Saƙo",
+   "Message",
+   "رسالة",
+   "Ọ̀rọ̀",
+   "Ozi"
+  ],
+  "Message not sent. Check your connection.": [
+   "Ba a aika saƙon ba. Duba hanyar sadarwarka.",
+   "Message non envoyé. Vérifiez votre connexion.",
+   "لم تُرسل الرسالة. تحقّق من اتصالك.",
+   "A kò fi ọ̀rọ̀ náà ránṣẹ́. Ṣàyẹ̀wò ìsopọ̀ rẹ.",
+   "Ezigaghị ozi ahụ. Lelee njikọ gị."
+  ],
+  "Message sellers and friends, send voice notes, and make a price offer right in the chat.": [
+   "Aika saƙo ga masu sayarwa da abokai, aika saƙon murya, kuma ka yi tayin farashi a cikin hirar.",
+   "Écrivez aux vendeurs et à vos amis, envoyez des messages vocaux et faites une offre de prix directement dans la discussion.",
+   "راسل البائعين والأصدقاء، وأرسل رسائل صوتية، وقدّم عرض سعر داخل المحادثة مباشرة.",
+   "Fi ọ̀rọ̀ ránṣẹ́ sí àwọn olùtajà àti ọ̀rẹ́, fi ohùn ránṣẹ́, kí o sì dábàá iye owó nínú ìjíròrò náà.",
+   "Zitere ndị na-ere ahịa na ndị enyi ozi, ziga ozi olu, ma kwuo ọnụ ahịa n'ime mkparịta ụka ahụ."
+  ],
+  "Message...": [
+   "Saƙo...",
+   "Message...",
+   "رسالة...",
+   "Ọ̀rọ̀...",
+   "Ozi..."
+  ],
+  "More": [
+   "Ƙari",
+   "Plus",
+   "المزيد",
+   "Sí i",
+   "Ọzọ"
+  ],
+  "Music Track": [
+   "Waƙa",
+   "Piste musicale",
+   "مقطع موسيقي",
+   "Orin",
+   "Egwu"
+  ],
+  "My Purchases": [
+   "Sayayyata",
+   "Mes achats",
+   "مشترياتي",
+   "Àwọn ohun tí mo rà",
+   "Ihe m zụtara"
+  ],
+  "My orders": [
+   "Odata",
+   "Mes commandes",
+   "طلباتي",
+   "Àwọn àṣẹ mi",
+   "Ọda m"
+  ],
+  "Name": [
+   "Suna",
+   "Nom",
+   "الاسم",
+   "Orúkọ",
+   "Aha"
+  ],
+  "Navigate Back": [
+   "Koma baya",
+   "Retour",
+   "رجوع",
+   "Padà",
+   "Laghachi"
+  ],
+  "New Conversation": [
+   "Sabuwar hira",
+   "Nouvelle discussion",
+   "محادثة جديدة",
+   "Ìjíròrò tuntun",
+   "Mkparịta ụka ọhụrụ"
+  ],
+  "New Post": [
+   "Sabon rubutu",
+   "Nouvelle publication",
+   "منشور جديد",
+   "Ìfiránṣẹ́ tuntun",
+   "Ozi ọhụrụ"
+  ],
+  "New chat": [
+   "Sabuwar hira",
+   "Nouvelle discussion",
+   "محادثة جديدة",
+   "Ìjíròrò tuntun",
+   "Nkata ọhụrụ"
+  ],
+  "New posts and chat messages go out as whichever one is active, until you switch back.": [
+   "Sababbin rubutu da saƙonnin hira suna fita da sunan wanda yake aiki, har sai ka koma.",
+   "Les nouvelles publications et les messages partent au nom du compte actif, jusqu'à ce que vous reveniez.",
+   "تُرسل المنشورات والرسائل الجديدة باسم الحساب النشط حتى تعود.",
+   "Ìfiránṣẹ́ tuntun àti ọ̀rọ̀ ìjíròrò ń jáde ní orúkọ èyí tó ń ṣiṣẹ́, títí tí o fi padà.",
+   "Ozi ọhụrụ na ozi nkata na-apụ n'aha nke na-arụ ọrụ, ruo mgbe ị laghachiri."
+  ],
+  "Newest": [
+   "Sababbi",
+   "Les plus récents",
+   "الأحدث",
+   "Tuntun jùlọ",
+   "Ọhụrụ kacha"
+  ],
+  "Next": [
+   "Gaba",
+   "Suivant",
+   "التالي",
+   "Tẹ̀síwájú",
+   "Ọzọ"
+  ],
+  "No Posts Yet": [
+   "Babu rubutu tukuna",
+   "Aucune publication",
+   "لا توجد منشورات بعد",
+   "Kò sí ìfiránṣẹ́ síbẹ̀",
+   "Enweghị ozi ugbu a"
+  ],
+  "No chats yet": [
+   "Babu hira tukuna",
+   "Pas encore de discussions",
+   "لا توجد محادثات بعد",
+   "Kò sí ìjíròrò síbẹ̀",
+   "Enweghị nkata ugbu a"
+  ],
+  "No closed deals.": [
+   "Babu cinikin da aka rufe.",
+   "Aucune affaire clôturée.",
+   "لا توجد صفقات مغلقة.",
+   "Kò sí ìdúnàádúrà tí a ti pa.",
+   "Enweghị azụmahịa emechiri."
+  ],
+  "No comments yet. Start the conversation!": [
+   "Babu sharhi tukuna. Ka fara magana!",
+   "Aucun commentaire. Lancez la conversation !",
+   "لا توجد تعليقات بعد. ابدأ المحادثة!",
+   "Kò sí ọ̀rọ̀ ìwòye síbẹ̀. Bẹ̀rẹ̀ ìjíròrò!",
+   "Enweghị okwu ọ bụla. Malite mkparịta ụka!"
+  ],
+  "No deals yet": [
+   "Babu ciniki tukuna",
+   "Pas encore d'affaires",
+   "لا توجد صفقات بعد",
+   "Kò sí ìdúnàádúrà síbẹ̀",
+   "Enweghị azụmahịa ugbu a"
+  ],
+  "No groups yet": [
+   "Babu ƙungiya tukuna",
+   "Pas encore de groupes",
+   "لا توجد مجموعات بعد",
+   "Kò sí ẹgbẹ́ síbẹ̀",
+   "Enweghị otu ugbu a"
+  ],
+  "No internet. Showing saved content.": [
+   "Babu intanet. Ana nuna abubuwan da aka ajiye.",
+   "Pas d'internet. Contenu enregistré affiché.",
+   "لا يوجد إنترنت. يُعرض المحتوى المحفوظ.",
+   "Kò sí íńtánẹ́ẹ̀tì. Ohun tí a fi pamọ́ ló ń hàn.",
+   "Enweghị ịntanetị. A na-egosi ihe echekwara."
+  ],
+  "No likes yet": [
+   "Babu wanda ya so tukuna",
+   "Aucun j'aime pour l'instant",
+   "لا توجد إعجابات بعد",
+   "Kò sí ẹni tó fẹ́ràn rẹ̀ síbẹ̀",
+   "Enweghị onye hụrụ ya n'anya ugbu a"
+  ],
+  "No messages yet": [
+   "Babu saƙo tukuna",
+   "Pas encore de messages",
+   "لا توجد رسائل بعد",
+   "Kò sí ọ̀rọ̀ síbẹ̀",
+   "Enweghị ozi ugbu a"
+  ],
+  "No notifications in this category.": [
+   "Babu sanarwa a wannan rukuni.",
+   "Aucune notification dans cette catégorie.",
+   "لا توجد إشعارات في هذه الفئة.",
+   "Kò sí ìfitónilétí nínú ẹ̀ka yìí.",
+   "Enweghị ọkwa na ngalaba a."
+  ],
+  "No registered Members found": [
+   "Ba a sami membobin da suka yi rajista ba",
+   "Aucun membre inscrit trouvé",
+   "لم يُعثر على أعضاء مسجّلين",
+   "A kò rí ọmọ ẹgbẹ́ kankan tí ó forúkọ sílẹ̀",
+   "Ahụghị ndị otu debanyere aha"
+  ],
+  "Not Now": [
+   "Ba yanzu ba",
+   "Pas maintenant",
+   "ليس الآن",
+   "Kì í ṣe báyìí",
+   "Ọ bụghị ugbu a"
+  ],
+  "Not interested": [
+   "Ba na so",
+   "Pas intéressé",
+   "غير مهتم",
+   "Kò wù mí",
+   "Achọghị m"
+  ],
+  "Nothing found": [
+   "Ba a sami komai ba",
+   "Aucun résultat",
+   "لم يُعثر على شيء",
+   "A kò rí nǹkan kan",
+   "Ahụghị ihe ọ bụla"
+  ],
+  "Nothing saved yet": [
+   "Babu abin da aka ajiye tukuna",
+   "Rien d'enregistré pour l'instant",
+   "لا يوجد شيء محفوظ بعد",
+   "Kò sí ohun tí a fi pamọ́ síbẹ̀",
+   "Enweghị ihe echekwara ugbu a"
+  ],
+  "Offer amount (₦)": [
+   "Kuɗin tayi (₦)",
+   "Montant de l'offre (₦)",
+   "قيمة العرض (₦)",
+   "Iye ìdábàá (₦)",
+   "Ego onyinye (₦)"
+  ],
+  "Only you and Salog can see it.": [
+   "Kai da Salog kawai za ku iya gani.",
+   "Seuls vous et Salog pouvez le voir.",
+   "لا يراه إلا أنت وSalog.",
+   "Ìwọ àti Salog nìkan ló lè rí i.",
+   "Naanị gị na Salog nwere ike ịhụ ya."
+  ],
+  "Order ID:": [
+   "Lambar oda:",
+   "N° de commande :",
+   "رقم الطلب:",
+   "Nọ́ńbà àṣẹ:",
+   "Nọmba ọda:"
+  ],
+  "Order history": [
+   "Tarihin oda",
+   "Historique de la commande",
+   "سجل الطلب",
+   "Ìtàn àṣẹ",
+   "Akụkọ ọda"
+  ],
+  "Orders": [
+   "Oda",
+   "Commandes",
+   "الطلبات",
+   "Àwọn àṣẹ",
+   "Ọda"
+  ],
+  "Orders & Buyer Protection": [
+   "Oda da Kariyar Mai Saya",
+   "Commandes et Protection Acheteur",
+   "الطلبات وحماية المشتري",
+   "Àwọn àṣẹ àti Ààbò Olùrà",
+   "Ọda na Nchekwa Onye Na-azụ"
+  ],
+  "PAGE SHOP": [
+   "SHAGON SHAFI",
+   "BOUTIQUE DE PAGE",
+   "متجر صفحة",
+   "ṢỌ́Ọ̀BÙ OJÚ-EWÉ",
+   "ỤLỌ AHỊA IBE"
+  ],
+  "Page": [
+   "Shafi",
+   "Page",
+   "صفحة",
+   "Ojú-ewé",
+   "Ibe"
+  ],
+  "Page Brands": [
+   "Shagunan shafuka",
+   "Marques des pages",
+   "علامات الصفحات",
+   "Àmì ojú-ewé",
+   "Akara ibe"
+  ],
+  "Page inbox · shared with your team": [
+   "Akwatin saƙon shafi · tare da tawagarka",
+   "Boîte de réception de la page · partagée avec votre équipe",
+   "صندوق رسائل الصفحة · مشترك مع فريقك",
+   "Àpótí ọ̀rọ̀ ojú-ewé · pẹ̀lú ẹgbẹ́ rẹ",
+   "Igbe ozi ibe · gị na ndị otu gị"
+  ],
+  "Pages": [
+   "Shafuka",
+   "Pages",
+   "الصفحات",
+   "Àwọn ojú-ewé",
+   "Ibe"
+  ],
+  "Pages & Brands": [
+   "Shafuka da kamfanoni",
+   "Pages et marques",
+   "الصفحات والعلامات",
+   "Ojú-ewé àti àmì-ìdánimọ̀",
+   "Ibe na akara azụmahịa"
+  ],
+  "Paid": [
+   "An biya",
+   "Payée",
+   "مدفوع",
+   "A ti sanwó",
+   "Akwụọla"
+  ],
+  "Paid to sellers": [
+   "An biya masu sayarwa",
+   "Versé aux vendeurs",
+   "مدفوع للبائعين",
+   "A ti san fún àwọn olùtajà",
+   "Akwụrụ ndị na-ere"
+  ],
+  "Paid to you": [
+   "An biya ka",
+   "Versé à vous",
+   "مدفوع لك",
+   "A ti san fún ọ",
+   "Akwụrụ gị"
+  ],
+  "Password": [
+   "Kalmar sirri",
+   "Mot de passe",
+   "كلمة المرور",
+   "Ọ̀rọ̀ aṣínà",
+   "Okwuntughe"
+  ],
+  "Payment Secured in Salog Buyer Protection": [
+   "An tsare kuɗin a Kariyar Mai Saya ta Salog",
+   "Paiement sécurisé par la Protection Acheteur Salog",
+   "الدفعة مؤمّنة بحماية المشتري من Salog",
+   "Owó wà ní ààbò nínú Ààbò Olùrà ti Salog",
+   "Echekwara ego n'ime Nchekwa Onye Na-azụ nke Salog"
+  ],
+  "Payment Status:": [
+   "Matsayin biya:",
+   "État du paiement :",
+   "حالة الدفع:",
+   "Ipò ìsanwó:",
+   "Ọnọdụ ụgwọ:"
+  ],
+  "Payouts": [
+   "Biyan kuɗi",
+   "Versements",
+   "المدفوعات",
+   "Ìsanwó",
+   "Ịkwụ ụgwọ"
+  ],
+  "Pending": [
+   "Ana jira",
+   "En attente",
+   "قيد الانتظار",
+   "Ń dúró",
+   "Na-eche"
+  ],
+  "Pending release": [
+   "Ana jiran sakin kuɗi",
+   "En attente de versement",
+   "بانتظار الإفراج",
+   "Ń dúró de ìtúsílẹ̀",
+   "Na-eche ntọhapụ"
+  ],
+  "Personal Shop Listings": [
+   "Kayan shagona",
+   "Annonces de ma boutique",
+   "منتجات متجري الشخصي",
+   "Àwọn ọjà ṣọ́ọ̀bù mi",
+   "Ngwaahịa ụlọ ahịa m"
+  ],
+  "Personal Shops": [
+   "Shagunan mutane",
+   "Boutiques personnelles",
+   "المتاجر الشخصية",
+   "Ṣọ́ọ̀bù ẹnìkan",
+   "Ụlọ ahịa onwe"
+  ],
+  "Personal account": [
+   "Asusun kai",
+   "Compte personnel",
+   "حساب شخصي",
+   "Àkáǹtì ti ara ẹni",
+   "Akaụntụ onwe"
+  ],
+  "Photo": [
+   "Hoto",
+   "Photo",
+   "صورة",
+   "Fọ́tò",
+   "Foto"
+  ],
+  "Photo 1": [
+   "Hoto na 1",
+   "Photo 1",
+   "الصورة 1",
+   "Fọ́tò 1",
+   "Foto 1"
+  ],
+  "Photo 2": [
+   "Hoto na 2",
+   "Photo 2",
+   "الصورة 2",
+   "Fọ́tò 2",
+   "Foto 2"
+  ],
+  "Photo 3": [
+   "Hoto na 3",
+   "Photo 3",
+   "الصورة 3",
+   "Fọ́tò 3",
+   "Foto 3"
+  ],
+  "Photo 4": [
+   "Hoto na 4",
+   "Photo 4",
+   "الصورة 4",
+   "Fọ́tò 4",
+   "Foto 4"
+  ],
+  "Photo added to post!": [
+   "An saka hoto a rubutun!",
+   "Photo ajoutée à la publication !",
+   "تمت إضافة الصورة إلى المنشور!",
+   "A ti fi fọ́tò kún ìfiránṣẹ́ náà!",
+   "Etinyela foto n'ozi ahụ!"
+  ],
+  "Pick at least 3. Your feed starts with these, then follows what you watch and like.": [
+   "Zaɓi aƙalla 3. Abin da kake gani zai fara da su, sannan ya bi abin da kake kallo da kake so.",
+   "Choisissez-en au moins 3. Votre fil commence par ceux-ci, puis suit ce que vous regardez et aimez.",
+   "اختر 3 على الأقل. تبدأ صفحتك بها، ثم تتبع ما تشاهده وتعجب به.",
+   "Yan ó kéré tán 3. Ohun tí o ń rí yóò bẹ̀rẹ̀ pẹ̀lú wọn, lẹ́yìn náà yóò tẹ̀lé ohun tí o ń wò tí o sì fẹ́ràn.",
+   "Họrọ opekata mpe 3. Ihe ị na-ahụ ga-amalite na ha, wee soro ihe ị na-ele ma na-amasị gị."
+  ],
+  "Play": [
+   "Kunna",
+   "Lire",
+   "تشغيل",
+   "Ṣe é",
+   "Kpọọ"
+  ],
+  "Play Video": [
+   "Kunna bidiyo",
+   "Lire la vidéo",
+   "تشغيل الفيديو",
+   "Ṣe fídíò",
+   "Kpọọ vidiyo"
+  ],
+  "Popular": [
+   "Mashahuri",
+   "Populaire",
+   "الأكثر رواجًا",
+   "Gbajúmọ̀",
+   "Ndị a ma ama"
+  ],
+  "Post": [
+   "Rubutu",
+   "Publication",
+   "منشور",
+   "Ìfiránṣẹ́",
+   "Ozi"
+  ],
+  "Post Content": [
+   "Abin da rubutun ya ƙunsa",
+   "Contenu de la publication",
+   "محتوى المنشور",
+   "Ohun tí ó wà nínú ìfiránṣẹ́",
+   "Ihe dị n'ozi"
+  ],
+  "Post deleted.": [
+   "An goge rubutun.",
+   "Publication supprimée.",
+   "تم حذف المنشور.",
+   "A ti pa ìfiránṣẹ́ náà rẹ́.",
+   "Ehichapụla ozi ahụ."
+  ],
+  "Post hidden from your feed.": [
+   "An ɓoye rubutun daga abin da kake gani.",
+   "Publication masquée de votre fil.",
+   "تم إخفاء المنشور من صفحتك.",
+   "A ti fi ìfiránṣẹ́ náà pamọ́ kúrò lójú rẹ.",
+   "Ezoro ozi ahụ n'ihe ị na-ahụ."
+  ],
+  "Post image": [
+   "Hoton rubutu",
+   "Image de la publication",
+   "صورة المنشور",
+   "Àwòrán ìfiránṣẹ́",
+   "Foto ozi"
+  ],
+  "Post media item": [
+   "Hoto ko bidiyon rubutu",
+   "Média de la publication",
+   "وسائط المنشور",
+   "Àwòrán tàbí fídíò ìfiránṣẹ́",
+   "Foto ma ọ bụ vidiyo ozi"
+  ],
+  "Post options": [
+   "Zaɓuɓɓukan rubutu",
+   "Options de la publication",
+   "خيارات المنشور",
+   "Àwọn àṣàyàn ìfiránṣẹ́",
+   "Nhọrọ ozi"
+  ],
+  "Post published successfully!": [
+   "An wallafa rubutun!",
+   "Publication publiée !",
+   "تم نشر المنشور بنجاح!",
+   "A ti gbé ìfiránṣẹ́ náà jáde!",
+   "E bipụtala ozi ahụ!"
+  ],
+  "Post reported for review. Thank you.": [
+   "An kai rahoton rubutun don dubawa. Na gode.",
+   "Publication signalée pour examen. Merci.",
+   "تم الإبلاغ عن المنشور للمراجعة. شكرًا لك.",
+   "A ti fi ẹ̀sùn ìfiránṣẹ́ náà ránṣẹ́ fún àyẹ̀wò. Ẹ ṣé.",
+   "Akọọla ozi ahụ maka nyocha. Daalụ."
+  ],
+  "Post text copied": [
+   "An kwafi rubutun",
+   "Texte copié",
+   "تم نسخ النص",
+   "A ti da ọ̀rọ̀ náà kọ",
+   "Edegharịrị ederede ahụ"
+  ],
+  "Post updated successfully!": [
+   "An sabunta rubutun!",
+   "Publication mise à jour !",
+   "تم تحديث المنشور بنجاح!",
+   "A ti ṣàtúnṣe ìfiránṣẹ́ náà!",
+   "Emelitela ozi ahụ!"
+  ],
+  "Post updated.": [
+   "An sabunta rubutun.",
+   "Publication mise à jour.",
+   "تم تحديث المنشور.",
+   "A ti ṣàtúnṣe ìfiránṣẹ́ náà.",
+   "Emelitela ozi ahụ."
+  ],
+  "Posts": [
+   "Rubuce-rubuce",
+   "Publications",
+   "المنشورات",
+   "Àwọn ìfiránṣẹ́",
+   "Ozi"
+  ],
+  "Price (₦)": [
+   "Farashi (₦)",
+   "Prix (₦)",
+   "السعر (₦)",
+   "Iye owó (₦)",
+   "Ọnụ ahịa (₦)"
+  ],
+  "Price: high to low": [
+   "Farashi: sama zuwa ƙasa",
+   "Prix : décroissant",
+   "السعر: من الأعلى إلى الأقل",
+   "Iye owó: ńlá sí kékeré",
+   "Ọnụ ahịa: nnukwu ruo obere"
+  ],
+  "Price: low to high": [
+   "Farashi: ƙasa zuwa sama",
+   "Prix : croissant",
+   "السعر: من الأقل إلى الأعلى",
+   "Iye owó: kékeré sí ńlá",
+   "Ọnụ ahịa: obere ruo nnukwu"
+  ],
+  "Profile": [
+   "Bayanina",
+   "Profil",
+   "الملف الشخصي",
+   "Àkọsílẹ̀",
+   "Profaịlụ"
+  ],
+  "Profile copied": [
+   "An kwafi bayanin",
+   "Profil copié",
+   "تم نسخ الملف الشخصي",
+   "A ti dà àkọsílẹ̀ kọ",
+   "Edetuola profaịlụ"
+  ],
+  "Profile photo": [
+   "Hoton bayani",
+   "Photo de profil",
+   "صورة الملف الشخصي",
+   "Fọ́tò àkọsílẹ̀",
+   "Foto profaịlụ"
+  ],
+  "Propose Offer": [
+   "Gabatar da tayi",
+   "Proposer une offre",
+   "اقترح عرضًا",
+   "Dábàá iye",
+   "Tụpụta onyinye"
+  ],
+  "Protected by Salog Buyer Protection": [
+   "Kariyar Mai Saya ta Salog tana kare shi",
+   "Protégé par la Protection Acheteur Salog",
+   "محمي بحماية المشتري من Salog",
+   "Ààbò Olùrà ti Salog ń dáàbò bò ó",
+   "Nchekwa Onye Na-azụ nke Salog na-echekwa ya"
+  ],
+  "Public (Anyone on Salog)": [
+   "Kowa (duk wanda ke Salog)",
+   "Public (tout le monde sur Salog)",
+   "عام (أي شخص على Salog)",
+   "Gbogbo ènìyàn (ẹnikẹ́ni lórí Salog)",
+   "Ọha (onye ọ bụla nọ na Salog)"
+  ],
+  "Public post": [
+   "Rubutu na kowa",
+   "Publication publique",
+   "منشور عام",
+   "Ìfiránṣẹ́ gbogbo ènìyàn",
+   "Ozi ọha"
+  ],
+  "Pull down to refresh and see more": [
+   "Ja ƙasa don sabuntawa ka ga ƙari",
+   "Tirez vers le bas pour actualiser et voir plus",
+   "اسحب للأسفل للتحديث ومشاهدة المزيد",
+   "Fà á sísàlẹ̀ láti rí sí i",
+   "Dọda ala ka ị hụkwuo"
+  ],
+  "Re-enter your password": [
+   "Sake shigar da kalmar sirri",
+   "Saisissez à nouveau le mot de passe",
+   "أعد إدخال كلمة المرور",
+   "Tún ọ̀rọ̀ aṣínà rẹ tẹ̀",
+   "Tinyekwa okwuntughe gị"
+  ],
+  "Recommended": [
+   "Shawara",
+   "Recommandés",
+   "المقترحة",
+   "Àbá",
+   "Akwadoro"
+  ],
+  "Record Video": [
+   "Ɗauki bidiyo",
+   "Enregistrer une vidéo",
+   "تسجيل فيديو",
+   "Gbà fídíò sílẹ̀",
+   "Dekọọ vidiyo"
+  ],
+  "Record a video clip to share with members": [
+   "Ɗauki bidiyo don raba wa membobi",
+   "Enregistrez une vidéo à partager",
+   "سجّل مقطع فيديو لمشاركته مع الأعضاء",
+   "Gbà fídíò sílẹ̀ láti pín fún àwọn ọmọ ẹgbẹ́",
+   "Dekọọ vidiyo iji kesaara ndị otu"
+  ],
+  "Refresh orders": [
+   "Sabunta oda",
+   "Actualiser les commandes",
+   "تحديث الطلبات",
+   "Sọ àwọn àṣẹ dọ̀tun",
+   "Melite ọda"
+  ],
+  "Remove Video": [
+   "Cire bidiyo",
+   "Retirer la vidéo",
+   "إزالة الفيديو",
+   "Yọ fídíò kúrò",
+   "Wepụ vidiyo"
+  ],
+  "Remove cover": [
+   "Cire hoton bango",
+   "Retirer la couverture",
+   "إزالة الغلاف",
+   "Yọ ìbòrí kúrò",
+   "Wepụ mkpuchi"
+  ],
+  "Remove location": [
+   "Cire wuri",
+   "Retirer le lieu",
+   "إزالة الموقع",
+   "Yọ ibi kúrò",
+   "Wepụ ebe"
+  ],
+  "Remove photo": [
+   "Cire hoto",
+   "Retirer la photo",
+   "إزالة الصورة",
+   "Yọ fọ́tò kúrò",
+   "Wepụ foto"
+  ],
+  "Remove tag": [
+   "Cire alama",
+   "Retirer l'identification",
+   "إزالة الإشارة",
+   "Yọ àmì kúrò",
+   "Wepụ akara"
+  ],
+  "Remove this photo": [
+   "Cire wannan hoton",
+   "Retirer cette photo",
+   "إزالة هذه الصورة",
+   "Yọ fọ́tò yìí kúrò",
+   "Wepụ foto a"
+  ],
+  "Reopen": [
+   "Sake buɗewa",
+   "Rouvrir",
+   "إعادة الفتح",
+   "Tún ṣí i",
+   "Megheekwa"
+  ],
+  "Reply": [
+   "Amsa",
+   "Répondre",
+   "رد",
+   "Fèsì",
+   "Zaghachi"
+  ],
+  "Report": [
+   "Kai rahoto",
+   "Signaler",
+   "إبلاغ",
+   "Fi ẹ̀sùn kàn",
+   "Kọọ akụkọ"
+  ],
+  "Report Post": [
+   "Kai rahoton rubutu",
+   "Signaler la publication",
+   "الإبلاغ عن المنشور",
+   "Fi ẹ̀sùn kan ìfiránṣẹ́",
+   "Kọọ akụkọ ozi"
+  ],
+  "Reset Password": [
+   "Sake saita kalmar sirri",
+   "Réinitialiser le mot de passe",
+   "إعادة تعيين كلمة المرور",
+   "Tún ọ̀rọ̀ aṣínà ṣe",
+   "Tọgharịa okwuntughe"
+  ],
+  "Running this Page": [
+   "Kana gudanar da wannan shafin",
+   "Vous gérez cette page",
+   "أنت تدير هذه الصفحة",
+   "Ò ń ṣàkóso ojú-ewé yìí",
+   "Ị na-elekọta ibe a"
+  ],
+  "Salog Login": [
+   "Shiga Salog",
+   "Connexion à Salog",
+   "تسجيل الدخول إلى Salog",
+   "Wíwọlé Salog",
+   "Ịbanye Salog"
+  ],
+  "Salog Player": [
+   "Na'urar kunnawa ta Salog",
+   "Lecteur Salog",
+   "مشغّل Salog",
+   "Ẹ̀rọ ìṣeré Salog",
+   "Ihe nkpọ Salog"
+  ],
+  "Salog is closed for now": [
+   "An rufe Salog na yanzu",
+   "Salog est fermé pour le moment",
+   "Salog مغلق حاليًا",
+   "Salog ti tì fún báyìí",
+   "Emechiri Salog ugbu a"
+  ],
+  "Salog needs camera access so you can snap new photos or record videos to publish directly to the feed. Please grant camera permission to continue.": [
+   "Salog tana buƙatar kyamara don ka ɗauki sabbin hotuna ko bidiyo ka wallafa su kai tsaye. Ka ba da izinin kyamara don ci gaba.",
+   "Salog a besoin de l'appareil photo pour que vous preniez des photos ou vidéos à publier directement. Autorisez l'appareil photo pour continuer.",
+   "يحتاج Salog إلى الكاميرا لتلتقط صورًا أو تسجّل فيديوهات وتنشرها مباشرة. يُرجى منح إذن الكاميرا للمتابعة.",
+   "Salog nílò kámẹ́rà kí o lè ya fọ́tò tàbí gbà fídíò láti gbé jáde tààrà. Jọ̀wọ́ fún un ní àṣẹ kámẹ́rà láti tẹ̀síwájú.",
+   "Salog chọrọ igwefoto ka ị were foto ma ọ bụ dekọọ vidiyo ma bipụta ha ozugbo. Biko nye ikike igwefoto ka ị gaa n'ihu."
+  ],
+  "Salog now keeps a phone number for every account. Only you and Salog can see it.": [
+   "Yanzu Salog tana ajiye lambar waya ga kowane asusu. Kai da Salog kawai za ku iya gani.",
+   "Salog enregistre désormais un numéro de téléphone pour chaque compte. Seuls vous et Salog pouvez le voir.",
+   "يحتفظ Salog الآن برقم هاتف لكل حساب. لا يراه إلا أنت وSalog.",
+   "Salog ń tọ́jú nọ́ńbà fóònù fún gbogbo àkáǹtì báyìí. Ìwọ àti Salog nìkan ló lè rí i.",
+   "Salog na-edebe nọmba ekwentị maka akaụntụ ọ bụla ugbu a. Naanị gị na Salog nwere ike ịhụ ya."
+  ],
+  "Same as the phone": [
+   "Kamar waya",
+   "Comme le téléphone",
+   "مثل الهاتف",
+   "Bí ti fóònù",
+   "Dịka ekwentị"
+  ],
+  "Save Changes": [
+   "Ajiye canje-canje",
+   "Enregistrer",
+   "حفظ التغييرات",
+   "Fi àtúnṣe pamọ́",
+   "Chekwaa mgbanwe"
+  ],
+  "Saved": [
+   "An ajiye",
+   "Enregistrés",
+   "المحفوظات",
+   "Tí a fi pamọ́",
+   "Echekwara"
+  ],
+  "Search": [
+   "Nema",
+   "Rechercher",
+   "بحث",
+   "Wá",
+   "Chọọ"
+  ],
+  "Search Members by name or @username...": [
+   "Nemo membobi da suna ko @sunan mai amfani...",
+   "Rechercher des membres par nom ou @pseudo...",
+   "ابحث عن الأعضاء بالاسم أو @اسم المستخدم...",
+   "Wá àwọn ọmọ ẹgbẹ́ pẹ̀lú orúkọ tàbí @orúkọ-olùlò...",
+   "Chọọ ndị otu site n'aha ma ọ bụ @aha njirimara..."
+  ],
+  "Search by Order #, Product, Seller...": [
+   "Nema da lambar oda, kaya, mai sayarwa...",
+   "Rechercher par n° de commande, produit, vendeur...",
+   "ابحث برقم الطلب أو المنتج أو البائع...",
+   "Wá pẹ̀lú nọ́ńbà àṣẹ, ọjà, olùtajà...",
+   "Chọọ site na nọmba ọda, ngwaahịa, onye na-ere..."
+  ],
+  "Search by name, @username, or interests…": [
+   "Nema da suna, @sunan mai amfani, ko abin da ake so…",
+   "Rechercher par nom, @pseudo ou centres d'intérêt…",
+   "ابحث بالاسم أو @اسم المستخدم أو الاهتمامات…",
+   "Wá pẹ̀lú orúkọ, @orúkọ-olùlò, tàbí ohun tí wọ́n fẹ́ràn…",
+   "Chọọ site n'aha, @aha njirimara, ma ọ bụ mmasị…"
+  ],
+  "Search chats": [
+   "Nemo hira",
+   "Rechercher des discussions",
+   "ابحث في المحادثات",
+   "Wá ìjíròrò",
+   "Chọọ nkata"
+  ],
+  "Search deals": [
+   "Nemo ciniki",
+   "Rechercher des affaires",
+   "ابحث في الصفقات",
+   "Wá ìdúnàádúrà",
+   "Chọọ azụmahịa"
+  ],
+  "Search icon": [
+   "Alamar nema",
+   "Icône de recherche",
+   "رمز البحث",
+   "Àmì ìwákiri",
+   "Akara ọchụchọ"
+  ],
+  "Search posts…": [
+   "Nemo rubutu…",
+   "Rechercher des publications…",
+   "ابحث في المنشورات…",
+   "Wá ìfiránṣẹ́…",
+   "Chọọ ozi…"
+  ],
+  "Search products or shops": [
+   "Nemo kaya ko shaguna",
+   "Rechercher des produits ou des boutiques",
+   "ابحث عن منتجات أو متاجر",
+   "Wá ọjà tàbí ṣọ́ọ̀bù",
+   "Chọọ ngwaahịa ma ọ bụ ụlọ ahịa"
+  ],
+  "Search your groups": [
+   "Nemo ƙungiyoyinka",
+   "Rechercher vos groupes",
+   "ابحث في مجموعاتك",
+   "Wá àwọn ẹgbẹ́ rẹ",
+   "Chọọ otu gị"
+  ],
+  "Security Alert: Unauthorized to delete this post.": [
+   "Gargaɗi: ba ka da izinin goge wannan rubutun.",
+   "Alerte de sécurité : vous n'êtes pas autorisé à supprimer cette publication.",
+   "تنبيه أمني: غير مصرح لك بحذف هذا المنشور.",
+   "Ìkìlọ̀ ààbò: o kò ní àṣẹ láti pa ìfiránṣẹ́ yìí rẹ́.",
+   "Ịdọ aka ná ntị: enweghị ikike ihichapụ ozi a."
+  ],
+  "Security Alert: Unauthorized to edit this post.": [
+   "Gargaɗi: ba ka da izinin gyara wannan rubutun.",
+   "Alerte de sécurité : vous n'êtes pas autorisé à modifier cette publication.",
+   "تنبيه أمني: غير مصرح لك بتعديل هذا المنشور.",
+   "Ìkìlọ̀ ààbò: o kò ní àṣẹ láti ṣàtúnṣe ìfiránṣẹ́ yìí.",
+   "Ịdọ aka ná ntị: enweghị ikike idezi ozi a."
+  ],
+  "See all": [
+   "Duba duka",
+   "Tout voir",
+   "عرض الكل",
+   "Wo gbogbo rẹ̀",
+   "Hụ ha niile"
+  ],
+  "See more": [
+   "Ƙara gani",
+   "Voir plus",
+   "عرض المزيد",
+   "Wo sí i",
+   "Hụkwuo"
+  ],
+  "See or unblock the people you blocked": [
+   "Duba ko buɗe mutanen da ka toshe",
+   "Voir ou débloquer les personnes bloquées",
+   "اعرض الأشخاص المحظورين أو ألغِ حظرهم",
+   "Wo tàbí ṣí àwọn tí o dí",
+   "Hụ ma ọ bụ meghee ndị ị gbochiri"
+  ],
+  "See what your friends, pages and groups are sharing. Post photos, videos and news of your own.": [
+   "Ga abin da abokanka, shafuka da ƙungiyoyi suke rabawa. Saka hotuna, bidiyo da labaranka.",
+   "Découvrez ce que partagent vos amis, vos pages et vos groupes. Publiez vos propres photos, vidéos et nouvelles.",
+   "شاهد ما يشاركه أصدقاؤك والصفحات والمجموعات. انشر صورك ومقاطع الفيديو وأخبارك.",
+   "Wo ohun tí àwọn ọ̀rẹ́ rẹ, àwọn ojú-ewé àti àwọn ẹgbẹ́ ń pín. Fi fọ́tò, fídíò àti ìròyìn tìrẹ ránṣẹ́.",
+   "Hụ ihe ndị enyi gị, ibe na otu na-ekesa. Tinye foto, vidiyo na akụkọ nke gị."
+  ],
+  "Select Audience": [
+   "Zaɓi masu gani",
+   "Choisir l'audience",
+   "اختر الجمهور",
+   "Yan àwọn tí yóò rí i",
+   "Họrọ ndị ga-ahụ ya"
+  ],
+  "Sell": [
+   "Sayar",
+   "Vendre",
+   "بيع",
+   "Tà",
+   "Ree"
+  ],
+  "Seller Hub": [
+   "Cibiyar mai sayarwa",
+   "Espace vendeur",
+   "مركز البائع",
+   "Ibùdó olùtajà",
+   "Ebe onye na-ere ahịa"
+  ],
+  "Send": [
+   "Aika",
+   "Envoyer",
+   "إرسال",
+   "Fi ránṣẹ́",
+   "Ziga"
+  ],
+  "Send Offer": [
+   "Aika tayi",
+   "Envoyer l'offre",
+   "إرسال العرض",
+   "Fi ìdábàá ránṣẹ́",
+   "Ziga onyinye"
+  ],
+  "Send Reset Link": [
+   "Aika hanyar saita",
+   "Envoyer le lien",
+   "إرسال الرابط",
+   "Fi ìjápọ̀ ránṣẹ́",
+   "Ziga njikọ"
+  ],
+  "Send voice": [
+   "Aika murya",
+   "Envoyer le vocal",
+   "إرسال الصوت",
+   "Fi ohùn ránṣẹ́",
+   "Ziga olu"
+  ],
+  "Settings": [
+   "Saituna",
+   "Paramètres",
+   "الإعدادات",
+   "Ètò",
+   "Ntọala"
+  ],
+  "Share": [
+   "Raba",
+   "Partager",
+   "مشاركة",
+   "Pín",
+   "Kekọrịta"
+  ],
+  "Share Profile": [
+   "Raba bayani",
+   "Partager le profil",
+   "مشاركة الملف الشخصي",
+   "Pín àkọsílẹ̀",
+   "Kekọrịta profaịlụ"
+  ],
+  "Ship": [
+   "Aika",
+   "Expédier",
+   "شحن",
+   "Fi ránṣẹ́",
+   "Ziga"
+  ],
+  "Shipped": [
+   "An aika",
+   "Expédiée",
+   "تم الشحن",
+   "A ti fi ránṣẹ́",
+   "Ezigara"
+  ],
+  "Shop": [
+   "Shago",
+   "Boutique",
+   "المتجر",
+   "Ṣọ́ọ̀bù",
+   "Ụlọ ahịa"
+  ],
+  "Short video": [
+   "Gajeren bidiyo",
+   "Vidéo courte",
+   "فيديو قصير",
+   "Fídíò kúkúrú",
+   "Vidiyo dị mkpụmkpụ"
+  ],
+  "Show less": [
+   "Rage",
+   "Voir moins",
+   "عرض أقل",
+   "Fi díẹ̀ hàn",
+   "Gosi obere"
+  ],
+  "Show people your account is really you": [
+   "Nuna wa mutane cewa asusun naka ne da gaske",
+   "Montrez que ce compte est bien le vôtre",
+   "أظهر للناس أن الحساب لك فعلًا",
+   "Fi han àwọn ènìyàn pé àkáǹtì náà jẹ́ tìrẹ",
+   "Gosi ndị mmadụ na akaụntụ a bụ nke gị n'ezie"
+  ],
+  "Show results": [
+   "Nuna sakamako",
+   "Afficher les résultats",
+   "عرض النتائج",
+   "Fi àbájáde hàn",
+   "Gosi nsonaazụ"
+  ],
+  "Sign Out": [
+   "Fita",
+   "Se déconnecter",
+   "تسجيل الخروج",
+   "Jáde",
+   "Pụọ"
+  ],
+  "Sign Up": [
+   "Yi rajista",
+   "S'inscrire",
+   "إنشاء حساب",
+   "Forúkọ sílẹ̀",
+   "Debanye aha"
+  ],
+  "Sign out": [
+   "Fita",
+   "Se déconnecter",
+   "تسجيل الخروج",
+   "Jáde",
+   "Pụọ"
+  ],
+  "Sign out?": [
+   "Ka fita?",
+   "Se déconnecter ?",
+   "تسجيل الخروج؟",
+   "Jáde?",
+   "Pụọ?"
+  ],
+  "Skip": [
+   "Tsallake",
+   "Passer",
+   "تخطٍّ",
+   "Fò ó",
+   "Wụfee"
+  ],
+  "Skip for now": [
+   "Tsallake yanzu",
+   "Passer pour l'instant",
+   "تخطٍّ الآن",
+   "Fò ó fún báyìí",
+   "Wụfee ugbu a"
+  ],
+  "Social": [
+   "Zamantakewa",
+   "Social",
+   "اجتماعي",
+   "Àwùjọ",
+   "Mmekọrịta"
+  ],
+  "Sold out": [
+   "An ƙare",
+   "Épuisé",
+   "نفد",
+   "Ó ti tán",
+   "Agwụla"
+  ],
+  "Sound": [
+   "Sauti",
+   "Son",
+   "الصوت",
+   "Ohùn",
+   "Ụda"
+  ],
+  "Start a conversation with a friend, a seller, or a page.": [
+   "Fara hira da aboki, mai sayarwa, ko shafi.",
+   "Commencez une discussion avec un ami, un vendeur ou une page.",
+   "ابدأ محادثة مع صديق أو بائع أو صفحة.",
+   "Bẹ̀rẹ̀ ìjíròrò pẹ̀lú ọ̀rẹ́, olùtajà, tàbí ojú-ewé kan.",
+   "Malite mkparịta ụka na enyi, onye na-ere ahịa, ma ọ bụ ibe."
+  ],
+  "Store Orders": [
+   "Odar shago",
+   "Commandes de la boutique",
+   "طلبات المتجر",
+   "Àwọn àṣẹ ṣọ́ọ̀bù",
+   "Ọda ụlọ ahịa"
+  ],
+  "Switch account": [
+   "Canja asusu",
+   "Changer de compte",
+   "تبديل الحساب",
+   "Yí àkáǹtì padà",
+   "Gbanwee akaụntụ"
+  ],
+  "Switch back": [
+   "Koma",
+   "Revenir",
+   "العودة",
+   "Padà",
+   "Laghachi"
+  ],
+  "Tag Topics or Friends": [
+   "Saka batutuwa ko abokai",
+   "Identifier des sujets ou des amis",
+   "أشر إلى مواضيع أو أصدقاء",
+   "Sàmì sí kókó ọ̀rọ̀ tàbí ọ̀rẹ́",
+   "Kpọọ isiokwu ma ọ bụ ndị enyi"
+  ],
+  "Take Photo": [
+   "Ɗauki hoto",
+   "Prendre une photo",
+   "التقاط صورة",
+   "Ya fọ́tò",
+   "Were foto"
+  ],
+  "Take Photo or Video with Camera": [
+   "Ɗauki hoto ko bidiyo da kyamara",
+   "Prendre une photo ou une vidéo",
+   "التقط صورة أو فيديو بالكاميرا",
+   "Ya fọ́tò tàbí fídíò pẹ̀lú kámẹ́rà",
+   "Were foto ma ọ bụ vidiyo site na igwefoto"
+  ],
+  "Tap the heart on a listing to keep it here. We will tell you when it gets cheaper or is back in stock.": [
+   "Taɓa zuciya a kan kaya don ajiye shi a nan. Za mu sanar da kai idan farashinsa ya sauka ko ya dawo.",
+   "Touchez le cœur sur une annonce pour la garder ici. Nous vous préviendrons si son prix baisse ou s'il revient en stock.",
+   "اضغط على القلب في أي إعلان لحفظه هنا. سنخبرك عندما ينخفض سعره أو يعود إلى المخزون.",
+   "Tẹ ọkàn lórí ọjà kan láti fi pamọ́ síbí. A ó sọ fún ọ nígbà tí iye rẹ̀ bá dínkù tàbí tí ó bá padà dé.",
+   "Pịa obi n'elu ihe ka ọ nọrọ ebe a. Anyị ga-agwa gị mgbe ọnụ ahịa ya dara ma ọ bụ ọ lọghachiri."
+  ],
+  "Tell people about yourself or your shop": [
+   "Faɗa wa mutane game da kanka ko shagonka",
+   "Parlez de vous ou de votre boutique",
+   "عرّف الناس بنفسك أو بمتجرك",
+   "Sọ fún àwọn ènìyàn nípa ara rẹ tàbí ṣọ́ọ̀bù rẹ",
+   "Gwa ndị mmadụ banyere onwe gị ma ọ bụ ụlọ ahịa gị"
+  ],
+  "Temporarily unavailable": [
+   "Babu shi na ɗan lokaci",
+   "Temporairement indisponible",
+   "غير متاح مؤقتًا",
+   "Kò sí fún ìgbà díẹ̀",
+   "Adịghị nwa oge"
+  ],
+  "Text copied.": [
+   "An kwafi rubutun.",
+   "Texte copié.",
+   "تم نسخ النص.",
+   "A ti da ọ̀rọ̀ náà kọ.",
+   "Edetuola ederede ahụ."
+  ],
+  "Thank you. The post was sent to Salog for review.": [
+   "Na gode. An aika rubutun ga Salog don dubawa.",
+   "Merci. La publication a été envoyée à Salog pour examen.",
+   "شكرًا لك. أُرسل المنشور إلى Salog للمراجعة.",
+   "Ẹ ṣé. A ti fi ìfiránṣẹ́ náà ránṣẹ́ sí Salog fún àyẹ̀wò.",
+   "Daalụ. E zigara ozi ahụ na Salog maka nyocha."
+  ],
+  "Thank you. The video was reported for review.": [
+   "Na gode. An kai rahoton bidiyon don dubawa.",
+   "Merci. La vidéo a été signalée pour examen.",
+   "شكرًا لك. تم الإبلاغ عن الفيديو للمراجعة.",
+   "Ẹ ṣé. A ti fi ẹ̀sùn fídíò náà ránṣẹ́ fún àyẹ̀wò.",
+   "Daalụ. Akọọla vidiyo ahụ maka nyocha."
+  ],
+  "That post is not available": [
+   "Wannan rubutun ba ya samuwa",
+   "Cette publication n'est pas disponible",
+   "هذا المنشور غير متاح",
+   "Ìfiránṣẹ́ yìí kò sí mọ́",
+   "Ozi a adịghị"
+  ],
+  "That video is not available": [
+   "Wannan bidiyon ba ya samuwa",
+   "Cette vidéo n'est pas disponible",
+   "هذا الفيديو غير متاح",
+   "Fídíò yìí kò sí mọ́",
+   "Vidiyo a adịghị"
+  ],
+  "The agreed price stops applying at once and the other person is told. The chat stays open, and a new offer can be made.": [
+   "Farashin da aka amince zai daina aiki nan take kuma za a sanar da ɗayan. Hirar za ta ci gaba a buɗe, kuma ana iya yin sabon tayi.",
+   "Le prix convenu cesse aussitôt de s'appliquer et l'autre personne est prévenue. La discussion reste ouverte et une nouvelle offre peut être faite.",
+   "يتوقف السعر المتفق عليه فورًا ويُبلَّغ الطرف الآخر. تبقى المحادثة مفتوحة ويمكن تقديم عرض جديد.",
+   "Iye owó tí ẹ fohùn ṣọ̀kan lé yóò dáwọ́ dúró lẹ́sẹ̀kẹsẹ̀, a ó sì sọ fún ẹni kejì. Ìjíròrò yóò wà ní ṣíṣí, a sì lè ṣe ìdábàá tuntun.",
+   "Ọnụ ahịa ekwenyere na-akwụsị ozugbo, a na-agwakwa onye nke ọzọ. Nkata ahụ na-anọgide na-emeghe, a pụkwara ime onyinye ọhụrụ."
+  ],
+  "The offer was not sent. Check your internet and try again.": [
+   "Ba a aika tayin ba. Duba intanet ɗinka ka sake gwadawa.",
+   "L'offre n'a pas été envoyée. Vérifiez votre internet et réessayez.",
+   "لم يُرسل العرض. تحقّق من الإنترنت وحاول مرة أخرى.",
+   "A kò fi ìdábàá náà ránṣẹ́. Ṣàyẹ̀wò íńtánẹ́ẹ̀tì rẹ kí o sì tún gbìyànjú.",
+   "Ezigaghị onyinye ahụ. Lelee ịntanetị gị ma nwaa ọzọ."
+  ],
+  "They will not be able to message you, follow you or comment on your posts, and you will not see their posts. They are not told. You can unblock them from your profile.": [
+   "Ba za su iya aiko maka saƙo, bin ka ko yin sharhi a rubuce-rubucenka ba, kuma ba za ka ga rubuce-rubucensu ba. Ba za a sanar da su ba. Kana iya buɗe su daga bayaninka.",
+   "Il ne pourra plus vous écrire, vous suivre ni commenter vos publications, et vous ne verrez plus les siennes. Il n'est pas prévenu. Vous pouvez le débloquer depuis votre profil.",
+   "لن يتمكن من مراسلتك أو متابعتك أو التعليق على منشوراتك، ولن ترى منشوراته. لن يُبلَّغ بذلك. يمكنك إلغاء الحظر من ملفك الشخصي.",
+   "Wọn kò ní lè fi ọ̀rọ̀ ránṣẹ́ sí ọ, tẹ̀lé ọ tàbí sọ̀rọ̀ lórí ìfiránṣẹ́ rẹ, o kò sì ní rí ìfiránṣẹ́ wọn. A kò ní sọ fún wọn. O lè ṣí wọn padà láti àkọsílẹ̀ rẹ.",
+   "Ha agaghị enwe ike izitere gị ozi, iso gị ma ọ bụ ikwu okwu n'ozi gị, ị gaghịkwa ahụ ozi ha. A gaghị agwa ha. Ị nwere ike imeghe ha site na profaịlụ gị."
+  ],
+  "This account is not available.": [
+   "Wannan asusun ba ya samuwa.",
+   "Ce compte n'est pas disponible.",
+   "هذا الحساب غير متاح.",
+   "Àkáǹtì yìí kò sí.",
+   "Akaụntụ a adịghị."
+  ],
+  "This looks like a connection or permission problem, not an empty inbox. Try switching away from this Page and back, or check your internet connection.": [
+   "Wannan kamar matsalar hanyar sadarwa ko izini ce, ba akwatin saƙo mara komai ba. Gwada barin wannan shafin ka dawo, ko ka duba intanet ɗinka.",
+   "Cela ressemble à un problème de connexion ou d'autorisation, pas à une boîte vide. Quittez cette page puis revenez, ou vérifiez votre connexion internet.",
+   "يبدو أن هذه مشكلة في الاتصال أو الأذونات، وليس صندوقًا فارغًا. جرّب مغادرة هذه الصفحة والعودة إليها، أو تحقّق من اتصالك بالإنترنت.",
+   "Èyí dàbí ìṣòro ìsopọ̀ tàbí àṣẹ, kì í ṣe àpótí tí kò ní nǹkan. Gbìyànjú láti kúrò ní ojú-ewé yìí kí o padà, tàbí ṣàyẹ̀wò íńtánẹ́ẹ̀tì rẹ.",
+   "Nke a dị ka nsogbu njikọ ma ọ bụ ikike, ọ bụghị igbe efu. Nwaa ịhapụ ibe a wee laghachi, ma ọ bụ lelee ịntanetị gị."
+  ],
+  "This looks like a connection or permission problem. Try going back and opening it again.": [
+   "Wannan kamar matsalar hanyar sadarwa ko izini ce. Gwada komawa ka sake buɗewa.",
+   "Cela ressemble à un problème de connexion ou d'autorisation. Revenez en arrière et rouvrez-la.",
+   "يبدو أن هذه مشكلة في الاتصال أو الأذونات. جرّب الرجوع وفتحها مرة أخرى.",
+   "Èyí dàbí ìṣòro ìsopọ̀ tàbí àṣẹ. Gbìyànjú láti padà kí o tún un ṣí.",
+   "Nke a dị ka nsogbu njikọ ma ọ bụ ikike. Nwaa ịlaghachi ma meghee ya ọzọ."
+  ],
+  "This name is reserved. Please choose another one.": [
+   "An keɓe wannan sunan. Ka zaɓi wani.",
+   "Ce nom est réservé. Choisissez-en un autre.",
+   "هذا الاسم محجوز. يُرجى اختيار اسم آخر.",
+   "A ti fi orúkọ yìí pamọ́. Jọ̀wọ́ yan òmíràn.",
+   "Edebere aha a. Biko họrọ nke ọzọ."
+  ],
+  "This part of Salog is briefly turned off. Please check back soon.": [
+   "An kashe wannan ɓangaren Salog na ɗan lokaci. Ka sake dubawa nan ba da jimawa ba.",
+   "Cette partie de Salog est momentanément désactivée. Revenez bientôt.",
+   "هذا الجزء من Salog متوقف مؤقتًا. يُرجى العودة قريبًا.",
+   "A ti pa apá Salog yìí fún ìgbà díẹ̀. Jọ̀wọ́ padà wá láìpẹ́.",
+   "Agbanyụrụ akụkụ Salog a nwa oge. Biko lọghachi n'oge na-adịghị anya."
+  ],
+  "This post could not be deleted.": [
+   "Ba a iya goge wannan rubutun ba.",
+   "Impossible de supprimer cette publication.",
+   "تعذّر حذف هذا المنشور.",
+   "A kò lè pa ìfiránṣẹ́ yìí rẹ́.",
+   "Enweghị ike ihichapụ ozi a."
+  ],
+  "This post could not be updated.": [
+   "Ba a iya sabunta wannan rubutun ba.",
+   "Impossible de mettre à jour cette publication.",
+   "تعذّر تحديث هذا المنشور.",
+   "A kò lè ṣàtúnṣe ìfiránṣẹ́ yìí.",
+   "Enweghị ike imelite ozi a."
+  ],
+  "This post is not available": [
+   "Wannan rubutun ba ya samuwa",
+   "Cette publication n'est pas disponible",
+   "هذا المنشور غير متاح",
+   "Ìfiránṣẹ́ yìí kò sí",
+   "Ozi a adịghị"
+  ],
+  "To": [
+   "Zuwa",
+   "À",
+   "إلى",
+   "Sí",
+   "Ruo"
+  ],
+  "Track in Order Center": [
+   "Bi diddigi a cibiyar oda",
+   "Suivre dans le centre des commandes",
+   "التتبع في مركز الطلبات",
+   "Tọpa á nínú ibùdó àṣẹ",
+   "Soro ya na ebe ọda"
+  ],
+  "Tracking Number": [
+   "Lambar bin diddigi",
+   "Numéro de suivi",
+   "رقم التتبع",
+   "Nọ́ńbà ìtọpa",
+   "Nọmba nsochi"
+  ],
+  "Trending now": [
+   "Ana magana a kai yanzu",
+   "Tendances",
+   "الرائج الآن",
+   "Ohun tó gbajúmọ̀ báyìí",
+   "Ihe na-ewu ewu ugbu a"
+  ],
+  "Trusted seller": [
+   "Mai sayarwa amintacce",
+   "Vendeur de confiance",
+   "بائع موثوق",
+   "Olùtajà tó ṣeé gbẹ́kẹ̀lé",
+   "Onye na-ere a tụkwasịrị obi"
+  ],
+  "Try another name or word.": [
+   "Gwada wani suna ko kalma.",
+   "Essayez un autre nom ou mot.",
+   "جرّب اسمًا أو كلمة أخرى.",
+   "Gbìyànjú orúkọ tàbí ọ̀rọ̀ mìíràn.",
+   "Nwaa aha ma ọ bụ okwu ọzọ."
+  ],
+  "Unauthorized to delete post.": [
+   "Ba ka da izinin goge rubutun.",
+   "Non autorisé à supprimer la publication.",
+   "غير مصرح لك بحذف المنشور.",
+   "O kò ní àṣẹ láti pa ìfiránṣẹ́ náà rẹ́.",
+   "Enweghị ikike ihichapụ ozi ahụ."
+  ],
+  "Unauthorized to update post.": [
+   "Ba ka da izinin sabunta rubutun.",
+   "Non autorisé à modifier la publication.",
+   "غير مصرح لك بتحديث المنشور.",
+   "O kò ní àṣẹ láti ṣàtúnṣe ìfiránṣẹ́ náà.",
+   "Enweghị ikike imelite ozi ahụ."
+  ],
+  "Unblock": [
+   "Buɗe",
+   "Débloquer",
+   "إلغاء الحظر",
+   "Ṣí i",
+   "Meghee"
+  ],
+  "Update now": [
+   "Sabunta yanzu",
+   "Mettre à jour",
+   "حدّث الآن",
+   "Ṣe àtúnṣe báyìí",
+   "Melite ugbu a"
+  ],
+  "Update required": [
+   "Ana buƙatar sabuntawa",
+   "Mise à jour requise",
+   "يلزم التحديث",
+   "A nílò àtúnṣe",
+   "Achọrọ mmelite"
+  ],
+  "Upload Photos from Gallery (Up to 10)": [
+   "Saka hotuna daga ajiya (har zuwa 10)",
+   "Ajouter des photos de la galerie (jusqu'à 10)",
+   "تحميل صور من المعرض (حتى 10)",
+   "Gbé fọ́tò wá láti ibi ìkópamọ́ (títí dé 10)",
+   "Bulite foto site na ebe nchekwa (ruo 10)"
+  ],
+  "User Avatar": [
+   "Hoton mai amfani",
+   "Avatar de l'utilisateur",
+   "صورة المستخدم",
+   "Àwòrán olùlò",
+   "Foto onye ọrụ"
+  ],
+  "Username": [
+   "Sunan mai amfani",
+   "Nom d'utilisateur",
+   "اسم المستخدم",
+   "Orúkọ olùlò",
+   "Aha njirimara"
+  ],
+  "VIDEO": [
+   "BIDIYO",
+   "VIDÉO",
+   "فيديو",
+   "FÍDÍÒ",
+   "VIDIYO"
+  ],
+  "Verified": [
+   "An tabbatar",
+   "Vérifié",
+   "موثّق",
+   "A ti fọwọ́ sí i",
+   "Enyochara"
+  ],
+  "Verified Member": [
+   "Memba da aka tabbatar",
+   "Membre vérifié",
+   "عضو موثّق",
+   "Ọmọ ẹgbẹ́ tí a fọwọ́ sí",
+   "Onye otu e nyochara"
+  ],
+  "Verified Merchant": [
+   "Ɗan kasuwa da aka tabbatar",
+   "Marchand vérifié",
+   "تاجر موثّق",
+   "Oníṣòwò tí a fọwọ́ sí",
+   "Onye ahịa e nyochara"
+  ],
+  "Video": [
+   "Bidiyo",
+   "Vidéo",
+   "فيديو",
+   "Fídíò",
+   "Vidiyo"
+  ],
+  "Video Clip Ready": [
+   "Bidiyo ya shirya",
+   "Vidéo prête",
+   "مقطع الفيديو جاهز",
+   "Fídíò ti ṣe tán",
+   "Vidiyo adịla njikere"
+  ],
+  "Video clip attached": [
+   "An haɗa bidiyo",
+   "Vidéo jointe",
+   "تم إرفاق مقطع فيديو",
+   "A ti so fídíò mọ́ ọn",
+   "Etinyela vidiyo"
+  ],
+  "Video clip recorded!": [
+   "An ɗauki bidiyo!",
+   "Vidéo enregistrée !",
+   "تم تسجيل مقطع الفيديو!",
+   "A ti gbà fídíò sílẹ̀!",
+   "Edekọla vidiyo!"
+  ],
+  "Video deleted": [
+   "An goge bidiyon",
+   "Vidéo supprimée",
+   "تم حذف الفيديو",
+   "A ti pa fídíò náà rẹ́",
+   "Ehichapụla vidiyo ahụ"
+  ],
+  "Video preview": [
+   "Hoton bidiyo",
+   "Aperçu de la vidéo",
+   "معاينة الفيديو",
+   "Àwòrán fídíò",
+   "Nlele vidiyo"
+  ],
+  "Videos": [
+   "Bidiyo",
+   "Vidéos",
+   "الفيديوهات",
+   "Fídíò",
+   "Vidiyo"
+  ],
+  "View": [
+   "Duba",
+   "Voir",
+   "عرض",
+   "Wò ó",
+   "Lee"
+  ],
+  "View 1 reply": [
+   "Duba amsa 1",
+   "Voir 1 réponse",
+   "عرض رد واحد",
+   "Wo èsì 1",
+   "Hụ azịza 1"
+  ],
+  "View full post": [
+   "Duba cikakken rubutu",
+   "Voir la publication",
+   "عرض المنشور كاملًا",
+   "Wo ìfiránṣẹ́ náà ní kíkún",
+   "Hụ ozi ahụ niile"
+  ],
+  "View page": [
+   "Duba shafi",
+   "Voir la page",
+   "عرض الصفحة",
+   "Wo ojú-ewé",
+   "Lee ibe"
+  ],
+  "Visible only to members who follow you": [
+   "Masu binka kawai za su gani",
+   "Visible seulement par vos abonnés",
+   "مرئي فقط للأعضاء الذين يتابعونك",
+   "Àwọn tó ń tẹ̀lé ọ nìkan ló máa rí i",
+   "Naanị ndị na-eso gị ga-ahụ ya"
+  ],
+  "Visible to all users in the For You feed": [
+   "Kowa zai gani a cikin \"Naka\"",
+   "Visible par tous dans le fil Pour vous",
+   "مرئي لجميع المستخدمين في صفحة \"لك\"",
+   "Gbogbo olùlò yóò rí i nínú \"Fún ọ\"",
+   "Onye ọ bụla ga-ahụ ya na \"Maka gị\""
+  ],
+  "Visit Shop": [
+   "Ziyarci shago",
+   "Visiter la boutique",
+   "زيارة المتجر",
+   "Ṣèbẹ̀wò sí ṣọ́ọ̀bù",
+   "Gaa n'ụlọ ahịa"
+  ],
+  "Waiting for their answer…": [
+   "Ana jiran amsarsu…",
+   "En attente de sa réponse…",
+   "بانتظار ردّه…",
+   "Ń dúró de èsì wọn…",
+   "Na-eche azịza ha…"
+  ],
+  "Wallet": [
+   "Walat",
+   "Portefeuille",
+   "المحفظة",
+   "Àpò owó",
+   "Obere akpa ego"
+  ],
+  "We will show you fewer videos like this": [
+   "Za mu rage nuna maka bidiyo irin wannan",
+   "Nous vous montrerons moins de vidéos de ce type",
+   "سنعرض عليك فيديوهات أقل من هذا النوع",
+   "A ó dín fídíò bí èyí kù fún ọ",
+   "Anyị ga-egosi gị obere vidiyo dị otu a"
+  ],
+  "Welcome Back": [
+   "Barka da dawowa",
+   "Bon retour",
+   "مرحبًا بعودتك",
+   "Káàbọ̀ padà",
+   "Nnọọ ọzọ"
+  ],
+  "Welcome to Salog": [
+   "Barka da zuwa Salog",
+   "Bienvenue sur Salog",
+   "مرحبًا بك في Salog",
+   "Káàbọ̀ sí Salog",
+   "Nnọọ na Salog"
+  ],
+  "What do you like?": [
+   "Me kake so?",
+   "Qu'est-ce qui vous plaît ?",
+   "ما الذي يعجبك؟",
+   "Kí ló wù ọ́?",
+   "Gịnị na-amasị gị?"
+  ],
+  "What's happening?": [
+   "Me ke faruwa?",
+   "Quoi de neuf ?",
+   "ماذا يحدث؟",
+   "Kí ló ń ṣẹlẹ̀?",
+   "Gịnị na-eme?"
+  ],
+  "What's on your mind?": [
+   "Me ke ranka?",
+   "Quoi de neuf ?",
+   "بماذا تفكّر؟",
+   "Kí ló ń ṣẹlẹ̀?",
+   "Gịnị dị gị n'obi?"
+  ],
+  "When someone messages this Page, it shows up here for your whole team.": [
+   "Idan wani ya aika wa wannan shafin saƙo, zai bayyana a nan ga dukan tawagarka.",
+   "Quand quelqu'un écrit à cette page, le message apparaît ici pour toute votre équipe.",
+   "عندما يراسل أحدهم هذه الصفحة، تظهر الرسالة هنا لفريقك كله.",
+   "Tí ẹnìkan bá fi ọ̀rọ̀ ránṣẹ́ sí ojú-ewé yìí, yóò hàn níbí fún gbogbo ẹgbẹ́ rẹ.",
+   "Mgbe mmadụ zitere ibe a ozi, ọ ga-apụta ebe a maka ndị otu gị niile."
+  ],
+  "When you message a seller about an item, the deal appears here.": [
+   "Idan ka aika wa mai sayarwa saƙo game da kaya, cinikin zai bayyana a nan.",
+   "Quand vous écrivez à un vendeur au sujet d'un article, l'affaire apparaît ici.",
+   "عندما تراسل بائعًا بشأن منتج، تظهر الصفقة هنا.",
+   "Nígbà tí o bá fi ọ̀rọ̀ ránṣẹ́ sí olùtajà nípa ọjà kan, ìdúnàádúrà náà yóò hàn níbí.",
+   "Mgbe ị ziri onye na-ere ozi gbasara ihe, azụmahịa ahụ ga-apụta ebe a."
+  ],
+  "Why are you reporting this?": [
+   "Me ya sa kake kai rahoton wannan?",
+   "Pourquoi signalez-vous ceci ?",
+   "لماذا تُبلغ عن هذا؟",
+   "Kí ló dé tí o fi ń fi ẹ̀sùn kàn án?",
+   "Gịnị kpatara ị na-akọ maka nke a?"
+  ],
+  "With Salog Buyer Protection, your money is held safely until you confirm you received your order.": [
+   "Da Kariyar Mai Saya ta Salog, kuɗinka suna ajiye lafiya har sai ka tabbatar ka karɓi odarka.",
+   "Avec la Protection Acheteur Salog, votre argent est gardé en sécurité jusqu'à ce que vous confirmiez avoir reçu votre commande.",
+   "مع حماية المشتري من Salog، تبقى أموالك محفوظة بأمان حتى تؤكد استلام طلبك.",
+   "Pẹ̀lú Ààbò Olùrà ti Salog, owó rẹ wà ní ààbò títí tí o fi jẹ́rìí pé o ti gba àṣẹ rẹ.",
+   "Site na Nchekwa Onye Na-azụ nke Salog, a na-echekwa ego gị nke ọma ruo mgbe ị kwadoro na ị natara ọda gị."
+  ],
+  "You blocked this person  ·  Unblock": [
+   "Ka toshe wannan mutumin  ·  Buɗe",
+   "Vous avez bloqué cette personne  ·  Débloquer",
+   "لقد حظرت هذا الشخص  ·  إلغاء الحظر",
+   "O ti dí ẹni yìí  ·  Ṣí i",
+   "Ị gbochiri onye a  ·  Meghee"
+  ],
+  "You blocked this person. Messages cannot be sent.": [
+   "Ka toshe wannan mutumin. Ba za a iya aika saƙonni ba.",
+   "Vous avez bloqué cette personne. Impossible d'envoyer des messages.",
+   "لقد حظرت هذا الشخص. لا يمكن إرسال الرسائل.",
+   "O ti dí ẹni yìí. A kò lè fi ọ̀rọ̀ ránṣẹ́.",
+   "Ị gbochiri onye a. Enweghị ike iziga ozi."
+  ],
+  "You blocked this person. Unblock to send messages.": [
+   "Ka toshe wannan mutumin. Buɗe shi don aika saƙonni.",
+   "Vous avez bloqué cette personne. Débloquez-la pour envoyer des messages.",
+   "لقد حظرت هذا الشخص. ألغِ الحظر لإرسال الرسائل.",
+   "O ti dí ẹni yìí. Ṣí i láti fi ọ̀rọ̀ ránṣẹ́.",
+   "Ị gbochiri onye a. Meghee ya ka ị ziga ozi."
+  ],
+  "You can only delete your own posts.": [
+   "Kana iya goge rubutunka kawai.",
+   "Vous ne pouvez supprimer que vos propres publications.",
+   "يمكنك حذف منشوراتك فقط.",
+   "Ìfiránṣẹ́ tìrẹ nìkan ni o lè pa rẹ́.",
+   "Ị nwere ike ihichapụ naanị ozi nke gị."
+  ],
+  "You can only edit your own posts.": [
+   "Kana iya gyara rubutunka kawai.",
+   "Vous ne pouvez modifier que vos propres publications.",
+   "يمكنك تعديل منشوراتك فقط.",
+   "Ìfiránṣẹ́ tìrẹ nìkan ni o lè ṣàtúnṣe.",
+   "Ị nwere ike idezi naanị ozi nke gị."
+  ],
+  "You cannot report your own post.": [
+   "Ba za ka iya kai rahoton rubutunka ba.",
+   "Vous ne pouvez pas signaler votre propre publication.",
+   "لا يمكنك الإبلاغ عن منشورك.",
+   "O kò lè fi ẹ̀sùn kan ìfiránṣẹ́ tìrẹ.",
+   "Ị pụghị ịkọ banyere ozi nke gị."
+  ],
+  "You have not blocked anyone.": [
+   "Ba ka toshe kowa ba.",
+   "Vous n'avez bloqué personne.",
+   "لم تحظر أحدًا.",
+   "O kò tíì dí ẹnikẹ́ni.",
+   "Ị gbochibeghị onye ọ bụla."
+  ],
+  "You have not posted as this page yet.": [
+   "Ba ka yi rubutu da sunan wannan shafin ba tukuna.",
+   "Vous n'avez encore rien publié au nom de cette page.",
+   "لم تنشر باسم هذه الصفحة بعد.",
+   "O kò tíì fi ìfiránṣẹ́ ránṣẹ́ ní orúkọ ojú-ewé yìí.",
+   "Ị bipụtabeghị ozi n'aha ibe a."
+  ],
+  "You will need to log in again to access your account.": [
+   "Za ka buƙaci sake shiga don samun damar asusunka.",
+   "Vous devrez vous reconnecter pour accéder à votre compte.",
+   "ستحتاج إلى تسجيل الدخول مجددًا للوصول إلى حسابك.",
+   "O máa nílò láti wọlé padà láti lo àkáǹtì rẹ.",
+   "Ị ga-abanyekwa ọzọ iji nweta akaụntụ gị."
+  ],
+  "You will no longer see their posts and comments, and you will not get their chat messages. You can unblock them later.": [
+   "Ba za ka ƙara ganin rubuce-rubucensu da sharhinsu ba, kuma ba za ka sami saƙonninsu ba. Kana iya buɗe su daga baya.",
+   "Vous ne verrez plus ses publications ni ses commentaires et ne recevrez plus ses messages. Vous pourrez le débloquer plus tard.",
+   "لن ترى منشوراته وتعليقاته بعد الآن ولن تصلك رسائله. يمكنك إلغاء الحظر لاحقًا.",
+   "O kò ní rí ìfiránṣẹ́ àti ọ̀rọ̀ wọn mọ́, o kò sì ní gba ọ̀rọ̀ ìjíròrò wọn. O lè ṣí wọn padà lẹ́yìn náà.",
+   "Ị gaghị ahụ ozi na okwu ha ọzọ, ị gaghịkwa anata ozi nkata ha. Ị nwere ike imeghe ha ma emechaa."
+  ],
+  "You will no longer see their posts, and you will not get their chat messages. You can unblock them later.": [
+   "Ba za ka ƙara ganin rubuce-rubucensu ba, kuma ba za ka sami saƙonninsu ba. Kana iya buɗe su daga baya.",
+   "Vous ne verrez plus ses publications et ne recevrez plus ses messages. Vous pourrez le débloquer plus tard.",
+   "لن ترى منشوراته بعد الآن ولن تصلك رسائله. يمكنك إلغاء الحظر لاحقًا.",
+   "O kò ní rí ìfiránṣẹ́ wọn mọ́, o kò sì ní gba ọ̀rọ̀ wọn. O lè ṣí wọn padà lẹ́yìn náà.",
+   "Ị gaghị ahụ ozi ha ọzọ, ị gaghịkwa anata ozi nkata ha. Ị nwere ike imeghe ha ma emechaa."
+  ],
+  "You will not get their notifications and this chat leaves your list. You can unblock them later.": [
+   "Ba za ka sami sanarwarsu ba kuma wannan hirar za ta bar jerinka. Kana iya buɗe su daga baya.",
+   "Vous ne recevrez plus ses notifications et cette discussion quitte votre liste. Vous pourrez le débloquer plus tard.",
+   "لن تصلك إشعاراته وستختفي هذه المحادثة من قائمتك. يمكنك إلغاء الحظر لاحقًا.",
+   "O kò ní gba ìfitónilétí wọn, ìjíròrò yìí yóò sì kúrò nínú àkọsílẹ̀ rẹ. O lè ṣí wọn padà lẹ́yìn náà.",
+   "Ị gaghị anata ọkwa ha, nkata a ga-apụkwa na ndepụta gị. Ị nwere ike imeghe ha ma emechaa."
+  ],
+  "You're all caught up": [
+   "Ka ga komai",
+   "Vous êtes à jour",
+   "لقد شاهدت كل شيء",
+   "O ti rí gbogbo rẹ̀",
+   "Ị hụla ihe niile"
+  ],
+  "Your money is protected by Salog Buyer Protection until you confirm delivery.": [
+   "Kariyar Mai Saya ta Salog tana kare kuɗinka har sai ka tabbatar an kawo maka.",
+   "Votre argent est protégé par la Protection Acheteur Salog jusqu'à ce que vous confirmiez la livraison.",
+   "أموالك محمية بحماية المشتري من Salog حتى تؤكد الاستلام.",
+   "Ààbò Olùrà ti Salog ń dáàbò bo owó rẹ títí tí o fi jẹ́rìí pé o ti gba ọjà.",
+   "Nchekwa Onye Na-azụ nke Salog na-echekwa ego gị ruo mgbe ị kwadoro na e wetara gị ya."
+  ],
+  "Your payments": [
+   "Biyanka",
+   "Vos paiements",
+   "مدفوعاتك",
+   "Àwọn ìsanwó rẹ",
+   "Ụgwọ ị kwụrụ"
+  ],
+  "Your product": [
+   "Kayanka ne",
+   "Votre produit",
+   "منتجك",
+   "Ọjà rẹ",
+   "Ngwaahịa gị"
+  ],
+  "Your sales": [
+   "Cinikinka",
+   "Vos ventes",
+   "مبيعاتك",
+   "Àwọn ọjà tí o tà",
+   "Ihe ị rere"
+  ],
+  "e.g. John Member": [
+   "misali Musa Aliyu",
+   "ex. Jean Dupont",
+   "مثال: أحمد علي",
+   "àpẹẹrẹ: Ṣọlá Adé",
+   "dịka: Chidi Okeke"
+  ],
+  "← Back to deals": [
+   "← Koma ga ciniki",
+   "← Retour aux affaires",
+   "← العودة إلى الصفقات",
+   "← Padà sí ìdúnàádúrà",
+   "← Laghachi na azụmahịa"
+  ],
+  "🚫 This message was deleted": [
+   "🚫 An goge wannan saƙo",
+   "🚫 Ce message a été supprimé",
+   "🚫 تم حذف هذه الرسالة",
+   "🚫 A ti pa ọ̀rọ̀ yìí rẹ́",
+   "🚫 Ehichapụrụ ozi a"
+  ]
+ },
+ "patterns": [
+  {
+   "en": "  ·  {1} sold",
+   "tr": [
+    "  ·  an sayar {1}",
+    "  ·  {1} vendus",
+    "  ·  بيع {1}",
+    "  ·  a ti tà {1}",
+    "  ·  ere {1}"
+   ]
+  },
+  {
+   "en": "({1} left)",
+   "tr": [
+    "(saura {1})",
+    "(reste {1})",
+    "(بقي {1})",
+    "({1} ló kù)",
+    "({1} fọdụrụ)"
+   ]
+  },
+  {
+   "en": "Acting as {1}",
+   "tr": [
+    "Kana aiki a matsayin {1}",
+    "Vous agissez en tant que {1}",
+    "تتصرف باسم {1}",
+    "Ò ń ṣiṣẹ́ gẹ́gẹ́ bí {1}",
+    "Ị na-eme dịka {1}"
+   ]
+  },
+  {
+   "en": "Block {1}",
+   "tr": [
+    "Toshe {1}",
+    "Bloquer {1}",
+    "حظر {1}",
+    "Dí {1}",
+    "Gbochie {1}"
+   ]
+  },
+  {
+   "en": "Block {1}?",
+   "tr": [
+    "A toshe {1}?",
+    "Bloquer {1} ?",
+    "حظر {1}؟",
+    "Dí {1}?",
+    "Gbochie {1}?"
+   ]
+  },
+  {
+   "en": "Closed deals ({1})",
+   "tr": [
+    "Cinikin da aka rufe ({1})",
+    "Affaires clôturées ({1})",
+    "الصفقات المغلقة ({1})",
+    "Ìdúnàádúrà tí a ti pa ({1})",
+    "Azụmahịa emechiri ({1})"
+   ]
+  },
+  {
+   "en": "Commenting as {1}",
+   "tr": [
+    "Kana sharhi a matsayin {1}",
+    "Vous commentez en tant que {1}",
+    "تعلّق باسم {1}",
+    "Ò ń sọ̀rọ̀ gẹ́gẹ́ bí {1}",
+    "Ị na-ekwu okwu dịka {1}"
+   ]
+  },
+  {
+   "en": "Comments ({1})",
+   "tr": [
+    "Sharhi ({1})",
+    "Commentaires ({1})",
+    "التعليقات ({1})",
+    "Ọ̀rọ̀ ìwòye ({1})",
+    "Okwu ({1})"
+   ]
+  },
+  {
+   "en": "Filters ({1})",
+   "tr": [
+    "Tacewa ({1})",
+    "Filtres ({1})",
+    "عوامل التصفية ({1})",
+    "Àlẹ̀mọ́ ({1})",
+    "Nzacha ({1})"
+   ]
+  },
+  {
+   "en": "List: ₦{1}",
+   "tr": [
+    "Farashi: ₦{1}",
+    "Prix affiché : ₦{1}",
+    "السعر المعروض: ₦{1}",
+    "Iye: ₦{1}",
+    "Ọnụ ahịa: ₦{1}"
+   ]
+  },
+  {
+   "en": "Listed at {1}",
+   "tr": [
+    "Farashin da aka saka {1}",
+    "Affiché à {1}",
+    "معروض بسعر {1}",
+    "Iye tí a kọ: {1}",
+    "E debere ya na {1}"
+   ]
+  },
+  {
+   "en": "Listed price: {1}. An offer must be above ₦0 and not above the listed price.",
+   "tr": [
+    "Farashin da aka saka: {1}. Tayi dole ya fi ₦0 kuma kada ya wuce farashin da aka saka.",
+    "Prix affiché : {1}. Une offre doit être supérieure à ₦0 et ne pas dépasser le prix affiché.",
+    "السعر المعروض: {1}. يجب أن يكون العرض أكبر من ₦0 وألا يتجاوز السعر المعروض.",
+    "Iye tí a kọ: {1}. Ìdábàá gbọdọ̀ ju ₦0 lọ, kò sì gbọdọ̀ ju iye tí a kọ lọ.",
+    "Ọnụ ahịa e debere: {1}. Onyinye ga-akarịrị ₦0 ma agaghị agafe ọnụ ahịa e debere."
+   ]
+  },
+  {
+   "en": "My Purchases ({1})",
+   "tr": [
+    "Sayayyata ({1})",
+    "Mes achats ({1})",
+    "مشترياتي ({1})",
+    "Àwọn ohun tí mo rà ({1})",
+    "Ihe m zụtara ({1})"
+   ]
+  },
+  {
+   "en": "New seller  ·  {1} sold",
+   "tr": [
+    "Sabon mai sayarwa  ·  an sayar {1}",
+    "Nouveau vendeur  ·  {1} vendus",
+    "بائع جديد  ·  بيع {1}",
+    "Olùtajà tuntun  ·  a ti tà {1}",
+    "Onye na-ere ọhụrụ  ·  ere {1}"
+   ]
+  },
+  {
+   "en": "Notifications ({1} new)",
+   "tr": [
+    "Sanarwa ({1} sababbi)",
+    "Notifications ({1} nouvelles)",
+    "الإشعارات ({1} جديدة)",
+    "Ìfitónilétí ({1} tuntun)",
+    "Ọkwa ({1} ọhụrụ)"
+   ]
+  },
+  {
+   "en": "Only added {1} - maximum 10 photos per post",
+   "tr": [
+    "An saka {1} kawai - iyakar hotuna 10 a rubutu ɗaya",
+    "Seulement {1} ajoutées - 10 photos maximum par publication",
+    "أُضيفت {1} فقط - 10 صور كحد أقصى لكل منشور",
+    "{1} nìkan la fi kún un - fọ́tò 10 ló pọ̀jù nínú ìfiránṣẹ́ kan",
+    "Naanị {1} ka etinyere - oke foto 10 n'ozi ọ bụla"
+   ]
+  },
+  {
+   "en": "Original audio - @{1}",
+   "tr": [
+    "Sautin asali - @{1}",
+    "Son original - @{1}",
+    "الصوت الأصلي - @{1}",
+    "Ohùn ojúlówó - @{1}",
+    "Ụda mbụ - @{1}"
+   ]
+  },
+  {
+   "en": "Qty {1} · {2}",
+   "tr": [
+    "Adadi {1} · {2}",
+    "Qté {1} · {2}",
+    "الكمية {1} · {2}",
+    "Iye {1} · {2}",
+    "Ọnụ ọgụgụ {1} · {2}"
+   ]
+  },
+  {
+   "en": "Recording  {1}:{2}",
+   "tr": [
+    "Ana rikodi  {1}:{2}",
+    "Enregistrement  {1}:{2}",
+    "جارٍ التسجيل  {1}:{2}",
+    "Ń gbà ohùn sílẹ̀  {1}:{2}",
+    "Na-edekọ  {1}:{2}"
+   ]
+  },
+  {
+   "en": "Replying to {1}",
+   "tr": [
+    "Amsa wa {1}",
+    "Réponse à {1}",
+    "الرد على {1}",
+    "Ò ń fèsì sí {1}",
+    "Na-azaghachi {1}"
+   ]
+  },
+  {
+   "en": "Saved ({1})",
+   "tr": [
+    "An ajiye ({1})",
+    "Enregistrés ({1})",
+    "المحفوظات ({1})",
+    "Tí a fi pamọ́ ({1})",
+    "Echekwara ({1})"
+   ]
+  },
+  {
+   "en": "Store Orders ({1})",
+   "tr": [
+    "Odar shago ({1})",
+    "Commandes de la boutique ({1})",
+    "طلبات المتجر ({1})",
+    "Àwọn àṣẹ ṣọ́ọ̀bù ({1})",
+    "Ọda ụlọ ahịa ({1})"
+   ]
+  },
+  {
+   "en": "View {1} replies",
+   "tr": [
+    "Duba amsoshi {1}",
+    "Voir {1} réponses",
+    "عرض {1} ردود",
+    "Wo èsì {1}",
+    "Hụ azịza {1}"
+   ]
+  },
+  {
+   "en": "via {1}",
+   "tr": [
+    "ta hannun {1}",
+    "via {1}",
+    "عبر {1}",
+    "nípasẹ̀ {1}",
+    "site n'aka {1}"
+   ]
+  },
+  {
+   "en": "{1} items",
+   "tr": [
+    "Kaya {1}",
+    "{1} articles",
+    "{1} منتجات",
+    "Ọjà {1}",
+    "Ihe {1}"
+   ]
+  },
+  {
+   "en": "{1} left",
+   "tr": [
+    "Saura {1}",
+    "Plus que {1}",
+    "بقي {1}",
+    "{1} ló kù",
+    "{1} fọdụrụ"
+   ]
+  },
+  {
+   "en": "{1} likes",
+   "tr": [
+    "Masu so {1}",
+    "{1} j'aime",
+    "{1} إعجاب",
+    "Ìfẹ́ràn {1}",
+    "Mmasị {1}"
+   ]
+  },
+  {
+   "en": "{1} members",
+   "tr": [
+    "Membobi {1}",
+    "{1} membres",
+    "{1} عضوًا",
+    "Ọmọ ẹgbẹ́ {1}",
+    "Ndị otu {1}"
+   ]
+  },
+  {
+   "en": "{1} posts",
+   "tr": [
+    "Rubutu {1}",
+    "{1} publications",
+    "{1} منشورًا",
+    "Ìfiránṣẹ́ {1}",
+    "Ozi {1}"
+   ]
+  },
+  {
+   "en": "{1} sold",
+   "tr": [
+    "an sayar {1}",
+    "{1} vendus",
+    "بيع {1}",
+    "a ti tà {1}",
+    "ere {1}"
+   ]
+  },
+  {
+   "en": "{1} views",
+   "tr": [
+    "Kallo {1}",
+    "{1} vues",
+    "{1} مشاهدة",
+    "Ìwò {1}",
+    "Nlele {1}"
+   ]
+  },
+  {
+   "en": "{1}'s avatar",
+   "tr": [
+    "Hoton {1}",
+    "Avatar de {1}",
+    "صورة {1}",
+    "Àwòrán {1}",
+    "Foto {1}"
+   ]
+  },
+  {
+   "en": "{1}/10 photos",
+   "tr": [
+    "Hotuna {1}/10",
+    "{1}/10 photos",
+    "{1}/10 صور",
+    "Fọ́tò {1}/10",
+    "Foto {1}/10"
+   ]
+  }
+ ]
+}

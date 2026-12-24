@@ -1,5 +1,6 @@
 package com.example.ui.auth
 
+import com.example.util.tr
 import android.content.Context
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -71,17 +72,17 @@ fun PhonePrompt(repository: SalogRepository, uid: String) {
 
     AlertDialog(
         onDismissRequest = { },
-        title = { Text("Add your phone number") },
+        title = { Text(tr("Add your phone number")) },
         text = {
             Column {
-                Text("Salog now keeps a phone number for every account. Only you and Salog can see it.", style = MaterialTheme.typography.bodyMedium)
+                Text(tr("Salog now keeps a phone number for every account. Only you and Salog can see it."), style = MaterialTheme.typography.bodyMedium)
                 Spacer(Modifier.height(12.dp))
                 com.salog.store.ui.CountryField(country, { country = it; phoneCountry = it; message = "" }, "en", onOpen = { picking = "country" })
                 Spacer(Modifier.height(8.dp))
                 com.salog.store.ui.PhoneNumberField(phoneCountry, { phoneCountry = it; message = "" }, phone, { phone = it; message = "" }, "en", onOpen = { picking = "code" })
                 if (message.isNotEmpty()) {
                     Spacer(Modifier.height(6.dp))
-                    Text(message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    Text(tr(message), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                 }
             }
         },
@@ -103,7 +104,7 @@ fun PhonePrompt(repository: SalogRepository, uid: String) {
             TextButton(enabled = !busy, onClick = {
                 prefs.edit().putLong("phone_prompt_later_$uid", System.currentTimeMillis() + 24L * 3600_000L).apply()
                 ask = false
-            }) { Text("Later") }
+            }) { Text(tr("Later")) }
         }
     )
 }

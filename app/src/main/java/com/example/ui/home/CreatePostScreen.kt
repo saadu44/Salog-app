@@ -1,5 +1,6 @@
 package com.example.ui.home
 
+import com.example.util.tr
 import com.example.ui.components.textHeight
 import android.Manifest
 import android.content.pm.PackageManager
@@ -179,7 +180,7 @@ fun CreatePostScreen(
         if (uris.isNotEmpty()) {
             val remainingSlots = 10 - attachedPhotos.size
             if (remainingSlots <= 0) {
-                Toast.makeText(context, "Maximum 10 photos reached", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, tr("Maximum 10 photos reached"), Toast.LENGTH_SHORT).show()
                 return@rememberLauncherForActivityResult
             }
 
@@ -187,7 +188,7 @@ fun CreatePostScreen(
             if (uris.size > toProcess.size) {
                 // Picked more than the remaining slots: say so, instead of the extra ones just
                 // quietly never appearing with nothing explaining why.
-                Toast.makeText(context, "Only added ${toProcess.size} - maximum 10 photos per post", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, tr("Only added ${toProcess.size} - maximum 10 photos per post"), Toast.LENGTH_SHORT).show()
             }
             isProcessingMedia = true
             coroutineScope.launch(Dispatchers.IO) {
@@ -219,7 +220,7 @@ fun CreatePostScreen(
                     isProcessingMedia = false
                     processingMessage = ""
                     if (processedList.isEmpty()) {
-                        Toast.makeText(context, "Could not process selected photos", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, tr("Could not process selected photos"), Toast.LENGTH_SHORT).show()
                     }
                 }
             }
@@ -233,7 +234,7 @@ fun CreatePostScreen(
         if (uri != null) {
             attachedVideoUri = uri
             attachedPhotos.clear() // Clear photos when video is attached
-            Toast.makeText(context, "Video clip attached", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, tr("Video clip attached"), Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -250,7 +251,7 @@ fun CreatePostScreen(
         if (success && currentCaptureUri != null) {
             val uri = currentCaptureUri!!
             if (attachedPhotos.size >= 10) {
-                Toast.makeText(context, "Maximum 10 photos reached", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, tr("Maximum 10 photos reached"), Toast.LENGTH_SHORT).show()
                 return@rememberLauncherForActivityResult
             }
             isProcessingMedia = true
@@ -273,9 +274,9 @@ fun CreatePostScreen(
                             )
                         )
                         attachedVideoUri = null
-                        Toast.makeText(context, "Photo added to post!", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, tr("Photo added to post!"), Toast.LENGTH_SHORT).show()
                     } else {
-                        Toast.makeText(context, "Could not process photo", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, tr("Could not process photo"), Toast.LENGTH_SHORT).show()
                     }
                 }
             }
@@ -289,7 +290,7 @@ fun CreatePostScreen(
         if (success && currentCaptureUri != null) {
             attachedVideoUri = currentCaptureUri
             attachedPhotos.clear()
-            Toast.makeText(context, "Video clip recorded!", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, tr("Video clip recorded!"), Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -387,14 +388,14 @@ fun CreatePostScreen(
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Navigate Back",
+                            contentDescription = tr("Navigate Back"),
                             tint = MaterialTheme.colorScheme.onSurface
                         )
                     }
 
                     // Title
                     Text(
-                        text = "Create Post",
+                        text = tr("Create Post"),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface,
@@ -587,7 +588,7 @@ fun CreatePostScreen(
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.PhotoCamera,
-                                    contentDescription = "Take Photo or Video with Camera",
+                                    contentDescription = tr("Take Photo or Video with Camera"),
                                     tint = ColorTheme.brand
                                 )
                             }
@@ -597,7 +598,7 @@ fun CreatePostScreen(
                                 onClick = {
                                     val remaining = 10 - attachedPhotos.size
                                     if (remaining <= 0) {
-                                        Toast.makeText(context, "Maximum 10 photos attached", Toast.LENGTH_SHORT).show()
+                                        Toast.makeText(context, tr("Maximum 10 photos attached"), Toast.LENGTH_SHORT).show()
                                     } else {
                                         multiImagePickerLauncher.launch(
                                             PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
@@ -622,7 +623,7 @@ fun CreatePostScreen(
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.PhotoLibrary,
-                                        contentDescription = "Upload Photos from Gallery (Up to 10)",
+                                        contentDescription = tr("Upload Photos from Gallery (Up to 10)"),
                                         tint = ColorTheme.brand
                                     )
                                 }
@@ -641,7 +642,7 @@ fun CreatePostScreen(
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Videocam,
-                                    contentDescription = "Attach Video Clip",
+                                    contentDescription = tr("Attach Video Clip"),
                                     tint = if (attachedVideoUri != null) SalogPurplePrimary else MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
@@ -655,7 +656,7 @@ fun CreatePostScreen(
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.AlternateEmail,
-                                    contentDescription = "Tag Topics or Friends",
+                                    contentDescription = tr("Tag Topics or Friends"),
                                     tint = if (showTagBar || selectedTags.isNotEmpty()) SalogPurplePrimary else MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
@@ -669,7 +670,7 @@ fun CreatePostScreen(
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.SentimentSatisfiedAlt,
-                                    contentDescription = "Insert Emoji",
+                                    contentDescription = tr("Insert Emoji"),
                                     tint = if (showEmojiBar) SalogPurplePrimary else MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
@@ -683,7 +684,7 @@ fun CreatePostScreen(
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.LocationOn,
-                                    contentDescription = "Add Location",
+                                    contentDescription = tr("Add Location"),
                                     tint = if (showLocationSelector || selectedLocation != null) SalogPurplePrimary else MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
@@ -725,7 +726,7 @@ fun CreatePostScreen(
                         .let { if (it.isBlank()) com.example.R.drawable.default_avatar else it }
                     AsyncImage(
                         model = avatarUrl,
-                        contentDescription = "User Avatar",
+                        contentDescription = tr("User Avatar"),
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize()
                     )
@@ -777,7 +778,7 @@ fun CreatePostScreen(
                             )
                             Icon(
                                 imageVector = Icons.Default.ArrowDropDown,
-                                contentDescription = "Select Audience",
+                                contentDescription = tr("Select Audience"),
                                 modifier = Modifier.size(14.dp),
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -801,7 +802,7 @@ fun CreatePostScreen(
                             onClick = { selectedLocation = null },
                             label = { Text("📍 $selectedLocation", fontSize = 11.5.sp) },
                             trailingIcon = {
-                                Icon(Icons.Default.Close, contentDescription = "Remove location", modifier = Modifier.size(12.dp))
+                                Icon(Icons.Default.Close, contentDescription = tr("Remove location"), modifier = Modifier.size(12.dp))
                             }
                         )
                     }
@@ -810,7 +811,7 @@ fun CreatePostScreen(
                             onClick = { selectedTags.remove(tag) },
                             label = { Text(tag, fontSize = 11.5.sp, color = SalogPurplePrimary) },
                             trailingIcon = {
-                                Icon(Icons.Default.Close, contentDescription = "Remove tag", modifier = Modifier.size(12.dp))
+                                Icon(Icons.Default.Close, contentDescription = tr("Remove tag"), modifier = Modifier.size(12.dp))
                             }
                         )
                     }
@@ -823,7 +824,7 @@ fun CreatePostScreen(
                 onValueChange = { postContent = it.take(1000) },
                 placeholder = {
                     Text(
-                        text = "What's happening?",
+                        text = tr("What's happening?"),
                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                         fontSize = 16.sp,
                         lineHeight = 22.sp
@@ -887,7 +888,7 @@ fun CreatePostScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "${attachedPhotos.size}/10 photos",
+                        text = tr("${attachedPhotos.size}/10 photos"),
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = ColorTheme.textSecondary
@@ -897,7 +898,7 @@ fun CreatePostScreen(
                         onClick = { attachedPhotos.clear() },
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
                     ) {
-                        Text("Clear All", fontSize = 11.5.sp, color = MaterialTheme.colorScheme.error)
+                        Text(tr("Clear All"), fontSize = 11.5.sp, color = MaterialTheme.colorScheme.error)
                     }
                 }
 
@@ -917,7 +918,7 @@ fun CreatePostScreen(
                         ) {
                             AsyncImage(
                                 model = photo.displayModel,
-                                contentDescription = "Attached Photo Thumbnail",
+                                contentDescription = tr("Attached Photo Thumbnail"),
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier.fillMaxSize()
                             )
@@ -934,7 +935,7 @@ fun CreatePostScreen(
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Close,
-                                    contentDescription = "Remove this photo",
+                                    contentDescription = tr("Remove this photo"),
                                     tint = Color.White,
                                     modifier = Modifier.size(15.dp)
                                 )
@@ -965,19 +966,19 @@ fun CreatePostScreen(
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.AddPhotoAlternate,
-                                        contentDescription = "Add More Photos",
+                                        contentDescription = tr("Add More Photos"),
                                         tint = SalogPurplePrimary,
                                         modifier = Modifier.size(28.dp)
                                     )
                                     Spacer(modifier = Modifier.height(4.dp))
                                     Text(
-                                        text = "Add More",
+                                        text = tr("Add More"),
                                         fontSize = 11.5.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = SalogPurplePrimary
                                     )
                                     Text(
-                                        text = "(${10 - attachedPhotos.size} left)",
+                                        text = tr("(${10 - attachedPhotos.size} left)"),
                                         fontSize = 9.5.sp,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -1029,13 +1030,13 @@ fun CreatePostScreen(
                                 }
                             }
                             Text(
-                                text = "Video Clip Ready",
+                                text = tr("Video Clip Ready"),
                                 color = Color.White,
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "Attached from device storage",
+                                text = tr("Attached from device storage"),
                                 color = Color.White.copy(alpha = 0.7f),
                                 fontSize = 11.sp
                             )
@@ -1053,7 +1054,7 @@ fun CreatePostScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Close,
-                                contentDescription = "Remove Video",
+                                contentDescription = tr("Remove Video"),
                                 tint = Color.White,
                                 modifier = Modifier.size(18.dp)
                             )
@@ -1079,7 +1080,7 @@ fun CreatePostScreen(
                                     modifier = Modifier.size(13.dp)
                                 )
                                 Text(
-                                    text = "VIDEO",
+                                    text = tr("VIDEO"),
                                     color = Color.White,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 10.sp
@@ -1232,7 +1233,7 @@ private suspend fun publishPost(
         )
         if (!made) throw IllegalStateException("Could not publish the post. Please try again.")
         uploadedVideo = null   // it belongs to the post now
-        Toast.makeText(context, "Post published successfully!", Toast.LENGTH_SHORT).show()
+        Toast.makeText(context, tr("Post published successfully!"), Toast.LENGTH_SHORT).show()
         onPublished()
     } catch (e: kotlinx.coroutines.CancellationException) {
         uploadedVideo?.let { com.example.data.media.ImageUploader.deleteQuietly(repository, it) }   // and its poster (deleteRemote)
@@ -1262,7 +1263,7 @@ private fun CreatePostAudienceDialog(
         onDismissRequest = onDismiss,
         title = {
             Text(
-                text = "Select Audience",
+                text = tr("Select Audience"),
                 fontWeight = FontWeight.Bold,
                 fontSize = 17.sp,
                 color = MaterialTheme.colorScheme.onSurface
@@ -1292,8 +1293,8 @@ private fun CreatePostAudienceDialog(
                     ) {
                         Icon(Icons.Default.Public, contentDescription = null, tint = SalogPurplePrimary)
                         Column {
-                            Text("Public (Anyone on Salog)", fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
-                            Text("Visible to all users in the For You feed", fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(tr("Public (Anyone on Salog)"), fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
+                            Text(tr("Visible to all users in the For You feed"), fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
@@ -1317,8 +1318,8 @@ private fun CreatePostAudienceDialog(
                     ) {
                         Icon(Icons.Default.Group, contentDescription = null, tint = SalogPurplePrimary)
                         Column {
-                            Text("Followers Only", fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
-                            Text("Visible only to members who follow you", fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(tr("Followers Only"), fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
+                            Text(tr("Visible only to members who follow you"), fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
@@ -1326,7 +1327,7 @@ private fun CreatePostAudienceDialog(
         },
         confirmButton = {
             TextButton(onClick = onDismiss) {
-                Text("Close", color = SalogPurplePrimary)
+                Text(tr("Close"), color = SalogPurplePrimary)
             }
         }
     )
@@ -1351,7 +1352,7 @@ private fun CreatePostCameraChoiceDialog(
                     tint = SalogPurplePrimary
                 )
                 Text(
-                    text = "Camera Capture",
+                    text = tr("Camera Capture"),
                     fontWeight = FontWeight.Bold,
                     fontSize = 18.sp,
                     color = MaterialTheme.colorScheme.onSurface
@@ -1361,7 +1362,7 @@ private fun CreatePostCameraChoiceDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = "Capture fresh media directly using your device camera:",
+                    text = tr("Capture fresh media directly using your device camera:"),
                     fontSize = 13.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -1396,8 +1397,8 @@ private fun CreatePostCameraChoiceDialog(
                             }
                         }
                         Column {
-                            Text("Take Photo", fontWeight = FontWeight.Bold, fontSize = 14.5.sp)
-                            Text("Capture a new picture for your post", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(tr("Take Photo"), fontWeight = FontWeight.Bold, fontSize = 14.5.sp)
+                            Text(tr("Capture a new picture for your post"), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
@@ -1432,8 +1433,8 @@ private fun CreatePostCameraChoiceDialog(
                             }
                         }
                         Column {
-                            Text("Record Video", fontWeight = FontWeight.Bold, fontSize = 14.5.sp)
-                            Text("Record a video clip to share with members", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(tr("Record Video"), fontWeight = FontWeight.Bold, fontSize = 14.5.sp)
+                            Text(tr("Record a video clip to share with members"), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
@@ -1441,7 +1442,7 @@ private fun CreatePostCameraChoiceDialog(
         },
         confirmButton = {
             TextButton(onClick = onDismiss) {
-                Text("Cancel", color = SalogPurplePrimary)
+                Text(tr("Cancel"), color = SalogPurplePrimary)
             }
         }
     )
@@ -1464,7 +1465,7 @@ private fun CreatePostCameraPermissionDialog(
         },
         title = {
             Text(
-                text = "Camera Permission Required",
+                text = tr("Camera Permission Required"),
                 fontWeight = FontWeight.Bold,
                 fontSize = 17.sp,
                 color = MaterialTheme.colorScheme.onSurface
@@ -1472,7 +1473,7 @@ private fun CreatePostCameraPermissionDialog(
         },
         text = {
             Text(
-                text = "Salog needs camera access so you can snap new photos or record videos to publish directly to the feed. Please grant camera permission to continue.",
+                text = tr("Salog needs camera access so you can snap new photos or record videos to publish directly to the feed. Please grant camera permission to continue."),
                 fontSize = 13.5.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 lineHeight = 19.sp
@@ -1483,12 +1484,12 @@ private fun CreatePostCameraPermissionDialog(
                 onClick = onAllowCamera,
                 colors = ButtonDefaults.buttonColors(containerColor = com.example.ui.theme.ColorTheme.primary, contentColor = com.example.ui.theme.ColorTheme.onPrimary)
             ) {
-                Text("Allow Camera", color = com.example.ui.theme.ColorTheme.onPrimary)
+                Text(tr("Allow Camera"), color = com.example.ui.theme.ColorTheme.onPrimary)
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Not Now", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(tr("Not Now"), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     )

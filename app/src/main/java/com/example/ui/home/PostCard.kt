@@ -1,5 +1,6 @@
 package com.example.ui.home
 
+import com.example.util.tr
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
@@ -156,7 +157,7 @@ fun PostCard(
                         )
                         if (hasOverflow) {
                             Text(
-                                text = "See more",
+                                text = tr("See more"),
                                 color = SalogPurplePrimary,
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.Bold,
@@ -182,7 +183,7 @@ fun PostCard(
                             maxLines = Int.MAX_VALUE
                         )
                         Text(
-                            text = "Show less",
+                            text = tr("Show less"),
                             color = SalogPurplePrimary.copy(alpha = 0.9f),
                             fontSize = 13.5.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -346,7 +347,7 @@ private fun PostHeader(
                         Spacer(modifier = Modifier.width(4.dp))
                         Icon(
                             imageVector = Icons.Default.CheckCircle,
-                            contentDescription = "Verified Member",
+                            contentDescription = tr("Verified Member"),
                             tint = SalogPurplePrimary,
                             modifier = Modifier.size(15.dp)
                         )
@@ -359,7 +360,7 @@ private fun PostHeader(
                             shape = RoundedCornerShape(4.dp)
                         ) {
                             Text(
-                                text = "PAGE",
+                                text = tr("PAGE"),
                                 color = SalogPurplePrimary,
                                 fontSize = 9.sp,
                                 fontWeight = FontWeight.Bold,
@@ -403,7 +404,7 @@ private fun PostHeader(
                     )
                     Icon(
                         imageVector = Icons.Default.Public,
-                        contentDescription = "Public post",
+                        contentDescription = tr("Public post"),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(12.dp)
                     )
@@ -420,7 +421,7 @@ private fun PostHeader(
             ) {
                 Icon(
                     imageVector = Icons.Default.MoreHoriz,
-                    contentDescription = "Post options",
+                    contentDescription = tr("Post options"),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(20.dp)
                 )
@@ -439,7 +440,7 @@ private fun PostHeader(
             ) {
                 if (isAuthor) {
                     DropdownMenuItem(
-                        text = { Text("Edit Post") },
+                        text = { Text(tr("Edit Post")) },
                         leadingIcon = {
                             Icon(Icons.Outlined.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
                         },
@@ -449,7 +450,7 @@ private fun PostHeader(
                         }
                     )
                     DropdownMenuItem(
-                        text = { Text("Delete Post", color = MaterialTheme.colorScheme.error) },
+                        text = { Text(tr("Delete Post"), color = MaterialTheme.colorScheme.error) },
                         leadingIcon = {
                             Icon(Icons.Outlined.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
                         },
@@ -460,7 +461,7 @@ private fun PostHeader(
                     )
                 } else {
                     DropdownMenuItem(
-                        text = { Text("Report Post") },
+                        text = { Text(tr("Report Post")) },
                         leadingIcon = {
                             Icon(Icons.Outlined.Flag, contentDescription = null, modifier = Modifier.size(18.dp))
                         },
@@ -470,7 +471,7 @@ private fun PostHeader(
                         }
                     )
                     DropdownMenuItem(
-                        text = { Text("Copy Text") },
+                        text = { Text(tr("Copy Text")) },
                         leadingIcon = {
                             Icon(Icons.Outlined.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp))
                         },
@@ -480,7 +481,7 @@ private fun PostHeader(
                         }
                     )
                     DropdownMenuItem(
-                        text = { Text("Hide Post") },
+                        text = { Text(tr("Hide Post")) },
                         leadingIcon = {
                             Icon(Icons.Outlined.VisibilityOff, contentDescription = null, modifier = Modifier.size(18.dp))
                         },
@@ -491,7 +492,7 @@ private fun PostHeader(
                     )
                     if (onBlockClick != null && !post.isPagePost) {
                         DropdownMenuItem(
-                            text = { Text("Block ${post.authorName.ifBlank { "this person" }}", color = MaterialTheme.colorScheme.error) },
+                            text = { Text(tr("Block ${post.authorName.ifBlank { "this person" }}"), color = MaterialTheme.colorScheme.error) },
                             leadingIcon = {
                                 Icon(Icons.Outlined.Block, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
                             },
@@ -551,7 +552,7 @@ fun HomeVideoPlayerContainer(
     ) {
         AsyncImage(
             model = thumbModel,
-            contentDescription = "Video preview",
+            contentDescription = tr("Video preview"),
             contentScale = if (fits) ContentScale.Fit else ContentScale.Crop,
             modifier = Modifier.fillMaxSize()
         )
@@ -579,7 +580,7 @@ fun HomeVideoPlayerContainer(
             Box(contentAlignment = Alignment.Center) {
                 Icon(
                     imageVector = Icons.Default.PlayArrow,
-                    contentDescription = "Play Video",
+                    contentDescription = tr("Play Video"),
                     tint = Color.White,
                     modifier = Modifier
                         .size(34.dp)
@@ -624,7 +625,7 @@ fun HomeVideoPlayerContainer(
         ) {
             Icon(
                 imageVector = Icons.Default.Fullscreen,
-                contentDescription = "Fullscreen",
+                contentDescription = tr("Fullscreen"),
                 tint = Color.White,
                 modifier = Modifier.size(22.dp)
             )
@@ -669,7 +670,7 @@ fun FullscreenVideoPlayerDialog(
                 ) {
                     Icon(
                         imageVector = Icons.Default.Close,
-                        contentDescription = "Close",
+                        contentDescription = tr("Close"),
                         tint = Color.White
                     )
                 }
@@ -679,7 +680,7 @@ fun FullscreenVideoPlayerDialog(
                     shape = RoundedCornerShape(8.dp)
                 ) {
                     Text(
-                        text = "Salog Player",
+                        text = tr("Salog Player"),
                         color = Color.White,
                         fontWeight = FontWeight.Bold,
                         fontSize = 12.sp,
@@ -800,7 +801,7 @@ private fun PostActionRow(
         ) {
             Icon(
                 imageVector = Icons.Outlined.ChatBubbleOutline,
-                contentDescription = "Comment",
+                contentDescription = tr("Comment"),
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(20.dp)
             )
@@ -822,7 +823,7 @@ private fun PostActionRow(
         ) {
             Icon(
                 imageVector = Icons.Outlined.Share,
-                contentDescription = "Share",
+                contentDescription = tr("Share"),
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(20.dp)
             )

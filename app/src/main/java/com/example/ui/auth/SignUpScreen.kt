@@ -1,5 +1,6 @@
 package com.example.ui.auth
 
+import com.example.util.tr
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -111,7 +112,7 @@ fun SignUpScreen(
             ) {
                 Icon(
                     imageVector = Icons.Default.PersonAdd,
-                    contentDescription = "Sign Up",
+                    contentDescription = tr("Sign Up"),
                     tint = Color.White,
                     modifier = Modifier.size(32.dp)
                 )
@@ -121,7 +122,7 @@ fun SignUpScreen(
 
             // Header and Subtitle
             Text(
-                text = "Create New Account",
+                text = tr("Create New Account"),
                 style = MaterialTheme.typography.headlineMedium,
                 fontWeight = FontWeight.Bold,
                 color = ColorTheme.textPrimary,
@@ -131,7 +132,7 @@ fun SignUpScreen(
             Spacer(modifier = Modifier.height(4.dp))
 
             Text(
-                text = "Join the Salog community today",
+                text = tr("Join the Salog community today"),
                 style = MaterialTheme.typography.bodyMedium,
                 color = ColorTheme.textSecondary,
                 textAlign = TextAlign.Center
@@ -183,7 +184,7 @@ fun SignUpScreen(
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Close,
-                                    contentDescription = "Dismiss",
+                                    contentDescription = tr("Dismiss"),
                                     tint = SalogRed,
                                     modifier = Modifier.size(14.dp)
                                 )
@@ -214,8 +215,8 @@ fun SignUpScreen(
                             fullName = it.take(80)   // a name: the server keeps 80 letters of it, and the rules refuse a profile with more than 100
                             localValidationError = null
                         },
-                        label = { Text("Full Name") },
-                        placeholder = { Text("e.g. John Member") },
+                        label = { Text(tr("Full Name")) },
+                        placeholder = { Text(tr("e.g. John Member")) },
                         leadingIcon = {
                             Icon(
                                 imageVector = Icons.Default.Person,
@@ -250,8 +251,8 @@ fun SignUpScreen(
                             username = it.removePrefix("@")
                             localValidationError = null
                         },
-                        label = { Text("Username") },
-                        placeholder = { Text("alex_vance") },
+                        label = { Text(tr("Username")) },
+                        placeholder = { Text(tr("alex_vance")) },
                         prefix = {
                             Text(
                                 text = "@",
@@ -293,8 +294,8 @@ fun SignUpScreen(
                             email = it
                             localValidationError = null
                         },
-                        label = { Text("Email Address") },
-                        placeholder = { Text("alex.vance@example.com") },
+                        label = { Text(tr("Email Address")) },
+                        placeholder = { Text(tr("alex.vance@example.com")) },
                         leadingIcon = {
                             Icon(
                                 imageVector = Icons.Default.Email,
@@ -346,7 +347,7 @@ fun SignUpScreen(
                         lang = "en",
                         shape = RoundedCornerShape(12.dp),
                         colors = fieldColors,
-                        supporting = { Text("Only you and Salog can see it.", color = ColorTheme.textMuted) },
+                        supporting = { Text(tr("Only you and Salog can see it."), color = ColorTheme.textMuted) },
                         modifier = Modifier.testTag("phone_input")
                     )
 
@@ -357,8 +358,8 @@ fun SignUpScreen(
                             password = it
                             localValidationError = null
                         },
-                        label = { Text("Password") },
-                        placeholder = { Text("At least 8 characters") },
+                        label = { Text(tr("Password")) },
+                        placeholder = { Text(tr("At least 8 characters")) },
                         leadingIcon = {
                             Icon(
                                 imageVector = Icons.Default.Lock,
@@ -403,8 +404,8 @@ fun SignUpScreen(
                             confirmPassword = it
                             localValidationError = null
                         },
-                        label = { Text("Confirm Password") },
-                        placeholder = { Text("Re-enter your password") },
+                        label = { Text(tr("Confirm Password")) },
+                        placeholder = { Text(tr("Re-enter your password")) },
                         leadingIcon = {
                             Icon(
                                 imageVector = Icons.Default.LockReset,
@@ -527,12 +528,12 @@ fun SignUpScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Already have an account? ",
+                    text = tr("Already have an account? "),
                     style = MaterialTheme.typography.bodyMedium,
                     color = ColorTheme.textSecondary
                 )
                 Text(
-                    text = "Log In",
+                    text = tr("Log In"),
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.Bold,
                     color = ColorTheme.primary,

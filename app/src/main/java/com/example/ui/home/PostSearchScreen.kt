@@ -1,5 +1,6 @@
 package com.example.ui.home
 
+import com.example.util.tr
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -95,12 +96,12 @@ fun PostSearchScreen(
                         .padding(horizontal = 4.dp, vertical = 6.dp)
                 ) {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = ColorTheme.textPrimary)
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = tr("Back"), tint = ColorTheme.textPrimary)
                     }
                     OutlinedTextField(
                         value = query,
                         onValueChange = { query = it },
-                        placeholder = { Text("Search posts…", color = ColorTheme.textSecondary, fontSize = 14.sp) },
+                        placeholder = { Text(tr("Search posts…"), color = ColorTheme.textSecondary, fontSize = 14.sp) },
                         singleLine = true,
                         shape = RoundedCornerShape(14.dp),
                         colors = OutlinedTextFieldDefaults.colors(
@@ -112,7 +113,7 @@ fun PostSearchScreen(
                         trailingIcon = {
                             if (query.isNotEmpty()) {
                                 IconButton(onClick = { query = "" }) {
-                                    Icon(Icons.Default.Clear, contentDescription = "Clear search", tint = ColorTheme.textSecondary, modifier = Modifier.size(18.dp))
+                                    Icon(Icons.Default.Clear, contentDescription = tr("Clear search"), tint = ColorTheme.textSecondary, modifier = Modifier.size(18.dp))
                                 }
                             }
                         },
@@ -175,7 +176,7 @@ fun PostSearchScreen(
                                     onClick = { onOpenPost(post.id) },
                                     modifier = Modifier.padding(start = 8.dp, bottom = 4.dp)
                                 ) {
-                                    Text("View full post", color = ColorTheme.brand, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                    Text(tr("View full post"), color = ColorTheme.brand, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                                 }
                                 HorizontalDivider(color = ColorTheme.border, thickness = 0.5.dp)
                             }
@@ -196,9 +197,9 @@ private fun PostSearchMessage(title: String, subtitle: String) {
     ) {
         Icon(Icons.Default.Search, contentDescription = null, tint = ColorTheme.textSecondary, modifier = Modifier.size(40.dp))
         Spacer(Modifier.height(12.dp))
-        Text(title, color = ColorTheme.textPrimary, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, textAlign = TextAlign.Center)
+        Text(tr(title), color = ColorTheme.textPrimary, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, textAlign = TextAlign.Center)
         Spacer(Modifier.height(4.dp))
-        Text(subtitle, color = ColorTheme.textSecondary, fontSize = 12.5.sp, textAlign = TextAlign.Center)
+        Text(tr(subtitle), color = ColorTheme.textSecondary, fontSize = 12.5.sp, textAlign = TextAlign.Center)
     }
 }
 

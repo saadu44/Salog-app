@@ -1,5 +1,6 @@
 package com.example.ui.orders
 
+import com.example.util.tr
 import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -110,20 +111,20 @@ fun RaiseDisputeDialog(
                         }
                         Column {
                             Text(
-                                text = "Raise a Dispute",
+                                text = tr("Raise a Dispute"),
                                 color = ColorTheme.textPrimary,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 16.sp
                             )
                             Text(
-                                text = "Order #${order.orderNumber}",
+                                text = tr("Order #${order.orderNumber}"),
                                 color = SalogTextSecondary,
                                 fontSize = 11.5.sp
                             )
                         }
                     }
                     IconButton(onClick = onDismiss) {
-                        Icon(imageVector = Icons.Default.Close, contentDescription = "Close", tint = SalogTextSecondary)
+                        Icon(imageVector = Icons.Default.Close, contentDescription = tr("Close"), tint = SalogTextSecondary)
                     }
                 }
 
@@ -142,7 +143,7 @@ fun RaiseDisputeDialog(
                     ) {
                         Icon(imageVector = Icons.Default.Security, contentDescription = null, tint = Color(0xFFEF4444), modifier = Modifier.size(18.dp))
                         Text(
-                            text = "Opening a dispute pauses and freezes the Buyer Protection. Funds will not be released until resolved or mediated.",
+                            text = tr("Opening a dispute pauses and freezes the Buyer Protection. Funds will not be released until resolved or mediated."),
                             color = ColorTheme.errorText,
                             fontSize = 11.sp,
                             lineHeight = 15.sp
@@ -153,7 +154,7 @@ fun RaiseDisputeDialog(
                 Spacer(modifier = Modifier.height(12.dp))
 
                 Text(
-                    text = "What went wrong?",
+                    text = tr("What went wrong?"),
                     color = ColorTheme.textPrimary,
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 12.5.sp
@@ -200,8 +201,8 @@ fun RaiseDisputeDialog(
                 OutlinedTextField(
                     value = detailedNotes,
                     onValueChange = { detailedNotes = it },
-                    label = { Text("Details & Evidence Description") },
-                    placeholder = { Text("Describe the problem with delivery, tracking, or items...") },
+                    label = { Text(tr("Details & Evidence Description")) },
+                    placeholder = { Text(tr("Describe the problem with delivery, tracking, or items...")) },
                     modifier = Modifier.fillMaxWidth(),
                     maxLines = 3,
                     colors = OutlinedTextFieldDefaults.colors(
@@ -224,7 +225,7 @@ fun RaiseDisputeDialog(
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(10.dp)
                     ) {
-                        Text("Cancel", color = SalogTextSecondary)
+                        Text(tr("Cancel"), color = SalogTextSecondary)
                     }
 
                     Button(
@@ -238,7 +239,7 @@ fun RaiseDisputeDialog(
                         shape = RoundedCornerShape(10.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDC2626))
                     ) {
-                        Text("Submit dispute", color = Color.White, fontWeight = FontWeight.Bold)
+                        Text(tr("Submit dispute"), color = Color.White, fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -262,24 +263,24 @@ fun EvidencePhotoPicker(repository: SalogRepository, urls: List<String>, onChang
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Throwable) {
-                Toast.makeText(context, "Photo could not be uploaded. Try again.", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, tr("Photo could not be uploaded. Try again."), Toast.LENGTH_SHORT).show()
             } finally { busy = false }
         }
     }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text("Photos as proof (optional, up to 3)", color = ColorTheme.textPrimary, fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp)
+        Text(tr("Photos as proof (optional, up to 3)"), color = ColorTheme.textPrimary, fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(
                 onClick = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
                 enabled = !busy && urls.size < 3,
                 shape = RoundedCornerShape(10.dp)
             ) { Text(if (busy) "Uploading..." else "Add photo", fontSize = 12.sp) }
-            Text("${urls.size}/3 added", color = SalogTextSecondary, fontSize = 11.5.sp)
+            Text(tr("${urls.size}/3 added"), color = SalogTextSecondary, fontSize = 11.5.sp)
             if (urls.isNotEmpty()) {
                 TextButton(onClick = {
                     urls.forEach { com.example.data.media.ImageUploader.deleteQuietly(repository, it) }
                     onChange(emptyList())
-                }) { Text("Clear", color = Color(0xFFEF4444), fontSize = 12.sp) }
+                }) { Text(tr("Clear"), color = Color(0xFFEF4444), fontSize = 12.sp) }
             }
         }
     }

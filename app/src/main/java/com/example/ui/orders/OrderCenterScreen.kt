@@ -1,5 +1,6 @@
 package com.example.ui.orders
 
+import com.example.util.tr
 import com.example.ui.components.textHeight
 import android.content.Context
 import android.widget.Toast
@@ -234,11 +235,11 @@ fun OrderCenterScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         IconButton(onClick = onBack) {
-                            Icon(imageVector = Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = SalogTextPrimary)
+                            Icon(imageVector = Icons.AutoMirrored.Filled.ArrowBack, contentDescription = tr("Back"), tint = SalogTextPrimary)
                         }
                         Column {
-                            Text(text = "Orders", color = SalogTextPrimary, fontWeight = FontWeight.Bold, fontSize = 17.sp)
-                            Text(text = "Protected by Salog Buyer Protection", color = SalogTextSecondary, fontSize = 11.sp)
+                            Text(text = tr("Orders"), color = SalogTextPrimary, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                            Text(text = tr("Protected by Salog Buyer Protection"), color = SalogTextSecondary, fontSize = 11.sp)
                         }
                     }
 
@@ -248,7 +249,7 @@ fun OrderCenterScreen(
                         if (isSyncingFirestore) {
                             CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = com.example.ui.theme.ColorTheme.brand)
                         } else {
-                            Icon(imageVector = Icons.Default.Refresh, contentDescription = "Refresh orders", tint = SalogTextSecondary)
+                            Icon(imageVector = Icons.Default.Refresh, contentDescription = tr("Refresh orders"), tint = SalogTextSecondary)
                         }
                     }
                 }
@@ -256,7 +257,7 @@ fun OrderCenterScreen(
 
             if (syncFailed && !isSyncingFirestore) {
                 Text(
-                    text = "Could not load the latest orders. Check your internet, then tap the refresh icon. Orders shown may be out of date.",
+                    text = tr("Could not load the latest orders. Check your internet, then tap the refresh icon. Orders shown may be out of date."),
                     color = Color(0xFF92400E),
                     fontSize = 12.sp,
                     modifier = Modifier
@@ -310,10 +311,10 @@ fun OrderCenterScreen(
                                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
                                 modifier = Modifier.textHeight(28.dp)
                             ) {
-                                Text("View", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                                Text(tr("View"), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White)
                             }
                             IconButton(onClick = { OrderRealtimeManager.dismissAlert() }, modifier = Modifier.size(22.dp)) {
-                                Icon(imageVector = Icons.Default.Close, contentDescription = "Dismiss", tint = SalogTextSecondary, modifier = Modifier.size(15.dp))
+                                Icon(imageVector = Icons.Default.Close, contentDescription = tr("Dismiss"), tint = SalogTextSecondary, modifier = Modifier.size(15.dp))
                             }
                         }
                     }
@@ -451,14 +452,14 @@ fun OrderCenterScreen(
                             .fillMaxWidth()
                             .padding(horizontal = 14.dp)
                             .testTag("order_search_input"),
-                        placeholder = { Text("Search by Order #, Product, Seller...", fontSize = 12.5.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
+                        placeholder = { Text(tr("Search by Order #, Product, Seller..."), fontSize = 12.5.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
                         leadingIcon = {
                             Icon(imageVector = Icons.Default.Search, contentDescription = null, tint = SalogPurpleLight, modifier = Modifier.size(18.dp))
                         },
                         trailingIcon = {
                             if (searchQuery.isNotEmpty()) {
                                 IconButton(onClick = { searchQuery = "" }, modifier = Modifier.size(24.dp)) {
-                                    Icon(imageVector = Icons.Default.Clear, contentDescription = "Clear", tint = SalogTextSecondary, modifier = Modifier.size(16.dp))
+                                    Icon(imageVector = Icons.Default.Clear, contentDescription = tr("Clear"), tint = SalogTextSecondary, modifier = Modifier.size(16.dp))
                                 }
                             }
                         },
@@ -497,7 +498,7 @@ fun OrderCenterScreen(
                                 onClick = { subStatusFilter = filter },
                                 label = {
                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                        Text(text = filter, fontSize = 12.sp, fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal)
+                                        Text(text = tr(filter), fontSize = 12.sp, fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal)
                                         Surface(
                                             shape = CircleShape,
                                             color = if (isSelected) Color.White.copy(alpha = 0.25f) else SalogSurfaceBorder
@@ -642,12 +643,12 @@ fun OrderCenterScreen(
                 shape = RoundedCornerShape(18.dp),
                 colors = CardDefaults.cardColors(containerColor = SalogSurface)) {
                 Column(modifier = Modifier.verticalScroll(rememberScrollState()).padding(18.dp)) {
-                    Text(text = "Dispatch & Ship Order", color = Color(0xFF0F172A), fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                    Text(text = tr("Dispatch & Ship Order"), color = Color(0xFF0F172A), fontWeight = FontWeight.Bold, fontSize = 16.sp)
                     Text(text = "#${targetOrder.orderNumber} - ${targetOrder.productTitle}", color = Color(0xFF64748B), fontSize = 12.sp)
                     Spacer(modifier = Modifier.height(12.dp))
                     if (isGigl && !giglPhoneOk) {
                         Text(
-                            text = "Add a courier contact phone number before you can ship with our logistics partner - it's how the courier's rider or branch staff reach you about this delivery. Go to Seller Dashboard -> Wallet -> Courier Contact Phone to set it, then come back and confirm.",
+                            text = tr("Add a courier contact phone number before you can ship with our logistics partner - it's how the courier's rider or branch staff reach you about this delivery. Go to Seller Dashboard -> Wallet -> Courier Contact Phone to set it, then come back and confirm."),
                             color = Color(0xFFB91C1C),
                             fontSize = 12.5.sp,
                             lineHeight = 17.sp
@@ -672,7 +673,7 @@ fun OrderCenterScreen(
                         OutlinedTextField(
                             value = quickCarrier,
                             onValueChange = { quickCarrier = it },
-                            label = { Text("Logistics Carrier") },
+                            label = { Text(tr("Logistics Carrier")) },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth()
                         )
@@ -680,7 +681,7 @@ fun OrderCenterScreen(
                         OutlinedTextField(
                             value = quickTracking,
                             onValueChange = { quickTracking = it },
-                            label = { Text("Tracking Number") },
+                            label = { Text(tr("Tracking Number")) },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth()
                         )
@@ -688,7 +689,7 @@ fun OrderCenterScreen(
                     Spacer(modifier = Modifier.height(16.dp))
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         OutlinedButton(onClick = { orderToShipQuick = null }, enabled = !isShipping, modifier = Modifier.weight(1f)) {
-                            Text("Cancel", color = Color(0xFF475569))
+                            Text(tr("Cancel"), color = Color(0xFF475569))
                         }
                         Button(
                             onClick = {
@@ -837,7 +838,7 @@ fun EnhancedOrderManagementCard(
                         com.example.ui.components.PageAttributionTag(pageName = order.pageName.orEmpty())
                     }
                     Spacer(modifier = Modifier.height(2.dp))
-                    Text(text = "Qty ${order.quantity} · ${timeAgoShort(order.createdAt)}", color = SalogTextMuted, fontSize = 11.5.sp)
+                    Text(text = tr("Qty ${order.quantity} · ${timeAgoShort(order.createdAt)}"), color = SalogTextMuted, fontSize = 11.5.sp)
                 }
 
                 Text(
@@ -884,7 +885,7 @@ fun EnhancedOrderManagementCard(
                     contentPadding = PaddingValues(0.dp),
                     modifier = Modifier.size(38.dp)
                 ) {
-                    Icon(imageVector = Icons.Default.History, contentDescription = "Order history", modifier = Modifier.size(16.dp))
+                    Icon(imageVector = Icons.Default.History, contentDescription = tr("Order history"), modifier = Modifier.size(16.dp))
                 }
                 OutlinedButton(
                     onClick = onOpenDetail,
@@ -894,7 +895,7 @@ fun EnhancedOrderManagementCard(
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                     modifier = Modifier.textHeight(38.dp).weight(1f)
                 ) {
-                    Text(text = "Details", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                    Text(text = tr("Details"), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
                 }
                 if (hasPrimary) {
                     val label = when {
@@ -916,7 +917,7 @@ fun EnhancedOrderManagementCard(
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                         modifier = Modifier.textHeight(38.dp).weight(1.5f)
                     ) {
-                        Text(text = label, fontSize = 12.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                        Text(text = tr(label), fontSize = 12.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                     }
                 }
             }
@@ -983,7 +984,7 @@ private fun SummaryStat(label: String, value: String, valueColor: Color, modifie
         // a big amount steps down in size instead of being cut; a label may take two lines (it lost its second word)
         com.example.ui.components.FitText(text = value, color = valueColor, fontSize = 18.sp, fontWeight = FontWeight.Bold)
         Spacer(modifier = Modifier.height(2.dp))
-        Text(text = label, color = SalogTextSecondary, fontSize = 11.5.sp, lineHeight = 14.sp, maxLines = 2)
+        Text(text = tr(label), color = SalogTextSecondary, fontSize = 11.5.sp, lineHeight = 14.sp, maxLines = 2)
     }
 }
 

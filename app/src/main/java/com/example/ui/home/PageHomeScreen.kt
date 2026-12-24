@@ -1,5 +1,6 @@
 package com.example.ui.home
 
+import com.example.util.tr
 import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -102,9 +103,9 @@ fun PageHomeScreen(
                     GroupAvatar(url = page.avatarUrl, name = page.name, size = 48.dp)
                     Column(Modifier.weight(1f)) {
                         Text(page.name, color = ColorTheme.textPrimary, fontWeight = FontWeight.Bold, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text("Running this Page", color = ColorTheme.textMuted, fontSize = 12.5.sp)
+                        Text(tr("Running this Page"), color = ColorTheme.textMuted, fontSize = 12.5.sp)
                     }
-                    TextButton(onClick = onViewPublicPage) { Text("View page") }
+                    TextButton(onClick = onViewPublicPage) { Text(tr("View page")) }
                 }
                 Spacer(Modifier.height(8.dp))
                 Surface(
@@ -118,8 +119,8 @@ fun PageHomeScreen(
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                     ) {
-                        Text("Switch account", color = ColorTheme.textPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                        Icon(Icons.Default.ArrowDropDown, contentDescription = "Switch account", tint = ColorTheme.textMuted, modifier = Modifier.size(16.dp))
+                        Text(tr("Switch account"), color = ColorTheme.textPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        Icon(Icons.Default.ArrowDropDown, contentDescription = tr("Switch account"), tint = ColorTheme.textMuted, modifier = Modifier.size(16.dp))
                     }
                 }
                 Spacer(Modifier.height(14.dp))
@@ -136,27 +137,27 @@ fun PageHomeScreen(
                     Button(
                         onClick = onNavigateToCreatePost, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = ColorTheme.primary, contentColor = ColorTheme.onPrimary)
-                    ) { Text("Write a post", fontWeight = FontWeight.Bold) }
+                    ) { Text(tr("Write a post"), fontWeight = FontWeight.Bold) }
                     // Everything inside Manage page (edit, pause, team, delete, give away) is
                     // owner/admin-only server-side (/api/pages/:id/update and the rest) - a plain
                     // editor tapping in would just hit a dead end, same as PageDetailScreen's own
                     // "Manage page" button already correctly restricts it (see canManage there).
                     if (isOwner || PageService.canManageBusiness(myRole)) {
-                        OutlinedButton(onClick = { showManage = true }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp)) { Text("Manage page") }
+                        OutlinedButton(onClick = { showManage = true }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp)) { Text(tr("Manage page")) }
                     }
                 }
             }
         }
         item {
             Text(
-                "Posts", color = ColorTheme.textSecondary, fontWeight = FontWeight.Bold, fontSize = 13.sp,
+                tr("Posts"), color = ColorTheme.textSecondary, fontWeight = FontWeight.Bold, fontSize = 13.sp,
                 modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp)
             )
         }
         if (posts.isEmpty()) {
             item {
                 Box(Modifier.fillMaxWidth().height(140.dp), contentAlignment = Alignment.Center) {
-                    Text("You have not posted as this page yet.", color = ColorTheme.textSecondary, fontSize = 13.5.sp)
+                    Text(tr("You have not posted as this page yet."), color = ColorTheme.textSecondary, fontSize = 13.5.sp)
                 }
             }
         } else {
@@ -170,7 +171,7 @@ fun PageHomeScreen(
                     onShareClick = { sharePost(context, post) },
                     onDeleteClick = {
                         scope.launch {
-                            if (!repository.deletePost(post.id)) Toast.makeText(context, "The post could not be deleted. Try again.", Toast.LENGTH_SHORT).show()
+                            if (!repository.deletePost(post.id)) Toast.makeText(context, tr("The post could not be deleted. Try again."), Toast.LENGTH_SHORT).show()
                         }
                     }
                 )
@@ -214,7 +215,7 @@ private fun DashboardStat(label: String, value: String, modifier: Modifier = Mod
     ) {
         Column(Modifier.padding(10.dp).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(value, color = if (highlighted) ColorTheme.primary else ColorTheme.textPrimary, fontWeight = FontWeight.Bold, fontSize = 18.sp)
-            Text(label, color = ColorTheme.textSecondary, fontSize = 11.sp)
+            Text(tr(label), color = ColorTheme.textSecondary, fontSize = 11.sp)
         }
     }
 }

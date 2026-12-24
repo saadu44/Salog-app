@@ -1,5 +1,6 @@
 package com.example.ui.home
 
+import com.example.util.tr
 import com.example.ui.components.textHeight
 import android.content.Context
 import androidx.compose.foundation.layout.*
@@ -48,9 +49,9 @@ fun InterestPickerOnce(repository: SalogRepository, uid: String) {
     Dialog(onDismissRequest = { finish() }, properties = androidx.compose.ui.window.DialogProperties(dismissOnClickOutside = false)) {
         Surface(shape = RoundedCornerShape(22.dp), color = ColorTheme.surface, modifier = Modifier.heightIn(max = 620.dp)) {
             Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("What do you like?", fontWeight = FontWeight.Bold, fontSize = 19.sp, color = ColorTheme.textPrimary)
+                Text(tr("What do you like?"), fontWeight = FontWeight.Bold, fontSize = 19.sp, color = ColorTheme.textPrimary)
                 Text(
-                    "Pick at least 3. Your feed starts with these, then follows what you watch and like.",
+                    tr("Pick at least 3. Your feed starts with these, then follows what you watch and like."),
                     fontSize = 13.sp, color = ColorTheme.textSecondary, lineHeight = 18.sp
                 )
                 // The choices scroll if the screen is short; the buttons below always stay visible.
@@ -62,7 +63,7 @@ fun InterestPickerOnce(repository: SalogRepository, uid: String) {
                         FilterChip(
                             selected = key in picked,
                             onClick = { picked = if (key in picked) picked - key else picked + key },
-                            label = { Text(label, fontSize = 13.sp) },
+                            label = { Text(tr(label), fontSize = 13.sp) },
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = ColorTheme.brand, selectedLabelColor = ColorTheme.onPrimary
                             )
@@ -83,7 +84,7 @@ fun InterestPickerOnce(repository: SalogRepository, uid: String) {
                     colors = ButtonDefaults.buttonColors(containerColor = ColorTheme.brand, contentColor = ColorTheme.onPrimary)
                 ) { Text(if (picked.size >= 3) "Continue" else "Pick ${3 - picked.size} more", fontWeight = FontWeight.Bold) }
                 TextButton(onClick = { finish() }, modifier = Modifier.align(Alignment.CenterHorizontally)) {
-                    Text("Skip for now", color = ColorTheme.textSecondary, textAlign = TextAlign.Center)
+                    Text(tr("Skip for now"), color = ColorTheme.textSecondary, textAlign = TextAlign.Center)
                 }
             }
         }

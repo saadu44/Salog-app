@@ -1,5 +1,6 @@
 package com.example.ui.orders
 
+import com.example.util.tr
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -142,7 +143,7 @@ fun OrderHistoryTimelineContent(
                 ) {
                     Icon(
                         imageVector = Icons.Default.History,
-                        contentDescription = "Order History",
+                        contentDescription = tr("Order History"),
                         tint = SalogPurplePrimary,
                         modifier = Modifier.size(22.dp)
                     )
@@ -154,14 +155,14 @@ fun OrderHistoryTimelineContent(
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Text(
-                            text = "Order History & Audit",
+                            text = tr("Order History & Audit"),
                             color = Color.White,
                             fontWeight = FontWeight.Bold,
                             fontSize = 16.sp
                         )
                     }
                     Text(
-                        text = "Verifiable timestamps & status transitions",
+                        text = tr("Verifiable timestamps & status transitions"),
                         color = SalogTextSecondary,
                         fontSize = 11.5.sp
                     )
@@ -175,7 +176,7 @@ fun OrderHistoryTimelineContent(
                 ) {
                     Icon(
                         imageVector = Icons.Default.Refresh,
-                        contentDescription = "Refresh",
+                        contentDescription = tr("Refresh"),
                         tint = if (isLoading) SalogPurplePrimary else SalogPurpleLight,
                         modifier = if (isLoading) Modifier.rotate(spinAngle) else Modifier
                     )
@@ -188,7 +189,7 @@ fun OrderHistoryTimelineContent(
                     ) {
                         Icon(
                             imageVector = Icons.Default.Close,
-                            contentDescription = "Close",
+                            contentDescription = tr("Close"),
                             tint = Color.White
                         )
                     }
@@ -228,7 +229,7 @@ fun OrderHistoryTimelineContent(
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Text(
-                            text = "Order #${order.orderNumber}",
+                            text = tr("Order #${order.orderNumber}"),
                             color = Color.White,
                             fontWeight = FontWeight.Bold,
                             fontSize = 12.5.sp
@@ -236,7 +237,7 @@ fun OrderHistoryTimelineContent(
                         OrderStatusBadge(status = order.status)
                     }
                     Text(
-                        text = "Total Protected: ₦${"%.2f".format(order.totalNgn)} • ${order.productTitle}",
+                        text = tr("Total Protected: ₦${"%.2f".format(order.totalNgn)} • ${order.productTitle}"),
                         color = SalogPurpleLight,
                         fontSize = 11.sp,
                         maxLines = 1,
@@ -257,7 +258,7 @@ fun OrderHistoryTimelineContent(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Text(
-                text = "${result?.entries?.size ?: 0} Lifecycle Milestones",
+                text = tr("${result?.entries?.size ?: 0} Lifecycle Milestones"),
                 color = SalogTextSecondary,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold
@@ -300,7 +301,7 @@ fun OrderHistoryTimelineContent(
                         val text = buildAuditTrailSummary(order, events)
                         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                         clipboard.setPrimaryClip(ClipData.newPlainText("Order Audit Trail", text))
-                        Toast.makeText(context, "Order history copied", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, tr("Order history copied"), Toast.LENGTH_SHORT).show()
                     }
                 ) {
                     Row(
@@ -314,7 +315,7 @@ fun OrderHistoryTimelineContent(
                             tint = SalogPurpleLight,
                             modifier = Modifier.size(13.dp)
                         )
-                        Text(text = "Copy Audit", color = Color.White, fontSize = 11.sp)
+                        Text(text = tr("Copy Audit"), color = Color.White, fontSize = 11.sp)
                     }
                 }
             }
@@ -334,7 +335,7 @@ fun OrderHistoryTimelineContent(
                     CircularProgressIndicator(color = SalogPurplePrimary, modifier = Modifier.size(32.dp))
                     Spacer(modifier = Modifier.height(10.dp))
                     Text(
-                        text = "Loading order history...",
+                        text = tr("Loading order history..."),
                         color = SalogPurpleLight,
                         fontSize = 12.sp
                     )
@@ -354,7 +355,7 @@ fun OrderHistoryTimelineContent(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = "No history recorded yet for this order.",
+                        text = tr("No history recorded yet for this order."),
                         color = SalogTextSecondary,
                         fontSize = 13.sp
                     )
@@ -529,7 +530,7 @@ private fun TimelineNodeItem(
                         color = Color(0xFF1F2937)
                     ) {
                         Text(
-                            text = "Actor: ${entry.actorName} (${entry.actorRole.replace("ESCROW_VAULT", "BUYER PROTECTION")})",
+                            text = tr("Actor: ${entry.actorName} (${entry.actorRole.replace("ESCROW_VAULT", "BUYER PROTECTION")})"),
                             color = Color(0xFFD1D5DB),
                             fontSize = 10.5.sp,
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
@@ -542,7 +543,7 @@ private fun TimelineNodeItem(
                             color = Color(0xFF1F2937)
                         ) {
                             Text(
-                                text = "Block #${entry.blockHeight}",
+                                text = tr("Block #${entry.blockHeight}"),
                                 color = AccentGoldLight,
                                 fontSize = 10.5.sp,
                                 fontFamily = FontFamily.Monospace,
@@ -568,7 +569,7 @@ private fun TimelineNodeItem(
                                 modifier = Modifier.clickable {
                                     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                                     clipboard.setPrimaryClip(ClipData.newPlainText("Tracking", entry.trackingNumber))
-                                    Toast.makeText(context, "Tracking number copied", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, tr("Tracking number copied"), Toast.LENGTH_SHORT).show()
                                 }
                             ) {
                                 Row(
@@ -594,7 +595,7 @@ private fun TimelineNodeItem(
                                 modifier = Modifier.clickable {
                                     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                                     clipboard.setPrimaryClip(ClipData.newPlainText("TxHash", entry.txHash))
-                                    Toast.makeText(context, "TxHash copied", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, tr("TxHash copied"), Toast.LENGTH_SHORT).show()
                                 }
                             ) {
                                 Row(
@@ -604,7 +605,7 @@ private fun TimelineNodeItem(
                                 ) {
                                     Icon(imageVector = Icons.Default.Tag, contentDescription = null, tint = SalogPurpleLight, modifier = Modifier.size(11.dp))
                                     Text(
-                                        text = "Tx: ${entry.txHash.take(12)}...",
+                                        text = tr("Tx: ${entry.txHash.take(12)}..."),
                                         color = SalogPurpleLight,
                                         fontSize = 10.5.sp,
                                         fontFamily = FontFamily.Monospace

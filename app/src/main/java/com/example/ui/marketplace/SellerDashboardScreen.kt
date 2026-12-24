@@ -1,5 +1,6 @@
 package com.example.ui.marketplace
 
+import com.example.util.tr
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -179,7 +180,7 @@ fun SellerDashboardScreen(
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     IconButton(onClick = onBack) {
-                        Icon(imageVector = Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = SalogTextPrimary)
+                        Icon(imageVector = Icons.AutoMirrored.Filled.ArrowBack, contentDescription = tr("Back"), tint = SalogTextPrimary)
                     }
                     Column(modifier = Modifier.weight(1f)) {
                         Text(text = if (walletMode) "Wallet" else "Vendor Hub", color = SalogTextPrimary, fontWeight = FontWeight.Bold, fontSize = 18.sp,
@@ -198,7 +199,7 @@ fun SellerDashboardScreen(
                     ) {
                         Icon(imageVector = Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("Add Product", fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                        Text(tr("Add Product"), fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                     }
                 }
             }
@@ -219,7 +220,7 @@ fun SellerDashboardScreen(
                             shape = RoundedCornerShape(14.dp),
                             colors = CardDefaults.cardColors(containerColor = SalogSurface)) {
                             Column(modifier = Modifier.padding(12.dp)) {
-                                Text(text = "Available Balance", color = SalogTextSecondary, fontSize = 11.5.sp)
+                                Text(text = tr("Available Balance"), color = SalogTextSecondary, fontSize = 11.5.sp)
                                 Spacer(modifier = Modifier.height(4.dp))
                                 Text(
                                     text = CurrencyUtils.formatNgn(availableBalance),
@@ -227,7 +228,7 @@ fun SellerDashboardScreen(
                                     fontSize = 17.sp,
                                     fontWeight = FontWeight.ExtraBold
                                 )
-                                Text(text = "Cleared for withdrawal", color = SalogTextMuted, fontSize = 10.sp)
+                                Text(text = tr("Cleared for withdrawal"), color = SalogTextMuted, fontSize = 10.sp)
                             }
                         }
 
@@ -236,7 +237,7 @@ fun SellerDashboardScreen(
                             shape = RoundedCornerShape(14.dp),
                             colors = CardDefaults.cardColors(containerColor = SalogSurface)) {
                             Column(modifier = Modifier.padding(12.dp)) {
-                                Text(text = "Pending Release", color = SalogTextSecondary, fontSize = 11.5.sp)
+                                Text(text = tr("Pending Release"), color = SalogTextSecondary, fontSize = 11.5.sp)
                                 Spacer(modifier = Modifier.height(4.dp))
                                 Text(
                                     text = CurrencyUtils.formatNgn(pendingBalance),
@@ -244,7 +245,7 @@ fun SellerDashboardScreen(
                                     fontSize = 17.sp,
                                     fontWeight = FontWeight.ExtraBold
                                 )
-                                Text(text = "$activeOrdersCount active orders", color = SalogTextMuted, fontSize = 10.sp)
+                                Text(text = tr("$activeOrdersCount active orders"), color = SalogTextMuted, fontSize = 10.sp)
                             }
                         }
                     }
@@ -433,8 +434,8 @@ fun SellerDashboardScreen(
     productToDelete?.let { target ->
         AlertDialog(
             onDismissRequest = { productToDelete = null },
-            title = { Text("Delete product?") },
-            text = { Text("This will remove ${target.title} from your store. This cannot be undone.") },
+            title = { Text(tr("Delete product?")) },
+            text = { Text(tr("This will remove ${target.title} from your store. This cannot be undone.")) },
             confirmButton = {
                 Button(
                     onClick = {
@@ -452,12 +453,12 @@ fun SellerDashboardScreen(
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = SalogRed)
                 ) {
-                    Text("Delete", color = Color.White)
+                    Text(tr("Delete"), color = Color.White)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { productToDelete = null }) {
-                    Text("Cancel")
+                    Text(tr("Cancel"))
                 }
             }
         )
@@ -511,7 +512,7 @@ fun SellerDashboardScreen(
                         giglStateName = stateName
                     )
                     repository.updateCurrentUser(updatedUser)
-                    Toast.makeText(context, "Pickup station saved!", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, tr("Pickup station saved!"), Toast.LENGTH_SHORT).show()
                     showEditGiglStationDialog = false
                 } catch (e: Exception) {
                     Toast.makeText(context, com.example.util.friendlyError(e, "Could not save your pickup station. Please try again."), Toast.LENGTH_SHORT).show()
@@ -557,9 +558,9 @@ private fun LazyListScope.sellerProductsTab(
         item {
             Box(modifier = Modifier.fillMaxWidth().padding(vertical = 40.dp), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(text = "No products in your catalog yet.", color = SalogTextSecondary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    Text(text = tr("No products in your catalog yet."), color = SalogTextSecondary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                     Spacer(modifier = Modifier.height(4.dp))
-                    Text(text = "Tap '+ Add Product' to list your first item.", color = SalogTextMuted, fontSize = 12.sp)
+                    Text(text = tr("Tap '+ Add Product' to list your first item."), color = SalogTextMuted, fontSize = 12.sp)
                 }
             }
         }
@@ -584,9 +585,9 @@ private fun LazyListScope.sellerOrdersTab(
         item {
             Box(modifier = Modifier.fillMaxWidth().padding(vertical = 40.dp), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(text = "No orders received yet.", color = SalogTextSecondary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    Text(text = tr("No orders received yet."), color = SalogTextSecondary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                     Spacer(modifier = Modifier.height(4.dp))
-                    Text(text = "Orders from buyers will arrive here with Salog Buyer Protection.", color = SalogTextMuted, fontSize = 12.sp)
+                    Text(text = tr("Orders from buyers will arrive here with Salog Buyer Protection."), color = SalogTextMuted, fontSize = 12.sp)
                 }
             }
         }
@@ -607,7 +608,7 @@ private fun LazyListScope.sellerOrdersTab(
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(text = CurrencyUtils.formatNgn(order.totalNgn), color = SalogGreen, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                     Spacer(modifier = Modifier.height(2.dp))
-                    Text(text = "Buyer: ${order.buyerName} • ${order.paymentMethod}", color = SalogTextMuted, fontSize = 11.sp)
+                    Text(text = tr("Buyer: ${order.buyerName} • ${order.paymentMethod}"), color = SalogTextMuted, fontSize = 11.sp)
                 }
             }
         }
@@ -639,9 +640,9 @@ private fun LazyListScope.sellerVideoResultsTab(repository: SalogRepository) {
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(modifier = Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(text = "Could not load video results. Check your connection.", color = SalogTextSecondary, fontSize = 12.5.sp)
+                            Text(text = tr("Could not load video results. Check your connection."), color = SalogTextSecondary, fontSize = 12.5.sp)
                             Spacer(modifier = Modifier.height(8.dp))
-                            TextButton(onClick = { reload++ }) { Text("Retry") }
+                            TextButton(onClick = { reload++ }) { Text(tr("Retry")) }
                         }
                     }
                 }
@@ -653,9 +654,9 @@ private fun LazyListScope.sellerVideoResultsTab(repository: SalogRepository) {
                 results.isEmpty() -> {
                     Box(modifier = Modifier.fillMaxWidth().padding(vertical = 40.dp), contentAlignment = Alignment.Center) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(text = "No video results yet.", color = SalogTextSecondary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                            Text(text = tr("No video results yet."), color = SalogTextSecondary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                             Spacer(modifier = Modifier.height(4.dp))
-                            Text(text = "Post a product video to see viewer stats here.", color = SalogTextMuted, fontSize = 12.sp)
+                            Text(text = tr("Post a product video to see viewer stats here."), color = SalogTextMuted, fontSize = 12.sp)
                         }
                     }
                 }
@@ -667,19 +668,19 @@ private fun LazyListScope.sellerVideoResultsTab(repository: SalogRepository) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Card(modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp), colors = CardDefaults.cardColors(containerColor = SalogSurface)) {
                             Column(modifier = Modifier.padding(10.dp)) {
-                                Text(text = "Viewers", color = SalogTextSecondary, fontSize = 10.5.sp)
+                                Text(text = tr("Viewers"), color = SalogTextSecondary, fontSize = 10.5.sp)
                                 Text(text = "$totalViews", color = SalogTextPrimary, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold)
                             }
                         }
                         Card(modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp), colors = CardDefaults.cardColors(containerColor = SalogSurface)) {
                             Column(modifier = Modifier.padding(10.dp)) {
-                                Text(text = "Finished", color = SalogTextSecondary, fontSize = 10.5.sp)
+                                Text(text = tr("Finished"), color = SalogTextSecondary, fontSize = 10.5.sp)
                                 Text(text = "$totalFinishes", color = SalogTextPrimary, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold)
                             }
                         }
                         Card(modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp), colors = CardDefaults.cardColors(containerColor = SalogSurface)) {
                             Column(modifier = Modifier.padding(10.dp)) {
-                                Text(text = "Buy taps", color = SalogTextSecondary, fontSize = 10.5.sp)
+                                Text(text = tr("Buy taps"), color = SalogTextSecondary, fontSize = 10.5.sp)
                                 Text(text = "$totalBuyTaps", color = SalogGreen, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold)
                             }
                         }
@@ -697,7 +698,7 @@ private fun LazyListScope.sellerVideoResultsTab(repository: SalogRepository) {
                                 Text(text = result.title, color = SalogTextPrimary, fontWeight = FontWeight.Bold, fontSize = 12.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Spacer(modifier = Modifier.height(4.dp))
                                 Text(
-                                    text = "${result.views} views • ${result.finishes} finished • ${result.buyTaps} buy taps • ${result.sold} sold",
+                                    text = tr("${result.views} views • ${result.finishes} finished • ${result.buyTaps} buy taps • ${result.sold} sold"),
                                     color = SalogTextMuted, fontSize = 11.sp
                                 )
                             }
@@ -705,7 +706,7 @@ private fun LazyListScope.sellerVideoResultsTab(repository: SalogRepository) {
                     }
 
                     Text(
-                        text = "Numbers update as viewers watch and interact with your product videos.",
+                        text = tr("Numbers update as viewers watch and interact with your product videos."),
                         color = SalogTextMuted, fontSize = 10.5.sp
                     )
                 }
@@ -732,9 +733,9 @@ private fun LazyListScope.sellerPickupTab(
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(modifier = Modifier.padding(14.dp)) {
-                Text(text = "Courier Pickup Method", color = SalogTextPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                Text(text = tr("Courier Pickup Method"), color = SalogTextPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                 Spacer(modifier = Modifier.height(2.dp))
-                Text(text = "How should the courier get packages from you for your courier-enabled listings?", color = SalogTextMuted, fontSize = 11.5.sp, lineHeight = 15.sp)
+                Text(text = tr("How should the courier get packages from you for your courier-enabled listings?"), color = SalogTextMuted, fontSize = 11.5.sp, lineHeight = 15.sp)
                 Spacer(modifier = Modifier.height(10.dp))
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     PickupModeOption(
@@ -755,22 +756,22 @@ private fun LazyListScope.sellerPickupTab(
                 Spacer(modifier = Modifier.height(12.dp))
                 if (pickupMode == "HOME") {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text(text = "Pickup Address", color = SalogTextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp)
+                        Text(text = tr("Pickup Address"), color = SalogTextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp)
                         TextButton(onClick = onEditGiglHomeAddress) { Text(if (homeAddress.isComplete) "Change" else "Set") }
                     }
                     if (homeAddress.isComplete) {
                         Text(text = "${homeAddress.contactName} • ${homeAddress.phone}", color = SalogTextSecondary, fontSize = 12.5.sp)
                         Text(text = "${homeAddress.street}, ${homeAddress.city}, ${homeAddress.state}", color = SalogTextMuted, fontSize = 11.5.sp)
                     } else {
-                        Text(text = "Set your pickup address so the courier knows where to collect packages from. Buyers can't buy your courier-enabled listings until this is set.", color = SalogRed, fontSize = 11.5.sp, lineHeight = 15.sp)
+                        Text(text = tr("Set your pickup address so the courier knows where to collect packages from. Buyers can't buy your courier-enabled listings until this is set."), color = SalogRed, fontSize = 11.5.sp, lineHeight = 15.sp)
                     }
                 } else {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text(text = "Pickup Station", color = SalogTextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp)
+                        Text(text = tr("Pickup Station"), color = SalogTextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp)
                         TextButton(onClick = onEditGiglStation) { Text(if (currentUser?.giglStationId.isNullOrBlank()) "Set" else "Change") }
                     }
                     if (currentUser?.giglStationId.isNullOrBlank()) {
-                        Text(text = "Set this once so the courier can price and pick up packages for your courier-enabled listings.", color = SalogTextMuted, fontSize = 12.sp)
+                        Text(text = tr("Set this once so the courier can price and pick up packages for your courier-enabled listings."), color = SalogTextMuted, fontSize = 12.sp)
                     } else {
                         Text(text = currentUser?.giglStationName.orEmpty(), color = SalogTextSecondary, fontSize = 12.5.sp)
                         Text(text = currentUser?.giglStateName.orEmpty(), color = SalogTextMuted, fontSize = 11.5.sp)
@@ -781,7 +782,7 @@ private fun LazyListScope.sellerPickupTab(
                 Spacer(modifier = Modifier.height(12.dp))
                 val contactPhone = currentUser?.giglContactPhone.orEmpty()
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text(text = "Courier Contact Phone", color = SalogTextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp)
+                    Text(text = tr("Courier Contact Phone"), color = SalogTextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp)
                     TextButton(onClick = onEditGiglContactPhone) { Text(if (contactPhone.isBlank()) "Set" else "Change") }
                 }
                 if (contactPhone.isNotBlank()) {
@@ -789,9 +790,9 @@ private fun LazyListScope.sellerPickupTab(
                 } else if (pickupMode == "HOME") {
                     // Not urgent in HOME mode: /api/orders/:id/ship falls back to the phone already
                     // saved inside the pickup address above when this is left blank.
-                    Text(text = "Optional while the courier collects from your address above - your pickup address's own phone number is used by default.", color = SalogTextMuted, fontSize = 11.5.sp, lineHeight = 15.sp)
+                    Text(text = tr("Optional while the courier collects from your address above - your pickup address's own phone number is used by default."), color = SalogTextMuted, fontSize = 11.5.sp, lineHeight = 15.sp)
                 } else {
-                    Text(text = "The phone number the courier will call about pickups. Required before a courier-shipped order of yours can be shipped.", color = SalogRed, fontSize = 11.5.sp, lineHeight = 15.sp)
+                    Text(text = tr("The phone number the courier will call about pickups. Required before a courier-shipped order of yours can be shipped."), color = SalogRed, fontSize = 11.5.sp, lineHeight = 15.sp)
                 }
             }
         }
@@ -814,8 +815,8 @@ private fun LazyListScope.sellerWalletTab(
         ) {
             Column(modifier = Modifier.padding(14.dp)) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text(text = "Instant Bank Payouts", color = SalogTextPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                    TextButton(onClick = onEditBank) { Text("Edit Bank") }
+                    Text(text = tr("Instant Bank Payouts"), color = SalogTextPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                    TextButton(onClick = onEditBank) { Text(tr("Edit Bank")) }
                 }
                 Spacer(modifier = Modifier.height(6.dp))
 
@@ -824,9 +825,9 @@ private fun LazyListScope.sellerWalletTab(
                 val accName = vendorWallet?.accountName?.ifBlank { currentUser?.accountName } ?: ""
 
                 if (bank.isBlank() || accNo.isBlank()) {
-                    Text(text = "Link your bank account to withdraw your earnings.", color = SalogTextMuted, fontSize = 12.sp)
+                    Text(text = tr("Link your bank account to withdraw your earnings."), color = SalogTextMuted, fontSize = 12.sp)
                     Spacer(modifier = Modifier.height(8.dp))
-                    TextButton(onClick = onEditBank) { Text("Link your bank") }
+                    TextButton(onClick = onEditBank) { Text(tr("Link your bank")) }
                 } else {
                     Text(text = bank, color = SalogTextSecondary, fontSize = 12.5.sp)
                     Text(text = "$accNo • $accName", color = SalogTextMuted, fontSize = 11.5.sp)
@@ -839,7 +840,7 @@ private fun LazyListScope.sellerWalletTab(
                     colors = ButtonDefaults.buttonColors(containerColor = SalogGreen, contentColor = Color.White),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("Withdraw Now", color = Color.White, fontWeight = FontWeight.Bold)
+                    Text(tr("Withdraw Now"), color = Color.White, fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -847,7 +848,7 @@ private fun LazyListScope.sellerWalletTab(
 
     item {
         Text(
-            text = "Withdrawal Requests History",
+            text = tr("Withdrawal Requests History"),
             color = SalogTextPrimary,
             fontWeight = FontWeight.Bold,
             fontSize = 13.sp,
@@ -858,7 +859,7 @@ private fun LazyListScope.sellerWalletTab(
     if (payoutRequests.isEmpty()) {
         item {
             Box(modifier = Modifier.fillMaxWidth().padding(vertical = 30.dp), contentAlignment = Alignment.Center) {
-                Text(text = "No withdrawal requests yet.", color = SalogTextMuted, fontSize = 12.sp)
+                Text(text = tr("No withdrawal requests yet."), color = SalogTextMuted, fontSize = 12.sp)
             }
         }
     } else {
@@ -943,7 +944,7 @@ private fun InstantPayoutDialog(
             isSubmittingPayout = false
             if (result.isSuccess) {
                 onDismiss()
-                Toast.makeText(context, "Withdrawal started. We are sending the money to your bank.", Toast.LENGTH_LONG).show()
+                Toast.makeText(context, tr("Withdrawal started. We are sending the money to your bank."), Toast.LENGTH_LONG).show()
             } else {
                 payoutErrorMessage = result.exceptionOrNull()?.message ?: "Transfer failed. Please try again."
             }
@@ -954,13 +955,13 @@ private fun InstantPayoutDialog(
             title = {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Icon(Icons.Default.FlashOn, contentDescription = null, tint = SalogGreen)
-                    Text("Instant Bank Withdrawal")
+                    Text(tr("Instant Bank Withdrawal"))
                 }
             },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        text = "Funds will be sent directly to your destination account via automated bank transfer.",
+                        text = tr("Funds will be sent directly to your destination account via automated bank transfer."),
                         fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -972,7 +973,7 @@ private fun InstantPayoutDialog(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(modifier = Modifier.padding(10.dp)) {
-                            Text(text = "Destination Account:", fontSize = 11.sp, color = SalogTextSecondary)
+                            Text(text = tr("Destination Account:"), fontSize = 11.sp, color = SalogTextSecondary)
                             Text(text = "$bank • $accNo", fontWeight = FontWeight.Bold, color = SalogTextPrimary, fontSize = 13.sp)
                             Text(text = accName, fontSize = 12.sp, color = SalogGreen)
                         }
@@ -981,19 +982,19 @@ private fun InstantPayoutDialog(
                     OutlinedTextField(
                         value = amountText,
                         onValueChange = { if (it.length <= 12 && it.all { c -> c.isDigit() }) amountText = it },
-                        label = { Text("Amount in Naira (₦)") },
+                        label = { Text(tr("Amount in Naira (₦)")) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         modifier = Modifier.fillMaxWidth(),
                         trailingIcon = {
                             TextButton(onClick = { amountText = availableBalance.toInt().toString() }) {
-                                Text("Max", color = SalogGreen, fontWeight = FontWeight.Bold)
+                                Text(tr("Max"), color = SalogGreen, fontWeight = FontWeight.Bold)
                             }
                         },
                         singleLine = true
                     )
 
                     Text(
-                        text = "Available Balance: ${CurrencyUtils.formatNgn(availableBalance)}",
+                        text = tr("Available Balance: ${CurrencyUtils.formatNgn(availableBalance)}"),
                         color = SalogGreen,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold
@@ -1006,7 +1007,7 @@ private fun InstantPayoutDialog(
                         Text(text = com.example.data.payment.FeeConfig.payoutWaitText(), color = SalogTextSecondary, fontSize = 12.sp)
                     } else if (shownFee > 0.0) {
                         Text(
-                            text = "Transfer fee: ${CurrencyUtils.formatNgn(shownFee)}  |  Your bank receives: ${CurrencyUtils.formatNgn((shownAmount - shownFee).coerceAtLeast(0.0))}",
+                            text = tr("Transfer fee: ${CurrencyUtils.formatNgn(shownFee)}  |  Your bank receives: ${CurrencyUtils.formatNgn((shownAmount - shownFee).coerceAtLeast(0.0))}"),
                             color = SalogTextSecondary,
                             fontSize = 12.sp
                         )
@@ -1042,15 +1043,15 @@ private fun InstantPayoutDialog(
                     if (isSubmittingPayout) {
                         CircularProgressIndicator(color = Color.White, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Sending Transfer...")
+                        Text(tr("Sending Transfer..."))
                     } else {
-                        Text("Withdraw Now (Instant)", color = Color.White, fontWeight = FontWeight.Bold)
+                        Text(tr("Withdraw Now (Instant)"), color = Color.White, fontWeight = FontWeight.Bold)
                     }
                 }
             },
             dismissButton = {
                 TextButton(onClick = onDismiss, enabled = !isSubmittingPayout) {
-                    Text("Cancel")
+                    Text(tr("Cancel"))
                 }
             }
         )
@@ -1099,7 +1100,7 @@ private fun EditBankAccountDialog(
             isSavingBank = true
             try {
                 repository.updateCurrentUser(updatedUser)
-                Toast.makeText(context, "Bank details saved and linked!", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, tr("Bank details saved and linked!"), Toast.LENGTH_SHORT).show()
                 onDismiss()
             } catch (e: Exception) {
                 Toast.makeText(context, com.example.util.friendlyError(e, "Could not save the bank details. Please try again."), Toast.LENGTH_SHORT).show()
@@ -1126,20 +1127,20 @@ private fun EditBankAccountDialog(
 
         AlertDialog(
             onDismissRequest = { if (!isSavingBank) onDismiss() },
-            title = { Text("Link Destination Bank Account") },
+            title = { Text(tr("Link Destination Bank Account")) },
             text = {
                 Column(
                     modifier = Modifier.verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Text("Select your bank and enter your 10-digit account number. Account name is verified live with your bank.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(tr("Select your bank and enter your 10-digit account number. Account name is verified live with your bank."), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
                     Box {
                         OutlinedTextField(
                             value = selectedBankObj.name,
                             onValueChange = {},
                             readOnly = true,
-                            label = { Text("Destination Bank") },
+                            label = { Text(tr("Destination Bank")) },
                             trailingIcon = { Icon(Icons.Default.ArrowDropDown, contentDescription = null) },
                             modifier = Modifier.fillMaxWidth(),
                             singleLine = true
@@ -1168,7 +1169,7 @@ private fun EditBankAccountDialog(
                     OutlinedTextField(
                         value = accNo,
                         onValueChange = { if (it.length <= 10 && it.all { c -> c.isDigit() }) accNo = it },
-                        label = { Text("10-Digit NUBAN Account Number") },
+                        label = { Text(tr("10-Digit NUBAN Account Number")) },
                         placeholder = { Text("0123456789") },
                         trailingIcon = {
                             if (isResolvingAccount) {
@@ -1184,7 +1185,7 @@ private fun EditBankAccountDialog(
                         value = accName,
                         onValueChange = {},
                         readOnly = true,
-                        label = { Text("Verified Account Holder Name (from your bank)") },
+                        label = { Text(tr("Verified Account Holder Name (from your bank)")) },
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true
                     )
@@ -1201,7 +1202,7 @@ private fun EditBankAccountDialog(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 Icon(Icons.Default.CheckCircle, contentDescription = null, tint = SalogGreen, modifier = Modifier.size(16.dp))
-                                Text("Verified Name: $accName", color = SalogTextPrimary, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                                Text(tr("Verified Name: $accName"), color = SalogTextPrimary, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
                             }
                         }
                     }
@@ -1216,11 +1217,11 @@ private fun EditBankAccountDialog(
                     onClick = {
                         if (isSavingBank) return@Button
                         if (accNo.length != 10) {
-                            Toast.makeText(context, "Please enter a valid 10-digit account number", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(context, tr("Please enter a valid 10-digit account number"), Toast.LENGTH_SHORT).show()
                             return@Button
                         }
                         if (accName.isBlank()) {
-                            Toast.makeText(context, "Please enter the account holder name", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(context, tr("Please enter the account holder name"), Toast.LENGTH_SHORT).show()
                             return@Button
                         }
                         val current = currentUser ?: return@Button
@@ -1246,12 +1247,12 @@ private fun EditBankAccountDialog(
                     colors = ButtonDefaults.buttonColors(containerColor = com.example.ui.theme.ColorTheme.primary, contentColor = com.example.ui.theme.ColorTheme.onPrimary),
                     enabled = !isSavingBank && accNo.length == 10 && accName.isNotBlank()
                 ) {
-                    Text("Save & Link Bank", color = com.example.ui.theme.ColorTheme.onPrimary)
+                    Text(tr("Save & Link Bank"), color = com.example.ui.theme.ColorTheme.onPrimary)
                 }
             },
             dismissButton = {
                 TextButton(onClick = onDismiss, enabled = !isSavingBank) {
-                    Text("Cancel")
+                    Text(tr("Cancel"))
                 }
             }
         )
@@ -1291,7 +1292,7 @@ fun PickupModeOption(
         modifier = modifier.clickable(onClick = onClick)
     ) {
         Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
-            Text(text = label, color = if (selected) com.example.ui.theme.ColorTheme.brand else SalogTextPrimary, fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+            Text(text = tr(label), color = if (selected) com.example.ui.theme.ColorTheme.brand else SalogTextPrimary, fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
             Text(text = description, color = if (selected) com.example.ui.theme.ColorTheme.brand else SalogTextMuted, fontSize = 10.5.sp)
         }
     }
@@ -1318,39 +1319,39 @@ private fun EditGiglHomeAddressDialog(
 
     AlertDialog(
         onDismissRequest = { if (!isSaving) onDismiss() },
-        title = { Text("Your Courier Pickup Address") },
+        title = { Text(tr("Your Courier Pickup Address")) },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text("Where the courier should collect packages from for your courier-enabled listings.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(tr("Where the courier should collect packages from for your courier-enabled listings."), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 OutlinedTextField(
                     value = contactName, onValueChange = { contactName = it },
-                    label = { Text("Contact Name") }, modifier = Modifier.fillMaxWidth(), singleLine = true
+                    label = { Text(tr("Contact Name")) }, modifier = Modifier.fillMaxWidth(), singleLine = true
                 )
                 OutlinedTextField(
                     value = phone, onValueChange = { raw -> if (raw.length <= 15 && raw.all { c -> c.isDigit() || c == '+' }) phone = raw },
-                    label = { Text("Phone Number") }, placeholder = { Text("080...") },
+                    label = { Text(tr("Phone Number")) }, placeholder = { Text("080...") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                     modifier = Modifier.fillMaxWidth(), singleLine = true
                 )
                 OutlinedTextField(
                     value = street, onValueChange = { street = it },
-                    label = { Text("Street Address") }, placeholder = { Text("House number, street, area") },
+                    label = { Text(tr("Street Address")) }, placeholder = { Text(tr("House number, street, area")) },
                     modifier = Modifier.fillMaxWidth(), singleLine = true
                 )
                 OutlinedTextField(
                     value = city, onValueChange = { city = it },
-                    label = { Text("City / LGA") }, modifier = Modifier.fillMaxWidth(), singleLine = true
+                    label = { Text(tr("City / LGA")) }, modifier = Modifier.fillMaxWidth(), singleLine = true
                 )
                 OutlinedTextField(
                     value = state, onValueChange = { state = it },
-                    label = { Text("State") }, modifier = Modifier.fillMaxWidth(), singleLine = true
+                    label = { Text(tr("State")) }, modifier = Modifier.fillMaxWidth(), singleLine = true
                 )
                 OutlinedTextField(
                     value = postalCode, onValueChange = { postalCode = it },
-                    label = { Text("Postal Code (optional)") }, modifier = Modifier.fillMaxWidth(), singleLine = true
+                    label = { Text(tr("Postal Code (optional)")) }, modifier = Modifier.fillMaxWidth(), singleLine = true
                 )
             }
         },
@@ -1367,7 +1368,7 @@ private fun EditGiglHomeAddressDialog(
                                 city = city.trim(), state = state.trim(), postalCode = postalCode.trim()
                             )
                             repository.updateCurrentUser(current.copy(giglHomeAddressJson = address.toJson(), giglPickupMode = "HOME"))
-                            Toast.makeText(context, "Pickup address saved!", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(context, tr("Pickup address saved!"), Toast.LENGTH_SHORT).show()
                             onDismiss()
                         } catch (e: Exception) {
                             Toast.makeText(context, com.example.util.friendlyError(e, "Could not save your pickup address. Please try again."), Toast.LENGTH_SHORT).show()
@@ -1379,12 +1380,12 @@ private fun EditGiglHomeAddressDialog(
                 colors = ButtonDefaults.buttonColors(containerColor = com.example.ui.theme.ColorTheme.primary, contentColor = com.example.ui.theme.ColorTheme.onPrimary),
                 enabled = !isSaving && canSave
             ) {
-                Text("Save Address", color = com.example.ui.theme.ColorTheme.onPrimary)
+                Text(tr("Save Address"), color = com.example.ui.theme.ColorTheme.onPrimary)
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss, enabled = !isSaving) {
-                Text("Cancel")
+                Text(tr("Cancel"))
             }
         }
     )
@@ -1408,13 +1409,13 @@ private fun EditGiglContactPhoneDialog(
 
     AlertDialog(
         onDismissRequest = { if (!isSaving) onDismiss() },
-        title = { Text("Courier Contact Phone") },
+        title = { Text(tr("Courier Contact Phone")) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("The phone number the courier's rider or branch staff will call about picking up your courier-enabled orders.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(tr("The phone number the courier's rider or branch staff will call about picking up your courier-enabled orders."), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 OutlinedTextField(
                     value = phone, onValueChange = { raw -> if (raw.length <= 15 && raw.all { c -> c.isDigit() || c == '+' }) phone = raw },
-                    label = { Text("Phone Number") }, placeholder = { Text("080...") },
+                    label = { Text(tr("Phone Number")) }, placeholder = { Text("080...") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                     modifier = Modifier.fillMaxWidth(), singleLine = true
                 )
@@ -1429,7 +1430,7 @@ private fun EditGiglContactPhoneDialog(
                     coroutineScope.launch {
                         try {
                             repository.updateCurrentUser(current.copy(giglContactPhone = phone.trim()))
-                            Toast.makeText(context, "Contact phone saved!", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(context, tr("Contact phone saved!"), Toast.LENGTH_SHORT).show()
                             onDismiss()
                         } catch (e: Exception) {
                             Toast.makeText(context, com.example.util.friendlyError(e, "Could not save your contact phone. Please try again."), Toast.LENGTH_SHORT).show()
@@ -1441,12 +1442,12 @@ private fun EditGiglContactPhoneDialog(
                 colors = ButtonDefaults.buttonColors(containerColor = com.example.ui.theme.ColorTheme.primary, contentColor = com.example.ui.theme.ColorTheme.onPrimary),
                 enabled = !isSaving && canSave
             ) {
-                Text("Save", color = com.example.ui.theme.ColorTheme.onPrimary)
+                Text(tr("Save"), color = com.example.ui.theme.ColorTheme.onPrimary)
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss, enabled = !isSaving) {
-                Text("Cancel")
+                Text(tr("Cancel"))
             }
         }
     )
@@ -1489,28 +1490,28 @@ fun SellerProductRow(
                 Spacer(modifier = Modifier.height(2.dp))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(text = CurrencyUtils.formatNgn(product.priceNgn), color = SalogTextSecondary, fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
-                    Text(text = "Stock: ${product.stock}", color = if (product.stock > 0) SalogGreen else SalogRed, fontSize = 12.sp)
+                    Text(text = tr("Stock: ${product.stock}"), color = if (product.stock > 0) SalogGreen else SalogRed, fontSize = 12.sp)
                     // This row keeps showing a paused listing (unlike the buyer-facing lists, which
                     // exclude it - see ProductDao.getAllProducts) so the seller can find and
                     // reactivate it; this is the only hint here that it is currently hidden from buyers.
                     if (!product.isActive) {
-                        Text(text = "• Paused", color = SalogTextMuted, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        Text(text = tr("• Paused"), color = SalogTextMuted, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                     }
                 }
-                Text(text = "${product.soldCount} sold • ${product.category}", color = SalogTextMuted, fontSize = 11.sp)
+                Text(text = tr("${product.soldCount} sold • ${product.category}"), color = SalogTextMuted, fontSize = 11.sp)
                 when (reviewState) {
-                    "pending" -> Text("Waiting for approval - buyers will see it once Salog has looked at it", color = Color(0xFFB45309), fontWeight = FontWeight.SemiBold, fontSize = 11.sp, modifier = Modifier.testTag("review_pending_${product.id}"))
-                    "rejected" -> Text("Not approved - see your notifications, change it and save to send it again", color = SalogRed, fontWeight = FontWeight.SemiBold, fontSize = 11.sp, modifier = Modifier.testTag("review_rejected_${product.id}"))
+                    "pending" -> Text(tr("Waiting for approval - buyers will see it once Salog has looked at it"), color = Color(0xFFB45309), fontWeight = FontWeight.SemiBold, fontSize = 11.sp, modifier = Modifier.testTag("review_pending_${product.id}"))
+                    "rejected" -> Text(tr("Not approved - see your notifications, change it and save to send it again"), color = SalogRed, fontWeight = FontWeight.SemiBold, fontSize = 11.sp, modifier = Modifier.testTag("review_rejected_${product.id}"))
                 }
             }
 
             if (isOwner) {
                 Row {
                     IconButton(onClick = onEdit) {
-                        Icon(imageVector = Icons.Default.Edit, contentDescription = "Edit", tint = SalogTextSecondary, modifier = Modifier.size(18.dp))
+                        Icon(imageVector = Icons.Default.Edit, contentDescription = tr("Edit"), tint = SalogTextSecondary, modifier = Modifier.size(18.dp))
                     }
                     IconButton(onClick = onDelete) {
-                        Icon(imageVector = Icons.Default.DeleteOutline, contentDescription = "Delete", tint = SalogRed, modifier = Modifier.size(18.dp))
+                        Icon(imageVector = Icons.Default.DeleteOutline, contentDescription = tr("Delete"), tint = SalogRed, modifier = Modifier.size(18.dp))
                     }
                 }
             }
@@ -1686,7 +1687,7 @@ fun AddEditProductDialog(
                         fontSize = 17.sp
                     )
                     IconButton(onClick = onDismiss) {
-                        Icon(imageVector = Icons.Default.Close, contentDescription = "Close", tint = SalogTextSecondary)
+                        Icon(imageVector = Icons.Default.Close, contentDescription = tr("Close"), tint = SalogTextSecondary)
                     }
                 }
 
@@ -1697,7 +1698,7 @@ fun AddEditProductDialog(
                         OutlinedTextField(
                             value = title,
                             onValueChange = { title = it },
-                            label = { Text("Product Title *") },
+                            label = { Text(tr("Product Title *")) },
                             modifier = Modifier.fillMaxWidth(),
                             colors = fieldColors
                         )
@@ -1706,7 +1707,7 @@ fun AddEditProductDialog(
                         OutlinedTextField(
                             value = description,
                             onValueChange = { description = it },
-                            label = { Text("Description") },
+                            label = { Text(tr("Description")) },
                             modifier = Modifier.fillMaxWidth().height(90.dp),
                             colors = fieldColors
                         )
@@ -1720,7 +1721,7 @@ fun AddEditProductDialog(
                                         priceNgnText = it
                                     }
                                 },
-                                label = { Text("Price in Naira (₦) *") },
+                                label = { Text(tr("Price in Naira (₦) *")) },
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                 modifier = Modifier.weight(1f),
                                 singleLine = true,
@@ -1729,13 +1730,13 @@ fun AddEditProductDialog(
                             OutlinedTextField(
                                 value = stockText,
                                 onValueChange = { if (it.length <= 9 && it.all { c -> c.isDigit() }) stockText = it },
-                                label = { Text("Stock Qty *") },
+                                label = { Text(tr("Stock Qty *")) },
                                 enabled = !variantsState.hasAnyChoice(),
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                 modifier = Modifier.weight(1f),
                                 singleLine = true,
                                 colors = fieldColors,
-                                supportingText = if (!variantsState.hasAnyChoice()) null else { { Text("set below, per option, instead") } }
+                                supportingText = if (!variantsState.hasAnyChoice()) null else { { Text(tr("set below, per option, instead")) } }
                             )
                         }
                     }
@@ -1748,7 +1749,7 @@ fun AddEditProductDialog(
                             if (own.isNotBlank() && list.none { it.equals(own, ignoreCase = true) }) list + own else list
                         }
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text("Category *", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = SalogTextMuted)
+                            Text(tr("Category *"), fontSize = 13.sp, fontWeight = FontWeight.Medium, color = SalogTextMuted)
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 choices.forEach { cat ->
                                     FormChip(text = cat, selected = category.equals(cat, ignoreCase = true)) { category = cat }
@@ -1766,7 +1767,7 @@ fun AddEditProductDialog(
                             ) {
                                 Icon(if (sellingAsPage != null) Icons.Default.Storefront else Icons.Default.Person, null, tint = com.example.ui.theme.ColorTheme.brand)
                                 Column {
-                                    Text("Selling as ${sellingAsPage?.name ?: "yourself"}", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = SalogTextPrimary)
+                                    Text(tr("Selling as ${sellingAsPage?.name ?: "yourself"}"), fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = SalogTextPrimary)
                                     Text(
                                         if (sellingAsPage != null) "Buyers will see this product in the page's shop. Orders and money go to the page's owner, not to you."
                                         else if (product == null) "To list this as one of your pages instead, switch identity from your Profile first."
@@ -1788,8 +1789,8 @@ fun AddEditProductDialog(
                             OutlinedTextField(
                                 value = deliveryDays,
                                 onValueChange = { deliveryDays = it },
-                                label = { Text("Delivery time (optional)") },
-                                placeholder = { Text("e.g. 2-4 business days") },
+                                label = { Text(tr("Delivery time (optional)")) },
+                                placeholder = { Text(tr("e.g. 2-4 business days")) },
                                 modifier = Modifier.fillMaxWidth(),
                                 singleLine = true,
                                 colors = fieldColors
@@ -1798,7 +1799,7 @@ fun AddEditProductDialog(
                     } else {
                         item {
                             Text(
-                                "Delivery price and time: both handled live by the courier - priced for the buyer at checkout, then shown as real tracking once this item ships. Nothing to set here.",
+                                tr("Delivery price and time: both handled live by the courier - priced for the buyer at checkout, then shown as real tracking once this item ships. Nothing to set here."),
                                 fontSize = 11.5.sp, lineHeight = 15.sp, color = SalogTextSecondary
                             )
                         }
@@ -1813,9 +1814,9 @@ fun AddEditProductDialog(
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Icon(Icons.Default.LocalShipping, null, tint = brand, modifier = Modifier.size(20.dp))
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text("Ship with a tracked courier", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = SalogTextPrimary)
+                                    Text(tr("Ship with a tracked courier"), fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = SalogTextPrimary)
                                     Text(
-                                        "A real courier picks up and delivers this item, with live tracking. The buyer pays the courier's real cost instead of the fee above.",
+                                        tr("A real courier picks up and delivers this item, with live tracking. The buyer pays the courier's real cost instead of the fee above."),
                                         fontSize = 11.sp, color = SalogTextSecondary
                                     )
                                 }
@@ -1835,7 +1836,7 @@ fun AddEditProductDialog(
                                     FilterChip(
                                         selected = !useBoxSize,
                                         onClick = { useBoxSize = false; weightError = null },
-                                        label = { Text("Enter weight") }
+                                        label = { Text(tr("Enter weight")) }
                                     )
                                     FilterChip(
                                         selected = useBoxSize,
@@ -1843,7 +1844,7 @@ fun AddEditProductDialog(
                                             useBoxSize = true; weightError = null
                                             if (selectedBoxDescription.isBlank()) showPackageTypeDialog = true
                                         },
-                                        label = { Text("Pick a box size") }
+                                        label = { Text(tr("Pick a box size")) }
                                     )
                                 }
                                 Spacer(modifier = Modifier.height(10.dp))
@@ -1863,18 +1864,18 @@ fun AddEditProductDialog(
                                                 Column(modifier = Modifier.weight(1f)) {
                                                     Text(selectedBoxDescription, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = SalogTextPrimary)
                                                     Text(
-                                                        "${selectedBoxLengthCm} × ${selectedBoxHeightCm} × ${selectedBoxWidthCm} cm, ${selectedBoxWeightKg} kg",
+                                                        tr("${selectedBoxLengthCm} × ${selectedBoxHeightCm} × ${selectedBoxWidthCm} cm, ${selectedBoxWeightKg} kg"),
                                                         fontSize = 11.sp, color = SalogTextSecondary
                                                     )
                                                 }
                                                 TextButton(onClick = { showPackageTypeDialog = true }, contentPadding = PaddingValues(0.dp)) {
-                                                    Text("Change", color = brand, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                                    Text(tr("Change"), color = brand, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                                                 }
                                             }
                                         }
                                     } else {
                                         OutlinedButton(onClick = { showPackageTypeDialog = true }, modifier = Modifier.fillMaxWidth()) {
-                                            Text("Choose a box size")
+                                            Text(tr("Choose a box size"))
                                         }
                                     }
                                     weightError?.let {
@@ -1891,8 +1892,8 @@ fun AddEditProductDialog(
                                                 if (parsed != null && parsed > 0) weightError = null
                                             }
                                         },
-                                        label = { Text("Item weight (kg) *") },
-                                        placeholder = { Text("e.g. 1.5") },
+                                        label = { Text(tr("Item weight (kg) *")) },
+                                        placeholder = { Text(tr("e.g. 1.5")) },
                                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                                         modifier = Modifier.fillMaxWidth().testTag("input_product_weight"),
                                         singleLine = true,
@@ -1910,8 +1911,8 @@ fun AddEditProductDialog(
                     }
                     item {
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text("Product video (optional)", color = SalogTextSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                            Text("Buyers will also see it while scrolling Videos, with a Buy button for this product.", color = SalogTextSecondary, fontSize = 11.sp)
+                            Text(tr("Product video (optional)"), color = SalogTextSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            Text(tr("Buyers will also see it while scrolling Videos, with a Buy button for this product."), color = SalogTextSecondary, fontSize = 11.sp)
                             Row(
                                 modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
                                     .border(1.dp, SalogSurfaceBorder, RoundedCornerShape(10.dp))
@@ -1933,7 +1934,7 @@ fun AddEditProductDialog(
                                     modifier = Modifier.weight(1f)
                                 )
                                 if (videoUrl.isNotBlank() && !videoBusy) Text(
-                                    "Remove", color = SalogRed, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                                    tr("Remove"), color = SalogRed, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
                                     modifier = Modifier.clickable {
                                         newVideoUrl?.let { u -> dialogScope.launch { try { com.example.data.media.VideoUploader.deleteRemote(repository, u) } catch (_: Throwable) {} }; newVideoUrl = null }
                                         videoUrl = ""
@@ -1944,13 +1945,13 @@ fun AddEditProductDialog(
                     }
                     item {
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text("Photos * (${photos.size}/5)", color = SalogTextSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            Text(tr("Photos * (${photos.size}/5)"), color = SalogTextSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                             androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 items(photos.size) { i ->
                                     Box(modifier = Modifier.size(78.dp)) {
                                         AsyncImage(
                                             model = com.example.util.Base64ImageHelper.resolveImageModel(photos[i], 300),
-                                            contentDescription = "Photo ${i + 1}",
+                                            contentDescription = tr("Photo ${i + 1}"),
                                             contentScale = ContentScale.Crop,
                                             modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(10.dp))
                                         )
@@ -1976,7 +1977,7 @@ fun AddEditProductDialog(
                                         if (photoBusy) CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
                                         else Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                             Icon(Icons.Default.AddPhotoAlternate, null, tint = com.example.ui.theme.ColorTheme.brand, modifier = Modifier.size(24.dp))
-                                            Text("Add", color = com.example.ui.theme.ColorTheme.brand, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                            Text(tr("Add"), color = com.example.ui.theme.ColorTheme.brand, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                                         }
                                     }
                                 }
@@ -1987,7 +1988,7 @@ fun AddEditProductDialog(
 
                 errorText?.let { message ->
                     Spacer(modifier = Modifier.height(6.dp))
-                    Text(text = message, color = SalogRed, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Text(text = tr(message), color = SalogRed, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                 }
 
                 Spacer(modifier = Modifier.height(10.dp))
@@ -2164,7 +2165,7 @@ fun AddEditProductDialog(
                     modifier = Modifier.fillMaxWidth(),
                     colors = ButtonDefaults.buttonColors(containerColor = com.example.ui.theme.ColorTheme.primary, contentColor = com.example.ui.theme.ColorTheme.onPrimary)
                 ) {
-                    Text("Save Product", color = com.example.ui.theme.ColorTheme.onPrimary, fontWeight = FontWeight.Bold)
+                    Text(tr("Save Product"), color = com.example.ui.theme.ColorTheme.onPrimary, fontWeight = FontWeight.Bold)
                 }
             }
         }

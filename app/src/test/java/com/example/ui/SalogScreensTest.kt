@@ -129,7 +129,10 @@ class SalogScreensTest {
         repo = SalogRepository(context)
     }
 
-    @After fun back() { ProxySelector.setDefault(proxyBefore) }
+    @After fun back() {
+        ProxySelector.setDefault(proxyBefore)
+        com.salog.store.T.lang = "en"
+    }
 
     private fun shoot(name: String) {
         rule.waitForIdle()
@@ -173,13 +176,17 @@ class SalogScreensTest {
         (views as List<android.view.View>).filter { it.isAttachedToWindow && it.visibility == android.view.View.VISIBLE }
     } catch (e: Throwable) { emptyList() }
 
-    /** One screen, in the app's theme: [scale] as the phone's own "font size" setting would make its letters. */
-    private fun screen(name: String, dark: Boolean = false, scale: Float = 1f, content: @Composable () -> Unit) {
+    /** One screen, in the app's theme: [scale] as the phone's own "font size" setting would make its letters; [lang] the
+     *  language it speaks (Arabic laid out from right to left, as MainActivity does it). */
+    private fun screen(name: String, dark: Boolean = false, scale: Float = 1f, lang: String = "en", content: @Composable () -> Unit) {
         // (the bare test activity has a bar with its class name across the top: not part of any screen of the app)
         rule.runOnUiThread { rule.activity.actionBar?.hide() }
+        com.salog.store.T.lang = lang
         rule.setContent {
             val d = LocalDensity.current
-            CompositionLocalProvider(LocalDensity provides Density(d.density, d.fontScale * scale)) {
+            CompositionLocalProvider(LocalDensity provides Density(d.density, d.fontScale * scale),
+                androidx.compose.ui.platform.LocalLayoutDirection provides
+                    if (com.salog.store.T.rtl) androidx.compose.ui.unit.LayoutDirection.Rtl else androidx.compose.ui.unit.LayoutDirection.Ltr) {
                 SalogTheme(darkTheme = dark) {
                     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                         com.salog.store.ui.OverlayHost { content() }
@@ -191,8 +198,8 @@ class SalogScreensTest {
     }
 
     private fun app(name: String, at: SalogScreen, dark: Boolean = false, scale: Float = 1f, productId: String? = null, chatId: String? = null,
-                    orderId: String? = null, pageId: String? = null) =
-        screen(name, dark, scale) {
+                    orderId: String? = null, pageId: String? = null, lang: String = "en") =
+        screen(name, dark, scale, lang) {
             MainApp(repository = repo, isDarkMode = dark, initialScreen = at, initialProductId = productId, initialChatConversationId = chatId,
                 initialOrderId = orderId, initialPageId = pageId)
         }
@@ -275,6 +282,57 @@ class SalogScreensTest {
         val auth = com.example.ui.auth.AuthViewModel(rule.activity.application)
         screen("log-in-dark", dark = true) { com.example.ui.auth.LoginScreen(authViewModel = auth, onNavigateToSignUp = {}) }
     }
+    // ---------------------------------------------------------------- a first look, and other languages
+    @Test fun onboarding() = screen("onboarding") { com.example.ui.auth.OnboardingScreen(onGetStarted = {}, onHaveAccount = {}) }
+    @Test fun onboardingHausa() = screen("onboarding-ha", lang = "ha") { com.example.ui.auth.OnboardingScreen(onGetStarted = {}, onHaveAccount = {}) }
+    @Test fun onboardingDark() = screen("onboarding-dark", dark = true) { com.example.ui.auth.OnboardingScreen(onGetStarted = {}, onHaveAccount = {}) }
+    @Test fun onboardingLastHausa() = screen("onboarding-ha-3", lang = "ha") { com.example.ui.auth.OnboardingScreen(onGetStarted = {}, onHaveAccount = {}, startPage = 2) }
+    @Test fun homeHausa() = app("home-ha", SalogScreen.HOME, lang = "ha")
+    @Test fun homeArabic() = app("home-ar", SalogScreen.HOME, lang = "ar")
+    @Test fun marketHausa() = app("market-ha", SalogScreen.MARKETPLACE, lang = "ha")
+    @Test fun marketFrench() = app("market-fr", SalogScreen.MARKETPLACE, lang = "fr")
+    @Test fun chatsHausa() = app("chats-ha", SalogScreen.CHAT, lang = "ha")
+    @Test fun chatArabic() = app("chat-ar", SalogScreen.CHAT, chatId = "conv_musa", lang = "ar")
+    @Test @Config(qualifiers = "w393dp-h1500dp-xhdpi") fun profileHausa() = app("profile-ha", SalogScreen.PROFILE, lang = "ha")
+    @Test fun settingsHausa() = screen("settings-ha", lang = "ha") { com.example.ui.profile.ProfileSettingsList(onHelp = {}, onBlueTick = {}, onBlocked = {}, onSignOut = {}) }
+    @Test fun settingsArabic() = screen("settings-ar", lang = "ar") { com.example.ui.profile.ProfileSettingsList(onHelp = {}, onBlueTick = {}, onBlocked = {}, onSignOut = {}) }
+    @Test fun ordersYoruba() = app("orders-yo", SalogScreen.ORDER_CENTER, lang = "yo")
+    @Test fun noticesIgbo() = app("notices-ig", SalogScreen.NOTIFICATIONS, lang = "ig")
+    @Test fun logInHausa() {
+        val auth = com.example.ui.auth.AuthViewModel(rule.activity.application)
+        screen("log-in-ha", lang = "ha") { com.example.ui.auth.LoginScreen(authViewModel = auth, onNavigateToSignUp = {}) }
+    }
+
+    /** Every sentence that has a translation has one in each language, and the {n} of a pattern are all said. */
+    @Test fun everyTranslationIsWhole() {
+        val text = javaClass.classLoader!!.getResourceAsStream("i18n/salog-strings.json")!!.bufferedReader(Charsets.UTF_8).use { it.readText() }
+        val o = org.json.JSONObject(text)
+        val langs = o.getJSONArray("langs")
+        assertTrue("five languages", langs.length() == 5)
+        val exact = o.getJSONObject("exact")
+        for (k in exact.keys()) {
+            val a = exact.getJSONArray(k)
+            assertTrue("$k: one for each language", a.length() == 5)
+            for (i in 0 until a.length()) assertTrue("$k: nothing empty", a.getString(i).isNotBlank())
+        }
+        val ps = o.getJSONArray("patterns")
+        for (i in 0 until ps.length()) {
+            val p = ps.getJSONObject(i)
+            val holes = Regex("\\{\\d\\}").findAll(p.getString("en")).map { it.value }.sorted().toList()
+            val tr = p.getJSONArray("tr")
+            for (j in 0 until tr.length()) assertTrue("${p.getString("en")}: every {n} said", Regex("\\{\\d\\}").findAll(tr.getString(j)).map { it.value }.sorted().toList() == holes)
+        }
+        // and the words come back in the language chosen
+        com.salog.store.T.lang = "ha"
+        assertTrue(com.example.util.tr("Home") == "Gida")
+        assertTrue(com.example.util.tr("Block Musa?") == "A toshe Musa?")
+        assertTrue(com.example.util.tr("A sentence with no translation") == "A sentence with no translation")
+        com.salog.store.T.lang = "fr"
+        assertTrue(com.example.util.tr("12 items") == "12 articles")
+        com.salog.store.T.lang = "en"
+        assertTrue(com.example.util.tr("Home") == "Home")
+    }
+
     @Test @Config(qualifiers = "w360dp-h1100dp-hdpi") fun signUpBigLetters() {
         val auth = com.example.ui.auth.AuthViewModel(rule.activity.application)
         screen("sign-up-big", scale = 1.5f) { com.example.ui.auth.SignUpScreen(authViewModel = auth, onNavigateToLogin = {}) }

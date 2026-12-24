@@ -1,5 +1,6 @@
 package com.example.ui.orders
 
+import com.example.util.tr
 import com.example.ui.components.textHeight
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -79,17 +80,17 @@ fun ReviewOrderBeforeAcceptDialog(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     IconButton(onClick = { if (!isSubmitting) onDismiss() }, enabled = !isSubmitting) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = ColorTheme.textPrimary)
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = tr("Back"), tint = ColorTheme.textPrimary)
                     }
                     Spacer(Modifier.width(4.dp))
                     Column {
-                        Text("Review order", color = ColorTheme.textPrimary, fontWeight = FontWeight.Bold, fontSize = 17.sp)
-                        Text("#${order.orderNumber.takeLast(8)} · ${lineItems.size} item${if (lineItems.size == 1) "" else "s"}", color = ColorTheme.textSecondary, fontSize = 12.5.sp)
+                        Text(tr("Review order"), color = ColorTheme.textPrimary, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                        Text(tr("#${order.orderNumber.takeLast(8)} · ${lineItems.size} item${if (lineItems.size == 1) "" else "s"}"), color = ColorTheme.textSecondary, fontSize = 12.5.sp)
                     }
                 }
                 HorizontalDivider(color = ColorTheme.border)
                 Text(
-                    "Tap a photo to see it bigger. Remove anything you can no longer provide — it is refunded to the buyer right away, and the order continues with the rest.",
+                    tr("Tap a photo to see it bigger. Remove anything you can no longer provide — it is refunded to the buyer right away, and the order continues with the rest."),
                     color = ColorTheme.textSecondary, fontSize = 12.5.sp, lineHeight = 17.sp,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
                 )
@@ -110,7 +111,7 @@ fun ReviewOrderBeforeAcceptDialog(
                 HorizontalDivider(color = ColorTheme.border)
                 Column(Modifier.fillMaxWidth().padding(bottom = navBottom).padding(16.dp)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("Keeping $keptCount of ${lineItems.size} item${if (lineItems.size == 1) "" else "s"}", color = ColorTheme.textSecondary, fontSize = 13.sp)
+                        Text(tr("Keeping $keptCount of ${lineItems.size} item${if (lineItems.size == 1) "" else "s"}"), color = ColorTheme.textSecondary, fontSize = 13.sp)
                         Text(CurrencyUtils.formatNgn(keptTotal), color = ColorTheme.textPrimary, fontWeight = FontWeight.Bold, fontSize = 16.sp)
                     }
                     Spacer(Modifier.height(12.dp))
@@ -181,7 +182,7 @@ private fun ReviewOrderItemRow(
                         Modifier.align(Alignment.BottomEnd).padding(4.dp).size(22.dp).clip(CircleShape)
                             .background(Color.Black.copy(alpha = 0.55f)),
                         contentAlignment = Alignment.Center
-                    ) { Icon(Icons.Default.ZoomIn, contentDescription = "View photo", tint = Color.White, modifier = Modifier.size(13.dp)) }
+                    ) { Icon(Icons.Default.ZoomIn, contentDescription = tr("View photo"), tint = Color.White, modifier = Modifier.size(13.dp)) }
                     if (isRemoved) Box(Modifier.fillMaxSize().background(Color.White.copy(alpha = 0.55f)))
                 } else {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -199,7 +200,7 @@ private fun ReviewOrderItemRow(
                 )
                 Spacer(Modifier.height(3.dp))
                 if (item.variant.isNotBlank()) Text(item.variant, color = ColorTheme.primary, fontSize = 12.sp, maxLines = 1)
-                Text("Qty ${item.quantity} · ${CurrencyUtils.formatNgn(item.unitPriceNgn)} each", color = ColorTheme.textSecondary, fontSize = 12.sp)
+                Text(tr("Qty ${item.quantity} · ${CurrencyUtils.formatNgn(item.unitPriceNgn)} each"), color = ColorTheme.textSecondary, fontSize = 12.sp)
                 Text(CurrencyUtils.formatNgn(item.totalNgn), color = if (isRemoved) ColorTheme.textSecondary else ColorTheme.textPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
             }
             Spacer(Modifier.width(8.dp))

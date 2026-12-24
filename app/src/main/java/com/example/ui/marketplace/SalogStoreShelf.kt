@@ -1,5 +1,6 @@
 package com.example.ui.marketplace
 
+import com.example.util.tr
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -154,10 +155,10 @@ fun SalogStoreShelf(modifier: Modifier = Modifier) {
     Column(modifier = modifier.fillMaxWidth().testTag("salog_store_shelf").background(ShelfGreenSoft, RoundedCornerShape(14.dp)).padding(vertical = 12.dp)) {
         Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(modifier = Modifier.weight(1f)) {
-                Text("Salog Store", color = ShelfGreen, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                Text("Wholesale, straight from the company", color = ShelfMuted, fontSize = 12.sp)
+                Text(tr("Salog Store"), color = ShelfGreen, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                Text(tr("Wholesale, straight from the company"), color = ShelfMuted, fontSize = 12.sp)
             }
-            Text("See all", color = ShelfGreen, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+            Text(tr("See all"), color = ShelfGreen, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { openSalogStore(context, null) }.padding(horizontal = 10.dp, vertical = 12.dp).testTag("salog_store_see_all"))
         }
         Spacer(Modifier.height(8.dp))

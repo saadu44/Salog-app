@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The languages Salog speaks (25 Dec 2026): Android 13 and newer list them in Settings > Apps > Salog > Language. -->
+<locale-config xmlns:android="http://schemas.android.com/apk/res/android">
+    <locale android:name="en" />
+    <locale android:name="ha" />
+    <locale android:name="fr" />
+    <locale android:name="ar" />
+    <locale android:name="yo" />
+    <locale android:name="ig" />
+</locale-config>

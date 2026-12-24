@@ -1,5 +1,6 @@
 package com.example.ui.notifications
 
+import com.example.util.tr
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -88,7 +89,7 @@ fun NotificationsScreen(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = "Notifications (${allNotifications.count { !it.isRead }} new)",
+                        text = tr("Notifications (${allNotifications.count { !it.isRead }} new)"),
                         color = ColorTheme.textPrimary,
                         fontWeight = FontWeight.Bold,
                         fontSize = 17.sp
@@ -98,7 +99,7 @@ fun NotificationsScreen(
                         onClick = { coroutineScope.launch { repository.markAllNotificationsAsRead() } },
                         modifier = Modifier.testTag("btn_mark_all_read")
                     ) {
-                        Text("Mark all as read", color = ColorTheme.primary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        Text(tr("Mark all as read"), color = ColorTheme.primary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
@@ -121,7 +122,7 @@ fun NotificationsScreen(
                             modifier = Modifier.clickable { selectedFilter = filter }
                         ) {
                             Text(
-                                text = filter,
+                                text = tr(filter),
                                 color = if (isSelected) Color.White else ColorTheme.textSecondary,
                                 fontSize = 12.sp,
                                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
@@ -135,7 +136,7 @@ fun NotificationsScreen(
             if (filteredNotifications.isEmpty()) {
                 item {
                     Box(modifier = Modifier.fillMaxWidth().height(200.dp), contentAlignment = Alignment.Center) {
-                        Text(text = "No notifications in this category.", color = SalogTextSecondary, fontSize = 14.sp)
+                        Text(text = tr("No notifications in this category."), color = SalogTextSecondary, fontSize = 14.sp)
                     }
                 }
             } else {

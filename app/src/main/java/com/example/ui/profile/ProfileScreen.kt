@@ -1,5 +1,6 @@
 package com.example.ui.profile
 
+import com.example.util.tr
 import com.example.ui.components.textHeight
 import com.example.util.safeFlow
 import android.content.ClipData
@@ -344,7 +345,7 @@ fun ProfileScreen(
         onDeleteClick = { if (com.example.util.OwnershipUtils.isPostOwner(post, user)) postToDelete = post },
         onReportClick = {
             if (com.example.util.OwnershipUtils.isPostOwner(post, user)) {
-                coroutineScope.launch { feedSnackbar.showSnackbar("You cannot report your own post.") }
+                coroutineScope.launch { feedSnackbar.showSnackbar(tr("You cannot report your own post.")) }
             } else coroutineScope.launch {
                 val ok = try { repository.reportPost(post) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { false }
                 if (ok) hiddenPostIds = hiddenPostIds + post.id
@@ -354,7 +355,7 @@ fun ProfileScreen(
         onCopyLinkClick = {
             val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
             cm.setPrimaryClip(ClipData.newPlainText("Post", post.content.take(1000).ifBlank { "Post on Salog" }))
-            coroutineScope.launch { feedSnackbar.showSnackbar("Post text copied") }
+            coroutineScope.launch { feedSnackbar.showSnackbar(tr("Post text copied")) }
         },
         onHideClick = { hiddenPostIds = hiddenPostIds + post.id },
         onVideoFullscreen = { _ ->
@@ -389,8 +390,8 @@ fun ProfileScreen(
 
     if (confirmBlock) AlertDialog(
         onDismissRequest = { confirmBlock = false },
-        title = { Text("Block ${effectiveUser.displayName.ifBlank { "this person" }}?", fontWeight = FontWeight.Bold) },
-        text = { Text("They will not be able to message you, follow you or comment on your posts, and you will not see their posts. They are not told. You can unblock them from your profile.") },
+        title = { Text(tr("Block ${effectiveUser.displayName.ifBlank { "this person" }}?"), fontWeight = FontWeight.Bold) },
+        text = { Text(tr("They will not be able to message you, follow you or comment on your posts, and you will not see their posts. They are not told. You can unblock them from your profile.")) },
         confirmButton = {
             TextButton(onClick = {
                 confirmBlock = false
@@ -400,11 +401,11 @@ fun ProfileScreen(
                         // (and I stop following them: a block that left their posts in my Following tab was half a block)
                         if (isFollowingOther) try { repository.toggleFollowUser(effectiveUid, false) } catch (e: CancellationException) { throw e } catch (_: Throwable) {}
                     } catch (e: CancellationException) { throw e }
-                    catch (_: Throwable) { snackbarHostState.showSnackbar("Could not block. Check your connection.") }
+                    catch (_: Throwable) { snackbarHostState.showSnackbar(tr("Could not block. Check your connection.")) }
                 }
-            }) { Text("Block", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold) }
+            }) { Text(tr("Block"), color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold) }
         },
-        dismissButton = { TextButton(onClick = { confirmBlock = false }) { Text("Cancel") } }
+        dismissButton = { TextButton(onClick = { confirmBlock = false }) { Text(tr("Cancel")) } }
     )
 
     Box(
@@ -433,7 +434,7 @@ fun ProfileScreen(
                             val coverModel = rememberProfileMediaModel(effectiveUser.coverUrl, 1080)
                             AsyncImage(
                                 model = coverModel,
-                                contentDescription = "Cover photo",
+                                contentDescription = tr("Cover photo"),
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier.fillMaxSize()
                             )
@@ -467,7 +468,7 @@ fun ProfileScreen(
                                     Box(contentAlignment = Alignment.Center) {
                                         Icon(
                                             imageVector = Icons.Outlined.Settings,
-                                            contentDescription = "Settings",
+                                            contentDescription = tr("Settings"),
                                             tint = Color.White,
                                             modifier = Modifier.size(21.dp)
                                         )
@@ -483,7 +484,7 @@ fun ProfileScreen(
                                     modifier = Modifier.size(34.dp)
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
-                                        Icon(imageVector = Icons.Default.Block, contentDescription = "Block this person", tint = Color.White, modifier = Modifier.size(17.dp))
+                                        Icon(imageVector = Icons.Default.Block, contentDescription = tr("Block this person"), tint = Color.White, modifier = Modifier.size(17.dp))
                                     }
                                 }
                                 Surface(
@@ -496,7 +497,7 @@ fun ProfileScreen(
                                                 if (effectiveUser.username.isNotBlank()) "Find @${effectiveUser.username.removePrefix("@")} on Salog" else "Find ${effectiveUser.displayName} on Salog"
                                             )
                                         )
-                                        Toast.makeText(context, "Profile copied", Toast.LENGTH_SHORT).show()
+                                        Toast.makeText(context, tr("Profile copied"), Toast.LENGTH_SHORT).show()
                                     },
                                     shape = CircleShape,
                                     color = Color.Black.copy(alpha = 0.45f),
@@ -505,7 +506,7 @@ fun ProfileScreen(
                                     Box(contentAlignment = Alignment.Center) {
                                         Icon(
                                             imageVector = Icons.Outlined.Share,
-                                            contentDescription = "Share Profile",
+                                            contentDescription = tr("Share Profile"),
                                             tint = Color.White,
                                             modifier = Modifier.size(17.dp)
                                         )
@@ -612,7 +613,7 @@ fun ProfileScreen(
                         if (com.example.ui.components.rememberAuthorVerified(effectiveUser.id)) {
                             Icon(
                                 imageVector = Icons.Default.Verified,
-                                contentDescription = "Verified",
+                                contentDescription = tr("Verified"),
                                 tint = Color(0xFF0284C7),
                                 modifier = Modifier.size(19.dp)
                             )
@@ -660,7 +661,7 @@ fun ProfileScreen(
                                 )
                                 Icon(
                                     imageVector = Icons.Default.ArrowDropDown,
-                                    contentDescription = "Switch account",
+                                    contentDescription = tr("Switch account"),
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.size(16.dp)
                                 )
@@ -733,13 +734,13 @@ fun ProfileScreen(
                                 fontSize = 13.sp
                             )
                             Text(
-                                text = "  ·  ${stats.totalSales} sold",
+                                text = tr("  ·  ${stats.totalSales} sold"),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 fontSize = 12.5.sp
                             )
                         } else {
                             Text(
-                                text = "New seller  ·  ${stats.totalSales} sold",
+                                text = tr("New seller  ·  ${stats.totalSales} sold"),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 fontSize = 12.5.sp
                             )
@@ -758,7 +759,7 @@ fun ProfileScreen(
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     if (isViewingOther && otherBanned) {
-                        Text("This account is not available.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp, modifier = Modifier.padding(vertical = 10.dp))
+                        Text(tr("This account is not available."), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp, modifier = Modifier.padding(vertical = 10.dp))
                     } else if (iBlockedThem) {
                         // Someone I blocked: nothing of theirs is listed, and the one thing to do here is to undo it.
                         OutlinedButton(
@@ -766,12 +767,12 @@ fun ProfileScreen(
                                 coroutineScope.launch {
                                     try { com.example.data.groups.BlockList.unblock(activeUid, effectiveUid) }
                                     catch (e: CancellationException) { throw e }
-                                    catch (_: Throwable) { snackbarHostState.showSnackbar("Could not unblock. Check your connection.") }
+                                    catch (_: Throwable) { snackbarHostState.showSnackbar(tr("Could not unblock. Check your connection.")) }
                                 }
                             },
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.weight(1f).textHeight(44.dp)
-                        ) { Text("You blocked this person  ·  Unblock", fontWeight = FontWeight.Bold, fontSize = 13.sp) }
+                        ) { Text(tr("You blocked this person  ·  Unblock"), fontWeight = FontWeight.Bold, fontSize = 13.sp) }
                     } else if (isViewingOther) {
                         OutlinedButton(
                             onClick = {
@@ -785,7 +786,7 @@ fun ProfileScreen(
                                     } catch (e: Exception) {
                                         false
                                     }
-                                    if (!ok) snackbarHostState.showSnackbar("Could not update follow. Please try again.")
+                                    if (!ok) snackbarHostState.showSnackbar(tr("Could not update follow. Please try again."))
                                 }
                             },
                             shape = RoundedCornerShape(12.dp),
@@ -825,7 +826,7 @@ fun ProfileScreen(
                                         } catch (e: CancellationException) {
                                             throw e
                                         } catch (e: Exception) {
-                                            snackbarHostState.showSnackbar("Could not open the chat. Please try again.")
+                                            snackbarHostState.showSnackbar(tr("Could not open the chat. Please try again."))
                                         }
                                     }
                                 },
@@ -839,7 +840,7 @@ fun ProfileScreen(
                             ) {
                                 Icon(Icons.Outlined.ChatBubbleOutline, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("Message", fontWeight = FontWeight.Bold, fontSize = 13.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                                Text(tr("Message"), fontWeight = FontWeight.Bold, fontSize = 13.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                             }
                         }
                     } else {
@@ -854,7 +855,7 @@ fun ProfileScreen(
                         ) {
                             Icon(Icons.Outlined.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Edit Profile", fontWeight = FontWeight.Bold, fontSize = 13.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                            Text(tr("Edit Profile"), fontWeight = FontWeight.Bold, fontSize = 13.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                         }
 
                         Button(
@@ -868,7 +869,7 @@ fun ProfileScreen(
                         ) {
                             Icon(Icons.Default.Storefront, contentDescription = null, modifier = Modifier.size(17.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Seller Hub", fontWeight = FontWeight.Bold, fontSize = 13.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                            Text(tr("Seller Hub"), fontWeight = FontWeight.Bold, fontSize = 13.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                         }
                     }
                 }
@@ -918,12 +919,12 @@ fun ProfileScreen(
                                 ) {
                                     Icon(
                                         imageVector = icon,
-                                        contentDescription = tabTitle,
+                                        contentDescription = tr(tabTitle),
                                         modifier = Modifier.size(15.dp),
                                         tint = if (isSelected) SalogPurplePrimary else MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                     Text(
-                                        text = tabTitle,
+                                        text = tr(tabTitle),
                                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                                         fontSize = 13.5.sp,
                                         color = if (isSelected) SalogPurplePrimary else MaterialTheme.colorScheme.onSurfaceVariant
@@ -1086,7 +1087,7 @@ fun IdentitySwitcherDialog(
     }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Switch account", fontWeight = FontWeight.Bold) },
+        title = { Text(tr("Switch account"), fontWeight = FontWeight.Bold) },
         text = {
             Column {
                 IdentitySwitcherRow(
@@ -1109,14 +1110,14 @@ fun IdentitySwitcherDialog(
                 }
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    "New posts and chat messages go out as whichever one is active, until you switch back.",
+                    tr("New posts and chat messages go out as whichever one is active, until you switch back."),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 11.5.sp
                 )
             }
         },
         confirmButton = {},
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } }
+        dismissButton = { TextButton(onClick = onDismiss) { Text(tr("Close")) } }
     )
 }
 
@@ -1150,7 +1151,7 @@ private fun IdentitySwitcherRow(name: String, sub: String, avatarUrl: String, ch
                 )
             }
         }
-        if (checked) Icon(Icons.Default.Check, contentDescription = "Active", tint = SalogPurplePrimary, modifier = Modifier.size(20.dp))
+        if (checked) Icon(Icons.Default.Check, contentDescription = tr("Active"), tint = SalogPurplePrimary, modifier = Modifier.size(20.dp))
     }
 }
 
@@ -1174,8 +1175,8 @@ private fun ProfilePostActionDialogs(
     postToDelete?.let { post ->
         AlertDialog(
             onDismissRequest = onDismissDelete,
-            title = { Text("Delete Post?") },
-            text = { Text("Are you sure you want to permanently delete this post? This cannot be undone.") },
+            title = { Text(tr("Delete Post?")) },
+            text = { Text(tr("Are you sure you want to permanently delete this post? This cannot be undone.")) },
             confirmButton = {
                 Button(
                     onClick = {
@@ -1186,9 +1187,9 @@ private fun ProfilePostActionDialogs(
                         }
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
-                ) { Text("Delete", color = Color.White) }
+                ) { Text(tr("Delete"), color = Color.White) }
             },
-            dismissButton = { TextButton(onClick = onDismissDelete) { Text("Cancel") } }
+            dismissButton = { TextButton(onClick = onDismissDelete) { Text(tr("Cancel")) } }
         )
     }
 
@@ -1196,13 +1197,13 @@ private fun ProfilePostActionDialogs(
         var editContent by remember(post.id) { mutableStateOf(post.content) }
         AlertDialog(
             onDismissRequest = onDismissEdit,
-            title = { Text("Edit Post") },
+            title = { Text(tr("Edit Post")) },
             text = {
                 OutlinedTextField(
                     value = editContent,
                     onValueChange = { editContent = it },
                     modifier = Modifier.fillMaxWidth().heightIn(min = 120.dp),
-                    label = { Text("Post Content") },
+                    label = { Text(tr("Post Content")) },
                     maxLines = 6
                 )
             },
@@ -1217,9 +1218,9 @@ private fun ProfilePostActionDialogs(
                         }
                     },
                     enabled = editContent.isNotBlank()
-                ) { Text("Save Changes") }
+                ) { Text(tr("Save Changes")) }
             },
-            dismissButton = { TextButton(onClick = onDismissEdit) { Text("Cancel") } }
+            dismissButton = { TextButton(onClick = onDismissEdit) { Text(tr("Cancel")) } }
         )
     }
 }
@@ -1258,10 +1259,10 @@ private fun ProfileAccountDialogs(
         LaunchedEffect(blockedIds) { blockedIds.forEach { id -> launch { com.example.ui.components.AuthorAvatarCache.load(id) } } }
         AlertDialog(
             onDismissRequest = onDismissBlockedDialog,
-            title = { Text("Blocked people", fontWeight = FontWeight.Bold) },
+            title = { Text(tr("Blocked people"), fontWeight = FontWeight.Bold) },
             text = {
                 if (blockedIds.isEmpty()) {
-                    Text("You have not blocked anyone.")
+                    Text(tr("You have not blocked anyone."))
                 } else {
                     LazyColumn(modifier = Modifier.heightIn(max = 360.dp)) {
                         items(blockedIds.toList(), key = { it }) { id ->
@@ -1279,13 +1280,13 @@ private fun ProfileAccountDialogs(
                                     coroutineScope.launch {
                                         try { com.example.data.groups.BlockList.unblock(myUid, id) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) {}
                                     }
-                                }) { Text("Unblock") }
+                                }) { Text(tr("Unblock")) }
                             }
                         }
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = onDismissBlockedDialog) { Text("Close") } }
+            confirmButton = { TextButton(onClick = onDismissBlockedDialog) { Text(tr("Close")) } }
         )
     }
 
@@ -1293,13 +1294,13 @@ private fun ProfileAccountDialogs(
     if (showSignOutDialog) {
         AlertDialog(
             onDismissRequest = onDismissSignOut,
-            title = { Text("Sign out?", fontWeight = FontWeight.Bold) },
+            title = { Text(tr("Sign out?"), fontWeight = FontWeight.Bold) },
             text = {
                 Column {
-                    Text("You will need to log in again to access your account.")
+                    Text(tr("You will need to log in again to access your account."))
                     Spacer(Modifier.height(14.dp))
                     Text(
-                        "Delete my account",
+                        tr("Delete my account"),
                         color = MaterialTheme.colorScheme.error,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -1314,11 +1315,11 @@ private fun ProfileAccountDialogs(
                         onSignOut()
                     }
                 ) {
-                    Text("Sign Out", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold)
+                    Text(tr("Sign Out"), color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
-                TextButton(onClick = onDismissSignOut) { Text("Cancel") }
+                TextButton(onClick = onDismissSignOut) { Text(tr("Cancel")) }
             }
         )
     }
@@ -1329,7 +1330,7 @@ private fun ProfileAccountDialogs(
         var deletePasswordError by remember { mutableStateOf<String?>(null) }
         AlertDialog(
             onDismissRequest = { if (!deletingAccount) onDismissDeleteAccount() },
-            title = { Text("Delete your account?", fontWeight = FontWeight.Bold) },
+            title = { Text(tr("Delete your account?"), fontWeight = FontWeight.Bold) },
             text = {
                 Column {
                     Text(
@@ -1338,7 +1339,7 @@ private fun ProfileAccountDialogs(
                     )
                     Spacer(Modifier.height(12.dp))
                     Text(
-                        "Enter your password to confirm - this protects your account if your phone is ever lost or left unlocked.",
+                        tr("Enter your password to confirm - this protects your account if your phone is ever lost or left unlocked."),
                         fontSize = 13.sp,
                         color = ColorTheme.textSecondary
                     )
@@ -1346,7 +1347,7 @@ private fun ProfileAccountDialogs(
                     OutlinedTextField(
                         value = deletePassword,
                         onValueChange = { deletePassword = it; deletePasswordError = null },
-                        label = { Text("Password") },
+                        label = { Text(tr("Password")) },
                         singleLine = true,
                         enabled = !deletingAccount,
                         visualTransformation = PasswordVisualTransformation(),
@@ -1388,7 +1389,7 @@ private fun ProfileAccountDialogs(
                 }
             },
             dismissButton = {
-                TextButton(enabled = !deletingAccount, onClick = onDismissDeleteAccount) { Text("Cancel") }
+                TextButton(enabled = !deletingAccount, onClick = onDismissDeleteAccount) { Text(tr("Cancel")) }
             }
         )
     }
@@ -1426,7 +1427,7 @@ private fun ProfileMediaOverlays(
                 val viewerModel = rememberProfileMediaModel(mediaUrl, 1920)
                 AsyncImage(
                     model = viewerModel,
-                    contentDescription = "Fullscreen Media",
+                    contentDescription = tr("Fullscreen Media"),
                     contentScale = ContentScale.Fit,
                     modifier = Modifier.fillMaxSize()
                 )
@@ -1442,7 +1443,7 @@ private fun ProfileMediaOverlays(
                 ) {
                     Icon(
                         imageVector = Icons.Default.Close,
-                        contentDescription = "Close",
+                        contentDescription = tr("Close"),
                         tint = Color.White
                     )
                 }
@@ -1487,7 +1488,7 @@ private fun ProfileEditDialogs(
         // through to the person's public profile. Checked before anything is saved, so the person is
         // told why instead of the name quietly changing on this phone only. Security audit 2026-11-25.
         if (!profileNameAllowed(currentUser.displayName, saved.displayName)) {
-            snackbarHostState.showSnackbar("This name is reserved. Please choose another one.")
+            snackbarHostState.showSnackbar(tr("This name is reserved. Please choose another one."))
             return
         }
         var updated = saved
@@ -1505,7 +1506,7 @@ private fun ProfileEditDialogs(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            snackbarHostState.showSnackbar("Could not save your profile. Please try again.")
+            snackbarHostState.showSnackbar(tr("Could not save your profile. Please try again."))
             return
         }
         // Saved locally: close the dialog right away, then sync online
@@ -1629,7 +1630,7 @@ private fun LazyListScope.profileShopTab(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Text(
-                text = "Personal Shop Listings",
+                text = tr("Personal Shop Listings"),
                 color = MaterialTheme.colorScheme.onSurface,
                 fontWeight = FontWeight.Bold,
                 fontSize = 14.5.sp
@@ -1643,7 +1644,7 @@ private fun LazyListScope.profileShopTab(
                 ) {
                     Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(15.dp))
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text(text = "Add Item", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Text(text = tr("Add Item"), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -2000,7 +2001,7 @@ private fun ProfileVideoTile(post: Post, modifier: Modifier = Modifier, onClick:
         }
         Icon(
             imageVector = Icons.Default.PlayArrow,
-            contentDescription = "Play",
+            contentDescription = tr("Play"),
             tint = Color.White,
             modifier = Modifier.align(Alignment.Center).size(34.dp)
         )
@@ -2035,7 +2036,7 @@ private fun ProfileStatItem(count: String, label: String) {
             color = MaterialTheme.colorScheme.onSurface
         )
         Text(
-            text = label,
+            text = tr(label),
             fontSize = 12.sp,
             fontWeight = FontWeight.Medium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -2135,7 +2136,7 @@ fun EditProfileDialog(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = "Edit profile",
+                        text = tr("Edit profile"),
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface
@@ -2143,7 +2144,7 @@ fun EditProfileDialog(
                     IconButton(onClick = onDismiss) {
                         Icon(
                             imageVector = Icons.Default.Close,
-                            contentDescription = "Close",
+                            contentDescription = tr("Close"),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
@@ -2214,12 +2215,12 @@ fun EditProfileDialog(
                                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                         Icon(Icons.Default.AddAPhoto, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                                         Spacer(Modifier.height(4.dp))
-                                        Text("Add cover photo", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Text(tr("Add cover photo"), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
                                 } else {
                                     AsyncImage(
                                         model = rememberProfileMediaModel(coverUrl, 1080),
-                                        contentDescription = "Cover photo",
+                                        contentDescription = tr("Cover photo"),
                                         contentScale = ContentScale.Crop,
                                         modifier = Modifier.fillMaxSize()
                                     )
@@ -2229,7 +2230,7 @@ fun EditProfileDialog(
                                         modifier = Modifier.align(Alignment.TopEnd).padding(8.dp).size(32.dp)
                                     ) {
                                         Box(contentAlignment = Alignment.Center) {
-                                            Icon(Icons.Default.Edit, contentDescription = "Change cover", tint = Color.White, modifier = Modifier.size(16.dp))
+                                            Icon(Icons.Default.Edit, contentDescription = tr("Change cover"), tint = Color.White, modifier = Modifier.size(16.dp))
                                         }
                                     }
                                 }
@@ -2255,7 +2256,7 @@ fun EditProfileDialog(
                                             avatarUrl.ifEmpty { "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=400&q=85" },
                                             400
                                         ),
-                                        contentDescription = "Profile photo",
+                                        contentDescription = tr("Profile photo"),
                                         contentScale = ContentScale.Crop,
                                         modifier = Modifier.fillMaxSize().clip(CircleShape)
                                     )
@@ -2271,7 +2272,7 @@ fun EditProfileDialog(
                                     modifier = Modifier.align(Alignment.BottomEnd).size(30.dp).border(2.dp, MaterialTheme.colorScheme.surface, CircleShape)
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
-                                        Icon(Icons.Default.CameraAlt, contentDescription = "Change profile photo", tint = Color.White, modifier = Modifier.size(15.dp))
+                                        Icon(Icons.Default.CameraAlt, contentDescription = tr("Change profile photo"), tint = Color.White, modifier = Modifier.size(15.dp))
                                     }
                                 }
                             }
@@ -2279,10 +2280,10 @@ fun EditProfileDialog(
                         if (avatarUrl.isNotBlank() || coverUrl.isNotBlank()) {
                             Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(top = 4.dp)) {
                                 if (avatarUrl.isNotBlank()) TextButton(onClick = { avatarUrl = "" }) {
-                                    Text("Remove photo", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(tr("Remove photo"), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                                 if (coverUrl.isNotBlank()) TextButton(onClick = { coverUrl = "" }) {
-                                    Text("Remove cover", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(tr("Remove cover"), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             }
                         }
@@ -2298,7 +2299,7 @@ fun EditProfileDialog(
                     OutlinedTextField(
                         value = displayName,
                         onValueChange = { displayName = it.take(50) },
-                        label = { Text("Name") },
+                        label = { Text(tr("Name")) },
                         shape = RoundedCornerShape(14.dp),
                         singleLine = true,
                         colors = fieldColors,
@@ -2310,7 +2311,7 @@ fun EditProfileDialog(
                         onValueChange = { input ->
                             username = input.removePrefix("@").filter { c -> c.isLetterOrDigit() || c == '_' || c == '.' }
                         },
-                        label = { Text("Username") },
+                        label = { Text(tr("Username")) },
                         prefix = { Text("@", color = brand, fontWeight = FontWeight.Bold) },
                         shape = RoundedCornerShape(14.dp),
                         singleLine = true,
@@ -2321,8 +2322,8 @@ fun EditProfileDialog(
                     OutlinedTextField(
                         value = bio,
                         onValueChange = { bio = it.take(200) },
-                        label = { Text("Bio") },
-                        placeholder = { Text("Tell people about yourself or your shop") },
+                        label = { Text(tr("Bio")) },
+                        placeholder = { Text(tr("Tell people about yourself or your shop")) },
                         supportingText = {
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                                 Text("${bio.length} / 200", fontSize = 11.5.sp)
@@ -2336,12 +2337,12 @@ fun EditProfileDialog(
                     )
 
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("Payouts", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                        Text(tr("Payouts"), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
                         OutlinedTextField(
                             value = walletAddress,
                             onValueChange = { input -> walletAddress = input.filter { c -> c in '0'..'9' }.take(10) },
-                            label = { Text("Bank account number") },
-                            placeholder = { Text("10 digits") },
+                            label = { Text(tr("Bank account number")) },
+                            placeholder = { Text(tr("10 digits")) },
                             isError = walletAddress.isNotEmpty() && walletAddress.length != 10,
                             supportingText = {
                                 Text(
@@ -2377,7 +2378,7 @@ fun EditProfileDialog(
                             .textHeight(48.dp)
                     ) {
                         Text(
-                            text = "Cancel",
+                            text = tr("Cancel"),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontWeight = FontWeight.Medium
                         )
@@ -2413,7 +2414,7 @@ fun EditProfileDialog(
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "Save Changes",
+                            text = tr("Save Changes"),
                             color = com.example.ui.theme.ColorTheme.onPrimary,
                             fontWeight = FontWeight.Bold
                         )

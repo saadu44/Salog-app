@@ -1,5 +1,6 @@
 package com.example.ui.marketplace
 
+import com.example.util.tr
 import com.example.ui.components.textHeight
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -75,9 +76,9 @@ fun DeliveryZonesEditor(
     modifier: Modifier = Modifier
 ) {
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Delivery prices", fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, fontSize = 14.sp)
+        Text(tr("Delivery prices"), fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, fontSize = 14.sp)
         Text(
-            "Choose the places you deliver to and the price for each. Buyers from other places cannot order this item.",
+            tr("Choose the places you deliver to and the price for each. Buyers from other places cannot order this item."),
             fontSize = 12.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -120,7 +121,7 @@ fun DeliveryZonesEditor(
                         val c = raw.replace(",", "")
                         if (c.length <= 9 && c.count { it == '.' } <= 1 && c.all { it.isDigit() || it == '.' }) row.fee = c
                     },
-                    label = { Text("Fee") },
+                    label = { Text(tr("Fee")) },
                     prefix = { Text("₦ ") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     modifier = Modifier.weight(0.9f),
@@ -130,7 +131,7 @@ fun DeliveryZonesEditor(
                 )
                 if (rows.size > 1) {
                     IconButton(onClick = { rows.removeAt(index) }) {
-                        Icon(Icons.Default.Close, contentDescription = "Remove")
+                        Icon(Icons.Default.Close, contentDescription = tr("Remove"))
                     }
                 }
             }
@@ -145,7 +146,7 @@ fun DeliveryZonesEditor(
         ) {
             Icon(Icons.Default.Add, null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(4.dp))
-            Text("Add another place")
+            Text(tr("Add another place"))
         }
         if (error != null) Text(error, color = Color(0xFFDC2626), fontSize = 12.sp)
     }

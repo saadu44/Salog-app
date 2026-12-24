@@ -1,5 +1,6 @@
 package com.example.ui.groupspages
 
+import com.example.util.tr
 import com.example.ui.components.textHeight
 import com.example.util.safeFlow
 import androidx.activity.compose.BackHandler
@@ -137,12 +138,12 @@ fun GroupsPagesScreen(
                             modifier = Modifier.weight(1f)
                         ) {
                             IconButton(onClick = onBack) {
-                                Icon(imageVector = Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = ColorTheme.textPrimary)
+                                Icon(imageVector = Icons.AutoMirrored.Filled.ArrowBack, contentDescription = tr("Back"), tint = ColorTheme.textPrimary)
                             }
                             Column {
-                                Text(text = "Pages & Communities", color = ColorTheme.textPrimary, fontWeight = FontWeight.Bold, fontSize = 18.sp,
+                                Text(text = tr("Pages & Communities"), color = ColorTheme.textPrimary, fontWeight = FontWeight.Bold, fontSize = 18.sp,
                                     maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                                Text(text = "Brand Shops & Creator Groups", color = ColorTheme.primary, fontSize = 11.5.sp, fontWeight = FontWeight.Medium,
+                                Text(text = tr("Brand Shops & Creator Groups"), color = ColorTheme.primary, fontSize = 11.5.sp, fontWeight = FontWeight.Medium,
                                     maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                             }
                         }
@@ -174,7 +175,7 @@ fun GroupsPagesScreen(
                         onClick = { selectedTab = "Pages" },
                         text = {
                             Text(
-                                text = "Brand Pages (${allPages.size})",
+                                text = tr("Brand Pages (${allPages.size})"),
                                 color = if (selectedTab == "Pages") ColorTheme.primary else ColorTheme.textSecondary,
                                 fontWeight = if (selectedTab == "Pages") FontWeight.Bold else FontWeight.Medium,
                                 fontSize = 13.5.sp
@@ -186,7 +187,7 @@ fun GroupsPagesScreen(
                         onClick = { selectedTab = "Groups" },
                         text = {
                             Text(
-                                text = "Groups (${allGroups.size})",
+                                text = tr("Groups (${allGroups.size})"),
                                 color = if (selectedTab == "Groups") ColorTheme.primary else ColorTheme.textSecondary,
                                 fontWeight = if (selectedTab == "Groups") FontWeight.Bold else FontWeight.Medium,
                                 fontSize = 13.5.sp
@@ -204,14 +205,14 @@ fun GroupsPagesScreen(
                         item(key = "page_transfer_requests") { IncomingPageTransfers(repository, myUid) }
                         item(key = "page_filter") {
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                FilterChip(selected = !onlyMinePages, onClick = { onlyMinePages = false }, label = { Text("All pages") })
-                                FilterChip(selected = onlyMinePages, onClick = { onlyMinePages = true }, label = { Text("My pages") })
+                                FilterChip(selected = !onlyMinePages, onClick = { onlyMinePages = false }, label = { Text(tr("All pages")) })
+                                FilterChip(selected = onlyMinePages, onClick = { onlyMinePages = true }, label = { Text(tr("My pages")) })
                             }
                         }
                         item(key = "page_search") {
                             OutlinedTextField(
                                 value = pageQuery, onValueChange = { pageQuery = it.take(40) }, singleLine = true,
-                                placeholder = { Text("Search pages by name, @handle or type", maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
+                                placeholder = { Text(tr("Search pages by name, @handle or type"), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
                                 shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()
                             )
                         }
@@ -238,8 +239,8 @@ fun GroupsPagesScreen(
                     } else {
                         item(key = "group_filter") {
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                FilterChip(selected = !onlyMineGroups, onClick = { onlyMineGroups = false }, label = { Text("All groups") })
-                                FilterChip(selected = onlyMineGroups, onClick = { onlyMineGroups = true }, label = { Text("My groups") })
+                                FilterChip(selected = !onlyMineGroups, onClick = { onlyMineGroups = false }, label = { Text(tr("All groups")) })
+                                FilterChip(selected = onlyMineGroups, onClick = { onlyMineGroups = true }, label = { Text(tr("My groups")) })
                             }
                         }
                         // The Pages tab right above already had this search box; Groups never did, so
@@ -247,7 +248,7 @@ fun GroupsPagesScreen(
                         item(key = "group_search") {
                             OutlinedTextField(
                                 value = groupQuery, onValueChange = { groupQuery = it.take(40) }, singleLine = true,
-                                placeholder = { Text("Search groups by name or category") },
+                                placeholder = { Text(tr("Search groups by name or category")) },
                                 shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()
                             )
                         }
@@ -367,13 +368,13 @@ fun GroupsDirectory(repository: SalogRepository, onOpenGroup: (String) -> Unit, 
             ) {
                 Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
-                Text("Create a new group", fontWeight = FontWeight.Bold)
+                Text(tr("Create a new group"), fontWeight = FontWeight.Bold)
             }
         }
         item(key = "filter") {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(selected = onlyMine, onClick = { onlyMine = true }, label = { Text("My groups") })
-                FilterChip(selected = !onlyMine, onClick = { onlyMine = false }, label = { Text("Find groups") })
+                FilterChip(selected = onlyMine, onClick = { onlyMine = true }, label = { Text(tr("My groups")) })
+                FilterChip(selected = !onlyMine, onClick = { onlyMine = false }, label = { Text(tr("Find groups")) })
             }
         }
         if (shown.isEmpty()) {
@@ -421,7 +422,7 @@ fun GroupCard(
                     Text(text = group.name, color = ColorTheme.textPrimary, fontWeight = FontWeight.Bold, fontSize = 14.5.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                     if (group.isPrivate) {
                         Spacer(modifier = Modifier.width(5.dp))
-                        Icon(Icons.Default.Lock, contentDescription = "Private group", tint = ColorTheme.textSecondary, modifier = Modifier.size(14.dp))
+                        Icon(Icons.Default.Lock, contentDescription = tr("Private group"), tint = ColorTheme.textSecondary, modifier = Modifier.size(14.dp))
                     }
                 }
                 Spacer(modifier = Modifier.height(2.dp))
@@ -434,7 +435,7 @@ fun GroupCard(
 
             if (isMember) {
                 Surface(shape = RoundedCornerShape(8.dp), color = ColorTheme.primaryTint) {
-                    Text("Member", color = ColorTheme.primary, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
+                    Text(tr("Member"), color = ColorTheme.primary, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
                 }
             }
         }
@@ -475,8 +476,8 @@ fun CreateGroupDialog(
             Column(modifier = Modifier.fillMaxSize().padding(bottom = navBottom).imePadding()) {
                 // top bar
                 Row(modifier = Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 6.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(enabled = !busy, onClick = onDismiss) { Icon(Icons.Default.Close, contentDescription = "Close", tint = ColorTheme.textPrimary) }
-                    Text("New group", color = ColorTheme.textPrimary, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                    IconButton(enabled = !busy, onClick = onDismiss) { Icon(Icons.Default.Close, contentDescription = tr("Close"), tint = ColorTheme.textPrimary) }
+                    Text(tr("New group"), color = ColorTheme.textPrimary, fontWeight = FontWeight.Bold, fontSize = 18.sp)
                 }
                 HorizontalDivider(color = ColorTheme.border)
 
@@ -491,7 +492,7 @@ fun CreateGroupDialog(
                                 picker.launch(androidx.activity.result.PickVisualMediaRequest(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly))
                             }
                         ) {
-                            if (photo != null) AsyncImage(model = photo, contentDescription = "Group photo", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(24.dp)))
+                            if (photo != null) AsyncImage(model = photo, contentDescription = tr("Group photo"), contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(24.dp)))
                             else GroupAvatar(url = "", name = name.ifBlank { "G" }, size = 96.dp, shape = RoundedCornerShape(24.dp))
                             Surface(
                                 shape = CircleShape, color = ColorTheme.primary, border = androidx.compose.foundation.BorderStroke(2.dp, ColorTheme.background),
@@ -499,15 +500,15 @@ fun CreateGroupDialog(
                             ) { Box(contentAlignment = Alignment.Center) { Icon(Icons.Default.CameraAlt, contentDescription = null, tint = ColorTheme.onPrimary, modifier = Modifier.size(17.dp)) } }
                         }
                         Spacer(Modifier.height(6.dp))
-                        if (photo == null) Text("Add a group photo (optional)", color = ColorTheme.textSecondary, fontSize = 12.5.sp)
-                        else TextButton(enabled = !busy, onClick = { photo = null }) { Text("Remove photo", color = ColorTheme.error, fontSize = 12.5.sp) }
+                        if (photo == null) Text(tr("Add a group photo (optional)"), color = ColorTheme.textSecondary, fontSize = 12.5.sp)
+                        else TextButton(enabled = !busy, onClick = { photo = null }) { Text(tr("Remove photo"), color = ColorTheme.error, fontSize = 12.5.sp) }
                     }
 
                     // name
                     Column {
                         OutlinedTextField(
                             value = name, onValueChange = { name = it.take(60) },
-                            label = { Text("Group name") }, singleLine = true, enabled = !busy,
+                            label = { Text(tr("Group name")) }, singleLine = true, enabled = !busy,
                             isError = touched && !nameOk,
                             supportingText = {
                                 Row(Modifier.fillMaxWidth()) {
@@ -521,7 +522,7 @@ fun CreateGroupDialog(
 
                     // category
                     Column {
-                        Text("What is this group about?", color = ColorTheme.textPrimary, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                        Text(tr("What is this group about?"), color = ColorTheme.textPrimary, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                         Spacer(Modifier.height(8.dp))
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             GROUP_CATEGORIES.forEach { c ->
@@ -537,15 +538,15 @@ fun CreateGroupDialog(
                     // description
                     OutlinedTextField(
                         value = desc, onValueChange = { desc = it.take(500) },
-                        label = { Text("Description & rules (optional)") }, enabled = !busy,
+                        label = { Text(tr("Description & rules (optional)")) }, enabled = !busy,
                         minLines = 3, maxLines = 6,
-                        supportingText = { Row(Modifier.fillMaxWidth()) { Text("Say what the group is for and how to behave", modifier = Modifier.weight(1f)); Text("${desc.length}/500") } },
+                        supportingText = { Row(Modifier.fillMaxWidth()) { Text(tr("Say what the group is for and how to behave"), modifier = Modifier.weight(1f)); Text("${desc.length}/500") } },
                         shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()
                     )
 
                     // who can join
                     Column {
-                        Text("Who can join?", color = ColorTheme.textPrimary, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                        Text(tr("Who can join?"), color = ColorTheme.textPrimary, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                         Spacer(Modifier.height(8.dp))
                         @Composable
                         fun Choice(selected: Boolean, icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, text: String, onClick: () -> Unit) {
@@ -559,7 +560,7 @@ fun CreateGroupDialog(
                                     Icon(icon, contentDescription = null, tint = ColorTheme.primary, modifier = Modifier.size(24.dp))
                                     Spacer(Modifier.width(12.dp))
                                     Column(Modifier.weight(1f)) {
-                                        Text(title, color = ColorTheme.textPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                                        Text(tr(title), color = ColorTheme.textPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                                         Text(text, color = ColorTheme.textSecondary, fontSize = 12.sp)
                                     }
                                     RadioButton(selected = selected, onClick = null, enabled = !busy)
@@ -570,7 +571,7 @@ fun CreateGroupDialog(
                         Spacer(Modifier.height(8.dp))
                         Choice(isPrivate, Icons.Default.Lock, "Private", "Only members see the chat and posts. People ask to join and you accept them.") { isPrivate = true }
                     }
-                    Text("You will be the admin. You can change the photo, rules and members later in the group settings.", color = ColorTheme.textMuted, fontSize = 12.sp)
+                    Text(tr("You will be the admin. You can change the photo, rules and members later in the group settings."), color = ColorTheme.textMuted, fontSize = 12.sp)
                 }
 
                 // bottom action
@@ -590,8 +591,8 @@ fun CreateGroupDialog(
                         if (busy) {
                             CircularProgressIndicator(strokeWidth = 2.dp, color = ColorTheme.onPrimary, modifier = Modifier.size(20.dp))
                             Spacer(Modifier.width(10.dp))
-                            Text("Please wait…", color = ColorTheme.onPrimary, fontWeight = FontWeight.Bold)
-                        } else Text("Create group", color = ColorTheme.onPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                            Text(tr("Please wait…"), color = ColorTheme.onPrimary, fontWeight = FontWeight.Bold)
+                        } else Text(tr("Create group"), color = ColorTheme.onPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
                     }
                 }
             }

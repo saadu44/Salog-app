@@ -20,6 +20,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.SupportAgent
 import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material3.AlertDialog
@@ -44,6 +45,9 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.ui.theme.SalogLook
+import com.example.util.SalogLanguage
+import com.example.util.tr
+import com.salog.store.T
 import com.salog.store.ui.MenuRow
 
 /**
@@ -79,6 +83,7 @@ fun ProfileSettingsList(
 ) {
     val context = LocalContext.current
     var choosingLook by remember { mutableStateOf(false) }
+    var choosingLanguage by remember { mutableStateOf(false) }
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -89,31 +94,39 @@ fun ProfileSettingsList(
             .testTag("profile_settings")
     ) {
         Text(
-            "Settings",
+            tr("Settings"),
             style = MaterialTheme.typography.titleLarge,
             color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.padding(start = 4.dp, bottom = 12.dp)
         )
         SettingsCard {
-            MenuRow(title = "Help and support", subtitle = "A question, or a problem with an order", icon = Icons.Filled.SupportAgent, onClick = onHelp)
+            MenuRow(title = tr("Help and support"), subtitle = tr("A question, or a problem with an order"), icon = Icons.Filled.SupportAgent, onClick = onHelp)
             SettingsDivider()
-            MenuRow(title = "Get the blue tick", subtitle = "Show people your account is really you", icon = Icons.Filled.Verified, onClick = onBlueTick)
+            MenuRow(title = tr("Get the blue tick"), subtitle = tr("Show people your account is really you"), icon = Icons.Filled.Verified, onClick = onBlueTick)
             SettingsDivider()
-            MenuRow(title = "Blocked people", subtitle = "See or unblock the people you blocked", icon = Icons.Filled.Block, onClick = onBlocked)
+            MenuRow(title = tr("Blocked people"), subtitle = tr("See or unblock the people you blocked"), icon = Icons.Filled.Block, onClick = onBlocked)
         }
         Spacer(Modifier.height(12.dp))
         SettingsCard {
-            MenuRow(title = "Appearance", subtitle = SalogLook.label(), icon = Icons.Filled.DarkMode, onClick = { choosingLook = true })
+            MenuRow(title = tr("Appearance"), subtitle = tr(SalogLook.label()), icon = Icons.Filled.DarkMode, onClick = { choosingLook = true })
+            SettingsDivider()
+            // the phone's language unless another is chosen, as the big apps (25 Dec 2026)
+            MenuRow(
+                title = tr("Language"),
+                subtitle = SalogLanguage.name(if (T.followsPhone) null else T.lang),
+                icon = Icons.Filled.Language,
+                onClick = { choosingLanguage = true }
+            )
         }
         Spacer(Modifier.height(12.dp))
         SettingsCard {
-            MenuRow(title = "Sign out", danger = true, icon = Icons.AutoMirrored.Filled.ExitToApp, onClick = onSignOut)
+            MenuRow(title = tr("Sign out"), danger = true, icon = Icons.AutoMirrored.Filled.ExitToApp, onClick = onSignOut)
         }
     }
 
     if (choosingLook) AlertDialog(
         onDismissRequest = { choosingLook = false },
-        title = { Text("Appearance", fontWeight = FontWeight.Bold) },
+        title = { Text(tr("Appearance"), fontWeight = FontWeight.Bold) },
         text = {
             Column {
                 listOf(SalogLook.LIGHT, SalogLook.DARK, SalogLook.PHONE).forEach { m ->
@@ -130,12 +143,40 @@ fun ProfileSettingsList(
                     ) {
                         RadioButton(selected = SalogLook.mode == m, onClick = null)
                         Spacer(Modifier.width(12.dp))
-                        Text(SalogLook.label(m), style = MaterialTheme.typography.bodyLarge)
+                        Text(tr(SalogLook.label(m)), style = MaterialTheme.typography.bodyLarge)
                     }
                 }
             }
         },
-        confirmButton = { TextButton(onClick = { choosingLook = false }) { Text("Close") } }
+        confirmButton = { TextButton(onClick = { choosingLook = false }) { Text(tr("Close")) } }
+    )
+
+    if (choosingLanguage) AlertDialog(
+        onDismissRequest = { choosingLanguage = false },
+        title = { Text(tr("Language"), fontWeight = FontWeight.Bold) },
+        text = {
+            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                val current = if (T.followsPhone) null else T.lang
+                SalogLanguage.choices.forEach { code ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .selectable(selected = current == code, role = Role.RadioButton) {
+                                SalogLanguage.choose(context, code)
+                                choosingLanguage = false
+                            }
+                            .testTag("language_${code ?: "phone"}"),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        RadioButton(selected = current == code, onClick = null)
+                        Spacer(Modifier.width(12.dp))
+                        Text(SalogLanguage.name(code), style = MaterialTheme.typography.bodyLarge)
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { choosingLanguage = false }) { Text(tr("Close")) } }
     )
 }
 

@@ -1,5 +1,6 @@
 package com.example.ui.marketplace
 
+import com.example.util.tr
 import com.example.ui.components.textHeight
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -89,9 +90,9 @@ fun ProductDetailScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
-            Text("This product is no longer available.", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+            Text(tr("This product is no longer available."), fontWeight = FontWeight.Bold, fontSize = 16.sp)
             Spacer(Modifier.height(12.dp))
-            Button(onClick = onBack) { Text("Go back") }
+            Button(onClick = onBack) { Text(tr("Go back")) }
         }
         return
     }
@@ -220,7 +221,7 @@ fun ProductDetailScreen(
                                 modifier = Modifier.align(Alignment.Center).size(62.dp).clickable { showProductVideo = true }
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
-                                    Icon(Icons.Default.PlayArrow, contentDescription = "Watch video", tint = Color.White, modifier = Modifier.size(36.dp))
+                                    Icon(Icons.Default.PlayArrow, contentDescription = tr("Watch video"), tint = Color.White, modifier = Modifier.size(36.dp))
                                 }
                             }
                             Surface(
@@ -228,7 +229,7 @@ fun ProductDetailScreen(
                                 color = Color.Black.copy(alpha = 0.65f),
                                 modifier = Modifier.align(Alignment.BottomStart).clickable { showProductVideo = true }
                             ) {
-                                Text("▶  Watch video", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp))
+                                Text(tr("▶  Watch video"), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp))
                             }
                         }
 
@@ -266,7 +267,7 @@ fun ProductDetailScreen(
                             ) {
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                    contentDescription = "Back",
+                                    contentDescription = tr("Back"),
                                     tint = Color(0xFF1E1B4B),
                                     modifier = Modifier.size(20.dp)
                                 )
@@ -294,7 +295,7 @@ fun ProductDetailScreen(
                                             )
                                             Spacer(modifier = Modifier.width(5.dp))
                                             Text(
-                                                text = "Seller Mode",
+                                                text = tr("Seller Mode"),
                                                 color = Color.White,
                                                 fontWeight = FontWeight.Bold,
                                                 fontSize = 12.sp
@@ -312,7 +313,7 @@ fun ProductDetailScreen(
                                             .testTag("btn_edit_product_top"),
                                         contentAlignment = Alignment.Center
                                     ) {
-                                        Icon(imageVector = Icons.Default.Edit, contentDescription = "Edit Listing", tint = SalogPurplePrimary, modifier = Modifier.size(18.dp))
+                                        Icon(imageVector = Icons.Default.Edit, contentDescription = tr("Edit Listing"), tint = SalogPurplePrimary, modifier = Modifier.size(18.dp))
                                     }
 
                                     Box(
@@ -325,7 +326,7 @@ fun ProductDetailScreen(
                                             .testTag("btn_delete_product_top"),
                                         contentAlignment = Alignment.Center
                                     ) {
-                                        Icon(imageVector = Icons.Default.DeleteOutline, contentDescription = "Delete Listing", tint = SalogRed, modifier = Modifier.size(18.dp))
+                                        Icon(imageVector = Icons.Default.DeleteOutline, contentDescription = tr("Delete Listing"), tint = SalogRed, modifier = Modifier.size(18.dp))
                                     }
                                 }
 
@@ -343,7 +344,7 @@ fun ProductDetailScreen(
                                     ) {
                                         Icon(
                                             imageVector = Icons.Default.MoreVert,
-                                            contentDescription = "Product Options",
+                                            contentDescription = tr("Product Options"),
                                             tint = Color(0xFF1E1B4B),
                                             modifier = Modifier.size(20.dp)
                                         )
@@ -355,7 +356,7 @@ fun ProductDetailScreen(
                                     ) {
                                         if (canManageListing) {
                                             DropdownMenuItem(
-                                                text = { Text("Edit Product") },
+                                                text = { Text(tr("Edit Product")) },
                                                 leadingIcon = {
                                                     Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
                                                 },
@@ -384,7 +385,7 @@ fun ProductDetailScreen(
                                                 }
                                             )
                                             DropdownMenuItem(
-                                                text = { Text("Delete Product", color = MaterialTheme.colorScheme.error) },
+                                                text = { Text(tr("Delete Product"), color = MaterialTheme.colorScheme.error) },
                                                 leadingIcon = {
                                                     Icon(Icons.Default.DeleteOutline, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
                                                 },
@@ -395,7 +396,7 @@ fun ProductDetailScreen(
                                             )
                                         } else {
                                             DropdownMenuItem(
-                                                text = { Text("Share Listing") },
+                                                text = { Text(tr("Share Listing")) },
                                                 leadingIcon = {
                                                     Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(18.dp))
                                                 },
@@ -415,7 +416,7 @@ fun ProductDetailScreen(
                                                 // Nobody on this page's own team (owner, admin, or editor) can report
                                                 // their own team's listing - matches isOnPageTeam's other uses.
                                                 DropdownMenuItem(
-                                                    text = { Text("Report Listing") },
+                                                    text = { Text(tr("Report Listing")) },
                                                     leadingIcon = {
                                                         Icon(Icons.Default.Flag, contentDescription = null, modifier = Modifier.size(18.dp))
                                                     },
@@ -540,7 +541,7 @@ Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arra
 if (prod.reviewsCount > 0) {
 Icon(imageVector = Icons.Default.Star, contentDescription = null, tint = Color(0xFFF59E0B), modifier = Modifier.size(16.dp))
 Text(text = "%.1f".format(prod.rating), color = ColorTheme.textPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-Text(text = "(${prod.reviewsCount}) • ${prod.soldCount} sold", color = ColorTheme.textSecondary, fontSize = 12.sp)
+Text(text = tr("(${prod.reviewsCount}) • ${prod.soldCount} sold"), color = ColorTheme.textSecondary, fontSize = 12.sp)
 } else {
 Text(text = if (prod.soldCount > 0) "${prod.soldCount} sold • No reviews yet" else "No reviews yet", color = ColorTheme.textSecondary, fontSize = 12.sp)
 }
@@ -569,14 +570,14 @@ verticalAlignment = Alignment.CenterVertically,
 horizontalArrangement = Arrangement.SpaceBetween
 ) {
 Column {
-Text(text = "Price", color = ColorTheme.textSecondary, fontSize = 12.sp)
+Text(text = tr("Price"), color = ColorTheme.textSecondary, fontSize = 12.sp)
 Spacer(modifier = Modifier.height(4.dp))
 // the same way of writing a price as everywhere else in the app (₦185,000 - kobo only when there are some)
 Text(text = com.example.util.CurrencyUtils.formatNgn(agreedPrice ?: prod.priceNgn), color = ColorTheme.primary, fontSize = 24.sp, fontWeight = FontWeight.Bold)
-if (agreedPrice != null) Text(text = "Agreed price (listed ${com.example.util.CurrencyUtils.formatNgn(prod.priceNgn)})", color = ColorTheme.textSecondary, fontSize = 11.sp)
+if (agreedPrice != null) Text(text = tr("Agreed price (listed ${com.example.util.CurrencyUtils.formatNgn(prod.priceNgn)})"), color = ColorTheme.textSecondary, fontSize = 11.sp)
 }
 Column(horizontalAlignment = Alignment.End) {
-Text(text = "Available Stock", color = SalogTextSecondary, fontSize = 12.sp)
+Text(text = tr("Available Stock"), color = SalogTextSecondary, fontSize = 12.sp)
 Spacer(modifier = Modifier.height(4.dp))
 // A product with Size/Color options has no single stock count - prod.stock is only ever
 // their total, and stockFor()/the server both ignore it once variantsJson exists (see
@@ -623,7 +624,7 @@ onChoose = { name, value -> chosenVariant = chosenVariant + (name to value) }
 )
 if (selectedVariantKey != null && availableStock <= 0) {
 Spacer(modifier = Modifier.height(8.dp))
-Text("Out of stock for this choice.", color = SalogRed, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+Text(tr("Out of stock for this choice."), color = SalogRed, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
 }
 }
 }
@@ -643,7 +644,7 @@ modifier = Modifier
 verticalAlignment = Alignment.CenterVertically,
 horizontalArrangement = Arrangement.SpaceBetween
 ) {
-Text(text = "Select Quantity:", color = ColorTheme.textPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+Text(text = tr("Select Quantity:"), color = ColorTheme.textPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
 // A locked "1" that can't actually be increased or decreased (both buttons disabled) reads as
 // broken, not unavailable - so when nothing is buyable yet, say so in words instead.
 if (availableStock > 0) {
@@ -660,7 +661,7 @@ modifier = Modifier
 .background(ColorTheme.surfaceVariant)
 .testTag("qty_minus_button")
 ) {
-Icon(imageVector = Icons.Default.Remove, contentDescription = "Decrease", tint = ColorTheme.textPrimary)
+Icon(imageVector = Icons.Default.Remove, contentDescription = tr("Decrease"), tint = ColorTheme.textPrimary)
 }
 Text(
 text = "$selectedQuantity",
@@ -677,7 +678,7 @@ modifier = Modifier
 .background(ColorTheme.surfaceVariant)
 .testTag("qty_plus_button")
 ) {
-Icon(imageVector = Icons.Default.Add, contentDescription = "Increase", tint = ColorTheme.textPrimary)
+Icon(imageVector = Icons.Default.Add, contentDescription = tr("Increase"), tint = ColorTheme.textPrimary)
 }
 }
 } else {
@@ -726,7 +727,7 @@ fontWeight = FontWeight.Medium
 )
 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
 Text(text = brandName, color = ColorTheme.textPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-if (com.example.ui.components.rememberAuthorVerified(if (prod.isPageShop) prod.pageId.orEmpty() else prod.sellerId, prod.isPageShop)) Icon(imageVector = Icons.Default.CheckCircle, contentDescription = "Verified", tint = ColorTheme.info, modifier = Modifier.size(15.dp))
+if (com.example.ui.components.rememberAuthorVerified(if (prod.isPageShop) prod.pageId.orEmpty() else prod.sellerId, prod.isPageShop)) Icon(imageVector = Icons.Default.CheckCircle, contentDescription = tr("Verified"), tint = ColorTheme.info, modifier = Modifier.size(15.dp))
 }
 }
 }
@@ -751,7 +752,7 @@ contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
 ) {
 Icon(imageVector = Icons.Default.ChatBubbleOutline, contentDescription = null, modifier = Modifier.size(16.dp))
 Spacer(modifier = Modifier.width(6.dp))
-Text("Message", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+Text(tr("Message"), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
 }
 }
 OutlinedButton(
@@ -764,7 +765,7 @@ contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
 ) {
 Icon(imageVector = Icons.Default.Storefront, contentDescription = null, modifier = Modifier.size(16.dp))
 Spacer(modifier = Modifier.width(6.dp))
-Text("Visit shop", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+Text(tr("Visit shop"), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
 }
 }
 }
@@ -772,7 +773,7 @@ Text("Visit shop", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
 Spacer(modifier = Modifier.height(16.dp))
 // Description
 Text(
-text = "Description",
+text = tr("Description"),
 color = ColorTheme.textPrimary,
 fontWeight = FontWeight.Bold,
 fontSize = 16.sp
@@ -793,7 +794,7 @@ colors = CardDefaults.cardColors(containerColor = ColorTheme.surfaceVariant)) {
 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
 Icon(imageVector = Icons.Default.LocalShipping, contentDescription = null, tint = ColorTheme.primary, modifier = Modifier.size(18.dp))
-Text(text = "Delivery & Buyer Protection", color = ColorTheme.textPrimary, fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
+Text(text = tr("Delivery & Buyer Protection"), color = ColorTheme.textPrimary, fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
 }
 // GIGL listings get an honest live-tracking/checkout-priced message here regardless of whatever
 // deliveryDays/deliveryFeeNgn/deliveryZonesJson happen to already hold (all three predate GIGL
@@ -802,7 +803,7 @@ Text(text = "Delivery & Buyer Protection", color = ColorTheme.textPrimary, fontW
 // not from what deliveryDays currently contains, also means an existing GIGL listing saved
 // before this fix shows correctly immediately, with no backfill needed.
 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-Text(text = "Delivery Time:", color = ColorTheme.textSecondary, fontSize = 12.5.sp)
+Text(text = tr("Delivery Time:"), color = ColorTheme.textSecondary, fontSize = 12.5.sp)
 Text(
     text = if (prod.shipViaGigLogistics) "Live courier tracking" else prod.deliveryDays,
     color = ColorTheme.textPrimary, fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp
@@ -810,18 +811,18 @@ Text(
 }
 if (prod.shipViaGigLogistics) {
 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-Text(text = "Delivery Fee:", color = ColorTheme.textSecondary, fontSize = 12.5.sp)
-Text(text = "Calculated by our logistics partner at checkout", color = ColorTheme.accentGoldDark, fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+Text(text = tr("Delivery Fee:"), color = ColorTheme.textSecondary, fontSize = 12.5.sp)
+Text(text = tr("Calculated by our logistics partner at checkout"), color = ColorTheme.accentGoldDark, fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
 }
 } else {
 val deliveryZones = com.example.util.DeliveryZones.parse(prod.deliveryZonesJson)
 if (deliveryZones.isEmpty()) {
 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-Text(text = "Delivery Fee:", color = ColorTheme.textSecondary, fontSize = 12.5.sp)
+Text(text = tr("Delivery Fee:"), color = ColorTheme.textSecondary, fontSize = 12.5.sp)
 Text(text = com.example.util.CurrencyUtils.formatNgn(prod.deliveryFeeNgn), color = ColorTheme.accentGoldDark, fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
 }
 } else {
-Text(text = "Delivery Fee by place:", color = ColorTheme.textSecondary, fontSize = 12.5.sp)
+Text(text = tr("Delivery Fee by place:"), color = ColorTheme.textSecondary, fontSize = 12.5.sp)
 deliveryZones.forEach { (zone, fee) ->
 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
 Text(text = if (zone == com.example.util.DeliveryZones.OTHER_STATES) "All other states" else zone, color = ColorTheme.textPrimary, fontSize = 12.5.sp)
@@ -829,14 +830,14 @@ Text(text = if (fee == 0.0) "Free" else com.example.util.CurrencyUtils.formatNgn
 }
 }
 if (com.example.util.DeliveryZones.OTHER_STATES !in deliveryZones) {
-Text(text = "Not delivered to other states.", color = ColorTheme.textSecondary, fontSize = 11.5.sp)
+Text(text = tr("Not delivered to other states."), color = ColorTheme.textSecondary, fontSize = 11.5.sp)
 }
 }
 }
 // label and value side by side like the lines above; a long value wraps under itself, at the right
 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-Text(text = "Buyer Protection:", color = ColorTheme.textSecondary, fontSize = 12.5.sp)
-Text(text = "100% Protected until delivery confirmed", color = ColorTheme.successText, fontSize = 12.5.sp, fontWeight = FontWeight.Bold, textAlign = androidx.compose.ui.text.style.TextAlign.End, modifier = Modifier.weight(1f))
+Text(text = tr("Buyer Protection:"), color = ColorTheme.textSecondary, fontSize = 12.5.sp)
+Text(text = tr("100% Protected until delivery confirmed"), color = ColorTheme.successText, fontSize = 12.5.sp, fontWeight = FontWeight.Bold, textAlign = androidx.compose.ui.text.style.TextAlign.End, modifier = Modifier.weight(1f))
 }
 }
 }
@@ -905,7 +906,7 @@ modifier = Modifier.weight(1f).testTag("btn_edit_product")
 ) {
 Icon(imageVector = Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
 Spacer(modifier = Modifier.width(4.dp))
-Text("Edit Listing", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+Text(tr("Edit Listing"), fontWeight = FontWeight.Bold, fontSize = 12.sp)
 }
 IconButton(
 onClick = { showDeleteConfirmDialog = true },
@@ -915,7 +916,7 @@ modifier = Modifier
 .background(SalogRed.copy(alpha = 0.12f))
 .testTag("btn_delete_product")
 ) {
-Icon(imageVector = Icons.Default.DeleteOutline, contentDescription = "Delete Listing", tint = SalogRed, modifier = Modifier.size(20.dp))
+Icon(imageVector = Icons.Default.DeleteOutline, contentDescription = tr("Delete Listing"), tint = SalogRed, modifier = Modifier.size(20.dp))
 }
 }
 } else if (!isOnPageTeam) {
@@ -944,7 +945,7 @@ verticalAlignment = Alignment.CenterVertically,
 horizontalArrangement = Arrangement.spacedBy(10.dp)
 ) {
 Icon(imageVector = Icons.Default.VisibilityOff, contentDescription = null, tint = SalogTextSecondary, modifier = Modifier.size(18.dp))
-Text("This listing is currently unavailable. The seller has paused it.", color = SalogTextSecondary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+Text(tr("This listing is currently unavailable. The seller has paused it."), color = SalogTextSecondary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
 }
 } else if (listingState == "hidden") {
 Row(
@@ -953,7 +954,7 @@ verticalAlignment = Alignment.CenterVertically,
 horizontalArrangement = Arrangement.spacedBy(10.dp)
 ) {
 Icon(imageVector = Icons.Default.VisibilityOff, contentDescription = null, tint = SalogTextSecondary, modifier = Modifier.size(18.dp))
-Text("This listing is not available right now.", color = SalogTextSecondary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+Text(tr("This listing is not available right now."), color = SalogTextSecondary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
 }
 } else {
 Row(
@@ -967,7 +968,7 @@ Column(modifier = Modifier.widthIn(min = 92.dp)) {
 Text(text = if (!feeKnown) "Price (${selectedQuantity}x)" else if (prod.shipViaGigLogistics) "Subtotal (${selectedQuantity}x)" else "Total (${selectedQuantity}x)", color = ColorTheme.textSecondary, fontSize = 11.sp)
 Text(text = com.example.util.CurrencyUtils.formatNgn(if (feeKnown) totalNgn else subtotal), color = ColorTheme.textPrimary, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
 if (prod.shipViaGigLogistics) {
-Text(text = "+ courier delivery at checkout", color = ColorTheme.textSecondary, fontSize = 9.5.sp, maxLines = 1)
+Text(text = tr("+ courier delivery at checkout"), color = ColorTheme.textSecondary, fontSize = 9.5.sp, maxLines = 1)
 }
 }
 if (homeConfig.nunaChat) {
@@ -990,7 +991,7 @@ modifier = Modifier.textHeight(48.dp).testTag("btn_chat_negotiate_product")
 ) {
 Icon(imageVector = Icons.Default.ChatBubbleOutline, contentDescription = null, modifier = Modifier.size(17.dp))
 Spacer(modifier = Modifier.width(5.dp))
-Text("Offer", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+Text(tr("Offer"), fontWeight = FontWeight.Bold, fontSize = 13.sp)
 }
 }
 Button(
@@ -1033,7 +1034,7 @@ horizontalArrangement = Arrangement.SpaceBetween
 ) {
 Text(text = msg, color = com.example.ui.theme.ColorTheme.onPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
 IconButton(onClick = { actionNotification = null }, modifier = Modifier.size(24.dp)) {
-Icon(imageVector = Icons.Default.Close, contentDescription = "Dismiss", tint = com.example.ui.theme.ColorTheme.onPrimary, modifier = Modifier.size(16.dp))
+Icon(imageVector = Icons.Default.Close, contentDescription = tr("Dismiss"), tint = com.example.ui.theme.ColorTheme.onPrimary, modifier = Modifier.size(16.dp))
 }
 }
 }
@@ -1089,8 +1090,8 @@ actionNotification = "Could not update the product. " + repository.lastActionErr
 if (showDeleteConfirmDialog && canManageListing) {
 AlertDialog(
 onDismissRequest = { showDeleteConfirmDialog = false },
-title = { Text("Delete Product Listing?") },
-text = { Text("Are you sure you want to delete '${prod.title}'? This action cannot be undone.") },
+title = { Text(tr("Delete Product Listing?")) },
+text = { Text(tr("Are you sure you want to delete '${prod.title}'? This action cannot be undone.")) },
 confirmButton = {
 Button(
 onClick = {
@@ -1110,12 +1111,12 @@ actionNotification = "Could not delete the product. It may have an active order,
 },
 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
 ) {
-Text("Delete", color = Color.White)
+Text(tr("Delete"), color = Color.White)
 }
 },
 dismissButton = {
 TextButton(onClick = { showDeleteConfirmDialog = false }) {
-Text("Cancel")
+Text(tr("Cancel"))
 }
 }
 )
@@ -1133,7 +1134,7 @@ private fun SimilarProductsRow(productId: String, repository: SalogRepository, o
     val items = remember(ids, byId) { ids.mapNotNull { byId[it] }.take(10) }
     if (items.isEmpty()) return
     Column(modifier = Modifier.fillMaxWidth()) {
-        Text("More like this", color = ColorTheme.textPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+        Text(tr("More like this"), color = ColorTheme.textPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
         Spacer(modifier = Modifier.height(10.dp))
         LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             items(items.distinctBy { it.id }, key = { it.id }) { p ->

@@ -1,5 +1,6 @@
 package com.example.ui.discovery
 
+import com.example.util.tr
 import com.example.ui.components.textHeight
 import com.example.ui.components.rememberNavBarSafeBottom
 import androidx.compose.animation.*
@@ -175,7 +176,7 @@ fun CommunityHubSheet(
                 ) {
                     Icon(
                         imageVector = Icons.Default.Close,
-                        contentDescription = "Close",
+                        contentDescription = tr("Close"),
                         tint = ColorTheme.textPrimary,
                         modifier = Modifier.size(18.dp)
                     )
@@ -200,7 +201,7 @@ fun CommunityHubSheet(
                     selected = selectedTab == "Groups",
                     onClick = { selectedTab = "Groups" },
                     icon = { Icon(Icons.Outlined.Groups, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                    text = { Text("Groups", fontWeight = FontWeight.Bold) },
+                    text = { Text(tr("Groups"), fontWeight = FontWeight.Bold) },
                     selectedContentColor = com.example.ui.theme.ColorTheme.brand,
                     unselectedContentColor = ColorTheme.textSecondary
                 )
@@ -208,7 +209,7 @@ fun CommunityHubSheet(
                     selected = selectedTab == "Pages",
                     onClick = { selectedTab = "Pages" },
                     icon = { Icon(Icons.Outlined.Flag, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                    text = { Text("Pages & Brands", fontWeight = FontWeight.Bold) },
+                    text = { Text(tr("Pages & Brands"), fontWeight = FontWeight.Bold) },
                     selectedContentColor = com.example.ui.theme.ColorTheme.brand,
                     unselectedContentColor = ColorTheme.textSecondary
                 )
@@ -235,7 +236,7 @@ fun CommunityHubSheet(
                     leadingIcon = {
                         Icon(
                             imageVector = Icons.Default.Search,
-                            contentDescription = "Search",
+                            contentDescription = tr("Search"),
                             tint = ColorTheme.textSecondary,
                             modifier = Modifier.size(18.dp)
                         )
@@ -243,7 +244,7 @@ fun CommunityHubSheet(
                     trailingIcon = {
                         if (searchQuery.isNotEmpty()) {
                             IconButton(onClick = { searchQuery = "" }) {
-                                Icon(Icons.Default.Clear, contentDescription = "Clear", modifier = Modifier.size(16.dp))
+                                Icon(Icons.Default.Clear, contentDescription = tr("Clear"), modifier = Modifier.size(16.dp))
                             }
                         }
                     },
@@ -443,7 +444,7 @@ fun GroupItemCard(
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Text(
-                                text = "${group.memberCount} members",
+                                text = tr("${group.memberCount} members"),
                                 fontSize = 11.5.sp,
                                 color = ColorTheme.primary,
                                 fontWeight = FontWeight.SemiBold
@@ -577,7 +578,7 @@ fun PageItemCard(
                             if (page.isVerified) {
                                 Icon(
                                     imageVector = Icons.Default.CheckCircle,
-                                    contentDescription = "Verified Merchant",
+                                    contentDescription = tr("Verified Merchant"),
                                     tint = AccentGold,
                                     modifier = Modifier.size(15.dp)
                                 )
@@ -670,13 +671,13 @@ fun PageItemCard(
                 ) {
                     Icon(
                         imageVector = Icons.Default.Storefront,
-                        contentDescription = "Shop",
+                        contentDescription = tr("Shop"),
                         tint = AccentGold,
                         modifier = Modifier.size(16.dp)
                     )
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
-                        text = "Visit Shop",
+                        text = tr("Visit Shop"),
                         fontWeight = FontWeight.Bold,
                         fontSize = 12.sp
                     )

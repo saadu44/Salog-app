@@ -1,5 +1,6 @@
 package com.example.ui.discovery
 
+import com.example.util.tr
 import com.example.ui.components.textHeight
 import com.example.ui.components.rememberNavBarSafeBottom
 import androidx.compose.animation.*
@@ -150,7 +151,7 @@ fun DiscoverUsersSheet(
                             )
                         }
                         Text(
-                            text = "Discover Members",
+                            text = tr("Discover Members"),
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Black,
                             color = ColorTheme.textPrimary
@@ -179,7 +180,7 @@ fun DiscoverUsersSheet(
                 ) {
                     Icon(
                         imageVector = Icons.Default.Close,
-                        contentDescription = "Close sheet",
+                        contentDescription = tr("Close sheet"),
                         tint = ColorTheme.textPrimary,
                         modifier = Modifier.size(18.dp)
                     )
@@ -192,7 +193,7 @@ fun DiscoverUsersSheet(
                 onValueChange = { searchQuery = it },
                 placeholder = {
                     Text(
-                        text = "Search by name, @username, or interests…",
+                        text = tr("Search by name, @username, or interests…"),
                         color = ColorTheme.textSecondary,
                         fontSize = 13.5.sp
                     )
@@ -200,7 +201,7 @@ fun DiscoverUsersSheet(
                 leadingIcon = {
                     Icon(
                         imageVector = Icons.Default.Search,
-                        contentDescription = "Search icon",
+                        contentDescription = tr("Search icon"),
                         tint = ColorTheme.textSecondary,
                         modifier = Modifier.size(20.dp)
                     )
@@ -210,7 +211,7 @@ fun DiscoverUsersSheet(
                         IconButton(onClick = { searchQuery = "" }) {
                             Icon(
                                 imageVector = Icons.Default.Clear,
-                                contentDescription = "Clear search",
+                                contentDescription = tr("Clear search"),
                                 tint = ColorTheme.textSecondary,
                                 modifier = Modifier.size(18.dp)
                             )
@@ -306,7 +307,7 @@ fun DiscoverUsersSheet(
                         )
                         if (searchQuery.isNotBlank()) {
                             TextButton(onClick = { searchQuery = "" }) {
-                                Text("Clear Search", color = SalogPurplePrimary, fontWeight = FontWeight.Bold)
+                                Text(tr("Clear Search"), color = SalogPurplePrimary, fontWeight = FontWeight.Bold)
                             }
                         }
                     }
@@ -423,7 +424,7 @@ fun DiscoverUserCard(
                                 user.avatarUrl.ifBlank { "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=400&q=85" },
                                 400
                             ),
-                            contentDescription = "${user.displayName}'s avatar",
+                            contentDescription = tr("${user.displayName}'s avatar"),
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.fillMaxSize()
                         )
@@ -445,7 +446,7 @@ fun DiscoverUserCard(
                             if (user.isVerified) {
                                 Icon(
                                     imageVector = Icons.Default.CheckCircle,
-                                    contentDescription = "Verified Member",
+                                    contentDescription = tr("Verified Member"),
                                     tint = AccentGold,
                                     modifier = Modifier.size(15.dp)
                                 )
@@ -543,13 +544,13 @@ fun DiscoverUserCard(
                     ) {
                         Icon(
                             imageVector = Icons.Default.ChatBubbleOutline,
-                            contentDescription = "Message",
+                            contentDescription = tr("Message"),
                             tint = SalogPurplePrimary,
                             modifier = Modifier.size(16.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "Message",
+                            text = tr("Message"),
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 12.5.sp
                         )

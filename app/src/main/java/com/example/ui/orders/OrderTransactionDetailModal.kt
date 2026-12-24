@@ -1,5 +1,6 @@
 package com.example.ui.orders
 
+import com.example.util.tr
 import com.example.ui.components.textHeight
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -189,13 +190,13 @@ fun OrderTransactionDetailModal(
                         }
                         Column {
                             Text(
-                                text = "Order & Payment Details",
+                                text = tr("Order & Payment Details"),
                                 color = textPrimaryDark,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 16.sp
                             )
                             Text(
-                                text = "Order #${currentOrder.orderNumber}",
+                                text = tr("Order #${currentOrder.orderNumber}"),
                                 color = SalogPurplePrimary,
                                 fontSize = 12.sp,
                                 fontFamily = FontFamily.Monospace,
@@ -205,7 +206,7 @@ fun OrderTransactionDetailModal(
                     }
 
                     IconButton(onClick = { if (!isProcessingAction) onDismiss() }) {
-                        Icon(imageVector = Icons.Default.Close, contentDescription = "Close", tint = textSecondaryDark)
+                        Icon(imageVector = Icons.Default.Close, contentDescription = tr("Close"), tint = textSecondaryDark)
                     }
                 }
 
@@ -238,7 +239,7 @@ fun OrderTransactionDetailModal(
                                     ) {
                                         Text(text = "₦", color = SalogGreen, fontSize = 18.sp, fontWeight = FontWeight.Black)
                                         Text(
-                                            text = "Salog Buyer Protection",
+                                            text = tr("Salog Buyer Protection"),
                                             color = textPrimaryDark,
                                             fontWeight = FontWeight.Bold,
                                             fontSize = 13.5.sp
@@ -255,9 +256,9 @@ fun OrderTransactionDetailModal(
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
                                     Column(modifier = Modifier.weight(1f)) {
-                                        Text(text = "Protection:", color = textSecondaryDark, fontSize = 11.sp)
+                                        Text(text = tr("Protection:"), color = textSecondaryDark, fontSize = 11.sp)
                                         Text(
-                                            text = "Salog Buyer Protection",
+                                            text = tr("Salog Buyer Protection"),
                                             color = SalogPurplePrimary,
                                             fontSize = 12.sp,
                                             fontWeight = FontWeight.SemiBold
@@ -268,7 +269,7 @@ fun OrderTransactionDetailModal(
                                         color = SalogGreen.copy(alpha = 0.1f)
                                     ) {
                                         Text(
-                                            text = "Secured",
+                                            text = tr("Secured"),
                                             color = SalogGreen,
                                             fontSize = 10.5.sp,
                                             fontWeight = FontWeight.Bold,
@@ -286,7 +287,7 @@ fun OrderTransactionDetailModal(
                                         horizontalArrangement = Arrangement.SpaceBetween
                                     ) {
                                         Column(modifier = Modifier.weight(1f)) {
-                                            Text(text = "Payment Reference:", color = textSecondaryDark, fontSize = 11.sp)
+                                            Text(text = tr("Payment Reference:"), color = textSecondaryDark, fontSize = 11.sp)
                                             Text(
                                                 text = txReference,
                                                 color = textPrimaryDark,
@@ -298,11 +299,11 @@ fun OrderTransactionDetailModal(
                                             onClick = {
                                                 val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                                                 clipboard.setPrimaryClip(ClipData.newPlainText("TxRef", txReference))
-                                                Toast.makeText(context, "Payment reference copied", Toast.LENGTH_SHORT).show()
+                                                Toast.makeText(context, tr("Payment reference copied"), Toast.LENGTH_SHORT).show()
                                             },
                                             modifier = Modifier.size(28.dp)
                                         ) {
-                                            Icon(imageVector = Icons.Default.ContentCopy, contentDescription = "Copy", tint = SalogPurplePrimary, modifier = Modifier.size(15.dp))
+                                            Icon(imageVector = Icons.Default.ContentCopy, contentDescription = tr("Copy"), tint = SalogPurplePrimary, modifier = Modifier.size(15.dp))
                                         }
                                     }
                                 }
@@ -313,7 +314,7 @@ fun OrderTransactionDetailModal(
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Text(text = "Buyer & Seller Protection", color = SalogGreen, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                                    Text(text = tr("Buyer & Seller Protection"), color = SalogGreen, fontSize = 11.sp, fontWeight = FontWeight.Medium)
                                 }
                             }
                         }
@@ -333,7 +334,7 @@ fun OrderTransactionDetailModal(
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
                                     Text(
-                                        text = "Transaction Status Lifecycle",
+                                        text = tr("Transaction Status Lifecycle"),
                                         color = textPrimaryDark,
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 13.5.sp
@@ -350,7 +351,7 @@ fun OrderTransactionDetailModal(
                                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                                         ) {
                                             Icon(imageVector = Icons.Default.History, contentDescription = null, tint = SalogPurplePrimary, modifier = Modifier.size(13.dp))
-                                            Text(text = "History →", color = SalogPurplePrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                            Text(text = tr("History →"), color = SalogPurplePrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                         }
                                     }
                                 }
@@ -375,11 +376,11 @@ fun OrderTransactionDetailModal(
                                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
                                         Icon(imageVector = Icons.Default.Warning, contentDescription = null, tint = Color(0xFFEF4444), modifier = Modifier.size(18.dp))
-                                        Text(text = "Dispute Active", color = Color(0xFFB91C1C), fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                        Text(text = tr("Dispute Active"), color = Color(0xFFB91C1C), fontWeight = FontWeight.Bold, fontSize = 13.sp)
                                     }
                                     Spacer(modifier = Modifier.height(4.dp))
                                     Text(
-                                        text = "Reason: ${currentOrder.disputeReason ?: "Under resolution"}",
+                                        text = tr("Reason: ${currentOrder.disputeReason ?: "Under resolution"}"),
                                         color = textPrimaryDark,
                                         fontSize = 12.sp
                                     )
@@ -392,7 +393,7 @@ fun OrderTransactionDetailModal(
                                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                                             modifier = Modifier.textHeight(32.dp)
                                         ) {
-                                            Text("Open chat", fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                                            Text(tr("Open chat"), fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
                                         }
                                     }
                                 }
@@ -423,7 +424,7 @@ fun OrderTransactionDetailModal(
                                         fontSize = 12.sp
                                     )
                                     Spacer(modifier = Modifier.height(10.dp))
-                                    Text(text = "Items (${currentOrder.items.size})", color = textPrimaryDark, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                    Text(text = tr("Items (${currentOrder.items.size})"), color = textPrimaryDark, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                                     Spacer(modifier = Modifier.height(8.dp))
                                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                         currentOrder.items.forEach { line ->
@@ -478,7 +479,7 @@ fun OrderTransactionDetailModal(
                                             )
                                             Spacer(modifier = Modifier.height(2.dp))
                                             Text(
-                                                text = "Qty: ${currentOrder.quantity} × ₦${String.format("%,.2f", unitPrice)}",
+                                                text = tr("Qty: ${currentOrder.quantity} × ₦${String.format("%,.2f", unitPrice)}"),
                                                 color = SalogPurplePrimary,
                                                 fontWeight = FontWeight.SemiBold,
                                                 fontSize = 12.sp
@@ -487,24 +488,24 @@ fun OrderTransactionDetailModal(
                                     }
                                 }
                                 HorizontalDivider(color = borderColor, modifier = Modifier.padding(vertical = 10.dp))
-                                Text(text = "Payment Breakdown", color = textPrimaryDark, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                Text(text = tr("Payment Breakdown"), color = textPrimaryDark, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                                 Spacer(modifier = Modifier.height(6.dp))
                                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                        Text(text = "Items Subtotal:", color = textSecondaryDark, fontSize = 12.sp)
+                                        Text(text = tr("Items Subtotal:"), color = textSecondaryDark, fontSize = 12.sp)
                                         Text(text = "₦${String.format("%,.2f", subtotal)}", color = textPrimaryDark, fontWeight = FontWeight.Medium, fontSize = 12.sp)
                                     }
                                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                        Text(text = "Delivery Fee:", color = textSecondaryDark, fontSize = 12.sp)
+                                        Text(text = tr("Delivery Fee:"), color = textSecondaryDark, fontSize = 12.sp)
                                         Text(text = "₦${String.format("%,.2f", deliveryFee)}", color = textPrimaryDark, fontWeight = FontWeight.Medium, fontSize = 12.sp)
                                     }
                                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                        Text(text = "Buyer Protection Fee:", color = textSecondaryDark, fontSize = 12.sp)
+                                        Text(text = tr("Buyer Protection Fee:"), color = textSecondaryDark, fontSize = 12.sp)
                                         Text(text = "₦${String.format("%,.2f", escrowFee)}", color = textPrimaryDark, fontWeight = FontWeight.Medium, fontSize = 12.sp)
                                     }
                                     HorizontalDivider(color = borderColor, modifier = Modifier.padding(vertical = 4.dp))
                                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                        Text(text = "Total Protected Amount:", color = textPrimaryDark, fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
+                                        Text(text = tr("Total Protected Amount:"), color = textPrimaryDark, fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
                                         Text(text = "₦${String.format("%,.2f", displayTotal)}", color = SalogGreen, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                                     }
                                 }
@@ -530,7 +531,7 @@ fun OrderTransactionDetailModal(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.SpaceBetween
                                     ) {
-                                        Text(text = "Logistics Dispatch", color = SalogPurplePrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                        Text(text = tr("Logistics Dispatch"), color = SalogPurplePrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                                         Surface(shape = RoundedCornerShape(6.dp), color = SalogGreenBg) {
                                             Text(
                                                 text = if (currentOrder.status == OrderStatus.COMPLETED) "Delivered" else "In Transit",
@@ -542,14 +543,14 @@ fun OrderTransactionDetailModal(
                                         }
                                     }
                                     Spacer(modifier = Modifier.height(4.dp))
-                                    Text(text = "Carrier: ${currentOrder.carrier.ifBlank { "Courier" }}", color = textPrimaryDark, fontSize = 12.sp)
+                                    Text(text = tr("Carrier: ${currentOrder.carrier.ifBlank { "Courier" }}"), color = textPrimaryDark, fontSize = 12.sp)
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.SpaceBetween
                                     ) {
                                         Text(
-                                            text = "Tracking: ${currentOrder.trackingNumber.ifBlank { "Assigned upon pickup" }}",
+                                            text = tr("Tracking: ${currentOrder.trackingNumber.ifBlank { "Assigned upon pickup" }}"),
                                             color = SalogGreen,
                                             fontSize = 12.sp,
                                             fontWeight = FontWeight.Bold,
@@ -560,11 +561,11 @@ fun OrderTransactionDetailModal(
                                                 onClick = {
                                                     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                                                     clipboard.setPrimaryClip(ClipData.newPlainText("Tracking Number", currentOrder.trackingNumber))
-                                                    Toast.makeText(context, "Tracking number copied", Toast.LENGTH_SHORT).show()
+                                                    Toast.makeText(context, tr("Tracking number copied"), Toast.LENGTH_SHORT).show()
                                                 },
                                                 modifier = Modifier.size(24.dp)
                                             ) {
-                                                Icon(imageVector = Icons.Default.ContentCopy, contentDescription = "Copy", tint = SalogPurplePrimary, modifier = Modifier.size(14.dp))
+                                                Icon(imageVector = Icons.Default.ContentCopy, contentDescription = tr("Copy"), tint = SalogPurplePrimary, modifier = Modifier.size(14.dp))
                                             }
                                         }
                                     }
@@ -578,7 +579,7 @@ fun OrderTransactionDetailModal(
                                             isTrackingLoading -> {
                                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                                     CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = SalogPurplePrimary)
-                                                    Text(text = "Checking delivery status...", color = textSecondaryDark, fontSize = 11.5.sp)
+                                                    Text(text = tr("Checking delivery status..."), color = textSecondaryDark, fontSize = 11.5.sp)
                                                 }
                                             }
                                             tracking != null -> {
@@ -588,14 +589,14 @@ fun OrderTransactionDetailModal(
                                                     horizontalArrangement = Arrangement.SpaceBetween
                                                 ) {
                                                     Text(
-                                                        text = "Status: ${tracking.currentStatus}",
+                                                        text = tr("Status: ${tracking.currentStatus}"),
                                                         color = textPrimaryDark,
                                                         fontSize = 12.sp,
                                                         fontWeight = FontWeight.SemiBold,
                                                         modifier = Modifier.weight(1f)
                                                     )
                                                     IconButton(onClick = { refreshGiglTracking() }, modifier = Modifier.size(22.dp)) {
-                                                        Icon(imageVector = Icons.Default.Refresh, contentDescription = "Refresh tracking", tint = SalogPurplePrimary, modifier = Modifier.size(14.dp))
+                                                        Icon(imageVector = Icons.Default.Refresh, contentDescription = tr("Refresh tracking"), tint = SalogPurplePrimary, modifier = Modifier.size(14.dp))
                                                     }
                                                 }
                                                 if (tracking.scans.isNotEmpty()) {
@@ -624,7 +625,7 @@ fun OrderTransactionDetailModal(
                                             trackingError != null -> {
                                                 Text(text = trackingError.orEmpty(), color = Color(0xFFEF4444), fontSize = 11.5.sp)
                                                 Text(
-                                                    text = "Tap to try again",
+                                                    text = tr("Tap to try again"),
                                                     color = SalogPurplePrimary,
                                                     fontSize = 11.5.sp,
                                                     fontWeight = FontWeight.SemiBold,
@@ -633,7 +634,7 @@ fun OrderTransactionDetailModal(
                                             }
                                             else -> {
                                                 Text(
-                                                    text = "Track Shipment →",
+                                                    text = tr("Track Shipment →"),
                                                     color = SalogPurplePrimary,
                                                     fontSize = 12.sp,
                                                     fontWeight = FontWeight.SemiBold,
@@ -644,7 +645,7 @@ fun OrderTransactionDetailModal(
                                     }
                                     HorizontalDivider(color = borderColor, modifier = Modifier.padding(vertical = 10.dp))
                                 }
-                                Text(text = "Delivery Destination", color = SalogPurplePrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                Text(text = tr("Delivery Destination"), color = SalogPurplePrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                                 Spacer(modifier = Modifier.height(3.dp))
                                 Text(text = currentOrder.deliveryAddress.ifBlank { "Address on file" }, color = textPrimaryDark, fontSize = 12.5.sp, lineHeight = 16.sp)
                             }
@@ -707,7 +708,7 @@ fun OrderTransactionDetailModal(
                                     shape = RoundedCornerShape(12.dp),
                                     colors = ButtonDefaults.outlinedButtonColors(contentColor = SalogRed)
                                 ) {
-                                    Text("Decline & Refund to Buyer", color = SalogRed)
+                                    Text(tr("Decline & Refund to Buyer"), color = SalogRed)
                                 }
                             }
 
@@ -720,7 +721,7 @@ fun OrderTransactionDetailModal(
                                 ) {
                                     Icon(imageVector = Icons.Default.LocalShipping, contentDescription = null)
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Mark as Shipped / Dispatch", color = com.example.ui.theme.ColorTheme.onPrimary, fontWeight = FontWeight.Bold)
+                                    Text(tr("Mark as Shipped / Dispatch"), color = com.example.ui.theme.ColorTheme.onPrimary, fontWeight = FontWeight.Bold)
                                 }
                             }
 
@@ -731,7 +732,7 @@ fun OrderTransactionDetailModal(
                                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDC2626)),
                                     shape = RoundedCornerShape(12.dp)
                                 ) {
-                                    Text("Chat with Salog support", color = Color.White, fontWeight = FontWeight.Bold)
+                                    Text(tr("Chat with Salog support"), color = Color.White, fontWeight = FontWeight.Bold)
                                 }
                             }
 
@@ -748,7 +749,7 @@ fun OrderTransactionDetailModal(
                                 ) {
                                     Icon(imageVector = Icons.Default.CheckCircle, contentDescription = null, tint = Color.White)
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Confirm Delivery / Order Received", color = Color.White, fontWeight = FontWeight.Bold)
+                                    Text(tr("Confirm Delivery / Order Received"), color = Color.White, fontWeight = FontWeight.Bold)
                                 }
 
                                 OutlinedButton(
@@ -758,7 +759,7 @@ fun OrderTransactionDetailModal(
                                     colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFEF4444)),
                                     border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFEF4444).copy(alpha = 0.6f))
                                 ) {
-                                    Text("Raise Issue / Dispute", color = Color(0xFFEF4444))
+                                    Text(tr("Raise Issue / Dispute"), color = Color(0xFFEF4444))
                                 }
                             }
 
@@ -777,13 +778,13 @@ fun OrderTransactionDetailModal(
                                     shape = RoundedCornerShape(12.dp),
                                     colors = ButtonDefaults.outlinedButtonColors(contentColor = SalogRed)
                                 ) {
-                                    Text("Cancel Order (Full Refund)", color = SalogRed)
+                                    Text(tr("Cancel Order (Full Refund)"), color = SalogRed)
                                 }
                             }
 
                             OrderStatus.ACCEPTED -> {
                                 Text(
-                                    "The seller is preparing your order. If it is not shipped in time, you are refunded automatically.",
+                                    tr("The seller is preparing your order. If it is not shipped in time, you are refunded automatically."),
                                     color = SalogTextSecondary, fontSize = 12.sp, lineHeight = 16.sp
                                 )
                             }
@@ -795,7 +796,7 @@ fun OrderTransactionDetailModal(
                                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDC2626)),
                                     shape = RoundedCornerShape(12.dp)
                                 ) {
-                                    Text("Chat with Salog support", color = Color.White, fontWeight = FontWeight.Bold)
+                                    Text(tr("Chat with Salog support"), color = Color.White, fontWeight = FontWeight.Bold)
                                 }
                             }
 
@@ -840,7 +841,7 @@ fun OrderTransactionDetailModal(
                     ) {
                         Icon(imageVector = Icons.Default.SupportAgent, contentDescription = null, modifier = Modifier.size(16.dp), tint = SalogTextSecondary)
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Need help? Contact Salog support", color = SalogTextSecondary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        Text(tr("Need help? Contact Salog support"), color = SalogTextSecondary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
@@ -893,11 +894,11 @@ fun OrderTransactionDetailModal(
                 border = androidx.compose.foundation.BorderStroke(1.dp, borderColor)
             ) {
                 Column(modifier = Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) {
-                    Text(text = "Dispatch & Ship Product", color = textPrimaryDark, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                    Text(text = tr("Dispatch & Ship Product"), color = textPrimaryDark, fontWeight = FontWeight.Bold, fontSize = 16.sp)
                     Spacer(modifier = Modifier.height(10.dp))
                     if (isGigl && !giglPhoneOk) {
                         Text(
-                            text = "Add a courier contact phone number before you can ship with our logistics partner - it's how the courier's rider or branch staff reach you about this delivery. Go to Seller Dashboard -> Wallet -> Courier Contact Phone to set it, then come back and confirm.",
+                            text = tr("Add a courier contact phone number before you can ship with our logistics partner - it's how the courier's rider or branch staff reach you about this delivery. Go to Seller Dashboard -> Wallet -> Courier Contact Phone to set it, then come back and confirm."),
                             color = Color(0xFFB91C1C),
                             fontSize = 12.5.sp,
                             lineHeight = 17.sp
@@ -927,7 +928,7 @@ fun OrderTransactionDetailModal(
                         OutlinedTextField(
                             value = carrierInput,
                             onValueChange = { carrierInput = it },
-                            label = { Text("Logistics Carrier") },
+                            label = { Text(tr("Logistics Carrier")) },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth()
                         )
@@ -935,7 +936,7 @@ fun OrderTransactionDetailModal(
                         OutlinedTextField(
                             value = trackingInput,
                             onValueChange = { trackingInput = it },
-                            label = { Text("Tracking Number") },
+                            label = { Text(tr("Tracking Number")) },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth()
                         )
@@ -943,7 +944,7 @@ fun OrderTransactionDetailModal(
                     Spacer(modifier = Modifier.height(14.dp))
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         OutlinedButton(onClick = { showShipDialog = false }, modifier = Modifier.weight(1f)) {
-                            Text("Cancel", color = textSecondaryDark)
+                            Text(tr("Cancel"), color = textSecondaryDark)
                         }
                         Button(
                             onClick = {
@@ -953,7 +954,7 @@ fun OrderTransactionDetailModal(
                                     return@Button
                                 }
                                 if (!isGigl && (carrierInput.isBlank() || trackingInput.isBlank())) {
-                                    Toast.makeText(context, "Enter carrier and tracking number", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, tr("Enter carrier and tracking number"), Toast.LENGTH_SHORT).show()
                                 } else {
                                     showShipDialog = false
                                     runAction("Recording shipment...") {
@@ -966,7 +967,7 @@ fun OrderTransactionDetailModal(
                             modifier = Modifier.weight(1f),
                             colors = ButtonDefaults.buttonColors(containerColor = com.example.ui.theme.ColorTheme.primary, contentColor = com.example.ui.theme.ColorTheme.onPrimary)
                         ) {
-                            Text("Confirm Shipment", color = com.example.ui.theme.ColorTheme.onPrimary, fontWeight = FontWeight.Bold)
+                            Text(tr("Confirm Shipment"), color = com.example.ui.theme.ColorTheme.onPrimary, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -986,7 +987,7 @@ fun OrderTransactionDetailModal(
                 Column(modifier = Modifier.padding(18.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Icon(imageVector = Icons.Default.CheckCircle, contentDescription = null, tint = SalogGreen, modifier = Modifier.size(24.dp))
-                        Text(text = "Release Payment to Seller?", color = textPrimaryDark, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                        Text(text = tr("Release Payment to Seller?"), color = textPrimaryDark, fontWeight = FontWeight.Bold, fontSize = 16.sp)
                     }
                     Spacer(modifier = Modifier.height(10.dp))
                     Text(
@@ -1004,7 +1005,7 @@ fun OrderTransactionDetailModal(
                     Spacer(modifier = Modifier.height(16.dp))
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         OutlinedButton(onClick = { showConfirmDeliveryDialog = false }, modifier = Modifier.weight(1f)) {
-                            Text("Cancel", color = textSecondaryDark)
+                            Text(tr("Cancel"), color = textSecondaryDark)
                         }
                         Button(
                             onClick = {
@@ -1017,7 +1018,7 @@ fun OrderTransactionDetailModal(
                             modifier = Modifier.weight(1f),
                             colors = ButtonDefaults.buttonColors(containerColor = SalogGreen)
                         ) {
-                            Text("Confirm & Release", color = Color.White, fontWeight = FontWeight.Bold)
+                            Text(tr("Confirm & Release"), color = Color.White, fontWeight = FontWeight.Bold)
                         }
                     }
                 }

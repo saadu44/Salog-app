@@ -1,5 +1,6 @@
 package com.example.ui.support
 
+import com.example.util.tr
 import com.example.ui.components.textHeight
 import android.net.Uri
 import android.widget.Toast
@@ -108,10 +109,10 @@ private fun TopBar(title: String, subtitle: String? = null, onBack: () -> Unit, 
         modifier = Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 4.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = ColorTheme.textPrimary) }
+        IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = tr("Back"), tint = ColorTheme.textPrimary) }
         Column(modifier = Modifier.weight(1f)) {
-            Text(title, fontWeight = FontWeight.Bold, fontSize = 17.sp, color = ColorTheme.textPrimary)
-            if (subtitle != null) Text(subtitle, fontSize = 12.sp, color = ColorTheme.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(tr(title), fontWeight = FontWeight.Bold, fontSize = 17.sp, color = ColorTheme.textPrimary)
+            if (subtitle != null) Text(tr(subtitle), fontSize = 12.sp, color = ColorTheme.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         trailing()
     }
@@ -126,7 +127,7 @@ private fun StatusChip(t: SupportTicket) {
         else -> Triple("Waiting for Salog", ColorTheme.warningBg, ColorTheme.warningText)
     }
     Surface(shape = RoundedCornerShape(50), color = bg) {
-        Text(label, color = fg, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
+        Text(tr(label), color = fg, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
     }
 }
 
@@ -148,16 +149,16 @@ private fun ColumnScope.TicketList(repository: SalogRepository, onClose: () -> U
         val list = tickets
         when {
             list == null && failed -> Column(Modifier.align(Alignment.Center).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("Could not load your requests", fontWeight = FontWeight.SemiBold, color = ColorTheme.textPrimary)
-                Text("Check your internet connection and try again.", fontSize = 13.sp, color = ColorTheme.textSecondary)
+                Text(tr("Could not load your requests"), fontWeight = FontWeight.SemiBold, color = ColorTheme.textPrimary)
+                Text(tr("Check your internet connection and try again."), fontSize = 13.sp, color = ColorTheme.textSecondary)
                 Spacer(Modifier.height(10.dp))
-                OutlinedButton(onClick = { failed = false; tick++ }) { Text("Try again") }
+                OutlinedButton(onClick = { failed = false; tick++ }) { Text(tr("Try again")) }
             }
             list == null -> CircularProgressIndicator(Modifier.align(Alignment.Center), color = ColorTheme.brand)
             list.isEmpty() -> Column(Modifier.align(Alignment.Center).padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("Need help?", fontWeight = FontWeight.Bold, fontSize = 18.sp, color = ColorTheme.textPrimary)
+                Text(tr("Need help?"), fontWeight = FontWeight.Bold, fontSize = 18.sp, color = ColorTheme.textPrimary)
                 Text(
-                    "Tell us what went wrong with an order, a payment or your account. A real person from Salog will reply here.",
+                    tr("Tell us what went wrong with an order, a payment or your account. A real person from Salog will reply here."),
                     fontSize = 14.sp, color = ColorTheme.textSecondary, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp)
                 )
             }
@@ -191,7 +192,7 @@ private fun ColumnScope.TicketList(repository: SalogRepository, onClose: () -> U
         modifier = Modifier.fillMaxWidth().padding(14.dp).textHeight(50.dp),
         shape = RoundedCornerShape(12.dp),
         colors = ButtonDefaults.buttonColors(containerColor = ColorTheme.brand, contentColor = ColorTheme.onPrimary)
-    ) { Text("New request", fontWeight = FontWeight.Bold) }
+    ) { Text(tr("New request"), fontWeight = FontWeight.Bold) }
 }
 
 // ---------------------------------------------------------------- photos shared by the form and the thread
@@ -209,7 +210,7 @@ private fun rememberPhotoPicker(repository: SalogRepository, photos: List<String
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
-                Toast.makeText(context, "The photo could not be uploaded. Try again.", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, tr("The photo could not be uploaded. Try again."), Toast.LENGTH_SHORT).show()
             } finally { setBusy(false) }
         }
     }
@@ -223,13 +224,13 @@ private fun PhotoStrip(photos: List<String>, uploading: Boolean, onRemove: (Stri
         photos.forEach { url ->
             Box {
                 AsyncImage(
-                    model = cleanUrl(url), contentDescription = "Attached photo", contentScale = ContentScale.Crop,
+                    model = cleanUrl(url), contentDescription = tr("Attached photo"), contentScale = ContentScale.Crop,
                     modifier = Modifier.size(56.dp).clip(RoundedCornerShape(10.dp)).background(ColorTheme.surfaceVariant)
                 )
                 Box(
                     Modifier.align(Alignment.TopEnd).size(20.dp).clip(CircleShape).background(ColorTheme.textPrimary).clickable { onRemove(url) },
                     contentAlignment = Alignment.Center
-                ) { Icon(Icons.Default.Close, contentDescription = "Remove photo", tint = ColorTheme.onPrimary, modifier = Modifier.size(13.dp)) }
+                ) { Icon(Icons.Default.Close, contentDescription = tr("Remove photo"), tint = ColorTheme.onPrimary, modifier = Modifier.size(13.dp)) }
             }
         }
         if (uploading) Box(Modifier.size(56.dp), contentAlignment = Alignment.Center) {
@@ -257,7 +258,7 @@ private fun ColumnScope.NewRequest(repository: SalogRepository, orderId: String,
         modifier = Modifier.weight(1f).fillMaxWidth().verticalScrollCompat().padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Text("What is it about?", fontWeight = FontWeight.SemiBold, color = ColorTheme.textPrimary)
+        Text(tr("What is it about?"), fontWeight = FontWeight.SemiBold, color = ColorTheme.textPrimary)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             TOPICS.forEach { t ->
                 FilterChip(
@@ -266,10 +267,10 @@ private fun ColumnScope.NewRequest(repository: SalogRepository, orderId: String,
                 )
             }
         }
-        Text("Tell us what happened", fontWeight = FontWeight.SemiBold, color = ColorTheme.textPrimary)
+        Text(tr("Tell us what happened"), fontWeight = FontWeight.SemiBold, color = ColorTheme.textPrimary)
         OutlinedTextField(
             value = text, onValueChange = { text = it.take(2000) },
-            placeholder = { Text("Write as much detail as you can. For an order, add the order number.") },
+            placeholder = { Text(tr("Write as much detail as you can. For an order, add the order number.")) },
             modifier = Modifier.fillMaxWidth().heightIn(min = 140.dp),
             shape = RoundedCornerShape(14.dp),
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
@@ -281,7 +282,7 @@ private fun ColumnScope.NewRequest(repository: SalogRepository, orderId: String,
         PhotoStrip(photos, uploading) { photos = photos - it }
         OutlinedButton(onClick = pick, enabled = !uploading && photos.size < 3, shape = RoundedCornerShape(12.dp)) {
             Icon(Icons.Default.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(8.dp)); Text("Add a photo or screenshot (${photos.size}/3)")
+            Spacer(Modifier.width(8.dp)); Text(tr("Add a photo or screenshot (${photos.size}/3)"))
         }
         if (error != null) Text(error!!, color = ColorTheme.error, fontSize = 13.sp)
     }
@@ -302,7 +303,7 @@ private fun ColumnScope.NewRequest(repository: SalogRepository, orderId: String,
         colors = ButtonDefaults.buttonColors(containerColor = ColorTheme.brand, contentColor = ColorTheme.onPrimary)
     ) {
         if (sending) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = ColorTheme.onPrimary)
-        else Text("Send to Salog support", fontWeight = FontWeight.Bold)
+        else Text(tr("Send to Salog support"), fontWeight = FontWeight.Bold)
     }
 }
 
@@ -340,9 +341,9 @@ private fun ColumnScope.TicketThread(repository: SalogRepository, ticketId: Stri
         val t = thread
         when {
             t == null && failed -> Column(Modifier.align(Alignment.Center).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("Could not load this request", fontWeight = FontWeight.SemiBold, color = ColorTheme.textPrimary)
+                Text(tr("Could not load this request"), fontWeight = FontWeight.SemiBold, color = ColorTheme.textPrimary)
                 Spacer(Modifier.height(10.dp))
-                OutlinedButton(onClick = { failed = false; tick++ }) { Text("Try again") }
+                OutlinedButton(onClick = { failed = false; tick++ }) { Text(tr("Try again")) }
             }
             t == null -> CircularProgressIndicator(Modifier.align(Alignment.Center), color = ColorTheme.brand)
             else -> LazyColumn(
@@ -354,14 +355,14 @@ private fun ColumnScope.TicketThread(repository: SalogRepository, ticketId: Stri
                 }
                 if (t.ticket.isOpen && !t.ticket.answered) item {
                     Text(
-                        "We received your request. Salog support will reply here, usually within a day.",
+                        tr("We received your request. Salog support will reply here, usually within a day."),
                         fontSize = 12.5.sp, color = ColorTheme.textSecondary, textAlign = TextAlign.Center,
                         modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)
                     )
                 }
                 if (!t.ticket.isOpen) item {
                     Text(
-                        "Salog marked this request as solved. Write below if you still need help.",
+                        tr("Salog marked this request as solved. Write below if you still need help."),
                         fontSize = 12.5.sp, color = ColorTheme.textSecondary, textAlign = TextAlign.Center,
                         modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)
                     )
@@ -374,11 +375,11 @@ private fun ColumnScope.TicketThread(repository: SalogRepository, ticketId: Stri
         PhotoStrip(photos, uploading) { photos = photos - it }
         Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             IconButton(onClick = pick, enabled = !uploading && photos.size < 3) {
-                Icon(Icons.Default.AddPhotoAlternate, contentDescription = "Add photo", tint = ColorTheme.textSecondary)
+                Icon(Icons.Default.AddPhotoAlternate, contentDescription = tr("Add photo"), tint = ColorTheme.textSecondary)
             }
             OutlinedTextField(
                 value = text, onValueChange = { text = it.take(2000) },
-                placeholder = { Text("Write a message…", fontSize = 14.sp) },
+                placeholder = { Text(tr("Write a message…"), fontSize = 14.sp) },
                 modifier = Modifier.weight(1f), maxLines = 4, shape = RoundedCornerShape(22.dp),
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                 colors = OutlinedTextFieldDefaults.colors(
@@ -394,14 +395,14 @@ private fun ColumnScope.TicketThread(repository: SalogRepository, ticketId: Stri
                         val ok = repository.sendSupportMessage(ticketId, msg, ph)
                         sending = false
                         if (ok) { text = ""; photos = emptyList(); tick++ }
-                        else Toast.makeText(context, "Could not send. Check your connection and try again.", Toast.LENGTH_SHORT).show()
+                        else Toast.makeText(context, tr("Could not send. Check your connection and try again."), Toast.LENGTH_SHORT).show()
                     }
                 },
                 enabled = !sending && !uploading && text.trim().length >= 2,
                 colors = IconButtonDefaults.filledIconButtonColors(containerColor = ColorTheme.brand, contentColor = ColorTheme.onPrimary)
             ) {
                 if (sending) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = ColorTheme.onPrimary)
-                else Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send")
+                else Icon(Icons.AutoMirrored.Filled.Send, contentDescription = tr("Send"))
             }
         }
     }

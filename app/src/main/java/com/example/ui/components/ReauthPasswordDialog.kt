@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import com.example.util.tr
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -49,15 +50,15 @@ fun ReauthPasswordDialog(
 
     AlertDialog(
         onDismissRequest = { if (!confirming) onDismiss() },
-        title = { Text(title, fontWeight = FontWeight.Bold) },
+        title = { Text(tr(title), fontWeight = FontWeight.Bold) },
         text = {
             Column {
-                Text(message)
+                Text(tr(message))
                 Spacer(Modifier.height(8.dp))
                 OutlinedTextField(
                     value = password,
                     onValueChange = { password = it; error = null },
-                    label = { Text("Password") },
+                    label = { Text(tr("Password")) },
                     singleLine = true,
                     enabled = !confirming,
                     visualTransformation = PasswordVisualTransformation(),
@@ -91,7 +92,7 @@ fun ReauthPasswordDialog(
             }
         },
         dismissButton = {
-            TextButton(enabled = !confirming, onClick = onDismiss) { Text("Cancel") }
+            TextButton(enabled = !confirming, onClick = onDismiss) { Text(tr("Cancel")) }
         }
     )
 }

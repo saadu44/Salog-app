@@ -1,5 +1,6 @@
 package com.example.ui.marketplace
 
+import com.example.util.tr
 import com.example.ui.components.textHeight
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -623,7 +624,7 @@ private fun MarketplaceSearchBar(
                         Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                             if (searchQuery.isEmpty()) {
                                 Text(
-                                    "Search products or shops",
+                                    tr("Search products or shops"),
                                     color = Slate400,
                                     fontSize = 13.sp,
                                     maxLines = 1,
@@ -636,7 +637,7 @@ private fun MarketplaceSearchBar(
                             IconButton(onClick = { onSearchChange("") }, modifier = Modifier.size(40.dp)) {
                                 Icon(
                                     imageVector = Icons.Default.Clear,
-                                    contentDescription = "Clear",
+                                    contentDescription = tr("Clear"),
                                     tint = Slate600,
                                     modifier = Modifier.size(18.dp)
                                 )
@@ -662,7 +663,7 @@ private fun MarketplaceSearchBar(
             Box(contentAlignment = Alignment.Center) {
                 Icon(
                     imageVector = Icons.Outlined.SupportAgent,
-                    contentDescription = "Help and support",
+                    contentDescription = tr("Help and support"),
                     tint = Slate600,
                     modifier = Modifier.size(22.dp)
                 )
@@ -746,7 +747,7 @@ private fun QuickActionCard(
             ) {
                 Icon(imageVector = icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(20.dp))
             }
-            Text(text = title, color = Slate900, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 1)
+            Text(text = tr(title), color = Slate900, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 1)
         }
     }
 }
@@ -765,7 +766,7 @@ private fun EscrowBanner() {
     ) {
         Icon(imageVector = Icons.Default.VerifiedUser, contentDescription = null, tint = EmeraldGreen, modifier = Modifier.size(16.dp))
         Text(
-            text = "Your money is protected by Salog Buyer Protection until you confirm delivery.",
+            text = tr("Your money is protected by Salog Buyer Protection until you confirm delivery."),
             color = Slate600,
             fontSize = 12.sp,
             lineHeight = 16.sp
@@ -814,7 +815,7 @@ private fun CategoryPills(
                     .testTag("filter_cat_$cat")
             ) {
                 Text(
-                    text = cat,
+                    text = tr(cat),
                     color = contentColor,
                     fontSize = 11.sp,
                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
@@ -845,8 +846,8 @@ private fun MarketplaceHeader(
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
         Column(modifier = Modifier.weight(1f, fill = false)) {
-            Text(text = "Marketplace", color = Slate900, fontWeight = FontWeight.ExtraBold, fontSize = 18.sp)
-            Text(text = if (productCount == 1) "1 item" else "$productCount items", color = Slate600, fontSize = 11.5.sp)
+            Text(text = tr("Marketplace"), color = Slate900, fontWeight = FontWeight.ExtraBold, fontSize = 18.sp)
+            Text(text = tr(if (productCount == 1) "1 item" else "$productCount items"), color = Slate600, fontSize = 11.5.sp)
         }
         if (shopFilters.size > 1) Box {
             Surface(
@@ -860,14 +861,14 @@ private fun MarketplaceHeader(
                     horizontalArrangement = Arrangement.spacedBy(2.dp),
                     modifier = Modifier.padding(start = 12.dp, end = 6.dp, top = 6.dp, bottom = 6.dp)
                 ) {
-                    Text(text = selectedShopFilter, color = SalogPurple, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Text(text = tr(selectedShopFilter), color = SalogPurple, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     Icon(Icons.Default.ArrowDropDown, null, tint = SalogPurple, modifier = Modifier.size(18.dp))
                 }
             }
             DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                 shopFilters.forEach { f ->
                     DropdownMenuItem(
-                        text = { Text(f, fontWeight = if (f == selectedShopFilter) FontWeight.Bold else FontWeight.Normal) },
+                        text = { Text(tr(f), fontWeight = if (f == selectedShopFilter) FontWeight.Bold else FontWeight.Normal) },
                         onClick = { menuOpen = false; onShopFilterChange(f) }
                     )
                 }
@@ -906,7 +907,7 @@ private fun MarketSortFilterRow(
             DropdownMenu(expanded = sortOpen, onDismissRequest = { sortOpen = false }) {
                 com.example.util.MarketQuery.SORTS.forEach { (key, label) ->
                     DropdownMenuItem(
-                        text = { Text(label, fontWeight = if (key == sortBy) FontWeight.Bold else FontWeight.Normal) },
+                        text = { Text(tr(label), fontWeight = if (key == sortBy) FontWeight.Bold else FontWeight.Normal) },
                         onClick = { sortOpen = false; onSortChange(key) }
                     )
                 }
@@ -931,7 +932,7 @@ private fun Pill(text: String, on: Boolean, icon: androidx.compose.ui.graphics.v
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp),
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
             Icon(icon, null, tint = if (on) Color.White else Slate600, modifier = Modifier.size(15.dp))
-            Text(text, color = if (on) Color.White else Slate900, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+            Text(tr(text), color = if (on) Color.White else Slate900, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
         }
     }
 }
@@ -953,27 +954,27 @@ private fun MarketFiltersDialog(
     val wrong = loN != null && hiN != null && loN > hiN
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Filters", fontWeight = FontWeight.Bold) },
+        title = { Text(tr("Filters"), fontWeight = FontWeight.Bold) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("Price (₦)", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = Slate900)
+                Text(tr("Price (₦)"), fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = Slate900)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = lo, onValueChange = { lo = it.filter(Char::isDigit).take(9) }, label = { Text("From") }, singleLine = true,
+                    OutlinedTextField(value = lo, onValueChange = { lo = it.filter(Char::isDigit).take(9) }, label = { Text(tr("From")) }, singleLine = true,
                         keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
                         modifier = Modifier.weight(1f).testTag("filter_price_min"))
-                    OutlinedTextField(value = hi, onValueChange = { hi = it.filter(Char::isDigit).take(9) }, label = { Text("To") }, singleLine = true,
+                    OutlinedTextField(value = hi, onValueChange = { hi = it.filter(Char::isDigit).take(9) }, label = { Text(tr("To")) }, singleLine = true,
                         keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
                         modifier = Modifier.weight(1f).testTag("filter_price_max"))
                 }
-                if (wrong) Text("\"From\" must not be more than \"To\".", color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
-                Text("Delivered to", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = Slate900)
+                if (wrong) Text(tr("\"From\" must not be more than \"To\"."), color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
+                Text(tr("Delivered to"), fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = Slate900)
                 Box {
                     OutlinedButton(onClick = { stateOpen = true }, modifier = Modifier.fillMaxWidth().testTag("filter_state")) {
                         Text(st.ifBlank { "Any state" }, modifier = Modifier.weight(1f))
                         Icon(Icons.Default.ArrowDropDown, null)
                     }
                     DropdownMenu(expanded = stateOpen, onDismissRequest = { stateOpen = false }, modifier = Modifier.heightIn(max = 360.dp)) {
-                        DropdownMenuItem(text = { Text("Any state") }, onClick = { st = ""; stateOpen = false })
+                        DropdownMenuItem(text = { Text(tr("Any state")) }, onClick = { st = ""; stateOpen = false })
                         com.example.util.DeliveryZones.STATES.forEach { s ->
                             DropdownMenuItem(text = { Text(s, fontWeight = if (s == st) FontWeight.Bold else FontWeight.Normal) }, onClick = { st = s; stateOpen = false })
                         }
@@ -982,10 +983,10 @@ private fun MarketFiltersDialog(
             }
         },
         confirmButton = {
-            Button(onClick = { onApply(loN, hiN, st) }, enabled = !wrong, modifier = Modifier.testTag("filter_apply")) { Text("Show results") }
+            Button(onClick = { onApply(loN, hiN, st) }, enabled = !wrong, modifier = Modifier.testTag("filter_apply")) { Text(tr("Show results")) }
         },
         dismissButton = {
-            TextButton(onClick = { onApply(null, null, "") }) { Text("Clear") }
+            TextButton(onClick = { onApply(null, null, "") }) { Text(tr("Clear")) }
         }
     )
 }
@@ -998,8 +999,8 @@ private fun EmptySavedState() {
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Icon(Icons.Outlined.FavoriteBorder, null, tint = SalogPurple, modifier = Modifier.size(40.dp))
-        Text("Nothing saved yet", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Slate900)
-        Text("Tap the heart on a listing to keep it here. We will tell you when it gets cheaper or is back in stock.",
+        Text(tr("Nothing saved yet"), fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Slate900)
+        Text(tr("Tap the heart on a listing to keep it here. We will tell you when it gets cheaper or is back in stock."),
             fontSize = 13.sp, color = Slate600, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
     }
 }
@@ -1132,7 +1133,7 @@ fun ModernProductCard(
                     contentAlignment = Alignment.Center
                 ) {
                     Surface(color = Color(0xFF14171A), shape = RoundedCornerShape(8.dp)) {
-                        Text("Sold out", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp))
+                        Text(tr("Sold out"), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp))
                     }
                 }
                 if (product.videoUrl.isNotBlank()) Surface(
@@ -1142,7 +1143,7 @@ fun ModernProductCard(
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp), modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
                         Icon(Icons.Default.PlayArrow, null, tint = Color.White, modifier = Modifier.size(13.dp))
-                        Text("Video", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        Text(tr("Video"), color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                     }
                 }
 
@@ -1165,7 +1166,7 @@ fun ModernProductCard(
                                 modifier = Modifier.size(11.dp)
                             )
                             Text(
-                                text = "PAGE SHOP",
+                                text = tr("PAGE SHOP"),
                                 color = Color.White,
                                 fontSize = 9.sp,
                                 fontWeight = FontWeight.Bold
@@ -1211,13 +1212,13 @@ fun ModernProductCard(
                     // "Not for me": this listing goes from my marketplace, and fewer like it come
                     if (onNotInterested != null && !isMine) Box {
                         Icon(
-                            Icons.Default.MoreVert, contentDescription = "More",
+                            Icons.Default.MoreVert, contentDescription = tr("More"),
                             tint = Slate400,
                             modifier = Modifier.size(20.dp).clip(CircleShape).clickable { menuOpen = true }.testTag("more_${product.id}")
                         )
                         DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                             DropdownMenuItem(
-                                text = { Text("Not interested") },
+                                text = { Text(tr("Not interested")) },
                                 leadingIcon = { Icon(Icons.Outlined.VisibilityOff, null) },
                                 onClick = { menuOpen = false; onNotInterested() },
                                 modifier = Modifier.testTag("not_interested_${product.id}")
@@ -1231,7 +1232,7 @@ fun ModernProductCard(
                     modifier = Modifier.testTag("trusted_seller_${product.id}")
                 ) {
                     Icon(Icons.Filled.Verified, null, tint = EmeraldGreen, modifier = Modifier.size(13.dp))
-                    Text("Trusted seller", color = EmeraldGreen, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    Text(tr("Trusted seller"), color = EmeraldGreen, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                 }
 
                 // Store & Stock Indicators
@@ -1270,14 +1271,14 @@ fun ModernProductCard(
                     // Stock indicator
                     if (product.stock in 1..5) {
                         Text(
-                            text = "${product.stock} left",
+                            text = tr("${product.stock} left"),
                             fontSize = 10.sp,
                             color = Color(0xFFDC2626),
                             fontWeight = FontWeight.Bold
                         )
                     } else if (product.stock > 5) {
                         Text(
-                            text = "In Stock",
+                            text = tr("In Stock"),
                             fontSize = 10.sp,
                             color = EmeraldGreen,
                             fontWeight = FontWeight.Medium
@@ -1358,7 +1359,7 @@ private fun EscrowSuccessDialog(
         },
         title = {
             Text(
-                text = "Payment Secured in Salog Buyer Protection",
+                text = tr("Payment Secured in Salog Buyer Protection"),
                 fontWeight = FontWeight.Bold,
                 fontSize = 17.sp,
                 color = Slate900
@@ -1367,7 +1368,7 @@ private fun EscrowSuccessDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = "Your payment of $formattedNgnTotal is securely held in the Salog Buyer Protection. Funds are released only when you confirm safe delivery.",
+                    text = tr("Your payment of $formattedNgnTotal is securely held in the Salog Buyer Protection. Funds are released only when you confirm safe delivery."),
                     fontSize = 13.sp,
                     color = Slate600,
                     lineHeight = 18.sp
@@ -1388,7 +1389,7 @@ private fun EscrowSuccessDialog(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text(
-                                text = "Order ID:",
+                                text = tr("Order ID:"),
                                 fontSize = 11.5.sp,
                                 color = Slate600
                             )
@@ -1405,7 +1406,7 @@ private fun EscrowSuccessDialog(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text(
-                                text = "Payment Status:",
+                                text = tr("Payment Status:"),
                                 fontSize = 11.5.sp,
                                 color = Slate600
                             )
@@ -1423,7 +1424,7 @@ private fun EscrowSuccessDialog(
                         )
 
                         Text(
-                            text = "Merchant will be notified to dispatch your package. Funds remain locked until you confirm receipt.",
+                            text = tr("Merchant will be notified to dispatch your package. Funds remain locked until you confirm receipt."),
                             fontSize = 11.sp,
                             color = Slate600,
                             lineHeight = 15.sp
@@ -1439,12 +1440,12 @@ private fun EscrowSuccessDialog(
                 shape = RoundedCornerShape(10.dp),
                 modifier = Modifier.testTag("btn_view_order_in_center")
             ) {
-                Text("Track in Order Center", fontWeight = FontWeight.Bold, color = com.example.ui.theme.ColorTheme.onPrimary)
+                Text(tr("Track in Order Center"), fontWeight = FontWeight.Bold, color = com.example.ui.theme.ColorTheme.onPrimary)
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Continue Shopping", color = Slate600, fontWeight = FontWeight.Medium)
+                Text(tr("Continue Shopping"), color = Slate600, fontWeight = FontWeight.Medium)
             }
         }
     )

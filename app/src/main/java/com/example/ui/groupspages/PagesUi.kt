@@ -1,5 +1,6 @@
 package com.example.ui.groupspages
 
+import com.example.util.tr
 import com.example.ui.components.textHeight
 import android.net.Uri
 import android.widget.Toast
@@ -88,7 +89,7 @@ fun PageCard(page: SalogPage, onClick: () -> Unit) {
                 Column(Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(page.name, color = ColorTheme.textPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                        if (page.isVerified) Icon(Icons.Default.CheckCircle, contentDescription = "Verified page", tint = ColorTheme.info, modifier = Modifier.size(15.dp))
+                        if (page.isVerified) Icon(Icons.Default.CheckCircle, contentDescription = tr("Verified page"), tint = ColorTheme.info, modifier = Modifier.size(15.dp))
                     }
                     Text("@${page.handle} · ${page.category}", color = ColorTheme.primary, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (page.bio.isNotBlank()) Text(page.bio, color = ColorTheme.textSecondary, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -190,9 +191,9 @@ fun PageDetailScreen(
     if (paused && !canManage) {
         Box(Modifier.fillMaxSize().background(ColorTheme.backgroundSubtle), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(32.dp)) {
-                Text("This page is not available right now.", color = ColorTheme.textPrimary, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                Text(tr("This page is not available right now."), color = ColorTheme.textPrimary, fontWeight = FontWeight.Bold, fontSize = 16.sp)
                 Spacer(Modifier.height(12.dp))
-                OutlinedButton(onClick = onBack) { Text("Go back") }
+                OutlinedButton(onClick = onBack) { Text(tr("Go back")) }
             }
         }
         return
@@ -200,8 +201,8 @@ fun PageDetailScreen(
 
     if (confirmLeave) AlertDialog(
         onDismissRequest = { confirmLeave = false },
-        title = { Text("Leave ${live.name}'s team?", fontWeight = FontWeight.Bold) },
-        text = { Text("You will no longer be able to post as this page, answer its messages or manage it. Its owner can add you again.") },
+        title = { Text(tr("Leave ${live.name}'s team?"), fontWeight = FontWeight.Bold) },
+        text = { Text(tr("You will no longer be able to post as this page, answer its messages or manage it. Its owner can add you again.")) },
         confirmButton = {
             TextButton(onClick = {
                 confirmLeave = false
@@ -211,12 +212,12 @@ fun PageDetailScreen(
                         // (and this phone stops "acting as" the page it has just left)
                         if (com.example.data.identity.ActiveIdentityStore.activePageId() == live.id) repository.setActiveIdentity(null)
                         myRole = ""
-                        Toast.makeText(context, "You left the team.", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, tr("You left the team."), Toast.LENGTH_SHORT).show()
                     } else Toast.makeText(context, friendlyError(res.exceptionOrNull(), "Could not leave the team. Try again."), Toast.LENGTH_SHORT).show()
                 }
-            }) { Text("Leave", color = ColorTheme.error, fontWeight = FontWeight.Bold) }
+            }) { Text(tr("Leave"), color = ColorTheme.error, fontWeight = FontWeight.Bold) }
         },
-        dismissButton = { TextButton(onClick = { confirmLeave = false }) { Text("Cancel") } }
+        dismissButton = { TextButton(onClick = { confirmLeave = false }) { Text(tr("Cancel")) } }
     )
 
     val myPageConv = openPageConvId
@@ -240,7 +241,7 @@ fun PageDetailScreen(
                     IconButton(
                         onClick = onBack,
                         modifier = Modifier.statusBarsPadding().padding(8.dp).clip(CircleShape).background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.5f))
-                    ) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = androidx.compose.ui.graphics.Color.White) }
+                    ) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = tr("Back"), tint = androidx.compose.ui.graphics.Color.White) }
                 }
             }
             item {
@@ -252,7 +253,7 @@ fun PageDetailScreen(
                         Column(Modifier.weight(1f)) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Text(live.name, color = ColorTheme.textPrimary, fontWeight = FontWeight.Bold, fontSize = 19.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                                if (live.isVerified) Icon(Icons.Default.CheckCircle, contentDescription = "Verified page", tint = ColorTheme.info, modifier = Modifier.size(18.dp))
+                                if (live.isVerified) Icon(Icons.Default.CheckCircle, contentDescription = tr("Verified page"), tint = ColorTheme.info, modifier = Modifier.size(18.dp))
                             }
                             Text("@${live.handle} · ${live.category}", color = ColorTheme.primary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
                             // the count, once it is known ("1,284 followers"); until then nothing - a bare "Followers" read
@@ -272,15 +273,15 @@ fun PageDetailScreen(
                     if (c != null && !c.isEmpty) {
                         Spacer(Modifier.height(10.dp))
                         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(ColorTheme.backgroundSubtle).padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            if (c.city.isNotBlank()) Text("Location: ${c.city}", color = ColorTheme.textSecondary, fontSize = 13.sp)
-                            if (c.hours.isNotBlank()) Text("Open: ${c.hours}", color = ColorTheme.textSecondary, fontSize = 13.sp)
+                            if (c.city.isNotBlank()) Text(tr("Location: ${c.city}"), color = ColorTheme.textSecondary, fontSize = 13.sp)
+                            if (c.hours.isNotBlank()) Text(tr("Open: ${c.hours}"), color = ColorTheme.textSecondary, fontSize = 13.sp)
                             if (c.whatsapp.isNotBlank()) {
                                 Text(
-                                    "WhatsApp: +${c.whatsapp}", color = ColorTheme.primary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                                    tr("WhatsApp: +${c.whatsapp}"), color = ColorTheme.primary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
                                     modifier = Modifier.clickable {
                                         try {
                                             context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse("https://wa.me/${c.whatsapp}")))
-                                        } catch (_: Throwable) { Toast.makeText(context, "Could not open WhatsApp.", Toast.LENGTH_SHORT).show() }
+                                        } catch (_: Throwable) { Toast.makeText(context, tr("Could not open WhatsApp."), Toast.LENGTH_SHORT).show() }
                                     }
                                 )
                             }
@@ -288,19 +289,19 @@ fun PageDetailScreen(
                     }
                     Spacer(Modifier.height(12.dp))
                     if (canPost) {
-                        if (paused) Text("This page is paused. Only you can see it.", color = ColorTheme.warningText, fontSize = 12.5.sp, modifier = Modifier.padding(bottom = 8.dp))
+                        if (paused) Text(tr("This page is paused. Only you can see it."), color = ColorTheme.warningText, fontSize = 12.5.sp, modifier = Modifier.padding(bottom = 8.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             Button(
                                 onClick = onCreatePost, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp),
                                 colors = ButtonDefaults.buttonColors(containerColor = ColorTheme.primary, contentColor = ColorTheme.onPrimary)
-                            ) { Text("Write a post", fontWeight = FontWeight.Bold) }
-                            if (canManage) OutlinedButton(onClick = { showManage = true }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp)) { Text("Manage page") }
+                            ) { Text(tr("Write a post"), fontWeight = FontWeight.Bold) }
+                            if (canManage) OutlinedButton(onClick = { showManage = true }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp)) { Text(tr("Manage page")) }
                         }
-                        Text("In the post screen, choose \"Or post as your Page\" to post as this page.", color = ColorTheme.textMuted, fontSize = 11.5.sp, modifier = Modifier.padding(top = 6.dp))
+                        Text(tr("In the post screen, choose \"Or post as your Page\" to post as this page."), color = ColorTheme.textMuted, fontSize = 11.5.sp, modifier = Modifier.padding(top = 6.dp))
                         // Someone on the team who is not the owner may leave it. (They are added by their
                         // @username without being asked, and there was no way out but to ask the owner.)
                         if (!isOwner && PageService.isOnTeamRole(myRole)) TextButton(onClick = { confirmLeave = true }) {
-                            Text("Leave this page's team", color = ColorTheme.textMuted, fontSize = 12.sp)
+                            Text(tr("Leave this page's team"), color = ColorTheme.textMuted, fontSize = 12.sp)
                         }
                     } else {
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -330,11 +331,11 @@ fun PageDetailScreen(
                                     }
                                 },
                                 modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp)
-                            ) { Text("Message") }
+                            ) { Text(tr("Message")) }
                         }
                         Row {
-                            TextButton(onClick = { sharePage(context, live) }) { Text("Share page", fontSize = 12.sp) }
-                            TextButton(onClick = { showReport = true }) { Text("Report this page", color = ColorTheme.textMuted, fontSize = 12.sp) }
+                            TextButton(onClick = { sharePage(context, live) }) { Text(tr("Share page"), fontSize = 12.sp) }
+                            TextButton(onClick = { showReport = true }) { Text(tr("Report this page"), color = ColorTheme.textMuted, fontSize = 12.sp) }
                         }
                     }
                 }
@@ -357,7 +358,7 @@ fun PageDetailScreen(
             if (tab == "Shop") {
                 if (products.isEmpty()) item {
                     Box(Modifier.fillMaxWidth().height(160.dp), contentAlignment = Alignment.Center) {
-                        Text("No products in this page's shop yet.", color = ColorTheme.textSecondary, fontSize = 13.5.sp)
+                        Text(tr("No products in this page's shop yet."), color = ColorTheme.textSecondary, fontSize = 13.5.sp)
                     }
                 } else items(products.distinctBy { it.id }.chunked(2)) { pair ->
                     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -383,21 +384,21 @@ fun PageDetailScreen(
                                                     onClick = { cart[cartKey] = 1 },
                                                     modifier = Modifier.fillMaxWidth().padding(top = 6.dp), shape = RoundedCornerShape(10.dp),
                                                     contentPadding = PaddingValues(vertical = 6.dp)
-                                                ) { Text("Add to cart", fontSize = 12.sp) }
+                                                ) { Text(tr("Add to cart"), fontSize = 12.sp) }
                                             } else {
                                                 Row(
                                                     Modifier.fillMaxWidth().padding(top = 6.dp).clip(RoundedCornerShape(10.dp)).background(ColorTheme.primaryTint).padding(horizontal = 6.dp, vertical = 4.dp),
                                                     horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically
                                                 ) {
                                                     IconButton(onClick = { if (inCart <= 1) cart.remove(cartKey) else cart[cartKey] = inCart - 1 }, modifier = Modifier.size(26.dp)) {
-                                                        Icon(Icons.Default.Remove, contentDescription = "Less", modifier = Modifier.size(15.dp))
+                                                        Icon(Icons.Default.Remove, contentDescription = tr("Less"), modifier = Modifier.size(15.dp))
                                                     }
-                                                    Text("$inCart in cart", color = ColorTheme.primary, fontWeight = FontWeight.Bold, fontSize = 11.5.sp)
+                                                    Text(tr("$inCart in cart"), color = ColorTheme.primary, fontWeight = FontWeight.Bold, fontSize = 11.5.sp)
                                                     IconButton(
                                                         // (100 at most in one order line: the server refuses more)
                                                     onClick = { val max = (prod.stock.takeIf { it > 0 } ?: 99).coerceAtMost(100); if (inCart < max) cart[cartKey] = inCart + 1 },
                                                         modifier = Modifier.size(26.dp)
-                                                    ) { Icon(Icons.Default.Add, contentDescription = "More", modifier = Modifier.size(15.dp)) }
+                                                    ) { Icon(Icons.Default.Add, contentDescription = tr("More"), modifier = Modifier.size(15.dp)) }
                                                 }
                                             }
                                         }
@@ -415,7 +416,7 @@ fun PageDetailScreen(
                     }
                 } else items(posts.distinctBy { it.id }.sortedByDescending { if (it.id == pinnedId) Long.MAX_VALUE else it.timestamp }, key = { it.id }) { post ->
                     Column {
-                        if (post.id == pinnedId) Text("Pinned post", color = ColorTheme.primary, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 16.dp, top = 8.dp))
+                        if (post.id == pinnedId) Text(tr("Pinned post"), color = ColorTheme.primary, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 16.dp, top = 8.dp))
                         PostCard(
                             post = post,
                             currentUserId = myUid,
@@ -424,7 +425,7 @@ fun PageDetailScreen(
                             onCommentClick = { onOpenPost(post.id) },
                             onShareClick = { sharePost(context, post) },
                             onImageClick = {},
-                            onDeleteClick = { scope.launch { if (!repository.deletePost(post.id)) Toast.makeText(context, "The post could not be deleted. Try again.", Toast.LENGTH_SHORT).show() } }
+                            onDeleteClick = { scope.launch { if (!repository.deletePost(post.id)) Toast.makeText(context, tr("The post could not be deleted. Try again."), Toast.LENGTH_SHORT).show() } }
                         )
                         // canManage (owner/admin), not canPost (which also includes editors) - the
                         // server only ever accepts pinnedPostId from owner/admin (see /api/pages/:id/
@@ -461,7 +462,7 @@ fun PageDetailScreen(
             ) {
                 Row(Modifier.padding(horizontal = 18.dp, vertical = 14.dp).fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Text("$cartCount item" + (if (cartCount == 1) "" else "s") + " \u00b7 " + com.example.util.CurrencyUtils.formatNgn(cartTotal), color = ColorTheme.onPrimary, fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
-                    Text("View cart", color = ColorTheme.onPrimary, fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
+                    Text(tr("View cart"), color = ColorTheme.onPrimary, fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
                 }
             }
         }
@@ -475,7 +476,7 @@ fun PageDetailScreen(
             onRemove = { id -> cart.remove(id) },
             onSuccess = {
                 cart.clear(); showCart = false
-                Toast.makeText(context, "Order placed. Track it in Order Center.", Toast.LENGTH_LONG).show()
+                Toast.makeText(context, tr("Order placed. Track it in Order Center."), Toast.LENGTH_LONG).show()
             }
         )
     }
@@ -514,10 +515,10 @@ fun PageDetailScreen(
         val reasons = listOf("Fake or scam", "Selling illegal items", "Pretending to be someone else", "Offensive content", "Spam")
         AlertDialog(
             onDismissRequest = { showReport = false },
-            title = { Text("Report this page") },
+            title = { Text(tr("Report this page")) },
             text = {
                 Column {
-                    Text("Why are you reporting it?", color = ColorTheme.textSecondary, fontSize = 13.sp)
+                    Text(tr("Why are you reporting it?"), color = ColorTheme.textSecondary, fontSize = 13.sp)
                     Spacer(Modifier.height(8.dp))
                     reasons.forEach { r ->
                         Text(
@@ -534,7 +535,7 @@ fun PageDetailScreen(
                 }
             },
             confirmButton = {},
-            dismissButton = { TextButton(onClick = { showReport = false }) { Text("Cancel") } }
+            dismissButton = { TextButton(onClick = { showReport = false }) { Text(tr("Cancel")) } }
         )
     }
 
@@ -607,7 +608,7 @@ fun PageFormDialog(
         Surface(color = ColorTheme.background, modifier = Modifier.fillMaxSize().then(safeModifier)) {
             Column(Modifier.fillMaxSize().padding(bottom = navBottom).imePadding()) {
                 Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 6.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(enabled = !busy, onClick = onDismiss) { Icon(Icons.Default.Close, contentDescription = "Close", tint = ColorTheme.textPrimary) }
+                    IconButton(enabled = !busy, onClick = onDismiss) { Icon(Icons.Default.Close, contentDescription = tr("Close"), tint = ColorTheme.textPrimary) }
                     Text(if (editing) "Edit page" else "New page", color = ColorTheme.textPrimary, fontWeight = FontWeight.Bold, fontSize = 18.sp)
                 }
                 HorizontalDivider(color = ColorTheme.border)
@@ -624,15 +625,15 @@ fun PageFormDialog(
                             contentAlignment = Alignment.Center
                         ) {
                             val coverModel: Any? = coverUri ?: existing?.coverUrl?.takeIf { it.isNotBlank() && !coverRemoved }
-                            if (coverModel != null) AsyncImage(model = coverModel, contentDescription = "Cover photo", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                            else Text("Add a cover photo (optional)", color = ColorTheme.primary, fontSize = 13.sp)
+                            if (coverModel != null) AsyncImage(model = coverModel, contentDescription = tr("Cover photo"), contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                            else Text(tr("Add a cover photo (optional)"), color = ColorTheme.primary, fontSize = 13.sp)
                         }
                         Box(Modifier.align(Alignment.BottomStart).padding(start = 14.dp).size(70.dp).clickable(enabled = !busy) {
                             avatarPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                         }) {
                             val avatarModel: Any? = avatarUri ?: existing?.avatarUrl?.takeIf { it.isNotBlank() && !avatarRemoved }
                             Box(Modifier.fillMaxSize().clip(CircleShape).border(3.dp, ColorTheme.background, CircleShape).background(ColorTheme.surface)) {
-                                if (avatarModel != null) AsyncImage(model = avatarModel, contentDescription = "Page photo", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                                if (avatarModel != null) AsyncImage(model = avatarModel, contentDescription = tr("Page photo"), contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                                 else GroupAvatar(url = "", name = name.ifBlank { "P" }, size = 70.dp)
                             }
                             Surface(shape = CircleShape, color = ColorTheme.primary, border = BorderStroke(2.dp, ColorTheme.background), modifier = Modifier.align(Alignment.BottomEnd).size(26.dp)) {
@@ -642,13 +643,13 @@ fun PageFormDialog(
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         if (avatarUri != null || (existing?.avatarUrl?.isNotBlank() == true && !avatarRemoved))
-                            TextButton(enabled = !busy, onClick = { avatarUri = null; avatarRemoved = true }) { Text("Remove page photo", color = ColorTheme.error, fontSize = 12.5.sp) }
+                            TextButton(enabled = !busy, onClick = { avatarUri = null; avatarRemoved = true }) { Text(tr("Remove page photo"), color = ColorTheme.error, fontSize = 12.5.sp) }
                         if (coverUri != null || (existing?.coverUrl?.isNotBlank() == true && !coverRemoved))
-                            TextButton(enabled = !busy, onClick = { coverUri = null; coverRemoved = true }) { Text("Remove cover", color = ColorTheme.error, fontSize = 12.5.sp) }
+                            TextButton(enabled = !busy, onClick = { coverUri = null; coverRemoved = true }) { Text(tr("Remove cover"), color = ColorTheme.error, fontSize = 12.5.sp) }
                     }
 
                     OutlinedTextField(
-                        value = name, onValueChange = { name = it.take(60) }, label = { Text("Page name") }, singleLine = true, enabled = !busy,
+                        value = name, onValueChange = { name = it.take(60) }, label = { Text(tr("Page name")) }, singleLine = true, enabled = !busy,
                         isError = touched && !nameOk,
                         supportingText = { Text(if (touched && !nameOk) "Write at least 2 letters" else "The name of your shop or brand") },
                         keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(capitalization = KeyboardCapitalization.Words),
@@ -658,7 +659,7 @@ fun PageFormDialog(
                     OutlinedTextField(
                         value = if (editing) "@" + existing!!.handle else handle,
                         onValueChange = { handle = it.filter { c -> c.isLetterOrDigit() || c == '_' || c == '.' || c == '@' }.take(31) },
-                        label = { Text("Handle") }, singleLine = true, enabled = !busy && !editing,
+                        label = { Text(tr("Handle")) }, singleLine = true, enabled = !busy && !editing,
                         isError = !editing && (handleState == "taken" || handleState == "bad"),
                         supportingText = {
                             Text(
@@ -676,7 +677,7 @@ fun PageFormDialog(
                     )
 
                     Column {
-                        Text("What is your page about?", color = ColorTheme.textPrimary, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                        Text(tr("What is your page about?"), color = ColorTheme.textPrimary, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                         Spacer(Modifier.height(8.dp))
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             PageService.CATEGORIES.forEach { c ->
@@ -686,28 +687,28 @@ fun PageFormDialog(
                     }
 
                     OutlinedTextField(
-                        value = bio, onValueChange = { bio = it.take(500) }, label = { Text("About the page (optional)") }, enabled = !busy,
+                        value = bio, onValueChange = { bio = it.take(500) }, label = { Text(tr("About the page (optional)")) }, enabled = !busy,
                         supportingText = { Text("${bio.length}/500") },
                         keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                         shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth().heightIn(min = 110.dp)
                     )
 
-                    Text("How customers reach you (optional)", color = ColorTheme.textPrimary, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                    Text(tr("How customers reach you (optional)"), color = ColorTheme.textPrimary, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                     OutlinedTextField(
-                        value = whatsapp, onValueChange = { whatsapp = it.filter { c -> c.isDigit() }.take(15) }, label = { Text("WhatsApp number") },
+                        value = whatsapp, onValueChange = { whatsapp = it.filter { c -> c.isDigit() }.take(15) }, label = { Text(tr("WhatsApp number")) },
                         singleLine = true, enabled = !busy && contactLoaded,
-                        supportingText = { Text("With country code, no plus sign. Example: 2348012345678") },
+                        supportingText = { Text(tr("With country code, no plus sign. Example: 2348012345678")) },
                         keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Phone),
                         shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()
                     )
                     OutlinedTextField(
-                        value = city, onValueChange = { city = it.take(60) }, label = { Text("City or area") }, singleLine = true, enabled = !busy && contactLoaded,
+                        value = city, onValueChange = { city = it.take(60) }, label = { Text(tr("City or area")) }, singleLine = true, enabled = !busy && contactLoaded,
                         keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(capitalization = KeyboardCapitalization.Words),
                         shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()
                     )
                     OutlinedTextField(
-                        value = hours, onValueChange = { hours = it.take(80) }, label = { Text("Opening hours") }, singleLine = true, enabled = !busy && contactLoaded,
-                        supportingText = { Text("Example: Mon to Sat, 9am to 6pm") },
+                        value = hours, onValueChange = { hours = it.take(80) }, label = { Text(tr("Opening hours")) }, singleLine = true, enabled = !busy && contactLoaded,
+                        supportingText = { Text(tr("Example: Mon to Sat, 9am to 6pm")) },
                         shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()
                     )
 
@@ -736,7 +737,7 @@ fun PageFormDialog(
                                 }
                                 if (existing != null) {
                                     val lost = repository.updatePage(existing, name, category, bio, avatar, cover, whatsapp, city, hours)
-                                    if (lost) Toast.makeText(context, "Saved. The blue tick is paused until Salog checks the new name.", Toast.LENGTH_LONG).show()
+                                    if (lost) Toast.makeText(context, tr("Saved. The blue tick is paused until Salog checks the new name."), Toast.LENGTH_LONG).show()
                                     onDone(existing.id)
                                 } else {
                                     onDone(repository.createPage(name, cleanedHandle, category, bio, avatar, cover, whatsapp, city, hours))
@@ -769,7 +770,7 @@ fun sharePage(context: android.content.Context, page: SalogPage) {
     try {
         context.startActivity(android.content.Intent.createChooser(
             android.content.Intent(android.content.Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(android.content.Intent.EXTRA_TEXT, text) }, "Share page"))
-    } catch (_: Throwable) { Toast.makeText(context, "Could not share.", Toast.LENGTH_SHORT).show() }
+    } catch (_: Throwable) { Toast.makeText(context, tr("Could not share."), Toast.LENGTH_SHORT).show() }
 }
 
 
@@ -824,9 +825,9 @@ fun ManagePageDialog(
         Surface(Modifier.fillMaxSize(), color = ColorTheme.background) {
             Column(Modifier.fillMaxSize().statusBarsPadding()) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onDismiss) { Icon(Icons.Default.Close, contentDescription = "Close", tint = ColorTheme.textPrimary) }
+                    IconButton(onClick = onDismiss) { Icon(Icons.Default.Close, contentDescription = tr("Close"), tint = ColorTheme.textPrimary) }
                     Column(Modifier.weight(1f)) {
-                        Text("Manage page", color = ColorTheme.textPrimary, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                        Text(tr("Manage page"), color = ColorTheme.textPrimary, fontWeight = FontWeight.Bold, fontSize = 18.sp)
                         Text(page.name + "  ·  " + (if (isOwner) "Owner" else if (role == "ADMIN") "Admin" else "Editor"), color = ColorTheme.textSecondary, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
@@ -873,7 +874,7 @@ fun ManagePageDialog(
                                     ManageRow("Give page to someone", "Ask another person to take over. They must accept before anything changes.", "Give") { showTransfer = true }
                                 }
                                 ManageRow("Delete page", "Removes the page and its followers for good.", "Delete", danger = true) { showDelete = true }
-                            } else Text("Only the owner can give away or delete the page.", color = ColorTheme.textSecondary, fontSize = 13.sp)
+                            } else Text(tr("Only the owner can give away or delete the page."), color = ColorTheme.textSecondary, fontSize = 13.sp)
                         }
                         else -> ManageActivity(repository, page.id)
                     }
@@ -907,8 +908,8 @@ fun ManagePageDialog(
 
     if (showCancelTransfer) AlertDialog(
         onDismissRequest = { showCancelTransfer = false },
-        title = { Text("Cancel this transfer?") },
-        text = { Text("The request to @${pendingTo.orEmpty()} will be withdrawn. You keep the page and its team exactly as it is.") },
+        title = { Text(tr("Cancel this transfer?")) },
+        text = { Text(tr("The request to @${pendingTo.orEmpty()} will be withdrawn. You keep the page and its team exactly as it is.")) },
         confirmButton = {
             TextButton(enabled = !busy, onClick = {
                 showCancelTransfer = false
@@ -919,9 +920,9 @@ fun ManagePageDialog(
                     if (r.isSuccess) { pendingTo = null; toast("Transfer request cancelled.") }
                     else toast(friendlyError(r.exceptionOrNull(), "Could not cancel. Try again."))
                 }
-            }) { Text("Cancel transfer", color = ColorTheme.error) }
+            }) { Text(tr("Cancel transfer"), color = ColorTheme.error) }
         },
-        dismissButton = { TextButton(onClick = { showCancelTransfer = false }) { Text("Keep waiting") } }
+        dismissButton = { TextButton(onClick = { showCancelTransfer = false }) { Text(tr("Keep waiting")) } }
     )
 }
 
@@ -930,7 +931,7 @@ private fun ManageRow(title: String, sub: String, action: String, enabled: Boole
     Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = ColorTheme.surface), border = BorderStroke(1.dp, ColorTheme.border), shape = RoundedCornerShape(14.dp)) {
         Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(title, color = if (danger) ColorTheme.error else ColorTheme.textPrimary, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                Text(tr(title), color = if (danger) ColorTheme.error else ColorTheme.textPrimary, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
                 Text(sub, color = ColorTheme.textSecondary, fontSize = 12.sp)
             }
             Spacer(Modifier.width(8.dp))
@@ -963,7 +964,7 @@ fun IncomingPageTransfers(repository: SalogRepository, myUid: String) {
             busyId = null
             if (r.isSuccess) {
                 items = items.filter { it.optString("pageId") != pageId }
-                if (accept) Toast.makeText(context, "You now own this page.", Toast.LENGTH_SHORT).show()
+                if (accept) Toast.makeText(context, tr("You now own this page."), Toast.LENGTH_SHORT).show()
             } else {
                 Toast.makeText(context, friendlyError(r.exceptionOrNull(), if (accept) "Could not accept. Try again." else "Could not decline. Try again."), Toast.LENGTH_SHORT).show()
             }
@@ -971,17 +972,17 @@ fun IncomingPageTransfers(repository: SalogRepository, myUid: String) {
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Page transfer requests", color = ColorTheme.textPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+        Text(tr("Page transfer requests"), color = ColorTheme.textPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
         items.forEach { t ->
             val pageId = t.optString("pageId")
             val busy = busyId == pageId
             Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = ColorTheme.warningBg), shape = RoundedCornerShape(14.dp)) {
                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(t.optString("pageName").ifBlank { "A page" }, color = ColorTheme.textPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                    Text("${t.optString("fromName").ifBlank { "Someone" }} wants to give you this page. Its team is cleared if you accept.", color = ColorTheme.textSecondary, fontSize = 12.sp)
+                    Text(tr("${t.optString("fromName").ifBlank { "Someone" }} wants to give you this page. Its team is cleared if you accept."), color = ColorTheme.textSecondary, fontSize = 12.sp)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        TextButton(enabled = !busy, onClick = { respond(pageId, accept = false) }) { Text("Decline", color = ColorTheme.error) }
-                        Button(enabled = !busy, onClick = { respond(pageId, accept = true) }) { Text("Accept") }
+                        TextButton(enabled = !busy, onClick = { respond(pageId, accept = false) }) { Text(tr("Decline"), color = ColorTheme.error) }
+                        Button(enabled = !busy, onClick = { respond(pageId, accept = true) }) { Text(tr("Accept")) }
                     }
                 }
             }
@@ -1003,16 +1004,16 @@ private fun ConfirmHandleDialog(
     val ok = typed.trim().removePrefix("@").equals(handle, ignoreCase = true) && (!withUsername || username.trim().removePrefix("@").length >= 3)
     AlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
-        title = { Text(title) },
+        title = { Text(tr(title)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(body, color = ColorTheme.textSecondary, fontSize = 13.sp)
                 if (withUsername) OutlinedTextField(
                     value = username, onValueChange = { username = it.filter { c -> c.isLetterOrDigit() || c == '_' || c == '.' || c == '@' }.take(31) },
-                    label = { Text("New owner @username") }, singleLine = true, enabled = !busy, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()
+                    label = { Text(tr("New owner @username")) }, singleLine = true, enabled = !busy, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
-                    value = typed, onValueChange = { typed = it.take(40) }, label = { Text("Type @$handle to confirm") },
+                    value = typed, onValueChange = { typed = it.take(40) }, label = { Text(tr("Type @$handle to confirm")) },
                     singleLine = true, enabled = !busy, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()
                 )
                 if (error != null) Text(error!!, color = ColorTheme.error, fontSize = 13.sp)
@@ -1024,7 +1025,7 @@ private fun ConfirmHandleDialog(
                 scope.launch { error = run(username.trim().removePrefix("@")); busy = false }
             }) { if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Text(confirmLabel, color = ColorTheme.error) }
         },
-        dismissButton = { TextButton(enabled = !busy, onClick = onDismiss) { Text("Cancel") } }
+        dismissButton = { TextButton(enabled = !busy, onClick = onDismiss) { Text(tr("Cancel")) } }
     )
 }
 
@@ -1038,7 +1039,7 @@ private fun ManageTeam(repository: SalogRepository, pageId: String, role: String
     // showing them the member list/add-box here would just be a misleading "No one else is on the
     // team yet." plus buttons that always fail server-side. Tell them the truth instead.
     if (role != "OWNER" && role != "ADMIN") {
-        Text("Only the owner or an admin can see and manage the team.", color = ColorTheme.textSecondary, fontSize = 13.sp)
+        Text(tr("Only the owner or an admin can see and manage the team."), color = ColorTheme.textSecondary, fontSize = 13.sp)
         return
     }
     var members by remember { mutableStateOf<List<org.json.JSONObject>?>(null) }
@@ -1051,9 +1052,9 @@ private fun ManageTeam(repository: SalogRepository, pageId: String, role: String
         val arr = repository.pageTeam(pageId).getOrNull()?.optJSONArray("members")
         members = (0 until (arr?.length() ?: 0)).map { arr!!.getJSONObject(it) }
     }
-    Text("Admin: can edit the page, manage editors, post and pin. Editor: can post, and edit or delete any of this page's posts. Only the owner can add admins, give the page away or delete it.", color = ColorTheme.textSecondary, fontSize = 12.sp)
+    Text(tr("Admin: can edit the page, manage editors, post and pin. Editor: can post, and edit or delete any of this page's posts. Only the owner can add admins, give the page away or delete it."), color = ColorTheme.textSecondary, fontSize = 12.sp)
     if (members == null) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
-    else if (members!!.isEmpty()) Text("No one else is on the team yet.", color = ColorTheme.textSecondary, fontSize = 14.sp)
+    else if (members!!.isEmpty()) Text(tr("No one else is on the team yet."), color = ColorTheme.textSecondary, fontSize = 14.sp)
     // Both actions below only ever set which member is pending confirmation - the real network
     // call happens from the AlertDialogs just after this loop, same "are you sure" step the rest
     // of this screen already uses for Delete/Transfer, so a stray tap can't change someone else's
@@ -1069,7 +1070,7 @@ private fun ManageTeam(repository: SalogRepository, pageId: String, role: String
                     Text((if (un.isNotBlank()) "@$un  ·  " else "") + if (r == "ADMIN") "Admin" else "Editor", color = ColorTheme.textSecondary, fontSize = 12.sp)
                 }
                 if (isOwner) TextButton(enabled = !busy, onClick = { confirmRole = m }) { Text(if (r == "ADMIN") "Make editor" else "Make admin") }
-                if (isOwner || r == "EDITOR") TextButton(enabled = !busy, onClick = { confirmRemove = m }) { Text("Remove", color = ColorTheme.error) }
+                if (isOwner || r == "EDITOR") TextButton(enabled = !busy, onClick = { confirmRemove = m }) { Text(tr("Remove"), color = ColorTheme.error) }
             }
         }
     }
@@ -1088,9 +1089,9 @@ private fun ManageTeam(repository: SalogRepository, pageId: String, role: String
                         val res = repository.pageTeamSetRole(pageId, uid, newRole); busy = false
                         if (res.isSuccess) reload++ else toast(friendlyError(res.exceptionOrNull(), "Could not change the role."))
                     }
-                }) { Text("Confirm") }
+                }) { Text(tr("Confirm")) }
             },
-            dismissButton = { TextButton(onClick = { confirmRole = null }) { Text("Cancel") } }
+            dismissButton = { TextButton(onClick = { confirmRole = null }) { Text(tr("Cancel")) } }
         )
     }
     confirmRemove?.let { m ->
@@ -1098,8 +1099,8 @@ private fun ManageTeam(repository: SalogRepository, pageId: String, role: String
         val label = m.optString("name").ifBlank { "@${m.optString("username")}" }
         AlertDialog(
             onDismissRequest = { confirmRemove = null },
-            title = { Text("Remove $label from the team?") },
-            text = { Text("They will lose all access to manage this page.") },
+            title = { Text(tr("Remove $label from the team?")) },
+            text = { Text(tr("They will lose all access to manage this page.")) },
             confirmButton = {
                 TextButton(onClick = {
                     confirmRemove = null; busy = true
@@ -1107,18 +1108,18 @@ private fun ManageTeam(repository: SalogRepository, pageId: String, role: String
                         val res = repository.pageTeamRemove(pageId, uid); busy = false
                         if (res.isSuccess) reload++ else toast(friendlyError(res.exceptionOrNull(), "Could not remove."))
                     }
-                }) { Text("Remove", color = ColorTheme.error) }
+                }) { Text(tr("Remove"), color = ColorTheme.error) }
             },
-            dismissButton = { TextButton(onClick = { confirmRemove = null }) { Text("Cancel") } }
+            dismissButton = { TextButton(onClick = { confirmRemove = null }) { Text(tr("Cancel")) } }
         )
     }
     OutlinedTextField(
         value = username, onValueChange = { username = it.filter { c -> c.isLetterOrDigit() || c == '_' || c == '.' || c == '@' }.take(31) },
-        label = { Text("Add by @username") }, singleLine = true, enabled = !busy, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()
+        label = { Text(tr("Add by @username")) }, singleLine = true, enabled = !busy, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()
     )
     if (isOwner) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        FilterChip(selected = newRole == "EDITOR", onClick = { newRole = "EDITOR" }, label = { Text("Editor") })
-        FilterChip(selected = newRole == "ADMIN", onClick = { newRole = "ADMIN" }, label = { Text("Admin") })
+        FilterChip(selected = newRole == "EDITOR", onClick = { newRole = "EDITOR" }, label = { Text(tr("Editor")) })
+        FilterChip(selected = newRole == "ADMIN", onClick = { newRole = "ADMIN" }, label = { Text(tr("Admin")) })
     }
     Button(
         enabled = !busy && username.trim().removePrefix("@").length >= 3, modifier = Modifier.fillMaxWidth().textHeight(48.dp), shape = RoundedCornerShape(12.dp),
@@ -1130,7 +1131,7 @@ private fun ManageTeam(repository: SalogRepository, pageId: String, role: String
                 if (res.isSuccess) { username = ""; reload++ } else toast(friendlyError(res.exceptionOrNull(), "Could not add this person."))
             }
         }
-    ) { Text("Add to team", fontWeight = FontWeight.Bold) }
+    ) { Text(tr("Add to team"), fontWeight = FontWeight.Bold) }
 }
 
 @Composable
@@ -1140,9 +1141,9 @@ private fun ManageActivity(repository: SalogRepository, pageId: String) {
         val arr = repository.pageActivity(pageId).getOrNull()?.optJSONArray("items")
         items = (0 until (arr?.length() ?: 0)).map { arr!!.getJSONObject(it) }
     }
-    Text("Every change to this page is recorded here.", color = ColorTheme.textSecondary, fontSize = 12.sp)
+    Text(tr("Every change to this page is recorded here."), color = ColorTheme.textSecondary, fontSize = 12.sp)
     if (items == null) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
-    else if (items!!.isEmpty()) Text("Nothing has changed yet.", color = ColorTheme.textSecondary, fontSize = 14.sp)
+    else if (items!!.isEmpty()) Text(tr("Nothing has changed yet."), color = ColorTheme.textSecondary, fontSize = 14.sp)
     items?.forEach { it ->
         Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
             Text(it.optString("who") + "  ·  " + actionLabel(it.optString("action")), color = ColorTheme.textPrimary, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)

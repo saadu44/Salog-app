@@ -1,5 +1,6 @@
 package com.example.ui.marketplace
 
+import com.example.util.tr
 import com.example.ui.components.textHeight
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -96,7 +97,7 @@ fun ProductReviewsSection(
     }
 
     Column(modifier = Modifier.fillMaxWidth()) {
-        Text("Ratings & reviews", color = ColorTheme.textPrimary, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+        Text(tr("Ratings & reviews"), color = ColorTheme.textPrimary, fontWeight = FontWeight.Bold, fontSize = 16.sp)
         Spacer(Modifier.height(10.dp))
 
         if (reviews.isEmpty()) {
@@ -104,9 +105,9 @@ fun ProductReviewsSection(
                 Column(Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Icon(Icons.Default.StarBorder, null, tint = ColorTheme.textSecondary, modifier = Modifier.size(28.dp))
                     Spacer(Modifier.height(6.dp))
-                    Text("No reviews yet", color = ColorTheme.textPrimary, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                    Text(tr("No reviews yet"), color = ColorTheme.textPrimary, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                     Text(
-                        "Only people who bought and received this item can review it.",
+                        tr("Only people who bought and received this item can review it."),
                         color = ColorTheme.textSecondary, fontSize = 12.sp, lineHeight = 17.sp
                     )
                 }
@@ -147,15 +148,15 @@ fun ProductReviewsSection(
             ) {
                 Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Column(Modifier.weight(1f)) {
-                        Text("You received this item", color = ColorTheme.textPrimary, fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
-                        Text("Tell other buyers what you think.", color = ColorTheme.textSecondary, fontSize = 12.sp)
+                        Text(tr("You received this item"), color = ColorTheme.textPrimary, fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
+                        Text(tr("Tell other buyers what you think."), color = ColorTheme.textSecondary, fontSize = 12.sp)
                     }
                     Button(
                         onClick = { writing = ord },
                         shape = RoundedCornerShape(10.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = Brand, contentColor = Color.White),
                         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
-                    ) { Text("Write a review", fontWeight = FontWeight.Bold, fontSize = 12.5.sp) }
+                    ) { Text(tr("Write a review"), fontWeight = FontWeight.Bold, fontSize = 12.5.sp) }
                 }
             }
         }
@@ -194,12 +195,12 @@ fun ProductReviewsSection(
         val replyToBuyerNameLive = com.example.ui.components.rememberAuthorName(r.buyerId, r.buyerName)
         AlertDialog(
             onDismissRequest = { if (!busy) replying = null },
-            title = { Text("Reply to $replyToBuyerNameLive") },
+            title = { Text(tr("Reply to $replyToBuyerNameLive")) },
             text = {
                 Column {
                     OutlinedTextField(
                         value = text, onValueChange = { if (it.length <= 500) text = it },
-                        placeholder = { Text("Write a polite public reply") }, minLines = 3, maxLines = 6,
+                        placeholder = { Text(tr("Write a polite public reply")) }, minLines = 3, maxLines = 6,
                         modifier = Modifier.fillMaxWidth()
                     )
                     err?.let { Text(it, color = ColorTheme.error, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp)) }
@@ -219,7 +220,7 @@ fun ProductReviewsSection(
                     colors = ButtonDefaults.buttonColors(containerColor = Brand)
                 ) { Text(if (busy) "Saving…" else "Post reply") }
             },
-            dismissButton = { TextButton(enabled = !busy, onClick = { replying = null }) { Text("Cancel") } }
+            dismissButton = { TextButton(enabled = !busy, onClick = { replying = null }) { Text(tr("Cancel")) } }
         )
     }
 }
@@ -257,7 +258,7 @@ private fun ReviewItem(r: ProductReview, canReply: Boolean, pageName: String?, p
         Spacer(Modifier.height(6.dp))
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
             Icon(Icons.Default.Verified, null, tint = Color(0xFF16A34A), modifier = Modifier.size(13.dp))
-            Text("Verified purchase", color = Color(0xFF16A34A), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+            Text(tr("Verified purchase"), color = Color(0xFF16A34A), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
         }
         if (r.text.isNotBlank()) {
             Spacer(Modifier.height(6.dp))
@@ -268,7 +269,7 @@ private fun ReviewItem(r: ProductReview, canReply: Boolean, pageName: String?, p
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(r.imageUrls) { u ->
                     AsyncImage(
-                        model = u, contentDescription = "Review photo", contentScale = ContentScale.Crop,
+                        model = u, contentDescription = tr("Review photo"), contentScale = ContentScale.Crop,
                         modifier = Modifier.size(84.dp).clip(RoundedCornerShape(10.dp)).clickable { onImage(u) }
                     )
                 }
@@ -282,7 +283,7 @@ private fun ReviewItem(r: ProductReview, canReply: Boolean, pageName: String?, p
                         com.example.ui.components.PageAttributionTag(pageName = pageName, pageAvatar = pageAvatar)
                         Spacer(Modifier.height(3.dp))
                     } else {
-                        Text("Reply from the seller", color = ColorTheme.textSecondary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                        Text(tr("Reply from the seller"), color = ColorTheme.textSecondary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                     }
                     Spacer(Modifier.height(2.dp))
                     Text(r.sellerReply, color = ColorTheme.textPrimary, fontSize = 13.sp, lineHeight = 19.sp)
@@ -323,7 +324,7 @@ fun WriteReviewDialog(order: ReviewableOrder, repository: SalogRepository, onDis
             Column(Modifier.verticalScroll(rememberScrollState()).padding(18.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("Rate your purchase", fontWeight = FontWeight.Bold, fontSize = 17.sp, color = ColorTheme.textPrimary)
+                        Text(tr("Rate your purchase"), fontWeight = FontWeight.Bold, fontSize = 17.sp, color = ColorTheme.textPrimary)
                         if (order.productTitle.isNotBlank())
                             Text(order.productTitle, color = ColorTheme.textSecondary, fontSize = 12.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
@@ -334,7 +335,7 @@ fun WriteReviewDialog(order: ReviewableOrder, repository: SalogRepository, onDis
                     for (i in 1..5) {
                         Icon(
                             imageVector = if (i <= rating) Icons.Default.Star else Icons.Default.StarBorder,
-                            contentDescription = "$i stars",
+                            contentDescription = tr("$i stars"),
                             tint = if (i <= rating) StarColor else ColorTheme.textSecondary.copy(alpha = 0.5f),
                             modifier = Modifier.size(44.dp).clip(CircleShape).clickable(enabled = !busy) { rating = i }.padding(4.dp)
                         )
@@ -348,7 +349,7 @@ fun WriteReviewDialog(order: ReviewableOrder, repository: SalogRepository, onDis
                 Spacer(Modifier.height(12.dp))
                 OutlinedTextField(
                     value = text, onValueChange = { if (it.length <= 1000) text = it }, enabled = !busy,
-                    placeholder = { Text("What did you like or dislike? (optional)") },
+                    placeholder = { Text(tr("What did you like or dislike? (optional)")) },
                     minLines = 3, maxLines = 5, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)
                 )
                 Spacer(Modifier.height(10.dp))
@@ -370,7 +371,7 @@ fun WriteReviewDialog(order: ReviewableOrder, repository: SalogRepository, onDis
                         ) {
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                 Icon(Icons.Default.AddPhotoAlternate, null, tint = Brand, modifier = Modifier.size(22.dp))
-                                Text("Photo", color = Brand, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                                Text(tr("Photo"), color = Brand, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
                             }
                         }
                     }
@@ -405,7 +406,7 @@ fun WriteReviewDialog(order: ReviewableOrder, repository: SalogRepository, onDis
                         CircularProgressIndicator(Modifier.size(18.dp), color = Color.White, strokeWidth = 2.dp)
                         Spacer(Modifier.width(8.dp))
                         Text(status.ifBlank { "Please wait…" }, fontWeight = FontWeight.Bold)
-                    } else Text("Submit review", fontWeight = FontWeight.Bold)
+                    } else Text(tr("Submit review"), fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -426,12 +427,12 @@ fun RateOrderButton(order: Order, repository: SalogRepository) {
         ) {
             Icon(Icons.Default.Star, null, tint = StarColor, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(6.dp))
-            Text("Rate & review this item", fontWeight = FontWeight.Bold)
+            Text(tr("Rate & review this item"), fontWeight = FontWeight.Bold)
         }
         true -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Default.CheckCircle, null, tint = Color(0xFF16A34A), modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(6.dp))
-            Text("You reviewed this item", color = ColorTheme.textSecondary, fontSize = 12.5.sp)
+            Text(tr("You reviewed this item"), color = ColorTheme.textSecondary, fontSize = 12.5.sp)
         }
         null -> Unit
     }

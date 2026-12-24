@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import com.example.util.tr
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -74,7 +75,7 @@ fun SalogTopBar(
                         .background(ColorTheme.brand),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(text = "S", color = Color.White, fontWeight = FontWeight.Black, fontSize = 18.sp)
+                    Text(text = tr("S"), color = Color.White, fontWeight = FontWeight.Black, fontSize = 18.sp)
                 }
                 Text(
                     text = title,
@@ -99,7 +100,7 @@ fun SalogTopBar(
                     ) {
                         Icon(
                             imageVector = Icons.Default.Search,
-                            contentDescription = "Search",
+                            contentDescription = tr("Search"),
                             tint = ColorTheme.textPrimary,
                             modifier = Modifier.size(25.dp)
                         )
@@ -118,7 +119,7 @@ fun SalogTopBar(
                         ) {
                             Icon(
                                 imageVector = Icons.Outlined.Notifications,
-                                contentDescription = "Alerts and Notifications",
+                                contentDescription = tr("Alerts and Notifications"),
                                 tint = ColorTheme.textPrimary,
                                 modifier = Modifier.size(25.dp)
                             )
@@ -207,7 +208,7 @@ fun PageAttributionTag(pageName: String, pageAvatar: String = "") {
             Icon(Icons.Default.Storefront, contentDescription = null, tint = ColorTheme.textMuted, modifier = Modifier.size(12.dp))
         }
         Text(
-            "via ${pageName.ifBlank { "Page" }}",
+            tr("via ${pageName.ifBlank { "Page" }}"),
             fontSize = 10.5.sp,
             fontWeight = FontWeight.Medium,
             color = ColorTheme.textMuted
@@ -317,7 +318,7 @@ fun FullscreenImageViewer(
                     .data(highResUrl)
                     .crossfade(true)
                     .build(),
-                contentDescription = "Fullscreen high resolution photo",
+                contentDescription = tr("Fullscreen high resolution photo"),
                 contentScale = ContentScale.Fit,
                 onSuccess = { isLoading = false },
                 onError = { isLoading = false },
@@ -356,7 +357,7 @@ fun FullscreenImageViewer(
                     ) {
                         Icon(
                             imageVector = Icons.Default.Close,
-                            contentDescription = "Close Fullscreen",
+                            contentDescription = tr("Close Fullscreen"),
                             tint = Color.White,
                             modifier = Modifier.size(24.dp)
                         )
@@ -380,7 +381,7 @@ fun FullscreenImageViewer(
                             modifier = Modifier.size(16.dp)
                         )
                         Text(
-                            text = "HD Original",
+                            text = tr("HD Original"),
                             color = Color.White,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold
