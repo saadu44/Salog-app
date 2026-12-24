@@ -41,7 +41,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -419,36 +418,24 @@ private fun MarketplaceGridTab(
     ) {
         item(span = { GridItemSpan(2) }) {
             Column(modifier = Modifier.fillMaxWidth()) {
-                // ── The brand's band, carried on from the top bar (as the Store's front page): the search box in it,
-                //    the promise under it, and the three doors standing half on it ─────────────────────────────
-                Column(
-                    modifier = Modifier
-                        .bleed(GridSide)
-                        .background(com.example.ui.theme.ColorTheme.band)
-                        .padding(start = 12.dp, end = 12.dp, top = 2.dp, bottom = 12.dp)
-                ) {
-                    MarketplaceSearchBar(
-                        searchQuery = searchQuery,
-                        onSearchChange = onSearchChange,
-                        onSupportClick = { showSupport = true }
-                    )
-                    Spacer(modifier = Modifier.height(10.dp))
-                    EscrowBanner()
-                }
-                val band = com.example.ui.theme.ColorTheme.band
-                Box(
-                    modifier = Modifier
-                        .bleed(GridSide)
-                        .drawBehind { drawRect(color = band, size = androidx.compose.ui.geometry.Size(size.width, size.height / 2f)) }
-                        .padding(horizontal = 12.dp)
-                ) {
-                    QuickActionCards(
-                        onOpenOrderCenter = onOpenOrderCenter,
-                        onOpenWallet = onOpenWallet,
-                        onOpenSellerDashboard = onOpenSellerDashboard
-                    )
-                }
-
+                // ── On the grey page, as the Store's own pages (25 Dec 2026): the search box a white card, the three
+                //    doors white cards, the promise in a quiet line - one colour, nothing loud ────────────────────
+                Spacer(modifier = Modifier.height(12.dp))
+                MarketplaceSearchBar(
+                    searchQuery = searchQuery,
+                    onSearchChange = onSearchChange,
+                    onSupportClick = { showSupport = true },
+                    modifier = Modifier.padding(horizontal = HeaderSide)
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                QuickActionCards(
+                    onOpenOrderCenter = onOpenOrderCenter,
+                    onOpenWallet = onOpenWallet,
+                    onOpenSellerDashboard = onOpenSellerDashboard,
+                    modifier = Modifier.padding(horizontal = HeaderSide)
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                EscrowBanner()
                 Spacer(modifier = Modifier.height(14.dp))
 
                 // ── Salog Store: the company's own wholesale shop (another app) ──
@@ -606,7 +593,7 @@ private fun MarketplaceSearchBar(
                 .weight(1f)
                 .heightIn(min = 48.dp),
             shape = RoundedCornerShape(12.dp),
-            color = com.example.ui.theme.ColorTheme.bandField
+            color = CardBg
         ) {
             BasicTextField(
                 value = searchQuery,
@@ -670,13 +657,13 @@ private fun MarketplaceSearchBar(
                 .clickable(onClick = onSupportClick)
                 .testTag("btn_open_support"),
             shape = RoundedCornerShape(12.dp),
-            color = com.example.ui.theme.ColorTheme.onBand.copy(alpha = 0.16f)
+            color = CardBg
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(
                     imageVector = Icons.Outlined.SupportAgent,
                     contentDescription = "Help and support",
-                    tint = com.example.ui.theme.ColorTheme.onBand,
+                    tint = Slate600,
                     modifier = Modifier.size(22.dp)
                 )
             }
@@ -770,16 +757,16 @@ private fun QuickActionCard(
 
 @Composable
 private fun EscrowBanner() {
-    // on the band, in its quiet white (25 Dec 2026)
+    // one quiet line (25 Dec 2026)
     Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Icon(imageVector = Icons.Default.VerifiedUser, contentDescription = null, tint = com.example.ui.theme.ColorTheme.onBand, modifier = Modifier.size(16.dp))
+        Icon(imageVector = Icons.Default.VerifiedUser, contentDescription = null, tint = EmeraldGreen, modifier = Modifier.size(16.dp))
         Text(
             text = "Your money is protected by Salog Buyer Protection until you confirm delivery.",
-            color = com.example.ui.theme.ColorTheme.onBandQuiet,
+            color = Slate600,
             fontSize = 12.sp,
             lineHeight = 16.sp
         )

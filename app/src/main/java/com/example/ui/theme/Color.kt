@@ -102,12 +102,13 @@ object ColorTheme {
 // The older names, still used across the screens. They follow light and dark like the rest.
 // =================================================================
 
-// "Purple" again (25 Dec 2026): these were turned near-black when the app went black-and-white; with the Store's look,
-// what is selected is purple once more (a tab's line, a chosen chip, a link-like word).
-val SalogPurple: Color get() = ColorTheme.brand
+// Near-black (near-white at night), despite the old names: the social screens - the feed, posts, comments, profiles -
+// stay in one colour, as the big apps are (the owner, 25 Dec 2026: "social media; not many colours"). Purple is named
+// as ColorTheme.brand wherever it is meant.
+val SalogPurple: Color get() = ColorTheme.accent
 val SalogPurpleLight: Color get() = ColorTheme.primaryLight
 val SalogPurpleTint: Color get() = ColorTheme.primaryTint
-val SalogPurplePrimary: Color get() = ColorTheme.brand
+val SalogPurplePrimary: Color get() = ColorTheme.accent
 
 val AccentGold: Color get() = ColorTheme.accentGold
 val AccentGoldLight: Color get() = ColorTheme.accentGoldLight

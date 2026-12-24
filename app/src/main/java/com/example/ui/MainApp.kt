@@ -328,10 +328,10 @@ fun MainApp(
     // colour"), so all three strips read as one solid black instead of visibly different shades.
     // Leaving the tab restores them to whatever the app's own light/dark setting already uses
     // elsewhere.
-    // The phone's own strips (clock and battery up top, its buttons below) match what is next to them: black on Videos;
-    // the brand's band at the top of the main screens (white clock and icons on it), the page's card colour elsewhere.
+    // The phone's own strips (clock and battery up top, its buttons below) match what is next to them: black on Videos,
+    // the white (dark at night) of the bars everywhere else.
     val systemBarsView = LocalView.current
-    val bandOnTop = showMainTopBar
+    val bandOnTop = false
     LaunchedEffect(currentScreen, isDarkMode, bandOnTop) {
         try {
             var ctx: android.content.Context? = systemBarsView.context

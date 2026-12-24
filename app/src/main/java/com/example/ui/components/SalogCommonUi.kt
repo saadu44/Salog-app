@@ -46,11 +46,12 @@ fun SalogTopBar(
     onLiveClick: (() -> Unit)? = null,
     onOrdersClick: (() -> Unit)? = null
 ) {
-    // The brand's band across the top, as the Store's front page (25 Dec 2026): purple by day, deep purple at night, the
-    // mark - Salog's "S" in its white square - then the name, and the two icons, all in white. The band runs up under the
-    // phone's own clock strip (padding inside it, not around it), so the two read as one.
+    // A clean white bar with a hairline under it, as the big social apps and the Store's own pages (25 Dec 2026: the
+    // owner wants the social screens in one colour, not under a purple band): the mark - Salog's "S" in its purple
+    // square, the only colour here - then the name and the two icons in near-black (near-white at night).
+    Column(modifier = Modifier.fillMaxWidth()) {
     Surface(
-        color = ColorTheme.band,
+        color = MaterialTheme.colorScheme.surface,
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(
@@ -70,14 +71,14 @@ fun SalogTopBar(
                     modifier = Modifier
                         .size(34.dp)
                         .clip(RoundedCornerShape(10.dp))
-                        .background(ColorTheme.onBand),
+                        .background(ColorTheme.brand),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(text = "S", color = ColorTheme.band, fontWeight = FontWeight.Black, fontSize = 18.sp)
+                    Text(text = "S", color = Color.White, fontWeight = FontWeight.Black, fontSize = 18.sp)
                 }
                 Text(
                     text = title,
-                    color = ColorTheme.onBand,
+                    color = ColorTheme.textPrimary,
                     fontWeight = FontWeight.ExtraBold,
                     fontSize = 21.sp,
                     maxLines = 1
@@ -99,7 +100,7 @@ fun SalogTopBar(
                         Icon(
                             imageVector = Icons.Default.Search,
                             contentDescription = "Search",
-                            tint = ColorTheme.onBand,
+                            tint = ColorTheme.textPrimary,
                             modifier = Modifier.size(25.dp)
                         )
                     }
@@ -118,15 +119,15 @@ fun SalogTopBar(
                             Icon(
                                 imageVector = Icons.Outlined.Notifications,
                                 contentDescription = "Alerts and Notifications",
-                                tint = ColorTheme.onBand,
+                                tint = ColorTheme.textPrimary,
                                 modifier = Modifier.size(25.dp)
                             )
                             if (unreadNotifsCount > 0) {
-                                // red, ringed in the band's colour so it stands clear of the bell
+                                // red, ringed in the bar's colour so it stands clear of the bell
                                 Surface(
                                     shape = CircleShape,
                                     color = Color(0xFFEF4444),
-                                    border = androidx.compose.foundation.BorderStroke(1.5.dp, ColorTheme.band),
+                                    border = androidx.compose.foundation.BorderStroke(1.5.dp, MaterialTheme.colorScheme.surface),
                                     modifier = Modifier
                                         .align(Alignment.TopEnd)
                                         .offset(x = 5.dp, y = (-3).dp)
@@ -145,6 +146,8 @@ fun SalogTopBar(
                 }
             }
         }
+    }
+    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
     }
 }
 

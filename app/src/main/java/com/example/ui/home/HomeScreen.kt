@@ -685,10 +685,11 @@ fun HomeScreen(
         ) {
             LazyColumn(
                 state = feedListState,
-                modifier = Modifier.fillMaxSize(),
+                // Home in one colour and in order, as the big social apps (the owner, 25 Dec 2026): white all through,
+                // a hairline between one post and the next - not the shop's grey page with cards
+                modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface),
                 contentPadding = PaddingValues(bottom = 110.dp),
-                // white posts on the grey page, a clear gap between each (the Store's look: cards with no line round them)
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 // 0. Announcement Banner
                 item(key = "announcement_banner") {
@@ -809,6 +810,8 @@ fun HomeScreen(
                     }
                 } else {
                     items(feedEntries.distinctBy { e -> e.post?.id ?: "grp_${e.group?.groupId}_${e.group?.post?.id}" }, key = { e -> e.post?.id ?: "grp_${e.group?.groupId}_${e.group?.post?.id}" }) { entry ->
+                      Column {
+                      HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                       val gi = entry.group
                       val post = entry.post
                       if (gi != null) {
@@ -945,6 +948,7 @@ fun HomeScreen(
                                 }
                             }
                         )
+                      }
                       }
                     }
                 }
@@ -1328,8 +1332,8 @@ fun ModernMarketplaceFeedSection(
     onProductClick: (Product) -> Unit,
     onExploreAllClick: () -> Unit
 ) {
-    // As the Store's "Buy again" (25 Dec 2026): the heading on the grey page, then white cards with no line round them -
-    // the photo in its own rounded corner, two lines of the name, the price in strong black.
+    // In Home's one colour (25 Dec 2026): the heading, then cards with a hairline round them on the white page - the
+    // photo in its own rounded corner, two lines of the name, the price in strong black.
     Column(modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
         Row(
             modifier = Modifier
@@ -1341,13 +1345,13 @@ fun ModernMarketplaceFeedSection(
                 modifier = Modifier
                     .size(30.dp)
                     .clip(RoundedCornerShape(9.dp))
-                    .background(com.example.ui.theme.ColorTheme.brandSoft),
+                    .background(MaterialTheme.colorScheme.surfaceVariant),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = Icons.Default.ShoppingBag,
                     contentDescription = null,
-                    tint = com.example.ui.theme.ColorTheme.onBrandSoft,
+                    tint = com.example.ui.theme.ColorTheme.textPrimary,
                     modifier = Modifier.size(16.dp)
                 )
             }
@@ -1367,12 +1371,12 @@ fun ModernMarketplaceFeedSection(
                     text = "See all",
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold,
-                    color = com.example.ui.theme.ColorTheme.brand
+                    color = com.example.ui.theme.ColorTheme.textPrimary
                 )
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                     contentDescription = null,
-                    tint = com.example.ui.theme.ColorTheme.brand,
+                    tint = com.example.ui.theme.ColorTheme.textPrimary,
                     modifier = Modifier.size(18.dp)
                 )
             }
@@ -1389,6 +1393,7 @@ fun ModernMarketplaceFeedSection(
                         .width(128.dp)
                         .clip(RoundedCornerShape(16.dp))
                         .background(MaterialTheme.colorScheme.surface)
+                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(16.dp))
                         .clickable { onProductClick(product) }
                         .padding(8.dp)
                 ) {
@@ -1578,29 +1583,21 @@ fun ModernFilterChipsRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 12.dp, end = 4.dp, top = 10.dp),
+            .padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(
-            modifier = Modifier
-                .weight(1f)
-                .clip(RoundedCornerShape(14.dp))
-                .background(MaterialTheme.colorScheme.surface)
-                .padding(4.dp)
-        ) {
-            FeedSwitcherTab(
-                label = "For You",
-                isSelected = selectedTab == "For You",
-                modifier = Modifier.weight(1f),
-                onClick = { onTabSelected("For You") }
-            )
-            FeedSwitcherTab(
-                label = "Following",
-                isSelected = selectedTab == "Following",
-                modifier = Modifier.weight(1f),
-                onClick = { onTabSelected("Following") }
-            )
-        }
+        FeedSwitcherTab(
+            label = "For You",
+            isSelected = selectedTab == "For You",
+            modifier = Modifier.weight(1f),
+            onClick = { onTabSelected("For You") }
+        )
+        FeedSwitcherTab(
+            label = "Following",
+            isSelected = selectedTab == "Following",
+            modifier = Modifier.weight(1f),
+            onClick = { onTabSelected("Following") }
+        )
 
         Box {
             IconButton(
@@ -1669,30 +1666,35 @@ private fun FeedSwitcherTab(
     onClick: () -> Unit
 ) {
     val textColor by animateColorAsState(
-        targetValue = if (isSelected) com.example.ui.theme.ColorTheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+        targetValue = if (isSelected) com.example.ui.theme.ColorTheme.textPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
         label = "tab_text"
     )
-    val fill by animateColorAsState(
-        targetValue = if (isSelected) com.example.ui.theme.ColorTheme.brand else Color.Transparent,
-        label = "tab_fill"
+    val indicatorColor by animateColorAsState(
+        targetValue = if (isSelected) SalogPurplePrimary else Color.Transparent,
+        label = "tab_indicator"
     )
-    Box(
+    Column(
         modifier = modifier
-            .clip(RoundedCornerShape(10.dp))
-            .background(fill)
             // a tab, and whether it is the chosen one - a screen reader was told only "For You", "Following"
             .selectable(selected = isSelected, role = androidx.compose.ui.semantics.Role.Tab, onClick = onClick)
-            .heightIn(min = 40.dp)
-            .padding(horizontal = 8.dp, vertical = 8.dp)
+            .padding(vertical = 11.dp)
             .testTag("feed_tab_${label.lowercase().replace(" ", "_")}"),
-        contentAlignment = Alignment.Center
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Text(
             text = label,
             color = textColor,
-            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
-            fontSize = 14.5.sp,
-            maxLines = 1
+            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+            fontSize = 15.sp,
+            letterSpacing = (-0.1).sp
+        )
+        Spacer(Modifier.height(8.dp))
+        Box(
+            modifier = Modifier
+                .height(2.5.dp)
+                .fillMaxWidth(0.65f)
+                .clip(RoundedCornerShape(2.dp))
+                .background(indicatorColor)
         )
     }
 }
@@ -1714,17 +1716,20 @@ fun ModernSocialPostComposer(
     Surface(
         shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.surface,
+        border = androidx.compose.foundation.BorderStroke(
+            0.8.dp,
+            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)
+        ),
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp)
-            .clip(RoundedCornerShape(16.dp))
+            .padding(horizontal = 14.dp, vertical = 2.dp)
             .clickable { onComposeClick() }
             .testTag("post_composer_box")
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
+                .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Row(
@@ -1734,7 +1739,7 @@ fun ModernSocialPostComposer(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(40.dp)
+                        .size(38.dp)
                         .clip(CircleShape)
                         .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f), CircleShape)
                 ) {
@@ -1748,16 +1753,16 @@ fun ModernSocialPostComposer(
                 }
 
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    shape = RoundedCornerShape(20.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
                     modifier = Modifier
                         .weight(1f)
-                        .heightIn(min = 40.dp)
+                        .height(38.dp)
                 ) {
                     Row(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                            .fillMaxSize()
+                            .padding(horizontal = 14.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
@@ -2025,8 +2030,9 @@ fun TrendingRow(topics: List<com.example.data.model.TrendingTopic>, onTopicClick
         ) {
             items(topics, key = { "${it.kind}:${it.key}" }) { topic ->
                 Surface(
-                    shape = RoundedCornerShape(50),
-                    color = MaterialTheme.colorScheme.surface,
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                    border = androidx.compose.foundation.BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
                     modifier = Modifier.clickable { onTopicClick(topic) }
                 ) {
                     Row(modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
