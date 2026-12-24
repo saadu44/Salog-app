@@ -22,6 +22,7 @@ import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.unit.LayoutDirection
@@ -137,7 +138,7 @@ class StoreScreensTest {
     }
     @After fun back() { T.lang = lang; Api.testUid = null; Api.testAnswers = null }
 
-    private fun home(language: String, name: String, config: ShopConfig = CONFIG, basket: Boolean = true, scale: Float = 1f, first: () -> Unit = {}) {
+    private fun home(language: String, name: String, config: ShopConfig = CONFIG, basket: Boolean = true, scale: Float = 1f, first: () -> Unit = {}, check: () -> Unit = {}) {
         T.lang = language
         // (the bare test activity has a bar with its class name across the top: not part of any screen of the app)
         rule.runOnUiThread { rule.activity.actionBar?.hide() }
@@ -160,6 +161,7 @@ class StoreScreensTest {
         rule.waitForIdle()
         first()
         shoot(name)
+        check()   // (after the picture: a screen that fails its check is still there to look at)
     }
 
     @Test fun homeHausa() = home("ha", "home-ha")
@@ -172,12 +174,12 @@ class StoreScreensTest {
 
     /** The goods moved up: the shop's line at the top folds away and the search box stays; moved down, the line comes back. */
     @Test fun homeFolds() {
-        home("en", "home-en-folded") {
+        home("en", "home-en-folded", first = {
             rule.onNodeWithTag("goods").performTouchInput { swipe(Offset(centerX, centerY + 250f), Offset(centerX, centerY - 450f), 300) }
             rule.waitForIdle()
             rule.onNodeWithText("Salog Store").assertIsNotDisplayed()
             rule.onNodeWithText("Search Salog Store").assertIsDisplayed()
-        }
+        })
         rule.onNodeWithTag("goods").performTouchInput { swipe(Offset(centerX, centerY - 150f), Offset(centerX, centerY + 250f), 300) }
         rule.waitForIdle()
         rule.onNodeWithText("Salog Store").assertIsDisplayed()
@@ -206,7 +208,7 @@ class StoreScreensTest {
      * A screen of the shop as it is opened: [stack] the screens open, the first a place at the foot of the screen - drawn
      * through the shop's own routing and frame (ShopScreens), from the answers above.
      */
-    private fun page(language: String, name: String, vararg stack: Screen, basket: Boolean = true, scale: Float = 1f, first: () -> Unit = {}) {
+    private fun page(language: String, name: String, vararg stack: Screen, basket: Boolean = true, scale: Float = 1f, first: () -> Unit = {}, check: () -> Unit = {}) {
         T.lang = language
         rule.runOnUiThread { rule.activity.actionBar?.hide() }
         val state = AppState(rule.activity, StoreOptions())
@@ -230,6 +232,7 @@ class StoreScreensTest {
         rule.waitForIdle()
         first()
         shoot(name)
+        check()   // (after the picture: a screen that fails its check is still there to look at)
     }
 
     @Test fun categories() = page("ha", "p-categories", Screen.Categories)
@@ -285,9 +288,9 @@ class StoreScreensTest {
     // what each screen must still show whole. Every one of these was broken (seen in pictures of the screens): the bulk price's
     // quantity stood a letter a line, "WhatsApp" read "Wh / ats / App", "Finished" a syllable a line, a step of an order ran into
     // the next, the report button and the shop's buttons were cut off, the line at the top of the front page was cut in half,
-    // "+234..." read "234...+" right to left, and an English message had its full stop at its start.
+    // "+234..." read "234...+" right to left, and an English message had its full stop at its start, its date "Dec, 06:59 22".
 
-    /** How every piece of text with these words was laid out on the screen: its lines, whether it was cut off, where each letter fell. */
+    /** How every piece of text with these words was laid out on the screen: its lines, and whether it was cut off. */
     private fun laidOut(text: String): List<androidx.compose.ui.text.TextLayoutResult> =
         rule.onAllNodesWithText(text, useUnmergedTree = true).fetchSemanticsNodes().map { node ->
             val results = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
@@ -295,8 +298,17 @@ class StoreScreensTest {
             results.first()
         }.also { assertTrue("\"$text\" is on the screen", it.isNotEmpty()) }
 
+    /**
+     * Whether a piece of text is shown whole: not cut at its foot by too little room, not more lines than it may have, no line
+     * ending in "...". (Not by its width: the test's account of a text is laid out again at the whole width it was allowed,
+     * so any text shorter than its room reads as wider than the room it took - every short word would look cut off.)
+     */
+    private fun whole(l: androidx.compose.ui.text.TextLayoutResult) = !l.didOverflowHeight && (0 until l.lineCount).none { l.isLineEllipsized(it) }
+    private fun told(l: androidx.compose.ui.text.TextLayoutResult) =
+        "${l.lineCount} lines, ${l.size.height} of ${kotlin.math.ceil(l.multiParagraph.height).toInt()}px tall shown" + if ((0 until l.lineCount).any { l.isLineEllipsized(it) }) ", cut with ..." else ""
+
     @Test @Config(qualifiers = "w360dp-h1800dp-hdpi") fun bigLettersBulkPrices() = page("ha", "big-product", Screen.Home, Screen.ProductPage("p04"), scale = 1.5f) {
-        laidOut("10 ko fiye").forEach { assertTrue("the bulk quantity on at most two lines (it was on ${it.lineCount})", it.lineCount <= 2 && !it.hasVisualOverflow) }
+        laidOut("10 ko fiye").forEach { assertTrue("the bulk quantity on at most two lines, whole (${told(it)})", it.lineCount <= 2 && whole(it)) }
         laidOut("2 – 9").forEach { assertTrue("2 – 9 on one line (it was on ${it.lineCount})", it.lineCount == 1) }
     }
     @Test @Config(qualifiers = "w360dp-h2800dp-hdpi") fun bigLettersAccountLines() = page("ha", "big-account", Screen.Account, scale = 1.5f) {
@@ -306,17 +318,17 @@ class StoreScreensTest {
         listOf("Duka", "Masu gudana", "An gama").forEach { w -> laidOut(w).forEach { assertTrue("$w on one line (it was on ${it.lineCount})", it.lineCount == 1) } }
     }
     @Test @Config(qualifiers = "w360dp-h3400dp-hdpi") fun bigLettersOrderPage() = page("ha", "big-order", Screen.Orders, Screen.OrderPage(SHIPPED), scale = 1.5f) {
-        listOf("An yi oda", "Ana shiryawa", "A hanya", "An kawo").forEach { w -> laidOut(w).forEach { assertTrue("the step \"$w\" whole", !it.hasVisualOverflow) } }
-        listOf("Kai ƙarar matsalar wannan oda", "Kira shago", "WhatsApp").forEach { w -> laidOut(w).forEach { assertTrue("\"$w\" whole, not cut off", !it.hasVisualOverflow) } }
+        listOf("An yi oda", "Ana shiryawa", "A hanya", "An kawo").forEach { w -> laidOut(w).forEach { assertTrue("the step \"$w\" whole (${told(it)})", whole(it)) } }
+        listOf("Kai ƙarar matsalar wannan oda", "Kira shago", "WhatsApp").forEach { w -> laidOut(w).forEach { assertTrue("\"$w\" whole, not cut off (${told(it)})", whole(it)) } }
     }
     @Test @Config(qualifiers = "w360dp-h780dp-xhdpi") fun bigLettersHome() = home("ha", "big-home", scale = 1.5f) {
-        laidOut("Kai wa Kano").forEach { assertTrue("where the goods go, whole", !it.hasVisualOverflow) }
-        laidOut("₦62,900").forEach { assertTrue("the basket's sum, whole", !it.hasVisualOverflow) }
+        laidOut("Kai wa Kano").forEach { assertTrue("where the goods go, whole (${told(it)})", whole(it)) }
+        laidOut("₦62,900").forEach { assertTrue("the basket's sum, whole (${told(it)})", whole(it)) }
     }
     @Test @Config(qualifiers = "w360dp-h780dp-xhdpi") fun hugeLettersHome() = home("ha", "big-home-200", scale = 2f) {
-        laidOut("Kai wa Kano").forEach { assertTrue("where the goods go, whole at twice the size (the line at the top grows)", !it.hasVisualOverflow) }
+        laidOut("Kai wa Kano").forEach { assertTrue("where the goods go, whole at twice the size - the line at the top grows (${told(it)})", whole(it)) }
     }
-    /** Every piece of text holding [part], with how it was laid out - for where its letters fell. */
+    /** Every piece of text holding [part], with how it was laid out. */
     private fun holding(part: String): List<Pair<String, androidx.compose.ui.text.TextLayoutResult>> =
         rule.onAllNodesWithText(part, substring = true, useUnmergedTree = true).fetchSemanticsNodes().map { node ->
             val results = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
@@ -324,20 +336,22 @@ class StoreScreensTest {
             results.first().layoutInput.text.text to results.first()
         }.also { assertTrue("\"$part\" is on the screen", it.isNotEmpty()) }
 
-    // (where the letters fell, not what the text says it is: the "+" drawn left of the number's last digit, an English
-    // sentence's full stop drawn right of the "12" before it)
-    @Test fun arabicNumbersReadLeftToRight() = page("ar", "rtl-account", Screen.Account) {
-        holding("2348030000000").forEach { (text, l) ->
-            val plus = text.indexOf('+'); val last = text.lastIndexOf('0')
-            assertTrue("the + drawn before the number: $text", plus >= 0 && l.getBoundingBox(plus).left < l.getBoundingBox(last).left)
+    // Right to left these read what each text is given - a number or a date marked to be read left to right (the marks
+    // U+2066 and U+2069 around it), a message told to take its direction from its own first letter - not where the test
+    // machine says the letters fell: its measuring puts them left to right whatever the direction (on the old screens it
+    // put an English message's full stop after the "12", where the picture of the same screen has it at the start).
+    // The pictures (rtl-account, rtl-ticket) show where they fall.
+    @Test fun arabicNumbersReadLeftToRight() = page("ar", "rtl-account", Screen.Account, check = {
+        holding("2348030000000").forEach { (text, _) -> assertTrue("the number marked to be read left to right: $text", "\u2066+2348030000000\u2069" in text) }
+    })
+    @Test fun arabicKeepsAnEnglishMessageLeftToRight() = page("ar", "rtl-ticket", Screen.Account, Screen.SupportPage, Screen.TicketPage("TKT-000123"), check = {
+        holding("not 12.").forEach { (_, l) ->
+            val d = l.layoutInput.style.textDirection
+            assertTrue("the message takes its direction from its own first letter (it was $d)", d == TextDirection.Content || d == TextDirection.ContentOrLtr || d == TextDirection.ContentOrRtl)
         }
-    }
-    @Test fun arabicKeepsAnEnglishMessageLeftToRight() = page("ar", "rtl-ticket", Screen.Account, Screen.SupportPage, Screen.TicketPage("TKT-000123")) {
-        holding("not 12.").forEach { (text, l) ->
-            val stop = text.lastIndexOf('.')
-            assertTrue("the full stop drawn after the 12, at the sentence's end", l.getBoundingBox(stop).left > l.getBoundingBox(stop - 1).left)
-        }
-    }
+        // the message's day and time kept together, as written: "22 Dec, 06:59", not "Dec, 06:59 22"
+        holding("\u2066" + java.text.SimpleDateFormat("d MMM, HH:mm", java.util.Locale.US).format(java.util.Date(NOW - 2 * DAY)) + "\u2069")
+    })
 
     /** The screen as it stands, kept as build/screens/[name].png. */
     private fun shoot(name: String) {
