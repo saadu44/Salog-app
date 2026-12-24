@@ -204,6 +204,8 @@ class SalogScreensTest {
     @Test @Config(qualifiers = "w360dp-h800dp-hdpi") fun homeBigLetters() = app("home-big", SalogScreen.HOME, scale = 1.5f)
     @Test @Config(qualifiers = "w393dp-h1700dp-xhdpi") fun post() = screen("post") { PostDetailScreen(postId = "post_1", repository = repo, onBack = {}) }
     @Test fun createPost() = app("create-post", SalogScreen.CREATE_POST)
+    @Test fun createPostDark() = app("create-post-dark", SalogScreen.CREATE_POST, dark = true)
+    @Test @Config(qualifiers = "w393dp-h1700dp-xhdpi") fun postDark() = screen("post-dark", dark = true) { PostDetailScreen(postId = "post_1", repository = repo, onBack = {}) }
     @Test fun search() = app("search", SalogScreen.POST_SEARCH)
     @Test @Config(qualifiers = "w360dp-h1500dp-hdpi") fun postBigLetters() = screen("post-big", scale = 1.5f) { PostDetailScreen(postId = "post_1", repository = repo, onBack = {}) }
     @Test @Config(qualifiers = BIG) fun createPostBigLetters() = app("create-post-big", SalogScreen.CREATE_POST, scale = 1.5f)
@@ -217,6 +219,11 @@ class SalogScreensTest {
     @Test fun orders() = app("orders", SalogScreen.ORDER_CENTER)
     @Test @Config(qualifiers = "w393dp-h1500dp-xhdpi") fun shop() = app("shop", SalogScreen.SELLER_DASHBOARD)
     @Test fun wallet() = app("wallet", SalogScreen.WALLET)
+    @Test fun walletDark() = app("wallet-dark", SalogScreen.WALLET, dark = true)
+    @Test @Config(qualifiers = "w393dp-h1800dp-xhdpi") fun productDark() = app("product-dark", SalogScreen.PRODUCT_DETAIL, dark = true, productId = "prod_phone")
+    @Test fun ordersDark() = app("orders-dark", SalogScreen.ORDER_CENTER, dark = true)
+    @Test @Config(qualifiers = "w393dp-h1700dp-xhdpi") fun orderDetailDark() = app("order-detail-dark", SalogScreen.ORDER_CENTER, dark = true, orderId = "ord_00a1b2")
+    @Test @Config(qualifiers = "w393dp-h1500dp-xhdpi") fun shopDark() = app("shop-dark", SalogScreen.SELLER_DASHBOARD, dark = true)
     @Test @Config(qualifiers = "w393dp-h1700dp-xhdpi") fun orderDetail() = app("order-detail", SalogScreen.ORDER_CENTER, orderId = "ord_00a1b2")
     @Test @Config(qualifiers = NARROW) fun marketNarrow() = app("market-narrow", SalogScreen.MARKETPLACE)
     @Test @Config(qualifiers = "w320dp-h1700dp-xhdpi") fun productNarrow() = app("product-narrow", SalogScreen.PRODUCT_DETAIL, productId = "prod_phone")
@@ -233,6 +240,7 @@ class SalogScreensTest {
     @Test fun chat() = app("chat", SalogScreen.CHAT, chatId = "conv_musa")
     @Test @Config(qualifiers = "w360dp-h800dp-hdpi") fun chatBigLetters() = app("chat-big", SalogScreen.CHAT, scale = 1.5f, chatId = "conv_musa")
     @Test fun notices() = app("notices", SalogScreen.NOTIFICATIONS)
+    @Test fun noticesDark() = app("notices-dark", SalogScreen.NOTIFICATIONS, dark = true)
     @Test @Config(qualifiers = NARROW) fun chatsNarrow() = app("chats-narrow", SalogScreen.CHAT)
     @Test @Config(qualifiers = NARROW) fun chatNarrow() = app("chat-narrow", SalogScreen.CHAT, chatId = "conv_musa")
     @Test @Config(qualifiers = BIG) fun noticesBigLetters() = app("notices-big", SalogScreen.NOTIFICATIONS, scale = 1.5f)
@@ -244,6 +252,8 @@ class SalogScreensTest {
     @Test fun settingsDark() = screen("settings-dark", dark = true) { com.example.ui.profile.ProfileSettingsList(onHelp = {}, onBlueTick = {}, onBlocked = {}, onSignOut = {}) }
     @Test @Config(qualifiers = "w360dp-h800dp-hdpi") fun profileBigLetters() = app("profile-big", SalogScreen.PROFILE, scale = 1.5f)
     @Test fun groupsAndPages() = app("groups-pages", SalogScreen.GROUPS_PAGES)
+    @Test fun groupsAndPagesDark() = app("groups-pages-dark", SalogScreen.GROUPS_PAGES, dark = true)
+    @Test @Config(qualifiers = "w393dp-h1500dp-xhdpi") fun pageDark() = app("page-dark", SalogScreen.GROUPS_PAGES, dark = true, pageId = "page_kfh")
     @Test @Config(qualifiers = "w393dp-h1500dp-xhdpi") fun page() = app("page", SalogScreen.GROUPS_PAGES, pageId = "page_kfh")
     @Test @Config(qualifiers = "w320dp-h1400dp-xhdpi") fun profileNarrow() = app("profile-narrow", SalogScreen.PROFILE)
     @Test @Config(qualifiers = NARROW) fun groupsAndPagesNarrow() = app("groups-pages-narrow", SalogScreen.GROUPS_PAGES)
@@ -256,6 +266,14 @@ class SalogScreensTest {
     @Test fun logIn() {
         val auth = com.example.ui.auth.AuthViewModel(rule.activity.application)
         screen("log-in") { com.example.ui.auth.LoginScreen(authViewModel = auth, onNavigateToSignUp = {}) }
+    }
+    @Test fun signUpDark() {
+        val auth = com.example.ui.auth.AuthViewModel(rule.activity.application)
+        screen("sign-up-dark", dark = true) { com.example.ui.auth.SignUpScreen(authViewModel = auth, onNavigateToLogin = {}) }
+    }
+    @Test fun logInDark() {
+        val auth = com.example.ui.auth.AuthViewModel(rule.activity.application)
+        screen("log-in-dark", dark = true) { com.example.ui.auth.LoginScreen(authViewModel = auth, onNavigateToSignUp = {}) }
     }
     @Test @Config(qualifiers = "w360dp-h1100dp-hdpi") fun signUpBigLetters() {
         val auth = com.example.ui.auth.AuthViewModel(rule.activity.application)

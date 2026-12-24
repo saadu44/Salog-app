@@ -337,11 +337,11 @@ fun OrderCenterScreen(
             TabRow(
                 selectedTabIndex = if (mainTab == "Buyer") 0 else 1,
                 containerColor = SalogBackground,
-                contentColor = SalogPurplePrimary,
+                contentColor = com.example.ui.theme.ColorTheme.brand,
                 indicator = { tabPositions ->
                     TabRowDefaults.SecondaryIndicator(
                         modifier = Modifier.tabIndicatorOffset(tabPositions[if (mainTab == "Buyer") 0 else 1]),
-                        color = SalogPurplePrimary
+                        color = com.example.ui.theme.ColorTheme.brand
                     )
                 }
             ) {
@@ -354,7 +354,7 @@ fun OrderCenterScreen(
                             if (tabIcons) Icon(imageVector = Icons.Default.ShoppingBag, contentDescription = null, modifier = Modifier.size(16.dp))
                             Text(
                                 text = label,
-                                color = if (mainTab == "Buyer") SalogPurplePrimary else SalogTextSecondary,
+                                color = if (mainTab == "Buyer") com.example.ui.theme.ColorTheme.brand else SalogTextSecondary,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 13.5.sp,
                                 lineHeight = 17.sp,
@@ -372,7 +372,7 @@ fun OrderCenterScreen(
                             if (tabIcons) Icon(imageVector = Icons.Default.Storefront, contentDescription = null, modifier = Modifier.size(16.dp))
                             Text(
                                 text = label,
-                                color = if (mainTab == "Seller") SalogPurplePrimary else SalogTextSecondary,
+                                color = if (mainTab == "Seller") com.example.ui.theme.ColorTheme.brand else SalogTextSecondary,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 13.5.sp,
                                 lineHeight = 17.sp,
@@ -394,7 +394,7 @@ fun OrderCenterScreen(
                         isRefreshing = isSyncingFirestore && pulledToRefresh,
                         modifier = Modifier.align(Alignment.TopCenter),
                         containerColor = SalogSurface,
-                        color = SalogPurplePrimary
+                        color = com.example.ui.theme.ColorTheme.brand
                     )
                 }
             ) {
@@ -408,7 +408,6 @@ fun OrderCenterScreen(
                     Card(
                         shape = RoundedCornerShape(16.dp),
                         colors = CardDefaults.cardColors(containerColor = SalogSurface),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, SalogSurfaceBorder),
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp)
                     ) {
                         Column(modifier = Modifier.padding(16.dp)) {
@@ -520,7 +519,7 @@ fun OrderCenterScreen(
                                     labelColor = SalogTextSecondary
                                 ),
                                 border = FilterChipDefaults.filterChipBorder(
-                                    borderColor = if (isSelected) SalogPurplePrimary else SalogSurfaceBorder,
+                                    borderColor = if (isSelected) com.example.ui.theme.ColorTheme.brand else SalogSurfaceBorder,
                                     enabled = true,
                                     selected = isSelected
                                 )
@@ -641,9 +640,7 @@ fun OrderCenterScreen(
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = Color.White),
-                border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFE2E8F0))
-            ) {
+                colors = CardDefaults.cardColors(containerColor = SalogSurface)) {
                 Column(modifier = Modifier.verticalScroll(rememberScrollState()).padding(18.dp)) {
                     Text(text = "Dispatch & Ship Order", color = Color(0xFF0F172A), fontWeight = FontWeight.Bold, fontSize = 16.sp)
                     Text(text = "#${targetOrder.orderNumber} - ${targetOrder.productTitle}", color = Color(0xFF64748B), fontSize = 12.sp)
@@ -766,9 +763,7 @@ fun EnhancedOrderManagementCard(
             .clickable { onOpenDetail() }
             .testTag("order_card_${order.id}"),
         shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = SalogSurface),
-        border = androidx.compose.foundation.BorderStroke(1.dp, SalogSurfaceBorder)
-    ) {
+        colors = CardDefaults.cardColors(containerColor = SalogSurface)) {
         Column(modifier = Modifier.padding(14.dp)) {
             // Order number (short) + one clear status
             Row(

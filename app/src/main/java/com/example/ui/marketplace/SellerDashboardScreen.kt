@@ -217,9 +217,7 @@ fun SellerDashboardScreen(
                         Card(
                             modifier = Modifier.weight(1f),
                             shape = RoundedCornerShape(14.dp),
-                            colors = CardDefaults.cardColors(containerColor = SalogSurface),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, SalogSurfaceBorder)
-                        ) {
+                            colors = CardDefaults.cardColors(containerColor = SalogSurface)) {
                             Column(modifier = Modifier.padding(12.dp)) {
                                 Text(text = "Available Balance", color = SalogTextSecondary, fontSize = 11.5.sp)
                                 Spacer(modifier = Modifier.height(4.dp))
@@ -236,9 +234,7 @@ fun SellerDashboardScreen(
                         Card(
                             modifier = Modifier.weight(1f),
                             shape = RoundedCornerShape(14.dp),
-                            colors = CardDefaults.cardColors(containerColor = SalogSurface),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, SalogSurfaceBorder)
-                        ) {
+                            colors = CardDefaults.cardColors(containerColor = SalogSurface)) {
                             Column(modifier = Modifier.padding(12.dp)) {
                                 Text(text = "Pending Release", color = SalogTextSecondary, fontSize = 11.5.sp)
                                 Spacer(modifier = Modifier.height(4.dp))
@@ -264,8 +260,8 @@ fun SellerDashboardScreen(
                             val isSelected = selectedTab == tab
                             Surface(
                                 shape = RoundedCornerShape(10.dp),
-                                color = if (isSelected) SalogPurplePrimary else SalogSurface,
-                                border = androidx.compose.foundation.BorderStroke(1.dp, if (isSelected) SalogPurplePrimary else SalogSurfaceBorder),
+                                // the shop's chosen tab in the brand's purple, the others white (as the Market's and the Store's chips)
+                                color = if (isSelected) com.example.ui.theme.ColorTheme.brand else SalogSurface,
                                 modifier = Modifier
                                     .weight(1f)
                                     .fillMaxHeight()
@@ -599,7 +595,6 @@ private fun LazyListScope.sellerOrdersTab(
             Card(
                 shape = RoundedCornerShape(12.dp),
                 colors = CardDefaults.cardColors(containerColor = SalogSurface),
-                border = androidx.compose.foundation.BorderStroke(1.dp, SalogSurfaceBorder),
                 modifier = Modifier.fillMaxWidth().clickable { onOpenOrderDetails(order) }
             ) {
                 Column(modifier = Modifier.fillMaxWidth().padding(12.dp)) {
@@ -641,7 +636,6 @@ private fun LazyListScope.sellerVideoResultsTab(repository: SalogRepository) {
                     Card(
                         shape = RoundedCornerShape(12.dp),
                         colors = CardDefaults.cardColors(containerColor = SalogSurface),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, SalogSurfaceBorder),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(modifier = Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -671,19 +665,19 @@ private fun LazyListScope.sellerVideoResultsTab(repository: SalogRepository) {
                     val totalBuyTaps = results.sumOf { it.buyTaps }
 
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Card(modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp), colors = CardDefaults.cardColors(containerColor = SalogSurface), border = androidx.compose.foundation.BorderStroke(1.dp, SalogSurfaceBorder)) {
+                        Card(modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp), colors = CardDefaults.cardColors(containerColor = SalogSurface)) {
                             Column(modifier = Modifier.padding(10.dp)) {
                                 Text(text = "Viewers", color = SalogTextSecondary, fontSize = 10.5.sp)
                                 Text(text = "$totalViews", color = SalogTextPrimary, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold)
                             }
                         }
-                        Card(modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp), colors = CardDefaults.cardColors(containerColor = SalogSurface), border = androidx.compose.foundation.BorderStroke(1.dp, SalogSurfaceBorder)) {
+                        Card(modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp), colors = CardDefaults.cardColors(containerColor = SalogSurface)) {
                             Column(modifier = Modifier.padding(10.dp)) {
                                 Text(text = "Finished", color = SalogTextSecondary, fontSize = 10.5.sp)
                                 Text(text = "$totalFinishes", color = SalogTextPrimary, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold)
                             }
                         }
-                        Card(modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp), colors = CardDefaults.cardColors(containerColor = SalogSurface), border = androidx.compose.foundation.BorderStroke(1.dp, SalogSurfaceBorder)) {
+                        Card(modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp), colors = CardDefaults.cardColors(containerColor = SalogSurface)) {
                             Column(modifier = Modifier.padding(10.dp)) {
                                 Text(text = "Buy taps", color = SalogTextSecondary, fontSize = 10.5.sp)
                                 Text(text = "$totalBuyTaps", color = SalogGreen, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold)
@@ -697,7 +691,6 @@ private fun LazyListScope.sellerVideoResultsTab(repository: SalogRepository) {
                         Card(
                             shape = RoundedCornerShape(12.dp),
                             colors = CardDefaults.cardColors(containerColor = SalogSurface),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, SalogSurfaceBorder),
                             modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)
                         ) {
                             Column(modifier = Modifier.padding(12.dp)) {
@@ -736,7 +729,6 @@ private fun LazyListScope.sellerPickupTab(
         Card(
             shape = RoundedCornerShape(14.dp),
             colors = CardDefaults.cardColors(containerColor = SalogSurface),
-            border = androidx.compose.foundation.BorderStroke(1.dp, SalogSurfaceBorder),
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(modifier = Modifier.padding(14.dp)) {
@@ -818,7 +810,6 @@ private fun LazyListScope.sellerWalletTab(
         Card(
             shape = RoundedCornerShape(14.dp),
             colors = CardDefaults.cardColors(containerColor = SalogSurface),
-            border = androidx.compose.foundation.BorderStroke(1.dp, SalogSurfaceBorder),
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(modifier = Modifier.padding(14.dp)) {
@@ -875,7 +866,6 @@ private fun LazyListScope.sellerWalletTab(
             Card(
                 shape = RoundedCornerShape(12.dp),
                 colors = CardDefaults.cardColors(containerColor = SalogSurface),
-                border = androidx.compose.foundation.BorderStroke(1.dp, SalogSurfaceBorder),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(modifier = Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -1475,7 +1465,6 @@ fun SellerProductRow(
     Card(
         shape = RoundedCornerShape(12.dp),
         colors = CardDefaults.cardColors(containerColor = SalogSurface),
-        border = androidx.compose.foundation.BorderStroke(1.dp, SalogSurfaceBorder),
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(

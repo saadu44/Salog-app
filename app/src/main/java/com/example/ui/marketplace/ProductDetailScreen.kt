@@ -560,9 +560,7 @@ Spacer(modifier = Modifier.height(14.dp))
 Card(
 modifier = Modifier.fillMaxWidth(),
 shape = RoundedCornerShape(16.dp),
-colors = CardDefaults.cardColors(containerColor = ColorTheme.surface),
-border = androidx.compose.foundation.BorderStroke(1.dp, ColorTheme.border)
-) {
+colors = CardDefaults.cardColors(containerColor = ColorTheme.surface)) {
 Row(
 modifier = Modifier
 .fillMaxWidth()
@@ -616,9 +614,7 @@ if (productVariants != null) {
 Card(
 modifier = Modifier.fillMaxWidth(),
 shape = RoundedCornerShape(14.dp),
-colors = CardDefaults.cardColors(containerColor = ColorTheme.surface),
-border = androidx.compose.foundation.BorderStroke(1.dp, ColorTheme.border)
-) {
+colors = CardDefaults.cardColors(containerColor = ColorTheme.surface)) {
 Column(modifier = Modifier.fillMaxWidth().padding(14.dp)) {
 VariantPicker(
 variants = productVariants,
@@ -639,9 +635,7 @@ Spacer(modifier = Modifier.height(16.dp))
 Card(
 modifier = Modifier.fillMaxWidth(),
 shape = RoundedCornerShape(14.dp),
-colors = CardDefaults.cardColors(containerColor = ColorTheme.surface),
-border = androidx.compose.foundation.BorderStroke(1.dp, ColorTheme.border)
-) {
+colors = CardDefaults.cardColors(containerColor = ColorTheme.surface)) {
 Row(
 modifier = Modifier
 .fillMaxWidth()
@@ -701,9 +695,7 @@ Spacer(modifier = Modifier.height(16.dp))
 Card(
 modifier = Modifier.fillMaxWidth(),
 shape = RoundedCornerShape(16.dp),
-colors = CardDefaults.cardColors(containerColor = ColorTheme.surface),
-border = androidx.compose.foundation.BorderStroke(1.dp, ColorTheme.border)
-) {
+colors = CardDefaults.cardColors(containerColor = ColorTheme.surface)) {
 Column(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
 Box(
@@ -797,9 +789,7 @@ Spacer(modifier = Modifier.height(16.dp))
 Card(
 modifier = Modifier.fillMaxWidth(),
 shape = RoundedCornerShape(14.dp),
-colors = CardDefaults.cardColors(containerColor = ColorTheme.surfaceVariant),
-border = androidx.compose.foundation.BorderStroke(1.dp, ColorTheme.border)
-) {
+colors = CardDefaults.cardColors(containerColor = ColorTheme.surfaceVariant)) {
 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
 Icon(imageVector = Icons.Default.LocalShipping, contentDescription = null, tint = ColorTheme.primary, modifier = Modifier.size(18.dp))
