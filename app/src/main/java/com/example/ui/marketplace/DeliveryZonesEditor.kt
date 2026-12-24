@@ -1,5 +1,6 @@
 package com.example.ui.marketplace
 
+import com.example.ui.components.textHeight
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -90,7 +91,7 @@ fun DeliveryZonesEditor(
                 Box(modifier = Modifier.weight(1.1f)) {
                     OutlinedButton(
                         onClick = { open = true },
-                        modifier = Modifier.fillMaxWidth().height(56.dp),
+                        modifier = Modifier.fillMaxWidth().textHeight(56.dp),
                         shape = RoundedCornerShape(12.dp),
                         contentPadding = PaddingValues(horizontal = 10.dp)
                     ) {

@@ -1,5 +1,6 @@
 package com.example.ui.groupspages
 
+import com.example.ui.components.textHeight
 import com.example.util.safeFlow
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -573,7 +574,7 @@ fun CreateGroupDialog(
                             touched = true
                             if (nameOk) onCreate(name.trim(), desc.trim(), category.trim(), isPrivate, photo)
                         },
-                        modifier = Modifier.fillMaxWidth().height(50.dp),
+                        modifier = Modifier.fillMaxWidth().textHeight(50.dp),
                         shape = RoundedCornerShape(14.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = ColorTheme.primary)
                     ) {

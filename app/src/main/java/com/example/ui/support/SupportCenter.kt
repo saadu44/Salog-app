@@ -1,5 +1,6 @@
 package com.example.ui.support
 
+import com.example.ui.components.textHeight
 import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -187,7 +188,7 @@ private fun ColumnScope.TicketList(repository: SalogRepository, onClose: () -> U
     HorizontalDivider(color = ColorTheme.border)
     Button(
         onClick = onNew,
-        modifier = Modifier.fillMaxWidth().padding(14.dp).height(50.dp),
+        modifier = Modifier.fillMaxWidth().padding(14.dp).textHeight(50.dp),
         shape = RoundedCornerShape(12.dp),
         colors = ButtonDefaults.buttonColors(containerColor = ColorTheme.brand, contentColor = ColorTheme.onPrimary)
     ) { Text("New request", fontWeight = FontWeight.Bold) }
@@ -296,7 +297,7 @@ private fun ColumnScope.NewRequest(repository: SalogRepository, orderId: String,
             }
         },
         enabled = !sending && !uploading && topic.isNotBlank() && text.trim().length >= 5,
-        modifier = Modifier.fillMaxWidth().padding(14.dp).height(50.dp),
+        modifier = Modifier.fillMaxWidth().padding(14.dp).textHeight(50.dp),
         shape = RoundedCornerShape(12.dp),
         colors = ButtonDefaults.buttonColors(containerColor = ColorTheme.brand, contentColor = ColorTheme.onPrimary)
     ) {

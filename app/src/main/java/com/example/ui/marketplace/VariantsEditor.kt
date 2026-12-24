@@ -1,5 +1,6 @@
 package com.example.ui.marketplace
 
+import com.example.ui.components.textHeight
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -1167,7 +1168,7 @@ fun AddVariantToCartSheet(
                     Spacer(Modifier.height(16.dp))
                     Button(
                         onClick = { onAdd(key, qty) },
-                        modifier = Modifier.fillMaxWidth().height(48.dp),
+                        modifier = Modifier.fillMaxWidth().textHeight(48.dp),
                         shape = RoundedCornerShape(12.dp)
                     ) { Text("Add to cart", fontWeight = FontWeight.Bold) }
                 }

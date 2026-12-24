@@ -1443,11 +1443,14 @@ fun ModernMarketplaceFeedSection(
                                 }
                             }
                             Column(modifier = Modifier.padding(8.dp)) {
+                                // two lines, so a name like "Tecno Spark 20 Pro" reads whole; every card keeps the same height
                                 Text(
                                     text = product.title,
-                                    maxLines = 1,
+                                    minLines = 2,
+                                    maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
                                     fontSize = 11.5.sp,
+                                    lineHeight = 14.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )

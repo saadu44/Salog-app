@@ -171,7 +171,7 @@ class SalogScreensTest {
 
     // ---------------------------------------------------------------- home and posts
     @Test fun home() = app("home", SalogScreen.HOME)
-    @Test @Config(qualifiers = "w393dp-h852dp-night-420dpi") fun homeDark() = app("home-dark", SalogScreen.HOME, dark = true)
+    @Test @Config(qualifiers = NARROW) fun homeNarrow() = app("home-narrow", SalogScreen.HOME)
     @Test @Config(qualifiers = "w360dp-h800dp-hdpi") fun homeBigLetters() = app("home-big", SalogScreen.HOME, scale = 1.5f)
     @Test @Config(qualifiers = "w393dp-h1700dp-xhdpi") fun post() = screen("post") { PostDetailScreen(postId = "post_1", repository = repo, onBack = {}) }
     @Test fun createPost() = app("create-post", SalogScreen.CREATE_POST)
@@ -184,17 +184,29 @@ class SalogScreensTest {
     @Test fun orders() = app("orders", SalogScreen.ORDER_CENTER)
     @Test @Config(qualifiers = "w393dp-h1500dp-xhdpi") fun shop() = app("shop", SalogScreen.SELLER_DASHBOARD)
     @Test fun wallet() = app("wallet", SalogScreen.WALLET)
+    @Test @Config(qualifiers = NARROW) fun marketNarrow() = app("market-narrow", SalogScreen.MARKETPLACE)
+    @Test @Config(qualifiers = "w320dp-h1700dp-xhdpi") fun productNarrow() = app("product-narrow", SalogScreen.PRODUCT_DETAIL, productId = "prod_phone")
+    @Test @Config(qualifiers = "w360dp-h1500dp-hdpi") fun productBigLetters() = app("product-big", SalogScreen.PRODUCT_DETAIL, scale = 1.5f, productId = "prod_phone")
+    @Test @Config(qualifiers = NARROW) fun ordersNarrow() = app("orders-narrow", SalogScreen.ORDER_CENTER)
+    @Test @Config(qualifiers = BIG) fun ordersBigLetters() = app("orders-big", SalogScreen.ORDER_CENTER, scale = 1.5f)
+    @Test @Config(qualifiers = BIG) fun shopBigLetters() = app("shop-big", SalogScreen.SELLER_DASHBOARD, scale = 1.5f)
+    @Test @Config(qualifiers = BIG) fun walletBigLetters() = app("wallet-big", SalogScreen.WALLET, scale = 1.5f)
 
     // ---------------------------------------------------------------- chats and notices
     @Test fun chats() = app("chats", SalogScreen.CHAT)
     @Test fun chat() = app("chat", SalogScreen.CHAT, chatId = "conv_musa")
     @Test @Config(qualifiers = "w360dp-h800dp-hdpi") fun chatBigLetters() = app("chat-big", SalogScreen.CHAT, scale = 1.5f, chatId = "conv_musa")
     @Test fun notices() = app("notices", SalogScreen.NOTIFICATIONS)
+    @Test @Config(qualifiers = NARROW) fun chatsNarrow() = app("chats-narrow", SalogScreen.CHAT)
+    @Test @Config(qualifiers = NARROW) fun chatNarrow() = app("chat-narrow", SalogScreen.CHAT, chatId = "conv_musa")
+    @Test @Config(qualifiers = BIG) fun noticesBigLetters() = app("notices-big", SalogScreen.NOTIFICATIONS, scale = 1.5f)
 
     // ---------------------------------------------------------------- profile, groups and pages
     @Test @Config(qualifiers = "w393dp-h1500dp-xhdpi") fun profile() = app("profile", SalogScreen.PROFILE)
     @Test @Config(qualifiers = "w360dp-h800dp-hdpi") fun profileBigLetters() = app("profile-big", SalogScreen.PROFILE, scale = 1.5f)
     @Test fun groupsAndPages() = app("groups-pages", SalogScreen.GROUPS_PAGES)
+    @Test @Config(qualifiers = "w320dp-h1400dp-xhdpi") fun profileNarrow() = app("profile-narrow", SalogScreen.PROFILE)
+    @Test @Config(qualifiers = NARROW) fun groupsAndPagesNarrow() = app("groups-pages-narrow", SalogScreen.GROUPS_PAGES)
 
     // ---------------------------------------------------------------- signing up and in
     @Test fun signUp() {
@@ -204,6 +216,10 @@ class SalogScreensTest {
     @Test fun logIn() {
         val auth = com.example.ui.auth.AuthViewModel(rule.activity.application)
         screen("log-in") { com.example.ui.auth.LoginScreen(authViewModel = auth, onNavigateToSignUp = {}) }
+    }
+    @Test @Config(qualifiers = "w360dp-h1100dp-hdpi") fun signUpBigLetters() {
+        val auth = com.example.ui.auth.AuthViewModel(rule.activity.application)
+        screen("sign-up-big", scale = 1.5f) { com.example.ui.auth.SignUpScreen(authViewModel = auth, onNavigateToLogin = {}) }
     }
 
     /** Every call to a server fails at once, as with no connection at all - never a real server, never a wait. */
@@ -251,6 +267,11 @@ class SalogScreensTest {
     }
 
     companion object {
+        /** a small phone (320dp wide - many low-cost phones), normal letters */
+        const val NARROW = "w320dp-h700dp-xhdpi"
+        /** a common phone (360dp) with the phone's letters set big (x1.5) */
+        const val BIG = "w360dp-h800dp-hdpi"
+
         private val NOW = System.currentTimeMillis()
         private const val MIN = 60_000L
         private const val HOUR = 60 * MIN
@@ -331,15 +352,15 @@ class SalogScreensTest {
         )
 
         val CONVERSATIONS = listOf(
-            Conversation(id = "conv_musa", title = "Musa Ibrahim", avatarUrl = pic("musa", "avatar-musa"), participantIdsJson = """["amina","musa"]""",
+            Conversation(id = "conv_musa", title = "Musa Ibrahim", avatarUrl = pic("musa", "avatar-musa"), participantIdsJson = "amina,musa",
                 lastMessage = "I can do ₦180,000 for you.", lastMessageTimestamp = NOW - 12 * MIN, lastSenderId = "musa", unreadCount = 2, isSellerInquiry = true,
                 relatedProductId = "prod_phone", productTitle = "Tecno Spark 20 Pro, 256GB", productPricePi = 185_000.0, productImage = pic("musa", "tecno-spark-20-pro"),
                 sellerId = "musa", sellerName = "Musa Ibrahim", buyerId = "amina", buyerName = "Amina Bello", peerId = "musa", peerDisplayName = "Musa Ibrahim",
                 peerAvatarUrl = pic("musa", "avatar-musa"), peerUsername = "musa_phones"),
-            Conversation(id = "conv_halima", title = "Halima Yusuf", avatarUrl = pic("halima", "avatar-halima"), participantIdsJson = """["amina","halima"]""",
+            Conversation(id = "conv_halima", title = "Halima Yusuf", avatarUrl = pic("halima", "avatar-halima"), participantIdsJson = "amina,halima",
                 lastMessage = "Na gode, zan zo gobe 🙏", lastMessageTimestamp = NOW - 3 * HOUR, lastSenderId = "halima", peerId = "halima", peerDisplayName = "Halima Yusuf",
                 peerAvatarUrl = pic("halima", "avatar-halima"), peerUsername = "halima_y"),
-            Conversation(id = "conv_fatima", title = "Fatima Sani", avatarUrl = pic("fatima", "avatar-fatima"), participantIdsJson = """["amina","fatima"]""",
+            Conversation(id = "conv_fatima", title = "Fatima Sani", avatarUrl = pic("fatima", "avatar-fatima"), participantIdsJson = "amina,fatima",
                 lastMessage = "Has my kaftan left the shop?", lastMessageTimestamp = NOW - DAY, lastSenderId = "fatima", unreadCount = 1, peerId = "fatima",
                 peerDisplayName = "Fatima Sani", peerAvatarUrl = pic("fatima", "avatar-fatima"), peerUsername = "fatima_s"),
         )

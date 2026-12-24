@@ -1,5 +1,6 @@
 package com.example.ui.orders
 
+import com.example.ui.components.textHeight
 import android.content.Context
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
@@ -90,6 +91,10 @@ fun OrderCenterScreen(
 
     // Shared by the top-bar refresh icon AND the pull-down gesture below, so both trigger the exact
     // same sync + feedback instead of two slightly different copies of this logic drifting apart.
+    // The round sign at the top of the list shows only for a pull: the check made by itself when the screen opens (and
+    // the refresh icon) already spin the icon in the top bar, and the sign used to sit on top of "Paid to you" meanwhile.
+    var pulledToRefresh by remember { mutableStateOf(false) }
+    LaunchedEffect(isSyncingFirestore) { if (!isSyncingFirestore) pulledToRefresh = false }
     fun refreshOrders() {
         if (isSyncingFirestore) return
         coroutineScope.launch {
@@ -295,7 +300,7 @@ fun OrderCenterScreen(
                                 colors = ButtonDefaults.buttonColors(containerColor = alertBorderColor),
                                 shape = RoundedCornerShape(6.dp),
                                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                                modifier = Modifier.height(28.dp)
+                                modifier = Modifier.textHeight(28.dp)
                             ) {
                                 Text("View", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White)
                             }
@@ -352,14 +357,14 @@ fun OrderCenterScreen(
             }
 
             PullToRefreshBox(
-                isRefreshing = isSyncingFirestore,
-                onRefresh = { refreshOrders() },
+                isRefreshing = isSyncingFirestore && pulledToRefresh,
+                onRefresh = { pulledToRefresh = true; refreshOrders() },
                 state = pullRefreshState,
                 modifier = Modifier.weight(1f).fillMaxWidth(),
                 indicator = {
                     PullToRefreshDefaults.Indicator(
                         state = pullRefreshState,
-                        isRefreshing = isSyncingFirestore,
+                        isRefreshing = isSyncingFirestore && pulledToRefresh,
                         modifier = Modifier.align(Alignment.TopCenter),
                         containerColor = SalogSurface,
                         color = SalogPurplePrimary
@@ -865,7 +870,7 @@ fun EnhancedOrderManagementCard(
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = SalogTextPrimary),
                     border = androidx.compose.foundation.BorderStroke(1.dp, SalogSurfaceBorder),
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                    modifier = Modifier.height(38.dp).weight(1f)
+                    modifier = Modifier.textHeight(38.dp).weight(1f)
                 ) {
                     Text(text = "Details", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
                 }
@@ -887,7 +892,7 @@ fun EnhancedOrderManagementCard(
                             contentColor = if (canConfirm) Color.White else com.example.ui.theme.ColorTheme.onPrimary
                         ),
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                        modifier = Modifier.height(38.dp).weight(1.5f)
+                        modifier = Modifier.textHeight(38.dp).weight(1.5f)
                     ) {
                         Text(text = label, fontSize = 12.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                     }

@@ -1,5 +1,6 @@
 package com.example.ui.discovery
 
+import com.example.ui.components.textHeight
 import com.example.ui.components.rememberNavBarSafeBottom
 import androidx.compose.animation.*
 import androidx.compose.foundation.background
@@ -509,7 +510,7 @@ fun DiscoverUserCard(
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                     modifier = Modifier
                         .weight(1f)
-                        .height(38.dp)
+                        .textHeight(38.dp)
                         .testTag("btn_follow_${user.id}")
                 ) {
                     Icon(
@@ -537,7 +538,7 @@ fun DiscoverUserCard(
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                         modifier = Modifier
                             .weight(1f)
-                            .height(38.dp)
+                            .textHeight(38.dp)
                             .testTag("btn_message_${user.id}")
                     ) {
                         Icon(

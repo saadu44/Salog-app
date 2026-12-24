@@ -599,7 +599,7 @@ fun ProductCard(
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(40.dp)
+                        .textHeight(40.dp)
                         .testTag("btn_buy_now_${product.id}")
                 ) {
                     Row(

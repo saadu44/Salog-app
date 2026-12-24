@@ -1,5 +1,6 @@
 package com.example.ui.groupspages
 
+import com.example.ui.components.textHeight
 import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
@@ -748,7 +749,7 @@ fun PageFormDialog(
                         }
                         }
                     },
-                    modifier = Modifier.fillMaxWidth().padding(14.dp).height(50.dp), shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth().padding(14.dp).textHeight(50.dp), shape = RoundedCornerShape(12.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = ColorTheme.primary, contentColor = ColorTheme.onPrimary)
                 ) {
                     if (busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = ColorTheme.onPrimary)
@@ -1118,7 +1119,7 @@ private fun ManageTeam(repository: SalogRepository, pageId: String, role: String
         FilterChip(selected = newRole == "ADMIN", onClick = { newRole = "ADMIN" }, label = { Text("Admin") })
     }
     Button(
-        enabled = !busy && username.trim().removePrefix("@").length >= 3, modifier = Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(12.dp),
+        enabled = !busy && username.trim().removePrefix("@").length >= 3, modifier = Modifier.fillMaxWidth().textHeight(48.dp), shape = RoundedCornerShape(12.dp),
         colors = ButtonDefaults.buttonColors(containerColor = ColorTheme.primary, contentColor = ColorTheme.onPrimary),
         onClick = {
             busy = true
