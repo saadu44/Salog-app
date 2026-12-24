@@ -1621,7 +1621,14 @@ What was wrong, and what is done about it:
 
 Tests (StoreScreensTest, Robolectric - CI): bigLettersBulkPrices, bigLettersAccountLines, bigLettersOrderChips,
 bigLettersOrderPage, bigLettersHome, hugeLettersHome, arabicNumbersReadLeftToRight, arabicKeepsAnEnglishMessageLeftToRight -
-each reads how the words were laid out (their lines, whether cut off, where each letter fell), not a picture.
+each reads how the words were laid out, not a picture: their lines, and whether cut off - by their height, their number of
+lines and a "..." (not by their width: the test's account of a text is laid out again at the whole width it was allowed,
+so every short word read as wider than its room - the first version of these tests failed on the mended screens for that).
+Right to left they read what each text is given - the marks that keep a number or a date left to right, a message told to
+follow its own first letter - not where the letters fell: the test machine's measuring puts letters left to right whatever
+the direction (a first version that read where they fell passed on the old screens too; their pictures have the full stop
+at the start). The pictures of the same screens show where the letters fall. Each test was also run on the old screens, on
+a branch for looking only, and failed there.
 
 **The admin page** (`/admin/store`), measured in Chromium at 260, 320, 360 and 390 px wide: on a 360px phone Customer care
 was wider than the screen (a complaint's last message, kept to one line, held its card wide) and the phone drew the whole page
