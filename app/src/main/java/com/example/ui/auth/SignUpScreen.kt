@@ -23,7 +23,12 @@ import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -33,6 +38,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ui.components.GlowingButton
 import com.example.ui.theme.*
+
+/** The Terms of Service (docs/terms.html, on salogapp.com): what may and may not be posted on Salog. */
+const val SALOG_TERMS_URL = "https://salogapp.com/terms.html"
 
 @Composable
 fun SignUpScreen(
@@ -475,21 +483,32 @@ fun SignUpScreen(
                     )
 
                     val signUpContext = androidx.compose.ui.platform.LocalContext.current
+                    // BOTH PAPERS ONE SIGNS UP TO, each one tap away (24 Dec 2026): the Terms of Service - what may
+                    // and may not be posted, which Google Play asks people to accept before they post anything -
+                    // and the Privacy Policy. Until then only the Privacy Policy was named.
+                    val openPage: (String) -> Unit = { url ->
+                        try {
+                            signUpContext.startActivity(
+                                android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))
+                                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                            )
+                        } catch (_: Throwable) {}
+                    }
+                    val linkLook = TextLinkStyles(SpanStyle(color = ColorTheme.primary, fontWeight = FontWeight.SemiBold))
                     Text(
-                        text = "By signing up you agree to the Salog Privacy Policy. Tap here to read it.",
+                        text = buildAnnotatedString {
+                            append("By signing up you agree to the Salog ")
+                            withLink(LinkAnnotation.Clickable("terms", linkLook) { openPage(SALOG_TERMS_URL) }) { append("Terms of Service") }
+                            append(" and ")
+                            withLink(LinkAnnotation.Clickable("privacy", linkLook) { openPage(com.example.data.network.BackendConfig.BASE_URL + "/privacy") }) { append("Privacy Policy") }
+                            append(".")
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = ColorTheme.textSecondary,
                         textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable {
-                                try {
-                                    signUpContext.startActivity(
-                                        android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(com.example.data.network.BackendConfig.BASE_URL + "/privacy"))
-                                            .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-                                    )
-                                } catch (_: Throwable) {}
-                            }
+                            .testTag("signup_terms")
                             .padding(top = 4.dp)
                     )
                 }

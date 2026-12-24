@@ -2210,6 +2210,42 @@ try {
         }
     }
 
+    /** Reports one comment under a post (the comments on Home, a profile, Videos - a group's have
+     *  GroupService.report). Saved with the other reports, keyed "cmt_<post>_<comment>" (kind
+     *  POST_COMMENT, the post in parentId and the comment in targetId - firestore.rules checks that
+     *  comment is really there), so the same person reporting it twice just does nothing the second
+     *  time (an update is refused). The admin page shows its words and can delete it with its replies
+     *  (/api/admin/comments/delete). Not one's own comment. */
+    suspend fun reportComment(comment: Comment, reason: String): Boolean {
+        val reporterId = getCurrentUserId()
+        if (reporterId.isBlank() || comment.id.isBlank() || comment.postId.isBlank() || OwnershipUtils.isStrictOwner(reporterId, comment.authorId)) return false
+        return try {
+            val key = "cmt_${comment.postId}_${comment.id}"
+            val data = hashMapOf<String, Any>(
+                "postId" to key,
+                "kind" to "POST_COMMENT",
+                "parentId" to comment.postId,
+                "targetId" to comment.id,
+                "postAuthorId" to comment.authorId,
+                "reporterId" to reporterId,
+                "reason" to reason.take(60),
+                "contentPreview" to comment.content.take(200),
+                "createdAt" to System.currentTimeMillis()
+            )
+            withTimeoutOrNull(8000L) {
+                suspendCancellableCoroutine<Boolean> { cont ->
+                    FirebaseFirestore.getInstance().collection("reports").document("${key}_$reporterId").set(data)
+                        .addOnSuccessListener { if (cont.isActive) cont.resume(true) }
+                        .addOnFailureListener { if (cont.isActive) cont.resume(false) }
+                }
+            } ?: true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            false
+        }
+    }
+
     /** A buyer reports a listing. Saved with the other reports (the id starts with "product_"). */
     suspend fun reportProduct(product: com.example.data.model.Product, reason: String = "inappropriate"): Boolean {
         val reporterId = getCurrentUserId()

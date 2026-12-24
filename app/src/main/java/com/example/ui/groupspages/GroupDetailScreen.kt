@@ -188,9 +188,10 @@ private fun ReasonDialog(title: String, onPick: (String) -> Unit, onDismiss: () 
     )
 }
 
-/** Options for a message / post / comment: report it, block its author, or delete it (own content, or admins). */
+/** Options for a message / post / comment: report it, block its author, or delete it (own content, or admins).
+ *  (internal: the comments under an ordinary post use it too - CommentsSheet in CommentsUi.kt.) */
 @Composable
-private fun ContentActionsDialog(
+internal fun ContentActionsDialog(
     canReport: Boolean, canBlock: Boolean, canDelete: Boolean,
     onReport: (String) -> Unit, onBlock: () -> Unit, onDelete: () -> Unit, onDismiss: () -> Unit,
     canEdit: Boolean = false, onEdit: () -> Unit = {}

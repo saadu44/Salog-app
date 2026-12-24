@@ -102,7 +102,7 @@ fun CommentItem(
         else com.example.ui.components.rememberAuthorAvatar(comment.authorId, comment.authorAvatar)
     val avatarSize = if (isReply) 28.dp else 36.dp
     Row(
-        modifier = if (onLongPress != null) Modifier.fillMaxWidth().combinedClickable(onClick = {}, onLongClick = onLongPress)
+        modifier = if (onLongPress != null) Modifier.fillMaxWidth().combinedClickable(onClick = {}, onLongClickLabel = "Options", onLongClick = onLongPress)
                     else Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
@@ -393,8 +393,17 @@ fun CommentsSheet(
     var commentText by remember { mutableStateOf("") }
     var isSending by remember { mutableStateOf(false) }
     var likersFor by remember { mutableStateOf<Comment?>(null) }
+    // REPORT AND BLOCK, from a comment itself (24 Dec 2026): until now only a group's comments had them, so
+    // a hurtful comment under an ordinary post could be neither reported to Salog nor its writer blocked
+    // from it. A long press opens the same options as a group's comment (Report, Block this person,
+    // Delete). Whoever this person blocked is not shown here either, as on the feed.
+    var actionFor by remember { mutableStateOf<Comment?>(null) }
+    var blockFor by remember { mutableStateOf<Comment?>(null) }
+    val blockedPeople by com.example.data.groups.BlockList.ids.collectAsState()
+    LaunchedEffect(myId) { if (myId.isNotBlank()) com.example.data.groups.BlockList.load(myId) }
+    val shown = remember(comments, blockedPeople) { if (blockedPeople.isEmpty()) comments else comments.filter { it.authorId !in blockedPeople } }
     val listState = rememberLazyListState()
-    val threads = remember(comments) { buildCommentThreads(comments) }
+    val threads = remember(shown) { buildCommentThreads(shown) }
     // Read inside the delayed onSend coroutine below, after threads has had time to include the
     // just-sent comment - a plain captured `threads` would still be whatever list existed at the
     // moment the person tapped Send.
@@ -421,7 +430,7 @@ fun CommentsSheet(
         ) {
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(
-                    text = "Comments (${comments.distinctBy { it.id }.count { it.parentId.isBlank() || comments.any { c -> c.id == it.parentId } }})",
+                    text = "Comments (${shown.distinctBy { it.id }.count { it.parentId.isBlank() || shown.any { c -> c.id == it.parentId } }})",
                     style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface
                 )
                 IconButton(onClick = onDismiss) { Icon(imageVector = Icons.Default.Close, contentDescription = "Close") }
@@ -448,7 +457,8 @@ fun CommentsSheet(
                     commentThreadItems(
                         threads = threads, ui = ui, likedIds = likedIds, myId = myId, isPostOwner = isPostOwner,
                         onLike = { c -> coroutineScope.launch { repository.toggleCommentLike(c) } },
-                        onShowLikers = { c -> likersFor = c }
+                        onShowLikers = { c -> likersFor = c },
+                        onLongPress = { c -> actionFor = c }
                     )
                 }
             }
@@ -487,6 +497,39 @@ fun CommentsSheet(
         com.example.ui.components.LikersSheet(
             repository = repository, postId = postId, commentId = c.id,
             onDismiss = { likersFor = null }
+        )
+    }
+    actionFor?.let { c ->
+        val mine = OwnershipUtils.isStrictOwner(myId, c.authorId)
+        com.example.ui.groupspages.ContentActionsDialog(
+            canReport = !mine && myId.isNotBlank(), canBlock = !mine && myId.isNotBlank(),
+            canDelete = mine || isPostOwner,
+            onReport = { reason ->
+                coroutineScope.launch {
+                    val ok = repository.reportComment(c, reason)
+                    Toast.makeText(context, if (ok) "Thank you. Our team will review it." else "Could not send the report. Check your internet and try again.", Toast.LENGTH_LONG).show()
+                }
+            },
+            onBlock = { blockFor = c },
+            onDelete = { ui.pendingDelete = c },
+            onDismiss = { actionFor = null }
+        )
+    }
+    blockFor?.let { c ->
+        AlertDialog(
+            onDismissRequest = { blockFor = null },
+            title = { Text("Block ${c.authorName.ifBlank { "this person" }}?") },
+            text = { Text("You will no longer see their posts and comments, and you will not get their chat messages. You can unblock them later.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    blockFor = null
+                    coroutineScope.launch {
+                        val ok = myId.isNotBlank() && try { com.example.data.groups.BlockList.block(myId, c.authorId); true } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Throwable) { false }
+                        Toast.makeText(context, if (ok) "Blocked. Their posts and comments are hidden." else "Could not block. Check your internet and try again.", Toast.LENGTH_LONG).show()
+                    }
+                }) { Text("Block", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { blockFor = null }) { Text("Cancel") } }
         )
     }
 }

@@ -474,6 +474,8 @@ describe('chat messages - a photo, video or voice message is the sender\'s own f
 describe('reports - only what the app sends, and not any size', () => {
   const targets = {
     'posts/post_1': { authorId: 'owner', content: 'x' },
+    'posts/post_1/comments/c1': { postId: 'post_1', authorId: 'owner', content: 'a hurtful comment', parentId: '' },
+    'posts/post_1/comments/c2': { postId: 'post_1', authorId: 'owner', content: 'another', parentId: 'c1' },
     'products/prod_1': { sellerId: 'owner', title: 'Phone' },
     'pages/page_1': { ownerId: 'owner', name: 'Shop' },
     'conversations/conv_a_b': { participantIds: ['amina', 'owner'] },
@@ -520,6 +522,21 @@ describe('reports - only what the app sends, and not any size', () => {
     await assertFails(send(h.stale(env, 'amina'), 'post_1', base('post_1', { reason: ['a', 'b'] })));
     await assertFails(send(h.stale(env, 'amina'), 'post_1', base('post_1', { contentPreview: { big: 'x' } })));
     await assertFails(send(h.stale(env, 'amina'), 'post_1', base('post_1', { createdAt: 'yesterday' })));
+  });
+
+  it('R-7 works: a comment under a post, reported (SalogRepository.reportComment, exactly as it sends it) - and only a comment that is there, named right', async () => {
+    await h.seed(env, targets);
+    const db = h.stale(env, 'amina');
+    const comment = (key, extra) => base(key, Object.assign({ kind: 'POST_COMMENT', parentId: 'post_1', targetId: 'c1', reason: 'Harassment or hate', contentPreview: 'a hurtful comment' }, extra || {}));
+    await assertSucceeds(send(db, 'cmt_post_1_c1', comment('cmt_post_1_c1')));
+    await assertFails(send(db, 'cmt_post_1_c_gone', comment('cmt_post_1_c_gone', { targetId: 'c_gone' })));            // no such comment
+    await assertFails(send(db, 'cmt_post_2_c1', comment('cmt_post_2_c1', { parentId: 'post_2' })));                   // no such post
+    await assertFails(send(db, 'cmt_post_1_cX', comment('cmt_post_1_cX')));                                           // key not the post and the comment
+    await assertFails(send(db, 'cmt_post_1_', comment('cmt_post_1_', { targetId: '' })));                             // no comment named
+    await assertFails(send(db, 'post_1', comment('post_1')));                                                         // a post's key, a comment's kind
+    await assertFails(send(db, 'cmt_post_1_c2', comment('cmt_post_1_c2', { targetId: 'c2', extra: 1 })));             // a field the app never sends
+    await assertSucceeds(send(db, 'cmt_post_1_c2', comment('cmt_post_1_c2', { targetId: 'c2' })));                    // (a reply is a comment too)
+    await assertFails(send(db, 'cmt_post_1_c2', comment('cmt_post_1_c2', { targetId: 'c2' })));                       // and twice is once
   });
 
   it('R-6 is refused (as before): a report in somebody else\'s name, about something that does not exist, or read back by anyone', async () => {
