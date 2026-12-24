@@ -1154,13 +1154,13 @@ fun TransactionStepperTimeline(order: Order, displayAmount: Double) {
 
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = title,
+                        text = tr(title),
                         color = if (isCompleted) textPrimaryDark else textSecondaryDark,
                         fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.SemiBold,
                         fontSize = 12.5.sp
                     )
                     Text(
-                        text = subtitle,
+                        text = tr(subtitle),
                         color = textSecondaryDark,
                         fontSize = 11.sp
                     )

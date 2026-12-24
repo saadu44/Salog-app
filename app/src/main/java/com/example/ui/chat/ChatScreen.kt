@@ -691,8 +691,8 @@ private fun seenLabel(ms: Long): String = try {
     val time = SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(ms))
     val day = dayLabel(ms)
     when (day) {
-        "Today" -> "today at $time"
-        "Yesterday" -> "yesterday at $time"
+        "Today" -> tr("today at $time")
+        "Yesterday" -> tr("yesterday at $time")
         else -> SimpleDateFormat("d MMM", Locale.getDefault()).format(Date(ms))
     }
 } catch (_: Exception) { "" }
@@ -1180,7 +1180,7 @@ fun ConversationDetailScreen(
                         when (row) {
                             is ChatRow.Day -> Box(modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp), contentAlignment = Alignment.Center) {
                                 Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
-                                    Text(row.label, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
+                                    Text(tr(row.label), fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
                                 }
                             }
                             is ChatRow.Msg -> {
@@ -1486,7 +1486,7 @@ private fun ChatDetailHeader(
                 }
                 if (sub.isNotBlank()) {
                     Text(
-                        text = sub,
+                        text = tr(sub),
                         color = if (peerIsTyping || peerOnline) SalogGreen else MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 12.sp, fontWeight = if (peerIsTyping) FontWeight.SemiBold else FontWeight.Normal,
                         maxLines = 1, overflow = TextOverflow.Ellipsis

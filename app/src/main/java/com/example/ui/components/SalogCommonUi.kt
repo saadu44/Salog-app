@@ -75,7 +75,7 @@ fun SalogTopBar(
                         .background(ColorTheme.brand),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(text = tr("S"), color = Color.White, fontWeight = FontWeight.Black, fontSize = 18.sp)
+                    Text(text = "S", color = Color.White, fontWeight = FontWeight.Black, fontSize = 18.sp)
                 }
                 Text(
                     text = title,
@@ -176,7 +176,7 @@ fun OrderStatusBadge(status: String) {
         color = bg
     ) {
         Text(
-            text = label,
+            text = tr(label),
             color = fg,
             fontSize = 11.5.sp,
             fontWeight = FontWeight.Bold,
@@ -231,7 +231,7 @@ fun EscrowStatusBadge(escrowStatus: String) {
         color = bg
     ) {
         Text(
-            text = label,
+            text = tr(label),
             color = fg,
             fontSize = 11.sp,
             fontWeight = FontWeight.SemiBold,

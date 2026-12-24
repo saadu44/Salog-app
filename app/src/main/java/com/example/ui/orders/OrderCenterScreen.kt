@@ -864,7 +864,7 @@ fun EnhancedOrderManagementCard(
             val (payText, payColor) = paymentLine(order.escrowStatus, isSellerView)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Icon(imageVector = Icons.Default.Shield, contentDescription = null, tint = payColor, modifier = Modifier.size(15.dp))
-                Text(text = payText, color = payColor, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                Text(text = tr(payText), color = payColor, fontSize = 12.sp, fontWeight = FontWeight.Medium)
             }
 
             Spacer(modifier = Modifier.height(10.dp))
@@ -936,10 +936,10 @@ private fun timeAgoShort(ms: Long): String {
     val d = System.currentTimeMillis() - ms
     val m = d / 60_000
     return when {
-        m < 1 -> "just now"
-        m < 60 -> "${m}m ago"
-        m < 60 * 24 -> "${m / 60}h ago"
-        m < 60 * 24 * 7 -> "${m / (60 * 24)}d ago"
+        m < 1 -> tr("just now")
+        m < 60 -> tr("${m}m ago")
+        m < 60 * 24 -> tr("${m / 60}h ago")
+        m < 60 * 24 * 7 -> tr("${m / (60 * 24)}d ago")
         else -> java.text.SimpleDateFormat("d MMM yyyy", java.util.Locale.getDefault()).format(java.util.Date(ms))
     }
 }
@@ -967,7 +967,7 @@ private fun StatusPill(status: String) {
     }
     Surface(shape = RoundedCornerShape(50), color = fg.copy(alpha = 0.12f)) {
         Text(
-            text = label,
+            text = tr(label),
             color = fg,
             fontSize = 11.5.sp,
             fontWeight = FontWeight.Bold,
@@ -1024,7 +1024,7 @@ fun CardMiniStepper(status: String, escrowStatus: String) {
                 }
                 Spacer(modifier = Modifier.height(5.dp))
                 Text(
-                    text = label,
+                    text = tr(label),
                     color = if (done) SalogTextPrimary else SalogTextMuted,
                     fontSize = 11.sp,
                     fontWeight = if (idx == stepIndex) FontWeight.Bold else FontWeight.Normal,

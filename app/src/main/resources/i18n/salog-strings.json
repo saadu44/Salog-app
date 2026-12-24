@@ -644,6 +644,13 @@
    "Iye tó wà",
    "Ọnụ ọgụgụ dị"
   ],
+  "Awaiting carrier dispatch": [
+   "Ana jiran kamfanin jigila ya aika",
+   "En attente d'expédition",
+   "بانتظار الشحن",
+   "Ń dúró de ìfiránṣẹ́",
+   "Na-eche nziga"
+  ],
   "Awaiting seller": [
    "Ana jiran mai sayarwa",
    "En attente du vendeur",
@@ -832,6 +839,13 @@
    "نقرات الشراء",
    "Títẹ Rà á",
    "Mpịa Zụta"
+  ],
+  "Buyer": [
+   "Mai saya",
+   "Acheteur",
+   "المشتري",
+   "Olùrà",
+   "Onye na-azụ"
   ],
   "Buyer & Seller Protection": [
    "Kariyar mai saya da mai sayarwa",
@@ -1764,6 +1778,13 @@
    "Dábàá iye owó mìíràn",
    "Kwuo ọnụ ahịa ọzọ"
   ],
+  "Counterfeit or incorrect product": [
+   "Kaya na jabu ko ba daidai ba",
+   "Produit contrefait ou erroné",
+   "منتج مقلّد أو غير صحيح",
+   "Ọjà ayédèrú tàbí èyí tí kò tọ́",
+   "Ngwaahịa adịgboroja ma ọ bụ nke na-ezighị ezi"
+  ],
   "Courier Contact Phone": [
    "Lambar wayar jigila",
    "Téléphone du transporteur",
@@ -2114,6 +2135,13 @@
    "Àdírẹ́sì ìfijíṣẹ́ (Nàìjíríà):",
    "Adreesị nnyefe (Naịjirịa):"
   ],
+  "Delivery Confirmed & Payment Released": [
+   "An tabbatar da isarwa kuma an saki kuɗi",
+   "Livraison confirmée et paiement versé",
+   "تم تأكيد الاستلام والإفراج عن الدفعة",
+   "A ti jẹ́rìí ìfijíṣẹ́, a sì ti tú owó sílẹ̀",
+   "Akwadola nnyefe ma tọhapụ ego"
+  ],
   "Delivery Destination": [
    "Inda za a kai",
    "Destination",
@@ -2288,6 +2316,13 @@
    "شحن المنتج",
    "Fi ọjà ránṣẹ́",
    "Ziga ngwaahịa"
+  ],
+  "Dispatched & In Transit": [
+   "An aika kuma yana kan hanya",
+   "Expédiée et en transit",
+   "تم الشحن وهو في الطريق",
+   "A ti fi ránṣẹ́, ó wà lójú ọ̀nà",
+   "Ezigala ma ọ nọ n'ụzọ"
   ],
   "Dispute": [
    "Rikici",
@@ -2758,6 +2793,13 @@
    "Gbogbo ojú-ìbojú",
    "Ihuenyo zuru oke"
   ],
+  "Funds released to seller available balance": [
+   "An saki kuɗi zuwa walat ɗin mai sayarwa",
+   "Fonds versés sur le solde du vendeur",
+   "أُفرج عن الأموال إلى رصيد البائع",
+   "A ti tú owó sí àpò owó olùtajà",
+   "Atọhapụla ego n'akpa ego onye na-ere"
+  ],
   "Funds will be sent directly to your destination account via automated bank transfer.": [
    "Za a aika kuɗin kai tsaye zuwa asusunka ta hanyar canja wurin banki.",
    "L'argent sera envoyé directement sur votre compte par virement automatique.",
@@ -3045,6 +3087,13 @@
    "Ó wà lójú ọ̀nà",
    "Ọ nọ n'ụzọ"
   ],
+  "In dispute": [
+   "Akwai rikici",
+   "En litige",
+   "قيد النزاع",
+   "Ní àríyànjiyàn",
+   "Na esemokwu"
+  ],
   "In stock": [
    "Akwai shi",
    "En stock",
@@ -3114,6 +3163,20 @@
    "ستختفي لديكما كليكما.",
    "Yóò pòórá fún ẹ̀yin méjèèjì.",
    "Ọ ga-apụ n'anya maka unu abụọ."
+  ],
+  "Item not received": [
+   "Ba a karɓi kaya ba",
+   "Article non reçu",
+   "لم يتم استلام المنتج",
+   "A kò gba ọjà náà",
+   "Anataghị ihe ahụ"
+  ],
+  "Item significantly damaged": [
+   "Kaya ya lalace sosai",
+   "Article très endommagé",
+   "المنتج تالف بشكل كبير",
+   "Ọjà náà ti bàjẹ́ gidigidi",
+   "Ihe ahụ mebiri emebi nke ukwuu"
   ],
   "Item weight (kg)": [
    "Nauyin kaya (kg)",
@@ -4116,6 +4179,13 @@
    "Àtijọ́ jùlọ kọ́kọ́",
    "Nke ochie na mbụ"
   ],
+  "On hold while Salog reviews": [
+   "An riƙe yayin da Salog ke dubawa",
+   "Bloqué pendant l'examen par Salog",
+   "معلّق أثناء مراجعة Salog",
+   "Ó wà ní dídúró nígbà tí Salog ń ṣàyẹ̀wò",
+   "Ọ nọ na njide ka Salog na-enyocha"
+  ],
   "One or more items in this cart ship through our logistics partner, a real tracked courier.": [
    "Wasu kaya a cikin kwandon nan ana aika su ta abokin jigilarmu, kamfanin jigila na gaske mai bin diddigi.",
    "Un ou plusieurs articles de ce panier sont expédiés par notre partenaire logistique, un vrai transporteur avec suivi.",
@@ -4375,6 +4445,13 @@
    "Òmíràn",
    "Ndị ọzọ"
   ],
+  "Other dispute issue": [
+   "Wata matsala daban",
+   "Autre problème",
+   "مشكلة أخرى",
+   "Ìṣòro mìíràn",
+   "Nsogbu ọzọ"
+  ],
   "Out of stock": [
    "Ya ƙare",
    "Rupture de stock",
@@ -4409,6 +4486,13 @@
    "متجر صفحة",
    "ṢỌ́Ọ̀BÙ OJÚ-EWÉ",
    "ỤLỌ AHỊA IBE"
+  ],
+  "Package tracking stagnant": [
+   "Bin diddigin kaya ya tsaya",
+   "Suivi du colis bloqué",
+   "تتبع الطرد متوقف",
+   "Ìtọpa ẹrù kò yí padà",
+   "Nsochi ngwongwo akwụsịla"
   ],
   "Page": [
    "Shafi",
@@ -4494,6 +4578,13 @@
    "A ti san fún ọ",
    "Akwụrụ gị"
   ],
+  "Paid to your wallet": [
+   "An biya zuwa walat ɗinka",
+   "Versé sur votre portefeuille",
+   "مدفوع إلى محفظتك",
+   "A ti san sí àpò owó rẹ",
+   "Akwụọla n'akpa ego gị"
+  ],
   "Password": [
    "Kalmar sirri",
    "Mot de passe",
@@ -4522,12 +4613,47 @@
    "Àlàyé ìsanwó",
    "Nkọwa ụgwọ"
   ],
+  "Payment On Hold": [
+   "An riƙe kuɗi",
+   "Paiement bloqué",
+   "الدفعة معلّقة",
+   "Owó wà ní dídúró",
+   "Ego nọ na njide"
+  ],
+  "Payment Protected": [
+   "Kuɗi suna da kariya",
+   "Paiement protégé",
+   "الدفعة محمية",
+   "Owó wà ní ààbò",
+   "Ego nwere nchekwa"
+  ],
   "Payment Reference:": [
    "Lambar biya:",
    "Référence du paiement :",
    "مرجع الدفع:",
    "Nọ́ńbà ìsanwó:",
    "Ntụaka ụgwọ:"
+  ],
+  "Payment Refunded": [
+   "An mayar da kuɗi",
+   "Paiement remboursé",
+   "تم استرداد الدفعة",
+   "A ti dá owó padà",
+   "Akwụghachila ego"
+  ],
+  "Payment Released": [
+   "An saki kuɗi",
+   "Paiement versé",
+   "تم الإفراج عن الدفعة",
+   "A ti tú owó sílẹ̀",
+   "Atọhapụla ego"
+  ],
+  "Payment Secured & Protected": [
+   "An tsare kuɗi kuma suna da kariya",
+   "Paiement sécurisé et protégé",
+   "الدفعة مؤمّنة ومحمية",
+   "Owó wà ní ààbò",
+   "Echekwala ego"
   ],
   "Payment Secured in Salog Buyer Protection": [
    "An tsare kuɗin a Kariyar Mai Saya ta Salog",
@@ -4563,6 +4689,13 @@
    "تم الإفراج عن الدفعة للبائع",
    "A ti tú owó sílẹ̀ fún olùtajà",
    "Atọhapụla ego nye onye na-ere"
+  ],
+  "Payment status updating": [
+   "Ana sabunta matsayin biya",
+   "Mise à jour du paiement",
+   "جارٍ تحديث حالة الدفع",
+   "À ń ṣàtúnṣe ipò ìsanwó",
+   "A na-emelite ọnọdụ ụgwọ"
   ],
   "Payment verified! Your order is protected.": [
    "An tabbatar da biya! Odarka tana da kariya.",
@@ -5320,6 +5453,27 @@
    "Sọ ìtọpa dọ̀tun",
    "Melite nsochi"
   ],
+  "Refund in progress": [
+   "Ana mayar da kuɗi",
+   "Remboursement en cours",
+   "الاسترداد جارٍ",
+   "À ń dá owó padà",
+   "A na-akwụghachi ego"
+  ],
+  "Refunded to the buyer": [
+   "An mayar wa mai saya kuɗi",
+   "Remboursé à l'acheteur",
+   "تم الاسترداد للمشتري",
+   "A ti dá owó padà fún olùrà",
+   "Akwụghachila onye na-azụ"
+  ],
+  "Refunded to you": [
+   "An mayar maka kuɗi",
+   "Remboursé",
+   "تم الاسترداد لك",
+   "A ti dá owó padà fún ọ",
+   "Akwụghachila gị"
+  ],
   "Release Payment to Seller?": [
    "A saki kuɗi ga mai sayarwa?",
    "Verser le paiement au vendeur ?",
@@ -5970,6 +6124,27 @@
    "وضع البائع",
    "Ipò olùtajà",
    "Ọnọdụ onye na-ere"
+  ],
+  "Seller Order Accepted": [
+   "Mai sayarwa ya karɓi oda",
+   "Commande acceptée par le vendeur",
+   "قبل البائع الطلب",
+   "Olùtajà ti gba àṣẹ",
+   "Onye na-ere anabatala ọda"
+  ],
+  "Seller has been paid": [
+   "An biya mai sayarwa",
+   "Le vendeur a été payé",
+   "تم الدفع للبائع",
+   "A ti san owó fún olùtajà",
+   "Akwụọla onye na-ere"
+  ],
+  "Seller preparing package for dispatch": [
+   "Mai sayarwa yana shirya kaya don aikawa",
+   "Le vendeur prépare le colis",
+   "البائع يجهّز الطرد للشحن",
+   "Olùtajà ń ṣètò ẹrù láti fi ránṣẹ́",
+   "Onye na-ere na-akwado ngwongwo maka iziga"
   ],
   "Seller: ": [
    "Mai sayarwa: ",
@@ -6874,6 +7049,13 @@
    "Sí àdírẹ́sì tó wà lókè",
    "N'adreesị dị n'elu"
   ],
+  "Today": [
+   "Yau",
+   "Aujourd'hui",
+   "اليوم",
+   "Lónìí",
+   "Taa"
+  ],
   "Total": [
    "Jimilla",
    "Total",
@@ -7630,6 +7812,13 @@
    "Kọ nǹkan sí ẹgbẹ́ náà…",
    "Dee ihe n'otu ahụ…"
   ],
+  "Yesterday": [
+   "Jiya",
+   "Hier",
+   "أمس",
+   "Àná",
+   "Ụnyaahụ"
+  ],
   "You": [
    "Kai",
    "Vous",
@@ -7868,6 +8057,13 @@
    "Ìdábàá rẹ",
    "Onyinye gị"
   ],
+  "Your payment is held safely until delivery": [
+   "Ana ajiye kuɗinka lafiya har zuwa isarwa",
+   "Votre paiement est gardé en sécurité jusqu'à la livraison",
+   "دفعتك محفوظة بأمان حتى الاستلام",
+   "Owó rẹ wà ní ààbò títí di ìfijíṣẹ́",
+   "A na-echekwa ego gị ruo mgbe nnyefe"
+  ],
   "Your payment is held safely until you confirm delivery": [
    "Ana ajiye kuɗinka lafiya har sai ka tabbatar an kawo",
    "Votre paiement est gardé en sécurité jusqu'à ce que vous confirmiez la livraison",
@@ -7966,12 +8162,33 @@
    "láti àdírẹ́sì mi",
    "site n'adreesị m"
   ],
+  "just now": [
+   "yanzu",
+   "à l'instant",
+   "الآن",
+   "ní báyìí",
+   "ugbu a"
+  ],
+  "online": [
+   "yana kan layi",
+   "en ligne",
+   "متصل",
+   "wà lórí ayélujára",
+   "nọ n'ịntanetị"
+  ],
   "set below, per option, instead": [
    "saka a ƙasa, ga kowane zaɓi",
    "à définir plus bas, par option",
    "يُحدَّد أدناه لكل خيار",
    "fi sí i nísàlẹ̀, fún àṣàyàn kọ̀ọ̀kan",
    "tinye ya n'okpuru, maka nhọrọ ọ bụla"
+  ],
+  "typing…": [
+   "yana rubutu…",
+   "écrit…",
+   "يكتب…",
+   "ń kọ̀wé…",
+   "na-ede…"
   ],
   "units available": [
    "adadin da ake da shi",
@@ -8668,6 +8885,16 @@
    ]
   },
   {
+   "en": "Payment: {1}",
+   "tr": [
+    "Biya: {1}",
+    "Paiement : {1}",
+    "الدفع: {1}",
+    "Ìsanwó: {1}",
+    "Ụgwọ: {1}"
+   ]
+  },
+  {
    "en": "Photo {1}",
    "tr": [
     "Hoto na {1}",
@@ -9138,6 +9365,26 @@
    ]
   },
   {
+   "en": "last seen {1}",
+   "tr": [
+    "an gan shi {1}",
+    "vu {1}",
+    "آخر ظهور {1}",
+    "a rí i kẹ́yìn {1}",
+    "a hụrụ ya ikpeazụ {1}"
+   ]
+  },
+  {
+   "en": "today at {1}",
+   "tr": [
+    "yau da {1}",
+    "aujourd'hui à {1}",
+    "اليوم الساعة {1}",
+    "lónìí ní {1}",
+    "taa n'elekere {1}"
+   ]
+  },
+  {
    "en": "via {1}",
    "tr": [
     "ta hannun {1}",
@@ -9145,6 +9392,16 @@
     "عبر {1}",
     "nípasẹ̀ {1}",
     "site n'aka {1}"
+   ]
+  },
+  {
+   "en": "yesterday at {1}",
+   "tr": [
+    "jiya da {1}",
+    "hier à {1}",
+    "أمس الساعة {1}",
+    "àná ní {1}",
+    "ụnyaahụ n'elekere {1}"
    ]
   },
   {
@@ -9355,6 +9612,46 @@
     "أُضيف {1}/3",
     "A ti fi {1}/3 kún un",
     "Etinyela {1}/3"
+   ]
+  },
+  {
+   "en": "{1}d ago",
+   "tr": [
+    "kwanaki {1} da suka wuce",
+    "il y a {1} j",
+    "قبل {1} يوم",
+    "ọjọ́ {1} sẹ́yìn",
+    "ụbọchị {1} gara aga"
+   ]
+  },
+  {
+   "en": "{1}h ago",
+   "tr": [
+    "awanni {1} da suka wuce",
+    "il y a {1} h",
+    "قبل {1} ساعة",
+    "wákàtí {1} sẹ́yìn",
+    "awa {1} gara aga"
+   ]
+  },
+  {
+   "en": "{1}m ago",
+   "tr": [
+    "mintuna {1} da suka wuce",
+    "il y a {1} min",
+    "قبل {1} دقيقة",
+    "ìṣẹ́jú {1} sẹ́yìn",
+    "nkeji {1} gara aga"
+   ]
+  },
+  {
+   "en": "₦{1} held securely in Buyer Protection",
+   "tr": [
+    "Ana ajiye ₦{1} lafiya a Kariyar Mai Saya",
+    "₦{1} gardés en sécurité par la Protection Acheteur",
+    "₦{1} محفوظة بأمان في حماية المشتري",
+    "₦{1} wà ní ààbò nínú Ààbò Olùrà",
+    "₦{1} echekwara nke ọma na Nchekwa Onye Na-azụ"
    ]
   }
  ]

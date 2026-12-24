@@ -187,7 +187,7 @@ fun RaiseDisputeDialog(
                                     colors = RadioButtonDefaults.colors(selectedColor = com.example.ui.theme.ColorTheme.brand)
                                 )
                                 Text(
-                                    text = reason,
+                                    text = tr(reason),
                                     color = if (isSelected) ColorTheme.textPrimary else SalogTextSecondary,
                                     fontSize = 12.sp
                                 )
