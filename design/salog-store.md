@@ -1589,3 +1589,65 @@ magnifier, the empty page's mark) are data: addresses, which the page's rules al
 Tests: ADMIN-DESIGN-1 and -2 (store-admin-design.test.js); the page's other tests unchanged; pictures of every place,
 phone and computer, Hausa and English, light and dark, under the real page rules with no error but the sample seal's
 address (not a photo store in the test server).
+
+## The shop with big letters, on a small phone and right to left (audit, 24 December 2026)
+
+How it was looked at: the server again with wrong input in every field of every route (the shop's 150 routes, 8,250
+calls; Salog's 183, 10,843 calls) and one person calling every route with another's ids (2,302 calls) - nothing new
+(one 503 that is by design: a test server cannot change sign-in settings); every check on main green; the server's
+health page answering in under a second at every ping. Then the shop's screens drawn as people whose phones are set
+otherwise see them (29 pictures from CI): letters one and a half times and twice as big, a 320dp phone, Arabic, at
+night, French, Yoruba and Igbo.
+
+What was wrong, and what is done about it:
+- **Bulk prices** (a product's page, big letters): the price took the whole row and "10 or more" stood one letter under
+  another. Now the quantity (with what it saves under it) and the price each have a share of the row.
+- **A line of the account with a value** ("Call the shop 0803...", "WhatsApp +234..."): the value squeezed the name to
+  "Wh / ats / App". Now side by side where both fit, the value under the name where not.
+- **The orders' chips**: "Finished" a syllable a line. Now a row that moves sideways, each chip on one line.
+- **An order's steps**: on one line each, a long one ran into the next. Now up to two lines, centred under its dot.
+- **Buttons**: one line, cut with "..." ("Report a problem with this ord..."). Now at least 52/48dp, taller on two lines
+  when the words need it. **Call the shop / WhatsApp**: side by side where each name fits its half, else one under
+  the other (measured, not guessed).
+- **The front page's top line and the floating basket** (twice-size letters): a fixed height cut "Deliver to Kano" and
+  the sum in half. Now at least their height, taller when needed; the top folds away by however tall it is drawn. Then,
+  in the pictures of the mended screens, the basket's sum read "₦62,9": the words "View basket" beside it took their room
+  first. Now the sum is laid out first and always whole, the words have what is left (up to two lines), and where even
+  their longest word does not fit only the arrow shows - the whole bar is the way to the basket, and says so when read out.
+- **Right to left**: "+234..." read "234...+" (the shop's numbers on the account: now kept left to right, as the
+  buyer's own number already was); "22 Dec, 06:23" read "Dec, 06:23 22" inside an Arabic line (days now kept left to
+  right as one piece); an English message, the shop's address, its notes and a product's description were laid out
+  right to left, the full stop at the start and "12 Zoo Road" as "Zoo Road 12" (words someone wrote now keep the
+  direction of their own language: `ownWords()`).
+- **French**: "un(e) sac", "un(e) carton sur 20" -> "par sac", "par carton de 20".
+- **The update screen** after signing in kept the sign-in band's white marks on its white strip: now dark there.
+
+Tests (StoreScreensTest, Robolectric - CI): bigLettersBulkPrices, bigLettersAccountLines, bigLettersOrderChips,
+bigLettersOrderPage, bigLettersHome, hugeLettersHome, arabicNumbersReadLeftToRight, arabicKeepsAnEnglishMessageLeftToRight -
+each reads how the words were laid out, not a picture: their lines, and whether cut off - by their height, their number of
+lines and a "..." (not by their width: the test's account of a text is laid out again at the whole width it was allowed,
+so every short word read as wider than its room - the first version of these tests failed on the mended screens for that).
+Right to left they read what each text is given - the marks that keep a number or a date left to right, a message told to
+follow its own first letter - not where the letters fell: the test machine's measuring puts letters left to right whatever
+the direction (a first version that read where they fell passed on the old screens too; their pictures have the full stop
+at the start). The pictures of the same screens show where the letters fall. Each test was also run on the old screens, on
+a branch for looking only: all failed there but bigLettersHome - at one and a half times the old front page was whole too
+(it was cut at twice the size, hugeLettersHome); it stays as a guard.
+
+Seen and left as they are (small, or a change of their own): dates use English month names in every language; at twice
+the size the numbers on the bell and the basket cover their marks, the names of the places at the foot are cut ("Ruku..."),
+and on a 360dp phone at one and a half times the orders page's title is cut beside its two words; "Deliver to Kano" is a
+small place to tap.
+
+**The admin page** (`/admin/store`), measured in Chromium at 260, 320, 360 and 390 px wide (as on main after the new
+design): on a 360px phone Customer care was 16px wider than the screen (a complaint's last message, kept to one line, held
+its card wide; 56px at 320, 116px at 260) and the phone drew the whole page smaller; on narrower screens the band at the top
+wrapped the name a letter a line - 103px tall at 320px, and on a page made bigger (260px) 250px, half the screen, and it
+stays at the top; at 260px the last place's count reached 12px past the screen's edge and the books' select 11px. Now: a
+card in a list may be narrower than its longest line (`.grid>*{min-width:0}`), the band's name and the line under it keep to
+one line each (cut with "..."), the language button keeps only its mark on the narrowest screens (read out, it still says
+it changes the language), the bar at the foot clips what reaches past it, a select is never wider than the screen. Every
+place now fits at all four widths (ADMIN-DESIGN-3).
+
+Not changed: what any screen does or sends. The only words changed are the two French ones above; the basket bar's way
+is now also said when read out, in the words already on it.
