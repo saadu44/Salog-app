@@ -90,7 +90,7 @@ fun PhonePrompt(repository: SalogRepository, uid: String) {
             TextButton(enabled = !busy, onClick = {
                 // checked by its own country's rules, then put in the form the server keeps
                 val number = mobileNumber(com.salog.store.Phones.full(phone, phoneCountry))
-                if (number.isEmpty()) { message = "That is not a mobile number in ${com.salog.store.Phones.name(phoneCountry, "en")}. Check the number, or choose its country."; return@TextButton }
+                if (number.isEmpty()) { message = "That is not a mobile number in ${com.salog.store.Phones.name(phoneCountry, com.salog.store.T.lang)}. Check the number, or choose its country."; return@TextButton }
                 busy = true
                 scope.launch {
                     val saved = repository.callRenderBackend("/api/account/phone", "POST", JSONObject().put("phone", number).put("country", country))

@@ -293,7 +293,7 @@ private fun PostHeader(
     // The clock on the post ('5m', '2h') refreshes itself every minute.
     var minuteTick by remember { mutableLongStateOf(System.currentTimeMillis() / 60_000L) }
     LaunchedEffect(Unit) { while (true) { kotlinx.coroutines.delay(60_000L); minuteTick = System.currentTimeMillis() / 60_000L } }
-    val formattedTime = remember(post.timestamp, minuteTick) { com.example.util.HomeFeedState.age(post.timestamp, System.currentTimeMillis()) }
+    val formattedTime = remember(post.timestamp, minuteTick, com.salog.store.T.lang) { com.example.util.shownAge(com.example.util.HomeFeedState.age(post.timestamp, System.currentTimeMillis())) }
 
     Row(
         modifier = Modifier

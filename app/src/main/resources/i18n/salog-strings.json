@@ -40,7 +40,7 @@
    "+ Ajouter une adresse au Nigeria",
    "+ إضافة عنوان توصيل في نيجيريا",
    "+ Fi àdírẹ́sì ìfijíṣẹ́ ní Nàìjíríà kún un",
-   "+ Tinye adreesị nnyefe na Naịjirịa"
+   "+ Tinye adreesị nnyefe na Naịjịrịa"
   ],
   "+ Choose Your Courier Branch": [
    "+ Zaɓi reshen jigila",
@@ -196,6 +196,34 @@
    "A ti béèrè fún dídá gbogbo owó padà.",
    "Arịọla nkwụghachi zuru oke."
   ],
+  "A listing cannot move to another shop.": [
+   "Kaya ba zai iya koma wani shago ba.",
+   "Une annonce ne peut pas passer dans une autre boutique.",
+   "لا يمكن نقل منتج إلى متجر آخر.",
+   "Ọjà kò lè lọ sí ṣọ́ọ̀bù mìíràn.",
+   "Ngwaahịa enweghị ike ịkwaga n'ụlọ ahịa ọzọ."
+  ],
+  "A listing with this id already exists.": [
+   "Akwai kaya mai wannan lamba tuni.",
+   "Une annonce avec cet identifiant existe déjà.",
+   "يوجد منتج بهذا المعرّف بالفعل.",
+   "Ọjà tó ní nọ́ńbà yìí ti wà tẹ́lẹ̀.",
+   "Ngwaahịa nwere njirimara a adịlarị."
+  ],
+  "A page can have up to 3 admins.": [
+   "Shafi zai iya samun shugabanni har 3.",
+   "Une page peut avoir jusqu'à 3 admins.",
+   "يمكن أن يكون للصفحة ما يصل إلى 3 مشرفين.",
+   "Ojú-ewé lè ní alákòóso tó tó 3.",
+   "Ibe nwere ike inwe ihe ruru ndị nlekọta 3."
+  ],
+  "A page can have up to 5 editors.": [
+   "Shafi zai iya samun masu gyara har 5.",
+   "Une page peut avoir jusqu'à 5 éditeurs.",
+   "يمكن أن يكون للصفحة ما يصل إلى 5 محررين.",
+   "Ojú-ewé lè ní olóòtú tó tó 5.",
+   "Ibe nwere ike inwe ihe ruru ndị nchịkọta 5."
+  ],
   "A place appears twice. Remove the repeated line.": [
    "Wani wuri ya bayyana sau biyu. Cire layin da aka maimaita.",
    "Un lieu apparaît deux fois. Retirez la ligne en double.",
@@ -223,6 +251,13 @@
    "الفيديو القصير يبيع أسرع. يراه المشترون أيضًا أثناء تصفح الفيديوهات، مع زر شراء لهذا المنتج.",
    "Fídíò kúkúrú ń tà kíákíá. Àwọn olùrà tún ń rí i nínú Fídíò, pẹ̀lú bọ́tìnì Rà á.",
    "Vidiyo dị mkpụmkpụ na-ere ngwa ngwa. Ndị na-azụ na-ahụkwa ya na Vidiyo, ya na bọtịnụ Zụta."
+  ],
+  "A withdrawal is still being processed. Try again once it finishes.": [
+   "Har yanzu ana shirya wata cirewa. Ka sake gwadawa idan ta kammala.",
+   "Un retrait est encore en cours. Réessayez une fois terminé.",
+   "لا يزال سحب قيد المعالجة. حاول مجددًا بعد اكتماله.",
+   "À ṣì ń ṣe gbígba owó kan. Gbìyànjú lẹ́ẹ̀kan sí i nígbà tí ó bá parí.",
+   "A ka na-ahazi iwepụ ego. Nwaa ọzọ mgbe ọ gwụchara."
   ],
   "About": [
    "Game da",
@@ -300,6 +335,13 @@
    "الحساب غير متاح",
    "Àkáǹtì kò sí",
    "Akaụntụ adịghị"
+  ],
+  "Account number must be 10 digits": [
+   "Lambar asusu dole ta zama lambobi 10",
+   "Le numéro de compte doit comporter 10 chiffres",
+   "يجب أن يتكون رقم الحساب من 10 أرقام",
+   "Nọ́ńbà àkáǹtì gbọ́dọ̀ jẹ́ nọ́ńbà 10",
+   "Nọmba akaụntụ ga-abụrịrị ọnụọgụ 10"
   ],
   "Account number must be exactly 10 digits": [
    "Lambar asusu dole ta zama lambobi 10 daidai",
@@ -630,6 +672,13 @@
    "Gbogbo ẹgbẹ́",
    "Otu niile"
   ],
+  "All items in one order must be from the same seller.": [
+   "Duk kayan oda ɗaya dole su zama daga mai sayarwa ɗaya.",
+   "Tous les articles d'une commande doivent venir du même vendeur.",
+   "يجب أن تكون كل منتجات الطلب الواحد من البائع نفسه.",
+   "Gbogbo ọjà inú àṣẹ kan gbọ́dọ̀ wá láti ọ̀dọ̀ olùtajà kan náà.",
+   "Ihe niile dị n'otu ọda ga-esite n'aka otu onye na-ere."
+  ],
   "All other states": [
    "Sauran jihohi duka",
    "Tous les autres États",
@@ -699,6 +748,20 @@
    "المبلغ بالنايرا (₦)",
    "Iye owó ní Náírà (₦)",
    "Ego na Naira (₦)"
+  ],
+  "An item in your cart is no longer available.": [
+   "Wani kaya a kwandonka ba ya samuwa yanzu.",
+   "Un article de votre panier n'est plus disponible.",
+   "أحد المنتجات في سلتك لم يعد متاحًا.",
+   "Ọjà kan nínú apẹ̀rẹ̀ rẹ kò sí mọ́.",
+   "Otu ihe dị na nkata ahịa gị adịghịzi."
+  ],
+  "An offer is already being sent for this chat.": [
+   "Ana aika wani tayi a wannan hirar tuni.",
+   "Une offre est déjà en cours d'envoi dans cette discussion.",
+   "يجري إرسال عرض في هذه الدردشة بالفعل.",
+   "À ń fi ìdábàá kan ránṣẹ́ nínú ìjíròrò yìí tẹ́lẹ̀.",
+   "A na-eziga onyinye na nkata a ugbu a."
   ],
   "Announcement": [
    "Sanarwa",
@@ -1225,6 +1288,13 @@
    "Olùrà: ",
    "Onye na-azụ: "
   ],
+  "Buyers have paid for this and not received it yet. It can be deleted once those orders are finished.": [
+   "Masu saya sun biya wannan kuma ba su karɓa ba tukuna. Za a iya goge shi da zarar an gama waɗannan odar.",
+   "Des acheteurs l'ont payé et ne l'ont pas encore reçu. Il pourra être supprimé une fois ces commandes terminées.",
+   "دفع مشترون ثمن هذا ولم يستلموه بعد. يمكن حذفه بعد إتمام تلك الطلبات.",
+   "Àwọn olùrà ti sanwó fún èyí, wọn kò sì tí ì gbà á. A lè pa á rẹ́ lẹ́yìn tí àwọn àṣẹ yẹn bá parí.",
+   "Ndị na-azụ akwụọla ụgwọ maka nke a ma ha anatabeghị ya. Enwere ike ihichapụ ya ozugbo ọda ndị ahụ gwụchara."
+  ],
   "Buyers pay Salog first. You get paid once the buyer confirms they received the item.": [
    "Masu saya suna biyan Salog da farko. Za a biya ka da zarar mai saya ya tabbatar ya karɓi kayan.",
    "Les acheteurs paient d'abord Salog. Vous êtes payé dès que l'acheteur confirme la réception.",
@@ -1392,6 +1462,13 @@
    "جارٍ إلغاء الطلب...",
    "À ń fagilé àṣẹ...",
    "A na-akagbu ọda..."
+  ],
+  "Cannot reach Salog right now. Check your internet connection and try again.": [
+   "Ba a iya isa Salog yanzu ba. Duba intanet ɗinka ka sake gwadawa.",
+   "Impossible de joindre Salog pour le moment. Vérifiez votre connexion Internet et réessayez.",
+   "تعذّر الوصول إلى Salog الآن. تحقق من اتصالك بالإنترنت وحاول مجددًا.",
+   "A kò lè dé ọ̀dọ̀ Salog báyìí. Ṣàyẹ̀wò íntánẹ́ẹ̀tì rẹ kí o sì gbìyànjú lẹ́ẹ̀kan sí i.",
+   "Enweghị ike iru Salog ugbu a. Lelee ịntanetị gị ma nwaa ọzọ."
   ],
   "Caption copied": [
    "An kwafi bayanin",
@@ -1595,6 +1672,13 @@
    "اختيار",
    "Yan án",
    "Họrọ"
+  ],
+  "Choose 1 to 5 stars": [
+   "Zaɓi tauraro 1 zuwa 5",
+   "Choisissez de 1 à 5 étoiles",
+   "اختر من 1 إلى 5 نجوم",
+   "Yan ìràwọ̀ 1 sí 5",
+   "Họrọ kpakpando 1 ruo 5"
   ],
   "Choose Your Delivery Branch": [
    "Zaɓi reshen da za a kawo maka",
@@ -2023,6 +2107,13 @@
    "Da ọ̀rọ̀ kọ",
    "Detuo ederede"
   ],
+  "Could not accept the page. Try again.": [
+   "Ba a iya karɓar shafin ba. Sake gwadawa.",
+   "Impossible d'accepter la page. Réessayez.",
+   "تعذّر قبول الصفحة. حاول مجددًا.",
+   "A kò lè gba ojú-ewé náà. Gbìyànjú lẹ́ẹ̀kan sí i.",
+   "Enweghị ike ịnabata ibe ahụ. Nwaa ọzọ."
+  ],
   "Could not accept. Try again.": [
    "Ba a iya karɓa ba. Ka sake gwadawa.",
    "Impossible d'accepter. Réessayez.",
@@ -2043,6 +2134,13 @@
    "تعذّر الرد على العرض.",
    "A kò lè fèsì sí ìdábàá náà.",
    "Enweghị ike ịza onyinye ahụ."
+  ],
+  "Could not answer the offer. It may have been taken back, or check your internet and try again.": [
+   "Ba a iya amsa tayin ba. Wataƙila an janye shi, ko ka duba intanet ɗinka ka sake gwadawa.",
+   "Impossible de répondre à l'offre. Elle a peut-être été retirée ; sinon vérifiez votre connexion et réessayez.",
+   "تعذّر الرد على العرض. ربما سُحب، أو تحقق من الإنترنت وحاول مجددًا.",
+   "A kò lè fèsì sí ìdábàá náà. Ó lè jẹ́ pé a ti fà á sẹ́yìn, tàbí ṣàyẹ̀wò íntánẹ́ẹ̀tì rẹ kí o sì gbìyànjú lẹ́ẹ̀kan sí i.",
+   "Enweghị ike ịza onyinye ahụ. O nwere ike ịbụ na ewepụrụ ya, ma ọ bụ lelee ịntanetị gị ma nwaa ọzọ."
   ],
   "Could not block. Check your connection.": [
    "Ba a iya toshewa ba. Duba hanyar sadarwarka.",
@@ -2093,6 +2191,20 @@
    "A kò lè yí èyí padà. Gbìyànjú lẹ́ẹ̀kan sí i.",
    "Enweghị ike ịgbanwe nke a. Nwaa ọzọ."
   ],
+  "Could not check the upload": [
+   "Ba a iya duba abin da aka ɗora ba",
+   "Impossible de vérifier l'envoi",
+   "تعذّر فحص الملف المرفوع",
+   "A kò lè ṣàyẹ̀wò ohun tí a gbé sókè",
+   "Enweghị ike ịlele ihe ebugoro"
+  ],
+  "Could not check the upload. Try again.": [
+   "Ba a iya duba abin da aka ɗora ba. Sake gwadawa.",
+   "Impossible de vérifier l'envoi. Réessayez.",
+   "تعذّر فحص الملف المرفوع. حاول مجددًا.",
+   "A kò lè ṣàyẹ̀wò ohun tí a gbé sókè. Gbìyànjú lẹ́ẹ̀kan sí i.",
+   "Enweghị ike ịlele ihe ebugoro. Nwaa ọzọ."
+  ],
   "Could not close the deal. Try again.": [
    "Ba a iya rufe cinikin ba. Sake gwadawa.",
    "Impossible de clore l'affaire. Réessayez.",
@@ -2106,6 +2218,13 @@
    "تعذّر تأكيد الاستلام. تحقّق من اتصالك وحاول مرة أخرى.",
    "A kò lè jẹ́rìí ìfijíṣẹ́. Ṣàyẹ̀wò ìsopọ̀ rẹ kí o sì tún gbìyànjú.",
    "Enweghị ike ikwado nnyefe. Lelee njikọ gị ma nwaa ọzọ."
+  ],
+  "Could not create an account with those details. If you already have a Salog account, log in instead, or use Forgot password.": [
+   "Ba a iya buɗe asusu da waɗannan bayanan ba. Idan kana da asusun Salog tuni, ka shiga maimakon haka, ko ka yi amfani da Manta kalmar sirri.",
+   "Impossible de créer un compte avec ces informations. Si vous avez déjà un compte Salog, connectez-vous, ou utilisez Mot de passe oublié.",
+   "تعذّر إنشاء حساب بهذه البيانات. إذا كان لديك حساب في Salog، فسجّل الدخول بدلًا من ذلك، أو استخدم نسيت كلمة المرور.",
+   "A kò lè ṣí àkáǹtì pẹ̀lú àlàyé wọ̀nyẹn. Tí o bá ti ní àkáǹtì Salog, wọlé dípò bẹ́ẹ̀, tàbí lo Gbàgbé ọ̀rọ̀ aṣínà.",
+   "Enweghị ike imepụta akaụntụ site na nkọwa ndị ahụ. Ọ bụrụ na ị nweelarị akaụntụ Salog, banye kama nke ahụ, ma ọ bụ jiri Chefuo okwuntughe."
   ],
   "Could not create the group.": [
    "Ba a iya ƙirƙirar ƙungiyar ba.",
@@ -2127,6 +2246,13 @@
    "تعذّر الرفض. حاول مرة أخرى.",
    "A kò lè kọ̀ ọ́. Tún gbìyànjú.",
    "Enweghị ike ịjụ. Nwaa ọzọ."
+  ],
+  "Could not delete the account right now. Please try again.": [
+   "Ba a iya goge asusun yanzu ba. Ka sake gwadawa.",
+   "Impossible de supprimer le compte pour le moment. Veuillez réessayer.",
+   "تعذّر حذف الحساب الآن. يُرجى المحاولة مجددًا.",
+   "A kò lè pa àkáǹtì náà rẹ́ báyìí. Jọ̀wọ́ gbìyànjú lẹ́ẹ̀kan sí i.",
+   "Enweghị ike ihichapụ akaụntụ ahụ ugbu a. Biko nwaa ọzọ."
   ],
   "Could not delete the account. Please try again.": [
    "Ba a iya goge asusun ba. Ka sake gwadawa.",
@@ -2156,12 +2282,33 @@
    "A kò lè pa ọjà náà rẹ́. Jọ̀wọ́ gbìyànjú lẹ́ẹ̀kan sí i.",
    "Enweghị ike ihichapụ ngwaahịa ahụ. Biko nwaa ọzọ."
   ],
+  "Could not delete the video": [
+   "Ba a iya goge bidiyon ba",
+   "Impossible de supprimer la vidéo",
+   "تعذّر حذف الفيديو",
+   "A kò lè pa fídíò náà rẹ́",
+   "Enweghị ike ihichapụ vidiyo ahụ"
+  ],
   "Could not delete the video. Try again.": [
    "Ba a iya goge bidiyon ba. Ka sake gwadawa.",
    "Impossible de supprimer la vidéo. Réessayez.",
    "تعذّر حذف الفيديو. حاول مرة أخرى.",
    "A kò lè pa fídíò náà rẹ́. Tún gbìyànjú.",
    "Enweghị ike ihichapụ vidiyo ahụ. Nwaa ọzọ."
+  ],
+  "Could not delete the voice message": [
+   "Ba a iya goge saƙon murya ba",
+   "Impossible de supprimer le message vocal",
+   "تعذّر حذف الرسالة الصوتية",
+   "A kò lè pa ọ̀rọ̀ ohùn náà rẹ́",
+   "Enweghị ike ihichapụ ozi olu ahụ"
+  ],
+  "Could not delete this listing. Check your internet and try again.": [
+   "Ba a iya goge wannan kaya ba. Duba intanet ɗinka ka sake gwadawa.",
+   "Impossible de supprimer cette annonce. Vérifiez votre connexion et réessayez.",
+   "تعذّر حذف هذا المنتج. تحقق من الإنترنت وحاول مجددًا.",
+   "A kò lè pa ọjà yìí rẹ́. Ṣàyẹ̀wò íntánẹ́ẹ̀tì rẹ kí o sì gbìyànjú lẹ́ẹ̀kan sí i.",
+   "Enweghị ike ihichapụ ngwaahịa a. Lelee ịntanetị gị ma nwaa ọzọ."
   ],
   "Could not delete. Check your connection.": [
    "Ba a iya gogewa ba. Duba hanyar sadarwarka.",
@@ -2184,6 +2331,13 @@
    "A kò lè ṣe ìyẹn.",
    "Enweghị ike ime nke ahụ."
   ],
+  "Could not do that. Check your internet and try again.": [
+   "Ba a iya yin hakan ba. Duba intanet ɗinka ka sake gwadawa.",
+   "Impossible de faire cela. Vérifiez votre connexion et réessayez.",
+   "تعذّر القيام بذلك. تحقق من الإنترنت وحاول مجددًا.",
+   "A kò lè ṣe ìyẹn. Ṣàyẹ̀wò íntánẹ́ẹ̀tì rẹ kí o sì gbìyànjú lẹ́ẹ̀kan sí i.",
+   "Enweghị ike ime nke ahụ. Lelee ịntanetị gị ma nwaa ọzọ."
+  ],
   "Could not finish. Check your internet and try again.": [
    "Ba a iya kammalawa ba. Duba intanet ɗinka ka sake gwadawa.",
    "Impossible de terminer. Vérifiez votre connexion et réessayez.",
@@ -2205,6 +2359,13 @@
    "A kò lè rí iye owó ìfijíṣẹ́. Jọ̀wọ́ gbìyànjú lẹ́ẹ̀kan sí i.",
    "Enweghị ike inweta ọnụ ahịa nnyefe. Biko nwaa ọzọ."
   ],
+  "Could not get the voice message": [
+   "Ba a iya samo saƙon murya ba",
+   "Impossible de récupérer le message vocal",
+   "تعذّر الحصول على الرسالة الصوتية",
+   "A kò lè rí ọ̀rọ̀ ohùn náà gbà",
+   "Enweghị ike inweta ozi olu ahụ"
+  ],
   "Could not leave the team. Try again.": [
    "Ba a iya barin tawagar ba. Sake gwadawa.",
    "Impossible de quitter l'équipe. Réessayez.",
@@ -2218,6 +2379,13 @@
    "تعذّر الإعجاب، حاول مرة أخرى",
    "A kò lè fẹ́ràn rẹ̀, tún gbìyànjú",
    "Enweghị ike ịhụ ya n'anya, nwaa ọzọ"
+  ],
+  "Could not load saved posts": [
+   "Ba a iya kawo rubuce-rubucen da aka ajiye ba",
+   "Impossible de charger les publications enregistrées",
+   "تعذّر تحميل المنشورات المحفوظة",
+   "A kò lè gbé àwọn ìfiránṣẹ́ tí a fi pamọ́ wá",
+   "Enweghị ike ibunye ozi ndị echekwara"
   ],
   "Could not load the conversation": [
    "Ba a iya kawo hirar ba",
@@ -2289,12 +2457,26 @@
    "A kò lè gbé àwọn ìbéèrè rẹ wá",
    "Enweghị ike ibunye arịrịọ gị"
   ],
+  "Could not load your video results": [
+   "Ba a iya kawo sakamakon bidiyonka ba",
+   "Impossible de charger les résultats de vos vidéos",
+   "تعذّر تحميل نتائج فيديوهاتك",
+   "A kò lè gbé èsì fídíò rẹ wá",
+   "Enweghị ike ibunye nsonaazụ vidiyo gị"
+  ],
   "Could not load. Check your internet and try again.": [
    "Ba a iya kawowa ba. Duba intanet ɗinka ka sake gwadawa.",
    "Chargement impossible. Vérifiez votre connexion et réessayez.",
    "تعذّر التحميل. تحقق من الإنترنت وحاول مجددًا.",
    "A kò lè gbé e wá. Ṣàyẹ̀wò íntánẹ́ẹ̀tì rẹ kí o sì gbìyànjú lẹ́ẹ̀kan sí i.",
    "Enweghị ike ibunye ya. Lelee ịntanetị gị ma nwaa ọzọ."
+  ],
+  "Could not mark the order as shipped. Please try again.": [
+   "Ba a iya nuna odar an aika ba. Ka sake gwadawa.",
+   "Impossible de marquer la commande comme expédiée. Veuillez réessayer.",
+   "تعذّر وضع علامة الشحن على الطلب. يُرجى المحاولة مجددًا.",
+   "A kò lè sàmì sí àṣẹ náà pé a ti fi ránṣẹ́. Jọ̀wọ́ gbìyànjú lẹ́ẹ̀kan sí i.",
+   "Enweghị ike ịka ọda ahụ dịka ezigara ya. Biko nwaa ọzọ."
   ],
   "Could not open WhatsApp.": [
    "Ba a iya buɗe WhatsApp ba.",
@@ -2331,6 +2513,13 @@
    "A kò lè ṣí ìjíròrò náà.",
    "Enweghị ike imepe nkata ahụ."
   ],
+  "Could not open the chat. Please check your connection and try again.": [
+   "Ba a iya buɗe hirar ba. Duba hanyar sadarwarka ka sake gwadawa.",
+   "Impossible d'ouvrir la discussion. Vérifiez votre connexion et réessayez.",
+   "تعذّر فتح الدردشة. يُرجى التحقق من اتصالك والمحاولة مجددًا.",
+   "A kò lè ṣí ìjíròrò náà. Jọ̀wọ́ ṣàyẹ̀wò ìsopọ̀ rẹ kí o sì gbìyànjú lẹ́ẹ̀kan sí i.",
+   "Enweghị ike imepe nkata ahụ. Biko lelee njikọ gị ma nwaa ọzọ."
+  ],
   "Could not open the chat. Please try again.": [
    "Ba a iya buɗe hirar ba. Ka sake gwadawa.",
    "Impossible d'ouvrir la discussion. Réessayez.",
@@ -2358,6 +2547,13 @@
    "تعذّر تشغيل الرسالة الصوتية.",
    "A kò lè ṣe ọ̀rọ̀ ohùn náà.",
    "Enweghị ike ịkpọ ozi olu ahụ."
+  ],
+  "Could not prepare this video on your phone. Try a different video.": [
+   "Ba a iya shirya wannan bidiyon a wayarka ba. Ka gwada wani bidiyo.",
+   "Impossible de préparer cette vidéo sur votre téléphone. Essayez une autre vidéo.",
+   "تعذّر تجهيز هذا الفيديو على هاتفك. جرّب فيديو آخر.",
+   "A kò lè pèsè fídíò yìí lórí fóònù rẹ. Gbìyànjú fídíò mìíràn.",
+   "Enweghị ike ịkwado vidiyo a na ekwentị gị. Nwaa vidiyo ọzọ."
   ],
   "Could not process photo": [
    "Ba a iya sarrafa hoton ba",
@@ -2393,6 +2589,27 @@
    "تعذّر نشر المنتج. يُرجى التحقق من اتصالك والمحاولة مجددًا.",
    "A kò lè gbé ọjà náà jáde. Jọ̀wọ́ ṣàyẹ̀wò ìsopọ̀ rẹ kí o sì gbìyànjú lẹ́ẹ̀kan sí i.",
    "Enweghị ike ibipụta ngwaahịa ahụ. Biko lelee njikọ gị ma nwaa ọzọ."
+  ],
+  "Could not reach GIG Logistics for tracking right now. Please try again shortly.": [
+   "Ba a iya isa GIG Logistics don bin diddigi yanzu ba. Ka sake gwadawa nan ba da jimawa ba.",
+   "Impossible de joindre GIG Logistics pour le suivi. Réessayez bientôt.",
+   "تعذّر الوصول إلى GIG Logistics للتتبع الآن. يُرجى المحاولة قريبًا.",
+   "A kò lè dé ọ̀dọ̀ GIG Logistics fún ìtọpa báyìí. Jọ̀wọ́ gbìyànjú lẹ́ẹ̀kan sí i láìpẹ́.",
+   "Enweghị ike iru GIG Logistics maka nsochi ugbu a. Biko nwaa ọzọ n'oge na-adịghị anya."
+  ],
+  "Could not reach GIG Logistics right now": [
+   "Ba a iya isa GIG Logistics yanzu ba",
+   "Impossible de joindre GIG Logistics pour le moment",
+   "تعذّر الوصول إلى GIG Logistics الآن",
+   "A kò lè dé ọ̀dọ̀ GIG Logistics báyìí",
+   "Enweghị ike iru GIG Logistics ugbu a"
+  ],
+  "Could not reach the server. Check your internet and try again.": [
+   "Ba a iya isa sabar ba. Duba intanet ɗinka ka sake gwadawa.",
+   "Impossible de joindre le serveur. Vérifiez votre connexion et réessayez.",
+   "تعذّر الوصول إلى الخادم. تحقق من الإنترنت وحاول مجددًا.",
+   "A kò lè dé ọ̀dọ̀ sáfà. Ṣàyẹ̀wò íntánẹ́ẹ̀tì rẹ kí o sì gbìyànjú lẹ́ẹ̀kan sí i.",
+   "Enweghị ike iru sava. Lelee ịntanetị gị ma nwaa ọzọ."
   ],
   "Could not reach the server. Check your internet.": [
    "Ba a iya kaiwa ga sabar ba. Duba intanet ɗinka.",
@@ -2450,6 +2667,13 @@
    "A kò lè fi ọjà náà pamọ́. Jọ̀wọ́ gbìyànjú lẹ́ẹ̀kan sí i.",
    "Enweghị ike ichekwa ngwaahịa ahụ. Biko nwaa ọzọ."
   ],
+  "Could not save the reply": [
+   "Ba a iya ajiye amsar ba",
+   "Impossible d'enregistrer la réponse",
+   "تعذّر حفظ الرد",
+   "A kò lè fi ìdáhùn náà pamọ́",
+   "Enweghị ike ichekwa nzaghachi ahụ"
+  ],
   "Could not save the username. Please try again.": [
    "Ba a iya ajiye sunan mai amfani ba. Ka sake gwadawa.",
    "Impossible d'enregistrer le nom d'utilisateur. Veuillez réessayer.",
@@ -2463,6 +2687,13 @@
    "تعذّر حفظ هذا.",
    "A kò lè fi èyí pamọ́.",
    "Enweghị ike ichekwa nke a."
+  ],
+  "Could not save this. Check your internet and try again.": [
+   "Ba a iya ajiye wannan ba. Duba intanet ɗinka ka sake gwadawa.",
+   "Enregistrement impossible. Vérifiez votre connexion et réessayez.",
+   "تعذّر حفظ هذا. تحقق من الإنترنت وحاول مجددًا.",
+   "A kò lè fi èyí pamọ́. Ṣàyẹ̀wò íntánẹ́ẹ̀tì rẹ kí o sì gbìyànjú lẹ́ẹ̀kan sí i.",
+   "Enweghị ike ichekwa nke a. Lelee ịntanetị gị ma nwaa ọzọ."
   ],
   "Could not save your contact phone. Please try again.": [
    "Ba a iya ajiye lambar wayarka ta tuntuɓa ba. Ka sake gwadawa.",
@@ -2513,6 +2744,13 @@
    "A kò lè fi pamọ́. Ṣàyẹ̀wò íntánẹ́ẹ̀tì rẹ kí o sì gbìyànjú lẹ́ẹ̀kan sí i.",
    "Enweghị ike ichekwa ya. Lelee ịntanetị gị ma nwaa ọzọ."
   ],
+  "Could not send": [
+   "Ba a iya aikawa ba",
+   "Envoi impossible",
+   "تعذّر الإرسال",
+   "A kò lè fi ránṣẹ́",
+   "Enweghị ike iziga ya"
+  ],
   "Could not send the photo.": [
    "Ba a iya aika hoton ba.",
    "Impossible d'envoyer la photo.",
@@ -2525,28 +2763,28 @@
    "Impossible d'envoyer le signalement. Vérifiez votre connexion.",
    "تعذّر إرسال البلاغ. تحقّق من اتصالك.",
    "A kò lè fi ẹ̀sùn náà ránṣẹ́. Ṣàyẹ̀wò ìsopọ̀ rẹ.",
-   "Enweghị ike iziga akụkọ ahụ. Lelee njikọ gị."
+   "Enweghị ike iziga mkpesa ahụ. Lelee njikọ gị."
   ],
   "Could not send the report. Check your internet and try again.": [
    "Ba a iya aika rahoton ba. Duba intanet ɗinka ka sake gwadawa.",
    "Impossible d'envoyer le signalement. Vérifiez votre internet et réessayez.",
    "تعذّر إرسال البلاغ. تحقّق من الإنترنت وحاول مرة أخرى.",
    "A kò lè fi ẹ̀sùn náà ránṣẹ́. Ṣàyẹ̀wò íńtánẹ́ẹ̀tì rẹ kí o sì tún gbìyànjú.",
-   "Enweghị ike iziga akụkọ ahụ. Lelee ịntanetị gị ma nwaa ọzọ."
+   "Enweghị ike iziga mkpesa ahụ. Lelee ịntanetị gị ma nwaa ọzọ."
   ],
   "Could not send the report. Please try again.": [
    "Ba a iya aika rahoton ba. Ka sake gwadawa.",
    "Impossible d'envoyer le signalement. Veuillez réessayer.",
    "تعذّر إرسال البلاغ. يُرجى المحاولة مجددًا.",
    "A kò lè fi ẹ̀sùn náà ránṣẹ́. Jọ̀wọ́ gbìyànjú lẹ́ẹ̀kan sí i.",
-   "Enweghị ike iziga akụkọ ahụ. Biko nwaa ọzọ."
+   "Enweghị ike iziga mkpesa ahụ. Biko nwaa ọzọ."
   ],
   "Could not send the report. Try again.": [
    "Ba a iya aika rahoton ba. Ka sake gwadawa.",
    "Impossible d'envoyer le signalement. Réessayez.",
    "تعذّر إرسال البلاغ. حاول مرة أخرى.",
    "A kò lè fi ẹ̀sùn náà ránṣẹ́. Tún gbìyànjú.",
-   "Enweghị ike iziga akụkọ ahụ. Nwaa ọzọ."
+   "Enweghị ike iziga mkpesa ahụ. Nwaa ọzọ."
   ],
   "Could not send the request. Try again.": [
    "Ba a iya aika buƙatar ba. Sake gwadawa.",
@@ -2618,12 +2856,26 @@
    "A kò lè bẹ̀rẹ̀ ìdúnàádúrà náà.",
    "Enweghị ike ịmalite azụmahịa ahụ."
   ],
+  "Could not start the deal. Please check your connection and try again.": [
+   "Ba a iya fara cinikin ba. Duba hanyar sadarwarka ka sake gwadawa.",
+   "Impossible de démarrer la négociation. Vérifiez votre connexion et réessayez.",
+   "تعذّر بدء الصفقة. يُرجى التحقق من اتصالك والمحاولة مجددًا.",
+   "A kò lè bẹ̀rẹ̀ ìdúnàádúrà náà. Jọ̀wọ́ ṣàyẹ̀wò ìsopọ̀ rẹ kí o sì gbìyànjú lẹ́ẹ̀kan sí i.",
+   "Enweghị ike ịmalite azụmahịa ahụ. Biko lelee njikọ gị ma nwaa ọzọ."
+  ],
   "Could not start the microphone.": [
    "Ba a iya fara makirufo ba.",
    "Impossible de démarrer le micro.",
    "تعذّر تشغيل الميكروفون.",
    "A kò lè bẹ̀rẹ̀ makirofóònù.",
    "Enweghị ike ịmalite igwe okwu."
+  ],
+  "Could not start the upload": [
+   "Ba a iya fara ɗorawa ba",
+   "Impossible de démarrer l'envoi",
+   "تعذّر بدء الرفع",
+   "A kò lè bẹ̀rẹ̀ gbígbé sókè",
+   "Enweghị ike ịmalite ibugo"
   ],
   "Could not unblock. Check your connection.": [
    "Ba a iya buɗewa ba. Duba hanyar sadarwarka.",
@@ -2638,6 +2890,13 @@
    "تعذّر تحديث المتابعة. حاول مرة أخرى.",
    "A kò lè ṣàtúnṣe títẹ̀lé. Jọ̀wọ́ tún gbìyànjú.",
    "Enweghị ike imelite iso. Biko nwaa ọzọ."
+  ],
+  "Could not update saved posts": [
+   "Ba a iya sabunta abubuwan da aka ajiye ba",
+   "Impossible de mettre à jour les publications enregistrées",
+   "تعذّر تحديث المنشورات المحفوظة",
+   "A kò lè ṣàtúnṣe àwọn ìfiránṣẹ́ tí a fi pamọ́",
+   "Enweghị ike imelite ozi ndị echekwara"
   ],
   "Could not update the post.": [
    "Ba a iya sabunta rubutun ba.",
@@ -2680,6 +2939,13 @@
    "تعذّر التحقق من هذا الحساب",
    "A kò lè jẹ́rìí àkáǹtì yìí",
    "Enweghị ike ịkwado akaụntụ a"
+  ],
+  "Could not verify this bank account": [
+   "Ba a iya tabbatar da wannan asusun banki ba",
+   "Impossible de vérifier ce compte bancaire",
+   "تعذّر التحقق من هذا الحساب المصرفي",
+   "A kò lè jẹ́rìí àkáǹtì báǹkì yìí",
+   "Enweghị ike ịkwado akaụntụ ụlọ akụ a"
   ],
   "Couldn't load this Page's inbox": [
    "Ba a iya kawo akwatin saƙon wannan shafin ba",
@@ -2869,6 +3135,20 @@
    "صنّاع المحتوى",
    "Àwọn olùdásílẹ̀",
    "Ndị okike"
+  ],
+  "Daily withdrawal amount limit reached": [
+   "An kai iyakar adadin kuɗin cirewa ta yau",
+   "Montant de retrait quotidien maximal atteint",
+   "تم بلوغ حد مبلغ السحب اليومي",
+   "Òpin iye owó tí a lè gbà lónìí ti dé",
+   "Oke ego iwepụ nke ụbọchị eruola"
+  ],
+  "Daily withdrawal limit reached": [
+   "An kai iyakar cirewa ta yau",
+   "Limite de retraits quotidienne atteinte",
+   "تم بلوغ حد السحب اليومي",
+   "Òpin gbígba owó ti òní ti dé",
+   "Oke iwepụ ego nke ụbọchị eruola"
   ],
   "Dark": [
    "Duhu",
@@ -3155,7 +3435,7 @@
    "Adresse de livraison (Nigeria) :",
    "عنوان التوصيل (نيجيريا):",
    "Àdírẹ́sì ìfijíṣẹ́ (Nàìjíríà):",
-   "Adreesị nnyefe (Naịjirịa):"
+   "Adreesị nnyefe (Naịjịrịa):"
   ],
   "Delivery Confirmed & Payment Released": [
    "An tabbatar da isarwa kuma an saki kuɗi",
@@ -3444,6 +3724,13 @@
    "Mo ti parí fífi àwọ̀ kún un",
    "Emechaala itinye agba"
   ],
+  "Duplicate Transaction Reference": [
+   "Lambar ciniki ta maimaitu",
+   "Référence de transaction en double",
+   "مرجع معاملة مكرر",
+   "Nọ́ńbà ìdúnàádúrà ti wà tẹ́lẹ̀",
+   "Ntụaka azụmahịa abụọla"
+  ],
   "Edit": [
    "Gyara",
    "Modifier",
@@ -3561,7 +3848,7 @@
    "Saisissez un numéro nigérian valide (ex. 08012345678).",
    "أدخل رقم هاتف نيجيري صالحًا (مثل 08012345678).",
    "Tẹ nọ́ńbà fóònù Nàìjíríà tó tọ́ (àpẹẹrẹ 08012345678).",
-   "Tinye nọmba ekwentị Naịjirịa ziri ezi (dịka 08012345678)."
+   "Tinye nọmba ekwentị Naịjịrịa ziri ezi (dịka 08012345678)."
   ],
   "Enter a valid price greater than ₦0.": [
    "Shigar da ingantaccen farashi sama da ₦0.",
@@ -3926,6 +4213,20 @@
    "لك",
    "Fún ọ",
    "Maka gị"
+  ],
+  "For your safety, please re-enter your password before withdrawing, then try again.": [
+   "Don tsaronka, ka sake shigar da kalmar sirrinka kafin cirewa, sannan ka sake gwadawa.",
+   "Pour votre sécurité, saisissez à nouveau votre mot de passe avant de retirer, puis réessayez.",
+   "حفاظًا على أمانك، يُرجى إعادة إدخال كلمة المرور قبل السحب، ثم المحاولة مجددًا.",
+   "Fún ààbò rẹ, jọ̀wọ́ tún ọ̀rọ̀ aṣínà rẹ tẹ̀ kí o tó gba owó, lẹ́yìn náà gbìyànjú lẹ́ẹ̀kan sí i.",
+   "Maka nchekwa gị, biko tinyegharịa okwuntughe gị tupu iwepụ ego, wee nwaa ọzọ."
+  ],
+  "For your safety, please re-enter your password to delete your account, then try again.": [
+   "Don tsaronka, ka sake shigar da kalmar sirrinka don goge asusunka, sannan ka sake gwadawa.",
+   "Pour votre sécurité, saisissez à nouveau votre mot de passe pour supprimer votre compte, puis réessayez.",
+   "حفاظًا على أمانك، يُرجى إعادة إدخال كلمة المرور لحذف حسابك، ثم المحاولة مجددًا.",
+   "Fún ààbò rẹ, jọ̀wọ́ tún ọ̀rọ̀ aṣínà rẹ tẹ̀ láti pa àkáǹtì rẹ rẹ́, lẹ́yìn náà gbìyànjú lẹ́ẹ̀kan sí i.",
+   "Maka nchekwa gị, biko tinyegharịa okwuntughe gị ka ihichapụ akaụntụ gị, wee nwaa ọzọ."
   ],
   "Forgot Password?": [
    "Ka manta kalmar sirri?",
@@ -4480,6 +4781,41 @@
    "Gbígba owó sí báǹkì lẹ́sẹ̀kẹsẹ̀",
    "Iwepụ n'ụlọ akụ ozugbo"
   ],
+  "Invalid Amount Sent": [
+   "Adadin kuɗi bai yi daidai ba",
+   "Montant invalide",
+   "مبلغ غير صالح",
+   "Iye owó kò tọ̀nà",
+   "Ego ahụ ezighi ezi"
+  ],
+  "Invalid Email Address Passed": [
+   "Adireshin imel bai yi daidai ba",
+   "Adresse e-mail invalide",
+   "عنوان بريد إلكتروني غير صالح",
+   "Àdírẹ́sì ímeèlì kò tọ̀nà",
+   "Adreesị email ezighi ezi"
+  ],
+  "Invalid account number or bank": [
+   "Lambar asusu ko banki ba su yi daidai ba",
+   "Numéro de compte ou banque invalide",
+   "رقم الحساب أو البنك غير صالح",
+   "Nọ́ńbà àkáǹtì tàbí báǹkì kò tọ̀nà",
+   "Nọmba akaụntụ ma ọ bụ ụlọ akụ ezighi ezi"
+  ],
+  "Invalid amount": [
+   "Adadin kuɗi bai yi daidai ba",
+   "Montant invalide",
+   "مبلغ غير صالح",
+   "Iye owó kò tọ̀nà",
+   "Ego ahụ ezighi ezi"
+  ],
+  "Invalid key": [
+   "Maɓalli bai yi daidai ba",
+   "Clé invalide",
+   "مفتاح غير صالح",
+   "Kọ́kọ́rọ́ kò tọ̀nà",
+   "Igodo ezighi ezi"
+  ],
   "Invalid payment amount.": [
    "Adadin biya bai dace ba.",
    "Montant de paiement invalide.",
@@ -4786,7 +5122,7 @@
    "Annonce signalée pour examen. Merci.",
    "تم الإبلاغ عن المنتج للمراجعة. شكرًا لك.",
    "A ti fi ẹ̀sùn ọjà náà ránṣẹ́ fún àyẹ̀wò. O ṣé.",
-   "Akọọla gbasara ngwaahịa ahụ maka nyocha. Daalụ."
+   "Ekpesala ngwaahịa ahụ maka nyocha. Daalụ."
   ],
   "Live courier tracking": [
    "Bin diddigin jigila kai tsaye",
@@ -5054,6 +5390,13 @@
    "A kò fi ọ̀rọ̀ náà ránṣẹ́. Ṣàyẹ̀wò ìsopọ̀ rẹ.",
    "Ezigaghị ozi ahụ. Lelee njikọ gị."
   ],
+  "Message not sent. Please check your connection and try again.": [
+   "Ba a aika saƙon ba. Duba hanyar sadarwarka ka sake gwadawa.",
+   "Message non envoyé. Vérifiez votre connexion et réessayez.",
+   "لم تُرسل الرسالة. يُرجى التحقق من اتصالك والمحاولة مجددًا.",
+   "A kò fi ọ̀rọ̀ náà ránṣẹ́. Jọ̀wọ́ ṣàyẹ̀wò ìsopọ̀ rẹ kí o sì gbìyànjú lẹ́ẹ̀kan sí i.",
+   "Ezighị ozi ahụ. Biko lelee njikọ gị ma nwaa ọzọ."
+  ],
   "Message sellers and friends, send voice notes, and make a price offer right in the chat.": [
    "Aika saƙo ga masu sayarwa da abokai, aika saƙon murya, kuma ka yi tayin farashi a cikin hirar.",
    "Écrivez aux vendeurs et à vos amis, envoyez des messages vocaux et faites une offre de prix directement dans la discussion.",
@@ -5257,6 +5600,13 @@
    "Ìfiránṣẹ́ tuntun",
    "Ozi ọhụrụ"
   ],
+  "New accounts are briefly paused. Please try again later.": [
+   "An dakatar da sabbin asusu na ɗan lokaci. Ka sake gwadawa nan gaba.",
+   "Les nouveaux comptes sont brièvement suspendus. Réessayez plus tard.",
+   "إنشاء الحسابات الجديدة متوقف مؤقتًا. يُرجى المحاولة لاحقًا.",
+   "A ti dá àkáǹtì tuntun dúró fún ìgbà díẹ̀. Jọ̀wọ́ gbìyànjú lẹ́yìn náà.",
+   "Akwụsịla akaụntụ ọhụrụ nwa oge. Biko nwaa ọzọ ma emechaa."
+  ],
   "New activity": [
    "Sabon abu",
    "Nouvelle activité",
@@ -5284,6 +5634,13 @@
    "مجموعة جديدة",
    "Ẹgbẹ́ tuntun",
    "Otu ọhụrụ"
+  ],
+  "New listings are paused right now. Please try again later.": [
+   "An dakatar da saka sabbin kaya yanzu. Ka sake gwadawa nan gaba.",
+   "Les nouvelles annonces sont suspendues pour le moment. Réessayez plus tard.",
+   "إضافة منتجات جديدة متوقفة الآن. يُرجى المحاولة لاحقًا.",
+   "A ti dá fífi ọjà tuntun sí i dúró báyìí. Jọ̀wọ́ gbìyànjú lẹ́yìn náà.",
+   "Akwụsịla itinye ngwaahịa ọhụrụ ugbu a. Biko nwaa ọzọ ma emechaa."
   ],
   "New message": [
    "Sabon saƙo",
@@ -5887,6 +6244,13 @@
    "Ọjà kan tàbí jù bẹ́ẹ̀ lọ nínú agbọ̀n yìí ni a ó fi ránṣẹ́ nípasẹ̀ alábàáṣiṣẹ́ ìkẹ́rù wa, ilé-iṣẹ́ ìkẹ́rù gidi tó ní ìtọpa. Yan ẹ̀ka tó súnmọ́ ọ jùlọ - iye owó dá lórí ọ̀nà gangan láàrin ẹ̀ka olùtajà àti tìrẹ.",
    "Otu ihe ma ọ bụ karịa na nkata ahịa a ka a ga-eziga site n'aka onye mmekọ anyị, ezigbo onye na-ebu ngwongwo nwere nsochi. Họrọ alaka kacha nso gị - ọnụ ahịa dabere n'ụzọ kpọmkwem n'etiti alaka onye na-ere na nke gị."
   ],
+  "Only JPEG photos are accepted": [
+   "Hotunan JPEG ne kaɗai ake karɓa",
+   "Seules les photos JPEG sont acceptées",
+   "تُقبل صور JPEG فقط",
+   "Fọ́tò JPEG nìkan la gbà",
+   "Naanị foto JPEG ka a na-anabata"
+  ],
   "Only members can see the chat and posts. Ask the admins to let you in.": [
    "Membobi ne kawai za su iya ganin hira da rubuce-rubuce. Ka roƙi shugabanni su shigar da kai.",
    "Seuls les membres voient la discussion et les publications. Demandez aux admins de vous accepter.",
@@ -5915,6 +6279,62 @@
    "Àwọn tó rà á tí wọ́n sì gbà á nìkan ló lè ṣe àgbéyẹ̀wò rẹ̀.",
    "Naanị ndị zụtara ma nata ihe a nwere ike inyocha ya."
   ],
+  "Only the buyer of this order can review it": [
+   "Mai sayan wannan oda ne kaɗai zai iya yin sharhi a kanta",
+   "Seul l'acheteur de cette commande peut donner son avis",
+   "لا يراجع هذا الطلب إلا مشتريه",
+   "Olùrà àṣẹ yìí nìkan ló lè ṣe àgbéyẹ̀wò rẹ̀",
+   "Naanị onye zụrụ ọda a nwere ike inyocha ya"
+  ],
+  "Only the owner and the admins of this Page can delete its listings.": [
+   "Mai shafin da shugabanninsa ne kaɗai ke iya goge kayansa.",
+   "Seuls le propriétaire et les admins de cette page peuvent supprimer ses annonces.",
+   "لا يحذف منتجات هذه الصفحة إلا مالكها ومشرفوها.",
+   "Ẹni tó ni ojú-ewé yìí àti àwọn alákòóso rẹ̀ nìkan ló lè pa ọjà rẹ̀ rẹ́.",
+   "Naanị onye nwe ibe a na ndị nlekọta ya nwere ike ihichapụ ngwaahịa ya."
+  ],
+  "Only the owner and the admins of this Page can see all of its listings.": [
+   "Mai shafin da shugabanninsa ne kaɗai ke iya ganin duk kayansa.",
+   "Seuls le propriétaire et les admins de cette page voient toutes ses annonces.",
+   "لا يرى كل منتجات هذه الصفحة إلا مالكها ومشرفوها.",
+   "Ẹni tó ni ojú-ewé yìí àti àwọn alákòóso rẹ̀ nìkan ló lè rí gbogbo ọjà rẹ̀.",
+   "Naanị onye nwe ibe a na ndị nlekọta ya nwere ike ịhụ ngwaahịa ya niile."
+  ],
+  "Only the owner can add an admin.": [
+   "Mai shafi ne kaɗai zai iya saka shugaba.",
+   "Seul le propriétaire peut ajouter un admin.",
+   "لا يضيف مشرفًا إلا المالك.",
+   "Ẹni tó ni ín nìkan ló lè fi alákòóso kún un.",
+   "Naanị onye nwe ya nwere ike itinye onye nlekọta."
+  ],
+  "Only the owner can cancel this.": [
+   "Mai shafi ne kaɗai zai iya soke wannan.",
+   "Seul le propriétaire peut annuler cela.",
+   "لا يلغي هذا إلا المالك.",
+   "Ẹni tó ni ín nìkan ló lè fagilé èyí.",
+   "Naanị onye nwe ya nwere ike ịkagbu nke a."
+  ],
+  "Only the owner can change an admin.": [
+   "Mai shafi ne kaɗai zai iya canja shugaba.",
+   "Seul le propriétaire peut modifier un admin.",
+   "لا يغيّر المشرف إلا المالك.",
+   "Ẹni tó ni ín nìkan ló lè yí alákòóso padà.",
+   "Naanị onye nwe ya nwere ike ịgbanwe onye nlekọta."
+  ],
+  "Only the owner can change roles.": [
+   "Mai shafi ne kaɗai zai iya canja matsayi.",
+   "Seul le propriétaire peut changer les rôles.",
+   "لا يغيّر الأدوار إلا المالك.",
+   "Ẹni tó ni ín nìkan ló lè yí ipò padà.",
+   "Naanị onye nwe ya nwere ike ịgbanwe ọrụ."
+  ],
+  "Only the owner can delete the page.": [
+   "Mai shafi ne kaɗai zai iya goge shafin.",
+   "Seul le propriétaire peut supprimer la page.",
+   "لا يحذف الصفحة إلا المالك.",
+   "Ẹni tó ni ín nìkan ló lè pa ojú-ewé rẹ́.",
+   "Naanị onye nwe ya nwere ike ihichapụ ibe ahụ."
+  ],
   "Only the owner can give away or delete the page.": [
    "Mai shi ne kaɗai zai iya ba da shafin ko goge shi.",
    "Seul le propriétaire peut céder ou supprimer la page.",
@@ -5922,12 +6342,54 @@
    "Ẹni tó ni ín nìkan ló lè fi ojú-ewé náà fúnni tàbí pa á rẹ́.",
    "Naanị onye nwe ya nwere ike inye ibe ahụ ma ọ bụ ihichapụ ya."
   ],
+  "Only the owner can give the page to someone else.": [
+   "Mai shafi ne kaɗai zai iya miƙa shafin ga wani.",
+   "Seul le propriétaire peut céder la page à quelqu'un d'autre.",
+   "لا يمنح الصفحة لشخص آخر إلا المالك.",
+   "Ẹni tó ni ín nìkan ló lè fi ojú-ewé lé ẹlòmíràn lọ́wọ́.",
+   "Naanị onye nwe ya nwere ike inye onye ọzọ ibe ahụ."
+  ],
+  "Only the owner or an admin can change the page.": [
+   "Mai shafi ko shugaba ne kaɗai zai iya canja shafin.",
+   "Seul le propriétaire ou un admin peut modifier la page.",
+   "لا يغيّر الصفحة إلا المالك أو مشرف.",
+   "Ẹni tó ni ín tàbí alákòóso nìkan ló lè yí ojú-ewé padà.",
+   "Naanị onye nwe ya ma ọ bụ onye nlekọta nwere ike ịgbanwe ibe ahụ."
+  ],
+  "Only the owner or an admin can change the team.": [
+   "Mai shafi ko shugaba ne kaɗai zai iya canja tawaga.",
+   "Seul le propriétaire ou un admin peut modifier l'équipe.",
+   "لا يغيّر الفريق إلا المالك أو مشرف.",
+   "Ẹni tó ni ín tàbí alákòóso nìkan ló lè yí ẹgbẹ́ padà.",
+   "Naanị onye nwe ya ma ọ bụ onye nlekọta nwere ike ịgbanwe ndị otu."
+  ],
   "Only the owner or an admin can see and manage the team.": [
    "Mai shi ko shugaba ne kawai zai iya gani da gudanar da tawagar.",
    "Seul le propriétaire ou un admin peut voir et gérer l'équipe.",
    "لا يمكن إلا للمالك أو المشرف رؤية الفريق وإدارته.",
    "Ẹni tó ni ín tàbí alákòóso nìkan ló lè rí ẹgbẹ́ náà kí ó sì ṣàkóso rẹ̀.",
    "Naanị onye nwe ya ma ọ bụ onye nlekọta nwere ike ịhụ ma lekọta ndị otu."
+  ],
+  "Only the seller can reply": [
+   "Mai sayarwa ne kaɗai zai iya amsawa",
+   "Seul le vendeur peut répondre",
+   "لا يرد إلا البائع",
+   "Olùtajà nìkan ló lè fèsì",
+   "Naanị onye na-ere nwere ike ịza"
+  ],
+  "Only the seller of this order can accept it.": [
+   "Mai sayarwar wannan oda ne kaɗai zai iya karɓe ta.",
+   "Seul le vendeur de cette commande peut l'accepter.",
+   "لا يقبل هذا الطلب إلا بائعه.",
+   "Olùtajà àṣẹ yìí nìkan ló lè gbà á.",
+   "Naanị onye na-ere ọda a nwere ike ịnabata ya."
+  ],
+  "Only the seller of this order can mark it as shipped.": [
+   "Mai sayarwar wannan oda ne kaɗai zai iya nuna an aika ta.",
+   "Seul le vendeur de cette commande peut la marquer comme expédiée.",
+   "لا يضع علامة الشحن على هذا الطلب إلا بائعه.",
+   "Olùtajà àṣẹ yìí nìkan ló lè sàmì sí i pé a ti fi ránṣẹ́.",
+   "Naanị onye na-ere ọda a nwere ike ịka ya dịka ezigara ya."
   ],
   "Only you and Salog can see it.": [
    "Kai da Salog kawai za ku iya gani.",
@@ -6244,6 +6706,13 @@
    "Àwọn àṣẹ olùrà yóò dé síbí pẹ̀lú Ààbò Olùrà ti Salog.",
    "Ọda ndị na-azụ ga-abịa ebe a na Nchekwa Onye Na-azụ nke Salog."
   ],
+  "Orders request timed out": [
+   "Buƙatar odar ta daɗe ba amsa",
+   "La demande des commandes a expiré",
+   "انتهت مهلة طلب الطلبات",
+   "Ìbéèrè àṣẹ pẹ́ jù",
+   "Arịrịọ ọda were oge karịa"
+  ],
   "Orders updated": [
    "An sabunta oda",
    "Commandes mises à jour",
@@ -6472,7 +6941,7 @@
    "Kalmar sirri dole ta kai aƙalla haruffa 8.",
    "Le mot de passe doit comporter au moins 8 caractères.",
    "يجب أن تتكون كلمة المرور من 8 أحرف على الأقل.",
-   "Ọ̀rọ̀ aṣínà gbọdọ̀ ní ó kéré tán lẹ́tà 8.",
+   "Ọ̀rọ̀ aṣínà gbọ́dọ̀ ní ó kéré tán lẹ́tà 8.",
    "Okwuntughe ga-enwerịrị opekata mpe mkpụrụedemede 8."
   ],
   "Password must be at least 8 characters.": [
@@ -6615,6 +7084,20 @@
    "Ìsanwó tàbí dídá owó padà",
    "Ịkwụ ụgwọ ma ọ bụ nkwụghachi"
   ],
+  "Payment provider: network error": [
+   "Mai biyan kuɗi: matsalar hanyar sadarwa",
+   "Prestataire de paiement : erreur réseau",
+   "مزوّد الدفع: خطأ في الشبكة",
+   "Ilé iṣẹ́ ìsanwó: àṣìṣe nẹ́tíwọ́ọ̀kì",
+   "Ndị na-ahụ maka ịkwụ ụgwọ: nsogbu netwọk"
+  ],
+  "Payment provider: rejected": [
+   "Mai biyan kuɗi: an ƙi",
+   "Prestataire de paiement : refusé",
+   "مزوّد الدفع: مرفوض",
+   "Ilé iṣẹ́ ìsanwó: a kọ̀ ọ́",
+   "Ndị na-ahụ maka ịkwụ ụgwọ: ajụrụ ya"
+  ],
   "Payment received": [
    "An karɓi biya",
    "Paiement reçu",
@@ -6698,6 +7181,13 @@
    "يجد الناس صفحتك بهذا، مثلًا @mamas_kitchen",
    "Àwọn ènìyàn ń rí ojú-ewé rẹ pẹ̀lú èyí, àpẹẹrẹ @mamas_kitchen",
    "Ndị mmadụ na-eji nke a achọta ibe gị, dịka @mamas_kitchen"
+  ],
+  "Permission denied": [
+   "Ba a ba ka izini ba",
+   "Autorisation refusée",
+   "تم رفض الإذن",
+   "A kò fún ọ láṣẹ",
+   "Enyeghị ikike"
   ],
   "Personal Shop Listings": [
    "Kayan shagona",
@@ -6817,6 +7307,20 @@
    "تعذّر تحميل الصورة",
    "A kò lè gbé fọ́tò náà wá",
    "Enweghị ike ibunye foto ahụ"
+  ],
+  "Photo is too big (maximum 6 MB)": [
+   "Hoton ya yi girma sosai (iyaka 6 MB)",
+   "La photo est trop grande (6 Mo maximum)",
+   "الصورة كبيرة جدًا (الحد الأقصى 6 ميغابايت)",
+   "Fọ́tò náà tóbi jù (6 MB ló pọ̀ jù)",
+   "Foto ahụ buru oke ibu (kachasị 6 MB)"
+  ],
+  "Photo upload is not available right now": [
+   "Ɗora hoto ba ya samuwa yanzu",
+   "L'envoi de photos est indisponible pour le moment",
+   "رفع الصور غير متاح الآن",
+   "Gbígbé fọ́tò sókè kò sí báyìí",
+   "Ibugo foto adịghị ugbu a"
   ],
   "Photos": [
    "Hotuna",
@@ -6951,6 +7455,13 @@
    "Ń ṣiṣẹ́",
    "Na-akpọ"
   ],
+  "Please add a GIG Logistics contact phone number in your seller settings first, then try again.": [
+   "Ka fara saka lambar wayar tuntuɓa ta GIG Logistics a saitunan mai sayarwa, sannan ka sake gwadawa.",
+   "Ajoutez d'abord un téléphone de contact GIG Logistics dans vos réglages vendeur, puis réessayez.",
+   "أضف أولًا رقم هاتف للتواصل مع GIG Logistics في إعدادات البائع، ثم حاول مجددًا.",
+   "Jọ̀wọ́ kọ́kọ́ fi nọ́ńbà fóònù ìbánisọ̀rọ̀ GIG Logistics sínú ètò olùtajà rẹ, lẹ́yìn náà gbìyànjú lẹ́ẹ̀kan sí i.",
+   "Biko buru ụzọ tinye nọmba ekwentị nkwurịta okwu GIG Logistics na ntọala onye na-ere gị, wee nwaa ọzọ."
+  ],
   "Please check your connection and try again.": [
    "Duba hanyar sadarwarka ka sake gwadawa.",
    "Vérifiez votre connexion et réessayez.",
@@ -6993,6 +7504,13 @@
    "Jọ̀wọ́ yan ẹ̀ka kan.",
    "Biko họrọ ngalaba."
   ],
+  "Please choose a delivery address in a Nigerian state.": [
+   "Ka zaɓi adireshin isarwa a wata jiha ta Najeriya.",
+   "Choisissez une adresse de livraison dans un État du Nigeria.",
+   "يُرجى اختيار عنوان توصيل في ولاية نيجيرية.",
+   "Jọ̀wọ́ yan àdírẹ́sì ìfijíṣẹ́ ní ìpínlẹ̀ kan ní Nàìjíríà.",
+   "Biko họrọ adreesị nnyefe na steeti dị na Naịjịrịa."
+  ],
   "Please choose a username.": [
    "Ka zaɓi sunan mai amfani.",
    "Choisissez un nom d'utilisateur.",
@@ -7007,12 +7525,47 @@
    "Jọ̀wọ́ kọ́kọ́ yan àṣàyàn kan (bí ìwọ̀n/àwọ̀).",
    "Biko buru ụzọ họrọ nhọrọ (dịka nha/agba)."
   ],
+  "Please choose your GIG Logistics delivery branch or address.": [
+   "Ka zaɓi reshen GIG Logistics ko adireshin da za a kawo maka.",
+   "Choisissez votre agence ou adresse de livraison GIG Logistics.",
+   "يُرجى اختيار فرع أو عنوان التوصيل لدى GIG Logistics.",
+   "Jọ̀wọ́ yan ẹ̀ka GIG Logistics tàbí àdírẹ́sì ìfijíṣẹ́ rẹ.",
+   "Biko họrọ alaka GIG Logistics ma ọ bụ adreesị nnyefe gị."
+  ],
+  "Please choose your GIG Logistics delivery branch.": [
+   "Ka zaɓi reshen GIG Logistics da za a kawo maka.",
+   "Choisissez votre agence de livraison GIG Logistics.",
+   "يُرجى اختيار فرع التوصيل لدى GIG Logistics.",
+   "Jọ̀wọ́ yan ẹ̀ka GIG Logistics fún ìfijíṣẹ́ rẹ.",
+   "Biko họrọ alaka nnyefe GIG Logistics gị."
+  ],
+  "Please choose your country.": [
+   "Ka zaɓi ƙasarka.",
+   "Choisissez votre pays.",
+   "يُرجى اختيار دولتك.",
+   "Jọ̀wọ́ yan orílẹ̀-èdè rẹ.",
+   "Biko họrọ mba gị."
+  ],
   "Please choose your courier delivery branch.": [
    "Ka zaɓi reshen jigila da za a kawo maka.",
    "Choisissez votre agence de livraison.",
    "يُرجى اختيار فرع التوصيل.",
    "Jọ̀wọ́ yan ẹ̀ka ìkẹ́rù rẹ.",
    "Biko họrọ alaka nnyefe gị."
+  ],
+  "Please enter a tracking number and carrier.": [
+   "Ka shigar da lambar bin diddigi da kamfanin jigila.",
+   "Saisissez un numéro de suivi et le transporteur.",
+   "يُرجى إدخال رقم التتبع وشركة الشحن.",
+   "Jọ̀wọ́ tẹ nọ́ńbà ìtọpa àti ilé iṣẹ́ olùkó ẹrù.",
+   "Biko tinye nọmba nsochi na ụlọ ọrụ na-ebu ngwongwo."
+  ],
+  "Please enter a tracking number.": [
+   "Ka shigar da lambar bin diddigi.",
+   "Saisissez un numéro de suivi.",
+   "يُرجى إدخال رقم التتبع.",
+   "Jọ̀wọ́ tẹ nọ́ńbà ìtọpa.",
+   "Biko tinye nọmba nsochi."
   ],
   "Please enter a username.": [
    "Ka shigar da sunan mai amfani.",
@@ -7032,7 +7585,7 @@
    "Ka shigar da ingantaccen adireshin imel.",
    "Saisissez une adresse e-mail valide.",
    "يُرجى إدخال بريد إلكتروني صالح.",
-   "Jọ̀wọ́ tẹ àdírẹ́sì ímeèlì tó tọ́.",
+   "Jọ̀wọ́ tẹ àdírẹ́sì ímeèlì tó tọ̀nà.",
    "Biko tinye adreesị email ziri ezi."
   ],
   "Please enter a valid price in Naira": [
@@ -7098,6 +7651,13 @@
    "Jọ̀wọ́ tẹ àdírẹ́sì òpópónà.",
    "Biko tinye adreesị okporo ụzọ."
   ],
+  "Please enter your delivery address first.": [
+   "Ka fara shigar da adireshin isarwarka.",
+   "Saisissez d'abord votre adresse de livraison.",
+   "يُرجى إدخال عنوان التوصيل أولًا.",
+   "Jọ̀wọ́ kọ́kọ́ tẹ àdírẹ́sì ìfijíṣẹ́ rẹ.",
+   "Biko buru ụzọ tinye adreesị nnyefe gị."
+  ],
   "Please enter your email address to reset password.": [
    "Ka shigar da imel ɗinka don sake saita kalmar sirri.",
    "Saisissez votre e-mail pour réinitialiser le mot de passe.",
@@ -7124,7 +7684,7 @@
    "Saisissez votre numéro de mobile, ex. 0803 123 4567 - ou, hors du Nigeria, avec l'indicatif du pays, ex. +44 7700 900123.",
    "يُرجى إدخال رقم هاتفك المحمول، مثل 0803 123 4567 - أو خارج نيجيريا مع رمز الدولة، مثل ‎+44 7700 900123.",
    "Jọ̀wọ́ tẹ nọ́ńbà fóònù rẹ, àpẹẹrẹ 0803 123 4567 - tàbí, lẹ́yìn Nàìjíríà, pẹ̀lú kóòdù orílẹ̀-èdè rẹ, àpẹẹrẹ +44 7700 900123.",
-   "Biko tinye nọmba ekwentị gị, dịka 0803 123 4567 - ma ọ bụ, na mpụga Naịjirịa, ya na koodu obodo gị, dịka +44 7700 900123."
+   "Biko tinye nọmba ekwentị gị, dịka 0803 123 4567 - ma ọ bụ, na mpụga Naịjịrịa, ya na koodu mba gị, dịka +44 7700 900123."
   ],
   "Please enter your password.": [
    "Ka shigar da kalmar sirrinka.",
@@ -7132,6 +7692,13 @@
    "يُرجى إدخال كلمة المرور.",
    "Jọ̀wọ́ tẹ ọ̀rọ̀ aṣínà rẹ.",
    "Biko tinye okwuntughe gị."
+  ],
+  "Please enter your phone number (a mobile number), e.g. 0803 123 4567 - or, outside Nigeria, with your country code, e.g. +44 7700 900123.": [
+   "Ka shigar da lambar wayarka (lambar salula), misali 0803 123 4567 - ko, a wajen Najeriya, tare da lambar ƙasarka, misali +44 7700 900123.",
+   "Saisissez votre numéro de téléphone mobile, ex. 0803 123 4567 - ou, hors du Nigeria, avec l'indicatif du pays, ex. +44 7700 900123.",
+   "يُرجى إدخال رقم هاتفك المحمول، مثل 0803 123 4567 - أو خارج نيجيريا مع رمز الدولة، مثل ‎+44 7700 900123.",
+   "Jọ̀wọ́ tẹ nọ́ńbà fóònù rẹ (nọ́ńbà alágbèéká), bí 0803 123 4567 - tàbí, lẹ́yìn Nàìjíríà, pẹ̀lú kóòdù orílẹ̀-èdè rẹ, bí +44 7700 900123.",
+   "Biko tinye nọmba ekwentị gị (nọmba mkpanaaka), dịka 0803 123 4567 - ma ọ bụ, na mpụga Naịjịrịa, ya na koodu mba gị, dịka +44 7700 900123."
   ],
   "Please enter your phone number.": [
    "Ka shigar da lambar wayarka.",
@@ -7161,6 +7728,27 @@
    "Jọ̀wọ́ yan ìpínlẹ̀ kan.",
    "Biko họrọ steeti."
   ],
+  "Please select your bank from the list": [
+   "Ka zaɓi bankinka daga jerin",
+   "Sélectionnez votre banque dans la liste",
+   "يُرجى اختيار بنكك من القائمة",
+   "Jọ̀wọ́ yan báǹkì rẹ láti inú àkójọ",
+   "Biko họrọ ụlọ akụ gị na ndepụta"
+  ],
+  "Please sign in again.": [
+   "Ka sake shiga.",
+   "Reconnectez-vous.",
+   "يُرجى تسجيل الدخول مجددًا.",
+   "Jọ̀wọ́ wọlé lẹ́ẹ̀kan sí i.",
+   "Biko banye ọzọ."
+  ],
+  "Please sign in first.": [
+   "Ka fara shiga.",
+   "Connectez-vous d'abord.",
+   "يُرجى تسجيل الدخول أولًا.",
+   "Jọ̀wọ́ kọ́kọ́ wọlé.",
+   "Biko buru ụzọ banye."
+  ],
   "Please sign in to list a product.": [
    "Ka shiga don saka kaya.",
    "Connectez-vous pour publier un produit.",
@@ -7175,6 +7763,13 @@
    "Jọ̀wọ́ ya fọ́tò pẹ̀lú kámẹ́rà tàbí yan ọ̀kan láti ibi ìkópamọ́ rẹ",
    "Biko were foto site na igwefoto ma ọ bụ họrọ otu site na ebe nchekwa gị"
   ],
+  "Please tell us a little more about yourself or your business (at least 20 letters).": [
+   "Ka ƙara faɗa mana kaɗan game da kanka ko kasuwancinka (aƙalla haruffa 20).",
+   "Dites-nous-en un peu plus sur vous ou votre activité (au moins 20 lettres).",
+   "يُرجى إخبارنا بالمزيد عنك أو عن نشاطك (20 حرفًا على الأقل).",
+   "Jọ̀wọ́ sọ díẹ̀ sí i fún wa nípa ara rẹ tàbí òwò rẹ (ó kéré tán lẹ́tà 20).",
+   "Biko gwakwuo anyị ntakịrị gbasara onwe gị ma ọ bụ azụmahịa gị (opekata mpe mkpụrụedemede 20)."
+  ],
   "Please try again.": [
    "Ka sake gwadawa.",
    "Veuillez réessayer.",
@@ -7182,12 +7777,33 @@
    "Jọ̀wọ́ gbìyànjú lẹ́ẹ̀kan sí i.",
    "Biko nwaa ọzọ."
   ],
+  "Please use your own real name - that name is reserved.": [
+   "Ka yi amfani da ainihin sunanka - an keɓe wannan sunan.",
+   "Utilisez votre vrai nom : ce nom est réservé.",
+   "يُرجى استخدام اسمك الحقيقي - هذا الاسم محجوز.",
+   "Jọ̀wọ́ lo orúkọ gidi rẹ - a ti fi orúkọ yẹn pamọ́.",
+   "Biko jiri ezigbo aha gị - edobere aha ahụ."
+  ],
+  "Please verify your email address first.": [
+   "Ka fara tabbatar da adireshin imel ɗinka.",
+   "Vérifiez d'abord votre adresse e-mail.",
+   "يُرجى تأكيد بريدك الإلكتروني أولًا.",
+   "Jọ̀wọ́ kọ́kọ́ jẹ́rìí àdírẹ́sì ímeèlì rẹ.",
+   "Biko buru ụzọ kwado adreesị email gị."
+  ],
   "Please verify your email, then log in again.": [
    "Ka tabbatar da imel ɗinka, sannan ka sake shiga.",
    "Vérifiez votre e-mail, puis reconnectez-vous.",
    "يُرجى تأكيد بريدك الإلكتروني ثم تسجيل الدخول مجددًا.",
    "Jọ̀wọ́ jẹ́rìí ímeèlì rẹ, lẹ́yìn náà wọlé padà.",
    "Biko kwado email gị, wee banyekwa ọzọ."
+  ],
+  "Please wait a few seconds before another withdrawal.": [
+   "Ka jira ƴan daƙiƙoƙi kafin wata cirewa.",
+   "Patientez quelques secondes avant un autre retrait.",
+   "يُرجى الانتظار بضع ثوانٍ قبل سحب آخر.",
+   "Jọ̀wọ́ dúró fún ìṣẹ́jú-àáyá díẹ̀ kí o tó tún gba owó.",
+   "Biko chere sekọnd ole na ole tupu iwepụ ego ọzọ."
   ],
   "Please wait for the delivery price to finish loading.": [
    "Ka jira farashin isarwa ya gama zuwa.",
@@ -7294,6 +7910,20 @@
    "Àwòrán tàbí fídíò ìfiránṣẹ́",
    "Foto ma ọ bụ vidiyo ozi"
   ],
+  "Post not found": [
+   "Ba a sami rubutun ba",
+   "Publication introuvable",
+   "المنشور غير موجود",
+   "A kò rí ìfiránṣẹ́ náà",
+   "Ahụghị ozi ahụ"
+  ],
+  "Post on Salog": [
+   "Rubutu a Salog",
+   "Publication sur Salog",
+   "منشور على Salog",
+   "Ìfiránṣẹ́ lórí Salog",
+   "Ozi na Salog"
+  ],
   "Post options": [
    "Zaɓuɓɓukan rubutu",
    "Options de la publication",
@@ -7320,14 +7950,14 @@
    "Publication signalée pour modération.",
    "تم الإبلاغ عن المنشور للمراجعة.",
    "A ti fi ẹ̀sùn ìfiránṣẹ́ náà ránṣẹ́ fún àyẹ̀wò.",
-   "Akọọla gbasara ozi ahụ maka nyocha."
+   "Ekpesala ozi ahụ maka nyocha."
   ],
   "Post reported for review. Thank you.": [
    "An kai rahoton rubutun don dubawa. Na gode.",
    "Publication signalée pour examen. Merci.",
    "تم الإبلاغ عن المنشور للمراجعة. شكرًا لك.",
    "A ti fi ẹ̀sùn ìfiránṣẹ́ náà ránṣẹ́ fún àyẹ̀wò. Ẹ ṣé.",
-   "Akọọla ozi ahụ maka nyocha. Daalụ."
+   "Ekpesala ozi ahụ maka nyocha. Daalụ."
   ],
   "Post text copied": [
    "An kwafi rubutun",
@@ -8111,42 +8741,42 @@
    "Signaler",
    "إبلاغ",
    "Fi ẹ̀sùn kàn",
-   "Kọọ akụkọ"
+   "Kpesa"
   ],
   "Report Listing": [
    "Kai rahoton kaya",
    "Signaler l'annonce",
    "الإبلاغ عن المنتج",
    "Fi ẹ̀sùn kan ọjà",
-   "Kọọ akụkọ ngwaahịa"
+   "Kpesa ngwaahịa"
   ],
   "Report Post": [
    "Kai rahoton rubutu",
    "Signaler la publication",
    "الإبلاغ عن المنشور",
    "Fi ẹ̀sùn kan ìfiránṣẹ́",
-   "Kọọ akụkọ ozi"
+   "Kpesa ozi"
   ],
   "Report a bug": [
    "Kai rahoton matsala",
    "Signaler un bug",
    "الإبلاغ عن خلل",
    "Fi ìṣòro ẹ̀rọ tó",
-   "Kọọ gbasara nsogbu"
+   "Kpesa nsogbu"
   ],
   "Report group": [
    "Kai rahoton ƙungiya",
    "Signaler le groupe",
    "الإبلاغ عن المجموعة",
    "Fi ẹ̀sùn kan ẹgbẹ́",
-   "Kọọ akụkọ otu"
+   "Kpesa otu"
   ],
   "Report this page": [
    "Kai rahoton wannan shafin",
    "Signaler cette page",
    "الإبلاغ عن هذه الصفحة",
    "Fi ẹ̀sùn kan ojú-ewé yìí",
-   "Kọọ akụkọ ibe a"
+   "Kpesa ibe a"
   ],
   "Request": [
    "Buƙata",
@@ -8169,12 +8799,26 @@
    "A ti fi ìbéèrè ránṣẹ́ – tẹ̀ ẹ́ láti fagilé",
    "Ezigala arịrịọ – pịa ka ịkagbu"
   ],
+  "Request timed out. Please check your connection and try again.": [
+   "Buƙatar ta daɗe ba amsa. Duba hanyar sadarwarka ka sake gwadawa.",
+   "La demande a expiré. Vérifiez votre connexion et réessayez.",
+   "انتهت مهلة الطلب. يُرجى التحقق من اتصالك والمحاولة مجددًا.",
+   "Ìbéèrè náà pẹ́ jù. Jọ̀wọ́ ṣàyẹ̀wò ìsopọ̀ rẹ kí o sì gbìyànjú lẹ́ẹ̀kan sí i.",
+   "Arịrịọ ahụ were oge karịa. Biko lelee njikọ gị ma nwaa ọzọ."
+  ],
   "Required": [
    "Dole ne",
    "Obligatoire",
    "مطلوب",
    "Ó pọn dandan",
    "Achọrọ"
+  ],
+  "Required fields missing": [
+   "Akwai wuraren da ake buƙata da ba a cika ba",
+   "Des champs obligatoires manquent",
+   "حقول مطلوبة ناقصة",
+   "Àwọn ibi tí a gbọ́dọ̀ kún kò pé",
+   "Ụfọdụ ebe a chọrọ efughị"
   ],
   "Reset Password": [
    "Sake saita kalmar sirri",
@@ -8239,6 +8883,13 @@
    "Ò ń ṣàkóso ojú-ewé yìí",
    "Ị na-elekọta ibe a"
   ],
+  "SALOG ORDER AUDIT TRAIL": [
+   "TARIHIN ODA NA SALOG",
+   "HISTORIQUE DE LA COMMANDE SALOG",
+   "سجل الطلب في SALOG",
+   "ÌTÀN ÀṢẸ SALOG",
+   "AKỤKỌ ỌDA SALOG"
+  ],
   "Salog Buyer Protection": [
    "Kariyar Mai Saya ta Salog",
    "Protection Acheteur Salog",
@@ -8252,6 +8903,13 @@
    "رسوم حماية المشتري من Salog:",
    "Owó Ààbò Olùrà ti Salog:",
    "Ụgwọ Nchekwa Onye Na-azụ nke Salog:"
+  ],
+  "Salog Community": [
+   "Al'ummar Salog",
+   "Communauté Salog",
+   "مجتمع Salog",
+   "Àwùjọ Salog",
+   "Obodo Salog"
   ],
   "Salog Login": [
    "Shiga Salog",
@@ -8308,6 +8966,13 @@
    "تحقق Salog من الاسم الجديد لصفحتك.",
    "Salog ti ṣàyẹ̀wò orúkọ tuntun ojú-ewé rẹ.",
    "Salog enyochala aha ọhụrụ nke ibe gị."
+  ],
+  "Salog has not approved your request yet.": [
+   "Salog ba ta amince da buƙatarka ba tukuna.",
+   "Salog n'a pas encore approuvé votre demande.",
+   "لم يوافق Salog على طلبك بعد.",
+   "Salog kò tí ì fọwọ́ sí ìbéèrè rẹ.",
+   "Salog akwadobeghị arịrịọ gị."
   ],
   "Salog is closed for now": [
    "An rufe Salog na yanzu",
@@ -8952,6 +9617,13 @@
    "الخدمات",
    "Iṣẹ́ ìsìn",
    "Ọrụ"
+  ],
+  "Session expired. Please sign in again.": [
+   "Lokacin shigarka ya ƙare. Ka sake shiga.",
+   "Session expirée. Reconnectez-vous.",
+   "انتهت الجلسة. يُرجى تسجيل الدخول مجددًا.",
+   "Àkókò ìwọlé rẹ ti parí. Jọ̀wọ́ wọlé lẹ́ẹ̀kan sí i.",
+   "Oge ịbanye gị agwụla. Biko banye ọzọ."
   ],
   "Set": [
    "Saka",
@@ -9616,7 +10288,7 @@
    "Conditions d'utilisation",
    "شروط الخدمة",
    "Àwọn Òfin Iṣẹ́",
-   "Usoro Ọrụ"
+   "Usoro na Ọnọdụ Njieme"
   ],
   "Test notification": [
    "Sanarwar gwaji",
@@ -9658,14 +10330,21 @@
    "Merci. La vidéo a été signalée pour examen.",
    "شكرًا لك. تم الإبلاغ عن الفيديو للمراجعة.",
    "Ẹ ṣé. A ti fi ẹ̀sùn fídíò náà ránṣẹ́ fún àyẹ̀wò.",
-   "Daalụ. Akọọla vidiyo ahụ maka nyocha."
+   "Daalụ. Ekpesala vidiyo ahụ maka nyocha."
+  ],
+  "That item is not in this order": [
+   "Wannan kaya ba ya cikin wannan oda",
+   "Cet article ne fait pas partie de cette commande",
+   "هذا المنتج ليس ضمن هذا الطلب",
+   "Ọjà yẹn kò sí nínú àṣẹ yìí",
+   "Ihe ahụ anọghị n'ọda a"
   ],
   "That password is too easy to guess. Use at least 8 characters with letters and numbers.": [
    "Wannan kalmar sirri tana da sauƙin gane wa. Yi amfani da aƙalla haruffa 8 masu haruffa da lambobi.",
    "Ce mot de passe est trop facile à deviner. Utilisez au moins 8 caractères avec des lettres et des chiffres.",
    "كلمة المرور هذه سهلة التخمين. استخدم 8 أحرف على الأقل تضم حروفًا وأرقامًا.",
    "Ọ̀rọ̀ aṣínà yẹn rọrùn jù láti mọ̀. Lo ó kéré tán lẹ́tà 8 pẹ̀lú lẹ́tà àti nọ́ńbà.",
-   "Okwuntughe ahụ dị mfe ịkọ. Jiri opekata mpe mkpụrụedemede 8 nwere mkpụrụ akwụkwọ na ọnụọgụ."
+   "Okwuntughe ahụ dị mfe ịkọ nkọ. Jiri opekata mpe mkpụrụedemede 8 nwere mkpụrụ akwụkwọ na ọnụọgụ."
   ],
   "That post is not available": [
    "Wannan rubutun ba ya samuwa",
@@ -9673,6 +10352,13 @@
    "هذا المنشور غير متاح",
    "Ìfiránṣẹ́ yìí kò sí mọ́",
    "Ozi a adịghị"
+  ],
+  "That username is already taken. Please choose another.": [
+   "An riga an ɗauki wannan sunan mai amfani. Ka zaɓi wani.",
+   "Ce nom d'utilisateur est déjà pris. Choisissez-en un autre.",
+   "اسم المستخدم هذا مأخوذ بالفعل. يُرجى اختيار اسم آخر.",
+   "A ti lo orúkọ olùlò yẹn. Jọ̀wọ́ yan òmíràn.",
+   "E werela aha njirimara ahụ. Biko họrọ nke ọzọ."
   ],
   "That video is not available": [
    "Wannan bidiyon ba ya samuwa",
@@ -9702,6 +10388,20 @@
    "Ẹ̀sùn olùrà",
    "Mkpesa onye na-azụ"
   ],
+  "The change could not be saved. Try again.": [
+   "Ba a iya ajiye canjin ba. Sake gwadawa.",
+   "La modification n'a pas pu être enregistrée. Réessayez.",
+   "تعذّر حفظ التغيير. حاول مجددًا.",
+   "A kò lè fi àtúnṣe náà pamọ́. Gbìyànjú lẹ́ẹ̀kan sí i.",
+   "Enweghị ike ichekwa mgbanwe ahụ. Nwaa ọzọ."
+  ],
+  "The group name must have at least 3 letters.": [
+   "Sunan ƙungiya dole ya kai aƙalla haruffa 3.",
+   "Le nom du groupe doit comporter au moins 3 lettres.",
+   "يجب أن يتكون اسم المجموعة من 3 أحرف على الأقل.",
+   "Orúkọ ẹgbẹ́ gbọ́dọ̀ ní ó kéré tán lẹ́tà 3.",
+   "Aha otu ga-enwerịrị opekata mpe mkpụrụedemede 3."
+  ],
   "The group, its chat and all its posts will be removed for everybody. This cannot be undone.": [
    "Za a cire ƙungiyar, hirarta da dukan rubuce-rubucenta ga kowa. Ba za a iya mayar da shi ba.",
    "Le groupe, sa discussion et toutes ses publications seront supprimés pour tous. Cette action est irréversible.",
@@ -9715,6 +10415,20 @@
    "لا يمكن تغيير المعرّف",
    "A kò lè yí orúkọ (@) padà",
    "Enweghị ike ịgbanwe aha (@)"
+  ],
+  "The handle must be 3 to 30 letters, numbers, dots or underscores, with no spaces.": [
+   "Laƙabin dole ya zama haruffa 3 zuwa 30, lambobi, ɗigo ko _, ba tazara.",
+   "L'identifiant doit comporter de 3 à 30 lettres, chiffres, points ou tirets bas, sans espaces.",
+   "يجب أن يتكون المعرّف من 3 إلى 30 حرفًا أو رقمًا أو نقطة أو شرطة سفلية، بدون مسافات.",
+   "Orúkọ ìdánimọ̀ gbọ́dọ̀ jẹ́ lẹ́tà 3 sí 30, nọ́ńbà, àmì ìdánudúró tàbí _, láìsí àlàfo.",
+   "Njirimara ga-abụ mkpụrụedemede 3 ruo 30, ọnụọgụ, ntụpọ ma ọ bụ _, na-enweghị oghere."
+  ],
+  "The marketplace list is not available right now. Please try again shortly.": [
+   "Jerin kasuwa ba ya samuwa yanzu. Ka sake gwadawa nan ba da jimawa ba.",
+   "La liste du marché est indisponible pour le moment. Réessayez bientôt.",
+   "قائمة السوق غير متاحة الآن. يُرجى المحاولة قريبًا.",
+   "Àkójọ ọjà kò sí báyìí. Jọ̀wọ́ gbìyànjú lẹ́ẹ̀kan sí i láìpẹ́.",
+   "Ndepụta ahịa adịghị ugbu a. Biko nwaa ọzọ n'oge na-adịghị anya."
   ],
   "The name of your shop or brand": [
    "Sunan shagonka ko kamfaninka",
@@ -9736,6 +10450,13 @@
    "ستُزال الصفحة وقائمة متابعيها لدى الجميع. تعود المنتجات إلى متجرك الشخصي. لا يمكن التراجع عن ذلك.",
    "A ó yọ ojú-ewé náà àti àkọsílẹ̀ àwọn olùtẹ̀lé rẹ̀ kúrò fún gbogbo ènìyàn. Àwọn ọjà yóò padà sí ṣọ́ọ̀bù tìrẹ. A kò lè dá a padà.",
    "A ga-ewepụ ibe ahụ na ndepụta ndị na-eso ya maka onye ọ bụla. Ngwaahịa ga-alọghachi n'ụlọ ahịa nke gị. Enweghị ike ịgbanwe ya."
+  ],
+  "The page could not be created. Try again.": [
+   "Ba a iya ƙirƙirar shafin ba. Sake gwadawa.",
+   "La page n'a pas pu être créée. Réessayez.",
+   "تعذّر إنشاء الصفحة. حاول مجددًا.",
+   "A kò lè dá ojú-ewé náà sílẹ̀. Gbìyànjú lẹ́ẹ̀kan sí i.",
+   "Enweghị ike imepụta ibe ahụ. Nwaa ọzọ."
   ],
   "The page could not be deleted. Try again.": [
    "Ba a iya goge shafin ba. Sake gwadawa.",
@@ -9765,6 +10486,13 @@
    "A kò lè gbé fọ́tò náà sókè. Tún gbìyànjú.",
    "Enweghị ike ibulite foto ahụ. Nwaa ọzọ."
   ],
+  "The post cannot be empty.": [
+   "Rubutun ba zai iya zama babu komai ba.",
+   "La publication ne peut pas être vide.",
+   "لا يمكن أن يكون المنشور فارغًا.",
+   "Ìfiránṣẹ́ kò lè ṣófo.",
+   "Ozi enweghị ike ịtọgbọ chakoo."
+  ],
   "The post could not be deleted. Try again.": [
    "Ba a iya goge rubutun ba. Ka sake gwadawa.",
    "La publication n'a pas pu être supprimée. Réessayez.",
@@ -9779,12 +10507,33 @@
    "Iye owó kò tí ì wà",
    "Ọnụ ahịa adịbeghị"
   ],
+  "The same item is in your cart twice.": [
+   "Kaya ɗaya yana cikin kwandonka sau biyu.",
+   "Le même article est deux fois dans votre panier.",
+   "المنتج نفسه موجود في سلتك مرتين.",
+   "Ọjà kan náà wà nínú apẹ̀rẹ̀ rẹ lẹ́ẹ̀mejì.",
+   "Otu ihe ahụ dị na nkata ahịa gị ugboro abụọ."
+  ],
   "The seller is preparing your order. If it is not shipped in time, you are refunded automatically.": [
    "Mai sayarwa yana shirya odarka. Idan ba a aika ta cikin lokaci ba, za a mayar maka kuɗinka kai tsaye.",
    "Le vendeur prépare votre commande. Si elle n'est pas expédiée à temps, vous êtes remboursé automatiquement.",
    "يجهّز البائع طلبك. إذا لم يُشحن في الوقت المحدد، يُعاد إليك المبلغ تلقائيًا.",
    "Olùtajà ń ṣètò àṣẹ rẹ. Tí kò bá fi ránṣẹ́ lásìkò, a ó dá owó rẹ padà fúnra rẹ̀.",
    "Onye na-ere na-akwado ọda gị. Ọ bụrụ na e zipughị ya n'oge, a ga-akwụghachi gị na-akpaghị aka."
+  ],
+  "The server did not accept the message.": [
+   "Sabar ba ta karɓi saƙon ba.",
+   "Le serveur n'a pas accepté le message.",
+   "لم يقبل الخادم الرسالة.",
+   "Sáfà kò gba ọ̀rọ̀ náà.",
+   "Sava anabataghị ozi ahụ."
+  ],
+  "The server did not return an upload address.": [
+   "Sabar ba ta bayar da adireshin ɗorawa ba.",
+   "Le serveur n'a pas fourni d'adresse d'envoi.",
+   "لم يُرجع الخادم عنوان الرفع.",
+   "Sáfà kò fún wa ní àdírẹ́sì gbígbé sókè.",
+   "Sava enyeghị adreesị ibugo."
   ],
   "The video could not be added. Check your internet and try again.": [
    "Ba a iya saka bidiyon ba. Duba intanet ɗinka ka sake gwadawa.",
@@ -9856,12 +10605,26 @@
    "Salog ti dá àkáǹtì yìí dúró.",
    "Salog akwụsịla akaụntụ a."
   ],
+  "This account has no password to confirm with.": [
+   "Wannan asusun ba shi da kalmar sirri da za a tabbatar da ita.",
+   "Ce compte n'a pas de mot de passe pour confirmer.",
+   "هذا الحساب ليس له كلمة مرور للتأكيد.",
+   "Àkáǹtì yìí kò ní ọ̀rọ̀ aṣínà láti fi jẹ́rìí.",
+   "Akaụntụ a enweghị okwuntughe a ga-eji kwado."
+  ],
   "This account is not available.": [
    "Wannan asusun ba ya samuwa.",
    "Ce compte n'est pas disponible.",
    "هذا الحساب غير متاح.",
    "Àkáǹtì yìí kò sí.",
    "Akaụntụ a adịghị."
+  ],
+  "This bank account is already registered to another Salog seller. For your safety, please contact Salog support to withdraw to it.": [
+   "An riga an yi wa wani mai sayarwa a Salog rajistar wannan asusun banki. Don tsaronka, ka tuntuɓi taimakon Salog don cirewa zuwa gare shi.",
+   "Ce compte bancaire est déjà enregistré pour un autre vendeur Salog. Pour votre sécurité, contactez l'assistance Salog pour y retirer.",
+   "هذا الحساب المصرفي مسجّل بالفعل لبائع آخر في Salog. حفاظًا على أمانك، تواصل مع دعم Salog للسحب إليه.",
+   "Àkáǹtì báǹkì yìí ti wà lórúkọ olùtajà Salog mìíràn. Fún ààbò rẹ, jọ̀wọ́ kàn sí ìrànlọ́wọ́ Salog láti gba owó sí i.",
+   "Edebanyela akaụntụ ụlọ akụ a n'aha onye na-ere ọzọ na Salog. Maka nchekwa gị, biko kpọtụrụ enyemaka Salog ka iwepụ ego na ya."
   ],
   "This becomes a normal chat again. Your messages stay.": [
    "Wannan zai koma hira ta yau da kullum. Saƙonninka za su zauna.",
@@ -9877,6 +10640,13 @@
    "A kò lè dá a padà.",
    "Enweghị ike ịgbanwe ya."
   ],
+  "This chat": [
+   "Wannan hirar",
+   "Cette discussion",
+   "هذه المحادثة",
+   "Ìjíròrò yìí",
+   "Nkata a"
+  ],
   "This dispute is closed.": [
    "An rufe wannan ƙarar.",
    "Ce litige est clos.",
@@ -9890,6 +10660,27 @@
    "أُغلق هذا النزاع. لم يعد بإمكانك إرسال الرسائل.",
    "A ti pa àríyànjiyàn yìí. O kò lè fi ọ̀rọ̀ ránṣẹ́ mọ́.",
    "Emechiela esemokwu a. Ị pụghịzi iziga ozi."
+  ],
+  "This does not look like a real photo, so it was removed. Please try a different file.": [
+   "Wannan bai yi kama da ainihin hoto ba, don haka an cire shi. Ka gwada wani fayil.",
+   "Ceci ne ressemble pas à une vraie photo, elle a donc été retirée. Essayez un autre fichier.",
+   "لا يبدو هذا صورة حقيقية، لذا أُزيل. يُرجى تجربة ملف آخر.",
+   "Èyí kò jọ fọ́tò gidi, nítorí náà a ti yọ ọ́ kúrò. Jọ̀wọ́ gbìyànjú fáìlì mìíràn.",
+   "Nke a adịghị ka ezigbo foto, ya mere ewepụrụ ya. Biko nwaa faịlụ ọzọ."
+  ],
+  "This does not look like a real video, so it was removed. Please try a different file.": [
+   "Wannan bai yi kama da ainihin bidiyo ba, don haka an cire shi. Ka gwada wani fayil.",
+   "Ceci ne ressemble pas à une vraie vidéo, elle a donc été retirée. Essayez un autre fichier.",
+   "لا يبدو هذا فيديو حقيقيًا، لذا أُزيل. يُرجى تجربة ملف آخر.",
+   "Èyí kò jọ fídíò gidi, nítorí náà a ti yọ ọ́ kúrò. Jọ̀wọ́ gbìyànjú fáìlì mìíràn.",
+   "Nke a adịghị ka ezigbo vidiyo, ya mere ewepụrụ ya. Biko nwaa faịlụ ọzọ."
+  ],
+  "This does not look like a real voice message, so it was removed. Please try a different file.": [
+   "Wannan bai yi kama da ainihin saƙon murya ba, don haka an cire shi. Ka gwada wani fayil.",
+   "Ceci ne ressemble pas à un vrai message vocal, il a donc été retiré. Essayez un autre fichier.",
+   "لا يبدو هذا رسالة صوتية حقيقية، لذا أُزيل. يُرجى تجربة ملف آخر.",
+   "Èyí kò jọ ọ̀rọ̀ ohùn gidi, nítorí náà a ti yọ ọ́ kúrò. Jọ̀wọ́ gbìyànjú fáìlì mìíràn.",
+   "Nke a adịghị ka ezigbo ozi olu, ya mere ewepụrụ ya. Biko nwaa faịlụ ọzọ."
   ],
   "This email already has an account. Log in instead, or use Forgot password.": [
    "Wannan imel ɗin yana da asusu tuni. Ka shiga maimakon haka, ko ka yi amfani da Manta kalmar sirri.",
@@ -9911,6 +10702,13 @@
    "هذا المعرّف مستخدم بالفعل",
    "A ti lo orúkọ yìí tẹ́lẹ̀",
    "E jirila aha a"
+  ],
+  "This handle is already used. Choose another one.": [
+   "An riga an yi amfani da wannan laƙabin. Ka zaɓi wani.",
+   "Cet identifiant est déjà utilisé. Choisissez-en un autre.",
+   "هذا المعرّف مستخدم بالفعل. اختر معرّفًا آخر.",
+   "A ti lo orúkọ ìdánimọ̀ yìí. Yan òmíràn.",
+   "E jirila njirimara a. Họrọ nke ọzọ."
   ],
   "This is a one-off test message from Salog support. If you can see this, push notifications are working on your phone.": [
    "Wannan saƙon gwaji ne daga taimakon Salog. Idan kana ganin sa, sanarwa tana aiki a wayarka.",
@@ -9940,6 +10738,20 @@
    "Èyí ni ẹ̀ka ìkẹ́rù tí ìwọ fúnra rẹ yóò ti fi ẹrù sílẹ̀, tàbí ibi tí ẹni tó ń kó ẹrù wọn yóò ti gbé e. A ń lò ó láti ṣírò iye owó ìfijíṣẹ́ gangan fún àwọn ọjà rẹ.",
    "Nke a bụ alaka onye na-ebu ngwongwo ị ga-ebuga ngwongwo n'onwe gị, ma ọ bụ ebe onye na-ebu ha ga-anara ya. A na-eji ya agụ ọnụ ahịa nnyefe kpọmkwem maka ngwaahịa gị."
   ],
+  "This is the owner of the page.": [
+   "Wannan shi ne mai shafin.",
+   "C'est le propriétaire de la page.",
+   "هذا هو مالك الصفحة.",
+   "Èyí ni ẹni tó ni ojú-ewé náà.",
+   "Onye a bụ onye nwe ibe ahụ."
+  ],
+  "This item does not ship via GIG Logistics.": [
+   "Wannan kaya ba ya tafiya ta GIG Logistics.",
+   "Cet article n'est pas expédié par GIG Logistics.",
+   "هذا المنتج لا يُشحن عبر GIG Logistics.",
+   "Ọjà yìí kì í lọ nípasẹ̀ GIG Logistics.",
+   "Anaghị eziga ngwaahịa a site na GIG Logistics."
+  ],
   "This item ships through our logistics partner, a real tracked courier. Pick the branch nearest you - pricing is based on the exact route between the seller's branch and yours.": [
    "Ana aika wannan kaya ta abokin jigilarmu, kamfanin jigila na gaske mai bin diddigi. Zaɓi reshen da ya fi kusa da kai - farashi ya dogara da ainihin hanyar tsakanin reshen mai sayarwa da naka.",
    "Cet article est expédié par notre partenaire logistique, un vrai transporteur avec suivi. Choisissez l'agence la plus proche : le prix dépend du trajet exact entre l'agence du vendeur et la vôtre.",
@@ -9961,6 +10773,13 @@
    "A ń fi ọjà yìí ránṣẹ́ nípasẹ̀ alábàáṣiṣẹ́ ìkẹ́rù wa, ilé-iṣẹ́ ìkẹ́rù gidi tó ní ìtọpa, sí ẹ̀ka tó wà lókè.",
    "A na-eziga ihe a site n'aka onye mmekọ anyị, ezigbo onye na-ebu ngwongwo nwere nsochi, n'alaka dị n'elu."
   ],
+  "This list has changed. Please start again from the top.": [
+   "Wannan jerin ya canja. Ka sake farawa daga sama.",
+   "Cette liste a changé. Recommencez depuis le début.",
+   "تغيّرت هذه القائمة. يُرجى البدء من الأعلى مجددًا.",
+   "Àkójọ yìí ti yí padà. Jọ̀wọ́ bẹ̀rẹ̀ láti òkè lẹ́ẹ̀kan sí i.",
+   "Ndepụta a agbanweela. Biko bido ọzọ site n'elu."
+  ],
   "This listing is currently unavailable. The seller has paused it.": [
    "Wannan kaya ba ya samuwa yanzu. Mai sayarwa ya dakatar da shi.",
    "Cette annonce est indisponible. Le vendeur l'a mise en pause.",
@@ -9968,12 +10787,33 @@
    "Ọjà yìí kò sí báyìí. Olùtajà ti dá a dúró.",
    "Ngwaahịa a adịghị ugbu a. Onye na-ere akwụsịla ya."
   ],
+  "This listing is no longer there.": [
+   "Wannan kaya ba ya nan yanzu.",
+   "Cette annonce n'existe plus.",
+   "هذا المنتج لم يعد موجودًا.",
+   "Ọjà yìí kò sí mọ́.",
+   "Ngwaahịa a adịghịzi."
+  ],
   "This listing is not available right now.": [
    "Wannan kaya ba ya samuwa yanzu.",
    "Cette annonce n'est pas disponible pour le moment.",
    "هذا المنتج غير متاح الآن.",
    "Ọjà yìí kò sí báyìí.",
    "Ngwaahịa a adịghị ugbu a."
+  ],
+  "This listing is not yours to change.": [
+   "Wannan kaya ba naka ba ne da za ka canja.",
+   "Cette annonce n'est pas la vôtre, vous ne pouvez pas la modifier.",
+   "هذا المنتج ليس لك لتغييره.",
+   "Ọjà yìí kì í ṣe tìrẹ láti yí padà.",
+   "Ngwaahịa a abụghị nke gị ịgbanwe."
+  ],
+  "This listing is not yours to delete.": [
+   "Wannan kaya ba naka ba ne da za ka goge.",
+   "Cette annonce n'est pas la vôtre, vous ne pouvez pas la supprimer.",
+   "هذا المنتج ليس لك لحذفه.",
+   "Ọjà yìí kì í ṣe tìrẹ láti pa rẹ́.",
+   "Ngwaahịa a abụghị nke gị ihichapụ."
   ],
   "This listing's identity is fixed from when it was created.": [
    "An ƙayyade sunan wannan kaya tun lokacin da aka ƙirƙira shi.",
@@ -10001,7 +10841,7 @@
    "Ce nom est réservé. Choisissez-en un autre.",
    "هذا الاسم محجوز. يُرجى اختيار اسم آخر.",
    "A ti fi orúkọ yìí pamọ́. Jọ̀wọ́ yan òmíràn.",
-   "Edebere aha a. Biko họrọ nke ọzọ."
+   "Edobere aha a. Biko họrọ nke ọzọ."
   ],
   "This needs the Page's owner or an admin": [
    "Wannan yana buƙatar mai shafin ko shugaba",
@@ -10009,6 +10849,55 @@
    "يتطلب هذا مالك الصفحة أو مشرفًا",
    "Èyí nílò ẹni tó ni ojú-ewé tàbí alákòóso",
    "Nke a chọrọ onye nwe ibe ma ọ bụ onye nlekọta"
+  ],
+  "This offer is already being answered.": [
+   "Ana amsa wannan tayin tuni.",
+   "Cette offre est déjà en cours de réponse.",
+   "يجري الرد على هذا العرض بالفعل.",
+   "À ń fèsì sí ìdábàá yìí tẹ́lẹ̀.",
+   "A na-aza onyinye a ugbu a."
+  ],
+  "This offer was already answered or taken back.": [
+   "An riga an amsa wannan tayin ko an janye shi.",
+   "Cette offre a déjà reçu une réponse ou a été retirée.",
+   "تم الرد على هذا العرض أو سحبه بالفعل.",
+   "A ti fèsì sí ìdábàá yìí tàbí a ti fà á sẹ́yìn.",
+   "Azaala onyinye a ma ọ bụ ewepụla ya."
+  ],
+  "This order cannot be marked as shipped right now.": [
+   "Ba za a iya nuna wannan oda an aika yanzu ba.",
+   "Cette commande ne peut pas être marquée comme expédiée pour le moment.",
+   "لا يمكن وضع علامة الشحن على هذا الطلب الآن.",
+   "A kò lè sàmì sí àṣẹ yìí pé a ti fi ránṣẹ́ báyìí.",
+   "Enweghị ike ịka ọda a dịka ezigara ya ugbu a."
+  ],
+  "This order does not use GIG Logistics tracking.": [
+   "Wannan oda ba ta amfani da bin diddigin GIG Logistics.",
+   "Cette commande n'utilise pas le suivi GIG Logistics.",
+   "لا يستخدم هذا الطلب تتبع GIG Logistics.",
+   "Àṣẹ yìí kò lo ìtọpa GIG Logistics.",
+   "Ọda a anaghị eji nsochi GIG Logistics."
+  ],
+  "This order has no buyer phone number on file, so a GIG Logistics shipment cannot be created. Please contact Salog support.": [
+   "Wannan oda ba ta da lambar wayar mai saya, don haka ba za a iya ƙirƙirar aikawar GIG Logistics ba. Ka tuntuɓi taimakon Salog.",
+   "Cette commande n'a pas de numéro de téléphone de l'acheteur : impossible de créer l'expédition GIG Logistics. Contactez l'assistance Salog.",
+   "لا يوجد رقم هاتف للمشتري في هذا الطلب، لذا لا يمكن إنشاء شحنة GIG Logistics. يُرجى التواصل مع دعم Salog.",
+   "Àṣẹ yìí kò ní nọ́ńbà fóònù olùrà, nítorí náà a kò lè ṣe ìfiránṣẹ́ GIG Logistics. Jọ̀wọ́ kàn sí ìrànlọ́wọ́ Salog.",
+   "Ọda a enweghị nọmba ekwentị onye na-azụ, ya mere enweghị ike imepụta mbupu GIG Logistics. Biko kpọtụrụ enyemaka Salog."
+  ],
+  "This order has not been shipped yet.": [
+   "Ba a aika wannan oda ba tukuna.",
+   "Cette commande n'a pas encore été expédiée.",
+   "لم يُشحن هذا الطلب بعد.",
+   "A kò tí ì fi àṣẹ yìí ránṣẹ́.",
+   "Ezigabeghị ọda a."
+  ],
+  "This order is already being marked as shipped - please wait a moment and try again.": [
+   "Ana nuna wannan oda an aika tuni - ka jira ɗan lokaci ka sake gwadawa.",
+   "Cette commande est déjà en cours d'expédition - patientez un instant et réessayez.",
+   "يجري وضع علامة الشحن على هذا الطلب بالفعل - يُرجى الانتظار لحظة والمحاولة مجددًا.",
+   "À ń sàmì sí àṣẹ yìí pé a ti fi ránṣẹ́ tẹ́lẹ̀ - jọ̀wọ́ dúró díẹ̀ kí o sì gbìyànjú lẹ́ẹ̀kan sí i.",
+   "A na-aka ọda a dịka ezigara ya ugbu a - biko chere ntakịrị ma nwaa ọzọ."
   ],
   "This order ships with our logistics partner. Confirming will book a real pickup automatically - no tracking number needed.": [
    "Wannan oda ana aika ta ta abokin jigilarmu. Tabbatarwa za ta yi rajistar ɗauka ta gaske kai tsaye - ba sai an saka lambar bin diddigi ba.",
@@ -10031,6 +10920,13 @@
    "Ojú-ewé yìí ti yí ẹni tó ni ín padà",
    "Ibe a agbanweela onye nwe ya"
   ],
+  "This page is not accepting new orders right now.": [
+   "Wannan shafin ba ya karɓar sabbin oda yanzu.",
+   "Cette page n'accepte pas de nouvelles commandes pour le moment.",
+   "هذه الصفحة لا تقبل طلبات جديدة الآن.",
+   "Ojú-ewé yìí kò gba àṣẹ tuntun báyìí.",
+   "Ibe a anaghị anabata ọda ọhụrụ ugbu a."
+  ],
   "This page is not available right now.": [
    "Wannan shafin ba ya samuwa yanzu.",
    "Cette page n'est pas disponible pour le moment.",
@@ -10052,6 +10948,13 @@
    "A ti fọwọ́ sí ojú-ewé yìí.",
    "E nyochala ibe a."
   ],
+  "This page no longer exists.": [
+   "Wannan shafin ba ya nan yanzu.",
+   "Cette page n'existe plus.",
+   "هذه الصفحة لم تعد موجودة.",
+   "Ojú-ewé yìí kò sí mọ́.",
+   "Ibe a adịghịzi."
+  ],
   "This part of Salog is briefly turned off. Please check back soon.": [
    "An kashe wannan ɓangaren Salog na ɗan lokaci. Ka sake dubawa nan ba da jimawa ba.",
    "Cette partie de Salog est momentanément désactivée. Revenez bientôt.",
@@ -10065,6 +10968,34 @@
    "يؤدي هذا إلى إزالة ملفك الشخصي ومنشوراتك ومنتجاتك نهائيًا. تُحفظ سجلات الطلبات والمدفوعات كما يقتضي القانون. ",
    "Èyí yóò yọ àkọsílẹ̀ rẹ, ìfiránṣẹ́ rẹ àti ọjà rẹ kúrò títí láé. A ó pa àkọsílẹ̀ àṣẹ àti ìsanwó mọ́ bí òfin ṣe béèrè. ",
    "Nke a ga-ewepụ profaịlụ gị, ozi gị na ngwaahịa gị kpamkpam. A na-edebe ndekọ ọda na ụgwọ dịka iwu chọrọ. "
+  ],
+  "This person already has 3 pages.": [
+   "Wannan mutumin yana da shafuka 3 tuni.",
+   "Cette personne a déjà 3 pages.",
+   "لدى هذا الشخص 3 صفحات بالفعل.",
+   "Ẹni yìí ti ní ojú-ewé 3.",
+   "Onye a nweelarị ibe 3."
+  ],
+  "This person cannot be added to the team.": [
+   "Ba za a iya saka wannan mutumin a tawaga ba.",
+   "Cette personne ne peut pas être ajoutée à l'équipe.",
+   "لا يمكن إضافة هذا الشخص إلى الفريق.",
+   "A kò lè fi ẹni yìí kún ẹgbẹ́.",
+   "Enweghị ike itinye onye a na ndị otu."
+  ],
+  "This person is not in the team.": [
+   "Wannan mutumin ba ya cikin tawagar.",
+   "Cette personne ne fait pas partie de l'équipe.",
+   "هذا الشخص ليس في الفريق.",
+   "Ẹni yìí kò sí nínú ẹgbẹ́.",
+   "Onye a anọghị na ndị otu."
+  ],
+  "This photo could not be read.": [
+   "Ba a iya karanta wannan hoton ba.",
+   "Cette photo n'a pas pu être lue.",
+   "تعذّرت قراءة هذه الصورة.",
+   "A kò lè ka fọ́tò yìí.",
+   "Enweghị ike ịgụ foto a."
   ],
   "This post could not be deleted.": [
    "Ba a iya goge wannan rubutun ba.",
@@ -10094,12 +11025,61 @@
    "Ọjà yìí kò sí mọ́.",
    "Ngwaahịa a adịghịzi."
   ],
+  "This request is no longer there.": [
+   "Wannan buƙatar ba ta nan yanzu.",
+   "Cette demande n'existe plus.",
+   "هذا الطلب لم يعد موجودًا.",
+   "Ìbéèrè yìí kò sí mọ́.",
+   "Arịrịọ a adịghịzi."
+  ],
+  "This request is not addressed to you.": [
+   "Ba gare ka aka aika wannan buƙatar ba.",
+   "Cette demande ne vous est pas adressée.",
+   "هذا الطلب ليس موجّهًا إليك.",
+   "A kò fi ìbéèrè yìí ránṣẹ́ sí ọ.",
+   "Ezighị gị arịrịọ a."
+  ],
+  "This seller has not set up a GIG Logistics pickup branch or address yet, so this item cannot be bought right now.": [
+   "Wannan mai sayarwa bai saita reshen ko adireshin ɗaukar GIG Logistics ba tukuna, don haka ba za a iya saya wannan kaya yanzu ba.",
+   "Ce vendeur n'a pas encore choisi d'agence ou d'adresse d'enlèvement GIG Logistics : cet article ne peut pas être acheté pour le moment.",
+   "لم يحدد هذا البائع فرع أو عنوان الاستلام لدى GIG Logistics بعد، لذا لا يمكن شراء هذا المنتج الآن.",
+   "Olùtajà yìí kò tí ì ṣètò ẹ̀ka tàbí àdírẹ́sì gbígbé ẹrù GIG Logistics, nítorí náà a kò lè ra ọjà yìí báyìí.",
+   "Onye na-ere a edobebeghị alaka ma ọ bụ adreesị ebuli GIG Logistics, ya mere enweghị ike ịzụta ngwaahịa a ugbu a."
+  ],
+  "This seller is not accepting new orders right now.": [
+   "Wannan mai sayarwa ba ya karɓar sabbin oda yanzu.",
+   "Ce vendeur n'accepte pas de nouvelles commandes pour le moment.",
+   "هذا البائع لا يقبل طلبات جديدة الآن.",
+   "Olùtajà yìí kò gba àṣẹ tuntun báyìí.",
+   "Onye na-ere a anaghị anabata ọda ọhụrụ ugbu a."
+  ],
   "This version of Salog is too old. Please install the latest version to keep buying, selling and chatting safely.": [
    "Wannan sigar Salog ta tsufa sosai. Ka saka sabuwar siga don ci gaba da saye, sayarwa da hira lafiya.",
    "Cette version de Salog est trop ancienne. Installez la dernière version pour continuer à acheter, vendre et discuter en sécurité.",
    "هذا الإصدار من Salog قديم جدًا. يُرجى تثبيت أحدث إصدار لمواصلة الشراء والبيع والدردشة بأمان.",
    "Ẹ̀dà Salog yìí ti pẹ́ jù. Jọ̀wọ́ fi ẹ̀dà tuntun sí i láti máa rà, tà àti jíròrò láìléwu.",
    "Ụdị Salog a ochie nke ukwuu. Biko wụnye ụdị kachasị ọhụrụ ka ị gaa n'ihu na-azụ, na-ere ma na-akparịta ụka n'enweghị nsogbu."
+  ],
+  "This video could not be read.": [
+   "Ba a iya karanta wannan bidiyon ba.",
+   "Cette vidéo n'a pas pu être lue.",
+   "تعذّرت قراءة هذا الفيديو.",
+   "A kò lè ka fídíò yìí.",
+   "Enweghị ike ịgụ vidiyo a."
+  ],
+  "This video could not be read. Please choose another one.": [
+   "Ba a iya karanta wannan bidiyon ba. Ka zaɓi wani.",
+   "Cette vidéo n'a pas pu être lue. Choisissez-en une autre.",
+   "تعذّرت قراءة هذا الفيديو. يُرجى اختيار فيديو آخر.",
+   "A kò lè ka fídíò yìí. Jọ̀wọ́ yan òmíràn.",
+   "Enweghị ike ịgụ vidiyo a. Biko họrọ nke ọzọ."
+  ],
+  "This video format is not supported (use MP4)": [
+   "Ba a karɓar irin wannan bidiyo (yi amfani da MP4)",
+   "Ce format vidéo n'est pas pris en charge (utilisez MP4)",
+   "صيغة الفيديو هذه غير مدعومة (استخدم MP4)",
+   "A kò gba irú fídíò yìí (lo MP4)",
+   "Anaghị anabata ụdị vidiyo a (jiri MP4)"
   ],
   "To": [
    "Zuwa",
@@ -10114,6 +11094,13 @@
    "لإدراجه باسم إحدى صفحاتك بدلًا من ذلك، بدّل الهوية من ملفك الشخصي أولًا.",
    "Láti fi èyí sí ọ̀kan nínú ojú-ewé rẹ dípò, kọ́kọ́ yí ìdánimọ̀ padà láti Àkọsílẹ̀ rẹ.",
    "Iji tinye nke a dịka otu n'ime ibe gị kama, buru ụzọ gbanwee njirimara site na Profaịlụ gị."
+  ],
+  "To post as this page, first switch to it from the account switcher on your Profile, then tap \"Write a post\".": [
+   "Don yin rubutu da sunan wannan shafin, ka fara sauyawa zuwa gare shi daga mai sauya asusu a Bayanina, sannan ka taɓa \"Rubuta rubutu\".",
+   "Pour publier au nom de cette page, passez d'abord sur elle avec le sélecteur de compte de votre profil, puis touchez « Écrire une publication ».",
+   "للنشر باسم هذه الصفحة، انتقل إليها أولًا من مبدّل الحساب في ملفك الشخصي، ثم اضغط \"اكتب منشورًا\".",
+   "Láti fi ìfiránṣẹ́ ránṣẹ́ gẹ́gẹ́ bí ojú-ewé yìí, kọ́kọ́ yí padà sí i láti ibi ìyípadà àkáǹtì lórí Àkọsílẹ̀ rẹ, lẹ́yìn náà tẹ \"Kọ ìfiránṣẹ́\".",
+   "Iji dee ozi dịka ibe a, buru ụzọ gbanwee gaa na ya site na ngbanwe akaụntụ na Profaịlụ gị, wee pịa \"Dee ozi\"."
   ],
   "To the address above": [
    "Zuwa adireshin da ke sama",
@@ -10220,12 +11207,26 @@
    "Ìfilélọ́wọ́ ń dúró",
    "Mbufe na-eche"
   ],
+  "Transfer rejected, balance restored": [
+   "An ƙi aikawa, an mayar da kuɗin",
+   "Virement refusé, solde rétabli",
+   "رُفض التحويل، وأُعيد الرصيد",
+   "A kọ ìfiránṣẹ́ owó, a ti dá owó padà",
+   "Ajụrụ mbufe, eweghachila ego"
+  ],
   "Transfer request cancelled.": [
    "An soke buƙatar miƙawa.",
    "Demande de transfert annulée.",
    "تم إلغاء طلب النقل.",
    "A ti fagilé ìbéèrè ìfilélọ́wọ́.",
    "Akagbuola arịrịọ mbufe."
+  ],
+  "Transfer request failed": [
+   "Buƙatar aikawa ta gaza",
+   "La demande de virement a échoué",
+   "فشل طلب التحويل",
+   "Ìbéèrè ìfiránṣẹ́ owó kò ṣeé ṣe",
+   "Arịrịọ mbufe agaghị"
   ],
   "Trending now": [
    "Ana magana a kai yanzu",
@@ -10360,6 +11361,13 @@
    "Yọ kúrò lókè",
    "Wepụ n'elu"
   ],
+  "Unsupported voice format": [
+   "Ba a karɓar irin wannan murya",
+   "Format vocal non pris en charge",
+   "صيغة صوت غير مدعومة",
+   "A kò gba irú ohùn yìí",
+   "Anaghị anabata ụdị olu a"
+  ],
   "Update now": [
    "Sabunta yanzu",
    "Mettre à jour",
@@ -10388,12 +11396,33 @@
    "Gbé fọ́tò wá láti ibi ìkópamọ́ (títí dé 10)",
    "Bulite foto site na ebe nchekwa (ruo 10)"
   ],
+  "Upload check is not available right now": [
+   "Duba ɗorawa ba ya samuwa yanzu",
+   "La vérification des envois est indisponible pour le moment",
+   "فحص الرفع غير متاح الآن",
+   "Àyẹ̀wò gbígbé sókè kò sí báyìí",
+   "Nlele ibugo adịghị ugbu a"
+  ],
   "Upload failed.": [
    "Ɗorawa ta gaza.",
    "Échec de l'envoi.",
    "فشل الرفع.",
    "Gbígbé sókè kò ṣeé ṣe.",
    "Ịbugo agaghị."
+  ],
+  "Upload not found. Try sending it again.": [
+   "Ba a sami abin da aka ɗora ba. Ka sake aikawa.",
+   "Envoi introuvable. Essayez de l'envoyer à nouveau.",
+   "لم يُعثر على الملف المرفوع. حاول إرساله مجددًا.",
+   "A kò rí ohun tí a gbé sókè. Gbìyànjú láti fi ránṣẹ́ lẹ́ẹ̀kan sí i.",
+   "Ahụghị ihe ebugoro. Nwaa iziga ya ọzọ."
+  ],
+  "Upload was interrupted. Check your internet and try again.": [
+   "An katse ɗorawa. Duba intanet ɗinka ka sake gwadawa.",
+   "L'envoi a été interrompu. Vérifiez votre connexion et réessayez.",
+   "انقطع الرفع. تحقق من الإنترنت وحاول مجددًا.",
+   "Gbígbé sókè dá dúró. Ṣàyẹ̀wò íntánẹ́ẹ̀tì rẹ kí o sì gbìyànjú lẹ́ẹ̀kan sí i.",
+   "Ibugo kwụsịrị n'etiti. Lelee ịntanetị gị ma nwaa ọzọ."
   ],
   "Uploading photo…": [
    "Ana ɗora hoto…",
@@ -10450,6 +11479,13 @@
    "اسم المستخدم",
    "Orúkọ olùlò",
    "Aha njirimara"
+  ],
+  "Username must be 3 to 20 letters, numbers, _ or . (no spaces)": [
+   "Sunan mai amfani dole ya zama haruffa 3 zuwa 20, lambobi, _ ko . (ba tazara)",
+   "Le nom d'utilisateur doit comporter de 3 à 20 lettres, chiffres, _ ou . (sans espaces)",
+   "يجب أن يتكون اسم المستخدم من 3 إلى 20 حرفًا أو رقمًا أو _ أو . (بدون مسافات)",
+   "Orúkọ olùlò gbọ́dọ̀ jẹ́ lẹ́tà 3 sí 20, nọ́ńbà, _ tàbí . (kò sí àlàfo)",
+   "Aha njirimara ga-abụ mkpụrụedemede 3 ruo 20, ọnụọgụ, _ ma ọ bụ . (enweghị oghere)"
   ],
   "Username must be 3 to 20 letters, numbers, _ or . (no spaces).": [
    "Sunan mai amfani dole ya kasance haruffa, lambobi, _ ko . guda 3 zuwa 20 (ba tare da sarari ba).",
@@ -10619,12 +11655,40 @@
    "A ti pa fídíò náà rẹ́",
    "Ehichapụla vidiyo ahụ"
   ],
+  "Video on Salog": [
+   "Bidiyo a Salog",
+   "Vidéo sur Salog",
+   "فيديو على Salog",
+   "Fídíò lórí Salog",
+   "Vidiyo na Salog"
+  ],
   "Video preview": [
    "Hoton bidiyo",
    "Aperçu de la vidéo",
    "معاينة الفيديو",
    "Àwòrán fídíò",
    "Nlele vidiyo"
+  ],
+  "Video storage is not available": [
+   "Ma'ajiyar bidiyo ba ta samuwa",
+   "Le stockage des vidéos est indisponible",
+   "تخزين الفيديو غير متاح",
+   "Ìpamọ́ fídíò kò sí",
+   "Nchekwa vidiyo adịghị"
+  ],
+  "Video upload is not available right now": [
+   "Ɗora bidiyo ba ya samuwa yanzu",
+   "L'envoi de vidéos est indisponible pour le moment",
+   "رفع الفيديو غير متاح الآن",
+   "Gbígbé fídíò sókè kò sí báyìí",
+   "Ibugo vidiyo adịghị ugbu a"
+  ],
+  "Video upload is not available right now. Please try again later.": [
+   "Ɗora bidiyo ba ya samuwa yanzu. Ka sake gwadawa nan gaba.",
+   "L'envoi de vidéos est indisponible pour le moment. Réessayez plus tard.",
+   "رفع الفيديو غير متاح الآن. يُرجى المحاولة لاحقًا.",
+   "Gbígbé fídíò sókè kò sí báyìí. Jọ̀wọ́ gbìyànjú lẹ́yìn náà.",
+   "Ibugo vidiyo adịghị ugbu a. Biko nwaa ọzọ ma emechaa."
   ],
   "Videos": [
    "Bidiyo",
@@ -10667,6 +11731,13 @@
    "عرض المنشور كاملًا",
    "Wo ìfiránṣẹ́ náà ní kíkún",
    "Hụ ozi ahụ niile"
+  ],
+  "View in Order Center": [
+   "Duba oda",
+   "Voir la commande",
+   "عرض الطلب",
+   "Wo àṣẹ náà",
+   "Lee ọda ahụ"
   ],
   "View page": [
    "Duba shafi",
@@ -10731,6 +11802,41 @@
    "Àlejò",
    "Onye ọbịa"
   ],
+  "Voice message is too long": [
+   "Saƙon murya ya yi tsawo sosai",
+   "Le message vocal est trop long",
+   "الرسالة الصوتية طويلة جدًا",
+   "Ọ̀rọ̀ ohùn náà gùn jù",
+   "Ozi olu ahụ dị ogologo karịa"
+  ],
+  "Voice message not found": [
+   "Ba a sami saƙon murya ba",
+   "Message vocal introuvable",
+   "الرسالة الصوتية غير موجودة",
+   "A kò rí ọ̀rọ̀ ohùn náà",
+   "Ahụghị ozi olu ahụ"
+  ],
+  "Voice playback is not available right now": [
+   "Ba a iya kunna saƙon murya yanzu ba",
+   "La lecture des messages vocaux est indisponible pour le moment",
+   "تشغيل الرسائل الصوتية غير متاح الآن",
+   "A kò lè ṣe ọ̀rọ̀ ohùn báyìí",
+   "Enweghị ike ịkpọ ozi olu ugbu a"
+  ],
+  "Voice storage is not available": [
+   "Ma'ajiyar saƙon murya ba ta samuwa",
+   "Le stockage des messages vocaux est indisponible",
+   "تخزين الرسائل الصوتية غير متاح",
+   "Ìpamọ́ ọ̀rọ̀ ohùn kò sí",
+   "Nchekwa ozi olu adịghị"
+  ],
+  "Voice upload is not available right now": [
+   "Ɗora saƙon murya ba ya samuwa yanzu",
+   "L'envoi de messages vocaux est indisponible pour le moment",
+   "رفع الرسائل الصوتية غير متاح الآن",
+   "Gbígbé ọ̀rọ̀ ohùn sókè kò sí báyìí",
+   "Ibugo ozi olu adịghị ugbu a"
+  ],
   "Waiting": [
    "Ana jira",
    "En attente",
@@ -10793,6 +11899,13 @@
    "لم نتمكن من الموافقة على طلبك هذه المرة. افتح ملفك الشخصي لمعرفة السبب.",
    "A kò lè fọwọ́ sí ìbéèrè rẹ lọ́tẹ̀ yìí. Ṣí àkọsílẹ̀ rẹ láti mọ ìdí.",
    "Anyị enweghị ike ịkwado arịrịọ gị oge a. Mepee profaịlụ gị ka ị mara ihe kpatara ya."
+  ],
+  "We could not create your account just now. Please try again in a moment.": [
+   "Ba mu iya buɗe asusunka yanzu ba. Ka sake gwadawa nan da ɗan lokaci.",
+   "Nous n'avons pas pu créer votre compte. Réessayez dans un instant.",
+   "لم نتمكن من إنشاء حسابك الآن. يُرجى المحاولة بعد لحظة.",
+   "A kò lè ṣí àkáǹtì rẹ báyìí. Jọ̀wọ́ gbìyànjú lẹ́ẹ̀kan sí i ní ìṣẹ́jú díẹ̀.",
+   "Anyị enweghị ike imepụta akaụntụ gị ugbu a. Biko nwaa ọzọ n'oge na-adịghị anya."
   ],
   "We received your request. Salog support will reply here, usually within a day.": [
    "Mun karɓi buƙatarka. Taimakon Salog zai amsa a nan, yawanci cikin kwana ɗaya.",
@@ -10967,21 +12080,21 @@
    "Pourquoi le signalez-vous ?",
    "لماذا تُبلغ عنه؟",
    "Kí ló dé tí o fi ń fi ẹ̀sùn kàn án?",
-   "Gịnị kpatara ị na-akọ maka ya?"
+   "Gịnị kpatara ị na-akpesa ya?"
   ],
   "Why are you reporting this group?": [
    "Me ya sa kake kai rahoton wannan ƙungiyar?",
    "Pourquoi signalez-vous ce groupe ?",
    "لماذا تبلّغ عن هذه المجموعة؟",
    "Kí ló dé tí o fi ń fi ẹ̀sùn ẹgbẹ́ yìí sùn?",
-   "Gịnị kpatara i ji akọ gbasara otu a?"
+   "Gịnị kpatara i ji akpesa otu a?"
   ],
   "Why are you reporting this?": [
    "Me ya sa kake kai rahoton wannan?",
    "Pourquoi signalez-vous ceci ?",
    "لماذا تُبلغ عن هذا؟",
    "Kí ló dé tí o fi ń fi ẹ̀sùn kàn án?",
-   "Gịnị kpatara ị na-akọ maka nke a?"
+   "Gịnị kpatara ị na-akpesa nke a?"
   ],
   "With Salog Buyer Protection, your money is held safely until you confirm you received your order.": [
    "Da Kariyar Mai Saya ta Salog, kuɗinka suna ajiye lafiya har sai ka tabbatar ka karɓi odarka.",
@@ -10995,7 +12108,7 @@
    "Avec l'indicatif du pays, sans le signe plus. Exemple : 2348012345678",
    "مع رمز الدولة، بدون علامة الزائد. مثال: 2348012345678",
    "Pẹ̀lú kóòdù orílẹ̀-èdè, láìsí àmì àfikún. Àpẹẹrẹ: 2348012345678",
-   "Ya na koodu obodo, na-enweghị akara gbakwunye. Ihe atụ: 2348012345678"
+   "Ya na koodu mba, na-enweghị akara gbakwunye. Ihe atụ: 2348012345678"
   ],
   "Withdraw Now": [
    "Cire yanzu",
@@ -11116,12 +12229,54 @@
    "Kọ ó kéré tán lẹ́tà 3",
    "Dee opekata mpe mkpụrụedemede 3"
   ],
+  "Write something first": [
+   "Ka fara rubuta wani abu",
+   "Écrivez d'abord quelque chose",
+   "اكتب شيئًا أولًا",
+   "Kọ́kọ́ kọ nǹkan kan",
+   "Buru ụzọ dee ihe"
+  ],
+  "Write something or add a photo or video.": [
+   "Rubuta wani abu ko ka saka hoto ko bidiyo.",
+   "Écrivez quelque chose ou ajoutez une photo ou une vidéo.",
+   "اكتب شيئًا أو أضف صورة أو فيديو.",
+   "Kọ nǹkan kan tàbí fi fọ́tò tàbí fídíò kún un.",
+   "Dee ihe ma ọ bụ tinye foto ma ọ bụ vidiyo."
+  ],
   "Write something to the group…": [
    "Rubuta wani abu ga ƙungiyar…",
    "Écrivez quelque chose au groupe…",
    "اكتب شيئًا للمجموعة…",
    "Kọ nǹkan sí ẹgbẹ́ náà…",
    "Dee ihe n'otu ahụ…"
+  ],
+  "Write the @username of the new owner.": [
+   "Rubuta @sunan mai amfani na sabon mai shi.",
+   "Écrivez le @nom d'utilisateur du nouveau propriétaire.",
+   "اكتب @اسم المستخدم للمالك الجديد.",
+   "Kọ @orúkọ olùlò ẹni tuntun tó máa ni ín.",
+   "Dee @aha njirimara onye nwe ọhụrụ."
+  ],
+  "Write the @username of the person.": [
+   "Rubuta @sunan mai amfani na mutumin.",
+   "Écrivez le @nom d'utilisateur de la personne.",
+   "اكتب @اسم المستخدم للشخص.",
+   "Kọ @orúkọ olùlò ẹni náà.",
+   "Dee @aha njirimara onye ahụ."
+  ],
+  "Write the page handle to confirm.": [
+   "Rubuta laƙabin shafin don tabbatarwa.",
+   "Écrivez l'identifiant de la page pour confirmer.",
+   "اكتب معرّف الصفحة للتأكيد.",
+   "Kọ orúkọ ìdánimọ̀ ojú-ewé láti jẹ́rìí.",
+   "Dee njirimara ibe ka ịkwado."
+  ],
+  "Write the page name (at least 2 letters).": [
+   "Rubuta sunan shafin (aƙalla haruffa 2).",
+   "Écrivez le nom de la page (au moins 2 lettres).",
+   "اكتب اسم الصفحة (حرفان على الأقل).",
+   "Kọ orúkọ ojú-ewé náà (ó kéré tán lẹ́tà 2).",
+   "Dee aha ibe ahụ (opekata mpe mkpụrụedemede 2)."
   ],
   "Write to Salog. We reply here.": [
    "Rubuta wa Salog. Muna amsawa a nan.",
@@ -11158,6 +12313,48 @@
    "Ìwọ",
    "Gị"
   ],
+  "You already have 3 pages. Give one away first, or decline this one.": [
+   "Kana da shafuka 3 tuni. Ka fara miƙa ɗaya ga wani, ko ka ƙi wannan.",
+   "Vous avez déjà 3 pages. Cédez-en une d'abord, ou refusez celle-ci.",
+   "لديك 3 صفحات بالفعل. امنح واحدة أولًا، أو ارفض هذه.",
+   "O ti ní ojú-ewé 3. Kọ́kọ́ fi ọ̀kan lé ẹlòmíràn lọ́wọ́, tàbí kọ èyí.",
+   "Ị nweelarị ibe 3. Buru ụzọ nye onye ọzọ otu, ma ọ bụ jụ nke a."
+  ],
+  "You already have 5 open requests. Wait for a reply before sending more.": [
+   "Kana da buƙatu 5 a buɗe tuni. Ka jira amsa kafin aika wasu.",
+   "Vous avez déjà 5 demandes ouvertes. Attendez une réponse avant d'en envoyer d'autres.",
+   "لديك بالفعل 5 طلبات مفتوحة. انتظر ردًا قبل إرسال المزيد.",
+   "O ti ní ìbéèrè 5 tó ṣí sílẹ̀. Dúró de ìdáhùn kí o tó fi òmíràn ránṣẹ́.",
+   "Ị nweelarị arịrịọ 5 na-emeghe. Chere nzaghachi tupu i ziga ọzọ."
+  ],
+  "You already have a request. Please wait for Salog.": [
+   "Kana da buƙata tuni. Ka jira Salog.",
+   "Vous avez déjà une demande. Patientez, Salog va répondre.",
+   "لديك طلب بالفعل. يُرجى انتظار Salog.",
+   "O ti ní ìbéèrè kan. Jọ̀wọ́ dúró de Salog.",
+   "Ị nweelarị arịrịọ. Biko chere Salog."
+  ],
+  "You already own this page.": [
+   "Kai ne mai wannan shafin tuni.",
+   "Vous êtes déjà propriétaire de cette page.",
+   "أنت تملك هذه الصفحة بالفعل.",
+   "Ìwọ ló ni ojú-ewé yìí tẹ́lẹ̀.",
+   "Ị bụlarị onye nwe ibe a."
+  ],
+  "You already reviewed this order": [
+   "Ka riga ka yi sharhi a kan wannan oda",
+   "Vous avez déjà donné votre avis sur cette commande",
+   "لقد راجعت هذا الطلب بالفعل",
+   "O ti ṣe àgbéyẹ̀wò àṣẹ yìí tẹ́lẹ̀",
+   "Ị nyochalarị ọda a"
+  ],
+  "You are already verified.": [
+   "An riga an tabbatar da kai.",
+   "Vous êtes déjà vérifié.",
+   "أنت موثّق بالفعل.",
+   "A ti fọwọ́ sí ọ tẹ́lẹ̀.",
+   "E nyochalarị gị."
+  ],
   "You are not allowed to do this.": [
    "Ba ka da izinin yin wannan.",
    "Vous n'êtes pas autorisé à faire cela.",
@@ -11171,6 +12368,13 @@
    "لست في أي مجموعة بعد.\nاضغط \"البحث عن مجموعات\" للانضمام إلى واحدة، أو أنشئ مجموعتك.",
    "O kò sí nínú ẹgbẹ́ kankan síbẹ̀.\nTẹ \"Wá ẹgbẹ́\" láti darapọ̀ mọ́ ọ̀kan, tàbí dá tìrẹ sílẹ̀.",
    "Ị nọbeghị n'otu ọ bụla.\nPịa \"Chọta otu\" ka isonye n'otu, ma ọ bụ mepụta nke gị."
+  ],
+  "You are not part of this conversation": [
+   "Ba ka cikin wannan hirar",
+   "Vous ne faites pas partie de cette discussion",
+   "لست جزءًا من هذه المحادثة",
+   "O kò sí nínú ìjíròrò yìí",
+   "Ị nọghị na nkata a"
   ],
   "You are verified": [
    "An tabbatar da kai",
@@ -11200,12 +12404,40 @@
    "O ti dí ẹni yìí. Ṣí i láti fi ọ̀rọ̀ ránṣẹ́.",
    "Ị gbochiri onye a. Meghee ya ka ị ziga ozi."
   ],
+  "You can add up to 3 photos": [
+   "Za ka iya saka hotuna har 3",
+   "Vous pouvez ajouter jusqu'à 3 photos",
+   "يمكنك إضافة ما يصل إلى 3 صور",
+   "O lè fi fọ́tò tó tó 3 kún un",
+   "Ị nwere ike itinye ihe ruru foto 3"
+  ],
   "You can add up to 5 photos.": [
    "Za ka iya saka hotuna har 5.",
    "Vous pouvez ajouter jusqu'à 5 photos.",
    "يمكنك إضافة ما يصل إلى 5 صور.",
    "O lè fi fọ́tò tó tó 5 kún un.",
    "Ị nwere ike itinye ihe ruru foto 5."
+  ],
+  "You can have up to 3 pages.": [
+   "Za ka iya mallakar shafuka har 3.",
+   "Vous pouvez avoir jusqu'à 3 pages.",
+   "يمكنك امتلاك ما يصل إلى 3 صفحات.",
+   "O lè ní ojú-ewé tó tó 3.",
+   "Ị nwere ike inwe ihe ruru ibe 3."
+  ],
+  "You can only confirm your own upload": [
+   "Abin da ka ɗora kaɗai za ka iya tabbatarwa",
+   "Vous ne pouvez confirmer que vos propres envois",
+   "يمكنك تأكيد ما رفعته أنت فقط",
+   "Ohun tí o gbé sókè nìkan lo lè jẹ́rìí",
+   "Naanị ihe ị bugoro ka ị nwere ike ịkwado"
+  ],
+  "You can only delete your own files": [
+   "Fayilolinka kaɗai za ka iya gogewa",
+   "Vous ne pouvez supprimer que vos propres fichiers",
+   "يمكنك حذف ملفاتك فقط",
+   "Àwọn fáìlì tìrẹ nìkan lo lè pa rẹ́",
+   "Naanị faịlụ nke gị ka ị nwere ike ihichapụ"
   ],
   "You can only delete your own posts.": [
    "Kana iya goge rubutunka kawai.",
@@ -11221,6 +12453,34 @@
    "Ìfiránṣẹ́ tìrẹ nìkan ni o lè ṣàtúnṣe.",
    "Ị nwere ike idezi naanị ozi nke gị."
   ],
+  "You can review after you receive the item and confirm delivery": [
+   "Za ka iya yin sharhi bayan ka karɓi kayan ka tabbatar da isarwa",
+   "Vous pourrez donner votre avis après avoir reçu l'article et confirmé la livraison",
+   "يمكنك المراجعة بعد استلام المنتج وتأكيد الاستلام",
+   "O lè ṣe àgbéyẹ̀wò lẹ́yìn tí o bá gba ọjà náà tí o sì jẹ́rìí ìfijíṣẹ́",
+   "Ị nwere ike inyocha mgbe ị natara ihe ahụ ma kwado nnyefe"
+  ],
+  "You cannot answer your own offer.": [
+   "Ba za ka iya amsa tayinka ba.",
+   "Vous ne pouvez pas répondre à votre propre offre.",
+   "لا يمكنك الرد على عرضك.",
+   "O kò lè fèsì sí ìdábàá tìrẹ.",
+   "Ị nweghị ike ịza onyinye nke gị."
+  ],
+  "You cannot buy your own product.": [
+   "Ba za ka iya saya kayanka ba.",
+   "Vous ne pouvez pas acheter votre propre produit.",
+   "لا يمكنك شراء منتجك.",
+   "O kò lè ra ọjà tìrẹ.",
+   "Ị nweghị ike ịzụta ngwaahịa nke gị."
+  ],
+  "You cannot comment on this post.": [
+   "Ba za ka iya yin sharhi a wannan rubutun ba.",
+   "Vous ne pouvez pas commenter cette publication.",
+   "لا يمكنك التعليق على هذا المنشور.",
+   "O kò lè sọ̀rọ̀ lórí ìfiránṣẹ́ yìí.",
+   "Ị nweghị ike ikwu okwu n'ozi a."
+  ],
   "You cannot delete the account while you have an open order or money in your wallet.": [
    "Ba za ka iya goge asusun ba yayin da kake da oda mai gudana ko kuɗi a walat ɗinka.",
    "Vous ne pouvez pas supprimer le compte tant que vous avez une commande en cours ou de l'argent dans votre portefeuille.",
@@ -11233,7 +12493,35 @@
    "Vous ne pouvez pas signaler votre propre publication.",
    "لا يمكنك الإبلاغ عن منشورك.",
    "O kò lè fi ẹ̀sùn kan ìfiránṣẹ́ tìrẹ.",
-   "Ị pụghị ịkọ banyere ozi nke gị."
+   "Ị pụghị ịkpesa ozi nke gị."
+  ],
+  "You cannot report yourself.": [
+   "Ba za ka iya kai rahoton kanka ba.",
+   "Vous ne pouvez pas vous signaler vous-même.",
+   "لا يمكنك الإبلاغ عن نفسك.",
+   "O kò lè fi ẹ̀sùn ara rẹ sùn.",
+   "Ị nweghị ike ịkpesa onwe gị."
+  ],
+  "You do not have permission to edit this listing.": [
+   "Ba ka da izinin gyara wannan kaya.",
+   "Vous n'avez pas le droit de modifier cette annonce.",
+   "ليس لديك إذن لتعديل هذا المنتج.",
+   "O kò ní àṣẹ láti ṣàtúnṣe ọjà yìí.",
+   "Ị nweghị ikike idezi ngwaahịa a."
+  ],
+  "You do not have permission to list a product for this page.": [
+   "Ba ka da izinin saka kaya don wannan shafin.",
+   "Vous n'avez pas le droit de publier un produit pour cette page.",
+   "ليس لديك إذن لإدراج منتج لهذه الصفحة.",
+   "O kò ní àṣẹ láti fi ọjà sí i fún ojú-ewé yìí.",
+   "Ị nweghị ikike itinye ngwaahịa maka ibe a."
+  ],
+  "You do not have permission to reply to this dispute.": [
+   "Ba ka da izinin amsa wannan ƙarar.",
+   "Vous n'avez pas le droit de répondre à ce litige.",
+   "ليس لديك إذن للرد على هذا النزاع.",
+   "O kò ní àṣẹ láti fèsì sí àríyànjiyàn yìí.",
+   "Ị nweghị ikike ịza esemokwu a."
   ],
   "You have no page yet. Tap \"New Page\" to open your brand's page.": [
    "Ba ka da shafi tukuna. Taɓa \"Sabon shafi\" don buɗe shafin kasuwancinka.",
@@ -11270,6 +12558,13 @@
    "O kò tíì fi ibùdó gbígbé ẹrù rẹ sí i. Àwọn olùrà kò ní lè ra ọjà yìí títí o fi ṣe bẹ́ẹ̀.",
    "Ị tinyebeghị ọdụ ebuli ngwongwo gị. Ndị na-azụ agaghị enwe ike ịzụta ihe a ruo mgbe ị tinyere ya."
   ],
+  "You help run this page, so you can't buy its own product.": [
+   "Kana cikin masu gudanar da wannan shafin, don haka ba za ka iya saya kayansa ba.",
+   "Vous gérez cette page, vous ne pouvez donc pas acheter ses produits.",
+   "أنت تساعد في إدارة هذه الصفحة، لذا لا يمكنك شراء منتجاتها.",
+   "O ń ṣèrànwọ́ láti ṣàkóso ojú-ewé yìí, nítorí náà o kò lè ra ọjà rẹ̀.",
+   "Ị na-enyere aka ilekọta ibe a, ya mere ị nweghị ike ịzụta ngwaahịa ya."
+  ],
   "You joined a page team": [
    "Ka shiga tawagar shafi",
    "Vous avez rejoint l'équipe d'une page",
@@ -11291,6 +12586,20 @@
    "Ìwọ ló ni ojú-ewé yìí báyìí.",
    "Ị bụ onye nwe ibe a ugbu a."
   ],
+  "You reached today's photo limit. Try again tomorrow.": [
+   "Ka kai iyakar hotunan yau. Ka sake gwadawa gobe.",
+   "Vous avez atteint la limite de photos du jour. Réessayez demain.",
+   "بلغت حد الصور لهذا اليوم. حاول مجددًا غدًا.",
+   "O ti dé òpin fọ́tò ti òní. Gbìyànjú lẹ́ẹ̀kan sí i lọ́la.",
+   "Ị ruola oke foto nke taa. Nwaa ọzọ echi."
+  ],
+  "You reached today's voice message limit. Try again tomorrow.": [
+   "Ka kai iyakar saƙonnin murya na yau. Ka sake gwadawa gobe.",
+   "Vous avez atteint la limite de messages vocaux du jour. Réessayez demain.",
+   "بلغت حد الرسائل الصوتية لهذا اليوم. حاول مجددًا غدًا.",
+   "O ti dé òpin ọ̀rọ̀ ohùn ti òní. Gbìyànjú lẹ́ẹ̀kan sí i lọ́la.",
+   "Ị ruola oke ozi olu nke taa. Nwaa ọzọ echi."
+  ],
   "You received this item": [
    "Ka karɓi wannan kaya",
    "Vous avez reçu cet article",
@@ -11304,6 +12613,41 @@
    "لقد راجعت هذا المنتج",
    "O ti ṣe àgbéyẹ̀wò ọjà yìí",
    "Ị nyochala ihe a"
+  ],
+  "You still have an open order. Finish or cancel it first, then delete your account.": [
+   "Har yanzu kana da oda a buɗe. Ka fara kammala ta ko soke ta, sannan ka goge asusunka.",
+   "Vous avez encore une commande en cours. Terminez-la ou annulez-la d'abord, puis supprimez votre compte.",
+   "لا يزال لديك طلب مفتوح. أنهِه أو ألغِه أولًا، ثم احذف حسابك.",
+   "O ṣì ní àṣẹ tó ṣí sílẹ̀. Kọ́kọ́ parí rẹ̀ tàbí fagilé e, lẹ́yìn náà pa àkáǹtì rẹ rẹ́.",
+   "Ị ka nwere ọda na-emeghe. Buru ụzọ mechaa ya ma ọ bụ kagbuo ya, wee hichapụ akaụntụ gị."
+  ],
+  "You still have money in your Salog wallet. Withdraw it first, then delete your account.": [
+   "Har yanzu kana da kuɗi a walat ɗinka na Salog. Ka fara cire su, sannan ka goge asusunka.",
+   "Vous avez encore de l'argent dans votre portefeuille Salog. Retirez-le d'abord, puis supprimez votre compte.",
+   "لا يزال لديك مال في محفظتك في Salog. اسحبه أولًا، ثم احذف حسابك.",
+   "O ṣì ní owó nínú àpò owó Salog rẹ. Kọ́kọ́ gbà á, lẹ́yìn náà pa àkáǹtì rẹ rẹ́.",
+   "Ị ka nwere ego n'akpa ego Salog gị. Buru ụzọ wepụ ya, wee hichapụ akaụntụ gị."
+  ],
+  "You still owe money on Salog Store. Pay it in full first, then delete your account.": [
+   "Har yanzu kana da bashi a Salog Store. Ka fara biya duka, sannan ka goge asusunka.",
+   "Vous devez encore de l'argent à Salog Store. Payez la totalité d'abord, puis supprimez votre compte.",
+   "لا يزال عليك دين في Salog Store. ادفعه كاملًا أولًا، ثم احذف حسابك.",
+   "O ṣì jẹ gbèsè lórí Salog Store. Kọ́kọ́ san án pátápátá, lẹ́yìn náà pa àkáǹtì rẹ rẹ́.",
+   "Ị ka ji ụgwọ na Salog Store. Buru ụzọ kwụchaa ya, wee hichapụ akaụntụ gị."
+  ],
+  "You still own a Page. Give it to someone else (Page settings > Transfer ownership) or delete it first, then delete your account.": [
+   "Har yanzu kai ne mai wani shafi. Ka miƙa shi ga wani (Saitunan shafi > Miƙa mallaka) ko ka goge shi tukuna, sannan ka goge asusunka.",
+   "Vous possédez encore une page. Cédez-la (Réglages de la page > Transférer la propriété) ou supprimez-la d'abord, puis supprimez votre compte.",
+   "لا تزال تملك صفحة. امنحها لشخص آخر (إعدادات الصفحة > نقل الملكية) أو احذفها أولًا، ثم احذف حسابك.",
+   "O ṣì ni ojú-ewé kan. Fi lé ẹlòmíràn lọ́wọ́ (Ètò ojú-ewé > Fi ìní lé ẹlòmíràn lọ́wọ́) tàbí kọ́kọ́ pa á rẹ́, lẹ́yìn náà pa àkáǹtì rẹ rẹ́.",
+   "Ị ka nwe ibe. Nye onye ọzọ ya (Ntọala ibe > Bufee nwe) ma ọ bụ buru ụzọ hichapụ ya, wee hichapụ akaụntụ gị."
+  ],
+  "You were removed from this group by its admins.": [
+   "Shugabannin wannan ƙungiyar sun cire ka.",
+   "Les admins de ce groupe vous ont retiré.",
+   "أزالك مشرفو هذه المجموعة.",
+   "Àwọn alákòóso ẹgbẹ́ yìí ti yọ ọ́ kúrò.",
+   "Ndị nlekọta otu a ewepụla gị."
   ],
   "You will be the admin. You can change the photo, rules and members later in the group settings.": [
    "Kai ne za ka zama shugaba. Kana iya canja hoto, dokoki da membobi daga baya a saitunan ƙungiya.",
@@ -11455,8 +12799,8 @@
   "Your cart is empty.": [
    "Kwandonka babu komai.",
    "Votre panier est vide.",
-   "سلة التسوق فارغة.",
-   "Agbọ̀n rẹ ṣófo.",
+   "سلتك فارغة.",
+   "Apẹ̀rẹ̀ rẹ ṣófo.",
    "Nkata ahịa gị tọgbọrọ chakoo."
   ],
   "Your colours - tap one to give it a photo above.": [
@@ -11592,12 +12936,47 @@
    "Àwọn ọjà tí o tà",
    "Ihe ị rere"
   ],
+  "Your tick is still active. You can renew in the last 7 days.": [
+   "Alamar ka tana aiki har yanzu. Za ka iya sabunta ta a kwanaki 7 na ƙarshe.",
+   "Votre badge est encore actif. Vous pourrez le renouveler dans les 7 derniers jours.",
+   "علامتك ما زالت نشطة. يمكنك التجديد في آخر 7 أيام.",
+   "Àmì rẹ ṣì ń ṣiṣẹ́. O lè sọ ọ́ dọ̀tun ní ọjọ́ 7 tó kẹ́yìn.",
+   "Akara gị ka na-arụ ọrụ. Ị nwere ike imegharị ya n'ụbọchị 7 ikpeazụ."
+  ],
+  "a photo must be one you uploaded to Salog": [
+   "dole hoto ya zama wanda ka ɗora a Salog",
+   "une photo doit être une que vous avez envoyée sur Salog",
+   "يجب أن تكون الصورة مما رفعته إلى Salog",
+   "fọ́tò gbọ́dọ̀ jẹ́ èyí tí o gbé sí Salog",
+   "foto ga-abụrịrị nke ị bugoro na Salog"
+  ],
+  "amount is too small after the transfer fee": [
+   "kuɗin sun yi ƙanƙanta bayan kuɗin aikawa",
+   "le montant est trop faible après les frais de virement",
+   "المبلغ صغير جدًا بعد رسوم التحويل",
+   "owó náà ti kéré jù lẹ́yìn owó ìfiránṣẹ́",
+   "ego ahụ dị obere mgbe ewepụrụ ụgwọ mbufe"
+  ],
   "at my own branch": [
    "a reshena",
    "dans mon agence",
    "في فرعي",
    "ní ẹ̀ka tèmi",
    "n'alaka m"
+  ],
+  "bad bank details": [
+   "bayanan banki ba su yi daidai ba",
+   "coordonnées bancaires invalides",
+   "بيانات مصرفية غير صالحة",
+   "àlàyé báǹkì kò tọ̀nà",
+   "nkọwa ụlọ akụ ezighi ezi"
+  ],
+  "bad item in cart": [
+   "Akwai kaya mara daidai a kwandonka",
+   "Article invalide dans le panier",
+   "عنصر غير صالح في السلة",
+   "Ọjà tí kò tọ̀nà wà nínú apẹ̀rẹ̀",
+   "Ihe ezighi ezi dị na nkata ahịa"
   ],
   "bag": [
    "buhu",
@@ -11613,6 +12992,13 @@
    "ìdì",
    "ùkwù"
   ],
+  "cannot buy own product": [
+   "Ba za ka iya saya kayanka ba",
+   "Vous ne pouvez pas acheter votre propre produit",
+   "لا يمكنك شراء منتجك",
+   "O kò lè ra ọjà tìrẹ",
+   "Ị nweghị ike ịzụta ngwaahịa nke gị"
+  ],
   "carton": [
    "kwali",
    "carton",
@@ -11627,12 +13013,61 @@
    "Ilé",
    "Ụlọ"
   ],
+  "chat not found": [
+   "ba a sami hirar ba",
+   "discussion introuvable",
+   "الدردشة غير موجودة",
+   "a kò rí ìjíròrò náà",
+   "ahụghị nkata ahụ"
+  ],
+  "comment not found": [
+   "ba a sami sharhin ba",
+   "commentaire introuvable",
+   "التعليق غير موجود",
+   "a kò rí ọ̀rọ̀ náà",
+   "ahụghị nkọwa ahụ"
+  ],
+  "could not cancel the price": [
+   "ba a iya soke farashin ba",
+   "impossible d'annuler le prix",
+   "تعذّر إلغاء السعر",
+   "a kò lè fagilé iye owó náà",
+   "enweghị ike ịkagbu ọnụ ahịa ahụ"
+  ],
+  "could not check the agreed price": [
+   "ba a iya duba farashin da aka amince ba",
+   "impossible de vérifier le prix convenu",
+   "تعذّر التحقق من السعر المتفق عليه",
+   "a kò lè ṣàyẹ̀wò iye tí ẹ fohùn ṣọ̀kan lé",
+   "enweghị ike ịlele ọnụ ahịa ekwenyere"
+  ],
+  "could not delete the comment": [
+   "ba a iya goge sharhin ba",
+   "impossible de supprimer le commentaire",
+   "تعذّر حذف التعليق",
+   "a kò lè pa ọ̀rọ̀ náà rẹ́",
+   "enweghị ike ihichapụ nkọwa ahụ"
+  ],
+  "could not send the comment": [
+   "ba a iya aika sharhin ba",
+   "impossible d'envoyer le commentaire",
+   "تعذّر إرسال التعليق",
+   "a kò lè fi ọ̀rọ̀ náà ránṣẹ́",
+   "enweghị ike iziga nkọwa ahụ"
+  ],
   "crate": [
    "kwantena",
    "caisse",
    "صندوق",
    "àpótí",
    "igbe"
+  ],
+  "delivery address required": [
+   "Ana buƙatar adireshin isarwa",
+   "Adresse de livraison requise",
+   "عنوان التوصيل مطلوب",
+   "A nílò àdírẹ́sì ìfijíṣẹ́",
+   "A chọrọ adreesị nnyefe"
   ],
   "dozen": [
    "dozin",
@@ -11697,12 +13132,26 @@
    "àpẹẹrẹ: Ẹ̀rọ ìgbọ́rọ̀ aláìlókùn",
    "dịka: Ekweisi ntị na-enweghị waya"
   ],
+  "failed": [
+   "ya gaza",
+   "échec",
+   "فشل",
+   "kò ṣeé ṣe",
+   "agaghị"
+  ],
   "feed|Following": [
    "Waɗanda kake bi",
    "Abonnements",
    "المتابَعون",
    "Àwọn tí o ń tẹ̀lé",
    "Ndị ị na-eso"
+  ],
+  "forbidden": [
+   "ba a yarda ba",
+   "interdit",
+   "غير مسموح",
+   "a kò gbà á láàyè",
+   "anaghị ekwe"
   ],
   "from my address": [
    "daga adireshina",
@@ -11711,6 +13160,20 @@
    "láti àdírẹ́sì mi",
    "site n'adreesị m"
   ],
+  "insufficient balance": [
+   "kuɗi ba su isa ba",
+   "solde insuffisant",
+   "رصيد غير كافٍ",
+   "owó kò tó",
+   "ego ezughị"
+  ],
+  "invalid state": [
+   "yanayin bai yi daidai ba",
+   "état invalide",
+   "حالة غير صالحة",
+   "ipò tí kò tọ̀nà",
+   "ọnọdụ ezighi ezi"
+  ],
   "just now": [
    "yanzu-yanzu",
    "à l'instant",
@@ -11718,12 +13181,40 @@
    "ní báyìí",
    "ugbu a"
   ],
+  "not allowed": [
+   "ba a yarda ba",
+   "non autorisé",
+   "غير مسموح",
+   "a kò gbà á láàyè",
+   "anaghị ekwe"
+  ],
+  "not found": [
+   "ba a samu ba",
+   "introuvable",
+   "غير موجود",
+   "a kò rí i",
+   "ahụghị ya"
+  ],
+  "not your chat": [
+   "ba hirarka ba ce",
+   "ce n'est pas votre discussion",
+   "ليست دردشتك",
+   "kì í ṣe ìjíròrò rẹ",
+   "ọ bụghị nkata gị"
+  ],
   "online": [
    "a kan layi",
    "en ligne",
    "متصل",
    "wà lórí ayélujára",
    "nọ n'ịntanetị"
+  ],
+  "only the owner of the page can do this": [
+   "mai shafin ne kaɗai zai iya yin wannan",
+   "seul le propriétaire de la page peut faire cela",
+   "لا يفعل هذا إلا مالك الصفحة",
+   "ẹni tó ni ojú-ewé nìkan ló lè ṣe èyí",
+   "naanị onye nwe ibe nwere ike ime nke a"
   ],
   "open page": [
    "buɗe shafi",
@@ -11739,12 +13230,33 @@
    "ṣí àkọsílẹ̀",
    "mepee profaịlụ"
   ],
+  "order not found": [
+   "ba a sami odar ba",
+   "commande introuvable",
+   "الطلب غير موجود",
+   "a kò rí àṣẹ náà",
+   "ahụghị ọda ahụ"
+  ],
+  "out of stock": [
+   "Kayan sun ƙare",
+   "Rupture de stock",
+   "نفد المخزون",
+   "Ọjà náà ti tán",
+   "Ngwaahịa ahụ agwụla"
+  ],
   "pack": [
    "fakiti",
    "paquet",
    "عبوة",
    "àpò",
    "ngwugwu"
+  ],
+  "page not found": [
+   "ba a sami shafin ba",
+   "page introuvable",
+   "الصفحة غير موجودة",
+   "a kò rí ojú-ewé náà",
+   "ahụghị ibe ahụ"
   ],
   "piece": [
    "guda",
@@ -11753,12 +13265,54 @@
    "ẹyọ kan",
    "otu"
   ],
+  "please describe the problem": [
+   "ka bayyana matsalar",
+   "veuillez décrire le problème",
+   "يُرجى وصف المشكلة",
+   "jọ̀wọ́ ṣàlàyé ìṣòro náà",
+   "biko kọwaa nsogbu ahụ"
+  ],
+  "product has no valid price": [
+   "Kayan ba su da ingantaccen farashi",
+   "Le produit n'a pas de prix valide",
+   "المنتج ليس له سعر صالح",
+   "Ọjà náà kò ní iye owó tó tọ̀nà",
+   "Ngwaahịa ahụ enweghị ọnụ ahịa ziri ezi"
+  ],
+  "product not found": [
+   "Ba a sami kayan ba",
+   "Produit introuvable",
+   "المنتج غير موجود",
+   "A kò rí ọjà náà",
+   "Ahụghị ngwaahịa ahụ"
+  ],
+  "product unavailable": [
+   "Ba a samun kayan yanzu",
+   "Produit indisponible",
+   "المنتج غير متاح",
+   "Ọjà náà kò sí",
+   "Ngwaahịa ahụ adịghị"
+  ],
+  "review not found": [
+   "ba a sami sharhin ba",
+   "avis introuvable",
+   "المراجعة غير موجودة",
+   "a kò rí àgbéyẹ̀wò náà",
+   "ahụghị nyocha ahụ"
+  ],
   "roll": [
    "nadi",
    "rouleau",
    "لفة",
    "ìyípo",
    "mpịakọta"
+  ],
+  "search failed": [
+   "bincike ya gaza",
+   "la recherche a échoué",
+   "فشل البحث",
+   "ìwádìí kò ṣeé ṣe",
+   "ọchụchọ agaghị"
   ],
   "set below, per option, instead": [
    "saka a ƙasa, ga kowane zaɓi",
@@ -11781,12 +13335,68 @@
    "Àwọn tí o ń tẹ̀lé",
    "Ndị ị na-eso"
   ],
+  "that reply is not valid": [
+   "wannan amsar ba ta yi daidai ba",
+   "cette réponse n'est pas valide",
+   "هذا الرد غير صالح",
+   "ìdáhùn yẹn kò tọ̀nà",
+   "nzaghachi ahụ ezighi ezi"
+  ],
+  "the comment you answered is no longer there": [
+   "sharhin da ka amsa ba ya nan yanzu",
+   "le commentaire auquel vous répondez n'existe plus",
+   "التعليق الذي رددت عليه لم يعد موجودًا",
+   "ọ̀rọ̀ tí o fèsì sí kò sí mọ́",
+   "nkọwa ị zara adịghịzi"
+  ],
   "this Page": [
    "wannan shafin",
    "cette page",
    "هذه الصفحة",
    "ojú-ewé yìí",
    "ibe a"
+  ],
+  "this account cannot comment": [
+   "wannan asusun ba zai iya yin sharhi ba",
+   "ce compte ne peut pas commenter",
+   "لا يمكن لهذا الحساب التعليق",
+   "àkáǹtì yìí kò lè sọ̀rọ̀",
+   "akaụntụ a enweghị ike ikwu okwu"
+  ],
+  "this group is no longer there": [
+   "wannan ƙungiyar ba ta nan yanzu",
+   "ce groupe n'existe plus",
+   "هذه المجموعة لم تعد موجودة",
+   "ẹgbẹ́ yìí kò sí mọ́",
+   "otu a adịghịzi"
+  ],
+  "this order can no longer be accepted": [
+   "ba za a iya karɓar wannan odar yanzu ba",
+   "cette commande ne peut plus être acceptée",
+   "لم يعد بالإمكان قبول هذا الطلب",
+   "a kò lè gba àṣẹ yìí mọ́",
+   "enweghịzi ike ịnabata ọda a"
+  ],
+  "this post is no longer there": [
+   "wannan rubutun ba ya nan yanzu",
+   "cette publication n'existe plus",
+   "هذا المنشور لم يعد موجودًا",
+   "ìfiránṣẹ́ yìí kò sí mọ́",
+   "ozi a adịghịzi"
+  ],
+  "too many links in one comment": [
+   "mahaɗai sun yi yawa a sharhi ɗaya",
+   "trop de liens dans un seul commentaire",
+   "روابط كثيرة جدًا في تعليق واحد",
+   "ìjápọ̀ ti pọ̀ jù nínú ọ̀rọ̀ kan",
+   "njikọ karịrị akarị n'otu nkọwa"
+  ],
+  "too many photos": [
+   "hotuna sun yi yawa",
+   "trop de photos",
+   "صور كثيرة جدًا",
+   "fọ́tò ti pọ̀ jù",
+   "foto karịrị akarị"
   ],
   "typing…": [
    "na rubutu…",
@@ -11808,6 +13418,41 @@
    "عبر صفحة",
    "nípasẹ̀ ojú-ewé",
    "site n'aka ibe"
+  ],
+  "write a message first": [
+   "ka fara rubuta saƙo",
+   "écrivez d'abord un message",
+   "اكتب رسالة أولًا",
+   "kọ́kọ́ kọ ọ̀rọ̀ kan",
+   "buru ụzọ dee ozi"
+  ],
+  "write something first": [
+   "ka fara rubuta wani abu",
+   "écrivez d'abord quelque chose",
+   "اكتب شيئًا أولًا",
+   "kọ́kọ́ kọ nǹkan kan",
+   "buru ụzọ dee ihe"
+  ],
+  "you are not a member of this group": [
+   "ba ka cikin wannan ƙungiyar",
+   "vous n'êtes pas membre de ce groupe",
+   "لست عضوًا في هذه المجموعة",
+   "o kò sí nínú ẹgbẹ́ yìí",
+   "ị bụghị onye otu a"
+  ],
+  "you cannot delete this comment": [
+   "ba za ka iya goge wannan sharhin ba",
+   "vous ne pouvez pas supprimer ce commentaire",
+   "لا يمكنك حذف هذا التعليق",
+   "o kò lè pa ọ̀rọ̀ yìí rẹ́",
+   "ị nweghị ike ihichapụ nkọwa a"
+  ],
+  "you do not run that page": [
+   "ba kai ne ke gudanar da wannan shafin ba",
+   "vous ne gérez pas cette page",
+   "أنت لا تدير تلك الصفحة",
+   "kì í ṣe ìwọ ló ń ṣàkóso ojú-ewé yẹn",
+   "ọ bụghị gị na-elekọta ibe ahụ"
   ],
   "• Paused": [
    "• An dakatar",
@@ -11975,6 +13620,16 @@
    ]
   },
   {
+   "en": "A dispute was opened for '{1}'. Your payment stays protected while Salog reviews it.",
+   "tr": [
+    "An buɗe ƙara kan '{1}'. Kuɗinka suna da kariya yayin da Salog ke dubawa.",
+    "Un litige a été ouvert pour « {1} ». Votre paiement reste protégé pendant que Salog l'examine.",
+    "فُتح نزاع بشأن '{1}'. تبقى دفعتك محمية أثناء مراجعة Salog.",
+    "A ti ṣí àríyànjiyàn lórí '{1}'. Owó rẹ wà ní ààbò nígbà tí Salog ń ṣàyẹ̀wò rẹ̀.",
+    "Emeghela esemokwu maka '{1}'. Ego gị ka nwere nchekwa ka Salog na-enyocha ya."
+   ]
+  },
+  {
    "en": "A member of {1}'s team left it. Open the page to see who is on the team now.",
    "tr": [
     "Wani memba na tawagar {1} ya bar ta. Buɗe shafin don ganin waɗanda ke cikin tawagar yanzu.",
@@ -11982,6 +13637,16 @@
     "غادر أحد أعضاء فريق {1}. افتح الصفحة لترى من في الفريق الآن.",
     "Ọmọ ẹgbẹ́ kan nínú ẹgbẹ́ {1} ti kúrò. Ṣí ojú-ewé náà láti rí àwọn tó wà nínú ẹgbẹ́ báyìí.",
     "Otu onye n'ime ndị otu {1} ahapụla ya. Mepee ibe ahụ ka ị hụ ndị nọ na ndị otu ugbu a."
+   ]
+  },
+  {
+   "en": "About order {1}: ",
+   "tr": [
+    "Game da oda {1}: ",
+    "À propos de la commande {1} : ",
+    "بخصوص الطلب {1}: ",
+    "Nípa àṣẹ {1}: ",
+    "Banyere ọda {1}: "
    ]
   },
   {
@@ -12185,6 +13850,16 @@
    ]
   },
   {
+   "en": "Buyer: {1} ({2})",
+   "tr": [
+    "Mai saya: {1} ({2})",
+    "Acheteur : {1} ({2})",
+    "المشتري: {1} ({2})",
+    "Olùrà: {1} ({2})",
+    "Onye na-azụ: {1} ({2})"
+   ]
+  },
+  {
    "en": "Buyer: {1} • {2}",
    "tr": [
     "Mai saya: {1} • {2}",
@@ -12212,6 +13887,16 @@
     "بالتسجيل، أنت توافق على {1} و{2} الخاصة بـ Salog.",
     "Nípa fífi orúkọ sílẹ̀, o gbà pẹ̀lú {1} àti {2} Salog.",
     "Site n'idenye aha, ị kwenyere na {1} na {2} nke Salog."
+   ]
+  },
+  {
+   "en": "Carrier Tracking: {1} - {2}",
+   "tr": [
+    "Bin diddigin jigila: {1} - {2}",
+    "Suivi transporteur : {1} - {2}",
+    "تتبع الشحن: {1} - {2}",
+    "Ìtọpa olùkó ẹrù: {1} - {2}",
+    "Nsochi onye na-ebu ngwongwo: {1} - {2}"
    ]
   },
   {
@@ -12272,7 +13957,19 @@
     "تعذّر حذف المنتج. {1}",
     "A kò lè pa ọjà náà rẹ́. {1}",
     "Enweghị ike ihichapụ ngwaahịa ahụ. {1}"
-   ]
+   ],
+   "nest": true
+  },
+  {
+   "en": "Could not get a GIG Logistics delivery price right now ({1}). Please try again shortly.",
+   "tr": [
+    "Ba a iya samun farashin isarwa na GIG Logistics yanzu ba ({1}). Ka sake gwadawa nan ba da jimawa ba.",
+    "Impossible d'obtenir un prix de livraison GIG Logistics pour le moment ({1}). Réessayez bientôt.",
+    "تعذّر الحصول على سعر التوصيل من GIG Logistics الآن ({1}). يُرجى المحاولة قريبًا.",
+    "A kò lè rí iye owó ìfijíṣẹ́ GIG Logistics báyìí ({1}). Jọ̀wọ́ gbìyànjú lẹ́ẹ̀kan sí i láìpẹ́.",
+    "Enweghị ike inweta ọnụ ahịa nnyefe GIG Logistics ugbu a ({1}). Biko nwaa ọzọ n'oge na-adịghị anya."
+   ],
+   "nest": true
   },
   {
    "en": "Could not mark as shipped. {1}",
@@ -12292,7 +13989,8 @@
     "تعذّر نشر المنتج. {1}",
     "A kò lè gbé ọjà náà jáde. {1}",
     "Enweghị ike ibipụta ngwaahịa ahụ. {1}"
-   ]
+   ],
+   "nest": true
   },
   {
    "en": "Could not record the shipment. {1}",
@@ -12312,7 +14010,8 @@
     "تعذّر حفظ المنتج. {1}",
     "A kò lè fi ọjà náà pamọ́. {1}",
     "Enweghị ike ichekwa ngwaahịa ahụ. {1}"
-   ]
+   ],
+   "nest": true
   },
   {
    "en": "Could not send. {1}",
@@ -12322,7 +14021,8 @@
     "تعذّر الإرسال. {1}",
     "A kò lè fi ránṣẹ́. {1}",
     "Enweghị ike iziga ya. {1}"
-   ]
+   ],
+   "nest": true
   },
   {
    "en": "Could not update the order. {1}",
@@ -12342,6 +14042,17 @@
     "تعذّر تحديث المنتج. {1}",
     "A kò lè ṣàtúnṣe ọjà náà. {1}",
     "Enweghị ike imelite ngwaahịa ahụ. {1}"
+   ],
+   "nest": true
+  },
+  {
+   "en": "Current Status: {1} | Payment: {2}",
+   "tr": [
+    "Matsayi a yanzu: {1} | Biya: {2}",
+    "Statut actuel : {1} | Paiement : {2}",
+    "الحالة الحالية: {1} | الدفع: {2}",
+    "Ipò lọ́wọ́lọ́wọ́: {1} | Ìsanwó: {2}",
+    "Ọnọdụ ugbu a: {1} | Ịkwụ ụgwọ: {2}"
    ]
   },
   {
@@ -12375,6 +14086,26 @@
    ]
   },
   {
+   "en": "Delivery confirmed for '{1}'. Salog Buyer Protection funds have been successfully released.",
+   "tr": [
+    "An tabbatar da isar '{1}'. An saki kuɗin Kariyar Mai Saya ta Salog.",
+    "Livraison confirmée pour « {1} ». Les fonds de la Protection Acheteur Salog ont été versés.",
+    "تم تأكيد تسليم '{1}'. تم تحرير أموال حماية المشتري من Salog بنجاح.",
+    "A ti jẹ́rìí ìfijíṣẹ́ '{1}'. A ti tú owó Ààbò Olùrà ti Salog sílẹ̀.",
+    "Enyochala nnyefe '{1}'. A tọhapụla ego Nchekwa Onye Na-azụ nke Salog."
+   ]
+  },
+  {
+   "en": "Details: {1}",
+   "tr": [
+    "Bayani: {1}",
+    "Détails : {1}",
+    "التفاصيل: {1}",
+    "Àlàyé: {1}",
+    "Nkọwa: {1}"
+   ]
+  },
+  {
    "en": "Dispute raised: '{1}'. The money is frozen until Salog reviews the case.",
    "tr": [
     "An kai ƙara: '{1}'. An daskarar da kuɗi har sai Salog ta duba lamarin.",
@@ -12402,7 +14133,8 @@
     "فشل بدء الدفع: {1}",
     "Bíbẹ̀rẹ̀ ìsanwó kò ṣeé ṣe: {1}",
     "Ịmalite ịkwụ ụgwọ agaghị: {1}"
-   ]
+   ],
+   "nest": true
   },
   {
    "en": "Filters ({1})",
@@ -12412,6 +14144,36 @@
     "عوامل التصفية ({1})",
     "Àlẹ̀mọ́ ({1})",
     "Nzacha ({1})"
+   ]
+  },
+  {
+   "en": "Find @{1} on Salog",
+   "tr": [
+    "Nemo @{1} a Salog",
+    "Retrouvez @{1} sur Salog",
+    "ابحث عن @{1} على Salog",
+    "Wá @{1} lórí Salog",
+    "Chọta @{1} na Salog"
+   ]
+  },
+  {
+   "en": "Find {1} on Salog",
+   "tr": [
+    "Nemo {1} a Salog",
+    "Retrouvez {1} sur Salog",
+    "ابحث عن {1} على Salog",
+    "Wá {1} lórí Salog",
+    "Chọta {1} na Salog"
+   ]
+  },
+  {
+   "en": "For your safety, a new bank account can receive money {1} hours after you add it. Please try again in about {2} hour(s).",
+   "tr": [
+    "Don tsaronka, sabon asusun banki zai iya karɓar kuɗi bayan awanni {1} da saka shi. Ka sake gwadawa nan da kusan awanni {2}.",
+    "Pour votre sécurité, un nouveau compte bancaire peut recevoir de l'argent {1} heures après son ajout. Réessayez dans environ {2} heure(s).",
+    "حفاظًا على أمانك، يمكن لحساب مصرفي جديد استلام المال بعد {1} ساعة من إضافته. يُرجى المحاولة بعد نحو {2} ساعة.",
+    "Fún ààbò rẹ, àkáǹtì báǹkì tuntun lè gba owó ní wákàtí {1} lẹ́yìn tí o fi kún un. Jọ̀wọ́ gbìyànjú lẹ́ẹ̀kan sí i ní nǹkan bí wákàtí {2}.",
+    "Maka nchekwa gị, akaụntụ ụlọ akụ ọhụrụ nwere ike ịnata ego awa {1} mgbe ị tinyere ya. Biko nwaa ọzọ n'ihe dị ka awa {2}."
    ]
   },
   {
@@ -12435,6 +14197,16 @@
    ]
   },
   {
+   "en": "GIG Logistics shipment created (waybill {1}) but saving it failed. Contact Salog support with this waybill - do not retry.",
+   "tr": [
+    "An ƙirƙiri aikawar GIG Logistics (takardar aikawa {1}) amma ajiye ta ya gaza. Ka tuntuɓi taimakon Salog da wannan takardar aikawa - kada ka sake gwadawa.",
+    "Expédition GIG Logistics créée (lettre de transport {1}) mais l'enregistrement a échoué. Contactez l'assistance Salog avec ce numéro - ne réessayez pas.",
+    "أُنشئت شحنة GIG Logistics (بوليصة الشحن {1}) لكن حفظها فشل. تواصل مع دعم Salog مع هذه البوليصة - لا تُعِد المحاولة.",
+    "A ti ṣe ìfiránṣẹ́ GIG Logistics (ìwé ẹrù {1}) ṣùgbọ́n fífi pamọ́ kùnà. Kàn sí ìrànlọ́wọ́ Salog pẹ̀lú ìwé ẹrù yìí - má ṣe gbìyànjú lẹ́ẹ̀kan sí i.",
+    "Emepụtala mbupu GIG Logistics (akwụkwọ ngwongwo {1}) mana ichekwa ya dara. Kpọtụrụ enyemaka Salog ya na akwụkwọ ngwongwo a - anwala ọzọ."
+   ]
+  },
+  {
    "en": "GIG Logistics waybill: {1}",
    "tr": [
     "Takardar aikawa ta GIG Logistics: {1}",
@@ -12442,6 +14214,27 @@
     "بوليصة شحن GIG Logistics: {1}",
     "Ìwé ẹrù GIG Logistics: {1}",
     "Akwụkwọ ngwongwo GIG Logistics: {1}"
+   ]
+  },
+  {
+   "en": "GIGL: {1}",
+   "tr": [
+    "GIG Logistics: {1}",
+    "GIG Logistics : {1}",
+    "GIG Logistics: {1}",
+    "GIG Logistics: {1}",
+    "GIG Logistics: {1}"
+   ],
+   "nest": true
+  },
+  {
+   "en": "Generated: {1}",
+   "tr": [
+    "An samar: {1}",
+    "Généré le : {1}",
+    "أُنشئ في: {1}",
+    "A ṣe é ní: {1}",
+    "Emepụtara ya: {1}"
    ]
   },
   {
@@ -12695,6 +14488,16 @@
    ]
   },
   {
+   "en": "No one has the username @{1}",
+   "tr": [
+    "Babu wanda ke da sunan mai amfani @{1}",
+    "Personne n'a le nom d'utilisateur @{1}",
+    "لا أحد يملك اسم المستخدم @{1}",
+    "Kò sí ẹni tó ní orúkọ olùlò @{1}",
+    "Ọ dịghị onye nwere aha njirimara @{1}"
+   ]
+  },
+  {
    "en": "No posts about {1} right now",
    "tr": [
     "Babu rubutu game da {1} yanzu",
@@ -12702,6 +14505,16 @@
     "لا توجد منشورات حول {1} الآن",
     "Kò sí ìfiránṣẹ́ nípa {1} báyìí",
     "Enweghị ozi gbasara {1} ugbu a"
+   ]
+  },
+  {
+   "en": "No posts match \"{1}\"",
+   "tr": [
+    "Babu rubutun da ya dace da \"{1}\"",
+    "Aucune publication ne correspond à « {1} »",
+    "لا توجد منشورات تطابق \"{1}\"",
+    "Kò sí ìfiránṣẹ́ tó bá \"{1}\" mu",
+    "Enweghị ozi dabara na \"{1}\""
    ]
   },
   {
@@ -12815,6 +14628,126 @@
    ]
   },
   {
+   "en": "Order #{1}: Accepted by Seller",
+   "tr": [
+    "Oda #{1}: Mai sayarwa ya karɓa",
+    "Commande #{1} : acceptée par le vendeur",
+    "الطلب #{1}: قبله البائع",
+    "Àṣẹ #{1}: Olùtajà ti gbà á",
+    "Ọda #{1}: Onye na-ere anabatala ya"
+   ]
+  },
+  {
+   "en": "Order #{1}: Cancelled & Refunded",
+   "tr": [
+    "Oda #{1}: An soke, an mayar da kuɗi",
+    "Commande #{1} : annulée et remboursée",
+    "الطلب #{1}: أُلغي واستُرد المبلغ",
+    "Àṣẹ #{1}: A ti fagilé e, a sì ti dá owó padà",
+    "Ọda #{1}: Akagbuola ya, akwụghachila ego"
+   ]
+  },
+  {
+   "en": "Order #{1}: Delivered & Payment Released 🎉",
+   "tr": [
+    "Oda #{1}: An kawo, an saki kuɗi 🎉",
+    "Commande #{1} : livrée, paiement versé 🎉",
+    "الطلب #{1}: تم التسليم وتحرير الدفعة 🎉",
+    "Àṣẹ #{1}: A ti fi jíṣẹ́, a sì ti tú owó sílẹ̀ 🎉",
+    "Ọda #{1}: Ewetala ya, a tọhapụla ego 🎉"
+   ]
+  },
+  {
+   "en": "Order #{1}: Dispute Opened",
+   "tr": [
+    "Oda #{1}: An buɗe ƙara",
+    "Commande #{1} : litige ouvert",
+    "الطلب #{1}: فُتح نزاع",
+    "Àṣẹ #{1}: A ti ṣí àríyànjiyàn",
+    "Ọda #{1}: Emeghela esemokwu"
+   ]
+  },
+  {
+   "en": "Order #{1}: Payment Protected 🔒",
+   "tr": [
+    "Oda #{1}: Kuɗi suna da kariya 🔒",
+    "Commande #{1} : paiement protégé 🔒",
+    "الطلب #{1}: الدفعة محمية 🔒",
+    "Àṣẹ #{1}: Owó wà ní ààbò 🔒",
+    "Ọda #{1}: Ego nwere nchekwa 🔒"
+   ]
+  },
+  {
+   "en": "Order #{1}: Shipped! 📦",
+   "tr": [
+    "Oda #{1}: An aika! 📦",
+    "Commande #{1} : expédiée ! 📦",
+    "الطلب #{1}: تم الشحن! 📦",
+    "Àṣẹ #{1}: A ti fi ránṣẹ́! 📦",
+    "Ọda #{1}: Ezigala ya! 📦"
+   ]
+  },
+  {
+   "en": "Order #{1}: Status Updated",
+   "tr": [
+    "Oda #{1}: An sabunta matsayi",
+    "Commande #{1} : statut mis à jour",
+    "الطلب #{1}: تم تحديث الحالة",
+    "Àṣẹ #{1}: A ti ṣe àtúnṣe ipò",
+    "Ọda #{1}: Emelitere ọnọdụ"
+   ]
+  },
+  {
+   "en": "Order Number: #{1}",
+   "tr": [
+    "Lambar oda: #{1}",
+    "Numéro de commande : #{1}",
+    "رقم الطلب: #{1}",
+    "Nọ́ńbà àṣẹ: #{1}",
+    "Nọmba ọda: #{1}"
+   ]
+  },
+  {
+   "en": "Order for '{1}' was cancelled.",
+   "tr": [
+    "An soke odar '{1}'.",
+    "La commande de « {1} » a été annulée.",
+    "أُلغي طلب '{1}'.",
+    "A ti fagilé àṣẹ '{1}'.",
+    "Akagbuola ọda '{1}'."
+   ]
+  },
+  {
+   "en": "Order for '{1}' was cancelled. Your money has been refunded.",
+   "tr": [
+    "An soke odar '{1}'. An mayar maka da kuɗinka.",
+    "La commande de « {1} » a été annulée. Votre argent a été remboursé.",
+    "أُلغي طلب '{1}'. تم استرداد أموالك.",
+    "A ti fagilé àṣẹ '{1}'. A ti dá owó rẹ padà.",
+    "Akagbuola ọda '{1}'. Akwụghachila gị ego gị."
+   ]
+  },
+  {
+   "en": "Order too big: the maximum order is ₦{1}",
+   "tr": [
+    "Oda ta yi girma: mafi girman oda ₦{1} ne",
+    "Commande trop grande : le maximum est de ₦{1}",
+    "الطلب كبير جدًا: الحد الأقصى للطلب ₦{1}",
+    "Àṣẹ ti tóbi jù: àṣẹ tó pọ̀ jù ni ₦{1}",
+    "Ọda buru ibu: ọda kachasị bụ ₦{1}"
+   ]
+  },
+  {
+   "en": "Order too small: the minimum order is ₦{1}",
+   "tr": [
+    "Oda ta yi ƙanƙanta: mafi ƙarancin oda ₦{1} ne",
+    "Commande trop petite : le minimum est de ₦{1}",
+    "الطلب صغير جدًا: الحد الأدنى للطلب ₦{1}",
+    "Àṣẹ ti kéré jù: àṣẹ tó kéré jù ni ₦{1}",
+    "Ọda dị obere: opekata mpe ọda bụ ₦{1}"
+   ]
+  },
+  {
    "en": "Orders ({1})",
    "tr": [
     "Oda ({1})",
@@ -12893,6 +14826,17 @@
     "Ààbò Olùrà ti Salog ń pa ìsanwó ₦{1} mọ́ láìléwu.",
     "Nchekwa Onye Na-azụ nke Salog na-edebe ụgwọ ₦{1} nke ọma."
    ]
+  },
+  {
+   "en": "Payment provider: {1}",
+   "tr": [
+    "Mai biyan kuɗi: {1}",
+    "Prestataire de paiement : {1}",
+    "مزوّد الدفع: {1}",
+    "Ilé iṣẹ́ ìsanwó: {1}",
+    "Ndị na-ahụ maka ịkwụ ụgwọ: {1}"
+   ],
+   "nest": true
   },
   {
    "en": "Payment received but payment verification is pending. Reference: {1}",
@@ -12995,6 +14939,16 @@
    ]
   },
   {
+   "en": "Payment secured in Salog Buyer Protection for '{1}'. Waiting for seller confirmation.",
+   "tr": [
+    "An tsare kuɗin '{1}' a Kariyar Mai Saya ta Salog. Ana jiran amincewar mai sayarwa.",
+    "Paiement sécurisé par la Protection Acheteur Salog pour « {1} ». En attente de la confirmation du vendeur.",
+    "تم تأمين الدفعة في حماية المشتري من Salog مقابل '{1}'. بانتظار تأكيد البائع.",
+    "A ti fi owó '{1}' sí Ààbò Olùrà ti Salog. À ń dúró de ìfọwọ́sí olùtajà.",
+    "Echekwala ego maka '{1}' na Nchekwa Onye Na-azụ nke Salog. Na-eche nkwado onye na-ere."
+   ]
+  },
+  {
    "en": "Payment: {1}",
    "tr": [
     "Biya: {1}",
@@ -13042,6 +14996,16 @@
     "اختر {1} أخرى",
     "Yan {1} sí i",
     "Họrọkwuo {1}"
+   ]
+  },
+  {
+   "en": "Please choose an option (e.g. size/color) for {1}.",
+   "tr": [
+    "Ka zaɓi wani zaɓi (misali girma/launi) na {1}.",
+    "Choisissez une option (ex. taille/couleur) pour {1}.",
+    "يُرجى اختيار خيار (مثل المقاس/اللون) لـ{1}.",
+    "Jọ̀wọ́ yan àṣàyàn kan (bí ìwọ̀n/àwọ̀) fún {1}.",
+    "Biko họrọ nhọrọ (dịka nha/agba) maka {1}."
    ]
   },
   {
@@ -13112,6 +15076,16 @@
     "تم حفظ المنتج '{1}'. سيراجعه Salog قبل أن يراه المشترون.",
     "A ti fi ọjà '{1}' pamọ́. Salog yóò wò ó kí àwọn olùrà tó rí i.",
     "Echekwala ngwaahịa '{1}'. Salog ga-elele ya tupu ndị na-azụ ahụ ya."
+   ]
+  },
+  {
+   "en": "Product: {1}",
+   "tr": [
+    "Kaya: {1}",
+    "Produit : {1}",
+    "المنتج: {1}",
+    "Ọjà: {1}",
+    "Ngwaahịa: {1}"
    ]
   },
   {
@@ -13375,6 +15349,27 @@
    ]
   },
   {
+   "en": "Something went wrong (error {1}). Please try again.",
+   "tr": [
+    "An sami matsala (kuskure {1}). Ka sake gwadawa.",
+    "Un problème est survenu (erreur {1}). Veuillez réessayer.",
+    "حدث خطأ ما (الخطأ {1}). يُرجى المحاولة مجددًا.",
+    "Nǹkan kan ṣẹlẹ̀ (àṣìṣe {1}). Jọ̀wọ́ gbìyànjú lẹ́ẹ̀kan sí i.",
+    "Ihe adịghị mma mere (njehie {1}). Biko nwaa ọzọ."
+   ]
+  },
+  {
+   "en": "Status for '{1}' updated to {2}",
+   "tr": [
+    "An sabunta matsayin '{1}' zuwa {2}",
+    "Statut de « {1} » mis à jour : {2}",
+    "تم تحديث حالة '{1}' إلى {2}",
+    "A ti yí ipò '{1}' padà sí {2}",
+    "Emelitere ọnọdụ '{1}' ka ọ bụrụ {2}"
+   ],
+   "nest": true
+  },
+  {
    "en": "Status: {1}",
    "tr": [
     "Matsayi: {1}",
@@ -13382,6 +15377,16 @@
     "الحالة: {1}",
     "Ipò: {1}",
     "Ọnọdụ: {1}"
+   ]
+  },
+  {
+   "en": "Status: {1} (Payment: {2})",
+   "tr": [
+    "Matsayi: {1} (Biya: {2})",
+    "Statut : {1} (Paiement : {2})",
+    "الحالة: {1} (الدفع: {2})",
+    "Ipò: {1} (Ìsanwó: {2})",
+    "Ọnọdụ: {1} (Ịkwụ ụgwọ: {2})"
    ]
   },
   {
@@ -13412,6 +15417,16 @@
     "المجموع الفرعي ({1}x)",
     "Àpapọ̀ díẹ̀ ({1}x)",
     "Ngụkọta nta ({1}x)"
+   ]
+  },
+  {
+   "en": "TIMELINE EVENTS ({1} verified transitions):",
+   "tr": [
+    "ABUBUWAN DA SUKA FARU (matakai {1} da aka tabbatar):",
+    "ÉVÉNEMENTS ({1} étapes vérifiées) :",
+    "الأحداث ({1} مراحل موثّقة):",
+    "ÀWỌN ÌṢẸ̀LẸ̀ (ìgbésẹ̀ {1} tí a jẹ́rìí):",
+    "IHE MERENỤ (nzọụkwụ {1} akwadoro):"
    ]
   },
   {
@@ -13461,7 +15476,7 @@
     "L'acheteur a signalé un problème avec {1}. L'argent est bloqué jusqu'à la décision de l'assistance Salog.",
     "أبلغ المشتري عن مشكلة في {1}. الأموال مجمّدة حتى يقرر دعم Salog.",
     "Olùrà ti fi ẹ̀sùn ìṣòro kan nípa {1}. Owó wà ní títì títí ìrànlọ́wọ́ Salog yóò fi pinnu.",
-    "Onye na-azụ kọrọ nsogbu gbasara {1}. Ego ahụ kpọchiri ruo mgbe enyemaka Salog kpebiri."
+    "Onye na-azụ kpesara nsogbu gbasara {1}. Ego ahụ kpọchiri ruo mgbe enyemaka Salog kpebiri."
    ]
   },
   {
@@ -13505,6 +15520,16 @@
    ]
   },
   {
+   "en": "The seller does not deliver to {1}.",
+   "tr": [
+    "Mai sayarwa ba ya kai kaya zuwa {1}.",
+    "Le vendeur ne livre pas à {1}.",
+    "البائع لا يوصل إلى {1}.",
+    "Olùtajà kì í kó ẹrù lọ sí {1}.",
+    "Onye na-ere anaghị ebuga ngwongwo na {1}."
+   ]
+  },
+  {
    "en": "The seller does not deliver to {1}. Choose another address or ask the seller.",
    "tr": [
     "Mai sayarwa ba ya kai wa {1}. Zaɓi wani adireshi ko ka tambayi mai sayarwa.",
@@ -13512,6 +15537,36 @@
     "البائع لا يوصل إلى {1}. اختر عنوانًا آخر أو اسأل البائع.",
     "Olùtajà kò fi ránṣẹ́ sí {1}. Yan àdírẹ́sì mìíràn tàbí bi olùtajà.",
     "Onye na-ere anaghị ezigara {1}. Họrọ adreesị ọzọ ma ọ bụ jụọ onye na-ere."
+   ]
+  },
+  {
+   "en": "The seller has accepted '{1}' and is preparing your package.",
+   "tr": [
+    "Mai sayarwa ya karɓi '{1}' kuma yana shirya kayanka.",
+    "Le vendeur a accepté « {1} » et prépare votre colis.",
+    "قبل البائع '{1}' ويجهّز طردك.",
+    "Olùtajà ti gba '{1}', ó sì ń ṣètò ẹrù rẹ.",
+    "Onye na-ere anabatala '{1}' ma na-akwado ngwongwo gị."
+   ]
+  },
+  {
+   "en": "The shipment already exists (waybill {1}) but saving it failed again. Please contact Salog support with this waybill number.",
+   "tr": [
+    "Aikawar tana nan tuni (takardar aikawa {1}) amma ajiye ta ya sake gazawa. Ka tuntuɓi taimakon Salog da wannan lambar takardar aikawa.",
+    "L'expédition existe déjà (lettre de transport {1}) mais son enregistrement a encore échoué. Contactez l'assistance Salog avec ce numéro.",
+    "الشحنة موجودة بالفعل (بوليصة الشحن {1}) لكن حفظها فشل مجددًا. يُرجى التواصل مع دعم Salog مع رقم البوليصة هذا.",
+    "Ìfiránṣẹ́ náà ti wà (ìwé ẹrù {1}) ṣùgbọ́n fífi pamọ́ kùnà lẹ́ẹ̀kan sí i. Jọ̀wọ́ kàn sí ìrànlọ́wọ́ Salog pẹ̀lú nọ́ńbà ìwé ẹrù yìí.",
+    "Mbupu ahụ adịlarị (akwụkwọ ngwongwo {1}) mana ichekwa ya dara ọzọ. Biko kpọtụrụ enyemaka Salog ya na nọmba akwụkwọ ngwongwo a."
+   ]
+  },
+  {
+   "en": "The shipment was created (waybill {1}) but finishing the order failed. Please try again - it will not be booked twice.",
+   "tr": [
+    "An ƙirƙiri aikawar (takardar aikawa {1}) amma kammala odar ya gaza. Ka sake gwadawa - ba za a yi rajista sau biyu ba.",
+    "L'expédition a été créée (lettre de transport {1}) mais la finalisation de la commande a échoué. Réessayez - elle ne sera pas réservée deux fois.",
+    "أُنشئت الشحنة (بوليصة الشحن {1}) لكن إتمام الطلب فشل. يُرجى المحاولة مجددًا - لن تُحجز مرتين.",
+    "A ti ṣe ìfiránṣẹ́ náà (ìwé ẹrù {1}) ṣùgbọ́n píparí àṣẹ kùnà. Jọ̀wọ́ gbìyànjú lẹ́ẹ̀kan sí i - a kò ní forúkọ rẹ̀ sílẹ̀ lẹ́ẹ̀mejì.",
+    "Emepụtala mbupu ahụ (akwụkwọ ngwongwo {1}) mana imecha ọda ahụ dara. Biko nwaa ọzọ - agaghị edebanye ya ugboro abụọ."
    ]
   },
   {
@@ -13555,6 +15610,26 @@
    ]
   },
   {
+   "en": "This video is longer than {1} seconds. Please choose a shorter clip.",
+   "tr": [
+    "Wannan bidiyon ya fi daƙiƙoƙi {1} tsawo. Ka zaɓi gajere.",
+    "Cette vidéo dépasse {1} secondes. Choisissez un extrait plus court.",
+    "هذا الفيديو أطول من {1} ثانية. يُرجى اختيار مقطع أقصر.",
+    "Fídíò yìí gùn ju ìṣẹ́jú-àáyá {1} lọ. Jọ̀wọ́ yan èyí tó kúrú.",
+    "Vidiyo a karịrị sekọnd {1}. Biko họrọ nke dị mkpụmkpụ."
+   ]
+  },
+  {
+   "en": "This video is too big (maximum {1} MB). Please choose a shorter clip.",
+   "tr": [
+    "Wannan bidiyon ya yi girma sosai (iyaka {1} MB). Ka zaɓi gajere.",
+    "Cette vidéo est trop grande ({1} Mo maximum). Choisissez un extrait plus court.",
+    "هذا الفيديو كبير جدًا (الحد الأقصى {1} ميغابايت). يُرجى اختيار مقطع أقصر.",
+    "Fídíò yìí tóbi jù ({1} MB ló pọ̀ jù). Jọ̀wọ́ yan èyí tó kúrú.",
+    "Vidiyo a buru oke ibu (kachasị {1} MB). Biko họrọ nke dị mkpụmkpụ."
+   ]
+  },
+  {
    "en": "This will remove {1} from your store. This cannot be undone.",
    "tr": [
     "Wannan zai cire {1} daga shagonka. Ba za a iya mayar da shi ba.",
@@ -13582,6 +15657,16 @@
     "إجمالي المحمي: ₦{1} • {2}",
     "Àpapọ̀ tó wà ní ààbò: ₦{1} • {2}",
     "Ngụkọta echekwara: ₦{1} • {2}"
+   ]
+  },
+  {
+   "en": "Total: ₦{1}",
+   "tr": [
+    "Jimilla: ₦{1}",
+    "Total : ₦{1}",
+    "الإجمالي: ₦{1}",
+    "Àpapọ̀: ₦{1}",
+    "Ngụkọta: ₦{1}"
    ]
   },
   {
@@ -13645,6 +15730,16 @@
    ]
   },
   {
+   "en": "Video is too big (maximum {1} MB)",
+   "tr": [
+    "Bidiyon ya yi girma sosai (iyaka {1} MB)",
+    "La vidéo est trop grande ({1} Mo maximum)",
+    "الفيديو كبير جدًا (الحد الأقصى {1} ميغابايت)",
+    "Fídíò náà tóbi jù ({1} MB ló pọ̀ jù)",
+    "Vidiyo ahụ buru oke ibu (kachasị {1} MB)"
+   ]
+  },
+  {
    "en": "View {1} replies",
    "tr": [
     "Duba amsoshi {1}",
@@ -13652,6 +15747,16 @@
     "عرض {1} ردود",
     "Wo èsì {1}",
     "Hụ azịza {1}"
+   ]
+  },
+  {
+   "en": "Visit {1} (@{2}) on Salog.",
+   "tr": [
+    "Ziyarci {1} (@{2}) a Salog.",
+    "Découvrez {1} (@{2}) sur Salog.",
+    "زر {1} (@{2}) على Salog.",
+    "Ṣèbẹ̀wò sí {1} (@{2}) lórí Salog.",
+    "Gaa leta {1} (@{2}) na Salog."
    ]
   },
   {
@@ -13721,7 +15826,7 @@
     "Pourquoi signalez-vous {1} ?",
     "لماذا تبلّغ عن {1}؟",
     "Kí ló dé tí o fi ń fi ẹ̀sùn {1} sùn?",
-    "Gịnị kpatara i ji akọ gbasara {1}?"
+    "Gịnị kpatara i ji akpesa {1}?"
    ]
   },
   {
@@ -13735,6 +15840,16 @@
    ]
   },
   {
+   "en": "You can add at most {1} new listings a day.",
+   "tr": [
+    "Za ka iya saka sabbin kaya {1} kawai a rana.",
+    "Vous pouvez ajouter au plus {1} nouvelles annonces par jour.",
+    "يمكنك إضافة {1} منتجات جديدة كحد أقصى يوميًا.",
+    "O lè fi ọjà tuntun {1} péré sí i lójoojúmọ́.",
+    "Ị nwere ike itinye naanị ngwaahịa ọhụrụ {1} kwa ụbọchị."
+   ]
+  },
+  {
    "en": "You can add up to {1} photos.",
    "tr": [
     "Za ka iya saka hotuna har {1}.",
@@ -13742,6 +15857,36 @@
     "يمكنك إضافة ما يصل إلى {1} صور.",
     "O lè fi fọ́tò tó tó {1} kún un.",
     "Ị nwere ike itinye ihe ruru foto {1}."
+   ]
+  },
+  {
+   "en": "You can keep at most {1} listings.",
+   "tr": [
+    "Za ka iya ajiye kaya {1} kawai.",
+    "Vous pouvez garder au plus {1} annonces.",
+    "يمكنك الاحتفاظ بـ{1} منتجات كحد أقصى.",
+    "O lè pa ọjà {1} péré mọ́.",
+    "Ị nwere ike idebe naanị ngwaahịa {1}."
+   ]
+  },
+  {
+   "en": "You help run the page selling {1}, so you can't buy it.",
+   "tr": [
+    "Kana cikin masu gudanar da shafin da ke sayar da {1}, don haka ba za ka iya saya ba.",
+    "Vous gérez la page qui vend {1}, vous ne pouvez donc pas l'acheter.",
+    "أنت تساعد في إدارة الصفحة التي تبيع {1}، لذا لا يمكنك شراؤه.",
+    "O ń ṣèrànwọ́ láti ṣàkóso ojú-ewé tó ń ta {1}, nítorí náà o kò lè rà á.",
+    "Ị na-enyere aka ilekọta ibe na-ere {1}, ya mere ị nweghị ike ịzụta ya."
+   ]
+  },
+  {
+   "en": "You reached today's limit of {1} videos. Try again tomorrow.",
+   "tr": [
+    "Ka kai iyakar bidiyo {1} na yau. Ka sake gwadawa gobe.",
+    "Vous avez atteint la limite de {1} vidéos du jour. Réessayez demain.",
+    "بلغت حد {1} فيديوهات لهذا اليوم. حاول مجددًا غدًا.",
+    "O ti dé òpin fídíò {1} ti òní. Gbìyànjú lẹ́ẹ̀kan sí i lọ́la.",
+    "Ị ruola oke vidiyo {1} nke taa. Nwaa ọzọ echi."
    ]
   },
   {
@@ -13765,6 +15910,17 @@
    ]
   },
   {
+   "en": "Your order for '{1}' is now {2}.",
+   "tr": [
+    "Odarka ta '{1}' yanzu: {2}.",
+    "Votre commande « {1} » est maintenant : {2}.",
+    "طلبك '{1}' الآن: {2}.",
+    "Àṣẹ rẹ fún '{1}' ti di: {2}.",
+    "Ọda gị maka '{1}' ugbu a: {2}."
+   ],
+   "nest": true
+  },
+  {
    "en": "Your order for {1} was cancelled. A full refund has been requested.",
    "tr": [
     "An soke odarka ta {1}. An nemi a mayar da duk kuɗi.",
@@ -13772,6 +15928,26 @@
     "أُلغي طلبك لـ{1}. تم طلب استرداد كامل.",
     "A ti fagilé àṣẹ rẹ fún {1}. A ti béèrè fún dídá gbogbo owó padà.",
     "Akagbuola ọda gị maka {1}. Arịọla nkwụghachi zuru oke."
+   ]
+  },
+  {
+   "en": "Your package for '{1}' is on the way via {2} ({3})!",
+   "tr": [
+    "Kayanka na '{1}' suna kan hanya ta {2} ({3})!",
+    "Votre colis pour « {1} » est en route avec {2} ({3}) !",
+    "طردك الخاص بـ '{1}' في الطريق عبر {2} ({3})!",
+    "Ẹrù rẹ fún '{1}' ti wà lójú ọ̀nà nípasẹ̀ {2} ({3})!",
+    "Ngwongwo gị maka '{1}' nọ n'ụzọ site na {2} ({3})!"
+   ]
+  },
+  {
+   "en": "Your package for '{1}' is on the way!",
+   "tr": [
+    "Kayanka na '{1}' suna kan hanya!",
+    "Votre colis pour « {1} » est en route !",
+    "طردك الخاص بـ '{1}' في الطريق!",
+    "Ẹrù rẹ fún '{1}' ti wà lójú ọ̀nà!",
+    "Ngwongwo gị maka '{1}' nọ n'ụzọ!"
    ]
   },
   {
@@ -13885,6 +16061,56 @@
    ]
   },
   {
+   "en": "age|{1}d",
+   "tr": [
+    "kwana {1}",
+    "{1} j",
+    "{1} ي",
+    "ọjọ́ {1}",
+    "ụbọchị {1}"
+   ]
+  },
+  {
+   "en": "age|{1}h",
+   "tr": [
+    "awa {1}",
+    "{1} h",
+    "{1} س",
+    "wákàtí {1}",
+    "awa {1}"
+   ]
+  },
+  {
+   "en": "age|{1}m",
+   "tr": [
+    "minti {1}",
+    "{1} min",
+    "{1} د",
+    "ìṣẹ́jú {1}",
+    "nkeji {1}"
+   ]
+  },
+  {
+   "en": "age|{1}w",
+   "tr": [
+    "mako {1}",
+    "{1} sem.",
+    "{1} أسبوع",
+    "ọ̀sẹ̀ {1}",
+    "izu {1}"
+   ]
+  },
+  {
+   "en": "amount must be between ₦{1} and ₦{2}",
+   "tr": [
+    "kuɗin dole su kasance tsakanin ₦{1} da ₦{2}",
+    "le montant doit être compris entre ₦{1} et ₦{2}",
+    "يجب أن يكون المبلغ بين ₦{1} و₦{2}",
+    "owó náà gbọ́dọ̀ wà láàrin ₦{1} àti ₦{2}",
+    "ego ahụ ga-adị n'etiti ₦{1} na ₦{2}"
+   ]
+  },
+  {
    "en": "last seen {1}",
    "tr": [
     "an gani a ƙarshe {1}",
@@ -13975,6 +16201,16 @@
    ]
   },
   {
+   "en": "{1} - {2} on Salog",
+   "tr": [
+    "{1} - {2} a Salog",
+    "{1} - {2} sur Salog",
+    "{1} - {2} على Salog",
+    "{1} - {2} lórí Salog",
+    "{1} - {2} na Salog"
+   ]
+  },
+  {
    "en": "{1} Lifecycle Milestones",
    "tr": [
     "Matakai {1}",
@@ -14057,11 +16293,31 @@
   {
    "en": "{1} d ago",
    "tr": [
-    "kwanaki {1} da suka wuce",
+    "kwanaki {1} da suka gabata",
     "il y a {1} j",
     "قبل {1} يوم",
     "ọjọ́ {1} sẹ́yìn",
     "ụbọchị {1} gara aga"
+   ]
+  },
+  {
+   "en": "{1} does not deliver to {2}.",
+   "tr": [
+    "{1} ba ya kai kaya zuwa {2}.",
+    "{1} ne livre pas à {2}.",
+    "{1} لا يوصل إلى {2}.",
+    "{1} kì í kó ẹrù lọ sí {2}.",
+    "{1} anaghị ebuga ngwongwo na {2}."
+   ]
+  },
+  {
+   "en": "{1} does not have {2} in stock.",
+   "tr": [
+    "{1} ba shi da guda {2} a ajiye.",
+    "{1} n'a pas {2} en stock.",
+    "لا يتوفر من {1} {2} في المخزون.",
+    "{1} kò ní {2} ní ìpamọ́.",
+    "{1} enweghị {2} n'ụlọ ahịa."
    ]
   },
   {
@@ -14097,7 +16353,7 @@
   {
    "en": "{1} h ago",
    "tr": [
-    "awanni {1} da suka wuce",
+    "awanni {1} da suka gabata",
     "il y a {1} h",
     "قبل {1} ساعة",
     "wákàtí {1} sẹ́yìn",
@@ -14112,6 +16368,16 @@
     "تم إرسال {1} إلى حسابك المصرفي.",
     "A ti fi {1} ránṣẹ́ sí àkáǹtì báǹkì rẹ.",
     "E zigala {1} n'akaụntụ ụlọ akụ gị."
+   ]
+  },
+  {
+   "en": "{1} has no valid price.",
+   "tr": [
+    "{1} ba shi da ingantaccen farashi.",
+    "{1} n'a pas de prix valide.",
+    "{1} ليس له سعر صالح.",
+    "{1} kò ní iye owó tó tọ̀nà.",
+    "{1} enweghị ọnụ ahịa ziri ezi."
    ]
   },
   {
@@ -14152,6 +16418,26 @@
     "يراجع دعم Salog {1}. تبقى الأموال مقفلة حتى يقرروا.",
     "Ìrànlọ́wọ́ Salog ń ṣàyẹ̀wò {1}. Owó yóò wà ní títì títí wọn yóò fi pinnu.",
     "Enyemaka Salog na-enyocha {1}. Ego ahụ ga-anọ na mkpọchi ruo mgbe ha kpebiri."
+   ]
+  },
+  {
+   "en": "{1} is no longer available.",
+   "tr": [
+    "{1} ba ya samuwa yanzu.",
+    "{1} n'est plus disponible.",
+    "{1} لم يعد متاحًا.",
+    "{1} kò sí mọ́.",
+    "{1} adịghịzi."
+   ]
+  },
+  {
+   "en": "{1} is not available for purchase right now.",
+   "tr": [
+    "Ba za a iya saya {1} yanzu ba.",
+    "{1} n'est pas disponible à l'achat pour le moment.",
+    "{1} غير متاح للشراء الآن.",
+    "A kò lè ra {1} báyìí.",
+    "Enweghị ike ịzụta {1} ugbu a."
    ]
   },
   {
@@ -14317,7 +16603,7 @@
   {
    "en": "{1} min ago",
    "tr": [
-    "mintuna {1} da suka wuce",
+    "mintuna {1} da suka gabata",
     "il y a {1} min",
     "قبل {1} دقيقة",
     "ìṣẹ́jú {1} sẹ́yìn",
@@ -14617,7 +16903,7 @@
   {
    "en": "{1}d ago",
    "tr": [
-    "kwanaki {1} da suka wuce",
+    "kwanaki {1} da suka gabata",
     "il y a {1} j",
     "قبل {1} يوم",
     "ọjọ́ {1} sẹ́yìn",
@@ -14627,7 +16913,7 @@
   {
    "en": "{1}h ago",
    "tr": [
-    "awanni {1} da suka wuce",
+    "awanni {1} da suka gabata",
     "il y a {1} h",
     "قبل {1} ساعة",
     "wákàtí {1} sẹ́yìn",
@@ -14637,7 +16923,7 @@
   {
    "en": "{1}m ago",
    "tr": [
-    "mintuna {1} da suka wuce",
+    "mintuna {1} da suka gabata",
     "il y a {1} min",
     "قبل {1} دقيقة",
     "ìṣẹ́jú {1} sẹ́yìn",

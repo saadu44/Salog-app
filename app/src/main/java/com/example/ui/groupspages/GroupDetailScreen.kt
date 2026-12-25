@@ -115,12 +115,12 @@ internal fun timeAgo(ms: Long): String {
         d < 3600 -> tr("${d / 60} min ago")
         d < 86400 -> tr("${d / 3600} h ago")
         d < 86400 * 7 -> tr("${d / 86400} d ago")
-        else -> java.text.SimpleDateFormat("d MMM yyyy", java.util.Locale.getDefault()).format(java.util.Date(ms))
+        else -> java.text.SimpleDateFormat("d MMM yyyy", com.example.util.appLocale()).format(java.util.Date(ms))
     }
 }
 
 internal fun clockTime(ms: Long): String =
-    if (ms <= 0L) "" else java.text.SimpleDateFormat("h:mm a", java.util.Locale.getDefault()).format(java.util.Date(ms))
+    if (ms <= 0L) "" else java.text.SimpleDateFormat("h:mm a", com.example.util.appLocale()).format(java.util.Date(ms))
 
 private fun dayLabel(ms: Long): String {
     val now = java.util.Calendar.getInstance()
@@ -130,8 +130,8 @@ private fun dayLabel(ms: Long): String {
     return when {
         sameDay(now, then) -> tr("Today")
         sameDay(yesterday, then) -> tr("Yesterday")
-        now.get(java.util.Calendar.YEAR) == then.get(java.util.Calendar.YEAR) -> java.text.SimpleDateFormat("EEE, d MMM", java.util.Locale.getDefault()).format(java.util.Date(ms))
-        else -> java.text.SimpleDateFormat("d MMM yyyy", java.util.Locale.getDefault()).format(java.util.Date(ms))
+        now.get(java.util.Calendar.YEAR) == then.get(java.util.Calendar.YEAR) -> java.text.SimpleDateFormat("EEE, d MMM", com.example.util.appLocale()).format(java.util.Date(ms))
+        else -> java.text.SimpleDateFormat("d MMM yyyy", com.example.util.appLocale()).format(java.util.Date(ms))
     }
 }
 

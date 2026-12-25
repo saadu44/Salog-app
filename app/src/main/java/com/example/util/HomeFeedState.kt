@@ -66,7 +66,7 @@ object HomeFeedState {
      * The age of a post as its header shows it: "Just now", "5m", "3h", "2d", then the date - with its
      * year when that is not this year (a post of December last year read like one of this month).
      */
-    fun age(timestamp: Long, now: Long, zone: TimeZone = TimeZone.getDefault(), locale: Locale = Locale.getDefault()): String {
+    fun age(timestamp: Long, now: Long, zone: TimeZone = TimeZone.getDefault(), locale: Locale = appLocale()): String {
         val diff = now - timestamp
         return when {
             diff < 60_000L -> "Just now"

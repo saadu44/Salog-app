@@ -34,9 +34,23 @@ object Phones {
         return String(Character.toChars(0x1F1E6 + (r[0] - 'A'))) + String(Character.toChars(0x1F1E6 + (r[1] - 'A')))
     }
 
-    /** Its name in the person's language ("Nigeria", "Nigéria", "نيجيريا"), or in English when the phone has none. */
+    /**
+     * The countries' names in Hausa, Yoruba and Igbo from CLDR 48 (i18n/country-names.json, 25 Dec 2026): many phones have
+     * none in these languages, or older ones, so they are kept here and every phone shows the same. Only the names that
+     * differ from the English one are kept - Igbo itself calls most countries by their English names ("United States").
+     */
+    private val bundled: Map<String, Map<String, String>> by lazy {
+        try {
+            val text = Phones::class.java.classLoader!!.getResourceAsStream("i18n/country-names.json")!!.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            val langs = org.json.JSONObject(text).getJSONObject("langs")
+            langs.keys().asSequence().associateWith { l -> langs.getJSONObject(l).let { o -> o.keys().asSequence().associateWith { o.getString(it) } } }
+        } catch (e: Exception) { emptyMap() }
+    }
+
+    /** Its name in the person's language ("Nigeria", "نيجيريا", "Najeriya", "Nàìjíríà"), or in English when there is none. */
     fun name(region: String, lang: String): String {
         val r = region.uppercase()
+        bundled[lang]?.get(r)?.let { return it }
         val inLang = try { Locale("", r).getDisplayCountry(Locale(lang)) } catch (e: Exception) { "" }
         return inLang.ifBlank { try { Locale("", r).getDisplayCountry(Locale.ENGLISH) } catch (e: Exception) { r } }.ifBlank { r }
     }

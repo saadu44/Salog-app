@@ -355,7 +355,7 @@ fun ProfileScreen(
         },
         onCopyLinkClick = {
             val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-            cm.setPrimaryClip(ClipData.newPlainText("Post", post.content.take(1000).ifBlank { "Post on Salog" }))
+            cm.setPrimaryClip(ClipData.newPlainText("Post", post.content.take(1000).ifBlank { tr("Post on Salog") }))
             coroutineScope.launch { feedSnackbar.showSnackbar(tr("Post text copied")) }
         },
         onHideClick = { hiddenPostIds = hiddenPostIds + post.id },
@@ -495,7 +495,7 @@ fun ProfileScreen(
                                             ClipData.newPlainText(
                                                 "Salog Profile",
                                                 // (by name when there is no username: it read "Find @ on Salog")
-                                                if (effectiveUser.username.isNotBlank()) "Find @${effectiveUser.username.removePrefix("@")} on Salog" else "Find ${effectiveUser.displayName} on Salog"
+                                                tr(if (effectiveUser.username.isNotBlank()) "Find @${effectiveUser.username.removePrefix("@")} on Salog" else "Find ${effectiveUser.displayName} on Salog")
                                             )
                                         )
                                         Toast.makeText(context, tr("Profile copied"), Toast.LENGTH_SHORT).show()

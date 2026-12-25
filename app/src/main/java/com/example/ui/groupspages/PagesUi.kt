@@ -297,7 +297,7 @@ fun PageDetailScreen(
                             ) { Text(tr("Write a post"), fontWeight = FontWeight.Bold) }
                             if (canManage) OutlinedButton(onClick = { showManage = true }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp)) { Text(tr("Manage page")) }
                         }
-                        Text(tr("In the post screen, choose \"Or post as your Page\" to post as this page."), color = ColorTheme.textMuted, fontSize = 11.5.sp, modifier = Modifier.padding(top = 6.dp))
+                        Text(tr("To post as this page, first switch to it from the account switcher on your Profile, then tap \"Write a post\"."), color = ColorTheme.textMuted, fontSize = 11.5.sp, modifier = Modifier.padding(top = 6.dp))
                         // Someone on the team who is not the owner may leave it. (They are added by their
                         // @username without being asked, and there was no way out but to ask the owner.)
                         if (!isOwner && PageService.isOnTeamRole(myRole)) TextButton(onClick = { confirmLeave = true }) {
@@ -766,7 +766,7 @@ fun PageFormDialog(
 
 fun sharePage(context: android.content.Context, page: SalogPage) {
     val link = "${com.example.data.network.BackendConfig.BASE_URL}/pg/${page.id}"
-    val text = "Visit ${page.name} (@${page.handle}) on Salog.\n$link"
+    val text = tr("Visit ${page.name} (@${page.handle}) on Salog.") + "\n$link"   // in the language of the one sending it
     try {
         context.startActivity(android.content.Intent.createChooser(
             android.content.Intent(android.content.Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(android.content.Intent.EXTRA_TEXT, text) }, tr("Share page")))

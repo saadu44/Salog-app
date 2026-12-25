@@ -155,7 +155,7 @@ fun ChatScreen(
     }
 
     rowMenuFor?.let { c ->
-        val cName = c.getPeerDisplayName(myAuthUid).ifBlank { c.title }.ifBlank { "this chat" }
+        val cName = c.getPeerDisplayName(myAuthUid).ifBlank { c.title }.ifBlank { tr("This chat") }
         val peer = c.getPeerUserId(myAuthUid)
         val muted = ChatPrefsStore.isMuted(c.id)
         val scope = rememberCoroutineScope()
@@ -584,11 +584,11 @@ fun listTime(ms: Long): String {
         val sameYear = now.get(java.util.Calendar.YEAR) == then.get(java.util.Calendar.YEAR)
         val dayDiff = now.get(java.util.Calendar.DAY_OF_YEAR) - then.get(java.util.Calendar.DAY_OF_YEAR)
         when {
-            sameYear && dayDiff == 0 -> SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(ms))
+            sameYear && dayDiff == 0 -> SimpleDateFormat("h:mm a", com.example.util.appLocale()).format(Date(ms))
             sameYear && dayDiff == 1 -> tr("Yesterday")
-            sameYear && dayDiff in 2..6 -> SimpleDateFormat("EEE", Locale.getDefault()).format(Date(ms))
-            sameYear -> SimpleDateFormat("d MMM", Locale.getDefault()).format(Date(ms))
-            else -> SimpleDateFormat("d/M/yy", Locale.getDefault()).format(Date(ms))
+            sameYear && dayDiff in 2..6 -> SimpleDateFormat("EEE", com.example.util.appLocale()).format(Date(ms))
+            sameYear -> SimpleDateFormat("d MMM", com.example.util.appLocale()).format(Date(ms))
+            else -> SimpleDateFormat("d/M/yy", com.example.util.appLocale()).format(Date(ms))
         }
     } catch (_: Exception) { "" }
 }
@@ -689,12 +689,12 @@ private fun replyPreview(m: ChatMessage): String = when {
 }
 
 private fun seenLabel(ms: Long): String = try {
-    val time = SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(ms))
+    val time = SimpleDateFormat("h:mm a", com.example.util.appLocale()).format(Date(ms))
     val day = dayLabel(ms)
     when (day) {
         "Today" -> tr("today at $time")
         "Yesterday" -> tr("yesterday at $time")
-        else -> SimpleDateFormat("d MMM", Locale.getDefault()).format(Date(ms))
+        else -> SimpleDateFormat("d MMM", com.example.util.appLocale()).format(Date(ms))
     }
 } catch (_: Exception) { "" }
 
@@ -714,8 +714,8 @@ private fun dayLabel(ms: Long): String = try {
     when {
         sameYear && diff == 0 -> "Today"
         wasYesterday -> "Yesterday"
-        sameYear -> SimpleDateFormat("EEEE, d MMMM", Locale.getDefault()).format(Date(ms))
-        else -> SimpleDateFormat("d MMMM yyyy", Locale.getDefault()).format(Date(ms))
+        sameYear -> SimpleDateFormat("EEEE, d MMMM", com.example.util.appLocale()).format(Date(ms))
+        else -> SimpleDateFormat("d MMMM yyyy", com.example.util.appLocale()).format(Date(ms))
     }
 } catch (_: Exception) { "" }
 
@@ -1978,7 +1978,7 @@ fun MessageBubble(
                     }
 
                     val time = remember(message.timestamp) {
-                        try { SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(message.timestamp)) } catch (e: Exception) { "" }
+                        try { SimpleDateFormat("h:mm a", com.example.util.appLocale()).format(Date(message.timestamp)) } catch (e: Exception) { "" }
                     }
                     Row(modifier = Modifier.align(Alignment.End).padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(text = time, color = if (isOffer) com.example.ui.theme.ColorTheme.textMuted else metaColor, fontSize = 10.5.sp)

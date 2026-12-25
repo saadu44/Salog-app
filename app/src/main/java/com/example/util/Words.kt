@@ -13,7 +13,10 @@ import com.salog.store.T
 object Words {
     private var langs: List<String> = emptyList()
     private var exact: Map<String, List<String>> = emptyMap()
-    private var patterns: List<Pair<Regex, List<String>>> = emptyList()
+    /** A sentence with holes. [nest]: what fills its holes is itself words of the app or of Salog's server (a reason, an
+     *  error: "Could not save the product. {1}"), said in the language too - never set where a hole holds a name or a title. */
+    private class Pat(val re: Regex, val tr: List<String>, val nest: Boolean)
+    private var patterns: List<Pat> = emptyList()
     private val seen = java.util.concurrent.ConcurrentHashMap<String, String>()
     @Volatile private var loaded = false
 
@@ -35,11 +38,11 @@ object Words {
                     val re = Regex("^" + Regex("\\{(\\d)\\}").split(en).joinToString("(.+?)") { Regex.escape(it) } + "$", RegexOption.DOT_MATCHES_ALL)
                     val order = Regex("\\{(\\d)\\}").findAll(en).map { it.groupValues[1] }.toList()
                     val tr = p.getJSONArray("tr").let { a -> (0 until a.length()).map { a.getString(it) } }
-                    Triple(Regex("\\{\\d\\}").replace(en, "").length, re, tr.map { t -> order.foldIndexed(t) { i, acc, n -> acc.replace("{$n}", "\u0000${i + 1}\u0000") } })
+                    Regex("\\{\\d\\}").replace(en, "").length to Pat(re, tr.map { t -> order.foldIndexed(t) { i, acc, n -> acc.replace("{$n}", "\u0000${i + 1}\u0000") } }, p.optBoolean("nest", false))
                 }
                     // the most particular first (the most words of its own, then the longest)
-                    .sortedWith(compareByDescending<Triple<Int, Regex, List<String>>> { it.first }.thenByDescending { it.second.pattern.length })
-                    .map { it.second to it.third }
+                    .sortedWith(compareByDescending<Pair<Int, Pat>> { it.first }.thenByDescending { it.second.re.pattern.length })
+                    .map { it.second }
             } catch (e: Exception) { /* none: English */ }
             loaded = true
         }
@@ -51,10 +54,11 @@ object Words {
         if (at < 0) return english
         exact[english]?.let { return it.getOrNull(at)?.takeIf { s -> s.isNotEmpty() } ?: english }
         return seen.getOrPut("$lang|$english") {
-            for ((re, tr) in patterns) {
-                val m = re.matchEntire(english) ?: continue
-                var out = tr.getOrNull(at)?.takeIf { it.isNotEmpty() } ?: return@getOrPut english
-                m.groupValues.drop(1).forEachIndexed { i, v -> out = out.replace("\u0000${i + 1}\u0000", v) }
+            for (p in patterns) {
+                val m = p.re.matchEntire(english) ?: continue
+                var out = p.tr.getOrNull(at)?.takeIf { it.isNotEmpty() } ?: return@getOrPut english
+                // a hole of a "nest" sentence is itself said in the language (always shorter than the whole, so this ends)
+                m.groupValues.drop(1).forEachIndexed { i, v -> out = out.replace("\u0000${i + 1}\u0000", if (p.nest) of(lang, v) else v) }
                 return@getOrPut out
             }
             english
@@ -81,6 +85,26 @@ fun tr(english: String): String {
     val lang = T.lang
     if (lang == "en" || english.isBlank()) return english
     return Words.of(lang, english)
+}
+
+/**
+ * The app's language as a Locale, for dates - the names of months and days, "SF"/"YM" in Hausa for am/pm (25 Dec 2026):
+ * the language Salog shows, even when it is not the phone's. Arabic with the digits 0-9 that Salog's prices and counts use.
+ */
+fun appLocale(): java.util.Locale =
+    if (T.lang == "ar") java.util.Locale.forLanguageTag("ar-u-nu-latn") else java.util.Locale.forLanguageTag(T.lang)
+
+/**
+ * How long ago, as a post's or a comment's header says it ("Just now", "5m", "3h", "2d", "1w"), in the app's language
+ * (25 Dec 2026): "minti 5", "5 min", "5 د"... - the short forms are kept as "age|{1}m" and so on in i18n/salog-strings.json,
+ * so they can only ever match these. A date (an older post) is already written in the app's language: left as it is.
+ */
+private val shortAge = Regex("^\\d+[mhdw]$")
+fun shownAge(english: String): String = when {
+    T.lang == "en" -> english
+    english == "Just now" -> tr(english)
+    shortAge.matches(english) -> Words.of(T.lang, "age|$english").let { if (it.startsWith("age|")) english else it }
+    else -> english
 }
 
 /**

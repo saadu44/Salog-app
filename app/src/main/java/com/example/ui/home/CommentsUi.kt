@@ -146,7 +146,7 @@ fun CommentItem(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                Text(text = formatRelativeFeedTime(comment.timestamp), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(text = com.example.util.shownAge(formatRelativeFeedTime(comment.timestamp)), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(
                     text = tr("Reply"), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.clickable { onReply() }.padding(vertical = 6.dp)

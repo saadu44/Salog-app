@@ -15,5 +15,7 @@ fun friendlyError(e: Throwable?, fallback: String = "Something went wrong. Pleas
     if (m.contains("PERMISSION_DENIED", true) || m.contains("permission", true) && m.contains("denied", true)) return "You are not allowed to do this."
     if (m.contains("UNAVAILABLE", true) || m.contains("offline", true) || m.contains("network", true)) return "Please check your internet and try again."
     val technical = Regex("(Exception|Firebase|Firestore|java\\.|kotlin\\.|android\\.|androidx\\.|com\\.google|null object|NullPointer|index out of|\\bat \\w+\\.)", RegexOption.IGNORE_CASE)
-    return if (technical.containsMatchIn(m) || m.length > 140) fallback else m
+    // the server's short codes for a question the app asked wrongly ("bad input", "server_error") mean nothing to a person
+    val code = Regex("^(bad [a-z ]+|invalid [a-z ]+|[a-z]+_[a-z_]+)$")
+    return if (technical.containsMatchIn(m) || code.matches(m) || m.length > 140) fallback else m
 }

@@ -246,7 +246,7 @@ private fun ColumnScope.NewRequest(repository: SalogRepository, orderId: String,
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var topic by remember { mutableStateOf(if (orderId.isNotBlank()) "Order problem" else "") }
-    var text by remember { mutableStateOf(if (orderLabel.isNotBlank()) "About order $orderLabel: " else "") }
+    var text by remember { mutableStateOf(if (orderLabel.isNotBlank()) tr("About order $orderLabel: ") else "") }
     var photos by remember { mutableStateOf(listOf<String>()) }
     var uploading by remember { mutableStateOf(false) }
     var sending by remember { mutableStateOf(false) }

@@ -480,7 +480,7 @@ fun VideosScreen(
                         // A group's video is for the group: there is no page for it outside the app. The caption is copied, and it says so.
                         try {
                             val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                            cm.setPrimaryClip(android.content.ClipData.newPlainText("Video", item.post.content.ifBlank { "Video on Salog" }))
+                            cm.setPrimaryClip(android.content.ClipData.newPlainText("Video", item.post.content.ifBlank { tr("Video on Salog") }))
                         } catch (_: Throwable) {}
                         coroutineScope.launch { snackbarHostState.showSnackbar(tr("Caption copied")) }
                     } else {

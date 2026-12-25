@@ -55,8 +55,8 @@ internal fun timeLabel(at: Long): String {
     if (at <= 0L) return ""
     val now = System.currentTimeMillis()
     val sameDay = SimpleDateFormat("yyyyMMdd", Locale.US).let { it.format(Date(at)) == it.format(Date(now)) }
-    return if (sameDay) SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(at))
-    else SimpleDateFormat("d MMM, h:mm a", Locale.getDefault()).format(Date(at))
+    return if (sameDay) SimpleDateFormat("h:mm a", com.example.util.appLocale()).format(Date(at))
+    else SimpleDateFormat("d MMM, h:mm a", com.example.util.appLocale()).format(Date(at))
 }
 
 internal fun cleanUrl(u: String) = u.substringBefore("?")

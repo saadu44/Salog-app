@@ -441,12 +441,26 @@ class SalogScreensTest {
         assertTrue(com.example.util.shownPreview("Done") == "Done")
         // a whole sentence with holes, filled after it is said in the language
         assertTrue(com.example.ui.marketplace.SalogStoreLinks.soldBy("carton", 24, 2) == "kowane kwali na 24 · aƙalla 2")
-        assertTrue(com.example.ui.groupspages.timeAgo(System.currentTimeMillis() - 3 * 3600_000L) == "awanni 3 da suka wuce")
+        assertTrue(com.example.ui.groupspages.timeAgo(System.currentTimeMillis() - 3 * 3600_000L) == "awanni 3 da suka gabata")
+        // how long ago a post or a comment was made, short, in the language; a date is already written in it (25 Dec 2026)
+        assertTrue(com.example.util.shownAge("5m") == "minti 5")
+        assertTrue(com.example.util.shownAge("Just now") == "Yanzu-yanzu")
+        assertTrue(com.example.util.shownAge("Dis 3") == "Dis 3")
+        // a message of the server inside one of the app's sentences is said in the language too
+        assertTrue(com.example.util.tr("Could not send. This listing is not yours to change.") == "Ba a iya aikawa ba. Wannan kaya ba naka ba ne da za ka canja.")
+        assertTrue(com.example.util.tr("Find @musa_phones on Salog") == "Nemo @musa_phones a Salog")
         assertTrue(com.example.util.ServerWords.text("Payment released", "₦7,000 for Shea butter 500g is now in your wallet.", NotificationType.ESCROW_RELEASED) == "₦7,000 na Shea butter 500g yanzu yana walat ɗinka.")
         com.salog.store.T.lang = "fr"
         assertTrue(com.example.util.tr("12 items") == "12 articles")
         assertTrue(com.example.util.trIn("category", "Home") == "Maison")
         assertTrue(com.example.util.tr("Home") == "Accueil")
+        assertTrue(com.example.util.shownAge("2w") == "2 sem.")
+        // Igbo "report" as Mozilla's Igbo terminology has it (to complain about), not "tell a story"
+        com.salog.store.T.lang = "ig"
+        assertTrue(com.example.util.tr("Report") == "Kpesa")
+        // dates in Arabic with the digits Salog uses everywhere else
+        com.salog.store.T.lang = "ar"
+        assertTrue(com.example.util.appLocale().toLanguageTag() == "ar-u-nu-latn")
         com.salog.store.T.lang = "en"
         assertTrue(com.example.util.tr("Home") == "Home")
         assertTrue(com.example.util.trIn("feed", "Following") == "Following")

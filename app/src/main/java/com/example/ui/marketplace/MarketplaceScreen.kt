@@ -318,7 +318,7 @@ fun MarketplaceScreen(
                 onNotInterested = { p ->
                     coroutineScope.launch {
                         val ok = repository.setNotInterested(p.id)
-                        android.widget.Toast.makeText(context, if (ok) tr("Hidden. You will see fewer listings like this.") else repository.lastActionError.ifBlank { tr("Could not do that.") }, android.widget.Toast.LENGTH_SHORT).show()
+                        android.widget.Toast.makeText(context, if (ok) tr("Hidden. You will see fewer listings like this.") else tr(repository.lastActionError.ifBlank { "Could not do that." }), android.widget.Toast.LENGTH_SHORT).show()
                     }
                 }
             )

@@ -117,7 +117,7 @@ private suspend fun loadStoreShelf(): List<StoreShelfItem> = withContext(Dispatc
         // Salog's own request to the shop - the only one not made by the shop's module - so it carries the token too;
         // without one (no Play services, no connection) it goes as before and the server decides.
         val check = try { withTimeoutOrNull(1500L) { com.google.firebase.appcheck.FirebaseAppCheck.getInstance().getAppCheckToken(false).await().token } ?: "" } catch (e: Exception) { "" }
-        val request = Request.Builder().url(BackendConfig.BASE_URL + "/api/store/shelf").header("Authorization", "Bearer $token").header("X-Firebase-AppCheck", check).get().build()
+        val request = Request.Builder().url(BackendConfig.BASE_URL + "/api/store/shelf").header("Authorization", "Bearer $token").header("X-Firebase-AppCheck", check).header("X-Lang", com.salog.store.T.lang).get().build()
         shelfHttp.newCall(request).execute().use { response ->
             if (!response.isSuccessful) return@withContext emptyList()
             val body = JSONObject(response.body?.string() ?: "{}")

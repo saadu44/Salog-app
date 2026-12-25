@@ -79,7 +79,7 @@ fun VerificationDialog(repository: SalogRepository, kind: String, subjectId: Str
     val days = info?.optInt("days", 30) ?: 30
     val expiresAt = info?.optLong("expiresAt", 0L) ?: 0L
     val money = remember(price) { "₦" + NumberFormat.getNumberInstance(Locale.US).format(price.toLong()) }
-    val dateText = remember(expiresAt) { if (expiresAt > 0) SimpleDateFormat("d MMM yyyy", Locale.getDefault()).format(Date(expiresAt)) else "" }
+    val dateText = remember(expiresAt) { if (expiresAt > 0) SimpleDateFormat("d MMM yyyy", com.example.util.appLocale()).format(Date(expiresAt)) else "" }
     val canRenew = status == "ACTIVE" && expiresAt > 0 && expiresAt - System.currentTimeMillis() < 7L * 24 * 3600 * 1000
 
     fun pay() {

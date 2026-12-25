@@ -163,7 +163,7 @@ fun PostCard(
                                 fontSize = 11.sp
                             )
                             Text(
-                                text = formatPostRelativeTime(post.timestamp),
+                                text = com.example.util.shownAge(formatPostRelativeTime(post.timestamp)),
                                 color = ColorTheme.textMuted,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Normal

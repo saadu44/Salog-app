@@ -412,7 +412,7 @@ private fun TimelineNodeItem(
     }
 
     val formattedTime = remember(entry.timestamp) {
-        SimpleDateFormat("MMM dd, yyyy • HH:mm:ss 'UTC'", Locale.getDefault()).apply {
+        SimpleDateFormat("MMM dd, yyyy • HH:mm:ss 'UTC'", com.example.util.appLocale()).apply {
             timeZone = TimeZone.getTimeZone("UTC")
         }.format(Date(entry.timestamp))
     }
@@ -638,7 +638,7 @@ private fun getRelativeTimeSpan(timestamp: Long): String {
         minutes < 60 -> "${minutes}m ago"
         hours < 24 -> "${hours}h ago"
         days < 30 -> "${days}d ago"
-        else -> SimpleDateFormat("MMM dd", Locale.getDefault()).format(Date(timestamp))
+        else -> SimpleDateFormat("MMM dd", com.example.util.appLocale()).format(Date(timestamp))
     }
 }
 
@@ -662,32 +662,34 @@ private fun actorRoleShown(role: String): String {
 }
 
 /**
- * Formats a plain text audit trail suitable for exporting and copying.
+ * Formats a plain text audit trail suitable for exporting and copying - in the app's language (25 Dec 2026). The order's
+ * codes (SHIPPED, HELD), its number, names, amounts and dates stay as they are, so Salog Support reads them in any language.
  */
 private fun buildAuditTrailSummary(order: Order, events: List<OrderTimelineEntry>): String {
     val sb = StringBuilder()
     sb.appendLine("==============================================")
-    sb.appendLine("SALOG ORDER AUDIT TRAIL")
+    sb.appendLine(tr("SALOG ORDER AUDIT TRAIL"))
     sb.appendLine("==============================================")
-    sb.appendLine("Order Number: #${order.orderNumber}")
-    sb.appendLine("Product: ${order.productTitle}")
-    sb.appendLine("Total: ₦${order.totalNgn}")
-    sb.appendLine("Buyer: ${order.buyerName} (${order.buyerEmail})")
-    sb.appendLine("Seller: ${order.sellerName}")
-    sb.appendLine("Current Status: ${order.status} | Payment: ${order.escrowStatus}")
-    sb.appendLine("Generated: ${SimpleDateFormat("yyyy-MM-dd HH:mm:ss 'UTC'", Locale.getDefault()).apply { timeZone = TimeZone.getTimeZone("UTC") }.format(Date())}")
+    sb.appendLine(tr("Order Number: #${order.orderNumber}"))
+    sb.appendLine(tr("Product: ${order.productTitle}"))
+    sb.appendLine(tr("Total: ₦${order.totalNgn}"))
+    sb.appendLine(tr("Buyer: ${order.buyerName} (${order.buyerEmail})"))
+    sb.appendLine(tr("Seller: ${order.sellerName}"))
+    sb.appendLine(tr("Current Status: ${order.status} | Payment: ${order.escrowStatus}"))
+    sb.appendLine(tr("Generated: ${SimpleDateFormat("yyyy-MM-dd HH:mm:ss 'UTC'", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }.format(Date())}"))
     sb.appendLine("----------------------------------------------")
-    sb.appendLine("TIMELINE EVENTS (${events.size} verified transitions):")
+    sb.appendLine(tr("TIMELINE EVENTS (${events.size} verified transitions):"))
     events.forEachIndexed { idx, ev ->
-        val utcDate = SimpleDateFormat("yyyy-MM-dd HH:mm:ss 'UTC'", Locale.getDefault()).apply {
+        val utcDate = SimpleDateFormat("yyyy-MM-dd HH:mm:ss 'UTC'", Locale.US).apply {
             timeZone = TimeZone.getTimeZone("UTC")
         }.format(Date(ev.timestamp))
-        sb.appendLine("[${idx + 1}] $utcDate - ${ev.title}")
-        sb.appendLine("    Status: ${ev.status} (Payment: ${ev.escrowStatus})")
-        sb.appendLine("    Actor: ${ev.actorName} (${ev.actorRole.replace("ESCROW_VAULT", "BUYER PROTECTION")})")
-        sb.appendLine("    Details: ${ev.description}")
+        sb.appendLine("[${idx + 1}] $utcDate - ${tr(ev.title)}")
+        sb.appendLine("    " + tr("Status: ${ev.status} (Payment: ${ev.escrowStatus})"))
+        sb.appendLine("    " + tr("Actor: ${tr(ev.actorName)} (${actorRoleShown(ev.actorRole)})"))
+        // Salog Support's own note on how a dispute ended stays as it was written
+        sb.appendLine("    " + tr("Details: ${if (ev.title.startsWith("Dispute resolved")) ev.description else tr(ev.description)}"))
         if (!ev.txHash.isNullOrEmpty()) sb.appendLine("    TxHash: ${ev.txHash}")
-        if (!ev.trackingNumber.isNullOrEmpty()) sb.appendLine("    Carrier Tracking: ${ev.carrier} - ${ev.trackingNumber}")
+        if (!ev.trackingNumber.isNullOrEmpty()) sb.appendLine("    " + tr("Carrier Tracking: ${ev.carrier} - ${ev.trackingNumber}"))
     }
     sb.appendLine("==============================================")
     return sb.toString()

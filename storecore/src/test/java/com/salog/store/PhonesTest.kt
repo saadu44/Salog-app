@@ -74,6 +74,13 @@ class PhonesTest {
         assertEquals("", Phones.dial("ZZ"))
         assertEquals("Nigeria", Phones.name("NG", "en"))
         assertEquals("Allemagne", Phones.name("DE", "fr"))
+        // Hausa, Yoruba and Igbo from the names kept with the app (CLDR), whatever the phone has (25 Dec 2026);
+        // Hausa "Najeriya" as the official Hausa name spells it, and Niger in Yoruba not "Nàìjá" (that is Nigeria too)
+        assertEquals("Najeriya", Phones.name("NG", "ha"))
+        assertEquals("Nijẹr", Phones.name("NE", "yo"))
+        assertEquals("Amurka", Phones.name("US", "ha"))
+        assertEquals("Nàìjíríà", Phones.name("NG", "yo"))
+        assertEquals("Naịjịrịa", Phones.name("NG", "ig"))
         assertTrue(Phones.matches("GB", "en", "+44"))
         assertTrue(Phones.matches("GB", "en", "united king"))
         assertTrue(Phones.matches("GB", "en", "gb"))

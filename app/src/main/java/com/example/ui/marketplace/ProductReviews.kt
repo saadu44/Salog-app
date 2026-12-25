@@ -250,7 +250,7 @@ private fun ReviewItem(r: ProductReview, canReply: Boolean, pageName: String?, p
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Stars(r.rating.toFloat(), 12)
                     Text(
-                        SimpleDateFormat("d MMM yyyy", Locale.getDefault()).format(Date(r.createdAt)),
+                        SimpleDateFormat("d MMM yyyy", com.example.util.appLocale()).format(Date(r.createdAt)),
                         color = ColorTheme.textSecondary, fontSize = 11.sp
                     )
                 }

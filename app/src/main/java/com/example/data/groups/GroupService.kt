@@ -753,6 +753,7 @@ object GroupService {
                 readTimeout = 45_000   // the free server may be asleep and need time to wake up
                 setRequestProperty("Content-Type", "application/json")
                 setRequestProperty("Authorization", "Bearer $token")
+                setRequestProperty("X-Lang", com.salog.store.T.lang)   // the app's language, for the server parts that speak several
             }
             try {
                 conn.outputStream.use { it.write((body ?: JSONObject()).toString().toByteArray(Charsets.UTF_8)) }

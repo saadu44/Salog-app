@@ -875,7 +875,7 @@ private fun LazyListScope.sellerWalletTab(
                         Text(text = CurrencyUtils.formatNgn(request.amountNgn), color = SalogTextPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                         Text(text = "${request.bankName} • ${request.accountNumber}", color = SalogTextMuted, fontSize = 11.sp)
                         Text(
-                            text = SimpleDateFormat("dd MMM yyyy, HH:mm", Locale.getDefault()).format(Date(request.requestedAt)),
+                            text = SimpleDateFormat("dd MMM yyyy, HH:mm", com.example.util.appLocale()).format(Date(request.requestedAt)),
                             color = SalogTextMuted, fontSize = 10.5.sp
                         )
                     }

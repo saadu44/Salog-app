@@ -611,7 +611,7 @@ fun OrderTransactionDetailModal(
                                                             Text(text = scan.label, color = textSecondaryDark, fontSize = 11.sp, modifier = Modifier.weight(1f))
                                                             if (scan.dateTimeMs != null) {
                                                                 Text(
-                                                                    text = SimpleDateFormat("MMM dd, HH:mm", Locale.getDefault()).format(Date(scan.dateTimeMs)),
+                                                                    text = SimpleDateFormat("MMM dd, HH:mm", com.example.util.appLocale()).format(Date(scan.dateTimeMs)),
                                                                     color = textSecondaryDark,
                                                                     fontSize = 10.sp
                                                                 )
@@ -1166,7 +1166,7 @@ fun TransactionStepperTimeline(order: Order, displayAmount: Double) {
                     )
                     if (timestamp != null && isCompleted) {
                         Text(
-                            text = SimpleDateFormat("MMM dd, yyyy • HH:mm", Locale.getDefault()).format(Date(timestamp)),
+                            text = SimpleDateFormat("MMM dd, yyyy • HH:mm", com.example.util.appLocale()).format(Date(timestamp)),
                             color = SalogPurplePrimary,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Medium

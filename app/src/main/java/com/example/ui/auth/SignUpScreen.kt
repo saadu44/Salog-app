@@ -593,7 +593,7 @@ private fun submitSignUp(
     // checked by its own country's rules (Google's libphonenumber), and sent in the world's form (+ and the code)
     val fullPhone = com.salog.store.Phones.full(phone, phoneCountry)
     if (fullPhone.isEmpty()) {
-        onError("That is not a mobile number in ${com.salog.store.Phones.name(phoneCountry, "en")}. Check the number, or choose its country.")
+        onError("That is not a mobile number in ${com.salog.store.Phones.name(phoneCountry, com.salog.store.T.lang)}. Check the number, or choose its country.")
         return
     }
     if (password.length < 8) {

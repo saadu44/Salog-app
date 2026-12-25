@@ -923,7 +923,7 @@ fun HomeScreen(
                                 }
                             },
                             onCopyLinkClick = {
-                                copyTextToClipboard(context, "Post", post.content.take(1000).ifBlank { "Post on Salog" })
+                                copyTextToClipboard(context, "Post", post.content.take(1000).ifBlank { tr("Post on Salog") })
                                 coroutineScope.launch {
                                     snackbarHostState.showSnackbar(tr("Post text copied"))
                                 }

@@ -131,7 +131,7 @@ object OrderNotificationHelper {
             .setContentIntent(contentPendingIntent)
             .addAction(
                 0,
-                "View in Order Center",
+                com.example.util.tr("View in Order Center"),
                 contentPendingIntent
             )
 
@@ -172,16 +172,14 @@ object OrderNotificationHelper {
                 "Payment secured in Salog Buyer Protection for '$productTitle'. Waiting for seller confirmation."
             OrderStatus.ACCEPTED ->
                 "The seller has accepted '$productTitle' and is preparing your package."
-            OrderStatus.SHIPPED -> {
-                val trackingInfo = if (!trackingNumber.isNullOrBlank()) " via ${carrier ?: "Logistics"} ($trackingNumber)" else ""
-                "Your package for '$productTitle' is on the way$trackingInfo!"
-            }
+            OrderStatus.SHIPPED ->
+                if (!trackingNumber.isNullOrBlank()) "Your package for '$productTitle' is on the way via ${carrier?.takeIf { it.isNotBlank() } ?: "GIG Logistics"} ($trackingNumber)!"
+                else "Your package for '$productTitle' is on the way!"
             OrderStatus.COMPLETED ->
                 "Delivery confirmed for '$productTitle'. Salog Buyer Protection funds have been successfully released."
-            OrderStatus.CANCELLED -> {
-                val escrowInfo = if (escrowStatus == EscrowStatus.REFUNDED) " Your money has been refunded." else ""
-                "Order for '$productTitle' was cancelled.$escrowInfo"
-            }
+            OrderStatus.CANCELLED ->
+                if (escrowStatus == EscrowStatus.REFUNDED) "Order for '$productTitle' was cancelled. Your money has been refunded."
+                else "Order for '$productTitle' was cancelled."
             OrderStatus.DISPUTED ->
                 "A dispute was opened for '$productTitle'. Your payment stays protected while Salog reviews it."
             else -> "Your order for '$productTitle' is now $newStatus."

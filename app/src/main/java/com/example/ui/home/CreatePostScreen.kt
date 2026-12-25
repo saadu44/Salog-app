@@ -556,7 +556,7 @@ fun CreatePostScreen(
                                         leadingIcon = {
                                             Icon(imageVector = Icons.Default.LocationOn, contentDescription = null, modifier = Modifier.size(14.dp))
                                         },
-                                        label = { Text(loc, fontSize = 12.sp) },
+                                        label = { Text(if (loc == "Salog Community") tr(loc) else loc, fontSize = 12.sp) },  // the cities are names, said as they are
                                         colors = FilterChipDefaults.filterChipColors(
                                             selectedContainerColor = com.example.ui.theme.ColorTheme.brand.copy(alpha = 0.12f),
                                             selectedLabelColor = com.example.ui.theme.ColorTheme.brand

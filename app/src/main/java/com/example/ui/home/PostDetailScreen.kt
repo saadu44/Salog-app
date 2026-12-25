@@ -217,7 +217,7 @@ fun PostDetailScreen(
                                     },
                                     onClick = {
                                         showMenu = false
-                                        clipboardManager.setText(AnnotatedString(currentPost.content.take(1000).ifBlank { "Post on Salog" }))
+                                        clipboardManager.setText(AnnotatedString(currentPost.content.take(1000).ifBlank { tr("Post on Salog") }))
                                         coroutineScope.launch {
                                             snackbarHostState.showSnackbar(tr("Text copied."))
                                         }

@@ -941,7 +941,7 @@ private fun timeAgoShort(ms: Long): String {
         m < 60 -> tr("${m}m ago")
         m < 60 * 24 -> tr("${m / 60}h ago")
         m < 60 * 24 * 7 -> tr("${m / (60 * 24)}d ago")
-        else -> java.text.SimpleDateFormat("d MMM yyyy", java.util.Locale.getDefault()).format(java.util.Date(ms))
+        else -> java.text.SimpleDateFormat("d MMM yyyy", com.example.util.appLocale()).format(java.util.Date(ms))
     }
 }
 

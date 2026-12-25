@@ -407,7 +407,7 @@ fun ProductDetailScreen(
                                                         val link = "${com.example.data.network.BackendConfig.BASE_URL}/p/${prod.id}"
                                                         val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
                                                             type = "text/plain"
-                                                            putExtra(android.content.Intent.EXTRA_TEXT, "${prod.title} - ${com.example.util.CurrencyUtils.formatNgn(prod.priceNgn)} on Salog\n$link")
+                                                            putExtra(android.content.Intent.EXTRA_TEXT, tr("${prod.title} - ${com.example.util.CurrencyUtils.formatNgn(prod.priceNgn)} on Salog") + "\n$link")
                                                         }
                                                         context.startActivity(android.content.Intent.createChooser(send, tr("Share listing")).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
                                                     } catch (_: Throwable) { actionNotification = "Could not open sharing." }
