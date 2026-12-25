@@ -316,7 +316,7 @@
    "Na-arụ ọrụ"
   ],
   "Activity": [
-   "Ayyuka",
+   "Tarihi",
    "Activité",
    "النشاط",
    "Ìṣẹ̀lẹ̀",
@@ -3892,6 +3892,13 @@
    "Ò ń tẹ̀lé",
    "Ị na-eso"
   ],
+  "Food": [
+   "Abinci",
+   "Alimentation",
+   "الطعام",
+   "Oúnjẹ",
+   "Nri"
+  ],
   "Food & Drinks": [
    "Abinci da abin sha",
    "Boissons et nourriture",
@@ -6673,14 +6680,14 @@
   ],
   "Pending Release": [
    "Ana jiran saki",
-   "En attente de versement",
+   "À verser",
    "بانتظار الإفراج",
    "Ń dúró de ìtúsílẹ̀",
    "Na-eche ntọhapụ"
   ],
   "Pending release": [
    "Ana jiran sakin kuɗi",
-   "En attente de versement",
+   "À verser",
    "بانتظار الإفراج",
    "Ń dúró de ìtúsílẹ̀",
    "Na-eche ntọhapụ"
@@ -6707,7 +6714,7 @@
    "Ụlọ ahịa onwe"
   ],
   "Personal account": [
-   "Asusun kai",
+   "Asusun kaina",
    "Compte personnel",
    "حساب شخصي",
    "Àkáǹtì ti ara ẹni",
@@ -14452,7 +14459,7 @@
    "tr": [
     "Guda {1}",
     "{1} unités",
-    "{1} وحدة",
+    "العدد: {1}",
     "Ẹyọ {1}",
     "Otu {1}"
    ]

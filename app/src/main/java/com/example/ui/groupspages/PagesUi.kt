@@ -91,7 +91,7 @@ fun PageCard(page: SalogPage, onClick: () -> Unit) {
                         Text(page.name, color = ColorTheme.textPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                         if (page.isVerified) Icon(Icons.Default.CheckCircle, contentDescription = tr("Verified page"), tint = ColorTheme.info, modifier = Modifier.size(15.dp))
                     }
-                    Text("@${page.handle} · ${page.category}", color = ColorTheme.primary, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("@${page.handle} · ${tr(page.category)}", color = ColorTheme.primary, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (page.bio.isNotBlank()) Text(page.bio, color = ColorTheme.textSecondary, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
             }
@@ -255,7 +255,7 @@ fun PageDetailScreen(
                                 Text(live.name, color = ColorTheme.textPrimary, fontWeight = FontWeight.Bold, fontSize = 19.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                                 if (live.isVerified) Icon(Icons.Default.CheckCircle, contentDescription = tr("Verified page"), tint = ColorTheme.info, modifier = Modifier.size(18.dp))
                             }
-                            Text("@${live.handle} · ${live.category}", color = ColorTheme.primary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                            Text("@${live.handle} · ${tr(live.category)}", color = ColorTheme.primary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
                             // the count, once it is known ("1,284 followers"); until then nothing - a bare "Followers" read
                             // like a number gone missing
                             if (followers >= 0) Text(
@@ -681,7 +681,7 @@ fun PageFormDialog(
                         Spacer(Modifier.height(8.dp))
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             PageService.CATEGORIES.forEach { c ->
-                                FilterChip(selected = category == c, enabled = !busy, onClick = { category = c }, label = { Text(c, fontSize = 13.sp) })
+                                FilterChip(selected = category == c, enabled = !busy, onClick = { category = c }, label = { Text(tr(c), fontSize = 13.sp) })
                             }
                         }
                     }
