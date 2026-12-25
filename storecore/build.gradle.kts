@@ -74,6 +74,8 @@ dependencies {
   implementation(libs.coil.compose)
   // the world's telephone numbers, country by country (Phones.kt): Google's own, as Android and the big apps use. api: Salog's sign-up uses it too.
   api(libs.libphonenumber)
+  // the phone's own numbers offered as one starts to write one (PhoneField.kt: Google's Phone Number Hint, no permission asked)
+  implementation(libs.play.services.auth)
   implementation(libs.firebase.auth)
   // the shop's goods are read straight from the database, and from its copy on the phone (Catalogue.kt)
   implementation(libs.firebase.firestore)

@@ -238,7 +238,7 @@ describe('every Salog route, run whole', () => {
     const safe = w.uses.find((u) => typeof u.args[0] === 'function' && u.args[0].name === 'safeBody');
     assert.ok(safe, 'safeBody is used');
     const early = Object.keys(w.routes).filter((k) => w.order[k] < safe.seq);
-    assert.deepStrictEqual(early.sort(), ['GET /health', 'POST /api/paystack/store-webhook', 'POST /api/paystack/webhook'], 'only these come before (they read bytes)');
+    assert.deepStrictEqual(early.sort(), ['GET /health', 'POST /api/paystack/store-webhook', 'POST /api/paystack/webhook', 'POST /api/whatsapp/webhook'], 'only these come before (they read bytes)');
     // an /api address that is no route: JSON, after every route
     const last = w.uses.find((u) => typeof u.args[0] === 'function' && u.args[0].name === 'noSuchRoute');
     assert.ok(last, 'noSuchRoute is used');

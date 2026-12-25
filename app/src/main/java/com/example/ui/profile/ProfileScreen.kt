@@ -385,6 +385,7 @@ fun ProfileScreen(
     var showBlockedDialog by remember { mutableStateOf(false) }
     var showSupportCenter by remember { mutableStateOf(false) }
     var showVerification by remember { mutableStateOf(false) }
+    var showPhoneSettings by remember { mutableStateOf(false) }   // the number, WhatsApp sign-in, the password (25 Dec 2026)
     var showSettings by remember { mutableStateOf(false) }
     var showDeleteAccountDialog by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
@@ -970,8 +971,10 @@ fun ProfileScreen(
             onHelp = { showSettings = false; showSupportCenter = true },
             onBlueTick = { showSettings = false; showVerification = true },
             onBlocked = { showSettings = false; showBlockedDialog = true },
-            onSignOut = { showSettings = false; showSignOutDialog = true }
+            onSignOut = { showSettings = false; showSignOutDialog = true },
+            onPhone = { showSettings = false; showPhoneSettings = true }
         )
+        if (showPhoneSettings) PhoneSettingsDialog(repository = repository, onDismiss = { showPhoneSettings = false })
 
         SnackbarHost(
             hostState = feedSnackbar,

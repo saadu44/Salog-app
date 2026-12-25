@@ -27,10 +27,15 @@ async function makeEnv(projectId, rulesPath) {
 
 const nowSec = () => Math.floor(Date.now() / 1000);
 
+// (a sign-in with the password: the emulator's own tokens otherwise say "custom", which is what a sign-in with
+// WhatsApp is - functions/index.js /api/auth/whatsapp/finish, 25 December 2026)
+const PASSWORD = { firebase: { sign_in_provider: 'password', identities: {} } };
 /** A signed-in, e-mail-verified person who entered their password a moment ago. */
-const fresh = (env, uid, extra) => env.authenticatedContext(uid, Object.assign({ email_verified: true, auth_time: nowSec() }, extra || {})).firestore();
+const fresh = (env, uid, extra) => env.authenticatedContext(uid, Object.assign({ email_verified: true, auth_time: nowSec() }, PASSWORD, extra || {})).firestore();
 /** The same person an hour after signing in - by far the usual state of a phone app. */
-const stale = (env, uid, extra) => env.authenticatedContext(uid, Object.assign({ email_verified: true, auth_time: nowSec() - 3600 }, extra || {})).firestore();
+const stale = (env, uid, extra) => env.authenticatedContext(uid, Object.assign({ email_verified: true, auth_time: nowSec() - 3600 }, PASSWORD, extra || {})).firestore();
+/** Signed in with WhatsApp a moment ago (a custom token from the server): recent, but not the password. */
+const byWhatsApp = (env, uid) => env.authenticatedContext(uid, { email_verified: true, auth_time: nowSec(), wa: true, firebase: { sign_in_provider: 'custom', identities: {} } }).firestore();
 /** Signed in but the e-mail address has not been verified yet. */
 const unverified = (env, uid) => env.authenticatedContext(uid, { email_verified: false, auth_time: nowSec() }).firestore();
 const anonymous = (env) => env.unauthenticatedContext().firestore();
@@ -114,6 +119,6 @@ function seededGroup(gid, creator, members, extra) {
 }
 
 module.exports = {
-  CURRENT_RULES_PATH, OLD_RULES_PATH, makeEnv, fresh, stale, unverified, anonymous, seed, peek, nowSec,
+  CURRENT_RULES_PATH, OLD_RULES_PATH, makeEnv, fresh, stale, byWhatsApp, unverified, anonymous, seed, peek, nowSec,
   groupData, appCreateGroup, appChangeMembers, appJoin, appLeave, appApprove, appRemoveMember, seededGroup,
 };

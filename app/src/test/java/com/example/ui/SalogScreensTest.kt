@@ -294,6 +294,29 @@ class SalogScreensTest {
     @Test fun chatsHausa() = app("chats-ha", SalogScreen.CHAT, lang = "ha")
     @Test fun chatArabic() = app("chat-ar", SalogScreen.CHAT, chatId = "conv_musa", lang = "ar")
     @Test @Config(qualifiers = "w393dp-h1500dp-xhdpi") fun profileHausa() = app("profile-ha", SalogScreen.PROFILE, lang = "ha")
+    // PHONE NUMBER AND SIGNING IN (25 Dec 2026): a number not yet confirmed (WhatsApp open), and one confirmed
+    @Test fun phoneSettings() = screen("phone") { com.example.ui.profile.PhoneSettingsBody(com.example.ui.profile.PhoneState("08031234567", verified = false, whatsapp = true, number = "2348000000000")) }
+    @Test fun phoneSettingsConfirmed() = screen("phone-confirmed") { com.example.ui.profile.PhoneSettingsBody(com.example.ui.profile.PhoneState("08031234567", verified = true, whatsapp = true), note = "Your number is confirmed.") }
+    @Test fun phoneSettingsWaiting() = screen("phone-waiting", lang = "ha") { com.example.ui.profile.PhoneSettingsBody(com.example.ui.profile.PhoneState("08031234567", verified = false, whatsapp = true), waiting = true) }
+    @Test fun phoneSettingsHausa() = screen("phone-ha", lang = "ha") { com.example.ui.profile.PhoneSettingsBody(com.example.ui.profile.PhoneState("08031234567", verified = false, whatsapp = true)) }
+    @Test fun phoneSettingsArabic() = screen("phone-ar", lang = "ar") { com.example.ui.profile.PhoneSettingsBody(com.example.ui.profile.PhoneState("+447700900123", verified = true, whatsapp = true)) }
+    @Test fun phoneSettingsYoruba() = screen("phone-yo", lang = "yo") { com.example.ui.profile.PhoneSettingsBody(com.example.ui.profile.PhoneState("08031234567", verified = false, whatsapp = false)) }
+    @Test fun phoneSettingsIgbo() = screen("phone-ig", lang = "ig") { com.example.ui.profile.PhoneSettingsBody(com.example.ui.profile.PhoneState("08031234567", verified = false, whatsapp = true)) }
+    @Test fun phoneSettingsFrench() = screen("phone-fr", lang = "fr") { com.example.ui.profile.PhoneSettingsBody(com.example.ui.profile.PhoneState("", whatsapp = true)) }
+    @Test fun phoneWordsHausa() {
+        com.salog.store.T.lang = "ha"
+        // the message the person sends: in the language, with the code (the server finds the six digits in it)
+        val sent = com.example.ui.auth.WhatsAppProof.message("login", "042917")
+        assertTrue(sent, sent.startsWith("Lambar tabbatarwa ta Salog: 042917."))
+        assertTrue(com.example.ui.auth.WhatsAppProof.message("verify", "042917").contains("042917"))
+        assertTrue(com.example.util.tr(com.example.ui.auth.WhatsAppProof.said("other_number")).startsWith("Saƙon ya fito daga wata lambar WhatsApp"))
+        // deliveries: a Nigerian mobile number, as at sign-up, kept as GIGL takes it
+        assertTrue(com.example.util.nigerianMobile("+234 803 123 4567") == "08031234567")
+        assertTrue(com.example.util.nigerianMobile("0803 123 4567") == "08031234567")
+        assertTrue(com.example.util.nigerianMobile("12345") == null)
+        assertTrue(com.example.util.nigerianMobile("+44 7700 900123") == null)
+        com.salog.store.T.lang = "en"
+    }
     @Test fun settingsHausa() = screen("settings-ha", lang = "ha") { com.example.ui.profile.ProfileSettingsList(onHelp = {}, onBlueTick = {}, onBlocked = {}, onSignOut = {}) }
     @Test fun settingsArabic() = screen("settings-ar", lang = "ar") { com.example.ui.profile.ProfileSettingsList(onHelp = {}, onBlueTick = {}, onBlocked = {}, onSignOut = {}) }
     @Test fun ordersYoruba() = app("orders-yo", SalogScreen.ORDER_CENTER, lang = "yo")

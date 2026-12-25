@@ -462,6 +462,13 @@
    "Fi fọ́tò ẹgbẹ́ kún un (kò pọn dandan)",
    "Tinye foto otu (ọ dịghị mkpa)"
   ],
+  "Add a number": [
+   "Saka lamba",
+   "Ajouter un numéro",
+   "أضف رقمًا",
+   "Fi nọ́ńbà kún un",
+   "Tinye nọmba"
+  ],
   "Add a size": [
    "Saka girma",
    "Ajouter une taille",
@@ -601,6 +608,13 @@
    "أضف رقم هاتفك",
    "Fi nọ́ńbà fóònù rẹ kún un",
    "Tinye nọmba ekwentị gị"
+  ],
+  "Add your phone number first.": [
+   "Ka fara saka lambar wayarka.",
+   "Ajoutez d'abord votre numéro de téléphone.",
+   "أضف رقم هاتفك أولًا.",
+   "Kọ́kọ́ fi nọ́ńbà fóònù rẹ kún un.",
+   "Buru ụzọ tinye nọmba ekwentị gị."
   ],
   "Added to the team": [
    "An saka a tawaga",
@@ -769,6 +783,13 @@
    "إعلان",
    "Ìkéde",
    "Ọkwa"
+  ],
+  "Another Salog account confirmed your phone number, so it is no longer confirmed on yours. If the number is still yours, confirm it again from Settings.": [
+   "Wani asusun Salog ya tabbatar da lambar wayarka, don haka yanzu ba ta da tabbaci a naka. Idan lambar har yanzu taka ce, ka sake tabbatar da ita daga Saituna.",
+   "Un autre compte Salog a confirmé votre numéro : il n'est donc plus confirmé sur le vôtre. Si ce numéro est toujours le vôtre, confirmez-le à nouveau dans les Paramètres.",
+   "أكّد حساب آخر على Salog رقم هاتفك، لذا لم يعد مؤكَّدًا في حسابك. إن كان الرقم ما زال لك، فأكّده من جديد من الإعدادات.",
+   "Àkáǹtì Salog mìíràn ti jẹ́rìí sí nọ́ńbà fóònù rẹ, nítorí náà kò ní ìjẹ́rìí lórí tìrẹ mọ́. Tí nọ́ńbà náà bá ṣì jẹ́ tìrẹ, tún jẹ́rìí sí i láti inú Ètò.",
+   "Akaụntụ Salog ọzọ akwadola nọmba ekwentị gị, ya mere a kwadoghịzi ya na nke gị. Ọ bụrụ na nọmba ahụ ka bụ nke gị, kwadoghachi ya site na Ntọala."
   ],
   "Any state": [
    "Kowace jiha",
@@ -1463,6 +1484,13 @@
    "À ń fagilé àṣẹ...",
    "A na-akagbu ọda..."
   ],
+  "Cannot open your email? Log in with WhatsApp, then set a new password in Settings.": [
+   "Ba ka iya buɗe imel ɗinka ba? Shiga ta WhatsApp, sannan ka saka sabuwar kalmar sirri a Saituna.",
+   "Vous ne pouvez pas ouvrir votre e-mail ? Connectez-vous avec WhatsApp, puis choisissez un nouveau mot de passe dans les Paramètres.",
+   "لا تستطيع فتح بريدك الإلكتروني؟ سجّل الدخول عبر واتساب، ثم عيّن كلمة مرور جديدة من الإعدادات.",
+   "O kò lè ṣí ímeèlì rẹ? Wọlé pẹ̀lú WhatsApp, lẹ́yìn náà ṣètò ọ̀rọ̀ aṣínà tuntun nínú Ètò.",
+   "Ị nweghị ike imeghe email gị? Banye site na WhatsApp, wee tinye okwuntughe ọhụrụ na Ntọala."
+  ],
   "Cannot reach Salog right now. Check your internet connection and try again.": [
    "Ba a iya isa Salog yanzu ba. Duba intanet ɗinka ka sake gwadawa.",
    "Impossible de joindre Salog pour le moment. Vérifiez votre connexion Internet et réessayez.",
@@ -1539,6 +1567,20 @@
    "تغيير الغلاف",
    "Yí ìbòrí padà",
    "Gbanwee mkpuchi"
+  ],
+  "Change number": [
+   "Canja lamba",
+   "Changer de numéro",
+   "تغيير الرقم",
+   "Yí nọ́ńbà padà",
+   "Gbanwee nọmba"
+  ],
+  "Change password": [
+   "Canja kalmar sirri",
+   "Changer le mot de passe",
+   "تغيير كلمة المرور",
+   "Yí ọ̀rọ̀ aṣínà padà",
+   "Gbanwee okwuntughe"
   ],
   "Change photo": [
    "Canja hoto",
@@ -2002,12 +2044,47 @@
    "Jẹ́rìí ìfijíṣẹ́",
    "Kwado nnyefe"
   ],
+  "Confirm it with WhatsApp: WhatsApp opens with a message to Salog already written. Send it, then come back here. It costs nothing.": [
+   "Tabbatar da ita ta WhatsApp: WhatsApp zai buɗe da saƙo zuwa Salog da aka riga aka rubuta. Ka aika shi, sannan ka dawo nan. Ba ya cin kuɗi.",
+   "Confirmez-le avec WhatsApp : WhatsApp s'ouvre avec un message pour Salog déjà rédigé. Envoyez-le, puis revenez ici. C'est gratuit.",
+   "أكّده عبر واتساب: يفتح واتساب ومعه رسالة إلى Salog مكتوبة مسبقًا. أرسلها ثم عُد إلى هنا. لا يكلّف شيئًا.",
+   "Jẹ́rìí sí i pẹ̀lú WhatsApp: WhatsApp yóò ṣí pẹ̀lú ìfiránṣẹ́ sí Salog tí a ti kọ tẹ́lẹ̀. Fi ránṣẹ́, lẹ́yìn náà padà wá síbí. Kò ná ọ ní nǹkan kan.",
+   "Kwado ya site na WhatsApp: WhatsApp ga-emeghe ya na ozi e derela maka Salog. Zipu ya, wee laghachi ebe a. Ọ dịghị ihe ọ na-efu."
+  ],
+  "Confirm new password": [
+   "Tabbatar da sabuwar kalmar sirri",
+   "Confirmer le nouveau mot de passe",
+   "تأكيد كلمة المرور الجديدة",
+   "Jẹ́rìí sí ọ̀rọ̀ aṣínà tuntun",
+   "Kwado okwuntughe ọhụrụ"
+  ],
+  "Confirm with WhatsApp": [
+   "Tabbatar ta WhatsApp",
+   "Confirmer avec WhatsApp",
+   "التأكيد عبر واتساب",
+   "Jẹ́rìí pẹ̀lú WhatsApp",
+   "Kwado site na WhatsApp"
+  ],
   "Confirm withdrawal": [
    "Tabbatar da cirewa",
    "Confirmer le retrait",
    "تأكيد السحب",
    "Jẹ́rìí gbígba owó",
    "Kwado iwepụ ego"
+  ],
+  "Confirmed": [
+   "An tabbatar",
+   "Confirmé",
+   "مؤكَّد",
+   "A ti jẹ́rìí",
+   "Akwadoro"
+  ],
+  "Confirming numbers with WhatsApp is not open yet.": [
+   "Tabbatar da lambobi ta WhatsApp bai buɗe ba tukuna.",
+   "La confirmation des numéros par WhatsApp n'est pas encore ouverte.",
+   "تأكيد الأرقام عبر واتساب غير متاح بعد.",
+   "Jíjẹ́rìí sí nọ́ńbà pẹ̀lú WhatsApp kò tíì ṣí sílẹ̀.",
+   "Ịkwado nọmba site na WhatsApp emepebeghị."
   ],
   "Confirming…": [
    "Ana tabbatarwa…",
@@ -2191,6 +2268,13 @@
    "A kò lè yí èyí padà. Gbìyànjú lẹ́ẹ̀kan sí i.",
    "Enweghị ike ịgbanwe nke a. Nwaa ọzọ."
   ],
+  "Could not change your password. Please try again.": [
+   "Ba a iya canja kalmar sirrinka ba. Ka sake gwadawa.",
+   "Impossible de changer votre mot de passe. Réessayez.",
+   "تعذّر تغيير كلمة مرورك. يُرجى المحاولة مرة أخرى.",
+   "A kò lè yí ọ̀rọ̀ aṣínà rẹ padà. Jọ̀wọ́ tún gbìyànjú.",
+   "Enweghị ike ịgbanwe okwuntughe gị. Biko nwaa ọzọ."
+  ],
   "Could not check the upload": [
    "Ba a iya duba abin da aka ɗora ba",
    "Impossible de vérifier l'envoi",
@@ -2204,6 +2288,13 @@
    "تعذّر فحص الملف المرفوع. حاول مجددًا.",
    "A kò lè ṣàyẹ̀wò ohun tí a gbé sókè. Gbìyànjú lẹ́ẹ̀kan sí i.",
    "Enweghị ike ịlele ihe ebugoro. Nwaa ọzọ."
+  ],
+  "Could not check. Please try again.": [
+   "Ba a iya dubawa ba. Ka sake gwadawa.",
+   "Vérification impossible. Réessayez.",
+   "تعذّر التحقق. يُرجى المحاولة مرة أخرى.",
+   "A kò lè ṣàyẹ̀wò. Jọ̀wọ́ tún gbìyànjú.",
+   "Enweghị ike inyocha. Biko nwaa ọzọ."
   ],
   "Could not close the deal. Try again.": [
    "Ba a iya rufe cinikin ba. Sake gwadawa.",
@@ -2449,6 +2540,20 @@
    "تعذّر تحميل نتائج الفيديو. تحقّق من اتصالك.",
    "A kò lè gbé àbájáde fídíò wá. Ṣàyẹ̀wò ìsopọ̀ rẹ.",
    "Enweghị ike ibunye nsonaazụ vidiyo. Lelee njikọ gị."
+  ],
+  "Could not load your number. Check your connection.": [
+   "Ba a iya ɗauko lambarka ba. Duba haɗin intanet ɗinka.",
+   "Impossible de charger votre numéro. Vérifiez votre connexion.",
+   "تعذّر تحميل رقمك. تحقّق من اتصالك.",
+   "A kò lè gbé nọ́ńbà rẹ wá. Ṣàyẹ̀wò ìsopọ̀ rẹ.",
+   "Enweghị ike ibudata nọmba gị. Lelee njikọ gị."
+  ],
+  "Could not load your number. Please try again.": [
+   "Ba a iya ɗauko lambarka ba. Ka sake gwadawa.",
+   "Impossible de charger votre numéro. Réessayez.",
+   "تعذّر تحميل رقمك. يُرجى المحاولة مرة أخرى.",
+   "A kò lè gbé nọ́ńbà rẹ wá. Jọ̀wọ́ tún gbìyànjú.",
+   "Enweghị ike ibudata nọmba gị. Biko nwaa ọzọ."
   ],
   "Could not load your requests": [
    "Ba a iya kawo buƙatunka ba",
@@ -2842,6 +2947,20 @@
    "A kò lè pín in.",
    "Enweghị ike ikesa."
   ],
+  "Could not sign you in with WhatsApp. Log in with your email and password.": [
+   "Ba a iya shigar da kai ta WhatsApp ba. Shiga da imel da kalmar sirrinka.",
+   "Impossible de vous connecter avec WhatsApp. Connectez-vous avec votre e-mail et votre mot de passe.",
+   "تعذّر تسجيل دخولك عبر واتساب. سجّل الدخول ببريدك الإلكتروني وكلمة المرور.",
+   "A kò lè mú ọ wọlé pẹ̀lú WhatsApp. Wọlé pẹ̀lú ímeèlì àti ọ̀rọ̀ aṣínà rẹ.",
+   "Enweghị ike ime ka ị banye site na WhatsApp. Jiri email na okwuntughe gị banye."
+  ],
+  "Could not sign you in. Please try again.": [
+   "Ba a iya shigar da kai ba. Ka sake gwadawa.",
+   "Connexion impossible. Réessayez.",
+   "تعذّر تسجيل دخولك. يُرجى المحاولة مرة أخرى.",
+   "A kò lè mú ọ wọlé. Jọ̀wọ́ tún gbìyànjú.",
+   "Enweghị ike ime ka ị banye. Biko nwaa ọzọ."
+  ],
   "Could not start checkout. Please check your internet connection and try again.": [
    "Ba a iya fara biya ba. Duba intanet ɗinka ka sake gwadawa.",
    "Impossible de démarrer le paiement. Vérifiez votre connexion Internet et réessayez.",
@@ -2876,6 +2995,13 @@
    "تعذّر بدء الرفع",
    "A kò lè bẹ̀rẹ̀ gbígbé sókè",
    "Enweghị ike ịmalite ibugo"
+  ],
+  "Could not start. Please try again.": [
+   "Ba a iya farawa ba. Ka sake gwadawa.",
+   "Impossible de commencer. Réessayez.",
+   "تعذّر البدء. يُرجى المحاولة مرة أخرى.",
+   "A kò lè bẹ̀rẹ̀. Jọ̀wọ́ tún gbìyànjú.",
+   "Enweghị ike ịmalite. Biko nwaa ọzọ."
   ],
   "Could not unblock. Check your connection.": [
    "Ba a iya buɗewa ba. Duba hanyar sadarwarka.",
@@ -4214,6 +4340,13 @@
    "Fún ọ",
    "Maka gị"
   ],
+  "For your safety, log out and log in again, then change your password.": [
+   "Don tsaronka, ka fita sannan ka sake shiga, sai ka canja kalmar sirrinka.",
+   "Par sécurité, déconnectez-vous puis reconnectez-vous, et changez ensuite votre mot de passe.",
+   "حفاظًا على أمانك، سجّل الخروج ثم ادخل من جديد، ثم غيّر كلمة المرور.",
+   "Fún ààbò rẹ, jáde kí o sì tún wọlé, lẹ́yìn náà yí ọ̀rọ̀ aṣínà rẹ padà.",
+   "Maka nchekwa gị, pụọ wee banye ọzọ, wee gbanwee okwuntughe gị."
+  ],
   "For your safety, please re-enter your password before withdrawing, then try again.": [
    "Don tsaronka, ka sake shigar da kalmar sirrinka kafin cirewa, sannan ka sake gwadawa.",
    "Pour votre sécurité, saisissez à nouveau votre mot de passe avant de retirer, puis réessayez.",
@@ -4837,6 +4970,13 @@
    "Ṣé ó ṣì wà?",
    "Ọ ka dị?"
   ],
+  "It has been a long time since this number was confirmed on your account. Log in with your email and password, then confirm your number again in Settings.": [
+   "An daɗe tun da aka tabbatar da wannan lambar a asusunka. Shiga da imel da kalmar sirrinka, sannan ka sake tabbatar da lambarka a Saituna.",
+   "Ce numéro a été confirmé sur votre compte il y a longtemps. Connectez-vous avec votre e-mail et votre mot de passe, puis confirmez à nouveau votre numéro dans les Paramètres.",
+   "مرّ وقت طويل منذ تأكيد هذا الرقم في حسابك. سجّل الدخول ببريدك الإلكتروني وكلمة المرور، ثم أكّد رقمك من جديد من الإعدادات.",
+   "Ó ti pẹ́ tí a ti jẹ́rìí sí nọ́ńbà yìí lórí àkáǹtì rẹ. Wọlé pẹ̀lú ímeèlì àti ọ̀rọ̀ aṣínà rẹ, lẹ́yìn náà tún jẹ́rìí sí nọ́ńbà rẹ nínú Ètò.",
+   "O teela kemgbe a kwadoro nọmba a na akaụntụ gị. Jiri email na okwuntughe gị banye, wee kwadoghachi nọmba gị na Ntọala."
+  ],
   "It is removed from your list. The other person keeps their copy. It comes back if they send you a new message.": [
    "Za a cire ta daga jerinka. Ɗayan mutumin zai riƙe nasa kwafin. Za ta dawo idan ya aiko maka sabon saƙo.",
    "Elle est retirée de votre liste. L'autre personne garde sa copie. Elle revient si elle vous envoie un nouveau message.",
@@ -5172,6 +5312,13 @@
    "سجّل الدخول إلى حسابك في Salog",
    "Wọlé sí àkáǹtì Salog rẹ",
    "Banye n'akaụntụ Salog gị"
+  ],
+  "Log in with WhatsApp": [
+   "Shiga ta WhatsApp",
+   "Se connecter avec WhatsApp",
+   "تسجيل الدخول عبر واتساب",
+   "Wọlé pẹ̀lú WhatsApp",
+   "Banye site na WhatsApp"
   ],
   "Login failed. Please try again.": [
    "Shiga ta gaza. Ka sake gwadawa.",
@@ -5684,6 +5831,13 @@
    "Àṣẹ tuntun tí a ti sanwó fún",
    "Ọda ọhụrụ akwụrụ ụgwọ ya"
   ],
+  "New password": [
+   "Sabuwar kalmar sirri",
+   "Nouveau mot de passe",
+   "كلمة المرور الجديدة",
+   "Ọ̀rọ̀ aṣínà tuntun",
+   "Okwuntughe ọhụrụ"
+  ],
   "New posts and chat messages go out as whichever one is active, until you switch back.": [
    "Sababbin rubutu da saƙonnin hira suna fita da sunan wanda yake aiki, har sai ka koma.",
    "Les nouvelles publications et les messages partent au nom du compte actif, jusqu'à ce que vous reveniez.",
@@ -5711,6 +5865,13 @@
    "طلب جديد",
    "Ìbéèrè tuntun",
    "Arịrịọ ọhụrụ"
+  ],
+  "New sign-in with WhatsApp": [
+   "Sabuwar shiga ta WhatsApp",
+   "Nouvelle connexion avec WhatsApp",
+   "تسجيل دخول جديد عبر واتساب",
+   "Ìwọlé tuntun pẹ̀lú WhatsApp",
+   "Ịbanye ọhụrụ site na WhatsApp"
   ],
   "New withdrawal account added": [
    "An saka sabon asusun cirewa",
@@ -5971,6 +6132,13 @@
    "Kò sí ojú-ewé síbẹ̀. Tẹ \"Ojú-ewé tuntun\" láti ṣí àkọ́kọ́.",
    "Enweghị ibe ugbu a. Pịa \"Ibe ọhụrụ\" ka imepe nke mbụ."
   ],
+  "No phone number yet": [
+   "Babu lambar waya tukuna",
+   "Pas encore de numéro de téléphone",
+   "لا يوجد رقم هاتف بعد",
+   "Kò sí nọ́ńbà fóònù síbẹ̀",
+   "Enwebeghị nọmba ekwentị"
+  ],
   "No posts from pages yet": [
    "Babu rubutu daga shafuka tukuna",
    "Pas encore de publications des pages",
@@ -6103,6 +6271,13 @@
    "غير متاح الآن",
    "Kò sí báyìí",
    "Adịghị ugbu a"
+  ],
+  "Not confirmed": [
+   "Ba a tabbatar ba",
+   "Non confirmé",
+   "غير مؤكَّد",
+   "A kò tíì jẹ́rìí",
+   "Akwadobeghị"
   ],
   "Not delivered to other states.": [
    "Ba a kai wa sauran jihohi.",
@@ -6398,6 +6573,13 @@
    "Ìwọ àti Salog nìkan ló lè rí i.",
    "Naanị gị na Salog nwere ike ịhụ ya."
   ],
+  "Only you and Salog can see your number.": [
+   "Kai da Salog kawai ke iya ganin lambarka.",
+   "Seuls vous et Salog pouvez voir votre numéro.",
+   "أنت وSalog فقط تستطيعان رؤية رقمك.",
+   "Ìwọ àti Salog nìkan ló lè rí nọ́ńbà rẹ.",
+   "Naanị gị na Salog nwere ike ịhụ nọmba gị."
+  ],
   "Open": [
    "Buɗe",
    "Ouvrir",
@@ -6418,6 +6600,20 @@
    "افتح الإعدادات > التطبيقات > Salog > الأذونات للسماح بالكاميرا.",
    "Ṣí \"Settings > Apps > Salog > Permissions\" láti gba kámẹ́rà láàyè.",
    "Mepee \"Settings > Apps > Salog > Permissions\" ka i kwe ka igwefoto rụọ ọrụ."
+  ],
+  "Open WhatsApp": [
+   "Buɗe WhatsApp",
+   "Ouvrir WhatsApp",
+   "افتح واتساب",
+   "Ṣí WhatsApp",
+   "Meghee WhatsApp"
+  ],
+  "Open WhatsApp again": [
+   "Sake buɗe WhatsApp",
+   "Rouvrir WhatsApp",
+   "افتح واتساب مرة أخرى",
+   "Tún ṣí WhatsApp",
+   "Meghee WhatsApp ọzọ"
   ],
   "Open chat": [
    "Buɗe hira",
@@ -7230,6 +7426,13 @@
    "رقم الهاتف",
    "Nọ́ńbà fóònù",
    "Nọmba ekwentị"
+  ],
+  "Phone number and sign-in": [
+   "Lambar waya da shiga",
+   "Numéro et connexion",
+   "رقم الهاتف وتسجيل الدخول",
+   "Nọ́ńbà fóònù àti ìwọlé",
+   "Nọmba ekwentị na ịbanye"
   ],
   "Phones": [
    "Wayoyi",
@@ -9569,6 +9772,13 @@
    "Fi ìbéèrè ránṣẹ́",
    "Ziga arịrịọ"
   ],
+  "Send the message in WhatsApp, then come back here. You will be signed in automatically.": [
+   "Aika saƙon a WhatsApp, sannan ka dawo nan. Salog zai shigar da kai kai tsaye.",
+   "Envoyez le message dans WhatsApp, puis revenez ici. La connexion se fera automatiquement.",
+   "أرسل الرسالة في واتساب ثم عُد إلى هنا. سيتم تسجيل دخولك تلقائيًا.",
+   "Fi ìfiránṣẹ́ náà ránṣẹ́ nínú WhatsApp, lẹ́yìn náà padà wá síbí. A ó mú ọ wọlé láìfọwọ́yí.",
+   "Ziga ozi ahụ na WhatsApp, wee laghachi ebe a. A ga-eme ka ị banye na-akpaghị aka."
+  ],
   "Send the page to your customers.": [
    "Aika shafin ga abokan cinikinka.",
    "Envoyez la page à vos clients.",
@@ -9821,6 +10031,20 @@
    "Ń wọlé...",
    "Na-abanye..."
   ],
+  "Signing in": [
+   "Shiga asusu",
+   "Connexion",
+   "تسجيل الدخول",
+   "Ìwọlé",
+   "Ịbanye"
+  ],
+  "Signing in with WhatsApp is not open yet. Log in with your email and password.": [
+   "Shiga ta WhatsApp bai buɗe ba tukuna. Shiga da imel da kalmar sirrinka.",
+   "La connexion avec WhatsApp n'est pas encore ouverte. Connectez-vous avec votre e-mail et votre mot de passe.",
+   "تسجيل الدخول عبر واتساب غير متاح بعد. سجّل الدخول ببريدك الإلكتروني وكلمة المرور.",
+   "Ìwọlé pẹ̀lú WhatsApp kò tíì ṣí sílẹ̀. Wọlé pẹ̀lú ímeèlì àti ọ̀rọ̀ aṣínà rẹ.",
+   "Ịbanye site na WhatsApp emepebeghị. Jiri email na okwuntughe gị banye."
+  ],
   "Size": [
    "Girma",
    "Taille",
@@ -9967,6 +10191,13 @@
    "ابدأ محادثة مع صديق أو بائع أو صفحة.",
    "Bẹ̀rẹ̀ ìjíròrò pẹ̀lú ọ̀rẹ́, olùtajà, tàbí ojú-ewé kan.",
    "Malite mkparịta ụka na enyi, onye na-ere ahịa, ma ọ bụ ibe."
+  ],
+  "Start again": [
+   "Sake farawa",
+   "Recommencer",
+   "ابدأ من جديد",
+   "Tún bẹ̀rẹ̀",
+   "Malite ọzọ"
   ],
   "State": [
    "Jiha",
@@ -10339,6 +10570,13 @@
    "Ọjà yẹn kò sí nínú àṣẹ yìí",
    "Ihe ahụ anọghị n'ọda a"
   ],
+  "That message came from another WhatsApp number. Send it from the WhatsApp of the number you wrote here.": [
+   "Saƙon ya fito daga wata lambar WhatsApp daban. Ka aika shi daga WhatsApp na lambar da ka rubuta a nan.",
+   "Ce message vient d'un autre numéro WhatsApp. Envoyez-le depuis le WhatsApp du numéro saisi ici.",
+   "وصلت هذه الرسالة من رقم واتساب آخر. أرسلها من واتساب الرقم الذي كتبته هنا.",
+   "Ìfiránṣẹ́ yẹn wá láti nọ́ńbà WhatsApp mìíràn. Fi ránṣẹ́ láti WhatsApp nọ́ńbà tí o kọ síbí.",
+   "Ozi ahụ si na nọmba WhatsApp ọzọ. Zipu ya site na WhatsApp nke nọmba i dere ebe a."
+  ],
   "That password is too easy to guess. Use at least 8 characters with letters and numbers.": [
    "Wannan kalmar sirri tana da sauƙin gane wa. Yi amfani da aƙalla haruffa 8 masu haruffa da lambobi.",
    "Ce mot de passe est trop facile à deviner. Utilisez au moins 8 caractères avec des lettres et des chiffres.",
@@ -10394,6 +10632,13 @@
    "تعذّر حفظ التغيير. حاول مجددًا.",
    "A kò lè fi àtúnṣe náà pamọ́. Gbìyànjú lẹ́ẹ̀kan sí i.",
    "Enweghị ike ichekwa mgbanwe ahụ. Nwaa ọzọ."
+  ],
+  "The code has run out. Start again.": [
+   "Lambar tabbatarwa ta ƙare. Ka sake farawa.",
+   "Le code a expiré. Recommencez.",
+   "انتهت صلاحية الرمز. ابدأ من جديد.",
+   "Kóòdù náà ti parí. Tún bẹ̀rẹ̀.",
+   "Koodu ahụ agwụla. Malite ọzọ."
   ],
   "The group name must have at least 3 letters.": [
    "Sunan ƙungiya dole ya kai aƙalla haruffa 3.",
@@ -10597,6 +10842,13 @@
    "سيتمكن فقط من النشر وتعديل منشورات الصفحة أو حذفها.",
    "Wọn yóò lè fi ìfiránṣẹ́ ránṣẹ́ nìkan, kí wọ́n sì ṣàtúnṣe tàbí pa ìfiránṣẹ́ ojú-ewé rẹ́.",
    "Ha ga-enwe naanị ike ibipụta ozi, ma dezie ma ọ bụ hichapụ ozi ibe ahụ."
+  ],
+  "This account cannot be opened. Write to Salog Support.": [
+   "Ba za a iya buɗe wannan asusun ba. Ka rubuta wa Taimakon Salog.",
+   "Ce compte ne peut pas être ouvert. Écrivez à l'Assistance Salog.",
+   "لا يمكن فتح هذا الحساب. راسل دعم Salog.",
+   "A kò lè ṣí àkáǹtì yìí. Kọ̀wé sí Ìrànlọ́wọ́ Salog.",
+   "Enweghị ike imeghe akaụntụ a. Degara Enyemaka Salog."
   ],
   "This account has been suspended by Salog.": [
    "Salog ta dakatar da wannan asusun.",
@@ -10849,6 +11101,13 @@
    "يتطلب هذا مالك الصفحة أو مشرفًا",
    "Èyí nílò ẹni tó ni ojú-ewé tàbí alákòóso",
    "Nke a chọrọ onye nwe ibe ma ọ bụ onye nlekọta"
+  ],
+  "This number is not confirmed on any Salog account. Log in with your email and password, then confirm your number in Settings.": [
+   "Ba a tabbatar da wannan lambar a kowane asusun Salog ba. Shiga da imel da kalmar sirrinka, sannan ka tabbatar da lambarka a Saituna.",
+   "Ce numéro n'est confirmé sur aucun compte Salog. Connectez-vous avec votre e-mail et votre mot de passe, puis confirmez votre numéro dans les Paramètres.",
+   "هذا الرقم غير مؤكَّد في أي حساب على Salog. سجّل الدخول ببريدك الإلكتروني وكلمة المرور، ثم أكّد رقمك من الإعدادات.",
+   "A kò tíì jẹ́rìí sí nọ́ńbà yìí lórí àkáǹtì Salog kankan. Wọlé pẹ̀lú ímeèlì àti ọ̀rọ̀ aṣínà rẹ, lẹ́yìn náà jẹ́rìí sí nọ́ńbà rẹ nínú Ètò.",
+   "Akwadobeghị nọmba a na akaụntụ Salog ọ bụla. Jiri email na okwuntughe gị banye, wee kwado nọmba gị na Ntọala."
   ],
   "This offer is already being answered.": [
    "Ana amsa wannan tayin tuni.",
@@ -11585,6 +11844,13 @@
    "Ìrajà tí a jẹ́rìí",
    "Ịzụ ahịa e nyochara"
   ],
+  "Verify your email address first, then try again.": [
+   "Ka fara tabbatar da adireshin imel ɗinka, sannan ka sake gwadawa.",
+   "Vérifiez d'abord votre adresse e-mail, puis réessayez.",
+   "أكّد بريدك الإلكتروني أولًا، ثم حاول مرة أخرى.",
+   "Kọ́kọ́ jẹ́rìí sí àdírẹ́sì ímeèlì rẹ, lẹ́yìn náà tún gbìyànjú.",
+   "Buru ụzọ kwado adreesị email gị, wee nwaa ọzọ."
+  ],
   "Vertical • HD": [
    "A tsaye • HD",
    "Vertical • HD",
@@ -11865,6 +12131,13 @@
    "Ń dúró de èsì wọn…",
    "Na-eche azịza ha…"
   ],
+  "Waiting for your message...": [
+   "Ana jiran saƙonka...",
+   "En attente de votre message...",
+   "في انتظار رسالتك...",
+   "À ń dúró de ìfiránṣẹ́ rẹ...",
+   "Na-eche ozi gị..."
+  ],
   "Waiting for your payment…": [
    "Ana jiran biyanka…",
    "En attente de votre paiement…",
@@ -12012,6 +12285,13 @@
    "Kí ló ń ṣẹlẹ̀?",
    "Gịnị dị gị n'obi?"
   ],
+  "WhatsApp could not be opened on this phone.": [
+   "Ba a iya buɗe WhatsApp a wannan wayar ba.",
+   "Impossible d'ouvrir WhatsApp sur ce téléphone.",
+   "تعذّر فتح واتساب على هذا الهاتف.",
+   "A kò lè ṣí WhatsApp lórí fóònù yìí.",
+   "Enweghị ike imeghe WhatsApp na ekwentị a."
+  ],
   "WhatsApp number": [
    "Lambar WhatsApp",
    "Numéro WhatsApp",
@@ -12102,6 +12382,13 @@
    "مع حماية المشتري من Salog، تبقى أموالك محفوظة بأمان حتى تؤكد استلام طلبك.",
    "Pẹ̀lú Ààbò Olùrà ti Salog, owó rẹ wà ní ààbò títí tí o fi jẹ́rìí pé o ti gba àṣẹ rẹ.",
    "Site na Nchekwa Onye Na-azụ nke Salog, a na-echekwa ego gị nke ọma ruo mgbe ị kwadoro na ị natara ọda gị."
+  ],
+  "With a confirmed number you can log in with WhatsApp, without your password. It is also the way back in if you forget your password.": [
+   "Da lambar da aka tabbatar za ka iya shiga ta WhatsApp, ba tare da kalmar sirri ba. Ita ce kuma hanyar dawowa cikin asusunka idan ka manta kalmar sirri.",
+   "Avec un numéro confirmé, vous pouvez vous connecter avec WhatsApp, sans mot de passe. C'est aussi le moyen de revenir si vous oubliez votre mot de passe.",
+   "برقم مؤكَّد يمكنك تسجيل الدخول عبر واتساب دون كلمة المرور. وهو أيضًا طريق العودة إلى حسابك إن نسيت كلمة المرور.",
+   "Pẹ̀lú nọ́ńbà tí a ti jẹ́rìí sí, o lè wọlé pẹ̀lú WhatsApp láìsí ọ̀rọ̀ aṣínà. Òun náà ni ọ̀nà láti padà wọlé tí o bá gbàgbé ọ̀rọ̀ aṣínà rẹ.",
+   "Site na nọmba akwadoro, ị nwere ike ịbanye site na WhatsApp na-enweghị okwuntughe. Ọ bụkwa ụzọ isi laghachi ma ọ bụrụ na i chefuo okwuntughe gị."
   ],
   "With country code, no plus sign. Example: 2348012345678": [
    "Tare da lambar ƙasa, ba tare da alamar ƙari ba. Misali: 2348012345678",
@@ -12263,6 +12550,13 @@
    "اكتب @اسم المستخدم للشخص.",
    "Kọ @orúkọ olùlò ẹni náà.",
    "Dee @aha njirimara onye ahụ."
+  ],
+  "Write the number confirmed on your Salog account. WhatsApp will open with a message to Salog already written: just send it.": [
+   "Rubuta lambar da aka tabbatar a asusunka na Salog. WhatsApp zai buɗe da saƙo zuwa Salog da aka riga aka rubuta: kawai ka aika.",
+   "Saisissez le numéro confirmé sur votre compte Salog. WhatsApp s'ouvrira avec un message pour Salog déjà rédigé : il suffit de l'envoyer.",
+   "اكتب الرقم المؤكَّد في حسابك على Salog. سيفتح واتساب ومعه رسالة إلى Salog مكتوبة مسبقًا: ما عليك إلا إرسالها.",
+   "Kọ nọ́ńbà tí a ti jẹ́rìí sí lórí àkáǹtì Salog rẹ. WhatsApp yóò ṣí pẹ̀lú ìfiránṣẹ́ sí Salog tí a ti kọ tẹ́lẹ̀: kàn fi ránṣẹ́.",
+   "Dee nọmba a kwadoro na akaụntụ Salog gị. WhatsApp ga-emeghe ya na ozi e derela maka Salog: naanị zipu ya."
   ],
   "Write the page handle to confirm.": [
    "Rubuta laƙabin shafin don tabbatarwa.",
@@ -12726,6 +13020,13 @@
    "Àdírẹ́sì gbígbé ẹrù rẹ",
    "Adreesị ebuli ngwongwo gị"
   ],
+  "Your Salog account was opened with WhatsApp on a phone. If this was not you, change your password and write to Salog Support.": [
+   "An buɗe asusunka na Salog ta WhatsApp a wata waya. Idan ba kai ba ne, ka canja kalmar sirrinka kuma ka rubuta wa Taimakon Salog.",
+   "Votre compte Salog a été ouvert avec WhatsApp sur un téléphone. Si ce n'était pas vous, changez votre mot de passe et écrivez à l'Assistance Salog.",
+   "فُتح حسابك على Salog عبر واتساب على أحد الهواتف. إن لم تكن أنت، فغيّر كلمة المرور وراسل دعم Salog.",
+   "A ti ṣí àkáǹtì Salog rẹ pẹ̀lú WhatsApp lórí fóònù kan. Tí kì í bá ṣe ìwọ, yí ọ̀rọ̀ aṣínà rẹ padà kí o sì kọ̀wé sí Ìrànlọ́wọ́ Salog.",
+   "E meghere akaụntụ Salog gị site na WhatsApp n'otu ekwentị. Ọ bụrụ na ọ bụghị gị, gbanwee okwuntughe gị ma degara Enyemaka Salog."
+  ],
   "Your account is still loading. Please try again in a moment.": [
    "Har yanzu ana kawo asusunka. Ka sake gwadawa nan da ɗan lokaci.",
    "Votre compte est encore en chargement. Réessayez dans un instant.",
@@ -12845,6 +13146,34 @@
    "Ààbò Olùrà ti Salog ń dáàbò bo owó rẹ títí tí o fi jẹ́rìí pé o ti gba ọjà.",
    "Nchekwa Onye Na-azụ nke Salog na-echekwa ego gị ruo mgbe ị kwadoro na e wetara gị ya."
   ],
+  "Your new number is saved. Confirm it to sign in with it.": [
+   "An ajiye sabuwar lambarka. Ka tabbatar da ita don ka iya shiga da ita.",
+   "Votre nouveau numéro est enregistré. Confirmez-le pour vous connecter avec.",
+   "تم حفظ رقمك الجديد. أكّده لتسجّل الدخول به.",
+   "A ti fi nọ́ńbà tuntun rẹ pamọ́. Jẹ́rìí sí i kí o lè fi wọlé.",
+   "Echekwala nọmba ọhụrụ gị. Kwado ya ka i jiri ya banye."
+  ],
+  "Your number changed while we were waiting. Try again.": [
+   "Lambarka ta canja yayin da muke jira. Ka sake gwadawa.",
+   "Votre numéro a changé pendant l'attente. Réessayez.",
+   "تغيّر رقمك أثناء الانتظار. حاول مرة أخرى.",
+   "Nọ́ńbà rẹ yí padà nígbà tí a ń dúró. Tún gbìyànjú.",
+   "Nọmba gị gbanwere mgbe anyị na-eche. Nwaa ọzọ."
+  ],
+  "Your number is confirmed.": [
+   "An tabbatar da lambarka.",
+   "Votre numéro est confirmé.",
+   "تم تأكيد رقمك.",
+   "A ti jẹ́rìí sí nọ́ńbà rẹ.",
+   "Akwadola nọmba gị."
+  ],
+  "Your number, WhatsApp sign-in and your password": [
+   "Lambarka, shiga ta WhatsApp da kalmar sirrinka",
+   "Votre numéro, la connexion WhatsApp et votre mot de passe",
+   "رقمك وتسجيل الدخول عبر واتساب وكلمة مرورك",
+   "Nọ́ńbà rẹ, ìwọlé pẹ̀lú WhatsApp àti ọ̀rọ̀ aṣínà rẹ",
+   "Nọmba gị, ịbanye site na WhatsApp na okwuntughe gị"
+  ],
   "Your offer": [
    "Tayinka",
    "Votre offre",
@@ -12873,6 +13202,13 @@
    "A ti gba ojú-ewé rẹ",
    "Anabatala ibe gị"
   ],
+  "Your password is changed.": [
+   "An canja kalmar sirrinka.",
+   "Votre mot de passe est modifié.",
+   "تم تغيير كلمة مرورك.",
+   "A ti yí ọ̀rọ̀ aṣínà rẹ padà.",
+   "Agbanwela okwuntughe gị."
+  ],
   "Your payment is held safely until delivery": [
    "Ana ajiye kuɗinka lafiya har zuwa isarwa",
    "Votre paiement est gardé en sécurité jusqu'à la livraison",
@@ -12893,6 +13229,20 @@
    "مدفوعاتك",
    "Àwọn ìsanwó rẹ",
    "Ụgwọ ị kwụrụ"
+  ],
+  "Your phone number": [
+   "Lambar wayarka",
+   "Votre numéro de téléphone",
+   "رقم هاتفك",
+   "Nọ́ńbà fóònù rẹ",
+   "Nọmba ekwentị gị"
+  ],
+  "Your phone number was confirmed on another account": [
+   "An tabbatar da lambar wayarka a wani asusun",
+   "Votre numéro a été confirmé sur un autre compte",
+   "تم تأكيد رقم هاتفك في حساب آخر",
+   "A ti jẹ́rìí sí nọ́ńbà fóònù rẹ lórí àkáǹtì mìíràn",
+   "Akwadola nọmba ekwentị gị na akaụntụ ọzọ"
   ],
   "Your product": [
    "Kayanka ne",
@@ -15269,6 +15619,26 @@
    ]
   },
   {
+   "en": "Salog code: {1}. I am signing in to my Salog account. Do not send this message if someone else gave you this code.",
+   "tr": [
+    "Lambar tabbatarwa ta Salog: {1}. Ina shiga asusuna na Salog. Kada ka aika wannan saƙon idan wani ne ya ba ka wannan lambar.",
+    "Code Salog : {1}. Je me connecte à mon compte Salog. N'envoyez pas ce message si quelqu'un d'autre vous a donné ce code.",
+    "رمز Salog: {1}. أسجّل الدخول إلى حسابي على Salog. لا ترسل هذه الرسالة إن أعطاك شخص آخر هذا الرمز.",
+    "Kóòdù Salog: {1}. Mo ń wọlé sí àkáǹtì Salog mi. Má ṣe fi ìfiránṣẹ́ yìí ránṣẹ́ tí ẹlòmíràn bá fún ọ ní kóòdù yìí.",
+    "Koodu Salog: {1}. Ana m abanye n'akaụntụ Salog m. Ezitela ozi a ma ọ bụrụ na onye ọzọ nyere gị koodu a."
+   ]
+  },
+  {
+   "en": "Salog code: {1}. This number is mine and I am confirming it on Salog. Do not send this message if someone else gave you this code.",
+   "tr": [
+    "Lambar tabbatarwa ta Salog: {1}. Wannan lambar tawa ce kuma ina tabbatar da ita a Salog. Kada ka aika wannan saƙon idan wani ne ya ba ka wannan lambar.",
+    "Code Salog : {1}. Ce numéro est le mien et je le confirme sur Salog. N'envoyez pas ce message si quelqu'un d'autre vous a donné ce code.",
+    "رمز Salog: {1}. هذا الرقم رقمي وأنا أؤكّده على Salog. لا ترسل هذه الرسالة إن أعطاك شخص آخر هذا الرمز.",
+    "Kóòdù Salog: {1}. Nọ́ńbà yìí jẹ́ tèmi, mo sì ń jẹ́rìí sí i lórí Salog. Má ṣe fi ìfiránṣẹ́ yìí ránṣẹ́ tí ẹlòmíràn bá fún ọ ní kóòdù yìí.",
+    "Koodu Salog: {1}. Nọmba a bụ nke m, ana m akwado ya na Salog. Ezitela ozi a ma ọ bụrụ na onye ọzọ nyere gị koodu a."
+   ]
+  },
+  {
    "en": "Saved ({1})",
    "tr": [
     "An ajiye ({1})",
@@ -15897,6 +16267,16 @@
     "علامتك الزرقاء نشطة حتى {1}.",
     "Àmì búlùú rẹ ń ṣiṣẹ́ títí di {1}.",
     "Akara acha anụnụ anụnụ gị na-arụ ọrụ ruo {1}."
+   ]
+  },
+  {
+   "en": "Your code: {1}",
+   "tr": [
+    "Lambar tabbatarwarka: {1}",
+    "Votre code : {1}",
+    "رمزك: {1}",
+    "Kóòdù rẹ: {1}",
+    "Koodu gị: {1}"
    ]
   },
   {

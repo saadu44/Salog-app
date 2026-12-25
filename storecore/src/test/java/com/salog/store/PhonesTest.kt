@@ -40,6 +40,16 @@ class PhonesTest {
         assertEquals("", Phones.full("hello", "FR"))
     }
 
+    @Test fun `a number is grouped as it is typed, and still read the same`() {
+        // libphonenumber's AsYouTypeFormatter, as the big apps group a number while one writes it (25 Dec 2026)
+        val shown = Phones.asTyped("NG", "08031234567")
+        assertTrue(shown, shown.contains(' '))
+        assertEquals("08031234567", shown.filter { it.isDigit() })
+        assertEquals("+2348031234567", Phones.full(shown, "NG"))
+        assertEquals("", Phones.asTyped("NG", ""))
+        assertEquals("+447700900123", Phones.full(Phones.asTyped("GB", "07700900123"), "GB"))
+    }
+
     @Test fun `a number written with its own code is that country's`() {
         assertEquals("+447400123456", Phones.full("+44 7400 123456", "NG"))
         assertEquals("+447400123456", Phones.full("0044 7400 123456", "NG"))

@@ -22,6 +22,7 @@ const legal = require('./legal');
 const countries = require('./countries');
 const safeInput = require('./safeInput');   // what arrives made safe to read (see where it is used)
 const gigl = require('./gigl');
+const phoneCheck = require('./phoneCheck');   // a number proven one's own through WhatsApp, with no SMS (see that file)
 const { makeCatalog, keepFilled, interestWords, SAME_WORDS, ALSO_FINDS, fold: searchFold } = require('./catalog');
 
 if (!process.env.PAYSTACK_SECRET_KEY) {
@@ -519,6 +520,80 @@ const storeHooks = { shopPaths: async () => [], paid: async () => false, refund:
   // webhook: set only when the shop has a Paystack account of its own (STORE_PAYSTACK_SECRET_KEY, at
   // the bottom of this file). Until then the address below answers 404, as if it were not there.
   webhook: null };
+
+// WHATSAPP: THE MESSAGES PEOPLE SEND SALOG'S NUMBER TO PROVE THEIR OWN (25 December 2026; functions/phoneCheck.js).
+// Off until the owner sets, on Render: WHATSAPP_NUMBER (Salog's WhatsApp number, the one people write to),
+// WHATSAPP_APP_SECRET (the Meta app's secret, which signs every notice) and WHATSAPP_VERIFY_TOKEN (any long word of
+// their own, typed into Meta's webhook settings as well); WHATSAPP_PHONE_NUMBER_ID too, to take only what is sent to
+// that number. Salog never sends a WhatsApp message, so it needs no access token and pays for no message.
+const WHATSAPP_NUMBER = String(process.env.WHATSAPP_NUMBER || '').replace(/\D/g, '');
+const WHATSAPP_APP_SECRET = String(process.env.WHATSAPP_APP_SECRET || '').trim();
+const WHATSAPP_VERIFY_TOKEN = String(process.env.WHATSAPP_VERIFY_TOKEN || '').trim();
+const WHATSAPP_PHONE_NUMBER_ID = String(process.env.WHATSAPP_PHONE_NUMBER_ID || '').trim();
+const whatsappOn = () => WHATSAPP_NUMBER.length >= 8 && WHATSAPP_APP_SECRET.length > 0;
+const PHONE_CHECK_MS = 10 * 60 * 1000;                 // a code waits ten minutes for its message
+const PHONE_LOGIN_FRESH_MS = 180 * 24 * 3600 * 1000;   // a number signs in only if proven within the last 180 days
+app.post('/api/whatsapp/webhook', express.raw({ type: '*/*', limit: '1mb' }), async (req, res) => {
+  if (!whatsappOn()) return res.sendStatus(404);
+  if (!phoneCheck.signedByMeta(req.body, req.get('x-hub-signature-256'), WHATSAPP_APP_SECRET)) return res.sendStatus(401);
+  let payload;
+  try { payload = JSON.parse(req.body.toString('utf8')); } catch { return res.sendStatus(400); }
+  // answered at once whatever comes of it: Meta sends a notice again when it is not answered quickly, and a message
+  // that proves nothing (no code, an old one, another number's) is simply passed over
+  res.sendStatus(200);
+  for (const m of phoneCheck.textsIn(payload)) {
+    if (WHATSAPP_PHONE_NUMBER_ID && m.to && m.to !== WHATSAPP_PHONE_NUMBER_ID) continue;
+    const code = phoneCheck.codeIn(m.text);
+    if (!code || !m.from) continue;
+    try { await onPhoneProofMessage(code, m.from); } catch (e) { console.error('whatsapp proof', e.message); }
+  }
+});
+
+// A code arrived from WhatsApp number `from` (its digits). What it proves depends on what the code was made for.
+async function onPhoneProofMessage(code, from) {
+  const ref = db.doc(`phone_checks/${code}`);
+  const c = (await ref.get()).data();
+  if (!c || !(c.exp > nowMs()) || c.state !== 'waiting') return;
+  // sent from another number than the one it was made for: proves nothing, and the app says so
+  if (c.wa !== from) { await ref.update({ state: 'other_number', at: nowMs() }).catch(() => {}); return; }
+  const e164 = '+' + from;
+  if (c.kind === 'verify') {
+    let lostBy = '';
+    await db.runTransaction(async (tx) => {
+      const cs = await tx.get(ref), check = cs.data();
+      if (!check || check.state !== 'waiting') return;
+      const pRef = db.doc(`users/${check.uid}/private/profile`), oRef = db.doc(`phone_owners/${e164}`);
+      const [ps, os] = await Promise.all([tx.get(pRef), tx.get(oRef)]);
+      // the number changed since the code was made: it is not the one on the account now
+      if (phoneCheck.e164Of(mobileNumber((ps.data() || {}).phone)) !== e164) { tx.update(ref, { state: 'changed', at: nowMs() }); return; }
+      const before = (os.data() || {}).uid || '';
+      // ONE NUMBER, ONE ACCOUNT, as the big apps: proven here, it is no longer proven on the account that had it
+      if (before && before !== check.uid) {
+        lostBy = before;
+        tx.set(db.doc(`users/${before}/private/profile`), { phoneVerified: false, phoneVerifiedAt: 0, phoneLostAt: nowMs() }, { merge: true });
+      }
+      tx.set(pRef, { phoneVerified: true, phoneVerifiedAt: nowMs(), phoneVerifiedBy: 'whatsapp' }, { merge: true });
+      tx.set(oRef, { uid: check.uid, provenAt: nowMs(), at: nowMs() });
+      tx.update(ref, { state: 'done', at: nowMs() });
+    });
+    if (lostBy) notifySocial(lostBy, 'Your phone number was confirmed on another account',
+      'Another Salog account confirmed your phone number, so it is no longer confirmed on yours. If the number is still yours, confirm it again from Settings.');
+    return;
+  }
+  if (c.kind === 'login') {
+    const owner = (await db.doc(`phone_owners/${e164}`).get()).data() || {};
+    let state = 'approved', uid = String(owner.uid || '');
+    if (!uid) state = 'no_account';
+    else if (!(owner.provenAt > nowMs() - PHONE_LOGIN_FRESH_MS)) state = 'stale';
+    else {
+      const u = await getAuth().getUser(uid).catch(() => null);
+      if (!u) state = 'no_account';
+      else if (u.disabled) state = 'blocked';
+      else if (!u.emailVerified) state = 'email_unverified';
+    }
+    await ref.update(Object.assign({ state, at: nowMs() }, state === 'approved' ? { uid } : {}));
+  }
+}
 
 // THE SHOP'S OWN PAYSTACK ACCOUNT'S NOTICES. Registered HERE, before express.json, for the same reason
 // as the marketplace's just below: the signature is of the bytes exactly as they arrived, so the body
@@ -1254,7 +1329,7 @@ app.use(safeInput.safeBody);
 // nothing came of it only because every document such a path could reach is the server's own. Now no route is
 // reached with a name that is not one (okId: letters, digits, _ - : . and at most 200 of them) or that Firestore
 // itself refuses as a document's name ("." and "..", and __anything__, which it keeps for itself).
-for (const name of ['id', 'uid', 'pageId', 'groupId', 'postId', 'commentId', 'key', 'mid', 'n', 'ref']) {
+for (const name of ['id', 'uid', 'pageId', 'groupId', 'postId', 'commentId', 'key', 'mid', 'n', 'ref', 'code']) {
   app.param(name, (req, res, next, v) => {
     if (okId(v) && v !== '.' && v !== '..' && !/^__.*__$/.test(v)) return next();
     if (req.path.startsWith('/api/')) return fail(res, 400, 'bad id');
@@ -2858,6 +2933,7 @@ app.post('/api/auth/signup', signupLimit, async (req, res) => {
 
 // ONE'S OWN PHONE NUMBER, added or changed later: { phone }. For an account made before numbers were asked for at
 // sign-up, or a new number. Kept with the private details, like the one given at sign-up; answers it as kept.
+// A NEW number is not proven yet (25 December 2026): the proof of the one before, and its place in phone_owners, go.
 app.post('/api/account/phone', signupLimit, auth, async (req, res) => {
   try {
     const phone = mobileNumber(req.body.phone);
@@ -2866,9 +2942,117 @@ app.post('/api/account/phone', signupLimit, auth, async (req, res) => {
     const askedCountry = req.body.country != null && String(req.body.country).trim() !== '';
     const country = countries.countryCode(req.body.country);
     if (askedCountry && !country) return fail(res, 400, 'Please choose your country.');
-    await db.doc(`users/${req.uid}/private/profile`).set(Object.assign({ phone, phoneAt: nowMs() }, country ? { country } : {}), { merge: true });
+    const pRef = db.doc(`users/${req.uid}/private/profile`);
+    await db.runTransaction(async (tx) => {
+      const before = mobileNumber(((await tx.get(pRef)).data() || {}).phone);
+      const was = phoneCheck.e164Of(before), now = phoneCheck.e164Of(phone);
+      const oRef = was ? db.doc(`phone_owners/${was}`) : null;
+      const owner = oRef ? (await tx.get(oRef)).data() : null;
+      const put = Object.assign({ phone, phoneAt: nowMs() }, country ? { country } : {});
+      if (was !== now) {
+        Object.assign(put, { phoneVerified: false, phoneVerifiedAt: 0 });
+        if (owner && owner.uid === req.uid) tx.delete(oRef);
+      }
+      tx.set(pRef, put, { merge: true });
+    });
     res.json(Object.assign({ ok: true, phone }, country ? { country } : {}));
   } catch (e) { console.error('account phone', e.message); fail(res, 500, 'Could not save your number. Please try again.'); }
+});
+
+// What the phone settings show: the number, its country, whether it is proven, and whether WhatsApp proofs are open.
+app.get('/api/account/phone', auth, async (req, res) => {
+  try {
+    const p = (await db.doc(`users/${req.uid}/private/profile`).get()).data() || {};
+    const phone = mobileNumber(p.phone);
+    let verified = p.phoneVerified === true && !!phone;
+    // proven, and still this account's in phone_owners (another account may have proven it since)
+    if (verified) verified = ((await db.doc(`phone_owners/${phoneCheck.e164Of(phone)}`).get()).data() || {}).uid === req.uid;
+    res.json({ phone, country: String(p.country || ''), verified, whatsapp: whatsappOn(), number: whatsappOn() ? WHATSAPP_NUMBER : '' });
+  } catch (e) { console.error('account phone get', e.message); fail(res, 500, 'Could not load your number. Please try again.'); }
+});
+
+// Meta's one-time check that this address is ours: it echoes the challenge only to the one who knows the verify token
+app.get('/api/whatsapp/webhook', (req, res) => {
+  const mode = String(req.query['hub.mode'] || ''), token = String(req.query['hub.verify_token'] || ''), challenge = String(req.query['hub.challenge'] || '');
+  if (!WHATSAPP_VERIFY_TOKEN || mode !== 'subscribe') return res.sendStatus(403);
+  const a = Buffer.from(token, 'utf8'), b = Buffer.from(WHATSAPP_VERIFY_TOKEN, 'utf8');
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return res.sendStatus(403);
+  res.type('text/plain').send(challenge.slice(0, 200));
+});
+const phoneCheckLimit = rateLimit({ windowMs: 60_000, limit: dynLimit(6), standardHeaders: true, legacyHeaders: false, keyGenerator: userKey });
+const phoneWaitLimit = rateLimit({ windowMs: 60_000, limit: dynLimit(60), standardHeaders: true, legacyHeaders: false, keyGenerator: userKey });
+// A code of its own for one check, kept ten minutes (codes are the documents' names, so two are never alike at once).
+// Old checks are cleared away as new ones are made.
+async function newPhoneCheck(fields) {
+  db.collection('phone_checks').where('exp', '<', nowMs() - PHONE_CHECK_MS).limit(50).get()
+    .then((old) => Promise.all(old.docs.map((d) => d.ref.delete()))).catch(() => {});
+  for (let i = 0; i < 6; i++) {
+    const code = phoneCheck.newCode();
+    try { await db.doc(`phone_checks/${code}`).create(Object.assign({ state: 'waiting', at: nowMs(), exp: nowMs() + PHONE_CHECK_MS }, fields)); return code; }
+    catch (e) { if (e && (e.code === 6 || /already exists/i.test(e.message || ''))) continue; throw e; }
+  }
+  throw new Error('no free code');
+}
+
+// PROVE ONE'S NUMBER: a code for the number on the account, to send from that number's WhatsApp to Salog's.
+app.post('/api/account/phone/verify', phoneCheckLimit, auth, async (req, res) => {
+  try {
+    if (!whatsappOn()) return fail(res, 503, 'Confirming numbers with WhatsApp is not open yet.');
+    const phone = mobileNumber(((await db.doc(`users/${req.uid}/private/profile`).get()).data() || {}).phone);
+    const e164 = phoneCheck.e164Of(phone);
+    if (!e164) return fail(res, 400, 'Add your phone number first.');
+    const code = await newPhoneCheck({ kind: 'verify', uid: req.uid, wa: phoneCheck.waIdOf(e164) });
+    res.json({ code, number: WHATSAPP_NUMBER, expiresInSec: PHONE_CHECK_MS / 1000 });
+  } catch (e) { console.error('phone verify', e.message); fail(res, 500, 'Could not start. Please try again.'); }
+});
+// how that check stands, asked every few seconds while the app waits: waiting, done, other_number, changed or expired
+app.get('/api/account/phone/verify/:code', phoneWaitLimit, auth, async (req, res) => {
+  try {
+    const code = String(req.params.code || '');
+    if (!/^\d{6}$/.test(code)) return fail(res, 400, 'bad code');
+    const c = (await db.doc(`phone_checks/${code}`).get()).data();
+    if (!c || c.uid !== req.uid || c.kind !== 'verify') return res.json({ state: 'expired' });
+    res.json({ state: c.state === 'waiting' && !(c.exp > nowMs()) ? 'expired' : c.state });
+  } catch (e) { console.error('phone verify state', e.message); fail(res, 500, 'Could not check. Please try again.'); }
+});
+
+// SIGNING IN WITH WHATSAPP, no password (25 December 2026): for a number proven on an account (within 180 days), as
+// the big apps sign in with a code. It is also the way back in for someone who has forgotten their password. The app
+// keeps a ticket only it knows; once the code arrives from that number's WhatsApp, the ticket is exchanged for a
+// sign-in (a Firebase custom token). Nothing tells anyone whether a number has an account before it is proven theirs.
+app.post('/api/auth/whatsapp/start', signupLimit, async (req, res) => {
+  try {
+    if (!whatsappOn()) return fail(res, 503, 'Signing in with WhatsApp is not open yet. Log in with your email and password.');
+    const e164 = phoneCheck.e164Of(mobileNumber(req.body.phone));
+    if (!e164) return fail(res, 400, 'Please enter your phone number (a mobile number), e.g. 0803 123 4567 - or, outside Nigeria, with your country code, e.g. +44 7700 900123.');
+    const ticket = phoneCheck.newTicket();
+    const code = await newPhoneCheck({ kind: 'login', wa: phoneCheck.waIdOf(e164), ticket: phoneCheck.hashOf(ticket) });
+    res.json({ code, ticket, number: WHATSAPP_NUMBER, expiresInSec: PHONE_CHECK_MS / 1000 });
+  } catch (e) { console.error('whatsapp start', e.message); fail(res, 500, 'Could not start. Please try again.'); }
+});
+app.post('/api/auth/whatsapp/finish', phoneWaitLimit, async (req, res) => {
+  try {
+    const code = String(req.body.code || ''), ticket = String(req.body.ticket || '');
+    if (!/^\d{6}$/.test(code) || ticket.length < 20) return fail(res, 400, 'bad request');
+    const ref = db.doc(`phone_checks/${code}`);
+    const c = (await ref.get()).data();
+    if (!c || c.kind !== 'login' || c.ticket !== phoneCheck.hashOf(ticket)) return res.json({ state: 'expired' });
+    if (c.state === 'waiting') return res.json({ state: c.exp > nowMs() ? 'waiting' : 'expired' });
+    if (c.state !== 'approved') return res.json({ state: c.state });
+    // used once: whoever asks with the ticket first is signed in, and the check is gone
+    const used = await db.runTransaction(async (tx) => {
+      const d = (await tx.get(ref)).data();
+      if (!d || d.state !== 'approved' || d.ticket !== phoneCheck.hashOf(ticket)) return '';
+      tx.delete(ref);
+      tx.set(db.doc(`phone_owners/+${d.wa}`), { provenAt: nowMs() }, { merge: true });   // used, so fresh for 180 more days
+      return String(d.uid || '');
+    });
+    if (!used) return res.json({ state: 'expired' });
+    const token = await getAuth().createCustomToken(used, { wa: true });
+    notifySocial(used, 'New sign-in with WhatsApp',
+      'Your Salog account was opened with WhatsApp on a phone. If this was not you, change your password and write to Salog Support.');
+    res.json({ state: 'approved', token });
+  } catch (e) { console.error('whatsapp finish', e.message); fail(res, 500, 'Could not sign you in. Please try again.'); }
 });
 
 // ---------------------------------------------------------------
@@ -10307,7 +10491,9 @@ app.post('/api/account/delete', deleteAccountLimit, auth, async (req, res) => {
     // phone could also have used. Found by a security audit. auth_time is in SECONDS (JWT
     // convention) - everything else here is milliseconds.
     const authTimeMs = Number(req.claims && req.claims.auth_time) * 1000;
-    if (!Number.isFinite(authTimeMs) || nowMs() - authTimeMs > 10 * MIN)
+    // (a sign-in with WhatsApp - a custom token, 25 December 2026 - is not the password: it is asked for here as well)
+    const byWhatsApp = !!(req.claims && req.claims.firebase && req.claims.firebase.sign_in_provider === 'custom');
+    if (!Number.isFinite(authTimeMs) || nowMs() - authTimeMs > 10 * MIN || byWhatsApp)
       return fail(res, 401, 'For your safety, please re-enter your password to delete your account, then try again.');
     // 1. Money safety: nothing may be in flight, and the wallet must be empty.
     const [asBuyer, asSeller] = await Promise.all([
@@ -10368,6 +10554,9 @@ app.post('/api/account/delete', deleteAccountLimit, auth, async (req, res) => {
     //     good, by an account that no longer exists.
     try { await deleteWhere(db.collection('usernames').where('uid', '==', uid)); }
     catch (e) { console.warn('account delete: username reservations', e.message); }
+    // ... and its proven phone number (phone_owners), and any check of one still waiting (phone_checks)
+    try { await deleteWhere(db.collection('phone_owners').where('uid', '==', uid)); await deleteWhere(db.collection('phone_checks').where('uid', '==', uid)); }
+    catch (e) { console.warn('account delete: phone number', e.message); }
     // (b) the name/@username chosen at sign-up, if the first verified login never consumed it.
     await db.doc(`pending_profiles/${uid}`).delete().catch((e) => console.warn('account delete: pending profile', e.message));
     // (c) the groups this person had joined: their uid stayed in each group's member (and admin) list

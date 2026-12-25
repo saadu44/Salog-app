@@ -1316,7 +1316,9 @@ private fun EditGiglHomeAddressDialog(
     var postalCode by remember { mutableStateOf(existing.postalCode) }
     var isSaving by remember { mutableStateOf(false) }
 
-    val canSave = contactName.isNotBlank() && phone.trim().length >= 7 && street.isNotBlank() && city.isNotBlank() && state.isNotBlank()
+    // the courier calls this number: a real Nigerian mobile, checked as at sign-up (25 Dec 2026; before, any 7 characters)
+    val phoneOk = com.example.util.nigerianMobile(phone) != null
+    val canSave = contactName.isNotBlank() && phoneOk && street.isNotBlank() && city.isNotBlank() && state.isNotBlank()
 
     AlertDialog(
         onDismissRequest = { if (!isSaving) onDismiss() },
@@ -1332,9 +1334,11 @@ private fun EditGiglHomeAddressDialog(
                     label = { Text(tr("Contact Name")) }, modifier = Modifier.fillMaxWidth(), singleLine = true
                 )
                 OutlinedTextField(
-                    value = phone, onValueChange = { raw -> if (raw.length <= 15 && raw.all { c -> c.isDigit() || c == '+' }) phone = raw },
-                    label = { Text(tr("Phone Number")) }, placeholder = { Text("080...") },
+                    value = phone, onValueChange = { raw -> if (raw.length <= 18 && raw.all { c -> c.isDigit() || c == '+' || c == ' ' }) phone = raw },
+                    label = { Text(tr("Phone Number")) }, placeholder = { Text(com.salog.store.Phones.example("NG")) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                    isError = phone.isNotBlank() && com.example.util.nigerianMobile(phone) == null,
+                    supportingText = if (phone.isNotBlank() && com.example.util.nigerianMobile(phone) == null) ({ Text(tr("Enter a valid Nigerian phone number (e.g. 08012345678).")) }) else null,
                     modifier = Modifier.fillMaxWidth(), singleLine = true
                 )
                 OutlinedTextField(
@@ -1365,7 +1369,7 @@ private fun EditGiglHomeAddressDialog(
                     coroutineScope.launch {
                         try {
                             val address = GiglHomeAddress(
-                                contactName = contactName.trim(), phone = phone.trim(), street = street.trim(),
+                                contactName = contactName.trim(), phone = com.example.util.nigerianMobile(phone) ?: phone.trim(), street = street.trim(),
                                 city = city.trim(), state = state.trim(), postalCode = postalCode.trim()
                             )
                             repository.updateCurrentUser(current.copy(giglHomeAddressJson = address.toJson(), giglPickupMode = "HOME"))
@@ -1406,7 +1410,7 @@ private fun EditGiglContactPhoneDialog(
     var phone by remember { mutableStateOf(currentUser?.giglContactPhone.orEmpty()) }
     var isSaving by remember { mutableStateOf(false) }
 
-    val canSave = phone.trim().length >= 7
+    val canSave = com.example.util.nigerianMobile(phone) != null   // as at sign-up (25 Dec 2026)
 
     AlertDialog(
         onDismissRequest = { if (!isSaving) onDismiss() },
@@ -1415,9 +1419,11 @@ private fun EditGiglContactPhoneDialog(
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(tr("The phone number the courier's rider or branch staff will call about picking up your courier-enabled orders."), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 OutlinedTextField(
-                    value = phone, onValueChange = { raw -> if (raw.length <= 15 && raw.all { c -> c.isDigit() || c == '+' }) phone = raw },
-                    label = { Text(tr("Phone Number")) }, placeholder = { Text("080...") },
+                    value = phone, onValueChange = { raw -> if (raw.length <= 18 && raw.all { c -> c.isDigit() || c == '+' || c == ' ' }) phone = raw },
+                    label = { Text(tr("Phone Number")) }, placeholder = { Text(com.salog.store.Phones.example("NG")) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                    isError = phone.isNotBlank() && com.example.util.nigerianMobile(phone) == null,
+                    supportingText = if (phone.isNotBlank() && com.example.util.nigerianMobile(phone) == null) ({ Text(tr("Enter a valid Nigerian phone number (e.g. 08012345678).")) }) else null,
                     modifier = Modifier.fillMaxWidth(), singleLine = true
                 )
             }
@@ -1430,7 +1436,7 @@ private fun EditGiglContactPhoneDialog(
                     isSaving = true
                     coroutineScope.launch {
                         try {
-                            repository.updateCurrentUser(current.copy(giglContactPhone = phone.trim()))
+                            repository.updateCurrentUser(current.copy(giglContactPhone = com.example.util.nigerianMobile(phone) ?: phone.trim()))
                             Toast.makeText(context, tr("Contact phone saved!"), Toast.LENGTH_SHORT).show()
                             onDismiss()
                         } catch (e: Exception) {

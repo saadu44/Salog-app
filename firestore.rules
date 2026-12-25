@@ -21,6 +21,18 @@ service cloud.firestore {
       return request.auth.token.auth_time is number
         && (request.time.toMillis() / 1000 - request.auth.token.auth_time) < 600;
     }
+    // A recent sign-in WITH THE PASSWORD (25 December 2026). Signing in with WhatsApp (functions/index.js:
+    // /api/auth/whatsapp/finish - a custom token) is recent too, but it is not the password: what recentSignIn
+    // guards (bank details) still asks for the password, as the app does before such a change (reauthenticate).
+    function recentPasswordSignIn() {
+      return recentSignIn() && request.auth.token.firebase.sign_in_provider != 'custom';
+    }
+    // The phone number and whether it is proven (in private/profile; a delivery address keeps a phone of its own, which
+    // the app writes): written by the server alone (sign-up, /api/account/phone, the WhatsApp proof). A phone could
+    // otherwise call any number its own, or mark its number proven.
+    function phoneKeys() {
+      return ['phone', 'phoneAt', 'phoneVerified', 'phoneVerifiedAt', 'phoneVerifiedBy', 'phoneLostAt'];
+    }
     // Admin = Firebase custom claim { admin: true } (set only from the server, see functions/index.js).
     // Deliberately NOT based on an email address or on a field in users/{uid}.
     function isAdmin() {
@@ -386,14 +398,14 @@ service cloud.firestore {
         //   update - does this write CHANGE the bank details?          (unchanged from before)
         //   delete - does the document being removed carry bank details? (then a recent sign-in is needed)
         allow create: if isUser(userId) && (
-          !request.resource.data.keys().hasAny(['bankName', 'accountNumber', 'accountName']) || recentSignIn()
-        );
+          !request.resource.data.keys().hasAny(['bankName', 'accountNumber', 'accountName']) || recentPasswordSignIn()
+        ) && (docId != 'profile' || !request.resource.data.keys().hasAny(phoneKeys()));
         allow update: if isUser(userId) && (
-          !changedKeys().hasAny(['bankName', 'accountNumber', 'accountName']) || recentSignIn()
-        );
+          !changedKeys().hasAny(['bankName', 'accountNumber', 'accountName']) || recentPasswordSignIn()
+        ) && (docId != 'profile' || !changedKeys().hasAny(phoneKeys()));
         allow delete: if isUser(userId) && (
-          resource == null || !resource.data.keys().hasAny(['bankName', 'accountNumber', 'accountName']) || recentSignIn()
-        );
+          resource == null || !resource.data.keys().hasAny(['bankName', 'accountNumber', 'accountName']) || recentPasswordSignIn()
+        ) && (docId != 'profile' || resource == null || !resource.data.keys().hasAny(['phone', 'phoneVerified']));
       }
       // Interest profile used for feed and marketplace ranking: the owner reads it; only the server
       // writes it (applySignals, "not interested" - functions/index.js). It holds what the server

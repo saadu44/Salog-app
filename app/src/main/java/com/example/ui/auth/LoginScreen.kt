@@ -51,6 +51,8 @@ fun LoginScreen(
 
     var localValidationError by remember { mutableStateOf<String?>(null) }
     var showForgotPasswordDialog by remember { mutableStateOf(false) }
+    // signing in with WhatsApp instead of the password (25 Dec 2026)
+    var showWhatsAppSignIn by remember { mutableStateOf(false) }
 
     val isLoading = uiState is AuthUiState.Loading
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -365,6 +367,20 @@ fun LoginScreen(
                             .fillMaxWidth()
                             .testTag("btn_login")
                     )
+
+                    // or with the number confirmed on the account, through WhatsApp - no password, no SMS
+                    OutlinedButton(
+                        onClick = { focusManager.clearFocus(); showWhatsAppSignIn = true },
+                        enabled = !isLoading,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("btn_login_whatsapp")
+                    ) {
+                        Icon(Icons.Filled.PhoneAndroid, contentDescription = null, tint = ColorTheme.primary, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(tr("Log in with WhatsApp"), color = ColorTheme.primary, fontWeight = FontWeight.SemiBold)
+                    }
                 }
             }
 
@@ -415,7 +431,16 @@ fun LoginScreen(
             onSubmit = { resetEmail ->
                 authViewModel.resetPassword(resetEmail)
                 showForgotPasswordDialog = false
-            }
+            },
+            onWhatsApp = { showForgotPasswordDialog = false; showWhatsAppSignIn = true }
+        )
+    }
+
+    if (showWhatsAppSignIn) {
+        WhatsAppSignInDialog(
+            authViewModel = authViewModel,
+            onToken = { token -> showWhatsAppSignIn = false; authViewModel.loginWithWhatsAppToken(token) },
+            onDismiss = { showWhatsAppSignIn = false }
         )
     }
 }
@@ -424,7 +449,9 @@ fun LoginScreen(
 fun ForgotPasswordDialog(
     initialEmail: String,
     onDismiss: () -> Unit,
-    onSubmit: (String) -> Unit
+    onSubmit: (String) -> Unit,
+    /** Back in through WhatsApp instead, for one who cannot open their e-mail (25 Dec 2026). */
+    onWhatsApp: (() -> Unit)? = null
 ) {
     var emailInput by remember { mutableStateOf(initialEmail) }
     var inputError by remember { mutableStateOf<String?>(null) }
@@ -478,7 +505,17 @@ fun ForgotPasswordDialog(
                 )
 
                 inputError?.let { err ->
-                    Text(text = err, color = SalogRed, fontSize = 12.sp)
+                    Text(text = tr(err), color = SalogRed, fontSize = 12.sp)
+                }
+                if (onWhatsApp != null) {
+                    Text(
+                        text = tr("Cannot open your email? Log in with WhatsApp, then set a new password in Settings."),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ColorTheme.textSecondary
+                    )
+                    TextButton(onClick = onWhatsApp, contentPadding = PaddingValues(0.dp)) {
+                        Text(tr("Log in with WhatsApp"), color = ColorTheme.primary, fontWeight = FontWeight.SemiBold)
+                    }
                 }
             }
         },

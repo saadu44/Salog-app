@@ -18,6 +18,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import kotlinx.coroutines.tasks.await
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -733,15 +734,8 @@ private val NIGERIAN_STATES = com.example.util.DeliveryZones.STATES
 /**
  * Accepts 080..., +23480..., 23480... and returns the local 11-digit format, or null if invalid.
  */
-private fun normalizeNigerianPhone(raw: String): String? {
-    val cleaned = raw.filter { it.isDigit() || it == '+' }
-    val local = when {
-        cleaned.startsWith("+234") -> "0" + cleaned.removePrefix("+234")
-        cleaned.startsWith("234") -> "0" + cleaned.removePrefix("234")
-        else -> cleaned
-    }
-    return if (Regex("^0[789][01]\\d{8}$").matches(local)) local else null
-}
+// checked as at sign-up (libphonenumber), kept as GIGL takes it: 0 and ten digits (25 Dec 2026; before, a pattern of its own)
+private fun normalizeNigerianPhone(raw: String): String? = com.example.util.nigerianMobile(raw)
 
 @Composable
 private fun AddressPickerDialog(
@@ -843,6 +837,18 @@ fun AddAddressDialog(
 ) {
     var recipientName by remember { mutableStateOf("") }
     var phone by remember { mutableStateOf("") }
+    // the account's own number filled in, when it is a Nigerian one (deliveries are within Nigeria), as the big shops do
+    LaunchedEffect(Unit) {
+        val uid = com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid ?: return@LaunchedEffect
+        val kept = try {
+            kotlinx.coroutines.withTimeoutOrNull(8_000L) {
+                com.google.firebase.firestore.FirebaseFirestore.getInstance().collection("users").document(uid)
+                    .collection("private").document("profile").get().await()
+            }?.getString("phone").orEmpty()
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { "" }
+        val mine = com.example.util.nigerianMobile(kept)
+        if (mine != null && phone.isBlank()) phone = com.salog.store.Phones.pretty(mine)
+    }
     var street by remember { mutableStateOf("") }
     var city by remember { mutableStateOf("") }
     var state by remember { mutableStateOf("Lagos") }
