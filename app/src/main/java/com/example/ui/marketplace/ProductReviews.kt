@@ -17,6 +17,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.StarHalf
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -64,7 +65,7 @@ fun Stars(rating: Float, size: Int = 14) {
             val full = rating >= i - 0.25f
             val half = !full && rating >= i - 0.75f
             Icon(
-                imageVector = if (full) Icons.Default.Star else if (half) Icons.Default.StarHalf else Icons.Default.StarBorder,
+                imageVector = if (full) Icons.Default.Star else if (half) Icons.AutoMirrored.Filled.StarHalf else Icons.Default.StarBorder,
                 contentDescription = null,
                 tint = if (full || half) StarColor else ColorTheme.border,
                 modifier = Modifier.size(size.dp)

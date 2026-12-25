@@ -480,7 +480,7 @@ fun ProductCard(
                             fontSize = 17.sp
                         )
                         Text(
-                            text = "%.2f".format(product.priceNgn),
+                            text = "%.2f".format(java.util.Locale.US, product.priceNgn),
                             color = ColorTheme.primary,
                             fontWeight = FontWeight.ExtraBold,
                             fontSize = 16.sp
@@ -564,7 +564,7 @@ fun ProductCard(
                             modifier = Modifier.size(14.dp)
                         )
                         Text(
-                            text = "%.1f".format(product.rating),
+                            text = "%.1f".format(java.util.Locale.US, product.rating),
                             color = ColorTheme.textPrimary,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold

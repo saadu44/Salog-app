@@ -561,14 +561,14 @@ try {
         } catch (e: Throwable) { }
 
         val snippet = when (messageType) {
-            MessageType.PRICE_OFFER -> "💰 Price Offer: ₦${"%.2f".format(offerPricePi)}"
-            MessageType.OFFER_ACCEPTED -> "✅ Offer Accepted: ₦${"%.2f".format(offerPricePi)}"
+            MessageType.PRICE_OFFER -> "💰 Price Offer: ₦${"%.2f".format(java.util.Locale.US, offerPricePi)}"
+            MessageType.OFFER_ACCEPTED -> "✅ Offer Accepted: ₦${"%.2f".format(java.util.Locale.US, offerPricePi)}"
             MessageType.OFFER_REJECTED -> "❌ Offer Declined"
             MessageType.ORDER_INQUIRY -> "📦 Order Inquiry: $text"
             MessageType.IMAGE -> "📷 Photo"
             MessageType.VIDEO -> "🎬 Video clip"
             MessageType.VOICE -> "🎤 Voice message (${voiceDurationSec}s)"
-            MessageType.PI_TRANSFER -> "💸 Transfer: ₦${"%.2f".format(piAmount)}"
+            MessageType.PI_TRANSFER -> "💸 Transfer: ₦${"%.2f".format(java.util.Locale.US, piAmount)}"
             else -> text.take(200)   // one line of the chat list, not the whole message a second time
         }
 
@@ -881,7 +881,7 @@ try {
                 avatarUrl = product.sellerAvatar,
                 isGroup = false,
                 participantIdsJson = participants.joinToString(","),
-                lastMessage = if (initialOfferPi != null) "💰 Proposed offer: ₦${"%.2f".format(initialOfferPi)}" else "",   // nothing is written for the buyer
+                lastMessage = if (initialOfferPi != null) "💰 Proposed offer: ₦${"%.2f".format(java.util.Locale.US, initialOfferPi)}" else "",   // nothing is written for the buyer
                 lastMessageTimestamp = System.currentTimeMillis(),
                 lastSenderId = buyer.id,
                 unreadCount = 0,
@@ -926,7 +926,7 @@ try {
         val introText = if (!initialNote.isNullOrBlank()) {
             initialNote
         } else {
-            "Hi ${product.sellerName}, I am interested in \"${product.title}\" (Listed at ₦${"%.2f".format(product.priceNgn)})."
+            "Hi ${product.sellerName}, I am interested in \"${product.title}\" (Listed at ₦${"%.2f".format(java.util.Locale.US, product.priceNgn)})."
         }
 
         val hasExistingHistory = existing != null && existing.lastMessage.isNotBlank() && existing.lastMessage != "Conversation started"
@@ -1060,9 +1060,9 @@ try {
         val discount = if (originalPricePi > 0) ((originalPricePi - offerPricePi) / originalPricePi * 100).toInt() else 0
         val discountText = if (discount > 0) " ($discount% off)" else ""
         val text = if (note.isNotBlank()) {
-            "Offered ₦${"%.2f".format(offerPricePi)}$discountText: $note"
+            "Offered ₦${"%.2f".format(java.util.Locale.US, offerPricePi)}$discountText: $note"
         } else {
-            "Offered ₦${"%.2f".format(offerPricePi)}$discountText for this item."
+            "Offered ₦${"%.2f".format(java.util.Locale.US, offerPricePi)}$discountText for this item."
         }
 
         val waitingOffers = try { chatDao.getPendingOffers(conversationId) } catch (e: Exception) { emptyList() }
@@ -1218,9 +1218,9 @@ try {
         val newStatus = if (accept) "ACCEPTED" else "REJECTED"
         val messageType = if (accept) MessageType.OFFER_ACCEPTED else MessageType.OFFER_REJECTED
         val text = if (accept) {
-            "Deal agreed! Price of ₦${"%.2f".format(offerMessage.offerPricePi)} accepted by ${responder.displayName}."
+            "Deal agreed! Price of ₦${"%.2f".format(java.util.Locale.US, offerMessage.offerPricePi)} accepted by ${responder.displayName}."
         } else {
-            "Offer of ₦${"%.2f".format(offerMessage.offerPricePi)} declined. Standard listed price applies."
+            "Offer of ₦${"%.2f".format(java.util.Locale.US, offerMessage.offerPricePi)} declined. Standard listed price applies."
         }
 
         if (offerMessage.senderId == responder.id) throw IllegalStateException("You cannot answer your own offer.")

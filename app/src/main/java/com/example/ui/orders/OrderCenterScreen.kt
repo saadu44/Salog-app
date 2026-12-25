@@ -22,6 +22,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -297,8 +298,8 @@ fun OrderCenterScreen(
                         ) {
                             Icon(imageVector = Icons.Default.NotificationsActive, contentDescription = null, tint = alertBorderColor, modifier = Modifier.size(20.dp))
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(text = alert.title, color = SalogTextPrimary, fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
-                                Text(text = alert.message, color = SalogTextSecondary, fontSize = 11.sp, maxLines = 1)
+                                Text(text = com.example.util.ServerWords.title(alert.title), color = SalogTextPrimary, fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+                                Text(text = com.example.util.ServerWords.text(alert.title, alert.message), color = SalogTextSecondary, fontSize = 11.sp, maxLines = 1)
                             }
                             Button(
                                 onClick = {
@@ -547,7 +548,7 @@ fun OrderCenterScreen(
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Default.ReceiptLong,
+                                        imageVector = Icons.AutoMirrored.Filled.ReceiptLong,
                                         contentDescription = null,
                                         tint = SalogTextMuted,
                                         modifier = Modifier.size(32.dp)
@@ -930,7 +931,7 @@ fun EnhancedOrderManagementCard(
 private fun isHeld(escrowStatus: String) = escrowStatus == EscrowStatus.LOCKED || escrowStatus == EscrowStatus.HELD
 
 private fun formatNaira(v: Double): String =
-    if (v % 1.0 == 0.0) String.format("₦%,.0f", v) else String.format("₦%,.2f", v)
+    if (v % 1.0 == 0.0) String.format(java.util.Locale.US, "₦%,.0f", v) else String.format(java.util.Locale.US, "₦%,.2f", v)
 
 private fun timeAgoShort(ms: Long): String {
     val d = System.currentTimeMillis() - ms

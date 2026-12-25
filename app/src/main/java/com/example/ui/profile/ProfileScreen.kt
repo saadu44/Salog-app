@@ -1,6 +1,7 @@
 package com.example.ui.profile
 
 import com.example.util.tr
+import com.example.util.trIn
 import com.example.ui.components.textHeight
 import com.example.util.safeFlow
 import android.content.ClipData
@@ -707,7 +708,7 @@ fun ProfileScreen(
                             else (effectiveUser.followersCount + (if (isFollowingOther) 1 else 0) - (if (followedWhenLoaded) 1 else 0)).coerceAtLeast(0)
                         ProfileStatItem(count = profileCount(followersShown), label = "Followers")
                         StatDivider()
-                        ProfileStatItem(count = profileCount(effectiveUser.followingCount), label = "Following")
+                        ProfileStatItem(count = profileCount(effectiveUser.followingCount), label = "Following", context = if (isViewingOther) "stat-other" else "stat-self")
                     }
                 }
             }
@@ -728,7 +729,7 @@ fun ProfileScreen(
                             com.example.ui.marketplace.Stars(stats.rating, size = 15)
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = "%.1f".format(stats.rating),
+                                text = "%.1f".format(java.util.Locale.US, stats.rating),
                                 color = MaterialTheme.colorScheme.onSurface,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 13.sp
@@ -809,7 +810,7 @@ fun ProfileScreen(
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                if (isFollowingOther) "Following" else "Follow",
+                                if (isFollowingOther) tr("Following") else tr("Follow"),
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 13.sp
                             )
@@ -2027,7 +2028,7 @@ private fun StatDivider() {
 }
 
 @Composable
-private fun ProfileStatItem(count: String, label: String) {
+private fun ProfileStatItem(count: String, label: String, context: String = "") {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Text(
             text = count,
@@ -2036,7 +2037,7 @@ private fun ProfileStatItem(count: String, label: String) {
             color = MaterialTheme.colorScheme.onSurface
         )
         Text(
-            text = tr(label),
+            text = if (context.isEmpty()) tr(label) else trIn(context, label),
             fontSize = 12.sp,
             fontWeight = FontWeight.Medium,
             color = MaterialTheme.colorScheme.onSurfaceVariant

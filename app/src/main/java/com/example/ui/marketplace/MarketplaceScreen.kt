@@ -1,6 +1,7 @@
 package com.example.ui.marketplace
 
 import com.example.util.tr
+import com.example.util.trIn
 import com.example.ui.components.textHeight
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -35,6 +36,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
@@ -685,7 +687,7 @@ private fun QuickActionCards(
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         QuickActionCard(
-            icon = Icons.Default.ReceiptLong,
+            icon = Icons.AutoMirrored.Filled.ReceiptLong,
             iconTint = com.example.ui.theme.ColorTheme.onBrandSoft,
             iconBg = SalogPurpleSoft,
             title = "My orders",
@@ -815,7 +817,7 @@ private fun CategoryPills(
                     .testTag("filter_cat_$cat")
             ) {
                 Text(
-                    text = tr(cat),
+                    text = trIn("category", cat),
                     color = contentColor,
                     fontSize = 11.sp,
                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,

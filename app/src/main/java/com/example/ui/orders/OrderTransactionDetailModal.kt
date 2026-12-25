@@ -448,7 +448,7 @@ fun OrderTransactionDetailModal(
                                                     }
                                                 }
                                                 Text(
-                                                    text = "×${line.quantity}  ₦${String.format("%,.2f", line.unitPriceNgn)}",
+                                                    text = "×${line.quantity}  ₦${String.format(java.util.Locale.US, "%,.2f", line.unitPriceNgn)}",
                                                     color = textSecondaryDark,
                                                     fontSize = 12.sp,
                                                     fontWeight = FontWeight.Medium
@@ -481,7 +481,7 @@ fun OrderTransactionDetailModal(
                                             )
                                             Spacer(modifier = Modifier.height(2.dp))
                                             Text(
-                                                text = tr("Qty: ${currentOrder.quantity} × ₦${String.format("%,.2f", unitPrice)}"),
+                                                text = tr("Qty: ${currentOrder.quantity} × ₦${String.format(java.util.Locale.US, "%,.2f", unitPrice)}"),
                                                 color = SalogPurplePrimary,
                                                 fontWeight = FontWeight.SemiBold,
                                                 fontSize = 12.sp
@@ -495,20 +495,20 @@ fun OrderTransactionDetailModal(
                                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                         Text(text = tr("Items Subtotal:"), color = textSecondaryDark, fontSize = 12.sp)
-                                        Text(text = "₦${String.format("%,.2f", subtotal)}", color = textPrimaryDark, fontWeight = FontWeight.Medium, fontSize = 12.sp)
+                                        Text(text = "₦${String.format(java.util.Locale.US, "%,.2f", subtotal)}", color = textPrimaryDark, fontWeight = FontWeight.Medium, fontSize = 12.sp)
                                     }
                                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                         Text(text = tr("Delivery Fee:"), color = textSecondaryDark, fontSize = 12.sp)
-                                        Text(text = "₦${String.format("%,.2f", deliveryFee)}", color = textPrimaryDark, fontWeight = FontWeight.Medium, fontSize = 12.sp)
+                                        Text(text = "₦${String.format(java.util.Locale.US, "%,.2f", deliveryFee)}", color = textPrimaryDark, fontWeight = FontWeight.Medium, fontSize = 12.sp)
                                     }
                                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                         Text(text = tr("Buyer Protection Fee:"), color = textSecondaryDark, fontSize = 12.sp)
-                                        Text(text = "₦${String.format("%,.2f", escrowFee)}", color = textPrimaryDark, fontWeight = FontWeight.Medium, fontSize = 12.sp)
+                                        Text(text = "₦${String.format(java.util.Locale.US, "%,.2f", escrowFee)}", color = textPrimaryDark, fontWeight = FontWeight.Medium, fontSize = 12.sp)
                                     }
                                     HorizontalDivider(color = borderColor, modifier = Modifier.padding(vertical = 4.dp))
                                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                         Text(text = tr("Total Protected Amount:"), color = textPrimaryDark, fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
-                                        Text(text = "₦${String.format("%,.2f", displayTotal)}", color = SalogGreen, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                                        Text(text = "₦${String.format(java.util.Locale.US, "%,.2f", displayTotal)}", color = SalogGreen, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                                     }
                                 }
                             }
@@ -999,7 +999,7 @@ fun OrderTransactionDetailModal(
                         // order shipped by GIG Logistics - not the delivery fee either, which pays
                         // GIG. This line used to say "total - fee" for every order, which for a GIG
                         // order named more than the seller receives.
-                        text = tr("By confirming delivery, you certify that '${currentOrder.productTitle}' was received in good condition. Salog Buyer Protection will immediately release ₦${String.format("%,.2f", currentOrder.sellerPayoutNgn())} to seller '${currentOrder.sellerName}' and credit their wallet balance."),
+                        text = tr("By confirming delivery, you certify that '${currentOrder.productTitle}' was received in good condition. Salog Buyer Protection will immediately release ₦${String.format(java.util.Locale.US, "%,.2f", currentOrder.sellerPayoutNgn())} to seller '${currentOrder.sellerName}' and credit their wallet balance."),
                         color = textSecondaryDark,
                         fontSize = 12.5.sp,
                         lineHeight = 17.sp
@@ -1072,7 +1072,7 @@ fun TransactionStepperTimeline(order: Order, displayAmount: Double) {
     val steps: List<Triple<String, String, Long?>> = listOf(
         Triple(
             "Payment Secured & Protected",
-            "₦${String.format("%,.2f", displayAmount)} held securely in Buyer Protection",
+            "₦${String.format(java.util.Locale.US, "%,.2f", displayAmount)} held securely in Buyer Protection",
             order.createdAt
         ),
         Triple(

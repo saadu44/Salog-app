@@ -17,6 +17,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -237,7 +238,7 @@ fun OrderHistoryTimelineContent(
                         OrderStatusBadge(status = order.status)
                     }
                     Text(
-                        text = tr("Total Protected: ₦${"%.2f".format(order.totalNgn)} • ${order.productTitle}"),
+                        text = tr("Total Protected: ₦${"%.2f".format(java.util.Locale.US, order.totalNgn)} • ${order.productTitle}"),
                         color = SalogPurpleLight,
                         fontSize = 11.sp,
                         maxLines = 1,
@@ -396,7 +397,7 @@ private fun TimelineNodeItem(
         OrderStatus.SHIPPED -> Icons.Default.LocalShipping
         OrderStatus.COMPLETED -> Icons.Default.Verified
         OrderStatus.DISPUTED -> Icons.Default.Warning
-        OrderStatus.CANCELLED -> Icons.Default.Undo
+        OrderStatus.CANCELLED -> Icons.AutoMirrored.Filled.Undo
         else -> Icons.Default.Info
     }
 
@@ -481,7 +482,8 @@ private fun TimelineNodeItem(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = entry.title,
+                        // written in English by the server or this app: in the app's language where it is known
+                        text = tr(entry.title),
                         color = Color.White,
                         fontWeight = FontWeight.Bold,
                         fontSize = 13.5.sp
@@ -492,7 +494,7 @@ private fun TimelineNodeItem(
                         color = nodeColor.copy(alpha = 0.15f)
                     ) {
                         Text(
-                            text = relativeTime,
+                            text = tr(relativeTime),
                             color = nodeColor,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
@@ -513,7 +515,8 @@ private fun TimelineNodeItem(
 
                 // Description
                 Text(
-                    text = entry.description,
+                    // Salog Support's own note on how a dispute ended stays as it was written
+                    text = if (entry.title.startsWith("Dispute resolved")) entry.description else tr(entry.description),
                     color = Color.White.copy(alpha = 0.9f),
                     fontSize = 12.sp,
                     lineHeight = 16.sp
@@ -530,7 +533,7 @@ private fun TimelineNodeItem(
                         color = Color(0xFF1F2937)
                     ) {
                         Text(
-                            text = tr("Actor: ${entry.actorName} (${entry.actorRole.replace("ESCROW_VAULT", "BUYER PROTECTION")})"),
+                            text = tr("Actor: ${tr(entry.actorName)} (${actorRoleShown(entry.actorRole)})"),
                             color = Color(0xFFD1D5DB),
                             fontSize = 10.5.sp,
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
@@ -636,6 +639,25 @@ private fun getRelativeTimeSpan(timestamp: Long): String {
         hours < 24 -> "${hours}h ago"
         days < 30 -> "${days}d ago"
         else -> SimpleDateFormat("MMM dd", Locale.getDefault()).format(Date(timestamp))
+    }
+}
+
+/**
+ * Who did a step, as its role is shown beside the name: the code as it always was in English ("SELLER", "BUYER PROTECTION"),
+ * a word of the language in the others (25 Dec 2026).
+ */
+private fun actorRoleShown(role: String): String {
+    val english = role.replace("ESCROW_VAULT", "BUYER PROTECTION")
+    if (com.salog.store.T.lang == "en") return english
+    return when (role) {
+        "BUYER" -> tr("Buyer")
+        "SELLER" -> tr("Seller")
+        "ESCROW_VAULT" -> tr("Buyer Protection")
+        "PAYMENT_GATEWAY" -> tr("Payment")
+        "CARRIER" -> tr("Courier")
+        "MEDIATOR" -> tr("Salog Support")
+        "ADMIN" -> tr("Admin")
+        else -> english
     }
 }
 

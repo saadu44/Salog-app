@@ -43,10 +43,10 @@ object OrderNotificationHelper {
 
             val channel = NotificationChannel(
                 CHANNEL_ID_ORDERS,
-                CHANNEL_NAME_ORDERS,
+                com.example.util.tr(CHANNEL_NAME_ORDERS),
                 NotificationManager.IMPORTANCE_HIGH
             ).apply {
-                description = CHANNEL_DESC_ORDERS
+                description = com.example.util.tr(CHANNEL_DESC_ORDERS)
                 enableLights(true)
                 lightColor = Color.parseColor("#7C3AED") // Salog Purple
                 enableVibration(true)
@@ -89,14 +89,15 @@ object OrderNotificationHelper {
             }
         }
 
-        val title = customTitle ?: formatNotificationTitle(newStatus, orderNumber)
-        val body = customMessage ?: formatNotificationBody(
+        // the server's words come in English: on the phone, in the app's language where they are known (25 Dec 2026)
+        val title = com.example.util.ServerWords.title(customTitle ?: formatNotificationTitle(newStatus, orderNumber))
+        val body = com.example.util.ServerWords.text(customTitle.orEmpty(), customMessage ?: formatNotificationBody(
             newStatus = newStatus,
             productTitle = productTitle,
             escrowStatus = escrowStatus,
             trackingNumber = trackingNumber,
             carrier = carrier
-        )
+        ))
 
         // Create PendingIntent to launch MainActivity and open the specific order in OrderCenter
         val intent = Intent(context, MainActivity::class.java).apply {

@@ -34,6 +34,9 @@ class SalogFirebaseMessagingService : FirebaseMessagingService() {
 
         val data = remoteMessage.data
         val notification = remoteMessage.notification
+        // The app's language, for the words shown on the phone below (25 Dec 2026): this may be the first thing the app
+        // does since the phone started it - nothing else has read the choice yet - or it was changed in the phone's Settings.
+        com.example.util.SalogLanguage.sync(applicationContext)
 
         // A notice of Salog Store, the company's shop, used inside Salog ("your order is on its way", "money given back"):
         // drawn by the shop's own code, and a tap opens the shop inside Salog. Stop here - it is no marketplace order.
@@ -91,7 +94,13 @@ class SalogFirebaseMessagingService : FirebaseMessagingService() {
                     )
                 } catch (_: Throwable) {}
             }
-            SocialNotifier.show(applicationContext, "social_$postId", title, body, link)
+            // kept in English in the list above (the list shows it in whatever language the app has then); on the phone,
+            // in the app's language now
+            SocialNotifier.show(
+                applicationContext, "social_$postId",
+                com.example.util.ServerWords.title(title, kind, postId.ifBlank { null }),
+                com.example.util.ServerWords.text(title, body, kind, postId.ifBlank { null }), link
+            )
             return
         }
 

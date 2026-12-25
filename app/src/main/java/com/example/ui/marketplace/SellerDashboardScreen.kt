@@ -1,6 +1,7 @@
 package com.example.ui.marketplace
 
 import com.example.util.tr
+import com.example.util.trIn
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -1498,7 +1499,7 @@ fun SellerProductRow(
                         Text(text = tr("• Paused"), color = SalogTextMuted, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                     }
                 }
-                Text(text = tr("${product.soldCount} sold • ${product.category}"), color = SalogTextMuted, fontSize = 11.sp)
+                Text(text = tr("${product.soldCount} sold • ${trIn("category", product.category)}"), color = SalogTextMuted, fontSize = 11.sp)
                 when (reviewState) {
                     "pending" -> Text(tr("Waiting for approval - buyers will see it once Salog has looked at it"), color = Color(0xFFB45309), fontWeight = FontWeight.SemiBold, fontSize = 11.sp, modifier = Modifier.testTag("review_pending_${product.id}"))
                     "rejected" -> Text(tr("Not approved - see your notifications, change it and save to send it again"), color = SalogRed, fontWeight = FontWeight.SemiBold, fontSize = 11.sp, modifier = Modifier.testTag("review_rejected_${product.id}"))

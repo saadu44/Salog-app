@@ -37,6 +37,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Reply
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.*
@@ -643,8 +644,8 @@ fun ModernConversationRow(
                 if (conversation.isDeal()) {
                     val price = conversation.negotiatedPricePi
                     val (text, color) = when {
-                        conversation.negotiationStatus == NegotiationStatus.OFFER_PENDING && price != null -> "Offer pending ₦${"%.2f".format(price)}${conversation.productTitle?.takeIf { it.isNotBlank() }?.let { " · $it" } ?: ""}" to AccentGold
-                        conversation.negotiationStatus == NegotiationStatus.ACCEPTED && price != null -> "Deal agreed ₦${"%.2f".format(price)}${conversation.productTitle?.takeIf { it.isNotBlank() }?.let { " · $it" } ?: ""}" to SalogGreen
+                        conversation.negotiationStatus == NegotiationStatus.OFFER_PENDING && price != null -> "Offer pending ₦${"%.2f".format(java.util.Locale.US, price)}${conversation.productTitle?.takeIf { it.isNotBlank() }?.let { " · $it" } ?: ""}" to AccentGold
+                        conversation.negotiationStatus == NegotiationStatus.ACCEPTED && price != null -> "Deal agreed ₦${"%.2f".format(java.util.Locale.US, price)}${conversation.productTitle?.takeIf { it.isNotBlank() }?.let { " · $it" } ?: ""}" to SalogGreen
                         else -> (conversation.productTitle ?: "Marketplace item") to AccentGold
                     }
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -1339,7 +1340,7 @@ fun ConversationDetailScreen(
                         Box(modifier = Modifier.size(10.dp).clip(CircleShape).background(Color(0xFFE11D48)))
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            tr("Recording  ${recSeconds / 60}:${"%02d".format(recSeconds % 60)}"),
+                            tr("Recording  ${recSeconds / 60}:${"%02d".format(java.util.Locale.US, recSeconds % 60)}"),
                             color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, fontSize = 15.sp,
                             modifier = Modifier.weight(1f)
                         )
@@ -1782,7 +1783,7 @@ fun ProductInquiryBanner(
                 )
                 if (conversation.productPricePi != null) {
                     Text(
-                        text = tr("List: ₦${"%.2f".format(conversation.productPricePi)}"),
+                        text = tr("List: ₦${"%.2f".format(java.util.Locale.US, conversation.productPricePi)}"),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 11.5.sp
                     )
@@ -1996,7 +1997,7 @@ fun MessageBubble(
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                 DropdownMenuItem(
                     text = { Text(tr("Reply")) },
-                    leadingIcon = { Icon(Icons.Default.Reply, contentDescription = null) },
+                    leadingIcon = { Icon(Icons.AutoMirrored.Filled.Reply, contentDescription = null) },
                     onClick = { menu = false; onReply() }
                 )
                 if (bodyText.isNotBlank()) DropdownMenuItem(
@@ -2415,7 +2416,7 @@ fun VoiceBubble(url: String, seconds: Int, mine: Boolean, textColor: Color, onTo
                 trackColor = textColor.copy(alpha = 0.22f)
             )
             Spacer(Modifier.height(4.dp))
-            Text("${shownSec / 60}:${"%02d".format(shownSec % 60)}", color = textColor.copy(alpha = 0.8f), fontSize = 11.sp)
+            Text("${shownSec / 60}:${"%02d".format(java.util.Locale.US, shownSec % 60)}", color = textColor.copy(alpha = 0.8f), fontSize = 11.sp)
         }
     }
 }

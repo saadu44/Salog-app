@@ -63,6 +63,14 @@ object Words {
 
     /** Every English sentence that has a translation (for the tests). */
     fun known(): Set<String> { load(); return exact.keys }
+
+    /** The translation kept under [key] exactly (no patterns), or null: for words that mean two things ("context|word"). */
+    fun exactOrNull(lang: String, key: String): String? {
+        load()
+        val at = langs.indexOf(lang)
+        if (at < 0) return null
+        return exact[key]?.getOrNull(at)?.takeIf { it.isNotEmpty() }
+    }
 }
 
 /**
@@ -73,6 +81,43 @@ fun tr(english: String): String {
     val lang = T.lang
     if (lang == "en" || english.isBlank()) return english
     return Words.of(lang, english)
+}
+
+/**
+ * [english] as it is said in one [context] (25 Dec 2026): a word that means two things in another language is kept
+ * once more as "context|word" in i18n/salog-strings.json - "Following" is "Kana bi" on a button (you follow them),
+ * "Waɗanda kake bi" on the feed's tab, and a market category called "Home" is a house, not the Home tab. In English, or
+ * where the context has no word of its own, it is [tr] as usual.
+ */
+fun trIn(context: String, english: String): String {
+    val lang = T.lang
+    if (lang == "en" || english.isBlank()) return english
+    return Words.exactOrNull(lang, "$context|$english") ?: Words.of(lang, english)
+}
+
+/**
+ * WORDS SALOG'S SERVER WROTE (25 Dec 2026): a notification's title and text, a step of an order's history. They are kept in
+ * English, as they were sent, and shown in the app's language here - so they follow a change of language, even the ones
+ * that came before it. Someone's own words are left as they were written, even where they read like one of Salog's
+ * sentences ("Done", "Pay me"): what a like, comment or reply is about, a chat message, a Page's post and its name, a
+ * reply from Salog Support, a message in a dispute, the note on a listing that was not approved.
+ */
+object ServerWords {
+    private val ownTextTypes = setOf(
+        com.example.data.model.NotificationType.LIKE, com.example.data.model.NotificationType.COMMENT,
+        com.example.data.model.NotificationType.REPLY, com.example.data.model.NotificationType.MESSAGE
+    )
+    /** Titles whose text is a person's own words, not Salog's. */
+    private val ownTextTitles = setOf("Salog Support replied", "New message about your dispute", "Your listing was not approved")
+
+    /** A Page's post (INFO with a post): its title is the Page's name. */
+    private fun pagePost(type: String, relatedId: String?) = type == com.example.data.model.NotificationType.INFO && !relatedId.isNullOrBlank()
+
+    fun title(title: String, type: String = "", relatedId: String? = null): String =
+        if (pagePost(type, relatedId)) title else tr(title)
+
+    fun text(title: String, text: String, type: String = "", relatedId: String? = null): String =
+        if (type in ownTextTypes || title in ownTextTitles || pagePost(type, relatedId)) text else tr(text)
 }
 
 /**

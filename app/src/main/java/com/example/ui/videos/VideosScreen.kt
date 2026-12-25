@@ -1,6 +1,7 @@
 package com.example.ui.videos
 
 import com.example.util.tr
+import com.example.util.trIn
 import android.content.Context
 import android.os.Build
 import android.os.VibrationEffect
@@ -68,7 +69,7 @@ private val videoTextShadow = TextStyle(shadow = Shadow(color = Color.Black.copy
 /** "1.2K", "3.4M" - the short form every major video app shows a view count in, instead of the raw number. */
 private fun formatViewCount(n: Int): String {
     val v = n.coerceAtLeast(0)
-    fun trim(x: Double): String { val s = "%.1f".format(x); return if (s.endsWith(".0")) s.dropLast(2) else s }
+    fun trim(x: Double): String { val s = "%.1f".format(java.util.Locale.US, x); return if (s.endsWith(".0")) s.dropLast(2) else s }
     return when {
         v < 1000 -> v.toString()
         v < 1_000_000 -> trim(v / 1000.0) + "K"
@@ -520,7 +521,7 @@ fun VideosScreen(
                     modifier = Modifier.clickable { selectedTab = "Following" }
                 ) {
                     Text(
-                        text = tr("Following"),
+                        text = trIn("feed", "Following"),
                     style = videoTextShadow,
                         color = if (selectedTab == "Following") Color.White else Color.White.copy(alpha = 0.6f),
                         fontSize = 16.sp,

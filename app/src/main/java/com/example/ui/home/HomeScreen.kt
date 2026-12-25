@@ -1,6 +1,7 @@
 package com.example.ui.home
 
 import com.example.util.tr
+import com.example.util.trIn
 import com.example.ui.components.rememberNavBarSafeBottom
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -1683,7 +1684,7 @@ private fun FeedSwitcherTab(
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Text(
-            text = tr(label),
+            text = trIn("feed", label),
             color = textColor,
             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
             fontSize = 15.sp,

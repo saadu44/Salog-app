@@ -1,6 +1,7 @@
 package com.example.ui.marketplace
 
 import com.example.util.tr
+import com.example.util.trIn
 import com.example.ui.components.textHeight
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -530,7 +531,7 @@ fun ProductDetailScreen(
                             border = androidx.compose.foundation.BorderStroke(1.dp,ColorTheme.primary.copy(alpha = 0.3f))
 ) {
 Text(
-text = prod.category,
+text = trIn("category", prod.category),
 color = ColorTheme.onPrimaryContainer,
 fontSize = 12.sp,
 fontWeight = FontWeight.Bold,
@@ -540,7 +541,7 @@ modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
 if (prod.reviewsCount > 0) {
 Icon(imageVector = Icons.Default.Star, contentDescription = null, tint = Color(0xFFF59E0B), modifier = Modifier.size(16.dp))
-Text(text = "%.1f".format(prod.rating), color = ColorTheme.textPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+Text(text = "%.1f".format(java.util.Locale.US, prod.rating), color = ColorTheme.textPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
 Text(text = tr("(${prod.reviewsCount}) • ${prod.soldCount} sold"), color = ColorTheme.textSecondary, fontSize = 12.sp)
 } else {
 Text(text = if (prod.soldCount > 0) tr("${prod.soldCount} sold • No reviews yet") else tr("No reviews yet"), color = ColorTheme.textSecondary, fontSize = 12.sp)

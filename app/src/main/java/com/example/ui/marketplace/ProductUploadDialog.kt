@@ -671,7 +671,7 @@ fun ProductUploadDialog(
                                 val shown = priceNgnText.toDoubleOrNull()
                                 when {
                                     priceError != null -> Text(tr(priceError ?: ""))
-                                    shown != null && shown > 0 -> Text(tr("Buyers will see ₦") + "%,.2f".format(shown))
+                                    shown != null && shown > 0 -> Text(tr("Buyers will see ₦") + "%,.2f".format(java.util.Locale.US, shown))
                                 }
                             },
                             singleLine = true
