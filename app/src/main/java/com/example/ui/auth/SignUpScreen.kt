@@ -77,9 +77,9 @@ fun SignUpScreen(
     LaunchedEffect(uiState) {
         val state = uiState
         if (state is AuthUiState.Error) {
-            android.widget.Toast.makeText(context, state.message, android.widget.Toast.LENGTH_LONG).show()
+            android.widget.Toast.makeText(context, com.example.util.tr(state.message), android.widget.Toast.LENGTH_LONG).show()
             snackbarHostState.showSnackbar(
-                message = state.message,
+                message = com.example.util.tr(state.message),
                 duration = SnackbarDuration.Long
             )
         }
@@ -334,7 +334,8 @@ fun SignUpScreen(
                     com.salog.store.ui.CountryField(
                         region = country,
                         onRegion = { country = it; phoneCountry = it; localValidationError = null },
-                        lang = "en",
+                        lang = com.salog.store.T.lang,
+                        words = com.example.util.salogPhoneWords(),
                         shape = RoundedCornerShape(12.dp),
                         colors = fieldColors,
                         modifier = Modifier.testTag("country_input")
@@ -344,7 +345,8 @@ fun SignUpScreen(
                         onRegion = { phoneCountry = it; localValidationError = null },
                         number = phone,
                         onNumber = { phone = it; localValidationError = null },
-                        lang = "en",
+                        lang = com.salog.store.T.lang,
+                        words = com.example.util.salogPhoneWords(),
                         shape = RoundedCornerShape(12.dp),
                         colors = fieldColors,
                         supporting = { Text(tr("Only you and Salog can see it."), color = ColorTheme.textMuted) },
@@ -498,11 +500,16 @@ fun SignUpScreen(
                     val linkLook = TextLinkStyles(SpanStyle(color = ColorTheme.primary, fontWeight = FontWeight.SemiBold))
                     Text(
                         text = buildAnnotatedString {
-                            append("By signing up you agree to the Salog ")
-                            withLink(LinkAnnotation.Clickable("terms", linkLook) { openPage(SALOG_TERMS_URL) }) { append("Terms of Service") }
-                            append(" and ")
-                            withLink(LinkAnnotation.Clickable("privacy", linkLook) { openPage(com.example.data.network.BackendConfig.BASE_URL + "/privacy") }) { append("Privacy Policy") }
-                            append(".")
+                            // one sentence in the app's language, the two links ({1}, {2}) where that language puts them
+                            val sentence = tr("By signing up you agree to the Salog {1} and {2}.")
+                            var at = 0
+                            for (hole in Regex("\\{([12])\\}").findAll(sentence)) {
+                                append(sentence.substring(at, hole.range.first))
+                                if (hole.groupValues[1] == "1") withLink(LinkAnnotation.Clickable("terms", linkLook) { openPage(SALOG_TERMS_URL) }) { append(tr("Terms of Service")) }
+                                else withLink(LinkAnnotation.Clickable("privacy", linkLook) { openPage(com.example.data.network.BackendConfig.BASE_URL + "/privacy") }) { append(tr("Privacy Policy")) }
+                                at = hole.range.last + 1
+                            }
+                            append(sentence.substring(at))
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = ColorTheme.textSecondary,

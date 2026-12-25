@@ -629,7 +629,7 @@ fun CartCheckoutModal(
                         Column(Modifier.fillMaxSize().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                             CircularProgressIndicator(color = PaystackBrandGreen, modifier = Modifier.size(42.dp))
                             Spacer(Modifier.height(16.dp))
-                            Text(stepText, color = androidx.compose.ui.graphics.Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                            Text(tr(stepText), color = androidx.compose.ui.graphics.Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium)
                         }
                     } else if (fatalError != null) {
                         Column(Modifier.fillMaxSize().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {

@@ -197,9 +197,9 @@ fun DisputeChatDialog(
                                     ) {
                                         Text(tr("No messages yet"), fontWeight = FontWeight.SemiBold, color = ColorTheme.textPrimary)
                                         Text(
-                                            if (!t.isOpen) "This dispute is closed."
+                                            tr(if (!t.isOpen) "This dispute is closed."
                                             else if (isSellerView) "Tell Salog your side and add proof, like the parcel receipt."
-                                            else "Add anything that helps, like photos of what you received.",
+                                            else "Add anything that helps, like photos of what you received."),
                                             fontSize = 13.sp, color = ColorTheme.textSecondary,
                                             modifier = Modifier.padding(top = 2.dp, start = 24.dp, end = 24.dp),
                                             textAlign = androidx.compose.ui.text.style.TextAlign.Center
@@ -280,7 +280,7 @@ fun DisputeChatDialog(
                                         if (ok) { text = ""; photos = emptyList(); stagedPhotos.clear(); reloadTick++ }
                                         else Toast.makeText(
                                             context,
-                                            "Could not send. " + repository.lastActionError.ifBlank { "Check your connection and try again." },
+                                            com.example.util.tr("Could not send. " + repository.lastActionError.ifBlank { "Check your connection and try again." }),
                                             Toast.LENGTH_SHORT
                                         ).show()
                                     }
@@ -336,7 +336,7 @@ private fun DecisionCard(thread: DisputeThread) {
     ) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(
-                if (ok) "Decision: payment released to the seller" else "Decision: buyer refunded",
+                if (ok) tr("Decision: payment released to the seller") else tr("Decision: buyer refunded"),
                 fontWeight = FontWeight.Bold, fontSize = 13.sp, color = if (ok) ColorTheme.successText else ColorTheme.infoText
             )
             Text(thread.resolutionNote, fontSize = 13.sp, color = ColorTheme.textPrimary)

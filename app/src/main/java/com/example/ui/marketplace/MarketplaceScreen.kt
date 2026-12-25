@@ -312,7 +312,7 @@ fun MarketplaceScreen(
                 onToggleSaved = { p ->
                     coroutineScope.launch {
                         if (!repository.setListingSaved(p.id, p.id !in savedIds))
-                            android.widget.Toast.makeText(context, repository.lastActionError.ifBlank { "Could not save this." }, android.widget.Toast.LENGTH_SHORT).show()
+                            android.widget.Toast.makeText(context, com.example.util.tr(repository.lastActionError.ifBlank { "Could not save this." }), android.widget.Toast.LENGTH_SHORT).show()
                     }
                 },
                 onNotInterested = { p ->
@@ -486,7 +486,7 @@ private fun MarketplaceGridTab(
                 // ── Close matches: what the words were taken to mean ──
                 if (closeMatchesNote.isNotBlank() && filteredProducts.isNotEmpty()) {
                     Text(
-                        text = closeMatchesNote,
+                        text = tr(closeMatchesNote),
                         fontSize = 12.sp,
                         color = Slate600,
                         modifier = Modifier.padding(horizontal = HeaderSide, vertical = 4.dp)
@@ -1042,10 +1042,10 @@ private fun EmptyMarketplaceState(searchQuery: String, narrowed: Boolean = false
             color = Slate900
         )
         Text(
-            text = if (!looking)
+            text = tr(if (!looking)
                 "Products will appear here once sellers list them."
             else
-                "Try adjusting your search query or filters.",
+                "Try adjusting your search query or filters."),
             fontSize = 13.sp,
             color = Slate600
         )

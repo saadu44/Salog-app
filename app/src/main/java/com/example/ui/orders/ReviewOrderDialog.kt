@@ -138,7 +138,7 @@ fun ReviewOrderBeforeAcceptDialog(
                             CircularProgressIndicator(color = Color.White, modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
                         } else {
                             Text(
-                                if (keptCount == 0) "Cancel order (refund all)" else "Accept $keptCount item${if (keptCount == 1) "" else "s"}",
+                                tr(if (keptCount == 0) "Cancel order (refund all)" else "Accept $keptCount item${if (keptCount == 1) "" else "s"}"),
                                 fontWeight = FontWeight.Bold, fontSize = 15.sp
                             )
                         }

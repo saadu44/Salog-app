@@ -259,7 +259,7 @@ fun ProductUploadDialog(
             cleanupFile?.delete()
             isProcessingImage = false
             if (data.isNullOrBlank()) {
-                Toast.makeText(context, failMsg?.takeIf { it.isNotBlank() } ?: "Could not upload this photo. Check your internet and try again.", Toast.LENGTH_LONG).show()
+                Toast.makeText(context, com.example.util.tr(failMsg?.takeIf { it.isNotBlank() } ?: "Could not upload this photo. Check your internet and try again."), Toast.LENGTH_LONG).show()
             } else {
                 addPhoto(data)
                 if (capturedImageUris.contains(data)) sessionUploads.add(data)
@@ -305,7 +305,7 @@ fun ProductUploadDialog(
             currentCameraFilePath = photoFile.absolutePath
             takePictureLauncher.launch(uri)
         } catch (e: Exception) {
-            Toast.makeText(context, com.example.util.friendlyError(e, "Could not open the camera."), Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, com.example.util.tr(com.example.util.friendlyError(e, "Could not open the camera.")), Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -873,8 +873,8 @@ fun ProductUploadDialog(
                                 Column {
                                     Text(tr("Selling as ${sellingAsPage?.name ?: "yourself"}"), fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = com.example.ui.theme.ColorTheme.textPrimary)
                                     Text(
-                                        if (sellingAsPage != null) "Buyers will see this product in the page's shop. Orders and money go to the page's owner, not to you."
-                                        else "To list this as one of your pages instead, switch identity from your Profile first.",
+                                        tr(if (sellingAsPage != null) "Buyers will see this product in the page's shop. Orders and money go to the page's owner, not to you."
+                                        else "To list this as one of your pages instead, switch identity from your Profile first."),
                                         fontSize = 11.5.sp, color = com.example.ui.theme.ColorTheme.textSecondary
                                     )
                                 }
@@ -1165,7 +1165,7 @@ fun ProductUploadDialog(
                     Toast.makeText(context, tr("Pickup station saved!"), Toast.LENGTH_SHORT).show()
                     showSellerGiglStationDialog = false
                 } catch (e: Exception) {
-                    Toast.makeText(context, com.example.util.friendlyError(e, "Could not save your pickup station. Please try again."), Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, com.example.util.tr(com.example.util.friendlyError(e, "Could not save your pickup station. Please try again.")), Toast.LENGTH_SHORT).show()
                 }
             }
         )

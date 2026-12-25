@@ -224,7 +224,7 @@ fun GroupsPagesScreen(
                             item(key = "page_empty") {
                                 Box(Modifier.fillMaxWidth().padding(vertical = 40.dp), contentAlignment = Alignment.Center) {
                                     Text(
-                                        if (pageQuery.isNotBlank()) "No page matches your search." else if (onlyMinePages) "You have no page yet. Tap \"New Page\" to open your brand's page." else "No pages yet. Tap \"New Page\" to open the first one.",
+                                        tr(if (pageQuery.isNotBlank()) "No page matches your search." else if (onlyMinePages) "You have no page yet. Tap \"New Page\" to open your brand's page." else "No pages yet. Tap \"New Page\" to open the first one."),
                                         color = ColorTheme.textSecondary, fontSize = 13.sp
                                     )
                                 }
@@ -260,7 +260,7 @@ fun GroupsPagesScreen(
                             item(key = "group_empty") {
                                 Box(Modifier.fillMaxWidth().padding(vertical = 40.dp), contentAlignment = Alignment.Center) {
                                     Text(
-                                        if (groupQuery.isNotBlank()) "No group matches your search." else if (onlyMineGroups) "You have not joined any group yet." else "No groups yet. Tap \"New Group\" to start the first one.",
+                                        tr(if (groupQuery.isNotBlank()) "No group matches your search." else if (onlyMineGroups) "You have not joined any group yet." else "No groups yet. Tap \"New Group\" to start the first one."),
                                         color = ColorTheme.textSecondary, fontSize = 13.sp
                                     )
                                 }
@@ -335,7 +335,7 @@ fun CreateGroupFlow(repository: SalogRepository, onDismiss: () -> Unit, onCreate
                         is com.example.data.media.VideoUploadException -> e.message
                         else -> "Could not create the group. Check your internet and try again."
                     }
-                    android.widget.Toast.makeText(context, msg ?: "Could not create the group.", android.widget.Toast.LENGTH_LONG).show()
+                    android.widget.Toast.makeText(context, com.example.util.tr(msg ?: "Could not create the group."), android.widget.Toast.LENGTH_LONG).show()
                 }
                 status = ""
                 busy = false
@@ -381,8 +381,8 @@ fun GroupsDirectory(repository: SalogRepository, onOpenGroup: (String) -> Unit, 
             item(key = "empty") {
                 Box(Modifier.fillMaxWidth().padding(vertical = 32.dp), contentAlignment = Alignment.Center) {
                     Text(
-                        if (onlyMine) "You are not in any group yet.\nTap \"Find groups\" to join one, or create your own."
-                        else "No groups yet. Be the first to create one!",
+                        tr(if (onlyMine) "You are not in any group yet.\nTap \"Find groups\" to join one, or create your own."
+                        else "No groups yet. Be the first to create one!"),
                         color = ColorTheme.textSecondary, fontSize = 13.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center
                     )
                 }
@@ -528,7 +528,7 @@ fun CreateGroupDialog(
                             GROUP_CATEGORIES.forEach { c ->
                                 FilterChip(
                                     selected = category == c, enabled = !busy, onClick = { category = c },
-                                    label = { Text(c, fontSize = 13.sp) },
+                                    label = { Text(tr(c), fontSize = 13.sp) },
                                     colors = FilterChipDefaults.filterChipColors(selectedContainerColor = ColorTheme.primary, selectedLabelColor = ColorTheme.onPrimary)
                                 )
                             }

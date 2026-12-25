@@ -171,9 +171,9 @@ fun ChatScreen(
                     if (peer.isNotBlank() && peer != myAuthUid) TextButton(onClick = {
                         rowMenuFor = null
                         scope.launch {
-                            try { com.example.data.groups.BlockList.block(myAuthUid, peer); Toast.makeText(ctx2, "Blocked", Toast.LENGTH_SHORT).show() }
+                            try { com.example.data.groups.BlockList.block(myAuthUid, peer); Toast.makeText(ctx2, com.example.util.tr("Blocked"), Toast.LENGTH_SHORT).show() }
                             catch (e: kotlinx.coroutines.CancellationException) { throw e }
-                            catch (_: Throwable) { Toast.makeText(ctx2, "Could not block. Check your connection.", Toast.LENGTH_SHORT).show() }
+                            catch (_: Throwable) { Toast.makeText(ctx2, com.example.util.tr("Could not block. Check your connection."), Toast.LENGTH_SHORT).show() }
                         }
                     }) { Text(tr("Block this person"), color = MaterialTheme.colorScheme.error) }
                 }
@@ -585,7 +585,7 @@ fun listTime(ms: Long): String {
         val dayDiff = now.get(java.util.Calendar.DAY_OF_YEAR) - then.get(java.util.Calendar.DAY_OF_YEAR)
         when {
             sameYear && dayDiff == 0 -> SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(ms))
-            sameYear && dayDiff == 1 -> "Yesterday"
+            sameYear && dayDiff == 1 -> tr("Yesterday")
             sameYear && dayDiff in 2..6 -> SimpleDateFormat("EEE", Locale.getDefault()).format(Date(ms))
             sameYear -> SimpleDateFormat("d MMM", Locale.getDefault()).format(Date(ms))
             else -> SimpleDateFormat("d/M/yy", Locale.getDefault()).format(Date(ms))
@@ -603,7 +603,7 @@ fun ModernConversationRow(
     onLongClick: () -> Unit = {},
     showDivider: Boolean = true
 ) {
-    val name0 = remember(conversation, myUid) { conversation.getPeerDisplayName(myUid).ifBlank { conversation.title }.ifBlank { "Salog Member" } }
+    val name0 = remember(conversation, myUid) { conversation.getPeerDisplayName(myUid).ifBlank { conversation.title }.ifBlank { tr("Salog Member") } }
     val avatar0 = remember(conversation) { chatPeerAvatar(conversation) }
     val (name, avatar) = rememberRealPeer(conversation, myUid, name0, avatar0)
     Column(modifier = Modifier.fillMaxWidth().combinedClickable(onClick = onClick, onLongClick = onLongClick)) {
@@ -644,9 +644,9 @@ fun ModernConversationRow(
                 if (conversation.isDeal()) {
                     val price = conversation.negotiatedPricePi
                     val (text, color) = when {
-                        conversation.negotiationStatus == NegotiationStatus.OFFER_PENDING && price != null -> "Offer pending ₦${"%.2f".format(java.util.Locale.US, price)}${conversation.productTitle?.takeIf { it.isNotBlank() }?.let { " · $it" } ?: ""}" to AccentGold
-                        conversation.negotiationStatus == NegotiationStatus.ACCEPTED && price != null -> "Deal agreed ₦${"%.2f".format(java.util.Locale.US, price)}${conversation.productTitle?.takeIf { it.isNotBlank() }?.let { " · $it" } ?: ""}" to SalogGreen
-                        else -> (conversation.productTitle ?: "Marketplace item") to AccentGold
+                        conversation.negotiationStatus == NegotiationStatus.OFFER_PENDING && price != null -> tr("Offer pending ₦${"%.2f".format(java.util.Locale.US, price)}${conversation.productTitle?.takeIf { it.isNotBlank() }?.let { " · $it" } ?: ""}") to AccentGold
+                        conversation.negotiationStatus == NegotiationStatus.ACCEPTED && price != null -> tr("Deal agreed ₦${"%.2f".format(java.util.Locale.US, price)}${conversation.productTitle?.takeIf { it.isNotBlank() }?.let { " · $it" } ?: ""}") to SalogGreen
+                        else -> (conversation.productTitle ?: tr("Marketplace item")) to AccentGold
                     }
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         Icon(Icons.Default.LocalOffer, contentDescription = null, tint = color, modifier = Modifier.size(12.dp))
@@ -659,7 +659,7 @@ fun ModernConversationRow(
                         Icon(Icons.Default.Done, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(15.dp).padding(end = 3.dp))
                     }
                     Text(
-                        text = conversation.lastMessage.ifBlank { "Say hello" },
+                        text = if (conversation.lastMessage.isBlank()) tr("Say hello") else com.example.util.shownPreview(conversation.lastMessage),
                         fontSize = 14.sp,
                         color = if (unread) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
                         fontWeight = if (unread) FontWeight.SemiBold else FontWeight.Normal,
@@ -877,7 +877,7 @@ fun ConversationDetailScreen(
     var recSeconds by remember { mutableIntStateOf(0) }
     var videoUrl by remember { mutableStateOf<String?>(null) }
 
-    val peerName0 = remember(currentConv, myUserId) { currentConv.getPeerDisplayName(myUserId).ifBlank { currentConv.title }.ifBlank { "Salog Member" } }
+    val peerName0 = remember(currentConv, myUserId) { currentConv.getPeerDisplayName(myUserId).ifBlank { currentConv.title }.ifBlank { tr("Salog Member") } }
     val peerAvatar0 = remember(currentConv) { chatPeerAvatar(currentConv) }
     val (peerName, peerAvatar) = rememberRealPeer(currentConv, myUserId, peerName0, peerAvatar0)
     val isDeal = currentConv.id.startsWith("deal_")
@@ -977,7 +977,7 @@ fun ConversationDetailScreen(
                     throw e
                 } catch (e: Throwable) {
                     ImageUploader.deleteQuietly(repository, uploaded)
-                    Toast.makeText(context, (e.message ?: "Could not send the photo.").take(120), Toast.LENGTH_LONG).show()
+                    Toast.makeText(context, com.example.util.tr((e.message ?: "Could not send the photo.").take(120)), Toast.LENGTH_LONG).show()
                 } finally {
                     uploadStatus = ""
                 }
@@ -998,7 +998,7 @@ fun ConversationDetailScreen(
                     throw e
                 } catch (e: Throwable) {
                     ImageUploader.deleteQuietly(repository, uploaded)
-                    Toast.makeText(context, (e.message ?: "Could not send the video.").take(140), Toast.LENGTH_LONG).show()
+                    Toast.makeText(context, com.example.util.tr((e.message ?: "Could not send the video.").take(140)), Toast.LENGTH_LONG).show()
                 } finally {
                     uploadStatus = ""
                 }
@@ -1041,7 +1041,7 @@ fun ConversationDetailScreen(
                 throw e
             } catch (e: Throwable) {
                 ImageUploader.deleteQuietly(repository, uploaded)
-                Toast.makeText(context, (e.message ?: "Could not send the voice message.").take(140), Toast.LENGTH_LONG).show()
+                Toast.makeText(context, com.example.util.tr((e.message ?: "Could not send the voice message.").take(140)), Toast.LENGTH_LONG).show()
             } finally {
                 uploadStatus = ""
             }
@@ -1207,14 +1207,14 @@ fun ConversationDetailScreen(
                                             coroutineScope.launch {
                                                 try { repository.respondToPriceOffer(conversationId = cleanConvId, offerMessage = msg, accept = true) }
                                                 catch (e: kotlinx.coroutines.CancellationException) { throw e }
-                                                catch (e: Exception) { android.widget.Toast.makeText(context, e.message ?: "Could not answer the offer.", android.widget.Toast.LENGTH_LONG).show() }
+                                                catch (e: Exception) { android.widget.Toast.makeText(context, com.example.util.tr(e.message ?: "Could not answer the offer."), android.widget.Toast.LENGTH_LONG).show() }
                                             }
                                         },
                                         onDeclineOffer = {
                                             coroutineScope.launch {
                                                 try { repository.respondToPriceOffer(conversationId = cleanConvId, offerMessage = msg, accept = false) }
                                                 catch (e: kotlinx.coroutines.CancellationException) { throw e }
-                                                catch (e: Exception) { android.widget.Toast.makeText(context, e.message ?: "Could not answer the offer.", android.widget.Toast.LENGTH_LONG).show() }
+                                                catch (e: Exception) { android.widget.Toast.makeText(context, com.example.util.tr(e.message ?: "Could not answer the offer."), android.widget.Toast.LENGTH_LONG).show() }
                                             }
                                         },
                                         onCounterOffer = {
@@ -1256,8 +1256,8 @@ fun ConversationDetailScreen(
                 items(listOf("Is this still available?", "What is your last price?", "Where can we meet?", "Can you deliver?")) { q ->
                     Surface(
                         shape = RoundedCornerShape(16.dp), color = ChatBrand.copy(alpha = 0.10f),
-                        modifier = Modifier.clickable { sendText(q) }
-                    ) { Text(q, color = ChatBrand, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)) }
+                        modifier = Modifier.clickable { sendText(tr(q)) }
+                    ) { Text(tr(q), color = ChatBrand, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)) }
                 }
             }
         }
@@ -1304,7 +1304,7 @@ fun ConversationDetailScreen(
                         Spacer(Modifier.width(8.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(if (r.senderId == myUserId) tr("You") else peerName, color = ChatBrand, fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1)
-                            Text(replyPreview(r), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(replyPreview(r).let { if (it == "Message") tr(it) else com.example.util.shownPreview(it) }, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         IconButton(onClick = { replyingTo = null }) { Icon(Icons.Default.Close, contentDescription = tr("Cancel reply"), modifier = Modifier.size(18.dp)) }
                     }
@@ -1640,7 +1640,7 @@ private fun ChatDetailDialogs(
                                 }
                             },
                             modifier = Modifier.fillMaxWidth()
-                        ) { Text(r, modifier = Modifier.fillMaxWidth()) }
+                        ) { Text(tr(r), modifier = Modifier.fillMaxWidth()) }
                     }
                 }
             },
@@ -1660,7 +1660,7 @@ private fun ChatDetailDialogs(
                     coroutineScope.launch {
                         try { repository.withdrawAgreedPrice(cleanConvId) }
                         catch (e: kotlinx.coroutines.CancellationException) { throw e }
-                        catch (e: Exception) { android.widget.Toast.makeText(context, e.message ?: "Could not cancel the price. Try again.", android.widget.Toast.LENGTH_LONG).show() }
+                        catch (e: Exception) { android.widget.Toast.makeText(context, com.example.util.tr(e.message ?: "Could not cancel the price. Try again."), android.widget.Toast.LENGTH_LONG).show() }
                     }
                 }) { Text(tr("Cancel price"), color = MaterialTheme.colorScheme.error) }
             },
@@ -1688,7 +1688,7 @@ private fun ChatDetailDialogs(
                             if (currentConv.negotiationStatus == NegotiationStatus.ACCEPTED) repository.withdrawAgreedPrice(cleanConvId)
                             repository.endDeal(cleanConvId)
                         } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-                        catch (e: Exception) { android.widget.Toast.makeText(context, e.message ?: "Could not close the deal. Try again.", android.widget.Toast.LENGTH_LONG).show() }
+                        catch (e: Exception) { android.widget.Toast.makeText(context, com.example.util.tr(e.message ?: "Could not close the deal. Try again."), android.widget.Toast.LENGTH_LONG).show() }
                     }
                 }) { Text(tr("Close deal")) }
             },
@@ -1774,7 +1774,7 @@ fun ProductInquiryBanner(
 
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = conversation.productTitle ?: "Marketplace Item",
+                    text = conversation.productTitle ?: tr("Marketplace Item"),
                     color = MaterialTheme.colorScheme.onSurface,
                     fontWeight = FontWeight.Bold,
                     fontSize = 13.sp,
@@ -1942,7 +1942,7 @@ fun MessageBubble(
                                 Box(modifier = Modifier.width(3.dp).fillMaxHeight().background(if (mineStyle) Color.White else ChatBrand))
                                 Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
                                     Text(message.replyToName.ifBlank { tr("Message") }, color = if (mineStyle) Color.White else ChatBrand, fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1)
-                                    Text(message.replyToText, color = textColor.copy(alpha = 0.85f), fontSize = 12.5.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                    Text(com.example.util.shownPreview(message.replyToText), color = textColor.copy(alpha = 0.85f), fontSize = 12.5.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                 }
                             }
                         }
@@ -2489,10 +2489,10 @@ private fun GroupChatRow(
     // rememberAuthorName elsewhere; this list-row preview was the one place still left stale.
     val lastSenderNameLive = com.example.ui.components.rememberAuthorName(last?.senderId.orEmpty(), last?.senderName.orEmpty())
     val preview = when {
-        last == null -> "No messages yet"
+        last == null -> tr("No messages yet")
         else -> {
-            val who = if (last.senderId == myUid) "You" else lastSenderNameLive.substringBefore(' ').ifBlank { "Someone" }
-            val what = if (last.text.isNotBlank()) last.text else if (last.mediaUrl.isNotBlank()) "📷 Photo" else ""
+            val who = if (last.senderId == myUid) tr("You") else lastSenderNameLive.substringBefore(' ').ifBlank { tr("Someone") }
+            val what = if (last.text.isNotBlank()) last.text else if (last.mediaUrl.isNotBlank()) tr("📷 Photo") else ""
             "$who: $what"
         }
     }

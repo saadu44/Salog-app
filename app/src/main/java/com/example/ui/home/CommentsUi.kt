@@ -98,7 +98,7 @@ fun CommentItem(
     // real commenter's id otherwise. A comment thread is exactly the long-lived, reopened case this
     // stale-snapshot fix targets (see AuthorAvatarCache's own doc comment).
     val authorName = if (postedAsPage) com.example.ui.components.rememberAuthorName(comment.authorPageId, comment.authorPageName.ifBlank { "Page" }, true)
-        else com.example.ui.components.rememberAuthorName(comment.authorId, comment.authorName.ifBlank { "Salog Member" })
+        else com.example.ui.components.rememberAuthorName(comment.authorId, comment.authorName.ifBlank { tr("Salog Member") })
     val avatarUrl = if (postedAsPage) com.example.ui.components.rememberAuthorAvatar(comment.authorPageId, comment.authorPageAvatar, true)
         else com.example.ui.components.rememberAuthorAvatar(comment.authorId, comment.authorAvatar)
     val avatarSize = if (isReply) 28.dp else 36.dp
@@ -281,7 +281,7 @@ fun CommentComposer(
             ) {
                 val replyToNameLive = if (reply.authorPageId.isNotBlank())
                     com.example.ui.components.rememberAuthorName(reply.authorPageId, reply.authorPageName.ifBlank { "Page" }, true)
-                    else com.example.ui.components.rememberAuthorName(reply.authorId, reply.authorName.ifBlank { "Salog Member" })
+                    else com.example.ui.components.rememberAuthorName(reply.authorId, reply.authorName.ifBlank { tr("Salog Member") })
                 Text(
                     text = tr("Replying to $replyToNameLive"),
                     fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -349,7 +349,7 @@ suspend fun sendCommentFrom(
     val target = ui.replyTo
     val r = repository.addComment(postId, text, target)
     if (r.isFailure) {
-        Toast.makeText(context, r.exceptionOrNull()?.message ?: "Could not send. Try again.", Toast.LENGTH_LONG).show()
+        Toast.makeText(context, com.example.util.tr(r.exceptionOrNull()?.message ?: "Could not send. Try again."), Toast.LENGTH_LONG).show()
         return null
     }
     if (target != null) ui.open(target.parentId.ifBlank { target.id })

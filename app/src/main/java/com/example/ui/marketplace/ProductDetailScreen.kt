@@ -409,7 +409,7 @@ fun ProductDetailScreen(
                                                             type = "text/plain"
                                                             putExtra(android.content.Intent.EXTRA_TEXT, "${prod.title} - ${com.example.util.CurrencyUtils.formatNgn(prod.priceNgn)} on Salog\n$link")
                                                         }
-                                                        context.startActivity(android.content.Intent.createChooser(send, "Share listing").addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+                                                        context.startActivity(android.content.Intent.createChooser(send, tr("Share listing")).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
                                                     } catch (_: Throwable) { actionNotification = "Could not open sharing." }
                                                 }
                                             )
@@ -597,7 +597,7 @@ color = stockColor.copy(alpha = 0.2f),
 border = androidx.compose.foundation.BorderStroke(1.dp, stockColor)
 ) {
 Text(
-text = stockLabel,
+text = tr(stockLabel),
 color = stockColor,
 fontSize = 12.sp,
 fontWeight = FontWeight.Bold,
@@ -741,7 +741,7 @@ try {
 val conv = repository.startProductInquiry(prod)
 onNavigateToChat(conv.id)
 } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Throwable) {
-android.widget.Toast.makeText(context, e.message ?: "Could not start the deal.", android.widget.Toast.LENGTH_LONG).show()
+android.widget.Toast.makeText(context, com.example.util.tr(e.message ?: "Could not start the deal."), android.widget.Toast.LENGTH_LONG).show()
 }
 }
 },
@@ -806,7 +806,7 @@ Text(text = tr("Delivery & Buyer Protection"), color = ColorTheme.textPrimary, f
 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
 Text(text = tr("Delivery Time:"), color = ColorTheme.textSecondary, fontSize = 12.5.sp)
 Text(
-    text = if (prod.shipViaGigLogistics) tr("Live courier tracking") else prod.deliveryDays,
+    text = if (prod.shipViaGigLogistics) tr("Live courier tracking") else if (prod.deliveryDays.endsWith(" business days")) tr(prod.deliveryDays) else prod.deliveryDays,
     color = ColorTheme.textPrimary, fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp
 )
 }
@@ -980,7 +980,7 @@ try {
 val conv = repository.startProductInquiry(prod)
 onNavigateToChat(conv.id)
 } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Throwable) {
-android.widget.Toast.makeText(context, e.message ?: "Could not start the deal.", android.widget.Toast.LENGTH_LONG).show()
+android.widget.Toast.makeText(context, com.example.util.tr(e.message ?: "Could not start the deal."), android.widget.Toast.LENGTH_LONG).show()
 }
 }
 },
@@ -1033,7 +1033,7 @@ modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp)
 verticalAlignment = Alignment.CenterVertically,
 horizontalArrangement = Arrangement.SpaceBetween
 ) {
-Text(text = msg, color = com.example.ui.theme.ColorTheme.onPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+Text(text = tr(msg), color = com.example.ui.theme.ColorTheme.onPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
 IconButton(onClick = { actionNotification = null }, modifier = Modifier.size(24.dp)) {
 Icon(imageVector = Icons.Default.Close, contentDescription = tr("Dismiss"), tint = com.example.ui.theme.ColorTheme.onPrimary, modifier = Modifier.size(16.dp))
 }

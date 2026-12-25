@@ -552,7 +552,7 @@ fun PaystackInlineCheckoutModal(
                             CircularProgressIndicator(color = PaystackBrandGreen, modifier = Modifier.size(42.dp))
                             Spacer(modifier = Modifier.height(16.dp))
                             Text(
-                                text = verificationStepText,
+                                text = tr(verificationStepText),
                                 color = Color.White,
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.Medium

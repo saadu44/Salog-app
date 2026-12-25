@@ -121,6 +121,22 @@ object ServerWords {
 }
 
 /**
+ * A chat's last message, or the one a reply quotes, as a screen shows it (25 Dec 2026): the app's own words for what has no
+ * words of its own - a photo, a voice message, an offer, a deleted message - begin with their sign ("📷 Photo", "💰 Price
+ * Offer: ₦5,000.00") and are shown in the app's language; what a person wrote stays as they wrote it.
+ */
+private val ownSign = Regex("^(📷|🎤|🎬|🚫|💰|✅|💸|❌|🤝)")
+fun shownPreview(text: String): String = if (ownSign.containsMatchIn(text)) tr(text) else text
+
+/**
+ * The words of the country and phone fields Salog borrows from Salog Store (storecore PhoneField), in the app's language.
+ */
+fun salogPhoneWords() = com.salog.store.ui.PhoneWords(
+    country = tr("Country"), phone = tr("Phone number"), chooseCountry = tr("Choose your country"),
+    search = tr("Search for a country or code"), close = tr("Close"), none = tr("No country by that name"),
+)
+
+/**
  * The app's language (25 Dec 2026), as the big apps do it: the phone's language unless another is chosen - in Salog's
  * Settings or, on Android 13 and newer, in the phone's own Settings > Apps > Salog > Language (the two are kept as one).
  */

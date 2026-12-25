@@ -47,7 +47,7 @@ class MainActivity : ComponentActivity() {
                 window.decorView.post {
                     try {
                         android.app.AlertDialog.Builder(this)
-                            .setTitle("Salog stopped last time")
+                            .setTitle(com.example.util.tr("Salog stopped last time"))
                             .setMessage(lastCrash.take(1800))
                             .setPositiveButton("OK", null)
                             .show()

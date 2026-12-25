@@ -343,7 +343,7 @@ fun WriteReviewDialog(order: ReviewableOrder, repository: SalogRepository, onDis
                     }
                 }
                 Text(
-                    ratingWord(rating), color = if (rating > 0) ColorTheme.textPrimary else ColorTheme.textSecondary,
+                    tr(ratingWord(rating)), color = if (rating > 0) ColorTheme.textPrimary else ColorTheme.textSecondary,
                     fontWeight = FontWeight.SemiBold, fontSize = 13.sp, modifier = Modifier.fillMaxWidth(),
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center
                 )

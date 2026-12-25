@@ -304,7 +304,7 @@ private fun PostHeader(
         Row(
             modifier = Modifier
                 .weight(1f)
-                .clickable(onClickLabel = if (post.isPagePost) "open page" else "open profile", onClick = onAuthorClick),
+                .clickable(onClickLabel = if (post.isPagePost) tr("open page") else tr("open profile"), onClick = onAuthorClick),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(

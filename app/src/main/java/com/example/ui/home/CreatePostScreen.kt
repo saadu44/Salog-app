@@ -305,7 +305,7 @@ fun CreatePostScreen(
             currentCaptureUri = uri
             takePictureLauncher.launch(uri)
         } catch (e: Exception) {
-            Toast.makeText(context, com.example.util.friendlyError(e, "Could not open the camera."), Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, com.example.util.tr(com.example.util.friendlyError(e, "Could not open the camera.")), Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -320,7 +320,7 @@ fun CreatePostScreen(
             currentCaptureUri = uri
             captureVideoLauncher.launch(uri)
         } catch (e: Exception) {
-            Toast.makeText(context, com.example.util.friendlyError(e, "Could not open the camera."), Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, com.example.util.tr(com.example.util.friendlyError(e, "Could not open the camera.")), Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -771,7 +771,7 @@ fun CreatePostScreen(
                                 tint = SalogPurplePrimary
                             )
                             Text(
-                                text = if (isPostingAsPage) tr("Page • ${selectedPage?.name ?: "Page"}") else selectedAudience,
+                                text = if (isPostingAsPage) tr("Page • ${selectedPage?.name ?: "Page"}") else tr(selectedAudience),
                                 fontSize = 11.5.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurface
@@ -869,7 +869,7 @@ fun CreatePostScreen(
                             strokeWidth = 2.dp
                         )
                         Text(
-                            text = processingMessage.ifBlank { "Processing media..." },
+                            text = tr(processingMessage.ifBlank { "Processing media..." }),
                             fontSize = 12.5.sp,
                             fontWeight = FontWeight.Medium,
                             color = MaterialTheme.colorScheme.onSurface
@@ -1242,7 +1242,7 @@ private suspend fun publishPost(
         // The video was put up but the post was not made: it is taken down again (with its poster), not left
         // in cloud storage for good with nothing pointing at it. (Until 28 November 2026 it was left.)
         uploadedVideo?.let { com.example.data.media.ImageUploader.deleteQuietly(repository, it) }   // and its poster (deleteRemote)
-        Toast.makeText(context, com.example.util.friendlyError(e, "Could not publish the post. Please try again."), Toast.LENGTH_LONG).show()
+        Toast.makeText(context, com.example.util.tr(com.example.util.friendlyError(e, "Could not publish the post. Please try again.")), Toast.LENGTH_LONG).show()
     }
 }
 

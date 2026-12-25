@@ -644,7 +644,7 @@ fun HomeScreen(
             firstLoadDone = true
             val worked = result != null && result.isSuccess
             HomeFeedState.refreshMessage(worked, if (worked) result?.getOrDefault(0) ?: 0 else 0)?.let {
-                snackbarHostState.showSnackbar(message = it, duration = SnackbarDuration.Short)
+                snackbarHostState.showSnackbar(message = com.example.util.tr(it), duration = SnackbarDuration.Short)
             }
         }
     }
@@ -732,7 +732,7 @@ fun HomeScreen(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text(
-                                if (selectedTab == "Groups") "Browse and join groups" else "Browse and follow pages",
+                                tr(if (selectedTab == "Groups") "Browse and join groups" else "Browse and follow pages"),
                                 fontWeight = FontWeight.SemiBold,
                                 color = SalogPurplePrimary,
                                 fontSize = 14.sp
@@ -944,8 +944,8 @@ fun HomeScreen(
                                 coroutineScope.launch {
                                     val ok = repository.setPostSaved(post.id, nowSaved)
                                     snackbarHostState.showSnackbar(
-                                        if (!ok) "Could not save. Check your internet and try again."
-                                        else if (nowSaved) "Saved. Find it in the Saved tab." else "Removed from saved."
+                                        com.example.util.tr(if (!ok) "Could not save. Check your internet and try again."
+                                        else if (nowSaved) "Saved. Find it in the Saved tab." else "Removed from saved.")
                                     )
                                 }
                             }
@@ -1124,7 +1124,7 @@ private fun HomeScreenOverlays(
                     coroutineScope.launch {
                         val me = OwnershipUtils.resolveCurrentUid(currentUser)
                         val ok = me.isNotBlank() && try { com.example.data.groups.BlockList.block(me, target.authorId); true } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { false }
-                        snackbarHostState.showSnackbar(if (ok) "Blocked. Their posts are hidden." else "Could not block. Check your internet and try again.")
+                        snackbarHostState.showSnackbar(com.example.util.tr(if (ok) "Blocked. Their posts are hidden." else "Could not block. Check your internet and try again."))
                     }
                 }) { Text(tr("Block"), color = MaterialTheme.colorScheme.error) }
             },
@@ -1555,7 +1555,7 @@ fun sharePost(context: Context, post: Post) {
         type = "text/plain"
         putExtra(Intent.EXTRA_TEXT, body)
     }
-    val chooser = Intent.createChooser(send, "Share post").apply {
+    val chooser = Intent.createChooser(send, tr("Share post")).apply {
         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }
     try {
@@ -1901,14 +1901,14 @@ fun ModernEmptyFeedPlaceholder(
                 modifier = Modifier.size(46.dp)
             )
             Text(
-                text = empty.title,
+                text = tr(empty.title),
                 fontSize = 16.sp,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface,
                 textAlign = TextAlign.Center
             )
             Text(
-                text = empty.text,
+                text = tr(empty.text),
                 fontSize = 14.sp,
                 lineHeight = 20.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1921,7 +1921,7 @@ fun ModernEmptyFeedPlaceholder(
                     colors = ButtonDefaults.buttonColors(containerColor = com.example.ui.theme.ColorTheme.primary, contentColor = com.example.ui.theme.ColorTheme.onPrimary),
                     modifier = Modifier.heightIn(min = 48.dp).testTag("empty_feed_action")
                 ) {
-                    Text(empty.actionLabel, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                    Text(tr(empty.actionLabel), fontSize = 14.sp, fontWeight = FontWeight.Bold)
                 }
             }
         }

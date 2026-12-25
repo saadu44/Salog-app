@@ -436,6 +436,12 @@ class SalogScreensTest {
         assertTrue(com.example.util.ServerWords.text("Halima Yusuf commented on your post", "Done", NotificationType.COMMENT) == "Done")
         assertTrue(com.example.util.ServerWords.title("Home", NotificationType.INFO, "post_6") == "Home")
         assertTrue(com.example.util.ServerWords.text("Salog Support replied", "Done") == "Done")
+        // the app's own words for a photo or a voice message in a chat list; a person's words as they wrote them
+        assertTrue(com.example.util.shownPreview("📷 Photo") == "📷 Hoto")
+        assertTrue(com.example.util.shownPreview("Done") == "Done")
+        // a whole sentence with holes, filled after it is said in the language
+        assertTrue(com.example.ui.marketplace.SalogStoreLinks.soldBy("carton", 24, 2) == "kowane kwali na 24 · aƙalla 2")
+        assertTrue(com.example.ui.groupspages.timeAgo(System.currentTimeMillis() - 3 * 3600_000L) == "awanni 3 da suka wuce")
         assertTrue(com.example.util.ServerWords.text("Payment released", "₦7,000 for Shea butter 500g is now in your wallet.", NotificationType.ESCROW_RELEASED) == "₦7,000 na Shea butter 500g yanzu yana walat ɗinka.")
         com.salog.store.T.lang = "fr"
         assertTrue(com.example.util.tr("12 items") == "12 articles")

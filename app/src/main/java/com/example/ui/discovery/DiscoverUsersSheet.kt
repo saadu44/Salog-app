@@ -246,7 +246,7 @@ fun DiscoverUsersSheet(
                         onClick = { selectedFilterChip = chip },
                         label = {
                             Text(
-                                text = chip,
+                                text = tr(chip),
                                 fontSize = 12.sp,
                                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
                             )
@@ -436,7 +436,7 @@ fun DiscoverUserCard(
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Text(
-                                text = user.displayName.ifBlank { "Salog Member" },
+                                text = user.displayName.ifBlank { tr("Salog Member") },
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 14.5.sp,
                                 color = ColorTheme.textPrimary,

@@ -129,8 +129,8 @@ fun PageInboxRow(conv: PageConversation, amPageTeam: Boolean = true, onClick: ()
     val unread = if (amPageTeam) conv.unreadForPage > 0 else conv.unreadForVisitor > 0
     // The visitor is a real person, not a Page - same stale-snapshot fix as elsewhere (posts,
     // comments, reviews): look up their current name/photo instead of the thread-created-time copy.
-    val otherName = if (amPageTeam) com.example.ui.components.rememberAuthorName(conv.visitorId, conv.visitorName.ifBlank { "Visitor" })
-        else conv.pageName.ifBlank { "Page" }
+    val otherName = if (amPageTeam) com.example.ui.components.rememberAuthorName(conv.visitorId, conv.visitorName.ifBlank { tr("Visitor") })
+        else conv.pageName.ifBlank { tr("Page") }
     val otherAvatar = if (amPageTeam) com.example.ui.components.rememberAuthorAvatar(conv.visitorId, conv.visitorAvatar)
         else conv.pageAvatar
     val iSentLast = if (amPageTeam) conv.lastSenderIsPage else !conv.lastSenderIsPage
@@ -148,7 +148,7 @@ fun PageInboxRow(conv: PageConversation, amPageTeam: Boolean = true, onClick: ()
             )
             Spacer(Modifier.height(2.dp))
             Text(
-                (if (iSentLast) "You: " else "") + conv.lastMessage.ifBlank { "Say hello" },
+                (if (iSentLast) tr("You") + ": " else "") + (if (conv.lastMessage.isBlank()) tr("Say hello") else com.example.util.shownPreview(conv.lastMessage)),
                 fontSize = 12.5.sp,
                 color = if (unread) ColorTheme.textPrimary else ColorTheme.textMuted,
                 fontWeight = if (unread) FontWeight.SemiBold else FontWeight.Normal,
@@ -229,8 +229,8 @@ fun PageConversationDetailScreen(
 
     // Same live visitor name/photo lookup as PageInboxRow above - only when showing the visitor
     // side (amPageTeam); the Page side is correctly left as its own stored name/avatar.
-    val headerName = if (amPageTeam) com.example.ui.components.rememberAuthorName(conv?.visitorId.orEmpty(), conv?.visitorName.orEmpty().ifBlank { "Visitor" })
-        else conv?.pageName.orEmpty().ifBlank { "Page" }
+    val headerName = if (amPageTeam) com.example.ui.components.rememberAuthorName(conv?.visitorId.orEmpty(), conv?.visitorName.orEmpty().ifBlank { tr("Visitor") })
+        else conv?.pageName.orEmpty().ifBlank { tr("Page") }
     val headerAvatar = if (amPageTeam) com.example.ui.components.rememberAuthorAvatar(conv?.visitorId.orEmpty(), conv?.visitorAvatar.orEmpty())
         else conv?.pageAvatar.orEmpty()
 
@@ -256,7 +256,7 @@ fun PageConversationDetailScreen(
                     Column(Modifier.weight(1f)) {
                         Text(headerName, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = ColorTheme.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(
-                            if (amPageTeam) "Replying as your Page" else "You're messaging this Page",
+                            if (amPageTeam) tr("Replying as your Page") else tr("You're messaging this Page"),
                             fontSize = 11.5.sp, color = ColorTheme.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis
                         )
                     }
@@ -267,8 +267,8 @@ fun PageConversationDetailScreen(
             Column(Modifier.background(ColorTheme.surface).navigationBarsPadding().imePadding()) {
                 val reply = replyTo
                 if (reply != null) {
-                    val replyFromName = if (reply.senderIsPage) conv?.pageName.orEmpty().ifBlank { "Page" }
-                        else com.example.ui.components.rememberAuthorName(conv?.visitorId.orEmpty(), conv?.visitorName.orEmpty().ifBlank { "Visitor" })
+                    val replyFromName = if (reply.senderIsPage) conv?.pageName.orEmpty().ifBlank { tr("Page") }
+                        else com.example.ui.components.rememberAuthorName(conv?.visitorId.orEmpty(), conv?.visitorName.orEmpty().ifBlank { tr("Visitor") })
                     Row(
                         Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)
                             .clip(RoundedCornerShape(8.dp)).background(ColorTheme.backgroundSubtle).padding(horizontal = 10.dp, vertical = 6.dp),
@@ -320,7 +320,7 @@ fun PageConversationDetailScreen(
                                     // ChatScreen.kt's sendText(). Only when the box is still empty,
                                     // so it doesn't clobber something new typed while this was in flight.
                                     if (text.isBlank()) text = toSend
-                                    Toast.makeText(context, friendlyError(e, "Could not send. Try again."), Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, com.example.util.tr(friendlyError(e, "Could not send. Try again.")), Toast.LENGTH_SHORT).show()
                                 } finally {
                                     sending = false
                                 }
@@ -349,7 +349,7 @@ fun PageConversationDetailScreen(
                     }
                 } else {
                     Text(
-                        if (amPageTeam) "Say hello 👋" else "Say hello to ${headerName.ifBlank { "this Page" }} 👋",
+                        if (amPageTeam) tr("Say hello 👋") else tr("Say hello to ${headerName.ifBlank { tr("this Page") }} 👋"),
                         color = ColorTheme.textMuted, fontSize = 13.5.sp
                     )
                 }
@@ -398,7 +398,7 @@ fun PageConversationDetailScreen(
                     scope.launch {
                         try { repository.deletePageChatMessage(pgConvId, target) }
                         catch (e: CancellationException) { throw e }
-                        catch (e: Throwable) { Toast.makeText(context, friendlyError(e, "Could not delete. Try again."), Toast.LENGTH_SHORT).show() }
+                        catch (e: Throwable) { Toast.makeText(context, com.example.util.tr(friendlyError(e, "Could not delete. Try again.")), Toast.LENGTH_SHORT).show() }
                     }
                 }) { Text(tr("Delete"), color = MaterialTheme.colorScheme.error) }
             },
@@ -438,7 +438,7 @@ fun PageConversationDetailScreen(
                                 }
                             },
                             modifier = Modifier.fillMaxWidth()
-                        ) { Text(r, modifier = Modifier.fillMaxWidth()) }
+                        ) { Text(tr(r), modifier = Modifier.fillMaxWidth()) }
                     }
                 }
             },

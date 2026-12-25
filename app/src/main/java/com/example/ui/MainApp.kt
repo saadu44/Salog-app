@@ -497,7 +497,7 @@ fun MainApp(
                 enter = fadeIn() + expandVertically(),
                 exit = fadeOut() + shrinkVertically()
             ) {
-                MaintenanceBanner(text = pausedWords.joinToString(" and ").replaceFirstChar { it.uppercase() } + " are paused for a short while. Everything else works as usual.")
+                MaintenanceBanner(text = pausedWords.joinToString(" and ").replaceFirstChar { it.uppercase() } + " are paused for a short while. Everything else works as usual.")   // said in the language by MaintenanceBanner (whole sentences in i18n)
             }
             // Always visible while a Page is active, on every tab, so identity is never ambiguous.
             AnimatedVisibility(
@@ -1074,15 +1074,15 @@ private fun PersonalOnlyBlock(walletOnly: Boolean, onBack: () -> Unit) {
     Box(Modifier.fillMaxSize().background(ColorTheme.background), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(32.dp)) {
             Text(
-                if (walletOnly) "This is for the Page's owner only" else "This needs the Page's owner or an admin",
+                tr(if (walletOnly) "This is for the Page's owner only" else "This needs the Page's owner or an admin"),
                 color = ColorTheme.textPrimary, fontWeight = FontWeight.Bold, fontSize = 16.sp, textAlign = TextAlign.Center
             )
             Spacer(Modifier.height(6.dp))
             Text(
-                if (walletOnly)
+                tr(if (walletOnly)
                     "Wallet shows the owner's own balance and bank details, so only they can open it while acting as the Page. Switch back to Personal (from the account switcher on Profile) to see your own account."
                 else
-                    "Selling and managing orders for this Page needs the owner or an admin on its team. Ask one of them, or ask the owner to make you an admin from the Page's Manage Team screen. Switch back to Personal (from the account switcher on Profile) to see your own account.",
+                    "Selling and managing orders for this Page needs the owner or an admin on its team. Ask one of them, or ask the owner to make you an admin from the Page's Manage Team screen. Switch back to Personal (from the account switcher on Profile) to see your own account."),
                 color = ColorTheme.textSecondary, fontSize = 13.5.sp, textAlign = TextAlign.Center
             )
             Spacer(Modifier.height(16.dp))
@@ -1120,7 +1120,7 @@ fun MaintenanceBanner(
                 modifier = Modifier.size(18.dp)
             )
             Text(
-                text = text,
+                text = tr(text),
                 style = MaterialTheme.typography.bodySmall,
                 fontWeight = FontWeight.Medium,
                 color = Color(0xFF856404),
@@ -1161,7 +1161,7 @@ fun AppClosedScreen(message: String) {
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center)
             Spacer(Modifier.height(10.dp))
             Text(
-                message.ifBlank { "We will be back soon. Your account, your money and your messages are safe. This screen goes away by itself when Salog opens again." },
+                tr(message.ifBlank { "We will be back soon. Your account, your money and your messages are safe. This screen goes away by itself when Salog opens again." }),
                 fontSize = 14.sp, lineHeight = 21.sp, color = com.example.ui.theme.ColorTheme.textSecondary,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center
             )
@@ -1189,7 +1189,7 @@ fun UpdateRequiredScreen(message: String, updateUrl: String) {
             Text(tr("Update required"), fontSize = 22.sp, fontWeight = FontWeight.Bold, color = com.example.ui.theme.ColorTheme.textPrimary)
             Spacer(Modifier.height(10.dp))
             Text(
-                message.ifBlank { "This version of Salog is too old. Please install the latest version to keep buying, selling and chatting safely." },
+                tr(message.ifBlank { "This version of Salog is too old. Please install the latest version to keep buying, selling and chatting safely." }),
                 fontSize = 14.sp, lineHeight = 21.sp, color = com.example.ui.theme.ColorTheme.textSecondary,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center
             )

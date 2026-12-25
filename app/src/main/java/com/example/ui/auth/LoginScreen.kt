@@ -59,9 +59,9 @@ fun LoginScreen(
     LaunchedEffect(uiState) {
         val state = uiState
         if (state is AuthUiState.Error) {
-            android.widget.Toast.makeText(context, state.message, android.widget.Toast.LENGTH_LONG).show()
+            android.widget.Toast.makeText(context, com.example.util.tr(state.message), android.widget.Toast.LENGTH_LONG).show()
             snackbarHostState.showSnackbar(
-                message = state.message,
+                message = com.example.util.tr(state.message),
                 duration = SnackbarDuration.Long
             )
         }

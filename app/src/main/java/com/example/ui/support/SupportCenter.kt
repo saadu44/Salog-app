@@ -172,7 +172,7 @@ private fun ColumnScope.TicketList(repository: SalogRepository, onClose: () -> U
                     ) {
                         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                Text(t.topic, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = ColorTheme.textPrimary)
+                                Text(tr(t.topic), fontWeight = FontWeight.Bold, fontSize = 15.sp, color = ColorTheme.textPrimary)
                                 Text(timeLabel(t.lastMessageAt), fontSize = 11.5.sp, color = ColorTheme.textMuted)
                             }
                             StatusChip(t)
@@ -262,7 +262,7 @@ private fun ColumnScope.NewRequest(repository: SalogRepository, orderId: String,
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             TOPICS.forEach { t ->
                 FilterChip(
-                    selected = topic == t, onClick = { topic = t }, label = { Text(t) },
+                    selected = topic == t, onClick = { topic = t }, label = { Text(tr(t)) },
                     colors = FilterChipDefaults.filterChipColors(selectedContainerColor = ColorTheme.brand, selectedLabelColor = ColorTheme.onPrimary)
                 )
             }

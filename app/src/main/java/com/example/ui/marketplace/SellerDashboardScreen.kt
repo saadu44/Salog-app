@@ -299,7 +299,7 @@ fun SellerDashboardScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                Text(text = msg, color = SalogTextSecondary, fontSize = 12.sp)
+                                Text(text = tr(msg), color = SalogTextSecondary, fontSize = 12.sp)
                                 IconButton(onClick = { actionMessage = null }, modifier = Modifier.size(20.dp)) {
                                     Icon(imageVector = Icons.Default.Close, contentDescription = null, tint = SalogTextSecondary)
                                 }
@@ -338,7 +338,7 @@ fun SellerDashboardScreen(
                                 try {
                                     repository.updateCurrentUser(current.copy(giglPickupMode = mode))
                                 } catch (e: Exception) {
-                                    Toast.makeText(context, com.example.util.friendlyError(e, "Could not save your pickup choice. Please try again."), Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, com.example.util.tr(com.example.util.friendlyError(e, "Could not save your pickup choice. Please try again.")), Toast.LENGTH_SHORT).show()
                                 }
                             }
                         }
@@ -516,7 +516,7 @@ fun SellerDashboardScreen(
                     Toast.makeText(context, tr("Pickup station saved!"), Toast.LENGTH_SHORT).show()
                     showEditGiglStationDialog = false
                 } catch (e: Exception) {
-                    Toast.makeText(context, com.example.util.friendlyError(e, "Could not save your pickup station. Please try again."), Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, com.example.util.tr(com.example.util.friendlyError(e, "Could not save your pickup station. Please try again.")), Toast.LENGTH_SHORT).show()
                 }
             }
         )
@@ -1104,7 +1104,7 @@ private fun EditBankAccountDialog(
                 Toast.makeText(context, tr("Bank details saved and linked!"), Toast.LENGTH_SHORT).show()
                 onDismiss()
             } catch (e: Exception) {
-                Toast.makeText(context, com.example.util.friendlyError(e, "Could not save the bank details. Please try again."), Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, com.example.util.tr(com.example.util.friendlyError(e, "Could not save the bank details. Please try again.")), Toast.LENGTH_SHORT).show()
             } finally {
                 isSavingBank = false
             }
@@ -1372,7 +1372,7 @@ private fun EditGiglHomeAddressDialog(
                             Toast.makeText(context, tr("Pickup address saved!"), Toast.LENGTH_SHORT).show()
                             onDismiss()
                         } catch (e: Exception) {
-                            Toast.makeText(context, com.example.util.friendlyError(e, "Could not save your pickup address. Please try again."), Toast.LENGTH_SHORT).show()
+                            Toast.makeText(context, com.example.util.tr(com.example.util.friendlyError(e, "Could not save your pickup address. Please try again.")), Toast.LENGTH_SHORT).show()
                         } finally {
                             isSaving = false
                         }
@@ -1434,7 +1434,7 @@ private fun EditGiglContactPhoneDialog(
                             Toast.makeText(context, tr("Contact phone saved!"), Toast.LENGTH_SHORT).show()
                             onDismiss()
                         } catch (e: Exception) {
-                            Toast.makeText(context, com.example.util.friendlyError(e, "Could not save your contact phone. Please try again."), Toast.LENGTH_SHORT).show()
+                            Toast.makeText(context, com.example.util.tr(com.example.util.friendlyError(e, "Could not save your contact phone. Please try again.")), Toast.LENGTH_SHORT).show()
                         } finally {
                             isSaving = false
                         }
@@ -1770,9 +1770,9 @@ fun AddEditProductDialog(
                                 Column {
                                     Text(tr("Selling as ${sellingAsPage?.name ?: "yourself"}"), fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = SalogTextPrimary)
                                     Text(
-                                        if (sellingAsPage != null) "Buyers will see this product in the page's shop. Orders and money go to the page's owner, not to you."
+                                        tr(if (sellingAsPage != null) "Buyers will see this product in the page's shop. Orders and money go to the page's owner, not to you."
                                         else if (product == null) "To list this as one of your pages instead, switch identity from your Profile first."
-                                        else "This listing's identity is fixed from when it was created.",
+                                        else "This listing's identity is fixed from when it was created."),
                                         fontSize = 11.sp, color = SalogTextSecondary
                                     )
                                 }

@@ -111,10 +111,10 @@ internal fun timeAgo(ms: Long): String {
     if (ms <= 0L) return ""
     val d = (System.currentTimeMillis() - ms).coerceAtLeast(0L) / 1000
     return when {
-        d < 60 -> "just now"
-        d < 3600 -> "${d / 60} min ago"
-        d < 86400 -> "${d / 3600} h ago"
-        d < 86400 * 7 -> "${d / 86400} d ago"
+        d < 60 -> tr("just now")
+        d < 3600 -> tr("${d / 60} min ago")
+        d < 86400 -> tr("${d / 3600} h ago")
+        d < 86400 * 7 -> tr("${d / 86400} d ago")
         else -> java.text.SimpleDateFormat("d MMM yyyy", java.util.Locale.getDefault()).format(java.util.Date(ms))
     }
 }
@@ -128,8 +128,8 @@ private fun dayLabel(ms: Long): String {
     fun sameDay(a: java.util.Calendar, b: java.util.Calendar) = a.get(java.util.Calendar.YEAR) == b.get(java.util.Calendar.YEAR) && a.get(java.util.Calendar.DAY_OF_YEAR) == b.get(java.util.Calendar.DAY_OF_YEAR)
     val yesterday = (now.clone() as java.util.Calendar).apply { add(java.util.Calendar.DAY_OF_YEAR, -1) }
     return when {
-        sameDay(now, then) -> "Today"
-        sameDay(yesterday, then) -> "Yesterday"
+        sameDay(now, then) -> tr("Today")
+        sameDay(yesterday, then) -> tr("Yesterday")
         now.get(java.util.Calendar.YEAR) == then.get(java.util.Calendar.YEAR) -> java.text.SimpleDateFormat("EEE, d MMM", java.util.Locale.getDefault()).format(java.util.Date(ms))
         else -> java.text.SimpleDateFormat("d MMM yyyy", java.util.Locale.getDefault()).format(java.util.Date(ms))
     }
@@ -179,7 +179,7 @@ private fun ReasonDialog(title: String, onPick: (String) -> Unit, onDismiss: () 
             Column {
                 REPORT_REASONS.forEach { r ->
                     TextButton(onClick = { onPick(r) }, modifier = Modifier.fillMaxWidth()) {
-                        Text(r, color = ColorTheme.textPrimary, modifier = Modifier.fillMaxWidth())
+                        Text(tr(r), color = ColorTheme.textPrimary, modifier = Modifier.fillMaxWidth())
                     }
                 }
             }
@@ -235,7 +235,7 @@ private fun EditPostDialog(initial: String, onSave: (String) -> Unit, onDismiss:
 private suspend fun saveEdit(context: android.content.Context, groupId: String, postId: String, text: String, hasMedia: Boolean): Boolean = try {
     GroupService.editPost(groupId, postId, text, hasMedia); true
 } catch (e: CancellationException) { throw e } catch (e: Throwable) {
-    Toast.makeText(context, friendly(e), Toast.LENGTH_SHORT).show(); false
+    Toast.makeText(context, com.example.util.tr(friendly(e)), Toast.LENGTH_SHORT).show(); false
 }
 
 private suspend fun sendReport(
@@ -246,7 +246,7 @@ private suspend fun sendReport(
         GroupService.report(myUid, groupId, kind, targetId, parentId, ownerId, preview, reason)
         Toast.makeText(context, tr("Thank you. Our team will review it."), Toast.LENGTH_LONG).show()
     } catch (e: CancellationException) { throw e } catch (e: Throwable) {
-        Toast.makeText(context, friendly(e), Toast.LENGTH_SHORT).show()
+        Toast.makeText(context, com.example.util.tr(friendly(e)), Toast.LENGTH_SHORT).show()
     }
 }
 
@@ -255,7 +255,7 @@ private suspend fun blockPerson(context: android.content.Context, myUid: String,
         BlockList.block(myUid, target)
         Toast.makeText(context, tr("Blocked. You will not see this person in groups any more."), Toast.LENGTH_LONG).show()
     } catch (e: CancellationException) { throw e } catch (e: Throwable) {
-        Toast.makeText(context, friendly(e), Toast.LENGTH_SHORT).show()
+        Toast.makeText(context, com.example.util.tr(friendly(e)), Toast.LENGTH_SHORT).show()
     }
 }
 
@@ -266,7 +266,7 @@ fun GroupDetailScreen(repository: SalogRepository, groupId: String, onBack: () -
     BackHandler { onBack() }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
-    fun toast(msg: String) = Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+    fun toast(msg: String) = Toast.makeText(context, com.example.util.tr(msg), Toast.LENGTH_SHORT).show()
 
     var gotFirst by remember(groupId) { mutableStateOf(false) }
     val group by remember(groupId) { GroupService.groupFlow(groupId).onEach { gotFirst = true } }.collectAsState(initial = null)
@@ -297,7 +297,7 @@ fun GroupDetailScreen(repository: SalogRepository, groupId: String, onBack: () -
                     Column(modifier = Modifier.weight(1f)) {
                         Text(g.name, color = ColorTheme.textPrimary, fontWeight = FontWeight.Bold, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(
-                            (if (g.isPrivate) "Private group" else "Public group") + " • ${g.membersCount} member" + if (g.membersCount == 1) "" else "s",
+                            tr(if (g.isPrivate) "Private group" else "Public group") + " • " + tr(if (g.membersCount == 1) "1 member" else "${g.membersCount} members"),
                             color = ColorTheme.textSecondary, fontSize = 12.sp
                         )
                     }
@@ -350,7 +350,7 @@ fun GroupDetailScreen(repository: SalogRepository, groupId: String, onBack: () -
                         shape = RoundedCornerShape(12.dp)
                     ) {
                         Text(
-                            if (requested) "Request sent – tap to cancel" else "Ask to join",
+                            if (requested) tr("Request sent – tap to cancel") else tr("Ask to join"),
                             color = if (requested) ColorTheme.textSecondary else ColorTheme.onPrimary, fontWeight = FontWeight.Bold
                         )
                     }
@@ -452,7 +452,7 @@ private fun GroupChatTab(repository: SalogRepository, group: GroupInfo, myUid: S
                     val url = ImageUploader.upload(context, repository, uri) { status = it }
                     GroupService.sendMessage(group.id, a, "", url)
                 } catch (e: CancellationException) { throw e } catch (e: Throwable) {
-                    Toast.makeText(context, friendly(e), Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, com.example.util.tr(friendly(e)), Toast.LENGTH_SHORT).show()
                 }
                 status = ""; sending = false
             }
@@ -564,7 +564,7 @@ private fun GroupChatTab(repository: SalogRepository, group: GroupInfo, myUid: S
                                 sending = true
                                 try { GroupService.sendMessage(group.id, a, t) } catch (e: CancellationException) { throw e } catch (e: Throwable) {
                                     text = t
-                                    Toast.makeText(context, friendly(e), Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, com.example.util.tr(friendly(e)), Toast.LENGTH_SHORT).show()
                                 }
                                 sending = false
                             }
@@ -604,7 +604,7 @@ private fun GroupChatTab(repository: SalogRepository, group: GroupInfo, myUid: S
             confirmButton = {
                 TextButton(onClick = {
                     toDelete = null
-                    scope.launch { try { GroupService.deleteMessage(group.id, m.id) } catch (e: CancellationException) { throw e } catch (e: Throwable) { Toast.makeText(context, friendly(e), Toast.LENGTH_SHORT).show() } }
+                    scope.launch { try { GroupService.deleteMessage(group.id, m.id) } catch (e: CancellationException) { throw e } catch (e: Throwable) { Toast.makeText(context, com.example.util.tr(friendly(e)), Toast.LENGTH_SHORT).show() } }
                 }) { Text(tr("Delete"), color = ColorTheme.error) }
             },
             dismissButton = { TextButton(onClick = { toDelete = null }) { Text(tr("Cancel")) } }
@@ -709,7 +709,7 @@ private fun GroupPostsTab(repository: SalogRepository, group: GroupInfo, myUid: 
                                         GroupService.createPost(group.id, a, t, url, if (url.isBlank()) "" else type)
                                     } catch (e: CancellationException) { throw e } catch (e: Throwable) {
                                         text = t; pickedUri = uri; pickedType = type
-                                        Toast.makeText(context, friendly(e), Toast.LENGTH_LONG).show()
+                                        Toast.makeText(context, com.example.util.tr(friendly(e)), Toast.LENGTH_LONG).show()
                                     }
                                     status = ""; posting = false
                                 }
@@ -730,7 +730,7 @@ private fun GroupPostsTab(repository: SalogRepository, group: GroupInfo, myUid: 
             GroupPostCard(
                 post = p, myUid = myUid, canInteract = canWrite,
                 onLike = {
-                    scope.launch { try { GroupService.toggleLike(group.id, p.id, myUid) } catch (e: CancellationException) { throw e } catch (e: Throwable) { Toast.makeText(context, friendly(e), Toast.LENGTH_SHORT).show() } }
+                    scope.launch { try { GroupService.toggleLike(group.id, p.id, myUid) } catch (e: CancellationException) { throw e } catch (e: Throwable) { Toast.makeText(context, com.example.util.tr(friendly(e)), Toast.LENGTH_SHORT).show() } }
                 },
                 onComments = { commentsFor = p },
                 onPlayVideo = {
@@ -798,7 +798,7 @@ private fun GroupPostsTab(repository: SalogRepository, group: GroupInfo, myUid: 
                         try {
                             GroupService.deletePost(group.id, p.id)
                             if (p.mediaType == "VIDEO" && p.senderId == myUid) VideoUploader.deleteRemote(repository, p.mediaUrl)
-                        } catch (e: CancellationException) { throw e } catch (e: Throwable) { Toast.makeText(context, friendly(e), Toast.LENGTH_SHORT).show() }
+                        } catch (e: CancellationException) { throw e } catch (e: Throwable) { Toast.makeText(context, com.example.util.tr(friendly(e)), Toast.LENGTH_SHORT).show() }
                     }
                 }) { Text(tr("Delete"), color = ColorTheme.error) }
             },
@@ -1001,7 +1001,7 @@ fun GroupCommentsDialog(group: GroupInfo, post: GroupPost, myUid: String, author
                                 } catch (e: CancellationException) {
                                     throw e
                                 } catch (e: Throwable) {
-                                    Toast.makeText(context, friendly(e), Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, com.example.util.tr(friendly(e)), Toast.LENGTH_SHORT).show()
                                 } finally { sending = false }
                             }
                         }
@@ -1027,7 +1027,7 @@ fun GroupCommentsDialog(group: GroupInfo, post: GroupPost, myUid: String, author
         )
     }
     DeleteCommentDialog(ui, replyCount = ui.pendingDelete?.let { d -> comments.count { it.parentId == d.id } } ?: 0) { c ->
-        scope.launch { try { GroupService.deleteComment(group.id, post.id, c.id) } catch (e: CancellationException) { throw e } catch (e: Throwable) { Toast.makeText(context, friendly(e), Toast.LENGTH_SHORT).show() } }
+        scope.launch { try { GroupService.deleteComment(group.id, post.id, c.id) } catch (e: CancellationException) { throw e } catch (e: Throwable) { Toast.makeText(context, com.example.util.tr(friendly(e)), Toast.LENGTH_SHORT).show() } }
     }
     likersFor?.let { c ->
         com.example.ui.components.LikersSheet(
@@ -1058,7 +1058,7 @@ private fun GroupMembersTab(group: GroupInfo, myUid: String, author: GroupAuthor
     var pendingRemove by remember { mutableStateOf<Pair<GroupMember, Boolean>?>(null) }   // member + ban?
 
     fun run(block: suspend () -> Unit) {
-        scope.launch { try { block() } catch (e: CancellationException) { throw e } catch (e: Throwable) { Toast.makeText(context, friendly(e), Toast.LENGTH_SHORT).show() } }
+        scope.launch { try { block() } catch (e: CancellationException) { throw e } catch (e: Throwable) { Toast.makeText(context, com.example.util.tr(friendly(e)), Toast.LENGTH_SHORT).show() } }
     }
 
     LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1079,7 +1079,7 @@ private fun GroupMembersTab(group: GroupInfo, myUid: String, author: GroupAuthor
                     Row(modifier = Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
                         PersonAvatar(r.userId, r.avatarUrl, r.name, 38.dp)
                         Spacer(Modifier.width(10.dp))
-                        Text(personName(r.userId, r.name.ifBlank { "Salog member" }), color = ColorTheme.textPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(personName(r.userId, r.name.ifBlank { tr("Salog member") }), color = ColorTheme.textPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         IconButton(onClick = { run { GroupService.decline(group.id, r.userId) } }) { Icon(Icons.Default.Close, contentDescription = tr("Decline"), tint = ColorTheme.error) }
                         IconButton(onClick = { run { GroupService.approve(group.id, r.userId) } }) { Icon(Icons.Default.Check, contentDescription = tr("Accept"), tint = ColorTheme.success) }
                     }
@@ -1101,7 +1101,7 @@ private fun GroupMembersTab(group: GroupInfo, myUid: String, author: GroupAuthor
                 Spacer(Modifier.width(10.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(personName(m.userId, m.name) + if (m.userId == myUid) tr(" (you)") else "", color = ColorTheme.textPrimary, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    if (role.isNotBlank()) Text(role, color = ColorTheme.primary, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                    if (role.isNotBlank()) Text(tr(role), color = ColorTheme.primary, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
                 }
                 if (m.userId != myUid) {
                     Box {
@@ -1234,7 +1234,7 @@ private fun GroupSettingsDialog(repository: SalogRepository, group: GroupInfo, i
                     banned.forEach { m ->
                         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             Text(personName(m.userId, m.name), modifier = Modifier.weight(1f), color = ColorTheme.textSecondary, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            TextButton(onClick = { scope.launch { try { GroupService.unban(group.id, m.userId) } catch (e: CancellationException) { throw e } catch (e: Throwable) { Toast.makeText(context, friendly(e), Toast.LENGTH_SHORT).show() } } }) { Text(tr("Allow back")) }
+                            TextButton(onClick = { scope.launch { try { GroupService.unban(group.id, m.userId) } catch (e: CancellationException) { throw e } catch (e: Throwable) { Toast.makeText(context, com.example.util.tr(friendly(e)), Toast.LENGTH_SHORT).show() } } }) { Text(tr("Allow back")) }
                         }
                     }
                 }
@@ -1255,7 +1255,7 @@ private fun GroupSettingsDialog(repository: SalogRepository, group: GroupInfo, i
                                     GroupService.updateInfo(group.id, name, desc, category, isPrivate, avatar)
                                     onDismiss()
                                 } catch (e: CancellationException) { throw e } catch (e: Throwable) {
-                                    Toast.makeText(context, friendly(e), Toast.LENGTH_LONG).show()
+                                    Toast.makeText(context, com.example.util.tr(friendly(e)), Toast.LENGTH_LONG).show()
                                 }
                                 status = ""; saving = false
                             }
@@ -1282,7 +1282,7 @@ private fun GroupSettingsDialog(repository: SalogRepository, group: GroupInfo, i
                     confirmDelete = false
                     scope.launch {
                         try { GroupService.deleteGroup(group.id); onDeleted() } catch (e: CancellationException) { throw e } catch (e: Throwable) {
-                            Toast.makeText(context, friendly(e), Toast.LENGTH_LONG).show()
+                            Toast.makeText(context, com.example.util.tr(friendly(e)), Toast.LENGTH_LONG).show()
                         }
                     }
                 }) { Text(tr("Delete"), color = ColorTheme.error) }
@@ -1383,7 +1383,7 @@ fun GroupFeedPost(
                         likedBy = if (was) post.likedBy - myUid else post.likedBy + myUid,
                         likesCount = (post.likesCount + if (was) -1 else 1).coerceAtLeast(0)
                     )
-                    scope.launch { try { GroupService.toggleLike(group.id, before.id, myUid) } catch (e: CancellationException) { throw e } catch (e: Throwable) { post = before; Toast.makeText(context, friendly(e), Toast.LENGTH_SHORT).show() } }
+                    scope.launch { try { GroupService.toggleLike(group.id, before.id, myUid) } catch (e: CancellationException) { throw e } catch (e: Throwable) { post = before; Toast.makeText(context, com.example.util.tr(friendly(e)), Toast.LENGTH_SHORT).show() } }
                 },
                 onCommentClick = { showComments = true },
                 onShareClick = {
@@ -1446,7 +1446,7 @@ fun GroupFeedPost(
                             // the uploaded video file orphaned in storage forever.
                             if (post.mediaType == "VIDEO" && post.senderId == myUid) VideoUploader.deleteRemote(repository, post.mediaUrl)
                             onDeleted(post.id)
-                        } catch (e: CancellationException) { throw e } catch (e: Throwable) { Toast.makeText(context, friendly(e), Toast.LENGTH_SHORT).show() }
+                        } catch (e: CancellationException) { throw e } catch (e: Throwable) { Toast.makeText(context, com.example.util.tr(friendly(e)), Toast.LENGTH_SHORT).show() }
                     }
                 }) { Text(tr("Delete"), color = ColorTheme.error) }
             },

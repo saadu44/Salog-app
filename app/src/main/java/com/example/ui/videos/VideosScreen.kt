@@ -446,7 +446,7 @@ fun VideosScreen(
                 onFollowClick = {
                     coroutineScope.launch {
                         val ok = repository.toggleFollowUser(item.post.authorId, true)
-                        snackbarHostState.showSnackbar(if (ok) "You are now following @${item.post.authorUsername}" else "Could not follow, try again")
+                        snackbarHostState.showSnackbar(com.example.util.tr(if (ok) "You are now following @${item.post.authorUsername}" else "Could not follow, try again"))
                     }
                 },
                 onWatched = { ms, dur ->
@@ -490,7 +490,7 @@ fun VideosScreen(
                         val text = (item.post.content.trim().take(200).takeIf { it.isNotEmpty() }?.let { "$it\n\n" } ?: "") + link
                         try {
                             context.startActivity(android.content.Intent.createChooser(
-                                android.content.Intent(android.content.Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(android.content.Intent.EXTRA_TEXT, text) }, "Share video"))
+                                android.content.Intent(android.content.Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(android.content.Intent.EXTRA_TEXT, text) }, tr("Share video")))
                             repository.recordEngagementSignal(postId = item.post.id, category = item.post.category, signalType = "SHARE", score = 6.0)
                         } catch (_: Throwable) {
                             coroutineScope.launch { snackbarHostState.showSnackbar(tr("Could not open sharing on this phone")) }
@@ -1187,7 +1187,7 @@ fun SingleShortVideoPlayer(
                         .basicMarquee(iterations = Int.MAX_VALUE)
                 ) {
                     Text(
-                        text = item.musicTitle,
+                        text = tr(item.musicTitle),
                     style = videoTextShadow,
                         color = Color.White.copy(alpha = 0.9f),
                         fontSize = 12.5.sp,

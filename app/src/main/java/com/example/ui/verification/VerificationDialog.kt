@@ -97,7 +97,7 @@ fun VerificationDialog(repository: SalogRepository, kind: String, subjectId: Str
                     } else Toast.makeText(context, tr("Payment could not start. Try again."), Toast.LENGTH_SHORT).show()
                 }
             } catch (e: CancellationException) { throw e }
-            catch (e: Throwable) { Toast.makeText(context, friendlyError(e, "Payment could not start. Try again."), Toast.LENGTH_LONG).show() }
+            catch (e: Throwable) { Toast.makeText(context, com.example.util.tr(friendlyError(e, "Payment could not start. Try again.")), Toast.LENGTH_LONG).show() }
             finally { busy = false }
         }
     }
@@ -171,7 +171,7 @@ fun VerificationDialog(repository: SalogRepository, kind: String, subjectId: Str
                                                     val r = repository.verificationApply(kind, subjectId, details.trim())
                                                     busy = false
                                                     if (r.isSuccess) { Toast.makeText(context, tr("Request sent to Salog."), Toast.LENGTH_SHORT).show(); reload++ }
-                                                    else Toast.makeText(context, friendlyError(r.exceptionOrNull(), "Could not send. Try again."), Toast.LENGTH_LONG).show()
+                                                    else Toast.makeText(context, com.example.util.tr(friendlyError(r.exceptionOrNull(), "Could not send. Try again.")), Toast.LENGTH_LONG).show()
                                                 }
                                             },
                                             modifier = Modifier.fillMaxWidth().textHeight(50.dp), shape = RoundedCornerShape(12.dp),

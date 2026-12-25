@@ -213,7 +213,7 @@ fun PageDetailScreen(
                         if (com.example.data.identity.ActiveIdentityStore.activePageId() == live.id) repository.setActiveIdentity(null)
                         myRole = ""
                         Toast.makeText(context, tr("You left the team."), Toast.LENGTH_SHORT).show()
-                    } else Toast.makeText(context, friendlyError(res.exceptionOrNull(), "Could not leave the team. Try again."), Toast.LENGTH_SHORT).show()
+                    } else Toast.makeText(context, com.example.util.tr(friendlyError(res.exceptionOrNull(), "Could not leave the team. Try again.")), Toast.LENGTH_SHORT).show()
                 }
             }) { Text(tr("Leave"), color = ColorTheme.error, fontWeight = FontWeight.Bold) }
         },
@@ -326,7 +326,7 @@ fun PageDetailScreen(
                                     scope.launch {
                                         try { openPageConvId = repository.startPageChat(live).id }
                                         catch (e: CancellationException) { throw e }
-                                        catch (e: Throwable) { Toast.makeText(context, friendlyError(e, "Could not open the chat. Try again."), Toast.LENGTH_SHORT).show() }
+                                        catch (e: Throwable) { Toast.makeText(context, com.example.util.tr(friendlyError(e, "Could not open the chat. Try again.")), Toast.LENGTH_SHORT).show() }
                                         finally { busyChat = false }
                                     }
                                 },
@@ -347,7 +347,7 @@ fun PageDetailScreen(
                         Tab(selected = tab == t, onClick = { tab = t }, text = {
                             Text(
                                 // (how many the page has, not how many of them the phone holds)
-                                if (t == "Posts") "Posts (${maxOf(postsTotal ?: 0, posts.size)})" else "Shop (${products.size})",
+                                if (t == "Posts") tr("Posts (${maxOf(postsTotal ?: 0, posts.size)})") else tr("Shop (${products.size})"),
                                 color = if (tab == t) ColorTheme.primary else ColorTheme.textSecondary,
                                 fontWeight = if (tab == t) FontWeight.Bold else FontWeight.Medium, fontSize = 13.5.sp
                             )
@@ -441,7 +441,7 @@ fun PageDetailScreen(
                                     scope.launch {
                                         try { repository.pageSetPinned(live.id, if (post.id == pinnedId) "" else post.id).getOrThrow(); contactTick++ }
                                         catch (e: CancellationException) { throw e }
-                                        catch (e: Throwable) { Toast.makeText(context, friendlyError(e, "Could not pin. Try again."), Toast.LENGTH_SHORT).show() }
+                                        catch (e: Throwable) { Toast.makeText(context, com.example.util.tr(friendlyError(e, "Could not pin. Try again.")), Toast.LENGTH_SHORT).show() }
                                         finally { pinBusy = false }
                                     }
                                 },
@@ -522,7 +522,7 @@ fun PageDetailScreen(
                     Spacer(Modifier.height(8.dp))
                     reasons.forEach { r ->
                         Text(
-                            r, color = ColorTheme.textPrimary, fontSize = 14.sp,
+                            tr(r), color = ColorTheme.textPrimary, fontSize = 14.sp,
                             modifier = Modifier.fillMaxWidth().clickable {
                                 showReport = false
                                 scope.launch {
@@ -769,7 +769,7 @@ fun sharePage(context: android.content.Context, page: SalogPage) {
     val text = "Visit ${page.name} (@${page.handle}) on Salog.\n$link"
     try {
         context.startActivity(android.content.Intent.createChooser(
-            android.content.Intent(android.content.Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(android.content.Intent.EXTRA_TEXT, text) }, "Share page"))
+            android.content.Intent(android.content.Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(android.content.Intent.EXTRA_TEXT, text) }, tr("Share page")))
     } catch (_: Throwable) { Toast.makeText(context, tr("Could not share."), Toast.LENGTH_SHORT).show() }
 }
 
@@ -779,16 +779,16 @@ fun sharePage(context: android.content.Context, page: SalogPage) {
 private fun ago(ms: Long): String {
     val m = (System.currentTimeMillis() - ms) / 60000
     return when {
-        m < 1 -> "just now"; m < 60 -> "$m min ago"; m < 1440 -> "${m / 60} h ago"; else -> "${m / 1440} d ago"
+        m < 1 -> tr("just now"); m < 60 -> tr("$m min ago"); m < 1440 -> tr("${m / 60} h ago"); else -> tr("${m / 1440} d ago")
     }
 }
 
 private fun actionLabel(a: String) = when (a) {
-    "UPDATE" -> "Changed the page"; "TEAM_ADD" -> "Added to the team"; "TEAM_REMOVE" -> "Removed from the team"
-    "TEAM_ROLE" -> "Changed a role"
-    "TRANSFER_REQUEST" -> "Asked someone to take the page"; "TRANSFER_CANCEL" -> "Cancelled a transfer request"
-    "TRANSFER_ACCEPT" -> "Accepted the page"; "TRANSFER_DECLINE" -> "Declined the page"
-    "DELETE" -> "Deleted the page"; else -> a
+    "UPDATE" -> tr("Changed the page"); "TEAM_ADD" -> tr("Added to the team"); "TEAM_REMOVE" -> tr("Removed from the team")
+    "TEAM_ROLE" -> tr("Changed a role")
+    "TRANSFER_REQUEST" -> tr("Asked someone to take the page"); "TRANSFER_CANCEL" -> tr("Cancelled a transfer request")
+    "TRANSFER_ACCEPT" -> tr("Accepted the page"); "TRANSFER_DECLINE" -> tr("Declined the page")
+    "DELETE" -> tr("Deleted the page"); else -> a
 }
 
 /** One place where the owner (and admins) run the page: numbers, team, settings and a record of changes. */
@@ -819,7 +819,7 @@ fun ManagePageDialog(
         val j = repository.pageTransferStatus(page.id).getOrNull()
         pendingTo = if (j != null && j.optBoolean("pending")) j.optString("toUsername").ifBlank { "someone" } else null
     }
-    fun toast(m: String) = Toast.makeText(context, m, Toast.LENGTH_LONG).show()
+    fun toast(m: String) = Toast.makeText(context, com.example.util.tr(m), Toast.LENGTH_LONG).show()
 
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize(), color = ColorTheme.background) {
@@ -832,7 +832,7 @@ fun ManagePageDialog(
                     }
                 }
                 ScrollableTabRow(selectedTabIndex = tabs.indexOf(tab), containerColor = ColorTheme.background, edgePadding = 8.dp) {
-                    tabs.forEach { t -> Tab(selected = tab == t, onClick = { tab = t }, text = { Text(t) }) }
+                    tabs.forEach { t -> Tab(selected = tab == t, onClick = { tab = t }, text = { Text(tr(t)) }) }
                 }
                 HorizontalDivider(color = ColorTheme.border)
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -843,7 +843,7 @@ fun ManagePageDialog(
                                     Card(Modifier.weight(1f), colors = CardDefaults.cardColors(containerColor = ColorTheme.surface), border = BorderStroke(1.dp, ColorTheme.border)) {
                                         Column(Modifier.padding(10.dp).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                                             Text(v, color = ColorTheme.textPrimary, fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                                            Text(l, color = ColorTheme.textSecondary, fontSize = 11.sp)
+                                            Text(tr(l), color = ColorTheme.textSecondary, fontSize = 11.sp)
                                         }
                                     }
                                 }
@@ -1047,7 +1047,7 @@ private fun ManageTeam(repository: SalogRepository, pageId: String, role: String
     var newRole by remember { mutableStateOf("EDITOR") }
     var busy by remember { mutableStateOf(false) }
     var reload by remember { mutableIntStateOf(0) }
-    fun toast(m: String) = Toast.makeText(context, m, Toast.LENGTH_LONG).show()
+    fun toast(m: String) = Toast.makeText(context, com.example.util.tr(m), Toast.LENGTH_LONG).show()
     LaunchedEffect(reload) {
         val arr = repository.pageTeam(pageId).getOrNull()?.optJSONArray("members")
         members = (0 until (arr?.length() ?: 0)).map { arr!!.getJSONObject(it) }

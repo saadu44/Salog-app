@@ -59,8 +59,8 @@ fun validateZoneRows(rows: List<ZoneRow>): Pair<Map<String, Double>?, String?> {
 }
 
 private fun label(state: String) = when (state) {
-    "" -> "Choose place"
-    DeliveryZones.OTHER_STATES -> "All other states"
+    "" -> tr("Choose place")
+    DeliveryZones.OTHER_STATES -> tr("All other states")
     else -> state
 }
 

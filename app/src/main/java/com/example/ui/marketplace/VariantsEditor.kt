@@ -231,6 +231,10 @@ private fun swatchColorFor(value: String): Color {
  *  Picked from [NAMED_SWATCH_COLORS] so a preset's dot and the same value typed later always match. */
 private val PRESET_COLORS = listOf("Black", "White", "Red", "Blue", "Green", "Yellow", "Pink", "Purple", "Orange", "Brown", "Grey", "Gold")
 
+/** A colour from [PRESET_COLORS] is kept in English on the listing and shown in the app's language (25 Dec 2026); a value
+ *  the seller typed themselves is shown as they wrote it. */
+internal fun shownColorValue(value: String): String = if (value in PRESET_COLORS) tr(value) else value
+
 /** [photoUrl] is one of the listing's own photo URLs the seller tagged as "this is what this
  *  colour looks like" (see [ProductVariants.images]) - shown instead of a flat colour swatch
  *  whenever one was provided, null/blank falls back to the flat swatch. */
@@ -260,7 +264,7 @@ private fun ColorSwatchChip(value: String, photoUrl: String? = null, selected: B
         }
         Spacer(Modifier.height(4.dp))
         Text(
-            value,
+            shownColorValue(value),
             fontSize = 10.5.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -283,7 +287,7 @@ private fun OptionPillChip(value: String, selected: Boolean, onClick: () -> Unit
             modifier = Modifier.defaultMinSize(minWidth = 46.dp).padding(horizontal = 14.dp, vertical = 9.dp),
             contentAlignment = Alignment.Center
         ) {
-            Text(value, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, color = if (selected) Color.White else com.example.ui.theme.ColorTheme.textPrimary)
+            Text(shownColorValue(value), fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, color = if (selected) Color.White else com.example.ui.theme.ColorTheme.textPrimary)
         }
     }
 }
@@ -307,7 +311,7 @@ private fun ComboBadges(key: String, modifier: Modifier = Modifier) {
                         Box(modifier = Modifier.size(11.dp).clip(CircleShape).background(swatchColorFor(value)).border(0.5.dp, Color(0x33000000), CircleShape))
                         Spacer(Modifier.width(5.dp))
                     }
-                    Text(value, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = com.example.ui.theme.ColorTheme.textPrimary)
+                    Text(shownColorValue(value), fontSize = 12.sp, fontWeight = FontWeight.Medium, color = com.example.ui.theme.ColorTheme.textPrimary)
                 }
             }
         }

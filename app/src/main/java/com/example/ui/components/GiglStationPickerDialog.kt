@@ -101,7 +101,7 @@ fun GiglStationPickerDialog(
                     else -> {
                         Box {
                             OutlinedTextField(
-                                value = selectedState,
+                                value = if (selectedState == GIGL_OTHER_BRANCHES_LABEL) tr(selectedState) else selectedState,
                                 onValueChange = {},
                                 readOnly = true,
                                 label = { Text(tr("State")) },
@@ -113,7 +113,7 @@ fun GiglStationPickerDialog(
                             DropdownMenu(expanded = stateMenuExpanded, onDismissRequest = { stateMenuExpanded = false }) {
                                 statesAvailable.forEach { state ->
                                     DropdownMenuItem(
-                                        text = { Text(state) },
+                                        text = { Text(if (state == GIGL_OTHER_BRANCHES_LABEL) tr(state) else state) },
                                         onClick = { selectedState = state; stateMenuExpanded = false }
                                     )
                                 }

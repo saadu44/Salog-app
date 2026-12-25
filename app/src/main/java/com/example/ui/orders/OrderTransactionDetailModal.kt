@@ -118,7 +118,7 @@ fun OrderTransactionDetailModal(
             try {
                 block()
             } catch (e: Exception) {
-                Toast.makeText(context, com.example.util.friendlyError(e), Toast.LENGTH_LONG).show()
+                Toast.makeText(context, com.example.util.tr(com.example.util.friendlyError(e)), Toast.LENGTH_LONG).show()
             } finally {
                 isProcessingAction = false
             }
@@ -649,7 +649,7 @@ fun OrderTransactionDetailModal(
                                 }
                                 Text(text = tr("Delivery Destination"), color = SalogPurplePrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                                 Spacer(modifier = Modifier.height(3.dp))
-                                Text(text = currentOrder.deliveryAddress.ifBlank { "Address on file" }, color = textPrimaryDark, fontSize = 12.5.sp, lineHeight = 16.sp)
+                                Text(text = currentOrder.deliveryAddress.ifBlank { tr("Address on file") }, color = textPrimaryDark, fontSize = 12.5.sp, lineHeight = 16.sp)
                             }
                         }
                     }
@@ -666,7 +666,7 @@ fun OrderTransactionDetailModal(
                             ) {
                                 CircularProgressIndicator(color = SalogPurplePrimary, modifier = Modifier.size(28.dp))
                                 Spacer(modifier = Modifier.height(6.dp))
-                                Text(text = actionProgressText, color = SalogPurplePrimary, fontSize = 12.sp)
+                                Text(text = tr(actionProgressText), color = SalogPurplePrimary, fontSize = 12.sp)
                             }
                         }
                     }
@@ -816,7 +816,7 @@ fun OrderTransactionDetailModal(
                                         onNavigateToChat?.invoke(conv.id)
                                         onDismiss()
                                     } catch (e: Exception) {
-                                        Toast.makeText(context, com.example.util.friendlyError(e, "Could not open the chat."), Toast.LENGTH_LONG).show()
+                                        Toast.makeText(context, com.example.util.tr(com.example.util.friendlyError(e, "Could not open the chat.")), Toast.LENGTH_LONG).show()
                                     }
                                 }
                             },

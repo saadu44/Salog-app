@@ -246,7 +246,7 @@ fun ProfileScreen(
                             .firstOrNull { !it.isNullOrBlank() && (verified || !com.example.util.ReservedNames.hasReservedWord(it)) }
                         User(
                             id = targetUserId,
-                            displayName = shown ?: "Salog Member",
+                            displayName = shown ?: tr("Salog Member"),
                             username = doc.getString("username").orEmpty(),   // none yet: nothing is shown, not "@member"
                             avatarUrl = doc.getString("avatarUrl")?.takeIf { it.isNotBlank() } ?: doc.getString("profilePicUrl") ?: "",
                             bio = (doc.getString("bio") ?: "").take(500),
@@ -258,14 +258,14 @@ fun ProfileScreen(
                             followingCount = ((doc.get("followingCount") as? Number)?.toInt() ?: 0).coerceAtLeast(0)
                         )
                     } else {
-                        User(id = targetUserId, displayName = if (otherBanned) "Account not available" else "Salog Member")
+                        User(id = targetUserId, displayName = if (otherBanned) tr("Account not available") else tr("Salog Member"))
                     }
                     followedWhenLoaded = targetUserId in repository.followedIds.value
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
-                otherUser = User(id = targetUserId, displayName = "Salog Member")
+                otherUser = User(id = targetUserId, displayName = tr("Salog Member"))
             }
         }
     }
@@ -350,7 +350,7 @@ fun ProfileScreen(
             } else coroutineScope.launch {
                 val ok = try { repository.reportPost(post) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { false }
                 if (ok) hiddenPostIds = hiddenPostIds + post.id
-                feedSnackbar.showSnackbar(if (ok) "Post reported for moderation." else "Could not send the report. Please try again.")
+                feedSnackbar.showSnackbar(com.example.util.tr(if (ok) "Post reported for moderation." else "Could not send the report. Please try again."))
             }
         },
         onCopyLinkClick = {
@@ -371,7 +371,7 @@ fun ProfileScreen(
             val nowSaved = post.id !in savedPostIds
             coroutineScope.launch {
                 val ok = repository.setPostSaved(post.id, nowSaved)
-                feedSnackbar.showSnackbar(if (!ok) "Could not save. Check your internet and try again." else if (nowSaved) "Saved. Find it in the Saved tab." else "Removed from saved.")
+                feedSnackbar.showSnackbar(com.example.util.tr(if (!ok) "Could not save. Check your internet and try again." else if (nowSaved) "Saved. Find it in the Saved tab." else "Removed from saved."))
             }
         }
       )
@@ -606,7 +606,7 @@ fun ProfileScreen(
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Text(
-                            text = effectiveUser.displayName.ifEmpty { "Salog Member" },
+                            text = effectiveUser.displayName.ifEmpty { tr("Salog Member") },
                             color = MaterialTheme.colorScheme.onSurface,
                             fontWeight = FontWeight.ExtraBold,
                             fontSize = 20.sp
@@ -1138,7 +1138,7 @@ private fun IdentitySwitcherRow(name: String, sub: String, avatarUrl: String, ch
             }
         }
         Column(modifier = Modifier.weight(1f)) {
-            Text(name.ifBlank { "Salog Member" }, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold, fontSize = 14.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(name.ifBlank { tr("Salog Member") }, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold, fontSize = 14.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(tr(sub), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
         }
         if (unreadCount > 0) {
@@ -1184,7 +1184,7 @@ private fun ProfilePostActionDialogs(
                         onDismissDelete()
                         coroutineScope.launch {
                             val ok = repository.deletePost(post.id)
-                            feedSnackbar.showSnackbar(if (ok) "Post deleted successfully." else "Could not delete the post.")
+                            feedSnackbar.showSnackbar(com.example.util.tr(if (ok) "Post deleted successfully." else "Could not delete the post."))
                         }
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
@@ -1215,7 +1215,7 @@ private fun ProfilePostActionDialogs(
                         onDismissEdit()
                         coroutineScope.launch {
                             val ok = repository.updatePost(updated)
-                            feedSnackbar.showSnackbar(if (ok) "Post updated successfully!" else "Could not update the post.")
+                            feedSnackbar.showSnackbar(com.example.util.tr(if (ok) "Post updated successfully!" else "Could not update the post."))
                         }
                     },
                     enabled = editContent.isNotBlank()
@@ -1272,7 +1272,7 @@ private fun ProfileAccountDialogs(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = com.example.ui.components.AuthorAvatarCache.names[id]?.takeIf { it.isNotBlank() } ?: "Salog Member",
+                                    text = com.example.ui.components.AuthorAvatarCache.names[id]?.takeIf { it.isNotBlank() } ?: tr("Salog Member"),
                                     modifier = Modifier.weight(1f),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
@@ -1381,7 +1381,7 @@ private fun ProfileAccountDialogs(
                                 onSignOut()
                             } else {
                                 onDismissDeleteAccount()
-                                snackbarHostState.showSnackbar(r.exceptionOrNull()?.message?.takeIf { it.isNotBlank() } ?: "Could not delete the account. Please try again.")
+                                snackbarHostState.showSnackbar(com.example.util.tr(r.exceptionOrNull()?.message?.takeIf { it.isNotBlank() } ?: "Could not delete the account. Please try again."))
                             }
                         }
                     }
@@ -1497,7 +1497,7 @@ private fun ProfileEditDialogs(
         if (saved.username.isNotBlank() && !saved.username.equals(currentUser.username, ignoreCase = true)) {
             val claim = repository.claimUsername(saved.username, auto = false)
             if (claim.isFailure) {
-                snackbarHostState.showSnackbar(claim.exceptionOrNull()?.message ?: "Could not save the username. Please try again.")
+                snackbarHostState.showSnackbar(com.example.util.tr(claim.exceptionOrNull()?.message ?: "Could not save the username. Please try again."))
                 return
             }
             updated = saved.copy(username = claim.getOrDefault(saved.username))
@@ -1580,10 +1580,10 @@ private fun ProfileEditDialogs(
                     val ok = repository.addProduct(newProduct)
                     if (ok) {
                         onDismissProductUpload()
-                        snackbarHostState.showSnackbar(if (repository.lastSaveReviewState == "pending") "Product '${newProduct.title}' saved. Salog will look at it before buyers can see it."
-                            else "Product '${newProduct.title}' published to Shop!")
+                        snackbarHostState.showSnackbar(com.example.util.tr(if (repository.lastSaveReviewState == "pending") "Product '${newProduct.title}' saved. Salog will look at it before buyers can see it."
+                            else "Product '${newProduct.title}' published to Shop!"))
                     } else {
-                        snackbarHostState.showSnackbar("Could not publish the product. " + repository.lastActionError.ifBlank { "Check your connection and try again." })
+                        snackbarHostState.showSnackbar(com.example.util.tr("Could not publish the product. " + repository.lastActionError.ifBlank { "Check your connection and try again." }))
                     }
                 }
             }
